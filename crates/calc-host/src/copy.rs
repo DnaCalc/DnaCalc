@@ -77,6 +77,8 @@ pub enum CopyRefusal {
     PartOfPivot,
     /// A PivotTable cannot move to the target, with the reason.
     Pivot(String),
+    /// A chart that shows cells of the cut cannot follow them, with the reason.
+    Chart(String),
     /// The cells captured for a cut have since changed.
     SourceChanged,
     /// Captured format definitions belong to another workbook or unsupported source records.
@@ -162,6 +164,7 @@ impl fmt::Display for CopyRefusal {
                     "the paste area holds {cells} cells, more than a copy writes at once"
                 )
             }
+            CopyRefusal::Chart(reason) => f.write_str(reason),
             CopyRefusal::Unrelocatable { at } => write!(
                 f,
                 "the formula at row {} column {} does not parse, so it cannot be copied",
@@ -1222,7 +1225,7 @@ pub(crate) fn shown_values_of_moved_rows(
     held
 }
 
-/// A cut moves every reference to the moved cells, in formulas outside the source as well.
+/// A cut moves every reference to the moved cells, in formulas outside the source and in charts as well.
 pub(crate) fn move_outside_references(
     host: &HostState,
     from: GridArea,
@@ -1230,8 +1233,9 @@ pub(crate) fn move_outside_references(
     moving: &calc_fml::reference::StructuralEdit,
     definitions: &calc_doc_model::Definitions,
     edits: &mut Vec<CellEdit>,
-) {
+) -> Result<(), String> {
     let model = &host.model;
+    edits.extend(crate::chart::moved_sources(host, moving)?);
     let target_cells: BTreeSet<CellKey> = edits
         .iter()
         .filter_map(|edit| match edit {
@@ -1324,6 +1328,7 @@ pub(crate) fn move_outside_references(
             });
         }
     }
+    Ok(())
 }
 
 fn copy_edits_from(
@@ -1818,7 +1823,7 @@ fn copy_edits_from(
         }
     }
     if cut {
-        move_outside_references(host, from, to, &moving, definitions, &mut edits);
+        move_outside_references(host, from, to, &moving, definitions, &mut edits).map_err(CopyRefusal::Chart)?;
     }
     if spliced_table.cell_formats.len() != styles_before {
         // Replaces a restored-table edit, which the mixed table extends.

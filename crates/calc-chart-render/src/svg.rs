@@ -490,20 +490,24 @@ struct CategoryLabels {
     height: f64,
     /// The most characters a name shows.
     characters: usize,
+    /// The height of a row of names.
+    tier: f64,
 }
-fn category_labels(chart: &ChartView, plot: &PlotView, axis: u32, count: usize, area: &Area, width: f64) -> CategoryLabels {
+fn category_labels(chart: &ChartView, axis: u32, categories: &Categories, area: &Area, width: f64) -> CategoryLabels {
     if !axis_named(chart, axis) {
-        return CategoryLabels { turned: false, every: 1, height: 6., characters: usize::MAX };
+        return CategoryLabels { turned: false, every: 1, height: 6., characters: usize::MAX, tier: 0. };
     }
     let pixels = element_pixels(chart, &format!("axis:{axis}"));
-    let widest = plot.series.iter().find(|s| !s.categories.is_empty()).map_or_else(
-        || count.to_string().len(),
-        |s| s.categories.iter().flatten().map(|v| text_of(v).chars().count()).max().unwrap_or(1),
-    ) as f64 * pixels * 0.55;
-    let band = width / count.max(1) as f64;
+    let widest = categories.names.iter().flatten().map(|name| name.chars().count()).max()
+        .unwrap_or_else(|| categories.bands.to_string().len()) as f64 * pixels * 0.55;
+    let band = width / categories.bands as f64;
     let level = 18. / 11. * pixels;
-    if widest <= band {
-        return CategoryLabels { turned: false, every: 1, height: level, characters: usize::MAX };
+    // Each level of names above the last one has a row of its own under it.
+    let tiers = level * categories.outer.len() as f64;
+    if widest <= band || categories.dates {
+        // Dates that have no room beside each other are left out, and the others stay upright.
+        let every = if categories.dates { ((widest + pixels * 0.55) / band.max(0.001)).ceil().max(1.) as usize } else { 1 };
+        return CategoryLabels { turned: false, every, height: level + tiers, characters: usize::MAX, tier: level };
     }
     let slope = std::f64::consts::FRAC_1_SQRT_2;
     let most = ((area.bottom - area.top) * 0.4).max(level);
@@ -512,9 +516,167 @@ fn category_labels(chart: &ChartView, plot: &PlotView, axis: u32, count: usize, 
         turned: true,
         // Turned lines need their own height between them, measured along the axis.
         every: ((pixels * 1.2 / slope / band.max(0.01)).ceil() as usize).max(1),
-        height,
+        height: height + tiers,
         characters: (((height - level) / slope / (pixels * 0.55)).ceil() as usize).max(1),
+        tier: level,
     }
+}
+/// What stands along a plot's category axis: a band for each category, or for each day, month or year of a date axis.
+struct Categories {
+    bands: usize,
+    /// The band of each point; empty where the points stand one after the other.
+    places: Vec<usize>,
+    /// The name of each band, as far as it has one.
+    names: Vec<Option<String>>,
+    /// The levels of names above those, the nearest first: a name with the bands it stands for.
+    outer: Vec<Vec<(String, usize, usize)>>,
+    dates: bool,
+    /// The first category stands at the far end.
+    reversed: bool,
+}
+impl Categories {
+    fn of(chart: &ChartView, plot: &PlotView, axis: u32, count: usize) -> Categories {
+        let held = chart.axes.iter().find(|held| held.id == axis);
+        let named = plot.series.iter().find(|series| !series.categories.is_empty());
+        let mut categories = Categories {
+            bands: count.max(1),
+            places: Vec::new(),
+            names: named.map_or_else(Vec::new, |series| {
+                series.categories.iter().map(|name| name.as_ref().map(|name| category_name(chart, axis, name))).collect()
+            }),
+            outer: Vec::new(),
+            dates: false,
+            reversed: held.is_some_and(|axis| axis.reversed),
+        };
+        if let Some(held) = held.filter(|axis| axis.kind == "dateAx")
+            && let Some((names, unit)) = date_line(chart, held)
+        {
+            let first = names.iter().map(|(at, _)| *at).min().unwrap_or(0);
+            let last = names.iter().map(|(at, _)| *at).max().unwrap_or(0);
+            categories.bands = (last - first) as usize + 1;
+            categories.places = named.map_or_else(Vec::new, |series| {
+                series.categories.iter().flatten().filter_map(number_of).map(|date| (unit.index(chart, date) - first) as usize).collect()
+            });
+            // A day with a point is named by its date there, the others by their first day.
+            let known: std::collections::BTreeMap<i64, f64> = names.into_iter().rev().collect();
+            categories.names = (first..=last)
+                .map(|at| {
+                    let date = known.get(&at).copied().unwrap_or_else(|| unit.first_day(chart, at));
+                    Some(category_name(chart, axis, &calc_value::CalcValue::number(date)))
+                })
+                .collect();
+            categories.dates = true;
+        } else if let Some(series) = named {
+            for level in &series.outer_levels {
+                let mut groups: Vec<(String, usize, usize)> = Vec::new();
+                for at in 0..categories.bands {
+                    match (level.get(at).cloned().flatten(), groups.last_mut()) {
+                        (Some(name), _) => groups.push((name, at, at + 1)),
+                        (None, Some(group)) => group.2 = at + 1,
+                        (None, None) => groups.push((String::new(), at, at + 1)),
+                    }
+                }
+                categories.outer.push(groups);
+            }
+        }
+        categories
+    }
+    /// The band of the point `j`, counted from the near end of the axis.
+    fn band(&self, j: usize) -> usize {
+        self.slot(self.places.get(j).copied().unwrap_or(j).min(self.bands - 1))
+    }
+    fn slot(&self, band: usize) -> usize {
+        if self.reversed { self.bands - 1 - band } else { band }
+    }
+}
+fn number_of(value: &calc_value::CalcValue) -> Option<f64> {
+    match value.core_ref() {
+        calc_value::CoreRef::Number(number) if number.is_finite() => Some(number),
+        _ => None,
+    }
+}
+/// A category as its axis shows it: a number in the axis' format.
+fn category_name(chart: &ChartView, axis: u32, value: &calc_value::CalcValue) -> String {
+    let format = chart.axes.iter().find(|held| held.id == axis).and_then(|axis| axis.number_format.as_deref());
+    format
+        .filter(|code| !code.eq_ignore_ascii_case("general") && number_of(value).is_some())
+        .and_then(|code| calc_func::cell_text(&chart.format_profile, chart.date_system, value, code).ok())
+        .unwrap_or_else(|| text_of(value))
+}
+/// The unit that the points of a date axis are counted in.
+#[derive(Clone, Copy, PartialEq)]
+enum DateUnit {
+    Days,
+    Months,
+    Years,
+}
+impl DateUnit {
+    fn index(self, chart: &ChartView, date: f64) -> i64 {
+        let (year, month, _) = calendar(civil_day(chart, date));
+        match self {
+            DateUnit::Days => date.floor() as i64,
+            DateUnit::Months => year * 12 + month - 1,
+            DateUnit::Years => year,
+        }
+    }
+    fn first_day(self, chart: &ChartView, at: i64) -> f64 {
+        let (year, month) = match self {
+            DateUnit::Days => return at as f64,
+            DateUnit::Months => (at.div_euclid(12), at.rem_euclid(12) + 1),
+            DateUnit::Years => (at, 1),
+        };
+        (day_of(year, month, 1) - civil_day(chart, 0.)) as f64
+    }
+}
+/// The days since 1 January 1970 of a date of the workbook.
+fn civil_day(chart: &ChartView, date: f64) -> i64 {
+    let first = if chart.date_system == calc_func::locale::DateSystem::System1904 { -24_107 } else { -25_569 };
+    date.floor() as i64 + first
+}
+/// Year, month and day of a day counted from 1 January 1970.
+fn calendar(day: i64) -> (i64, i64, i64) {
+    let day = day + 719_468;
+    let (era, of_era) = (day.div_euclid(146_097), day.rem_euclid(146_097));
+    let year = (of_era - of_era / 1_460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year + year / 4 - year / 100);
+    let part = (5 * of_year + 2) / 153;
+    let month = if part < 10 { part + 3 } else { part - 9 };
+    (year + era * 400 + i64::from(month <= 2), month, of_year - (153 * part + 2) / 5 + 1)
+}
+fn day_of(year: i64, month: i64, day: i64) -> i64 {
+    let year = year - i64::from(month <= 2);
+    let (era, of_era) = (year.div_euclid(400), year.rem_euclid(400));
+    let of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+    era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
+}
+/// The dates of the chart's categories, each with its place in the axis' unit. Without a stated unit it is the largest
+/// that keeps the dates apart. `None` where the categories are not dates: such an axis is drawn as one of names.
+fn date_line(chart: &ChartView, axis: &calc_host::chart::ChartAxis) -> Option<(Vec<(i64, f64)>, DateUnit)> {
+    let mut dates = Vec::new();
+    for plot in chart.plots.iter().filter(|plot| !is_scatter(plot)) {
+        if let Some(series) = plot.series.iter().find(|series| !series.categories.is_empty()) {
+            for name in &series.categories {
+                dates.push(number_of(name.as_ref()?).filter(|date| (0. ..3_000_000.).contains(date))?);
+            }
+        }
+    }
+    let mut days: Vec<i64> = dates.iter().map(|date| date.floor() as i64).collect();
+    days.sort_unstable();
+    days.dedup();
+    let apart = |unit: DateUnit| {
+        let mut at: Vec<i64> = days.iter().map(|day| unit.index(chart, *day as f64)).collect();
+        at.dedup();
+        at.len() == days.len()
+    };
+    let unit = match axis.base_unit.as_deref() {
+        Some("days") => DateUnit::Days,
+        Some("months") => DateUnit::Months,
+        Some("years") => DateUnit::Years,
+        _ if days.len() > 1 && apart(DateUnit::Years) => DateUnit::Years,
+        _ if days.len() > 1 && apart(DateUnit::Months) => DateUnit::Months,
+        _ => DateUnit::Days,
+    };
+    (!dates.is_empty()).then(|| (dates.into_iter().map(|date| (unit.index(chart, date), date)).collect(), unit))
 }
 /// A name cut to `most` characters, the last an ellipsis.
 fn shortened(text: String, most: usize) -> String {
@@ -1722,7 +1884,7 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
             let room = bar_names_width(chart, plot, axis, &area) + tick_length(chart, axis);
             if far { right = right.max(room) } else { left = left.max(room) }
         } else {
-            let labels = category_labels(chart, plot, axis, count, &area, (area.right - right - area.left - left).max(1.));
+            let labels = category_labels(chart, axis, &Categories::of(chart, plot, axis, count), &area, (area.right - right - area.left - left).max(1.));
             let room = labels.height + tick_length(chart, axis);
             if far { top = top.max(room) } else { bottom = bottom.max(room) }
         }
@@ -1774,7 +1936,7 @@ fn bar_names_width(chart: &ChartView, plot: &PlotView, axis: u32, area: &Area) -
         .series
         .iter()
         .find(|s| !s.categories.is_empty())
-        .and_then(|s| s.categories.iter().flatten().map(|v| text_of(v).chars().count()).max())
+        .and_then(|s| s.categories.iter().flatten().map(|v| category_name(chart, axis, v).chars().count()).max())
         .unwrap_or(1) as f64;
     (names * axis_room(chart, axis) * 6.5 + 8.).clamp(24., (area.right - area.left).max(60.) * 0.4)
 }
@@ -1859,6 +2021,8 @@ fn category_marks(
         return;
     };
 
+    let categories = Categories::of(chart, plot, category_axis, count);
+    let bands = categories.bands;
     let (value_room, category_room) = (axis_room(chart, value_axis), axis_room(chart, category_axis));
     // Room for the value labels and the category labels.
     let widest = [min, max]
@@ -1866,7 +2030,8 @@ fn category_marks(
         .map(|v| axis_label(chart, value_axis, *v, step).len())
         .max()
         .unwrap_or(1) as f64;
-    let second = layout.is_some_and(|l| l.secondary);
+    // The value axis crosses at the first category, which a reversed axis has at the far end.
+    let second = layout.map_or(categories.reversed, |l| l.secondary);
     let (value_far, names_far) = (labels_far(chart, value_axis, second), labels_far(chart, category_axis, false));
     // Labels beside their axis leave room for its tick marks.
     let value_out = if value_far == second { tick_length(chart, value_axis) } else { 0. };
@@ -1881,7 +2046,7 @@ fn category_marks(
         } else {
             let values = if axis_named(chart, value_axis) { widest * 6.5 * value_room + 8.0 + value_out } else { 4. };
             let width = area.right - area.left - values;
-            (values, if names_inside { 6. } else { category_labels(chart, plot, category_axis, count, &area, width).height + names_out })
+            (values, if names_inside { 6. } else { category_labels(chart, category_axis, &categories, &area, width).height + names_out })
         };
         // Half a number stands past the end of the axis.
         let edge = |far: bool| if far { widest * 3.3 * value_room } else { 0. };
@@ -1903,16 +2068,16 @@ fn category_marks(
         }
     };
     let band = if horizontal {
-        (y1 - y0) / count as f64
+        (y1 - y0) / bands as f64
     } else {
-        (x1 - x0) / count as f64
+        (x1 - x0) / bands as f64
     };
     // A bar chart's first category is at the bottom, as Excel draws it.
     let band_start = |j: usize| {
         if horizontal {
-            y1 - (j + 1) as f64 * band
+            y1 - (categories.band(j) + 1) as f64 * band
         } else {
-            x0 + j as f64 * band
+            x0 + categories.band(j) as f64 * band
         }
     };
     if layout.is_none() {
@@ -1976,22 +2141,36 @@ fn category_marks(
         );
         return;
     }
-    let at_edges = count > 1
+    let at_edges = bands > 1
         && between.map_or(
             plot.kind == ChartKind::Area && chart.plots.len() == 1,
             |v| v == "midCat",
         );
-    let middle_of = |j: usize| {
-        if at_edges {
-            x0 + j as f64 * (x1 - x0) / (count - 1) as f64
+    // The middle of a band counted from the near end, or a place between two of them.
+    let middle_at = |at: f64| {
+        if horizontal {
+            y1 - (at + 0.5) * band
+        } else if at_edges {
+            x0 + at * (x1 - x0) / (bands - 1) as f64
         } else {
-            band_start(j) + band / 2.0
+            x0 + (at + 0.5) * band
         }
+    };
+    let middle_of = |j: usize| middle_at(categories.band(j) as f64);
+    let labels = category_labels(chart, category_axis, &categories, &area, x1 - x0);
+    // Between the bands that are named.
+    let edges_of_bands = || -> Vec<f64> {
+        (0..bands + usize::from(!at_edges))
+            .step_by(if categories.dates { labels.every } else { 1 })
+            .map(|k| {
+                let k = if categories.reversed { bands - usize::from(at_edges) - k } else { k } as f64;
+                if at_edges { middle_at(k) } else if horizontal { y1 - k * band } else { x0 + k * band }
+            })
+            .collect()
     };
     // The category axis' own gridlines stand between the categories.
     if layout.is_none_or(|l| l.names) && let Some(stroke) = gridline_stroke(chart, category_axis, false) {
-        for j in 0..count + usize::from(!at_edges) {
-            let p = if at_edges { middle_of(j) } else if horizontal { y1 - j as f64 * band } else { x0 + j as f64 * band };
+        for p in edges_of_bands() {
             let (from, to) = if horizontal { ((x0, p), (x1, p)) } else { ((p, y0), (p, y1)) };
             let _ = write!(
                 svg,
@@ -2000,21 +2179,13 @@ fn category_marks(
             );
         }
     }
-    // Category labels, from the first series that has them.
-    let categories = plot
-        .series
-        .iter()
-        .find(|s| !s.categories.is_empty())
-        .map(|s| s.categories.clone())
-        .unwrap_or_default();
-    let labels = category_labels(chart, plot, category_axis, count, &area, x1 - x0);
     let zero = value_at(0.0_f64.clamp(min, max));
     // The axis the names stand beside: at zero, or at the plot's edge.
     let (inside, out) = (labels_inside(chart, category_axis, &scale), names_out);
     let (names_left, names_top) = if inside { (zero - out, zero + out) } else { (x0 - out, y1 + out) };
     let own = plot.series.iter().map(|s| s.values.len()).max().unwrap_or(0);
     let mut names = String::new();
-    for j in 0..count {
+    for j in 0..bands {
         if layout.is_some_and(|l| !l.names) {
             break;
         }
@@ -2022,13 +2193,13 @@ fn category_marks(
             continue;
         }
         let text = categories
+            .names
             .get(j)
             .cloned()
             .flatten()
-            .map(|v| text_of(&v))
             // Categories that only a scatter beside this plot reaches have no name.
             .unwrap_or_else(|| if j < own { (j + 1).to_string() } else { String::new() });
-        let middle = middle_of(j);
+        let middle = middle_at(categories.slot(j) as f64);
         if horizontal {
             let _ = write!(
                 names,
@@ -2055,6 +2226,28 @@ fn category_marks(
             );
         }
     }
+    // The levels above the names, each name in the middle of the categories it stands for.
+    if layout.is_none_or(|l| l.names) && !horizontal && axis_named(chart, category_axis) {
+        let first = labels.height - labels.tier * categories.outer.len() as f64;
+        for (level, groups) in categories.outer.iter().enumerate() {
+            let down = first + level as f64 * labels.tier;
+            for (name, from, to) in groups {
+                let ends = [*from as f64 - 0.5, *to as f64 - 0.5]
+                    .map(|at| middle_at(if categories.reversed { (bands - 1) as f64 - at } else { at }).clamp(x0, x1));
+                let (y, foot) = if names_far { (y0 - 4. - down, y0 - down - labels.tier) } else { (names_top + down + 13. * category_room, names_top + down + labels.tier) };
+                let _ = write!(
+                    names,
+                    "<text data-chart-text=\"axis:{category_axis}\" data-level=\"{}\" x=\"{:.1}\" y=\"{y:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>",
+                    level + 1,
+                    (ends[0] + ends[1]) / 2.,
+                    escape(name)
+                );
+                for x in ends {
+                    let _ = write!(names, "<line data-dnacalc=\"chart-level\" x1=\"{x:.1}\" y1=\"{:.1}\" x2=\"{x:.1}\" y2=\"{foot:.1}\" stroke=\"{AXIS}\" stroke-width=\"0.75\"/>", if names_far { y0 } else { y1 });
+                }
+            }
+        }
+    }
     // Inside the plot the names lie over its marks.
     if !inside {
         svg.push_str(&std::mem::take(&mut names));
@@ -2073,11 +2266,7 @@ fn category_marks(
         axis_svg(&mut axes_svg, chart, value_axis, from, to, [&places, &minor], outward);
     }
     if layout.is_none_or(|l| l.names) {
-        let between: Vec<f64> = if at_edges {
-            (0..count).map(middle_of).collect()
-        } else {
-            (0..=count).map(|j| if horizontal { y1 - j as f64 * band } else { x0 + j as f64 * band }).collect()
-        };
+        let between = edges_of_bands();
         // The minor marks stand at the categories themselves.
         let minor: Vec<f64> = if at_edges { Vec::new() } else { (0..count).map(middle_of).collect() };
         let (from, to, outward) = if horizontal { ((zero, y0), (zero, y1), -1.) } else { ((x0, zero), (x1, zero), 1.) };
@@ -2095,8 +2284,9 @@ fn category_marks(
     );
     let varies = varied(chart, plot, baseline);
     let totals = calc_host::chart::stack_totals(plot);
-    // A bar chart runs upwards: its first series is the lowest of a category, as its first category is.
-    let place_of = |i: usize, count: usize| if horizontal { count - 1 - i } else { i };
+    // A bar chart runs upwards: its first series is the lowest of a category, as its first category is. A reversed axis
+    // turns both.
+    let place_of = |i: usize, count: usize| if horizontal != categories.reversed { count - 1 - i } else { i };
     let mut data_labels = String::new();
     match plot.kind {
         ChartKind::Column | ChartKind::Bar => {
@@ -2143,7 +2333,7 @@ fn category_marks(
                     );
                     mark(svg, i + offset, j, v);
                     svg.push_str("/>");
-                    let composed = if series.value_labels.is_empty() { label_text(series, j, v, None, &series.name) } else { None };
+                    let composed = own_label(series, j, v);
                     if let Some(label) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) {
                         if horizontal {
                             let (x, anchor) = if v >= 0. { (to - 4., "end") } else { (to + 4., "start") };
@@ -2221,7 +2411,7 @@ fn category_marks(
                     shapes.push_str(&marker_svg(chart, series, varies, j, *x, *y));
                     mark(&mut shapes, i, j, v);
                     shapes.push_str("/>");
-                    let composed = if series.value_labels.is_empty() { label_text(series, j, v, None, &series.name) } else { None };
+                    let composed = own_label(series, j, v);
                     if plot.kind == ChartKind::Line && let Some(label) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) {
                         let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}>{}</text>", y - 4., label_look(series), escape(label));
                     }
@@ -2357,15 +2547,15 @@ fn category_marks(
     }
     // Trendlines over the categories, numbered from 1 as Excel fits them (dc-zjsg.6).
     if matches!(plot.kind, ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Area) && count > 0 {
-        let step = if count > 1 { middle_of(1) - middle_of(0) } else { 0.0 };
-        let at_x = |x: f64| middle_of(0) + (x - 1.0) * step;
+        let at_x = |x: f64| middle_at(if categories.reversed { bands as f64 - x } else { x - 1.0 });
+        let place = |j: usize| categories.places.get(j).copied().unwrap_or(j) as f64 + 1.0;
         for (i, series) in active_series.iter().enumerate() {
-            let xy: Vec<(f64, f64)> = series.values.iter().enumerate().filter_map(|(j, v)| v.map(|v| ((j + 1) as f64, v))).collect();
+            let xy: Vec<(f64, f64)> = series.values.iter().enumerate().filter_map(|(j, v)| v.map(|v| (place(j), v))).collect();
             for (t, colour) in &series.trendlines {
-                let Some(points) = trendline_points(t, &xy, 1.0, count as f64) else { continue };
+                let Some(points) = trendline_points(t, &xy, 1.0, bands as f64) else { continue };
                 let drawn: Vec<(f64, f64)> = points
                     .into_iter()
-                    .map(|(x, y)| if horizontal { (value_at(y), y1 - (at_x(x) - x0)) } else { (at_x(x), value_at(y)) })
+                    .map(|(x, y)| if horizontal { (value_at(y), at_x(x)) } else { (at_x(x), value_at(y)) })
                     .collect();
                 trendline_svg(svg, i + offset, colour, &drawn);
             }
@@ -3014,7 +3204,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
             mark(svg, i, j, *v);
             svg.push_str("/>");
             // Outside the web, away from its middle, the one place Excel has for them.
-            let composed = if series.value_labels.is_empty() { label_text(series, j, *v, None, &series.name) } else { None };
+            let composed = own_label(series, j, *v);
             if let Some(text) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) {
                 let away = marker_reach(series) + 8.;
                 let (lx, ly) = (x + away * angle(j).cos(), y + away * angle(j).sin() + 4.);
@@ -3206,6 +3396,9 @@ fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share
     if labels.deleted {
         return None;
     }
+    if let Some(shown) = shown_cell(series, j) {
+        return Some(shown);
+    }
     let mut parts = Vec::new();
     if labels.series {
         parts.push(name.to_owned());
@@ -3222,10 +3415,21 @@ fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share
     (!parts.is_empty()).then(|| parts.join(labels.separator.as_deref().unwrap_or(", ")))
 }
 
+/// What the label of the point `j` shows, where that is the text of a cell.
+fn shown_cell(series: &calc_host::chart::SeriesView, j: usize) -> Option<String> {
+    let (_, own) = series.labels.as_ref()?.points.iter().find(|(idx, _)| *idx as usize == j)?;
+    own.source.as_ref().filter(|_| !own.deleted)?.cache.first()?.clone()
+}
+
+/// The label of the point `j` that `value_labels` doesn't give.
+fn own_label(series: &calc_host::chart::SeriesView, j: usize, value: f64) -> Option<String> {
+    if series.value_labels.is_empty() { label_text(series, j, value, None, &series.name) } else { shown_cell(series, j) }
+}
+
 /// The label of point `j` beside its mark, which reaches `reach` from its middle `(x, y)`: where the file says, else at
 /// the right.
 fn point_label(out: &mut String, series: &calc_host::chart::SeriesView, (i, j): (usize, usize), value: f64, (x, y): (f64, f64), reach: f64) {
-    let composed = if series.value_labels.is_empty() { label_text(series, j, value, None, &series.name) } else { None };
+    let composed = own_label(series, j, value);
     let Some(text) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) else { return };
     let (x, y, anchor) = match label_position(series, j) {
         Some("ctr") => (x, y + 4., "middle"),
@@ -5233,7 +5437,7 @@ mod ui29_chart_tests {
         let chart = small_chart();
         let axis = chart.axes.iter().find(|a| a.kind == "catAx").unwrap().id;
         let area = Area { left: 0., top: 0., right: 400., bottom: 200., names: 0. };
-        let labels = |count, width| category_labels(&chart, &chart.plots[0], axis, count, &area, width);
+        let labels = |count, width| category_labels(&chart, axis, &Categories::of(&chart, &chart.plots[0], axis, count), &area, width);
         let wide = labels(3, 4000.);
         assert!(!wide.turned && wide.every == 1);
         let narrow = labels(3, 60.);
@@ -5310,6 +5514,127 @@ mod ui29_chart_tests {
         let edits = book.prepare_new_chart(first_cells(&book, 7, width), kind, first_cells(&book, 30, 12)).unwrap();
         assert!(book.dispatch(SkinIntent::Edit { edits }).accepted(), "{kind}");
         if from_file { opened(written(&mut book).unwrap()) } else { book }
+    }
+
+    /// The first chart of the test workbook: columns of North and South over six months.
+    fn columns_by_month() -> ChartView {
+        let book = opened(include_bytes!("../../../crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx").to_vec());
+        let sheet = book.host().sheets()[0].id();
+        book.host().charts(sheet).0.remove(0)
+    }
+
+    fn attribute(tag: &str, name: &str) -> f64 {
+        tag.split(&format!(" {name}=\"")).nth(1).unwrap().split('"').next().unwrap().parse().unwrap()
+    }
+
+    /// The left edges of the columns of the series `series`, by point.
+    fn column_edges(svg: &str, series: usize) -> Vec<f64> {
+        (0..6)
+            .map(|point| {
+                let marks = format!("data-series=\"{series}\" data-point=\"{point}\"");
+                attribute(svg.split('<').find(|tag| tag.starts_with("rect ") && tag.contains(&marks)).unwrap(), "x")
+            })
+            .collect()
+    }
+
+    /// The names along the category axis, with their places.
+    fn category_names(svg: &str, axis: u32) -> Vec<(f64, String)> {
+        let start = format!("text data-chart-text=\"axis:{axis}\"");
+        svg.split('<')
+            .filter(|tag| tag.starts_with(&start) && !tag.contains("data-level"))
+            .map(|tag| (attribute(tag, "x"), tag.split('>').nth(1).unwrap().to_owned()))
+            .collect()
+    }
+
+    /// Finding 19 of the charts review: the columns of a date axis stand at their dates, named in the axis' format.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_date_axis_places_points_by_their_dates() {
+        let mut chart = columns_by_month();
+        let dates = [44927., 44928., 44947., 44948., 44949., 44950.];
+        for series in &mut chart.plots[0].series {
+            series.categories = dates.iter().map(|date| Some(calc_value::CalcValue::number(*date))).collect();
+        }
+        let axis = chart.axes.iter_mut().find(|axis| axis.kind == "catAx").unwrap();
+        (axis.kind, axis.number_format) = ("dateAx".into(), Some("yyyy-mm-dd".into()));
+        let id = axis.id;
+        let svg = chart_svg(&chart, 680., 440.);
+        let edges = column_edges(&svg, 0);
+        let day = edges[1] - edges[0];
+        for (edge, date) in edges.iter().zip(dates) {
+            assert!((edge - edges[0] - (date - dates[0]) * day).abs() < 0.6, "{edges:?}");
+        }
+        let names = category_names(&svg, id);
+        assert_eq!(names[0].1, "2023-01-01");
+        assert!(names.iter().all(|(_, name)| name.starts_with("2023-01-")), "{names:?}");
+        assert!(names.windows(2).all(|pair| pair[1].0 - pair[0].0 > 50.), "{names:?}");
+
+        // Dates a month apart are counted in months, however long the month is.
+        for series in &mut chart.plots[0].series {
+            series.categories = [44927., 44958., 44986., 45017., 45047., 45078.].map(|date| Some(calc_value::CalcValue::number(date))).to_vec();
+        }
+        let edges = column_edges(&chart_svg(&chart, 680., 440.), 0);
+        assert!(edges.windows(2).all(|pair| (pair[1] - pair[0] - (edges[1] - edges[0])).abs() < 0.3), "{edges:?}");
+        // Text isn't a date: the axis is drawn as one of names.
+        for series in &mut chart.plots[0].series {
+            series.categories[2] = Some(calc_value::CalcValue::text(calc_value::ExcelText::from_utf16_code_units("later".encode_utf16().collect())));
+        }
+        assert!(chart_svg(&chart, 680., 440.).contains(">later<"));
+    }
+
+    /// Finding 20: categories in reverse order run from the right, their series with them, and the value axis stands there.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_reversed_category_axis_turns_the_columns_round() {
+        let mut chart = columns_by_month();
+        let axis = chart.axes.iter_mut().find(|axis| axis.kind == "catAx").unwrap();
+        let id = axis.id;
+        axis.reversed = true;
+        let svg = chart_svg(&chart, 680., 440.);
+        let (first, second) = (column_edges(&svg, 0), column_edges(&svg, 1));
+        assert!(first.windows(2).all(|pair| pair[1] < pair[0]), "{first:?}");
+        assert!(first.iter().zip(&second).all(|(first, second)| second < first), "{first:?} {second:?}");
+        let names = category_names(&svg, id);
+        assert_eq!(names.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>(), ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]);
+        for ((at, name), first) in names.iter().zip(&first) {
+            assert!((at - first).abs() < 5., "{name} at {at}, its column from {first}");
+        }
+        let values = chart.axes.iter().find(|axis| axis.kind == "valAx").unwrap().id;
+        assert!(category_names(&svg, values).iter().all(|(at, _)| *at > first[0]), "the value axis is at the right");
+    }
+
+    /// Finding 9: the names above the last level have a row of their own, each in the middle of its categories.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_outer_level_of_names_stands_under_its_categories() {
+        let mut chart = columns_by_month();
+        for series in &mut chart.plots[0].series {
+            series.outer_levels = vec![vec![Some("First half".into()), None, None, Some("Spring".into()), None, None]];
+        }
+        let svg = chart_svg(&chart, 680., 440.);
+        let level = |name: &str| {
+            let tag = svg.split('<').find(|tag| tag.contains("data-level=\"1\"") && tag.ends_with(&format!(">{name}"))).unwrap();
+            (attribute(tag, "x"), attribute(tag, "y"))
+        };
+        let id = chart.axes.iter().find(|axis| axis.kind == "catAx").unwrap().id;
+        let names = category_names(&svg, id);
+        assert!((level("First half").0 - names[1].0).abs() < 0.2);
+        assert!((level("Spring").0 - names[4].0).abs() < 0.2);
+        assert!(level("Spring").1 > column_edges(&svg, 0)[0] && svg.contains(">Jun<"));
+    }
+
+    /// Finding 6: the label of a point that shows a cell.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_label_of_a_cell_is_drawn() {
+        let mut chart = columns_by_month();
+        let labels = chart.plots[0].series[0].labels.insert(Default::default());
+        let mut own = labels.clone();
+        own.source = Some(Default::default());
+        own.source.as_mut().unwrap().cache = vec![Some("Total".into())];
+        labels.points = vec![(0, own)];
+        let svg = chart_svg(&chart, 680., 440.);
+        assert_eq!(svg.matches(">Total<").count(), 1, "{svg}");
     }
 
     fn opened(bytes: Vec<u8>) -> calc_host::HostSession {

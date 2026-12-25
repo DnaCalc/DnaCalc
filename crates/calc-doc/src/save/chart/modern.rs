@@ -5,7 +5,7 @@
 use super::*;
 use calc_doc_model::{ChartAxis, ChartPaint};
 
-const CX: &str = "http://schemas.microsoft.com/office/drawing/2014/chartex";
+pub(super) const CX: &str = "http://schemas.microsoft.com/office/drawing/2014/chartex";
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 pub(super) const CONTENT_TYPE: &str = "application/vnd.ms-office.chartex+xml";
 
@@ -235,6 +235,9 @@ pub(super) fn check_edit(before: &Chart, after: &Chart) -> Result<(), SaveRefusa
     same.name.clone_from(&before.name);
     same.description.clone_from(&before.description);
     same.title.clone_from(&before.title);
+    if after.title_formula.is_none() {
+        same.title_formula.clone_from(&before.title_formula);
+    }
     same.auto_title_deleted = before.auto_title_deleted;
     same.legend.clone_from(&before.legend);
     if after.title.is_none() {
@@ -280,7 +283,7 @@ pub(super) fn edit(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Vec<u
     }
     let (old, new) = (&before.plots[0], &after.plots[0]);
     let replaced = new_data(before, after);
-    let titled = before.title != after.title;
+    let titled = before.title != after.title || before.title_formula != after.title_formula;
     let mut patches: Vec<Patch> = Vec::new();
     let mut reader = Reader::new(xml);
     let mut path: Vec<String> = Vec::new();
@@ -322,8 +325,14 @@ pub(super) fn edit(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Vec<u
                         legend_seen = true;
                         let end = reader.element_end()?;
                         if before.legend != after.legend {
-                            let fresh = after.legend.as_deref().map_or_else(String::new, legend_xml);
-                            patches.push(((span.0, end), fresh.into_bytes()));
+                            match after.legend.as_deref() {
+                                // Only where it stands changes: its look and what else it says stays.
+                                Some(at) => {
+                                    let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
+                                    patches.push((span, tag.rebuilt(&[("pos", Some(at))], tag.is_empty())));
+                                }
+                                None => patches.push(((span.0, end), Vec::new())),
+                            }
                         }
                         continue;
                     }

@@ -1186,7 +1186,8 @@ pub(super) fn plan(
     if sheet_names_changed
         && let Some(rewriter) = sheet_rewriter
     {
-        for (part, content) in structural::sheet_charts(package, base, model, rewriter.as_ref(), &out.rewritten)? {
+        let names = structural::SheetNames::new(base, model, rewriter.as_ref())?;
+        for (part, content) in structural::sheet_charts(package, &names, &out.rewritten)? {
             out.rewritten.insert(part, content);
         }
     }
@@ -1977,7 +1978,11 @@ pub(super) fn plan(
             model,
             values: values.as_deref(),
         };
-        super::chart::finish(package, base, model, &mut out, &sheets, structural.as_ref(), Some(&caches))?;
+        let names = match sheet_rewriter.as_ref().filter(|_| sheet_names_changed) {
+            Some(rewriter) => Some(structural::SheetNames::new(base, model, rewriter.as_ref())?),
+            None => None,
+        };
+        super::chart::finish(package, base, model, &mut out, &sheets, structural.as_ref(), names.as_ref(), Some(&caches))?;
     }
     if review_changed {
         super::review::finish(

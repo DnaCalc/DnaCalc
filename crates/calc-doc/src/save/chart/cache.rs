@@ -60,7 +60,7 @@ pub(crate) fn filled(chart: &Chart, source: &CacheSource<'_>) -> Chart {
                     data.cache = cache;
                 }
             }
-            if plot.kind.starts_with("cx:")
+            if (plot.kind.starts_with("cx:") || !series.outer_levels.is_empty())
                 && let Some(mut levels) = category_levels(source, series, layouts.as_ref())
                 && let Some(leaves) = levels.pop()
             {
