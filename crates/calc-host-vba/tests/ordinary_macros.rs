@@ -202,7 +202,7 @@ fn all_run(cases: &str) {
         let (name, culture) = name.split_once(" in ").unwrap_or((name, "en-US"));
         for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
             let answer = run_in(culture, SEED, body, backend);
-            if !answer.eq_ignore_ascii_case(expected.trim()) {
+            if !answer.trim_end().eq_ignore_ascii_case(expected.trim()) {
                 wrong.push(format!("{name} in {backend:?}: {answer}, expected {expected}"));
             }
         }
@@ -372,4 +372,11 @@ fn shapes_of_cells() {
 #[test]
 fn shape_looks() {
     all_run(include_str!("fixtures/ordinary-macros/shape_looks.txt"));
+}
+
+/// What Excel 16.0.20729 answered on cells that move with their rules and merged areas, indexes with fractions, colours as
+/// text, filters on a header row and the names of macros (dc-jiaqa).
+#[test]
+fn moved_cells() {
+    all_run(include_str!("fixtures/ordinary-macros/moved_cells.txt"));
 }

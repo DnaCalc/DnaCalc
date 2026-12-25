@@ -279,6 +279,11 @@ impl WorkbookAutomation {
                 insert,
                 from_after,
             }))
+        }).map_err(|why| match why {
+            AutoError::Excel { description, .. } if description == crate::tables::says::TEARS_A_MERGE => {
+                AutoError::excel(1004, format!("{} method of Range class failed", if insert { "Insert" } else { "Delete" }))
+            }
+            why => why,
         })?;
         if let (Some(clip), Some(room)) = (clip, room.get()) {
             self.fill_room(target, call, clip, room)?;

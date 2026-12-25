@@ -42,7 +42,7 @@ pub use registered_macros::AddinCommands;
 mod scheduled;
 pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
 pub use books::{
-    AppCalculate, BookFactory, BookRunner, BookTarget, HostRuntime, PausableMacro, ReadFile, opener_events_enabled, set_book_factory,
+    AppCalculate, BookFactory, BookRunner, BookTarget, HostRuntime, PausableMacro, ReadFile, opener_events_enabled, macro_and_book, set_book_factory,
     set_book_read_only,
 };
 
@@ -404,6 +404,12 @@ impl Drop for RangeLeases {
 enum Access<'a> {
     Invocation(&'a mut dyn UserFunctionContext),
     Session(&'a HostSession, bool),
+}
+
+/// `Range("NoSuchName")` fails as a member, a text that is no name as an argument (Excel 16.0.20729: `Range("A1;B2")`).
+fn no_range(text: &str) -> AutoError {
+    let name = text.chars().all(|c| c.is_alphanumeric() || "_.\\?!'$ ".contains(c));
+    AutoError::excel(1004, if name { "" } else { "Application-defined or object-defined error" })
 }
 
 impl WorkbookAutomation {
@@ -1180,7 +1186,7 @@ impl WorkbookAutomation {
                             sheet,
                         )?);
                     }
-                    return geometry::union(&ranges);
+                    return geometry::union(&ranges).map_err(|_| AutoError::excel(1004, ""));
                 }
                 let at = sheet
                     .and_then(|sheet| CellKey::new(sheet, 1, 1).ok())
@@ -1214,10 +1220,10 @@ impl WorkbookAutomation {
                     && let Ok(open) = session.host().inspect_formula(at)
                     && let Ok(value) = open.evaluate_reference(&format!("={}", text.trim().trim_start_matches('=')))
                 {
-                    return value.as_reference().cloned().ok_or_else(|| AutoError::excel(1004, ""));
+                    return value.as_reference().cloned().ok_or_else(|| no_range(&text));
                 }
                 match target {
-                    ReferenceTarget::Invalid => Err(AutoError::excel(1004, "")),
+                    ReferenceTarget::Invalid => Err(no_range(&text)),
                     _ => Err(AutoError::not_modelled(
                         "Application.Range address form",
                         OWNER,

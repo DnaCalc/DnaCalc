@@ -900,12 +900,25 @@ fn given_arguments(given: &[AutoValue]) -> &[AutoValue] {
     &given[..given.iter().rposition(|value| !value.is_missing()).map_or(0, |last| last + 1)]
 }
 
+/// The workbook in front of a macro's name, and the rest. In `'Takes 1, "a!b"'` and `Book!'Takes 1, 2'` the arguments
+/// stand within the quotes.
+pub fn macro_and_book(name: &str) -> (Option<&str>, &str) {
+    let name = name.trim();
+    if name.ends_with('\'') {
+        if let Some(at) = name.find("!'") {
+            return (Some(&name[..at]), &name[at + 1..]);
+        }
+        if name.starts_with('\'') {
+            return (None, name);
+        }
+    }
+    name.rsplit_once('!').map_or((None, name), |(book, request)| (Some(book), request))
+}
+
 /// The open workbook that has the macro `name`, its runner and the name without the workbook.
 fn macro_owner(mut books: Vec<Listed>, active: Option<u64>, name: &str) -> Result<(u64, Rc<dyn BookRunner>, String), AutoError> {
-    let (qualifier, request) = match name.rsplit_once('!') {
-        Some((book, request)) => (Some(book.trim().trim_matches('\'').replace("''", "'")), request),
-        None => (None, name),
-    };
+    let (qualifier, request) = macro_and_book(name);
+    let qualifier = qualifier.map(|book| book.trim().trim_matches('\'').replace("''", "'"));
     books.sort_by_key(|book| Some(book.id) != active);
     let found = books
         .into_iter()

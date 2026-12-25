@@ -111,7 +111,7 @@ pub(super) fn copied_part(session: &HostSession, area: GridArea) -> GridArea {
 /// It fails where the whole of `named` doesn't fit under `to`.
 pub(super) fn pasted_part(member: &str, named: GridArea, copied: GridArea, to: GridArea) -> Result<GridArea, AutoError> {
     if named.row_count() > calc_value::MAX_ROWS - to.first().row() + 1 {
-        return Err(failed(member));
+        return Err(if member == "Copy" { AutoError::excel(1004, NOT_THE_SAME_SIZE) } else { failed(member) });
     }
     Ok(if named != copied && to.last().row() == calc_value::MAX_ROWS && to.row_count() >= copied.row_count() {
         first_rows(to, copied.row_count())
@@ -119,6 +119,9 @@ pub(super) fn pasted_part(member: &str, named: GridArea, copied: GridArea, to: G
         to
     })
 }
+
+/// Excel's words for `Columns(1).Copy Range("F2")` (16.0.20729).
+const NOT_THE_SAME_SIZE: &str = "You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again.";
 
 fn first_rows(area: GridArea, rows: u32) -> GridArea {
     let last = CellKey::new(area.sheet(), area.first().row() + rows - 1, area.last().column()).expect("a row of the sheet");

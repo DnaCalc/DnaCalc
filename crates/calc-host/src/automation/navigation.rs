@@ -550,6 +550,15 @@ impl WorkbookAutomation {
             let node = match call.arg(0) {
                 AutoValue::Text(text) => {
                     let wanted = text.to_string_lossy();
+                    // `Names("Print_Area")` of the workbook finds the one that a sheet has (Excel 16.0.20729).
+                    let built_in = stored_built_in_name(&wanted);
+                    let mut of_sheets = names.iter().filter(|(_, node)| {
+                        built_in.as_deref().is_some_and(|name| calc_value::defined_names_equal(&node.definition().name, name))
+                    });
+                    let only = of_sheets.next();
+                    if !sheet_scoped && of_sheets.next().is_some() {
+                        return Err(AutoError::not_modelled("Names.Item for a name that several sheets have", OWNER));
+                    }
                     names
                         .iter()
                         .find(|(shown, node)| {
@@ -560,6 +569,7 @@ impl WorkbookAutomation {
                                         &wanted,
                                     ))
                         })
+                        .or(only)
                         .map(|(_, n)| *n)
                 }
                 other => usize::try_from(geometry::integer(other)? - 1)

@@ -289,7 +289,7 @@ impl WorkbookAutomation {
         match call.member.name.as_str() {
             "LineStyle" => change.line = Some(pick(LINES, integral_format_arg(call)?)?),
             "Weight" => change.weight = Some(pick(WEIGHTS, integral_format_arg(call)?)?),
-            "Color" => change.color = Some(rgb_color(color_arg(call)?)?),
+            "Color" => change.color = Some(rgb_color(integral_format_arg(call)?)?),
             "ThemeColor" => change.color = Some(FillColor::Theme(super::theme_color_arg(call)?)),
             "TintAndShade" => change.tint = Some(super::tint_arg(call)?),
             _ => {
@@ -430,7 +430,8 @@ pub(super) fn pick<T: Copy>(table: &[(i32, T)], value: i32) -> Result<T, AutoErr
 }
 
 pub(super) fn rgb_color(rgb: i32) -> Result<FillColor, AutoError> {
-    if !(0..=0x00FF_FFFF).contains(&rgb) {
+    // Excel takes "16777216" and answers 0: it keeps the three bytes of the color (16.0.20729, ExcelQuestions4).
+    if rgb < 0 {
         return Err(format_error());
     }
     let rgb = rgb as u32;

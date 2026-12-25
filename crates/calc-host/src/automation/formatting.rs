@@ -781,21 +781,16 @@ fn read_style_tint(color: Option<&calc_doc_model::StyleColor>) -> Result<f32, Au
 }
 
 fn integral_format_arg(call: &Call<'_>) -> Result<i32, AutoError> {
-    let value = super::report_draw::number(call.arg(0)).map_err(|_| format_error())?;
+    let value = match call.arg(0) {
+        // Interior.Color = "16777215"
+        AutoValue::Text(text) => geometry::text_number(&text.to_string_lossy()).ok_or_else(geometry::type_mismatch)?,
+        value => super::report_draw::number(value).map_err(|_| format_error())?,
+    };
     let integer = value as i32;
     if f64::from(integer) != value {
         return Err(format_error());
     }
     Ok(integer)
-}
-
-/// A `Color`: a number, or its digits as text (`Interior.Color = "16777215"`, which published workbooks have behind
-/// their buttons; asked of Excel in ExcelQuestions4).
-fn color_arg(call: &Call<'_>) -> Result<i32, AutoError> {
-    match call.arg(0) {
-        AutoValue::Text(text) => text.to_string_lossy().trim().parse().map_err(|_| format_error()),
-        _ => integral_format_arg(call),
-    }
 }
 
 fn format_enum_value(

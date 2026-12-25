@@ -6,7 +6,7 @@
 //! their own delivery records (`HostSession::workbook_event_failures`).
 use super::{DialogAnswers, DialogCall, DialogQuestion, DialogReply, SheetId, WorkbookEvents, calcforms};
 use calc_vba::events::{FinishedRun, PausedRun, RunProgress};
-use calc_host::automation::{BookTarget, WorkbookAutomation};
+use calc_host::automation::{BookTarget, WorkbookAutomation, macro_and_book};
 use calc_host::HostSession;
 use calc_host::portability::Need;
 pub use calc_vba::events::{
@@ -197,16 +197,14 @@ impl WorkbookEvents {
         if !self.page.answers.get() || self.automation.is_lent() {
             return None;
         }
-        let request = match name.rsplit_once('!') {
-            Some((book, request)) => {
-                self.automation.locate_book(&unquote_book(book)).ok()
-                    .filter(|target| matches!(target, BookTarget::This))?;
-                request
-            }
-            None => name,
-        };
-        let entry = self.resolve(request.trim().trim_matches('\'')).ok()?;
-        let progress = self.begin(session, entry, &[], None);
+        let (book, request) = macro_and_book(name);
+        if let Some(book) = book {
+            self.automation.locate_book(&unquote_book(book)).ok().filter(|target| matches!(target, BookTarget::This))?;
+        }
+        let (request, written) = split_arguments(request);
+        let arguments = written.map_or(Some(Vec::new()), written_arguments)?;
+        let entry = self.resolve(&request).ok()?;
+        let progress = self.begin(session, entry, &arguments, None);
         Some(self.started(progress))
     }
 
@@ -349,20 +347,25 @@ impl WorkbookEvents {
         self.invocations.borrow().clone()
     }
 
-    /// A qualified name can also name a public procedure on an attached document.
+    /// A qualified name can also name a public procedure on an attached document. A private Sub or Function of a module
+    /// is found where no public one has the name: Excel runs it from Application.Run, OnTime and a button.
     fn resolve(&self, request: &str) -> Result<ProcedureEntry, String> {
         let (module, name) = request.split_once('.')
             .map_or((None, request), |(module, name)| (Some(module), name));
         let documents = module.into_iter().flat_map(|_| self.project.document_procedures());
-        let mut matches = self.procedures().into_iter().chain(documents).filter(|procedure| {
-            procedure.public
-                && procedure.name.eq_ignore_ascii_case(name)
+        let named: Vec<_> = self.procedures().into_iter().chain(documents).filter(|procedure| {
+            procedure.name.eq_ignore_ascii_case(name)
                 && module.is_none_or(|module| procedure.module.eq_ignore_ascii_case(module))
+        }).collect();
+        let public = named.iter().any(|procedure| procedure.public);
+        let mut matches = named.into_iter().filter(|procedure| {
+            procedure.public == public
+                && (public || self.module_kinds.get(&procedure.module.to_ascii_lowercase()) == Some(&calc_vba::events::ModuleKind::Standard))
         });
         match (matches.next(), matches.next()) {
             (Some(one), None) => Ok(one),
-            (None, _) => Err(format!("no public Sub or Function {request:?} in the project")),
-            _ => Err(format!("{request:?} names more than one public procedure; qualify it with its module")),
+            (None, _) => Err(format!("no Sub or Function {request:?} in the project")),
+            _ => Err(format!("{request:?} names more than one procedure; qualify it with its module")),
         }
     }
 
@@ -865,7 +868,11 @@ fn written_arguments(written: &str) -> Option<Vec<ProcedureArg>> {
             } else if word.eq_ignore_ascii_case("false") {
                 ProcedureArg::Bool(false)
             } else if word.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '.')) {
-                ProcedureArg::Number(word.parse().ok()?)
+                // Excel hands `1` on as an Integer (ExcelQuestions4).
+                match word.parse::<i16>() {
+                    Ok(whole) => ProcedureArg::Integer(whole),
+                    Err(_) => ProcedureArg::Number(word.parse().ok()?),
+                }
             } else {
                 return None;
             });
@@ -960,19 +967,17 @@ impl WorkbookEvents {
             requests.push(request);
             return Ok(AutoValue::Bool(true));
         }
-        let request = match name.rsplit_once('!') {
-            Some((book, request)) => {
+        let request = match macro_and_book(name) {
+            (Some(book), request) => {
                 let book = unquote_book(book);
                 match self.automation.locate_book(&book)? {
                     BookTarget::This => request,
-                    BookTarget::Other(Some(runner)) => {
-                        return runner.run(name, request.trim().trim_matches('\''), arguments);
-                    }
+                    BookTarget::Other(Some(runner)) => return runner.run(name, request, arguments),
                     BookTarget::Other(None) => return Err(calc_host::automation::busy()),
                     BookTarget::Closed => return Err(cannot_run(name)),
                 }
             }
-            None => {
+            (None, name) => {
                 // ww21 Application.Run.bare.*: a bare procedure name from VBA resolves only in this
                 // workbook's project regardless of which workbook is active; otherwise Excel raises 1004.
                 name
@@ -981,9 +986,9 @@ impl WorkbookEvents {
         self.run_here(name, request, arguments)
     }
 
-    /// Whether this project holds a public procedure `request` resolves to.
+    /// Whether this project holds a procedure `request` resolves to.
     pub(crate) fn has_procedure(&self, request: &str) -> bool {
-        self.resolve(request).is_ok()
+        self.resolve(&split_arguments(request).0).is_ok()
     }
 
     pub(crate) fn set_vba_argument_help(
@@ -995,6 +1000,7 @@ impl WorkbookEvents {
         let refusal = || AutoError::not_modelled("Application.MacroOptions ArgumentDescriptions", "dc-oxh8w.41");
         let procedure = self.resolve(request).map_err(|_| refusal())?;
         if procedure.kind != ProcedureKind::Function
+            || !procedure.public
             || procedure.parameters.len() != arguments.len()
             || procedure.parameters.iter().any(|parameter| parameter.param_array)
             || self.resolve(&procedure.name).as_ref() != Ok(&procedure)
@@ -1012,14 +1018,21 @@ impl WorkbookEvents {
         arguments: &[calc_object_model::AutoValue],
     ) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
         use calc_object_model::{AutoError, AutoValue, ObjectKey};
-        let request = request.trim().trim_matches('\'');
-        let entry = self.resolve(request).map_err(|_| cannot_run(name))?;
+        // `'Takes 1, 2'`: the arguments may stand in the name.
+        let (request, written) = split_arguments(request);
+        let entry = self.resolve(&request).map_err(|_| cannot_run(name))?;
         // An add-in hands the control of its ribbon callback on to a macro.
         let (control, arguments) = match arguments.split_first() {
             Some((AutoValue::Object(object), rest)) if matches!(object.key, ObjectKey::RibbonControl { .. }) => (Some(object), rest),
             _ => (None, arguments),
         };
-        let mut args = Vec::new();
+        let mut args = match written {
+            Some(_) if !arguments.is_empty() => return Err(cannot_run(name)),
+            Some(written) => written_arguments(written).ok_or_else(|| {
+                AutoError::not_modelled(format!("_Application.Run with the arguments {written}"), "dc-jiaqa")
+            })?,
+            None => Vec::new(),
+        };
         for argument in arguments {
             args.push(match argument {
                 AutoValue::Empty | AutoValue::Null => ProcedureArg::Empty,
@@ -1285,10 +1298,17 @@ End Sub
         let text = [AutoValue::text("EchoText"), AutoValue::text("hello")];
         let echoed = run(&mut session, &owner, &text).unwrap();
         assert_eq!(echoed.as_text().as_deref(), Some("hello"));
-        for name in ["PrivateAnswer", "PropertyAnswer"] {
-            let result = run(&mut session, &owner, &[AutoValue::text(name)]);
-            assert!(matches!(result, Err(AutoError::Excel { number: 1004, .. })), "{result:?}");
+        let result = run(&mut session, &owner, &[AutoValue::text("PropertyAnswer")]);
+        assert!(matches!(result, Err(AutoError::Excel { number: 1004, .. })), "{result:?}");
+        // Excel's answers in ExcelQuestions4: a private one runs, and so do arguments within quotes.
+        let private = run(&mut session, &owner, &[AutoValue::text("PrivateAnswer")]);
+        assert!(matches!(private, Ok(AutoValue::R8(1.0))), "{private:?}");
+        for name in ["'EchoText \"a!b\"'", "'TEST BOOK.xlsm'!'EchoText \"a!b\"'"] {
+            let echoed = run(&mut session, &owner, &[AutoValue::text(name)]).unwrap();
+            assert_eq!(echoed.as_text().as_deref(), Some("a!b"), "{name}");
         }
+        let unquoted = run(&mut session, &owner, &[AutoValue::text("EchoText \"a\"")]);
+        assert!(matches!(unquoted, Err(AutoError::Excel { number: 1004, .. })), "{unquoted:?}");
         let boom = run(&mut session, &owner, &[AutoValue::text("Boom")]);
         assert!(matches!(boom, Err(AutoError::Excel { number: 11, .. })), "{boom:?}");
     }

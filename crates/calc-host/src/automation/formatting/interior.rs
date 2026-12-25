@@ -204,11 +204,11 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
 }
 
 fn rgb_arg(call: &Call<'_>) -> Result<String, AutoError> {
-    let rgb = color_arg(call)?;
-    if !(0..=WHITE).contains(&rgb) {
+    let rgb = integral_format_arg(call)?;
+    if rgb < 0 {
         return Err(format_error());
     }
-    Ok(format!("{:06X}", reverse_rgb(rgb as u32)))
+    Ok(format!("{:06X}", reverse_rgb((rgb & WHITE) as u32)))
 }
 
 pub(in crate::automation) fn cell_fill(host: &HostState, style: u32) -> Result<Option<&Fill>, AutoError> {

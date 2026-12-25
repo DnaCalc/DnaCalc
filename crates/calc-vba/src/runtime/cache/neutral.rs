@@ -84,6 +84,29 @@ impl api::Session for OwnedSession {
             bound.generation(),
         ))
     }
+    fn bind_private(
+        &self,
+        module: &str,
+        name: &str,
+        kind: api::ProcedureKind,
+    ) -> Result<api::BoundProcedure, api::Error> {
+        let kind = match kind {
+            api::ProcedureKind::Sub => calcvba_host::ProcedureKind::Sub,
+            _ => calcvba_host::ProcedureKind::Function,
+        };
+        let mut found = self.inner.procedures().filter(|procedure| {
+            procedure.visibility == calcvba_host::Visibility::Private
+                && procedure.kind == kind
+                && procedure.module.eq_ignore_ascii_case(module)
+                && procedure.name.eq_ignore_ascii_case(name)
+        });
+        let (Some(procedure), None) = (found.next(), found.next()) else {
+            return Err(api::Error::UnknownProcedure(format!("{module}.{name}")));
+        };
+        let bound = self.inner.bind_procedure(procedure).map_err(error)?;
+        let generation = bound.generation();
+        Ok(api::BoundProcedure::from_provider(bound, generation))
+    }
     fn call_bound(
         &self,
         bound: &api::BoundProcedure,

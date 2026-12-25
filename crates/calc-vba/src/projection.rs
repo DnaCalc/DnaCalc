@@ -318,6 +318,27 @@ fn fault(number: i32, detail: impl Into<String>) -> api::TypedFault {
     }
 }
 
+/// Error 1004 for which the object gave no text, in Excel's words: a member that VBA calls through the vtable is named
+/// with its interface, one that it calls through IDispatch is not (Excel 16.0.20729: `Range("NoSuchName")`).
+fn worded(mut fault: api::TypedFault, early: Option<&EarlyMemberCall<'_>>) -> api::TypedFault {
+    if fault.number != 1004 || !fault.description.is_empty() {
+        return fault;
+    }
+    let interface = early.and_then(|call| {
+        if call.interface == crate::descriptor::global_iid_bytes() {
+            return Some("_Global");
+        }
+        let descriptor = Descriptor::get();
+        let kind = descriptor.ty(descriptor.by_guid(&crate::descriptor::bytes_to_guid(call.interface))?);
+        (kind.dual && !kind.dispatch_only).then_some(kind.name.as_str())
+    });
+    fault.description = match (early, interface) {
+        (Some(call), Some(interface)) => format!("Method '{}' of object '{interface}' failed", call.name),
+        _ => "Application-defined or object-defined error".to_owned(),
+    };
+    fault
+}
+
 fn map_auto_error(model: &dyn ObjectModel, error: AutoError) -> api::TypedFault {
     match &error {
         AutoError::NotModelled { owner, .. } => {
@@ -1153,7 +1174,10 @@ impl HostObjectServices for ModelObject {
     ) -> Result<Variant, api::TypedFault> {
         let kind = to_invoke_kind(call.kind);
         let names = names_from_specs(call.arguments);
-        self.host_call(context, || self.early_member(call.member_id, kind, arguments, &names)).inspect_err(|fault| {
+        self.host_call(context, || {
+            self.early_member(call.member_id, kind, arguments, &names).map_err(|fault| worded(fault, Some(call)))
+        })
+        .inspect_err(|fault| {
             let member = lookup_member_by_dispid(self.object.interface, call.member_id, kind).map_or("a member", |member| &member.name);
             self.note_failure(member, arguments, fault);
         })
@@ -1167,7 +1191,7 @@ impl HostObjectServices for ModelObject {
     ) -> Result<Variant, api::TypedFault> {
         let kind = to_invoke_kind(call.kind);
         let names = names_from_specs(&call.arguments);
-        self.host_call(context, || self.invoke_late(call.name.as_deref(), kind, arguments, &names))
+        self.host_call(context, || self.invoke_late(call.name.as_deref(), kind, arguments, &names).map_err(|fault| worded(fault, None)))
             .inspect_err(|fault| self.note_failure(call.name.as_deref().unwrap_or("the default member"), arguments, fault))
     }
 

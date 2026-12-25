@@ -833,7 +833,36 @@ pub enum ProcedureArg {
     Missing,
     Bool(bool),
     Number(f64),
+    /// A whole number that a `Variant` parameter gets as an Integer, as one written in a macro's name.
+    Integer(i16),
     Text(String),
+}
+
+/// A number in the declared numeric type of its parameter.
+fn shaped_number(argument: &ProcedureArg, ty: api::Type) -> calcvba_runtime::Variant {
+    use calcvba_runtime::Variant;
+    let n = &match argument {
+        ProcedureArg::Integer(n) => f64::from(*n),
+        ProcedureArg::Number(n) => *n,
+        _ => 0.0,
+    };
+    match ty {
+        api::Type::Long if n.fract() == 0.0 && n.abs() <= f64::from(i32::MAX) => {
+            Variant::from_i32(*n as i32)
+        }
+        api::Type::Integer if n.fract() == 0.0 && n.abs() <= f64::from(i16::MAX) => {
+            Variant::from_i16(*n as i16)
+        }
+        api::Type::Byte if n.fract() == 0.0 && (0.0..=255.0).contains(n) => {
+            Variant::from_u8(*n as u8)
+        }
+        api::Type::Single => Variant::from_f32(*n as f32),
+        api::Type::Date => Variant::from_date_f64(*n),
+        api::Type::Currency if (n * 10_000.0).abs() < 9.0e18 => {
+            Variant::from_currency_scaled_i64((n * 10_000.0).round() as i64)
+        }
+        _ => Variant::from_f64(*n),
+    }
 }
 
 /// What a procedure a host ran by name returned.
@@ -851,7 +880,7 @@ pub enum ProcedureResult {
 /// Why a procedure run by name did not return.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProcedureError {
-    /// No public Sub or Function of that module and name (or the name is ambiguous).
+    /// No Sub or Function of that module and name (or the name is ambiguous).
     Unknown(String),
     /// More or fewer arguments than the procedure takes.
     Arguments,
@@ -1259,18 +1288,27 @@ impl super::LoadedProject {
         getter: bool,
     ) -> Result<PreparedCall<'_>, ProcedureError> {
         use calcvba_runtime::Variant;
-        let procedure = api::Session::procedures(&*self.session)
-            .iter()
-            .chain(api::Session::document_procedures(&*self.session))
-            .find(|p| {
-                p.visibility == api::Visibility::Public
-                    && matches!(p.kind, api::ProcedureKind::Sub | api::ProcedureKind::Function)
-                    && p.module.eq_ignore_ascii_case(module)
-                    && p.name.eq_ignore_ascii_case(name)
-            })
+        let named = |visibility: api::Visibility| {
+            api::Session::procedures(&*self.session)
+                .iter()
+                .chain(api::Session::document_procedures(&*self.session))
+                .find(|p| {
+                    p.visibility == visibility
+                        && matches!(p.kind, api::ProcedureKind::Sub | api::ProcedureKind::Function)
+                        && p.module.eq_ignore_ascii_case(module)
+                        && p.name.eq_ignore_ascii_case(name)
+                })
+        };
+        let public = named(api::Visibility::Public);
+        let procedure = public
+            .or_else(|| named(api::Visibility::Private))
             .ok_or_else(|| ProcedureError::Unknown(format!("{module}.{name}")))?;
-        let bound = api::Session::bind(&*self.session, module, name, procedure.kind)
-            .map_err(map_error)?;
+        let bound = if public.is_some() {
+            api::Session::bind(&*self.session, module, name, procedure.kind)
+        } else {
+            api::Session::bind_private(&*self.session, module, name, procedure.kind)
+        }
+        .map_err(map_error)?;
         let parameters = procedure.parameters.as_slice();
         let (output, parameters) = if getter && procedure.kind == api::ProcedureKind::Sub {
             let (output, inputs) = parameters.split_last().ok_or(ProcedureError::Arguments)?;
@@ -1300,24 +1338,9 @@ impl super::LoadedProject {
                 ProcedureArg::Empty => Variant::empty(),
                 ProcedureArg::Missing => return default(parameter),
                 ProcedureArg::Bool(b) => Variant::from_bool(*b),
+                ProcedureArg::Integer(n) if parameter.ty == api::Type::Variant => Variant::from_i16(*n),
                 // A number takes the declared numeric type, as VBA's own call coerces it.
-                ProcedureArg::Number(n) => match parameter.ty {
-                    api::Type::Long if n.fract() == 0.0 && n.abs() <= f64::from(i32::MAX) => {
-                        Variant::from_i32(*n as i32)
-                    }
-                    api::Type::Integer if n.fract() == 0.0 && n.abs() <= f64::from(i16::MAX) => {
-                        Variant::from_i16(*n as i16)
-                    }
-                    api::Type::Byte if n.fract() == 0.0 && (0.0..=255.0).contains(n) => {
-                        Variant::from_u8(*n as u8)
-                    }
-                    api::Type::Single => Variant::from_f32(*n as f32),
-                    api::Type::Date => Variant::from_date_f64(*n),
-                    api::Type::Currency if (n * 10_000.0).abs() < 9.0e18 => {
-                        Variant::from_currency_scaled_i64((n * 10_000.0).round() as i64)
-                    }
-                    _ => Variant::from_f64(*n),
-                },
+                ProcedureArg::Number(_) | ProcedureArg::Integer(_) => shaped_number(a, parameter.ty.clone()),
                 ProcedureArg::Text(t) => Variant::from_string(t.as_str()),
             }))
             .collect::<Result<Vec<_>, _>>()?;

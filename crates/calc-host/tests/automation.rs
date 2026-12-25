@@ -10345,14 +10345,6 @@ mod xlc {
     fn commands_call_the_members_and_pass_refusals_through() {
         let (host, model) = setup();
         let text = AutoValue::text;
-        let metadata_shift = |member| {
-            AutoError::not_modelled(
-                format!(
-                    "Range.{member}: Shifting cells with merged, array, table, rule, chart, hidden or unloaded metadata is not modelled (dc-971p); nothing changed"
-                ),
-                "dc-oxh8w",
-            )
-        };
         let cases: Vec<(&str, Vec<AutoValue>, &[&str], Option<AutoError>)> = vec![
             (
                 "xlcSelect",
@@ -10429,7 +10421,7 @@ mod xlc {
                     "_Application.Selection Get()",
                     "Range.Insert Method(I4(-4121))",
                 ],
-                Some(metadata_shift("Insert")),
+                None,
             ),
             (
                 "xlcInsert",
@@ -10469,7 +10461,7 @@ mod xlc {
                     "_Application.Selection Get()",
                     "Range.Delete Method(I4(-4162))",
                 ],
-                Some(metadata_shift("Delete")),
+                None,
             ),
             (
                 "xlcEditDelete",
@@ -13384,7 +13376,6 @@ fn dc_oxh8w_31__chart_area_plot_area_and_series_fills() {
     assert!(xml.contains("<a:srgbClr val=\"0000FF\"/>"), "{xml}");
     for bad in [
         AutoValue::I4(-1),
-        AutoValue::I4(16_777_216),
         AutoValue::R8(1.5),
     ] {
         for target in [interior(&area), fore(&plot)] {
@@ -13700,7 +13691,6 @@ fn dc_oxh8w_61__borders_of_chart_and_plot_area_and_category_axis_formats() {
     assert!(ln(&xml, "</c:chart>").contains("<a:noFill/>"), "{xml}");
     for (target, member, bad) in [
         (&area, "Color", AutoValue::I4(-1)),
-        (&area, "Color", AutoValue::I4(16_777_216)),
         (&area, "Color", AutoValue::R8(1.5)),
         (&area, "LineStyle", AutoValue::I4(7)),
         (&plot, "Weight", AutoValue::I4(3)),
@@ -13941,7 +13931,6 @@ fn dc_oxh8w_19__a_macro_colours_a_series_through_interior_color() {
     assert!(xml.contains("<a:srgbClr val=\"0000FF\"/>"), "{xml}");
     for bad in [
         AutoValue::I4(-1),
-        AutoValue::I4(16_777_216),
         AutoValue::R8(1.5),
     ] {
         let r = invoke_kind(
