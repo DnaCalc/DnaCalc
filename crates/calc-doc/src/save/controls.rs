@@ -368,11 +368,10 @@ pub(super) fn write(
         Some(parts::ensure_relationship(package, out, sheet, VML_REL, &vml_name)?)
     };
     // One ctrlProp per control, and the sheet's `controls`.
-    let mut body = String::from("<controls>");
+    let mut units = String::new();
     for control in controls {
-        body.push_str(&control_unit(package, workbook, sheet, control, firsts.contains(&control.id), out)?);
+        units.push_str(&control_unit(package, workbook, sheet, control, firsts.contains(&control.id), out)?);
     }
-    body.push_str("</controls>");
     let xml = parts::current_part(package, out, sheet, original.bytes())?;
     let xml = match legacy {
         Some(legacy) => {
@@ -386,14 +385,17 @@ pub(super) fn write(
         }
         None => xml,
     };
-    let with_controls = parts::worksheet_child(
-        &xml,
-        "controls",
-        format!("<controls xmlns=\"{MAIN_NAMESPACE}\" xmlns:r=\"{REL_ATTR}\">{}", &body["<controls>".len()..]).as_bytes(),
-        &["webPublishItems", "tableParts", "extLst"],
-    )?;
+    let with_controls = parts::worksheet_child(&xml, "controls", &controls_element(&units), AFTER_CONTROLS)?;
     parts::put_part(package, out, sheet, with_controls);
     Ok(())
+}
+
+/// The elements that follow a worksheet's `controls`.
+pub(super) const AFTER_CONTROLS: &[&str] = &["webPublishItems", "tableParts", "extLst"];
+
+/// A worksheet's `controls` with the entries `units`.
+pub(super) fn controls_element(units: &str) -> Vec<u8> {
+    format!("<controls xmlns=\"{MAIN_NAMESPACE}\" xmlns:r=\"{REL_ATTR}\">{units}</controls>").into_bytes()
 }
 
 /// A control's ctrlProp part (with its content type and the sheet's relationship to it) and the `controls` entry that

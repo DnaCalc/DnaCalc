@@ -1752,3 +1752,100 @@ fn dc_wgh7b__controls_on_a_sheet_with_notes() {
     let (twice, _) = save_model(&again, &model);
     assert_eq!(load(&twice).sheets()[0].shapes().controls, controls);
 }
+
+/// A button and a note as XlsxWriter 3.3.5 writes them: no `controls`, no ctrlProp part, only the legacy drawing.
+const LEGACY_CONTROLS: &[u8] = include_bytes!("fixtures/drawing/legacy-controls.xlsx");
+
+/// Forms controls in the form Excel 2007 gives their legacy drawing: the shape's name in `id` (its identifier in
+/// `o:spid`), a caption broken over lines, and what each kind holds.
+const LEGACY_2007: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+ <o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>
+ <v:shape id="Run_x0020_it" o:spid="_x0000_s1025" type="#_x0000_t201" style='position:absolute;z-index:1' o:button="t">
+  <v:textbox><div style='text-align:center'><font face="Calibri" size="220" color="#000000">Make the
+  report</font></div></v:textbox>
+  <x:ClientData ObjectType="Button"><x:Anchor>
+    2, 3, 3, 4, 4, 5, 5, 6</x:Anchor><x:PrintObject>False</x:PrintObject><x:FmlaMacro>[0]!Report</x:FmlaMacro></x:ClientData></v:shape>
+ <v:shape id="_x0000_s1026" type="#_x0000_t201" style='position:absolute;visibility:hidden'>
+  <v:textbox><div><font>Tick</font></div></v:textbox>
+  <x:ClientData ObjectType="Checkbox"><x:Anchor>2, 0, 6, 0, 4, 0, 7, 0</x:Anchor><x:Checked>1</x:Checked><x:FmlaLink>$B$2</x:FmlaLink><x:NoThreeD/></x:ClientData></v:shape>
+ <v:shape id="_x0000_s1027" type="#_x0000_t201" style='position:absolute'>
+  <x:ClientData ObjectType="Scroll"><x:Anchor>2, 0, 8, 0, 4, 0, 9, 0</x:Anchor><x:FmlaLink>$B$3</x:FmlaLink><x:Val>30</x:Val><x:Min>0</x:Min><x:Max>100</x:Max><x:Inc>1</x:Inc><x:Page>10</x:Page><x:Horiz/></x:ClientData></v:shape>
+ <v:shape id="_x0000_s1028" type="#_x0000_t201" style='position:absolute'>
+  <x:ClientData ObjectType="Drop"><x:Anchor>2, 0, 10, 0, 4, 0, 11, 0</x:Anchor><x:FmlaRange>$D$2:$D$5</x:FmlaRange><x:Sel>2</x:Sel><x:DropStyle>Combo</x:DropStyle><x:DropLines>8</x:DropLines></x:ClientData></v:shape>
+ <v:shape id="_x0000_s1029" type="#_x0000_t75" style='position:absolute'><x:ClientData ObjectType="Pict"><x:Anchor>2, 0, 12, 0, 4, 0, 13, 0</x:Anchor></x:ClientData></v:shape>
+</xml>"##;
+
+/// dc-wgh7b: Excel 2007 and XlsxWriter state a Forms control only in the legacy drawing; it is read from there, and an
+/// untouched save keeps the parts as stored.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_wgh7b__controls_only_in_the_legacy_drawing_are_read() {
+    let loaded = load(LEGACY_CONTROLS);
+    let [button] = &loaded.sheets()[0].shapes().controls[..] else { panic!("one button, and no control for the note") };
+    assert_eq!((button.kind.as_str(), button.caption.as_deref(), button.macro_name.as_deref()), ("Button", Some("Make Monday report"), Some("[0]!MondayReport")));
+    assert_eq!(button.name, format!("Button {}", button.id - 1024));
+    let ChartAnchor::TwoCell { from, .. } = &button.anchor else { panic!("anchored between two cells") };
+    assert_eq!((from.column, from.row, button.prints, button.hidden), (2, 3, false, false));
+    let (saved, _) = save_model(&loaded, &edited(&loaded, vec![]));
+    for name in ["xl/worksheets/sheet1.xml", "xl/drawings/vmlDrawing1.vml"] {
+        assert_eq!(part(&saved, name), part(LEGACY_CONTROLS, name), "{name}");
+    }
+
+    let loaded = load(&with_part(LEGACY_CONTROLS, "xl/drawings/vmlDrawing1.vml", LEGACY_2007.as_bytes()));
+    let [button, check, scroll, drop] = &loaded.sheets()[0].shapes().controls[..] else { panic!("four controls") };
+    assert_eq!((button.name.as_str(), button.caption.as_deref()), ("Run it", Some("Make the report")));
+    let (from, to) = (
+        DrawingPoint { column: 2, column_offset: 3 * 9525, row: 3, row_offset: 4 * 9525 },
+        DrawingPoint { column: 4, column_offset: 5 * 9525, row: 5, row_offset: 6 * 9525 },
+    );
+    assert_eq!(button.anchor, cells(from, to));
+    assert_eq!((check.name.as_str(), check.kind.as_str(), check.checked.as_deref()), ("Check Box 2", "CheckBox", Some("Checked")));
+    assert!(check.hidden && check.flat && check.prints);
+    assert_eq!((check.caption.as_deref(), check.link.as_deref()), (Some("Tick"), Some("$B$2")));
+    assert_eq!((scroll.value, scroll.min, scroll.max, scroll.increment, scroll.page), (Some(30), Some(0), Some(100), Some(1), Some(10)));
+    assert!(scroll.horizontal);
+    assert_eq!((drop.range.as_deref(), drop.selected, drop.drop_lines), (Some("$D$2:$D$5"), Some(2), Some(8)));
+}
+
+/// dc-wgh7b: the first change of such a sheet states all its controls in the worksheet too, as Excel does, and removing
+/// them leaves the other shapes of the legacy drawing.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_wgh7b__controls_only_in_the_legacy_drawing_can_be_changed() {
+    let bytes = with_part(LEGACY_CONTROLS, "xl/drawings/vmlDrawing1.vml", LEGACY_2007.as_bytes());
+    let loaded = load(&bytes);
+    let sheet = first_sheet(&loaded);
+    let stored = loaded.model().definitions().controls(sheet).to_vec();
+    let save = |controls: &[calc_doc::model::FormControl]| {
+        save_model(&loaded, &edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: controls.to_vec() }])).0
+    };
+
+    let mut controls = stored.clone();
+    controls[0].name = "Go".into();
+    controls[0].caption = Some("Go".into());
+    controls[1].checked = None;
+    controls[1].hidden = false;
+    controls[2].value = Some(55);
+    let mut added = plain_control(1040, "CheckBox", (6, 6), (8, 7));
+    added.caption = Some("New".into());
+    controls.push(added);
+    let saved = save(&controls);
+    assert_eq!(load(&saved).sheets()[0].shapes().controls, controls);
+    assert_eq!(stored_text(&saved, "xl/worksheets/sheet1.xml").matches("<control ").count(), 5);
+    assert!(stored_text(&saved, "xl/drawings/vmlDrawing1.vml").contains("ObjectType=\"Pict\""));
+
+    let saved = save(&stored[1..]);
+    assert_eq!(load(&saved).sheets()[0].shapes().controls, stored[1..]);
+
+    let saved = save(&[]);
+    assert!(load(&saved).sheets()[0].shapes().controls.is_empty());
+    assert!(!stored_text(&saved, "xl/worksheets/sheet1.xml").contains("<controls"));
+    assert!(stored_text(&saved, "xl/drawings/vmlDrawing1.vml").contains("ObjectType=\"Pict\""));
+
+    // Alone in the legacy drawing, a removed button takes the drawing with it only when nothing else stands there.
+    let loaded = load(LEGACY_CONTROLS);
+    let sheet = first_sheet(&loaded);
+    let (saved, _) = save_model(&loaded, &edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: Vec::new() }]));
+    assert!(load(&saved).sheets()[0].shapes().controls.is_empty());
+    assert!(stored_text(&saved, "xl/drawings/vmlDrawing1.vml").contains("ObjectType=\"Note\""));
+}

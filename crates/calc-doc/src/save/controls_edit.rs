@@ -10,7 +10,7 @@
 use super::{
     SaveRefusal,
     author::Changes,
-    controls::{check, control_unit, escape, first_buttons, vml_anchor, vml_points, vml_shape},
+    controls::{AFTER_CONTROLS, check, control_unit, controls_element, escape, first_buttons, vml_anchor, vml_points, vml_shape},
     parts,
     reader::Reader,
     text::{RawTag, Splice},
@@ -320,9 +320,8 @@ pub(super) fn edit(
     let mut edits: Vec<Edit> = Vec::new();
     let mut relationships: BTreeSet<String> = BTreeSet::new();
     let mut property_parts: Vec<(String, &FormControl, &FormControl)> = Vec::new();
-    let Some(controls) = root.children.iter().find(|c| c.element.name.local == "controls") else {
-        return Err(refuse(sheet, "The sheet's stored controls are not where the model read them"));
-    };
+    // Absent when every control stands only in the legacy drawing, as Excel 2007 and XlsxWriter write them.
+    let controls = root.children.iter().find(|c| c.element.name.local == "controls");
     let resolve = |rid: &str| {
         package
             .relationships_of(Some(sheet))
@@ -330,11 +329,13 @@ pub(super) fn edit(
             .and_then(|i| i.resolved.clone())
     };
     let mut units_removed = 0;
-    for unit in &controls.children {
+    let mut stated: BTreeSet<u32> = BTreeSet::new();
+    for unit in controls.iter().flat_map(|controls| &controls.children) {
         let cells = if unit.element.name.local == "control" { vec![unit] } else { all(unit, "control") };
         let Some(id) = cells.iter().find_map(|c| c.element.attribute("shapeId").and_then(|v| v.parse::<u32>().ok())) else {
             continue;
         };
+        stated.insert(id);
         let rid = cells
             .iter()
             .find_map(|c| c.element.attributes.iter().find(|a| a.name.local == "id" && a.name.namespace.is_some()))
@@ -374,16 +375,26 @@ pub(super) fn edit(
             property_parts.push((path, old, new));
         }
     }
-    let all_gone = added.is_empty() && !controls.children.is_empty() && units_removed == controls.children.len();
+    // A control that stood only in the legacy drawing is stated in the worksheet too from the first change on, as Excel
+    // does when it saves such a file: a reader takes the worksheet's `controls` first.
+    let unstated: Vec<&FormControl> =
+        after.iter().filter(|a| !stated.contains(&a.id) && before.iter().any(|b| b.id == a.id && b.kind == a.kind)).collect();
+    let all_gone = added.is_empty()
+        && unstated.is_empty()
+        && controls.is_none_or(|controls| !controls.children.is_empty() && units_removed == controls.children.len());
     let firsts = first_buttons(after);
-    if !added.is_empty() {
-        let mut units = String::new();
-        for control in &added {
-            units.push_str(&control_unit(package, workbook, sheet, control, firsts.contains(&control.id), out)?);
-        }
-        edits.push(((controls.end_tag.0, controls.end_tag.0), units.into_bytes()));
+    let mut units = String::new();
+    for control in unstated.iter().chain(&added) {
+        units.push_str(&control_unit(package, workbook, sheet, control, firsts.contains(&control.id), out)?);
     }
-    if all_gone {
+    if let Some(controls) = controls
+        && !units.is_empty()
+    {
+        edits.push(((controls.end_tag.0, controls.end_tag.0), std::mem::take(&mut units).into_bytes()));
+    }
+    if let Some(controls) = controls
+        && all_gone
+    {
         // Every stored control went: the `controls` element goes, not its entries one by one.
         edits.retain(|(range, _)| !(controls.start_tag.0 <= range.0 && range.1 <= controls.end_tag.1));
         edits.push(((controls.start_tag.0, controls.end_tag.1), Vec::new()));
@@ -540,7 +551,11 @@ pub(super) fn edit(
     // The sheet, its relationships and the parts of removed controls.
     let target_of = |rid: &str| resolve(rid);
     let gone: Vec<String> = relationships.iter().filter_map(|rid| target_of(rid)).collect();
-    parts::put_part(package, out, sheet, apply(source, edits));
+    let mut bytes = apply(source, edits);
+    if !units.is_empty() {
+        bytes = parts::worksheet_child(&xml.with_bytes(bytes), "controls", &controls_element(&units), AFTER_CONTROLS)?;
+    }
+    parts::put_part(package, out, sheet, bytes);
     parts::remove_relationship_ids(package, out, sheet, &relationships)?;
     for name in gone {
         remove_part(package, out, &name)?;
