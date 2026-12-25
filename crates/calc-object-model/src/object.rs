@@ -205,9 +205,38 @@ pub enum PaintLevel {
     ForeColor,
 }
 
+/// Which fields of a PivotTable a [`ReportItem::PivotFields`] holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[expect(missing_docs, reason = "the names are Excel's")]
+pub enum PivotFieldSet {
+    All,
+    Row,
+    Column,
+    Page,
+    Data,
+    Visible,
+    Hidden,
+}
+
+/// A field of a PivotTable, by its number from zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PivotFieldKey {
+    /// A column of the source.
+    Source(u32),
+    /// A value field.
+    Data(u32),
+    /// Values, which stands for the value fields where there are several.
+    Values,
+}
+
 /// A part of a workbook that an [`ObjectKey::BookPart`] denotes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum BookPart {
+    /// `Workbook.PivotCaches`.
+    PivotCaches,
+    /// What `PivotCaches.Create` gives: the records to come, before a PivotTable reads them, as the program named them,
+    /// and the worksheet that was active.
+    PivotRecords(String, SheetId),
     /// `Workbook.Connections`.
     Connections,
     /// `Workbook.CustomViews`.
@@ -298,6 +327,14 @@ pub enum ReportItem {
     PivotTables,
     /// A pivot table, identified by its part.
     PivotTable(String),
+    /// Some of its fields (`PivotFields`, `RowFields`, `DataFields`).
+    PivotFields(String, PivotFieldSet),
+    /// One of its fields.
+    PivotField(String, PivotFieldKey),
+    /// The items of the source field with that number.
+    PivotItems(String, u32),
+    /// One of them, by its number in the cache, which it keeps when it moves. `None` is "(All)", which a report filter shows.
+    PivotItem(String, u32, Option<u32>),
     /// The worksheet's table collection.
     ListObjects,
     /// A table, by its table part.

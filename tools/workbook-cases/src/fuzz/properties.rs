@@ -1,7 +1,7 @@
 //! What must hold of every workbook, whatever Excel says of its values. Each property compares the product
 //! with itself, so none needs an Excel answer, and each names a kind of fault it is there to catch.
 
-use super::always::{cuts_an_array, entered, reasoned, unasked, unowned};
+use super::always::{cuts_an_array, entered, no_circle, reasoned, unasked, unowned};
 use super::case::Case;
 use super::explain::{Moves, TableFacts, settled, unexplained, unkept};
 use super::run::{
@@ -929,6 +929,15 @@ impl Checker<'_> {
     fn settled(&self, states: &[State]) -> Result<(), Failure> {
         for (k, state) in states.iter().enumerate() {
             if state.circular {
+                let ended =
+                    !state.book.manual && state.trouble.is_none() && state.refused.is_none();
+                if let Some((kind, detail)) = ended.then(|| no_circle(state)).flatten() {
+                    return Err(Failure {
+                        property: Property::Settled,
+                        kind,
+                        detail: format!("{}: {detail}", step_text(self.case, k)),
+                    });
+                }
                 continue;
             }
             let calculate =

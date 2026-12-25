@@ -2083,7 +2083,7 @@ fn add_blank_calculated_item(
     Ok(())
 }
 
-fn rename_item(
+pub(crate) fn rename_item(
     host: &HostState,
     before: &PivotState,
     table: &PivotTable,

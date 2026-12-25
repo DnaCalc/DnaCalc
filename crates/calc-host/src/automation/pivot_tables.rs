@@ -4,9 +4,9 @@ use crate::{SessionCommand, WorkbookCommand};
 use calc_doc_model::pivot::{PivotState, PivotTable};
 use calc_object_model::ReportItem;
 
-const OWNER: &str = "dc-8wp";
+pub(super) const OWNER: &str = "dc-2y7n7.1";
 
-fn pivot_tables_on(state: &PivotState, sheet: SheetId) -> Result<&[PivotTable], AutoError> {
+pub(super) fn pivot_tables_on(state: &PivotState, sheet: SheetId) -> Result<&[PivotTable], AutoError> {
     match state.sheet(sheet) {
         None => Ok(&[]),
         Some(pivots) if pivots.issues.is_empty() => Ok(&pivots.tables),
@@ -22,7 +22,7 @@ fn pivot_at(tables: &[PivotTable], index: i64) -> Option<&PivotTable> {
     tables.get(index)
 }
 
-fn gone() -> AutoError {
+pub(super) fn gone() -> AutoError {
     AutoError::excel(424, "Object required")
 }
 

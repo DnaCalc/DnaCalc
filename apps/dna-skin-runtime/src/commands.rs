@@ -1118,6 +1118,10 @@ pub enum PivotState {
     Name,
     /// Whether a PivotTable Style Option is on.
     Option(PivotOption),
+    /// Whether labels with items under them have a button.
+    Buttons,
+    /// Whether the captions of the fields and their arrows are shown.
+    FieldHeaders,
 }
 
 /// What a command shows of the group of sparklines at the active cell.
@@ -1313,6 +1317,8 @@ impl StateBinding {
             Self::Pivot(PivotState::Any) => "pivot".into(),
             Self::Pivot(PivotState::FieldList) => "pivot-field-list".into(),
             Self::Pivot(PivotState::Name) => "pivot-name".into(),
+            Self::Pivot(PivotState::Buttons) => "pivot-buttons".into(),
+            Self::Pivot(PivotState::FieldHeaders) => "pivot-field-headers".into(),
             Self::Pivot(PivotState::Option(PivotOption::RowHeaders)) => "pivot-row-headers".into(),
             Self::Pivot(PivotState::Option(PivotOption::ColumnHeaders)) => "pivot-column-headers".into(),
             Self::Pivot(PivotState::Option(PivotOption::BandedRows)) => "pivot-banded-rows".into(),
@@ -1597,6 +1603,8 @@ impl CommandSpec {
                 (Some(_), PivotState::Any) => {}
                 (Some(_), PivotState::FieldList) => state.checked = Reading::Known(facts.pivot_fields),
                 (Some(pivot), PivotState::Option(option)) => state.checked = Reading::Known(pivot.options.contains(option)),
+                (Some(pivot), PivotState::Buttons) => state.checked = Reading::Known(pivot.settings.buttons),
+                (Some(pivot), PivotState::FieldHeaders) => state.checked = Reading::Known(pivot.settings.field_headers),
                 (Some(pivot), PivotState::Name) => state.value = Reading::Known(StateValue::Text(pivot.name.clone())),
                 (None, _) if state.enabled => {
                     state.enabled = false;
