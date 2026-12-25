@@ -339,13 +339,12 @@ fn macro_policy() -> HostPolicy {
     }
 }
 
-/// The workbook's path with its folder's links resolved.
+/// The workbook's path with the links of its folder resolved, where the folder still exists.
 fn resolved_workbook(book: &Path) -> Result<PathBuf, String> {
     let absolute = std::path::absolute(book)
         .map_err(|error| fail(format!("cannot resolve {}: {error}", book.display())))?;
     let folder = absolute.parent().ok_or_else(|| fail("the workbook has no parent directory"))?;
-    let folder = std::fs::canonicalize(folder)
-        .map_err(|error| fail(format!("cannot resolve workbook directory {}: {error}", folder.display())))?;
+    let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
     let name = absolute.file_name().ok_or_else(|| fail("the workbook has no file name"))?;
     Ok(folder.join(name))
 }
