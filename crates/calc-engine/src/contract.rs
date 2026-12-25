@@ -878,7 +878,7 @@ pub(crate) struct ContractState {
     requirements: RequirementCut,
     pub demanded: BTreeSet<NodeId>,
     /// The epoch of the latest write to each area written as one.
-    writes: HashMap<GridArea, u64>,
+    writes: crate::written::Written,
     occupancy: Vec<(GridArea, u64)>,
     pub facility_roots: BTreeSet<NodeId>,
     pub force_all: bool,
@@ -911,7 +911,7 @@ impl ContractState {
             generations: NodeCut::default(),
             requirements: RequirementCut::default(),
             demanded: BTreeSet::new(),
-            writes: HashMap::new(),
+            writes: crate::written::Written::default(),
             occupancy: Vec::new(),
             facility_roots: BTreeSet::new(),
             force_all: false,
@@ -997,7 +997,7 @@ impl ContractState {
         self.require_at(nodes, epoch);
     }
     pub fn write(&mut self, region: GridArea, epoch: u64) {
-        self.writes.insert(region, epoch);
+        self.writes.note(region, epoch);
     }
     pub fn record_occupancy(&mut self, region: GridArea, version: u64) {
         if let Some((_, held)) = self.occupancy.iter_mut().find(|(area, _)| *area == region) {
@@ -1015,12 +1015,7 @@ impl ContractState {
             .unwrap_or(0)
     }
     pub fn authored(&self, region: GridArea) -> u64 {
-        self.writes
-            .iter()
-            .filter(|(held, _)| meets(**held, region))
-            .map(|(_, v)| *v)
-            .max()
-            .unwrap_or(0)
+        self.writes.latest(region)
     }
     pub fn satisfy(&mut self, node: NodeId, stamp: Option<&ResultStamp>, fallback: CalcPassId) {
         let mut current = self.requirement(node);

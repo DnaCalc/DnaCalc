@@ -262,26 +262,44 @@ fn calculated_input(
     index: usize,
     row: u32,
 ) -> Result<CellInput, String> {
-    let source = table.column_formulas[index]
-        .as_deref()
-        .ok_or_else(|| refusal("This column has no formula rule"))?;
-    let first = CellKey::new(
-        table.sheet,
-        table.area.first().row() + table.header_rows,
-        table.area.first().column() + index as u32,
-    )
-    .unwrap();
-    let target = CellKey::new(table.sheet, row, first.column()).unwrap();
-    let formula = formula_text(source)?;
-    let formula = FormulaText::with_form(formula.text().clone(), column_form(host, table, first.column()))
-        .map_err(|_| refusal("Enter a column formula"))?;
-    let formula = if first == target {
-        formula
-    } else {
-        calc_engine::relocate_formula(host.model(), &formula, first, target)
-            .ok_or_else(|| refusal("This calculated-column formula cannot be copied"))?
-    };
-    Ok(CellInput::Formula(formula))
+    ColumnRule::of(host, table, index)?.input(host, row)
+}
+
+/// The formula of a calculated column as it stands in the first data row. Finding it may read the whole column,
+/// so whoever asks for many rows finds it once.
+struct ColumnRule {
+    first: CellKey,
+    formula: FormulaText,
+}
+
+impl ColumnRule {
+    fn of(host: &HostState, table: &Table, index: usize) -> Result<Self, String> {
+        let source = table.column_formulas[index]
+            .as_deref()
+            .ok_or_else(|| refusal("This column has no formula rule"))?;
+        let first = CellKey::new(
+            table.sheet,
+            table.area.first().row() + table.header_rows,
+            table.area.first().column() + index as u32,
+        )
+        .unwrap();
+        let formula = formula_text(source)?;
+        let formula = FormulaText::with_form(formula.text().clone(), column_form(host, table, first.column()))
+            .map_err(|_| refusal("Enter a column formula"))?;
+        Ok(Self { first, formula })
+    }
+
+    /// What the column puts into its cell in `row`.
+    fn input(&self, host: &HostState, row: u32) -> Result<CellInput, String> {
+        let target = CellKey::new(self.first.sheet(), row, self.first.column()).unwrap();
+        let formula = if self.first == target {
+            self.formula.clone()
+        } else {
+            calc_engine::relocate_formula(host.model(), &self.formula, self.first, target)
+                .ok_or_else(|| refusal("This calculated-column formula cannot be copied"))?
+        };
+        Ok(CellInput::Formula(formula))
+    }
 }
 /// The cells that really go or come when `cells` are deleted from the table's data rows or inserted there: of all rows
 /// the first stays, emptied. `None` where nothing moves.
@@ -375,12 +393,13 @@ fn column_writes(
     first: u32,
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), String> {
+    let rule = ColumnRule::of(host, table, index)?;
     for row in first..=table.area.last().row() - table.totals_rows {
         let at =
             CellKey::new(table.sheet, row, table.area.first().column() + index as u32).unwrap();
         edits.push(CellEdit::Set {
             at,
-            input: calculated_input(host, table, index, row)?,
+            input: rule.input(host, row)?,
         });
     }
     Ok(())
@@ -674,14 +693,8 @@ fn bounds_under(
     {
         return Err(refusal("Tables need an editable worksheet"));
     }
-    if area.row_count() < 2
-        || area.row_count() > 32769
-        || area.column_count() > 256
-        || area.cell_count() > 262144
-    {
-        return Err(refusal(
-            "Choose a table with 2–32,769 rows, at most 256 columns and 262,144 cells",
-        ));
+    if area.row_count() < 2 {
+        return Err(refusal("Choose at least two rows for a table"));
     }
     if next.is_none() && host
         .model()
@@ -972,9 +985,10 @@ pub(crate) fn prepare(
                     }
                     edits.extend(crate::shift::shift_table_cells(host, cells, &old, true, insert)?);
                     for index in (0..old.columns.len()).filter(|index| insert && old.column_formulas[*index].is_some()) {
+                        let rule = ColumnRule::of(host, &old, index)?;
                         for row in cells.first().row()..=cells.last().row() {
                             let at = CellKey::new(old.sheet, row, first.column() + index as u32).unwrap();
-                            edits.push(CellEdit::Set { at, input: calculated_input(host, &old, index, row)? });
+                            edits.push(CellEdit::Set { at, input: rule.input(host, row)? });
                         }
                     }
                     // The new rows have the format of the row above them; a checkbox starts out as FALSE.
@@ -1751,7 +1765,8 @@ pub(crate) fn column_fill(host: &HostState, at: CellKey) -> Option<Vec<CellEdit>
     let index = (at.column() - table.area.first().column()) as usize;
     let others = || (first..=last).filter(|row| *row != at.row()).map(|row| CellKey::new(at.sheet(), row, at.column()).unwrap());
     let empty = others().all(|cell| host.model().cell(cell).is_none());
-    let follows = |cell: CellKey| calculated_input(host, table, index, cell.row()).is_ok_and(|own| host.model().cell(cell) == Some(&own));
+    let rule = ColumnRule::of(host, table, index);
+    let follows = |cell: CellKey| rule.as_ref().is_ok_and(|rule| rule.input(host, cell.row()).is_ok_and(|own| host.model().cell(cell) == Some(&own)));
     let ruled = table.column_formulas[index].is_some();
     if ruled && follows(at) || !empty && !(ruled && others().all(follows)) {
         return None;
@@ -1876,8 +1891,9 @@ pub(crate) fn columns_entered(host: &HostState, edits: &mut Vec<CellEdit>, areas
             let text = crate::shown::stored_references(host.model(), top, formula).map_or(formula.text().to_string_lossy(), |stored| stored.text().to_string_lossy());
             let held = table.column_formulas[index].replace(text);
             // Every row as the column's formula gives it.
+            let rule = ColumnRule::of(host, table, index).ok();
             let rows: Option<Vec<CellEdit>> = (data.0..=data.1).map(|row| {
-                let CellInput::Formula(formula) = calculated_input(host, table, index, row).ok()? else { return None };
+                let CellInput::Formula(formula) = rule.as_ref()?.input(host, row).ok()? else { return None };
                 let input = CellInput::Formula(FormulaText::with_form(formula.text().clone(), form).ok()?);
                 Some(CellEdit::Set { at: CellKey::new(table.sheet, row, column).unwrap(), input })
             }).collect();
@@ -2111,9 +2127,6 @@ pub(crate) fn proposed_merges(operations: &[calc_doc_model::WorkbookOp]) -> BTre
 }
 
 pub(crate) fn validate(host: &HostState, tables: &[Table], merges: &BTreeMap<crate::value::SheetId, &[GridArea]>) -> Result<(), String> {
-    if tables.len() > 256 {
-        return Err(refusal("A workbook can author at most 256 tables"));
-    }
     let mut ids = BTreeSet::new();
     let mut names = BTreeSet::new();
     let mut parts = BTreeSet::new();
@@ -2338,6 +2351,8 @@ pub(crate) fn validate_cells(
                         || last != t.area.last().row() - t.totals_rows
                 });
                 if changed || bounds_changed {
+                    let rule = ColumnRule::of(host, table, index);
+                    let ruled = |row| rule.as_ref().map_err(Clone::clone)?.input(host, row);
                     for row in first..=last {
                         let added = old.is_none_or(|t| {
                             row < t.area.first().row() + t.header_rows
@@ -2356,7 +2371,7 @@ pub(crate) fn validate_cells(
                         if added && old.is_some() && proposed_at(at).is_none() && host.model().cell(at).is_some() {
                             continue;
                         }
-                        let expected = calculated_input(host, table, index, row)?;
+                        let expected = ruled(row)?;
                         let proposed = proposed_at(at).unwrap_or(host.model().cell(at));
                         // Whether a formula handles arrays is the cell's own; the table keeps only the text.
                         let same = |own: Option<&CellInput>, rule: &CellInput| match (own, rule) {
@@ -2370,7 +2385,7 @@ pub(crate) fn validate_cells(
                                     let mut count = 0;
                                     for row in table.area.first().row() + table.header_rows..=table.area.last().row() - table.totals_rows {
                                         let at = CellKey::new(table.sheet, row, table.area.first().column() + index as u32).unwrap();
-                                        count += usize::from(!same(input(at).as_ref(), &calculated_input(host, table, index, row)?));
+                                        count += usize::from(!same(input(at).as_ref(), &ruled(row)?));
                                     }
                                     Ok(count)
                                 };

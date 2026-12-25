@@ -4153,15 +4153,14 @@ fn dc_m3u__tables_and_3d_through_the_engine() {
         ],
     );
     let delta = recalc(&mut state, &root, &mut Unobserved);
-    // ROWS(Sales) and both rows of the calculated column read areas holding Tab!B3 (the data
-    // rows, the Qty column), so each is calculated again.
+    // ROWS(Sales) reads an area holding Tab!B3 (the data rows). Of the calculated column only the changed row
+    // is calculated again: [#This Row] reads the cell of its own row (dc-p1ef1.9).
     assert_eq!(
         delta_cells(&delta),
         [
             (at(f, 1, 1), true),
             (at(f, 2, 1), true),
             (at(f, 3, 1), true),
-            (at(tab, 2, 3), true),
             (at(tab, 3, 3), true)
         ]
     );
