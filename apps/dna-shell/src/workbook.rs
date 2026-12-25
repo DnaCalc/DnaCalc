@@ -1044,13 +1044,7 @@ pub fn workbook(
     let frame = NodeRef::<leptos::html::Div>::new();
     // The chrome wears the look of the view with the focus.
     let look = Memo::new(move |_| session.view_look(&session.view()));
-    Effect::new(move |_| {
-        if let Some(frame) = frame.get() {
-            // Apply validated Strand declarations through CSSOM under the workbook's CSP.
-            let style = look.get().map(|look| look.style).or_else(|| chrome.studio.style());
-            leptos::web_sys::HtmlElement::style(&frame).set_css_text(&style.unwrap_or_default());
-        }
-    });
+    stage::wear(frame, look, chrome.studio);
     let docks: Vec<_> = registry.docks().collect();
     let mount_docks = |side: DockSide| docks.iter().map(|dock| {
         let (mount, command, id) = (StoredValue::new_local(dock.mount.clone()), dock.command.clone(), dock.id.clone());
