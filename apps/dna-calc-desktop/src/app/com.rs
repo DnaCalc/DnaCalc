@@ -35,6 +35,7 @@ pub(super) struct Com {
     /// How many connections COM clients had made when the program last found none left
     /// (dc-4ov5z): it acts again only after a new one.
     clients_answered: Cell<usize>,
+    pub(super) panes: Rc<super::native_panes::NativePanes>,
 }
 
 impl Com {
@@ -47,7 +48,10 @@ impl Com {
         runtime: &Rc<HostRuntime>,
         book: u64,
         publish: bool,
+        window: usize,
     ) -> Result<Self, String> {
+        let panes = Rc::new(super::native_panes::NativePanes::new(window));
+        addins.projection_handle().set_task_panes(panes.clone());
         let access = SessionAccess::Session(Rc::downgrade(session));
         let (automation, observer) = crate::automation::bind_automation(addins, access, runtime, book)?;
         session.borrow_mut().set_workbook_event_observer(Some(observer.clone()));
@@ -65,6 +69,7 @@ impl Com {
             seen: RefCell::default(),
             listed: RefCell::new(None),
             clients_answered: Cell::new(0),
+            panes,
         })
     }
 

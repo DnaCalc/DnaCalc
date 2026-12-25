@@ -47,6 +47,20 @@ impl AddinPanes {
         self.told.borrow_mut().remove(name);
     }
 
+    /// The next thing the person did in the pane `name`, as a command of the add-in hears it.
+    pub fn next_event(&self, name: &str) -> Option<String> {
+        let mut told = self.told.borrow_mut();
+        let told = told.get_mut(name)?;
+        let (number, event) = told.waiting.pop_front()?;
+        told.seen = number;
+        Some(event)
+    }
+
+    /// Ask as a command of the add-in does.
+    pub fn ask(&self, request: PaneRequest) {
+        self.asked.borrow_mut().push(request);
+    }
+
     pub fn take_requests(&self) -> Vec<PaneRequest> {
         self.asked.take()
     }

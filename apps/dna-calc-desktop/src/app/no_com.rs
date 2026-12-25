@@ -25,6 +25,7 @@ impl Com {
         _: &Rc<HostRuntime>,
         book: u64,
         _: bool,
+        _: usize,
     ) -> Result<Self, String> {
         calc_chart_render::install();
         Ok(Self { provisional: Cell::new(Some(book)), macros: Default::default(), sheets: RefCell::default() })

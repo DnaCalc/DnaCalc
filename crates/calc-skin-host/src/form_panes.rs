@@ -40,6 +40,9 @@ struct FormPane {
     place: Option<Map<String, Value>>,
 }
 
+/// Whose panes the program's own windows fill ([`SkinHost::show_native_pane`]). No add-in is called so.
+const NATIVE: &str = "native:";
+
 /// What a request says beside a form.
 enum Part<'a> {
     Form,
@@ -93,6 +96,9 @@ impl State {
         let Some(pane) = self.form_panes.open.remove(&id) else { return };
         let panes = self.addin_panes(&pane.addin);
         panes.restart(&pane.shown.name);
+        if pane.addin == NATIVE {
+            return;
+        }
         let Some(desk) = self.addins.clone() else { return };
         // An add-in that is gone too has no command, and needs to hear nothing.
         if desk.ask_run(pane.addin.clone(), pane.shown.command.clone(), self.stamp().workbook).is_ok() {
@@ -130,6 +136,9 @@ fn take(state: &Weak<RefCell<State>>, id: SurfaceId, text: &str) {
             // A text goes to the add-in as it is, and anything else as JSON.
             let event = event.as_str().map_or_else(|| event.to_string(), str::to_owned);
             panes.tell(&pane.shown.name, number, event);
+            if pane.addin == NATIVE {
+                return;
+            }
             let (addin, command) = (pane.addin.clone(), pane.shown.command.clone());
             let workbook = state.stamp().workbook;
             let asked = state.addins.as_ref().map(|desk| desk.ask_run(addin, command, workbook));
@@ -142,6 +151,34 @@ fn take(state: &Weak<RefCell<State>>, id: SurfaceId, text: &str) {
 }
 
 impl SkinHost {
+    /// Show the frame of the pane `name`, which a window of the program fills, or move it: `place` is as after "place:"
+    /// (xlcall.h). The page tells where the window goes as {"event":"native","rect":[left,top,width,height]} in pixels,
+    /// without a "rect" while it can't be seen. Whether there is a page to show it.
+    pub fn show_native_pane(&self, name: &str, title: &str, place: &Value) -> bool {
+        self.ask_native(name, title, Some(format!("place:{place}")));
+        self.ask_native(name, title, Some(NATIVE.into()));
+        self.shows_native_pane(name)
+    }
+
+    pub fn hide_native_pane(&self, name: &str) {
+        self.ask_native(name, "", None);
+    }
+
+    pub fn shows_native_pane(&self, name: &str) -> bool {
+        self.state.borrow().form_panes.open.values().any(|pane| pane.addin == NATIVE && pane.shown.name == name)
+    }
+
+    /// The next thing that the page told of this pane.
+    pub fn native_pane_event(&self, name: &str) -> Option<String> {
+        self.state.borrow_mut().addin_panes(NATIVE).next_event(name)
+    }
+
+    fn ask_native(&self, name: &str, title: &str, form: Option<String>) {
+        let panes = self.state.borrow_mut().addin_panes(NATIVE);
+        panes.ask(PaneRequest { name: name.into(), title: title.into(), form, command: String::new(), seen: 0 });
+        self.show_form_panes(NATIVE, &panes);
+    }
+
     /// Show, change and close the panes that a command of `addin` asked for.
     pub(crate) fn show_form_panes(&self, addin: &str, panes: &AddinPanes) {
         for request in panes.take_requests() {
