@@ -131,6 +131,44 @@ seeds.
   kind gets less of the same two minutes. A longer run may tell another story; this one does not show it.
 - Of the 14 missed, 11 are reached with at least one seed. So noticing is now the weaker part, more than reaching.
 
+**Workbook fuzzer, 25 December 2026**, commit 32ea796c3b, after its checks were strengthened (every cell after every step
+under manual calculation, formula texts by a second reader, a reason for every refusal, no circle where there is none) and
+its steps aimed at cells that formulas read, same seconds, seeds and workers: **16 of 21 found**, 13 of them with both
+seeds. On 413156f58 it was 10 of these 21. Two of the 23 are left out: `changed-table-not-followed` cannot be seen through
+a session, and `automatic-again-keeps-the-cancellation` shows only after a person's Cancel, which the fuzzer has no step
+for since the engine changed.
+
+| Fault | Seed 1 | Seed 2 |
+|---|---|---|
+| sheet-back-without-its-spill | 21 s | 21 s |
+| span-of-one-sheet-kept | 24 s | 25 s |
+| blank-beside-a-volatile-array | 27 s | 27 s |
+| spill-stays-after-its-formula | 27 s | 27 s |
+| invalid-readers-forgotten | 29 s | 29 s |
+| displayed-precision-keeps-old-rounding | 32 s | 32 s |
+| part-of-an-array-not-filled | 34 s | 34 s |
+| resized-table-waits | 86 s | 46 s |
+| merge-lets-a-spill-through | 61 s | 48 s |
+| shared-edge-dropped | 69 s | 67 s |
+| opened-spill-lost-on-insert | 94 s | 109 s |
+| lost-name-makes-an-ordinary-formula | 110 s | 103 s |
+| table-grows-only-when-calculated | 122 s | 118 s |
+| entry-into-an-opened-spill | 33 s | reached |
+| deleted-sheet-and-cell-unread | 86 s | reached |
+| opened-spill-loses-its-last-row | 97 s | never reached |
+| own-table-not-in-the-key, threads-skip-released-formulas, undone-macro-without-values | reached | reached |
+| released-reader-not-waited-for, unmet-work-hidden | never reached | never reached |
+
+- **The checks were improved on these very faults**, so 16 says that known faults stay found, not how many unknown ones it
+  would find. On 8 faults its author has not seen it finds 5 (4 with both seeds), 413156f58 finds 4 (2 with both): a small
+  gain, in which chance plays a part. Two of those 8 are never reached and need another kind of step or view.
+- **"Both seeds" said less than it seemed**, in this and all earlier tables: with 4 workers seeds 1 and 2 shared three
+  worker seeds. Since the commit after this one they share none.
+- **`undone-macro-without-values` is found since 161e0d2b20**, after 39 s and 35 s; the other faults were not run again. Its
+  check had been comparing with the workbook as built, where nothing is out of date, so it could never see the fault. A
+  case made by hand, run on a build with the fault, showed that in a minute. Corrected, the check also found two real
+  faults: undoing a macro under manual calculation left cells of a newer spill, or #SPILL! where a value was.
+
 **Function fuzzer, 23 December 2026**, commit 0a5685d32, up to 10 visits: 7 of 10 found, 6 of them in the first visit.
 
 | Fault | Result |
