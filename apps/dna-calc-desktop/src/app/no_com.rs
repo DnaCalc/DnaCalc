@@ -62,6 +62,11 @@ impl App {
         }
     }
 
+    /// Another of the open workbooks came on show.
+    pub(super) fn switch_classic_automation(&self) {
+        self.sync_classic_automation();
+    }
+
     /// Tell the add-ins' C API the sheets of the workbook on show, when they have changed.
     pub(super) fn sync_classic_automation(&self) {
         let Some(session) = self.classic_workbook.get().and_then(|book| HostRuntime::thread_default().session_of(book))

@@ -707,6 +707,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::ReviewedCells | WorkbookQuery::Comments { .. } | WorkbookQuery::SparklineSources { .. } | WorkbookQuery::SparklineStyles { .. } => authored,
         WorkbookQuery::DuplicateRows { .. } | WorkbookQuery::InvalidCells { .. } => authored || recalculated,
         WorkbookQuery::Statistics { .. } => authored,
+        // Any of them may have changed.
+        WorkbookQuery::OpenWorkbooks => true,
         WorkbookQuery::WatchedCells => authored || recalculated || rtd_changed,
         // So are the properties, and nothing here edits them.
         WorkbookQuery::Properties => false,
@@ -1968,6 +1970,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             }
             query::AllReviewedCells::encode(&calc_skin::ReviewedCells { cells })?
         }
+        WorkbookQuery::OpenWorkbooks => {
+            let answer = state.window_list();
+            meter.work(1 + answer.workbooks.len() as u64, 0, 0)?;
+            meter.charge_bytes(&answer)?;
+            query::OpenWorkbooksOf::encode(&answer)?
+        }
         WorkbookQuery::WatchedCells => {
             let answer = crate::watched::watched(host)?;
             meter.work(1 + answer.cells.len() as u64, 0, 0)?;
@@ -2533,7 +2541,9 @@ fn print_preview(
         }
     }
     for drawing in &drawings {
-        let printable = drawing.frame.is_some() && if drawing.kind == DrawingKind::Picture {
+        let printable = drawing.frame.is_some() && if drawing.slicer.is_some() {
+            true
+        } else if drawing.kind == DrawingKind::Picture {
             drawing.geometry.as_deref() == Some("rect")
                 && drawing.picture.as_ref().is_some_and(|picture| picture.data_url.is_some())
         } else {

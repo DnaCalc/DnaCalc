@@ -24,6 +24,8 @@ pub struct FilterValue {
     pub chosen: bool,
     /// Year, month and day of a date, with hour, minute and second where a cell of that day has a time.
     pub date: Vec<u16>,
+    /// Whether the filters of the other columns leave a row with it. Slicers ask for this; elsewhere it is true.
+    pub has_data: bool,
 }
 
 /// A color of the column with the first cell that shows it. No color is No Fill, or the automatic font color.
@@ -135,8 +137,13 @@ pub fn prepare_filter_criteria(
     at: CellKey,
     criteria: Option<FilterCriteria>,
 ) -> Result<Vec<CellEdit>, String> {
-    let (_, table) = filter_on_header(host, at).ok_or("Select an AutoFilter header first")?;
-    prepare_for(host, at.sheet(), host.revision().get(), table, FilterChange::Column { column: at.column(), criteria })
+    let revision = host.revision().get();
+    if let Some((_, table)) = filter_on_header(host, at) {
+        return prepare_for(host, at.sheet(), revision, table, FilterChange::Column { column: at.column(), criteria });
+    }
+    // A slicer filters a table whose filter buttons are off, too.
+    let (area, table) = slicer_filter(host, at).ok_or("Select an AutoFilter header first")?;
+    prepare_for(host, at.sheet(), revision, Some(table), FilterChange::EnableColumn { area, column: at.column(), criteria })
 }
 
 /// Year, month, day, hour, minute and second of a serial date from the first day of the calendar on.

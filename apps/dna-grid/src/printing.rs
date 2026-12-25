@@ -918,6 +918,14 @@ fn region(
                         style:transform=(degrees != 0.).then(|| format!("rotate({degrees}deg)")) use:styled=markup />
                 }.into_any()));
             }
+            if let Some(slicer) = &drawing.slicer {
+                let rect = drawing.frame?.rect(&layout, 1.);
+                return rect.intersects(&layout, region).then(|| (drawing.layer, view! {
+                    <div data-print-slicer=drawing.name.clone() style:position="absolute"
+                        style:left=left(rect.x) style:top=top(rect.y) style:width=px(rect.width) style:height=px(rect.height)
+                        use:styled=super::slicers::markup(slicer, 1., true) />
+                }.into_any()));
+            }
             let style = super::objects::PictureStyle::of(drawing)?;
             let degrees = drawing.rotation as f64 / 60_000.;
             let rect = drawing.frame?.rect(&layout, 1.).unturned(degrees);

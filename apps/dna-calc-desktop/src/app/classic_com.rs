@@ -53,6 +53,55 @@ impl App {
         Ok(())
     }
 
+    /// Another of the open workbooks came on show: COM clients and add-ins reach it as the active one. The object model
+    /// of the one that left stays, because clients may hold its objects.
+    pub(super) fn switch_classic_automation(&self) {
+        if let Err(why) = self.try_switch_classic_automation() {
+            eprintln!("dna-calc-desktop: COM for the workbook on show: {why}");
+        }
+    }
+
+    fn try_switch_classic_automation(&self) -> Result<(), String> {
+        let workbook = self.classic_workbook.get().ok_or("Classic's workbook is not open")?;
+        let runtime = HostRuntime::thread_default();
+        let session = runtime.session_of(workbook).ok_or("the workbook has closed")?;
+        let left = self.com.automation.borrow().workbook_identity().ok();
+        if left == Some(workbook) {
+            return Ok(());
+        }
+        let addins = self.addins.try_borrow().map_err(|_| "an add-in is loading")?;
+        let held = self.com.kept.borrow_mut().remove(&workbook);
+        let (model, observer) = match held {
+            Some(held) => {
+                crate::automation::attach_automation(&addins, &held.0)?;
+                held
+            }
+            None => {
+                let access = SessionAccess::Session(Rc::downgrade(&session));
+                let made = crate::automation::bind_automation(&addins, access, &runtime, workbook)?;
+                session.try_borrow_mut().map_err(|_| "the workbook is busy")?
+                    .set_workbook_event_observer(Some(made.1.clone()));
+                made
+            }
+        };
+        drop(addins);
+        let model = std::mem::replace(&mut *self.com.automation.borrow_mut(), model);
+        let observer = std::mem::replace(&mut *self.com.observer.borrow_mut(), observer);
+        let mut kept = self.com.kept.borrow_mut();
+        if let Some(left) = left {
+            kept.insert(left, (model, observer));
+        }
+        // Those that closed go, outside the borrow: their end may reach the object model.
+        let (open, closed): (std::collections::BTreeMap<_, _>, std::collections::BTreeMap<_, _>) =
+            std::mem::take(&mut *kept).into_iter().partition(|(id, _)| runtime.session_of(*id).is_some());
+        *kept = open;
+        drop(kept);
+        drop(closed);
+        self.com.seen.replace(None);
+        self.sync_classic_automation();
+        Ok(())
+    }
+
     /// After each message of Classic's page: when it opened another file or renamed, added or
     /// removed a sheet, the object model and the COM registration follow.
     pub(super) fn sync_classic_automation(&self) {

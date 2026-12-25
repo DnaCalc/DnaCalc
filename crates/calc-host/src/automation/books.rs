@@ -25,6 +25,10 @@ pub trait BookRunner {
     fn run_registered_macro(&self, procedure: &str) -> Reply {
         self.run(procedure, procedure, &[])
     }
+    /// What the workbook's macros run in, for the program that shows the workbook: its VBA host knows the type.
+    fn project(&self) -> Option<Rc<dyn std::any::Any>> {
+        None
+    }
     /// Whether `request` names a public procedure of this workbook (`Application.Run` of a bare name).
     fn knows(&self, request: &str) -> bool;
     /// Save the public function's argument descriptions in this workbook.
@@ -408,6 +412,40 @@ impl HostRuntime {
         books.active = id;
         books.history.retain(|other| *other != id);
         books.history.insert(0, id);
+    }
+
+    /// The person goes to workbook `id`: it becomes the active one, and it and the one left hear of it as when a macro
+    /// activates it.
+    pub fn switch_workbook(&self, id: u64) {
+        let before = self.active_workbook();
+        self.activate_workbook(id);
+        self.tell_switched(before, false);
+    }
+
+    /// Tells the workbook left and the one entered, when the active one is no longer `before`.
+    fn tell_switched(&self, before: Option<u64>, told: bool) {
+        let after = self.active_workbook();
+        if before != after {
+            for (id, active) in [(before, false), (after, true)] {
+                if let Some(id) = id {
+                    self.tell_workbook_switch(id, active, told && active);
+                }
+            }
+        }
+    }
+
+    /// What workbook `id`'s macros run in ([`BookRunner::project`]), when the application holds the workbook.
+    pub fn project_of(&self, id: u64) -> Option<Rc<dyn std::any::Any>> {
+        let runner = self.books.borrow().entries.iter().find(|entry| entry.id == id)?.runner.clone()?;
+        runner.project()
+    }
+
+    /// Whether an open workbook has the file name `name`.
+    pub fn has_workbook_named(&self, name: &str) -> bool {
+        let named = |full: &str| book_name(full).eq_ignore_ascii_case(name);
+        let handles: Vec<_> = self.books.borrow().entries.iter().filter_map(|entry| entry.automation.upgrade()).collect();
+        handles.iter().any(|handle| handle.book_full_name().is_ok_and(|full| named(&full)))
+            || self.sessions().iter().any(|session| session.try_borrow().is_ok_and(|session| named(session.file_full_name())))
     }
 
     pub(crate) fn workbook_is_active(&self, id: u64) -> bool {
@@ -1075,12 +1113,12 @@ impl WorkbookAutomation {
             // Template: the default worksheet workbook (xlWBATWorksheet = -4167), or a template file.
             let factory = self.factory()?;
             let id = match call.arg(0) {
-                AutoValue::Missing => with_opener_events(&self.runtime(), || factory.add())?,
+                AutoValue::Missing => self.make_workbook(|| factory.add())?,
                 AutoValue::Text(path) => {
-                    with_opener_events(&self.runtime(), || factory.add_from(&self.full_path(&path.to_string_lossy()), &|path| self.read_file(path)))?
+                    self.make_workbook(|| factory.add_from(&self.full_path(&path.to_string_lossy()), &|path| self.read_file(path)))?
                 }
                 other => match template_kind(other) {
-                    Some(-4167) => factory.add_worksheet()?,
+                    Some(-4167) => self.make_workbook(|| factory.add_worksheet())?,
                     Some(-4109 | 3 | 4) => {
                         return Err(AutoError::not_modelled(
                             "Workbooks.Add of a chart or macro-sheet workbook",
@@ -1111,9 +1149,11 @@ impl WorkbookAutomation {
             };
             let (read_only, password) = open_options(call)?;
             let factory = self.factory()?;
-            let id = with_opener_events(&self.runtime(), || {
-                factory.open(&self.full_path(&path.to_string_lossy()), &|path| self.read_file(path), read_only, password.as_deref())
+            let path = self.full_path(&path.to_string_lossy());
+            let id = self.make_workbook(|| {
+                factory.open(&path, &|path| self.read_file(path), read_only, password.as_deref())
             })?;
+            self.opened_from(id, path);
             set_book_read_only(id, read_only);
             Ok(Self::book_object(id))
         })
@@ -1124,12 +1164,42 @@ impl WorkbookAutomation {
             let AutoValue::Text(path) = call.arg(0) else { return Err(geometry::type_mismatch()) };
             let layout = text_layout(call)?;
             let factory = self.factory()?;
-            let id = with_opener_events(&self.runtime(), || {
-                factory.open_text(&self.full_path(&path.to_string_lossy()), &|path| self.read_file(path), &layout)
+            let path = self.full_path(&path.to_string_lossy());
+            let id = self.make_workbook(|| {
+                factory.open_text(&path, &|path| self.read_file(path), &layout)
             })?;
+            self.opened_from(id, path);
             set_book_read_only(id, false);
             Ok(AutoValue::Empty)
         })
+    }
+    /// Makes a workbook. Its formulas reach no further than those of the workbook this macro works in, until the program
+    /// gives it a level of its own.
+    fn make_workbook(&self, make: impl FnOnce() -> Result<u64, AutoError>) -> Result<u64, AutoError> {
+        let reach = self.with_access(|access| match access {
+            Access::Session(session, _) => Ok(session.formula_policy()),
+            Access::Invocation(_) => Err(busy()),
+        });
+        let reach = reach.unwrap_or_else(|_| crate::FormulaPolicy::guarded());
+        let id = with_opener_events(&self.runtime(), make)?;
+        if let Some(session) = self.runtime().session_of(id)
+            && let Ok(mut session) = session.try_borrow_mut()
+            && reach.level() < session.formula_policy().level()
+        {
+            session.set_formula_policy(reach);
+        }
+        Ok(id)
+    }
+    /// Workbook `id` is the file that this macro names `path`: it is saved there, and has the file's own macro security.
+    fn opened_from(&self, id: u64, path: String) {
+        if let Some(files) = self.host.workbook_files()
+            && let Some(session) = self.runtime().session_of(id)
+            && let Ok(mut session) = session.try_borrow_mut()
+        {
+            let macro_enabled = session.host().model().definitions().macro_enabled();
+            session.set_file_identity(path.rsplit(['/', '\\']).next().unwrap_or(&path), macro_enabled);
+            session.set_file_location(files.program_path(path));
+        }
     }
     fn make_active(&self, id: u64) {
         self.runtime().activate_workbook(id);
@@ -1141,14 +1211,7 @@ impl WorkbookAutomation {
         let runtime = self.runtime();
         let before = runtime.active_workbook();
         let reply = change()?;
-        let after = runtime.active_workbook();
-        if before != after {
-            for (id, active) in [(before, false), (after, true)] {
-                if let Some(id) = id {
-                    runtime.tell_workbook_switch(id, active, told && active);
-                }
-            }
-        }
+        runtime.tell_switched(before, told);
         Ok(reply)
     }
     /// `Workbook.Close` of the workbook the call comes from: it is the one running, so it stays open.

@@ -1217,7 +1217,8 @@ pub(crate) fn add_with(
     }
     // A new object that is (or holds) a stored one writes the stored element in its new place.
     let stored_element = |shape: &calc_doc_model::Shape| -> Option<Result<Vec<u8>, SaveRefusal>> {
-        let plan = plan?;
+        // A copied slicer has a name of its own in its frame, which is written anew.
+        let plan = plan.filter(|_| shape.kind != calc_doc_model::ShapeKind::Slicer)?;
         // A copy of a stored object is written from that object's element; a stored group's copy rewrites each child's
         // identity (and glue) in it too.
         if let Some(source) = shape.copy_of.and_then(|id| plan.sources.get(&id)) {

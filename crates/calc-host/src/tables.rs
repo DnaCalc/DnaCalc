@@ -940,6 +940,7 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         column_formulas: vec![None; columns.len()],
         column_formats: vec![None; columns.len()],
         column_ids: (1..=columns.len() as u32).collect(),
+        last_column_id: columns.len() as u32,
         source: None,
         totals_formulas: vec![None; columns.len()],
         sorted: Vec::new(),
@@ -1278,7 +1279,8 @@ pub(crate) fn prepare(
                             table.columns.insert(index, name);
                             table.column_formulas.insert(index, None);
                             table.column_formats.insert(index, None);
-                            table.column_ids.insert(index, 0);
+                            let id = table.new_column_id();
+                            table.column_ids.insert(index, id);
                             table.totals_formulas.insert(index, None);
                             table.totals_functions.insert(index, None);
                             table.totals_labels.insert(index, None);
@@ -1368,7 +1370,7 @@ pub(crate) fn prepare(
                     }
                     table.column_formulas = replaced(&places, &tables[index].column_formulas, Clone::clone);
                     table.column_formats = replaced(&places, &old.column_formats, Clone::clone);
-                    table.column_ids = places.iter().map(|place| place.map_or(0, |place| old.column_ids[place])).collect();
+                    table.column_ids = places.iter().map(|place| place.map_or_else(|| table.new_column_id(), |place| old.column_ids[place])).collect();
                     // A total row that shows has the formulas as they read now.
                     table.totals_formulas = places.iter().map(|place| {
                         let at = CellKey::new(old.sheet, old.area.last().row(), old.area.first().column() + (*place)? as u32).ok()?;

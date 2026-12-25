@@ -183,10 +183,8 @@ fn columns(xml: &XmlPart, opened: Option<&Table>, table: &Table, model: &ModelRo
         }
         record_names.push(name);
     }
-    // Each column keeps its own record, however it is called and wherever it stands now; a column that the part was
-    // given since the file was opened is known by its name. The record of a deleted column goes to no other column, for
-    // it can bind the column to a query or an XML file.
-    let of_the_file = |id: u32| opened.is_some_and(|opened| opened.column_ids.contains(&id));
+    // Each column keeps its own record, however it is called and wherever it stands now; where a file gives no id the
+    // name tells.
     let mut taken = vec![false; records.len()];
     let mut record_for: Vec<Option<usize>> = table
         .column_ids
@@ -198,8 +196,9 @@ fn columns(xml: &XmlPart, opened: Option<&Table>, table: &Table, model: &ModelRo
         })
         .collect();
     record_for.resize(table.columns.len(), None);
-    for (name, record) in table.columns.iter().zip(&mut record_for).filter(|(_, record)| record.is_none()) {
-        *record = (0..records.len()).find(|&r| !taken[r] && !of_the_file(record_ids[r]) && record_names[r].as_deref() == Some(name.as_str()));
+    let unnumbered = |index: usize| table.column_ids.get(index).is_none_or(|id| *id == 0);
+    for (_, (name, record)) in table.columns.iter().zip(&mut record_for).enumerate().filter(|(index, (_, record))| unnumbered(*index) && record.is_none()) {
+        *record = (0..records.len()).find(|&r| !taken[r] && record_names[r].as_deref() == Some(name.as_str()));
         if let Some(record) = *record {
             taken[record] = true;
         }
@@ -208,7 +207,8 @@ fn columns(xml: &XmlPart, opened: Option<&Table>, table: &Table, model: &ModelRo
     let mut out = Vec::new();
     for (index, name) in table.columns.iter().enumerate() {
         // Past every id of the part, so that one that was given up is not used again.
-        let fresh = used.last().map_or(Some(1), |last| last.checked_add(1))
+        let own = table.column_ids.get(index).copied().filter(|id| *id != 0 && !used.contains(id));
+        let fresh = own.or(used.last().map_or(Some(1), |last| last.checked_add(1)))
             .or_else(|| (1..=u32::MAX).find(|id| !used.contains(id)))
             .ok_or_else(|| SaveRefusal::InvalidPart {
                 part: xml.name().into(),

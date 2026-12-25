@@ -832,6 +832,11 @@ fn add_replacement_worksheet_modules(
 }
 
 impl WorkbookEvents {
+    /// Whether this runs the VBA project of the workbook's file. A workbook that a macro opened or made has none that runs.
+    pub fn runs_file_project(&self) -> bool {
+        self.file_project
+    }
+
     /// The engine the project's VBA runs on.
     pub fn backend(&self) -> Backend {
         self.project.backend()

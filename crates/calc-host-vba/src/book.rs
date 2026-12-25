@@ -51,6 +51,9 @@ impl BookRunner for OwnedBook {
         }
         self.lent(|| Err(calc_host::automation::busy()), || self.events.application_run(procedure, &[]))
     }
+    fn project(&self) -> Option<Rc<dyn std::any::Any>> {
+        Some(self.events.clone())
+    }
     fn knows(&self, request: &str) -> bool {
         self.events.has_procedure(request)
     }
@@ -356,15 +359,27 @@ impl Factory {
     }
 }
 
+impl Factory {
+    /// The number of the next new workbook, past those of the workbooks that are open under such a name.
+    fn next_number(&self, made: &Cell<u32>, stem: &str) -> u32 {
+        let runtime = self.runtime.upgrade();
+        let taken = |n: u32| runtime.as_ref().is_some_and(|runtime| runtime.has_workbook_named(&format!("{stem}{n}")));
+        let mut n = made.get() + 1;
+        while taken(n) {
+            n += 1;
+        }
+        made.set(n);
+        n
+    }
+}
+
 impl BookFactory for Factory {
     fn add(&self) -> Result<u64, AutoError> {
-        let n = self.blank.get() + 1;
-        self.blank.set(n);
+        let n = self.next_number(&self.blank, "Book");
         self.create(&format!("Book{n}"), calc_doc::blank_package(), None, false, false)
     }
     fn add_worksheet(&self) -> Result<u64, AutoError> {
-        let n = self.sheets.get() + 1;
-        self.sheets.set(n);
+        let n = self.next_number(&self.sheets, "Sheet");
         self.create(&format!("Sheet{n}"), calc_doc::blank_package(), None, false, false)
     }
     fn add_from(&self, path: &str, read: ReadFile<'_>) -> Result<u64, AutoError> {
@@ -396,8 +411,7 @@ impl BookFactory for Factory {
         made
     }
     fn add_package(&self, bytes: Vec<u8>) -> Result<u64, AutoError> {
-        let n = self.blank.get() + 1;
-        self.blank.set(n);
+        let n = self.next_number(&self.blank, "Book");
         self.create(&format!("Book{n}"), bytes, None, false, false)
     }
     fn open(&self, path: &str, read: ReadFile<'_>, read_only: bool, password: Option<&str>) -> Result<u64, AutoError> {

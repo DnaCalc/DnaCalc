@@ -32,6 +32,10 @@ use std::sync::RwLock;
 pub(crate) const SHARED_CELLS: u64 = if cfg!(test) { 2 } else { 32 };
 /// A walk of fewer formulas and spills is not kept: it costs about what keeping it does.
 pub(crate) const SHARED_VISITS: usize = if cfg!(test) { 1 } else { 16 };
+/// The rows of a piece of a column ([`crate::contract::pieced_span`]).
+pub(crate) const PIECE_ROWS: u32 = if cfg!(test) { 2 } else { 32 };
+/// The most pieces held; past it they are dropped and collected anew.
+const MOST_PIECES: usize = 1 << 14;
 /// The most areas held; past it they are dropped and collected anew. It bounds what a result that
 /// fills cells has to look through.
 const MOST: usize = 1024;
@@ -42,6 +46,29 @@ pub(crate) struct SpanSummary {
     pub(crate) versions: SpanVersions,
     /// Whether one of the formulas holds an observation of a cached value.
     pub(crate) observed: bool,
+}
+
+impl SpanSummary {
+    /// What a walk of this area and `other` finds, when no formula is found in both.
+    pub(crate) fn with(self, other: Self) -> Self {
+        let (a, b) = (self.versions, other.versions);
+        SpanSummary {
+            versions: SpanVersions {
+                authored: a.authored.max(b.authored),
+                value: a.value.max(b.value),
+                required: a.required.max(b.required),
+                satisfied: a.satisfied.max(b.satisfied),
+                formulas: a.formulas + b.formulas,
+                pending: a.pending + b.pending,
+                uncertified: a.uncertified + b.uncertified,
+                legacy_tick: a.legacy_tick.max(b.legacy_tick),
+                boundary_cache: a.boundary_cache + b.boundary_cache,
+                imported_cache: a.imported_cache + b.imported_cache,
+                refused: a.refused + b.refused,
+            },
+            observed: self.observed || other.observed,
+        }
+    }
 }
 
 /// What the areas held were found under.
@@ -67,6 +94,19 @@ impl SpanView {
 struct Held {
     view: Option<SpanView>,
     areas: HashMap<GridArea, SpanSummary, BuildHasherDefault<crate::graph::BlockHasher>>,
+    /// The pieces of columns held, by the same rules as the areas.
+    pieces: HashMap<GridArea, SpanSummary, BuildHasherDefault<crate::graph::BlockHasher>>,
+}
+
+impl Held {
+    /// Drops what was found under another view than `view`.
+    fn under(&mut self, view: SpanView) {
+        if self.view != Some(view) {
+            self.areas.clear();
+            self.pieces.clear();
+            self.view = Some(view);
+        }
+    }
 }
 
 /// The areas held for one recalculation or one round of checks, shared by its threads.
@@ -92,11 +132,36 @@ impl SpanMemo {
     pub(crate) fn keep(&self, view: SpanView, area: GridArea, found: SpanSummary) {
         debug_assert_eq!(found.versions.pending, 0, "only a settled area is held");
         let mut held = self.0.write().expect("no walk fails while it is held");
-        if held.view != Some(view) || held.areas.len() >= MOST {
+        held.under(view);
+        if held.areas.len() >= MOST {
             held.areas.clear();
-            held.view = Some(view);
         }
         held.areas.insert(area, found);
+    }
+
+    pub(crate) fn piece(&self, view: SpanView, piece: GridArea) -> Option<SpanSummary> {
+        #[cfg(test)]
+        if !SHARING.get() {
+            return None;
+        }
+        let held = self.0.read().expect("no walk fails while it is held");
+        (held.view == Some(view))
+            .then(|| held.pieces.get(&piece).copied())
+            .flatten()
+            .inspect(|_| {
+                #[cfg(test)]
+                PIECES_GIVEN.set(PIECES_GIVEN.get() + 1);
+            })
+    }
+
+    pub(crate) fn keep_piece(&self, view: SpanView, piece: GridArea, found: SpanSummary) {
+        debug_assert_eq!(found.versions.pending, 0, "only a settled piece is held");
+        let mut held = self.0.write().expect("no walk fails while it is held");
+        held.under(view);
+        if held.pieces.len() >= MOST_PIECES {
+            held.pieces.clear();
+        }
+        held.pieces.insert(piece, found);
     }
 
     /// Begins a step, which holds nothing from before it.
@@ -111,6 +176,7 @@ impl SpanMemo {
     pub(crate) fn clear(&mut self) {
         let held = self.0.get_mut().expect("no walk fails while it is held");
         held.areas.clear();
+        held.pieces.clear();
         held.view = None;
     }
 
@@ -118,6 +184,8 @@ impl SpanMemo {
     pub(crate) fn drop_meeting(&mut self, filled: GridArea) {
         let held = self.0.get_mut().expect("no walk fails while it is held");
         held.areas.retain(|area, _| !meets(*area, filled));
+        // Many more pieces than areas may be held; a piece that a result fills is never asked for
+        // while the result fills it, and everything is dropped when it no longer does.
     }
 
     #[cfg(test)]
@@ -135,6 +203,8 @@ thread_local! {
     static KEEP_BETWEEN_STEPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// How often [`SpanMemo::check`] was called.
     static CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How often a piece held was given.
+    static PIECES_GIVEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How often an area held was given.
     static GIVEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -201,6 +271,7 @@ mod tests {
     fn versions_held_for_an_area_are_what_a_walk_finds() {
         let (mut held, mut asked) = (0, 0);
         GIVEN.set(0);
+        PIECES_GIVEN.set(0);
         for seed in 0..12 {
             let (circles, iterating) = (seed % 4 == 1, seed % 8 == 1);
             let threads = if cfg!(target_arch = "wasm32") || seed % 4 != 0 {
@@ -277,6 +348,8 @@ mod tests {
             GIVEN.get()
         );
         assert!(GIVEN.get() > 2_000 && held > 20);
+        println!("pieces given {}", PIECES_GIVEN.get());
+        assert!(PIECES_GIVEN.get() > 500);
     }
 
     /// dc-h25d7.2: every event of a recalculation that changes what a walk of an area finds drops the

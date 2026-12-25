@@ -6,17 +6,22 @@
 //! new records. The part written is then converted again and compared with the planned one, so that a difference the
 //! writer does not know refuses the save and never reaches the file.
 
+mod comments;
 mod filter;
 mod formulas;
+mod moved;
 mod package;
 mod sections;
 mod sheet;
 mod styles;
 mod table;
+mod workbook;
 
+pub(crate) use moved::Moves;
+pub(crate) use sections::Area;
 pub(crate) use sheet::Source;
 
-use super::{Kind, RELATIONSHIPS_NAMESPACE, parts};
+use super::{Kind, RELATIONSHIPS_NAMESPACE, kind_of, parts};
 use crate::opc::Package;
 use crate::xml::{XmlElement, XmlEvent, XmlPart, XmlReader};
 use std::collections::BTreeMap;
@@ -32,6 +37,10 @@ struct Node {
     children: Vec<Node>,
     text: String,
 }
+
+/// The elements that hold a formula.
+const FORMULAS: [&str; 7] =
+    ["f", "formula", "formula1", "formula2", "calculatedColumnFormula", "totalsRowFormula", "definedName"];
 
 const REVISION: &str = "http://schemas.microsoft.com/office/spreadsheetml/2014/revision";
 
@@ -63,6 +72,8 @@ impl Node {
                     let mut done = open.pop().expect("an open element");
                     if !done.children.is_empty() {
                         done.text.clear();
+                    } else if FORMULAS.contains(&done.name.as_str()) {
+                        done.text = formulas::deleted_alone(done.text);
                     }
                     match open.last_mut() {
                         Some(parent) => parent.children.push(done),
@@ -238,6 +249,8 @@ pub(crate) struct Plan<'a> {
     pub(crate) added: &'a [(String, Vec<u8>)],
     pub(crate) removed: &'a [String],
     pub(crate) content_types: Option<&'a [u8]>,
+    /// Where cells are now, when any moved.
+    pub(crate) moves: Option<Moves<'a>>,
 }
 
 /// The parts of the binary package that differ from the original's.
@@ -261,8 +274,12 @@ pub(crate) fn rewrite(
     };
     let workbook = super::binary_workbook(original).ok_or("the workbook part")?;
     let book = super::workbook::read(original, &workbook, &read).map_err(|error| error.to_string())?;
-    let shared = parts::Shared::new(original, &workbook, &book, &read).map_err(|error| error.to_string())?;
     let names = package::Names::new(original, plan)?;
+    let converted_workbook = names.converted(&workbook).ok_or("the workbook part")?.to_owned();
+    let held_workbook = read(&workbook).map_err(|error| error.to_string())?;
+    let (old_workbook, new_workbook) = planned(converted, plan, &converted_workbook)?;
+    let mut lists = workbook::Workbook::new(&held_workbook, &book, &old_workbook, &new_workbook)?;
+    let shared = share(original, converted, plan, &names, &workbook, &mut lists)?;
     let mut out = Parts::default();
     let mut uncalculated = false;
     let every = plan.rewritten.iter().chain(plan.added.iter().map(|(name, new)| (name, new)));
@@ -287,20 +304,29 @@ pub(crate) fn rewrite(
             Kind::Kept => new.clone(),
             Kind::Styles => styles::rewrite(&held, old, new).map_err(within)?,
             Kind::SharedStrings => strings(&held, old, new).map_err(within)?,
-            Kind::Workbook => workbook_part(&held, old, new).map_err(within)?,
+            // Written last: the formulas of the other parts may add to its lists.
+            Kind::Workbook => continue,
+            Kind::Comments => comments::rewrite(&held, old, new).map_err(within)?,
             Kind::Worksheet => {
-                let tab = book.sheets.iter().position(|sheet| {
-                    sheet.part.as_deref().is_some_and(|own| own.eq_ignore_ascii_case(&place.name))
-                });
+                let tab = names.tab(name, original, plan, &lists);
                 let mut written = Err("no such sheet".to_owned());
                 source(name, &mut |source| {
-                    written = sheet::rewrite(&held, old, new, &shared, tab.map(|tab| tab as u32), source);
+                    written = sheet::rewrite(&held, old, new, &shared, tab, plan.moves, source);
                 });
                 let (written, asks) = written.map_err(within)?;
                 uncalculated |= asks;
                 written
             }
-            Kind::Table => table::rewrite(&held, old, new, &shared).map_err(within)?,
+            Kind::Table => {
+                let written = table::rewrite(&held, old, new, &shared).map_err(within)?;
+                match plan.moves.zip(names.table_sheet(name, original, plan)) {
+                    Some((moves, sheet)) => {
+                        let tab = names.tab(sheet, original, plan, &lists);
+                        moved_records(written, moves, tab, &shared).map_err(within)?
+                    }
+                    None => written,
+                }
+            }
             other => return Err(within(format!("a changed part of the kind {other:?}"))),
         };
         if place.new {
@@ -308,6 +334,30 @@ pub(crate) fn rewrite(
         } else if written != held {
             out.rewritten.insert(place.name.clone(), written);
         }
+    }
+    // A sheet whose own cells stay may hold sparklines and the like of others that moved.
+    if let Some(moves) = plan.moves {
+        for part in original.parts().iter().filter(|part| part.content_type().is_some_and(|of| kind_of(of) == Ok(Kind::Worksheet))) {
+            let name = names.converted(part.name()).ok_or_else(|| format!("the part {}", part.name()))?;
+            if plan.rewritten.contains_key(name) || plan.removed.iter().any(|removed| removed == name) {
+                continue;
+            }
+            let held = read(part.name()).map_err(|error| error.to_string())?;
+            let tab = names.tab(name, original, plan, &lists);
+            let written = moved_records(held.clone(), moves, tab, &shared).map_err(|detail| format!("{name}: {detail}"))?;
+            if written != held {
+                out.rewritten.insert(part.name().to_owned(), written);
+            }
+        }
+    }
+    let formulas = formulas::Formulas { shared: &shared, sheet: None };
+    let written = lists.write(Some(&formulas)).map_err(|detail| format!("{converted_workbook}: {detail}"))?;
+    if written != held_workbook {
+        let read = |name: &str| if name == workbook { Ok(written.clone()) } else { read(name) };
+        let again = super::workbook::read(original, &workbook, &read).map_err(|error| error.to_string())?;
+        let again = super::workbook::write(&again, &shared).map_err(|error| error.to_string())?;
+        lists.verify(&again).map_err(|detail| format!("{converted_workbook}: {detail}"))?;
+        out.rewritten.insert(workbook.clone(), written);
     }
     if uncalculated {
         let held = match out.rewritten.remove(&workbook) {
@@ -332,6 +382,21 @@ impl Kind {
             Kind::SharedStrings => {
                 Some((records(&[(159, 8), (160, 0)]), format!("<sst xmlns=\"{MAIN}\"/>").into_bytes()))
             }
+            // The sheet, and in it no rows.
+            Kind::Worksheet => Some((
+                records(&[(129, 0), (145, 0), (146, 0), (130, 0)]),
+                format!("<worksheet xmlns=\"{MAIN}\"><sheetData/></worksheet>").into_bytes(),
+            )),
+            // The table without columns, its style and its filter.
+            Kind::Table => Some((
+                records(&[(343, 0), (345, 4), (346, 0), (344, 0)]),
+                format!("<table xmlns=\"{MAIN}\"><tableColumns/></table>").into_bytes(),
+            )),
+            // No authors and no comments.
+            Kind::Comments => Some((
+                records(&[(628, 0), (630, 0), (631, 0), (633, 0), (634, 0), (629, 0)]),
+                format!("<comments xmlns=\"{MAIN}\"><authors/><commentList/></comments>").into_bytes(),
+            )),
             _ => None,
         }
     }
@@ -373,16 +438,114 @@ fn strings(part: &[u8], old: &[u8], new: &[u8]) -> Written<Vec<u8>> {
     Ok(out)
 }
 
-/// The workbook part, in which only the calculation asked for at opening may have changed.
-fn workbook_part(part: &[u8], old: &[u8], new: &[u8]) -> Written<Vec<u8>> {
-    let (mut old, mut new) = (Node::document(old)?, Node::document(new)?);
-    let full = |node: &mut Node| {
-        let property = node.children.iter_mut().find(|child| child.name == "calcPr");
-        property.is_some_and(|property| property.attributes.remove("fullCalcOnLoad").is_some_and(|on| on != "0"))
+/// A part as the opened file was converted to it and as the save plans it.
+fn planned(converted: &Package, plan: &Plan<'_>, name: &str) -> Written<(Vec<u8>, Vec<u8>)> {
+    let old = converted.read_part(name).map_err(|error| error.to_string())?;
+    let new = plan.rewritten.get(name).cloned().unwrap_or_else(|| old.clone());
+    Ok((old, new))
+}
+
+/// What the parts of the saved workbook share: its sheets, names, tables and links, with those that a formula of the
+/// save is the first to name.
+fn share(
+    original: &Package,
+    converted: &Package,
+    plan: &Plan<'_>,
+    names: &package::Names,
+    workbook: &str,
+    lists: &mut workbook::Workbook<'_>,
+) -> Written<parts::Shared> {
+    let part = lists.write(None)?;
+    let read = |name: &str| {
+        if name == workbook {
+            return Ok(part.clone());
+        }
+        original.read_part(name).map_err(|error| crate::OpenError::Part { part: name.to_owned(), error })
     };
-    let (before, after) = (full(&mut old), full(&mut new));
-    if let Some(difference) = new.difference(&old) {
-        return Err(difference);
+    let book = super::workbook::read(original, workbook, &read).map_err(|error| error.to_string())?;
+    let mut shared = parts::Shared::new(original, workbook, &book, &read).map_err(|error| error.to_string())?;
+    let mut tables_change = false;
+    for name in plan.removed {
+        if names.of(name).is_some_and(|place| place.kind == Kind::Table) {
+            let table = Node::document(&converted.read_part(name).map_err(|error| error.to_string())?)?;
+            shared.tables.remove(&table.number("id")?.ok_or("a table without its id")?);
+        }
     }
-    if after && !before { super::write::full_calc_on_load(part) } else { Ok(part.to_vec()) }
+    let every = || plan.rewritten.iter().chain(plan.added.iter().map(|(name, new)| (name, new)));
+    for (name, new) in every() {
+        if names.of(name).is_some_and(|place| place.kind == Kind::Table) {
+            let (id, mut table) = table::named(&Node::document(new)?)?;
+            table.tab = names.table_sheet(name, original, plan).and_then(|sheet| names.tab(sheet, original, plan, lists));
+            let before = shared.tables.insert(id, table);
+            tables_change |= before.is_some_and(|before| {
+                let after = &shared.tables[&id];
+                before.name != after.name || before.columns != after.columns
+            });
+        }
+    }
+
+    let mut formulas = lists.formulas();
+    for (name, new) in every() {
+        let Some(place) = names.of(name).filter(|place| matches!(place.kind, Kind::Worksheet | Kind::Table)) else { continue };
+        let old = if place.new { Vec::new() } else { converted.read_part(name).map_err(|error| error.to_string())? };
+        let held = formula_texts(&old)?;
+        let tab = (place.kind == Kind::Worksheet).then(|| names.tab(name, original, plan, lists)).flatten();
+        formulas.extend(formula_texts(new)?.into_iter().filter(|text| !held.contains(text)).map(|text| (tab, text)));
+    }
+    for (sheet, text) in formulas {
+        // Each turn adds what the formula lacks first.
+        for _ in 0..256 {
+            let Some(missing) = super::encode::missing(&text, &shared.context(sheet), super::encode::Class::Value) else { break };
+            lists.add(&missing, &mut shared)?;
+        }
+    }
+
+    // What the save leaves as it is must say the same with these lists.
+    if tables_change || lists.moves() {
+        for part in original.parts() {
+            let kind = part.content_type().map_or(Ok(Kind::Kept), kind_of).map_err(str::to_owned)?;
+            if !matches!(kind, Kind::Worksheet | Kind::Table) {
+                continue;
+            }
+            let name = names.converted(part.name()).ok_or_else(|| format!("the part {}", part.name()))?;
+            if plan.removed.iter().any(|removed| removed == name) || plan.rewritten.contains_key(name) {
+                continue;
+            }
+            let held = read(part.name()).map_err(|error| error.to_string())?;
+            let tab = names.tab(name, original, plan, lists);
+            let again = match kind {
+                Kind::Table => parts::table(part.name(), &held, &shared),
+                _ => super::sheet::convert(part.name(), &held, tab.map(|tab| tab as usize), &shared, false),
+            };
+            if again.ok() != converted.read_part(name).ok() {
+                return Err(format!("{name}: formulas that name what changed"));
+            }
+        }
+    }
+    Ok(shared)
+}
+
+/// The records of a sheet's part (or a table's) that the conversion doesn't carry, on the cells they are on now.
+fn moved_records(part: Vec<u8>, moves: Moves<'_>, tab: Option<u32>, shared: &parts::Shared) -> Written<Vec<u8>> {
+    let sheet = tab.and_then(|tab| shared.sheet_names.get(tab as usize)).ok_or("a part of no sheet")?;
+    moved::Records { moves, sheet, tab, shared }.rewrite(part)
+}
+
+/// The formulas of a worksheet or a table.
+fn formula_texts(part: &[u8]) -> Written<std::collections::BTreeSet<String>> {
+    let mut out = std::collections::BTreeSet::new();
+    if part.is_empty() {
+        return Ok(out);
+    }
+    let part = XmlPart::from_bytes("part", part.to_vec());
+    let mut reader = part.reader();
+    let mut open = None;
+    while let Some(event) = reader.next_event().map_err(|error| error.to_string())? {
+        match event {
+            XmlEvent::Start(element) => open = FORMULAS.contains(&&*element.name.local).then(String::new),
+            XmlEvent::Text(text) => open.iter_mut().for_each(|held: &mut String| held.push_str(&text)),
+            XmlEvent::End(_) => out.extend(open.take().filter(|text| !text.is_empty()).map(formulas::deleted_alone)),
+        }
+    }
+    Ok(out)
 }

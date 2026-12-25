@@ -668,6 +668,235 @@ End Sub
     assert!(matches!(shown.cells()[0].value(), ProjectedValue::Literal(value) if value.as_number() == Some(5.)));
 }
 
+/// Native-only: the program's one window shows the workbook that is active, whoever activates it, and View, Switch Windows
+/// lists the others. Each workbook comes back with its macros, its changes and its undo.
+#[test]
+fn dc_o1yy3__the_window_shows_the_workbook_that_a_person_or_a_macro_activates() {
+    use calc_host_vba::FileOrigin;
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", r#"Public Sub Books()
+    Workbooks.Add
+    Workbooks.Add.Worksheets(1).Range("A1").Value = 5
+End Sub
+Public Sub First()
+    Workbooks("Book1").Activate
+End Sub
+Public Sub Listen()
+    Set ThisWorkbook.App = Application
+    Application.StatusBar = ""
+End Sub
+Public Sub Hide()
+    Workbooks("Book1").IsAddin = True
+End Sub
+Public Sub CloseBoth()
+    Workbooks("Book2").Activate
+    Workbooks("Book1").IsAddin = False
+    Workbooks("Book1").Close False
+    Workbooks("Book2").Close False
+End Sub
+"#),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", r#"Public WithEvents App As Application
+Private Sub Say(ByVal what As String)
+    Application.StatusBar = Application.StatusBar & what & "; "
+End Sub
+Private Sub App_WindowDeactivate(ByVal Wb As Workbook, ByVal Wn As Window)
+    Say "window left " & Wb.Name
+End Sub
+Private Sub App_WorkbookDeactivate(ByVal Wb As Workbook)
+    Say "left " & Wb.Name
+End Sub
+Private Sub App_WorkbookActivate(ByVal Wb As Workbook)
+    Say "entered " & Wb.Name
+End Sub
+Private Sub App_WindowActivate(ByVal Wb As Workbook, ByVal Wn As Window)
+    Say "window entered " & Wb.Name
+End Sub
+"#),
+    ]));
+    let host = SkinHost::new(HostSession::open_named(
+        Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(), "Book.xlsm",
+    ).unwrap());
+    host.follow_active_workbook();
+    let policy = MacroPolicy::stored(MacroSecurity::Guarded);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, FileOrigin::Local).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+    let list = || {
+        let answer = page.ask(WorkbookQuery::OpenWorkbooks, budget).unwrap();
+        let open = query::OpenWorkbooksOf::decode(answer).unwrap().body;
+        let shown = open.workbooks.iter().find(|book| book.workbook == open.shown).unwrap().name.clone();
+        let names: Vec<_> = open.workbooks.iter().map(|book| (book.name.clone(), book.unsaved)).collect();
+        (shown, names)
+    };
+    let named = |name: &str| {
+        let answer = page.ask(WorkbookQuery::OpenWorkbooks, budget).unwrap();
+        let open = query::OpenWorkbooksOf::decode(answer).unwrap().body;
+        open.workbooks.into_iter().find(|book| book.name == name).unwrap().workbook
+    };
+    let frames = || while page.next_frame().unwrap().is_some() {};
+    let seq = std::cell::Cell::new(1);
+    let macro_named = |name: &str| {
+        seq.set(seq.get() + 1);
+        let ask = WorkbookRequest::ReviewMacro { procedure: Some(format!("Module1.{name}")) };
+        let reviewed = request(&page, seq.get(), ask);
+        let Message::WorkbookReply(WorkbookReply::MacroReview(review)) = reviewed else { panic!("{reviewed:?}") };
+        page.run(Operation::RunMacro { approval: review.approval.unwrap() }).unwrap();
+        // Before a new workbook comes on show, its formulas reach no further than those of the macro's own workbook.
+        let active = host.runtime().session_of(host.runtime().active_workbook().unwrap()).unwrap();
+        assert_eq!(active.borrow().formula_policy().level(), MacroSecurity::Guarded, "{name}");
+        frames();
+    };
+    let book = |name: &str, unsaved: bool| (name.to_owned(), unsaved);
+    frames();
+    assert_eq!(list(), ("Book.xlsm".into(), vec![book("Book.xlsm", false)]));
+    let main = named("Book.xlsm");
+
+    macro_named("Books");
+    let all = |second: bool| vec![book("Book.xlsm", false), book("Book1", false), book("Book2", second)];
+    assert_eq!(list(), ("Book2".into(), all(true)));
+    assert_eq!(host.file().unwrap().name, "Book2");
+    assert_eq!(host.other_files().iter().map(|(_, file)| file.name.clone()).collect::<Vec<_>>(), ["Book.xlsm", "Book1"]);
+
+    // A change in Book2, undone after a visit to the workbook with the macros.
+    let value = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+        let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), 1, 1).unwrap();
+        let shown = calc_host::project(session.host(), &calc_host::ProjectionRequest { cells: vec![at] }).unwrap();
+        format!("{:?}", shown.cells()[0].value())
+    });
+    let (five, sheet) = (value(&host), host.with_session(SelectionCause::Open, |session| session.host().sheets()[0].id()));
+    host.with_session(SelectionCause::Open, |session| {
+        let at = calc_host::value::CellKey::new(sheet, 1, 1).unwrap();
+        session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Set { at, input: calc_host::interpret_entry("9").unwrap().unwrap() }] });
+    });
+    let nine = value(&host);
+    assert_ne!(five, nine);
+    page.run(Operation::SwitchWorkbook { to: main }).unwrap();
+    frames();
+    assert_eq!(list().0, "Book.xlsm");
+    assert!(host.file_macros_enabled(), "its macros still run");
+    assert_eq!(host.runtime().active_workbook(), host.shown_workbook());
+    page.run(Operation::SwitchWorkbook { to: named("Book2") }).unwrap();
+    assert_eq!(value(&host), nine);
+    page.run(Operation::Undo).unwrap();
+    assert_eq!(value(&host), five);
+    page.run(Operation::SwitchWorkbook { to: main }).unwrap();
+    frames();
+
+    // Macros hear of the person's move in the order that Excel answered.
+    macro_named("Listen");
+    page.run(Operation::SwitchWorkbook { to: named("Book2") }).unwrap();
+    assert_eq!(
+        host.runtime().status_bar().as_deref(),
+        Some("window left Book.xlsm; left Book.xlsm; entered Book2; window entered Book2; ")
+    );
+    page.run(Operation::SwitchWorkbook { to: main }).unwrap();
+    frames();
+
+    macro_named("First");
+    assert_eq!(list().0, "Book1", "the window goes along with Activate");
+    page.run(Operation::SwitchWorkbook { to: main }).unwrap();
+    frames();
+    macro_named("Hide");
+    assert_eq!(list(), ("Book.xlsm".into(), vec![book("Book.xlsm", false), book("Book2", true)]), "a hidden one is not listed");
+    macro_named("CloseBoth");
+    assert_eq!(list(), ("Book.xlsm".into(), vec![book("Book.xlsm", false)]), "the one that was active before comes back");
+    assert!(page.run(Operation::SwitchWorkbook { to: WorkbookId(987_654) }).is_err());
+}
+
+/// A workbook that a macro opens has the level of its own file, not the level of the workbook that opened it, and its macros
+/// run as it comes on show. A lower default ends the macros of workbooks that are not on show.
+#[test]
+fn dc_o1yy3__each_open_workbook_keeps_its_own_macro_security() {
+    use calc_host_vba::FileOrigin;
+    use MacroSecurity::{Guarded, Off, Unguarded};
+    struct Files(Kept);
+    impl calc_skin_host::WorkbookChoices for Files {
+        fn windows_compatibility(&self) -> calc_skin_host::WindowsCompatibility {
+            self.0.windows_compatibility()
+        }
+        fn read(&self, workbook: &str) -> calc_skin_host::WorkbookChoice {
+            self.0.read(workbook)
+        }
+        fn keep(&self, workbook: &str, choice: &calc_skin_host::WorkbookChoice) -> Result<(), String> {
+            self.0.keep(workbook, choice)
+        }
+        fn file(&self, workbook: &str) -> (FileOrigin, Option<Vec<u8>>) {
+            let origin = if workbook.contains("download") { FileOrigin::Zone(3) } else { FileOrigin::Local };
+            (origin, std::fs::read(workbook).ok())
+        }
+    }
+    let folder = std::env::temp_dir().join(format!("dna-calc-own-levels-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(folder).unwrap();
+    for name in ["download.xlsm", "mine.xlsm"] {
+        std::fs::write(folder.join(name), open_events_book()).unwrap();
+    }
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", r#"Public Sub Download()
+    Workbooks.Open ThisWorkbook.Path & Application.PathSeparator & "download.xlsm"
+End Sub
+Public Sub Mine()
+    Workbooks.Open ThisWorkbook.Path & Application.PathSeparator & "mine.xlsm"
+End Sub
+"#),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", ""),
+    ]));
+    let mut session = HostSession::open_named(
+        Arc::new(MemorySource::new(bytes.clone())), &OpenPolicy::default(), HostOptions::default(), "Book.xlsm",
+    ).unwrap();
+    session.set_file_location(folder.join("Book.xlsm").to_string_lossy().into_owned());
+    let host = SkinHost::new(session);
+    host.follow_active_workbook();
+    host.remember_choices(Rc::new(Files(Kept::default())), Some(&bytes));
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(Unguarded), FileOrigin::Local).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let shows = || {
+        while page.next_frame().unwrap().is_some() {}
+        let formulas = host.with_session(SelectionCause::Open, |session| session.formula_policy().level());
+        let (_, status, _) = macro_status(&page);
+        assert_eq!(formulas, status.policy.level());
+        (host.file().unwrap().name, status.policy.level(), status.enabled)
+    };
+    let seq = std::cell::Cell::new(1);
+    let run = |name: &str| {
+        seq.set(seq.get() + 1);
+        let ask = WorkbookRequest::ReviewMacro { procedure: Some(format!("Module1.{name}")) };
+        let Message::WorkbookReply(WorkbookReply::MacroReview(review)) = request(&page, seq.get(), ask) else { panic!() };
+        page.run(Operation::RunMacro { approval: review.approval.unwrap() }).unwrap();
+    };
+    let main = macro_status(&page).0;
+    let shown = |name: &str, level, enabled| (name.to_owned(), level, enabled);
+    run("Download");
+    assert_eq!(shows(), shown("download.xlsm", Off, false), "the default does not reach a download");
+    page.run(Operation::SwitchWorkbook { to: main }).unwrap();
+    assert_eq!(shows(), shown("Book.xlsm", Unguarded, true));
+    run("Mine");
+    assert_eq!(shows(), shown("mine.xlsm", Unguarded, true));
+    let mine = macro_status(&page).0;
+    page.run(Operation::SetWorkbookMacros { workbook: mine, level: Some(Guarded), unblock: false }).unwrap();
+    assert_eq!(shows(), shown("mine.xlsm", Guarded, true));
+
+    // Off from here: the first workbook's macros end at once, and the one with a level of its own keeps it.
+    page.run(Operation::SetMacroSecurity(Off)).unwrap();
+    assert_eq!(shows(), shown("mine.xlsm", Guarded, true));
+    let first = host.other_files().into_iter().find(|(_, file)| file.name == "Book.xlsm").unwrap().0;
+    let level = host.runtime().session_of(first).unwrap().borrow().formula_policy().level();
+    assert_eq!(level, Off);
+    page.run(Operation::SwitchWorkbook { to: main }).unwrap();
+    assert_eq!(shows(), shown("Book.xlsm", Off, false));
+    page.run(Operation::SetMacroSecurity(Unguarded)).unwrap();
+    assert_eq!(shows(), shown("Book.xlsm", Unguarded, true));
+    page.run(Operation::SwitchWorkbook { to: mine }).unwrap();
+    assert_eq!(shows(), shown("mine.xlsm", Guarded, true));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// Native-only: macros of the program on Linux and macOS read and write this computer's files, by its own paths or, where
 /// the person chose Windows compatibility for the workbook, by Windows paths.
 #[cfg(not(windows))]
