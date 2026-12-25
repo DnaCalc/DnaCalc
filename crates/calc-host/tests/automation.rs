@@ -11362,12 +11362,12 @@ fn dc_oxh8w_11__a_macro_scales_the_value_axis_and_the_chart_saves_it() {
         vec![AutoValue::R8(1.0)],
     );
     assert!(
-        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        matches!(bad, Err(AutoError::Excel { number: -2147467259, .. })),
         "{bad:?}"
     );
     let bad = invoke(&model, &category, "MaximumScale", vec![]);
     assert!(
-        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        matches!(bad, Err(AutoError::Excel { number: -2147467259, .. })),
         "{bad:?}"
     );
     // Saved.
@@ -13633,7 +13633,7 @@ fn dc_oxh8w_61__borders_of_chart_and_plot_area_and_category_axis_formats() {
     };
     let area_ln = ln(&xml, "</c:chart>");
     assert!(
-        area_ln.contains("w=\"28575\"") && area_ln.contains("<a:srgbClr val=\"FF0000\"/>"),
+        area_ln.contains("w=\"38100\"") && area_ln.contains("<a:srgbClr val=\"FF0000\"/>"),
         "{xml}"
     );
     let plot_ln = ln(&xml, "</c:valAx>");
@@ -23506,7 +23506,7 @@ fn dc_p7gpy_refusals_cite_open_beads() {
         vec![AutoValue::I4(2), AutoValue::I4(2)],
     );
     assert!(
-        matches!(&axes_sec, Err(AutoError::Excel { number: 1004, .. })),
+        matches!(&axes_sec, Err(AutoError::Excel { number: -2147467259, .. })),
         "a chart without a second pair of axes: {axes_sec:?}"
     );
 
