@@ -5,6 +5,7 @@
 //! The chain is plain windows. What answers an add-in's `WM_GETOBJECT` (the Excel object model of
 //! the add-in host) is not this package's business: the owner registers it with
 //! [`Shell::set_object_handler`], so the shell has no product dependency.
+use crate::start_look::{Rgb, StartLook, place};
 use std::{
     cell::RefCell,
     path::Path,
@@ -13,6 +14,7 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::*,
+    Graphics::Gdi::*,
     System::{Com::*, LibraryLoader::GetModuleHandleW},
     UI::{
         HiDpi::{
@@ -39,6 +41,7 @@ pub type CloseHandler = Rc<dyn Fn() -> bool>;
 struct Slot {
     object: RefCell<Option<ObjectHandler>>,
     close: RefCell<Option<CloseHandler>>,
+    start: RefCell<Option<StartLook>>,
 }
 
 /// Where a window sits when it is not maximized, and whether it is maximized.
@@ -86,6 +89,24 @@ unsafe extern "system" fn window(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM)
             }
         }
     }
+    if matches!(message, WM_PAINT | WM_ERASEBKGND | WM_SIZE) {
+        let slot = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const Slot;
+        // The innermost window alone: the outermost has the same slot and nothing of its own to show.
+        if !slot.is_null()
+            && unsafe { FindWindowExW(hwnd, std::ptr::null_mut(), windows_sys::core::w!("XLDESK"), std::ptr::null()) }.is_null()
+            && let Some(look) = &*unsafe { &*slot }.start.borrow()
+        {
+            match message {
+                WM_PAINT => {
+                    paint_start(hwnd, look);
+                    return 0;
+                }
+                // WM_PAINT paints the ground too, so nothing flickers.
+                WM_ERASEBKGND => return 1,
+                _ => _ = unsafe { InvalidateRect(hwnd, std::ptr::null(), 0) },
+            }
+        }
+    }
     if message == WM_CLOSE {
         let slot = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const Slot;
         if !slot.is_null() {
@@ -98,6 +119,83 @@ unsafe extern "system" fn window(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM)
         }
     }
     unsafe { DefWindowProcW(hwnd, message, w, l) }
+}
+
+/// Paints the start picture ([`StartLook`]) where no browser covers the window.
+fn paint_start(hwnd: HWND, look: &StartLook) {
+    let color = |[r, g, b]: Rgb| u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16;
+    let Some((width, height)) = client_size(hwnd) else { return };
+    let dpi = unsafe { GetDpiForWindow(hwnd) } as i32;
+    let px = |length: i32| length * dpi / 96;
+    unsafe {
+        let mut paint: PAINTSTRUCT = std::mem::zeroed();
+        let dc = BeginPaint(hwnd, &mut paint);
+        if dc.is_null() {
+            return;
+        }
+        let ground = CreateSolidBrush(color(look.ground));
+        FillRect(dc, &RECT { left: 0, top: 0, right: width, bottom: height }, ground);
+        DeleteObject(ground);
+        let size = px(place::MARK);
+        // The program's own icon (icon resource 1). A program without one shows its name alone.
+        let icon = LoadImageW(
+            GetModuleHandleW(std::ptr::null()),
+            std::ptr::without_provenance(1),
+            IMAGE_ICON,
+            size,
+            size,
+            LR_DEFAULTCOLOR,
+        );
+        if !icon.is_null() {
+            let (left, top) = ((width - size) / 2, height / 2 + px(place::MARK_TOP));
+            DrawIconEx(dc, left, top, icon, size, size, 0, std::ptr::null_mut(), DI_NORMAL);
+            DestroyIcon(icon);
+        }
+        let font = CreateFontW(
+            -px(place::NAME_SIZE),
+            0,
+            0,
+            0,
+            FW_SEMIBOLD as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET as u32,
+            OUT_DEFAULT_PRECIS as u32,
+            CLIP_DEFAULT_PRECIS as u32,
+            CLEARTYPE_QUALITY as u32,
+            0,
+            windows_sys::core::w!("Segoe UI"),
+        );
+        let before = SelectObject(dc, font);
+        SetTextColor(dc, color(look.ink));
+        SetBkMode(dc, TRANSPARENT as i32);
+        let top = height / 2 + px(place::NAME_TOP);
+        let mut line = RECT { left: 0, top, right: width, bottom: top + px(place::NAME_LINE) };
+        let name = wide(&look.name);
+        DrawTextW(dc, name.as_ptr(), -1, &mut line, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, before);
+        DeleteObject(font);
+        EndPaint(hwnd, &paint);
+    }
+}
+
+/// Whether the person has Windows show programs dark. The page asks its browser the same (`prefers-color-scheme`).
+pub fn dark_system() -> bool {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    let (mut light, mut size) = (1u32, 4u32);
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            windows_sys::core::w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+            windows_sys::core::w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut light).cast(),
+            &mut size,
+        )
+    };
+    read == ERROR_SUCCESS && light == 0
 }
 
 unsafe extern "system" fn chain_window(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -254,6 +352,12 @@ impl Shell {
         *self.slot.close.borrow_mut() = handler;
     }
 
+    /// What the window shows until its page does. It is on the screen as soon as the window is shown.
+    pub fn start_with(&self, look: StartLook) {
+        *self.slot.start.borrow_mut() = Some(look);
+        unsafe { InvalidateRect(self.workbook, std::ptr::null(), 0) };
+    }
+
     /// Sets the outermost window's title.
     pub fn set_title(&self, title: &str) {
         set_window_title(self.root as usize, title);
@@ -280,7 +384,10 @@ impl Shell {
         } else {
             SW_SHOWNOACTIVATE
         } as u32;
-        unsafe { SetWindowPlacement(self.root, &placement) };
+        unsafe {
+            SetWindowPlacement(self.root, &placement);
+            UpdateWindow(self.workbook);
+        }
     }
 
     /// Runs the thread's pending messages for `duration`.
@@ -304,7 +411,11 @@ impl Shell {
     /// the focus.
     pub fn show(&self, width: i32, height: i32) {
         self.size(width, height);
-        unsafe { ShowWindow(self.root, SW_SHOWNOACTIVATE) };
+        unsafe {
+            ShowWindow(self.root, SW_SHOWNOACTIVATE);
+            // Painted at once: the program has much to do before it reads its messages.
+            UpdateWindow(self.workbook);
+        }
     }
 
     /// Puts this window a little below and beside `other`, as the next window of a program goes.
@@ -513,6 +624,32 @@ mod tests {
         });
         assert_ne!(unsafe { IsWindowVisible(workbook) }, 0);
         assert_eq!(shell.client_size(), client_size(root));
+    }
+
+    /// Native-only: the window has its picture as soon as it is shown, before the program reads a message, and again
+    /// after it changed its size.
+    #[test]
+    fn a_shown_shell_has_its_start_picture_at_once() {
+        let shell = Shell::new("Desktop start picture test").unwrap();
+        let look = StartLook { name: "DNA Calc".into(), ground: [20, 40, 60], ink: [250, 240, 230], accent: [0, 0, 0] };
+        shell.start_with(look);
+        shell.show(800, 600);
+        let seen = || unsafe {
+            let window = shell.workbook_hwnd();
+            let (width, height) = client_size(window).unwrap();
+            let dc = GetDC(window);
+            // The ground in a corner far out, and the ink within the name.
+            let corner = GetPixel(dc, width - 2, height - 2);
+            let (left, top) = (width / 2 - 100, height / 2 + place::NAME_TOP);
+            let ink = (0..200 * place::NAME_LINE)
+                .any(|at| GetPixel(dc, left + at % 200, top + at / 200) & 0xFF > 200);
+            ReleaseDC(window, dc);
+            (corner, ink)
+        };
+        assert_eq!(seen(), (0x3C_28_14, true));
+        shell.size(900, 700);
+        shell.pump_for(Duration::from_millis(50));
+        assert_eq!(seen(), (0x3C_28_14, true));
     }
 
     /// Native-only: a COM-started program sizes its window chain hidden, and shows it when a

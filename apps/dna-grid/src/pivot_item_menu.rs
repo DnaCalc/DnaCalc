@@ -5,7 +5,7 @@ use calc_skin::{ModelChange, PivotCell, PivotCellItem, PivotFacts, PivotGroupEdi
 use dna_kit::commands::{PivotState, StateBinding};
 use dna_kit::dialog::Target;
 use dna_kit::dialogs::{pivot_filter, pivot_group, pivot_sort};
-use dna_kit::pivots::{FieldArea, Moved, Slot, count, moved};
+use dna_kit::pivots::{FieldArea, Moved, Slot, automatic_caption, count, moved};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
 
@@ -165,7 +165,7 @@ pub(super) fn off(session: Session, cell: &PivotCell, command: &str) -> Option<&
         return to.is_none().then_some("The field stands there already.");
     }
     match command {
-        MORE_SORT if cell.label.is_none() => Some("Select a row or column label of the PivotTable for these options."),
+        MORE_SORT if cell.label.is_none() && cell.value_sorts.is_empty() => Some("Select a row or column label or a value of the PivotTable for these options."),
         CLEAR if !item.filtered => Some("The field has no filter to clear."),
         COLLAPSE if item.expanded != Some(true) => Some("There is nothing under the item to hide."),
         EXPAND if item.expanded == Some(true) => Some("What is under the item shows already."),
@@ -207,11 +207,6 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
                         Err(reason) => return session.refuse(reason),
                     };
                     let Ok(target) = Target::selection(session) else { return };
-                    if id == MORE_SORT {
-                        session.local::<pivot_sort::OpenArrow>().0.set(Some(pivot_sort::Arrow { target, choices }));
-                        let _ = session.command(pivot_sort::SORT);
-                        return;
-                    }
                     let offered = if id == LABELS { choices.by_label || choices.by_date } else { choices.by_value };
                     if !offered {
                         return refuse(session, "The field cannot be filtered this way.");
@@ -248,7 +243,7 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         .state(StateBinding::Pivot(PivotState::Any))
     };
     let mut commands = vec![
-        ask(MORE_SORT, "More Sort Options"),
+        command(MORE_SORT, "More Sort Options", more_sorts),
         ViewCommand::new(view, CLEAR, "Clear PivotTable Field Filter", &[], move |_| {
             with_label(session, move |at, field, stamp| {
                 session.submit(model_batch(stamp, "Clear Filter", ModelChange::FilterPivotBy { at, field, rule: None }));
@@ -274,6 +269,32 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     commands.extend(ITEM_MOVES.map(|(id, _, label, to, _)| edit(id, label, "Move Item", PivotItemEdit::Move(to))));
     commands.extend(FIELD_MOVES.map(|(id, _, label, _)| across(id, label)));
     commands
+}
+
+/// The window for the field of a label, or the one for a value.
+fn more_sorts(session: Session) -> Result<(), String> {
+    with_cell(session, move |cell| {
+        let (Some(at), Some(stamp), Ok(target)) = (session.active(), session.stamp(), Target::selection(session)) else { return };
+        if let Some(facts) = table(session).filter(|_| !cell.value_sorts.is_empty()) {
+            let field = |field: u32| facts.fields.get(field as usize).map(|field| field.name.clone()).unwrap_or_default();
+            let value = cell.value.and_then(|value| facts.arrangement.values.get(value as usize)).map(|value| {
+                if value.caption.is_empty() { automatic_caption(&facts, value.summary, value.field) } else { value.caption.clone() }
+            });
+            let ways = cell.value_sorts.iter().map(|way| (field(way.field), way.clone())).collect();
+            session.local::<pivot_sort::OpenValue>().0.set(Some(pivot_sort::ByValue { target, value: value.unwrap_or_default(), ways }));
+            let _ = session.command(pivot_sort::SORT_BY_VALUE);
+            return;
+        }
+        let Some(field) = cell.label else { return refuse(session, "Select a label or a value of the PivotTable.") };
+        session.ask_once(query::PivotItemsAt { at, field: Some(field) }, move |answer| match answer {
+            Ok(answer) if session.stamp() == Some(stamp) && session.active() == Some(at) => {
+                session.local::<pivot_sort::OpenArrow>().0.set(Some(pivot_sort::Arrow { target, choices: answer.body }));
+                let _ = session.command(pivot_sort::SORT);
+            }
+            Ok(_) => {}
+            Err(reason) => session.refuse(reason),
+        });
+    })
 }
 
 /// Shows or hides what is under the item at the active cell.

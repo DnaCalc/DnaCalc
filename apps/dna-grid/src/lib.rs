@@ -49,6 +49,7 @@ mod column_entries;
 mod filter_list;
 mod filter_menu;
 mod pivot_rules;
+mod edge_scroll;
 mod edit_cell;
 mod excerpt;
 mod fill_handle;
@@ -175,6 +176,14 @@ struct SelectionDrag {
     anchor: Key,
     previous: Option<Vec<Area>>,
     subtract_from: Option<Key>,
+}
+
+/// What a drag that points for a formula began on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pointing {
+    Cells,
+    Rows,
+    Columns,
 }
 
 #[derive(Clone)]
@@ -360,12 +369,21 @@ fn selected_border(session: Session, drawn: Area, event: &leptos::ev::MouseEvent
         .map(|(_, _, direction)| direction)
 }
 
-fn pointer_cell(
-    viewport: &leptos::web_sys::Element,
-    event: &leptos::ev::PointerEvent,
-    sheet: Sheet,
-) -> Option<Key> {
-    pointer_hit(viewport, event, sheet).map(|(key, _)| key)
+/// The cell of `sheet` under the pointer, or the nearest one to it.
+fn pointer_cell(session: Session, event: &leptos::ev::PointerEvent, sheet: Sheet) -> Option<Key> {
+    let grid = session.mounted::<autofit::GridElement>().0.get_untracked()?;
+    pointer_hit(&grid, event, sheet).map(|(key, _)| key).or_else(|| nearest_cell(session, event, sheet))
+}
+
+fn nearest_cell(session: Session, event: &leptos::ev::PointerEvent, sheet: Sheet) -> Option<Key> {
+    let place = (f64::from(event.client_x()), f64::from(event.client_y()));
+    paging::nearest_cell(session, place).map(|at| Key(sheet.0, sheet.1, at.2, at.3)).or_else(|| {
+        // Another sheet stands in the grid, to point at: what is drawn of it.
+        let grid = session.mounted::<autofit::GridElement>().0.get_untracked()?;
+        let ((left, right), (top, bottom)) = paging::cells_box(&grid)?;
+        cell_at(&grid, (place.0.min(right - 1.0).max(left + 1.0), place.1.min(bottom - 1.0).max(top + 1.0)), sheet)
+            .map(|(key, _)| key)
+    })
 }
 
 fn pointer_hit(
@@ -373,7 +391,11 @@ fn pointer_hit(
     event: &leptos::ev::PointerEvent,
     sheet: Sheet,
 ) -> Option<(Key, leptos::web_sys::Element)> {
-    let (x, y) = (event.client_x() as f32, event.client_y() as f32);
+    cell_at(viewport, (f64::from(event.client_x()), f64::from(event.client_y())), sheet)
+}
+
+fn cell_at(viewport: &leptos::web_sys::Element, (x, y): (f64, f64), sheet: Sheet) -> Option<(Key, leptos::web_sys::Element)> {
+    let (x, y) = (x as f32, y as f32);
     let covering_cell = |element: leptos::web_sys::Element| {
         let cell = element.closest("td[data-cell]").ok()??;
         let bounds = cell.get_bounding_client_rect();
@@ -1906,7 +1928,7 @@ fn point_gesture(event: &leptos::ev::PointerEvent) -> PointClick {
 fn heading_point_down(
     session: Session,
     fields: PointFields,
-    drag: RwSignal<bool>,
+    drag: RwSignal<Option<Pointing>>,
     event: leptos::ev::PointerEvent,
     band: PointBand,
 ) {
@@ -1917,7 +1939,11 @@ fn heading_point_down(
         return;
     }
     let picked = fields.pick(|editor| editor.point_band(band, point_gesture(&event)));
-    drag.set(picked);
+    drag.set(picked.then_some(match band {
+        PointBand::Row(_) => Pointing::Rows,
+        PointBand::Column(_) => Pointing::Columns,
+        PointBand::Worksheet => Pointing::Cells,
+    }));
     if picked || mode == InputMode::Point {
         event.prevent_default();
     }
@@ -1925,11 +1951,11 @@ fn heading_point_down(
 
 fn heading_point_enter(
     fields: PointFields,
-    drag: RwSignal<bool>,
+    drag: RwSignal<Option<Pointing>>,
     event: leptos::ev::PointerEvent,
     band: PointBand,
 ) {
-    if event.buttons() & 1 != 0 && drag.get_untracked() {
+    if event.buttons() & 1 != 0 && drag.get_untracked().is_some() {
         fields.pick(|editor| editor.point_band(band, PointClick::Extend));
     }
 }
@@ -1969,8 +1995,13 @@ fn heading_ready_enter(
     index: u32,
 ) {
     let Some(drag) = state.current.get_untracked() else { return };
-    if event.buttons() & 1 == 0 || drag.rows != rows
-        || !session.active().is_some_and(|at| drag.sheet == Sheet(at.0, at.1))
+    if event.buttons() & 1 != 0 && drag.rows == rows {
+        heading_drag_to(session, state, drag, index);
+    }
+}
+
+fn heading_drag_to(session: Session, state: HeadingDragState, drag: HeadingDrag, index: u32) {
+    if !session.active().is_some_and(|at| drag.sheet == Sheet(at.0, at.1))
         || (index == drag.anchor && !state.moved.get_untracked())
     {
         return;
@@ -1978,7 +2009,7 @@ fn heading_ready_enter(
     state.moved.set(true);
     let _ = session.run(&Invocation {
         command: CommandId::new("grid.select-heading"),
-        args: serde_json::json!([[rows, drag.anchor], "drag", index]),
+        args: serde_json::json!([[drag.rows, drag.anchor], "drag", index]),
     });
 }
 
@@ -2486,7 +2517,7 @@ fn worksheet(
     let dragged_addition = RwSignal::new(false);
     let painted_drag = RwSignal::new(false);
     let link_press = RwSignal::new(None::<(Key, f64)>);
-    let pointing_drag = RwSignal::new(false);
+    let pointing_drag = RwSignal::new(None::<Pointing>);
     let heading_drag = if editable {
         session.mounted::<HeadingDragState>()
     } else {
@@ -2494,9 +2525,102 @@ fn worksheet(
     };
     let end_drag = move |_: leptos::ev::PointerEvent| {
         dragging.set(None);
-        pointing_drag.set(false);
+        pointing_drag.set(None);
         heading_drag.current.set(None);
     };
+    // The pointer that selects cells has come to `key`.
+    let select_to = move |key: Key| {
+        let Some(drag) = dragging.get_untracked() else { return };
+        if let Some(previous) = drag.previous {
+            dragged_addition.set(true);
+            let area = selection_rectangle(session, drag.anchor, key);
+            if let Some(active) = drag.subtract_from {
+                subtract_selection(session, active, &previous, area);
+            } else if let Some(areas) = add_disjoint_rectangle(session, previous, area) {
+                select_areas(session, drag.anchor, areas);
+            }
+        } else {
+            select_range(session, drag.anchor, key);
+            if editable && drag.anchor != key && dna_kit::paste_special::painter_active(session) {
+                painted_drag.set(true);
+            }
+        }
+    };
+    let paint_dragged = move |event: &leptos::ev::PointerEvent| {
+        if editable && event.button() == 0 && painted_drag.get_untracked()
+            && dna_kit::paste_special::painter_active(session)
+        {
+            let _ = session.command(dna_kit::paste_special::PAINT_FORMATS);
+        }
+    };
+    if editable {
+        // The cell a drag outside the grid has reached: each one is selected once.
+        let reached = StoredValue::new(None::<Key>);
+        let held = move |event: &leptos::ev::PointerEvent| {
+            if fill_handle::held(session, event) || range_drag::moves(session, event) || point_marks::held(session, event) {
+                return Some((true, true));
+            }
+            if event.buttons() & 1 == 0 {
+                return None;
+            }
+            if let Some(drag) = heading_drag.current.get_untracked() {
+                return Some((!drag.rows, drag.rows));
+            }
+            match pointing_drag.get_untracked() {
+                Some(pointing) => Some((pointing != Pointing::Rows, pointing != Pointing::Columns)),
+                None => (dragging.with_untracked(Option::is_some) || border_pen::drawing(session)).then_some((true, true)),
+            }
+        };
+        let reach = move |event: &leptos::ev::PointerEvent| {
+            if fill_handle::held(session, event) {
+                return fill_handle::update(session, event);
+            }
+            if range_drag::moves(session, event) {
+                return range_drag::update(session, event);
+            }
+            if point_marks::move_border(session, event) {
+                return;
+            }
+            let Some(sheet) = point_sheet().or_else(|| session.active().map(|at| Sheet(at.0, at.1))) else { return };
+            let Some(key) = nearest_cell(session, event, sheet).filter(|key| reached.get_value() != Some(*key)) else { return };
+            reached.set_value(Some(key));
+            if let Some(drag) = heading_drag.current.get_untracked() {
+                let index = if drag.rows { key.2 } else { key.3 };
+                heading_drag_to(session, heading_drag, drag, index);
+            } else if let Some(pointing) = pointing_drag.get_untracked() {
+                point_fields.pick(|editor| match pointing {
+                    Pointing::Cells => editor.point_click(key.2, key.3, PointClick::Extend),
+                    Pointing::Rows => editor.point_band(PointBand::Row(key.2), PointClick::Extend),
+                    Pointing::Columns => editor.point_band(PointBand::Column(key.3), PointClick::Extend),
+                });
+            } else if !border_pen::over(session, selection_rectangle(session, key, key)) {
+                select_to(key);
+            }
+        };
+        edge_scroll::watch(session, focus, held, reach);
+        let moved = window_event_listener(leptos::ev::pointermove, move |event| {
+            fill_handle::update(session, &event);
+            if focus.try_get_untracked().flatten().is_some_and(|grid| event.target()
+                .and_then(|target| target.dyn_into::<leptos::web_sys::Node>().ok())
+                .is_some_and(|target| grid.contains(Some(&target))))
+            {
+                // Over the grid the cells themselves say where the pointer is.
+                reached.set_value(None);
+            }
+        });
+        // A drag that ends outside the grid.
+        let released = window_event_listener(leptos::ev::pointerup, move |event| {
+            fill_handle::finish(session, &event);
+            if dragging.with_untracked(Option::is_some) {
+                paint_dragged(&event);
+            }
+            end_drag(event);
+        });
+        on_cleanup(move || {
+            moved.remove();
+            released.remove();
+        });
+    }
     let scroll = session.mounted::<ViewportScroll>();
     if editable {
         scroll.scrolled.set(false);
@@ -2673,11 +2797,7 @@ fn worksheet(
                 } else if editable && !point_marks::finish(session, &event, true) {
                     range_drag::finish(session, &event);
                 }
-                if editable && event.button() == 0 && painted_drag.get_untracked()
-                    && dna_kit::paste_special::painter_active(session)
-                {
-                    let _ = session.command(dna_kit::paste_special::PAINT_FORMATS);
-                }
+                paint_dragged(&event);
                 end_drag(event);
             }
             on:pointercancel=move |event: leptos::ev::PointerEvent| {
@@ -2704,9 +2824,12 @@ fn worksheet(
                     autofit_band(session, rows, index);
                 }
             }
-            on:pointerleave=move |_| {
-                pointing_drag.set(false);
-                heading_drag.current.set(None);
+            on:pointerleave=move |event: leptos::ev::PointerEvent| {
+                // With the button held the drag goes on outside ([`edge_scroll`]).
+                if event.buttons() & 1 == 0 {
+                    pointing_drag.set(None);
+                    heading_drag.current.set(None);
+                }
             }
             on:scroll=move |_| {
                 if editable && let Some(viewport) = focus.get_untracked() {
@@ -3485,7 +3608,7 @@ fn worksheet(
                                 let picked = point_fields.pick(|editor| {
                                     editor.point_click(row, column, point_gesture(&event))
                                 });
-                                pointing_drag.set(picked);
+                                pointing_drag.set(picked.then_some(Pointing::Cells));
                                 if picked || mode == InputMode::Point {
                                     event.prevent_default();
                                     return;
@@ -3555,26 +3678,11 @@ fn worksheet(
                             if link_press.get_untracked().is_some_and(|(source, _)| source != key) {
                                 link_press.set(None);
                             }
-                            if pointing_drag.get_untracked() {
+                            if pointing_drag.get_untracked().is_some() {
                                 point_fields.pick(|editor| editor.point_click(row, column, PointClick::Extend));
                                 return;
                             }
-                            if let Some(drag) = dragging.get_untracked() {
-                                if let Some(previous) = drag.previous {
-                                    dragged_addition.set(true);
-                                    let area = selection_rectangle(session, drag.anchor, key);
-                                    if let Some(active) = drag.subtract_from {
-                                        subtract_selection(session, active, &previous, area);
-                                    } else if let Some(areas) = add_disjoint_rectangle(session, previous, area) {
-                                        select_areas(session, drag.anchor, areas);
-                                    }
-                                } else {
-                                    select_range(session, drag.anchor, key);
-                                    if editable && drag.anchor != key && dna_kit::paste_special::painter_active(session) {
-                                        painted_drag.set(true);
-                                    }
-                                }
-                            }
+                            select_to(key);
                         }
                         on:click=move |event: leptos::ev::MouseEvent| {
                             let Some(CellHit { key, drawn, merge, link: hyperlink, on_checkbox, on_button, element }) = hit(&event) else { return };

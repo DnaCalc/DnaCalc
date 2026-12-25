@@ -151,7 +151,6 @@ const NAV: &[(&str, &str)] = &[
     ("/automation/", "Automation"),
     ("/engine/", "Engine"),
     ("/platforms/", "Platforms"),
-    ("/agents/", "Agents"),
     ("/onecalc/", "Formula Explorer"),
     ("/developers/", "Developers"),
     ("/handbook/", "Handbook"),
@@ -374,7 +373,7 @@ impl Layout<'_> {
 </div></header>
 <main class="site-main" id="main">{contents}</main>
 <footer class="site-footer"><div class="site-footer-inner"><span>DNA Calc · Excel workbooks, without Excel</span>
-<a href="/desktop/">Windows</a><a href="/web/">Browser</a><a href="/play/">Playground</a><a href="/about/">About</a><a href="/licence/">Licence</a><a href="/status/">Status</a><a href="/build.json">Build record</a>
+<a href="/desktop/">Windows</a><a href="/web/">Browser</a><a href="/play/">Playground</a><a href="/about/">About</a><a href="/licence/">Licence</a><a href="/status/">Status</a><a href="/build.json">Build record</a><a href="/agents/">For agents</a>
 </div></footer>
 </body>
 </html>
@@ -539,6 +538,12 @@ pub(super) fn build(
     for (section, label, url, description) in [
         (
             Section::Developers,
+            "Skill for agents",
+            "/SKILL.md",
+            "Start here if you are an AI agent: what DNA Calc is, which tool does what, and where a request belongs.",
+        ),
+        (
+            Section::Developers,
             "Formula links",
             "/developers/calcfunc/#links",
             "Open any formula with #f=; inputs and settings travel after the # and are never sent to a server.",
@@ -622,6 +627,7 @@ pub(super) fn build(
         Some((&layout, &mut index)),
     )?;
     index.write(output)?;
+    llms::write_skill(output, &source(root, llms::SKILL_SOURCE)?)?;
     println!(
         "SITE CONTENT {} pages, {posts} blog posts",
         PAGES_BY_ROUTE.len()
@@ -1657,7 +1663,8 @@ mod tests {
                 for pillar in ["views", "automation", "engine", "platforms", "agents"] {
                     assert!(home.contains(&format!(r#"href="/{pillar}/""#)), "{pillar}");
                     let page = source(&dir, &format!("{pillar}/index.html"))?;
-                    assert!(page.contains(r#"aria-current="page""#), "{pillar}");
+                    // The page for agents is in the footer and out of the menu (owner, 2026-12-25).
+                    assert_eq!(page.contains(r#"aria-current="page""#), pillar != "agents", "{pillar}");
                 }
                 let status_page = source(&dir, "status/index.html")?;
                 assert!(status_page.contains("<h2>What the function fuzzer has asked Excel</h2>"));
@@ -1676,6 +1683,15 @@ mod tests {
                 for level in calc_skin::MacroSecurity::ALL {
                     assert!(automation.contains(level.meaning()), "{}", level.label());
                 }
+                let skill = source(&dir, "SKILL.md")?;
+                let skills: serde_json::Value =
+                    serde_json::from_str(&source(&dir, ".well-known/agent-skills/index.json")?).expect("the skills index");
+                assert_eq!(skills["skills"][0]["name"], "dnacalc");
+                assert_eq!(skills["skills"][0]["url"], "/SKILL.md");
+                assert_eq!(
+                    skills["skills"][0]["digest"],
+                    format!("sha256:{}", calc_verdict::sha256_hex(skill.as_bytes()))
+                );
                 let guide = source(&dir, "help/classic-grid/index.html")?;
                 assert!(guide.contains("<table>"));
                 let index = source(&dir, "llms.txt")?;

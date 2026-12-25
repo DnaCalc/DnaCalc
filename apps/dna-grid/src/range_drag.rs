@@ -175,9 +175,13 @@ fn drag_cell(mut at: Key, cell: &Element, event: &PointerEvent) -> Key {
     at
 }
 
-fn destination(drag: Drag, viewport: &Element, event: &PointerEvent) -> Option<Area> {
-    let (first_shown, cell) = super::pointer_hit(viewport, event, drag.sheet)?;
-    let at = drag_cell(first_shown, &cell, event);
+fn destination(session: Session, drag: Drag, viewport: &Element, event: &PointerEvent) -> Option<Area> {
+    let at = match super::pointer_hit(viewport, event, drag.sheet) {
+        Some((first_shown, cell)) => drag_cell(first_shown, &cell, event),
+        // With Alt the pointer is on its way to a sheet tab.
+        None if event.alt_key() => return None,
+        None => super::nearest_cell(session, event, drag.sheet)?,
+    };
     let rows = i64::from(at.2) - i64::from(drag.grabbed.2);
     let columns = i64::from(at.3) - i64::from(drag.grabbed.3);
     let Area(first, last) = drag.source;
@@ -263,6 +267,13 @@ fn update_tab_hover(
     true
 }
 
+/// Whether cells are dragged with this pointer, and not to another sheet's tab.
+pub(super) fn moves(session: Session, event: &PointerEvent) -> bool {
+    session.mounted::<RangeDrag>().0.get_untracked().is_some_and(|drag| {
+        drag.started && drag.pointer == event.pointer_id() && held(drag, event) && !event.alt_key()
+    })
+}
+
 pub(super) fn update(session: Session, event: &PointerEvent) {
     let state = session.mounted::<RangeDrag>().0;
     let Some(mut drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else {
@@ -287,7 +298,7 @@ pub(super) fn update(session: Session, event: &PointerEvent) {
         drag.capture = Capture::Stable;
     }
     let tab_changed = update_tab_hover(session, state, &mut drag, event);
-    let target = destination(drag, &viewport, event);
+    let target = destination(session, drag, &viewport, event);
     let copy = event.ctrl_key();
     let insert = event.shift_key();
     if starting || reclaimed || tab_changed || target != drag.target || copy != drag.copy || insert != drag.insert {
@@ -317,7 +328,7 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
     if !selection_is_current || (!drag.switched_sheet && session.stamp() != Some(drag.stamp)) {
         return;
     }
-    let Some(to) = viewport(event).and_then(|viewport| destination(drag, &viewport, event)) else {
+    let Some(to) = viewport(event).and_then(|viewport| destination(session, drag, &viewport, event)) else {
         restore_origin(session, drag);
         return;
     };

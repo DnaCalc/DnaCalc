@@ -53,6 +53,10 @@ pub(crate) fn cell(host: &HostState, at: CellKey, sorts: bool) -> Option<PivotCe
         },
         sorted: sort.sorted,
     }));
+    let value_sorts = if sorts { calc_host::pivot_value_sorts(host, at) } else { Vec::new() };
+    let value_sorts = value_sorts.into_iter().filter_map(|sort| Some(calc_skin::PivotValueSort {
+        across: sort.across, field: u32::try_from(sort.field).ok()?, sorted: sort.sorted, items: sort.items,
+    })).collect();
     let shown = held.value.and_then(|value| calc_host::pivot_value_look(host, at, value))
         .and_then(|look| CALCULATIONS.iter().find(|(_, show)| *show == look.show.0).map(|(calculation, _)| *calculation));
     let item = held.label.and_then(|_| calc_host::pivot_item_label(host, at)).map(|item| PivotCellItem {
@@ -63,7 +67,7 @@ pub(crate) fn cell(host: &HostState, at: CellKey, sorts: bool) -> Option<PivotCe
         filtered: item.filtered,
         ranges: calc_host::pivot_grouping(host, at).map(|held| grouping(host, &held)),
     });
-    Some(PivotCell { value: held.value, heading: held.heading, shown, label: held.label, sort, item })
+    Some(PivotCell { value: held.value, heading: held.heading, shown, label: held.label, sort, item, value_sorts })
 }
 
 const PERIODS: [(PivotPeriod, calc_host::GroupUnit); 7] = [
