@@ -226,15 +226,17 @@ impl WorkbookAutomation {
         no_args(call)?;
         self.with_range(target, |access, _, range, _| {
             let host = Self::session_of(access, call)?.host();
-            let first = GridArea::cell(range.areas()[0].first());
+            let first = range.areas()[0].first();
             let rule = host.model().definitions().validations(range.sheet()).iter()
-                .find(|rule| !stands_on(rule, &first).is_empty())
+                .find(|rule| !stands_on(rule, &GridArea::cell(first)).is_empty())
                 .ok_or_else(refused)?;
-            // Its formulas as this cell reads them (Excel 16.0.20625, 25 December 2026, table-edges.tsv).
-            let mut rule = rule.clone();
-            if let Some(origin) = crate::copy_metadata::areas(&rule, range.sheet()).first().map(|area| area.first()) {
-                rebase(host, &mut rule, origin, first.first())?;
+            // The formulas as they read from the range's first cell, whatever the active cell is (Excel 16.0.20625).
+            let from = CellKey::new(range.sheet(), rule.areas[0].0, rule.areas[0].1).map_err(|_| refused())?;
+            if from == first {
+                return Ok(read(rule));
             }
+            let mut rule = rule.clone();
+            rebase(host, &mut rule, from, first)?;
             Ok(read(&rule))
         })
     }
@@ -324,7 +326,8 @@ impl WorkbookAutomation {
     }
 
     /// `Validation.Add(Type, AlertStyle, Operator, Formula1, Formula2)`: 1004 where a cell already has a validation.
-    /// Relative references in the formulas count from the active cell.
+    /// Relative references in the formulas count from the range's first cell, wherever the active cell is
+    /// (Excel 16.0.20625).
     fn validation_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.is_empty() || call.args.len() > 5 {
             return Err(geometry::bad_count());
@@ -354,10 +357,7 @@ impl WorkbookAutomation {
                 formula2: None,
             };
             Self::fill_validation(session, call, &mut rule)?;
-            let first = range.areas()[0].first();
-            let active = model.book_active(&*model.metadata()?).filter(|at| at.sheet() == first.sheet()).unwrap_or(first);
-            rebase(session.host(), &mut rule, active, first)?;
-            if session.host().custom_rule_gives_an_error(&rule, first) {
+            if session.host().custom_rule_gives_an_error(&rule, range.areas()[0].first()) {
                 return Err(refused());
             }
             validation_beside(session.host(), range, rule, call)

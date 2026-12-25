@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::text_file::{TextFormat, write_text_file};
-use crate::{SaveFormat, SavePolicy, SpreadsheetFormat};
+use crate::{SaveFormat, SavePolicy, SessionCommand, SpreadsheetFormat, WorkbookCommand};
 use InvokeKind::{Get, Method, Put};
 
 /// Where workbooks are written.
@@ -190,6 +190,10 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
     } else {
         session.save_without_after_event(&policy, &mut bytes)
     };
+    if outcome.is_ok() && session.host().calculate_before_save() && session.calc_mode() == crate::CalcMode::Manual {
+        // The calculation before a save is the application's (probe P06).
+        runtime.calculate_beside(id, &crate::SkinIntent::Recalculate, None);
+    }
     if let Err(why) = outcome {
         if !matches!(why, crate::SaveFailed::Cancelled) && how != "SaveCopyAs" {
             session.notify_after_save(false);
@@ -212,6 +216,16 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
         return written.map(|()| AutoValue::Empty);
     }
     if written.is_ok() {
+        // A sheet saved as a text file takes the file's name, as it has when the file is opened (Excel 16.0.20625).
+        if text.is_some() && how == "SaveAs" {
+            let sheet = session.selected_sheet().unwrap_or_else(|| session.host().sheets()[0].id());
+            let name = crate::text_file::sheet_name(&path);
+            // The name stays where another sheet has the new one or the workbook's structure is protected.
+            session.execute(SessionCommand::Command(WorkbookCommand::Sheet {
+                sheet: Some(sheet),
+                change: crate::SheetChange::Rename { name },
+            }));
+        }
         if !same {
             session.set_file_location(files.program_path(path));
             runtime.set_book_read_only(id, false);

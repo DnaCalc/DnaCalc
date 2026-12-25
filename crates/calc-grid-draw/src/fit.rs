@@ -1,7 +1,7 @@
 //! What Excel's AutoFit gives a column or row, measured in the fonts a program has, without a page (dc-igr0p).
 //!
 //! Excel measures on its screen, where every character is a whole number of pixels wide. The readings in
-//! `calc-host/tests/fixtures/autofit` (Excel 16.0.20625, 96 DPI) say which: 61 of the 66 columns in Calibri and Aptos
+//! `calc-host/tests/fixtures/autofit` (Excel 16.0.20625, 96 DPI) say which: 62 of the 66 columns in Calibri and Aptos
 //! Narrow come out the same to the pixel, and so does every row.
 
 use crate::borders;
@@ -45,8 +45,9 @@ impl Fonts {
 
     fn width_on_screen(&self, face: &CellFace, sample: &AutoFitSample, digit: f64) -> f64 {
         let ink: f64 = sample.text.chars().map(|character| self.advance(face, sample, digit, character)).sum();
-        // The first extra pixel comes between eleven and twelve digits (77 and 84 pixels).
-        ink + BESIDE + f64::from(u8::from(ink >= 84.))
+        // A long text gets a pixel more for every four digits' width after the second: 1 at 84 pixels, 19 at 600
+        // (5 to 100 times x in Aptos Narrow 11, Excel 16.0.20625).
+        ink + BESIDE + ((ink / (4. * digit)).floor() - 2.).max(0.)
             // The icon of a conditional format has its own width beside the number: 16 pixels in 11 point.
             + if sample.icon { (face.size * 16. / 11.).round() } else { 0. }
             + f64::from(sample.arrow.unwrap_or(0))
@@ -149,10 +150,9 @@ mod tests {
         let texts: Vec<_> = columns.iter().map(|(text, face, bold, pixels)| (text.as_str(), face.as_str(), bold == "True", *pixels)).collect();
         const LONG: &str = "0123456789 abcdefghijklmnopqrstuvwxyz !?";
         assert_eq!(texts, [
-            (LONG, "Calibri", false, -7),
+            (LONG, "Calibri", false, -1),
             ("TRUE", "Calibri", false, 1),
-            (LONG, "Calibri", true, -6),
-            (LONG, "Aptos Narrow", false, -13),
+            (LONG, "Aptos Narrow", false, -8),
             ("1.23E+04", "Aptos Narrow", false, 1),
         ]);
     }

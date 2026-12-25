@@ -13,6 +13,9 @@ use calc_object_model::ReportItem;
 const XL_WORKSHEET: i64 = -4167;
 const XL_CHART: i64 = -4109;
 /// The open bead that owns the structural remainders this file refuses.
+/// Excel's text where no sheet would be left to show.
+const NO_VISIBLE_SHEET: &str = "A workbook must contain at least one visible worksheet. \n\nTo hide, delete, or move the selected \
+     sheet(s), you must first insert a new sheet or unhide a sheet that is already hidden.";
 const OWNER: &str = "dc-oxh8w.43";
 
 impl WorkbookAutomation {
@@ -452,10 +455,21 @@ impl WorkbookAutomation {
         }
     }
 
+    /// `Sheets.Delete`: the sheets of the collection, all or none.
     fn sheets_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        if let ObjectKey::SheetGroup { sheets, .. } = &target.key
-            && sheets.len() > 1
+        let several: Option<Vec<SheetId>> = match &target.key {
+            ObjectKey::SheetGroup { sheets, .. } => (sheets.len() > 1).then(|| sheets.clone()),
+            _ => {
+                let mut all = Vec::new();
+                self.with_target(target, |_, meta| {
+                    all = self.listed(target, meta).iter().map(|tab| tab.id()).collect();
+                    Ok(AutoValue::Empty)
+                })?;
+                Some(all)
+            }
+        };
+        if let Some(sheets) = several
             && !self.runtime().display_alerts()
         {
             // Excel deletes none when it cannot delete all: one visible sheet has to stay.
@@ -465,7 +479,7 @@ impl WorkbookAutomation {
                 Ok(AutoValue::I4(meta.model.sheets().iter().filter(stays).count() as i32))
             })?;
             if matches!(left, AutoValue::I4(0)) {
-                return Err(AutoError::excel(1004, "Delete method of Sheets class failed"));
+                return Err(AutoError::excel(1004, NO_VISIBLE_SHEET));
             }
             for tab in self.tabs(target)? {
                 self.invoke_named(&tab, "Delete", InvokeKind::Method, &[])?;

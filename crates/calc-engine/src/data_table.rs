@@ -22,6 +22,7 @@ use crate::graph::Prerequisite;
 use crate::read::{ObservedEvaluation, ReadObserver, RecalcView, SnapshotCatalog, WorkbookReader};
 use crate::recalc::{ReadersKey, dirty_closure, live_anchor};
 use crate::result::{Calculation, NotModeled};
+use crate::spill::SpillOutcome;
 use crate::state::{ArrayRole, Binding, EngineState};
 use calc_doc_model::{CellInput, DataTable, ModelRoot};
 use calc_fml::reference::{CellRun, ReferenceReader, SpillExtent};
@@ -63,6 +64,8 @@ pub(crate) enum TableOutcome {
 #[derive(Debug)]
 struct Affected {
     cells: Vec<(CellKey, NodeId)>,
+    /// Those that are array formulas, each with the cells its result may fill.
+    arrays: Vec<(NodeId, GridArea)>,
 }
 
 impl Affected {
@@ -77,18 +80,25 @@ impl Affected {
             state.index.dependents_of_cell(inputs, *input, &mut roots);
         }
         loop {
-            let mut cells: Vec<_> = dirty_closure(state, inputs, roots.clone(), &|_| Vec::new())
+            let areas = |node| crate::recalc::invalidation_areas(state, inputs, node);
+            let mut cells: Vec<_> = dirty_closure(state, inputs, roots.clone(), &areas)
                 .members()
                 .iter()
                 .map(|node| (live_anchor(state, *node), *node))
                 .collect();
             cells.sort_unstable();
-            let affected = Affected { cells };
+            let arrays = cells.iter().filter_map(|(at, node)| match state.bindings.get(node) {
+                Some(Binding::Placed(_, ArrayRole::Spill)) => Some((*node, crate::recalc::unknown_shape_reach(*at))),
+                Some(Binding::Placed(_, ArrayRole::LegacyFill(area))) => Some((*node, *area)),
+                _ => None,
+            });
+            let arrays = arrays.collect();
+            let affected = Affected { cells, arrays };
             let known = roots.len();
             roots.extend(
                 found
                     .iter()
-                    .filter(|(node, reads)| affected.gains(state, **node, reads, overridden.clone()))
+                    .filter(|(node, reads)| affected.gains(state, inputs, **node, reads, overridden.clone()))
                     .map(|(node, _)| *node),
             );
             if roots.len() == known {
@@ -101,6 +111,7 @@ impl Affected {
     fn gains<'a>(
         &self,
         state: &EngineState,
+        inputs: &ModelRoot,
         node: NodeId,
         reads: &[Prerequisite],
         overridden: impl Iterator<Item = &'a CellKey> + Clone,
@@ -109,11 +120,22 @@ impl Affected {
             && reads.iter().any(|read| {
                 overridden.clone().any(|input| read.covers(*input))
                     || match *read {
-                        Prerequisite::Cell(at) => self.at(at).is_some(),
-                        Prerequisite::Area(area) => self.within(area).next().is_some(),
+                        Prerequisite::Cell(at) => {
+                            self.at(at).is_some() || self.may_fill(inputs, GridArea::cell(at)).next().is_some()
+                        }
+                        Prerequisite::Area(area) => {
+                            self.within(area).next().is_some() || self.may_fill(inputs, area).next().is_some()
+                        }
                         _ => self.cells.iter().any(|(at, _)| read.covers(*at)),
                     }
             })
+    }
+
+    /// The affected array formulas whose result may fill a blank cell of `area`, with that part of it.
+    fn may_fill(&self, inputs: &ModelRoot, area: GridArea) -> impl Iterator<Item = (NodeId, GridArea)> + '_ {
+        let parts = self.arrays.iter().filter_map(move |(node, reach)| Some((*node, reach.intersection(area)?)));
+        let blank = (!self.arrays.is_empty()).then(|| crate::recalc::may_hold_blank(inputs, area));
+        parts.filter(move |_| blank == Some(true))
     }
 
     /// The affected formula at the cell `at`.
@@ -208,7 +230,7 @@ impl AffectedSets {
             held.sets.retain(|(cells, set)| {
                 !self.order[seen..].iter().any(|node| {
                     let reads = self.found.get(node).map_or(&[][..], Vec::as_slice);
-                    set.gains(state, *node, reads, cells.iter())
+                    set.gains(state, inputs, *node, reads, cells.iter())
                 })
             });
         }
@@ -241,6 +263,7 @@ pub(crate) fn evaluate_cell(
     table: &DataTable,
     at: CellKey,
     sets: &AffectedSets,
+    round: &dyn Fn(CellKey, CalcValue) -> Result<CalcValue, NotModeled>,
     observe: Option<(&Calculation, &mut dyn ReadObserver)>,
 ) -> TableOutcome {
     let Some((formula, pairs)) = table.what_if(at) else {
@@ -290,6 +313,7 @@ pub(crate) fn evaluate_cell(
         environment,
         overrides,
         affected,
+        round,
         memo: RefCell::new(BTreeMap::new()),
         refused: RefCell::new(None),
         uncomputed: &uncomputed,
@@ -304,10 +328,17 @@ pub(crate) fn evaluate_cell(
     let outcome = match what_if.overrides.get(&formula) {
         Some(value) => Ok(value.clone()),
         None => match what_if.affected.at(formula) {
-            Some(node) => what_if.value(node),
-            None => match what_if.base_value(formula) {
-                Some(value) => Ok(value),
-                None => Err(refusal("a data table whose formula cell holds no value")),
+            Some(node) => what_if.outcome(node).and_then(|outcome| match outcome {
+                SpillOutcome::Scalar(value) => Ok(value),
+                _ => Err(refusal("a data table whose formula's value is an array or a LAMBDA value")),
+            }),
+            None => match what_if.changed_in(GridArea::cell(formula)).pop() {
+                Some((_, Changed::Value(value))) => Ok(value),
+                Some((_, Changed::Blank)) => Ok(CalcValue::empty()),
+                _ => match what_if.base_value(formula) {
+                    Some(value) => Ok(value),
+                    None => Err(refusal("a data table whose formula cell holds no value")),
+                },
             },
         },
     };
@@ -332,8 +363,10 @@ struct WhatIf<'a> {
     environment: Option<calc_fml::CalcEnvironment>,
     overrides: BTreeMap<CellKey, CalcValue>,
     affected: Arc<Affected>,
-    /// Each affected formula's value under the substitution: `None` while it is being evaluated.
-    memo: RefCell<BTreeMap<NodeId, Option<Result<CalcValue, NotModeled>>>>,
+    /// What a cell holds of a value it is given: under precision as displayed, the number it shows.
+    round: &'a dyn Fn(CellKey, CalcValue) -> Result<CalcValue, NotModeled>,
+    /// What each affected formula gives under the substitution: `None` while it is being evaluated.
+    memo: RefCell<BTreeMap<NodeId, Option<Result<SpillOutcome, NotModeled>>>>,
     /// The first refusal an affected formula gave, which the table cell is refused with.
     refused: RefCell<Option<NotModeled>>,
     uncomputed: &'a Cell<Option<(CellKey, NodeId)>>,
@@ -401,8 +434,13 @@ impl WhatIf<'_> {
         self.external.set(self.external.get() || reader.read_external_links());
     }
 
-    /// The value of the affected formula `node` under the substitution.
+    /// The value the cell of the affected formula `node` shows under the substitution.
     fn value(&self, node: NodeId) -> Result<CalcValue, NotModeled> {
+        self.outcome(node).map(|outcome| outcome.anchor_value())
+    }
+
+    /// What the affected formula `node` gives under the substitution, an array with the cells it fills.
+    fn outcome(&self, node: NodeId) -> Result<SpillOutcome, NotModeled> {
         if let Some(held) = self.memo.borrow().get(&node) {
             return match held {
                 Some(result) => result.clone(),
@@ -422,15 +460,15 @@ impl WhatIf<'_> {
         result
     }
 
-    fn evaluate(&self, node: NodeId) -> Result<CalcValue, NotModeled> {
+    fn evaluate(&self, node: NodeId) -> Result<SpillOutcome, NotModeled> {
         #[cfg(feature = "growth-counts")]
         crate::work_count::visit(1);
-        let instance = match self.state.bindings.get(&node) {
-            Some(Binding::Placed(instance, ArrayRole::Cell)) => instance,
+        let (instance, role) = match self.state.bindings.get(&node) {
+            Some(Binding::Placed(instance, role)) => (instance, *role),
             Some(Binding::Refused(refusal)) => return Err(refusal.clone()),
             Some(_) => {
                 return Err(refusal(
-                    "a data table whose substitution reaches an array formula or another table",
+                    "a data table whose substitution reaches another table",
                 ));
             }
             None => return Err(refusal("a data table whose formula is not bound")),
@@ -466,6 +504,15 @@ impl WhatIf<'_> {
                 calc_fml::ReadRequest::DEPENDENCY,
             )
             .with_catalog(&catalog);
+            let sheet = instance.anchor().cell().sheet();
+            if self.inputs.sheets().iter().any(|entry| entry.id() == sheet && entry.lotus_evaluation()) {
+                services = services.with_lotus_evaluation();
+            }
+            match role {
+                ArrayRole::LegacyCell => services = services.filling(1, 1),
+                ArrayRole::LegacyFill(area) => services = services.filling(area.row_count(), area.column_count()),
+                ArrayRole::Cell | ArrayRole::Spill => {}
+            }
             // Scenario draw identity awaits P04/P15. A random kernel remains a typed refusal.
             if let Some(instrument) = instrument.as_mut() {
                 services = services.observed_by(instrument);
@@ -479,10 +526,7 @@ impl WhatIf<'_> {
             *self.observe.borrow_mut() = taken;
         }
         match evaluated {
-            Ok(value) if value.as_array().is_some() || value.callable_value().is_some() => Err(
-                refusal("a data table whose formula's value is an array or a LAMBDA value"),
-            ),
-            Ok(value) => Ok(value),
+            Ok(value) => self.placed(live_anchor(self.state, node), role, value),
             Err(fault) => Err(self
                 .refused
                 .borrow()
@@ -491,8 +535,80 @@ impl WhatIf<'_> {
         }
     }
 
+    /// What `value`, the result of the formula at `anchor`, puts in the cells.
+    fn placed(&self, anchor: CellKey, role: ArrayRole, value: CalcValue) -> Result<SpillOutcome, NotModeled> {
+        if value.callable_value().is_some() || role == ArrayRole::Cell && value.as_array().is_some() {
+            return Err(refusal("a data table whose formula's value is an array or a LAMBDA value"));
+        }
+        let first = |value: &CalcValue| match value.as_array() {
+            Some(array) => crate::spill::shown(array.get(0, 0).expect("an array has a first element")),
+            None => value.clone(),
+        };
+        let outcome = match (role, value.as_array()) {
+            (ArrayRole::LegacyFill(area), _) => SpillOutcome::Fills(crate::spill::fill_of(area, &value)),
+            (ArrayRole::Spill, Some(array)) if array.cell_count() > 1 => {
+                let (extent, fits) = crate::spill::extent_of(anchor, array.shape());
+                if fits && !self.blocks(anchor, extent) {
+                    SpillOutcome::Fills(crate::spill::spill_of(extent, array))
+                } else {
+                    SpillOutcome::Blocked { extent }
+                }
+            }
+            _ => SpillOutcome::Scalar(first(&value)),
+        };
+        match outcome {
+            SpillOutcome::Fills(spill) => spill.rounded(self.round).map(SpillOutcome::Fills),
+            SpillOutcome::Scalar(value) => (self.round)(anchor, value).map(SpillOutcome::Scalar),
+            blocked => Ok(blocked),
+        }
+    }
+
+    /// Whether something else stands in `extent`, which the array formula at `anchor` would fill.
+    fn blocks(&self, anchor: CellKey, extent: GridArea) -> bool {
+        let definitions = self.inputs.definitions();
+        crate::spill::beside_anchor(extent).any(|part| {
+            self.inputs.cells(part).is_none_or(|mut cells| cells.next().is_some())
+                || self.overrides.keys().any(|input| part.contains(*input))
+                || definitions.arrays_meeting(part).any(|array| array.anchor() != anchor)
+                || definitions.data_tables().iter().any(|table| table.area().intersection(part).is_some())
+        }) || crate::spill::merged_areas(self.state, self.inputs, anchor.sheet())
+            .iter()
+            .any(|merge| crate::spill::merge_blocks(extent, *merge))
+            || [self.view.spills, &self.state.spills].into_iter().any(|spills| {
+                let others = spills.meeting(extent).into_iter().map(|spill| spill.anchor());
+                others.into_iter().any(|other| other != anchor && self.affected.at(other).is_none())
+            })
+    }
+
+    /// The blank cells of `area` that an affected array formula fills under the substitution, and those it fills
+    /// only without it.
+    fn filled_in(&self, area: GridArea) -> BTreeMap<CellKey, Changed> {
+        let mut out = BTreeMap::new();
+        for (node, part) in self.affected.may_fill(self.inputs, area) {
+            let anchor = live_anchor(self.state, node);
+            let free = |at: &CellKey| *at != anchor && self.inputs.cell(*at).is_none() && !self.overrides.contains_key(at);
+            for spills in [self.view.spills, &self.state.spills] {
+                let live = spills.get(anchor).and_then(|spill| spill.area().intersection(part));
+                for at in live.into_iter().flat_map(cells_of).filter(free) {
+                    out.entry(at).or_insert(Changed::Blank);
+                }
+            }
+            // An array that is being evaluated and reads what it fills reads the blank cells it finds.
+            if matches!(self.memo.borrow().get(&node), Some(None)) {
+                continue;
+            }
+            if let Ok(SpillOutcome::Fills(spill)) = self.outcome(node) {
+                let filled = spill.area().intersection(part);
+                for at in filled.into_iter().flat_map(cells_of).filter(free) {
+                    out.insert(at, Changed::Value(spill.value_at(at).clone()));
+                }
+            }
+        }
+        out
+    }
+
     /// The cells of `area` the substitution changes, with their index in row-major order, in that
-    /// order: the input cells and the affected formulas' anchors in it.
+    /// order: the input cells, the affected formulas' anchors in it and the cells their arrays fill.
     fn changed_in(&self, area: GridArea) -> Vec<(u64, Changed)> {
         let width = u64::from(area.column_count());
         let index = |at: CellKey| {
@@ -509,6 +625,7 @@ impl WhatIf<'_> {
         for at in self.overrides.keys().filter(|at| area.contains(**at)) {
             out.push((index(*at), Changed::Input(*at)));
         }
+        out.extend(self.filled_in(area).into_iter().map(|(at, change)| (index(at), change)));
         if out.len() > formulas {
             out.sort_unstable_by_key(|(index, _)| *index);
         }
@@ -516,10 +633,23 @@ impl WhatIf<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
+/// The cells of `area`, row by row.
+fn cells_of(area: GridArea) -> impl Iterator<Item = CellKey> {
+    let (first, last) = (area.first(), area.last());
+    (first.row()..=last.row()).flat_map(move |row| {
+        (first.column()..=last.column())
+            .map(move |column| CellKey::new(first.sheet(), row, column).expect("a cell of the area"))
+    })
+}
+
+#[derive(Clone)]
 enum Changed {
     Input(CellKey),
     Formula(NodeId),
+    /// A cell an array fills under the substitution.
+    Value(CalcValue),
+    /// A cell an array fills only without the substitution.
+    Blank,
 }
 
 /// The reader of one substituted evaluation: the input cells read as their substituted values,
@@ -601,6 +731,15 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
             let value = match change {
                 Changed::Input(at) => Some(what_if.overrides[&at].clone()),
                 Changed::Formula(node) => what_if.value(node).ok(),
+                Changed::Value(value) => Some(value),
+                Changed::Blank => {
+                    if sink(CellRun::Blank(1)).is_break() {
+                        what_if.note_external(&base);
+                        return;
+                    }
+                    next = index + 1;
+                    continue;
+                }
             };
             let flow = match value {
                 Some(value) => sink(CellRun::Values(std::slice::from_ref(&value))),
@@ -621,6 +760,14 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
     }
 
     fn spill_extent(&mut self, anchor: CellKey) -> SpillExtent {
+        if let Some(node) = self.what_if.affected.at(anchor) {
+            return match self.what_if.outcome(node) {
+                Ok(SpillOutcome::Fills(spill)) if !spill.is_fixed() => SpillExtent::Area(spill.area()),
+                Ok(SpillOutcome::Scalar(_)) => SpillExtent::Area(GridArea::cell(anchor)),
+                Ok(SpillOutcome::Blocked { .. }) => SpillExtent::None,
+                Ok(SpillOutcome::Fills(_)) | Err(_) => SpillExtent::NotModelled,
+            };
+        }
         let mut reader = WorkbookReader::new(self.what_if.view, self.what_if.uncomputed);
         let extent = reader.spill_extent(anchor);
         self.what_if.note_external(&reader);
@@ -841,7 +988,7 @@ mod tests {
                 }
             }
         }
-        let set = Affected { cells };
+        let set = Affected { cells, arrays: Vec::new() };
         for sheet in sheets {
             for (top, left) in (1..=9).flat_map(|top| (1..=9).map(move |left| (top, left))) {
                 for (bottom, right) in [(top, left), (top, 9), (9, left), (9, 9)] {

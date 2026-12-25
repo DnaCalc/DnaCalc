@@ -357,7 +357,7 @@ pub(crate) fn prepare_save_operation(
         &host.model,
         &host.engine,
         &host.axis_edits,
-        host.calc_mode(),
+        host.own_calc_mode(),
         pin,
         &effective,
         calculation,
@@ -603,7 +603,7 @@ pub(crate) fn prepare_image(
             Arc::new(calc_engine::ReferenceRewriter),
         ));
     let snapshot =
-        if cache_policy == SaveCachePolicy::PreservePermittedCaches || calculation.is_some() {
+        if cache_policy == SaveCachePolicy::PreservePermittedCaches || calculation.is_some() || mode != loaded.calc_mode() {
             snapshot.with_calculation_save_state(
                 cache_complete,
                 mode,

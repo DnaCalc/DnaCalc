@@ -16,6 +16,11 @@ programs. [Add-ins in DNA Calc](add-ins.md)
 **A formula that DNA Calc cannot calculate.** Some parts of Excel are still missing. Where a formula needs one, DNA Calc does not guess: it
 refuses the formula and says what is missing. We call that a refusal. It never appears as an ordinary number.
 
+**Tell us what's missing.** When a macro uses a part of Excel that DNA Calc does not have yet, the **Macros** panel says which part, and
+**Tell us about this…** opens a short report. For anything else, choose **File**, **Options**, **Tell us what's missing…**. The box shows the
+whole text that would go to dnacalc.com. Nothing is sent until you press **Submit**, and your workbook is never part of it. You need no
+account. Add your email address only if you want a reply; DNA Calc remembers the address on your computer only if you tick the box for it.
+
 **Saving in the browser.** The workbook stays on your computer. A web page cannot write to your folders, so Save As downloads a new copy, and
 you will find it with your other downloads.
 

@@ -60,6 +60,10 @@ pub trait BookRunner {
 pub trait BookFactory {
     /// A new blank workbook, registered and active. Returns its workbook identity.
     fn add(&self) -> Result<u64, AutoError>;
+    /// A workbook of one worksheet, as `Workbooks.Add xlWBATWorksheet` makes it: Excel names those `Sheet1`, `Sheet2`.
+    fn add_worksheet(&self) -> Result<u64, AutoError> {
+        self.add()
+    }
     /// The workbook at `path`, registered and active. Returns its workbook identity.
     fn open(&self, path: &str) -> Result<u64, AutoError>;
     /// The workbook at `path`, applying `read_only` before `Workbook_Open` fires and with an
@@ -574,10 +578,14 @@ impl HostRuntime {
     }
 
     fn registered_macro_runner(&self, workbook: u64) -> Option<Rc<dyn BookRunner>> {
+        self.macro_runner(workbook).filter(|_| self.session_of(workbook).is_some())
+    }
+
+    /// What runs the macros of `workbook`, whether or not one is running.
+    pub(super) fn macro_runner(&self, workbook: u64) -> Option<Rc<dyn BookRunner>> {
         self.books.borrow().entries.iter().rev()
             .filter(|entry| entry.id == workbook && entry.automation.strong_count() > 0)
             .find_map(|entry| entry.runner.clone())
-            .filter(|_| self.session_of(workbook).is_some())
     }
 
     /// Deliver F12 to its registered macro. False lets the application open Save As.
@@ -1044,7 +1052,7 @@ impl WorkbookAutomation {
                     with_opener_events(&self.runtime(), || factory.add_from(&path.to_string_lossy()))?
                 }
                 other => match template_kind(other) {
-                    Some(-4167) => factory.add()?,
+                    Some(-4167) => factory.add_worksheet()?,
                     Some(-4109 | 3 | 4) => {
                         return Err(AutoError::not_modelled(
                             "Workbooks.Add of a chart or macro-sheet workbook",
@@ -1542,13 +1550,20 @@ fn text_layout(call: &Call<'_>) -> Result<crate::text_file::TextLayout, AutoErro
         page => page,
     };
     let start_row = number(2)?.unwrap_or(1);
-    let (mut text_columns, mut skipped_columns) = (Vec::new(), Vec::new());
+    let (mut text_columns, mut date_columns, mut skipped_columns) = (Vec::new(), Vec::new(), Vec::new());
     for (column, kind) in given(12).map(field_info).transpose()?.unwrap_or_default() {
         match kind {
             1 => {}
             2 => text_columns.push(column),
+            // xlMDYFormat, xlDMYFormat, xlYMDFormat, xlMYDFormat, xlDYMFormat, xlYDMFormat.
+            3 => date_columns.push((column, ['M', 'D', 'Y'])),
+            4 => date_columns.push((column, ['D', 'M', 'Y'])),
+            5 => date_columns.push((column, ['Y', 'M', 'D'])),
+            6 => date_columns.push((column, ['M', 'Y', 'D'])),
+            7 => date_columns.push((column, ['D', 'Y', 'M'])),
+            8 => date_columns.push((column, ['Y', 'D', 'M'])),
             9 => skipped_columns.push(column),
-            _ => return Err(unmodelled("FieldInfo with a date order")),
+            _ => return Err(unmodelled("FieldInfo with a Taiwanese date")),
         }
     }
     Ok(crate::text_file::TextLayout {
@@ -1557,6 +1572,7 @@ fn text_layout(call: &Call<'_>) -> Result<crate::text_file::TextLayout, AutoErro
         start_row: usize::try_from(start_row).ok().filter(|row| *row > 0)
             .ok_or_else(|| AutoError::excel(1004, "Method 'OpenText' of object 'Workbooks' failed"))?,
         text_columns,
+        date_columns,
         skipped_columns,
     })
 }

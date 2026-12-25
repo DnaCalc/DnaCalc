@@ -268,3 +268,19 @@ fn dc_4oy5__lookups_dates_and_texts_under_the_option() {
         }
     }
 }
+
+/// Excel 16.0.20625 (dc-oojnk): a data table's formula counts a logical of a sheet with the option as the formula
+/// itself does: D2 =SUM(B1,A1)+(B1+0) over B1 TRUE, with A1 5 and 6 in the rows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_oojnk__a_data_table_calculates_under_the_option() {
+    let rows = r#"<row r="1"><c r="A1"><v>1</v></c><c r="B1" t="b"><v>1</v></c></row><row r="2"><c r="D2"><f>SUM(B1,A1)+(B1+0)</f></c></row><row r="3"><c r="C3"><v>5</v></c><c r="D3"><f t="dataTable" ref="D3:D4" dt2D="0" dtr="0" r1="A1"/><v>0</v></c></row><row r="4"><c r="C4"><v>6</v></c><c r="D4"><v>0</v></c></row>"#;
+    let mut host = open(workbook_of(r#"<sheetPr transitionEvaluation="1"/>"#, rows));
+    calculate_full(&mut host);
+    while let HostProgress::Calculating { .. } = step(&mut host, WorkBudget::UNLIMITED, &mut Unobserved) {}
+    let sheet = host.sheets()[0].id();
+    let cells = (2..=4).map(|row| CellKey::new(sheet, row, 4).unwrap()).collect();
+    let page = project(&host, &ProjectionRequest { cells }).unwrap();
+    let values: Vec<_> = page.cells().iter().map(|cell| cell.value().shown().and_then(|value| value.as_number())).collect();
+    assert_eq!(values, [Some(3.0), Some(7.0), Some(8.0)]);
+}

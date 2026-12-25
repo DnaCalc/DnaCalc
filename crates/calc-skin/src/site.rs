@@ -6,6 +6,8 @@
 
 /// The public content host.
 pub const SITE: &str = "https://dnacalc.com";
+/// Where a person's report goes, as the text the person saw. The site host takes it (`deploy/feedback`).
+pub const REPORTS: &str = "https://dnacalc.com/feedback";
 /// The Handbook of Excel Functions.
 pub const HANDBOOK: &str = "https://handbook.dnacalc.com/catalogue/index.html";
 

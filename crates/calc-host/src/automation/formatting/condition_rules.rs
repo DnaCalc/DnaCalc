@@ -88,6 +88,8 @@ fn threshold_kind(held: &Threshold, automatic: Option<i32>) -> i32 {
 
 fn threshold_value(held: &Threshold) -> AutoValue {
     match held.value.as_deref() {
+        // The lowest and the highest value answer 0 (Excel 16.0.20625).
+        None if matches!(held.kind.as_str(), "min" | "max") => AutoValue::R8(0.0),
         None => AutoValue::Empty,
         Some(text) => text.parse().map_or_else(|_| AutoValue::text(&format!("={text}")), AutoValue::R8),
     }
@@ -180,6 +182,31 @@ impl WorkbookAutomation {
                 m.visual_part(t, part, class)
             });
         }
+        // How the bar is drawn. A new bar is one of Excel 2007: a gradient without a line or an axis.
+        for (class, member) in [("Databar", "BarFillType"), ("Databar", "AxisPosition"), ("DataBarBorder", "Type")] {
+            handlers.on(class, member, Get, |m, t, c| {
+                format_arity(c, 0)?;
+                let index = condition_index(t)?;
+                let bar = m.read_host(t, |session, sheet, _| Ok(rule_at(session, sheet, index)?.1))?.data_bar.ok_or_else(refused)?;
+                let extension = bar.extension.as_ref();
+                Ok(AutoValue::I4(match c.member.name.as_str() {
+                    // xlDataBarFillSolid 0, xlDataBarFillGradient 1.
+                    "BarFillType" => i32::from(bar.gradient),
+                    // xlDataBarAxisAutomatic 0, xlDataBarAxisMidpoint 1, xlDataBarAxisNone 2.
+                    "AxisPosition" => extension.map_or(2, |held| match held.axis {
+                        calc_doc::BarAxis::Automatic => 0,
+                        calc_doc::BarAxis::Middle => 1,
+                        calc_doc::BarAxis::None => 2,
+                    }),
+                    // xlDataBarBorderNone 0, xlDataBarBorderSolid 1.
+                    _ => i32::from(extension.is_some_and(|held| held.border.is_some())),
+                }))
+            });
+        }
+        handlers.on("Databar", "BarBorder", Get, |m, t, c| {
+            format_arity(c, 0)?;
+            m.visual_part(t, VisualPart::BarBorder, "DataBarBorder")
+        });
         for class in ["ColorScaleCriteria", "IconCriteria"] {
             handlers.on(class, "Count", Get, |m, t, c| {
                 format_arity(c, 0)?;

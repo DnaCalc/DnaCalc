@@ -94,6 +94,7 @@ impl HostRuntime {
             held.share_events_switch(self.app.enable_events.clone());
             held.share_screen_updating(self.app.screen_updating.clone());
             held.share_table_typing(self.app.table_typing.clone());
+            self.share_calculation_mode(id, &held);
             held.share_default_file_path(self.app.default_file_path.clone());
             held.share_selection(self.windows.selection_cell(super::window_table::WindowId::first(id)));
             held.host().share_view_overrides(self.windows.view_cell(super::window_table::WindowId::first(id)));
@@ -102,6 +103,41 @@ impl HostRuntime {
             }
         }
         self.adopt_session(id, session);
+    }
+
+    /// The first workbook opened sets the application's calculation mode; the others follow it (Excel 16.0.20625,
+    /// dc-6jt0v). A new workbook that nobody has used yet gives way, as the one Excel starts with does.
+    fn share_calculation_mode(&self, id: u64, held: &crate::HostSession) {
+        let used = |session: &crate::HostSession| session.file_location().is_some() || !session.is_saved();
+        let others = self.sessions_beside(id);
+        let kept = others.iter().any(|other| other.try_borrow().map_or(true, |other| used(&other)));
+        if self.app.calculation.get().is_none() || !kept && used(held) {
+            self.app.calculation.set(Some(held.host().calc_mode()));
+        }
+        held.host().application_mode.replace(self.app.calculation.clone());
+    }
+
+    /// The sessions of the open workbooks but `id`.
+    fn sessions_beside(&self, id: u64) -> Vec<Rc<RefCell<crate::HostSession>>> {
+        let domain = self.domain.borrow();
+        let own = crate::DomainWorkbookId::of_book(id);
+        domain.workbook_ids().filter(|other| *other != own).filter_map(|other| domain.shared(other)).collect()
+    }
+
+    /// Gives the workbooks beside `id` what an application command gave that one: `Application.Calculate` and its Full
+    /// forms (ww22), or `Application.Calculation`. Each is calculated to its end, or until an outside answer is
+    /// waited for; one that a running macro holds is left to it. `clock` is the time their formulas read.
+    pub fn calculate_beside(&self, id: u64, command: &crate::SkinIntent, clock: Option<f64>) {
+        for session in self.sessions_beside(id) {
+            let Ok(mut session) = session.try_borrow_mut() else { continue };
+            if clock.is_some() {
+                session.set_clock(clock);
+            }
+            session.dispatch(command.clone());
+            while session.has_pending_calculation() {
+                session.advance_calculation();
+            }
+        }
     }
 
     /// The options a workbook this application makes or opens itself (a macro's `Workbooks.Add` or
@@ -178,6 +214,9 @@ impl HostRuntime {
         let _ = self.domain.borrow_mut().remove(crate::DomainWorkbookId::of_book(workbook));
         // The workbook's window, selection and view records leave with its session (dc-svebc).
         self.windows.forget(workbook);
+        if self.domain.borrow().workbook_ids().next().is_none() {
+            self.app.calculation.set(None);
+        }
     }
 
     /// A face's `Select` on the session it holds (the same command as [`ViewCommand::Select`]), returning
