@@ -11,7 +11,6 @@
 //! [`crate::DocumentSnapshot::with_custom_xml`] is the write side, and
 //! [`crate::LoadedWorkbook::custom_xml`] the read side.
 
-use crate::load::manifest::CUSTOM_XML;
 use crate::opc::{Package, TargetMode};
 use crate::xml::XmlEvent;
 use crate::zip::crc32::Crc32;
@@ -25,6 +24,54 @@ pub struct CustomXmlItem {
     pub content: Vec<u8>,
 }
 
+/// A custom XML item of the workbook as `Workbook.CustomXMLParts` lists it (dc-3zb90).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CustomXmlPart {
+    /// The datastore item ID, a GUID in braces.
+    pub id: String,
+    /// The part's content: a complete XML document.
+    pub content: Vec<u8>,
+    /// The namespace URIs of the schemas the item names.
+    pub schemas: Vec<String>,
+}
+
+/// An item of the package with the names of its parts.
+pub(crate) struct HeldPart {
+    pub(crate) item: String,
+    pub(crate) props: Option<String>,
+    pub(crate) part: CustomXmlPart,
+}
+
+/// The items of every namespace but our own, in the order the relationships list them. Our own hold views and
+/// settings, which their owners read and write.
+pub(crate) fn held_parts(package: &Package) -> Result<Vec<HeldPart>, crate::PartReadError> {
+    let mut found = Vec::new();
+    for item in parts_matching_any(package, |namespace| !namespace.is_some_and(|uri| uri.starts_with("urn:dnacalc:"))) {
+        let props = package.relationships_of(Some(&item)).into_iter().flat_map(|links| links.items())
+            .filter(|link| link.kind.ends_with("/customXmlProps") && link.mode == TargetMode::Internal)
+            .find_map(|link| link.resolved.clone().filter(|name| package.part(name).is_some()));
+        let (mut id, mut schemas) = (None, Vec::new());
+        if let Some(xml) = props.as_deref().and_then(|name| package.read_xml(name).ok()) {
+            let mut reader = xml.reader();
+            while let Ok(Some(event)) = reader.next_event() {
+                let XmlEvent::Start(element) = event else { continue };
+                // The attributes are written with the prefix of the element.
+                let attribute = |local: &str| element.attributes.iter().find(|held| held.name.local == local).map(|held| held.value.clone());
+                match element.name.local.as_str() {
+                    "datastoreItem" => id = attribute("itemID"),
+                    "schemaRef" => schemas.extend(attribute("uri")),
+                    _ => {}
+                }
+            }
+        }
+        let content = package.read_part(&item)?;
+        // An item without properties has no ID in the file; it gets the same one each time the file is opened.
+        let id = id.unwrap_or_else(|| item_id(&item));
+        found.push(HeldPart { item, props, part: CustomXmlPart { id, content, schemas } });
+    }
+    Ok(found)
+}
+
 /// The names of the custom XML item parts the package's relationships reach whose document
 /// element is in `namespace`, each once, in the order the relationships parts list them.
 pub(crate) fn parts_in(package: &Package, namespace: &str) -> Vec<String> {
@@ -32,10 +79,16 @@ pub(crate) fn parts_in(package: &Package, namespace: &str) -> Vec<String> {
 }
 
 pub(crate) fn parts_matching(package: &Package, namespace: impl Fn(&str) -> bool) -> Vec<String> {
+    parts_matching_any(package, |candidate| candidate.is_some_and(&namespace))
+}
+
+/// [`parts_matching`] that also asks about an item whose document element has no namespace.
+fn parts_matching_any(package: &Package, namespace: impl Fn(Option<&str>) -> bool) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for relationships in package.relationships() {
         for item in relationships.items() {
-            if item.kind != CUSTOM_XML || item.mode != TargetMode::Internal {
+            // The strict form of the format has another address with the same end.
+            if !item.kind.ends_with("/customXml") || item.mode != TargetMode::Internal {
                 continue;
             }
             let Some(part) = item.resolved.as_deref().and_then(|name| package.part(name)) else {
@@ -51,7 +104,7 @@ pub(crate) fn parts_matching(package: &Package, namespace: impl Fn(&str) -> bool
                 continue;
             };
             if let Ok(Some(XmlEvent::Start(element))) = xml.reader().next_event()
-                && element.name.namespace.as_deref().is_some_and(&namespace)
+                && namespace(element.name.namespace.as_deref())
             {
                 found.push(part.name().to_owned());
             }

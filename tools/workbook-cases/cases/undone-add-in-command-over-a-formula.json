@@ -1,0 +1,34 @@
+{
+  "case": "undone-add-in-command-over-a-formula",
+  "description": "Undo of an add-in's command under manual calculation shows the old formula's value (finding 6)",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "S!D1",
+      1
+    ],
+    [
+      "formula",
+      "S!A1",
+      "=99"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": "=5+2"
+        }
+      }
+    ]
+  }
+}
