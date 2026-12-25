@@ -120,3 +120,21 @@ fn what_the_macro_reference_alone_says() {
     let said = answered(BOOK, 3, &[row("series", "106", "\"S1\""), row("no series", "106", "\"S9\"")]);
     assert_eq!(said, ["\"=SERIES(Data!R1C3,,Data!R2C3:R6C3,1)\"", "#VALUE!"]);
 }
+
+/// Native-only: compiles a C add-in and loads it.
+#[test]
+fn a_command_takes_references_to_cells() {
+    let cells = "[info.xlsm]Cells!";
+    let [b60, c61, area] = &["R60C2", "R61C3", "R60C2:R62C3"].map(|own| format!("{cells}{own}"));
+    let (formula, select) = ("32864", "32877");
+    let rows = [
+        vec!["enter", formula, "\"=3+4\"", b60, "", "", ""],
+        vec!["entered", "185", "6", b60, "", "", ""],
+        vec!["select", select, area, c61, "", "", ""],
+        vec!["selection", "95", "", "", "", "", ""],
+        vec!["active cell", "94", "", "", "", "", ""],
+    ];
+    let said = answered(BOOK, 0, &rows);
+    assert_eq!(said[..3], ["TRUE", "\"=3+4\"", "TRUE"]);
+    assert!(said[3].ends_with("R60C2:R62C3") && said[4].ends_with("R61C3:R61C3"), "{said:?}");
+}
