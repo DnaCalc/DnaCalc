@@ -13,6 +13,10 @@ pub trait WorkbookFiles {
     fn full_path(&self, path: &str) -> String;
     fn exists(&self, path: &str) -> bool;
     fn write(&self, path: &str, bytes: &[u8]) -> Result<(), AutoError>;
+    /// The file `path` as the macro may read it. `None` where the macro has no files of its own.
+    fn read(&self, _path: &str) -> Option<Result<Vec<u8>, AutoError>> {
+        None
+    }
     /// How a macro names the workbook file that the program has as `path`.
     fn shown_path(&self, path: &str) -> String {
         path.to_owned()

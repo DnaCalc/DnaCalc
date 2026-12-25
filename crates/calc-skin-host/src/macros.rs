@@ -91,7 +91,7 @@ impl MacroSession {
             .map(|file| (file.path, file.origin))
     }
 
-    #[cfg(not(any(windows, target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn desktop(&self) -> bool {
         self.carrier == Some(MacroCarrier::Desktop)
     }

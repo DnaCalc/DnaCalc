@@ -4,7 +4,6 @@
 
 use calc_addin_host::{AddinHost, RtdClient};
 use calc_host::{CallableTable, HostSession, ProjectedValue, ProjectionRequest, automation::HostRuntime};
-#[cfg(not(windows))]
 use calc_host_vba::macro_files::MacroFiles;
 use calc_host_vba::{MACRO_STEPS, FileOrigin, Placement, ProjectGrant, VbaAddinFile, VbaAddins, is_vba_addin};
 use calc_macro_security::{MacroPolicy, MacroSecurity, VbaPolicy};
@@ -38,17 +37,10 @@ fn load_vba(
     base: &CallableTable,
     windows: bool,
 ) -> Result<String, String> {
-    #[cfg(windows)]
-    let _ = windows;
     let place = place(path)?;
-    let placement = Placement::new_book_in(runtime);
-    #[cfg(windows)]
-    let full_name = calc_host_vba::excel_path(Path::new(&place));
-    #[cfg(not(windows))]
-    let (placement, full_name) = {
-        let files = MacroFiles { workbook: Some(Path::new(&place)), windows_compatibility: windows, ..Default::default() }.plan()?;
-        (placement.with_files(files.open()?), files.full_name().unwrap_or(&place).to_owned())
-    };
+    let files = MacroFiles { workbook: Some(Path::new(&place)), windows_compatibility: windows, ..Default::default() }.plan()?;
+    let placement = Placement::new_book_in(runtime).with_files(files.open()?);
+    let full_name = files.full_name().unwrap_or(&place).to_owned();
     let file = VbaAddinFile {
         key: &place,
         name: &path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
