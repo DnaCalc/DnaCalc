@@ -123,7 +123,7 @@ tasks hand over (default 0). A streaming function gives its first value.
 | Work handed over by another thread | | `ExcelAsyncUtil.QueueAsMacro` | `xlo.excel_callback` |
 | [Events](#events) of the workbook and its sheets | | `Application`, `Workbook` and `Worksheet` events | `xlo.event` |
 | Tabs and buttons on the ribbon | [`xlDnaRibbon`](#the-ribbon), `xlfAddMenu`, `xlfAddCommand` | `ExcelRibbon`, `MenuName`, `MenuText` | `xlo.ExcelGUI` |
-| Panes beside the sheet | `xlDnaPane` | web page or CalcForms: [ADDIN_PANES.md](ADDIN_PANES.md) | no |
+| Panes beside the sheet | `xlDnaPane` | `CustomTaskPaneFactory` with a user control, also with WebView2 in it: [CUSTOM_TASK_PANES.md](CUSTOM_TASK_PANES.md); web page or CalcForms: [ADDIN_PANES.md](ADDIN_PANES.md) | no |
 | `ExcelDna.Registration` | | yes | |
 | One file to give away | yes | yes | no, a folder |
 

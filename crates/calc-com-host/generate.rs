@@ -90,6 +90,7 @@ fn foreign_checks(descriptor: &Descriptor, out_dir: &std::path::Path) {
     for (name, rust) in [
         ("_IDTExtensibility2", "IDTExtensibility2"),
         ("IRibbonExtensibility", "IRibbonExtensibility"),
+        ("ICustomTaskPaneConsumer", "ICustomTaskPaneConsumer"),
         ("IRtdServer", "IRtdServer"),
         ("IRTDUpdateEvent", "IRTDUpdateEvent"),
     ] {

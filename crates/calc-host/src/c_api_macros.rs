@@ -14,7 +14,7 @@ use std::rc::Rc;
 pub struct PaneRequest {
     pub name: String,
     pub title: String,
-    /// The form as JSON text. Without one the pane closes.
+    /// The form as JSON text, or what xlcall.h names beside it. Without one the pane closes.
     pub form: Option<String>,
     /// The command to run after each thing the person does.
     pub command: String,
@@ -47,6 +47,20 @@ impl AddinPanes {
         self.told.borrow_mut().remove(name);
     }
 
+    /// The next thing the person did in the pane `name`, as a command of the add-in hears it.
+    pub fn next_event(&self, name: &str) -> Option<String> {
+        let mut told = self.told.borrow_mut();
+        let told = told.get_mut(name)?;
+        let (number, event) = told.waiting.pop_front()?;
+        told.seen = number;
+        Some(event)
+    }
+
+    /// Ask as a command of the add-in does.
+    pub fn ask(&self, request: PaneRequest) {
+        self.asked.borrow_mut().push(request);
+    }
+
     pub fn take_requests(&self) -> Vec<PaneRequest> {
         self.asked.take()
     }
@@ -77,10 +91,6 @@ impl AddinPanes {
             }
             None => text(2)?,
         };
-        // Where a pane is to be is not a form. The add-in hears that nothing here places panes.
-        if form.starts_with("place:") {
-            return Err((INVALID_OPER, "xlDnaPane can't place a pane yet".into()));
-        }
         let form = Some(form).filter(|form| !form.is_empty());
         let request = PaneRequest { name, title: text(1)?, form, command: text(3)?, seen: told.seen };
         self.asked.borrow_mut().push(request);

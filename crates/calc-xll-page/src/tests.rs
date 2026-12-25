@@ -78,6 +78,9 @@ impl AddinLink for StandIn {
         if op == 1 {
             let mut ok = 1;
             if procedure == "xlAutoOpen" {
+                // Excel-DNA asks for a menu of its own before it makes it: #N/A while there is none.
+                let asked = [plain(&CalcValue::number(1.)), plain(&text("Tools of mine")), plain(&CalcValue::number(0.))];
+                assert_eq!(excel12(serve, XLF_GET_BAR, &asked), (SUCCESS, plain(&CalcValue::error(WorksheetErrorCode::NA))));
                 let (_, file) = excel12(serve, XL_GET_NAME, &[]);
                 for (own, types) in self.functions {
                     let worksheet = own.to_uppercase();

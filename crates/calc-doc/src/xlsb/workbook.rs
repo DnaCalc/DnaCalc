@@ -167,9 +167,8 @@ pub(crate) fn read(
                     book.function_groups = Some((c.u8("BrtBeginFnGroup")?, Vec::new()));
                 }
                 BRT_FN_GROUP => {
-                    let Some((built_in, groups)) = book.function_groups.as_mut() else {
-                        return Err(Malformed("BrtFnGroup without BrtBeginFnGroup".to_owned()));
-                    };
+                    // Some files have the groups without the record that begins them: Excel has 16 of its own.
+                    let (built_in, groups) = book.function_groups.get_or_insert_with(|| (16, Vec::new()));
                     if usize::from(*built_in) + groups.len() >= 255 {
                         return Err(Malformed("more than 255 function categories".to_owned()));
                     }
@@ -624,6 +623,8 @@ pub(crate) fn write(book: &Book, shared: &Shared) -> Result<Vec<u8>, OpenError> 
                 Ok(text) => text,
                 Err(_) => return Err(refusal(part, "a defined name holding a PtgExp")),
             };
+            #[cfg(test)]
+            super::encode::tests::observe(super::encode::Form::Name, &text, &name.rgce, &name.rgcb, &context);
             let mut attributes = vec![("name", name.full_name())];
             if let Some(comment) = &name.comment {
                 attributes.push(("comment", comment.clone()));
