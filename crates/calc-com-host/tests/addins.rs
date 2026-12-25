@@ -248,13 +248,21 @@ fn an_installed_vsto_addin_connects_with_microsofts_runtime() {
     let connected = app.projection.connect_com_addin(&progid, true);
     let object = app.projection.com_addins().unwrap().into_iter().find(|addin| addin.progid.eq_ignore_ascii_case(&progid));
     println!("{progid}: {connected:?} {object:?}\n  said {:?}", answers.take());
-    // Its commands are not run: they are somebody's own.
-    println!("  buttons {:?}", app.projection.ribbon_buttons().map(|all| all.iter().map(|one| one.label.clone()).collect::<Vec<_>>()));
+    let buttons = app.projection.ribbon_buttons();
+    println!("  buttons {buttons:?}");
+    // Its commands are somebody's own, so only the one named here is run.
+    let press = std::env::var("VSTO_PRESS").unwrap_or_default();
+    for button in buttons.iter().flatten().filter(|button| button.label == press) {
+        let clicked = app.projection.click_ribbon(button.token);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        println!("  {press}: {clicked:?} {:?}", answers.take());
+    }
     println!("  ribbon {:?}", app.projection.ribbons());
     println!("  panes {:?}", app.panes.log.borrow());
     let ended = app.projection.connect_com_addin(&progid, false);
     println!("  ended {ended:?} {:?}", answers.take());
     connected.unwrap();
+    buttons.unwrap();
     ended.unwrap();
 }
 
