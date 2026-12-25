@@ -2468,3 +2468,43 @@ fn cli_waits_for_what_recompiled_excel_dna_samples_answer_later() {
     let report = run("run", "Registration.Sample.VisualBasic", &["--macro", "dnaDumpData", "A5"]);
     assert_eq!(report["cells"][0]["value"]["value"], "Hello from the Registration sample add-in", "{report}");
 }
+
+/// Native-only: an Excel-DNA add-in as Windows has it (migration/exceldna-linux/windows-addin), for .NET Framework and for .NET,
+/// with Excel's interop types in it or beside it, and also not packed.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the Excel-DNA Linux build: EXCELDNA_LINUX_BUILD"]
+fn cli_runs_windows_excel_dna_addins_with_windows_compatibility() {
+    let build = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD"));
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dna-calc-preview/tests/fixtures/diff.xlsx");
+    let run = |file: &str, more: &[&str]| {
+        let addin = build.join("windows-addin").join(file);
+        // In a process of its own: each has another add-in of the same name.
+        let done = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+            .args(["run", source.to_str().unwrap(), "--macro", "WinReport", "B5", "D3", "D5", "D6", "--json", "--addin"])
+            .arg(addin)
+            .args(["--macro-level", "unguarded"])
+            .args(more)
+            .env("DNACALC_EXCEL_DNA", build.join("excel-dna"))
+            .output()
+            .unwrap();
+        (String::from_utf8(done.stdout).unwrap(), String::from_utf8(done.stderr).unwrap())
+    };
+    for (types, framework, file) in [
+        ("embed-true", "net472", "publish/WindowsAddIn-AddIn64-packed.xll"),
+        ("embed-false", "net472", "publish/WindowsAddIn-AddIn-packed.xll"),
+        ("embed-true", "net6.0-windows", "publish/WindowsAddIn-AddIn64-packed.xll"),
+        ("embed-false", "net6.0-windows", "publish/WindowsAddIn-AddIn64-packed.xll"),
+        ("embed-true", "net472", "WindowsAddIn-AddIn64.xll"),
+    ] {
+        let file = format!("{types}/bin/Release/{framework}/{file}");
+        let (report, said) = run(&file, &["--windows-compatibility"]);
+        let report: serde_json::Value = serde_json::from_str(&report).unwrap_or_else(|_| panic!("{file}: {report} {said}"));
+        let values: Vec<_> = report["cells"].as_array().unwrap().iter().map(|cell| cell["value"]["value"].clone()).collect();
+        assert_eq!((&values[0], &values[1]), (&50.0.into(), &3.0.into()), "{file}: {report} {said}");
+        assert!(values[3].as_str().unwrap().starts_with("late "), "{file}: {report}");
+        assert_eq!(said, "", "{file}");
+    }
+    let (report, said) = run("embed-true/bin/Release/net472/publish/WindowsAddIn-AddIn64-packed.xll", &[]);
+    assert!(format!("{report}{said}").contains("Windows compatibility can try it as it is"), "{report}{said}");
+}

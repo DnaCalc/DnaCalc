@@ -58,6 +58,8 @@ pub trait AddinProvider {
     fn press(&mut self, addin: &AddinSummary, _press: &RibbonPress, _workbook: WorkbookId) -> Result<(), String> {
         Err(format!("{} has no buttons here.", addin.label))
     }
+    /// The person turned Windows compatibility on or off for it, as `addin` says.
+    fn understood(&mut self, _addin: &AddinSummary) {}
     /// The person took it off the list.
     fn removed(&mut self, _addin: &AddinSummary) {}
 }
@@ -74,6 +76,7 @@ enum Ask {
     Load { id: String, approved: bool, policy: MacroPolicy },
     Unload(String),
     Remove(String),
+    Understood(String),
     Run { id: String, command: String, workbook: WorkbookId },
     Press { id: String, press: RibbonPress, workbook: WorkbookId },
 }
@@ -412,6 +415,20 @@ impl AddinDesk {
                 }
                 Ask::Remove(id)
             }
+            AddinCommand::WindowsCompatibility { id, on } => {
+                let entry = books.entry(&id)?;
+                not_active(&entry.summary)?;
+                if entry.summary.windows_compatibility.is_none() {
+                    return Err(format!("{} runs the same with Windows compatibility or without it.", entry.summary.label));
+                }
+                entry.summary.windows_compatibility = Some(on);
+                // What failed without it may work with it.
+                entry.summary.error = None;
+                if entry.summary.state == AddinState::Failed {
+                    entry.summary.state = AddinState::NotLoaded;
+                }
+                Ask::Understood(id)
+            }
             AddinCommand::Run { .. } => return Err("A command runs on a workbook: ask that workbook's page.".into()),
         };
         books.notice = None;
@@ -480,6 +497,7 @@ impl AddinDesk {
             approval: None,
             error: None,
             notes: Vec::new(),
+            windows_compatibility: None,
         };
         let entry = Entry { summary, content: Some(Rc::new(content)), ribbon: Vec::new() };
         match books.entries.iter_mut().find(|held| held.summary.id == id) {
@@ -592,6 +610,10 @@ impl AddinDesk {
                 let Some((addin, _)) = self.copy(&id) else { return };
                 let error = provider.press(&addin, &press, workbook).err();
                 self.update(&id, |summary| summary.error = error);
+            }
+            Ask::Understood(id) => {
+                let Some((addin, _)) = self.copy(&id) else { return };
+                provider.understood(&addin);
             }
             Ask::Remove(id) => {
                 let Some((addin, _)) = self.copy(&id) else { return };

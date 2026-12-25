@@ -105,6 +105,10 @@ pub struct AddinSummary {
     /// What it left undone while it loaded.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// Whether Windows compatibility is on for it (new in 1.77), or `None` where that choice doesn't exist: on Windows,
+    /// and for a kind that runs the same everywhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows_compatibility: Option<bool>,
 }
 
 /// How a kind of add-in is added to the list.
@@ -159,4 +163,7 @@ pub enum AddinCommand {
     /// Run one of a loaded add-in's [`AddinFeatures::commands`] on this workbook (new in 1.53). It can change
     /// the workbook, so a page that may not is refused.
     Run { id: String, command: String },
+    /// Turn Windows compatibility on or off for an add-in that is not loaded (new in 1.77): the program then loads one
+    /// that was made for Windows as well as it can.
+    WindowsCompatibility { id: String, on: bool },
 }

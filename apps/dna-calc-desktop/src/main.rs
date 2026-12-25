@@ -308,6 +308,8 @@ usage: dna-calc [workbook] [options]
   --macros <level>    off, guarded or unguarded, for this run instead of the level chosen in the program
   --addin <file>      load an add-in for this run (repeatable): .xlam or .xla, an Office Add-in's .zip or manifest,
                       or a .so or .xll built for Linux, which needs --macros unguarded
+  --windows-compatibility   try the --addin files that were made for Windows as they are: an .xll made with Excel-DNA.
+                      What it can do changes from version to version
   --size <w>x<h>      the size of the window
   --debug-vba         let an IDE debug the workbook's macros
   --version, --help";

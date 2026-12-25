@@ -107,6 +107,8 @@ pack() {
   local to=$WORK/packages
   rm -rf "$to"
   mkdir -p "$to/samples"
+  # For Windows compatibility: DNA Calc finds it beside the program, or by DNACALC_EXCEL_DNA.
+  cp -r "$WORK/exceldna-build/excel-dna" "$to/"
   cp "$WORK"/exceldna-build/nupkg/*.nupkg "$to/"
   cp "$WORK"/python-packages/*.tar.gz "$to/"
   python3 "$HERE/linux-licences.py" samples "$WORK" > "$to/samples/LICENCES.txt"

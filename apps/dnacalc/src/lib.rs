@@ -57,6 +57,10 @@ mod tui;
 use serde_json::{Value, json};
 use std::io::Write;
 
+pub(crate) const WINDOWS_COMPATIBILITY: &str = "--windows-compatibility";
+pub(crate) const NOT_ON_WINDOWS: &str =
+    "--windows-compatibility is for DNA Calc on other systems: on Windows everything runs as it was built";
+
 pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   serve [--port <n>] [--assets <dir>] [--deployment <file>]   open the printed loopback URL in your browser (Ctrl+C stops it)
          --locale <culture>   the regional settings of its workbooks (default this computer's: the Windows region,
@@ -100,6 +104,9 @@ workbook options: --json  one JSON document on stdout;  --macro-level off|guarde
                          use Namespace.js or Namespace.mjs beside Namespace.json.
                          Office add-ins require --macro-level guarded or unguarded.
                          Native Linux add-ins (.xll or .so) require --macro-level unguarded.
+         --windows-compatibility  try what was made for Windows as it is (Linux): a Windows .xll made with Excel-DNA loads
+                         too. Best effort, and what it can do changes from version to version. It gives no rights:
+                         --macro-level still decides what code may do.
          --wait <seconds>  how long a calculation waits for a native add-in's asynchronous functions, and for its live
                          data while a cell that reads it shows #N/A or #GETTING_DATA (default 30). \"waiting\" in
                          the report counts the cells that got no answer. After an add-in's command it is how long
@@ -156,6 +163,8 @@ pub(crate) struct Cli {
     pub(crate) dialog_answers: Option<String>,
     pub(crate) mounts: Option<String>,
     pub(crate) addins: Vec<String>,
+    /// `--windows-compatibility`: best effort for what was made for Windows (docs/architecture/WINDOWS_COMPATIBILITY.md).
+    pub(crate) windows_compatibility: bool,
     /// The seconds a calculation waits for add-ins that answer later.
     pub(crate) wait: Option<f64>,
     pub(crate) sandbox: bool,
@@ -190,6 +199,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
         dialog_answers: None,
         mounts: None,
         addins: Vec::new(),
+        windows_compatibility: false,
         wait: None,
         sandbox: false,
         sheet: None,
@@ -254,6 +264,12 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
             }
             "--addin" if matches!(cli.command.as_str(), "run" | "recalc" | "diff" | "get" | "set" | "print") => {
                 cli.addins.push(value("a file")?);
+            }
+            WINDOWS_COMPATIBILITY => {
+                if cfg!(windows) {
+                    return Err(fail(NOT_ON_WINDOWS));
+                }
+                cli.windows_compatibility = true;
             }
             "--sandbox" if cli.command == "run" => {
                 if !cfg!(target_os = "linux") {
