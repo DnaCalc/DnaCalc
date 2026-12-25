@@ -700,7 +700,8 @@ fn a_macro_finds_the_names_that_excel_makes() {
     }
 }
 
-/// A validation rule elsewhere, which moving cells leaves as it is, doesn't stop a macro that deletes or inserts them.
+/// A macro deletes and inserts cells beside a validation rule, and a rule that reads the moved cells follows them, as in
+/// Excel (16.0.20729, ExcelQuestions4 DeleteWithRules).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_macro_moves_cells_beside_a_rule() {
@@ -710,14 +711,15 @@ fn a_macro_moves_cells_beside_a_rule() {
         Range(\"A1:B1\").Delete -4162\n Range(\"A2\").Insert -4121\n\
         Moves = Range(\"A1\").Value & Range(\"A2\").Value & Range(\"A3\").Value & Range(\"F1\").Validation.Formula1\n\
         End Function\n\
-        Public Sub Refused()\n Range(\"F1\").Validation.Delete\n\
-        Range(\"F1\").Validation.Add 3, 1, 1, \"=$A$2:$A$3\"\n Range(\"A1\").Delete -4162\nEnd Sub\n";
+        Public Function Follows() As String\n Range(\"F1\").Validation.Delete\n\
+        Range(\"F1\").Validation.Add 3, 1, 1, \"=$A$2:$A$3\"\n Range(\"A1\").Delete -4162\n\
+        Follows = Range(\"F1\").Validation.Formula1\nEnd Function\n";
     for backend in backends() {
         let (mut session, owner) = in_a_new_book(module, backend);
         let moves = owner.run_procedure(&mut session, "Moves", &[]);
         assert_eq!(moves.outcome, Outcome::Success(ProcedureResult::Text("23=$H$1:$H$2".into())), "{moves:?}");
-        let refused = owner.run_procedure(&mut session, "Refused", &[]);
-        assert!(matches!(refused.outcome, Outcome::Refused { .. }), "{refused:?}");
+        let follows = owner.run_procedure(&mut session, "Follows", &[]);
+        assert_eq!(follows.outcome, Outcome::Success(ProcedureResult::Text("=$A$1:$A$2".into())), "{follows:?}");
     }
 }
 

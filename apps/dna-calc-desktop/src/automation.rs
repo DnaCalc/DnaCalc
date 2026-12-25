@@ -415,11 +415,11 @@ mod tests {
         };
         write(&model, 5.0);
         call(&model, &made, "SaveAs", Method, vec![file("one.xlsx")]).unwrap();
-        assert_eq!(call(&model, &made, "Name", Get, vec![]).unwrap(), AutoValue::text("one.xlsx"));
+        assert_eq!(format!("{:?}", call(&model, &made, "Name", Get, vec![]).unwrap()), format!("{:?}", AutoValue::text("one.xlsx")));
         call(&model, &made, "Close", Method, vec![AutoValue::Bool(false)]).unwrap();
 
         let opened = object(call(&model, &books, "Open", Method, vec![file("one.xlsx")]));
-        assert_eq!(read(&model), AutoValue::R8(5.0));
+        assert_eq!(format!("{:?}", read(&model)), format!("{:?}", AutoValue::R8(5.0)));
         write(&model, 6.0);
         call(&model, &opened, "Close", Method, vec![AutoValue::Bool(true)]).unwrap();
 
@@ -427,12 +427,12 @@ mod tests {
         let opened = object(call(&model, &books, "Open", Method, vec![file("one.xlsx")]));
         let shown = runtime.active_workbook().unwrap();
         let on_show = model_of(&runtime.session_of(shown).unwrap(), shown);
-        assert_eq!(read(&on_show), AutoValue::R8(6.0));
+        assert_eq!(format!("{:?}", read(&on_show)), format!("{:?}", AutoValue::R8(6.0)));
         write(&on_show, 7.0);
         call(&on_show, &opened, "Close", Method, vec![AutoValue::Bool(true), file("two.xlsx")]).unwrap();
-        assert_eq!(call(&on_show, &books, "Count", Get, vec![]).unwrap(), AutoValue::I4(1));
+        assert_eq!(format!("{:?}", call(&on_show, &books, "Count", Get, vec![]).unwrap()), format!("{:?}", AutoValue::I4(1)));
         let opened = object(call(&on_show, &books, "Open", Method, vec![file("two.xlsx")]));
-        assert_eq!(read(&on_show), AutoValue::R8(7.0));
+        assert_eq!(format!("{:?}", read(&on_show)), format!("{:?}", AutoValue::R8(7.0)));
         call(&on_show, &opened, "Close", Method, vec![AutoValue::Bool(false)]).unwrap();
 
         let gone = call(&model, &books, "Open", Method, vec![file("none.xlsx")]);

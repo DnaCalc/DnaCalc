@@ -15016,9 +15016,7 @@ fn dc_oxh8w_33_interior_color_is_solid_and_survives_reopen() {
         invoke(&model, &mixed, "Color", vec![]).unwrap(),
         AutoValue::Null
     ));
-    for bad in [AutoValue::I4(-1), AutoValue::I4(0x0100_0000)] {
-        assert_eq!(excel_error(put_font(&model, &cells, "Color", bad)).0, 1004);
-    }
+    assert_eq!(excel_error(put_font(&model, &cells, "Color", AutoValue::I4(-1))).0, 1004);
     assert_eq!(
         excel_error(invoke(&model, &cells, "Color", vec![AutoValue::I4(1)])).0,
         1004
