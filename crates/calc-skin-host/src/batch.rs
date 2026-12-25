@@ -2709,7 +2709,7 @@ fn prepare_one(
                         pivot_cache = calc_host::pivot_cache_at(host, at);
                     }
                 }
-                ModelChange::SortPivotFrom { at, descending } => {
+                ModelChange::SortPivotFrom { at, descending, across } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Sort the PivotTable in a single workbook change"));
@@ -2718,7 +2718,8 @@ fn prepare_one(
                     let held = state.session();
                     let host = held.host();
                     allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
-                    if let Some(sorted) = calc_host::prepare_pivot_sort_from(host, at, *descending)
+                    let sort = if *across { calc_host::prepare_pivot_sort_across } else { calc_host::prepare_pivot_sort_from };
+                    if let Some(sorted) = sort(host, at, *descending)
                         .map_err(|reason| Refusal::Excel { reason })?
                     {
                         edits.extend(sorted);

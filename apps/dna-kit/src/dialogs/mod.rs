@@ -99,6 +99,7 @@ pub const FAMILIES: &[&Family] = &[
     &pivot_filter::FAMILIES[3],
     &pivot_group::FAMILY,
     &pivot_sort::FAMILY,
+    &pivot_sort::BY_VALUE,
     &go_to::FAMILY,
     &hyperlink::FAMILY,
     &review::NOTE,

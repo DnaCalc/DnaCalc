@@ -175,6 +175,7 @@
   "classic.pivot-value-filter": "Opens Value Filter for the PivotTable field whose filter arrow is open: shows the items whose total in a value field passes a comparison with a number.",
   "classic.pivot-top-filter": "Opens Top 10 Filter for the PivotTable field whose filter arrow is open: shows the items with the largest or smallest totals, by number, percentage or sum.",
   "classic.pivot-grouping": "Opens Grouping for a PivotTable field of numbers or dates: where the ranges start and end, and how long they are or which periods they are.",
+  "classic.pivot-sort-by-value": "Opens Sort By Value for the number in the active cell of a PivotTable: which way to sort, and the row or column whose values decide.",
   "classic.pivot-sort-options": "Opens Sort for the PivotTable field whose filter arrow is open: as the items stand, or up or down by their labels or by a value field.",
   "classic.pivot-field-settings": "Opens Field Settings, with the name of a PivotTable's row or column field, its subtotals and how its items are laid out.",
   "classic.pivot-options": "Opens PivotTable Options, with the PivotTable's name, its indent, the place of its report filters, what empty cells and errors show, its grand totals, filters, sorting, field captions and Show Details.",

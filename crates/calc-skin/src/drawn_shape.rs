@@ -180,7 +180,7 @@ impl DrawnPath {
 pub struct DrawnChild {
     pub rel: [f64; 4],
     pub shape: DrawnShape,
-    /// The child's id where a click on it runs a macro of its own. New in 1.86.
+    /// The child's id where a click on it runs a macro of its own. New in 1.87.
     #[serde(default)]
     pub runs: Option<u32>,
 }
