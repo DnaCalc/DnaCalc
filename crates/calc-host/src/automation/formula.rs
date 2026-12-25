@@ -16,6 +16,16 @@ impl WorkbookAutomation {
             handlers.on("Range", name, InvokeKind::Get, Self::range_formula);
             handlers.on("Range", name, InvokeKind::Put, Self::put_formula2);
         }
+        // Local formulas are the same text where the language and separators are Excel's own, and refused elsewhere.
+        handlers.on("Range", "FormulaLocal", InvokeKind::Get, Self::range_formula);
+        handlers.on("Range", "FormulaLocal", InvokeKind::Put, Self::put_formula);
+        for name in ["FormulaR1C1Local", "Formula2R1C1", "Formula2R1C1Local"] {
+            handlers.on("Range", name, InvokeKind::Get, Self::range_formula_r1c1);
+        }
+        handlers.on("Range", "FormulaR1C1Local", InvokeKind::Put, Self::put_formula_r1c1);
+        for name in ["Formula2R1C1", "Formula2R1C1Local"] {
+            handlers.on("Range", name, InvokeKind::Put, |m, t, c| m.formula_put(t, c, true, FormulaForm::Dynamic));
+        }
         handlers.on(
             "Range",
             "FormulaArray",
@@ -173,11 +183,13 @@ impl WorkbookAutomation {
             no_args(call)?;
             let area = range.areas()[0];
             let cells = Self::session_cells(access, area, "Range.Formula")?;
-            let local = call.member.name == "Formula2Local";
+            let local = call.member.name.ends_with("Local");
             if local && let Access::Session(session, _) = access {
                 require_formula2_local_profile(session.host(), call)?;
             }
-            let formula2 = local || call.member.name == "Formula2";
+            let formula2 = call.member.name.starts_with("Formula2");
+            // The one local member whose answers for spilled cells and data tables were measured.
+            let local = call.member.name == "Formula2Local";
             let root = access_model(access);
             let values = cells
                 .iter()
@@ -219,7 +231,11 @@ impl WorkbookAutomation {
                     };
                     let text = normalise_formula(&crate::search::entry_text(input));
                     let shown = if formula2 {
-                        formula2_source(&text, formula.form(), root, at)?
+                        let shown = formula2_source(&text, formula.form(), root, at)?;
+                        match root {
+                            Some(root) if r1c1 => convert_text(root, &shown, at, false)?,
+                            _ => shown,
+                        }
                     } else if let (true, Some(root)) = (r1c1, root) {
                         convert_text(root, &text, at, false)?
                     } else {
@@ -523,7 +539,7 @@ impl WorkbookAutomation {
             if call.args.len() != 1 {
                 return Err(geometry::bad_count());
             }
-            if call.member.name == "Formula2Local" {
+            if call.member.name.ends_with("Local") {
                 require_formula2_local_profile(session.host(), call)?;
             }
             let area = range.areas()[0];

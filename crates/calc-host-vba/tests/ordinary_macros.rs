@@ -11,7 +11,32 @@ use calc_host_vba::files::{MemoryBackingStore, VirtualFileSystem};
 use std::rc::Rc;
 use std::sync::Arc;
 
+/// What the workbook's own module hears of windows and workbooks; `App` hears it of every workbook.
+const BOOK: &str = r#"
+Public WithEvents App As Application
+Public Kept As Long
+Private Sub Workbook_Activate()
+ Trail = Trail & "Activate "
+End Sub
+Private Sub Workbook_Deactivate()
+ Trail = Trail & "Deactivate "
+End Sub
+Private Sub Workbook_WindowActivate(ByVal Wn As Window)
+ Trail = Trail & "WindowActivate "
+End Sub
+Private Sub Workbook_WindowDeactivate(ByVal Wn As Window)
+ Trail = Trail & "WindowDeactivate "
+End Sub
+Private Sub App_WorkbookActivate(ByVal Wb As Workbook)
+ Trail = Trail & "+" & Wb.Name & " "
+End Sub
+Private Sub App_WorkbookDeactivate(ByVal Wb As Workbook)
+ Trail = Trail & "-" & Wb.Name & " "
+End Sub
+"#;
+
 const SEED: &str = r#"
+Public Trail As String
 Private Sub Seed()
  Worksheets("Data").Activate
  Range("A1:E1").Value = Array("Part", "Qty", "Rate", "Total", "Region")
@@ -52,7 +77,8 @@ fn run_in(culture: &str, parts: &str, body: &str, backend: calc_vba::Backend) ->
          Public Function Answer() As String\n Dim r As Variant\n r = Body()\n If IsNull(r) Then Answer = \"Null\" Else Answer = CStr(r)\nEnd Function\n",
     );
     let module = calc_doc::SourceModule { name: "Module1", kind: calc_doc::SourceModuleKind::Standard, source: &module };
-    let bytes = calc_doc::source_vba_package_for_sheets(&["Data", "Results", "Spare"], &[module]).unwrap();
+    let book = calc_doc::SourceModule { name: "ThisWorkbook", kind: calc_doc::SourceModuleKind::Workbook, source: BOOK };
+    let bytes = calc_doc::source_vba_package_for_sheets(&["Data", "Results", "Spare"], &[module, book]).unwrap();
     // The macros' files are in memory, and the workbooks they make, open and save are there too.
     let name = r"C:\Users\Browser\Documents\macros.xlsm";
     let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).file_session();
@@ -155,6 +181,30 @@ fn chart_format() {
     all_run(include_str!("fixtures/ordinary-macros/chart_format.txt"));
 }
 
+/// What Excel 16.0.20625 answered on 25 December 2026 to questions about charts formatted by macros (dc-3zb90).
+#[test]
+fn chart_answers() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_answers.txt"));
+}
+
+/// Pictures from files, labels, built-in dialogs, local formulas and other common members (dc-3zb90).
+#[test]
+fn common_members() {
+    all_run(include_str!("fixtures/ordinary-macros/common_members.txt"));
+}
+
+/// What Excel 16.0.20625 answered on 25 December 2026 to questions about those members (dc-3zb90).
+#[test]
+fn member_answers() {
+    all_run(include_str!("fixtures/ordinary-macros/member_answers.txt"));
+}
+
+/// An object on the right of an assignment without Set: its value where a value is wanted (dc-3zb90).
+#[test]
+fn put_objects() {
+    all_run(include_str!("fixtures/ordinary-macros/put_objects.txt"));
+}
+
 /// Custom XML parts, where add-ins keep their own data in a workbook (dc-3zb90).
 #[test]
 fn custom_xml() {
@@ -165,6 +215,13 @@ fn custom_xml() {
 #[test]
 fn books() {
     all_run(include_str!("fixtures/ordinary-macros/books.txt"));
+}
+
+/// A recordset made in memory with ADO, which comes with Windows.
+#[cfg(windows)]
+#[test]
+fn copy_from_recordset() {
+    all_run(include_str!("fixtures/ordinary-macros/recordsets.txt"));
 }
 
 /// What Excel 16.0.20625 answered to the questions that Microsoft's documentation leaves open (dc-jiaqa).

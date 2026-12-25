@@ -57,3 +57,14 @@ Dim wb, p: p = ThisWorkbook.Path & "\u.csv": Application.DisplayAlerts = False: 
 # b_csvformats | 0%/m/d/yyyy/=bad(/3
 Dim wb As Workbook, p: p = ThisWorkbook.Path & "\fm.csv": Open p For Output As #1: Print #1, "50%,1/5/2024,=bad(,=1+2": Close #1: Set wb = Workbooks.Open(p)
 r = Range("A1").NumberFormat & "/" & Range("B1").NumberFormat & "/" & Range("C1").Value & "/" & Range("D1").Value: wb.Close False
+# events_of_switching | WindowDeactivate Deactivate |Activate WindowActivate
+Dim b As Workbook: Trail = "": Set b = Workbooks.Add: r = Trail: Trail = "": ThisWorkbook.Activate: r = r & "|" & Trim(Trail)
+# events_of_same_book | 
+Trail = "": ThisWorkbook.Activate: r = Trail
+# events_of_closing | Activate WindowActivate
+Dim b As Workbook: Set b = Workbooks.Add: Trail = "": b.Close False: r = Trim(Trail)
+# events_switched_off | 
+Dim b As Workbook: Trail = "": Application.EnableEvents = False: Set b = Workbooks.Add: b.Close False: Application.EnableEvents = True: r = Trail
+# application_events_of_switching | True
+Dim b As Workbook: Set ThisWorkbook.App = Application: Set b = Workbooks.Add: Trail = "": ThisWorkbook.Activate: b.Activate
+r = (Trail = "-" & b.Name & " Activate +macros.xlsm WindowActivate WindowDeactivate Deactivate -macros.xlsm +" & b.Name & " "): If Not r Then r = Trail
