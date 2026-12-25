@@ -9,6 +9,7 @@
 mod comments;
 mod filter;
 mod formulas;
+mod metadata;
 mod moved;
 mod package;
 mod sections;
@@ -307,6 +308,7 @@ pub(crate) fn rewrite(
             // Written last: the formulas of the other parts may add to its lists.
             Kind::Workbook => continue,
             Kind::Comments => comments::rewrite(&held, old, new).map_err(within)?,
+            Kind::Metadata => metadata::rewrite(&held, old, new).map_err(within)?,
             Kind::Worksheet => {
                 let tab = names.tab(name, original, plan, &lists);
                 let mut written = Err("no such sheet".to_owned());
@@ -337,7 +339,7 @@ pub(crate) fn rewrite(
     }
     // A sheet whose own cells stay may hold sparklines and the like of others that moved.
     if let Some(moves) = plan.moves {
-        for part in original.parts().iter().filter(|part| part.content_type().is_some_and(|of| kind_of(of) == Ok(Kind::Worksheet))) {
+        for part in original.parts().iter().filter(|part| part.content_type().is_some_and(|of| kind_of(of) == Kind::Worksheet)) {
             let name = names.converted(part.name()).ok_or_else(|| format!("the part {}", part.name()))?;
             if plan.rewritten.contains_key(name) || plan.removed.iter().any(|removed| removed == name) {
                 continue;
@@ -397,6 +399,7 @@ impl Kind {
                 records(&[(628, 0), (630, 0), (631, 0), (633, 0), (634, 0), (629, 0)]),
                 format!("<comments xmlns=\"{MAIN}\"><authors/><commentList/></comments>").into_bytes(),
             )),
+            Kind::Metadata => Some(metadata::empty()),
             _ => None,
         }
     }
@@ -503,7 +506,7 @@ fn share(
     // What the save leaves as it is must say the same with these lists.
     if tables_change || lists.moves() {
         for part in original.parts() {
-            let kind = part.content_type().map_or(Ok(Kind::Kept), kind_of).map_err(str::to_owned)?;
+            let kind = part.content_type().map_or(Kind::Kept, kind_of);
             if !matches!(kind, Kind::Worksheet | Kind::Table) {
                 continue;
             }

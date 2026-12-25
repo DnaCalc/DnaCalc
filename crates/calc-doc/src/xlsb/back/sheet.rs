@@ -345,6 +345,17 @@ fn tidy(mut node: Node) -> Node {
         "f" => {
             node.attributes.remove("ca");
         }
+        // Text that an array gives is one record, which the conversion reads as text of the cell's own.
+        "c" if node.get("t") == Some("inlineStr") => {
+            if let [text] = node.children.as_mut_slice()
+                && text.name == "is"
+                && let [plain] = text.children.as_mut_slice()
+                && plain.name == "t"
+            {
+                *text = Node { name: "v".to_owned(), attributes: Default::default(), children: Vec::new(), text: std::mem::take(&mut plain.text) };
+                node.attributes.insert("t".to_owned(), "str".to_owned());
+            }
+        }
         "v" => {
             if let Ok(number) = node.text.trim().parse::<f64>() {
                 node.text = format!("{number:e}");

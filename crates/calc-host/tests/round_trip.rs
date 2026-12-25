@@ -18,7 +18,7 @@ mod allocation;
 mod async_provider;
 mod contract_support;
 #[path = "../../calc-doc/tests/cdoc_m1_1_support/mod.rs"]
-mod existing_wire_support;
+pub(super) mod existing_wire_support;
 #[path = "../../calc-engine/tests/fixtures/seven_cell.rs"]
 mod seven_cell;
 
@@ -711,7 +711,8 @@ fn dc_snz_14__binary_save_writes_entered_formulas() {
     // New formula cells: the calculation chain no longer holds, as an XML save drops it.
     assert!(!names.iter().any(|name| name == "xl/calcChain.bin"), "{names:?}");
     for (text, form, written) in [
-        ("A1:A3*2", calc_host::FormulaForm::Dynamic, false),
+        ("UNIQUE(A2:A5)", calc_host::FormulaForm::Dynamic, false),
+        ("A1:A3*2", calc_host::FormulaForm::Dynamic, true),
         ("XLOOKUP(2,A2:A5,A2:A5)", calc_host::FormulaForm::Dynamic, true),
     ] {
         let mut host = open(bytes);
@@ -738,7 +739,7 @@ fn dc_snz_14__binary_save_writes_entered_formulas() {
             saved.unwrap_or_else(|why| panic!("{text}: {why}"));
             let reopened = open(&refused);
             assert!(matches!(reopened.model().cell(h1), Some(CellInput::Formula(held))
-                if held.rendered().to_string_lossy() == format!("_xlfn.{text}")), "{text}");
+                if held.rendered().to_string_lossy().trim_start_matches("_xlfn.") == text), "{text}");
             continue;
         }
         assert!(

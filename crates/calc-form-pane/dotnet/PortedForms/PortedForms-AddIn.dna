@@ -1,0 +1,4 @@
+<DnaLibrary Name="PortedForms" RuntimeVersion="v6.0">
+  <ExternalLibrary Path="PortedForms.dll" ExplicitExports="true" LoadFromBytes="true" Pack="true" />
+  <Reference Path="DnaCalc.Forms.dll" LoadFromBytes="true" Pack="true" />
+</DnaLibrary>

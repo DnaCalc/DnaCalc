@@ -167,6 +167,8 @@ pub fn mount_prompts(session: Session) -> impl IntoView {
                 crate::services::run(session, request.id, service);
                 None
             }
+            // An add-in's dialog box, which `crate::form_panes` shows.
+            SurfaceBody::Pane(_) => None,
             _ => {
                 asked.answer(SurfaceAnswer::Refused(Refusal::NotAvailableHere { capability: Capability::Vba, route: None }));
                 None
@@ -272,7 +274,7 @@ fn alert_dialog(
 }
 
 /// Closing before the element goes returns the focus to what had it.
-fn close_with_owner(element: NodeRef<leptos::html::Dialog>) {
+pub(crate) fn close_with_owner(element: NodeRef<leptos::html::Dialog>) {
     on_cleanup(move || {
         if let Some(dialog) = element.try_get_untracked().flatten() {
             dialog.close();
