@@ -3,6 +3,7 @@
 
 use super::explain::{Area, Moves};
 use super::run::State;
+use super::texts::areas_read;
 use crate::scenario::{
     At, Standing, cell_name, key_at, parse_cell_ref, parse_range, parse_range_ref,
 };
@@ -38,6 +39,64 @@ pub(crate) fn unowned(state: &State) -> Option<Found> {
         }
     }
     None
+}
+
+/// A formula held for circular, or refused because its arrays never settle, where nothing can feed itself: no formula
+/// reads, over any number of others, its own cell. An array counts as filling every cell below and to the right of
+/// its first, and two of them on a sheet as in each other's way. Only for a state whose calculation ran to its end.
+pub(crate) fn no_circle(state: &State) -> Option<Found> {
+    let facts = &state.facts;
+    let mut formulas = Vec::new();
+    for (index, sheet) in state.book.sheets.iter().enumerate() {
+        for (at, cell) in sheet.cells.iter().filter(|(_, cell)| cell.holds_formula) {
+            let areas = areas_read(cell.formula.as_deref()?)?;
+            let array = cell.spill.is_some()
+                || (facts.filled.iter().chain(&facts.fixed))
+                    .any(|area| area.sheet == index && area.holds(*at));
+            formulas.push((index, *at, areas, array));
+        }
+    }
+    let feeds = |from: usize, to: usize| {
+        let ((index, at, _, array), (home, _, areas, other)) = (&formulas[from], &formulas[to]);
+        let read = areas.iter().any(|(sheet, first, last)| {
+            let on = sheet.as_ref().map_or(index == home, |sheet| {
+                state.book.sheets[*index].name.eq_ignore_ascii_case(sheet)
+            });
+            let reach =
+                |line: u32, first: u32, last: u32| line <= last && (*array || line >= first);
+            on && reach(at.0, first.0, last.0) && reach(at.1, first.1, last.1)
+        });
+        read || from != to && *array && *other && index == home
+    };
+    // What no formula feeds any more is taken away until nothing is left, or only what feeds itself.
+    let mut left: Vec<usize> = (0..formulas.len()).collect();
+    loop {
+        let fed: Vec<usize> = (left.iter().copied())
+            .filter(|to| left.iter().any(|from| feeds(*from, *to)))
+            .collect();
+        if fed.is_empty() {
+            break;
+        }
+        if fed.len() == left.len() {
+            return None;
+        }
+        left = fed;
+    }
+    let refused = state.book.sheets.iter().find_map(|sheet| {
+        let (at, cell) =
+            (sheet.cells.iter()).find(|(_, cell)| matches!(cell.standing, Standing::Refused(_)))?;
+        let text = cell.formula.as_deref().unwrap_or_default();
+        Some(format!(
+            "{}!{} {text} is {:?}",
+            sheet.name,
+            cell_name(*at),
+            cell.standing
+        ))
+    });
+    Some((
+        "taken for circular where nothing feeds itself".to_owned(),
+        refused.unwrap_or_else(|| "the workbook is said to hold a circular reference".to_owned()),
+    ))
 }
 
 /// The cells a step puts something in, when they can be read from the step alone; `None` for a step that may

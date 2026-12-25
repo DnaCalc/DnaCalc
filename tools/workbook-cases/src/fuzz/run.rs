@@ -461,6 +461,7 @@ fn any_form(case: &Case) -> bool {
         "copy",
         "fill-down",
         "fill-right",
+        "paste-transposed",
     ];
     (case.steps.iter()).any(|step| makes.iter().any(|op| step[0] == *op))
 }
