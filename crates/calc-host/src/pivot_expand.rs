@@ -1,6 +1,6 @@
 //! Expanding and collapsing the items on a PivotTable's rows and columns, and the field that Excel's dialog Show Detail puts under
 //! them (Excel 16.0.20625, docs/research/show-details-2026-12-23, dc-b4k8c).
-use crate::{CellEdit, HostState, pivot::relayout_one};
+use crate::{CellEdit, HostState, pivot::relayout_one, pivot_cell::{row_label_columns, row_label_level}};
 use calc_doc_model::pivot::PivotTable;
 use calc_value::CellKey;
 
@@ -37,37 +37,32 @@ struct Place<'a> {
 
 impl Place<'_> {
     fn innermost(&self) -> bool {
-        self.level + 1 == self.axis.len()
+        !self.axis[self.level + 1..].iter().any(|&inner| inner >= 0)
     }
 }
 
-/// The item whose row or column label `at` is, in a compact PivotTable that lets a person show details.
+/// The item whose row or column label `at` is, in a PivotTable that lets a person show details.
 fn place(table: &PivotTable, at: CellKey) -> Option<Place<'_>> {
     let number = |name: &str| table.location.get(name).and_then(|value| value.parse::<u32>().ok());
-    if table.collapsed
-        || number("firstDataCol") != Some(1)
-        || is_off(table.attributes.get("enableDrill"))
-        || is_off(table.attributes.get("compact"))
-    {
+    if table.collapsed || is_off(table.attributes.get("enableDrill")) {
         return None;
     }
     let row = at.row() - table.area.first().row();
     let column = at.column() - table.area.first().column();
-    let data_row = number("firstDataRow")?;
-    let columns = column > 0;
+    let (data_row, data_column) = (number("firstDataRow")?, number("firstDataCol")?);
+    let columns = column >= data_column;
     let (axis, level, position) = if columns {
-        if row >= data_row || table.column_fields.contains(&-2) {
+        if row >= data_row {
             return None;
         }
         // Every column field has a header row of its own; an item names the levels that differ from the last one.
         let level = row.checked_sub(number("firstHeaderRow")?)? as usize;
-        let item = table.col_items.get(column as usize - 1).filter(|item| item.kind == "data")?;
+        let item = table.col_items.get((column - data_column) as usize).filter(|item| item.kind == "data")?;
         (&table.column_fields, level, *item.indexes.get(level.checked_sub(item.repeat as usize)?)?)
     } else {
-        // In a compact table every row names one item: the outer fields' items stand in rows of their own.
         let item = table.row_items.get(row.checked_sub(data_row)? as usize).filter(|item| item.kind == "data")?;
-        let [position] = item.indexes.as_slice() else { return None };
-        (&table.row_fields, item.repeat as usize, *position)
+        let level = row_label_level(table, item, column)?;
+        (&table.row_fields, level, *item.indexes.get(level - item.repeat as usize)?)
     };
     let (field, position) = (usize::try_from(*axis.get(level)?).ok()?, position as usize);
     table.fields.get(field)?.items.get(position)?;
@@ -93,7 +88,10 @@ pub fn pivot_button(host: &HostState, at: CellKey) -> Option<PivotButton> {
     }
     let place = place(table, at)?;
     match place.innermost() {
-        true => (!place.columns && place.axis.len() > 1).then_some(PivotButton::Room),
+        true => {
+            let columns = if place.columns { Vec::new() } else { row_label_columns(table) };
+            (place.level > 0 && !place.columns && columns[place.level - 1] == columns[place.level]).then_some(PivotButton::Room)
+        }
         false if table.fields[place.field].items[place.position].collapsed => Some(PivotButton::Collapsed),
         false => Some(PivotButton::Expanded),
     }
@@ -104,8 +102,14 @@ pub fn pivot_label(host: &HostState, at: CellKey) -> Option<PivotLabel> {
     let table = table_at(host, at)?;
     let place = place(table, at)?;
     let innermost = place.innermost();
-    let Place { axis, field, position, columns, .. } = place;
+    let Place { axis, level, field, position, columns } = place;
     let held = &table.fields[field].items[position];
+    // Excel was asked for the fields under an innermost label in compact tables only.
+    if innermost && (level + 1 < axis.len() || is_off(table.attributes.get("compact"))
+        || table.location.get("firstDataCol").is_none_or(|count| count != "1"))
+    {
+        return None;
+    }
     let fields = if innermost {
         let cache = host.model().definitions().pivots().caches.caches.get(&table.cache_id)?;
         let count = crate::pivot::worksheet_field_count(cache).unwrap_or(0);

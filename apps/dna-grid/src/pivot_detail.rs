@@ -26,7 +26,7 @@ pub(crate) fn collapsed(cell: &WorkbookCell) -> Option<bool> {
 /// indent and beside the first line of its text.
 pub(crate) fn button_place(cell: &WorkbookCell, height: f64, scale: f64) -> (f64, f64, f64) {
     let side = (9. * scale).round();
-    let left = ((3. + 9. * f64::from(cell.alignment.indent)) * scale).round();
+    let left = ((3. + 13. * f64::from(cell.alignment.indent)) * scale).round();
     let top = match cell.alignment.vertical {
         VerticalAlignment::Top => (5. * scale).round(),
         VerticalAlignment::Center => ((height - 1. - side) / 2.).round(),

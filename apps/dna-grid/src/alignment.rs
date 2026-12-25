@@ -125,7 +125,7 @@ pub(super) fn beside_icon(
 pub(super) fn icon_room(cell: Option<&WorkbookCell>, normal: Option<&CellFace>, scale: f64) -> f64 {
     let Some((cell, mark)) = cell.filter(|cell| cell.draws_text()).and_then(|cell| Some((cell, cell.mark.as_ref()?))) else { return 0. };
     mark.icon.as_ref().map_or(0., |_| crate::cell_icons::room(points(cell, normal), scale))
-        + mark.expander.map_or(0., |_| (f64::from(calc_skin::PivotExpander::ROOM) * scale).round())
+        + mark.expander.map_or(0., |_| (f64::from(calc_skin::PivotExpander::room(cell.alignment.indent.into())) * scale).round())
 }
 
 /// The width a number cannot use because an icon stands there. Text at the left starts after it already.

@@ -1021,9 +1021,11 @@ pub enum PivotExpander {
 }
 
 impl PivotExpander {
-    /// The room before the text in pixels at 100%: Excel 16.0.20625 makes a column of labels with buttons 14 pixels
-    /// wider than one of the same labels without (dc-2y7n7).
-    pub const ROOM: u32 = 14;
+    /// The room before a text with this indent, in pixels at 100% and beside the nine of each step of indent. In
+    /// Excel 16.0.20625 every step is as wide as the button's room, 13 pixels, where the table has buttons (dc-2y7n7).
+    pub const fn room(indent: u32) -> u32 {
+        13 + 4 * indent
+    }
 }
 
 /// A sparkline with the look of its group.

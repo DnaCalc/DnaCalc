@@ -2933,7 +2933,7 @@ fn fit_samples(
             // Excel's step of indent is nine pixels.
             arrow: if rows { None } else {
                 let indent = host.cell_alignment(at).and_then(|alignment| alignment.indent.as_deref()?.parse::<u32>().ok()).unwrap_or(0);
-                let button = expander(host, at).map_or(0, |_| calc_skin::PivotExpander::ROOM);
+                let button = expander(host, at).map_or(0, |_| calc_skin::PivotExpander::room(indent));
                 Some(arrow.unwrap_or(0) + 9 * indent + button).filter(|pixels| *pixels > 0)
             },
         };
