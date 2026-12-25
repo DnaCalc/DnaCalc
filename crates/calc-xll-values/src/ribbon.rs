@@ -148,7 +148,8 @@ impl AddinRibbon {
         let missing = |at: usize| operands.get(at).is_none_or(|value| value.is_missing() || value.is_empty());
         let none = || Ok(CalcValue::error(WorksheetErrorCode::NA));
         if operands.is_empty() {
-            return if function == XLF_GET_BAR { Ok(CalcValue::number(1.)) } else { Err((INVALID_COUNT, "a menu bar is missing".into())) };
+            // Excel 16.0.20625: the active bar is number 10, and 11 while a chart is active, which is not known here.
+            return if function == XLF_GET_BAR { Ok(CalcValue::number(10.)) } else { Err((INVALID_COUNT, "a menu bar is missing".into())) };
         }
         if operands[0].as_number() != Some(1.) {
             return Err((INVALID_FUNCTION, "dc-gm23w: DNA Calc has the menu bar of worksheets (1) only".into()));

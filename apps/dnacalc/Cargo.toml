@@ -45,6 +45,7 @@ libc = "=0.2.191"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calc-doc = { path = "../../crates/calc-doc" }
+miniz_oxide = "=0.8.9"
 
 [[bin]]
 name = "dnacalc"

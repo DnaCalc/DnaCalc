@@ -303,6 +303,10 @@ pub struct HostState {
     pub(crate) editor: crate::Editor,
     /// `Workbook.DisplayDrawingObjects` as set since the file was opened, saved as `showObjects`.
     pub(crate) display_objects: Option<calc_doc::DisplayObjects>,
+    /// The revision whose defined names were searched for the macro language's functions.
+    macro_names_seen: Option<AuthoredRevision>,
+    /// The content that is in the workbook's file (`Workbook.Saved`). `None` after `Saved = False`.
+    pub(crate) saved: Option<AuthoredRevision>,
     /// The document properties set since opening.
     pub(crate) document_properties: Option<std::sync::Arc<calc_doc::DocumentProperties>>,
     /// The workbook's VBA project as edited since the file was opened (a module an edit in the
@@ -501,6 +505,7 @@ impl HostState {
     /// Replaces user-function registrations while preserving the host’s installed service routes.
     pub fn set_user_functions(&mut self, functions: calc_fml::CallableTable) {
         self.base_functions = functions.clone();
+        self.macro_names_seen = None;
         let functions = if self.macros_disabled { functions.with_macros_disabled() } else { functions };
         let mut functions = self.with_open_books(functions);
         if self.fetch_route.is_some() || !self.picture_cache.is_empty() {
@@ -605,6 +610,17 @@ impl HostState {
         self.provided_generation = Some(generation);
         self.engine
             .set_callable_bindings(&self.model, self.functions.bindings());
+    }
+
+    /// Let the defined names call Excel's information functions, once one of them does.
+    pub(crate) fn refresh_macro_functions(&mut self) {
+        if self.macros_disabled || self.macro_names_seen == Some(self.revision()) {
+            return;
+        }
+        self.macro_names_seen = Some(self.revision());
+        if crate::automation::information::add_macro_functions(&mut self.functions, &self.model) {
+            self.engine.set_callable_bindings(&self.model, self.functions.bindings());
+        }
     }
 
     /// Join the runtime register `register` as workbook `book`, publishing its project under
@@ -766,6 +782,7 @@ impl HostState {
         engine: EngineState,
         options: HostOptions,
     ) -> Self {
+        let saved = loaded.model().revision();
         let initial_snapshot = model.definitions().data_model().map(Arc::downgrade);
         let sheet_identities = model.sheets().iter().map(|s| (s.key(), s.id())).collect();
         let mut host = HostState {
@@ -837,6 +854,8 @@ impl HostState {
             book_protection: None,
             editor: crate::Editor::Person,
             display_objects: None,
+            macro_names_seen: None,
+            saved: Some(saved),
             document_properties: None,
             vba_project: None,
             active_x: Default::default(),
@@ -895,6 +914,10 @@ impl HostState {
     /// The current authored revision.
     pub fn revision(&self) -> AuthoredRevision {
         self.model.revision()
+    }
+
+    pub(crate) fn is_saved(&self) -> bool {
+        self.saved == Some(self.revision())
     }
 
     /// The current revision's model (dc-1yp: what a document-fidelity run compares).

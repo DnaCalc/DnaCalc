@@ -73,6 +73,7 @@ pub use program::{ProgramAutomation, ProgramFiles};
 pub use saving::WorkbookFiles;
 pub use print::{WorksheetPrint, with_worksheet_print_output};
 mod book_facts;
+pub(crate) mod information;
 pub(crate) mod kept;
 mod range_end;
 mod range_edits;

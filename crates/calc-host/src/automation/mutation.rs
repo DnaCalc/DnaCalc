@@ -71,11 +71,28 @@ impl WorkbookAutomation {
         let active = selection.active.or_else(|| self.book_active(&meta));
         active.map(ReferenceLike::cell).ok_or_else(|| AutoError::excel(1004, "no cell is active"))
     }
-    /// Whether the cell holds a formula, for the C API's `GET.CELL(48)`.
-    pub fn xl_holds_formula(&self, at: calc_value::CellKey) -> Result<bool, AutoError> {
+    /// Whether a chart sheet is in front.
+    pub fn xl_chart_is_active(&self) -> Result<bool, AutoError> {
+        self.with_access(|access| Ok(matches!(access, super::Access::Session(session, _) if session.active_chart().is_some())))
+    }
+    /// What an information function of the macro language answers a command of an add-in (`xlfGetCell` and the others).
+    pub fn xl_information(&self, function: i32, operands: &[CalcValue]) -> Result<Result<CalcValue, (i32, String)>, AutoError> {
+        let selected = self.xl_selected(false).ok().map(|own| own.areas()[0].first());
+        let shown = self.macro_sheet();
         self.with_access(|access| match access {
-            super::Access::Session(session, _) => Ok(session.host().holds_formula(at)),
-            super::Access::Invocation(_) => Err(AutoError::not_modelled("GET.CELL of a macro in a formula", XL_SET_OWNER)),
+            super::Access::Session(session, strict) => {
+                let own = session.host().user_view();
+                let view = own.map(|own| calc_func::UserView {
+                    active_sheet: shown.unwrap_or(own.active_sheet),
+                    selection: selected.unwrap_or(own.selection),
+                    ..own
+                });
+                let mut read = |at| super::read_session(session, GridArea::cell(at), strict).map_err(|why| why.description());
+                let program = super::information::ProgramView::of(session.host());
+                let mut asking = super::information::Asking { host: session.host(), home: None, view, program: &program, spills: &[], read: &mut read };
+                Ok(super::information::answer(&mut asking, function, operands))
+            }
+            super::Access::Invocation(_) => Err(AutoError::not_modelled("an information function of a macro in a formula", XL_SET_OWNER)),
         })
     }
     /// Writes constants into a C API reference through the workbook session.

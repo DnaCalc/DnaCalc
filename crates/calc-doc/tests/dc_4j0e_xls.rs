@@ -2567,7 +2567,7 @@ fn formats_fonts_fills_borders_and_cell_styles() {
         alignment: 0x20 | 0x08 | 0x02,
         used: 0xFC,
         border1: 0x1 | (8 << 16),
-        border2: 1 << 25,
+        border2: 1 << 26,
         fill: 13 | (64 << 7),
         ..Xf::plain()
     };

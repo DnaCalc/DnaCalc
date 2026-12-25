@@ -110,6 +110,7 @@ impl Book {
         if self.macro_runtime.active_workbook().is_none() {
             self.macro_runtime.adopt(self.session.clone());
         }
+        self.session.borrow_mut().select_default();
         let run = |name: &str, queued: bool| {
             let mut session = self.session.borrow_mut();
             self.addin_macros.run_unseen(&self.macro_runtime, &mut session, level, name, |workbook| {

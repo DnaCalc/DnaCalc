@@ -9,9 +9,10 @@
 //! overrides. Physical column widths come from the current model, including structural moves
 //! and authored dimensions.
 
+use crate::automation::information::Snapshot;
 use crate::state::HostState;
 use calc_doc::{CalcMode, LoadedSheet};
-use calc_doc_model::value::{CellKey, GridArea, MAX_COLUMNS, MAX_ROWS, SheetId};
+use calc_doc_model::value::{CalcValue, CellKey, GridArea, MAX_COLUMNS, MAX_ROWS, SheetId};
 use calc_doc_model::{AxisEdit, ModelRoot, StyleRun, StyleTable};
 use calc_fml::{
     ApplicationFacts, CalculationMode, CellFormatFacts, ColumnWidth, HorizontalAlignment,
@@ -46,6 +47,8 @@ pub(crate) struct HostFacts {
     pub(crate) open_worksheets: u32,
     pub(crate) calc_mode: CalcMode,
     pub(crate) active_sheet: Option<SheetId>,
+    /// What the information functions of the macro language read, where a formula can ask them.
+    pub(crate) information: Option<Arc<Snapshot>>,
     /// Each sheet's last row with formatting, worked out when a formula first asks for it.
     pub(crate) formatted_rows: Mutex<BTreeMap<SheetId, Option<u32>>>,
     /// Each sheet's merged areas, worked out when a spill first asks for them.
@@ -63,6 +66,7 @@ impl HostFacts {
             && self.open_worksheets == host.open_worksheets()
             && self.calc_mode == host.calc_mode()
             && self.active_sheet == host.loaded.active_sheet()
+            && self.information.as_ref().map(Arc::as_ptr) == Snapshot::of(host, self.information.as_ref()).as_ref().map(Arc::as_ptr)
     }
 }
 
@@ -754,6 +758,17 @@ impl WorkbookFacts for HostFacts {
     fn application(&self) -> Option<ApplicationFacts> {
         self.application.clone()
     }
+
+    fn information(
+        &self,
+        function: i32,
+        operands: &[CalcValue],
+        home: Option<SheetId>,
+        view: Option<calc_func::UserView>,
+        read: &mut dyn FnMut(CellKey) -> Result<CalcValue, String>,
+    ) -> Option<Result<CalcValue, (i32, String)>> {
+        self.information.as_ref().map(|own| own.answer(function, operands, home, view, read))
+    }
 }
 
 impl HostState {
@@ -802,6 +817,7 @@ impl HostState {
             open_worksheets: self.open_worksheets(),
             calc_mode: self.calc_mode(),
             active_sheet: self.loaded.active_sheet(),
+            information: Snapshot::of(self, self.current_facts.as_ref().and_then(|facts| facts.information.as_ref())),
             formatted_rows: Mutex::default(),
             merges: Mutex::default(),
         })

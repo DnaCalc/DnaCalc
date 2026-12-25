@@ -174,6 +174,8 @@ pub struct LoadedSheet {
     preserved: Option<&'static str>,
     protected: bool,
     lotus_evaluation: bool,
+    lotus_entry: bool,
+    consolidates: bool,
     /// `sheetPr codeName` as the worksheet reader read it (see [`LoadedWorkbook::vba_document_names`]).
     code_name: Option<Option<String>>,
     protection: Option<FileProtection>,
@@ -232,6 +234,8 @@ impl LoadedSheet {
             preserved: None,
             protected: false,
             lotus_evaluation: false,
+            lotus_entry: false,
+            consolidates: false,
             code_name: None,
             protection: None,
             merged_areas: Vec::new(),
@@ -251,6 +255,16 @@ impl LoadedSheet {
     /// Whether the sheet has the Lotus evaluation option (`sheetPr transitionEvaluation`, dc-4oy5).
     pub fn lotus_evaluation(&self) -> bool {
         self.lotus_evaluation
+    }
+
+    /// Whether formulas are entered on the sheet as in Lotus 1-2-3 (`sheetPr transitionEntry`).
+    pub fn lotus_entry(&self) -> bool {
+        self.lotus_entry
+    }
+
+    /// Whether the file keeps a consolidation of the sheet (`dataConsolidate`).
+    pub fn consolidates(&self) -> bool {
+        self.consolidates
     }
 
     /// Whether worksheet protection is enabled. Editing locked/unlocked subsets is not yet modelled.
@@ -1483,6 +1497,18 @@ impl LoadedWorkbook {
                         legacy: text("workbookPassword"),
                     },
                 });
+            }
+        }
+        None
+    }
+
+    /// An attribute of an element of the workbook part, such as `fileSharing`, as the file has it.
+    pub fn workbook_attribute(&self, element: &str, attribute: &str) -> Option<String> {
+        let xml = self.package.read_xml(&self.workbook_part).ok()?;
+        let mut reader = xml.reader();
+        while let Ok(Some(event)) = reader.next_event() {
+            if let crate::xml::XmlEvent::Start(own) = event && own.name.is(MAIN_NAMESPACE, element) {
+                return own.attribute(attribute).map(str::to_owned);
             }
         }
         None
@@ -2748,6 +2774,8 @@ pub fn load_preserving_sheet_ids(
                     preserved: declared.preserved,
                     protected: loaded.protected,
                     lotus_evaluation: loaded.lotus_evaluation,
+                    lotus_entry: loaded.lotus_entry,
+                    consolidates: loaded.consolidates,
                     code_name: loaded.code_name,
                     protection: loaded.protection,
                     merged_areas: loaded.merged_areas,

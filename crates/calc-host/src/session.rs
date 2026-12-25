@@ -544,8 +544,6 @@ pub struct MacroHistory {
 pub struct HostSession {
     pub(crate) workbook_events: crate::events::WorkbookEventState,
     file_location: Option<String>,
-    /// The content that is in the workbook's file (`Workbook.Saved`). `None` after `Saved = False`.
-    saved: Option<calc_doc_model::AuthoredRevision>,
     recalc_budget: WorkBudget,
     pub(crate) host: HostState,
     sheet_keys: BTreeSet<crate::SheetKey>,
@@ -859,11 +857,11 @@ impl HostSession {
     }
     /// Whether the workbook has no changes that its file does not have (`Workbook.Saved`).
     pub fn is_saved(&self) -> bool {
-        self.saved == Some(self.host.revision())
+        self.host.is_saved()
     }
     /// Take the workbook as it is now as saved, or as having changes.
     pub fn set_saved(&mut self, saved: bool) {
-        self.saved = saved.then(|| self.host.revision());
+        self.host.saved = saved.then(|| self.host.revision());
     }
     /// Returns the supplied native location, or the workbook name when no location was supplied.
     pub fn file_full_name(&self) -> &str {
@@ -882,7 +880,6 @@ impl HostSession {
         HostSession {
             workbook_events: crate::events::WorkbookEventState::default(),
             file_location: None,
-            saved: Some(host.loaded().model().revision()),
             recalc_budget: WorkBudget::UNLIMITED,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             unshown: Vec::new(),

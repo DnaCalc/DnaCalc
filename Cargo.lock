@@ -3012,6 +3012,7 @@ dependencies = [
  "getrandom 0.4.3",
  "httparse",
  "libc",
+ "miniz_oxide 0.8.9",
  "percent-encoding",
  "serde",
  "serde_json",
