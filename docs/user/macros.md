@@ -6,45 +6,68 @@ program that somebody else may have written, DNA Calc does not run it until you 
 ## Macro security has three levels
 
 Excel asks one question about a workbook with macros: enable them or not. DNA Calc has a choice in between. The setting is called
-**macro security**, and it is always at one of three levels:
+**macro security**. Each workbook and each add-in has a level of its own, which you choose. It is one of these three:
 
 | Level | What it means |
 |---|---|
-| **Off** | No macro runs until you enable the macros of a file. DNA Calc starts at this level. |
+| **Off** | No macros run. |
 | **Guarded** | Macros can read and change the workbook, but cannot reach your files, your settings, other programs or the network. |
 | **Unguarded** | Macros can do anything you can do on this computer, as when you enable macros in Excel. |
 
 Guarded is the level to try first. Most macros only work on the workbook, and those run at Guarded as they do in Excel. A macro that
 needs more stops with an error, and DNA Calc says what it asked for.
 
-Choose Unguarded only when you trust everyone whose workbooks you open, because the level is not for one workbook. At Guarded and at
-Unguarded, the macros of every workbook you open may run as it opens.
+Choose Unguarded only for a file you trust as much as a program you install.
 
-## Choose the level
+What you have not decided about has the **default** level. The default is Off until you change it, so a new file waits for you.
+
+## Choose the level of a workbook
+
+In the Windows and Linux apps, a workbook with macros shows a bar above the cells. The bar says which level the workbook has, and has a
+button for each level: **Off**, **Guarded** and **Unguarded**. At Guarded and at Unguarded the workbook's macros start at once, and so do its worksheet
+functions written in VBA.
+
+DNA Calc remembers your choice for that file on your computer. The next time you open the file, it has that level. **Use the
+default** forgets the choice. A file cannot choose or raise its own level.
+
+**When the file changes.** You chose the level for the file as it was. When you save the workbook in DNA Calc, your choice stays. When
+another program changes the file, such as Excel or a colleague's computer, DNA Calc forgets a level above the default, says so in the bar, and
+waits for you to choose again.
+
+**Files from the internet and from a network folder.** Windows marks a file that you downloaded or received by mail. The default never
+starts the macros of such a file, or of a file in a network folder (`\\server\folder`), even when the default is Unguarded. The bar says where the
+file came from, and you can still choose a level for that one file. For Unguarded DNA Calc asks you once more. Linux does not mark
+downloaded files, so there DNA Calc cannot tell them from your own.
+
+## Change the default
 
 1. On the ribbon choose **View**, then **Macros**.
-2. Press **Off**, **Guarded** or **Unguarded** at the top of the panel. The sentence under the buttons says what the level means.
-3. In the Windows and Linux apps, open the workbook again. Its macros, and its worksheet functions written in VBA, then run at the new level.
+2. Under **Default**, press **Off**, **Guarded** or **Unguarded**.
 
-You can also run one macro without opening the workbook again. Type its name in the same panel, such as `Module1.Report`, and press
-**Review**. DNA Calc shows the code and what it may reach, and runs it when you press **Run once**.
+The default holds for every workbook and every add-in you have not decided about. The apps remember it.
 
-The Windows and Linux apps remember the level. The browser does not: each visit starts at Off, and Unguarded is not offered there.
+You can make Unguarded the default. DNA Calc asks you first, and shows this warning for as long as it is the default:
 
-### Only this file
+> With this default, every workbook and add-in you have not decided about can do anything you can do on this computer, as soon as you
+> open it. Do this only if you trust everyone whose files you open. Files that Windows marks as coming from the internet, and files in
+> a network folder, still wait for you.
 
-In the Windows and Linux apps, a workbook with macros shows a bar above the cells while the level is Off. **Enable macros for this
-file** runs the macros of that one file and leaves the level at Off. They then run as at Unguarded, so do this only for a file you
-trust. The button is missing for a file that came from the internet or from a network folder.
+An add-in counts as opened when you load it. DNA Calc does not load an add-in by itself that you have not added.
+
+## Run one macro
+
+In the same panel, type the macro's name, such as `Module1.Report`, and press **Review**. DNA Calc shows the code and what it may reach, and
+runs it when you press **Run once**. This needs Guarded or Unguarded.
 
 ### In the browser
 
+In the browser there is one level for the page, Off or Guarded, under **View**, **Macros**. Each visit starts at Off, and Unguarded is not offered.
 A web page cannot tell where a file came from. So a workbook's macros never start by themselves there. At Guarded you can review and
 run them one at a time. A macro gets a file only when you choose that file for it, and a file it writes is downloaded.
 
 ### From a command line
 
-This sets the level for one run and does not change what is remembered:
+This sets one level for everything in that run, whatever you chose for a file or an add-in. It does not change what is remembered:
 
 ```sh
 dna-calc --macros guarded --open book.xlsm
@@ -119,4 +142,7 @@ mode = 'read'
 
 ## Macros and add-ins
 
-Macro security also decides which add-ins may load. See [Add-ins in DNA Calc](add-ins.md).
+An add-in has a level of its own, which you choose in the Add-ins window. See [Add-ins in DNA Calc](add-ins.md#macro-security-of-an-add-in).
+
+The levels of a workbook and an add-in stay apart. The functions of an add-in you made Unguarded also work in a workbook that is Guarded
+or Off, and they then do what the add-in may do, not only what the workbook may.

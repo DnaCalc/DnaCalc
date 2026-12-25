@@ -31,6 +31,7 @@ calc-skin = { path = "../calc-skin" }
 calc-macro-security = { path = "../calc-macro-security" }
 serde = "=1.0.229"
 serde_json = "=1.0.154"
+sha2 = "=0.10.9"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # The macro-feed test loads a real VBA project (the shared calc-doc fixture helpers need these two).

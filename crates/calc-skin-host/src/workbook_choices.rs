@@ -1,0 +1,238 @@
+//! What a person chose for one workbook on this computer (dc-15dk, dc-hsa5.12): how far its macros reach, and Windows
+//! compatibility in a program off Windows. The program keeps both by the workbook's file, and a file never chooses for
+//! itself. The level holds for the file as it was: when something other than DNA Calc has changed it, the level is no
+//! longer the person's word on what is in it.
+
+use crate::{Connection, MacroCarrier, SkinHost, State, invalid};
+use calc_host::FileWritten;
+use calc_host_vba::{FileOrigin, MacroBlock};
+use calc_skin::{MacroPolicy, MacroSecurity, Refusal, WorkbookId};
+use sha2::{Digest, Sha256};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+/// What is kept for one workbook's file.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkbookChoice {
+    /// `None`: the default holds.
+    pub security: Option<MacroSecurity>,
+    /// [`file_fingerprint`] of the file that `security` was chosen for, or as DNA Calc saved it since.
+    pub fingerprint: Option<String>,
+    pub windows_compatibility: bool,
+}
+
+/// Whether a person has Windows compatibility to choose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowsCompatibility {
+    /// The program runs on Windows.
+    NoChoice,
+    PerWorkbook,
+    /// `--windows-compatibility`: on for every workbook of this run.
+    Always,
+}
+
+/// Where the program keeps the choices, by the workbook's full path.
+pub trait WorkbookChoices {
+    fn windows_compatibility(&self) -> WindowsCompatibility;
+    fn read(&self, workbook: &str) -> WorkbookChoice;
+    /// A choice that says nothing leaves nothing behind.
+    fn keep(&self, workbook: &str, choice: &WorkbookChoice) -> Result<(), String>;
+}
+
+/// SHA-256 of a whole file, as the choice for it is kept with.
+pub fn file_fingerprint(file: &[u8]) -> String {
+    Sha256::digest(file).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The person's level for a file that holds `now`, and the level that no longer holds because the file changed. A change
+/// never raises the level: one that is no higher than the default stays.
+pub fn level_of_changed_file(
+    kept: Option<MacroSecurity>,
+    fingerprint: Option<&str>,
+    now: &str,
+    default: MacroSecurity,
+) -> (Option<MacroSecurity>, Option<MacroSecurity>) {
+    match kept {
+        Some(level) if level > default && fingerprint != Some(now) => (None, Some(level)),
+        kept => (kept, None),
+    }
+}
+
+/// The choice for the open workbook, which goes on being kept as its file is written.
+#[derive(Default)]
+struct Kept {
+    record: Option<Rc<dyn WorkbookChoices>>,
+    choice: WorkbookChoice,
+    /// The default does not reach this file because of where it came from. Saving loses that mark, so the file that
+    /// DNA Calc writes is kept as Off.
+    held: bool,
+}
+
+impl Kept {
+    fn keep(&self, place: &str) -> Result<(), String> {
+        self.record.as_ref().map_or(Ok(()), |record| record.keep(place, &self.choice))
+    }
+
+    fn written(&mut self, place: &str, file: &[u8]) {
+        if self.held && self.choice.security.is_none() {
+            self.choice.security = Some(MacroSecurity::Off);
+        }
+        self.choice.fingerprint = self.choice.security.map(|_| file_fingerprint(file));
+        if let Err(why) = self.keep(place) {
+            eprintln!("What was chosen for {place} is not remembered: {why}");
+        }
+    }
+}
+
+/// The part of the macro session that holds the person's choices.
+#[derive(Default)]
+pub(crate) struct Choices {
+    kept: Rc<RefCell<Kept>>,
+    /// The fingerprint of the open workbook's file, when it has VBA code.
+    pub(crate) file: Option<String>,
+    /// The level that a change of the file ended.
+    pub(crate) changed: Option<MacroSecurity>,
+    /// Windows compatibility of the open workbook.
+    pub(crate) windows: bool,
+}
+
+/// What [`State::choice_for`] found out about a file before it becomes the open workbook.
+pub(crate) struct ChoiceForFile {
+    pub(crate) policy: MacroPolicy,
+    choice: WorkbookChoice,
+    file: Option<String>,
+    changed: Option<MacroSecurity>,
+    windows: bool,
+}
+
+impl Choices {
+    pub(crate) fn windows_offered(&self) -> bool {
+        let kept = self.kept.borrow();
+        kept.record.as_ref().is_some_and(|record| record.windows_compatibility() != WindowsCompatibility::NoChoice)
+    }
+
+    /// Hears of the files that DNA Calc writes for the open workbook.
+    pub(crate) fn listener(&self) -> FileWritten {
+        let kept = self.kept.clone();
+        Rc::new(move |place, file| kept.borrow_mut().written(place, file))
+    }
+}
+
+impl SkinHost {
+    /// Where the program keeps what the person chooses for a workbook, and the open workbook's file as it was read.
+    /// Called before [`SkinHost::start_file_macros`].
+    pub fn remember_choices(&self, record: Rc<dyn WorkbookChoices>, file: Option<&[u8]>) {
+        let choices = &mut self.state.borrow_mut().macros.choices;
+        choices.kept.borrow_mut().record = Some(record);
+        choices.file = file.map(file_fingerprint);
+    }
+}
+
+impl State {
+    /// The level of a file that is about to be the open workbook. `file` is its fingerprint, when the file is known.
+    pub(crate) fn choice_for(&self, place: Option<&str>, origin: FileOrigin, has_project: bool, file: Option<String>) -> ChoiceForFile {
+        let default = self.macros.policy().for_any_file();
+        let desktop = self.macros.carrier() == Some(MacroCarrier::Desktop);
+        let record = self.macros.choices.kept.borrow().record.clone();
+        let mut choice = record.as_ref().zip(place).map(|(record, place)| record.read(place)).unwrap_or_default();
+        let windows = match record.as_ref().map(|record| record.windows_compatibility()) {
+            Some(WindowsCompatibility::Always) => true,
+            Some(WindowsCompatibility::PerWorkbook) => choice.windows_compatibility,
+            Some(WindowsCompatibility::NoChoice) | None => false,
+        };
+        let now = file.as_deref().unwrap_or_default();
+        let (own, changed) = level_of_changed_file(choice.security, choice.fingerprint.as_deref(), now, default.default_level());
+        choice.security = own;
+        // Formulas alone reach outside a workbook too, at Unguarded.
+        let held = desktop && match origin.block() {
+            None => false,
+            Some(MacroBlock::Unknown) => has_project,
+            Some(_) => true,
+        };
+        ChoiceForFile { policy: default.for_file(own, held), choice, file, changed, windows }
+    }
+
+    /// The file is the open workbook now.
+    pub(crate) fn take_choice(&mut self, of: ChoiceForFile) {
+        self.macros.set_policy(of.policy);
+        let choices = &mut self.macros.choices;
+        let record = choices.kept.borrow_mut().record.take();
+        // A new cell: what the workbook before it writes no longer counts for this one.
+        choices.kept = Rc::new(RefCell::new(Kept { record, choice: of.choice, held: false }));
+        choices.file = of.file;
+        choices.changed = of.changed;
+        choices.windows = of.windows;
+        let listener = choices.listener();
+        self.session_mut().on_file_written(Some(listener));
+    }
+
+    /// Whether the file that DNA Calc writes for this workbook has to be kept as Off.
+    pub(crate) fn hold_what_is_saved(&self) {
+        let matters = self.macros.status().is_some();
+        self.macros.choices.kept.borrow_mut().held = self.macros.policy().held() && matters;
+    }
+
+    /// Keeps the person's level for the open workbook. One that has no file yet is kept when it is saved.
+    pub(crate) fn keep_level(&mut self, level: Option<MacroSecurity>) -> Result<(), String> {
+        let place = self.session().file_location().map(str::to_owned);
+        self.hold_what_is_saved();
+        let choices = &mut self.macros.choices;
+        choices.changed = None;
+        let mut kept = choices.kept.borrow_mut();
+        kept.choice.security = level;
+        kept.choice.fingerprint = level.and(choices.file.clone());
+        place.map_or(Ok(()), |place| kept.keep(&place))
+    }
+
+    /// The files of the workbook's macros in a program on this computer, as the person's choice names them.
+    pub(crate) fn prepare_own_files(&mut self) {
+        #[cfg(not(any(windows, target_arch = "wasm32")))]
+        if self.macros.carrier() == Some(MacroCarrier::Desktop) {
+            let location = self.session().file_location().map(str::to_owned);
+            let workbook = location.as_deref().map(std::path::Path::new).filter(|path| path.is_absolute());
+            let files = calc_host_vba::macro_files::MacroFiles {
+                workbook,
+                windows_compatibility: self.macros.choices.windows,
+                ..Default::default()
+            };
+            self.macros.own_files = Some(files.plan().and_then(|plan| plan.open_for_program()));
+            if let Some(Ok(files)) = &self.macros.own_files {
+                let folder = files.default_directory();
+                self.session_mut().set_default_file_path(folder);
+            }
+        }
+    }
+}
+
+impl Connection {
+    /// The person's choice. Macros that run start again, because the paths they hold would no longer be right.
+    pub(crate) fn choose_windows_compatibility(&self, state: &mut State, workbook: WorkbookId, on: bool) -> Result<(), Refusal> {
+        self.check_macro_operator(state)?;
+        let offered = state.macros.choices.kept.borrow().record.as_ref().map(|record| record.windows_compatibility());
+        match offered {
+            Some(WindowsCompatibility::PerWorkbook) => {}
+            Some(WindowsCompatibility::Always) => {
+                return Err(invalid("DNA Calc was started with --windows-compatibility, which holds for every workbook of this run."));
+            }
+            _ => return Err(invalid("Windows compatibility is a choice of the DNA Calc programs for Linux and macOS.")),
+        }
+        if state.stamp().workbook != workbook {
+            return Err(Refusal::PolicyRefused);
+        }
+        if state.macros.choices.windows == on {
+            return Ok(());
+        }
+        let place = state.session().file_location().map(str::to_owned)
+            .ok_or_else(|| invalid("Save the workbook first: the choice is kept for its file."))?;
+        {
+            let mut kept = state.macros.choices.kept.borrow_mut();
+            kept.choice.windows_compatibility = on;
+            if let Err(why) = kept.keep(&place) {
+                kept.choice.windows_compatibility = !on;
+                return Err(invalid(why));
+            }
+        }
+        state.macros.choices.windows = on;
+        state.restart_file_macros().map_err(invalid)
+    }
+}

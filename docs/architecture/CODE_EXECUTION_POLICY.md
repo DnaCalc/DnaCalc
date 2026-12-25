@@ -12,12 +12,34 @@ runtime. The levels, the capability names, the audit and the settings are shared
 
 ## 1. The levels
 
-The person chooses one level per application (crates/calc-macro-security; dc-15dk). A run can be
-pinned with `--macros off|guarded|unguarded`, `--trust-macros` or `DNACALC_TRUST_ALL_MACROS=1`.
+Each workbook and each add-in has a level of its own, which the person chooses in the desktop program
+(crates/calc-macro-security, `MacroPolicy`; dc-15dk, built 2026-12-25). In this order:
+
+1. A run pinned with `--macros off|guarded|unguarded`, `--trust-macros` or `DNACALC_TRUST_ALL_MACROS=1` has that level
+   for everything in it.
+2. The person's own choice for the file: the bar above the cells for a workbook, the Add-ins window for an add-in.
+3. The default, for what the person has not decided about. It is Off until they change it, and may be Unguarded, which
+   the program warns about.
+
+- **A file never sets or raises its own level.** The choices are in the settings folder: `workbooks.json` (with Windows
+  compatibility), `addins.json`, and `macro-security.txt` for the default.
+- **A choice holds for the file as it was.** It is kept with the SHA-256 of the whole file, and DNA Calc's own saves renew
+  that. After any other change a level above the default no longer holds, and one that is no higher stays, so a change never raises a file's
+  level. Of an Office Add-in all files count, of another add-in its one file. A COM add-in is known by its ProgID alone.
+- **The default does not start a file of the internet or the network** (`FileOrigin::block`), nor one whose origin is unknown.
+  The person can choose a level for that file, and confirms Unguarded once more. When DNA Calc saves such a file, which loses the
+  mark, the file is kept as Off. Linux has no mark, so there only network paths are known.
+- **Native add-ins and COM add-ins** have Off and Unguarded only. Without either as the choice or Unguarded as the default they wait for
+  the person's yes, which is kept as Unguarded. **VBA add-ins** have all three, and run Guarded when nothing was chosen and the
+  default is lower: adding one is the permission. **Office Add-ins** have Off and Guarded.
+- **A workbook and an add-in stay apart.** An add-in's functions, commands, events and panes have the add-in's level in every workbook,
+  also in one that is Guarded or Off. So a Guarded workbook can call a function of an add-in that the person made Unguarded.
+- **Formulas** that reach outside the workbook follow the workbook's level (`FormulaPolicy::for_workbook_level`).
+- **A page** (the browser, `dnacalc serve`) has one level, Off or Guarded, and keeps nothing.
 
 | Level | Meaning |
 |---|---|
-| **Off** | Code is held. The workbook opens and calculates without it; the bar offers Enable. Excel's default. |
+| **Off** | Code is held. The workbook opens and calculates without it; the bar offers the other levels. |
 | **Guarded** | Code runs. Everything it can reach outside the calculation (files, network, processes, registry, other COM servers, native code) is reached only through the host, which decides, mediates and records each use. Was "Safe". |
 | **Unguarded** | Code runs with the person's full rights, as Excel's "Enable" does. Still audited. |
 

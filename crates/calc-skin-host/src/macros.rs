@@ -19,16 +19,6 @@ pub enum MacroCarrier {
     Page,
 }
 
-impl MacroCarrier {
-    /// The policy a project runs under when the person enables the file's macros.
-    fn person_policy(self) -> VbaPolicy {
-        match self {
-            Self::Desktop => VbaPolicy::Full,
-            Self::Page => VbaPolicy::Guarded,
-        }
-    }
-}
-
 #[derive(Default)]
 pub(super) struct MacroSession {
     policy: MacroPolicy,
@@ -47,10 +37,8 @@ pub(super) struct MacroSession {
     pub(super) files: Option<crate::file_grants::GrantedFiles>,
     /// In a program on this computer, the files its macros reach, or why there are none.
     pub(super) own_files: Option<Result<calc_host_vba::files::FileSession, String>>,
-    /// Where the program keeps the person's choice of Windows compatibility; `None` where there is none to make.
-    pub(super) compatibility: Option<Rc<dyn crate::CompatibilityRecord>>,
-    /// The choice for the open workbook.
-    pub(super) windows: bool,
+    /// What the person chose for the open workbook, and where the program keeps it.
+    pub(super) choices: crate::workbook_choices::Choices,
     /// The grant the file's enabled project runs under, which Debug VBA compiles it again with.
     grant: Option<ProjectGrant>,
     /// The project is compiled for the VBA debugger ([`SkinHost::begin_vba_debugging`]).
@@ -72,17 +60,30 @@ impl MacroSession {
         self.policy
     }
 
+    pub(super) fn set_policy(&mut self, policy: MacroPolicy) {
+        self.policy = policy;
+    }
+
+    pub(super) fn carrier(&self) -> Option<MacroCarrier> {
+        self.carrier
+    }
+
     pub(super) fn installed_functions(&self) -> Option<calc_host::CallableTable> {
         self.project.as_ref().filter(|_| self.installed).map(|p| p.functions())
     }
 
     pub(super) fn status(&self) -> Option<FileMacros> {
-        (self.carrier.is_some() && self.has_project).then(|| FileMacros {
+        let formulas_only = !self.has_project && !self.own_levels().is_empty()
+            && (self.policy.own().is_some() || self.policy.held() && self.policy.default_level() == MacroSecurity::Unguarded);
+        (self.carrier.is_some() && self.has_project || formulas_only).then(|| FileMacros {
+            formulas_only,
             policy: self.policy,
             enabled: self.installed,
             blocked: self.origin.block().map(|block| block.origin_description()),
             error: self.error.clone(),
-            windows_compatibility: self.compatibility.as_ref().map(|_| self.windows),
+            windows_compatibility: self.choices.windows_offered().then_some(self.choices.windows),
+            levels: self.own_levels(),
+            changed: self.choices.changed,
         })
     }
 
@@ -91,9 +92,13 @@ impl MacroSession {
             .map(|file| (file.path, file.origin))
     }
 
-    #[cfg(not(any(windows, target_arch = "wasm32")))]
-    pub(super) fn desktop(&self) -> bool {
-        self.carrier == Some(MacroCarrier::Desktop)
+    /// The levels the person can choose for the open workbook alone.
+    fn own_levels(&self) -> Vec<MacroSecurity> {
+        if self.carrier == Some(MacroCarrier::Desktop) && self.policy.pinned().is_none() {
+            MacroSecurity::ALL.to_vec()
+        } else {
+            Vec::new()
+        }
     }
 
     fn page(&self) -> bool {
@@ -144,12 +149,20 @@ impl SkinHost {
         }
         state.macros.carrier = Some(carrier);
         state.macros.policy = policy;
-        state.session_mut().set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(policy.level()));
+        let choice = {
+            let session = state.session();
+            let has_project = session.host().loaded().has_vba_project();
+            state.choice_for(session.file_location(), origin, has_project, state.macros.choices.file.clone())
+        };
+        let level = choice.policy.level();
+        state.take_choice(choice);
+        state.session_mut().set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(level));
         state.focus_scope();
         state.open_file_macros(origin);
         Ok(())
     }
 
+    /// The level of the open workbook, and the default beside it.
     pub fn macro_policy(&self) -> MacroPolicy {
         self.state.borrow().macros.policy
     }
@@ -168,16 +181,48 @@ impl State {
         self.macros.origin = origin;
         let has_project = self.session().host().loaded().has_vba_project();
         self.macros.has_project = has_project;
-        let policy = self.macros.policy;
+        self.hold_what_is_saved();
         self.macros.files = self.macros.page().then(Default::default);
         self.prepare_own_files();
         self.open_scope();
         self.session_mut().set_macros_disabled(true);
-        if has_project && let Some(level) = self.macros.runs_on_open() {
-            let grant = ProjectGrant::trust_all(policy.trust_source(), level);
+        self.run_as_opened();
+    }
+
+    /// Runs the file's project when the level in force says so. What goes wrong is in the workbook's macro status.
+    fn run_as_opened(&mut self) {
+        if self.macros.has_project && let Some(level) = self.macros.runs_on_open() {
+            let grant = ProjectGrant::trust_all(self.macros.policy.trust_source(), level);
             if let Err(why) = self.install_file_macros(grant) {
                 self.macros.error = Some(why);
             }
+        }
+    }
+
+    /// The level in force is another one than `before`: the project that ran ends, and at the new level it starts as when
+    /// the workbook opens. A page runs its macros one by one, after the person read them.
+    fn follow_level(&mut self, before: MacroSecurity) {
+        let level = self.macros.mode();
+        if level == before {
+            // The pages show another choice, and a macro reviewed before it is reviewed again.
+            self.macros.epoch += 1;
+            return;
+        }
+        self.session_mut().set_macros_disabled(true);
+        if self.macros.installed {
+            let functions = self.external_functions.clone().unwrap_or_default();
+            let mut session = self.session_mut();
+            session.set_workbook_event_handler(None);
+            session.set_project_functions(None);
+            session.set_user_functions(functions);
+        }
+        self.stop_project();
+        self.open_scope();
+        // Formulas are code: the workbook's outside-reach routes follow the level before any
+        // macro runs, as in the worker (GUARDED_EXECUTION 4.1).
+        self.session_mut().set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(level));
+        if self.macros.carrier == Some(MacroCarrier::Desktop) {
+            self.run_as_opened();
         }
     }
 
@@ -325,22 +370,41 @@ impl Connection {
         if !modes(state).contains(&mode) {
             return Err(invalid("Unguarded VBA is unavailable on this host."));
         }
-        if state.macros.mode() != mode {
+        if state.macros.policy.default_level() != mode {
+            let before = state.macros.mode();
             state.macros.policy.choose(mode).map_err(invalid)?;
-            state.session_mut().set_macros_disabled(true);
-            if state.macros.installed {
-                let mut session = state.session_mut();
-                session.set_workbook_event_handler(None);
-                session.set_project_functions(None);
-                session.set_user_functions(state.external_functions.clone().unwrap_or_default());
-            }
-            state.stop_project();
-            state.open_scope();
-            // Formulas are code: the workbook's outside-reach routes follow the level before any
-            // macro runs, as in the worker (GUARDED_EXECUTION 4.1).
-            state
-                .session_mut()
-                .set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(mode));
+            state.hold_what_is_saved();
+            state.follow_level(before);
+        }
+        Ok(())
+    }
+
+    /// The person's own level for the open workbook, or `None` for the default.
+    pub(super) fn choose_workbook_macros(
+        &self,
+        state: &mut State,
+        workbook: WorkbookId,
+        level: Option<MacroSecurity>,
+        unblock: bool,
+    ) -> Result<(), Refusal> {
+        self.check_macro_operator(state)?;
+        if state.stamp().workbook != workbook || state.macros.status().is_none() {
+            return Err(Refusal::PolicyRefused);
+        }
+        let levels = state.macros.own_levels();
+        if levels.is_empty() || level.is_some_and(|level| !levels.contains(&level)) {
+            return Err(invalid("This program does not take a level for one workbook."));
+        }
+        // An unblocked file can do everything its person can, so the person has to hear where it came from first.
+        if let Some(block) = state.macros.origin.block().filter(|_| level == Some(MacroSecurity::Unguarded) && !unblock) {
+            return Err(invalid(block.to_string()));
+        }
+        let before = state.macros.mode();
+        state.macros.policy.choose_own(level).map_err(invalid)?;
+        let kept = state.keep_level(level);
+        state.follow_level(before);
+        if let Err(why) = kept {
+            state.macros.error = Some(format!("The choice holds until you close the workbook. {why}"));
         }
         Ok(())
     }
@@ -348,15 +412,19 @@ impl Connection {
     pub(super) fn enable_file_macros(&self, state: &mut State, workbook: WorkbookId) -> Result<(), Refusal> {
         self.check_macro_operator(state)?;
         let Some(carrier) = state.macros.carrier else { return Err(Refusal::PolicyRefused) };
-        if state.stamp().workbook != workbook || !state.macros.has_project
-            || state.macros.mode() != MacroSecurity::Off || state.macros.policy.pinned().is_some()
-        {
+        if state.stamp().workbook != workbook || !state.macros.has_project || state.macros.policy.pinned().is_some() {
             return Err(Refusal::PolicyRefused);
         }
         if state.macros.installed {
             return Ok(());
         }
-        let grant = ProjectGrant::person_enabled_under(state.macros.origin, carrier.person_policy())
+        if state.macros.mode() != MacroSecurity::Off {
+            return Err(Refusal::PolicyRefused);
+        }
+        if carrier == MacroCarrier::Desktop {
+            return self.choose_workbook_macros(state, workbook, Some(MacroSecurity::Unguarded), false);
+        }
+        let grant = ProjectGrant::person_enabled_under(state.macros.origin, VbaPolicy::Guarded)
             .map_err(|block| invalid(block.to_string()))?;
         state.install_file_macros(grant).map_err(invalid)
     }
@@ -378,7 +446,6 @@ impl Connection {
         pending.current = None;
         let mode = state.macros.mode();
         let reach = match mode {
-            MacroSecurity::Off if state.macros.installed && !state.macros.page() => vec!["Enabled for this file with full access under your account.".into()],
             MacroSecurity::Off if !state.macros.installed => vec!["VBA execution is disabled.".into()],
             MacroSecurity::Off | MacroSecurity::Guarded => vec![
                 "Workbook data and supported Excel object-model operations".into(),
@@ -391,6 +458,7 @@ impl Connection {
         };
         let mut review = MacroReview {
             mode,
+            policy: state.macros.policy,
             available_modes: if state.macros.policy.pinned().is_some() { vec![] } else { modes(&state) },
             procedure: procedure.clone(),
             module_source: None,

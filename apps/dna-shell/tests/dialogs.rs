@@ -5606,6 +5606,10 @@ fn add_ins_shows_the_programs_list_while_it_is_open() {
         error: Some("It is built for Windows.".into()),
         notes: Vec::new(),
         windows_compatibility,
+        security: windows_compatibility.map(|_| calc_skin::AddinSecurity {
+            own: None,
+            levels: vec![calc_skin::MacroSecurity::Off, calc_skin::MacroSecurity::Unguarded],
+        }),
     };
     desk.set(listed("windows.xll", Some(false)));
     desk.set(listed("anywhere.xll", None));
@@ -5614,6 +5618,16 @@ fn add_ins_shows_the_programs_list_while_it_is_open() {
     assert!(ask(on("anywhere.xll")).unwrap_err().contains("runs the same"));
     let list = desk.list().addins;
     assert_eq!((list[0].windows_compatibility, list[0].state, &list[0].error), (Some(true), calc_skin::AddinState::NotLoaded, &None));
+
+    // So does its macro security (dc-15dk): the levels the program names, or the default again.
+    let level = |id: &str, level| calc_skin::AddinCommand::MacroSecurity { id: id.into(), level };
+    let own = || desk.list().addins[0].security.clone().unwrap().own;
+    ask(level("windows.xll", Some(calc_skin::MacroSecurity::Unguarded))).unwrap();
+    assert_eq!(own(), Some(calc_skin::MacroSecurity::Unguarded));
+    assert!(ask(level("windows.xll", Some(calc_skin::MacroSecurity::Guarded))).unwrap_err().contains("cannot run at Guarded"));
+    assert!(ask(level("anywhere.xll", None)).unwrap_err().contains("keeps no macro security"));
+    ask(level("windows.xll", None)).unwrap();
+    assert_eq!(own(), None);
 
     session.command(dialog::CANCEL).unwrap();
     page.settle();

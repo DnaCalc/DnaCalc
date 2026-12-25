@@ -643,6 +643,7 @@ fn startup_addin(kind: calc_skin::AddinKind, path: &str, features: calc_skin::Ad
         error: None,
         notes: Vec::new(),
         windows_compatibility: None,
+        security: None,
     }
 }
 

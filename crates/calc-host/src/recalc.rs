@@ -482,9 +482,8 @@ impl calc_fml::RtdConnector for RecordingConnector {
         } else {
             format!("{}@{}", topic.progid, topic.server)
         };
-        // The built-in RTD declares its topic; an add-in's own xlfRtd does not, and the
-        // workbook's Off does not deny what a person-loaded add-in does (dc-psyfa). Guarded
-        // mediates both.
+        // The built-in RTD declares its topic, also when VBA calls it, and the workbook's level decides about it. An
+        // add-in's own xlfRtd does not, and what an add-in does the person decided when they loaded it (dc-15dk).
         let mut policy = self.policy.borrow_mut();
         // An add-in's streaming function reads its own values: loading the add-in allowed that, and no
         // server is started.

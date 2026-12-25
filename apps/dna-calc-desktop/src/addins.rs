@@ -8,10 +8,12 @@ use calc_host::{CallableTable, HostSession, ProjectedValue, ProjectionRequest, a
 use calc_host_vba::macro_files::MacroFiles;
 use calc_host_vba::{MACRO_STEPS, FileOrigin, Placement, ProjectGrant, VbaAddinFile, VbaAddins, is_vba_addin};
 use calc_macro_security::{MacroPolicy, MacroSecurity, VbaPolicy};
-use calc_skin::{AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinRoute, AddinState, AddinSummary, AddinWay, WorkbookId};
+use calc_skin::{
+    AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinRoute, AddinSecurity, AddinState, AddinSummary, AddinWay, WorkbookId,
+};
 use calc_skin_host::{
-    AddinDesk, AddinLoad, AddinLoaded, AddinMacros, AddinProvider, AddinUnloaded, MacroCarrier, OfficeAddins, RibbonPress, SkinHost, XllRibbon,
-    vba_addin_features, vba_addin_grant,
+    AddinChoice, AddinDesk, AddinLoad, AddinLoaded, AddinMacros, AddinProvider, AddinUnloaded, OfficeAddins, RibbonPress, SkinHost,
+    XllRibbon, file_fingerprint, level_of_changed_file, vba_addin_features,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,8 +89,9 @@ struct Kept {
     place: String,
     /// Load it when the program starts.
     loaded: bool,
-    /// The person approved it when it was held.
-    approved: bool,
+    /// The macro security the person chose for it, and the [`fingerprint`] of the add-in it was chosen for.
+    security: Option<MacroSecurity>,
+    fingerprint: Option<String>,
     /// The program is loading it. A start that finds this set ended while its code ran.
     trying: bool,
     /// Windows compatibility is on for it (docs/architecture/WINDOWS_COMPATIBILITY.md).
@@ -118,7 +121,8 @@ impl KeptList {
                             Some(Kept {
                                 place: line["path"].as_str()?.to_owned(),
                                 loaded: flag(line, "loaded"),
-                                approved: flag(line, "approved"),
+                                security: line["security"].as_str().and_then(MacroSecurity::parse),
+                                fingerprint: line["sha256"].as_str().map(str::to_owned),
                                 trying: flag(line, "loading"),
                                 windows: flag(line, "windows"),
                             })
@@ -136,8 +140,8 @@ impl KeptList {
             .iter()
             .map(|kept| {
                 serde_json::json!({
-                    "path": kept.place, "loaded": kept.loaded, "approved": kept.approved, "loading": kept.trying,
-                    "windows": kept.windows,
+                    "path": kept.place, "loaded": kept.loaded, "loading": kept.trying, "windows": kept.windows,
+                    "security": kept.security.map(MacroSecurity::key), "sha256": kept.fingerprint,
                 })
             })
             .collect();
@@ -157,7 +161,8 @@ impl KeptList {
 
     fn change(&mut self, place: &str, change: impl FnOnce(&mut Kept)) {
         let index = self.addins.iter().position(|kept| kept.place == place).unwrap_or_else(|| {
-            self.addins.push(Kept { place: place.into(), loaded: false, approved: false, trying: false, windows: false });
+            let security = None;
+            self.addins.push(Kept { place: place.into(), loaded: false, security, fingerprint: None, trying: false, windows: false });
             self.addins.len() - 1
         });
         let before = self.addins[index].clone();
@@ -165,6 +170,120 @@ impl KeptList {
         if self.addins[index] != before {
             self.write();
         }
+    }
+}
+
+impl KeptList {
+    fn line(&self, id: &str) -> Option<&Kept> {
+        self.addins.iter().find(|kept| kept.place == id)
+    }
+
+    /// What the person chose for the add-in `id`, or for none.
+    fn security(&self, id: &str) -> Option<MacroSecurity> {
+        self.line(id)?.security
+    }
+}
+
+/// The macro security a person can choose for an add-in of this kind. Native code has all the rights of the person who
+/// runs it, so nothing can guard it, and an Office Add-in reaches no more than Guarded allows.
+fn levels(kind: AddinKind) -> Vec<MacroSecurity> {
+    use MacroSecurity::{Guarded, Off, Unguarded};
+    match kind {
+        AddinKind::Vba => vec![Off, Guarded, Unguarded],
+        AddinKind::Xll | AddinKind::Com => vec![Off, Unguarded],
+        AddinKind::Office => vec![Off, Guarded],
+    }
+}
+
+/// What tells one version of an add-in from another: of an Office Add-in all its files, of another its one file. A COM
+/// add-in is known by its registration.
+fn fingerprint(kind: AddinKind, place: &str) -> Result<Option<String>, String> {
+    let path = Path::new(place);
+    Ok(match kind {
+        AddinKind::Com => None,
+        AddinKind::Office => {
+            let files = crate::office::files(path)?;
+            let all: Vec<_> = files.iter().map(|(name, file)| format!("{name} {}", file_fingerprint(file))).collect();
+            Some(file_fingerprint(all.join("\n").as_bytes()))
+        }
+        _ => Some(file_fingerprint(&std::fs::read(path).map_err(|why| format!("{place}: {why}"))?)),
+    })
+}
+
+/// How far an add-in may reach that is about to load, or why it does not load. `kept` is what the person chose for it.
+fn admit(load: &AddinLoad<'_>, kept: Option<&Kept>, now: Option<&str>, origin: FileOrigin) -> Result<MacroSecurity, AddinLoaded> {
+    let level = admit_at(load, kept, now, origin)?;
+    Ok(if load.addin.kind == AddinKind::Office { level.min(MacroSecurity::Guarded) } else { level })
+}
+
+fn admit_at(load: &AddinLoad<'_>, kept: Option<&Kept>, now: Option<&str>, origin: FileOrigin) -> Result<MacroSecurity, AddinLoaded> {
+    let AddinSummary { kind, label, origin: listed, .. } = load.addin;
+    let native = matches!(kind, AddinKind::Xll | AddinKind::Com);
+    let needs = if native { MacroSecurity::Unguarded } else { MacroSecurity::Guarded };
+    let blocked = origin.block().map(|block| block.origin_description());
+    let rights = match kind {
+        AddinKind::Xll => "An XLL is a program: it runs with all your rights.",
+        AddinKind::Com => "A COM add-in is a program: it runs with all your rights.",
+        AddinKind::Vba => "It will run guarded: its code cannot reach your files, settings or other programs.",
+        AddinKind::Office => "The add-in can read and change your workbook, but it reaches neither your files nor the network.",
+    };
+    let held = |why: String| {
+        let space = if why.is_empty() { "" } else { " " };
+        Err(AddinLoaded::Held(format!("{why}{space}{rights} Load it only if you trust where it came from.")))
+    };
+    if load.policy.pinned().is_some() {
+        let level = load.policy.level();
+        return match blocked {
+            _ if level < needs && native => Err(AddinLoaded::Failed(format!(
+                "{rights} This program was started with macro security {}, so it cannot load one.", level.label()
+            ))),
+            _ if level < needs => Err(AddinLoaded::Failed("This program was started with macros switched off.".into())),
+            Some(blocked) if !load.approved && (native || level == MacroSecurity::Guarded) => held(format!("{blocked}.")),
+            _ => Ok(level),
+        };
+    }
+    let default = load.policy.default_level();
+    let stored = kept.and_then(|kept| kept.security);
+    let (own, changed) = match kind {
+        AddinKind::Com => (stored, None),
+        _ => level_of_changed_file(stored, kept.and_then(|kept| kept.fingerprint.as_deref()), now.unwrap_or_default(), default),
+    };
+    match own {
+        Some(MacroSecurity::Off) => {
+            return Err(AddinLoaded::Failed(format!("Macro security is Off for {label}. Choose another level for it to load it.")));
+        }
+        Some(level) => return Ok(level),
+        None => {}
+    }
+    if load.approved {
+        // Naming an add-in on the command line approves it for the run, at the default.
+        return Ok(if *listed == AddinOrigin::Startup { default.max(needs) } else { needs });
+    }
+    if let Some(before) = changed {
+        return held(format!("The file of {label} has changed since you chose {} for it.", before.label()));
+    }
+    match blocked {
+        Some(blocked) => held(format!("{blocked}.")),
+        None if default < needs && native => held(String::new()),
+        None => Ok(default.max(needs)),
+    }
+}
+
+/// Which registered COM add-ins may load: ones the person decided about, or else as the default says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) enum ComAdmission {
+    /// The program was started with a macro security that allows none.
+    Nothing,
+    /// All of them except `except`, or with `others` false only those.
+    Chosen { others: bool, except: Vec<String> },
+}
+
+/// Before the person's list is read: only the COM add-ins that a loaded XLL brings itself.
+pub(crate) fn com_admission_at_start(policy: MacroPolicy) -> ComAdmission {
+    match policy.pinned() {
+        Some(_) if policy.level() != MacroSecurity::Unguarded => ComAdmission::Nothing,
+        _ => ComAdmission::Chosen { others: false, except: Vec::new() },
     }
 }
 
@@ -179,6 +298,8 @@ pub(crate) trait AddinProgram {
     fn with_workbook(&self, with: &mut dyn FnMut(&mut HostSession));
     /// Call `with` with what serves the open workbook's page, when nothing else holds it.
     fn with_page(&self, with: &mut dyn FnMut(&SkinHost));
+    /// The default macro security, or the level the program was started with.
+    fn macro_policy(&self) -> MacroPolicy;
     /// Connect or disconnect a registered COM add-in.
     fn connect_com(&self, progid: &str, connect: bool) -> Result<(), String>;
     /// Run a command of the native add-in `addin` on `workbook`.
@@ -225,10 +346,6 @@ pub(crate) fn run_now(native: &RefCell<AddinHost>, command: &str, workbook: Rc<d
 /// [`Addins::registered_again`].
 #[cfg(not(windows))]
 pub(crate) fn run_queued(native: &AddinHost, macros: &AddinMacros, host: &SkinHost) -> bool {
-    // They wait while macros are off, as an add-in's commands are refused then.
-    if host.macro_policy().level() == MacroSecurity::Off {
-        return false;
-    }
     let before = registered(native);
     native.run_queued_macros(|path, run| {
         let ran = macros.run(host, Some(&path.to_string_lossy()), "an add-in's macro", |workbook| {
@@ -273,7 +390,7 @@ pub(crate) struct Addins {
     ribbons_shown: Cell<u64>,
 }
 
-/// The mark of a COM add-in's id on the list. A file's is its path.
+/// The mark of a COM add-in's id on the list and in `addins.json`. A file's is its path.
 const COM: &str = "com:";
 
 fn routes(com: bool) -> Vec<AddinRoute> {
@@ -288,7 +405,7 @@ fn routes(com: bool) -> Vec<AddinRoute> {
             } else if cfg!(not(windows)) {
                 refused("COM add-ins need Windows.")
             } else {
-                refused("COM add-ins run with all your rights, so they are listed and loaded only when macro security is Unguarded.")
+                refused("COM add-ins run with all your rights, and this program was started with a macro security that allows none.")
             },
         },
         AddinRoute { kind: AddinKind::Office, way: AddinWay::Browse },
@@ -317,12 +434,19 @@ fn summary(kind: AddinKind, place: &str, origin: AddinOrigin, state: AddinState)
             AddinKind::Com | AddinKind::Office => false,
         }
         .then_some(false),
+        security: None,
     }
 }
 
 /// `addin` with Windows compatibility turned on or off, where that choice exists.
 fn understood(addin: AddinSummary, on: bool) -> AddinSummary {
     AddinSummary { windows_compatibility: addin.windows_compatibility.map(|_| on), ..addin }
+}
+
+/// `addin` with its own macro security, which the person can change while nothing pins it.
+fn secured(addin: AddinSummary, own: Option<MacroSecurity>, policy: MacroPolicy) -> AddinSummary {
+    let security = policy.pinned().is_none().then(|| AddinSecurity { own, levels: levels(addin.kind) });
+    AddinSummary { security, ..addin }
 }
 
 /// One registered COM add-in, as the object model's collection holds it.
@@ -345,7 +469,7 @@ impl Addins {
         restore: bool,
         policy: MacroPolicy,
     ) -> Self {
-        let desk = AddinDesk::new(routes(cfg!(windows) && policy.level() == MacroSecurity::Unguarded));
+        let desk = AddinDesk::new(routes(cfg!(windows) && com_admission_at_start(policy) != ComAdmission::Nothing));
         let named = |kind, place: &str, features| AddinSummary {
             features,
             ..summary(kind, place, AddinOrigin::Startup, AddinState::Loaded)
@@ -353,21 +477,22 @@ impl Addins {
         for path in set.xlls() {
             let place = place(path).unwrap_or_else(|_| path.to_string_lossy().into_owned());
             desk.set(named(AddinKind::Xll, &place, xll_features(set, path)));
+            desk.loads_at(&place, MacroSecurity::Unguarded);
         }
         for addin in vba.iter() {
             desk.set(AddinSummary {
                 notes: addin.notes().to_vec(),
                 ..named(AddinKind::Vba, addin.key(), vba_addin_features(addin))
             });
+            desk.loads_at(addin.key(), policy.level().max(MacroSecurity::Guarded));
         }
         let mut kept = KeptList::read(folder);
-        if !restore {
-            kept.addins.clear();
-        }
         let listed: Vec<_> = desk.list().addins.into_iter().map(|addin| addin.id).collect();
-        for line in kept.addins.iter_mut().filter(|line| !listed.contains(&line.place)) {
+        let on_list = |line: &&mut Kept| restore && !line.place.starts_with(COM) && !listed.contains(&line.place);
+        for line in kept.addins.iter_mut().filter(on_list) {
             let Some(kind) = crate::office::kind(&line.place) else { continue };
-            let mut entry = understood(summary(kind, &line.place, AddinOrigin::File, AddinState::NotLoaded), line.windows);
+            let entry = understood(summary(kind, &line.place, AddinOrigin::File, AddinState::NotLoaded), line.windows);
+            let mut entry = secured(entry, line.security, policy);
             if std::mem::take(&mut line.trying) {
                 // It took the program down. The person can try it again, and it stays on the list.
                 line.loaded = false;
@@ -377,7 +502,7 @@ impl Addins {
             }
             desk.set(entry);
             if line.loaded {
-                let load = AddinCommand::Load { id: line.place.clone(), approved: line.approved };
+                let load = AddinCommand::Load { id: line.place.clone(), approved: false };
                 desk.ask(load, policy).expect("it was just listed");
             }
         }
@@ -437,9 +562,28 @@ impl Addins {
         }
     }
 
-    /// Show the COM add-ins the object model holds now, or none when macro security keeps them out.
+    /// Which COM add-ins may load now.
     #[cfg_attr(not(windows), allow(dead_code))]
-    pub(crate) fn list_com(&self, entries: Option<Vec<ComEntry>>) {
+    pub(crate) fn com_admission(&self, policy: MacroPolicy) -> ComAdmission {
+        let level = policy.level();
+        if policy.pinned().is_some() {
+            return match level {
+                MacroSecurity::Unguarded => ComAdmission::Chosen { others: true, except: Vec::new() },
+                _ => ComAdmission::Nothing,
+            };
+        }
+        let others = policy.default_level() == MacroSecurity::Unguarded;
+        let kept = self.kept.borrow();
+        let except = kept.addins.iter().filter_map(|line| {
+            let progid = line.place.strip_prefix(COM)?;
+            (line.security.is_some_and(|own| (own == MacroSecurity::Unguarded) != others)).then(|| progid.to_owned())
+        });
+        ComAdmission::Chosen { others, except: except.collect() }
+    }
+
+    /// Show the COM add-ins the object model holds now, or none when the program was started without them.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn list_com(&self, entries: Option<Vec<ComEntry>>, policy: MacroPolicy) {
         self.desk.set_routes(routes(entries.is_some()));
         let entries = entries.unwrap_or_default();
         let ids: Vec<_> = entries.iter().map(|entry| format!("{COM}{}", entry.progid)).collect();
@@ -451,18 +595,29 @@ impl Addins {
             if held.is_some_and(|addin| matches!(addin.state, AddinState::Loading | AddinState::Unloading)) {
                 continue;
             }
-            self.desk.set(AddinSummary {
-                id,
-                label: if entry.name.is_empty() { entry.progid.clone() } else { entry.name },
-                error: entry.error.or_else(|| held.and_then(|addin| addin.error.clone())),
-                ..summary(
-                    AddinKind::Com,
-                    &entry.progid,
-                    AddinOrigin::Registered,
-                    if entry.connected { AddinState::Loaded } else { AddinState::NotLoaded },
-                )
-            });
+            let approval = held.and_then(|addin| addin.approval.clone()).filter(|_| !entry.connected);
+            let state = match approval {
+                _ if entry.connected => AddinState::Loaded,
+                Some(_) => AddinState::Held,
+                None => AddinState::NotLoaded,
+            };
+            let own = self.kept.borrow().security(&id);
+            let error = entry.error.or_else(|| held.and_then(|addin| addin.error.clone()));
+            let addin = secured(summary(AddinKind::Com, &entry.progid, AddinOrigin::Registered, state), own, policy);
+            let label = if entry.name.is_empty() { entry.progid } else { entry.name };
+            self.desk.set(AddinSummary { id, label, error, approval, ..addin });
         }
+    }
+
+    /// Keep the person's level for an add-in, for the version of it that `now` tells from others.
+    fn choose_level(&self, id: &str, own: Option<MacroSecurity>, now: Option<String>) {
+        self.kept.borrow_mut().change(id, |kept| {
+            kept.security = own;
+            kept.fingerprint = own.and(now);
+            // Off now is Off at the next start.
+            kept.loaded &= own != Some(MacroSecurity::Off);
+        });
+        self.desk.has_level(id, own);
     }
 
     /// The functions of the XLLs and the Office Add-ins.
@@ -523,11 +678,8 @@ struct Provider<'a> {
 }
 
 impl Provider<'_> {
-    fn load_vba(&mut self, load: &AddinLoad<'_>, origin: FileOrigin) -> AddinLoaded {
-        let grant = match vba_addin_grant(load.policy, origin, load.approved, MacroCarrier::Desktop) {
-            Ok(grant) => grant,
-            Err(why) => return why,
-        };
+    fn load_vba(&mut self, load: &AddinLoad<'_>, level: MacroSecurity) -> AddinLoaded {
+        let grant = ProjectGrant::trust_all("the add-in's macro security", level.vba_policy().unwrap_or(VbaPolicy::Guarded));
         let place = &load.addin.place;
         let loaded = (|| {
             let base = self.addins.beside_vba(self.program)?;
@@ -551,25 +703,7 @@ impl Provider<'_> {
         AddinLoaded::Loaded { features: vba_addin_features(addin), notes }
     }
 
-    fn load_native(&mut self, load: &AddinLoad<'_>, origin: FileOrigin) -> AddinLoaded {
-        // Guarded never loads native code (CODE_EXECUTION_POLICY section 1).
-        if load.policy.level() != MacroSecurity::Unguarded {
-            let what_next = if load.policy.pinned().is_some() {
-                "This program was started with another macro security, so it cannot load one."
-            } else {
-                "Open Macros, choose Unguarded, then load it, if you trust where it came from."
-            };
-            return AddinLoaded::Failed(format!(
-                "An XLL is a program: it runs with all your rights, so it is loaded only when macro security is \
-                 Unguarded. {what_next}"
-            ));
-        }
-        if let Some(block) = origin.block().filter(|_| !load.approved) {
-            return AddinLoaded::Held(format!(
-                "{}. An XLL runs with all your rights. Load it only if you trust where it came from.",
-                block.origin_description()
-            ));
-        }
+    fn load_native(&mut self, load: &AddinLoad<'_>) -> AddinLoaded {
         let path = Path::new(&load.addin.place);
         let loaded = match self.program.native().try_borrow_mut() {
             #[cfg(target_os = "linux")]
@@ -595,17 +729,7 @@ impl Provider<'_> {
 
     /// An Office Add-in runs in an engine without files or a network, and its pages in a frame of the page, so
     /// Guarded admits it.
-    fn load_office(&mut self, load: &AddinLoad<'_>, origin: FileOrigin) -> AddinLoaded {
-        if load.policy.level() == MacroSecurity::Off {
-            return AddinLoaded::Failed("Macro security is Off. Open Macros, choose Guarded, then load the add-in.".into());
-        }
-        if let Some(block) = origin.block().filter(|_| !load.approved) {
-            return AddinLoaded::Held(format!(
-                "{}. The add-in can read and change your workbook, but it reaches neither your files nor the network. \
-                 Load it only if you trust where it came from.",
-                block.origin_description()
-            ));
-        }
+    fn load_office(&mut self, load: &AddinLoad<'_>) -> AddinLoaded {
         let id = &load.addin.id;
         let loaded = crate::office::files(Path::new(&load.addin.place)).and_then(|files| {
             let beside = self.addins.beside_vba(self.program)?;
@@ -711,34 +835,56 @@ impl AddinProvider for Provider<'_> {
                 if cfg!(windows) { ".xll, " } else { ".xll, .so, " }
             )
         })?;
-        Ok(Some(summary(kind, &place, AddinOrigin::File, AddinState::NotLoaded)))
+        let own = self.addins.kept.borrow().security(&place);
+        Ok(Some(secured(summary(kind, &place, AddinOrigin::File, AddinState::NotLoaded), own, self.program.macro_policy())))
     }
 
     fn load(&mut self, load: AddinLoad<'_>) -> AddinLoaded {
         let addin = load.addin;
-        if let Some(progid) = addin.id.strip_prefix(COM) {
-            return match self.program.connect_com(progid, true) {
+        let (com, file) = (addin.id.strip_prefix(COM), addin.origin == AddinOrigin::File);
+        let origin = match com {
+            Some(_) => FileOrigin::Local,
+            None => calc_platform_desktop::origin::file_origin(Path::new(&addin.place)),
+        };
+        let now = match fingerprint(addin.kind, &addin.place) {
+            Ok(now) => now,
+            Err(why) => return AddinLoaded::Failed(why),
+        };
+        // What the person chose holds for the add-ins on their list, not for one the command line names.
+        let kept = self.addins.kept.borrow().line(&addin.id).filter(|_| com.is_some() || file).cloned();
+        let level = match admit(&load, kept.as_ref(), now.as_deref(), origin) {
+            Ok(level) => level,
+            Err(why) => {
+                if matches!(why, AddinLoaded::Held(_)) {
+                    self.addins.desk.has_level(&addin.id, None);
+                }
+                return why;
+            }
+        };
+        if load.approved && load.policy.pinned().is_none() && (com.is_some() || file) {
+            // The person's yes is their choice for this add-in as it is.
+            self.addins.choose_level(&addin.id, Some(level), now);
+        }
+        if file {
+            self.addins.kept.borrow_mut().change(&addin.place, |kept| kept.trying = true);
+        }
+        let outcome = match (com, addin.kind) {
+            (Some(progid), _) => match self.program.connect_com(progid, true) {
                 Ok(()) => AddinLoaded::Loaded { features: AddinFeatures::default(), notes: Vec::new() },
                 Err(why) => AddinLoaded::Failed(why),
-            };
-        }
-        let keep = addin.origin == AddinOrigin::File;
-        if keep {
-            self.addins.kept.borrow_mut().change(&addin.place, |kept| {
-                kept.trying = true;
-                kept.approved |= load.approved;
-            });
-        }
-        let origin = calc_platform_desktop::origin::file_origin(Path::new(&addin.place));
-        let outcome = match addin.kind {
-            AddinKind::Vba => self.load_vba(&load, origin),
-            AddinKind::Office => self.load_office(&load, origin),
-            _ => self.load_native(&load, origin),
+            },
+            (None, AddinKind::Vba) => self.load_vba(&load, level),
+            (None, AddinKind::Office) => self.load_office(&load),
+            _ => self.load_native(&load),
         };
-        if keep {
+        let loaded = matches!(outcome, AddinLoaded::Loaded { .. });
+        if loaded {
+            self.addins.desk.loads_at(&addin.id, level);
+        }
+        if file {
             self.addins.kept.borrow_mut().change(&addin.place, |kept| {
                 kept.trying = false;
-                kept.loaded |= matches!(outcome, AddinLoaded::Loaded { .. });
+                kept.loaded |= loaded;
             });
         }
         outcome
@@ -802,9 +948,22 @@ impl AddinProvider for Provider<'_> {
         self.run(addin, &run.command, workbook)
     }
 
-    fn understood(&mut self, addin: &AddinSummary) {
-        if addin.origin == AddinOrigin::File {
-            self.addins.kept.borrow_mut().change(&addin.place, |kept| kept.windows = addin.windows_compatibility == Some(true));
+    fn chosen(&mut self, addin: &AddinSummary, choice: AddinChoice) {
+        let com = addin.kind == AddinKind::Com;
+        if !com && addin.origin != AddinOrigin::File {
+            return;
+        }
+        match choice {
+            AddinChoice::WindowsCompatibility => {
+                self.addins.kept.borrow_mut().change(&addin.place, |kept| kept.windows = addin.windows_compatibility == Some(true));
+            }
+            AddinChoice::MacroSecurity => {
+                let own = addin.security.as_ref().and_then(|security| security.own);
+                match fingerprint(addin.kind, &addin.place) {
+                    Ok(now) => self.addins.choose_level(&addin.id, own, now),
+                    Err(why) => self.addins.desk.report(&addin.id, why),
+                }
+            }
         }
     }
 

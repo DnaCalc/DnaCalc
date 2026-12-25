@@ -58,16 +58,16 @@ and turn off "Use the desktop's colors".
 
 **Macros.** A workbook's VBA macros do not run until you allow them. The setting is called macro security and has three levels: Off, where
 nothing runs, which is how DNA Calc starts; Guarded, where macros can work on the workbook but not reach your files or other programs; and
-Unguarded, where they can do whatever you can, as when you enable macros in Excel. [Macros in DNA Calc](../../../docs/user/macros.md) shows
+Unguarded, where they can do whatever you can, as when you enable macros in Excel. Each workbook and each add-in has its own level. [Macros in DNA Calc](../../../docs/user/macros.md) shows
 how to choose.
 
 **Add-ins.** An Excel add-in brings a workbook more functions, buttons or panels. Whether yours loads depends on how it was made:
 
 | Your add-in | On Omarchy | Macro security |
 |---|---|---|
-| Written in VBA: `.xlam`, `.xla` | Loads as it is. Its functions work, its ribbon buttons do not appear | Any level: choosing the add-in is your permission |
-| Office Add-in, the kind from Microsoft's store: a `.zip`, or `manifest.xml` beside its files | Loads as it is, with its functions, panels and ribbon buttons. Its dialogs and signing in do not work | Guarded or Unguarded |
-| `.xll`, made in C, C++, C# or Python | The Windows file does not load. [Built again for Linux](../../../docs/architecture/LINUX_ADDINS.md) from its source, it can | Unguarded: it is a program with all your rights |
+| Written in VBA: `.xlam`, `.xla` | Loads as it is. Its functions work, its ribbon buttons do not appear | Guarded, or Unguarded if you choose it for this add-in |
+| Office Add-in, the kind from Microsoft's store: a `.zip`, or `manifest.xml` beside its files | Loads as it is, with its functions, panels and ribbon buttons. Its dialogs and signing in do not work | Guarded |
+| `.xll`, made in C, C++, C# or Python | The Windows file does not load. [Built again for Linux](../../../docs/architecture/LINUX_ADDINS.md) from its source, it can | Unguarded: it is a program with all your rights, so DNA Calc asks you before it loads it |
 | COM add-in | Does not load. It needs Windows | |
 
 To load one, press Alt+Q, type `add-ins`, press Enter and choose Browse. DNA Calc loads it again at the next start. The package has a small

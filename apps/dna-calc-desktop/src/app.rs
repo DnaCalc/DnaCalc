@@ -229,12 +229,12 @@ struct App {
     rtd: Rc<dyn calc_host::RtdConnector>,
     /// The file named on the command line, given to the first worker the page starts.
     opening: RefCell<Option<calc_platform_desktop::origin::OpenedFile>>,
-    /// The macro security level in force (dc-15dk), given to every workbook the page opens, and the
+    /// The default macro security, or the level the program was started with (dc-15dk), and the
     /// per-user folder the person's choice is stored in (never a level the flag or the variable pins).
     macro_policy: Cell<calc_macro_security::MacroPolicy>,
     settings: PathBuf,
-    #[cfg(not(windows))]
-    compatible_workbooks: Rc<crate::compatibility::CompatibleWorkbooks>,
+    /// What the person chose for single workbooks.
+    chosen_workbooks: Rc<crate::workbooks::ChosenWorkbooks>,
     /// `--debug-vba`: debug the project of each workbook whose macros the person enabled.
     debug_vba: bool,
     /// Classic's workbook under the VBA debugger (dc-21icn), and the workbook last tried, so a
@@ -327,8 +327,13 @@ impl App {
         let opened = self.opening.borrow_mut().take();
         let origin = opened.as_ref().map(|file| file.origin).unwrap_or_default();
         let options = crate::carrier::regional_options();
+        // The file's own level is known when `start_file_macros` has it. Until then its formulas reach nothing.
+        let mut level = self.macro_policy.get().level();
+        let mut read = None;
         let mut session = match opened {
             Some(opened) => {
+                level = calc_macro_security::MacroSecurity::Off;
+                read = Some(opened.bytes.clone());
                 let mut session = calc_host::HostSession::open_named(
                     std::sync::Arc::new(calc_host::MemorySource::new(opened.bytes)),
                     &calc_host::OpenPolicy::default(),
@@ -350,7 +355,7 @@ impl App {
         session.set_fetch_route(self.fetch.clone());
         session.set_import_route(Rc::new(LocalFiles));
         session.set_rtd_connector(crate::office::beside(&self.addin_list.office.borrow(), self.rtd.clone()));
-        session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(self.macro_policy.get().level()));
+        session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(level));
         // The workbook joins the program's runtime, which COM clients and add-ins reach (dc-7e5b6).
         let runtime = calc_host::automation::HostRuntime::thread_default();
         let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
@@ -370,8 +375,7 @@ impl App {
             wire.host().set_external_functions(functions)?;
         }
         wire.host().offer_addins(self.addin_list.desk.clone());
-        #[cfg(not(windows))]
-        wire.host().offer_windows_compatibility(self.compatible_workbooks.clone());
+        wire.host().remember_choices(self.chosen_workbooks.clone(), read.as_deref());
         wire.host().start_file_macros(calc_skin_host::MacroCarrier::Desktop, self.macro_policy.get(), origin)
             .map_err(|why| format!("Classic macro policy: {why:?}"))?;
         Ok(wire)
@@ -622,7 +626,8 @@ impl App {
             if let Some(packets) = self.skin.borrow_mut().handle_message(0, text, bytes) {
                 self.post_skin_packets(0, packets);
             }
-            let policy = self.skin.borrow().primary().map(|wire| wire.host().macro_policy());
+            // The default alone: what the person chose for the open workbook is kept with that workbook.
+            let policy = self.skin.borrow().primary().map(|wire| wire.host().macro_policy().for_any_file());
             if let Some(policy) = policy.filter(|policy| *policy != self.macro_policy.get()) {
                 self.store_macro_policy(policy);
             }
@@ -632,11 +637,11 @@ impl App {
         eprintln!("dna-calc-desktop: a message that is not Classic's is dropped: {:?}", text.chars().take(40).collect::<String>());
     }
 
-    /// Stores the macro security level the person chose in the page, per user (dc-15dk).
+    /// Stores the default macro security the person chose in the page, per user (dc-15dk).
     fn store_macro_policy(&self, now: calc_macro_security::MacroPolicy) {
         let previous = self.macro_policy.replace(now);
         if previous.level() != now.level() {
-            self.admit_com_addins(now.level());
+            self.admit_com_addins();
         }
         if let Err(why) = persist_macro_policy(&self.settings, previous, now) {
             eprintln!("dna-calc-desktop: the macro security level is not stored: {why}");
@@ -891,7 +896,7 @@ Open the download page now?"
         // The add-ins below load before Classic's workbook opens.
         runtime.set_regional_options(&crate::carrier::regional_options());
         runtime.set_wait_pump(move || wait_pump(frame));
-        com::admit(&set, macro_policy.level())?;
+        com::admit(&set, &crate::addins::com_admission_at_start(macro_policy))?;
         for xll in &o.xlls {
             let level = macro_policy.level();
             for note in crate::addins::load_named(&mut set, &mut vba_addins, &runtime, level, xll, o.windows_compatibility)? {
@@ -948,8 +953,7 @@ Open the download page now?"
         rtd,
         opening: RefCell::new(opening),
         macro_policy: Cell::new(macro_policy),
-        #[cfg(not(windows))]
-        compatible_workbooks: Rc::new(crate::compatibility::CompatibleWorkbooks::read(&settings, o.windows_compatibility)),
+        chosen_workbooks: Rc::new(crate::workbooks::ChosenWorkbooks::read(&settings, o.windows_compatibility)),
         settings,
         debug_vba: o.debug_vba,
         vba_debugging: RefCell::new(None),

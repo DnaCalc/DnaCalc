@@ -539,11 +539,16 @@ pub struct MacroHistory {
     addin: bool,
 }
 
+/// Hears where the workbook's file is and what it holds now.
+pub type FileWritten = Rc<dyn Fn(&str, &[u8])>;
+
 /// One open workbook as skins see it: the host, its undo history, the selection, the
 /// subscriptions and the intent log.
 pub struct HostSession {
     pub(crate) workbook_events: crate::events::WorkbookEventState,
     file_location: Option<String>,
+    /// Hears of the workbook's file each time it is written ([`Self::on_file_written`]).
+    file_written: Option<FileWritten>,
     /// The folder of the workbook's file, kept while Save As gives the workbook its new name.
     file_folder: Option<std::path::PathBuf>,
     /// The folder that a link's relative address belongs to, for the links that were there before the workbook moved to
@@ -876,6 +881,16 @@ impl HostSession {
     pub fn file_location(&self) -> Option<&str> {
         self.file_location.as_deref()
     }
+    /// `told` hears the place and the bytes of the workbook's file each time DNA Calc has written it, whoever saved.
+    pub fn on_file_written(&mut self, told: Option<FileWritten>) {
+        self.file_written = told;
+    }
+    /// The workbook's file, whose place the session knows by now, holds `bytes`.
+    pub fn file_was_written(&self, bytes: &[u8]) {
+        if let (Some(told), Some(place)) = (&self.file_written, &self.file_location) {
+            told(place, bytes);
+        }
+    }
     /// What a save as the file `full_name` does with the links to files, whose addresses are relative to the folder of
     /// the workbook. `None` when the workbook has no file yet.
     pub fn relocation_to(&self, full_name: &str) -> Option<calc_doc::SaveRelocation> {
@@ -907,6 +922,7 @@ impl HostSession {
         HostSession {
             workbook_events: crate::events::WorkbookEventState::default(),
             file_location: None,
+            file_written: None,
             file_folder: None,
             link_folders: BTreeMap::new(),
             recalc_budget: WorkBudget::UNLIMITED,

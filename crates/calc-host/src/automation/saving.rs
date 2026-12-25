@@ -216,6 +216,7 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
             session.set_file_location(files.program_path(path));
             runtime.set_book_read_only(id, false);
         }
+        session.file_was_written(&bytes);
         runtime.set_text_file(id, text);
         session.set_saved(true);
     }

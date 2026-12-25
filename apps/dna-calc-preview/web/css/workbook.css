@@ -1378,6 +1378,10 @@
 section.dna-book-review { max-block-size: 40vh; overflow: auto; padding: var(--dna-gap-2); border-block-end: 1px solid var(--dna-line); }
 section.dna-book-review[data-dnacalc="macro-bar"] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-1) var(--dna-gap-4); }
 section.dna-book-review[data-dnacalc="macro-bar"] label { display: inline-flex; align-items: center; gap: var(--dna-gap-2); }
+section.dna-book-review button[aria-pressed="true"] { font-weight: 600; outline: 2px solid currentColor; outline-offset: -2px; }
+section.dna-book-review [role="alertdialog"], section.dna-book-review [data-dnacalc="unblock-macros"], section.dna-book-review [data-dnacalc="unguarded-default"] {
+    padding: var(--dna-gap-2); border: 1px solid currentColor; max-inline-size: 46rem;
+}
 section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-book-review-write { display: inline-flex; align-items: baseline; gap: var(--dna-gap-2); }
 .dna-book-review-write code { white-space: normal; overflow-wrap: anywhere; }

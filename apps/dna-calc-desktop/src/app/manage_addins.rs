@@ -60,6 +60,10 @@ impl AddinProgram for App {
         self.with_shown_host(|page| with(page));
     }
 
+    fn macro_policy(&self) -> calc_macro_security::MacroPolicy {
+        self.macro_policy.get()
+    }
+
     fn connect_com(&self, progid: &str, connect: bool) -> Result<(), String> {
         self.connect_com_addin(progid, connect)
     }

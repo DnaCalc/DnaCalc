@@ -52,7 +52,7 @@ impl AddinMacros {
         if state.runtime.macro_waits() {
             return Err("A macro is waiting. Run the command when it has ended.".into());
         }
-        let level = state.macros.policy().level();
+        let level = state.addin_level(addin);
         if level == MacroSecurity::Off {
             return Err("Macro security is Off. Open Macros, choose Guarded, then run the command.".into());
         }
@@ -97,7 +97,7 @@ impl AddinMacros {
             return;
         }
         let mut state = host.state.borrow_mut();
-        let level = state.macros.policy().level();
+        let level = desk.highest_level().unwrap_or_else(|| state.macros.policy().level());
         // What happens while a macro waits is told when it has ended.
         if state.runtime.macro_waits() || level == MacroSecurity::Off {
             return;

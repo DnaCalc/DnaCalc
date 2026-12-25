@@ -33,7 +33,7 @@ Three per-user data folders exist today, with two spellings:
 |---|---|---|
 | `%LOCALAPPDATA%\DNA OneCalc` | Formula Explorer settings, recent files, its WebView2 profile | `--data-dir`, `DNACALC_WEBVIEW2_DATA` |
 | `%LOCALAPPDATA%\DNA Calc\webview2` | DNA Calc's WebView2 profile | `DNACALC_WEBVIEW2_DATA` |
-| `%LOCALAPPDATA%\DnaCalc` | the macro-security level | `DNACALC_SETTINGS_DIR` |
+| `%LOCALAPPDATA%\DnaCalc` | macro security: the default (`macro-security.txt`), and what was chosen for single workbooks (`workbooks.json`) and add-ins (`addins.json`) | `DNACALC_SETTINGS_DIR` |
 
 `DNACALC_TIMER_LOG` names a file in which DNA Calc for Windows records when the timer that drives
 calculation is silent, stopped or started again, and how far each calculation is (dc-00fy5). Without
@@ -115,7 +115,7 @@ data goes to a `Data` folder beside the executable instead of `%LOCALAPPDATA%`:
 | With the marker | Location |
 |---|---|
 | Formula Explorer settings and recent files | `<folder>\Data\OneCalc` |
-| DNA Calc settings (macro-security level) | `<folder>\Data\Calc` |
+| DNA Calc settings (macro security) | `<folder>\Data\Calc` |
 | WebView2 profiles | `<folder>\Data\OneCalc\webview2`, `<folder>\Data\Calc\webview2` |
 
 Rules: an explicit `--data-dir` or environment override still wins; if `Data` cannot be created

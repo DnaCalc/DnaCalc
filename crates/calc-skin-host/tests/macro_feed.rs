@@ -388,7 +388,8 @@ fn desktop_enable_belongs_to_one_file_and_never_uses_another_files_origin() {
     assert_eq!(enable(book).unwrap(), first);
     let (_, enabled, edited) = macro_status(&page);
     assert!(enabled.enabled && enabled.error.is_none() && edited, "{enabled:?}");
-    assert_eq!(enabled.policy.level(), MacroSecurity::Off);
+    // The person chose Unguarded for this file, and no other file has it.
+    assert_eq!((enabled.policy.level(), enabled.policy.default_level()), (MacroSecurity::Unguarded, MacroSecurity::Off));
     for origin in [FileOrigin::Zone(3), FileOrigin::Zone(4), FileOrigin::Network, FileOrigin::Unknown] {
         let (next, held, edited) = open(origin, bytes.clone());
         assert_ne!(next, book);
@@ -402,24 +403,123 @@ fn desktop_enable_belongs_to_one_file_and_never_uses_another_files_origin() {
     assert!(host.file().unwrap().location.is_none());
 }
 
+/// What a program keeps for its workbooks, in memory.
+#[derive(Default)]
+struct Kept(RefCell<std::collections::BTreeMap<String, calc_skin_host::WorkbookChoice>>);
+
+impl calc_skin_host::WorkbookChoices for Kept {
+    fn windows_compatibility(&self) -> calc_skin_host::WindowsCompatibility {
+        calc_skin_host::WindowsCompatibility::PerWorkbook
+    }
+    fn read(&self, workbook: &str) -> calc_skin_host::WorkbookChoice {
+        self.0.borrow().get(workbook).cloned().unwrap_or_default()
+    }
+    fn keep(&self, workbook: &str, choice: &calc_skin_host::WorkbookChoice) -> Result<(), String> {
+        self.0.borrow_mut().insert(workbook.into(), choice.clone());
+        Ok(())
+    }
+}
+
+/// dc-15dk: each workbook has the level its person chose for its file, as the file was or as DNA Calc saved it since, and
+/// the default holds for the others. Native-only: compiles a real VBA file.
+#[test]
+fn a_workbook_keeps_the_level_its_person_chose_for_it() {
+    use calc_host_vba::FileOrigin;
+    use MacroSecurity::{Guarded, Off, Unguarded};
+    let kept = Rc::new(Kept::default());
+    let host = SkinHost::new(session(SOURCE));
+    host.remember_choices(kept.clone(), None);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::default(), FileOrigin::Local).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let open_bytes = |path: &str, origin, bytes: &[u8]| {
+        let name = path.rsplit('/').next().unwrap();
+        host.stage_desktop_file(name.into(), path.into(), bytes.to_vec(), origin);
+        let packet = page.handle(Packet {
+            envelope: Envelope::new(1, Message::WorkbookRequest(WorkbookRequest::Open { name: name.into() })),
+            bytes: Some(bytes.to_vec()),
+        });
+        assert!(matches!(packet.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{path} {origin:?}: {packet:?}");
+    };
+    let open = |path: &str, origin, bytes: &[u8]| {
+        open_bytes(path, origin, bytes);
+        let (workbook, status, _) = macro_status(&page);
+        // Formulas follow the level too.
+        let formulas = host.with_session(SelectionCause::Open, |session| session.formula_policy().level());
+        assert_eq!(formulas, status.policy.level());
+        (workbook, status)
+    };
+    let set = |workbook, level, unblock| page.run(Operation::SetWorkbookMacros { workbook, level, unblock });
+    let level = |status: &FileMacros| (status.policy.level(), status.enabled, status.changed);
+    let bytes = open_events_book();
+    let (one, two) = ("/books/One.xlsm", "/books/Two.xlsm");
+
+    // Nothing decided: the default, Off. Chosen: the workbook's macros start at once, and it is kept for the file.
+    let (book, status) = open(one, FileOrigin::Local, &bytes);
+    assert_eq!((level(&status), &status.levels[..]), ((Off, false, None), &MacroSecurity::ALL[..]));
+    set(book, Some(Guarded), false).unwrap();
+    assert_eq!(level(&macro_status(&page).1), (Guarded, true, None));
+    assert_eq!(level(&open(two, FileOrigin::Local, &bytes).1), (Off, false, None));
+    assert!(set(book, Some(Guarded), false).is_err(), "it is not open any more");
+    assert_eq!(level(&open(one, FileOrigin::Local, &bytes).1), (Guarded, true, None));
+
+    // Changed by something else, it is back at the default. The default never raises a file that was chosen lower.
+    let other = reviewed_book();
+    assert_eq!(level(&open(one, FileOrigin::Local, &other).1), (Off, false, Some(Guarded)));
+    page.run(Operation::SetMacroSecurity(Unguarded)).unwrap();
+    assert_eq!(level(&open(one, FileOrigin::Local, &other).1), (Guarded, true, None));
+    assert_eq!(level(&open(two, FileOrigin::Local, &bytes).1), (Unguarded, true, None));
+
+    // The default does not start a file from the internet or the network. Its person can, and hears where it came from
+    // before it gets everything.
+    for (index, origin) in [FileOrigin::Zone(3), FileOrigin::Zone(4), FileOrigin::Network, FileOrigin::Unknown].into_iter().enumerate() {
+        let path = format!("/books/Far{index}.xlsm");
+        let (book, status) = open(&path, origin, &bytes);
+        assert_eq!(level(&status), (Off, false, None));
+        assert!(status.policy.held() && status.blocked.is_some());
+        assert!(set(book, Some(Unguarded), false).is_err());
+        assert_eq!(level(&macro_status(&page).1), (Off, false, None));
+        set(book, Some(Guarded), false).unwrap();
+        assert_eq!(level(&macro_status(&page).1), (Guarded, true, None));
+        set(book, Some(Unguarded), true).unwrap();
+        assert_eq!(level(&open(&path, origin, &bytes).1), (Unguarded, true, None));
+        set(macro_status(&page).0, None, false).unwrap();
+        assert_eq!(level(&macro_status(&page).1), (Off, false, None));
+    }
+    // Its formulas wait too when it has no macros.
+    let (book, status) = open("/books/Plain.xlsx", FileOrigin::Zone(3), &calc_host::blank_package());
+    assert!(status.formulas_only && level(&status) == (Off, false, None), "{status:?}");
+    set(book, Some(Unguarded), true).unwrap();
+    assert_eq!(level(&macro_status(&page).1).0, Unguarded);
+    page.run(Operation::SetMacroSecurity(Off)).unwrap();
+
+    // DNA Calc's own saves go on counting as the file that was chosen, also under another name.
+    let save = |path: &str| {
+        let mut file = Vec::new();
+        let format = calc_host::SpreadsheetFormat::Xlsm;
+        assert!(host.save_as(path, format, |bytes| { file = bytes.to_vec(); Ok(()) }).unwrap());
+        file
+    };
+    let (book, _) = open(two, FileOrigin::Local, &bytes);
+    set(book, Some(Guarded), false).unwrap();
+    let saved = save(two);
+    assert_ne!(saved, bytes);
+    let three = save("/books/Three.xlsm");
+    assert_eq!(level(&open(two, FileOrigin::Local, &saved).1), (Guarded, true, None));
+    assert_eq!(level(&open("/books/Three.xlsm", FileOrigin::Local, &three).1), (Guarded, true, None));
+    // Saving a held file loses the mark of where it came from, and not that nobody chose a level for it.
+    open("/books/Far.xlsm", FileOrigin::Zone(3), &bytes);
+    let far = save("/books/Far.xlsm");
+    page.run(Operation::SetMacroSecurity(Unguarded)).unwrap();
+    assert_eq!(level(&open("/books/Far.xlsm", FileOrigin::Local, &far).1), (Off, false, None));
+}
+
 /// Native-only: macros of the program on Linux and macOS read and write this computer's files, by its own paths or, where
 /// the person chose Windows compatibility for the workbook, by Windows paths.
 #[cfg(not(windows))]
 #[test]
 fn desktop_macros_name_files_as_the_person_chose_for_the_workbook() {
     use calc_host_vba::FileOrigin;
-    #[derive(Default)]
-    struct Kept(RefCell<std::collections::BTreeSet<String>>);
-    impl calc_skin_host::CompatibilityRecord for Kept {
-        fn is_on(&self, workbook: Option<&str>) -> bool {
-            workbook.is_some_and(|path| self.0.borrow().contains(path))
-        }
-        fn choose(&self, workbook: &str, on: bool) -> Result<(), String> {
-            let mut kept = self.0.borrow_mut();
-            if on { kept.insert(workbook.into()) } else { kept.remove(workbook) };
-            Ok(())
-        }
-    }
     let folder = std::env::temp_dir().join(format!("dna-calc-own-files-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let folder = std::fs::canonicalize(folder).unwrap();
@@ -450,7 +550,7 @@ End Sub
         ).unwrap();
         session.set_file_location(book.clone());
         let host = SkinHost::new(session);
-        host.offer_windows_compatibility(kept.clone());
+        host.remember_choices(kept.clone(), Some(&bytes));
         host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, FileOrigin::Local).unwrap();
         let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
         page.welcome().unwrap();
@@ -474,7 +574,7 @@ End Sub
     page.run(Operation::SetWindowsCompatibility { workbook, on: true }).unwrap();
     let (_, status, _) = macro_status(&page);
     assert_eq!((status.enabled, status.windows_compatibility, status.error), (true, Some(true), None));
-    assert!(kept.0.borrow().contains(&book));
+    assert!(calc_skin_host::WorkbookChoices::read(&*kept, &book).windows_compatibility);
     run(&page, "Note").unwrap();
     let seen = note().unwrap();
     assert!(seen.as_bytes()[1] == b':' && seen.ends_with("\\Book.xlsm"), "{seen}");
@@ -1065,7 +1165,7 @@ fn dc_838pc__with_macros_off_a_vba_functions_saved_value_stays_until_a_recalcula
     for (value, provenance) in shown() {
         assert_eq!(value, number(102.), "{provenance:?}");
     }
-    page.run(Operation::SetMacroSecurity(MacroSecurity::Guarded)).unwrap();
+    page.run(Operation::SetWorkbookMacros { workbook, level: Some(MacroSecurity::Off), unblock: false }).unwrap();
     page.run(Operation::CalculateFull).unwrap();
     for (value, provenance) in shown() {
         assert_eq!(value, RawValue::Error("#NAME?".into()), "{provenance:?}");

@@ -3069,9 +3069,14 @@ pub enum Operation {
     Undo,
     Redo,
     Revert(EntryId),
+    /// The default: the level of what the person has not decided about. On a page, that of its workbooks.
     SetMacroSecurity(crate::MacroSecurity),
-    /// A person's approval is limited to this open workbook.
+    /// Let the macros of this file run, as far as the program allows. [`Operation::SetWorkbookMacros`] says how far.
     EnableFileMacros { workbook: WorkbookId },
+    /// The person's own level for this workbook, one of [`crate::FileMacros::levels`], or `None` for the default. The
+    /// program remembers it for the file as it is. `unblock`: the person was told that the file came from the
+    /// internet or the network and still wants Unguarded, which is refused without it. New in 1.79.
+    SetWorkbookMacros { workbook: WorkbookId, level: Option<crate::MacroSecurity>, unblock: bool },
     /// Whether the macros of this workbook meet Windows paths and stand-ins for Windows' own functions, on a computer
     /// without Windows ([`crate::FileMacros::windows_compatibility`]). It gives no right. New in 1.78.
     SetWindowsCompatibility { workbook: WorkbookId, on: bool },

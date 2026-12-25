@@ -1,6 +1,6 @@
 //! Tools > Add-ins: the add-ins of the program that runs the workbook, loaded and unloaded with a button.
 
-use crate::dialog::piece::{BUTTON, GAP, Piece, known, picked};
+use crate::dialog::piece::{BOX, BUTTON, GAP, Piece, known, picked};
 use crate::dialog::{Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
 use crate::{Live, Session, Watch, refusal_text};
 use calc_skin::{
@@ -164,6 +164,12 @@ static PARTS: Own = Own {
 fn hear(session: Session, event: &Event) {
     let local = session.local::<Local>();
     let Live::Ready(list) = untrack(|| read(session)) else { return };
+    if let Some(("security", row)) = picked(event) {
+        let Some(id) = local.chosen.get_untracked() else { return };
+        let security = list.addins.iter().find(|addin| addin.id == id).and_then(|addin| addin.security.as_ref());
+        let level = row.checked_sub(1).and_then(|at| security?.levels.get(at).copied());
+        return ask(session, AddinCommand::MacroSecurity { id, level });
+    }
     if let Some((_, row)) = picked(event) {
         return local.chosen.set(list.addins.get(row).map(|addin| addin.id.clone()));
     }
@@ -245,6 +251,18 @@ fn draw(session: Session) -> Piece {
             let error = piece.text("error", text, 0., y, false, WIDTH);
             error.marks = vec![("role".into(), "alert".into()), ("data-error".into(), addin.label.clone())];
             y += error.place.h + GAP;
+        }
+        if let Some(security) = &addin.security {
+            piece.text("security-label", "Macro security:", 0., y + 4., false, 80.);
+            let choice = piece.put("security", Drawn::Drop, 84., y, 100., BOX);
+            choice.items = std::iter::once("Default").chain(security.levels.iter().map(|level| level.label()))
+                .map(|label| vec![label.to_owned()]).collect();
+            let own = security.own.and_then(|own| security.levels.iter().position(|level| *level == own));
+            choice.value = Shown::Rows(vec![own.map_or(0, |at| at + 1)]);
+            choice.enabled = addin.state != AddinState::Loaded && !is_moving(addin.state);
+            choice.marks = known("add-in-security");
+            choice.marks.push(("aria-label".into(), "Macro security".into()));
+            y += BOX + GAP;
         }
         if let Some(on) = addin.windows_compatibility {
             let choice = piece.put("windows", Drawn::Check, 0., y, WIDTH, 15.);

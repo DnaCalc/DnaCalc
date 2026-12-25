@@ -1,10 +1,9 @@
 //! What COM clients and COM add-ins have of the program. `no_com.rs` stands in for it where there is no COM.
 use super::App;
-use crate::addins::ComEntry;
+use crate::addins::{ComAdmission, ComEntry};
 use crate::automation::SessionAccess;
 use calc_addin_host::AddinHost;
 use calc_host::automation::{HostRuntime, WorkbookAutomation};
-use calc_macro_security::MacroSecurity;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -27,8 +26,8 @@ pub(super) struct Com {
     /// What the object model last saw of Classic's workbook (the workbook on show and its sheets), to follow an open
     /// or a renamed sheet.
     pub(super) seen: RefCell<Option<(calc_skin::WorkbookId, Vec<String>)>>,
-    /// The macro level and the object model's revision that the listed COM add-ins were read at.
-    listed: Cell<Option<(MacroSecurity, u64)>>,
+    /// Which COM add-ins were admitted, and the object model's revision, when their list was read.
+    listed: RefCell<Option<(ComAdmission, u64)>>,
     /// How many connections COM clients had made when the program last found none left
     /// (dc-4ov5z): it acts again only after a new one.
     clients_answered: Cell<usize>,
@@ -59,7 +58,7 @@ impl Com {
             automation: RefCell::new(automation),
             observer: RefCell::new(observer),
             seen: RefCell::default(),
-            listed: Cell::new(None),
+            listed: RefCell::new(None),
             clients_answered: Cell::new(0),
         })
     }
@@ -91,9 +90,13 @@ pub(super) fn quit_asked() -> bool {
     crate::automation::QUIT_REQUESTED.swap(false, Ordering::SeqCst)
 }
 
-/// Whether the registered COM add-ins may load at this macro level.
-pub(super) fn admit(addins: &AddinHost, level: MacroSecurity) -> Result<(), String> {
-    addins.projection_handle().set_registered_com_addins(level == MacroSecurity::Unguarded)
+/// Which registered COM add-ins may load.
+pub(super) fn admit(addins: &AddinHost, admission: &ComAdmission) -> Result<(), String> {
+    let projection = addins.projection_handle();
+    match admission {
+        ComAdmission::Nothing => projection.set_registered_com_addins(false),
+        ComAdmission::Chosen { others, except } => projection.admit_com_addins(*others, except.clone()),
+    }
 }
 
 /// While VBA is stopped inside a calculation, external COM calls are turned down until the answer drops.
@@ -126,11 +129,11 @@ impl App {
         Ok(())
     }
 
-    /// The person chose another macro security level.
-    pub(super) fn admit_com_addins(&self, level: MacroSecurity) {
+    /// The person chose another macro security, as the default or for one COM add-in.
+    pub(super) fn admit_com_addins(&self) {
         // While an add-in loads the set is busy; `list_com_addins` admits them at a later tick.
         if let Ok(addins) = self.addins.try_borrow()
-            && let Err(why) = admit(&addins, level)
+            && let Err(why) = admit(&addins, &self.addin_list.com_admission(self.macro_policy.get()))
         {
             eprintln!("dna-calc-desktop: cannot change COM add-in admission: {why}");
         }
@@ -172,6 +175,7 @@ impl App {
         // An add-in that is loading asks again at a later tick.
         let Ok(projection) = self.addins.try_borrow().map(|addins| addins.projection_handle()) else { return };
         self.com.start_addins.set(false);
+        self.admit_com_addins();
         self.com.ribbon_busy.set(true);
         match projection.start_registered_com_addins() {
             Ok(failures) => {
@@ -246,17 +250,14 @@ impl App {
             return;
         }
         let Ok(projection) = self.addins.try_borrow().map(|addins| addins.projection_handle()) else { return };
-        let level = self.macro_policy.get().level();
-        let now = Some((level, projection.ribbon_revision()));
-        if self.com.listed.get() == now {
+        let admission = self.addin_list.com_admission(self.macro_policy.get());
+        let now = Some((admission.clone(), projection.ribbon_revision()));
+        if *self.com.listed.borrow() == now {
             return;
         }
-        let allowed = level == calc_macro_security::MacroSecurity::Unguarded;
-        // The level can have changed while an add-in was loading, when the object model was not told.
-        if let Err(why) = projection.set_registered_com_addins(allowed) {
-            eprintln!("dna-calc-desktop: cannot change COM add-in admission: {why}");
-        }
-        let entries = allowed.then(|| match projection.com_addins() {
+        // The choices can have changed while an add-in was loading, when the object model was not told.
+        self.admit_com_addins();
+        let entries = (admission != ComAdmission::Nothing).then(|| match projection.com_addins() {
             Ok(entries) => entries
                 .into_iter()
                 .map(|entry| ComEntry {
@@ -271,8 +272,8 @@ impl App {
                 Vec::new()
             }
         });
-        self.addin_list.list_com(entries);
-        self.com.listed.set(Some((level, projection.ribbon_revision())));
+        self.addin_list.list_com(entries, self.macro_policy.get());
+        self.com.listed.replace(Some((admission, projection.ribbon_revision())));
     }
 
     /// No XLL's commands are on the list here, so none is asked for.
@@ -284,8 +285,9 @@ impl App {
 
     pub(super) fn connect_com_addin(&self, progid: &str, connect: bool) -> Result<(), String> {
         let projection = self.addins.try_borrow().map_err(|_| super::manage_addins::BUSY)?.projection_handle();
+        self.admit_com_addins();
         let done = projection.connect_com_addin(progid, connect);
-        self.com.listed.set(None);
+        self.com.listed.replace(None);
         done
     }
 

@@ -79,6 +79,7 @@ impl SkinHost {
                 session.set_file_location(full_name.to_owned());
                 recalculate(session);
             }
+            session.file_was_written(&bytes);
             session.set_saved(true);
             Ok(true)
         });
@@ -88,7 +89,6 @@ impl SkinHost {
             state.macros.edited = false;
             state.save_format = Some(format);
             state.save_revision += 1;
-            state.keep_compatibility();
         }
         saved
     }

@@ -150,19 +150,16 @@ impl FormulaPolicyState {
     }
 
     /// An outside-reach call an add-in makes itself (its `xlfRtd`), not one the workbook's
-    /// formula names: the person loaded the add-in, so the workbook's Off does not deny it
-    /// (Guarded still mediates it). Audited either way.
+    /// formula names: the person decided about the add-in by itself, so no level of the workbook
+    /// denies it (dc-15dk). Audited.
     pub(crate) fn decide_and_audit_addin(
         &mut self,
         capability: Capability,
         route: &'static str,
         subject: String,
     ) -> bool {
-        if self.policy.level() == MacroSecurity::Off {
-            self.record(capability, route, subject, true);
-            return true;
-        }
-        self.decide_and_audit(capability, route, subject)
+        self.record(capability, route, subject, true);
+        true
     }
 
     fn record(&mut self, capability: Capability, route: &'static str, subject: String, allowed: bool) {
@@ -354,9 +351,9 @@ mod tests {
         assert!(state.decide_and_audit(Capability::Network, "WEBSERVICE", "https://a.test/".into()));
         assert!(state.denied.is_empty());
 
-        // Guarded still mediates an add-in's own RTD call.
+        // An add-in's own RTD call is the add-in's, in a Guarded workbook too.
         state.set_policy(FormulaPolicy::guarded());
-        assert!(!state.decide_and_audit_addin(Capability::ComActivate, "RTD", "ExcelDna.Rtd".into()));
+        assert!(state.decide_and_audit_addin(Capability::ComActivate, "RTD", "ExcelDna.Rtd".into()));
     }
 
     /// The audit keeps the newest decisions: a page that never drains it stays bounded.

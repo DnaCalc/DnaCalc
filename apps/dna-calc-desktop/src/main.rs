@@ -32,7 +32,6 @@ mod office;
 mod agent_door;
 mod carrier;
 #[cfg(all(not(windows), any(feature = "window", test)))]
-mod compatibility;
 #[cfg(all(target_os = "linux", any(feature = "window", test)))]
 mod desktop_look;
 #[cfg(any(windows, feature = "window", test))]
@@ -54,6 +53,7 @@ mod support;
 #[path = "../../../crates/calc-doc/tests/cdoc_m1_1_support/vba_project.rs"]
 #[allow(dead_code)]
 mod vba_project;
+mod workbooks;
 
 #[cfg(windows)]
 #[unsafe(no_mangle)]

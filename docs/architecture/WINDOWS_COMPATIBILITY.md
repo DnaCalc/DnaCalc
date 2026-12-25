@@ -43,7 +43,7 @@ still needs Unguarded, as any native add-in does.
 
 ## Macros
 
-- **Whose choice.** A workbook's is a check box in the macro bar of the app, kept in `windows-compatibility.json` in the settings folder
+- **Whose choice.** A workbook's is a check box in the macro bar of the app, kept in `workbooks.json` in the settings folder, with the workbook's macro security
   (`apps/dna-calc-desktop/src/compatibility.rs`). It is `Operation::SetWindowsCompatibility` and `FileMacros::windows_compatibility` in the
   page's contract, and choosing starts the workbook's macros again. A VBA add-in's choice is the add-in's, as for an `.xll`.
 - **Files.** `crates/calc-host-vba/src/macro_files.rs` makes one plan for a workbook or add-in: which folders its code reaches, and what

@@ -41,7 +41,6 @@ mod office_addins;
 mod office_connection;
 mod form_panes;
 mod office_panes;
-mod compatibility;
 mod placement;
 mod proposal;
 mod protection;
@@ -64,12 +63,13 @@ mod validation_rule;
 mod waiting_macro;
 mod watched;
 mod wire_session;
+mod workbook_choices;
 
 pub use addin_macros::AddinMacros;
 pub use addin_ribbon::{RibbonPress, RibbonRun, XllRibbon, ribbon_controls};
 pub use addins::{
-    AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, guide_says_it_loads, page_addin_routes,
-    vba_addin_features, vba_addin_grant,
+    AddinChoice, AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, guide_says_it_loads, page_addin_routes,
+    vba_addin_features,
 };
 pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
@@ -80,7 +80,7 @@ pub use office_addins::{LoadedOfficeAddin, OfficeAddins, OfficeEngine, OfficeGiv
 pub use office_connection::OfficeConnection;
 pub use office_panes::OfficePane;
 pub use calc_host_vba::FileOrigin;
-pub use compatibility::CompatibilityRecord;
+pub use workbook_choices::{WindowsCompatibility, WorkbookChoice, WorkbookChoices, file_fingerprint, level_of_changed_file};
 pub use surfaces::{SurfaceOutcome, SurfaceSpec};
 pub use wire_session::{SKIN_HANDSHAKE, WireSession, is_skin_control};
 
@@ -1777,6 +1777,10 @@ impl WorkbookPort for Connection {
                 self.enable_file_macros(&mut state, workbook)?;
                 return Ok(state.stamp());
             }
+            Operation::SetWorkbookMacros { workbook, level, unblock } => {
+                self.choose_workbook_macros(&mut state, workbook, level, unblock)?;
+                return Ok(state.stamp());
+            }
             Operation::SetWindowsCompatibility { workbook, on } => {
                 self.choose_windows_compatibility(&mut state, workbook, on)?;
                 return Ok(state.stamp());
@@ -2754,7 +2758,7 @@ impl Connection {
         {
             return Err(Refusal::PolicyRefused);
         }
-        let (options, use_clock, wall_clock, external_functions, rtd_connector, mode) = {
+        let (options, use_clock, wall_clock, external_functions, rtd_connector) = {
             let state = self.host.borrow();
             (
                 state.session().host().options().regional(),
@@ -2762,7 +2766,6 @@ impl Connection {
                 state.wall_clock,
                 state.external_functions.clone(),
                 state.rtd_connector.clone(),
-                state.macros.mode(),
             )
         };
         let source = calc_host::MemorySource::new(bytes.clone());
@@ -2782,6 +2785,14 @@ impl Connection {
             error => Refusal::Excel { reason: format!("{error:?}") },
         })?;
         let file = self.host.borrow_mut().macros.take_file(&name, &bytes);
+        let origin = file.as_ref().map(|(_, origin)| *origin).unwrap_or_default();
+        let has_project = session.host().loaded().has_vba_project();
+        let choice = self.host.borrow().choice_for(
+            file.as_ref().map(|(path, _)| path.as_str()),
+            origin,
+            has_project,
+            has_project.then(|| file_fingerprint(&bytes)),
+        );
         if let Some((path, _)) = &file {
             session.set_file_location(path.clone());
         }
@@ -2792,9 +2803,9 @@ impl Connection {
         if let Some(functions) = external_functions {
             session.set_user_functions(functions);
         }
-        // The opened workbook's formulas reach outside it as the connection's macro mode allows
+        // The opened workbook's formulas reach outside it as its macro security allows
         // (dc-psyfa), from its first calculation.
-        session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(mode));
+        session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(choice.policy.level()));
         if let Some(connector) = rtd_connector {
             session.set_rtd_connector(connector);
         }
@@ -2839,7 +2850,8 @@ impl Connection {
         local.macro_views.clear();
         local.macro_ended = false;
         drop(local);
-        state.open_file_macros(file.map(|(_, origin)| origin).unwrap_or_default());
+        state.take_choice(choice);
+        state.open_file_macros(origin);
         // Nothing shown for the workbook that was here stands for the one that is.
         let settled = state.surfaces.replace_workbook();
         let stamp = state.stamp();

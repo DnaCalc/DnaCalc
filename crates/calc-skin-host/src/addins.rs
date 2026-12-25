@@ -6,7 +6,7 @@
 //! can come back into the workbook.
 
 use crate::addin_ribbon::RibbonPress;
-use crate::{Connection, MacroCarrier, SkinHost, State, invalid};
+use crate::{Connection, SkinHost, State, invalid};
 use calc_host::CallableTable;
 use calc_host_vba::{FileOrigin, LoadedVbaAddin, Placement, ProjectGrant, VbaAddinFile, VbaAddins, is_vba_addin};
 use calc_skin::{
@@ -24,7 +24,7 @@ pub struct AddinLoad<'a> {
     pub content: Option<&'a [u8]>,
     /// The person read [`AddinSummary::approval`] and said yes.
     pub approved: bool,
-    /// The macro security of the workbook the person asked from.
+    /// The default macro security, or the level the program was started with.
     pub policy: MacroPolicy,
 }
 
@@ -58,14 +58,23 @@ pub trait AddinProvider {
     fn press(&mut self, addin: &AddinSummary, _press: &RibbonPress, _workbook: WorkbookId) -> Result<(), String> {
         Err(format!("{} has no buttons here.", addin.label))
     }
-    /// The person turned Windows compatibility on or off for it, as `addin` says.
-    fn understood(&mut self, _addin: &AddinSummary) {}
+    /// The person chose something for it, as `addin` now says.
+    fn chosen(&mut self, _addin: &AddinSummary, _choice: AddinChoice) {}
     /// The person took it off the list.
     fn removed(&mut self, _addin: &AddinSummary) {}
 }
 
+/// What a person can set for one add-in while it is not loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddinChoice {
+    WindowsCompatibility,
+    MacroSecurity,
+}
+
 struct Entry {
     summary: AddinSummary,
+    /// The macro security it was loaded at ([`AddinDesk::loads_at`]).
+    level: Option<MacroSecurity>,
     content: Option<Rc<Vec<u8>>>,
     /// What it puts on the ribbon while it is loaded.
     ribbon: Vec<ContributedControl>,
@@ -76,7 +85,7 @@ enum Ask {
     Load { id: String, approved: bool, policy: MacroPolicy },
     Unload(String),
     Remove(String),
-    Understood(String),
+    Chosen(String, AddinChoice),
     Run { id: String, command: String, workbook: WorkbookId },
     Press { id: String, press: RibbonPress, workbook: WorkbookId },
 }
@@ -101,45 +110,29 @@ pub struct AddinDesk {
     serving: Cell<bool>,
 }
 
-/// The grant a VBA add-in loads under. `Err` says why it does not load, or what the person has to approve.
-/// Choosing an add-in's file is the person's approval of its code, as in Excel, unless the file came from
-/// somewhere that blocks its macros; a page's file always did.
-pub fn vba_addin_grant(
-    policy: MacroPolicy,
-    origin: FileOrigin,
-    approved: bool,
-    carrier: MacroCarrier,
-) -> Result<ProjectGrant, AddinLoaded> {
+/// The grant under which a VBA add-in that a page sent loads. `Err` says why it does not load, or what the person has to
+/// approve: where a page's file came from is never known.
+pub fn page_addin_grant(policy: MacroPolicy, approved: bool) -> Result<ProjectGrant, AddinLoaded> {
     let pinned = policy.pinned().is_some();
-    let level = match policy.level() {
-        MacroSecurity::Off if pinned => {
-            return Err(AddinLoaded::Failed("This program was started with macros switched off.".into()));
-        }
-        MacroSecurity::Off if carrier == MacroCarrier::Page => {
-            return Err(AddinLoaded::Failed(
-                "Macro security is Off. Open Macros, choose Guarded, then load the add-in.".into(),
-            ));
-        }
-        MacroSecurity::Off => MacroSecurity::Guarded,
-        level => level,
+    let level = policy.level();
+    let Some(vba) = level.vba_policy() else {
+        return Err(AddinLoaded::Failed(if pinned {
+            "This program was started with macros switched off.".into()
+        } else {
+            "Macro security is Off. Open Macros, choose Guarded, then load the add-in.".into()
+        }));
     };
-    let vba = level.vba_policy().expect("Guarded and Unguarded run VBA");
-    if level == MacroSecurity::Unguarded || (pinned && carrier == MacroCarrier::Page) {
+    if level == MacroSecurity::Unguarded || pinned {
         return Ok(ProjectGrant::trust_all(&format!("add-in load at {}", level.key()), vba));
     }
-    match origin.block() {
-        None => Ok(ProjectGrant::person_enabled_under(origin, vba).expect("its origin does not block it")),
-        Some(_) if approved => Ok(ProjectGrant::person_unblocked_under(origin, vba)),
-        Some(_) if carrier == MacroCarrier::Page => Err(AddinLoaded::Held(
-            "This add-in runs VBA code that DNA Calc has not checked. It can read and change your workbook, \
-             but not your files or other programs. Load it only if you trust where it came from."
-                .into(),
-        )),
-        Some(block) => Err(AddinLoaded::Held(format!(
-            "{}. Load it only if you trust where it came from.",
-            block.origin_description()
-        ))),
+    if approved {
+        return Ok(ProjectGrant::person_unblocked_under(FileOrigin::Unknown, vba));
     }
+    Err(AddinLoaded::Held(
+        "This add-in runs VBA code that DNA Calc has not checked. It can read and change your workbook, \
+         but not your files or other programs. Load it only if you trust where it came from."
+            .into(),
+    ))
 }
 
 /// What the list says of a loaded VBA add-in.
@@ -204,7 +197,7 @@ impl AddinProvider for PageAddins<'_> {
         let Some(bytes) = load.content else {
             return AddinLoaded::Failed("The add-in's file is gone. Choose it again.".into());
         };
-        let grant = match vba_addin_grant(load.policy, FileOrigin::Unknown, load.approved, MacroCarrier::Page) {
+        let grant = match page_addin_grant(load.policy, load.approved) {
             Ok(grant) => grant,
             Err(why) => return why,
         };
@@ -320,10 +313,37 @@ impl AddinDesk {
         match books.entries.iter_mut().find(|entry| entry.summary.id == summary.id) {
             Some(entry) if entry.summary == summary => return,
             Some(entry) => entry.summary = summary,
-            None => books.entries.push(Entry { summary, content: None, ribbon: Vec::new() }),
+            None => books.entries.push(Entry { summary, level: None, content: None, ribbon: Vec::new() }),
         }
         drop(books);
         self.changed();
+    }
+
+    /// An add-in has this macro security from now on, for its commands, events and panes too. Without it they have the
+    /// level of the workbook they work on.
+    pub fn loads_at(&self, id: &str, level: MacroSecurity) {
+        if let Ok(entry) = self.books.borrow_mut().entry(id) {
+            entry.level = Some(level);
+        }
+    }
+
+    pub(crate) fn level(&self, id: &str) -> Option<MacroSecurity> {
+        self.books.borrow_mut().entry(id).ok()?.level
+    }
+
+    /// The furthest that a loaded add-in reaches.
+    pub(crate) fn highest_level(&self) -> Option<MacroSecurity> {
+        let books = self.books.borrow();
+        books.entries.iter().filter(|entry| entry.summary.state == AddinState::Loaded).filter_map(|entry| entry.level).max()
+    }
+
+    /// Say what the person's own macro security for an add-in is now.
+    pub fn has_level(&self, id: &str, own: Option<MacroSecurity>) {
+        self.update(id, |summary| {
+            if let Some(security) = &mut summary.security {
+                security.own = own;
+            }
+        });
     }
 
     /// Say what an add-in has on the ribbon now ([`crate::ribbon_controls`]). It shows there while the add-in is loaded.
@@ -427,7 +447,22 @@ impl AddinDesk {
                 if entry.summary.state == AddinState::Failed {
                     entry.summary.state = AddinState::NotLoaded;
                 }
-                Ask::Understood(id)
+                Ask::Chosen(id, AddinChoice::WindowsCompatibility)
+            }
+            AddinCommand::MacroSecurity { id, level } => {
+                let entry = books.entry(&id)?;
+                not_active(&entry.summary)?;
+                let label = &entry.summary.label;
+                let security = entry.summary.security.as_mut()
+                    .ok_or_else(|| format!("This program keeps no macro security for {label} alone."))?;
+                if let Some(level) = level.filter(|level| !security.levels.contains(level)) {
+                    return Err(format!("{label} cannot run at {}.", level.label()));
+                }
+                security.own = level;
+                // What held or failed it was said of the level before.
+                (entry.summary.error, entry.summary.approval) = (None, None);
+                entry.summary.state = AddinState::NotLoaded;
+                Ask::Chosen(id, AddinChoice::MacroSecurity)
             }
             AddinCommand::Run { .. } => return Err("A command runs on a workbook: ask that workbook's page.".into()),
         };
@@ -498,8 +533,9 @@ impl AddinDesk {
             error: None,
             notes: Vec::new(),
             windows_compatibility: None,
+            security: None,
         };
-        let entry = Entry { summary, content: Some(Rc::new(content)), ribbon: Vec::new() };
+        let entry = Entry { summary, level: None, content: Some(Rc::new(content)), ribbon: Vec::new() };
         match books.entries.iter_mut().find(|held| held.summary.id == id) {
             Some(held) => *held = entry,
             None => books.entries.push(entry),
@@ -545,6 +581,7 @@ impl AddinDesk {
                             let id = found.id.clone();
                             books.entries.push(Entry {
                                 summary: AddinSummary { state: AddinState::Loading, ..found },
+                                level: None,
                                 content: None,
                                 ribbon: Vec::new(),
                             });
@@ -611,9 +648,9 @@ impl AddinDesk {
                 let error = provider.press(&addin, &press, workbook).err();
                 self.update(&id, |summary| summary.error = error);
             }
-            Ask::Understood(id) => {
+            Ask::Chosen(id, choice) => {
                 let Some((addin, _)) = self.copy(&id) else { return };
-                provider.understood(&addin);
+                provider.chosen(&addin, choice);
             }
             Ask::Remove(id) => {
                 let Some((addin, _)) = self.copy(&id) else { return };
@@ -680,6 +717,14 @@ impl SkinHost {
     }
 }
 
+impl State {
+    /// How far an add-in reaches: its own level, which the program gave it as it loaded, or else the workbook's.
+    pub(super) fn addin_level(&self, addin: Option<&str>) -> MacroSecurity {
+        let own = self.addins.as_ref().zip(addin).and_then(|(desk, addin)| desk.level(addin));
+        own.unwrap_or_else(|| self.macros.policy().level())
+    }
+}
+
 impl Connection {
     pub(super) fn ask_addins(
         &self,
@@ -697,7 +742,7 @@ impl Connection {
             return Err(Refusal::PolicyRefused);
         }
         let desk = state.addins.as_ref().ok_or_else(|| invalid("This program cannot load add-ins."))?;
-        ask(desk, state.macros.policy()).map_err(invalid)
+        ask(desk, state.macros.policy().for_any_file()).map_err(invalid)
     }
 }
 
