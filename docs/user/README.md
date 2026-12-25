@@ -43,6 +43,11 @@ its cells. You make one with the **App builder** in the same menu.
 **Panels.** A panel stands beside the view you are in. **Inspector** follows a number back to the cells it came from. You find them all under
 **Panels** in the same menu.
 
+**Customize.** The last entry of the same menu opens a panel with what you can change: the colors, the buttons at the top left, the tabs of the
+ribbon and the bars. Each change shows at once and stays. **Undo customization** at the end of the panel takes all of them back. You can also
+give the view you are in a new name with **Make it**: that makes a view of your own, which you can change while the first one stays as it was. A
+right click on the ribbon opens the same panel.
+
 **Formula Explorer.** A page for one formula. It shows the answer, each step on the way and the functions it uses, and it needs no workbook.
 [Try it in the browser](https://dnacalc.com/onecalc/)
 

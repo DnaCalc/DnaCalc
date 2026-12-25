@@ -33247,12 +33247,8 @@ fn dc_1nbp_17__remove_writes_ref_error_for_series_and_takes_owned_objects() {
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     let xml = part_text(&saved, "xl/charts/chart1.xml");
     assert!(!xml.contains("Extra"), "{xml}");
-    // The rewriter's text for a removed sheet, as for a cell formula (`#REF!A1`): the chart's own
-    // spelling is the open question of probe E6 (~/codex-runs/p10g/windows).
-    assert!(
-        xml.contains("<c:f>#REF!$B$1</c:f>") && xml.contains("<c:f>#REF!$A$2:$A$7</c:f>"),
-        "{xml}"
-    );
+    // As Excel writes a reference to a deleted sheet in a file, for a cell's formula too.
+    assert!(xml.contains("<c:f>#REF!</c:f>") && !xml.contains("#REF!$"), "{xml}");
     assert!(part_text(&saved, "xl/charts/chart2.xml").contains("<c:f>Data!"));
     let reopened = session(&saved);
     assert_eq!(reopened.host().sheets().len(), 1);
