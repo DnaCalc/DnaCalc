@@ -91,6 +91,11 @@ pub(super) fn window_scroll(session: Session, grid: &HtmlElement) -> (f64, f64) 
     (f64::from(grid.scroll_left()) - left, f64::from(grid.scroll_top()) - top)
 }
 
+/// How far the sheet is scrolled past its first scrolling row, in painted pixels.
+pub(super) fn rows_above(session: Session) -> f64 {
+    session.mounted::<Paging>().offset.get().1
+}
+
 /// The sheet offset where the browser's own scroll range begins (columns, rows).
 pub(super) fn range(session: Session) -> RwSignal<(f64, f64)> {
     session.mounted::<Paging>().range

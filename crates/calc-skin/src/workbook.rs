@@ -2623,6 +2623,9 @@ pub struct TableFacts {
     pub area: Area,
     /// The options that are on.
     pub options: Vec<TableOption>,
+    /// The names of its columns. New in 1.76.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<String>,
 }
 
 /// What happens to the rows or columns of a table. The rest of the table's cells move, not the whole worksheet's.
