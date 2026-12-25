@@ -1557,7 +1557,8 @@ fn a_person_uses_the_form_controls_on_a_sheet() {
 #[test]
 fn a_click_runs_the_macro_of_an_object() {
     let source = "Sub Clicked()\n Dim Answer As Long\n Answer = MsgBox(\"Go on?\", vbYesNo)\n Range(\"A1\").Value2 = Application.Caller\n Range(\"A2\").Value2 = Answer\nEnd Sub\n\
-        Sub Quick()\n Range(\"A3\").Value2 = Application.Caller\nEnd Sub\n";
+        Sub Quick()\n Range(\"A3\").Value2 = Application.Caller\nEnd Sub\n\
+        Sub Named(ByVal Row As Long, Text As String)\n Cells(Row, 1).Value2 = Text & Application.Caller\n End\nEnd Sub\n";
     let bench = Bench::trusted(source, "", "");
     let sheet = bench.sheet().id();
     let at = |column, row| calc_doc_model::DrawingPoint { column, column_offset: 0, row, row_offset: 0 };
@@ -1583,7 +1584,8 @@ fn a_click_runs_the_macro_of_an_object() {
         macro_name: Some(assigned.into()),
         prints: true,
     };
-    let controls = vec![control(1, "Go", "Button", "[0]!Clicked"), control(3, "Tick", "CheckBox", "Quick"), control(5, "Lost", "Button", "[0]!Gone")];
+    let controls = vec![control(1, "Go", "Button", "[0]!Clicked"), control(3, "Tick", "CheckBox", "Quick"), control(5, "Lost", "Button", "[0]!Gone"),
+        control(7, "Add", "Button", "[0]!'Named 4, \"by \"'"), control(9, "Few", "Button", "[0]!'Named 4'"), control(11, "Kept", "Button", "[0]!_xludf.Quick")];
     let edit = calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Controls { sheet, controls }] };
     assert!(bench.session.borrow_mut().dispatch(edit).accepted());
 
@@ -1594,7 +1596,15 @@ fn a_click_runs_the_macro_of_an_object() {
     bench.use_object("Tick", ObjectUse::Press).unwrap();
     assert_eq!(bench.cell(3, 1), "Tick");
     assert!(bench.form_control("Tick").starts_with("Checked"));
-    assert!(matches!(bench.use_object("Lost", ObjectUse::Press), Err(Refusal::Excel { .. })));
+    for lost in ["Lost", "Few"] {
+        assert!(matches!(bench.use_object(lost, ObjectUse::Press), Err(Refusal::Excel { .. })));
+    }
+    // The macro ends with End, which is no failure.
+    bench.use_object("Add", ObjectUse::Press).unwrap();
+    assert_eq!(bench.cell(4, 1), "by Add");
+    // Excel's file format marks a macro whose name could be a later function's.
+    bench.use_object("Kept", ObjectUse::Press).unwrap();
+    assert_eq!(bench.cell(3, 1), "Kept");
     assert_eq!(bench.failures(), Vec::<String>::new());
 }
 

@@ -69,6 +69,8 @@ pub struct InvocationRecord {
     /// The last request about an outside object that failed during the call, even when VBA caught
     /// its error: what was asked, the route, who decided and what the COM server answered.
     pub outside_failure: Option<Box<calc_vba::policy::OutsideCall>>,
+    /// The last failed call of one of DNA Calc's own objects, also when VBA caught its error.
+    pub own_failure: Option<String>,
 }
 
 enum ShapeClick<'a> {
@@ -209,7 +211,7 @@ impl WorkbookEvents {
             None => name,
         };
         let entry = self.resolve(request.trim().trim_matches('\'')).ok()?;
-        let progress = self.begin(session, entry, None);
+        let progress = self.begin(session, entry, &[], None);
         Some(self.started(progress))
     }
 
@@ -313,7 +315,7 @@ impl WorkbookEvents {
         let owner = self.application.owner.borrow().upgrade();
         if let Some(owner) = owner.filter(|_| self.page.answers.get() && !self.automation.is_lent()) {
             let name = format!("{}.Auto_Open", entry.module);
-            let progress = owner.begin(session, entry, None);
+            let progress = owner.begin(session, entry, &[], None);
             return owner.started(progress).map(|_| ()).map_err(|error| format!("{name}: {}", error.description()));
         }
         let (result, _) = self.lend(session, || {
@@ -439,17 +441,19 @@ impl WorkbookEvents {
             }
         };
         self.application.view_requests.replace(Some(Vec::new()));
-        self.begin(session, entry, None)
+        self.begin(session, entry, &[], None)
     }
 
-    fn begin(self: &Rc<Self>, session: &mut HostSession, entry: ProcedureEntry, caller: Option<String>) -> MacroProgress {
+    fn begin(
+        self: &Rc<Self>, session: &mut HostSession, entry: ProcedureEntry, arguments: &[ProcedureArg], caller: Option<String>,
+    ) -> MacroProgress {
         if let Some(audit) = &self.audit {
             let _ = audit.drain();
         }
         let _ = session.drain_formula_audit();
         self.application.alerts_were_on.set(self.automation.runtime().display_alerts());
         let progress = self.lend(session, || {
-            called_by(caller.as_deref(), || self.project.run_procedure_waiting(&entry.module, &entry.name, &[], self.max_steps))
+            called_by(caller.as_deref(), || self.project.run_procedure_waiting(&entry.module, &entry.name, arguments, self.max_steps))
         });
         self.macro_progress(session, entry, caller, progress)
     }
@@ -504,7 +508,7 @@ impl WorkbookEvents {
             ));
         }
         if let Some(button) = host.model().definitions().controls(sheet).iter()
-            .find(|control| control.id == id && !control.hidden && control.kind == "Button")
+            .find(|control| control.id == id && !control.hidden)
             && let Some(assignment) = &button.macro_name
         {
             let assignment = assignment.clone();
@@ -518,7 +522,8 @@ impl WorkbookEvents {
         let assignment = shape.macro_name.clone()
             .ok_or_else(|| "The drawing has no assigned macro.".to_owned())?;
         let caller = shape.name.clone();
-        if shape.kind != calc_host::ShapeKind::Shape {
+        use calc_host::ShapeKind::{Picture, Shape, TextBox};
+        if !matches!(shape.kind, Shape | TextBox | Picture) {
             return Ok(self.record_shape_refusal(format!("Click on {}", shape.name), "dc-s5kcf"));
         }
         Ok(self.run_procedure_inner(
@@ -536,17 +541,20 @@ impl WorkbookEvents {
             allowed: 0,
             dialogs: vec![],
             outside_failure: None,
+                own_failure: None,
         };
         self.invocations.borrow_mut().push(record.clone());
         record
     }
 
-    fn resolve_shape_action(&self, assignment: &str) -> Result<ProcedureEntry, Outcome> {
+    /// The macro of a drawing's or control's assignment and the arguments written after its name.
+    fn resolve_shape_action(&self, assignment: &str) -> Result<(ProcedureEntry, Vec<ProcedureArg>), Outcome> {
         let missing = || Outcome::RuntimeError {
             number: 1004,
             description: cannot_run(assignment).description(),
             source: "Microsoft Excel".into(),
         };
+        let (assignment, written) = split_arguments(assignment);
         let request = match assignment.rsplit_once('!') {
             Some((book, request)) => {
                 let book = unquote_book(book);
@@ -560,21 +568,29 @@ impl WorkbookEvents {
                 }
                 request
             }
-            None => assignment,
+            None => &assignment,
         };
+        // Excel saves a macro whose name it takes for a later function's, such as Zoom, with this prefix.
         let request = request.trim();
+        let request = request.strip_prefix("_xludf.").unwrap_or(request);
         let entry = self.resolve(request).map_err(|_| missing())?;
-        if entry.kind != ProcedureKind::Sub || !entry.parameters.is_empty() {
+        let arguments = match written {
+            Some(written) => written_arguments(written).ok_or_else(|| {
+                shape_refusal(format!("Shape.OnAction with the arguments {written}"), "dc-jiaqa")
+            })?,
+            None => Vec::new(),
+        };
+        if entry.kind != ProcedureKind::Sub || entry.parameters.len() != arguments.len() {
             return Err(missing());
         }
-        Ok(entry)
+        Ok((entry, arguments))
     }
 
     /// A Forms control's macro: a Sub of a standard module.
-    fn resolve_control_action(&self, assignment: &str, control: &str) -> Result<ProcedureEntry, Outcome> {
+    fn resolve_control_action(&self, assignment: &str, control: &str) -> Result<(ProcedureEntry, Vec<ProcedureArg>), Outcome> {
         self.resolve_shape_action(assignment)
             .ok()
-            .filter(|entry| {
+            .filter(|(entry, _)| {
                 self.module_kinds.get(&entry.module.to_ascii_lowercase()) == Some(&calc_vba::events::ModuleKind::Standard)
             })
             .ok_or_else(|| shape_refusal(format!("Forms button click ({control})"), "dc-zu9zr"))
@@ -603,13 +619,13 @@ impl WorkbookEvents {
             };
             (shape.name.clone(), entry)
         };
-        let entry = entry.map_err(|outcome| match outcome {
+        let (entry, arguments) = entry.map_err(|outcome| match outcome {
             Outcome::RuntimeError { description, .. } => description,
             Outcome::Refused { reason, .. } => reason,
             other => format!("{caller}: {other:?}"),
         })?;
         self.application.view_requests.replace(Some(Vec::new()));
-        let progress = self.begin(session, entry, Some(caller));
+        let progress = self.begin(session, entry, &arguments, Some(caller));
         let views = match &progress {
             MacroProgress::Finished(_, views) => views.clone(),
             MacroProgress::Waiting(..) => Vec::new(),
@@ -665,6 +681,8 @@ impl WorkbookEvents {
         }
         let outcome = match run.result {
             Ok(value) => Outcome::Success(value),
+            // `End` is an ordinary way to stop a macro.
+            Err(ProcedureError::Ended) => Outcome::Success(ProcedureResult::Empty),
             Err(ProcedureError::Runtime { number, description, source }) => {
                 Outcome::RuntimeError { number, description, source }
             }
@@ -728,6 +746,7 @@ impl WorkbookEvents {
                     }
                     Box::new(call)
                 }),
+            own_failure: calc_vba::events::take_last_failure(),
         }
     }
 
@@ -746,7 +765,11 @@ impl WorkbookEvents {
             Some(ShapeClick::FormsButton(name)) => {
                 (InvocationKind::ShapeClick, self.resolve_control_action(request, name), Some(name))
             }
-            None => (InvocationKind::Command, self.resolve(request).map_err(Outcome::NotCallable), None),
+            None => (
+                InvocationKind::Command,
+                self.resolve(request).map(|entry| (entry, arguments.to_vec())).map_err(Outcome::NotCallable),
+                None,
+            ),
         };
         let record = match entry {
             Err(outcome) => InvocationRecord {
@@ -758,8 +781,9 @@ impl WorkbookEvents {
                 allowed: 0,
                 dialogs: vec![],
                 outside_failure: None,
+                own_failure: None,
             },
-            Ok(entry) => {
+            Ok((entry, arguments)) => {
                 if let Some(audit) = &self.audit {
                     let _ = audit.drain();
                 }
@@ -768,7 +792,7 @@ impl WorkbookEvents {
                 let mut execute = || {
                     self.lend(session, || {
                         let call = || self.project.run_procedure_recorded(
-                            &entry.module, &entry.name, arguments, self.max_steps,
+                            &entry.module, &entry.name, &arguments, self.max_steps,
                         );
                         called_by(caller, call)
                     })
@@ -841,6 +865,96 @@ fn cannot_run(name: &str) -> calc_object_model::AutoError {
             "Cannot run the macro '{name}'. The macro may not be available in this workbook or all macros may be disabled."
         ),
     )
+}
+
+/// `Book!'Macro 1, "two"'` as `Book!Macro` and its arguments: a macro's name holds no space.
+fn split_arguments(assignment: &str) -> (std::borrow::Cow<'_, str>, Option<&str>) {
+    let assignment = assignment.trim();
+    let whole = || (assignment.into(), None);
+    let Some(inner) = assignment.strip_suffix('\'') else { return whole() };
+    let (book, called) = if let Some(called) = inner.strip_prefix('\'').filter(|called| !called.contains("'!")) {
+        ("", called)
+    } else if let Some(at) = inner.find("!'") {
+        inner.split_at(at + 2)
+    } else {
+        return whole();
+    };
+    let book = book.strip_suffix('\'').unwrap_or(book);
+    match called.trim().split_once(' ') {
+        Some((name, written)) if !name.contains(['"', '!']) => (format!("{book}{name}").into(), Some(written.trim())),
+        None if !called.contains('!') => (format!("{book}{called}").into(), None),
+        _ => whole(),
+    }
+}
+
+/// The numbers, texts and logical values after a macro's name; `None` for anything that would have to be calculated.
+fn written_arguments(written: &str) -> Option<Vec<ProcedureArg>> {
+    let mut arguments = Vec::new();
+    let mut rest = written.trim();
+    loop {
+        if let Some(text) = rest.strip_prefix('"') {
+            let mut value = String::new();
+            let mut left = text;
+            loop {
+                let (part, after) = left.split_once('"')?;
+                value.push_str(part);
+                match after.strip_prefix('"') {
+                    Some(more) => {
+                        value.push('"');
+                        left = more;
+                    }
+                    None => {
+                        left = after;
+                        break;
+                    }
+                }
+            }
+            arguments.push(ProcedureArg::Text(value));
+            rest = left.trim_start();
+        } else {
+            let end = rest.find(',').unwrap_or(rest.len());
+            let word = rest[..end].trim();
+            arguments.push(if word.eq_ignore_ascii_case("true") {
+                ProcedureArg::Bool(true)
+            } else if word.eq_ignore_ascii_case("false") {
+                ProcedureArg::Bool(false)
+            } else if word.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '.')) {
+                ProcedureArg::Number(word.parse().ok()?)
+            } else {
+                return None;
+            });
+            rest = &rest[end..];
+        }
+        if rest.is_empty() {
+            return Some(arguments);
+        }
+        rest = rest.strip_prefix(',')?.trim_start();
+    }
+}
+
+#[cfg(test)]
+mod assignment_tests {
+    use super::{ProcedureArg, split_arguments, written_arguments};
+
+    #[test]
+    fn a_macro_name_and_its_arguments_are_read_apart() {
+        for (assignment, name, written) in [
+            ("[0]!'Del_Form 1'", "[0]!Del_Form", Some("1")),
+            ("'Show \"a, b\", 2'", "Show", Some("\"a, b\", 2")),
+            ("'My Book.xlsm'!'Module1.Go TRUE'", "'My Book.xlsm'!Module1.Go", Some("TRUE")),
+            ("'My Book.xlsm'!Go", "'My Book.xlsm'!Go", None),
+            ("[0]!Go", "[0]!Go", None),
+            ("'Go'", "Go", None),
+        ] {
+            assert_eq!(split_arguments(assignment), (name.into(), written), "{assignment}");
+        }
+        assert_eq!(written_arguments("-1.5, \"a \"\"b\"\", c\" , true"), Some(vec![
+            ProcedureArg::Number(-1.5), ProcedureArg::Text("a \"b\", c".into()), ProcedureArg::Bool(true),
+        ]));
+        for calculated in ["A1", "1+1", "", "1,", "\"open", "nan"] {
+            assert_eq!(written_arguments(calculated), None, "{calculated}");
+        }
+    }
 }
 
 fn unquote_book(book: &str) -> String {
@@ -1027,6 +1141,8 @@ fn run_result(
             1004,
             format!("Cannot run the macro '{name}' with these arguments."),
         )),
+        // Excel's own number for it (CalcVBA's `Error::Ended`).
+        Err(ProcedureError::Ended) => Err(AutoError::excel(0x800A_9C68_u32 as i32, "Application-defined or object-defined error")),
         Err(ProcedureError::Backend(why)) if why.contains("reentry") => {
             // CalcVBA's dynamic call is not reentrant (dc-80m0f).
             Err(AutoError::not_modelled(

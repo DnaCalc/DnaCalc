@@ -939,6 +939,19 @@ impl ModelObject {
         api::with_native_call(context, || crate::dialog::with_events(call, || self.model.resume_events()))
     }
 
+    /// Keep what was asked, for whoever wants to know why a macro stopped (`crate::events::take_last_failure`).
+    fn note_failure(&self, member: &str, arguments: &[Variant], fault: &api::TypedFault) {
+        let argument = |value: &Variant| match (value.as_bstr(), value.as_f64()) {
+            (Some(text), _) => format!("{:?}", text.to_string()),
+            (_, Some(number)) => number.to_string(),
+            _ if value.as_object_ref().is_some() => "an object".to_owned(),
+            _ => "…".to_owned(),
+        };
+        let arguments = arguments.iter().map(argument).collect::<Vec<_>>().join(", ");
+        let class = Descriptor::get().ty(self.object.interface).name.trim_start_matches('_');
+        crate::events::record_failure(format!("{class}.{member}({arguments}): error {}, {}", fault.number, fault.description));
+    }
+
     /// The value of an object that stands to the right of an assignment without `Set`: its default member's, as Excel
     /// reads it from the object it is passed. `None` for another value and an object without one.
     fn plain_value(&self, value: &Variant) -> Result<Option<Variant>, api::TypedFault> {
@@ -1140,7 +1153,10 @@ impl HostObjectServices for ModelObject {
     ) -> Result<Variant, api::TypedFault> {
         let kind = to_invoke_kind(call.kind);
         let names = names_from_specs(call.arguments);
-        self.host_call(context, || self.early_member(call.member_id, kind, arguments, &names))
+        self.host_call(context, || self.early_member(call.member_id, kind, arguments, &names)).inspect_err(|fault| {
+            let member = lookup_member_by_dispid(self.object.interface, call.member_id, kind).map_or("a member", |member| &member.name);
+            self.note_failure(member, arguments, fault);
+        })
     }
 
     fn invoke_dynamic(
@@ -1152,6 +1168,7 @@ impl HostObjectServices for ModelObject {
         let kind = to_invoke_kind(call.kind);
         let names = names_from_specs(&call.arguments);
         self.host_call(context, || self.invoke_late(call.name.as_deref(), kind, arguments, &names))
+            .inspect_err(|fault| self.note_failure(call.name.as_deref().unwrap_or("the default member"), arguments, fault))
     }
 
     fn enumerator(&self, context: &mut api::TypedContext) -> Result<HostEnumerator, i32> {

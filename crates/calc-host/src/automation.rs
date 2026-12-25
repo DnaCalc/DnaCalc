@@ -1202,6 +1202,10 @@ impl WorkbookAutomation {
                 if let ReferenceTarget::Area(area) = target {
                     return Ok(ReferenceLike::area(area));
                 }
+                // `Range("Print_Area")`: a name that Excel makes itself has a prefix in the file. It may hold several areas.
+                if let Some(stored) = navigation::stored_built_in_name(&text) {
+                    return self.range_argument(access, meta, &AutoValue::text(&stored), sheet);
+                }
                 // Any formula that gives a reference names a range: a table's column, a name defined with OFFSET, an
                 // intersection. (dc-jiaqa)
                 if let Access::Session(session, _) = access

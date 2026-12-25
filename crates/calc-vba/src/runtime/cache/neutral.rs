@@ -19,6 +19,7 @@ fn error(value: calcvba_host::Error) -> api::Error {
         calcvba_host::Error::Compile(s) => api::Error::Compile(s),
         calcvba_host::Error::StaleHandle => api::Error::StaleHandle,
         calcvba_host::Error::ArgumentMismatch => api::Error::ArgumentMismatch,
+        calcvba_host::Error::Ended => api::Error::Ended,
         calcvba_host::Error::BudgetExceeded => api::Error::BudgetExceeded,
         calcvba_host::Error::Reentry => api::Error::Reentry,
         calcvba_host::Error::UnsupportedSignature(s) => api::Error::UnsupportedSignature(s),

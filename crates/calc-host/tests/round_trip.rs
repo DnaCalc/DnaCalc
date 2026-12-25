@@ -22289,7 +22289,7 @@ fn dc_971p_40__rejected_candidate_does_not_call_live_user_function_providers() {
         .host()
         .check_entry(at(s, "A1"), input.as_ref())
         .unwrap_err();
-    assert!(failure.title.contains("dc-971p"));
+    assert!(failure.title == "Microsoft Excel", "the rule says no: {failure}");
     assert!(
         !book
             .dispatch(SkinIntent::EnterCell {
@@ -22301,6 +22301,10 @@ fn dc_971p_40__rejected_candidate_does_not_call_live_user_function_providers() {
     assert_eq!(calls.get(), 0);
     assert_eq!(book.host().revision(), revision);
     assert_eq!(book.history_depth(), depth);
+    assert!(enter(&mut book, at(s, "A1"), "3").accepted());
+    // A formula that calls the function has to be calculated, which an entry that may be refused does not do.
+    let input = calc_host::interpret_entry_in("=ValidationCounter()", Some(&book.host().entry_environment())).unwrap();
+    assert!(book.host().check_entry(at(s, "A1"), input.as_ref()).unwrap_err().title.contains("dc-971p"));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

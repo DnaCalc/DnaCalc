@@ -52,6 +52,8 @@ thread_local! {
     /// What the running procedure asked for that is not modelled, each once and in the order asked,
     /// whether or not the VBA caller caught the error.
     static MISSING: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// The last call of one of DNA Calc's own objects that failed.
+    static LAST_FAILURE: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 thread_local! {
@@ -76,6 +78,16 @@ pub(crate) fn lease_is_active(expected: u64) -> bool {
 /// run it is empty: the outermost run tells it all.
 pub fn take_missing() -> Vec<String> {
     if RUN_DEPTH.with(std::cell::Cell::get) == 0 { MISSING.with(RefCell::take) } else { Vec::new() }
+}
+
+/// The last call of one of DNA Calc's own objects that failed in the procedure that ran, whether or not VBA caught
+/// its error: the object, the member, plain arguments and the error.
+pub fn take_last_failure() -> Option<String> {
+    LAST_FAILURE.take()
+}
+
+pub(crate) fn record_failure(call: String) {
+    LAST_FAILURE.set(Some(call));
 }
 
 pub(crate) fn record_event_refusal(reason: String) {
@@ -850,6 +862,8 @@ pub enum ProcedureError {
     /// An object-model call reached a facility absent on the current host.
     NotAvailableHere { facility: Unavailable, member: String },
     Budget,
+    /// `End` ended the run: the procedure gives no value, and the project's variables are reset.
+    Ended,
     Backend(String),
     /// Not an end: the nested procedure waits for the page, and the call that started it is made again.
     Waiting,
@@ -1215,6 +1229,7 @@ impl super::LoadedProject {
         let start = if depth == 0 {
             OBJECT_DENIALS.with(|d| d.borrow_mut().clear());
             MISSING.with(|missing| missing.borrow_mut().clear());
+            LAST_FAILURE.take();
             0
         } else {
             OBJECT_DENIALS.with(|d| d.borrow().len())
@@ -1618,6 +1633,7 @@ fn map_error(error: api::Error) -> ProcedureError {
         api::Error::UnknownProcedure(name) => ProcedureError::Unknown(name),
         api::Error::ArgumentMismatch => ProcedureError::Arguments,
         api::Error::BudgetExceeded => ProcedureError::Budget,
+        api::Error::Ended => ProcedureError::Ended,
         api::Error::Runtime { number, description, vba_source } => {
             ProcedureError::Runtime { number, description, source: vba_source }
         }

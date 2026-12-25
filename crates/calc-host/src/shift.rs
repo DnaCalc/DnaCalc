@@ -99,7 +99,11 @@ fn prepare_shift(
             || model.definitions().all_validations().any(|(_, rules)| !rules.is_empty())
             || host.loaded().sheets().iter().any(|s| !s.conditional_formats().is_empty() || !s.validations().is_empty()) =>
         {
-            return Err(NOT_MODELLED.into());
+            // Rules that the shift leaves as they are, by their cells and their formulas, don't stand in its way.
+            if !shifted_rules(host, area, down, insert, from_after)?.is_empty() {
+                return Err(NOT_MODELLED.into());
+            }
+            Vec::new()
         }
         None => Vec::new(),
     };
