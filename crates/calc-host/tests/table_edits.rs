@@ -413,3 +413,87 @@ fn dc_p1ef1__a_table_as_wide_as_the_sheet_names_its_blank_headers() {
     assert_eq!((columns[1].as_str(), columns[2].as_str(), columns[16_383].as_str()), ("Column3", "column2", "Column16384"));
     eprintln!("a table of 16,384 columns: {:?}", started.elapsed());
 }
+
+/// A table at B1:D4 resized to other columns, with a name of its own in the cell beside it or not, with and without a total
+/// row: names, formulas, totals and the cells of the columns that leave are Excel's (16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_7__a_table_resized_to_other_columns_is_excels() {
+    let answers: std::collections::BTreeMap<(&str, &str), &str> = include_str!("fixtures/tables/names.tsv").lines()
+        .filter_map(|line| line.split_once('\t').and_then(|(label, rest)| rest.split_once('\t').map(|(what, answer)| ((label, what), answer))))
+        .collect();
+    let mut wrong = Vec::new();
+    for head in ["Qty", "Left", ""] {
+        for to in ["A1:D4", "A1:C4", "C1:D4", "C1:E5", "A1:D6"] {
+            for totals in [false, true] {
+                let label = format!("B head '{head}' to {to} totals {}", if totals { "True" } else { "False" });
+                let mut book = session(&calc_host::blank_package());
+                let sheet = book.host().sheets()[0].id();
+                for (cell, text) in [("A1", head), ("B1", "Item"), ("C1", "Qty"), ("D1", "Twice"), ("A2", "l2"), ("B2", "a"), ("C2", "1"),
+                    ("A3", "l3"), ("B3", "b"), ("C3", "2"), ("A4", "l4"), ("B4", "c"), ("C4", "3")]
+                {
+                    if !text.is_empty() {
+                        enter(&mut book, at(sheet, cell), text);
+                    }
+                }
+                done(table_action(&mut book, Change::Create { area: area(sheet, "B1", "D4"), name: "T".into() }));
+                let table = book.host().model().definitions().tables()[0].clone();
+                enter(&mut book, at(sheet, "D2"), "=[@Qty]*2");
+                if totals {
+                    done(table_action(&mut book, options(&table.part, true, true)));
+                    enter(&mut book, at(sheet, "C5"), "=SUBTOTAL(109,[Qty])");
+                    enter(&mut book, at(sheet, "A5"), "beside");
+                }
+                enter(&mut book, at(sheet, "H1"), "=SUM(T[Twice])");
+                enter(&mut book, at(sheet, "H2"), "=COUNTA(T[Item])");
+                let (first, last) = to.split_once(':').unwrap();
+                // Excel's Resize from a program names the rows without the total row, unless they reach past it.
+                let last = answers[&(label.as_str(), "resize")].split_once(':').map_or(last, |(_, last)| last);
+                done(table_action(&mut book, resize(&table.part, area(sheet, first, last))));
+                let seen = |book: &HostSession| {
+                    let host = book.host();
+                    let table = &host.model().definitions().tables()[0];
+                    let names: Vec<_> = table.columns.iter().map(|column| column.as_str()).collect();
+                    let mut cells = Vec::new();
+                    for column in 1..=8 {
+                        for row in 1..=9 {
+                            let cell = CellKey::new(sheet, row, column).unwrap();
+                            let text = calc_host::shown_formula(host.model(), cell).unwrap_or_else(|| calc_host::search::entry_text(host.model().cell(cell)));
+                            if text.is_empty() {
+                                continue;
+                            }
+                            let shown = match calculated(host, cell) {
+                                Some(value) if text.starts_with('=') => value.as_number().map_or_else(|| "#REF!".to_owned(), |number| number.to_string()),
+                                _ => text.clone(),
+                            };
+                            cells.push(format!("{}{row} {} -> {shown}", char::from(b'A' + column as u8 - 1), text));
+                        }
+                    }
+                    cells.sort();
+                    (names.join(" | "), cells)
+                };
+                let mut cells: Vec<_> = answers[&(label.as_str(), "cells")].trim_start_matches("String ").split(" ; ").map(str::to_owned).collect();
+                cells.sort();
+                let expected = (answers[&(label.as_str(), "names")].trim_start_matches("String ").to_owned(), cells);
+                for (when, found) in [("now", seen(&book)), ("opened again", seen(&reopened(&mut book)))] {
+                    if found != expected {
+                        let only = |one: &[String], other: &[String]| one.iter().filter(|cell| !other.contains(cell)).cloned().collect::<Vec<_>>();
+                        wrong.push(format!("{label} {when}: {} for {}, {:?} for {:?}", found.0, expected.0, only(&found.1, &expected.1), only(&expected.1, &found.1)));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // Where a resized table may stand.
+    for (to, allowed) in [(("B2", "D5"), false), (("F1", "G4"), false), (("D1", "F4"), true), (("A1", "B4"), true)] {
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        for (cell, text) in [("B1", "Item"), ("C1", "Qty"), ("D1", "Twice"), ("B2", "a"), ("C2", "1"), ("D2", "2")] {
+            enter(&mut book, at(sheet, cell), text);
+        }
+        done(table_action(&mut book, Change::Create { area: area(sheet, "B1", "D4"), name: "T".into() }));
+        let part = book.host().model().definitions().tables()[0].part.clone();
+        assert_eq!(table_action(&mut book, resize(&part, area(sheet, to.0, to.1))).accepted(), allowed, "{to:?}");
+    }
+}

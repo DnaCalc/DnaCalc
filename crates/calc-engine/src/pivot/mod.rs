@@ -46,6 +46,7 @@ mod model;
 mod plain;
 mod records;
 mod render;
+mod retained;
 use aggregate::Total;
 use axis::render_axes;
 pub(crate) use model::data_cell as model_data_cell;

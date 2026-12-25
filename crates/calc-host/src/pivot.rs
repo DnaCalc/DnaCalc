@@ -357,7 +357,6 @@ fn snapshot(
     host: &HostState,
     cache: &PivotCache,
     area: GridArea,
-    reconciled_axes: Option<(usize, usize)>,
 ) -> Result<PivotCache, String> {
     if area.cell_count() > 1_000_000 || area.row_count() > 100_001 {
         return Err(fail(
@@ -624,12 +623,8 @@ fn snapshot(
             "Refreshed shared items exceed the cache reader budget of 100,000",
         ));
     }
-    let retaining_items = tracked_unused.iter().any(|tracked| *tracked)
-        && cache
-            .attributes
-            .get("missingItemsLimit")
-            .map(String::as_str)
-            != Some("0");
+    let retaining_items = cache.calculated_items.is_empty()
+        && matches!(cache.attributes.get("missingItemsLimit").map(String::as_str), None | Some("32500"));
     for (index, field) in cache.fields[..source_count].iter_mut().enumerate() {
         field.shared_items = Some(field.items.len() as u32);
         if retaining_items {
@@ -643,12 +638,6 @@ fn snapshot(
             let unused: Vec<_> = (0..field.items.len() as u32)
                 .filter(|item| !used.contains(item))
                 .collect();
-            if ((tracked_unused[index] && unused.is_empty())
-                || (!tracked_unused[index] && !unused.is_empty()))
-                && !reconciled_axes.is_some_and(|(row, column)| index == row || index == column)
-            {
-                return Err(fail("This change to unused cache fields is not modelled"));
-            }
             field.unused_items = unused;
         }
     }
@@ -774,11 +763,12 @@ fn preflight_output_collapsing(
                 [vec![t.area], page_cells(t, t.area.first(), filters).unwrap_or_default()].concat()
             });
         let others: Vec<_> = filled_after(host, area, pending).into_iter().filter(|at| !old.iter().any(|old| old.contains(*at))).collect();
-        // A pivot without room takes its first cell, so the cell must be free.
-        if others.contains(&area.first()) {
+        // A table takes its first cell also without room. A new one doesn't write over what it holds; a moved one does
+        // (Excel 16.0.20625, pivot-edges.tsv).
+        if old.is_empty() && others.contains(&area.first()) {
             return Err(fail("There is already data in the first cell of the PivotTable's new place. Clear or move it first"));
         }
-        if !others.is_empty() {
+        if others.iter().any(|at| *at != area.first()) {
             blocked.push((
                 table.part.clone(),
                 fail("Move the cells beside this pivot before refreshing into a larger range"),
@@ -2363,6 +2353,12 @@ fn page_cells(table: &PivotTable, first: CellKey, count: usize) -> Result<Vec<Gr
         .collect()
 }
 
+/// The item of the cache that the report filter of `field` chooses.
+fn chosen_page(table: &PivotTable, field: u32) -> Option<u32> {
+    let chosen = table.page_fields.iter().find(|page| page.field == field)?.selected_item?;
+    table.fields.get(field as usize)?.items.get(chosen as usize)?.index
+}
+
 /// The cells of a report filter block: for each page field its caption and `(All)`, a row each from the first column of
 /// the table or as `PivotTable::page_places` has them, the last row two rows above the table (m5
 /// lay-clean-page-product). The old block is
@@ -2426,7 +2422,8 @@ fn page_block_edits(
         // A chosen item stays in the cell as it stands there.
         let chosen = placed.and_then(|table| Some((table, table.page_fields.iter().find(|page| page.field == field)?.selected_item?)));
         let input = if let Some((table, chosen)) = chosen {
-            let shown = old_pages.iter().position(|&page| page == field).map(|row| old[row].last())
+            let same = chosen_page(before, field) == chosen_page(table, field);
+            let shown = old_pages.iter().position(|&page| same && page == field).map(|row| old[row].last())
                 .and_then(|at| host.model().cells(GridArea::cell(at)).into_iter().flatten().next().map(|(_, input)| input.clone()));
             match shown {
                 Some(shown) => shown,
@@ -2461,13 +2458,14 @@ fn settle_pages(
     pending: &[CellEdit],
 ) -> Result<Vec<CellEdit>, String> {
     let pages = |table: &PivotTable| table.page_fields.iter().map(|page| page.field).collect::<Vec<u32>>();
+    let chosen = |table: &PivotTable| table.page_fields.iter().map(|page| chosen_page(table, page.field)).collect::<Vec<_>>();
     let mut edits = Vec::new();
     for table in before.tables().filter(|table| table.cache_id == cache.id) {
         let Some(now) = after.tables().find(|now| now.part == table.part) else { continue };
         let old = if table.collapsed { Vec::new() } else { pages(table) };
         let is_blocked = blocked.iter().any(|(part, _)| *part == table.part);
         let places = |table: &PivotTable| (table.area.first(), table.page_places(old.len() as u32));
-        if !is_blocked && old == pages(now) && (old.is_empty() || places(table) == places(now)) {
+        if !is_blocked && old == pages(now) && (old.is_empty() || places(table) == places(now) && chosen(table) == chosen(now)) {
             continue;
         }
         let new = if is_blocked { Vec::new() } else { pages(now) };
@@ -2841,13 +2839,20 @@ fn remap_table(
             if let Some(base) = data.attributes.get("baseField").and_then(|base| base.parse::<usize>().ok()) {
                 match map.get(base).copied().flatten() {
                     Some(base) => data.attributes.insert("baseField".into(), base.to_string()),
-                    None if compared => return Some(Err(fail("The source no longer has the column by which a value is compared"))),
-                    None => data.attributes.insert("baseField".into(), "0".into()),
+                    // Without its column the value is shown as it is again (Excel 16.0.20625, pivot-edges.tsv).
+                    None => {
+                        if compared {
+                            data.attributes.remove("showDataAs");
+                            data.attributes.insert("baseItem".into(), "0".into());
+                            data.extended_show = None;
+                        }
+                        data.attributes.insert("baseField".into(), "0".into())
+                    }
                 };
             }
-            Some(Ok(data))
+            Some(data)
         })
-        .collect::<Result<_, String>>()?;
+        .collect();
     // The Values position is only on an axis while there are several value fields.
     if next.data_fields.len() < 2 {
         next.row_fields.retain(|&f| f != -2);
@@ -2950,7 +2955,7 @@ pub(crate) fn refresh_from(
                 .caches
                 .get(&selected.cache_id)
                 .ok_or_else(|| fail("The source cache is unavailable"))?;
-            snapshot(host, cache, area, None)?
+            snapshot(host, cache, area)?
         };
         state
             .caches
@@ -2973,75 +2978,27 @@ pub(crate) fn refresh_from(
         .caches
         .get(&selected.cache_id)
         .ok_or_else(|| fail("The source cache is unavailable"))?;
-    // Only this measured layout can reconcile a change in retained axis items.
-    let reconciles_items = matches!(
-        cache
-            .attributes
-            .get("missingItemsLimit")
-            .map(String::as_str),
-        None | Some("32500")
-    ) && before.tables().filter(|t| t.cache_id == cache.id).count() == 1
-        && selected.row_fields.len() == 1
-        && selected.column_fields.len() == 1
-        && selected.row_fields[0] >= 0
-        && selected.column_fields[0] >= 0
-        && selected.data_fields.len() == 1
-        && selected.data_fields[0].subtotal == "sum"
-        && selected.page_fields.is_empty()
-        && selected.filters.is_empty()
-        && cache.calculated_items.is_empty()
-        && cache.fields.iter().all(|f| f.group.is_none())
-        && selected.fields.iter().all(|f| {
-            f.sort_measure.is_none() && f.items.iter().all(|i| !i.hidden && !i.calculated)
-        });
-    let axes = reconciles_items.then(|| {
-        (
-            selected.row_fields[0] as usize,
-            selected.column_fields[0] as usize,
-        )
-    });
     let old_formats: Vec<_> = cache.fields.iter().map(|field| field.attributes.get("numFmtId").cloned()).collect();
-    let mut cache = snapshot(host, cache, area, axes)?;
+    let mut cache = snapshot(host, cache, area)?;
     let mut after = before.clone();
-    // The captured automatic and maximum policies retain an item removed from either axis.
-    if reconciles_items {
-        let records = &cache
-            .snapshot
-            .as_ref()
-            .expect("snapshot just created")
-            .records;
-        let table = after
-            .sheets
-            .get_mut(&sheet)
-            .and_then(|s| s.tables.iter_mut().find(|t| t.part == part))
-            .ok_or_else(|| fail("The selected pivot is unavailable"))?;
-        for index in [
-            selected.row_fields[0] as usize,
-            selected.column_fields[0] as usize,
-        ] {
-            let field = cache
-                .fields
-                .get_mut(index)
-                .ok_or_else(|| fail("Invalid retained field"))?;
-            let used: std::collections::BTreeSet<_> = records
-                .iter()
-                .filter_map(|row| match row.get(index) {
-                    Some(PivotItem::Index(i)) => Some(*i),
-                    _ => None,
-                })
-                .collect();
-            field.unused_items = (0..field.items.len() as u32)
-                .filter(|i| !used.contains(i))
-                .collect();
-            if field.unused_items.len() > 32500 {
-                return Err(fail(
-                    "Retaining more than 32500 unused items is not modelled",
-                ));
+    // An item that the source has lost stays in the list of its field, and a report filter that chose it goes to the first
+    // item with records (Excel 16.0.20625, pivot-edges.tsv).
+    if cache.fields.iter().any(|field| field.unused_items.len() > 32500) {
+        return Err(fail("Retaining more than 32500 unused items is not modelled"));
+    }
+    for table in after.sheets.values_mut().flat_map(|sheet| &mut sheet.tables).filter(|table| table.cache_id == cache.id) {
+        for (field, cached) in table.fields.iter_mut().zip(&cache.fields) {
+            for item in field.items.iter_mut().filter(|item| item.kind == "data") {
+                item.missing = item.index.is_some_and(|index| cached.unused_items.contains(&index));
             }
-            for item in &mut table.fields[index].items {
-                if item.kind == "data" {
-                    item.missing = item.index.is_some_and(|i| field.unused_items.contains(&i));
-                }
+        }
+        for page in &mut table.page_fields {
+            let Some(chosen) = page.selected_item else { continue };
+            let items = &table.fields[page.field as usize].items;
+            if items.get(chosen as usize).is_some_and(|item| item.missing)
+                && let Some(first) = items.iter().position(|item| item.kind == "data" && !item.missing && !item.hidden)
+            {
+                page.selected_item = Some(first as u32);
             }
         }
     }
@@ -3068,6 +3025,17 @@ pub(crate) fn refresh_from(
         }
         let records =
             &mut Arc::make_mut(cache.snapshot.as_mut().expect("snapshot just created")).records;
+        // An item that a value is compared with stays without records, as Excel keeps every item.
+        let compared: std::collections::BTreeSet<(usize, u32)> = selected
+            .data_fields
+            .iter()
+            .filter(|data| crate::pivot_design::has_base_item(data))
+            .filter_map(|data| {
+                let number = |name: &str| data.attributes.get(name)?.parse::<usize>().ok();
+                let field = number("baseField")?;
+                Some((field, selected.fields.get(field)?.items.get(number("baseItem")?)?.index?))
+            })
+            .collect();
         let mut maps = Vec::new();
         for (field_index, field) in cache.fields.iter_mut().enumerate() {
             let used: std::collections::BTreeSet<_> = records
@@ -3079,15 +3047,20 @@ pub(crate) fn refresh_from(
                 .collect();
             let mut map = vec![None; field.items.len()];
             let mut items = Vec::new();
+            let mut unused = Vec::new();
             for (old, item) in field.items.iter().enumerate() {
-                if used.contains(&(old as u32)) {
+                let present = used.contains(&(old as u32));
+                if present || compared.contains(&(field_index, old as u32)) {
+                    if !present {
+                        unused.push(items.len() as u32);
+                    }
                     map[old] = Some(items.len() as u32);
                     items.push(item.clone());
                 }
             }
             field.items = items;
             field.shared_items = Some(field.items.len() as u32);
-            field.unused_items.clear();
+            field.unused_items = unused;
             for record in records.iter_mut() {
                 if let PivotItem::Index(index) = &mut record[field_index] {
                     *index =
@@ -3114,18 +3087,15 @@ pub(crate) fn refresh_from(
             let (Some(field), Some(place)) = (number("baseField"), number("baseItem")) else { continue };
             let kept = |item: &PivotFieldItem| item.index.is_none_or(|old| maps.get(field).and_then(|map| map.get(old as usize)).copied().flatten().is_some());
             let Some(items) = listed.get(field).filter(|items| place < items.len()) else { continue };
-            if !kept(&items[place]) {
-                return Err(fail("The source no longer has the item that a value is compared with"));
-            }
             let place = items[..place].iter().filter(|item| kept(item)).count();
             data.attributes.insert("baseItem".into(), place.to_string());
         }
-        for (field, map) in table.fields.iter_mut().zip(&maps) {
+        for ((field, map), cached) in table.fields.iter_mut().zip(&maps).zip(&cache.fields) {
             field.items.retain_mut(|item| {
                 if let Some(old) = item.index {
                     if let Some(Some(new)) = map.get(old as usize) {
                         item.index = Some(*new);
-                        item.missing = false;
+                        item.missing = cached.unused_items.contains(new);
                         true
                     } else {
                         false
@@ -3574,7 +3544,7 @@ pub(crate) fn prepare_create_layout(
         unsupported: Vec::new(),
         snapshot: None,
     };
-    let cache = Arc::new(snapshot(host, &cache, source, None)?);
+    let cache = Arc::new(snapshot(host, &cache, source)?);
     let fields = (0..names.len())
         .map(|i| {
             let mut attributes = BTreeMap::from([("showAll".into(), "0".into())]);
