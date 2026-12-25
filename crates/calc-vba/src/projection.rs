@@ -60,6 +60,14 @@ struct Session {
     outside: Option<Arc<dyn HostServices>>,
 }
 
+/// The application's events that DNA Calc raises. A handler for another one is refused by name (dc-p89s2).
+const APPLICATION_EVENTS: &[&str] = &[
+    "NewWorkbook", "WorkbookOpen", "WorkbookActivate", "WorkbookDeactivate", "WindowActivate", "WindowDeactivate",
+    "SheetActivate", "SheetDeactivate", "SheetSelectionChange", "SheetChange", "SheetCalculate", "SheetBeforeDoubleClick",
+    "WorkbookNewSheet", "WorkbookBeforeSave", "WorkbookAfterSave", "WorkbookBeforePrint", "WorkbookBeforeClose",
+    "AfterCalculate",
+];
+
 static NEXT_MODEL_ID: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) fn register_model(model: Rc<dyn ObjectModel>, outside: Option<Arc<dyn HostServices>>) -> u64 {
@@ -1163,7 +1171,7 @@ impl HostObjectServices for ModelObject {
         let d = Descriptor::get();
         let iface_name = &d.ty(hub.interface).name;
         if application
-            && !["WorkbookOpen", "SheetSelectionChange", "WindowActivate", "WindowDeactivate", "WorkbookActivate", "WorkbookDeactivate"]
+            && !APPLICATION_EVENTS
                 .iter()
                 .any(|name| descriptor.name.eq_ignore_ascii_case(name))
         {
