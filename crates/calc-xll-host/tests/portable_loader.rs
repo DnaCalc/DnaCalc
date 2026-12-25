@@ -293,18 +293,18 @@ fn xlf_caller_gives_the_calling_cell_and_a_values_only_host_refuses_it() {
 /// call, and what comes after it is not read, here more cells than can be read at once.
 #[test]
 fn an_argument_after_one_the_function_cannot_take_is_not_read() {
-    let library = build_addin_with("portable_addin_threads", &["-DDNA_THREAD_SAFE"], &[]);
+    let library = build_fixture("thread_safe_addin");
     let host = XllHost::new(0);
     host.load(&library).unwrap();
     host.set_async_continuations(true).unwrap();
     let mut session = book();
     session.set_user_functions(host.functions().unwrap());
-    enter(&mut session, 1, 1, "=IFERROR(DnaPortableAdd(#N/A,C:S),42)");
+    enter(&mut session, 1, 1, "=IFERROR(ThreadSafeAdd(#N/A,C:S),42)");
     assert_eq!(number(&session, 1, 1), Some(42.0));
-    enter(&mut session, 2, 1, "=IFERROR(DnaPortableAdd(\"x\",C:S),43)");
+    enter(&mut session, 2, 1, "=IFERROR(ThreadSafeAdd(\"x\",C:S),43)");
     assert_eq!(number(&session, 2, 1), Some(43.0));
     enter(&mut session, 1, 2, "4");
-    enter(&mut session, 3, 1, "=DnaPortableAdd(B1,B1)");
+    enter(&mut session, 3, 1, "=ThreadSafeAdd(B1,B1)");
     assert_eq!(number(&session, 3, 1), Some(8.0));
     host.close().unwrap();
 }
