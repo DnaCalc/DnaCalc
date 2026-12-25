@@ -330,6 +330,8 @@ pub enum PivotFieldSet {
     Data,
     Visible,
     Hidden,
+    /// `PivotTable.CalculatedFields`.
+    Calculated,
 }
 
 /// A field of a PivotTable, by its number from zero.

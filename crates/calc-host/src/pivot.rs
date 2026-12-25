@@ -1206,6 +1206,31 @@ pub(crate) fn cache_with_records(
     Ok(Arc::new(cache))
 }
 
+/// Gives sorts and filters by a value field its new `place`. They go with the value field that is taken off, and do not
+/// come back with it (Excel 16.0.20625, dc-2y7n7).
+pub(crate) fn follow_values(table: &mut PivotTable, place: impl Fn(u32) -> Option<u32>) {
+    for field in table.fields.iter_mut() {
+        let Some(measure) = field.sort_measure else { continue };
+        field.sort_measure = place(measure);
+        if field.sort_measure.is_none() {
+            field.sort_at.clear();
+            field.attributes.remove("sortType");
+        }
+    }
+    table.filters.retain_mut(|filter| match filter.measure {
+        Some(measure) => {
+            filter.measure = place(measure);
+            filter.measure.is_some()
+        }
+        None => true,
+    });
+    for (index, field) in table.fields.iter_mut().enumerate() {
+        if !table.filters.iter().any(|filter| filter.field as usize == index && filter.measure.is_some()) {
+            field.attributes.remove("measureFilter");
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_set_layout(
     host: &HostState,
@@ -1292,31 +1317,9 @@ pub(crate) fn prepare_set_layout(
             }
         }
         changed.data_fields = data_fields;
-        // Sorts and filters by a value field name it by its place. They go with the value field that is taken off, and
-        // do not come back with it (Excel 16.0.20625, dc-2y7n7).
-        let place = |measure: u32| {
+        follow_values(changed, |measure| {
             values.iter().flatten().position(|value| value.existing == Some(measure)).and_then(|place| u32::try_from(place).ok())
-        };
-        for field in changed.fields.iter_mut() {
-            let Some(measure) = field.sort_measure else { continue };
-            field.sort_measure = place(measure);
-            if field.sort_measure.is_none() {
-                field.sort_at.clear();
-                field.attributes.remove("sortType");
-            }
-        }
-        changed.filters.retain_mut(|filter| match filter.measure {
-            Some(measure) => {
-                filter.measure = place(measure);
-                filter.measure.is_some()
-            }
-            None => true,
         });
-        for (index, field) in changed.fields.iter_mut().enumerate() {
-            if !changed.filters.iter().any(|filter| filter.field as usize == index && filter.measure.is_some()) {
-                field.attributes.remove("measureFilter");
-            }
-        }
     }
     // A sort by the values of one column goes with a field that names the column, as it goes with its value field.
     for (index, field) in changed.fields.iter_mut().enumerate() {

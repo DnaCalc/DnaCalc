@@ -222,7 +222,9 @@ impl WorkbookAutomation {
                             }
                             calc_value::CoreRef::Text(text) => Ok(AutoValue::Text(text.clone())),
                             calc_value::CoreRef::Empty => Ok(AutoValue::text("")),
-                            _ => Err(AutoError::not_modelled("Range.Formula of an error or truth value of a PivotTable", FORMULA_OWNER)),
+                            calc_value::CoreRef::Error(error) => Ok(AutoValue::text(&constant_entry_text(Some(&CellInput::Error(error))))),
+                            calc_value::CoreRef::Logical(truth) => Ok(AutoValue::text(&constant_entry_text(Some(&CellInput::Logical(truth))))),
+                            _ => Err(AutoError::not_modelled("Range.Formula of this value of a PivotTable", FORMULA_OWNER)),
                         };
                     }
                     let Some(CellInput::Formula(formula)) = input else {

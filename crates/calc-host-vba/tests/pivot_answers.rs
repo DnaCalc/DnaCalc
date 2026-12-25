@@ -722,3 +722,54 @@ fn dc_2y7n7_1__a_field_lists_the_items_that_show_and_those_that_do_not() {
     let expected = "4 0 East South / North West / West North 3 Region / Unable to get the HiddenItems property of the PivotField class";
     assert_eq!(run_at(None, PARTS, ITEM_LISTS, calc_vba::Backend::Jit), expected);
 }
+
+/// Calculated fields (dc-2y7n7.1): the list, a field added, shown, changed and deleted, and what the cells show.
+const CALCULATED: &str = r#" Dim f, i, k, rows, two
+ Set book = Application.Workbooks.Add(): Set data = book.Worksheets(1): data.Name = "Data"
+ rows = Array("Region,Product,Quarter,Amount,Qty,Net Cost", "East,Nuts,Q1,10,1,4", "West,Bolts,Q1,20,2,5", "East,Bolts,Q2,30,3,6", "West,Nuts,Q2,55,0,8")
+ For i = 0 To 4: For k = 0 To 5
+  If i > 0 And k > 2 Then data.Cells(i + 1, k + 1).Value2 = CDbl(Split(rows(i), ",")(k)) Else data.Cells(i + 1, k + 1).Value2 = Split(rows(i), ",")(k)
+ Next: Next
+ Call NewSheet("Out")
+ Set pt = book.PivotCaches().Create(1, "Data!R1C1:R5C6", 8).CreatePivotTable("Out!R5C1", "P", , 8)
+ Set two = pt.PivotCache().CreatePivotTable("Out!R5C9", "P2", , 8): two.PivotFields("Quarter").Orientation = 1
+ pt.PivotFields("Region").Orientation = 1
+ said = pt.CalculatedFields().Count
+ Set f = pt.CalculatedFields().Add("Price", "=Amount/Qty", True)
+ said = said & " " & pt.CalculatedFields().Count & " " & f.Name & " " & f.Formula & " " & f.IsCalculated & " " & f.Orientation & " " & pt.PivotFields().Count & " " & two.CalculatedFields()("Price").Formula & vbLf
+ pt.AddDataField pt.PivotFields("Price")
+ said = said & Shown(pt) & vbLf
+ pt.PivotFields("Quarter").Orientation = 2: pt.PivotFields("Product").Orientation = 1
+ said = said & Shown(pt) & vbLf
+ pt.CalculatedFields().Add "Cost", "= 'Net Cost' * 2 + if(price > 11, 1, 0)"
+ pt.CalculatedFields().Item("Price").Formula = "=Amount"
+ pt.PivotFields("Quarter").Orientation = 0: pt.PivotFields("Product").Orientation = 0
+ pt.AddDataField pt.PivotFields("Cost"), "Costs"
+ said = said & pt.PivotFields("Cost").Formula & " " & Shown(pt) & vbLf
+ pt.PivotFields("Region").AutoSort 2, "Costs"
+ said = said & Shown(pt) & vbLf
+ pt.PivotFields("Cost").Delete
+ For Each f In pt.CalculatedFields(): said = said & f.Name & " ": Next
+ said = said & pt.PivotFields("Region").AutoSortOrder & " " & Shown(pt) & " " & two.PivotFields().Count & vbLf
+ On Error Resume Next
+ For Each i In Array("Amount", "price")
+  pt.CalculatedFields().Add i, "=Nowhere + 1"
+  said = said & Err.Number & " " & Err.Description & " / ": Err.Clear
+ Next
+ r = said"#;
+
+/// Native-only: the macros run in the native backend.
+#[test]
+fn dc_2y7n7_1__a_calculated_field_reads_the_sums_of_its_fields_in_every_cell() {
+    let expected = "\
+0 1 Price =Amount/Qty True 0 7 =Amount/Qty
+A5=Row Labels;B5=Sum of Price;A6=East;B6=10;A7=West;B7=37.5;A8=Grand Total;B8=19.16667
+A5=Sum of Price;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=10;D7=10;A8=Bolts;B8=#DIV/0!;C8=10;D8=10;\
+A9=Nuts;B9=10;C9=#DIV/0!;D9=10;A10=West;B10=10;C10=#DIV/0!;D10=37.5;A11=Bolts;B11=10;C11=#DIV/0!;D11=10;A12=Nuts;B12=#DIV/0!;C12=#DIV/0!;\
+D12=#DIV/0!;A13=Grand Total;B13=10;C13=28.33333;D13=19.16667
+='Net Cost' * 2 + if(price > 11, 1, 0) A5=Row Labels;B5=Sum of Price;C5=Costs;A6=East;B6=40;C6=21;A7=West;B7=75;C7=27;A8=Grand Total;B8=115;C8=47
+A5=Row Labels;B5=Sum of Price;C5=Costs;A6=West;B6=75;C6=27;A7=East;B7=40;C7=21;A8=Grand Total;B8=115;C8=47
+Price -4135 A5=Row Labels;B5=Sum of Price;A6=East;B6=40;A7=West;B7=75;A8=Grand Total;B8=115 7
+1004 PivotTable field name already exists. / 1004 PivotTable field name already exists. / ";
+    assert_eq!(run_at(None, PARTS, CALCULATED, calc_vba::Backend::Jit), expected);
+}

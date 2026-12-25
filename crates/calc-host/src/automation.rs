@@ -80,6 +80,7 @@ mod navigation;
 mod ownership;
 mod pictures;
 mod pivot_macros;
+mod pivot_calculated_members;
 mod pivot_group_members;
 mod pivot_members;
 mod pivot_select;
