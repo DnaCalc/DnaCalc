@@ -125,10 +125,15 @@ fn items_that_the_workbook_of_the_answers_lacks() {
     assert_eq!(said, ["3", "array 1x1 {\"Data!$A$1:$B$2\"}", "1", "array 1x3 {TRUE,FALSE,TRUE}", "#VALUE!"]);
     let said = answered(BOOK, 3, &[row("series", "106", "\"S1\""), row("no series", "106", "\"S9\"")]);
     assert_eq!(said, ["\"\"", "\"\""]);
-    let looped = colored.replacen("<row r=\"9\"", "<row r=\"3\"><c r=\"C3\"><f>D4+1</f></c></row><row r=\"4\"><c r=\"D4\"><f>C3+1</f></c></row><row r=\"9\"", 1);
-    assert_ne!(colored, looped);
-    let looped = replace_part(BOOK, "xl/worksheets/sheet2.xml", looped.as_bytes());
-    assert_eq!(answered(&looped, 1, &[row("circle", "188", "84")]), ["sref R4C4:R4C4"]);
+    let [first, second] = ["[play.xlsx]Play!R33C3", "[play.xlsx]Play!R34C4"];
+    let said = asked_in("play.xlsx", COMMANDS_BOOK, &[
+        vec!["one", "32864", "\"=R34C4+1\"", first],
+        vec!["no circle", "188", "84"],
+        vec!["other", "32864", "\"=R33C3+1\"", second],
+        vec!["calculate", "32799"],
+        vec!["circle", "188", "84"],
+    ]);
+    assert_eq!(said, ["TRUE", "#N/A", "TRUE", "TRUE", "sref R34C4:R34C4"]);
 }
 
 /// Native-only: compiles a C add-in and loads it.
@@ -140,14 +145,14 @@ fn a_command_takes_references_to_cells() {
     let rows = [
         vec!["enter", formula, "\"=3+4\"", b60, "", "", ""],
         vec!["entered", "185", "6", b60, "", "", ""],
-        vec!["converted", "241", "\"=RC[-1]+$A$1\"", "FALSE", "TRUE", "", b60],
+        vec!["converted", "241", "\"=RC[-1]+R1C1\"", "FALSE", "TRUE", "", b60],
         vec!["to R1C1", "241", "\"=A60+$A$1\"", "TRUE", "FALSE", "", b60],
         vec!["select", select, area, c61, "", "", ""],
         vec!["selection", "95", "", "", "", "", ""],
         vec!["active cell", "94", "", "", "", "", ""],
     ];
     let said = answered(BOOK, 0, &rows);
-    assert_eq!(said[..5], ["TRUE", "\"=3+4\"", "#VALUE!", "\"=RC[-1]+R1C1\"", "TRUE"]);
+    assert_eq!(said[..5], ["TRUE", "\"=3+4\"", "\"=A60+$A$1\"", "\"=RC[-1]+R1C1\"", "TRUE"]);
     assert!(said[5].ends_with("R60C2:R62C3") && said[6].ends_with("R61C3:R61C3"), "{said:?}");
 }
 
