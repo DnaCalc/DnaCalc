@@ -71,6 +71,7 @@ pub(crate) mod custom_xml;
 mod more_members;
 mod book_settings;
 mod query_tables;
+mod shape_looks;
 mod sparkline_groups;
 pub(crate) mod object_clipboard;
 mod excel4;
@@ -613,6 +614,7 @@ impl WorkbookAutomation {
         Self::register_book_settings(&mut handlers);
         Self::register_query_tables(&mut handlers);
         Self::register_sparklines(&mut handlers);
+        Self::register_shape_looks(&mut handlers);
         Self::register_object_clipboard(&mut handlers);
         Self::register_excel4(&mut handlers);
         Self::register_book_facts(&mut handlers);

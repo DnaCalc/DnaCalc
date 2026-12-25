@@ -7,7 +7,7 @@
 //! accent 1 shaded, a point wide, the text white. A text box has no style: no fill, no outline,
 //! black text. Scheme colours come from the workbook's theme, or the Office theme's where it gives none.
 
-use calc_host::shape_colour::{self, Resolved};
+use calc_host::shape_colour::{self, Resolved, resolve, scheme, style_line_weight};
 use calc_host::{LineEnd, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeShadow as FileShadow};
 use calc_skin::{
     DrawnChild, DrawnMath, DrawnPicture, DrawnShape, ShapeArrow, ShapeGradient, ShapeParagraph, ShapeParagraphRun,
@@ -15,69 +15,6 @@ use calc_skin::{
 };
 
 const EMU_PER_PIXEL: f64 = 9_525.0;
-
-/// The Office theme's colours by their scheme names, for a workbook that carries no theme part.
-fn office_scheme(name: &str) -> Option<u32> {
-    Some(match name {
-        "dk1" | "tx1" => 0x000000,
-        "lt1" | "bg1" => 0xFFFFFF,
-        "dk2" | "tx2" => 0x0E2841,
-        "lt2" | "bg2" => 0xE8E8E8,
-        "accent1" => 0x156082,
-        "accent2" => 0xE97132,
-        "accent3" => 0x196B24,
-        "accent4" => 0x0F9ED5,
-        "accent5" => 0xA02B93,
-        "accent6" => 0x4EA72E,
-        "hlink" => 0x467886,
-        "folHlink" => 0x96607D,
-        _ => return None,
-    })
-}
-
-/// A scheme colour name's slot in the theme part's colour scheme (dk1, lt1, dk2, lt2, accent1 to
-/// accent6, hlink, folHlink): `tx1` and `bg1` are dk1 and lt1, as a drawing maps them.
-fn slot(name: &str) -> Option<usize> {
-    Some(match name {
-        "dk1" | "tx1" => 0,
-        "lt1" | "bg1" => 1,
-        "dk2" | "tx2" => 2,
-        "lt2" | "bg2" => 3,
-        "accent1" => 4,
-        "accent2" => 5,
-        "accent3" => 6,
-        "accent4" => 7,
-        "accent5" => 8,
-        "accent6" => 9,
-        "hlink" => 10,
-        "folHlink" => 11,
-        _ => return None,
-    })
-}
-
-/// A scheme colour of the workbook's theme (`theme`: its twelve `RRGGBB`s, empty without a theme part);
-/// a colour the theme does not give is the Office theme's.
-fn scheme(name: &str, theme: &[String]) -> Option<u32> {
-    slot(name)
-        .and_then(|i| theme.get(i))
-        .filter(|c| c.len() == 6)
-        .and_then(|c| u32::from_str_radix(c, 16).ok())
-        .or_else(|| office_scheme(name))
-}
-
-/// The colour with its modifiers applied; `None` for a scheme name no theme gives (`phClr`).
-fn resolve(colour: &ShapeColour, theme: &[String]) -> Option<Resolved> {
-    match colour {
-        ShapeColour::Rgb(rgb) => Some(Resolved { rgb: *rgb, alpha: 1.0 }),
-        ShapeColour::Scheme(name) => Some(Resolved { rgb: scheme(name, theme)?, alpha: 1.0 }),
-        ShapeColour::Modified(base, modifiers) => {
-            let base = resolve(base, theme)?;
-            let mut out = shape_colour::modify(base.rgb, modifiers);
-            out.alpha *= base.alpha;
-            Some(out)
-        }
-    }
-}
 
 fn css(colour: &ShapeColour, theme: &[String]) -> Option<String> {
     resolve(colour, theme).map(shape_colour::css)
@@ -143,13 +80,6 @@ fn arrow(end: &Option<LineEnd>) -> Option<ShapeArrow> {
         width: end.width.clone().unwrap_or_else(|| "med".into()),
         length: end.length.clone().unwrap_or_else(|| "med".into()),
     })
-}
-
-/// The line width of a style's `a:lnRef idx` (1, 2, 3) in the theme's line styles (`lines`, EMU), or the
-/// Office theme's (6350, 12700, 19050) where the workbook gives none.
-fn style_line_weight(index: i64, lines: &[i64]) -> Option<i64> {
-    let i = usize::try_from(index.checked_sub(1)?).ok()?;
-    lines.get(i).copied().filter(|&w| w > 0).or_else(|| [6_350, 12_700, 19_050].get(i).copied())
 }
 
 /// Give text without a typeface of its own the theme's, `face`.

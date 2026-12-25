@@ -372,3 +372,9 @@ fn query_tables() {
 fn shapes_of_cells() {
     all_run(include_str!("fixtures/ordinary-macros/shapes_of_cells.txt"));
 }
+
+/// Theme colours, gradients, shadows, crops and the objects of a group (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn shape_looks() {
+    all_run(include_str!("fixtures/ordinary-macros/shape_looks.txt"));
+}
