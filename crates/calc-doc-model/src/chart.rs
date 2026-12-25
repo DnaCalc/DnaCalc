@@ -81,6 +81,8 @@ pub struct ChartLabels {
     /// The `c:dLbl` overrides of single points, by `c:idx` (dc-zjsg.6): each with its own parts, position and separator
     /// (its text and layout are not held).
     pub points: Vec<(u32, ChartLabels)>,
+    /// The cell a single point's label shows (`c:tx/c:strRef`), with the text the file cached.
+    pub source: Option<ChartData>,
 }
 
 /// One `c:errBars` of a series (dc-zjsg.6), as the file states it.
@@ -357,15 +359,41 @@ pub struct Chart {
     /// Multiple rich runs or paragraphs need a text-range editing model.
     pub element_text_complex: std::collections::BTreeSet<String>,
     pub element_text: std::collections::BTreeMap<String, ChartTextStyle>,
+    /// The formulas of the chart's part that no other field holds, in the part's order: the cell an axis title shows,
+    /// the range data labels are taken from, the whole range behind a filtered one. Nothing here reads them; they are
+    /// held so that every edit that moves references moves these too.
+    pub kept_formulas: Vec<String>,
+}
+
+impl ChartSeries {
+    /// Everything of the series that a formula can stand in: name, categories, values, bubble sizes, the amounts of
+    /// its error bars and the cells its labels show.
+    pub fn sources(&self) -> impl Iterator<Item = &ChartData> {
+        let bars = self.error_bars.iter().flat_map(|bars| [&bars.plus, &bars.minus]);
+        let labels = self.labels.iter().flat_map(|labels| &labels.points).map(|(_, point)| &point.source);
+        [&self.name, &self.categories, &self.values, &self.bubble_sizes].into_iter().chain(bars).chain(labels).flatten()
+    }
+
+    /// [`ChartSeries::sources`], to change.
+    pub fn sources_mut(&mut self) -> impl Iterator<Item = &mut ChartData> {
+        let bars = self.error_bars.iter_mut().flat_map(|bars| [&mut bars.plus, &mut bars.minus]);
+        let labels = self.labels.iter_mut().flat_map(|labels| &mut labels.points).map(|(_, point)| &mut point.source);
+        [&mut self.name, &mut self.categories, &mut self.values, &mut self.bubble_sizes]
+            .into_iter().chain(bars).chain(labels).flatten()
+    }
 }
 
 impl Chart {
-    /// The chart's formulas: its title's and those of its series.
+    /// Every formula of the chart: its title's, those of its series, and those only its part holds.
+    pub fn formulas(&self) -> impl Iterator<Item = &String> {
+        let series = self.plots.iter().flat_map(|plot| &plot.series).flat_map(ChartSeries::sources);
+        self.title_formula.iter().chain(series.filter_map(|data| data.formula.as_ref())).chain(&self.kept_formulas)
+    }
+
+    /// [`Chart::formulas`], to change.
     pub fn formulas_mut(&mut self) -> impl Iterator<Item = &mut String> {
-        let series = self.plots.iter_mut().flat_map(|plot| &mut plot.series).flat_map(|series| {
-            [&mut series.name, &mut series.categories, &mut series.values, &mut series.bubble_sizes]
-        });
-        self.title_formula.iter_mut().chain(series.flatten().filter_map(|data| data.formula.as_mut()))
+        let series = self.plots.iter_mut().flat_map(|plot| &mut plot.series).flat_map(ChartSeries::sources_mut);
+        self.title_formula.iter_mut().chain(series.filter_map(|data| data.formula.as_mut())).chain(&mut self.kept_formulas)
     }
 
     /// Whether Excel writes the title's text itself.
@@ -439,6 +467,8 @@ pub struct ChartAxis {
     pub minor_gridlines: Option<ChartPaint>,
     /// `c:minorUnit`, as written.
     pub minor_unit: Option<String>,
+    /// `c:baseTimeUnit` of a date axis: `days`, `months` or `years`.
+    pub base_unit: Option<String>,
     /// The axis' `c:spPr`, for drawing.
     pub paint: ChartPaint,
     /// `c:majorTickMark` (`out`, `in`, `cross` or `none`), as written.

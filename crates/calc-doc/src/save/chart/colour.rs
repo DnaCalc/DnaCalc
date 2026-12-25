@@ -51,10 +51,11 @@ pub(super) fn replace(
 }
 
 /// What a chart area's or plot area's `c:spPr` is to say afterwards: `fill` (`None` leaves the stored one,
-/// `Some(None)` removes it) and `border` (`None` leaves the stored outline) (dc-oxh8w.31, dc-oxh8w.61).
+/// `Some(None)` removes it) and `border`, the outline as it was and as it is to be (`None` leaves the stored one)
+/// (dc-oxh8w.31, dc-oxh8w.61).
 pub(super) struct AreaEdit<'a> {
     pub fill: Option<Option<&'a str>>,
-    pub border: Option<&'a ChartBorder>,
+    pub border: Option<(&'a ChartBorder, &'a ChartBorder)>,
 }
 
 /// [`replace`] for the fill and outline of a chart or plot area; everything else stays as stored.
@@ -100,6 +101,68 @@ pub(super) fn fresh_fill(color: Option<&str>, border: &ChartBorder) -> Vec<u8> {
     format!("<c:spPr xmlns:c=\"{C}\" xmlns:a=\"{A}\">{f}{ln}</c:spPr>").into_bytes()
 }
 
+/// The stored `a:ln` that starts at `span` with what differs between `before` and `after`: its cap, its joins, its ends
+/// and its extensions stay. An outline that states nothing any more goes.
+fn stated_outline(
+    xml: &XmlPart,
+    reader: &mut Reader<'_>,
+    span: (usize, usize),
+    before: &ChartBorder,
+    after: &ChartBorder,
+) -> Result<(usize, Vec<u8>), SaveRefusal> {
+    let (mut fill_at, mut dash_at) = (None, None);
+    let (mut after_fill, mut after_dash) = (None, None);
+    let (close, end) = loop {
+        match reader.expect()? {
+            (XmlEvent::Start(e), s) => {
+                let at = (s.0, reader.element_end()?);
+                let name = if e.name.namespace.as_deref() == Some(A) { e.name.local.as_str() } else { "" };
+                match name {
+                    "noFill" | "solidFill" | "gradFill" | "pattFill" => fill_at = Some(at),
+                    "prstDash" | "custDash" => {
+                        after_fill.get_or_insert(s.0);
+                        dash_at = Some(at);
+                    }
+                    _ => {
+                        after_fill.get_or_insert(s.0);
+                        after_dash.get_or_insert(s.0);
+                    }
+                }
+            }
+            (XmlEvent::End(_), (close, end)) => break (close, end),
+            _ => {}
+        }
+    };
+    if *after == ChartBorder::default() {
+        return Ok((end, Vec::new()));
+    }
+    let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
+    if tag.is_empty() {
+        return Ok((end, border_xml(after)));
+    }
+    let mut patches = Vec::<Patch>::new();
+    if before.width != after.width {
+        let width = after.width.map(|width| width.to_string());
+        patches.push(((span.0, span.1), tag.rebuilt(&[("w", width.as_deref())], false)));
+    }
+    if (before.none, &before.color) != (after.none, &after.color) {
+        let bytes = if after.none { format!("<a:noFill xmlns:a=\"{A}\"/>").into_bytes() } else { fill(after.color.as_deref()) };
+        let at = after_fill.unwrap_or(close);
+        patches.push((fill_at.unwrap_or((at, at)), bytes));
+    }
+    if before.dash != after.dash {
+        let bytes = after.dash.as_deref().map(|dash| format!("<a:prstDash xmlns:a=\"{A}\" val=\"{dash}\"/>").into_bytes());
+        let at = after_dash.unwrap_or(close);
+        patches.push((dash_at.unwrap_or((at, at)), bytes.unwrap_or_default()));
+    }
+    let mut splice = Splice::new(&xml.bytes()[span.0..end]);
+    patches.sort_by_key(|(at, _)| *at);
+    for ((from, to), bytes) in patches {
+        splice.replace((from - span.0, to - span.0), &bytes);
+    }
+    Ok((end, splice.finish()))
+}
+
 fn replace_with(
     xml: &XmlPart,
     reader: &mut Reader<'_>,
@@ -121,7 +184,14 @@ fn replace_with(
                     if line_span.is_some() {
                         return Err(reader.invalid("The chart area has duplicate outline records (dc-zjsg)"));
                     }
-                    let end = reader.element_end()?;
+                    let border = area.as_ref().and_then(|area| area.border);
+                    let (end, bytes) = match border {
+                        Some((before, after)) => stated_outline(xml, reader, s, before, after)?,
+                        None => (reader.element_end()?, Vec::new()),
+                    };
+                    if border.is_some() {
+                        patches.push(((s.0, end), bytes));
+                    }
                     line_span = Some((s.0, end));
                     end
                 } else if !outline && !keep_line && e.name.is(A, "ln") {
@@ -182,12 +252,8 @@ fn replace_with(
             inserts.entry(fill_at).or_default().extend(fill(color));
         }
     }
-    if let Some(border) = area.as_ref().and_then(|a| a.border) {
-        let bytes = border_xml(border);
-        match line_span {
-            Some(old) => patches.push((old, bytes)),
-            None => inserts.entry(line_at).or_default().extend(bytes),
-        }
+    if let Some((_, border)) = area.as_ref().and_then(|a| a.border).filter(|_| line_span.is_none()) {
+        inserts.entry(line_at).or_default().extend(border_xml(border));
     }
     if !outline && !line && !keep_line && color.is_some() {
         let bytes = inserts.entry(line_at).or_default();
@@ -279,6 +345,7 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn area_outline_replacement_leaves_the_fill_alone() {
         let fill = "<a:solidFill><a:schemeClr val=\"bg1\"/></a:solidFill>";
+        let before = ChartBorder { color: Some("D9D9D9".into()), width: Some(9525), ..ChartBorder::default() };
         let border = ChartBorder { color: Some("123ABC".into()), dash: Some("dash".into()), width: Some(19050), none: false };
         for inner in [
             format!("{fill}<a:ln w=\"9525\"><a:solidFill><a:srgbClr val=\"D9D9D9\"/></a:solidFill><a:round/></a:ln><a:effectLst/>"),
@@ -291,13 +358,13 @@ mod tests {
             );
             let mut r = Reader::new(&xml);
             let (_, span) = r.expect().unwrap();
-            let edit = AreaEdit { fill: None, border: Some(&border) };
+            let edit = AreaEdit { fill: None, border: Some((&before, &border)) };
             let (_, bytes) = replace_area(&xml, &mut r, span, edit).unwrap();
             let text = String::from_utf8(bytes).unwrap();
             assert!(text.contains(fill) && text.contains("<a:effectLst/>"), "{text}");
             assert_eq!(text.matches("<a:ln").count(), 1, "{text}");
-            assert!(text.contains("w=\"19050\"") && text.contains("val=\"123ABC\"") && text.contains("<a:prstDash val=\"dash\"/>"), "{text}");
-            assert!(!text.contains("D9D9D9") && !text.contains("<a:round/>"), "{text}");
+            assert!(text.contains("w=\"19050\"") && text.contains("val=\"123ABC\"") && text.contains("val=\"dash\"/>"), "{text}");
+            assert!(!text.contains("D9D9D9") && text.contains("<a:round/>") == inner.contains("<a:round/>"), "{text}");
             assert!(text.find("<a:ln").unwrap() > text.find(fill).unwrap() && text.find("<a:ln").unwrap() < text.find("<a:effectLst/>").unwrap(), "{text}");
         }
     }
