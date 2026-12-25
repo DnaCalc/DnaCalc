@@ -71,6 +71,10 @@ impl AddinProgram for Program {
     fn run_command(&self, addin: &str, command: &str, workbook: WorkbookId) -> Result<(), String> {
         run_on(&self.native, &self.macros, &self.host, addin, command, workbook)
     }
+    #[cfg(not(windows))]
+    fn unload(&self, path: &Path) -> Result<(), String> {
+        unload_on(&self.native, &self.macros, &self.host, path)
+    }
     fn forget(&self, addin: &str) {
         self.macros.forget(addin);
     }
@@ -444,18 +448,20 @@ fn com_add_ins_load_when_their_person_admits_them() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
-/// Native-only: the program's list of add-ins. Where there is no COM, a COM add-in is refused at every level, with the reason.
-#[cfg(not(windows))]
+/// Native-only: where there is no COM, a COM add-in is a file that the person chooses. Without Windows compatibility it is refused,
+/// with the reason, and so is a library that is none.
+#[cfg(target_os = "linux")]
 #[test]
-fn com_add_ins_are_refused_where_there_is_no_com() {
-    let folder = folder("com");
-    for level in [MacroSecurity::Off, MacroSecurity::Unguarded] {
-        let program = Program::start(&folder, level);
-        assert!(matches!(
-            program.list().way(AddinKind::Com),
-            Some(AddinWay::Refused { reason }) if reason == "COM add-ins need Windows."
-        ));
-    }
+fn a_com_add_in_is_a_file_off_windows() {
+    let (folder, level) = (folder("com"), MacroSecurity::Unguarded);
+    let program = Program::start(&folder, level);
+    assert_eq!(program.list().way(AddinKind::Com), Some(&AddinWay::Browse));
+    let library = folder.join("AddIn.dll");
+    std::fs::write(&library, b"MZ and nothing else").unwrap();
+    program.browse(&library, level);
+    let refused = program.only();
+    assert_eq!((refused.kind, refused.state, refused.windows_compatibility), (AddinKind::Com, AddinState::Failed, Some(false)));
+    assert!(refused.error.unwrap().contains("Windows compatibility"));
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -671,6 +677,7 @@ impl<'a> RibbonPage<'a> {
     fn tick(&self) {
         use calc_skin::*;
         run_queued(&self.program.native.borrow(), &self.program.macros, &self.program.host);
+        self.program.macros.tell_events(&self.program.host, &self.program.addins().desk);
         self.program.tick();
         for packet in self.page.next_packets().unwrap() {
             let mut shown = self.shown.borrow_mut();
@@ -1181,4 +1188,48 @@ fn a_windows_excel_dna_add_in_loads_with_windows_compatibility() {
     let again = Program::start(&folder, level);
     again.settle();
     assert_eq!((again.only().state, again.only().windows_compatibility), (AddinState::Loaded, Some(true)));
+}
+
+/// Native-only: a COM add-in in C# as Windows has it (migration/exceldna-linux/com-addin): its ribbon, a report through Excel's
+/// objects, early and late bound, an event, and leaving. It finds Excel's types in itself, beside it, or not at all.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the Excel-DNA Linux build: EXCELDNA_LINUX_BUILD"]
+fn a_com_add_in_runs_with_windows_compatibility() {
+    use calc_skin::Invocation;
+    let build = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD"));
+    // SAFETY: the tests that load .NET run one at a time.
+    unsafe { std::env::set_var("DNACALC_EXCEL_DNA", build.join("excel-dna")) };
+    let level = MacroSecurity::Unguarded;
+    for interop in ["embed", "beside", "office"] {
+        let program = Program::start(&folder(&format!("com-{interop}")), level);
+        let page = RibbonPage::open(&program);
+        program.browse(&build.join(format!("com-addins/{interop}/bin/Release/net472/ReportComAddIn.dll")), level);
+        let id = program.only().id;
+        program.ask(AddinCommand::WindowsCompatibility { id: id.clone(), on: true }, level).unwrap();
+        program.ask(AddinCommand::Load { id: id.clone(), approved: false }, level).unwrap();
+        page.until("its tab", |page| page.find("Report").is_some());
+        assert_eq!((program.only().state, &program.only().notes), (AddinState::Loaded, &Vec::new()), "{interop}");
+        page.until("its start", |page| page.program.shown_at(1, 8) == "ReportComAddIn.Connect True");
+
+        page.press("Title", Invocation::Text("Drinks".into()));
+        page.press("Report", Invocation::Click);
+        page.until("the new label", |page| page.find("Report again").is_some());
+        let shown: Vec<_> = [(1, 1), (2, 1), (3, 2), (5, 2), (1, 4), (2, 4), (3, 4), (4, 4), (5, 4)]
+            .map(|(row, column)| program.shown_at(row, column)).into();
+        assert_eq!(shown, ["Drinks", "Tea", "30", "50", "by name", "2", "late Sheet1 D3", "100", "Cell bar, btnReport"], "{interop}");
+
+        page.press("Watch changes", Invocation::Toggle(true));
+        program.enter(9, "8");
+        page.until("the event", |page| page.program.shown_at(1, 7) == "changed A9");
+
+        program.ask(AddinCommand::Unload { id: id.clone() }, level).unwrap();
+        page.tick();
+        assert_eq!((program.only().state, page.shown.borrow().len()), (AddinState::NotLoaded, 0), "{interop}");
+        program.enter(10, "8");
+        page.tick();
+        assert_eq!(program.shown_at(1, 7), "changed A9", "it no longer listens");
+        program.ask(AddinCommand::Load { id, approved: false }, level).unwrap();
+        page.until("its tab again", |page| page.find("Report").is_some());
+    }
 }

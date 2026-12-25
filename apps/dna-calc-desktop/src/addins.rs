@@ -192,7 +192,7 @@ fn levels(kind: AddinKind) -> Vec<MacroSecurity> {
 fn fingerprint(kind: AddinKind, place: &str) -> Result<Option<String>, String> {
     let path = Path::new(place);
     Ok(match kind {
-        AddinKind::Com => None,
+        AddinKind::Com if place.starts_with(COM) => None,
         AddinKind::Office => {
             let files = crate::office::files(path)?;
             let all: Vec<_> = files.iter().map(|(name, file)| format!("{name} {}", file_fingerprint(file))).collect();
@@ -300,6 +300,10 @@ pub(crate) trait AddinProgram {
     fn connect_com(&self, progid: &str, connect: bool) -> Result<(), String>;
     /// Run a command of the native add-in `addin` on `workbook`.
     fn run_command(&self, addin: &str, command: &str, workbook: WorkbookId) -> Result<(), String>;
+    /// Unload the native add-in at `path`. Its closing code may still use the workbook.
+    fn unload(&self, path: &Path) -> Result<(), String> {
+        self.native().try_borrow_mut().map_err(|_| BUSY.to_owned())?.unload(path)
+    }
     /// The native add-in `addin` is unloaded.
     fn forget(&self, addin: &str);
 }
@@ -325,6 +329,24 @@ pub(crate) fn run_on(
         native.native().set_macro_workbook(before);
         ran.map(drop)
     })
+}
+
+/// [`AddinProgram::unload`] with the workbook of `host` for its closing code, when nothing else holds it.
+#[cfg(not(windows))]
+pub(crate) fn unload_on(native: &RefCell<AddinHost>, macros: &AddinMacros, host: &SkinHost, path: &Path) -> Result<(), String> {
+    let mut ended = None;
+    let _ = macros.run(host, Some(&path.to_string_lossy()), "unloading an add-in", |workbook| {
+        let mut native = native.try_borrow_mut().map_err(|_| BUSY)?;
+        let before = native.native().set_macro_workbook(Some(workbook));
+        ended = Some(native.unload(path));
+        native.native().set_macro_workbook(before);
+        Ok(())
+    });
+    // Without a workbook, as while a macro waits, it closes all the same.
+    match ended {
+        Some(ended) => ended,
+        None => native.try_borrow_mut().map_err(|_| BUSY.to_owned())?.unload(path),
+    }
 }
 
 /// Run a command while an event waits for it, as `WorkbookBeforeSave` does ([`AddinMacros::runs_at_once`]).
@@ -398,8 +420,10 @@ fn routes(com: bool) -> Vec<AddinRoute> {
             kind: AddinKind::Com,
             way: if com {
                 AddinWay::Listed
+            } else if cfg!(target_os = "linux") {
+                AddinWay::Browse
             } else if cfg!(not(windows)) {
-                refused("COM add-ins need Windows.")
+                refused("COM add-ins need Windows or Linux.")
             } else {
                 refused("COM add-ins run with all your rights, and this program was started with a macro security that allows none.")
             },
@@ -426,12 +450,17 @@ fn summary(kind: AddinKind, place: &str, origin: AddinOrigin, state: AddinState)
         notes: Vec::new(),
         windows_compatibility: match kind {
             AddinKind::Vba => cfg!(not(windows)),
-            AddinKind::Xll => cfg!(target_os = "linux"),
-            AddinKind::Com | AddinKind::Office => false,
+            AddinKind::Xll | AddinKind::Com => cfg!(target_os = "linux"),
+            AddinKind::Office => false,
         }
         .then_some(false),
         security: None,
     }
+}
+
+/// Whether an add-in of `kind` is a file that the person chooses. On Windows its registry says where the COM add-ins are.
+fn from_file(kind: AddinKind) -> bool {
+    kind != AddinKind::Com || cfg!(target_os = "linux")
 }
 
 /// `addin` with Windows compatibility turned on or off, where that choice exists.
@@ -519,7 +548,7 @@ impl Addins {
     /// person's approval, and it does not join their list. `windows` turns Windows compatibility on for it.
     pub(crate) fn load_for_this_run(&self, path: &Path, windows: bool, policy: MacroPolicy) -> Result<(), String> {
         let place = place(path)?;
-        let kind = crate::office::kind(&place).filter(|kind| *kind != AddinKind::Com);
+        let kind = crate::office::kind(&place).filter(|kind| from_file(*kind));
         let kind = kind.ok_or_else(|| format!("{} is not an add-in file", path.display()))?;
         if self.desk.list().addins.iter().any(|addin| addin.id == place && addin.state != AddinState::NotLoaded) {
             // The person's list loads it already.
@@ -545,7 +574,7 @@ impl Addins {
         }
         let mut ribbons = self.ribbons.borrow_mut();
         ribbons.retain(|place, _| native.xlls().iter().any(|held| held == Path::new(place)));
-        for addin in self.desk.list().addins.into_iter().filter(|addin| addin.kind == AddinKind::Xll) {
+        for addin in self.desk.list().addins.into_iter().filter(|addin| matches!(addin.kind, AddinKind::Xll | AddinKind::Com)) {
             let texts = native.native().ribbon(native.code_of(Path::new(&addin.place)));
             if texts.is_empty() && !ribbons.contains_key(&addin.id) {
                 continue;
@@ -636,7 +665,7 @@ impl Addins {
     #[cfg(not(windows))]
     pub(crate) fn registered_again(&self, program: &dyn AddinProgram) -> Result<(), String> {
         for addin in self.desk.list().addins {
-            if addin.kind == AddinKind::Xll && addin.state == AddinState::Loaded {
+            if matches!(addin.kind, AddinKind::Xll | AddinKind::Com) && addin.state == AddinState::Loaded {
                 let native = program.native().try_borrow().map_err(|_| BUSY)?;
                 let features = xll_features(&native, Path::new(&addin.place));
                 drop(native);
@@ -773,8 +802,9 @@ impl Provider<'_> {
             self.addins.leaving.borrow_mut().insert(addin.id.clone(), Instant::now());
             return AddinUnloaded::InUse;
         };
-        let Ok(mut set) = self.program.native().try_borrow_mut() else { return AddinUnloaded::InUse };
-        let ended = match set.in_use(path) {
+        let Ok(set) = self.program.native().try_borrow() else { return AddinUnloaded::InUse };
+        let used = set.in_use(path);
+        let ended = match used {
             Ok(true) if since.elapsed() < LEAVING => {
                 if let Some(rtd) = set.rtd() {
                     let mut released = Ok(());
@@ -789,11 +819,13 @@ impl Provider<'_> {
                 "Formulas still use live data (RTD) or wait for this add-in. Clear them, then unload it again."
                     .to_owned(),
             ),
-            Ok(false) => set.unload(path),
+            Ok(false) => {
+                drop(set);
+                self.program.unload(path)
+            }
             Err(why) => Err(why),
         };
-        let gone = !set.xlls().iter().any(|held| held == path);
-        drop(set);
+        let gone = self.program.native().try_borrow().is_ok_and(|set| !set.xlls().iter().any(|held| held == path));
         if gone {
             self.program.forget(&addin.id);
         }
@@ -824,11 +856,15 @@ impl AddinProvider for Provider<'_> {
     fn browse(&mut self) -> Result<Option<AddinSummary>, String> {
         let Some(path) = self.program.choose_file()? else { return Ok(None) };
         let place = place(&path)?;
-        let kind = crate::office::kind(&place).filter(|kind| *kind != AddinKind::Com).ok_or_else(|| {
+        let kind = crate::office::kind(&place).filter(|kind| from_file(*kind)).ok_or_else(|| {
             format!(
                 "{} is not an add-in file. Choose a file that ends in {}.xlam or .xla, or an Office Add-in's .zip or manifest.",
                 path.display(),
-                if cfg!(windows) { ".xll, " } else { ".xll, .so, " }
+                match () {
+                    () if cfg!(windows) => ".xll, ",
+                    () if cfg!(target_os = "linux") => ".xll, .so, .dll, ",
+                    () => ".xll, .so, ",
+                }
             )
         })?;
         let own = self.addins.kept.borrow().security(&place);
@@ -888,7 +924,7 @@ impl AddinProvider for Provider<'_> {
 
     fn unload(&mut self, addin: &AddinSummary) -> AddinUnloaded {
         let outcome = match addin.kind {
-            AddinKind::Com => match self.program.connect_com(addin.id.trim_start_matches(COM), false) {
+            AddinKind::Com if addin.id.starts_with(COM) => match self.program.connect_com(addin.id.trim_start_matches(COM), false) {
                 Ok(()) => AddinUnloaded::Unloaded { notes: Vec::new() },
                 Err(why) => AddinUnloaded::Refused(why),
             },
@@ -945,7 +981,7 @@ impl AddinProvider for Provider<'_> {
     }
 
     fn chosen(&mut self, addin: &AddinSummary, choice: AddinChoice) {
-        let com = addin.kind == AddinKind::Com;
+        let com = addin.id.starts_with(COM);
         if !com && addin.origin != AddinOrigin::File {
             return;
         }

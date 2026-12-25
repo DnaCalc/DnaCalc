@@ -78,6 +78,7 @@ pub fn message(_owner: *mut c_void, title: &str, text: &str, buttons: Buttons, w
     // The first button is the one that Return presses. The system gives one that says Cancel the Escape key.
     let choices: &[(&str, Pressed)] = match buttons {
         Buttons::Ok => &[("OK", Pressed::Ok)],
+        Buttons::OkCancel => &[("OK", Pressed::Ok), ("Cancel", Pressed::Cancel)],
         Buttons::YesNo => &[("Yes", Pressed::Yes), ("No", Pressed::No)],
         Buttons::YesNoCancel => &[("Yes", Pressed::Yes), ("Cancel", Pressed::Cancel), ("No", Pressed::No)],
         Buttons::SaveDontSaveCancel => {

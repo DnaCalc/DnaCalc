@@ -10,7 +10,7 @@ depends on how it was made and on where you run DNA Calc.
 | VBA add-in (`.xlam`, `.xla`) | Yes | Yes | Yes |
 | XLL add-in, as built for Windows (`.xll`) | Yes | Some, with [Windows compatibility](#windows-compatibility) | No |
 | XLL add-in, built again for Linux or the browser | No | Yes | Yes |
-| COM add-in | Yes | No | No |
+| COM add-in | Yes | Some made with .NET, as a trial with [Windows compatibility](#windows-compatibility) | No |
 | Office Add-in (JavaScript) | Yes | Yes | Yes |
 
 If you don't know which kind you have, look at the file:
@@ -19,7 +19,7 @@ If you don't know which kind you have, look at the file:
 - **XLL add-in.** A program for Windows. The file ends in `.xll`. Add-ins made with Excel-DNA, with C or C++ and with xlOil are of this
   kind.
 - **COM add-in.** A program that an installer registers with Windows, often with a tab of its own on the ribbon. There is no single
-  file to choose.
+  file to choose. On Linux you choose its `.dll` yourself.
 - **Office Add-in.** A small web application from the Office store or from your company. DNA Calc takes it as a `.zip` file with its
   `manifest.xml`. In the Windows and Linux apps you can also choose the `manifest.xml` in the add-in's own folder.
 
@@ -60,6 +60,11 @@ An **`.xll`** runs with it if it was made with **Excel-DNA**, for .NET Framework
 [.NET 10 or later](https://dotnet.microsoft.com/download) on your computer. Of 21 examples of Excel-DNA's own, 20 work as their Windows files.
 Functions, live data, commands and most work with cells do. Windows and dialogs of Windows Forms or WPF, the registry and Windows'
 own libraries do not. When you load the add-in, DNA Calc names what it noticed of these. An `.xll` written in C or C++ cannot run this way.
+
+A **COM add-in** made with .NET can be tried with it too: choose its `.dll` in the folder where it is installed. This is new. Our own C#
+example works: a tab on the ribbon, a report written into cells, and events. Of the add-ins we took from others, most needed something
+that isn't there yet, so expect yours to need it too. Add-ins made with C++ or VB6 cannot run this way. Those made with Visual Studio's Office tools (VSTO) do
+not run yet.
 
 Windows compatibility gives an add-in no extra rights. Its [macro security](#macro-security-of-an-add-in) still decides what it may do. In the Windows app the setting does not exist, because everything there runs as it was built. In the browser it does
 not exist yet.

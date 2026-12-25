@@ -1,6 +1,9 @@
 //! A Windows Excel-DNA add-in on Linux, as it is (docs/architecture/WINDOWS_COMPATIBILITY.md): its .NET parts are taken
 //! out of the Windows `.xll` and put behind our native Excel-DNA host. Only with Windows compatibility on.
 //!
+//! A .NET COM add-in (a `.dll`) runs the same way: an add-in of ours, `dotnet/ComAddIn.cs`, starts its class and does for it what
+//! Excel does for a registered one. The `.dll` stays where it is.
+//!
 //! The file is read as data and nothing in it is trusted to be well-formed.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +15,19 @@ const HOST: &str = "ExcelDna.Host.Linux.so";
 const PARTS: [&str; 3] = ["ExcelDna.Integration.dll", "ExcelDna.Loader.dll", "ExcelDna.ManagedHost.dll"];
 /// Excel's objects for the add-in's macros. Without it only its functions work.
 const OBJECTS: &str = "DnaCalc.Excel.dll";
+/// Starts a .NET COM add-in, whose file it finds in [`COM_FILE`].
+const COM_ADDIN: &str = "DnaCalc.ComAddIn.dll";
+const COM_FILE: &str = "comaddin.txt";
+/// Our stand-ins for the libraries that an add-in may count on Office to have.
+/// The last one is Windows' own, and has message boxes only.
+const INTEROP: [&str; 6] = [
+    "Microsoft.Office.Interop.Excel.dll",
+    "office.dll",
+    "Microsoft.Vbe.Interop.dll",
+    "stdole.dll",
+    "Extensibility.dll",
+    "System.Windows.Forms.dll",
+];
 /// Names the folder with these files.
 const FOLDER_VARIABLE: &str = "DNACALC_EXCEL_DNA";
 /// The most that one packed part may unpack to.
@@ -30,7 +46,7 @@ pub fn is_windows_file(path: &Path) -> bool {
     std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut magic)).is_ok() && &magic == b"MZ"
 }
 
-/// Make an add-in for this computer of the Windows Excel-DNA add-in at `path`.
+/// Make an add-in for this computer of the Windows Excel-DNA add-in or .NET COM add-in at `path`.
 pub fn rebuild(path: &Path) -> Result<Rebuilt, String> {
     let cache = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
@@ -67,7 +83,7 @@ fn rebuild_with(path: &Path, host: &Path, cache: &Path) -> Result<Rebuilt, Strin
     let read = |file: &Path| std::fs::read(file).map_err(|why| format!("{}: {why}", file.display()));
     let whole = std::fs::canonicalize(path).map_err(|why| failed(why.to_string()))?;
     let stem = whole.file_stem().and_then(|stem| stem.to_str()).ok_or_else(|| failed("its name is not text".into()))?;
-    let parts = parts_of(&whole).map_err(failed)?;
+    let parts = if is_dll(&whole) { com_parts(&whole) } else { parts_of(&whole) }.map_err(failed)?;
 
     let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     for part in PARTS {
@@ -84,6 +100,16 @@ fn rebuild_with(path: &Path, host: &Path, cache: &Path) -> Result<Rebuilt, Strin
             files.insert(name, content);
         }
     }
+    if is_dll(&whole) {
+        files.insert(COM_ADDIN.into(), read(&host.join(COM_ADDIN))?);
+    }
+    // The libraries that the add-in brings come before our stand-ins.
+    let beside = |name: &str| is_dll(&whole) && whole.with_file_name(name).is_file();
+    for name in INTEROP {
+        if !files.keys().any(|held| held.eq_ignore_ascii_case(name)) && !beside(name) && host.join(name).is_file() {
+            files.insert(name.into(), read(&host.join(name))?);
+        }
+    }
     files.insert(format!("{stem}.dna"), parts.dna.into_bytes());
     // Its settings (app.config). A file beside the add-in comes before the one inside it.
     let mut settings = path.as_os_str().to_owned();
@@ -91,7 +117,10 @@ fn rebuild_with(path: &Path, host: &Path, cache: &Path) -> Result<Rebuilt, Strin
     if let Some(settings) = std::fs::read(settings).ok().or(parts.settings) {
         files.insert(format!("{stem}.xll.config"), settings);
     }
-    let will_miss = misses(&files, &ours);
+    let mut will_miss = misses(&files, &ours);
+    if is_dll(&whole) {
+        will_miss = misses(&BTreeMap::from([(format!("{stem}.dll"), read(&whole)?)]), &[]);
+    }
     if !will_miss.is_empty() {
         notes.push(format!("It uses {}. What needs that will not work here.", will_miss.join(", ")));
     }
@@ -141,6 +170,31 @@ struct Parts {
     files: Vec<(String, Vec<u8>)>,
     settings: Option<Vec<u8>>,
     notes: Vec<String>,
+}
+
+/// Whether the file is named as a COM add-in is.
+fn is_dll(path: &Path) -> bool {
+    path.extension().is_some_and(|end| end.eq_ignore_ascii_case("dll"))
+}
+
+/// A .NET COM add-in stays in its folder, with its settings and libraries: only its place goes into the file that we load.
+fn com_parts(path: &Path) -> Result<Parts, String> {
+    let bytes = std::fs::read(path).map_err(|why| why.to_string())?;
+    let machine_code = "it is a Windows library of machine code. Windows compatibility can run a COM add-in that was made with .NET; \
+                        another one runs on Windows only";
+    let names = names_in(&bytes).ok_or(machine_code)?;
+    if !names.split(|byte| *byte == 0).any(|name| name == b"IDTExtensibility2" || name == b"_IDTExtensibility2" || name == b"COMAddin") {
+        return Err("it is a .NET library, but none of its classes is a COM add-in (IDTExtensibility2)".into());
+    }
+    let place = path.to_str().ok_or("its folder has a name that is not text")?;
+    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+    let name = stem.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
+    Ok(Parts {
+        dna: format!("<DnaLibrary Name=\"{name}\" RuntimeVersion=\"v10.0\"><ExternalLibrary Path=\"{COM_ADDIN}\" /></DnaLibrary>\n"),
+        files: vec![(COM_FILE.into(), place.as_bytes().to_vec())],
+        settings: None,
+        notes: Vec::new(),
+    })
 }
 
 fn parts_of(path: &Path) -> Result<Parts, String> {
@@ -299,8 +353,13 @@ fn misses(files: &BTreeMap<String, Vec<u8>>, ours: &[String]) -> Vec<&'static st
             continue;
         }
         let Some(names) = names_in(content) else { continue };
+        let has = |sign: &str| names.split(|byte| *byte == 0).any(|one| one.eq_ignore_ascii_case(sign.as_bytes()));
         for (index, (sign, _)) in SIGNS.iter().enumerate() {
-            if names.split(|byte| *byte == 0).any(|one| one.eq_ignore_ascii_case(sign.as_bytes())) {
+            // Message boxes work.
+            if index == 0 && !["Form", "Control", "UserControl", "Clipboard", "OpenFileDialog"].into_iter().any(has) {
+                continue;
+            }
+            if has(sign) {
                 found.insert(index);
             }
         }

@@ -6,7 +6,8 @@
 //! 1. the target: 0 for the Application, or the number of an object an earlier call answered;
 //! 2. the member's name, in any case; `""` with `release`;
 //! 3. `get`, `put`, `call` or `release` ([`InvokeKind::Get`] also finds a method, as Automation does), or `listen`,
-//!    `event` or `cancel` ([`crate::addin_events`]);
+//!    `event` or `cancel` ([`crate::addin_events`]), or `message` with a text, a title and the number of `MsgBox`'s buttons,
+//!    which shows a message box where the program has a window ([`AddinObjects::shows_messages`]);
 //! 4. the types of the arguments, separated by spaces, or `""` when each is what it looks like;
 //! 5. the arguments, up to the last one given. A `put` ends with the assigned value. `release` takes numbers of
 //!    objects that the add-in does not use any more.
@@ -35,9 +36,19 @@ pub struct AddinObjects {
     held: RefCell<BTreeMap<u64, Rc<ObjectRef>>>,
     last: Cell<u64>,
     pub(crate) listeners: crate::addin_events::Listeners,
+    messages: RefCell<Option<ShowMessage>>,
 }
 
+/// Shows a message box and waits: its text, its title and `MsgBox`'s number for its buttons. The answer is `MsgBox`'s too, or
+/// `None` when it has no such buttons.
+pub type ShowMessage = Rc<dyn Fn(&str, &str, i32) -> Option<i32>>;
+
 impl AddinObjects {
+    /// Let add-ins show message boxes, through `show`.
+    pub fn shows_messages(&self, show: ShowMessage) {
+        self.messages.replace(Some(show));
+    }
+
     /// How many objects are held and not released.
     pub fn held(&self) -> usize {
         self.held.borrow().len()
@@ -87,6 +98,14 @@ impl AddinObjects {
                 }
             }
             return Ok(AutoValue::Empty);
+        }
+        if how == "message" {
+            let [text, title, buttons] = given else { return Err(crate::geometry::bad_count()) };
+            let word = |value: &CalcValue| value.as_text().map(|text| text.to_string_lossy()).unwrap_or_default();
+            let buttons = buttons.as_number().ok_or_else(crate::geometry::type_mismatch)? as i32;
+            let show = self.messages.borrow().clone();
+            let answer = show.and_then(|show| show(&word(text), &word(title), buttons));
+            return answer.map(AutoValue::I4).ok_or_else(|| AutoError::NotModelled { what: "a message box with these buttons".into(), owner: OWNER });
         }
         let number = target.as_number().ok_or_else(crate::geometry::type_mismatch)?;
         let target = if number == 0. { model.application() } else { self.object(number)? };

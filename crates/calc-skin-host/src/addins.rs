@@ -157,7 +157,9 @@ pub fn guide_says_it_loads(guide: &str, kind: AddinKind, place: &str) -> Option<
     let cells = |line: &'_ str| -> Vec<String> { line.split('|').map(|cell| cell.trim().to_owned()).collect() };
     let column = cells(table.next()?).iter().position(|cell| cell == place)?;
     let answer = cells(table.find(|line| line.starts_with(&format!("| {row}")))?);
-    Some(answer.get(column)? == "Yes")
+    let answer = answer.get(column)?;
+    // A COM add-in off Windows is a trial that the person turns on, and the page says so.
+    Some(answer == "Yes" || (kind == AddinKind::Com && answer.starts_with("Some")))
 }
 
 /// The routes of a program that takes its add-ins from a page.

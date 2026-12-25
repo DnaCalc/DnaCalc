@@ -870,7 +870,8 @@ fn run(
             workbook.look(function, &values)?
         }
         XL_DNA_OBJECT => {
-            if frame.kind != FrameKind::Macro {
+            // The program gives an add-in that it unloads the workbook too: closing code takes back what it did there.
+            if !matches!(frame.kind, FrameKind::Macro | FrameKind::Lifecycle) {
                 return Err((INVALID_FUNCTION, "dc-4oxcr: an add-in's object model is there in its macros".into()));
             }
             let workbook = frame.state.borrow().workbook.clone().ok_or_else(|| {
