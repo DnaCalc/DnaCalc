@@ -1,6 +1,7 @@
 //! Running a case through a session, as the application does, and reading the workbook after every step. The
 //! same case can be run in several ways that must not show ([`Way`]).
 
+use super::always::{Found, misread};
 use super::case::Case;
 use super::explain::{Area, Facts, TableFacts};
 use crate::scenario::{
@@ -32,6 +33,8 @@ pub(crate) struct Way {
     pub rebuild: bool,
     /// The workbook built, saved and opened again before the steps, as a user comes to it.
     pub loaded: bool,
+    /// After every step each formula's text is read again, as if it were entered.
+    pub reread: bool,
 }
 
 /// The workbook after a step.
@@ -53,6 +56,8 @@ pub(crate) struct State {
     pub displayed_precision: bool,
     /// Undo entries.
     pub depth: usize,
+    /// How many formulas were read again as they are shown, and the first that is read otherwise ([`Way::reread`]).
+    pub reread: (usize, Option<Found>),
     pub facts: Facts,
 }
 
@@ -79,9 +84,9 @@ pub(crate) struct Run {
     pub refused_entries: Vec<(String, String)>,
 }
 
-/// The first calculated spill that covers, beside its first cell, a merged cell or one with content of its own.
-fn overrun(host: &HostState, book: &DnaBook) -> Option<(&'static str, String)> {
-    for (held, sheet) in host.sheets().iter().zip(&book.sheets) {
+/// The first spill that covers, beside its first cell, a merged cell or one with content of its own.
+fn overrun(host: &HostState, book: &DnaBook, filled: &[Area]) -> Option<(&'static str, String)> {
+    for (index, (held, sheet)) in host.sheets().iter().zip(&book.sheets).enumerate() {
         let merges: Vec<_> = (host.merged_areas(held.id()).iter())
             .map(|area| {
                 (
@@ -94,8 +99,17 @@ fn overrun(host: &HostState, book: &DnaBook) -> Option<(&'static str, String)> {
             let spill = cell
                 .spill
                 .as_deref()
-                .filter(|_| cell.standing == Standing::Calculated);
-            let Some((first, last)) = spill.and_then(parse_range) else {
+                .filter(|_| !matches!(cell.standing, Standing::Refused(_)));
+            // The values of an opened file, until they are calculated.
+            let from_file = || {
+                let area = filled
+                    .iter()
+                    .find(|area| area.sheet == index && area.first == *at)?;
+                let shown =
+                    cell.standing == Standing::FileCache && cell.value.as_deref() != Some(SPILL);
+                shown.then_some((area.first, area.last))
+            };
+            let Some((first, last)) = spill.and_then(parse_range).or_else(from_file) else {
                 continue;
             };
             let beside = (first.0..=last.0)
@@ -163,6 +177,10 @@ fn facts(host: &HostState) -> Facts {
         fixed: (arrays.map(|array| area(array.area())))
             .chain(held.data_tables().iter().map(|table| area(table.area())))
             .collect(),
+        filled: (held.arrays())
+            .filter(|array| array.kind() != ArrayKind::Legacy)
+            .map(|array| area(array.area()))
+            .collect(),
     }
 }
 
@@ -219,7 +237,7 @@ pub(crate) fn state_of(
             .any(unsettled)
         || drive.trouble.is_some();
     Ok(State {
-        overrun: overrun(host, &book),
+        overrun: overrun(host, &book, &facts.filled),
         book,
         definitions,
         refused,
@@ -227,6 +245,7 @@ pub(crate) fn state_of(
         circular,
         displayed_precision: host.precision_as_displayed(),
         depth: session.history_depth().0,
+        reread: (0, None),
         facts,
     })
 }
@@ -425,6 +444,24 @@ pub(crate) fn take(
     apply(session, &read_step(op, &step[1..])?, drive)
 }
 
+/// Whether the workbook can hold array formulas that typing their text would not make: one entered as an array, as a
+/// macro does with Formula2, one of which a range lost its other columns or rows or was
+/// copied as another, or one with a name that is gone.
+fn any_form(case: &Case) -> bool {
+    let makes = [
+        "enter",
+        "delete-rows",
+        "delete-cols",
+        "delete-cells",
+        "delete-name",
+        "rename-name",
+        "copy",
+        "fill-down",
+        "fill-right",
+    ];
+    (case.steps.iter()).any(|step| makes.iter().any(|op| step[0] == *op))
+}
+
 /// The workbook the case starts from, built.
 pub(crate) fn start(case: &Case, way: Way) -> Result<Run, String> {
     let names: Vec<&str> = case
@@ -443,12 +480,22 @@ pub(crate) fn start(case: &Case, way: Way) -> Result<Run, String> {
     if way.loaded && session.save(&SavePolicy::default(), &mut saved).is_ok() {
         session = open(saved, way)?;
     }
-    let states = vec![state_of(&session, drive, None)?];
+    let mut states = vec![state_of(&session, drive, None)?];
+    let any_form = any_form(case);
+    if way.reread {
+        states[0].reread = misread(&session, &states[0], any_form);
+    }
     Ok(Run {
         session,
         states,
         refused_entries,
     })
+}
+
+/// Whether a step calculates all that is out of date.
+pub(crate) fn calculates(step: &[Value]) -> bool {
+    let op = step.first().and_then(Value::as_str).unwrap_or_default();
+    ["calculate", "calculate-full", "calculate-rebuild"].contains(&op)
 }
 
 /// Runs the whole case.
@@ -463,10 +510,15 @@ pub(crate) fn run(case: &Case, way: Way) -> Result<Run, String> {
         } else {
             take(&mut run.session, step, &mut drive).err()
         };
-        if way.rebuild && !run.states.last().is_some_and(|state| state.book.manual) {
+        let manual = run.states.last().is_some_and(|state| state.book.manual);
+        if way.rebuild && (!manual || refused.is_none() && calculates(step)) {
             take(&mut run.session, &[json!("calculate-rebuild")], &mut drive)?;
         }
-        run.states.push(state_of(&run.session, drive, refused)?);
+        let mut state = state_of(&run.session, drive, refused)?;
+        if way.reread {
+            state.reread = misread(&run.session, &state, any_form(case));
+        }
+        run.states.push(state);
     }
     Ok(run)
 }

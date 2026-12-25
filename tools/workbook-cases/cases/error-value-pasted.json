@@ -1,0 +1,29 @@
+{
+  "case": "error-value-pasted",
+  "description": "the value of a cell that shows #SPILL! is pasted",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "property": "refusal"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "paste-values",
+      "S!C5:C6",
+      "S!E5"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "C5": "=SEQUENCE(2)",
+          "C6": 1
+        }
+      }
+    ]
+  }
+}

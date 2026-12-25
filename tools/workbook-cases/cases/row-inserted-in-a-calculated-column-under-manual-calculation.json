@@ -1,0 +1,47 @@
+{
+  "case": "row-inserted-in-a-calculated-column-under-manual-calculation",
+  "description": "the formula that a new table row gets from its column shows a value at once",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "property": "settled"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "table-column-formula",
+      "Stock",
+      "Total",
+      "COUNTA([@[Qty]:[Price]])"
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "insert-rows",
+      "S",
+      2,
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "E1": "Qty",
+          "F1": "Price",
+          "G1": "Total"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}

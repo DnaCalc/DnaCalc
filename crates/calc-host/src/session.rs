@@ -3392,7 +3392,7 @@ impl HostSession {
     }
 
     /// The anchors of the spills that `edits` put something in the way of: a constant or formula in a
-    /// spilled cell, entered or copied there, or a merge over any cell of the spill. Under Manual
+    /// spilled cell, entered or copied there, a data table, or a merge over any cell of the spill. Under Manual
     /// calculation Excel collapses such a spill at once, without a calculation: the anchor shows #SPILL!
     /// and the other spilled cells are emptied, also when the file's values are still shown (Excel
     /// 16.0.20625.20108, engine case manual-spills, dc-sivbk; dc-p9ila, dc-v3ikr.39). An unmerge waits for Calculate.
@@ -3412,6 +3412,7 @@ impl HostSession {
                     set.insert(array.anchor());
                     areas.push(array.area());
                 }
+                CellEdit::SetDataTable(table) => areas.push(table.area()),
                 CellEdit::Merges { sheet, areas: merges } => {
                     let before = self.host.merged_areas(*sheet);
                     areas.extend(merges.iter().filter(|merge| !before.contains(merge)));
@@ -3520,6 +3521,21 @@ impl HostSession {
             _ => None,
         });
         entered.collect()
+    }
+
+    /// The cells of the formulas that rows inserted in a table get from its columns, which `edits` do not name; none
+    /// but under manual calculation, where they are to show a value too (dc-v3ikr.52).
+    fn filled_by_new_rows(&self, edits: &[CellEdit]) -> Vec<CellKey> {
+        if self.host.calc_mode() != CalcMode::Manual {
+            return Vec::new();
+        }
+        let axes = edits.iter().filter_map(|edit| match edit {
+            CellEdit::Axis(edit) => Some(*edit),
+            _ => None,
+        });
+        let axes: Vec<_> = axes.collect();
+        let filled = self.host.model.calculated_cells_of_new_rows(&axes, &calc_engine::ReferenceRewriter);
+        filled.into_iter().map(|(at, _)| at).collect()
     }
 
     /// The result cells of the data tables `edits` make; none under automatic calculation, which has them.
@@ -3880,9 +3896,11 @@ impl HostSession {
         if self.host.calc_mode() == calc_doc::CalcMode::Manual {
             self.history.keep_shown(&self.host.engine, edits);
         }
+        let filled = self.filled_by_new_rows(edits);
         let base = self.host.revision();
         let committed =
             dispatch_slice(&mut self.host, base, edits).map_err(IntentError::Command)?;
+        self.unshown.extend(filled);
         // Under Automatic calculation the calculation that follows fills them.
         if let Some(shown) = shown.filter(|_| self.host.calc_mode() == calc_doc::CalcMode::Manual) {
             self.host.engine.hold_deleted(shown);

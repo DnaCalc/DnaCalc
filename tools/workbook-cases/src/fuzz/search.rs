@@ -75,6 +75,7 @@ pub(crate) fn signature(case: &Case, failure: &Failure) -> String {
         "calculation",
         "refused:",
         "refused one way:",
+        "for no reason Excel has:",
         "panic",
         "died",
     ]
