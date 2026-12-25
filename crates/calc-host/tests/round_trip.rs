@@ -36543,3 +36543,76 @@ fn dc_p1ef1_6__deleting_the_sheet_rows_under_a_header_leaves_an_empty_row() {
         assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, "A6"))), "under");
     }
 }
+
+/// A table as large as the sheet: made, filtered, a row inserted, and typed into.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_9__a_table_reaches_to_the_last_row_of_the_sheet() {
+    use calc_host::TableChange as T;
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (cell, text) in [("A1", "Item"), ("B1", "Amount"), ("A2", "First"), ("B2", "5"), ("A90000", "Far"), ("B90000", "7")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    let area = |last: &str| GridArea::new(at(s, "A1"), at(s, last)).unwrap();
+    let done = table_action(&mut book, T::Create { area: area("B1048575"), name: "Big".into() });
+    assert!(done.accepted(), "{done:?}");
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    let row = GridArea::new(at(s, "A3"), at(s, "B3")).unwrap();
+    let done = table_action(&mut book, T::ShiftRow { part: part.clone(), cells: row, insert: true });
+    assert!(done.accepted(), "{done:?}");
+    assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, "A90001"))), "Far");
+    assert_eq!(book.host().model().definitions().tables()[0].area, area("B1048576"));
+    let revision = book.host().revision().get();
+    let filtered = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::TableFilter {
+        sheet: s,
+        revision,
+        part,
+        change: calc_host::FilterChange::Column {
+            column: 1,
+            criteria: Some(calc_doc_model::FilterCriteria::Values { values: vec!["Far".into()], blank: true }),
+        },
+    }));
+    assert!(filtered.accepted(), "{filtered:?}");
+    let hidden = &book.host().model().definitions().tables()[0].filter.as_ref().unwrap().filtered_rows;
+    assert_eq!(hidden.iter().copied().collect::<Vec<_>>(), [2]);
+}
+
+/// A running balance: each row opens with the balance the row above closed with. A formula reads only its own row of
+/// `[@Open]`, so nothing goes in a circle, and a row that moves reads the row it comes to.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_9__a_running_balance_in_a_table_is_no_circular_reference() {
+    use calc_host::TableChange as T;
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (cell, text) in [("A1", "Open"), ("B1", "Amount"), ("C1", "Close"), ("A2", "100"), ("B2", "5"), ("B3", "7"), ("B4", "9")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    let area = GridArea::new(at(s, "A1"), at(s, "C4")).unwrap();
+    assert!(table_action(&mut book, T::Create { area, name: "Account".into() }).accepted());
+    enter(&mut book, at(s, "C2"), "=[@Open]+[@Amount]");
+    enter(&mut book, at(s, "A3"), "=C2");
+    enter(&mut book, at(s, "A4"), "=C3");
+    let closes = |book: &HostSession, cells: &[&str]| cells.iter().map(|cell| match session_calculated(book, at(s, cell)).and_then(|value| value.as_number()) {
+        Some(number) => number,
+        None => panic!("{cell} has no number"),
+    }).collect::<Vec<_>>();
+    assert_eq!(closes(&book, &["C2", "C3", "C4"]), [105., 112., 121.]);
+    assert!(book.host().circular_cells().is_empty());
+    enter(&mut book, at(s, "B3"), "10");
+    assert_eq!(closes(&book, &["C2", "C3", "C4"]), [105., 115., 124.]);
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    let row = GridArea::new(at(s, "A2"), at(s, "C2")).unwrap();
+    let done = table_action(&mut book, T::ShiftRow { part, cells: row, insert: true });
+    assert!(done.accepted(), "{done:?}");
+    assert_eq!(closes(&book, &["C2", "C3", "C4", "C5"]), [0., 105., 115., 124.]);
+    enter(&mut book, at(s, "B3"), "6");
+    assert_eq!(closes(&book, &["C2", "C3", "C4", "C5"]), [0., 106., 116., 125.]);
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let mut held = session(&saved);
+    enter(&mut held, at(s, "B4"), "20");
+    assert_eq!(closes(&held, &["C3", "C4", "C5"]), [106., 126., 135.]);
+    assert!(held.host().circular_cells().is_empty());
+}

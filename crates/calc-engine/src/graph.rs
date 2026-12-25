@@ -841,6 +841,10 @@ impl ReverseIndex {
         area: GridArea,
         out: &mut impl Extend<NodeId>,
     ) {
+        // The rectangles of a sheet are looked through one by one for an area, and by block for a cell.
+        if area.cell_count() == 1 {
+            return self.dependents_of_cell(inputs, area.first(), out);
+        }
         out.extend(self.readers_of_area(inputs, area));
     }
 

@@ -4071,6 +4071,66 @@ class CapacityTests(unittest.TestCase):
             stop()
 
 
+class FreshCheckTests(unittest.TestCase):
+    """The daily fresh-Excel check without an Excel: a failure waits, and a few in a row end it for the day (dc-59lfb)."""
+
+    def run_for(self, hours, answer, traffic=True):
+        """Let the main loop's half-minute ticks pass on a clock of our own; returns the hours at which a check ran."""
+        import broker as broker_module
+        clock = [1_800_000_000.0]
+        tries = []
+
+        async def check(reason="daily"):
+            tries.append((clock[0] - 1_800_000_000.0) / 3600)
+            result = answer(len(tries))
+            if isinstance(result, Exception):
+                raise result
+            if "error" not in result:
+                instance.last_fresh = clock[0]
+            return result
+
+        async def loop():
+            for _ in range(int(hours * 120)):
+                clock[0] += 30
+                if traffic or not tries:
+                    instance.recent.append(({"f": "SQRT", "k": "n", "n": 1, "v": ["0"]}, "n", ["0"]))
+                    instance.recent_calls += 1
+                instance.schedule_fresh()
+                for _ in range(3):
+                    await asyncio.sleep(0)
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(broker_module.time, "time", lambda: clock[0]):
+            instance = broker_module.Broker(SimpleNamespace(state=Path(folder), workers=1, local_queue=None, hosts=[], admission=None))
+            events = []
+            with patch.object(instance, "fresh_sample", check), patch.object(instance, "write_diagnostic"), \
+                    patch.object(instance, "log_event", lambda name, **_: events.append(name)):
+                asyncio.run(loop())
+        return tries, events
+
+    def assert_spaced(self, tries):
+        self.assertEqual([round(t) for t in tries], [24, 25, 26, 50, 51, 52])
+        self.assertTrue(all(b - a >= 1 for a, b in zip(tries, tries[1:])), tries)
+
+    def test_a_check_that_keeps_failing_is_tried_three_times_an_hour_apart_and_then_the_next_day(self):
+        tries, events = self.run_for(72, lambda n: {"error": "excel-deadline"})
+        self.assert_spaced(tries)
+        self.assertEqual(events, ["fresh-sample-given-up"] * 2)
+
+    def test_a_check_that_raises_counts_as_a_failure(self):
+        with self.assertLogs("asyncio", "ERROR"):
+            tries, _ = self.run_for(72, lambda n: RuntimeError("no Excel"))
+        self.assert_spaced(tries)
+
+    def test_a_check_that_passes_runs_once_a_day_and_clears_earlier_failures(self):
+        tries, events = self.run_for(80, lambda n: {"error": "excel-deadline"} if n in (1, 3, 4) else {"calls": 1})
+        self.assertEqual([round(t) for t in tries], [24, 25, 49, 50, 51, 75])
+        self.assertEqual(events, [])
+
+    def test_a_failed_check_never_runs_the_same_calls_again(self):
+        tries, _ = self.run_for(72, lambda n: {"error": "excel-deadline"}, traffic=False)
+        self.assertEqual(len(tries), 1)
+
+
 class OrphanAndBuildTests(unittest.TestCase):
     def test_only_a_command_line_naming_this_state_folder_matches(self):
         import engine

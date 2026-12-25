@@ -434,10 +434,8 @@ fn validate_area(
     edit: crate::ProtectedEdit<'_>,
 ) -> Result<(), String> {
     validate_editable_sheet(host, area.sheet(), edit)?;
-    if area.row_count() < 2 || area.row_count() > 32769 || area.column_count() > 256 {
-        return Err(refusal(
-            "supports a header and 1–32768 data rows in at most 256 columns",
-        ));
+    if area.row_count() < 2 {
+        return Err(refusal("needs a header and at least one row under it"));
     }
     if host.model().definitions().tables().iter().any(|t| {
         table.is_none()
@@ -700,9 +698,9 @@ pub(crate) fn apply(
             FilterCriteria::Custom { predicates, .. } => predicates.len(),
         })
         .sum::<usize>();
-    if work.saturating_mul(filter.area.row_count() as usize) > 2_000_000 {
+    if work.saturating_mul(filter.area.row_count() as usize) > 50_000_000 {
         return Err(refusal(
-            "criteria need more than 2000000 row comparisons; use fewer values or a smaller range",
+            "criteria need more than 50000000 row comparisons; use fewer values or a smaller range",
         ));
     }
     let cells: Vec<_> = filter
@@ -824,9 +822,9 @@ pub(crate) fn apply(
                     conditional_current = true;
                 }
                 work = work.saturating_add(1);
-                if work.saturating_mul(filter.area.row_count() as usize) > 2_000_000 {
+                if work.saturating_mul(filter.area.row_count() as usize) > 50_000_000 {
                     return Err(refusal(
-                        "conditional colour criteria need more than 2000000 row comparisons",
+                        "conditional colour criteria need more than 50000000 row comparisons",
                     ));
                 }
                 let rule = calc_doc::conditional_rule(source)

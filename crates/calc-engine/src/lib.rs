@@ -124,6 +124,7 @@ mod spill;
 mod state;
 mod structural;
 mod work_count;
+mod written;
 #[cfg(feature = "schedule-trace")]
 pub use schedule_trace::{ScheduleRecord, ScheduleStep, record_schedule, take_schedule};
 #[cfg(feature = "growth-counts")]
