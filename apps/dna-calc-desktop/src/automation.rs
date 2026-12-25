@@ -247,7 +247,7 @@ pub(crate) fn attach_automation(
         let model = workbook.upgrade().ok_or_else(|| {
             (calc_xll_abi::FAILED, "dc-17spk.17: xlc workbook disconnected".into())
         })?;
-        calc_host::c_api_macros::measured_xlc(model.as_ref(), function, operands)
+        calc_host::c_api_macros::workbook_xlc(model.as_ref(), function, operands)
     }))?;
     Ok(())
 }

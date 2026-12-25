@@ -46,6 +46,11 @@ impl WorkbookAutomation {
         let meta = self.metadata()?;
         Ok(format!("[{}]{}", super::book_name(&self.book_full_name(&meta)), super::sheet_name(&meta, sheet)?))
     }
+    /// The name of a sheet of this workbook, alone.
+    pub fn xl_sheet_name(&self, sheet: SheetId) -> Result<String, AutoError> {
+        let meta = self.metadata()?;
+        super::sheet_name(&meta, sheet)
+    }
     /// The sheet with this name, alone or as [`Self::sheet_with_book`] spells it.
     pub fn sheet_by_text(&self, name: &str) -> Option<SheetId> {
         let meta = self.metadata().ok()?;
