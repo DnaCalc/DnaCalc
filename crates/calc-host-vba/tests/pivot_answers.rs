@@ -1,7 +1,7 @@
 //! What the PivotTable members of the object model answer and change, against Excel's own answers (dc-2y7n7.1):
 //! `fixtures/pivot-answers/answers.tsv` holds what Excel 16.0.20625 says. The macros below ask in the same order as the
 //! script that asked Excel, because the numbers of the caches and worksheets depend on what was made before.
-use super::ordinary_macros::run_with;
+use super::ordinary_macros::{run_at, run_with};
 
 const PARTS: &str = r#"
 Private book As Object, data As Object, pt As Object, said As String, state As String, thing As String
@@ -431,4 +431,227 @@ const MORE_CASES: &str = r#" On Error Resume Next
 fn dc_2y7n7_1__the_open_questions_about_pivot_members() {
     let excel: Vec<&str> = include_str!("fixtures/pivot-answers/more.tsv").lines().skip(1).collect();
     compare(&excel, &run_with(&format!("{PARTS}{MORE_PARTS}"), MORE_CASES, calc_vba::Backend::Jit));
+}
+
+/// Group and Ungroup (dc-2y7n7): each case has a workbook of its own.
+const GROUP_PARTS: &str = r#"
+Private book As Object, data As Object, pt As Object, two As Object, said As String, state As String, source As Variant
+Private Sub Say(ByVal step As String, ByVal key As String, ByVal text As String)
+ said = said & state & vbTab & step & vbTab & key & vbTab & text & vbLf
+End Sub
+Private Function Shown(ByVal t As Object) As String
+ Dim c
+ For Each c In t.TableRange2.Cells
+  If c.Formula <> "" Then Shown = Shown & ";" & c.Address(False, False) & "=" & c.Text
+ Next
+ Shown = Mid(Shown, 2)
+End Function
+Private Function Fields(ByVal t As Object) As String
+ Dim f, i, line As String, place As String, items As String, subtotal As String, parent As String, child As String
+ On Error Resume Next
+ For Each f In t.PivotFields()
+  parent = "": child = "": place = "": items = "": subtotal = ""
+  parent = f.ParentField.Name: child = f.ChildField.Name
+  If f.Orientation <> 0 Then place = f.Position
+  If f.Orientation >= 1 And f.Orientation <= 3 Then
+   For i = 1 To f.PivotItems().Count
+    items = items & "," & f.PivotItems(i).Name & IIf(f.PivotItems(i).Visible, "", "(hidden)")
+   Next
+   items = Mid(items, 2)
+  End If
+  If f.Orientation = 1 Or f.Orientation = 2 Then subtotal = CStr(f.Subtotals(1))
+  line = "axis " & f.Orientation & " " & place & "|parent " & parent & "|child " & child & "|" & subtotal & "|sort " & f.AutoSortOrder & "|items " & items
+  If line <> "axis 0 |parent |child ||sort -4135|items " Then Fields = Fields & " {" & f.Name & "|" & f.SourceName & "|" & line & "}"
+ Next
+ Fields = Mid(Fields, 2)
+End Function
+' After a step: what it said, and what the PivotTable shows.
+Private Sub Done(ByVal step As String)
+ If Err.Number = 0 Then Say step, "result", "ok" Else Say step, "result", "ERROR " & "800A03EC" & " " & Err.Description
+ Err.Clear
+ Say step, "cells", Shown(pt): Say step, "fields", Fields(pt)
+ Err.Clear
+End Sub
+Private Sub Start(ByVal name As String, ByVal row As String, Optional ByVal place As String = "", Optional ByVal value As Variant)
+ Dim r, k, heads
+ If Not book Is Nothing Then book.Close False
+ state = name: Set book = Application.Workbooks.Add(): Set data = book.Worksheets(1): data.Name = "Data"
+ heads = Array("Date", "Time", "Region", "Whole", "Decimal", "Signed", "Amount")
+ For k = 0 To 6: data.Cells(1, k + 1).Value2 = heads(k): Next
+ For r = 0 To 8: For k = 0 To 6: data.Cells(r + 2, k + 1).Value2 = source(r)(k): Next: Next
+ data.Range("A2:A20").NumberFormat = "yyyy/mm/dd": data.Range("B2:B20").NumberFormat = "yyyy/mm/dd hh:mm:ss"
+ If place <> "" Then data.Range(place).Value2 = value
+ book.Worksheets.Add().Name = "P"
+ Set pt = book.PivotCaches().Create(1, "Data!R1C1:R10C7", 8).CreatePivotTable("P!R5C1", "Pivot")
+ pt.RowAxisLayout 1
+ If row <> "" Then pt.PivotFields(row).Orientation = 1
+ At("A:Z").ColumnWidth = 30: Err.Clear
+ pt.AddDataField pt.PivotFields("Amount")
+End Sub
+Private Function At(ByVal address As String) As Object
+ Set At = book.Worksheets("P").Range(address)
+End Function
+' The first cells of a column that show these texts.
+Private Function Labels(ByVal address As String, ByVal texts As String) As Object
+ Dim c, found, wanted
+ wanted = Split(texts, ",")
+ For Each c In At(address).Cells
+  If c.Text = wanted(0) Or c.Text = wanted(UBound(wanted)) Then
+   found = found + 1
+   If found = 1 Then Set Labels = c Else If found = 2 Then Set Labels = Application.Union(Labels, c)
+  End If
+  If found > UBound(wanted) Then Exit Function
+ Next
+End Function
+Private Function Periods(ByVal text As String) As Variant
+ Dim all, i, chosen(0 To 6) As Variant
+ all = Split("seconds minutes hours days months quarters years")
+ For i = 0 To 6: chosen(i) = InStr(" " & text & " ", " " & all(i) & " ") > 0: Next
+ Periods = chosen
+End Function
+"#;
+
+const GROUP_CASES: &str = r#" Dim c, n, k
+ source = Array( _
+  Array(45250#, 45250.25, "East", 5#, 0.5, -7#, 10#), Array(45258#, 45250.75, "West", 12#, 1.25, -3#, 20#), Array(45292#, 45251.5, "North", 19#, 2#, 0#, 30#), _
+  Array(45350#, 45251.520833333336, "South", 20#, 2.75, 4#, 40#), Array(45351#, 45251.52094907407, "East", 33#, 3.1, 11#, 50#), Array(45400#, 45252#, "West", 47#, 4.6, 15#, 60#), _
+  Array(45500#, 45280.999988425926, "North", 50#, 5#, 20#, 70#), Array(45657#, 45300#, "East", 58#, 6.4, 26#, 80#), Array(45658#, 45660.375, "Center", 100#, 7.9, 40#, 90#))
+ On Error Resume Next
+ For Each c In Array(Array("Whole", True, True, 10#), Array("Whole", 0#, 100#, 10#), Array("Whole", 0#, 95#, 10#), Array("Whole", 10#, 50#, 10#), Array("Whole", 10#, 49#, 20#), Array("Whole", True, 60#, 25#), _
+   Array("Whole", 0#, True, 25#), Array("Whole", True, True, 7.5), Array("Whole", 200#, 300#, 10#), Array("Whole", 50#, 10#, 10#), Array("Whole", True, True, 0#), Array("Whole", True, True, -5#), Array("Whole", 0#, 1000#, 1000#), _
+   Array("Decimal", True, True, 1#), Array("Decimal", 0#, 8#, 0.5), Array("Decimal", 0#, 8#, 2#), Array("Decimal", 0.5, 7.9, 1#), Array("Signed", True, True, 10#), Array("Signed", -10#, 40#, 10#))
+  n = n + 1: Start "number-" & Format(n, "00"), c(0)
+  At("A7").Group c(1), c(2), c(3): Done "grouped"
+  If n = 1 Or n = 4 Then At("A7").Ungroup: Done "ungrouped"
+ Next
+ Start "number-default", "Whole": At("A7").Group True, True: Done "grouped"
+ Start "number-nothing", "Whole": At("A7").Group: Done "grouped"
+ Start "number-two-cells", "Whole": At("A7:A8").Group: Done "grouped"
+ For Each c In Array(Array("Date", "days", 1#), Array("Date", "days", 7#), Array("Date", "days", 30#), Array("Date", "months", 1#), Array("Date", "quarters", 1#), Array("Date", "years", 1#), Array("Date", "months years", 1#), Array("Date", "quarters years", 1#), _
+   Array("Date", "months quarters years", 1#), Array("Date", "days months", 1#), Array("Date", "days months quarters years", 1#), Array("Date", "hours", 1#), Array("Date", "", 1#), Array("Date", "months", 3#), _
+   Array("Time", "seconds", 1#), Array("Time", "minutes", 1#), Array("Time", "hours", 1#), Array("Time", "hours days", 1#), Array("Time", "seconds minutes hours days months quarters years", 1#), Array("Time", "days", 7#), Array("Time", "months years", 1#))
+  Start LCase(c(0)) & "-" & Replace(c(1), " ", "-") & "-" & CInt(c(2)), c(0)
+  At("A7").Group True, True, c(2), Periods(c(1)): Done "grouped"
+  If c(1) = "months" Or c(1) = "months quarters years" Then At("A7").Ungroup: Done "ungrouped"
+  If c(1) = "months years" Then At("B7").Group True, True, 1#, Periods("quarters"): Done "grouped-again"
+ Next
+ n = 0
+ For Each c In Array(Array("months years", 45292#, 45657#, 1#), Array("months", 45300#, 45500#, 1#), Array("years", 45292#, 45500#, 1#), Array("quarters", 45300#, True, 1#), Array("days", 45300#, 45500#, 1#), Array("days", 45245#, 45660#, 7#), Array("days", 45300#, 45500#, 10#), Array("days", True, 45500#, 7#), Array("months", 45500#, 45300#, 1#))
+  n = n + 1: Start "bounds-" & n, "Date": At("A7").Group c(1), c(2), c(3), Periods(c(0)): Done "grouped"
+ Next
+ Start "date-nothing", "Date": At("A7").Group: Done "grouped"
+ Start "date-autogroup", "Date": pt.PivotFields("Date").AutoGroup: Done "grouped"
+ Start "time-autogroup", "Time": pt.PivotFields("Time").AutoGroup: Done "grouped"
+ Start "number-autogroup", "Whole": pt.PivotFields("Whole").AutoGroup: Done "grouped"
+ For Each c In Array(Array("empty", Empty), Array("text", "soon"), Array("logical", True))
+  Start "date-with-" & c(0), "Date", "A4", c(1): At("A7").Group True, True, 1#, Periods("months"): Done "grouped"
+  Start "number-with-" & c(0), "Whole", "D4", c(1): At("A7").Group True, True, 10#: Done "grouped"
+ Next
+ Start "items", "Region"
+ At("A6").Group: Done "one"
+ At("A7:A8").Group: Done "two"
+ Labels("B6:B20", "South,West").Group: Done "second-group"
+ Labels("A6:A20", "Group1,Group2").Group: Done "group-of-groups"
+ pt.PivotFields("Region2").PivotItems("Group1").Caption = "Both": Done "caption"
+ Labels("A6:A20", "Group3").Ungroup: Done "ungroup-outer"
+ Labels("A6:A20", "Both").Ungroup: Done "ungroup-one"
+ Labels("A6:A20", "Group2").Ungroup: Done "ungroup-last"
+ Start "items-apart", "Region": At("A6,A8,A10").Group: Done "grouped"
+ Start "items-numbers", "Whole": At("A6:A8").Group: Done "grouped"
+ Start "items-total", "Region": At("A10:A11").Group: Done "grouped"
+ Start "items-values", "Region": At("B6:B7").Group: Done "grouped"
+ Start "items-column", "": pt.PivotFields("Region").Orientation = 2: At("A6:B6").Group: Done "grouped"
+ Start "items-compact", "Region": pt.RowAxisLayout 0: At("A6:A7").Group: Done "grouped": pt.PivotFields("Date").Orientation = 2: Done "date-too"
+ Start "items-two-fields", "Region": pt.PivotFields("Date").Orientation = 1: At("B6").Group True, True, 1#, Periods("years"): Done "dates"
+ Labels("A6:A40", "East,West").Group: Done "regions"
+ Start "items-inner", "Date": pt.PivotFields("Region").Orientation = 1: At("B6:B7").Group: Done "grouped"
+ Start "after-sort", "Region": pt.PivotFields("Region").AutoSort 2, "Sum of Amount": At("A6:A7").Group: Done "grouped"
+ Start "after-hidden", "Region": pt.PivotFields("Region").PivotItems("North").Visible = False: At("A6:A7").Group: Done "grouped"
+ Start "after-hidden-date", "Date": pt.PivotFields("Date").PivotItems(2).Visible = False: At("A7").Group True, True, 1#, Periods("months years"): Done "grouped"
+ Start "shared", "Date": Set two = pt.PivotCache().CreatePivotTable("P!R5C10", "Second"): two.PivotFields("Date").Orientation = 1: two.PivotFields("Region").Orientation = 2: two.AddDataField two.PivotFields("Amount")
+ At("A7").Group True, True, 1#, Periods("months years"): Done "grouped"
+ Say "grouped", "second cells", Shown(two): Say "grouped", "second fields", Fields(two): Say "grouped", "caches", book.PivotCaches().Count
+ For n = 1 To 6
+  Start "refresh-" & Split("auto-months-years fixed-months-years auto-days-7 auto-number fixed-number items")(n - 1), Split("Date Date Date Whole Whole Region")(n - 1)
+  Select Case n
+  Case 1: At("A7").Group True, True, 1#, Periods("months years")
+  Case 2: At("A7").Group 45200#, 45700#, 1#, Periods("months years")
+  Case 3: At("A7").Group True, True, 7#, Periods("days")
+  Case 4: At("A7").Group True, True, 10#
+  Case 5: At("A7").Group 0#, 100#, 10#
+  Case 6: At("A7:A8").Group
+  End Select
+  Done "grouped"
+  data.Range("A10").Value2 = 46500#: data.Range("B10").Value2 = 46500.5: data.Range("C10").Value2 = "Island": data.Range("D10").Value2 = 230#: data.Range("A2").Value2 = 44000#: data.Range("D2").Value2 = -20#
+  pt.PivotCache().Refresh: Done "refreshed"
+ Next
+ Start "apart", "Date": At("A7").Group True, True, 1#, Periods("months years"): Done "grouped": Say "grouped", "the field of years", "Years (Date)"
+ pt.PivotFields("Years (Date)").Orientation = 2: Done "years-to-columns"
+ pt.PivotFields("Date").PivotItems("Feb").Visible = False: Done "hide-a-month"
+ pt.PivotFields("Date").AutoSort 2, "Date": Done "descending"
+ pt.PivotFields("Years (Date)").Orientation = 0: Done "years-away"
+ At("A7").Ungroup: Done "ungrouped"
+ Start "items-column-right-cells", "": pt.PivotFields("Region").Orientation = 2: At("B6:C6").Group: Done "grouped"
+ Start "items-inner-two-items", "Date": pt.PivotFields("Region").Orientation = 1: Labels("B6:B40", "East,West").Group: Done "grouped"
+ Start "apart-months", "Date": At("A7").Group True, True, 1#, Periods("months years"): Done "grouped"
+ pt.PivotFields("Months (Date)").PivotItems("Feb").Visible = False: Done "hide-a-month"
+ pt.PivotFields("Months (Date)").AutoSort 2, "Months (Date)": Done "descending"
+ pt.PivotFields("Months (Date)").AutoSort 1, "Sum of Amount": Done "by-value"
+ pt.PivotFields("Years (Date)").Orientation = 2: Done "years-to-columns"
+ pt.PivotFields("Years (Date)").Orientation = 0: Done "years-away"
+ At("A7").Ungroup: Done "ungrouped"
+ r = said"#;
+
+/// Native-only: the macros run in the native backend.
+#[test]
+fn dc_2y7n7__pivot_groups_are_the_same_as_in_excel() {
+    let excel: Vec<&str> = include_str!("fixtures/pivot-answers/groups.tsv").lines().skip(1).collect();
+    let locale = calc_func::locale::format_profile(calc_func::locale::LocaleId::EnZa).with_separators(".", ",");
+    compare(&excel, &run_at(locale, GROUP_PARTS, GROUP_CASES, calc_vba::Backend::Jit));
+}
+
+/// Show Values As together with a sort by the same value: the plain totals decide the order, except where a value is
+/// compared with the item before.
+const SORTED_SHOWS: &str = r#" Dim book, data, pt, f, v, c, shape, way, base, order, n, r2, k, rows, line, out
+ Set book = Application.Workbooks.Add(): Set data = book.Worksheets(1): data.Name = "Data"
+ rows = Array("Region,Product,Year,Amount", "East,Nuts,2024,10", "East,Bolts,2024,35", "East,Pins,2024,20", "East,Nuts,2025,60", "East,Pins,2025,5", "West,Nuts,2024,50", "West,Bolts,2024,15", "West,Bolts,2025,90", "West,Rings,2025,40", "North,Pins,2024,25", "North,Bolts,2025,8", "North,Nuts,2025,70")
+ data.Range("C1:C13").NumberFormat = "@"
+ For r2 = 0 To 12: For k = 0 To 3
+  If r2 > 0 And k = 3 Then data.Cells(r2 + 1, 4).Value2 = CDbl(Split(rows(r2), ",")(3)) Else data.Cells(r2 + 1, k + 1).Value2 = Split(rows(r2), ",")(k)
+ Next: Next
+ For Each shape In Array("one", "two"): For Each way In Array(0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15): For Each base In Array("Product", "Region"): For Each order In Array(1, 2)
+  If Not (base = "Region" And (shape = "one" Or way = 0 Or (way >= 6 And way <= 11))) Then
+   n = n + 1: book.Worksheets.Add().Name = "Case" & n
+   Set pt = book.PivotCaches().Create(1, "Data!R1C1:R13C4", 8).CreatePivotTable("Case" & n & "!R3C1", "P" & n): pt.RowAxisLayout 1
+   If shape = "two" Then pt.PivotFields("Region").Orientation = 1
+   pt.PivotFields("Product").Orientation = 1: pt.PivotFields("Year").Orientation = 2
+   Set v = pt.AddDataField(pt.PivotFields("Amount"), "Total")
+   If way <> 0 Then v.Calculation = way
+   If (way >= 2 And way <= 5) Or way >= 12 Then v.BaseField = base
+   If way >= 2 And way <= 4 Then v.BaseItem = "(previous)"
+   pt.PivotFields("Product").AutoSort order, "Total"
+   ' Excel makes the columns as wide as their numbers.
+   book.Worksheets("Case" & n).Range("A:E").ColumnWidth = 30: line = ""
+   For Each c In pt.TableRange2.Cells
+    If Not IsEmpty(c.Value2) Then
+     If IsError(c.Value2) Then line = line & ";" & c.Address(False, False) & "=" & c.Text & "|" & (CLng(c.Value2) - 2146828288#) Else line = line & ";" & c.Address(False, False) & "=" & c.Text & "|" & c.Value2
+    End If
+   Next
+   out = out & shape & vbTab & "calculation " & way & vbTab & "base " & base & vbTab & "order " & order & vbTab & Mid(line, 2) & vbLf
+  End If
+ Next: Next: Next: Next
+ r = out"#;
+
+/// Native-only: the macros run in the native backend.
+#[test]
+fn dc_2y7n7__shown_calculations_follow_a_sort_by_their_values_as_in_excel() {
+    let excel: Vec<&str> = include_str!("fixtures/pivot-answers/show-sort.tsv").lines().skip(1).collect();
+    // The answers were written by PowerShell, which writes 0.05 where a macro writes 5E-02.
+    let plain = |line: &str| line.split(';').map(|cell| match cell.rsplit_once('|').map(|(text, value)| (text, value.parse::<f64>())) {
+        Some((text, Ok(value))) => format!("{text}|{value}"),
+        _ => cell.to_owned(),
+    }).collect::<Vec<_>>().join(";");
+    let excel: Vec<String> = excel.into_iter().map(plain).collect();
+    let ours: Vec<String> = run_at(None, "", SORTED_SHOWS, calc_vba::Backend::Jit).lines().map(plain).collect();
+    compare(&excel.iter().map(String::as_str).collect::<Vec<_>>(), &ours.join("\n"));
 }
