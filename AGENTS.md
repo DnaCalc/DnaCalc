@@ -208,7 +208,9 @@ who knows Excel and has never seen DNA Calc. Where a text first mentions somethi
 otherwise, say in full sentences what it is, what happens if the reader does nothing, and how to change that, and link to its page
 in `docs/user`. Keep separate things in separate sentences: macros and add-ins are two. `docs/user/README.md` lists these features with
 the one name each has; a new one gets its paragraph there first. A fact that the program knows, such as what a level allows or
-which add-ins load, stands in a table that a test compares with the code.
+which add-ins load, stands in a table that a test compares with the code. Every last-bit difference matters
+(owner, 2026-12-25): never tell a reader to ignore one, or that few people need to care. Use the term ULP, and explain it where a text
+first uses it.
 
 ## Red master
 

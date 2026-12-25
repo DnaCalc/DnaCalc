@@ -23,7 +23,7 @@ pub mod input;
 mod extension;
 mod reader;
 mod report;
-pub use input::{PageAccess, PageInput};
+pub use input::{PageAccess, PageInput, field_cell};
 pub use reader::live_values;
 pub use report::{PageReport, ReportCosts, capture as capture_report, costs as report_costs};
 

@@ -25,6 +25,7 @@ pub mod bridge;
 mod document_chrome;
 mod file_page;
 mod host_desktop;
+mod landing;
 mod macros;
 mod proposals;
 mod sheet_rename;
@@ -1120,6 +1121,7 @@ pub fn workbook(
         }
         there
     });
+    landing::follow(session);
     let sheet_tab_menu = session.local::<sheet_tab_menu::SheetTabMenu>();
     // A draft that starts on the stage moves the caret into the editor; when it ends the keys
     // go back to the stage.
