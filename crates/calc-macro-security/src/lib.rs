@@ -439,9 +439,7 @@ impl MacroBlock {
         match self {
             Self::Unknown => "The file origin could not be verified".to_owned(),
             Self::Network => "This file was opened from the network".to_owned(),
-            Self::Zone(zone) => format!(
-                "This file carries the Mark of the Web (zone {zone}: it came from the internet or another computer)"
-            ),
+            Self::Zone(_) => "Windows marks this file as coming from the internet or another computer".to_owned(),
         }
     }
 }

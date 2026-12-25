@@ -1,4 +1,5 @@
-//! The information functions of Excel's macro language that an add-in calls by number: GET.CELL and the others.
+//! The information functions of Excel's macro language that an add-in calls by number: GET.CELL and the others, and
+//! FORMULA.CONVERT, which reads the names and sheets of a workbook as they do.
 use crate::numbers::*;
 use crate::workbook::MacroWorkbook;
 use calc_func::UserFunctionContext;
@@ -6,7 +7,7 @@ use calc_value::{CalcArray, CalcValue, ExcelText, WorksheetErrorCode};
 
 /// The information functions, each with its number, the name a formula of a macro sheet or a defined name gives it, and
 /// the most arguments it takes.
-pub const INFORMATION: [(i32, &str, usize); 24] = [
+pub const INFORMATION: [(i32, &str, usize); 25] = [
     (XLF_TEXTREF, "TEXTREF", 2),
     (XLF_WINDOWS, "WINDOWS", 2),
     (XLF_DOCUMENTS, "DOCUMENTS", 2),
@@ -22,6 +23,7 @@ pub const INFORMATION: [(i32, &str, usize); 24] = [
     (XLF_GET_WINDOW, "GET.WINDOW", 2),
     (XLF_GET_DOCUMENT, "GET.DOCUMENT", 2),
     (XLF_GET_NOTE, "GET.NOTE", 3),
+    (XLF_FORMULA_CONVERT, "FORMULA.CONVERT", 5),
     (XLF_GET_LINK_INFO, "GET.LINK.INFO", 4),
     (XLF_GET_OBJECT, "GET.OBJECT", 5),
     (XLF_GET_TOOLBAR, "GET.TOOLBAR", 2),

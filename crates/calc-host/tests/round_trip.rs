@@ -24042,7 +24042,8 @@ fn dc_p1ef1_13__a_table_of_a_query_is_changed_and_its_query_follows() {
     let gone = T::DeleteColumn { part: part.clone(), cells: GridArea::new(at(s, "A1"), at(s, "A5")).unwrap() };
     let done = table_action(&mut book, gone);
     assert!(done.accepted(), "{done:?}");
-    assert_eq!(range(&book), "$A$1:$B$5");
+    // The query fills its own column only.
+    assert_eq!(range(&book), "$A$1:$A$5");
     // The query's other column gets another name, which is the table's matter alone.
     let done = table_action(&mut book, T::RenameColumn { part: part.clone(), column: 1, name: "Renamed".into() });
     assert!(done.accepted(), "{done:?}");
@@ -24056,6 +24057,7 @@ fn dc_p1ef1_13__a_table_of_a_query_is_changed_and_its_query_follows() {
     assert!(!table.contains("queryTableFieldId=\"1\""), "{table}");
     for wanted in [
         "nextId=\"4\"".to_owned(),
+        "unboundColumnsRight=\"1\"".to_owned(),
         "count=\"2\"".to_owned(),
         format!("id=\"2\" name=\"{}\" tableColumnId=\"2\"", names[1]),
         "id=\"3\" dataBound=\"0\" tableColumnId=\"3\"".to_owned(),
@@ -24066,9 +24068,10 @@ fn dc_p1ef1_13__a_table_of_a_query_is_changed_and_its_query_follows() {
     let again = session(&out);
     let tables = |book: &HostSession| book.host().model().definitions().tables()[0].clone();
     assert_eq!((tables(&again).columns, tables(&again).column_ids), (tables(&book).columns, vec![2, 3]));
-    assert_eq!(range(&again), "$A$1:$B$5");
-    // Turned into a range, the table is gone; the query's area keeps its name.
+    assert_eq!(range(&again), "$A$1:$A$5");
+    // Turned into a range, the table is gone, and the name of the query's area with it.
     assert!(table_action(&mut book, T::Unlist { part }).accepted());
+    assert!(book.host().model().definitions().names().is_empty());
     let mut out = Vec::new();
     book.save(&SavePolicy::default(), &mut out).unwrap();
     assert!(session(&out).host().model().definitions().tables().is_empty());
