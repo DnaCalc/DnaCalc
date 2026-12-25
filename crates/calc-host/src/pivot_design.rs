@@ -3,7 +3,7 @@
 //! 16.0.20625 in tests/fixtures/pivot/forms (dc-2y7n7).
 use crate::pivot::{PivotRecords, free_caption, operation_caption, output_extent, refresh_from, relayout_one, relayout_styled, text_equal};
 use crate::{CellEdit, HostState};
-use calc_doc_model::pivot::{PivotDataField, PivotState, PivotStyle, PivotTable};
+use calc_doc_model::pivot::{PivotCache, PivotDataField, PivotItem, PivotState, PivotStyle, PivotTable};
 use calc_value::CellKey;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -561,6 +561,25 @@ pub fn pivot_field_look(table: &PivotTable, field: usize) -> Option<PivotFieldLo
         blank_rows: on(saved, "insertBlankRow", false),
         shows_empty: on(saved, "showAll", true),
     })
+}
+
+/// Whether the field's records are all numbers or blank, so that a new value field of it is a sum and not a count. Without
+/// records its list of items says it: a field of numbers alone has none.
+pub fn pivot_field_is_numeric(cache: &PivotCache, field: usize) -> bool {
+    let number = |item: &PivotItem| match item {
+        PivotItem::Index(at) => cache.fields[field].items.get(*at as usize).map(|item| matches!(item, PivotItem::Number(_))),
+        PivotItem::Missing => None,
+        other => Some(matches!(other, PivotItem::Number(_))),
+    };
+    let own = &cache.fields[field];
+    if own.group.is_some() {
+        return false;
+    }
+    let mut kinds = match &cache.snapshot {
+        Some(snapshot) => snapshot.records.iter().filter_map(|record| record.get(field)).filter_map(number).collect::<Vec<_>>(),
+        None => own.items.iter().filter_map(number).collect(),
+    }.into_iter().peekable();
+    kinds.peek().is_some() && kinds.all(|number| number)
 }
 
 /// Plan what Field Settings changes of the row or column field `field` of the PivotTable at `at`.

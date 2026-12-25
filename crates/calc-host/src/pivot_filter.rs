@@ -295,11 +295,16 @@ fn cache_of<'a>(host: &'a HostState, table: &PivotTable) -> Result<&'a PivotCach
 /// The list of the arrow at `at`: the items of `field`, or of the arrow's first field.
 pub fn pivot_field_choices(host: &HostState, at: CellKey, field: Option<usize>) -> Result<PivotFieldChoices, String> {
     let (table, arrow) = arrow_at(host, at).ok_or("Select a PivotTable's filter arrow first")?;
-    let cache = cache_of(host, table)?;
     let field = field.unwrap_or(arrow.fields[0]);
     if !arrow.fields.contains(&field) {
         return Err("The PivotTable's arrow does not filter this field".into());
     }
+    field_choices(host, table, field, &arrow.fields)
+}
+
+/// The items of `field`, its order and its filters. `fields` are those the same list can show.
+pub(crate) fn field_choices(host: &HostState, table: &PivotTable, field: usize, fields: &[usize]) -> Result<PivotFieldChoices, String> {
+    let cache = cache_of(host, table)?;
     let page = table.page_fields.iter().find(|page| page.field as usize == field);
     let named = |field: usize| {
         table.fields.get(field).and_then(|field| field.attributes.get("name").cloned())
@@ -337,7 +342,7 @@ pub fn pivot_field_choices(host: &HostState, at: CellKey, field: Option<usize>) 
         by_date: page.is_none() && content == ColumnContent::Date,
         by_value: page.is_none() && !measures.is_empty(),
         rules,
-        fields: arrow.fields.iter().map(|&field| (field, named(field))).collect(),
+        fields: fields.iter().map(|&field| (field, named(field))).collect(),
         field,
         items,
         content,
@@ -555,10 +560,21 @@ pub fn prepare_pivot_filter(
     field: usize,
     shown: &[usize],
 ) -> Result<Option<Vec<CellEdit>>, String> {
-    if host.protection_refuses(at.sheet(), crate::ProtectedEdit::PivotFilter)? {
+    let (table, _) = arrow_at(host, at).ok_or("Select a PivotTable's filter arrow first")?;
+    show_items(host, table, field, shown, &pivot_field_choices(host, at, Some(field))?)
+}
+
+/// [`prepare_pivot_filter`] for a field with these `choices`, also of a table that shows no arrows.
+pub(crate) fn show_items(
+    host: &HostState,
+    table: &PivotTable,
+    field: usize,
+    shown: &[usize],
+    choices: &PivotFieldChoices,
+) -> Result<Option<Vec<CellEdit>>, String> {
+    if host.protection_refuses(table.area.sheet(), crate::ProtectedEdit::PivotFilter)? {
         return Err("The worksheet is protected without Use PivotTable reports".into());
     }
-    let choices = pivot_field_choices(host, at, Some(field))?;
     if shown.iter().any(|position| !choices.items.iter().any(|item| item.0 == *position)) {
         return Err("The PivotTable's field has no such item".into());
     }
@@ -569,12 +585,11 @@ pub fn prepare_pivot_filter(
     if choices.items.iter().all(|(position, _, now)| shown.contains(position) == *now) {
         return Ok(None);
     }
-    let (table, _) = arrow_at(host, at).ok_or("Select a PivotTable's filter arrow first")?;
     let page = table.page_fields.iter().position(|page| page.field as usize == field);
     let all = shown.len() == choices.items.len();
     // A report filter with one item keeps it as its choice; with several it hides the others.
     let single = (page.is_some() && !all && shown.len() == 1).then(|| shown[0]);
-    let mut edits = relayout_one(host, host.model().definitions().pivots(), table, Some(at.sheet()), None, |changed, _| {
+    let mut edits = relayout_one(host, host.model().definitions().pivots(), table, Some(table.area.sheet()), None, |changed, _| {
         if !on(&changed.attributes, "multipleFieldFilters", true) {
             set_rules(changed, field, |_| false, None);
         }
@@ -592,7 +607,9 @@ pub fn prepare_pivot_filter(
         }
         Ok(())
     })?;
-    if page.is_some() {
+    // The cell of the report filter, where its arrow is.
+    let arrow = table_arrows(table).into_iter().find(|arrow| page.is_some() && arrow.fields == [field]);
+    if let Some(PivotArrow { at, .. }) = arrow {
         let text = match single {
             Some(only) => choices.items.iter().find(|item| item.0 == only).map(|item| item.1.as_str()).unwrap_or_default(),
             None if all => "(All)",

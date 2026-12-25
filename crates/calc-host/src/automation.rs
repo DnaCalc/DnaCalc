@@ -64,6 +64,7 @@ pub(crate) mod find;
 pub(crate) mod formula;
 mod mutation;
 mod navigation;
+mod pivot_macros;
 mod pivot_tables;
 mod print;
 mod program;
@@ -574,6 +575,7 @@ impl WorkbookAutomation {
         // Report objects register where the committed descriptor describes them (dc-piw0).
         let _ = Self::register_report(&mut handlers);
         Self::register_pivot_tables(&mut handlers);
+        Self::register_pivot_macros(&mut handlers);
         // Printing registers likewise (dc-oxh8w.8).
         let _ = Self::register_print(&mut handlers);
         let _ = Self::register_window(&mut handlers);
