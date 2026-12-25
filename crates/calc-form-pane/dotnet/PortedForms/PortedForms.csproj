@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Two Windows Forms forms of an add-in from one source. net10.0 is for DNA Calc: with ExcelDna (the Source folder
+       of the Excel-DNA repository's `linux` branch, whose ExcelDna.Loader has been built for net10.0 first)
+       PortedForms-browser.zip for its page, without it a Linux add-in, packed/*.xll, from the packages that
+       migration/exceldna-linux/build.sh makes. ExcelLibrary is the project that `cargo xtask object-library` writes.
+       net472 is for Excel, with Microsoft's own Windows Forms. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net472</TargetFrameworks>
+    <LangVersion>14</LangVersion>
+    <!-- .NET Framework projects made by Visual Studio name a .resx after the class beside it. -->
+    <EmbeddedResourceUseDependentUponConvention>true</EmbeddedResourceUseDependentUponConvention>
+    <RootNamespace>PortedForms</RootNamespace>
+    <ExcelDnaBrowserTrim>true</ExcelDnaBrowserTrim>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''">
+    <ExcelDnaBrowserManaged>$(ExcelDna)/ExcelDna.Loader/bin/Release/net10.0</ExcelDnaBrowserManaged>
+  </PropertyGroup>
+  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.props" Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''" />
+  <ItemGroup>
+    <Compile Include="../DnaPane.cs;../ExcelDnaForms.cs" />
+    <EmbeddedResource Include="CustomerData.xml" LogicalName="$(AssemblyName).SampleData.CustomerData.xml" />
+  </ItemGroup>
+
+  <!-- For DNA Calc -->
+  <Import Project="../Forms/DnaCalc.Forms.targets" Condition="'$(TargetFramework)' == 'net10.0'" />
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''">
+    <Reference Include="ExcelDna.Integration" HintPath="$(ExcelDnaBrowserManaged)/ExcelDna.Integration.dll" />
+    <ProjectReference Include="$(ExcelLibrary)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' == ''">
+    <PackageReference Include="ExcelDna.AddIn.Linux" Version="0.1.0-linux" />
+    <PackageReference Include="DnaCalc.Excel.AddIn" Version="0.1.0-linux" />
+  </ItemGroup>
+
+  <!-- For Excel -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net472'">
+    <GenerateResourceUsePreserializedResources>true</GenerateResourceUsePreserializedResources>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <Reference Include="System.Windows.Forms;System.Drawing" />
+    <PackageReference Include="ExcelDna.Integration" Version="1.9.0" />
+    <PackageReference Include="ExcelDna.Interop" Version="15.0.1" />
+    <PackageReference Include="System.Resources.Extensions" Version="8.0.0" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.targets" Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''" />
+</Project>
