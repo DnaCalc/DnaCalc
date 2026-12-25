@@ -242,19 +242,7 @@
       "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
       "system": "Microsoft Windows 11 Pro 10.0.26300"
      },
-     "note": "one core busy, no message box, and the window did not respond",
-     "outcome": "no-answer"
-    },
-    {
-     "date": "2026-12-25",
-     "excel": "16.0.20729.20116",
-     "how": "typing it into a plain Excel, in safe mode without add-ins",
-     "limit_seconds": 60,
-     "machine": {
-      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
-      "system": "Microsoft Windows 11 Pro 10.0.26300"
-     },
-     "note": "one core busy and no message; Esc did not stop it. Typed twice, with the cells read from a workbook that a program wrote",
+     "note": "one core busy and no message, and the window did not respond; Esc did not stop it. Typed twice, with the cells read from a workbook that a program wrote",
      "outcome": "no-answer"
     }
    ],
