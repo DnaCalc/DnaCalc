@@ -135,7 +135,10 @@ pub fn cell_name_uses(
 enum Source {
     Cell(CellKey),
     Name(NameId),
+    /// A conditional rule of a sheet and its formula: those of its thresholds count on after its conditions.
     Rule(calc_value::SheetId, usize, usize),
+    /// A data validation of a sheet; the second formula with `true`.
+    Validation(calc_value::SheetId, usize, bool),
 }
 struct Checked {
     source: Source,
@@ -160,6 +163,13 @@ fn owner(source: Source) -> Option<NameId> {
         _ => None,
     }
 }
+fn rule_text(rule: &mut calc_doc_model::ConditionalRuleSource, formula: usize) -> Option<&mut String> {
+    let conditions = rule.formulas.len();
+    match formula.checked_sub(conditions) {
+        None => rule.formulas.get_mut(formula),
+        Some(threshold) => rule.threshold_formulas.get_mut(threshold),
+    }
+}
 fn text_at(model: &ModelRoot, source: Source) -> Option<String> {
     match source {
         Source::Cell(at) => match model.cell(at)? {
@@ -175,15 +185,14 @@ fn text_at(model: &ModelRoot, source: Source) -> Option<String> {
                 .formula
                 .clone(),
         ),
-        Source::Rule(sheet, rule, formula) => Some(
-            model
-                .definitions()
-                .conditional_rules(sheet)
-                .get(rule)?
-                .formulas
-                .get(formula)?
-                .clone(),
-        ),
+        Source::Rule(sheet, rule, formula) => {
+            let rule = model.definitions().conditional_rules(sheet).get(rule)?;
+            rule.formulas.iter().chain(&rule.threshold_formulas).nth(formula).cloned()
+        }
+        Source::Validation(sheet, rule, second) => {
+            let rule = model.definitions().validations(sheet).get(rule)?;
+            if second { rule.formula2.clone() } else { rule.formula1.clone() }
+        }
     }
 }
 impl EngineState {
@@ -260,7 +269,7 @@ impl EngineState {
                 .iter()
                 .enumerate()
             {
-                for (f, text) in rule.formulas.iter().enumerate() {
+                for (f, text) in rule.formulas.iter().chain(&rule.threshold_formulas).enumerate() {
                     if relevant(text) {
                         push_source(
                             &mut sources,
@@ -271,6 +280,17 @@ impl EngineState {
                                 ))?,
                             ),
                         )?;
+                    }
+                }
+            }
+        }
+        for sheet in model.sheets() {
+            for (r, rule) in model.definitions().validations(sheet.id()).iter().enumerate() {
+                for (second, text) in [(false, &rule.formula1), (true, &rule.formula2)] {
+                    if text.as_deref().is_some_and(relevant) {
+                        let anchor = rule.areas.first().and_then(|&(row, column, _, _)| CellKey::new(sheet.id(), row, column).ok());
+                        let anchor = anchor.ok_or(Error::NotModelled("A data validation has no evaluation anchor"))?;
+                        push_source(&mut sources, (Source::Validation(sheet.id(), r, second), anchor))?;
                     }
                 }
             }
@@ -442,6 +462,7 @@ impl EngineState {
         }
         let mut operations = vec![WorkbookOp::RestoreNames(names)];
         let mut rules = BTreeMap::new();
+        let mut validations = BTreeMap::new();
         for (source, text) in rewrites {
             match source {
                 Source::Cell(at) => {
@@ -468,8 +489,15 @@ impl EngineState {
                     let rules = rules
                         .entry(sheet)
                         .or_insert_with(|| model.definitions().conditional_rules(sheet).to_vec());
-                    rules[r].formulas[f] = text;
+                    *rule_text(&mut rules[r], f).ok_or(Error::NotModelled("A conditional rule lost its formula"))? = text;
                     rules[r].authored = true;
+                }
+                Source::Validation(sheet, r, second) => {
+                    let rules = validations
+                        .entry(sheet)
+                        .or_insert_with(|| model.definitions().validations(sheet).to_vec());
+                    let slot = if second { &mut rules[r].formula2 } else { &mut rules[r].formula1 };
+                    *slot = Some(text);
                 }
                 Source::Name(_) => {}
             }
@@ -478,6 +506,11 @@ impl EngineState {
             rules
                 .into_iter()
                 .map(|(sheet, rules)| WorkbookOp::SetConditionalRules { sheet, rules }),
+        );
+        operations.extend(
+            validations
+                .into_iter()
+                .map(|(sheet, rules)| WorkbookOp::SetValidations { sheet, rules }),
         );
         let candidate = model
             .apply(&OpBatch {

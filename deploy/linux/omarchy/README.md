@@ -10,17 +10,17 @@ saves `.xlsx`, `.xlsm` and `.xlsb` files itself, without Excel, in a window that
 
 ## Install
 
-Download `dna-calc-omarchy-bin-0.1.0-1-x86_64.pkg.tar.zst` from the
-[release](https://github.com/DnaCalc/DnaCalc/releases/tag/omarchy-v0.1.0), then:
+Download `dna-calc-omarchy-bin-0.2.0-1-x86_64.pkg.tar.zst` from the
+[release](https://github.com/DnaCalc/DnaCalc/releases/tag/omarchy-v0.2.0), then:
 
 ```sh
-sudo pacman -U dna-calc-omarchy-bin-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U dna-calc-omarchy-bin-0.2.0-1-x86_64.pkg.tar.zst
 ```
 
 DNA Calc then stands among the apps (Super+Alt+Space), and `dna-calc book.xlsx` opens a workbook from a terminal. To remove it:
 `sudo pacman -R dna-calc-omarchy-bin`.
 
-To build the package yourself, put [`PKGBUILD`](https://github.com/DnaCalc/DnaCalc/releases/download/omarchy-v0.1.0/PKGBUILD)
+To build the package yourself, put [`PKGBUILD`](https://github.com/DnaCalc/DnaCalc/releases/download/omarchy-v0.2.0/PKGBUILD)
 in an empty folder and run `makepkg -si`. It downloads the release's program and checks its checksum.
 
 ## It takes your theme
@@ -61,11 +61,28 @@ nothing runs, which is how DNA Calc starts; Guarded, where macros can work on th
 Unguarded, where they can do whatever you can, as when you enable macros in Excel. [Macros in DNA Calc](../../../docs/user/macros.md) shows
 how to choose.
 
-**Add-ins.** Excel add-ins written in VBA (`.xlam`) load as they are, at every level of macro security: choosing the add-in is the
-permission. They run as at Guarded, or as at Unguarded if you chose that level. An add-in that is a Windows program (`.xll` or COM) does
-not load. The worksheet functions of an `.xll` add-in can often be built again for Linux from its source; that includes add-ins made with
-Excel-DNA, with a version of it that is still in development. In this version, Office Add-ins (the kind from Microsoft's store) do not
-load. [Add-ins in DNA Calc](../../../docs/user/add-ins.md) says which kinds load where.
+**Add-ins.** An Excel add-in brings a workbook more functions, buttons or panels. Whether yours loads depends on how it was made:
+
+| Your add-in | On Omarchy | Macro security |
+|---|---|---|
+| Written in VBA: `.xlam`, `.xla` | Loads as it is. Its functions work, its ribbon buttons do not appear | Any level: choosing the add-in is your permission |
+| Office Add-in, the kind from Microsoft's store: a `.zip`, or `manifest.xml` beside its files | Loads as it is, with its functions, panels and ribbon buttons. Its dialogs and signing in do not work | Guarded or Unguarded |
+| `.xll`, made in C, C++, C# or Python | The Windows file does not load. [Built again for Linux](../../../docs/architecture/LINUX_ADDINS.md) from its source, it can | Unguarded: it is a program with all your rights |
+| COM add-in | Does not load. It needs Windows | |
+
+To load one, press Alt+Q, type `add-ins`, press Enter and choose Browse. DNA Calc loads it again at the next start. The package has a small
+Office Add-in to try and change:
+
+```sh
+dna-calc --addin /usr/share/dna-calc/first-addin/manifest.xml --macros guarded
+```
+
+Then `=FIRST.GROSS(100)` in a cell gives 115, and the button Prices at the end of the Home tab opens its panel.
+
+![An add-in's panel beside the worksheet](pictures/add-in.png)
+
+[Add-ins in DNA Calc](../../../docs/user/add-ins.md) helps you find out which kind you have, and
+[the guide for Linux](../../../docs/guide/LINUX.md#4-add-ins) shows how to write one.
 
 ## It also runs in a terminal
 
@@ -85,7 +102,24 @@ dnacalc set plan.xlsx B2 "=SUM(B5:B9)" --out new.xlsx
 dnacalc get new.xlsx B2 --json
 ```
 
-`dnacalc --help` lists the rest.
+`dnacalc --help` lists the rest. For coding agents the package has a short description of these commands, a skill, in
+`/usr/share/dna-calc/agent-skill/dnacalc`. For Claude Code, link it into your home folder:
+
+```sh
+mkdir -p ~/.claude/skills && ln -s /usr/share/dna-calc/agent-skill/dnacalc ~/.claude/skills/
+```
+
+## Workbooks in Git
+
+Git shows a changed workbook only as "Binary files differ". `dnacalc text` prints a workbook's cells, names and macros as lines of text, and
+Git can compare those. Set it up once:
+
+```sh
+git config --global diff.dnacalc.textconv "dnacalc text"
+echo '*.xls[xmb] diff=dnacalc' >> .gitattributes
+```
+
+`git diff`, `git show` and `git log -p` then show which cells changed, with the old and the new content.
 
 ## It is DNA Calc for Linux
 
@@ -102,17 +136,20 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 dna-calc
 
 ## What was tried
 
-Version 0.1.0 was installed from this release with pacman, and built with `makepkg`, in clean Arch containers (WebKitGTK 2.54.6). It was
-used there under Sway, on a virtual screen:
+Version 0.2.0 was installed with pacman, new and over 0.1.0, in clean Arch containers (WebKitGTK 2.54.6). It was used there under Sway, on
+a virtual screen:
 
-- the four themes above and Nord, changed while it ran, with a workbook, its chart and the print preview;
-- a workbook written by a script (openpyxl), which calculates as it opens, and an edit saved to it;
-- the small tile, finding a command, the shortcuts, and `dnacalc tui` in the terminal foot.
+- the four themes above, changed while it ran, with a workbook and its chart, and an edit saved to it;
+- the Office Add-in of the package: its functions, its button on the ribbon, and its panel, with the mouse;
+- an `.xll` add-in in C, built on Arch, with `dnacalc`;
+- `dnacalc tui` in the terminal foot in the four themes, and `git diff` of a changed workbook.
+
+The small tile, finding a command, Excel's shortcuts and the print preview were tried so with version 0.1.0.
 
 That Hyprland's corners are followed was tried with a program that answers as Hyprland does.
 
-Not tried yet: a real Omarchy machine, Hyprland itself, a graphics card, the mouse or a touchpad, more than one screen, a screen scaled to
-more than 100%, printing on paper, and add-ins in this version's window.
+Not tried yet: a real Omarchy machine, Hyprland itself, a graphics card, a touchpad, more than one screen, a screen scaled to more than
+100%, and printing on paper.
 
 ## Say what is wrong
 

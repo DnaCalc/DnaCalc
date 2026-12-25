@@ -198,6 +198,7 @@ fn set_rule_format(
             (id as usize) < host.loaded().styles().differential_formats.len()
                 || shared_on_current
                 || shared_on_other_sheet
+                || used_beside_rules(host, id)
         }
     };
     if needs_copy {
@@ -214,6 +215,26 @@ fn set_rule_format(
     }
     rules[i].authored = true;
     Ok(styles)
+}
+
+/// Whether a filter by color, a table or a table style takes the differential format `id`.
+fn used_beside_rules(host: &HostState, id: u32) -> bool {
+    let definitions = host.model().definitions();
+    let tables = definitions.tables();
+    tables
+        .iter()
+        .filter_map(|table| table.filter.as_ref())
+        .chain(definitions.auto_filters().map(|(_, filter)| filter))
+        .flat_map(|filter| filter.columns.values())
+        .any(|criteria| matches!(criteria, calc_doc_model::FilterCriteria::Color { dxf_id, .. } if *dxf_id == id))
+        || tables.iter().any(|table| table.column_formats.contains(&Some(id)))
+        || host
+            .styles()
+            .table_styles
+            .iter()
+            .flat_map(|styles| &styles.custom)
+            .flat_map(|style| &style.elements)
+            .any(|element| element.format == Some(id))
 }
 
 fn solid_conditional_fill(color: calc_doc_model::StyleColor) -> calc_doc_model::Fill {
@@ -2745,6 +2766,32 @@ enum RowOrder<'a> {
     MarkFirst(CellKey, MarkKind),
     /// These rows, in this order.
     Given(&'a [u32]),
+    /// The keys' values, once the filter of the table with this part hides these rows in place of its present ones.
+    Refiltered(&'a str, &'a BTreeSet<u32>),
+}
+
+/// Sort the rows of `table` that `filtered` leaves visible once more as they were sorted last: the second half of
+/// Reapply. None when nothing remembers a sort.
+pub(crate) fn prepare_sort_again(
+    host: &HostState,
+    table: &calc_doc_model::Table,
+    filtered: &BTreeSet<u32>,
+) -> Result<Vec<CellEdit>, String> {
+    let (from, to) = (table.area.first(), table.area.last());
+    let top = from.row() + table.header_rows;
+    let bottom = to.row() - table.totals_rows;
+    if table.sorted.is_empty() || top >= bottom {
+        return Ok(Vec::new());
+    }
+    let keys: Vec<SortKey> = table
+        .sorted
+        .iter()
+        .map(|&(column, descending)| SortKey { column: from.column() + column, descending })
+        .collect();
+    let corner = |row, column| CellKey::new(from.sheet(), row, column).map_err(|e| e.to_string());
+    let body = GridArea::new(corner(top, from.column())?, corner(bottom, to.column())?).map_err(|e| e.to_string())?;
+    let order = RowOrder::Refiltered(&table.part, filtered);
+    sort_rows(host, body, &keys, false, host.revision().get(), &SortOptions::default(), order).map(|(edits, _)| edits)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2840,9 +2887,12 @@ fn sort_rows(
     for table in host.model().definitions().tables() {
         if table.area.sheet() == area.sheet() && table.area.intersection(data).is_some() {
             if let Some(filter) = &table.filter {
+                let filtered = match order {
+                    RowOrder::Refiltered(part, rows) if table.part == part => rows,
+                    _ => &filter.filtered_rows,
+                };
                 fixed_rows.extend(
-                    filter
-                        .filtered_rows
+                    filtered
                         .iter()
                         .copied()
                         .filter(|r| (first..=area.last().row()).contains(r)),
@@ -2850,7 +2900,11 @@ fn sort_rows(
             }
         }
     }
-    let geometry = host.sheet_geometry(area.sheet());
+    let geometry = match order {
+        // The filters' rows are counted above.
+        RowOrder::Refiltered(..) => host.own_sheet_geometry(area.sheet()),
+        _ => host.sheet_geometry(area.sheet()),
+    };
     if let Some(geometry) = &geometry {
         fixed_rows.extend(
             geometry
@@ -2858,6 +2912,10 @@ fn sort_rows(
                 .range(first..=area.last().row())
                 .filter_map(|(&row, format)| format.hidden.then_some(row)),
         );
+        // A sheet that hides its rows by default hides those without a record too.
+        if geometry.rows_hidden {
+            fixed_rows.extend((first..=area.last().row()).filter(|&row| geometry.row_hidden(row)));
+        }
     }
     if matches!(order, RowOrder::Given(_)) && (block_height > 1 || !fixed_rows.is_empty()) {
         return Err(unavailable("ranges with hidden rows or merged cells"));
@@ -3115,7 +3173,7 @@ fn sort_rows(
     let order_rows = match order {
         RowOrder::MarkFirst(at, kind) => rows_with_mark_first(host, data, at, kind)?,
         RowOrder::Given(rows) => rows.to_vec(),
-        RowOrder::Values => value_order(host, data, keys, &page, options, &fixed_rows, participates)?,
+        RowOrder::Values | RowOrder::Refiltered(..) => value_order(host, data, keys, &page, options, &fixed_rows, participates)?,
     };
     let mut edits = Vec::new();
     let mut rows = BTreeMap::new();
@@ -3185,7 +3243,7 @@ fn sort_rows(
     crate::copy_metadata::permute_rows(host, data, &rows, &mut edits).map_err(|e| e.to_string())?;
     // A table remembers its last sort (Excel draws it on the header's arrows, and Reapply repeats it).
     if !matches!(order, RowOrder::Given(_)) {
-        let plain = matches!(order, RowOrder::Values) && !options.case_sensitive && options.custom_orders.iter().all(Vec::is_empty);
+        let plain = matches!(order, RowOrder::Values | RowOrder::Refiltered(..)) && !options.case_sensitive && options.custom_orders.iter().all(Vec::is_empty);
         let mut tables = host.model().definitions().tables().to_vec();
         for table in tables.iter_mut().filter(|table| table.area.intersection(data).is_some()) {
             let left = table.area.first().column();
