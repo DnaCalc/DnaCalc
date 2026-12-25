@@ -15,6 +15,27 @@ pub struct ObjectRef {
     pub key: ObjectKey,
 }
 
+/// A part of the look of a shape that is an object of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ShapeLook {
+    /// `Shape.Shadow` (`ShadowFormat`).
+    Shadow,
+    /// `Shape.Shadow.ForeColor` (`ColorFormat`).
+    ShadowColour,
+    /// `Shape.Fill.BackColor` (`ColorFormat`).
+    BackColour,
+    /// `Shape.Fill.GradientStops`.
+    Stops,
+    /// One of them, counted from 1.
+    Stop(u32),
+    /// Its colour (`ColorFormat`).
+    StopColour(u32),
+    /// `Shape.PictureFormat`.
+    Picture,
+    /// `Shape.GroupItems` (`GroupShapes`).
+    Group,
+}
+
 /// A part of a sparkline group that has a color.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SparkPart {
@@ -566,6 +587,8 @@ pub enum ReportItem {
     Adjustments(u32),
     /// A `ColorFormat` of a shape's fill (`false`) or line (`true`).
     ColorFormat(u32, bool),
+    /// A part of the look of the shape with that drawing ID. (dc-3zb90)
+    ShapeLook(u32, ShapeLook),
     /// The worksheet's `PageSetup` (dc-oxh8w.8).
     PageSetup,
     /// The `Pages` collection of the worksheet's `PageSetup` (dc-oxh8w.45).
