@@ -162,6 +162,17 @@ fn without_source(bytes: &[u8]) -> Vec<u8> {
     }
 }
 
+/// The drawing without the references of shapes that show the text of a cell.
+fn without_text_links(bytes: &[u8]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut parts = text.split(" textlink=\"");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        out.push_str(part.split_once('"').map_or("", |(_, after)| after));
+    }
+    out.into_bytes()
+}
+
 /// What names one of `names` in the parts that `source` relates to, in words.
 fn related(
     package: &Package,
@@ -201,6 +212,8 @@ fn related(
             match package.read_part(part) {
                 // The source of a PivotTable's records follows the sheet, or is a sheet of another file.
                 Ok(bytes) if kind == "pivotCacheDefinition" && !bytes_name(part, &without_source(&bytes), names) => {}
+                // The cell whose text a shape shows follows the sheet.
+                Ok(bytes) if kind == "drawing" && !bytes_name(part, &without_text_links(&bytes), names) => {}
                 Ok(bytes) if !bytes_name(part, &bytes, names) => {}
                 _ => return Some(what),
             }

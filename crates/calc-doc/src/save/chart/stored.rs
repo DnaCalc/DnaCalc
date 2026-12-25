@@ -89,6 +89,7 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
                 (same.flip_horizontal, same.flip_vertical) = (stored.flip_horizontal, stored.flip_vertical);
                 (same.fill, same.line, same.text) = (stored.fill.clone(), stored.line.clone(), stored.text.clone());
                 same.name = stored.name.clone();
+                (same.macro_name, same.text_link) = (stored.macro_name.clone(), stored.text_link.clone());
                 same.hidden = stored.hidden;
                 same.description = stored.description.clone();
                 // `save/slicers.rs` writes what a slicer shows.
@@ -100,7 +101,7 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
                     (same.geometry, same.adjust) = (stored.geometry.clone(), stored.adjust.clone());
                 }
                 if same != **stored || stored.kept.is_some() {
-                    return Err(refuse("Editing an imported drawing object outside its geometry, name, visibility, alternative text, text, fill or outline is not modelled"));
+                    return Err(refuse("Editing an imported drawing object outside its geometry, name, visibility, alternative text, macro, text, fill or outline is not modelled"));
                 }
                 edits.insert(stored.id, StoredEdit::Changed(stored, now));
             }
@@ -444,17 +445,22 @@ fn object_patches(
             out,
         )?;
     }
-    if now.macro_name != stored.macro_name {
+    let name = |shape: &Shape| calc_doc_model::file_macro(shape.macro_name.as_deref().unwrap_or_default()).to_string();
+    let link = |shape: &Shape| shape.text_link.clone().unwrap_or_default();
+    for (name, was, is) in [("macro", name(stored), name(now)), ("textlink", link(stored), link(now))] {
+        if was == is {
+            continue;
+        }
         let tag = String::from_utf8_lossy(&ix.source[obj.start..obj.tag_end]).into_owned();
         let mut value = Vec::new();
-        super::super::text::attribute_value(&calc_doc_model::file_macro(now.macro_name.as_deref().unwrap_or_default()), &mut value);
-        let value = String::from_utf8(value).expect("macro names are UTF-8");
-        let held = tag_attributes(&tag).into_iter().find(|(name, _)| *name == "macro").map(|(_, span)| span);
+        super::super::text::attribute_value(&is, &mut value);
+        let value = String::from_utf8(value).expect("macro names and references are UTF-8");
+        let held = tag_attributes(&tag).into_iter().find(|(held, _)| *held == name).map(|(_, span)| span);
         let patch = match held {
             Some(span) => ((obj.start + span.start, obj.start + span.end), value.into_bytes()),
             None => {
                 let at = obj.start + 1 + obj.name.len();
-                ((at, at), format!(" macro={value}").into_bytes())
+                ((at, at), format!(" {name}={value}").into_bytes())
             }
         };
         out.push(patch);

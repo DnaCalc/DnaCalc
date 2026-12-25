@@ -119,6 +119,8 @@ pub(crate) fn worksheet_objects(
             meter.work(0, 1, 0)?;
             continue;
         }
+        let shown = host.shown_shape(id, shape);
+        let shape = shown.as_ref();
         let mut object = drawing(host, sheet, shape, meter)?;
         object.layer = shape_layers[&shape.id];
         if let Some(place) = moved {

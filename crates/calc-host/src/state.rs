@@ -2043,6 +2043,11 @@ impl HostState {
         self.custom_xml_parts.as_deref().map_or_else(|| self.loaded.custom_xml_parts(), |set| Ok(set.clone()))
     }
 
+    /// The connections and query tables: those set since opening, else the file's.
+    pub fn queries(&self) -> Result<calc_doc::Queries, calc_doc::PartReadError> {
+        self.settings.queries.as_ref().map_or_else(|| self.loaded.queries(), |set| Ok(set.clone()))
+    }
+
     /// An attribute of the workbook's `workbookPr`: as set since opening, else the file's.
     pub fn workbook_setting(&self, name: &str) -> Option<String> {
         self.settings.attributes.get(name).cloned().unwrap_or_else(|| self.loaded.workbook_attribute("workbookPr", name))

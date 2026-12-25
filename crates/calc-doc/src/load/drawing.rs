@@ -951,6 +951,8 @@ fn object_shape(node: &Node, anchor: ChartAnchor) -> Option<Shape> {
         anchor,
     );
     shape.macro_name = node.attribute("macro").filter(|name| !name.is_empty()).map(str::to_owned);
+    shape.text_link = node.attribute("textlink").filter(|_| kind == ShapeKind::Shape)
+        .map(|link| link.trim_start_matches('=')).filter(|link| !link.is_empty()).map(str::to_owned);
     shape.hidden = identity.flag("hidden");
     shape.description = identity.attribute("descr").map(str::to_owned);
     if kind == ShapeKind::Shape && non_visual.child("cNvSpPr").is_some_and(|p| p.flag("txBox")) {

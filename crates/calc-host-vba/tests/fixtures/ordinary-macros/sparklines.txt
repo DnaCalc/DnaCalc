@@ -1,0 +1,49 @@
+# sparklines_added | 1/1/$F$1:$F$3/3/A1:E3/1
+Dim g As SparklineGroup: Range("A1:E3").Value = 3
+Set g = Range("F1:F3").SparklineGroups.Add(xlSparkLine, "A1:E3")
+r = Range("F1:F3").SparklineGroups.Count & "/" & Range("F2").SparklineGroups.Count & "/" & g.Location.Address & "/" & g.Count & "/" & g.SourceData & "/" & g.Type
+
+# sparklines_dressed | 255/True/65280/2.25/3/True/False/5
+Dim g As SparklineGroup: Range("A1:E1").Value = 3
+Set g = Range("F1").SparklineGroups.Add(xlSparkLine, "Data!A1:E1")
+g.SeriesColor.Color = 255: g.Points.Highpoint.Visible = True: g.Points.Highpoint.Color.Color = RGB(0, 255, 0): g.LineWeight = 2.25: g.DisplayBlanksAs = xlInterpolated: g.DisplayHidden = True
+r = g.SeriesColor.Color & "/" & g.Points.Highpoint.Visible & "/" & g.Points.Highpoint.Color.Color & "/" & g.LineWeight & "/" & g.DisplayBlanksAs & "/" & g.DisplayHidden & "/" & g.Points.Lowpoint.Visible
+g.SeriesColor.ThemeColor = 5: r = r & "/" & g.SeriesColor.ThemeColor
+
+# sparklines_axes | 2/1/3/-5/True/False
+Dim g As SparklineGroup: Range("A1:E1").Value = 3
+Set g = Range("F1").SparklineGroups.Add(xlSparkColumn, "A1:E1")
+r = g.Axes.Vertical.MinScaleType: g.Axes.Vertical.MinScaleType = xlSparkScaleGroup: r = r & "/" & g.Axes.Vertical.MinScaleType
+g.Axes.Vertical.CustomMinScaleValue = -5: g.Axes.Vertical.MinScaleType = xlSparkScaleCustom: r = r & "/" & g.Axes.Vertical.MinScaleType & "/" & g.Axes.Vertical.CustomMinScaleValue
+g.Axes.Horizontal.Axis.Visible = True: r = r & "/" & g.Axes.Horizontal.Axis.Visible & "/" & g.Axes.Horizontal.IsDateAxis
+
+# sparklines_changed | 2/3/A2:E2/$G$1:$G$3/B1:E3
+Dim g As SparklineGroup: Range("A1:E3").Value = 3
+Set g = Range("F1:F3").SparklineGroups.Add(xlSparkLine, "A1:E3")
+g.Type = xlSparkColumn: r = g.Type: g.Type = xlSparkColumnStacked100: r = r & "/" & g.Type & "/" & g.Item(2).SourceData
+g.Modify Range("G1:G3"), "B1:E3": Set g = Range("G1").SparklineGroups(1): r = r & "/" & g.Location.Address & "/" & g.SourceData
+
+# sparklines_taken_away | 1/2/0
+Dim g As SparklineGroup: Range("A1:E3").Value = 3
+Set g = Range("F1:F3").SparklineGroups.Add(xlSparkLine, "A1:E3")
+Range("F2").SparklineGroups.Clear: r = Range("F1:F3").SparklineGroups.Count & "/" & Range("F1").SparklineGroups(1).Count
+Range("F1").SparklineGroups.ClearGroups: r = r & "/" & Range("F1:F3").SparklineGroups.Count
+
+# sparklines_grouped | 3/1/3
+Dim i: Range("A1:E3").Value = 3
+For i = 1 To 3: Cells(i, 6).SparklineGroups.Add xlSparkLine, "A" & i & ":E" & i: Next
+r = Range("F1:F3").SparklineGroups.Count: Range("F1:F3").SparklineGroups.Group Range("F1"): r = r & "/" & Range("F1:F3").SparklineGroups.Count
+Range("F1:F3").SparklineGroups.Ungroup: r = r & "/" & Range("F1:F3").SparklineGroups.Count
+
+# sparklines_owners | SparklineGroup/SparkPoints/SparkHorizontalAxis/SparkAxes/SparklineGroup/Range
+Dim g As SparklineGroup: Range("A1:E1").Value = 3
+Set g = Range("F1").SparklineGroups.Add(xlSparkLine, "A1:E1")
+r = TypeName(g.Points.Parent) & "/" & TypeName(g.Points.Markers.Parent) & "/" & TypeName(g.Axes.Horizontal.Axis.Parent) & "/" & TypeName(g.Axes.Vertical.Parent) & "/" & TypeName(g.SeriesColor.Parent) & "/" & TypeName(Range("F1").SparklineGroups.Parent)
+
+# sparklines_saved | 1/2/255
+Dim w As Workbook, g As SparklineGroup: Range("A1:E1").Value = 3
+Set g = Range("F1").SparklineGroups.Add(xlSparkColumn, "A1:E1"): g.SeriesColor.Color = 255
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\s.xlsm": Set w = Workbooks.Open(ThisWorkbook.Path & "\s.xlsm")
+With w.Worksheets("Data").Range("F1").SparklineGroups
+r = .Count & "/" & .Item(1).Type & "/" & .Item(1).SeriesColor.Color
+End With

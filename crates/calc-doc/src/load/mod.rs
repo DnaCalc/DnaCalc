@@ -1779,6 +1779,11 @@ impl LoadedWorkbook {
         self.sheet(sheet).map_or_else(|| Ok(Vec::new()), |own| crate::book_settings::custom_properties(&self.package, own.part().name()))
     }
 
+    /// The workbook's connections and query tables (`Workbook.Connections`, `Worksheet.QueryTables`).
+    pub fn queries(&self) -> Result<crate::Queries, crate::PartReadError> {
+        crate::queries::held(&self.package, &self.workbook_part, &self.sheets)
+    }
+
     /// The workbook's custom XML items as `Workbook.CustomXMLParts` lists them, without DNA Calc's own.
     pub fn custom_xml_parts(&self) -> Result<Vec<crate::CustomXmlPart>, crate::PartReadError> {
         Ok(crate::custom_xml::held_parts(&self.package)?.into_iter().map(|held| held.part).collect())

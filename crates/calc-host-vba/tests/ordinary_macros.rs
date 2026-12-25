@@ -349,3 +349,21 @@ fn copy_from_recordset() {
 fn excel_answers() {
     all_run(include_str!("fixtures/ordinary-macros/excel_answers.txt"));
 }
+
+/// `Range.SparklineGroups` (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn sparklines() {
+    all_run(include_str!("fixtures/ordinary-macros/sparklines.txt"));
+}
+
+/// Text files through `Worksheet.QueryTables`, and `Workbook.Connections` (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn query_tables() {
+    all_run(include_str!("fixtures/ordinary-macros/query_tables.txt"));
+}
+
+/// Shapes that show the text of a cell (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn shapes_of_cells() {
+    all_run(include_str!("fixtures/ordinary-macros/shapes_of_cells.txt"));
+}

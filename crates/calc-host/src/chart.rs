@@ -1084,6 +1084,32 @@ impl HostState {
         self.linked_title(sheet, axis.title_formula.as_ref()).or_else(|| axis.title.clone())
     }
 
+    /// The cell whose text a shape shows, as `=Sheet1!$A$1`, where it stands now.
+    pub(crate) fn shape_text_link(&self, sheet: SheetId, shape: &calc_doc_model::Shape) -> Option<String> {
+        let link = shape.text_link.as_ref()?;
+        let still = shape.made || self.axis_edits.is_empty();
+        Some(if still { link.clone() } else { self.moved_reference(self.model(), link, sheet) })
+    }
+
+    /// The shape as it shows: a shape with the text of a cell has that cell's text, and so has one in a group.
+    pub fn shown_shape<'a>(&self, sheet: SheetId, shape: &'a calc_doc_model::Shape) -> std::borrow::Cow<'a, calc_doc_model::Shape> {
+        if !shape.shows_a_cell() {
+            return std::borrow::Cow::Borrowed(shape);
+        }
+        let mut shown = shape.clone();
+        shown.children = shape.children.iter().map(|child| {
+            let mut child = child.clone();
+            child.made = shape.made;
+            self.shown_shape(sheet, &child).into_owned()
+        }).collect();
+        if let Some(link) = self.shape_text_link(sheet, shape)
+            && let Some(text) = self.linked_title(sheet, Some(&link))
+        {
+            shown.text = Some(text.split('\n').map(str::to_owned).collect());
+        }
+        std::borrow::Cow::Owned(shown)
+    }
+
     /// The text of the cell a linked title shows as it is now; `None` for another title and a cell that cannot be read.
     fn linked_title(&self, sheet: SheetId, formula: Option<&String>) -> Option<String> {
         let source = ChartData { formula: Some(formula?.clone()), ..ChartData::default() };
