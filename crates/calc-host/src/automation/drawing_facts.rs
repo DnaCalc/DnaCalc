@@ -512,7 +512,7 @@ impl WorkbookAutomation {
             let on = truth(one(c)?)?;
             let (_, _, item) = Self::report_key(t)?;
             let ReportItem::FillFormat(id) = item else {
-                return if on { Ok(AutoValue::Empty) } else { Err(AutoError::not_modelled("Font2.Fill.Visible = msoFalse", SHAPES)) };
+                return if on { Ok(AutoValue::Empty) } else { Err(AutoError::not_modelled("FillFormat.Visible = msoFalse of text or of a chart", SHAPES)) };
             };
             let fill = m.read_host(t, |session, sheet, _| Ok(Self::shape_of(session, sheet, id)?.fill))?;
             let none = calc_doc_model::ShapeFill::None;
@@ -550,7 +550,7 @@ impl WorkbookAutomation {
             }
             let (_, _, item) = Self::report_key(t)?;
             let ReportItem::FillFormat(id) = item else {
-                return Err(AutoError::not_modelled("Font2.Fill.Transparency", SHAPES));
+                return if clear == 0.0 { Ok(AutoValue::Empty) } else { Err(AutoError::not_modelled("FillFormat.Transparency of text or of a chart", SHAPES)) };
             };
             let fill = m.read_host(t, |session, sheet, _| Ok(Self::shape_of(session, sheet, id)?.fill))?;
             match fill {
@@ -562,6 +562,9 @@ impl WorkbookAutomation {
             }
         });
         on("LineFormat", "DashStyle", Get, |m, t, c| {
+            if Self::chart_paint_of(t).is_some() {
+                return m.chart_line_get(t, c);
+            }
             no_args(c)?;
             m.read_host(t, |session, sheet, _| {
                 let line = Self::shape_of(session, sheet, Self::shape_id_of(t)?)?.line;
@@ -571,6 +574,9 @@ impl WorkbookAutomation {
             })
         });
         on("LineFormat", "DashStyle", Put, |m, t, c| {
+            if Self::chart_paint_of(t).is_some() {
+                return m.chart_line_put(t, c);
+            }
             let asked = geometry::integer(one(c)?)?;
             let dash = DASHES.iter().find(|(number, _)| i64::from(*number) == asked).ok_or_else(out_of_range)?.1;
             m.change_line(t, c, |line| line.dash = Some(dash.to_owned()))
@@ -1540,7 +1546,7 @@ fn with_transparency(colour: ShapeColour, clear: f64) -> ShapeColour {
 }
 
 /// MsoLineDashStyle and DrawingML's preset dashes.
-const DASHES: &[(i32, &str)] = &[
+pub(super) const DASHES: &[(i32, &str)] = &[
     (1, "solid"), (2, "sysDash"), (3, "sysDot"), (4, "dash"), (5, "dashDot"), (6, "lgDashDotDot"), (7, "lgDash"), (8, "lgDashDot"),
     (10, "sysDash"), (11, "sysDot"), (12, "sysDashDot"),
 ];

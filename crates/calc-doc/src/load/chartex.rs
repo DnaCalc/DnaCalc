@@ -165,6 +165,7 @@ fn data_labels(node: &Node) -> ChartLabels {
             number_format: None,
             points: Vec::new(),
             text: Default::default(),
+            source: None,
         };
         labels.points.push((idx, resolved));
     }
@@ -267,7 +268,17 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
     };
     let chart_node = root.child("chart")?;
     // The text stands in cx:tx, and again in cx:txPr where that states a look. A title without either is Excel's own.
+    // A title that shows a cell has its formula beside its text.
+    let title_formula = chart_node.child("title")
+        .and_then(|title| title.child("tx")?.child("txData")?.child("f")).map(|f| f.text.trim().to_owned()).filter(|f| !f.is_empty());
     let title = chart_node.child("title").map(|title| {
+        let stated = title.child("tx").and_then(|tx| tx.child("txData")).and_then(|data| data.child("v"));
+        if let Some(text) = stated.map(|v| v.text.trim().to_owned()).filter(|t| !t.is_empty()) {
+            return text;
+        }
+        if title_formula.is_some() {
+            return String::new();
+        }
         let text = |child: &str| title.child(child).map(text_of).map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
         text("tx").or_else(|| text("txPr")).unwrap_or_else(|| "Chart Title".into())
     });
@@ -363,7 +374,7 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         lang: None,
         unique_next: 0,
         title,
-        title_formula: None,
+        title_formula,
         // Without a title of its own such a chart shows none.
         auto_title_deleted: chart_node.child("title").is_none(),
         plot_visible_only: false,
@@ -380,6 +391,7 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         area_border,
         plot_border: Default::default(),
         element_text_complex: Default::default(),
+        kept_formulas: Vec::new(),
     })
 }
 

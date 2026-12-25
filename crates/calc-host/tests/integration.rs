@@ -26,6 +26,8 @@ mod undo_values;
 mod uncalculated;
 #[path = "kept_in_saves.rs"]
 mod kept_in_saves;
+#[path = "kept_in_charts.rs"]
+mod kept_in_charts;
 
 #[path = "conditional.rs"]
 mod conditional;

@@ -10,17 +10,24 @@ use calc_host::{
     ProjectionRequest, SkinIntent, project,
 };
 use calc_xll_host::XllHost;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{path::PathBuf, process::Command, sync::Arc};
 
+/// Tests run side by side, so each build gets a folder of its own.
+fn fresh_folder(name: &str) -> PathBuf {
+    static BUILDS: AtomicUsize = AtomicUsize::new(0);
+    let build = BUILDS.fetch_add(1, Ordering::Relaxed);
+    let folder = std::env::temp_dir().join(format!("{name}-{}-{build}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
 fn build_addin(name: &str) -> PathBuf {
     build_addin_with(name, &[], &[])
 }
 fn build_addin_with(name: &str, defines: &[&str], extra: &[&str]) -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let include = manifest.join("../calc-xll-abi/include");
-    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let library = dir.join(format!("{name}.so"));
+    let library = fresh_folder(name).join(format!("{name}.so"));
     let build = Command::new(std::env::var("CC").unwrap_or_else(|_| "cc".into()))
         .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-fshort-wchar", "-I"])
         .arg(&include)
@@ -240,9 +247,7 @@ fn a_traced_call_records_its_arguments_callbacks_return_and_refusals() {
 fn build_fixture(name: &str) -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let include = manifest.join("../calc-xll-abi/include");
-    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let library = dir.join(format!("{name}.so"));
+    let library = fresh_folder(name).join(format!("{name}.so"));
     let build = Command::new(std::env::var("CC").unwrap_or_else(|_| "cc".into()))
         .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-fshort-wchar", "-I"])
         .arg(&include)

@@ -348,6 +348,9 @@ impl WorkbookAutomation {
             let first = range.areas()[0].first();
             let active = model.book_active(&*model.metadata()?).filter(|at| at.sheet() == first.sheet()).unwrap_or(first);
             rebase(session.host(), &mut rule, active, first)?;
+            if session.host().custom_rule_gives_an_error(&rule, first) {
+                return Err(refused());
+            }
             validation_beside(session.host(), range, rule, call)
         })
     }

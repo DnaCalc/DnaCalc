@@ -1,0 +1,54 @@
+# g_gap | 1/150/50/0/-20
+Dim c: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): r = c.ChartGroups.Count & "/" & c.ChartGroups(1).GapWidth: c.ChartGroups(1).GapWidth = 50: r = r & "/" & c.ChartGroups(1).GapWidth & "/" & c.ChartGroups(1).Overlap: c.ChartGroups(1).Overlap = -20: r = r & "/" & c.ChartGroups(1).Overlap
+# g_with | 80/True/1/1
+Dim c: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6")
+With c.ColumnGroups(1)
+.GapWidth = 80: .VaryByCategories = True: r = .GapWidth & "/" & .VaryByCategories & "/" & .Index & "/" & .SeriesCollection.Count
+End With
+# g_lines | True/True/False/False
+Dim c, g: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): c.ChartType = xlLine: Set g = c.ChartGroups(1)
+g.HasDropLines = True: g.HasUpDownBars = True: r = g.HasDropLines & "/" & g.HasUpDownBars: g.DropLines.Delete: g.UpBars.Delete: r = r & "/" & g.HasDropLines & "/" & g.HasUpDownBars
+# g_doughnut | 60/90
+Dim c: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): c.ChartType = xlDoughnut: c.ChartGroups(1).DoughnutHoleSize = 60: c.ChartGroups(1).FirstSliceAngle = 90: r = c.DoughnutGroups(1).DoughnutHoleSize & "/" & c.ChartGroups(1).FirstSliceAngle
+# s_axis | 1/2/2/1/Series2
+Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): Set s = c.SeriesCollection(2): s.Name = "Series2": r = s.AxisGroup: s.AxisGroup = xlSecondary: r = r & "/" & s.AxisGroup & "/" & c.ChartGroups.Count & "/" & c.SeriesCollection(1).AxisGroup & "/" & s.Name
+# s_combo | 51/65/2/Line/255
+Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): Set s = c.SeriesCollection(1): s.Name = "Line"
+s.AxisGroup = 2: s.ChartType = xlLineMarkers: s.Format.Line.ForeColor.RGB = 255: r = c.SeriesCollection(1).ChartType & "/" & s.ChartType & "/" & s.AxisGroup & "/" & s.Name & "/" & s.Format.Line.ForeColor.RGB
+# s_name | Sales/x,y/=SERIES("x,y",Data!$A$2:$A$6,Data!$B$2:$B$6,1)
+Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): s.Name = "Sales": r = s.Name: s.Formula = "=SERIES(""x,y"",Data!$A$2:$A$6,Data!$B$2:$B$6,1)": r = r & "/" & s.Name & "/" & s.Formula
+# s_rebuild | 0/2/Second/5/=SERIES("First",Data!$A$2:$A$6,Data!$B$2:$B$6,1)
+Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6")
+Do While c.SeriesCollection.Count > 0
+c.SeriesCollection(1).Delete
+Loop
+r = c.SeriesCollection.Count: Set s = c.SeriesCollection.NewSeries: s.Name = "First": s.Values = ActiveSheet.Range("B2:B6"): s.XValues = ActiveSheet.Range("A2:A6")
+With c.SeriesCollection.NewSeries
+.Values = "=Data!$C$2:$C$6": .XValues = "=Data!$A$2:$A$6": .Name = "Second"
+End With
+r = r & "/" & c.SeriesCollection.Count & "/" & c.SeriesCollection(2).Name & "/" & c.SeriesCollection(2).Points.Count & "/" & s.Formula
+# s_newseries | {1}/1
+Dim c, s, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection.NewSeries: v = s.Values: r = Split(s.Formula, ",")(2) & "/" & v(1)
+# s_add | 2/=SERIES(Data!$C$1,,Data!$C$2:$C$6,2)
+Dim c: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): c.SeriesCollection.Add Source:=Range("C1:C6"), Rowcol:=xlColumns, SeriesLabels:=True: r = c.SeriesCollection.Count & "/" & c.SeriesCollection(2).Formula
+# p_color | 6/255/65280/S1P2
+Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B7"): Set s = c.SeriesCollection(1): s.Points(2).Format.Fill.ForeColor.RGB = 255: s.Points(3).Interior.Color = 65280: r = s.Points.Count & "/" & s.Points(2).Interior.Color & "/" & s.Points(3).Format.Fill.ForeColor.RGB & "/" & s.Points(2).Name
+# p_label | False/True/False/True/False
+Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): r = s.Points(2).HasDataLabel: s.Points(2).HasDataLabel = True: r = r & "/" & s.Points(2).HasDataLabel & "/" & s.Points(1).HasDataLabel: s.HasDataLabels = True: r = r & "/" & s.Points(1).HasDataLabel: s.Points(1).HasDataLabel = False: r = r & "/" & s.Points(1).HasDataLabel
+# p_pie | 20/0/0
+Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): c.ChartType = xlPie: Set s = c.SeriesCollection(1): s.Points(2).Explosion = 20: s.Points(1).Format.Fill.ForeColor.RGB = 255: r = s.Points(2).Explosion & "/" & s.Points(1).Explosion & "/" & s.Explosion
+# m_marker | -4142/8/9/255/16711680
+Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): c.ChartType = xlLine: Set s = c.SeriesCollection(1): r = s.MarkerStyle: s.MarkerStyle = xlMarkerStyleCircle: s.MarkerSize = 9: s.MarkerBackgroundColor = 255: s.MarkerForegroundColor = RGB(0, 0, 255): r = r & "/" & s.MarkerStyle & "/" & s.MarkerSize & "/" & s.MarkerBackgroundColor & "/" & s.MarkerForegroundColor
+# m_smooth | False/True/3/4
+Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): c.ChartType = xlLine: Set s = c.SeriesCollection(1): r = s.Smooth: s.Smooth = True: r = r & "/" & s.Smooth: s.Format.Line.Weight = 3: s.Format.Line.DashStyle = msoLineDash: r = r & "/" & s.Format.Line.Weight & "/" & s.Format.Line.DashStyle
+# t_trend | 0/1/-4132/Linear (Qty)/3/0
+Dim c, s, t: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): s.Name = "Qty": r = s.Trendlines.Count: Set t = s.Trendlines.Add: r = r & "/" & s.Trendlines.Count & "/" & t.Type & "/" & t.Name: t.Type = xlPolynomial: t.Order = 3: r = r & "/" & s.Trendlines(1).Order: t.Delete: r = r & "/" & s.Trendlines.Count
+# t_moving | 3 per. Mov. Avg. (Qty)/2
+Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): s.Name = "Qty": r = s.Trendlines.Add(Type:=xlMovingAvg, Period:=3).Name: s.Trendlines.Add Type:=xlLinear, Forward:=2: r = r & "/" & s.Trendlines(2).Forward
+# e_bars | False/True/2/False
+Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): r = s.HasErrorBars: s.ErrorBar Direction:=xlY, Include:=xlBoth, Type:=xlPercent, Amount:=10: r = r & "/" & s.HasErrorBars: s.ErrorBars.EndStyle = xlNoCap: r = r & "/" & s.ErrorBars.EndStyle: s.HasErrorBars = False: r = r & "/" & s.HasErrorBars
+# o_owners | ChartGroup/Chart/Chart/Series/Series/Point/Point/Series
+Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): s.HasDataLabels = True: s.Trendlines.Add
+r = TypeName(s.Parent) & "/" & TypeName(s.Parent.Parent) & "/" & TypeName(c.ChartGroups.Parent) & "/" & TypeName(s.Points.Parent) & "/" & TypeName(s.Points(1).Parent) & "/" & TypeName(s.Points(1).Format.Parent) & "/" & TypeName(s.DataLabels(1).Parent) & "/" & TypeName(s.Trendlines(1).Parent)
+# m_scatter | -4169/True/1/-4105
+Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("B1:C6"): c.ChartType = xlXYScatter: Set s = c.SeriesCollection(1): s.Smooth = True: r = c.ChartType & "/" & s.Smooth & "/" & c.XYGroups.Count & "/" & s.MarkerStyle

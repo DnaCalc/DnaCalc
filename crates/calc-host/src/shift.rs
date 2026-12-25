@@ -107,13 +107,9 @@ fn prepare_shift(
     let follows = |other: GridArea| table.is_some() && down && tail.contains(other.first()) && tail.contains(other.last());
     let charts = match table {
         Some(_) => shifted_objects(host, area, tail, down, insert, pivots_checked)?,
-        None => Vec::new(),
+        None => shifted_charts(host, area, tail, down, insert)?,
     };
-    if table.is_none() && host.loaded().sheets().iter().any(|s| {
-            !s.charts().charts.is_empty()
-                || s.charts().unread != 0
-                || s.is_macro_sheet()
-        })
+    if table.is_none() && host.loaded().sheets().iter().any(|s| s.charts().unread != 0 || s.is_macro_sheet())
         || model
             .layout()
             .blocks()
@@ -429,20 +425,8 @@ fn shifted_objects(
         return refuse("a setting such as a sparkline or a data bar covers cells that would move");
     }
     let definitions = model.definitions();
-    // An object goes with the cell under its top left corner, also where it reaches past the moving cells (Excel
-    // 16.0.20625).
-    let axis = calc_doc_model::AxisEdit::new(
-        sheet,
-        if down { calc_doc_model::Axis::Rows } else { calc_doc_model::Axis::Columns },
-        if insert { calc_doc_model::AxisChange::Insert } else { calc_doc_model::AxisChange::Delete },
-        if down { area.first().row() } else { area.first().column() },
-        if down { area.last().row() - area.first().row() + 1 } else { area.last().column() - area.first().column() + 1 },
-    ).map_err(|error| format!("{error:?}"))?;
-    let carried = |anchor: &calc_doc_model::ChartAnchor, edit_as: Option<&str>| {
-        let at = anchor_area(sheet, anchor)?;
-        tail.contains(at.first()).then(|| calc_doc_model::moved_anchor(axis, anchor, edit_as))?
-            .filter(|moved| moved != anchor)
-    };
+    let axis = shift_edit(area, down, insert)?;
+    let carried = |anchor: &calc_doc_model::ChartAnchor, edit_as: Option<&str>| carried(anchor, edit_as, tail, axis);
     if definitions.auto_filter(sheet).is_some_and(|filter| intersects(filter.area, tail)) {
         return refuse("a filtered range is among the cells that would move");
     }
@@ -477,57 +461,9 @@ fn shifted_objects(
     if changed {
         edits.push(CellEdit::Shapes { sheet, shapes });
     }
-    let mut known = BTreeSet::new();
-    for (on, charts) in definitions.all_charts() {
-        let mut charts = charts.to_vec();
-        let mut changed = false;
-        for chart in &mut charts {
-            let made = chart.made;
-            // The stored text of a chart from the file still means the cells before the rows or columns moved.
-            let stored = !made && !host.axis_edits.is_empty();
-            if stored {
-                for formula in host.current_chart(on, chart).into_owned().formulas_mut() {
-                    if shifted(formula)?.is_some() {
-                        return refuse("a chart shows them after rows or columns were inserted or deleted; save and reopen first");
-                    }
-                }
-            }
-            if on == sheet {
-                let edit_as = chart.edit_as.clone();
-                let anchor = if made {
-                    carried(&chart.anchor, edit_as.as_deref())
-                } else {
-                    crate::shapes::carried_anchor(host, sheet, &chart.anchor, edit_as.as_deref(), |now| carried(now, edit_as.as_deref()))
-                        .map_err(|why| format!("Shifting a table's cells: {why} (dc-p1ef1.16); nothing changed"))?
-                };
-                if let Some(anchor) = anchor {
-                    chart.anchor = anchor;
-                    changed = true;
-                }
-            }
-            for formula in chart.formulas_mut() {
-                known.insert(formula.clone());
-                if let Some(text) = if stored { None } else { shifted(formula)? } {
-                    *formula = text;
-                    changed = true;
-                }
-            }
-        }
-        if changed {
-            edits.push(CellEdit::Charts { sheet: on, charts });
-        }
-    }
-    // Error bars, data labels and the charts that aren't read.
-    let Some(references) = loaded.chart_references() else {
-        return refuse("a chart could not be read");
-    };
-    for text in references.iter().filter(|text| !known.contains(*text)) {
-        if !matches!(shifted(text), Ok(None)) {
-            return refuse("a chart that isn't read in full shows cells that would move");
-        }
-    }
+    edits.extend(shifted_charts(host, area, tail, down, insert)?);
     // The rules and sparklines in the worksheets' extension lists, beyond the validation rules the model has.
-    known.extend(definitions.all_validations().flat_map(|(_, rules)| rules).flat_map(|rule| rule.formula1.iter().chain(&rule.formula2)).cloned());
+    let known: BTreeSet<String> = definitions.all_validations().flat_map(|(_, rules)| rules).flat_map(|rule| rule.formula1.iter().chain(&rule.formula2)).cloned().collect();
     let Some(references) = loaded.extension_references() else {
         return refuse("a worksheet's settings could not be read");
     };
@@ -586,6 +522,90 @@ fn shifted_objects(
             return refuse("their notes can't be read in full");
         }
         edits.push(CellEdit::ReviewNotes { sheet, notes });
+    }
+    Ok(edits)
+}
+
+/// The rows or columns that the shift of `area` adds or takes away under the objects that go with it.
+fn shift_edit(area: GridArea, down: bool, insert: bool) -> Result<calc_doc_model::AxisEdit, String> {
+    let (first, last) = (area.first(), area.last());
+    calc_doc_model::AxisEdit::new(
+        area.sheet(),
+        if down { calc_doc_model::Axis::Rows } else { calc_doc_model::Axis::Columns },
+        if insert { calc_doc_model::AxisChange::Insert } else { calc_doc_model::AxisChange::Delete },
+        if down { first.row() } else { first.column() },
+        if down { last.row() - first.row() + 1 } else { last.column() - first.column() + 1 },
+    ).map_err(|error| format!("{error:?}"))
+}
+
+/// Where an object goes with the cell under its top left corner, also where it reaches past the moving cells (Excel
+/// 16.0.20625); `None` where it stays.
+fn carried(
+    anchor: &calc_doc_model::ChartAnchor,
+    edit_as: Option<&str>,
+    tail: GridArea,
+    axis: calc_doc_model::AxisEdit,
+) -> Option<calc_doc_model::ChartAnchor> {
+    let at = anchor_area(tail.sheet(), anchor)?;
+    tail.contains(at.first()).then(|| calc_doc_model::moved_anchor(axis, anchor, edit_as))?.filter(|moved| moved != anchor)
+}
+
+/// The charts whose cells or whose frame go with the shifted cells.
+fn shifted_charts(host: &HostState, area: GridArea, tail: GridArea, down: bool, insert: bool) -> Result<Vec<CellEdit>, String> {
+    let model = host.model();
+    let definitions = model.definitions();
+    let sheet = area.sheet();
+    let refuse = |why: &str| Err(format!("Shifting these cells: {why} (dc-p1ef1.16); nothing changed"));
+    let axis = shift_edit(area, down, insert)?;
+    let carried = |anchor: &calc_doc_model::ChartAnchor, edit_as: Option<&str>| carried(anchor, edit_as, tail, axis);
+    let origin = CellKey::new(sheet, 1, 1).expect("the first cell of a sheet");
+    let shifted = |text: &str| calc_engine::shift_formula(model, text, origin, area, down, insert, false).map_err(str::to_owned);
+    let mut edits = Vec::new();
+    for (on, charts) in definitions.all_charts() {
+        let mut charts = charts.to_vec();
+        let mut changed = false;
+        for chart in &mut charts {
+            let made = chart.made;
+            // The stored text of a chart from the file still means the cells before the rows or columns moved.
+            let stored = !made && !host.axis_edits.is_empty();
+            if stored {
+                for formula in host.current_chart(on, chart).into_owned().formulas_mut() {
+                    if shifted(formula)?.is_some() {
+                        return refuse("a chart shows them after rows or columns were inserted or deleted; save and reopen first");
+                    }
+                }
+            }
+            if on == sheet {
+                let edit_as = chart.edit_as.clone();
+                let anchor = if made {
+                    carried(&chart.anchor, edit_as.as_deref())
+                } else {
+                    crate::shapes::carried_anchor(host, sheet, &chart.anchor, edit_as.as_deref(), |now| carried(now, edit_as.as_deref()))
+                        .map_err(|why| format!("Shifting a table's cells: {why} (dc-p1ef1.16); nothing changed"))?
+                };
+                if let Some(anchor) = anchor {
+                    chart.anchor = anchor;
+                    changed = true;
+                }
+            }
+            for formula in chart.formulas_mut() {
+                if let Some(text) = if stored { None } else { shifted(formula)? } {
+                    *formula = text;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            edits.push(CellEdit::Charts { sheet: on, charts });
+        }
+    }
+    let Some(references) = crate::chart::unheld_references(host) else {
+        return refuse("a chart could not be read");
+    };
+    for text in &references {
+        if !matches!(shifted(text), Ok(None)) {
+            return refuse("a chart that isn't read in full shows cells that would move");
+        }
     }
     Ok(edits)
 }
