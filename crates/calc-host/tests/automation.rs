@@ -1816,6 +1816,45 @@ fn change_link_rebinds_the_calculation_and_updates_the_saved_relationships() {
     assert_eq!(updated.values[1].as_text().as_deref(), Some(destination));
 }
 
+/// Breaking the first of two links leaves the values, and the formulas of the other one name it by its new number.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn break_link_leaves_values_and_the_other_links() {
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/consumer.xlsx").to_vec();
+    let open = |bytes: Vec<u8>| {
+        let options = HostOptions { calc_mode: Some(CalcMode::Manual), ..Default::default() };
+        setup_session(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), options).unwrap())
+    };
+    let sources = |model: &Rc<WorkbookAutomation>| {
+        let book = model.workbook_object().unwrap();
+        match invoke_kind(model, &book, "LinkSources", InvokeKind::Method, vec![]).unwrap() {
+            AutoValue::Array(paths) => paths.values.iter().map(|path| path.as_text().unwrap()).collect(),
+            _ => Vec::<String>::new(),
+        }
+    };
+    let (host, model) = open(bytes);
+    let before = sources(&model);
+    assert_eq!(before.len(), 2);
+    let book = model.workbook_object().unwrap();
+    let break_link = |name: &str| invoke_kind(&model, &book, "BreakLink", InvokeKind::Method, vec![AutoValue::text(name), AutoValue::I4(1)]);
+    break_link(&before[0]).unwrap();
+    assert!(break_link(r"C:\Nothing.xlsx").is_err());
+    assert_eq!(sources(&model), before[1..]);
+    let (first, other) = (at(&host, 1, 2), at(&host, 6, 2));
+    let input = |host: &Rc<Host>, at| format!("{:?}", host.session.borrow().host().model().cell(at));
+    assert!(input(&host, first).contains("Number") && input(&host, first).contains("2002"), "{}", input(&host, first));
+    let mut saved = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+    let (again, model) = open(saved);
+    assert_eq!(sources(&model), before[1..]);
+    let formula = match again.session.borrow().host().model().cell(other) {
+        Some(calc_doc_model::CellInput::Formula(formula)) => formula.text().to_string_lossy(),
+        held => panic!("{held:?}"),
+    };
+    assert_eq!(formula, "[1]!AddFunc(2)");
+    assert_eq!(input(&again, first), input(&host, first));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn workbook_range_members_follow_identity_selection_and_address_flags() {

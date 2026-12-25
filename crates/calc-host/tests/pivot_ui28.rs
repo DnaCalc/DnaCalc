@@ -1875,7 +1875,7 @@ fn dc_8wp__unmeasured_calculated_item_inputs_refuse_refresh() {
 
 #[test]
 /// Native-only: edits the captured source and refreshes through the host command.
-fn dc_8wp__unmeasured_numeric_group_members_refuse_refresh() {
+fn dc_2y7n7__a_refresh_puts_other_numbers_in_the_groups_of_a_field() {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(
         include_bytes!("fixtures/pivot/m1-calculation/built.xlsx").to_vec(),
     ));
@@ -1903,7 +1903,13 @@ fn dc_8wp__unmeasured_numeric_group_members_refuse_refresh() {
                 .map(|table| (*sheet, table.part.clone()))
         })
         .unwrap();
-    for value in ["2.5", "6"] {
+    let labels = |book: &HostSession| {
+        let area = book.host().model().definitions().pivots().tables().find(|table| table.part == part).unwrap().area;
+        (area.first().row()..=area.last().row()).map(|row| super::pivot_filters::cell(book, CellKey::new(area.sheet(), row, area.first().column()).unwrap())).collect::<Vec<_>>()
+    };
+    assert_eq!(labels(&book), ["Row Labels", "1-2", "3-5", "Grand Total"]);
+    // A number past the end that the grouping names has a group after it.
+    for (value, groups) in [("2.5", &["1-2", "3-5"][..]), ("6", &["1-2", "3-5", ">5"])] {
         assert!(
             book.dispatch(SkinIntent::EnterCell {
                 at: at(source_sheet, "E2"),
@@ -1918,16 +1924,14 @@ fn dc_8wp__unmeasured_numeric_group_members_refuse_refresh() {
                 part: part.clone(),
             },
         ));
-        assert!(
-            !receipt.accepted(),
-            "an unmeasured group member must refuse: {value}: {receipt:?}"
-        );
+        assert!(receipt.accepted(), "{value}: {receipt:?}");
+        assert_eq!(labels(&book)[1..=groups.len()], *groups, "{value}");
     }
 }
 
 #[test]
 /// Native-only: edits the captured source and refreshes through the host command.
-fn dc_8wp__new_discrete_group_item_refuses_refresh() {
+fn dc_2y7n7__a_refresh_gives_a_new_item_a_group_of_its_own() {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(
         include_bytes!("fixtures/pivot/m1-calculation/built.xlsx").to_vec(),
     ));
@@ -1966,13 +1970,14 @@ fn dc_8wp__new_discrete_group_item_refuses_refresh() {
         calc_host::WorkbookCommand::PivotRefresh {
             sheet,
             revision: book.host().revision().get(),
-            part,
+            part: part.clone(),
         },
     ));
-    assert!(
-        !receipt.accepted(),
-        "a new group member must refuse: {receipt:?}"
-    );
+    assert!(receipt.accepted(), "{receipt:?}");
+    let area = book.host().model().definitions().pivots().tables().find(|table| table.part == part).unwrap().area;
+    let lines: Vec<_> = (area.first().row()..=area.last().row()).map(|row| [0, 1].map(|by| super::pivot_filters::cell(&book, CellKey::new(area.sheet(), row, area.first().column() + by).unwrap()))).collect();
+    assert_eq!(lines[1][0], "Group1");
+    assert_eq!(lines[10..].iter().map(|line| &line[..2]).collect::<Vec<_>>(), [["Unseen region", "100"], ["Unseen region", "100"], ["Grand Total", "7162.75"]]);
 }
 
 #[test]

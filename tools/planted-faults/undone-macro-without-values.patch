@@ -4,12 +4,14 @@ Fault: Undoing a macro under manual calculation leaves the formulas it deleted w
 diff --git a/crates/calc-host/src/session.rs b/crates/calc-host/src/session.rs
 --- a/crates/calc-host/src/session.rs
 +++ b/crates/calc-host/src/session.rs
-@@ -3502,7 +3502,7 @@ impl HostSession {
+@@ -4298,7 +4298,9 @@ impl HostSession {
+                 CellEdit::Tables(_) | CellEdit::Styles(_) | CellEdit::SetFormat { .. }
              )
          });
-         if self.host.calc_mode() == calc_doc::CalcMode::Manual {
--            self.history.keep_shown(&self.host.engine, edits);
+-        self.history.keep_shown(&self.host.engine, edits, self.host.calc_mode() == CalcMode::Manual);
++        if self.host.calc_mode() == CalcMode::Manual {
 +            PLANTED_FAULT_REACHED!();
-         }
++        }
          let filled = self.filled_by_new_rows(edits);
          let base = self.host.revision();
+         let committed =

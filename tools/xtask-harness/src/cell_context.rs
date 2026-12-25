@@ -959,7 +959,10 @@ pub(crate) fn recorded_locale(set: &Value) -> Option<calc_host::FormatProfile> {
     let culture = settings["user_culture"].as_str()?;
     let decimal = settings["international_decimal_separator"].as_str()?;
     let thousands = settings["international_thousands_separator"].as_str()?;
-    calc_host::FormatProfile::for_culture(culture)?.with_separators(decimal, thousands)
+    // Sets answered before 26 December 2026 may hold separators that were not in force.
+    let in_force = |named: &str, listed: &str| crate::cell_ask::separator_in_force(named, &settings["international"][listed]);
+    let (decimal, thousands) = (in_force(decimal, "xlDecimalSeparator"), in_force(thousands, "xlThousandsSeparator"));
+    calc_host::FormatProfile::for_culture(culture)?.with_separators(&decimal, &thousands)
 }
 
 /// The calculation clock a set's answers record: Excel's NOW() before and after its cases,

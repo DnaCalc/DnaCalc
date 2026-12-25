@@ -118,6 +118,7 @@ pub(super) fn created(chart: &Chart, major_tick: &str, crosses: impl Fn(&ChartAx
             base_unit: None,
             major_time_unit: None,
             minor_time_unit: None,
+            title_formula: None,
             ..whole.clone()
         };
         plain(&mut written.paint);
@@ -358,8 +359,18 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
         }
         bytes = element.bytes;
     }
-    if before.title_formula != after.title_formula && let (Some(formula), Some(text)) = (&after.title_formula, &after.title) {
-        let mut element = Element { part: xml, bytes, target: "title".into(), order: TITLE };
+    let mut linked = Vec::new();
+    if before.title_formula != after.title_formula {
+        linked.push(("title".to_owned(), &after.title_formula, &after.title));
+    }
+    for axis in &after.axes {
+        if before.axes.iter().any(|held| held.id == axis.id && (&held.title_formula, &held.title) != (&axis.title_formula, &axis.title)) {
+            linked.push((format!("axis-title:{}", axis.id), &axis.title_formula, &axis.title));
+        }
+    }
+    for (target, formula, text) in linked {
+        let (Some(formula), Some(text)) = (formula, text) else { continue };
+        let mut element = Element { part: xml, bytes, target: target.clone(), order: TITLE };
         let plain = |text: &str| super::plain_text(text);
         element.put(
             "tx",
@@ -368,7 +379,7 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
                 plain(formula), plain(text)
             ).into_bytes(),
         )?;
-        if let Some(style) = after.element_text.get("title") {
+        if let Some(style) = after.element_text.get(&target) {
             let style = calc_doc_model::ChartTextStyle {
                 color: style.color.clone().filter(|color| color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit())),
                 ..style.clone()

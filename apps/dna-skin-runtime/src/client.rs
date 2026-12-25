@@ -19,7 +19,7 @@ use calc_skin::query::{self, Query};
 use calc_skin::{
     Agreement, Answer, Batch, Budget, Capabilities, CellFormatting, Change, CopyMarkArea, DebugFacts, EditReceipt, Envelope, FormulaOperation, FormulaQuery,
     GrantedFile,
-    Offer, SurfaceAnswer, SurfaceEnd, SurfaceFault, SurfaceId, SurfaceInput, SurfaceMessage, SurfaceRequest,
+    Capability, Offer, SurfaceAnswer, SurfaceEnd, SurfaceFault, SurfaceId, SurfaceInput, SurfaceMessage, SurfaceRequest,
     Event, FormulaReply, Frame, LookOffer, Message, ModelChange, Operation, Packet, Preview, PreviewDepth, Refusal,
     RawValue, Revision, Selection, SourceRef, Stamp, Target, ViewRequest, WatchId, WorkbookId, WorkbookQuery, WorkbookReply,
     WorkbookRequest,
@@ -188,7 +188,8 @@ type LockedFile = Box<dyn FnOnce(String, Vec<u8>)>;
 enum Pending {
     Quiet,
     /// `locked` gets the file back when it needs a password to open.
-    Open { locked: LockedFile },
+    /// `shown` is the workbook on show when the person opened it.
+    Open { name: String, bytes: Vec<u8>, locked: LockedFile, shown: Option<WorkbookId> },
     SaveCopy(SaveCopyCompletion),
     PaneContent(PaneContentCompletion),
     Watch(WatchKey),
@@ -282,6 +283,8 @@ pub struct Client {
     edit: Option<EditSession>,
     navigation: NavigationFlags,
     held: BTreeMap<Key, EditSession>,
+    /// The held drafts of the open workbooks that are not on show.
+    held_beside: BTreeMap<WorkbookId, BTreeMap<Key, EditSession>>,
     seam: Option<(Seam, Batch, Submission)>,
     queued_group: Vec<Sheet>,
     notice: String,
@@ -291,8 +294,6 @@ pub struct Client {
     copy_mark: Option<CopyMarkArea>,
     macro_views: Vec<ViewRequest>,
     completions: Vec<Box<dyn FnOnce()>>,
-    /// The workbook file whose open is in flight.
-    opening: Option<(String, Vec<u8>)>,
     accepted: Vec<Accepted>,
 }
 
@@ -526,13 +527,17 @@ impl Client {
         );
     }
 
-    /// Puts recovered text back as held drafts. Nothing is applied: each waits to be resumed.
-    pub fn restore_drafts(&mut self, drafts: Vec<Draft>) -> Changes {
-        let Some(stamp) = self.stamp() else {
-            return Changes::default();
-        };
+    /// Whether a workbook opens beside the others that are open. Else it takes the place of the one on show.
+    pub fn opens_beside(&self) -> bool {
+        self.capabilities.as_ref().is_some_and(|can| can.supported.contains(&Capability::WorkbooksBeside))
+    }
+
+    /// Puts recovered text back as held drafts of the workbook of `stamp`. Nothing is applied: each waits to be resumed.
+    pub fn restore_drafts(&mut self, stamp: Stamp, drafts: Vec<Draft>) -> Changes {
+        let shown = self.stamp().is_none_or(|now| now.workbook == stamp.workbook);
         for Draft { at, text, wrap_on_commit, over, copied_value } in drafts {
-            self.held.insert(at, EditSession {
+            let held = if shown { &mut self.held } else { self.held_beside.entry(stamp.workbook).or_default() };
+            held.insert(at, EditSession {
                 at,
                 text,
                 mode: InputMode::Edit,
@@ -1034,6 +1039,7 @@ impl Client {
             changes.merge(self.reset_navigation_flags());
             changes.edit = self.edit.take().is_some() || !self.held.is_empty();
             self.held.clear();
+            self.held_beside.clear();
             self.landing = false;
             changes.seam = self.seam.take().is_some();
             self.macro_views.clear();
@@ -1792,11 +1798,11 @@ impl Client {
         if self.edit.is_some() || !matches!(self.seam(), Seam::Idle) {
             return self.say("Finish or cancel the cell edit before opening a workbook.");
         }
-        self.opening = Some((name.clone(), bytes.clone()));
+        let pending = Pending::Open { name: name.clone(), bytes: bytes.clone(), locked: Box::new(locked), shown: self.stamp().map(|stamp| stamp.workbook) };
         if let Some(password) = password {
             self.send(WorkbookRequest::HoldSecret, Some(password.into_bytes()), Pending::Quiet);
         }
-        self.send(WorkbookRequest::Open { name }, Some(bytes), Pending::Open { locked: Box::new(locked) });
+        self.send(WorkbookRequest::Open { name }, Some(bytes), pending);
         Changes::default()
     }
 
@@ -1973,9 +1979,18 @@ impl Client {
             .is_some_and(|(old, new)| old.workbook != new.workbook);
         if another_workbook {
             changes.merge(self.reset_navigation_flags());
-            // Nothing drafted against the old workbook can be applied to the new one.
-            changes.edit = self.edit.take().is_some() || !self.held.is_empty();
-            self.held.clear();
+            // Nothing drafted against the old workbook can be applied to the new one. It waits until that one is back.
+            let back = self.stamp().and_then(|stamp| self.held_beside.remove(&stamp.workbook)).unwrap_or_default();
+            let typed = self.edit.take();
+            changes.edit = typed.is_some() || !self.held.is_empty() || !back.is_empty();
+            let mut left = std::mem::replace(&mut self.held, back);
+            left.extend(typed.filter(|edit| edit.text != edit.original).map(|edit| (edit.at, edit)));
+            if let Some((old, _)) = before.0.zip(self.stamp())
+                && !left.is_empty()
+                && self.opens_beside()
+            {
+                self.held_beside.insert(old.workbook, left);
+            }
             self.landing = false;
             changes.seam = self.seam.take().is_some();
             self.macro_views.clear();
@@ -2134,20 +2149,15 @@ impl Client {
                     Err(reason) => self.refuse(reason),
                 }
             }
-            (Pending::Open { .. }, Ok(WorkbookReply::Stamp(stamp))) => {
-                if let Some((name, bytes)) = self.opening.take() {
-                    self.accepted.push(Accepted::Opened { name, bytes, at: stamp });
-                }
+            // It opened in a window of its own, or its window came forward. The page there keeps its journal.
+            (Pending::Open { shown, .. }, Ok(WorkbookReply::Stamp(stamp))) if shown == Some(stamp.workbook) => self.say(""),
+            (Pending::Open { name, bytes, .. }, Ok(WorkbookReply::Stamp(stamp))) => {
+                self.accepted.push(Accepted::Opened { name, bytes, at: stamp });
                 self.say("")
             }
-            (Pending::Open { locked }, Err(reason)) => {
-                match self.opening.take() {
-                    Some((name, bytes)) if reason == Refusal::PasswordNeeded => {
-                        self.completions.push(Box::new(move || locked(name, bytes)));
-                        Changes::default()
-                    }
-                    _ => self.refuse(reason),
-                }
+            (Pending::Open { name, bytes, locked, .. }, Err(Refusal::PasswordNeeded)) => {
+                self.completions.push(Box::new(move || locked(name, bytes)));
+                Changes::default()
             }
             (Pending::Select { .. } | Pending::Navigate, Ok(_)) => Changes::default(),
             (Pending::Navigate, Err(reason)) => {

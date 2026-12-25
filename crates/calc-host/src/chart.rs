@@ -958,6 +958,7 @@ impl HostState {
                     })
                     .cloned()
                     .map(|mut axis| {
+                        axis.title = self.shown_axis_title(sheet, &axis);
                         axis.line_color = axis.line_color.take().or_else(|| resolved(&axis.paint.line));
                         if matches!(axis.kind.as_str(), "catAx" | "dateAx") && (axis.number_format.is_none() || axis.auto) {
                             let format = chart.plots.iter().filter(|plot| plot.axis_ids.contains(&axis.id))
@@ -1072,15 +1073,46 @@ impl HostState {
 
     /// The chart's title as it shows: its own, or the automatic one.
     pub fn shown_chart_title(&self, sheet: SheetId, chart: &calc_doc_model::Chart) -> Option<String> {
-        self.linked_title(sheet, chart)
+        self.linked_title(sheet, chart.title_formula.as_ref())
             .or_else(|| chart.title.clone())
             .or_else(|| chart.title_series().map(|series| self.series_display_name(sheet, series, series.index as usize)))
             .or_else(|| chart.automatic_title().then(|| "Chart Title".into()))
     }
 
+    /// The title of an axis as it shows.
+    pub fn shown_axis_title(&self, sheet: SheetId, axis: &calc_doc_model::ChartAxis) -> Option<String> {
+        self.linked_title(sheet, axis.title_formula.as_ref()).or_else(|| axis.title.clone())
+    }
+
+    /// The cell whose text a shape shows, as `=Sheet1!$A$1`, where it stands now.
+    pub(crate) fn shape_text_link(&self, sheet: SheetId, shape: &calc_doc_model::Shape) -> Option<String> {
+        let link = shape.text_link.as_ref()?;
+        let still = shape.made || self.axis_edits.is_empty();
+        Some(if still { link.clone() } else { self.moved_reference(self.model(), link, sheet) })
+    }
+
+    /// The shape as it shows: a shape with the text of a cell has that cell's text, and so has one in a group.
+    pub fn shown_shape<'a>(&self, sheet: SheetId, shape: &'a calc_doc_model::Shape) -> std::borrow::Cow<'a, calc_doc_model::Shape> {
+        if !shape.shows_a_cell() {
+            return std::borrow::Cow::Borrowed(shape);
+        }
+        let mut shown = shape.clone();
+        shown.children = shape.children.iter().map(|child| {
+            let mut child = child.clone();
+            child.made = shape.made;
+            self.shown_shape(sheet, &child).into_owned()
+        }).collect();
+        if let Some(link) = self.shape_text_link(sheet, shape)
+            && let Some(text) = self.linked_title(sheet, Some(&link))
+        {
+            shown.text = Some(text.split('\n').map(str::to_owned).collect());
+        }
+        std::borrow::Cow::Owned(shown)
+    }
+
     /// The text of the cell a linked title shows as it is now; `None` for another title and a cell that cannot be read.
-    fn linked_title(&self, sheet: SheetId, chart: &calc_doc_model::Chart) -> Option<String> {
-        let source = ChartData { formula: Some(chart.title_formula.clone()?), ..ChartData::default() };
+    fn linked_title(&self, sheet: SheetId, formula: Option<&String>) -> Option<String> {
+        let source = ChartData { formula: Some(formula?.clone()), ..ChartData::default() };
         let origin = CellKey::new(sheet, 1, 1).ok()?;
         let read = self.source_values(&source, origin, None);
         (!read.stored).then(|| match read.values.into_iter().flatten().next() {
@@ -2861,7 +2893,7 @@ pub(crate) fn prepare_axis_labels(
         .find(|a| a.id == id)
         .ok_or("The axis identity changed; reopen its controls (dc-zjsg)")?;
     if let Some(title) = title {
-        axis.title = title;
+        (axis.title, axis.title_formula) = (title, None);
     }
     if let Some(format) = number_format {
         axis.number_format = format;

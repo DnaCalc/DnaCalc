@@ -4,7 +4,7 @@ use calc_doc_model::pivot::{PivotCache, PivotDataField, PivotItem, PivotTable};
 use calc_host::{CellEdit, HostState, PivotBaseItem, PivotDesign, PivotShowAs, PivotValueChange, PivotValueField};
 use calc_host::value::{CellKey, GridArea};
 use calc_skin::grid::Area;
-use calc_skin::{FilterContent, PivotArrangement, PivotBase, PivotBaseField, PivotCalculation, PivotCell, PivotCellItem, PivotCellSort, PivotEdit, PivotFacts, PivotFieldFacts, PivotFieldSettings, PivotFieldSubtotals, PivotForm, PivotOption, PivotPlace, PivotSettings, PivotShown, PivotSubtotals, PivotSummary, PivotValue, PivotValueFacts, Refusal};
+use calc_skin::{FilterContent, PivotArrangement, PivotBase, PivotBaseField, PivotCalculation, PivotCell, PivotCellItem, PivotCellSort, PivotEdit, PivotFacts, PivotFieldFacts, PivotFieldSettings, PivotFieldSubtotals, PivotForm, PivotGroupEdit, PivotGrouping, PivotOption, PivotPeriod, PivotPlace, PivotRanges, PivotSettings, PivotShown, PivotSubtotals, PivotSummary, PivotValue, PivotValueFacts, Refusal};
 
 /// The place of the value fields' names in a file's list of row or column fields.
 const VALUES: i32 = -2;
@@ -61,8 +61,56 @@ pub(crate) fn cell(host: &HostState, at: CellKey, sorts: bool) -> Option<PivotCe
         back: item.moves.0,
         forward: item.moves.1,
         filtered: item.filtered,
+        ranges: calc_host::pivot_grouping(host, at).map(|held| grouping(host, &held)),
     });
     Some(PivotCell { value: held.value, heading: held.heading, shown, label: held.label, sort, item })
+}
+
+const PERIODS: [(PivotPeriod, calc_host::GroupUnit); 7] = [
+    (PivotPeriod::Seconds, calc_host::GroupUnit::Seconds),
+    (PivotPeriod::Minutes, calc_host::GroupUnit::Minutes),
+    (PivotPeriod::Hours, calc_host::GroupUnit::Hours),
+    (PivotPeriod::Days, calc_host::GroupUnit::Days),
+    (PivotPeriod::Months, calc_host::GroupUnit::Months),
+    (PivotPeriod::Quarters, calc_host::GroupUnit::Quarters),
+    (PivotPeriod::Years, calc_host::GroupUnit::Years),
+];
+
+fn grouping(host: &HostState, held: &calc_host::PivotGrouping) -> PivotGrouping {
+    let text = |number: f64| calc_host::pivot_bound_text(host, number, held.dates);
+    let periods = held.now.periods.as_deref().unwrap_or_default();
+    PivotGrouping {
+        dates: held.dates,
+        first: text(held.first),
+        last: text(held.last),
+        now: PivotRanges {
+            start: held.now.start.map(text),
+            end: held.now.end.map(text),
+            step: held.now.step.map(|step| calc_host::pivot_bound_text(host, step, false)),
+            periods: PERIODS.iter().filter(|(_, unit)| periods.contains(unit)).map(|(period, _)| *period).collect(),
+        },
+    }
+}
+
+/// The edits of Group and Ungroup for the labels in `areas`, or for the one at `at`.
+pub(crate) fn grouped(host: &HostState, at: CellKey, areas: &[GridArea], edit: &PivotGroupEdit) -> Result<Vec<calc_host::CellEdit>, String> {
+    let own = [GridArea::cell(at)];
+    let (areas, edit) = match edit {
+        PivotGroupEdit::Items => (areas, calc_host::PivotGroupEdit::Items),
+        PivotGroupEdit::Ungroup => (areas, calc_host::PivotGroupEdit::Ungroup),
+        PivotGroupEdit::Ranges(asked) => {
+            let dates = calc_host::pivot_grouping(host, at).is_some_and(|held| held.dates);
+            let typed = |text: &Option<String>, dates| text.as_deref().map(|text| calc_host::typed_pivot_bound(host, text, dates)).transpose();
+            (&own[..], calc_host::PivotGroupEdit::Ranges(calc_host::PivotRanges {
+                start: typed(&asked.start, dates)?,
+                end: typed(&asked.end, dates)?,
+                step: typed(&asked.step, false)?,
+                periods: dates.then(|| PERIODS.iter().filter(|(period, _)| asked.periods.contains(period)).map(|(_, unit)| *unit).collect()),
+            }))
+        }
+    };
+    let areas = if areas.is_empty() { &own[..] } else { areas };
+    calc_host::prepare_pivot_group(host, areas, &edit)
 }
 
 pub(crate) fn value_facts(host: &HostState, at: CellKey, value: u32) -> Option<PivotValueFacts> {

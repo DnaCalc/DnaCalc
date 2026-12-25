@@ -66,7 +66,7 @@ pub mod sparkline;
 pub mod preset_geometry;
 pub use sparkline::{Sparkline, SparklineGroup};
 pub use drawing::{
-    CrossFilter, CustomGeometry, Slicer, DrawingNode, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, PictureMedia, ShapePattern, ShapeStyle, ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeFill, ShapeGradient, ShapeKind, ShapeLine, ShapeShadow, ShapePicture, ShapeTextRun, SheetShapes, file_macro,
+    CrossFilter, CustomGeometry, Slicer, DrawingNode, DrawingSource, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, PictureMedia, ShapePattern, ShapeStyle, ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeFill, ShapeGradient, ShapeKind, ShapeLine, ShapeShadow, ShapePicture, ShapeTextRun, SheetShapes, file_macro,
 };
 mod cells;
 mod validation;
@@ -154,3 +154,4 @@ mod page_setup;
 pub use page_setup::{HEADER_FIELDS, PAGE_SECTIONS, PageBreak, PageSetup};
 
 pub mod pivot;
+pub mod pivot_groups;

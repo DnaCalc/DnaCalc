@@ -64,9 +64,12 @@ impl App {
             "file.open" => self.open_command(),
             "file.save" => self.save_shown(false).map(drop),
             "file.save-as" => self.save_shown(true).map(drop),
-            // A window that nothing can open in offers this; a changed workbook is asked about as ever.
+            // Close: the workbook on show, and with the last one the window. A changed workbook is asked about as ever.
+            "window.close" if self.own_windows.is_none() && self.with_shown_host(|host| host.other_files().len()).unwrap_or_default() > 0 => {
+                self.close_shown()
+            }
             "window.close" => {
-                if self.may_close() {
+                if self.may_close() && self.leave(&self.window()) == super::closing::CloseAnswer::Ends {
                     self.quit.set(true);
                 }
                 Ok(())
@@ -108,7 +111,8 @@ impl App {
                 filters.push(save_filter(other));
             }
         }
-        dialogs::save_file_named(self.frame, "Save As", &filters, &file.offered_name(), file.format.extension())
+        let _others = self.asking();
+        dialogs::save_file_named(self.window().frame, "Save As", &filters, &file.offered_name(), file.format.extension())
     }
 
     /// Save of a workbook that is open beside the one on show, for the person who closes the program. `Ok(false)` when
@@ -140,11 +144,12 @@ impl App {
         saved
     }
 
-    /// Open: the program's dialog, then the page opens the chosen workbook (asking first, in the
-    /// page, when the one on show has changes), and the program records where its file is.
+    /// Open: the program's dialog, then the page opens the chosen workbook beside the others, and the program records
+    /// where its file is.
     fn open_command(&self) -> Result<(), String> {
+        let _others = self.asking();
         let Some(path) = dialogs::open_file(
-            self.frame,
+            self.window().frame,
             "Open",
             &[FileFilter {
                 name: "Excel workbooks",
@@ -155,7 +160,8 @@ impl App {
             return Ok(());
         };
         let opened = super::read_open_file(&path)?;
-        let skin = self.skin.try_borrow().map_err(|_| busy())?;
+        let window = self.window();
+        let skin = window.skin.try_borrow().map_err(|_| busy())?;
         let primary = skin.primary().ok_or_else(busy)?;
         primary.host().stage_desktop_file(
             opened.name.clone(), path.to_string_lossy().into_owned(), opened.bytes.clone(), opened.origin,
@@ -167,7 +173,8 @@ impl App {
 
     /// Tells the person something went wrong.
     pub(super) fn tell(&self, why: &str) {
-        dialogs::message(self.frame, TITLE, why, Buttons::Ok, true);
+        let _others = self.asking();
+        dialogs::message(self.window().frame, TITLE, why, Buttons::Ok, true);
     }
 }
 

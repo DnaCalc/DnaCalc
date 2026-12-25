@@ -2963,6 +2963,26 @@
    "command": "grid.pivot-field-settings",
    "state": "pivot"
   },
+  "PivotTableExpandField": {
+   "kind": "button",
+   "command": "grid.pivot-expand-field",
+   "state": "pivot"
+  },
+  "PivotCollapseField": {
+   "kind": "button",
+   "command": "grid.pivot-collapse-field",
+   "state": "pivot"
+  },
+  "PivotTableGroupSelection": {
+   "kind": "button",
+   "command": "grid.pivot-group",
+   "state": "pivot"
+  },
+  "PivotTableGroupField": {
+   "kind": "button",
+   "command": "grid.pivot-group-field",
+   "state": "pivot"
+  },
   "PivotTableShowDetails": {
    "kind": "button",
    "command": "grid.pivot-show-details",

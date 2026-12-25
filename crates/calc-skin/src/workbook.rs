@@ -113,6 +113,9 @@ pub enum Capability {
     NativeFileDialogs,
     ExcelClipboardFormats,
     Printing,
+    /// A workbook opens beside the others that are open, and [`Operation::CloseWorkbook`] closes one. Without it the
+    /// workbook that opens takes the place of the one on show. New in 1.84.
+    WorkbooksBeside,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2090,6 +2093,8 @@ pub enum ModelChange {
     /// Move, keep or hide the item whose label `at` is, or expand or collapse its whole field. Keep and Hide take the
     /// labels in `areas`. New in 1.83.
     ChangePivotItems { at: Key, areas: Vec<Area>, change: crate::PivotItemEdit },
+    /// Group or ungroup the items whose labels are in `areas`, or the whole field of the label at `at`. New in 1.85.
+    GroupPivotItems { at: Key, areas: Vec<Area>, edit: crate::PivotGroupEdit },
     /// Put a source field (`PivotLabel::fields`) under the PivotTable label at `at`, as the innermost field of the
     /// rows or columns, and show its items under that label only. New in 1.40.
     AddPivotInnerField { at: Key, field: u32 },
@@ -2283,10 +2288,18 @@ pub enum ModelChange {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReviewChange {
-    NewNote { author: String, text: String },
+    NewNote {
+        author: String,
+        text: String,
+        /// The note stays open, as under Show All Notes. New in 1.84.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shown: bool,
+    },
     EditNote { text: String },
     /// Leave the note open beside its cell, or close it.
     ShowNote { shown: bool },
+    /// Put the note's box at another place on its worksheet, or give it another size. New in 1.84.
+    PlaceNote { from: NoteCorner, to: NoteCorner },
     Comment { author: String, text: String, timestamp: String, reply: bool },
 }
 
@@ -3114,6 +3127,9 @@ pub enum Operation {
     PressMacroKey { key: String },
     /// Show another of the open workbooks ([`WorkbookQuery::OpenWorkbooks`]) in this window. New in 1.80.
     SwitchWorkbook { to: WorkbookId },
+    /// Close an open workbook without saving it. When it is the one on show, the one that was active before it comes on
+    /// show, or an empty new one when no other is open. The page has asked about its changes. New in 1.84.
+    CloseWorkbook { workbook: WorkbookId },
     /// Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. New in 1.61.
     ControlInput { workbook: WorkbookId, sheet: Sheet, control: String, input: crate::ControlInput },
     /// Use the Forms control or the drawing with the id `object`: change its value, then run its macro. New in 1.63.

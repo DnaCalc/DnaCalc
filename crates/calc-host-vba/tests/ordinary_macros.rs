@@ -143,6 +143,11 @@ pub(crate) fn run_with(parts: &str, body: &str, backend: calc_vba::Backend) -> S
 
 /// The same with the regional settings of `culture`.
 fn run_in(culture: &str, parts: &str, body: &str, backend: calc_vba::Backend) -> String {
+    run_at(calc_host::FormatProfile::for_culture(culture), parts, body, backend)
+}
+
+/// The same with these regional settings.
+pub(crate) fn run_at(locale: Option<calc_host::FormatProfile>, parts: &str, body: &str, backend: calc_vba::Backend) -> String {
     let module = format!(
         "{parts}\nPrivate Function Body() As Variant\n Dim r As Variant\n{body}\n Body = r\nEnd Function\n\
          Public Function Answer() As String\n Dim r As Variant\n r = Body()\n If IsNull(r) Then Answer = \"Null\" Else Answer = CStr(r)\nEnd Function\n",
@@ -156,7 +161,7 @@ fn run_in(culture: &str, parts: &str, body: &str, backend: calc_vba::Backend) ->
     let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).file_session();
     files.write(name, &bytes).unwrap();
     assert_eq!(files.read(name).as_ref(), Ok(&bytes));
-    let options = HostOptions { locale: calc_host::FormatProfile::for_culture(culture), ..HostOptions::default() };
+    let options = HostOptions { locale, ..HostOptions::default() };
     let runtime = calc_host::automation::HostRuntime::new();
     runtime.set_regional_options(&options);
     let placement = calc_host_vba::Placement::new_book_in(&runtime).with_files(files.clone());
@@ -307,6 +312,18 @@ fn chart_elements() {
     all_run(include_str!("fixtures/ordinary-macros/chart_elements.txt"));
 }
 
+/// Custom properties of sheets, settings of the workbook, hyperlinks and Excel 4.0 expressions (dc-3zb90).
+#[test]
+fn workbook_settings() {
+    all_run(include_str!("fixtures/ordinary-macros/workbook_settings.txt"));
+}
+
+/// Sheets copied with their shapes, tables, buttons and links (dc-3zb90).
+#[test]
+fn sheet_objects() {
+    all_run(include_str!("fixtures/ordinary-macros/sheet_objects.txt"));
+}
+
 /// What Excel 16.0.20729 answered on 25 December 2026 to questions about titles, axes and legends (dc-3zb90).
 #[test]
 fn title_answers() {
@@ -336,4 +353,28 @@ fn copy_from_recordset() {
 #[test]
 fn excel_answers() {
     all_run(include_str!("fixtures/ordinary-macros/excel_answers.txt"));
+}
+
+/// `Range.SparklineGroups` (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn sparklines() {
+    all_run(include_str!("fixtures/ordinary-macros/sparklines.txt"));
+}
+
+/// Text files through `Worksheet.QueryTables`, and `Workbook.Connections` (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn query_tables() {
+    all_run(include_str!("fixtures/ordinary-macros/query_tables.txt"));
+}
+
+/// Shapes that show the text of a cell (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn shapes_of_cells() {
+    all_run(include_str!("fixtures/ordinary-macros/shapes_of_cells.txt"));
+}
+
+/// Theme colours, gradients, shadows, crops and the objects of a group (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn shape_looks() {
+    all_run(include_str!("fixtures/ordinary-macros/shape_looks.txt"));
 }

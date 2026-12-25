@@ -129,6 +129,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     if !valid_text(&chart.name)
         || chart.title.as_deref().is_some_and(|s| !valid_text(s))
         || chart.title_formula.is_some() && (chart.title.is_none() || modern::is_modern(chart))
+        || chart.axes.iter().any(|axis| axis.title_formula.is_some() && (axis.title.is_none() || modern::is_modern(chart)))
         // A chart with a title has not had its automatic title deleted; one without may leave
         // Excel to title a one-series chart with the series' name.
         || chart.auto_title_deleted && chart.title.is_some()
@@ -873,7 +874,8 @@ pub(super) fn finish(
             .zip(kept.iter().copied())
             .filter(|(old, now)| old.anchor != now.anchor || old.name != now.name || old.hidden != now.hidden || old.description != now.description)
             .collect();
-        let plan = super::stored::plan(before.definitions().shapes(sheet), after.definitions().shapes(sheet))?;
+        let mut plan = super::stored::plan(before.definitions().shapes(sheet), after.definitions().shapes(sheet))?;
+        plan.sheet_name = after.sheet_by_id(sheet).map(|sheet| sheet.name().text().to_string_lossy());
         if new.is_empty() && plan.is_empty() && chart_anchors.is_empty() && moved_in.is_empty() && removed.is_empty() {
             continue;
         }
@@ -1203,7 +1205,31 @@ pub(crate) fn add_with(
     }
     // The pictures' image parts, each with its relationship from the drawing.
     let mut media = super::super::shapes::MediaRels::new();
-    for shape in every.iter().copied().filter(|s| s.kind == calc_doc_model::ShapeKind::Picture) {
+    // Objects copied from another sheet are written from its drawing, with their pictures.
+    let mut elsewhere: std::collections::BTreeMap<u32, Vec<u8>> = Default::default();
+    fn copies<'a>(shapes: &'a [calc_doc_model::Shape], out: &mut Vec<&'a calc_doc_model::Shape>, own: &mut Vec<&'a calc_doc_model::Shape>) {
+        for shape in shapes {
+            if shape.copy_from.is_some() {
+                out.push(shape);
+            } else {
+                own.push(shape);
+                copies(&shape.children, out, own);
+            }
+        }
+    }
+    let (mut from_elsewhere, mut own) = (Vec::new(), Vec::new());
+    copies(new_shapes, &mut from_elsewhere, &mut own);
+    for shape in from_elsewhere {
+        let (Some(from), Some(id)) = (&shape.copy_from, shape.copy_of) else { continue };
+        let mut held = Vec::new();
+        flatten(base.definitions().shapes(from.sheet), &mut held);
+        let stored = held.into_iter().find(|held| held.id == id && held.kind == shape.kind)
+            .ok_or_else(|| invalid(&from.part, "The object that was copied is not in its drawing"))?;
+        let was = base.sheet_by_id(from.sheet).map(|sheet| sheet.name().text().to_string_lossy());
+        let renamed = was.as_deref().zip(plan.and_then(|plan| plan.sheet_name.as_deref())).filter(|_| from.whole_sheet);
+        elsewhere.insert(shape.id, super::stored::from_another_drawing(package, out, &from.part, &drawing, stored, shape, &remap, renamed)?);
+    }
+    for shape in own.into_iter().filter(|s| s.kind == calc_doc_model::ShapeKind::Picture) {
         let Some(picture) = shape.media.as_ref() else { continue };
         let put = |item: &calc_doc_model::PictureMedia, out: &mut Changes| -> Result<String, SaveRefusal> {
             let extension = super::super::shapes::media_extension(&item.content_type)
@@ -1223,6 +1249,9 @@ pub(crate) fn add_with(
     }
     // A new object that is (or holds) a stored one writes the stored element in its new place.
     let stored_element = |shape: &calc_doc_model::Shape| -> Option<Result<Vec<u8>, SaveRefusal>> {
+        if let Some(element) = elsewhere.get(&shape.id).filter(|_| shape.copy_from.is_some()) {
+            return Some(Ok(element.clone()));
+        }
         // A copied slicer has a name of its own in its frame, which is written anew.
         let plan = plan.filter(|_| shape.kind != calc_doc_model::ShapeKind::Slicer)?;
         // A copy of a stored object is written from that object's element; a stored group's copy rewrites each child's
@@ -1328,14 +1357,14 @@ fn moved_part(
     structural: Option<(&super::super::structural::StructuralEdits, &ModelRoot, &ModelRoot)>,
 ) -> Result<Vec<u8>, SaveRefusal> {
     if let Some((edits, before, _)) = structural {
-        for &edit in edits.edits().iter().filter(|e| e.sheet() == source.id()) {
+        for &edit in edits.edits() {
             let xml = crate::xml::XmlPart::new(drawing.to_owned(), bytes, crate::xml::XmlLimits::default());
             let rewrite = super::super::structural::Rewrite {
                 root: before,
                 rewriter: edits.rewriter.as_ref(),
                 change: calc_doc_model::StructuralChange::Axis(edit),
             };
-            bytes = super::super::structural::drawing_pass(&xml, edit, &rewrite)?.unwrap_or_else(|| xml.bytes().to_vec());
+            bytes = super::super::structural::drawing_pass(&xml, source.id(), edit, &rewrite)?.unwrap_or_else(|| xml.bytes().to_vec());
         }
     }
     Ok(bytes)
@@ -1349,7 +1378,7 @@ fn finish_body(
     structural: Option<(&super::super::structural::StructuralEdits, &ModelRoot, &ModelRoot)>,
 ) -> Result<Vec<u8>, SaveRefusal> {
     if let Some((edits, _, after)) = structural {
-        for &edit in edits.edits().iter().filter(|e| e.sheet() == source.id()) {
+        for &edit in edits.edits() {
             let xml = crate::xml::XmlPart::new(
                 drawing.to_owned(),
                 [
@@ -1365,7 +1394,7 @@ fn finish_body(
                 rewriter: edits.rewriter.as_ref(),
                 change: calc_doc_model::StructuralChange::Axis(edit),
             };
-            if let Some(bytes) = super::super::structural::drawing_pass(&xml, edit, &rewrite)? {
+            if let Some(bytes) = super::super::structural::drawing_pass(&xml, source.id(), edit, &rewrite)? {
                 let xml = xml.with_bytes(bytes);
                 let mut r = Reader::new(&xml);
                 match r.expect()? {

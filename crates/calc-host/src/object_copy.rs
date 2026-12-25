@@ -155,7 +155,7 @@ impl HostSession {
         for object in &copy.objects {
             match object {
                 Copied::Shape(shape) => {
-                    shapes.push((if sheet == copy.sheet { shape.clone() } else { shape.elsewhere()? }, moved(shape.place()).map(crate::Points::new)));
+                    shapes.push((if sheet == copy.sheet { shape.clone() } else { shape.elsewhere(self.host(), copy.sheet)? }, moved(shape.place()).map(crate::Points::new)));
                 }
                 Copied::Chart { source, chart, place } => {
                     // Its cells have moved, or their sheet has another name: the chart itself knows where they are.

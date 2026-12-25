@@ -25,6 +25,16 @@ pub enum ShapeKind {
     Slicer,
 }
 
+/// The drawing of another sheet that a copied object is written from.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct DrawingSource {
+    pub sheet: crate::value::SheetId,
+    /// Its part in the file.
+    pub part: String,
+    /// The object came along with its whole sheet: a cell of that sheet whose text it shows is one of the copy.
+    pub whole_sheet: bool,
+}
+
 /// What a slicer does with the items that the table's other filters leave without a row (`crossFilter`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CrossFilter {
@@ -335,6 +345,19 @@ pub struct DrawingNode {
     pub children: Vec<DrawingNode>,
 }
 
+impl Shape {
+    /// The cells whose texts the object and those in it show.
+    pub fn text_links_mut(&mut self) -> Vec<&mut String> {
+        let children = self.children.iter_mut().flat_map(Shape::text_links_mut);
+        self.text_link.iter_mut().chain(children).collect()
+    }
+
+    /// Whether the object, or one in it, shows the text of a cell.
+    pub fn shows_a_cell(&self) -> bool {
+        self.text_link.is_some() || self.children.iter().any(Self::shows_a_cell)
+    }
+}
+
 impl DrawingNode {
     pub fn attribute(&self, name: &str) -> Option<&str> {
         self.attributes.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
@@ -369,6 +392,10 @@ pub struct Shape {
     pub name: String,
     /// The alternative text, `cNvPr descr`.
     pub description: Option<String>,
+    /// `cNvPr title`.
+    pub title: Option<String>,
+    /// `noChangeAspect` of the object's locks: sizing one side sizes the other. (dc-3zb90)
+    pub lock_aspect: bool,
     /// The saved DrawingML macro assignment, if any.
     pub macro_name: Option<String>,
     pub kind: ShapeKind,
@@ -404,6 +431,8 @@ pub struct Shape {
     pub shadow: Option<ShapeShadow>,
     /// The text body's paragraphs, each the concatenation of its runs; `None` without a body.
     pub text: Option<Vec<String>>,
+    /// The cell whose text the shape shows in place of its own (`xdr:sp textlink`), as `Sheet1!$A$1`. (dc-3zb90)
+    pub text_link: Option<String>,
     /// The text body's properties (empty without a body).
     pub body: ShapeBody,
     /// A picture's `a:blip r:embed`.
@@ -433,6 +462,8 @@ pub struct Shape {
     /// The stored object (`cNvPr id`) a copy the session made was taken from (dc-zjsg.4): the save writes the copy from
     /// that object's element, with the copy's identity, name and place.
     pub copy_of: Option<u32>,
+    /// Where the object that [`Self::copy_of`] names is stored, when that is not the drawing of this sheet.
+    pub copy_from: Option<DrawingSource>,
     /// The object was made since the file was opened: its anchor is that of the sheet as it is now (a row or column
     /// edit moves it in the model), while an object of the file keeps the anchor the file states.
     pub made: bool,
@@ -445,6 +476,8 @@ impl Shape {
             id,
             name,
             description: None,
+            title: None,
+            lock_aspect: false,
             macro_name: None,
             kind,
             anchor,
@@ -466,6 +499,7 @@ impl Shape {
             line: ShapeLine::default(),
             shadow: None,
             text: None,
+            text_link: None,
             body: ShapeBody::default(),
             picture: None,
             picture_svg: None,
@@ -479,6 +513,7 @@ impl Shape {
             source_part: None,
             lang: None,
             copy_of: None,
+            copy_from: None,
             made: false,
         }
     }

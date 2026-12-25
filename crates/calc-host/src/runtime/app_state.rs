@@ -4,7 +4,7 @@
 //! share it.
 //!
 //! [`HostRuntime`]: crate::automation::HostRuntime
-use crate::automation::{clipboard, find};
+use crate::automation::{clipboard, find, object_clipboard};
 use super::feed::MousePointer;
 use calc_object_model::geometry::ReferenceStyle;
 use std::{cell::{Cell, RefCell}, collections::BTreeMap, rc::Rc};
@@ -58,6 +58,10 @@ pub(crate) struct AppState {
     pub started_with: Cell<Option<u64>>,
     /// `Application.DisplayAlerts`: a flag the application holds; no dialog is shown here.
     pub display_alerts: Cell<bool>,
+    /// Whether macros can end the program ([`crate::automation::HostRuntime::let_macros_quit`]).
+    pub(super) can_quit: Cell<bool>,
+    /// `Application.Quit` was called: whether the person is asked about changed workbooks.
+    pub(super) quit_asked: Cell<Option<bool>>,
     /// `Application.EnableCancelKey`: an active macro's setting. Idle Excel reads xlInterrupt.
     pub(crate) cancel_key: Cell<Option<CancelKey>>,
     /// `Application.StatusBar`: the text set, or None for the default status.
@@ -85,6 +89,9 @@ pub(crate) struct AppState {
     pub custom_xml: RefCell<BTreeMap<(u64, String), crate::automation::custom_xml::OpenItem>>,
     /// The shape or Forms control a program selected (`Shape.Select`), with its workbook and sheet, until cells are selected.
     pub selected_drawing: RefCell<Option<(u64, calc_value::SheetId, calc_object_model::ObjectRef)>>,
+    /// The second colour a program gave the fill of a shape that shows one, for the gradient it asks for next, by workbook,
+    /// sheet and shape.
+    pub fill_backs: RefCell<BTreeMap<(u64, calc_value::SheetId, u32), calc_doc_model::ShapeColour>>,
     /// `Range.ID`, which Excel does not save.
     pub range_ids: RefCell<BTreeMap<(u64, calc_value::CellKey), String>>,
     /// `Application.ReferenceStyle`: the coordinate notation used by the workbook display.
@@ -100,6 +107,8 @@ pub(crate) struct AppState {
     pub find: RefCell<find::FindState>,
     /// What the last Range.Copy or Range.Cut without a Destination left (dc-oxh8w.15): the marked copy.
     pub clipboard: RefCell<Option<clipboard::Clip>>,
+    /// What the last Copy or Cut of a drawing object left, until cells are copied.
+    pub copied_objects: RefCell<Option<object_clipboard::CopiedObjects>>,
     /// The areas the last `Application.Goto` selected, with the workbook that holds them: `Goto` without a Reference
     /// returns to them (dc-oxh8w.49). One per application, as Excel's is.
     pub last_goto: RefCell<Option<(u64, calc_func::StoredReference)>>,
@@ -123,6 +132,8 @@ impl Default for AppState {
             last_calculation: Cell::default(),
             started_with: Cell::default(),
             display_alerts: Cell::new(true),
+            can_quit: Cell::new(false),
+            quit_asked: Cell::new(None),
             cancel_key: Cell::new(None),
             status_bar: RefCell::new(None),
             caption: RefCell::default(),
@@ -138,6 +149,7 @@ impl Default for AppState {
             custom_xml: RefCell::default(),
             range_ids: RefCell::default(),
             selected_drawing: RefCell::default(),
+            fill_backs: RefCell::default(),
             reference_style: Cell::new(ReferenceStyle::A1),
             mouse_pointer: Cell::new(MousePointer::Default),
             focus_cell: Cell::new(false),
@@ -145,6 +157,7 @@ impl Default for AppState {
             regional: RefCell::default(),
             find: RefCell::default(),
             clipboard: RefCell::new(None),
+            copied_objects: RefCell::new(None),
             last_goto: RefCell::new(None),
             shortcut_bindings: RefCell::default(),
             shortcut_generation: Cell::new(0),

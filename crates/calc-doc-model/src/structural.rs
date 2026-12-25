@@ -668,8 +668,15 @@ impl ModelRoot {
         // this session moves here (dc-nje6x).
         for (sheet, shapes) in definitions.all_shapes() {
             let mut shapes = shapes.to_vec();
-            for shape in shapes.iter_mut().filter(|shape| shape.made && sheet == edit.sheet()) {
-                if let Some(anchor) = moved_anchor(edit, &shape.anchor, shape.edit_as.as_deref()) {
+            for shape in shapes.iter_mut().filter(|shape| shape.made) {
+                for text in shape.text_links_mut() {
+                    if let Some(moved) = rewriter.name(self, text, NameScope::Sheet(sheet), &change) {
+                        *text = moved;
+                    }
+                }
+                if sheet == edit.sheet()
+                    && let Some(anchor) = moved_anchor(edit, &shape.anchor, shape.edit_as.as_deref())
+                {
                     shape.anchor = anchor;
                 }
             }
@@ -943,6 +950,11 @@ impl ModelRoot {
                 chart.formulas_mut().for_each(&text);
             }
             definitions = definitions.with_charts(sheet, charts);
+        }
+        for (sheet, shapes) in self.definitions().all_shapes().filter(|(_, shapes)| shapes.iter().any(crate::Shape::shows_a_cell)) {
+            let mut shapes = shapes.to_vec();
+            shapes.iter_mut().flat_map(crate::Shape::text_links_mut).for_each(&text);
+            definitions = definitions.with_shapes(sheet, shapes);
         }
         let mut tables = self.definitions().tables().to_vec();
         for table in &mut tables {
