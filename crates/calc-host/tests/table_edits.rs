@@ -1,0 +1,415 @@
+//! Changes of tables that lost data, or left a workbook that could not be saved (a review of 25 December 2026, epic
+//! dc-p1ef1). Each is looked at after the change, undone, redone, and saved and opened again.
+
+use super::*;
+use calc_host::TableChange as Change;
+
+fn area(sheet: SheetId, first: &str, last: &str) -> GridArea {
+    GridArea::new(at(sheet, first), at(sheet, last)).unwrap()
+}
+
+fn done(receipt: IntentReceipt) {
+    assert!(receipt.accepted(), "{:?}", receipt.error);
+}
+
+/// A1:B3 is the table Sales: Item with x and y, Amount with 5 and 9. With its sheet and its part.
+fn sales() -> (HostSession, SheetId, String) {
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    for (cell, text) in [("A1", "Item"), ("B1", "Amount"), ("A2", "x"), ("B2", "5"), ("A3", "y"), ("B3", "9")] {
+        enter(&mut book, at(sheet, cell), text);
+    }
+    done(table_action(&mut book, Change::Create { area: area(sheet, "A1", "B3"), name: "Sales".into() }));
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    (book, sheet, part)
+}
+
+fn options(part: &str, headers: bool, totals: bool) -> Change {
+    Change::Options {
+        part: part.into(),
+        headers,
+        totals,
+        style: "TableStyleMedium2".into(),
+        row_stripes: true,
+        column_stripes: false,
+        first_column: false,
+        last_column: false,
+    }
+}
+
+fn shift(part: &str, cells: GridArea, insert: bool) -> Change {
+    Change::ShiftRow { part: part.into(), cells, insert }
+}
+
+fn resize(part: &str, area: GridArea) -> Change {
+    Change::Resize { part: part.into(), area }
+}
+
+fn axis(book: &mut HostSession, sheet: SheetId, axis: Axis, change: AxisChange, first: u32) -> IntentReceipt {
+    book.dispatch(SkinIntent::EditAxis(AxisEdit::new(sheet, axis, change, first, 1).unwrap()))
+}
+
+fn filter(book: &mut HostSession, sheet: SheetId, part: &str, column: u32, value: &str) {
+    let revision = book.host().revision().get();
+    done(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::TableFilter {
+        sheet,
+        revision,
+        part: part.into(),
+        change: calc_host::FilterChange::Column {
+            column,
+            criteria: Some(calc_doc_model::FilterCriteria::Values { values: vec![value.into()], blank: false }),
+        },
+    })));
+}
+
+fn saved(book: &mut HostSession) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    book.save(&SavePolicy::default(), &mut bytes).unwrap();
+    bytes
+}
+
+fn reopened(book: &mut HostSession) -> HostSession {
+    let mut again = session(&saved(book));
+    done(again.dispatch(SkinIntent::Recalculate));
+    again
+}
+
+/// What `cells` hold, and the number that a formula among them gives.
+fn cells(book: &HostSession, cells: &[&str]) -> Vec<String> {
+    let host = book.host();
+    let sheet = host.sheets()[0].id();
+    cells.iter().map(|cell| {
+        let cell = at(sheet, cell);
+        let text = calc_host::search::entry_text(host.model().cell(cell));
+        match calculated(host, cell).and_then(|value| value.as_number()) {
+            Some(number) if text.starts_with('=') => format!("{text} is {number}"),
+            _ => text,
+        }
+    }).collect()
+}
+
+/// `seen` gives `after` now, once redone, and in the saved file; undone, it gives `before`.
+fn stays<T: PartialEq + std::fmt::Debug>(book: &mut HostSession, before: T, after: T, seen: impl Fn(&HostSession) -> T) {
+    assert_eq!(seen(book), after, "after the change");
+    done(book.dispatch(SkinIntent::Undo));
+    assert_eq!(seen(book), before, "undone");
+    done(book.dispatch(SkinIntent::Redo));
+    assert_eq!(seen(book), after, "redone");
+    assert_eq!(seen(&reopened(book)), after, "saved and opened again");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_column_that_leaves_a_longer_table_keeps_its_total_row_cell() {
+    let (mut book, sheet, part) = sales();
+    done(table_action(&mut book, options(&part, true, true)));
+    enter(&mut book, at(sheet, "A4"), "archive");
+    let seen = |book: &HostSession| cells(book, &["A4", "B4", "B5"]);
+    let before = seen(&book);
+    done(table_action(&mut book, resize(&part, area(sheet, "B1", "B5"))));
+    stays(&mut book, before, ["archive", "", "=SUBTOTAL(109,Sales[Amount]) is 14"].map(str::to_owned).to_vec(), seen);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_total_moves_down_as_it_reads_after_a_row_was_inserted() {
+    let (mut book, sheet, part) = sales();
+    done(table_action(&mut book, options(&part, true, true)));
+    enter(&mut book, at(sheet, "B4"), "=SUM(B2:B3)");
+    done(table_action(&mut book, shift(&part, area(sheet, "A3", "B3"), true)));
+    let again = reopened(&mut book);
+    for mut book in [book, again] {
+        done(table_action(&mut book, resize(&part, area(sheet, "A1", "B6"))));
+        stays(&mut book, vec!["=SUM(B2:B4) is 14".to_owned(), String::new()], vec![String::new(), "=SUM(B2:B4) is 14".to_owned()],
+            |book| cells(book, &["B5", "B6"]));
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_hidden_total_follows_its_cells_when_the_last_data_row_goes() {
+    let (mut book, sheet, part) = sales();
+    done(table_action(&mut book, options(&part, true, true)));
+    enter(&mut book, at(sheet, "B4"), "=B6");
+    enter(&mut book, at(sheet, "B6"), "87");
+    done(table_action(&mut book, options(&part, true, false)));
+    done(axis(&mut book, sheet, Axis::Rows, AxisChange::Delete, 3));
+    done(table_action(&mut book, options(&part, true, true)));
+    stays(&mut book, vec![String::new(), "87".into()], vec!["=B5 is 87".into(), "87".into()], |book| cells(book, &["B3", "B5"]));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__several_rows_go_into_a_table_without_data() {
+    let (mut book, sheet, part) = sales();
+    enter(&mut book, at(sheet, "A5"), "below");
+    done(table_action(&mut book, shift(&part, area(sheet, "A2", "B3"), false)));
+    done(table_action(&mut book, shift(&part, area(sheet, "A2", "B4"), true)));
+    stays(&mut book, (2, "below".to_owned(), String::new()), (4, String::new(), "below".to_owned()), |book| {
+        let shown = cells(book, &["A4", "A6"]);
+        (book.host().model().definitions().tables()[0].area.last().row(), shown[0].clone(), shown[1].clone())
+    });
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_column_name_with_an_exclamation_mark_is_no_sheet() {
+    let (mut book, sheet, _) = sales();
+    enter(&mut book, at(sheet, "B1"), "Sales!");
+    enter(&mut book, at(sheet, "F1"), "=SUM(Sales[Sales!])");
+    enter(&mut book, at(sheet, "F2"), "=Sales[@Sales!]*2");
+    // A copy names the column too.
+    let copied = calc_host::CopySnapshot::capture(book.host(), area(sheet, "F2", "F2")).unwrap();
+    let plan = book.host().prepare_range_transfer(&copied, area(sheet, "F3", "F3"), false, false, calc_host::PasteMode::All).unwrap();
+    let edits = plan.into_edits(book.host()).unwrap();
+    done(book.dispatch(SkinIntent::Edit { edits }));
+    assert_eq!(cells(&book, &["F1", "F3"]), ["=SUM(Sales[Sales!]) is 14", "=Sales[[#This Row],[Sales!]]*2 is 18"]);
+    done(axis(&mut book, sheet, Axis::Columns, AxisChange::Delete, 2));
+    stays(&mut book, "=SUM(Sales[Sales!]) is 14".to_owned(), "=SUM(#REF!)".to_owned(), |book| {
+        let at = if book.host().model().definitions().tables()[0].columns.len() == 2 { "F1" } else { "E1" };
+        cells(book, &[at])[0].clone()
+    });
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_new_column_does_not_take_the_binding_of_a_deleted_one() {
+    let (mut book, sheet, part) = sales();
+    let bytes = package_with_part_from(&saved(&mut book), &part, |xml| {
+        xml.replacen("<table ", "<table tableType=\"xml\" ", 1)
+            .replace("name=\"Amount\"/>", r#"name="Amount"><xmlColumnPr mapId="1" xpath="/root/record/amount" xmlDataType="double"/></tableColumn>"#)
+    });
+    assert!(part_text(&bytes, &part).contains("xmlColumnPr"));
+    let mut book = session(&bytes);
+    let cells = area(sheet, "B1", "B3");
+    done(table_action(&mut book, Change::DeleteColumn { part: part.clone(), cells }));
+    done(table_action(&mut book, Change::InsertColumn { part: part.clone(), cells }));
+    enter(&mut book, at(sheet, "B1"), "Amount");
+    let xml = part_text(&saved(&mut book), &part);
+    assert!(!xml.contains("xmlColumnPr") && xml.contains("id=\"3\""), "{xml}");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_new_column_of_a_query_table_is_a_field_without_data() {
+    const QUERY: &str = "xl/queryTables/queryTable1.xml";
+    let (bytes, part, names) = query_table_package();
+    let mut book = session(&bytes);
+    let sheet = book.host().sheets()[0].id();
+    let cells = area(sheet, "B1", "B3");
+    done(table_action(&mut book, Change::DeleteColumn { part: part.clone(), cells }));
+    done(table_action(&mut book, Change::InsertColumn { part: part.clone(), cells }));
+    // It is called as the query's own column was.
+    enter(&mut book, at(sheet, "B1"), &names[1]);
+    let written = saved(&mut book);
+    let (table, query) = (part_text(&written, &part), part_text(&written, QUERY));
+    assert!(table.contains("uniqueName=\"3\" queryTableFieldId=\"3\""), "{table}");
+    assert!(query.contains("id=\"3\" dataBound=\"0\" tableColumnId=\"3\""), "{query}");
+    assert!(query.contains(&format!("name=\"{}\"/></queryTableDeletedFields>", names[1])), "{query}");
+
+    // The highest number of a field is taken: the new ones take that and a free one.
+    let full = package_with_part_from(&bytes, QUERY, |xml| xml.replace("nextId=\"3\"", "nextId=\"4294967295\""));
+    let mut book = session(&full);
+    done(table_action(&mut book, resize(&part, area(sheet, "A1", "D3"))));
+    let query = part_text(&saved(&mut book), QUERY);
+    for wanted in ["id=\"4294967295\" dataBound=\"0\"", "id=\"3\" dataBound=\"0\"", "nextId=\"4294967295\""] {
+        assert!(query.contains(wanted), "{wanted}: {query}");
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_table_is_not_pushed_past_the_edge_of_the_sheet() {
+    let refused = |book: &mut HostSession, sheet, of, first| {
+        let receipt = axis(book, sheet, of, AxisChange::Insert, first);
+        assert!(!receipt.accepted(), "{of:?} {first}");
+    };
+    // The only data row, which is empty.
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    enter(&mut book, at(sheet, "A1048575"), "Qty");
+    done(table_action(&mut book, Change::Create { area: area(sheet, "A1048575", "A1048576"), name: "Sales".into() }));
+    refused(&mut book, sheet, Axis::Rows, 1);
+    assert_eq!(book.host().model().definitions().tables()[0].area.row_count(), 2);
+    // A last column without cells, with the header row off.
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    for (cell, text) in [("XFC1", "Left"), ("XFD1", "Right"), ("XFC2", "5"), ("XFC3", "9")] {
+        enter(&mut book, at(sheet, cell), text);
+    }
+    done(table_action(&mut book, Change::Create { area: area(sheet, "XFC1", "XFD3"), name: "Sales".into() }));
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    done(table_action(&mut book, options(&part, false, false)));
+    for first in [1, 16_384] {
+        refused(&mut book, sheet, Axis::Columns, first);
+    }
+    let table = &book.host().model().definitions().tables()[0];
+    assert_eq!((table.area.column_count(), table.columns.len()), (2, 2));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_note_or_a_link_is_not_pushed_past_the_edge_of_the_sheet() {
+    let (mut book, sheet, part) = sales();
+    let note = calc_host::ReviewAction::Create {
+        parent: None,
+        threaded: false,
+        author: "Local".into(),
+        text: "important".into(),
+        timestamp: String::new(),
+    };
+    done(review_action(&mut book, at(sheet, "A1048576"), note));
+    let link = calc_doc_model::ReviewLink {
+        area: GridArea::cell(at(sheet, "XFD2")),
+        source: None,
+        target: Some("https://example.com".into()),
+        location: None,
+        display: None,
+        tooltip: None,
+    };
+    done(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::ReviewLinks { sheet, links: vec![link] }] }));
+    let opened = reopened(&mut book);
+    for mut book in [book, opened] {
+        for change in [shift(&part, area(sheet, "A3", "B3"), true), Change::InsertColumn { part: part.clone(), cells: area(sheet, "B1", "B3") }] {
+            let receipt = table_action(&mut book, change);
+            assert!(format!("{:?}", receipt.error).contains("past the worksheet edge"), "{:?}", receipt.error);
+        }
+        let definitions = book.host().model().definitions();
+        assert_eq!((definitions.review_notes(sheet).len(), definitions.review_links(sheet).len()), (1, 1));
+        // Deleting rows leaves both where they belong.
+        done(table_action(&mut book, shift(&part, area(sheet, "A3", "B3"), false)));
+        assert_eq!(book.host().model().definitions().review_notes(sheet)[0].at, at(sheet, "A1048575"));
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_chart_of_the_file_never_loses_a_row_of_the_table() {
+    let (mut book, sheet, part) = sales();
+    let revision = book.host().revision().get();
+    done(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::ChartCreate {
+        revision,
+        area: area(sheet, "A1", "B3"),
+        kind: "column".into(),
+        rows: false,
+        headers: true,
+        categories: true,
+    })));
+    let mut book = reopened(&mut book);
+    done(axis(&mut book, sheet, Axis::Rows, AxisChange::Insert, 1));
+    let mut again = reopened(&mut book);
+    let change = || shift(&part, area(sheet, "A4", "B4"), true);
+    // The chart's text still means the cells of the opened file, so a second shift waits for a save.
+    let receipt = table_action(&mut book, change());
+    assert!(format!("{:?}", receipt.error).contains("save and reopen first"), "{:?}", receipt.error);
+    done(table_action(&mut again, change()));
+    let series = |book: &HostSession| {
+        let host = book.host();
+        let mut chart = host.current_chart(sheet, &host.model().definitions().charts(sheet)[0]).into_owned();
+        chart.formulas_mut().map(|text| text.clone()).collect::<Vec<_>>()
+    };
+    let texts = |last: u32| vec!["Sheet1!$B$2".to_owned(), format!("Sheet1!$A$3:$A${last}"), format!("Sheet1!$B$3:$B${last}")];
+    stays(&mut again, texts(4), texts(5), series);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__rows_come_back_when_the_filtered_column_of_the_sheet_is_deleted() {
+    for (also, shown) in [(None, 2.0), (Some("y"), 1.0)] {
+        let (mut book, sheet, part) = sales();
+        enter(&mut book, at(sheet, "F1"), "=SUBTOTAL(3,Sales[Item])");
+        filter(&mut book, sheet, &part, 2, if also.is_some() { "5" } else { "9" });
+        if let Some(item) = also {
+            filter(&mut book, sheet, &part, 1, item);
+        }
+        let seen = |book: &HostSession| {
+            let host = book.host();
+            let table = &host.model().definitions().tables()[0];
+            let at = at(sheet, if table.columns.len() == 2 { "F1" } else { "E1" });
+            let filter = table.filter.as_ref().unwrap();
+            (calculated(host, at).and_then(|value| value.as_number()), filter.columns.len(), filter.filtered_rows.len())
+        };
+        let before = seen(&book);
+        done(axis(&mut book, sheet, Axis::Columns, AxisChange::Delete, 2));
+        stays(&mut book, before, (Some(shown), usize::from(also.is_some()), if also.is_some() { 1 } else { 0 }), seen);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__each_cell_of_a_rule_keeps_testing_its_own_cell() {
+    let ranges = |book: &HostSession| {
+        let sheet = book.host().sheets()[0].id();
+        let definitions = book.host().model().definitions();
+        let name = |area: &GridArea| [area.first(), area.last()].map(|at| format!("{}{}", char::from(b'A' + at.column() as u8 - 1), at.row())).join(":");
+        let mut formats: Vec<String> = definitions.conditional_rules(sheet).iter()
+            .map(|rule| format!("{} {}", rule.areas.iter().map(name).collect::<Vec<_>>().join(","), rule.formulas[0])).collect();
+        let mut checks: Vec<String> = definitions.validations(sheet).iter()
+            .map(|rule| format!("{} {}", rule.areas.iter().map(|&(top, left, bottom, right)| {
+                name(&GridArea::new(CellKey::new(sheet, top, left).unwrap(), CellKey::new(sheet, bottom, right).unwrap()).unwrap())
+            }).collect::<Vec<_>>().join(","), rule.formula1.as_deref().unwrap())).collect();
+        formats.sort();
+        checks.sort();
+        assert_eq!(formats, checks);
+        formats
+    };
+    // (the rule's cells and test before, the inserted or deleted rows, and the rules after)
+    for (cells, test, rows, insert, after) in [
+        // Beside the table: the cell in row 3 goes on testing y's amount, now in row 4.
+        ("E2:E3", "B2&gt;7", ("A3", "B3"), true, vec!["E2:E2 B2>7", "E3:E3 B4>7"]),
+        ("E2:F3", "B2&gt;7", ("A3", "B3"), true, vec!["E2:F2,F3:F3 B2>7", "E3:E3 B4>7"]),
+        ("E2:E3", "$B$3&gt;7", ("A3", "B3"), true, vec!["E2:E3 $B$4>7"]),
+        ("E2:E3", "D2&gt;7", ("A3", "B3"), true, vec!["E2:E3 D2>7"]),
+        ("E3:E6", "B2&gt;7", ("A3", "B3"), true, vec!["E3:E3 B2>7", "E4:E6 B4>7"]),
+        ("E3:E6", "B2&gt;7", ("A2", "B2"), false, vec!["E3:E3 #REF!>7", "E4:E6 B2>7"]),
+        // In the table: a cell that goes down tests the cell beside the table where it was.
+        ("B2:B3", "$E2&gt;7", ("A3", "B3"), true, vec!["B2:B3 $E2>7", "B4:B4 $E3>7"]),
+        ("B2:B3", "A2&gt;7", ("A3", "B3"), true, vec!["B2:B4 A2>7"]),
+    ] {
+        let (mut book, sheet, part) = sales();
+        let bytes = package_with_part_from(&saved(&mut book), "xl/worksheets/sheet1.xml", |xml| {
+            xml.replace("</sheetData>", &format!(r#"</sheetData><conditionalFormatting sqref="{cells}"><cfRule type="expression" priority="1"><formula>{test}</formula></cfRule></conditionalFormatting><dataValidations count="1"><dataValidation type="custom" sqref="{cells}"><formula1>{test}</formula1></dataValidation></dataValidations>"#))
+        });
+        let mut book = session(&bytes);
+        let before = ranges(&book);
+        done(table_action(&mut book, shift(&part, area(sheet, rows.0, rows.1), insert)));
+        stays(&mut book, before, after.into_iter().map(str::to_owned).collect(), ranges);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_sort_that_the_model_does_not_hold_stays_with_its_column() {
+    let (mut book, sheet, part) = sales();
+    let bytes = package_with_part_from(&saved(&mut book), &part, |xml| {
+        xml.replace("<tableColumns ", r#"<sortState ref="A2:B3" caseSensitive="1"><sortCondition descending="1" ref="B2:B3"/></sortState><tableColumns "#)
+    });
+    let sort = |book: &mut HostSession| {
+        let xml = part_text(&saved(book), &part).replace(" xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"", "");
+        xml.find("<sortState").map(|from| xml[from..xml.find("</sortState>").unwrap()].to_owned())
+    };
+    let state = |body: &str, key: &str| Some(format!(r#"<sortState ref="{body}" caseSensitive="1"><sortCondition descending="1" ref="{key}"/>"#));
+    let mut book = session(&bytes);
+    done(table_action(&mut book, resize(&part, area(sheet, "A1", "B4"))));
+    assert_eq!(sort(&mut book), state("A2:B4", "B2:B4"));
+    done(book.dispatch(SkinIntent::Undo));
+    assert_eq!(sort(&mut book), state("A2:B3", "B2:B3"));
+    done(table_action(&mut book, Change::InsertColumn { part: part.clone(), cells: area(sheet, "B1", "B3") }));
+    assert_eq!(sort(&mut book), state("A2:C3", "C2:C3"));
+    assert_eq!(sort(&mut reopened(&mut book)), state("A2:C3", "C2:C3"));
+    done(table_action(&mut book, Change::DeleteColumn { part: part.clone(), cells: area(sheet, "C1", "C3") }));
+    assert_eq!(sort(&mut book), None);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_table_as_wide_as_the_sheet_names_its_blank_headers() {
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    enter(&mut book, at(sheet, "C1"), "column2");
+    let started = std::time::Instant::now();
+    done(table_action(&mut book, Change::Create { area: area(sheet, "A1", "XFD2"), name: "Wide".into() }));
+    let columns = &book.host().model().definitions().tables()[0].columns;
+    assert_eq!((columns[1].as_str(), columns[2].as_str(), columns[16_383].as_str()), ("Column3", "column2", "Column16384"));
+    eprintln!("a table of 16,384 columns: {:?}", started.elapsed());
+}

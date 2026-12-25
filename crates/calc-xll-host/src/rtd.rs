@@ -31,7 +31,7 @@
 //! ```
 //!
 //! `vt` is the VARIANT type the value would have crossing COM, and the value rule is the COM
-//! transport's: empty, null, the integer and floating kinds, text, logicals and the eight worksheet
+//! transport's: empty, null, the integer and floating kinds, dates as their serial number, text, logicals and the eight worksheet
 //! errors are values; an array is `#N/A`; any other kind is a type mismatch. A sink's `status` is
 //! non-zero for a RefreshData column whose topic ID is not a 32-bit integer.
 use crate::{RtdConnection, RtdConnector, RtdLease, RtdProvider, RtdService, TopicKey};
@@ -1149,6 +1149,8 @@ pub unsafe fn rtd_value(value: &RtdValue) -> Result<CalcValue, i32> {
         11 => Ok(CalcValue::logical(value.number != 0.0)),
         // I2, I4, R4, R8, I1, UI1, UI2, UI4, INT, UINT
         2 | 3 | 4 | 5 | 16 | 17 | 18 | 19 | 22 | 23 => number(value.number),
+        // DATE: the worksheet's own serial number. Published add-ins answer with .NET's DateTime.
+        7 => number(value.number),
         8 => {
             let length = usize::try_from(value.length).map_err(|_| E_INVALIDARG)?;
             let units = if length == 0 {

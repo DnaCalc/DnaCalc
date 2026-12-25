@@ -746,3 +746,36 @@
          static constexpr char* const ourName = "dict";
  
          // Return empty dictionary for missing value
+diff --git a/EventLoop.cpp b/EventLoop.cpp
+index aa32843..068f5a5 100644
+--- a/EventLoop.cpp
++++ b/EventLoop.cpp
+@@ -11,18 +11,16 @@ namespace xloil
+   namespace Python
+   {
+ 
+-#define _XLO_PUMP_CODE(ALL_TASKS) R"(
+-def pump(loop, timeout):
+-
+-    import asyncio
+-
+-    async def wait():
+-      await asyncio.sleep(timeout)
+-
+-    loop.run_until_complete(wait())
+-
+-    all_tasks = )" ALL_TASKS R"(
+-    return len([task for task in all_tasks(loop) if not task.done()]))"
++// Without raw strings: g++ 11 does not take them in a macro.
++#define _XLO_PUMP_CODE(ALL_TASKS) \
++  "\n" \
++  "def pump(loop, timeout):\n" \
++  "    import asyncio\n" \
++  "    async def wait():\n" \
++  "      await asyncio.sleep(timeout)\n" \
++  "    loop.run_until_complete(wait())\n" \
++  "    all_tasks = " ALL_TASKS "\n" \
++  "    return len([task for task in all_tasks(loop) if not task.done()])"
+ 
+ #if PY_VERSION_HEX < 0x03070000
+ #define XLO_PUMP_CODE _XLO_PUMP_CODE("asyncio.Task.all_tasks")

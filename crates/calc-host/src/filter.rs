@@ -673,6 +673,31 @@ pub(crate) fn prepare_for(
     Ok(edits)
 }
 
+/// The filters that lose a condition with the columns that `edits` delete from a sheet: the sheet, the part of the
+/// table that has the filter, and the rows that the other conditions hide.
+pub(crate) fn without_deleted_columns(host: &HostState, edits: &[CellEdit]) -> Result<Vec<(SheetId, Option<String>, BTreeSet<u32>)>, String> {
+    let mut axes = edits.iter().filter_map(|edit| match edit {
+        CellEdit::Axis(edit) => Some(*edit),
+        _ => None,
+    });
+    let (Some(edit), None) = (axes.next(), axes.next()) else { return Ok(Vec::new()) };
+    if edit.axis() != calc_doc_model::Axis::Columns || edit.change() != calc_doc_model::AxisChange::Delete {
+        return Ok(Vec::new());
+    }
+    let gone = edit.first()..=edit.last();
+    let definitions = host.model().definitions();
+    let tables = definitions.tables().iter().filter(|table| table.sheet == edit.sheet())
+        .filter_map(|table| Some((Some(table.part.clone()), table.filter.as_ref()?)));
+    tables.chain(definitions.auto_filter(edit.sheet()).map(|filter| (None, filter)))
+        .filter(|(_, filter)| !filter.unsupported && filter.columns.keys().any(|column| gone.contains(column)))
+        .map(|(part, filter)| {
+            let mut left = filter.clone();
+            left.columns.retain(|column, _| !gone.contains(column));
+            Ok((edit.sheet(), part, apply(host, &left, host.styles(), DetachedReadPolicy::DisplayedValues)?))
+        })
+        .collect()
+}
+
 pub(crate) fn apply(
     host: &HostState,
     filter: &AutoFilter,

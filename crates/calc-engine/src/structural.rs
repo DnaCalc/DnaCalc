@@ -13,6 +13,8 @@
 //! [`relocate_formula`] is the text a copy of a formula cell writes in another cell, and
 //! [`move_references`] the text a move (cut and paste) of cells leaves a formula with (dc-09v).
 
+use std::collections::BTreeSet;
+
 use crate::read::SnapshotCatalog;
 use calc_doc_model::{
     Axis, AxisChange, FormulaRewriter, FormulaText, ModelRoot, NameScope, StructuralChange,
@@ -330,6 +332,38 @@ pub fn shift_formula(
     } else {
         transform_formula(text, at, &edit, &catalog)
     })
+}
+
+/// How far the relative ends of the references of `formula`, which stands at `at`, to the sheet `on` are from it: the
+/// rows, and the columns.
+pub fn relative_ends(root: &ModelRoot, formula: &str, at: CellKey, on: SheetId) -> (BTreeSet<i64>, BTreeSet<i64>) {
+    use calc_fml::reference::{FormulaAnchor, bind_references};
+    let catalog = SnapshotCatalog::new(root);
+    let tree = calc_fml::parse_formula(&format!("={}", formula.strip_prefix('=').unwrap_or(formula)));
+    let (mut rows, mut columns) = (BTreeSet::new(), BTreeSet::new());
+    // A relative end goes along when the formula stands one cell further.
+    let step = |line: u32, max: u32| if line < max { line + 1 } else { line - 1 };
+    let Ok(beside) = CellKey::new(at.sheet(), step(at.row(), calc_value::MAX_ROWS), step(at.column(), calc_value::MAX_COLUMNS)) else {
+        return (rows, columns);
+    };
+    for site in bind_references(&tree, ReferenceNotation::A1, FormulaAnchor::new(at), &catalog) {
+        let Ok(operand) = site.binding else { continue };
+        let (Ok(here), Ok(there)) = (operand.instantiate(FormulaAnchor::new(at)), operand.instantiate(FormulaAnchor::new(beside))) else {
+            continue;
+        };
+        if here.sheet() != on {
+            continue;
+        }
+        for (end, moved) in [(here.first(), there.first()), (here.last(), there.last())] {
+            if end.row() != moved.row() {
+                rows.insert(i64::from(end.row()) - i64::from(at.row()));
+            }
+            if end.column() != moved.column() {
+                columns.insert(i64::from(end.column()) - i64::from(at.column()));
+            }
+        }
+    }
+    (rows, columns)
 }
 
 /// Relocate through the ordinary copy route only when every grid reference binds, its canonical
