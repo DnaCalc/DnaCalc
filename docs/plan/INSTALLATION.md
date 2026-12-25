@@ -172,16 +172,17 @@ winget needs a public HTTPS URL whose bytes never change. That is question 2.
 
 ## 5. Route (d): Linux
 
-**Today:** two packages, the runner and the app with its own window (below). For the runner, `deploy/linux/package.sh` builds an x86-64 executable that needs only glibc 2.31 and
+**Today:** two packages, the runner and the app with its own window (below), published as
+[linux-v0.1.0](https://github.com/DnaCalc/DnaCalc/releases/tag/linux-v0.1.0) with an unsigned `SHA256SUMS`. For the runner, `deploy/linux/package.sh` builds an x86-64 executable that needs only glibc 2.31 and
 packs it as `dnacalc-<v>-linux-x64.tar.gz` and `dnacalc_<v>_amd64.deb` (`/usr/bin/dnacalc`, licence
 and notices under `/usr/share/doc/dnacalc`). `dnacalc serve` carries the workbook page and opens it
 in the user's browser on 127.0.0.1. Add-ins built for Linux load; Windows ones do not
 ([docs/guide/LINUX.md](../guide/LINUX.md)).
 
 **Next, small steps:**
-1. `SHA256SUMS` for the two files, and a detached signature of it made by the owner (GPG or
+1. A detached signature of `SHA256SUMS` made by the owner (GPG or
    minisign; the Sectigo certificate is for Authenticode and does not apply here). The key to use
-   is the owner's choice when the first Linux preview is cut.
+   is the owner's choice.
 2. The `~dev` version mapping for the .deb (RELEASES.md section 9).
 
 **AppImage, an option:** for the runner it adds nothing, because the executable already is

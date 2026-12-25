@@ -14,6 +14,8 @@ Both are for 64-bit Intel and AMD processors. There is no build for ARM yet.
 
 ## 1. Install
 
+Download the files from [the release](https://github.com/DnaCalc/DnaCalc/releases/tag/linux-v0.1.0), a first preview.
+
 The app needs Ubuntu 24.04 or later, or Debian 13:
 
 ```sh
