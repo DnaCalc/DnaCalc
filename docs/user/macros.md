@@ -142,7 +142,7 @@ mode = 'read'
 
 ## Macros and add-ins
 
-An add-in has a level of its own, which you choose in the Add-ins window. See [Add-ins in DNA Calc](add-ins.md#macro-security-of-an-add-in).
+An add-in has a level of its own, which you choose in the Add-ins window. See [Add-ins in DNA Calc](add-ins.md).
 
 The levels of a workbook and an add-in stay apart. The functions of an add-in you made Unguarded also work in a workbook that is Guarded
 or Off, and they then do what the add-in may do, not only what the workbook may.
