@@ -296,6 +296,20 @@ impl WorkbookAutomation {
         if matches!(call.arg(1), AutoValue::Bool(true)) {
             return Err(AutoError::not_modelled("Worksheet.Paste Link", OWNER));
         }
+        let at = match call.arg(0) {
+            AutoValue::Object(destination) => {
+                let mut first = None;
+                self.with_range(destination, |_, _, range, _| {
+                    first = Some(range.areas()[0].first());
+                    Ok(AutoValue::Empty)
+                })?;
+                first
+            }
+            _ => None,
+        };
+        if let Some(pasted) = self.paste_objects(target, call, at) {
+            return pasted;
+        }
         match call.arg(0) {
             AutoValue::Missing | AutoValue::Empty => {
                 self.paste_clip(target, call, PasteMode::All, false, true, NO_COMBINE)

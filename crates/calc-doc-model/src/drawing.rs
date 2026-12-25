@@ -25,6 +25,16 @@ pub enum ShapeKind {
     Slicer,
 }
 
+/// The drawing of another sheet that a copied object is written from.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct DrawingSource {
+    pub sheet: crate::value::SheetId,
+    /// Its part in the file.
+    pub part: String,
+    /// The object came along with its whole sheet: a cell of that sheet whose text it shows is one of the copy.
+    pub whole_sheet: bool,
+}
+
 /// What a slicer does with the items that the table's other filters leave without a row (`crossFilter`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CrossFilter {
@@ -433,6 +443,8 @@ pub struct Shape {
     /// The stored object (`cNvPr id`) a copy the session made was taken from (dc-zjsg.4): the save writes the copy from
     /// that object's element, with the copy's identity, name and place.
     pub copy_of: Option<u32>,
+    /// Where the object that [`Self::copy_of`] names is stored, when that is not the drawing of this sheet.
+    pub copy_from: Option<DrawingSource>,
     /// The object was made since the file was opened: its anchor is that of the sheet as it is now (a row or column
     /// edit moves it in the model), while an object of the file keeps the anchor the file states.
     pub made: bool,
@@ -479,6 +491,7 @@ impl Shape {
             source_part: None,
             lang: None,
             copy_of: None,
+            copy_from: None,
             made: false,
         }
     }

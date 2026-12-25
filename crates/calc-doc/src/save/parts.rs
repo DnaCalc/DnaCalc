@@ -821,7 +821,7 @@ pub(super) fn ensure_external_relationship(
     ensure_relationship_target(package, out, from, kind, target, TargetMode::External)
 }
 
-fn ensure_relationship_target(
+pub(super) fn ensure_relationship_target(
     package: &crate::opc::Package,
     out: &mut super::author::Changes,
     from: &str,

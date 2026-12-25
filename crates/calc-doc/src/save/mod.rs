@@ -33,6 +33,7 @@ pub use conditional::{
 };
 pub use validation::copied_validation_source;
 mod diff;
+mod book_settings;
 mod custom_xml_parts;
 mod document_properties;
 pub(crate) mod file_form;
@@ -405,6 +406,8 @@ pub struct SavePolicy {
     pub properties: Option<Arc<crate::DocumentProperties>>,
     /// The custom XML items to write; `None` leaves the file's own.
     pub custom_xml_parts: Option<Arc<Vec<crate::CustomXmlPart>>>,
+    /// Settings that macros changed; `None` leaves the file's own.
+    pub settings: Option<Arc<crate::BookSettings>>,
 }
 
 impl Default for SavePolicy {
@@ -417,6 +420,7 @@ impl Default for SavePolicy {
             drop_macros: false,
             properties: None,
             custom_xml_parts: None,
+            settings: None,
         }
     }
 }
@@ -1663,6 +1667,16 @@ pub fn prepare_save(
     };
     if policy.format != SaveFormat::Xlsb {
         describe(converted, workbook_part_named(converted)?, policy, &mut changes)?;
+    }
+    if let Some(settings) = &policy.settings {
+        let workbook = workbook_part_named(converted)?;
+        let sheets = snapshot.edit.as_ref().map_or_else(Vec::new, |edit| sheets::expanded(converted, workbook, &edit.sheets, &edit.model));
+        // The binary format keeps a broken link in its list, as Excel keeps one that a name still uses.
+        let settings = match policy.format {
+            SaveFormat::Xlsb => &crate::BookSettings { broken_links: BTreeSet::new(), ..settings.as_ref().clone() },
+            _ => settings.as_ref(),
+        };
+        book_settings::write(converted, workbook, settings, &sheets, &mut changes)?;
     }
     if policy.format != SaveFormat::Xlsb
         && let Some(relocation) = &policy.relocation

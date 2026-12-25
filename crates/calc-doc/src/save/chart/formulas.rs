@@ -10,6 +10,8 @@ use calc_doc_model::{Chart, ChartData, ChartSeries};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Place {
     Title,
+    /// The title of the axis with this `c:axId`.
+    AxisTitle(u32),
     /// A series by its plot and its `c:idx`.
     Series { plot: usize, index: Option<u32>, field: Field },
     /// The model only keeps its text ([`Chart::kept_formulas`]).
@@ -45,7 +47,7 @@ fn places(xml: &XmlPart) -> Result<Vec<Found>, SaveRefusal> {
     let mut path = Vec::<String>::new();
     let mut found = Vec::<Found>::new();
     let mut plots = 0usize;
-    let (mut index, mut bars, mut point) = (None, 0usize, None);
+    let (mut index, mut bars, mut point, mut axis) = (None, 0usize, None, None);
     // The formula that is read, and the depth and number of the reference that holds the last one.
     let mut reading: Option<(Place, usize, String)> = None;
     let mut reference: Option<(usize, usize)> = None;
@@ -58,6 +60,8 @@ fn places(xml: &XmlPart) -> Result<Vec<Found>, SaveRefusal> {
                 let value = || element.attribute("val").and_then(|value| value.trim().parse().ok());
                 if chart && local.ends_with("Chart") && matches!(names[..], ["chartSpace", "chart", "plotArea"]) {
                     plots += 1;
+                } else if chart && local == "axId" && names.last().is_some_and(|name| name.ends_with("Ax")) {
+                    axis = value();
                 } else if local == "ser" {
                     (index, bars) = (None, 0);
                 } else if chart && local == "idx" && names.last() == Some(&"ser") {
@@ -91,6 +95,7 @@ fn places(xml: &XmlPart) -> Result<Vec<Found>, SaveRefusal> {
                 {
                     let place = match &names[..] {
                         ["chartSpace", "chart", "title", "tx", "txData"] => Place::Title,
+                        ["chartSpace", "chart", "plotArea", _, "title", "tx", "strRef"] if chart => axis.map_or(Place::Kept, Place::AxisTitle),
                         _ if chart => place(&names, plots, index, bars, point),
                         _ => Place::Kept,
                     };
@@ -165,6 +170,7 @@ fn data_mut(chart: &mut Chart, plot: usize, index: Option<u32>, field: Field) ->
 fn modelled(chart: &mut Chart, place: Place) -> bool {
     match place {
         Place::Title => chart.title_formula.is_some(),
+        Place::AxisTitle(id) => chart.axes.iter().any(|axis| axis.id == id && axis.title_formula.is_some()),
         Place::Series { plot, index, field } => data_mut(chart, plot, index, field).is_some(),
         Place::Kept => false,
     }
@@ -213,6 +219,15 @@ pub(super) fn follow(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<(Ve
                 {
                     patches.push((found.span, plain_text(new).into_bytes()));
                     known.title_formula = Some(new.clone());
+                }
+            }
+            Place::AxisTitle(id) => {
+                let new = after.axes.iter().find(|axis| axis.id == id).and_then(|axis| axis.title_formula.as_ref());
+                if let (Some(new), Some(axis)) = (new, known.axes.iter_mut().find(|axis| axis.id == id))
+                    && axis.title_formula.as_ref() != Some(new)
+                {
+                    patches.push((found.span, plain_text(new).into_bytes()));
+                    axis.title_formula = Some(new.clone());
                 }
             }
             Place::Series { plot, index, field } => {

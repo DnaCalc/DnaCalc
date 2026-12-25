@@ -145,7 +145,11 @@ impl Office {
         let ribbon = Rc::new(LiveRibbon { ui, buttons });
         data.ribbon.replace(Some(ribbon.clone()));
         if let Some(name) = parsed.on_load {
-            self.ribbon_invoke(data, &name, &ribbon.ui)?;
+            // An add-in without the callback, or whose callback fails, keeps its ribbon.
+            let loaded = self.ribbon_invoke(data, &name, &ribbon.ui);
+            if !data.connected.get() {
+                loaded?;
+            }
         }
         Ok(())
     }

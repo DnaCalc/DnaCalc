@@ -394,6 +394,10 @@ pub enum ReportItem {
     SortField(SortPlace, u64),
     /// The query tables of the worksheet.
     QueryTables,
+    /// The custom properties of the sheet. (dc-3zb90)
+    CustomProperties,
+    /// One of them, from zero.
+    CustomProperty(u32),
     /// The worksheet’s pivot table collection.
     PivotTables,
     /// A pivot table, identified by its part.

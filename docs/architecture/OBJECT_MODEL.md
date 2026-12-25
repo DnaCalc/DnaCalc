@@ -507,7 +507,9 @@ axis are in `automation/axis_details.rs`.
 - `Select` of a part selects its chart, and `Selection` answers the part.
 - `Chart.DisplayBlanksAs`, the data table and `ApplyDataLabels` for every series are in `automation/chart_more.rs`. A chart
   sheet is deleted, moved and counted as the sheet it is; an embedded chart gives an error for those.
-- Refused: the looks of some letters of a title only, an axis title that shows a cell, titles and legends moved by hand
+- An axis title shows a cell as the chart title does: `ChartAxis::title_formula` keeps the reference, the view and the
+  macros answer the cell's present text, and the file gets both. A new text in an opened file replaces the letters only.
+- Refused: the looks of some letters of a title only, titles and legends moved by hand
   (`Left`, `Top`, `Width`, `Height`), the font of one legend entry, `LegendKey`, `xlVertical`, shadows, pictures and
   gradients behind texts, and `CategoryType` that would make the other kind of axis.
 
@@ -521,11 +523,51 @@ fixture `title_answers.txt`; `chart_elements.txt` has our own cases, also in a w
   axis without dates is no error.
 - The value axis is the first in names (`Axis 1`, `Text Axis 1`, `Gridline 1`), the category axis the second.
 
-Known to differ: an axis title can show a cell in Excel. A part of a title can have its own looks, and the rest is then no
+Known to differ: a part of a title can have its own looks, and the rest is then no
 longer bold by itself. `HasDisplayUnitLabel` stays off for the next unit after it was switched off and the unit removed.
 `CrossesAt` of a category axis is 0 until something is put, and 1 when it is automatic again; here it is 0 for both. To ask
 again: an axis with a logarithmic scale (the question asked for `LogBase` of a linear one first, which is an error), names of
 gridlines beside `Gridline 1` and `Gridline 4`, and names of secondary axes.
+
+## 10i. Workbook and sheet settings, links and Excel 4 macros (dc-3zb90)
+
+- Settings of the file that nothing on the screen changes are kept in one place, `calc_doc::BookSettings`: attributes of
+  `workbookPr`, `readOnlyRecommended`, the sheets' custom properties and the links a macro broke. The host holds what
+  macros changed and the save writes only that. They are not undone. A new one of this kind is an entry there and a handler
+  in `automation/book_settings.rs`.
+- `Worksheet.CustomProperties` are read from and written to the sheet's `customProperty` parts as UTF-16 text. They go
+  along when a sheet is copied.
+- `Workbook.BreakLink` puts values in place of the formulas that use the link. The save drops the link's part and numbers
+  the others again, in formulas and names. A binary workbook keeps the part.
+- `FollowHyperlink` and `Hyperlink.Follow` go to places in a workbook and open workbook files as `Workbooks.Open` does. A web
+  address or another program's file is refused (dc-7e5b6).
+- `ExecuteExcel4Macro` (`automation/excel4.rs`) serves what macros use it for: the information functions, the commands that
+  add-ins can call, formulas in R1C1 form, the ribbon through `SHOW.TOOLBAR`, and a cell of a closed workbook, which is
+  opened for the question with events off and closed again.
+
+Not there: `DisplayRightToLeft` (the display is not mirrored), `SendKeys`, `UpdateLink`, `LinkInfo`, `SetBackgroundPicture`,
+`FindFormat` and `ReplaceFormat`.
+
+Excel has not answered questions about this section yet. To ask: two custom properties with one name, what kinds of value
+they keep and their `Parent`; whether Excel reads our parts; the errors of `BreakLink` and `ExecuteExcel4Macro`.
+
+## 10j. Copied sheets and drawing objects (dc-3zb90)
+
+- A sheet is copied (`sheet_copy.rs`, by macros and by the page) with its shapes, pictures, form controls, tables, sparklines
+  and links to places. A copied table has the name of its table and the number it gets (`Table1` gives `Table12`), and the
+  copy's formulas name the copy's tables. Texts that shapes take from a cell of the sheet read the copy.
+- A shape the file stores is written from its element there, whatever sheet its copy is on: `Shape::copy_from` names the
+  drawing part. Pictures and links get relationships of the new drawing; other parts are refused.
+- `Copy`, `Cut` and `Duplicate` of shapes, pictures and charts, and `Worksheet.Paste` of them, are in
+  `automation/object_clipboard.rs`. What was copied is `ObjectCopy`, as for the page. A pasted object is selected.
+- `ShapeRange.Align` and `Distribute` move the shapes among themselves; Excel has no other way.
+
+Refused: sheets with PivotTables, scenarios, slicers, SmartArt, equations, ink, OLE and ActiveX objects, tables that a query
+fills, objects pasted into another workbook, copied form controls outside a sheet copy, and `CopyPicture`. The letters of a
+copied button are Excel's default ones: the model does not hold their font.
+
+To ask Excel: the names of copied tables and shapes (here a pasted object whose name is taken gets a number), where `Paste`
+puts an object without a destination, and how far `Duplicate` moves a chart.
 
 ## 11. Open items
 

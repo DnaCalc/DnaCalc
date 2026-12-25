@@ -189,14 +189,6 @@ fn kind(chart: &Chart) -> Option<ChartChoice> {
     })
 }
 
-fn axis(axis: &ChartAxis) -> ChartAxisFacts {
-    ChartAxisFacts {
-        shown: !axis.deleted,
-        title: axis.title.clone(),
-        major_gridlines: axis.major_gridlines.is_some(),
-        minor_gridlines: axis.minor_gridlines.is_some(),
-    }
-}
 
 pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc_host::ChartView) -> ChartFacts {
     let place = |name: &str| LABELS.iter().find(|(_, own)| *own == name).map(|(place, _)| *place);
@@ -221,14 +213,20 @@ pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc
         shown.then(|| place(at).unwrap_or(LabelPlace::Automatic))
     });
     let source = host.chart_source(sheet, chart);
+    let axis = |axis: &ChartAxis| ChartAxisFacts {
+        shown: !axis.deleted,
+        title: host.shown_axis_title(sheet, axis),
+        major_gridlines: axis.major_gridlines.is_some(),
+        minor_gridlines: axis.minor_gridlines.is_some(),
+    };
     let (line_choices, lines, up_down_bars, error_bars) = elements(chart);
     ChartFacts {
         kind: kind(chart),
         title: host.shown_chart_title(sheet, chart),
         source: source.map(|(_, area)| Area::of(area)),
         by_rows: source.is_some_and(|(rows, _)| rows),
-        horizontal: primary_axis(chart, false).map(axis),
-        vertical: primary_axis(chart, true).map(axis),
+        horizontal: primary_axis(chart, false).map(&axis),
+        vertical: primary_axis(chart, true).map(&axis),
         legend: chart.legend.as_deref().and_then(|at| LEGENDS.iter().find(|(_, own)| *own == at)).map(|(place, _)| *place),
         labels,
         label_places: places.iter().filter_map(|name| place(name)).collect(),
