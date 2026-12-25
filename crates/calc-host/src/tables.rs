@@ -283,6 +283,28 @@ fn calculated_input(
     };
     Ok(CellInput::Formula(formula))
 }
+/// The cells that really go or come when `cells` are deleted from the table's data rows or inserted there: of all rows
+/// the first stays, emptied. `None` where nothing moves.
+pub(crate) fn shifted_rows(table: &Table, cells: GridArea, insert: bool) -> Option<GridArea> {
+    let top = table.area.first().row() + table.header_rows;
+    if insert || cells.first().row() != top || cells.last().row() != table.area.last().row() - table.totals_rows {
+        return Some(cells);
+    }
+    let second = CellKey::new(table.sheet, top + 1, cells.first().column()).ok()?;
+    (top < cells.last().row()).then(|| GridArea::new(second, cells.last()).unwrap())
+}
+
+/// The formulas that the calculated columns put into the row of a table without data rows once it is filled, except
+/// where `entered` has something.
+fn empty_row_filled(host: &HostState, table: &Table, entered: impl Fn(CellKey) -> bool) -> Result<Vec<CellEdit>, String> {
+    let row = table.area.first().row() + table.header_rows;
+    (0..table.columns.len()).filter(|index| table.column_formulas[*index].is_some())
+        .map(|index| (index, CellKey::new(table.sheet, row, table.area.first().column() + index as u32).unwrap()))
+        .filter(|(_, at)| !entered(*at))
+        .map(|(index, at)| Ok(CellEdit::Set { at, input: calculated_input(host, table, index, row)? }))
+        .collect()
+}
+
 /// Takes the shift into the calculated columns' formulas, which are written for the first data row. One of the shifted
 /// table itself has to stay as it is.
 fn column_formulas_follow(host: &HostState, tables: &mut [Table], own: usize, cells: GridArea, down: bool, insert: bool) -> Result<(), String> {
@@ -690,6 +712,7 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         column_formats: vec![None; columns.len()],
         totals_formulas: vec![None; columns.len()],
         sorted: Vec::new(),
+        insert_row: false,
         columns,
         style: TableStyle {
             name: Some("TableStyleMedium2".into()),
@@ -846,7 +869,9 @@ pub(crate) fn prepare(
                     {
                         return Err(refusal("Clear the table's filters before shifting its rows"));
                     }
-                    column_formulas_follow(host, &mut tables, index, cells, true, insert)?;
+                    if let Some(shifted) = shifted_rows(&old, cells, insert) {
+                        column_formulas_follow(host, &mut tables, index, shifted, true, insert)?;
+                    }
                     table.totals_formulas = tables[index].totals_formulas.clone();
                     let first = old.area.first();
                     let last = old.area.last();
@@ -859,10 +884,29 @@ pub(crate) fn prepare(
                     {
                         return Err(refusal("Shift data rows across the table's columns"));
                     }
-                    let count = cells.row_count();
-                    if !insert && count > data_last - first.row() - old.header_rows {
-                        return Err(refusal("Keep at least one data row"));
+                    if insert && host.model().table_is_empty(&old) {
+                        // The empty row that shows becomes the first one.
+                        table.insert_row = false;
+                        edits.extend(empty_row_filled(host, &old, |_| false)?);
+                        tables[index] = table;
+                        edits.push(CellEdit::Tables(tables));
+                        return Ok(edits);
                     }
+                    // A table without data rows still shows one, which is empty.
+                    let all = !insert && cells.first().row() == first.row() + old.header_rows && cells.last().row() == data_last;
+                    let shifted = shifted_rows(&old, cells, insert);
+                    if all {
+                        table.insert_row = true;
+                        table.sorted.clear();
+                        let row = GridArea::new(cells.first(), CellKey::new(old.sheet, cells.first().row(), last.column()).unwrap()).unwrap();
+                        edits.push(CellEdit::Clear { area: row });
+                    }
+                    let Some(cells) = shifted else {
+                        tables[index] = table;
+                        edits.push(CellEdit::Tables(tables));
+                        return Ok(edits);
+                    };
+                    let count = cells.row_count();
                     let bottom = if insert { last.row() + count } else { last.row() - count };
                     let edge = CellKey::new(old.sheet, bottom, last.column())
                         .map_err(|_| refusal("There is no room to add a row"))?;
@@ -1015,6 +1059,7 @@ pub(crate) fn prepare(
                     if area.first() != old.area.first() {
                         return Err(refusal("Keep the table's first cell when resizing"));
                     }
+                    table.insert_row &= area.row_count() == old.area.row_count();
                     if area.row_count() <= old.header_rows + old.totals_rows {
                         return Err(refusal("Keep at least one data row"));
                     }
@@ -1732,6 +1777,88 @@ fn shown(host: &HostState, edits: &[CellEdit], at: CellKey, input: &CellInput) -
     text.unwrap_or_else(|| value.as_number().map(|number| number.to_string()).unwrap_or_default())
 }
 
+/// An entry in the empty row of a table without data rows makes it the first one, and the calculated columns fill it.
+fn first_row_entered(host: &HostState, edits: &mut Vec<CellEdit>, table: &mut Table) -> Result<bool, String> {
+    if !host.model().table_is_empty(table) {
+        return Ok(false);
+    }
+    let row = table.area.first().row() + table.header_rows;
+    let entered = |at: CellKey| put(edits, at).flatten().is_some();
+    if !(table.area.first().column()..=table.area.last().column()).any(|column| entered(CellKey::new(table.sheet, row, column).unwrap())) {
+        return Ok(false);
+    }
+    let formulas = empty_row_filled(host, table, entered)?;
+    edits.extend(formulas);
+    table.insert_row = false;
+    Ok(true)
+}
+
+/// [`first_row_entered`] for the ways of filling cells that [`follow_edges`] doesn't see, such as macros.
+pub(crate) fn follow_first_rows(host: &HostState, edits: &mut Vec<CellEdit>) -> Result<(), String> {
+    if !host.model().definitions().tables().iter().any(|table| table.insert_row) {
+        return Ok(());
+    }
+    let mut tables = authored_tables(host, edits);
+    let mut followed = false;
+    for table in &mut tables {
+        followed |= first_row_entered(host, edits, table)?;
+    }
+    if followed {
+        edits.push(CellEdit::Tables(tables));
+    }
+    Ok(())
+}
+
+/// The tables as `edits` leave them so far.
+fn authored_tables(host: &HostState, edits: &[CellEdit]) -> Vec<Table> {
+    let authored = edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::Tables(tables) => Some(&tables[..]),
+        _ => None,
+    });
+    authored.unwrap_or(host.model().definitions().tables()).to_vec()
+}
+
+/// A formula that a macro puts into all data rows of a column at once is the column's own: rows added later get it.
+pub(crate) fn columns_entered(host: &HostState, edits: &mut Vec<CellEdit>, areas: impl Iterator<Item = GridArea>) {
+    let mut tables = authored_tables(host, edits);
+    let mut changed = false;
+    for area in areas {
+        let Some(table) = tables.iter_mut().find(|table| table.area.contains(area.first()) && table.area.contains(area.last())) else { continue };
+        let data = (table.area.first().row() + table.header_rows, table.area.last().row() - table.totals_rows);
+        if (area.first().row(), area.last().row()) != data
+            || table.axis_opaque
+            || table.filter.as_ref().is_some_and(|filter| !filter.columns.is_empty())
+        {
+            continue;
+        }
+        for column in area.first().column()..=area.last().column() {
+            let top = CellKey::new(table.sheet, data.0, column).unwrap();
+            let Some(Some(CellInput::Formula(formula))) = put(edits, top) else { continue };
+            let (index, form) = ((column - table.area.first().column()) as usize, formula.form());
+            // `[@Qty]` is stored as a file holds it.
+            let text = crate::shown::stored_references(host.model(), top, formula).map_or(formula.text().to_string_lossy(), |stored| stored.text().to_string_lossy());
+            let held = table.column_formulas[index].replace(text);
+            // Every row as the column's formula gives it.
+            let rows: Option<Vec<CellEdit>> = (data.0..=data.1).map(|row| {
+                let CellInput::Formula(formula) = calculated_input(host, table, index, row).ok()? else { return None };
+                let input = CellInput::Formula(FormulaText::with_form(formula.text().clone(), form).ok()?);
+                Some(CellEdit::Set { at: CellKey::new(table.sheet, row, column).unwrap(), input })
+            }).collect();
+            match rows {
+                Some(rows) => {
+                    edits.extend(rows);
+                    table.opaque = true;
+                    changed = true;
+                }
+                None => table.column_formulas[index] = held,
+            }
+        }
+    }
+    if changed {
+        edits.push(CellEdit::Tables(tables));
+    }
+}
+
 /// Lets the tables follow what `edits` put in their header and total rows: a header renames its column, and the total
 /// row keeps a text or a calculation. An emptied header gets a name of its own, and a name that another column has a
 /// number. Returns whether a table changed. Measured on Excel 16.0.20625, 24 December 2026 (dc-7agsh).
@@ -1740,11 +1867,7 @@ pub fn follow_edges(host: &HostState, edits: &mut Vec<CellEdit>) -> Result<bool,
     if edits.iter().any(|edit| matches!(edit, CellEdit::Axis(_))) {
         return Ok(false);
     }
-    let authored = edits.iter().rev().find_map(|edit| match edit {
-        CellEdit::Tables(tables) => Some(&tables[..]),
-        _ => None,
-    });
-    let mut tables = authored.unwrap_or(host.model().definitions().tables()).to_vec();
+    let mut tables = authored_tables(host, edits);
     let mut followed = false;
     for place in 0..tables.len() {
         let table = &tables[place];
@@ -1755,6 +1878,8 @@ pub fn follow_edges(host: &HostState, edits: &mut Vec<CellEdit>) -> Result<bool,
         }) {
             continue;
         }
+        followed |= first_row_entered(host, edits, &mut tables[place])?;
+        let table = &tables[place];
         let old = table.clone();
         let cells = |row: u32| (0..old.columns.len()).map(move |index| {
             (index, CellKey::new(old.sheet, row, old.area.first().column() + index as u32).unwrap())

@@ -2116,12 +2116,11 @@ impl HostSession {
                         insert: matches!(change, crate::TableChange::InsertColumn { .. }),
                     }),
                     crate::WorkbookCommand::Table {
-                        change: crate::TableChange::ShiftRow { cells, insert, .. }, ..
-                    } => Some(calc_fml::reference::StructuralEdit::ShiftCells {
-                        area: *cells,
-                        down: true,
-                        insert: *insert,
-                    }),
+                        change: crate::TableChange::ShiftRow { part, cells, insert }, ..
+                    } => self.host.model().definitions().tables().iter().find(|table| table.part == *part)
+                        .filter(|table| !(*insert && self.host.model().table_is_empty(table)))
+                        .and_then(|table| crate::tables::shifted_rows(table, *cells, *insert))
+                        .map(|area| calc_fml::reference::StructuralEdit::ShiftCells { area, down: true, insert: *insert }),
                     crate::WorkbookCommand::Paste(plan) => plan.coordinates(),
                     crate::WorkbookCommand::PivotMove { sheet, part, destination, .. } => {
                         crate::pivot::location_coordinates(&self.host, *sheet, part, destination)
@@ -2249,7 +2248,8 @@ impl HostSession {
                     Some(error) => Err(error),
                     None => {
                         self.prepare_entry_formats(&typed).and_then(|formats| {
-                            let edits = typed.into_iter().flat_map(|entry| entry.edits).chain(formats).collect();
+                            let mut edits = typed.into_iter().flat_map(|entry| entry.edits).chain(formats).collect();
+                            crate::tables::columns_entered(&self.host, &mut edits, entries.iter().map(|(area, _)| *area));
                             self.enter(edits, &mut receipt)
                         })
                     }
@@ -3853,6 +3853,9 @@ impl HostSession {
         let before = self.shown();
         edits.extend(crate::pivot::returning(&self.host, &edits));
         crate::table_formats::follow_formats(&self.host, &mut edits).map_err(IntentError::Workbook)?;
+        if coordinates.is_empty() {
+            crate::tables::follow_first_rows(&self.host, &mut edits).map_err(IntentError::Workbook)?;
+        }
         let mut inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
         if let Ok(inverse) = &mut inverse {
             inverse.keep_deleted(&self.host.engine, &edits);

@@ -748,6 +748,17 @@ impl ModelRoot {
         self.pages_of(at.sheet())?.cell(at)
     }
 
+    /// Whether `table` has no data rows: the one it shows stands ready for the first entry, and is still empty.
+    pub fn table_is_empty(&self, table: &crate::Table) -> bool {
+        if !table.insert_row || table.area.row_count() != table.header_rows + table.totals_rows + 1 {
+            return false;
+        }
+        let row = table.area.first().row() + table.header_rows;
+        let at = |column| CellKey::new(table.sheet, row, column).expect("a cell of the table");
+        let row = GridArea::new(at(table.area.first().column()), at(table.area.last().column())).expect("one row");
+        self.cells(row).into_iter().flatten().next().is_none()
+    }
+
     /// The formula of the column `index` of `table` in the total row, where it is one of its own (`custom`). While the
     /// row shows its cell has the formula, which follows inserted rows and renames as any other.
     pub fn totals_formula(&self, table: &crate::Table, index: usize) -> Option<String> {

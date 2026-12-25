@@ -22,7 +22,7 @@ fn area(a: calc_doc_model::value::GridArea) -> String {
         super::text::a1(a.last().row(), a.last().column())
     )
 }
-fn root(xml: &XmlPart, table: &Table) -> Result<Vec<u8>, SaveRefusal> {
+fn root(xml: &XmlPart, table: &Table, empty: bool) -> Result<Vec<u8>, SaveRefusal> {
     let mut reader = Reader::new(xml);
     let (_, span) = reader.root("table")?;
     let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
@@ -36,6 +36,7 @@ fn root(xml: &XmlPart, table: &Table) -> Result<Vec<u8>, SaveRefusal> {
             ("ref", Some(&reference)),
             ("headerRowCount", Some(&header)),
             ("totalsRowCount", Some(&total)),
+            ("insertRow", empty.then_some("1")),
             (
                 "totalsRowShown",
                 Some(if table.totals_rows > 0 { "1" } else { "0" }),
@@ -294,8 +295,10 @@ pub(super) fn finish(
             base.definitions().axis_layouts() != model.definitions().axis_layouts();
         // A total's own formula follows the cells it reads, also where nothing else of the table changes.
         let totals_changed = old.is_some_and(|t| totals_formulas(t, base) != totals_formulas(table, model));
+        let filled = old.is_some_and(|t| base.table_is_empty(t) != model.table_is_empty(table));
         if old == Some(table)
             && !totals_changed
+            && !filled
             && (!visibility_changed || table.filter.as_ref().is_none_or(|f| f.unsupported))
         {
             continue;
@@ -307,7 +310,7 @@ pub(super) fn finish(
         let placed = area(table.area);
         let mut reader = Reader::new(&xml);
         let stale = reader.root("table")?.0.attribute("ref").is_some_and(|held| held != placed);
-        xml = xml.with_bytes(root(&xml, table)?);
+        xml = xml.with_bytes(root(&xml, table, model.table_is_empty(table))?);
         if stale || old.is_none_or(|t| t.sorted != table.sorted) {
             xml = xml.with_bytes(parts::root_child(&xml, "table", "sortState", &sort_state(table), &["tableColumns", "tableStyleInfo", "extLst"])?);
         }

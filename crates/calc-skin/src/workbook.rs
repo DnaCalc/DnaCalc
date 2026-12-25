@@ -2649,7 +2649,7 @@ impl TableShift {
         match self {
             Self::RowsAbove if on_rows => Some(across(top, bottom)),
             Self::RowBelow if on_rows && bottom == data_bottom => Some(across(bottom + 1, bottom + 1)),
-            Self::DeleteRows if on_rows && bottom - top < data_bottom - data_top => Some(across(top, bottom)),
+            Self::DeleteRows if on_rows => Some(across(top, bottom)),
             Self::ColumnsLeft if on_columns => Some(down(left, right)),
             Self::ColumnRight if on_columns && right == last => Some(down(right + 1, right + 1)),
             Self::DeleteColumns if on_columns && right - left < last - first => Some(down(left, right)),
