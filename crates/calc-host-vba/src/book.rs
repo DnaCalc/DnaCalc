@@ -6,6 +6,7 @@ use calc_host::{
     HostSession, MemorySource, OpenPolicy,
     automation::{AppCalculate, BookFactory, BookRunner, set_book_factory},
 };
+use calc_host::automation::ReadFile;
 use calc_host::text_file::{TextFormat, TextLayout};
 use calc_object_model::{AutoError, AutoValue, Call, ObjectModel, ObjectRef};
 use std::{
@@ -88,12 +89,12 @@ impl BookRunner for OwnedBook {
             return Ok(true);
         }
         let destination = destination?;
-        let Some(saver) = &self.saver else {
+        if self.saver.is_none() && !self.events.project.has_mounted_files() {
             return Err(AutoError::not_modelled(
                 "Workbook.Close with SaveChanges True without a file saver",
                 "dc-oxh8w.75",
             ));
-        };
+        }
         let mut bytes = Vec::new();
         match session.save_without_after_event(&calc_host::SavePolicy::default(), &mut bytes) {
             Ok(_) => {}
@@ -104,7 +105,10 @@ impl BookRunner for OwnedBook {
             }
         }
         // AfterSave follows the write: it reports whether the file reached its destination.
-        let written = saver(destination, &bytes);
+        let written = match &self.saver {
+            Some(saver) => saver(destination, &bytes),
+            None => self.events.project.write_file(destination, &bytes).unwrap_or_else(|| Err("the workbook has no files".into())),
+        };
         session.notify_after_save(written.is_ok());
         written.map_err(|why| AutoError::excel(1004, why))?;
         Ok(true)
@@ -222,8 +226,8 @@ pub fn prepare_plain_workbook(
 pub struct ApplicationOptions {
     pub max_steps: u64,
     pub backend: Option<calc_vba::Backend>,
-    /// The file bytes of a path `Workbooks.Open` names; `None` leaves `Open` refused. The host
-    /// supplies it (the desktop reads the file system, a page its file store).
+    /// The file bytes of a path that `Workbooks.Open` names and that the calling macro's own files, read at its macro
+    /// level, don't hold: a page has its file store here. The loader checks the level itself.
     pub loader: Option<Rc<dyn Fn(&str) -> Result<Vec<u8>, String>>>,
     /// Writes saved bytes when `Workbook.Close(SaveChanges:=True)` saves a workbook; `None` refuses.
     pub saver: Option<FileSaver>,
@@ -317,17 +321,23 @@ fn template_stem(path: &str) -> &str {
 const OLE2_MAGIC: &[u8; 8] = &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 
 impl Factory {
-    fn read(&self, path: &str) -> Result<Vec<u8>, AutoError> {
-        let loader = self.options.loader.as_ref().ok_or_else(|| {
-            AutoError::not_modelled("Workbooks.Open without a file loader", "dc-oxh8w.75")
-        })?;
-        loader(path).map_err(|_| {
-            AutoError::excel(
-                1004,
-                format!("'{path}' could not be found. Check the spelling of the file name, and verify that the file location is correct."),
-            )
-        })
+    fn read(&self, path: &str, read: ReadFile<'_>) -> Result<Vec<u8>, AutoError> {
+        match (read(path), &self.options.loader) {
+            (Some(Ok(bytes)), _) => Ok(bytes),
+            (Some(Err(why)), Some(loader)) => loader(path).map_err(|_| why),
+            (Some(Err(why)), None) => Err(why),
+            (None, Some(loader)) => loader(path).map_err(|_| not_found(path)),
+            (None, None) => Err(AutoError::not_modelled("Workbooks.Open without a file loader", "dc-oxh8w.75")),
+        }
     }
+}
+
+/// `Workbooks.Open` of a file that is not there.
+pub(crate) fn not_found(path: &str) -> AutoError {
+    AutoError::excel(
+        1004,
+        format!("'{path}' could not be found. Check the spelling of the file name, and verify that the file location is correct."),
+    )
 }
 
 impl Factory {
@@ -357,8 +367,8 @@ impl BookFactory for Factory {
         self.sheets.set(n);
         self.create(&format!("Sheet{n}"), calc_doc::blank_package(), None, false, false)
     }
-    fn add_from(&self, path: &str) -> Result<u64, AutoError> {
-        let bytes = self.read(path)?;
+    fn add_from(&self, path: &str, read: ReadFile<'_>) -> Result<u64, AutoError> {
+        let bytes = self.read(path, read)?;
         let stem = template_stem(path);
         // The name is reserved before `create` runs the book's Workbook_Open, which may add another
         // template book itself: the borrow is released first, and a failed create gives the number back.
@@ -386,16 +396,8 @@ impl BookFactory for Factory {
         self.blank.set(n);
         self.create(&format!("Book{n}"), bytes, None, false, false)
     }
-    fn open(&self, path: &str) -> Result<u64, AutoError> {
-        self.open_with_options(path, false, None)
-    }
-    fn open_with_options(
-        &self,
-        path: &str,
-        read_only: bool,
-        password: Option<&str>,
-    ) -> Result<u64, AutoError> {
-        let bytes = self.read(path)?;
+    fn open(&self, path: &str, read: ReadFile<'_>, read_only: bool, password: Option<&str>) -> Result<u64, AutoError> {
+        let bytes = self.read(path, read)?;
         if bytes.starts_with(OLE2_MAGIC) && password.is_some_and(|p| !p.is_empty()) {
             return Err(AutoError::not_modelled(
                 "Workbooks.Open Password for encrypted workbook",
@@ -408,8 +410,8 @@ impl BookFactory for Factory {
         // ww21 Workbooks.Open.password.unencrypted: Password is ignored for unencrypted files.
         self.create(path, bytes, self.options.grant.as_ref(), read_only, true)
     }
-    fn open_text(&self, path: &str, layout: &TextLayout) -> Result<u64, AutoError> {
-        let bytes = self.read(path)?;
+    fn open_text(&self, path: &str, read: ReadFile<'_>, layout: &TextLayout) -> Result<u64, AutoError> {
+        let bytes = self.read(path, read)?;
         let format = TextFormat::of_file(path, &bytes).unwrap_or(TextFormat::TEXT);
         self.create_from_text(path, &bytes, format, layout, false)
     }

@@ -402,6 +402,101 @@ fn desktop_enable_belongs_to_one_file_and_never_uses_another_files_origin() {
     assert!(host.file().unwrap().location.is_none());
 }
 
+/// The desktop program's macros make, open and save further workbooks at Unguarded. At Guarded no way to a file is
+/// open to them: not their own statements, not the workbook itself, and not a workbook that they made.
+#[test]
+fn desktop_macros_open_and_save_further_workbooks_at_unguarded_only() {
+    use calc_host_vba::FileOrigin;
+    let folder = std::env::temp_dir().join(format!("dna-calc-further-books-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(folder).unwrap();
+    std::fs::write(folder.join("data.csv"), "7,8\r\n").unwrap();
+    std::fs::write(folder.join("kept.xlsx"), "mine").unwrap();
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", r#"Dim said As String
+Private Sub Note(ByVal what As String)
+    said = said & what & " " & Err.Number & "; "
+    Err.Clear
+End Sub
+Public Sub Books()
+    Dim at As String, book As Workbook
+    at = ThisWorkbook.Path & Application.PathSeparator
+    On Error Resume Next
+    said = ""
+    Set book = Workbooks.Add
+    book.Worksheets(1).Range("A1").Value = 5
+    Application.DisplayAlerts = False
+    book.SaveCopyAs at & "kept.xlsx"
+    Note "copy"
+    book.SaveAs at & "new.xlsx"
+    Note "save"
+    book.Close True, at & "closed.xlsx"
+    Note "close"
+    ThisWorkbook.SaveCopyAs at & "self.xlsm"
+    Note "self"
+    Set book = Nothing
+    Set book = Workbooks.Open("data.csv")
+    Note "relative"
+    Set book = Workbooks.Open(at & "data.csv")
+    Note "open"
+    said = said & book.Worksheets(1).Range("B1").Value & "; "
+    Err.Clear
+    book.Close False
+    Err.Clear
+    Set book = Workbooks.Open(at & "none.xlsx")
+    Note "missing"
+    said = said & Dir(at & "data.csv")
+    Note "dir"
+    Open at & "out.txt" For Output As #1
+    Note "write"
+    Close #1
+    Application.StatusBar = said
+End Sub
+"#),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", ""),
+    ]));
+    let book = folder.join("Book.xlsm").to_string_lossy().into_owned();
+    std::fs::write(&book, &bytes).unwrap();
+    let run = |level: MacroSecurity| {
+        let mut session = HostSession::open_named(
+            Arc::new(MemorySource::new(bytes.clone())), &OpenPolicy::default(), HostOptions::default(), "Book.xlsm",
+        ).unwrap();
+        session.set_file_location(book.clone());
+        let host = SkinHost::new(session);
+        host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), FileOrigin::Local).unwrap();
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
+        let procedure = Some("Module1.Books".to_owned());
+        let Message::WorkbookReply(WorkbookReply::MacroReview(review)) = request(&page, 2, WorkbookRequest::ReviewMacro { procedure }) else { panic!() };
+        let ran = page.run(Operation::RunMacro { approval: review.approval.unwrap() });
+        let files: std::collections::BTreeSet<String> = std::fs::read_dir(&folder).unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let mut said = None;
+        while let Some(frame) = page.next_frame().unwrap() {
+            for event in frame.events {
+                if let Event::StatusBar { text } = event {
+                    said = text;
+                }
+            }
+        }
+        (said.unwrap_or_else(|| format!("{ran:?}")), files)
+    };
+    let before = std::collections::BTreeSet::from(["Book.xlsm", "data.csv", "kept.xlsx"].map(str::to_owned));
+    let (said, files) = run(MacroSecurity::Guarded);
+    assert_eq!(said, "copy 1004; save 1004; close 1004; self 1004; relative 1004; open 1004; missing 1004; dir 70; write 70; ");
+    assert_eq!(files, before);
+    assert_eq!(std::fs::read(folder.join("kept.xlsx")).unwrap(), b"mine");
+    let (said, files) = run(MacroSecurity::Unguarded);
+    // A name alone starts at the current directory, which is not the workbook's folder.
+    assert_eq!(said, "copy 0; save 0; close 0; self 0; relative 1004; open 0; 8; missing 1004; data.csvdir 0; write 0; ");
+    let all = ["closed.xlsx", "new.xlsx", "out.txt", "self.xlsm"].map(str::to_owned);
+    assert_eq!(files, before.iter().cloned().chain(all).collect());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Native-only: macros of the program on Linux and macOS read and write this computer's files, by its own paths or, where
 /// the person chose Windows compatibility for the workbook, by Windows paths.
 #[cfg(not(windows))]

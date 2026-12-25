@@ -49,7 +49,6 @@ mod print;
 mod sandbox;
 mod session;
 mod text;
-#[cfg(not(windows))]
 mod mounts;
 pub mod serve;
 mod skin;

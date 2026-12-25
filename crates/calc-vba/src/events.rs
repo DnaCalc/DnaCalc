@@ -154,6 +154,10 @@ impl LoadedProject {
     pub fn write_file(&self, path: &str, bytes: &[u8]) -> Option<Result<(), String>> {
         self.session.whole_files().map(|files| files.write(path, bytes))
     }
+    /// The bytes of the file `path`, as VBA's own file statements read it. `None` where the project has no files.
+    pub fn read_file(&self, path: &str) -> Option<Result<Vec<u8>, String>> {
+        self.session.whole_files().map(|files| files.read(path))
+    }
     /// Whether the project's files are ones that its host mounted for it.
     pub fn has_mounted_files(&self) -> bool {
         self.session.has_mounted_files()

@@ -12,6 +12,8 @@ pub(crate) struct CacheSource<'a> {
     /// The calculated values the caller supplied for formula cells; without them a formula cell's
     /// point is left out.
     pub values: Option<&'a BTreeMap<CellKey, CachedValue>>,
+    /// The numbers among texts that name points, as their cells show them.
+    pub shown_names: &'a BTreeMap<CellKey, String>,
 }
 
 /// `chart` with the cache of every series reference that names cells of the workbook refreshed.
@@ -86,14 +88,14 @@ pub(crate) fn current(chart: &Chart, source: &CacheSource<'_>, unknown: &dyn Fn(
     for plot in now.plots.iter_mut().filter(|plot| !plot.kind.starts_with("cx:")) {
         for series in &mut plot.series {
             let categories = if series.outer_levels.is_empty() { series.categories.as_mut() } else { None };
-            for (data, visibility) in [
-                (series.name.as_mut(), None),
-                (categories, layouts.as_ref()),
-                (series.values.as_mut(), layouts.as_ref()),
-                (series.bubble_sizes.as_mut(), layouts.as_ref()),
+            for (data, visibility, counted) in [
+                (series.name.as_mut(), None, false),
+                (categories, layouts.as_ref(), false),
+                (series.values.as_mut(), layouts.as_ref(), true),
+                (series.bubble_sizes.as_mut(), layouts.as_ref(), false),
             ] {
                 let Some(data) = data else { continue };
-                if let Some(cache) = known_points(source, data, visibility, unknown)
+                if let Some(cache) = known_points(source, data, visibility, counted, unknown)
                     && !same_points(&data.cache, &cache)
                 {
                     data.cache = cache;
@@ -109,6 +111,7 @@ fn known_points(
     source: &CacheSource<'_>,
     data: &ChartData,
     layouts: Option<&AxisLayouts>,
+    counted: bool,
     unknown: &dyn Fn(CellKey) -> bool,
 ) -> Option<Vec<Option<String>>> {
     let (sheet, top, left, bottom, right) = reference(source.model, data.formula.as_deref()?)?;
@@ -126,7 +129,7 @@ fn known_points(
                 Some(CellInput::Formula(_)) => Some(source.values?.get(&at)?.clone()),
                 Some(CellInput::Number(n)) => Some(CachedValue::Number(*n)),
                 Some(CellInput::Text(t)) => Some(CachedValue::Text(t.clone())),
-                Some(CellInput::Logical(_)) => return None,
+                Some(CellInput::Logical(on)) => Some(CachedValue::Logical(*on)),
                 Some(CellInput::Error(e)) => Some(CachedValue::Error(*e)),
                 // A cell that a formula beside it fills.
                 None => match source.values.and_then(|values| values.get(&at)) {
@@ -138,7 +141,11 @@ fn known_points(
                 None => None,
                 Some(CachedValue::Number(n)) if data.numeric => Some(super::super::text::number(n.get())),
                 Some(CachedValue::Error(e)) if data.numeric && e == calc_doc_model::value::WorksheetErrorCode::NA => Some(e.excel_spelling().to_owned()),
+                // Among numbers a text and any other error count as zero, and TRUE as one.
+                Some(CachedValue::Text(_) | CachedValue::Error(_)) if counted => Some("0".to_owned()),
+                Some(CachedValue::Logical(on)) if counted => Some(if on { "1" } else { "0" }.to_owned()),
                 Some(CachedValue::Text(t)) if !data.numeric => Some(t.text().to_string_lossy()),
+                Some(CachedValue::Number(_)) if !data.numeric => Some(source.shown_names.get(&at)?.clone()),
                 Some(_) => return None,
             });
         }
@@ -233,6 +240,7 @@ fn point(source: &CacheSource<'_>, at: CellKey, numeric: bool) -> Option<String>
         CellInput::Error(e) => CachedValue::Error(*e),
     };
     match value {
+        CachedValue::Number(_) if !numeric && source.shown_names.contains_key(&at) => source.shown_names.get(&at).cloned(),
         CachedValue::Number(n) => Some(super::super::text::number(n.get())),
         CachedValue::Text(t) if !numeric => Some(t.text().to_string_lossy()),
         CachedValue::Logical(b) if !numeric => Some(if b { "TRUE" } else { "FALSE" }.to_owned()),

@@ -23,7 +23,7 @@ impl State {
     pub(crate) fn prepare_own_files(&mut self) {
         let location = self.session().file_location().map(str::to_owned);
         self.macros.windows = self.macros.compatibility.as_ref().is_some_and(|record| record.is_on(location.as_deref()));
-        #[cfg(not(any(windows, target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         if self.macros.desktop() {
             let workbook = location.as_deref().map(std::path::Path::new).filter(|path| path.is_absolute());
             let files = calc_host_vba::macro_files::MacroFiles {
@@ -36,6 +36,16 @@ impl State {
                 let folder = files.default_directory();
                 self.session_mut().set_default_file_path(folder);
             }
+            // Macros make and open further workbooks. The files of these are read and written with the rights of the
+            // macro that names them; an add-in's own code gets no files here, and an opened file runs no macros.
+            calc_host_vba::install_application_in(&self.runtime, calc_host_vba::ApplicationOptions {
+                max_steps: calc_host_vba::MACRO_STEPS,
+                backend: None,
+                loader: None,
+                saver: None,
+                grant: None,
+                context: self.placement().context().clone(),
+            });
         }
     }
 
