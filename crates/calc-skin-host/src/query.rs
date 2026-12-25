@@ -952,7 +952,7 @@ fn cell_review(notes: &[&calc_host::ReviewNote], left: &mut usize) -> CellReview
 }
 
 /// The box of a note on the sheet; `None` for a comment, which has none.
-fn note_look(note: &calc_host::ReviewNote) -> Option<calc_skin::NoteLook> {
+pub(crate) fn note_look(note: &calc_host::ReviewNote) -> Option<calc_skin::NoteLook> {
     if note.source.as_ref().is_some_and(calc_host::ReviewSource::threaded) {
         return None;
     }

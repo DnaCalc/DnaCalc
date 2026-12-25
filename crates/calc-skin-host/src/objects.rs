@@ -192,7 +192,7 @@ pub(crate) fn worksheet_objects(
     if print.is_some() {
         return Ok(WorksheetObjects {
             charts, hidden_charts: Vec::new(), drawings, sparklines: Vec::new(),
-            controls, hidden_controls: Vec::new(), unread_charts, unread_drawings, chart_zoom: None,
+            controls, hidden_controls: Vec::new(), unread_charts, unread_drawings, chart_zoom: None, open_notes: Vec::new(),
         });
     }
     let sparkline_count = definitions.sparklines(id).iter().map(|group| group.sparklines.len()).sum::<usize>();
@@ -233,6 +233,14 @@ pub(crate) fn worksheet_objects(
         .and_then(|_| host.sheet_view(id))
         .filter(|view| !view.zoom_to_fit)
         .map(|view| view.display_zoom());
+    let mut open_notes = Vec::new();
+    let notes = definitions.review_notes(id);
+    meter.work(0, notes.len() as u64, 0)?;
+    for note in notes.iter().filter(|note| note.shown) {
+        let Some(look) = crate::query::note_look(note) else { continue };
+        meter.charge_payload((note.text.len() + look.retained_bytes()) as u64)?;
+        open_notes.push(calc_skin::OpenNote { at: Key::of(note.at), text: note.text.clone(), look });
+    }
     Ok(WorksheetObjects {
         charts,
         hidden_charts,
@@ -243,6 +251,7 @@ pub(crate) fn worksheet_objects(
         unread_charts,
         unread_drawings,
         chart_zoom,
+        open_notes,
     })
 }
 

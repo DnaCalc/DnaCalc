@@ -1,9 +1,9 @@
 //! Next and Previous of the Review tab's comments and notes: they go through the visible worksheets, and on from the
 //! last one to the first.
 
-use calc_skin::{Interest, ModelChange, NoteLook, ObjectRect, Refusal, ReviewChange, ReviewedCell, address, grid::{Area, Key, Sheet}, query};
+use calc_skin::{Interest, ModelChange, Refusal, ReviewChange, ReviewedCell, grid::{Area, Key, Sheet}, query};
 use dna_kit::{Session, ViewCommand, commands::StateBinding, note_display::NoteDisplay};
-use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
+use leptos::prelude::*;
 
 pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> [ViewCommand; 4] {
     [
@@ -61,113 +61,6 @@ pub(super) fn show_one(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         Ok(())
     })
     .when("mode:ready && writable")
-}
-
-#[derive(Clone)]
-struct OpenNote {
-    at: Key,
-    text: String,
-    look: NoteLook,
-    place: NotePlace,
-}
-
-/// Where the box of an open note stands, in the pixels of whoever draws it.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) struct NotePlace {
-    pub rect: ObjectRect,
-    /// The top right corner of the note's cell, where the line to the box begins.
-    pub corner: (f64, f64),
-    pub scale: f64,
-}
-
-/// An open note as the sheet and its printed page show it: a line from the cell to the box, and the text in the box. Text
-/// that does not fit is cut at the edge.
-pub(super) fn open_note(at: Key, text: &str, look: &NoteLook, place: NotePlace) -> impl IntoView + use<> {
-    let cell = format!("{}{}", address::column_letters(at.3), at.2);
-    let NotePlace { rect, corner, scale } = place;
-    let to = corner.0.clamp(rect.x, rect.x + rect.width.max(0.));
-    let (dx, dy) = (to - corner.0, rect.y - corner.1);
-    let fill = match look.fill.as_deref() {
-        Some("none") => "transparent".to_owned(),
-        fill => format!("#{}", fill.unwrap_or("FFFFE1")),
-    };
-    let pieces = look.pieces(text).into_iter().map(|(text, run)| match run {
-        None => text.into_any(),
-        Some(run) => {
-            let lines = [(run.underline, "underline"), (run.strike, "line-through")];
-            let lines: Vec<_> = lines.into_iter().filter_map(|(on, line)| on.then_some(line)).collect();
-            view! {
-                <span style:font-weight=run.bold.then_some("bold") style:font-style=run.italic.then_some("italic")
-                    style:text-decoration=(!lines.is_empty()).then(|| lines.join(" "))
-                    style:color=run.color.as_ref().map(|color| format!("#{color}"))
-                    style:font-size=run.size.as_ref().map(|size| format!("calc({size}pt * {scale})"))>{text}</span>
-            }.into_any()
-        }
-    }).collect_view();
-    view! {
-        <span class="dna-open-note-line" aria-hidden="true"
-            style:left=format!("{}px", corner.0) style:top=format!("{}px", corner.1)
-            style:width=format!("{}px", dx.hypot(dy)) style:transform=format!("rotate({}deg)", dy.atan2(dx).to_degrees())/>
-        <div class="dna-open-note" role="note" data-dnacalc="open-note" data-note=cell.clone() aria-label=format!("Note on {cell}")
-            style:left=format!("{}px", rect.x) style:top=format!("{}px", rect.y)
-            style:width=format!("{}px", rect.width) style:height=format!("{}px", rect.height)
-            style:background=fill style:font-size=format!("calc(9pt * {scale})")>{pieces}</div>
-    }
-}
-
-/// The open notes of the cells that are drawn: all of them under Show All Notes, otherwise those left open.
-pub(super) fn layer(
-    session: Session,
-    content: NodeRef<leptos::html::Div>,
-    page: Memo<Option<Area>>,
-    worksheet: Memo<Option<super::VisibleWorksheet>>,
-) -> impl IntoView {
-    let all = session.local::<NoteDisplay>().all;
-    let open = RwSignal::new(Vec::<OpenNote>::new());
-    Effect::new(move |_| {
-        // The rows drawn and the sizes of rows and columns move the notes too.
-        page.track();
-        let all = all.get();
-        session.mounted::<super::rows::Filled>().0.track();
-        let noted: Vec<_> = worksheet.with(|shown| {
-            shown.iter().flat_map(|shown| &shown.window.cells)
-                .filter_map(|cell| Some((cell.at, cell.review.as_deref().filter(|review| !review.threaded && (all || review.shown))?.clone())))
-                .collect()
-        });
-        if noted.is_empty() && open.with_untracked(Vec::is_empty) {
-            return;
-        }
-        let Some((layout, columns)) = worksheet.with(|shown| {
-            let geometry = shown.as_ref()?.geometry.as_ref()?;
-            Some((super::display_metrics(geometry), super::column_display_scale(geometry.show_formulas)))
-        }) else { return };
-        request_animation_frame(move || {
-            let Some(content) = content.try_get_untracked().flatten() else { return };
-            let placed = noted.into_iter().filter_map(|(at, review)| {
-                let selector = format!("[data-cell='{}{}']", address::column_letters(at.3), at.2);
-                let cell = content.query_selector(&selector).ok().flatten()?.dyn_into::<leptos::web_sys::HtmlElement>().ok()?;
-                let width = f64::from(cell.offset_width());
-                let (left, top) = super::offset_within(cell, &content)?;
-                let (text, look) = (review.messages.into_iter().next()?.text, *review.look?);
-                // The cell knows where it is drawn, also in a frozen pane; the box counts from there.
-                let held = look.frame().rect(&layout, columns);
-                let rect = ObjectRect {
-                    x: left + held.x - layout.col_start(at.3) * columns,
-                    y: top + held.y - layout.row_start(at.2),
-                    ..held
-                };
-                Some(OpenNote { at, text, look, place: NotePlace { rect, corner: (left + width, top), scale: layout.scale } })
-            }).collect();
-            let _ = open.try_set(placed);
-        });
-    });
-    view! {
-        <div class="dna-open-notes">
-            {move || open.with(|open| {
-                open.iter().map(|note| open_note(note.at, &note.text, &note.look, note.place)).collect_view()
-            })}
-        </div>
-    }
 }
 
 fn go(session: Session, from: Key, threaded: bool, forward: bool) {
