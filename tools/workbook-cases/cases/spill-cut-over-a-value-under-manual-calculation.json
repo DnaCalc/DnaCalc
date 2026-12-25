@@ -1,0 +1,43 @@
+{
+  "case": "spill-cut-over-a-value-under-manual-calculation",
+  "description": "a spill cut and put over a value collapses at once",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "property": "settled"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "cut",
+      "T-2!A5:C8",
+      "T-2!B5"
+    ],
+    [
+      "cut",
+      "T-2!B5:C7",
+      "Q1!H2"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Q1",
+        "cells": {
+          "H5": 1
+        }
+      },
+      {
+        "name": "T-2",
+        "cells": {
+          "A6": "=SEQUENCE(4)"
+        }
+      }
+    ]
+  }
+}

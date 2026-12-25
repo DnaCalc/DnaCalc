@@ -1,0 +1,38 @@
+{
+  "case": "value-moved-under-a-spill-under-manual-calculation",
+  "description": "a column deleted under manual calculation moves a value into a spill, which collapses",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "property": "settled"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "delete-cols",
+      "Data",
+      4,
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {}
+      },
+      {
+        "name": "Data",
+        "cells": {
+          "C4": "=S!C9:$D10",
+          "E4": 1
+        }
+      }
+    ]
+  }
+}
