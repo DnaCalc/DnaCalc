@@ -4,8 +4,10 @@
 //! no class of its own in the registry but a `Manifest` value beside its `LoadBehavior`. The application makes the runtime's
 //! loader by its class id and calls `Load` with that value and its Application object, and later `Unload`.
 //!
-//! The documentation doesn't say how the application then reaches the ribbon and the panes. We ask the loader for the documented
-//! interfaces, itself and as services, since `AddInBase.RequestService` answers each by its interface's GUID.
+//! The documentation doesn't say how the application then reaches the ribbon and the panes. Asked for the documented interfaces, the
+//! runtime of 2010 (10.0.60910) has none before `Load`. Afterwards it has `IDTExtensibility2`, `ICustomTaskPaneConsumer`, `IDispatch` and
+//! `IServiceProvider`. So we call the first as for any COM add-in, and ask for the ribbon as a service, since
+//! `AddInBase.RequestService` answers each interface by its GUID.
 use super::*;
 use crate::interfaces::{IDTExtensibility2_Impl, IManagedAddin};
 use std::ffi::c_void;
@@ -40,21 +42,34 @@ pub(super) fn offered<I: Interface>(loader: &IUnknown) -> windows::core::Result<
     })
 }
 
+impl Loaded {
+    /// The add-in's own events. The loader has them once it has loaded the add-in, and an add-in may be without.
+    fn events(&self) -> Option<IDTExtensibility2> {
+        self.loader.cast().ok()
+    }
+}
+
 impl IDTExtensibility2_Impl for Loaded_Impl {
-    unsafe fn OnConnection(&self, application: *mut c_void, _: i32, _: *mut c_void, _: *mut *mut SAFEARRAY) -> HRESULT {
-        unsafe { self.loader.Load(self.manifest.as_ptr(), application) }
+    unsafe fn OnConnection(&self, application: *mut c_void, mode: i32, addin: *mut c_void, custom: *mut *mut SAFEARRAY) -> HRESULT {
+        let loaded = unsafe { self.loader.Load(self.manifest.as_ptr(), application) };
+        match self.events() {
+            Some(events) if loaded.is_ok() => unsafe { events.OnConnection(application, mode, addin, custom) },
+            _ => loaded,
+        }
     }
-    unsafe fn OnDisconnection(&self, _: i32, _: *mut *mut SAFEARRAY) -> HRESULT {
-        unsafe { self.loader.Unload() }
+    unsafe fn OnDisconnection(&self, mode: i32, custom: *mut *mut SAFEARRAY) -> HRESULT {
+        let heard = self.events().map_or(S_OK, |events| unsafe { events.OnDisconnection(mode, custom) });
+        let unloaded = unsafe { self.loader.Unload() };
+        if heard.is_err() { heard } else { unloaded }
     }
-    unsafe fn OnAddInsUpdate(&self, _: *mut *mut SAFEARRAY) -> HRESULT {
-        S_OK
+    unsafe fn OnAddInsUpdate(&self, custom: *mut *mut SAFEARRAY) -> HRESULT {
+        self.events().map_or(S_OK, |events| unsafe { events.OnAddInsUpdate(custom) })
     }
-    unsafe fn OnStartupComplete(&self, _: *mut *mut SAFEARRAY) -> HRESULT {
-        S_OK
+    unsafe fn OnStartupComplete(&self, custom: *mut *mut SAFEARRAY) -> HRESULT {
+        self.events().map_or(S_OK, |events| unsafe { events.OnStartupComplete(custom) })
     }
-    unsafe fn OnBeginShutdown(&self, _: *mut *mut SAFEARRAY) -> HRESULT {
-        S_OK
+    unsafe fn OnBeginShutdown(&self, custom: *mut *mut SAFEARRAY) -> HRESULT {
+        self.events().map_or(S_OK, |events| unsafe { events.OnBeginShutdown(custom) })
     }
 }
 
@@ -124,5 +139,12 @@ fn what_the_installed_runtime_offers() {
     ask("before");
     println!("Load {:?}", unsafe { loader.Load(BSTR::from(found.manifest.unwrap()).as_ptr(), application.as_raw()) });
     ask("after");
+    let events: IDTExtensibility2 = loader.cast().unwrap();
+    let mut custom = unsafe { SafeArrayCreateVector(VT_VARIANT, 0, 0) };
+    println!("OnConnection {:?}", unsafe { events.OnConnection(application.as_raw(), 1, ptr::null_mut(), &mut custom) });
+    ask("connected");
+    println!("OnStartupComplete {:?}", unsafe { events.OnStartupComplete(&mut custom) });
+    ask("started");
+    println!("OnDisconnection {:?}", unsafe { events.OnDisconnection(1, &mut custom) });
     println!("Unload {:?}", unsafe { loader.Unload() });
 }
