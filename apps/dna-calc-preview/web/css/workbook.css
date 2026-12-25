@@ -522,11 +522,12 @@
 .dna-focus-band { position: absolute; box-sizing: border-box; background: rgb(33 115 70 / 14%); }
 .dna-invalid-circles { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .dna-invalid-circle { position: absolute; box-sizing: border-box; border: 1.5px solid #f00; border-radius: 50%; }
-.dna-open-notes { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .dna-open-note {
   position: absolute; overflow: hidden; padding: 2px 4px; box-sizing: border-box;
   border: 1px solid #000; color: #000; font: 9pt/1.2 Tahoma, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.dna-open-note-hold { position: absolute; box-sizing: border-box; outline: none; pointer-events: auto; touch-action: none; cursor: move; }
+.dna-open-note-hold[data-held] { border: 1px dashed var(--dna-accent-ink); }
 .dna-open-note-line { position: absolute; height: 1px; background: #000; transform-origin: 0 0; }
 .dna-open-note-line::before { content: ""; position: absolute; left: 0; top: -2.5px; border: solid transparent; border-width: 3px 7px 3px 0; border-right-color: #000; }
 .dna-sheet-traces { position: absolute; inset: 0; pointer-events: none; z-index: 1; }

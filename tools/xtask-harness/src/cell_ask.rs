@@ -480,13 +480,26 @@ pub(crate) fn write_set(path: &Path, set: &Value) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// The separator Excel works with. `named` is Application's own, which counts only while it is told not to use the
+/// system's; `listed` is what International gives for the one in force, with a space for a no-break space. On 25 December
+/// 2026 the updated Excel named a comma for the thousands and listed the space, and the space is what its number formats
+/// took: `=TEXT(1234.5,"0,,")` is `1235,,`.
+pub(crate) fn separator_in_force(named: &str, listed: &Value) -> String {
+    let plain = |text: &str| text.replace(['\u{a0}', '\u{202f}'], " ");
+    match listed.as_str().filter(|listed| !listed.is_empty() && plain(listed) != plain(named)) {
+        Some(listed) => listed.replace(' ', "\u{a0}"),
+        None => named.to_owned(),
+    }
+}
+
 /// Excel's settings as an answered set records them.
 pub(crate) fn provenance(environment: &Value, clock: &str) -> Value {
     let text = |key: &str| environment[key].as_str().unwrap_or_default().to_owned();
+    let separator = |key: &str, listed: &str| separator_in_force(&text(key), &environment["international"][listed]);
     json!({"calculation_settings": {
         "user_culture": text("user_culture"),
-        "international_decimal_separator": text("decimal_separator"),
-        "international_thousands_separator": text("thousands_separator"),
+        "international_decimal_separator": separator("decimal_separator", "xlDecimalSeparator"),
+        "international_thousands_separator": separator("thousands_separator", "xlThousandsSeparator"),
         "international": environment["international"],
         "calculation_clock": clock, "calculation_clock_after": clock}, "excel_build": text("file_version")})
 }
@@ -799,6 +812,10 @@ mod tests {
         let mut dollars = under("en-ZA", "\u{a0}");
         dollars["international"] = json!({"xlCurrencyCode": "$", "xlMDY": true});
         assert!(other_settings(&dollars, &set).is_some());
+        // The separators in force are those Excel lists, whatever Application names.
+        let mut stale = under("en-ZA", ",");
+        stale["international"]["xlThousandsSeparator"] = json!(" ");
+        assert_eq!(provenance(&stale, "")["calculation_settings"]["international_thousands_separator"], "\u{a0}");
         let mut old = set.clone();
         old["calculation_settings"].as_object_mut().unwrap().remove("international");
         assert_eq!(other_settings(&under("en-ZA", "\u{a0}"), &old), None);

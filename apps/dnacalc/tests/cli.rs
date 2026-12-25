@@ -1719,16 +1719,18 @@ fn the_report_names_the_engine_and_why_the_jit_declines_a_project() {
         dnacalc(&args)
     };
 
+    // The JIT where DNA Calc uses it, the interpreter elsewhere.
+    let usual = if cfg!(target_arch = "x86_64") { "jit" } else { "vm3" };
     let (report, code, text) = run(&plain, &[]);
-    assert_eq!((code, &report["macros"]["engine"]), (0, &"vm3".into()), "{text}");
+    assert_eq!((code, &report["macros"]["engine"]), (0, &usual.into()), "{text}");
     assert!(report["macros"].get("jit_declines").is_none(), "{text}");
-    let (report, code, text) = run(&plain, &["--vba-backend", "jit", "--jit-report"]);
-    assert_eq!((code, &report["macros"]["engine"]), (0, &"jit".into()), "{text}");
+    let (report, code, text) = run(&plain, &["--vba-backend", "vm3", "--jit-report"]);
+    assert_eq!((code, &report["macros"]["engine"]), (0, &"vm3".into()), "{text}");
     assert_eq!(report["macros"]["jit_declines"], serde_json::json!([]), "{text}");
 
     let (report, code, text) = run(&path, &["--jit-report"]);
     assert_eq!((code, &report["result"]["value"]), (0, &42.0.into()), "{text}");
-    assert_eq!(report["macros"]["engine"], "vm3");
+    assert_eq!(report["macros"]["engine"], usual);
     assert_eq!(report["macros"]["jit_declines"], serde_json::json!([]), "{text}");
 
     // The same list without running anything, for a corpus.

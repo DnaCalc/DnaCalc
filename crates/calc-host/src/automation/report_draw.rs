@@ -1413,18 +1413,18 @@ impl WorkbookAutomation {
                     | ReportItem::LineFormat(id)
                     | ReportItem::ConnectorFormat(id)
                     | ReportItem::Adjustments(id)
-                    | ReportItem::ColorFormat(id, _),
+                    | ReportItem::ColorFormat(id, _)
+                | ReportItem::ShapeLook(id, _),
                 ..
             } => Ok(*id),
             _ => Err(geometry::type_mismatch()),
         }
     }
     pub(super) fn shape_of(session: &HostSession, sheet: SheetId, id: u32) -> Result<Shape, AutoError> {
-        session
-            .host()
-            .shapes(sheet)
-            .iter()
-            .find(|s| s.id == id)
+        fn within(shapes: &[Shape], id: u32) -> Option<&Shape> {
+            shapes.iter().find_map(|shape| if shape.id == id { Some(shape) } else { within(&shape.children, id) })
+        }
+        within(session.host().shapes(sheet), id)
             .cloned()
             .ok_or_else(|| AutoError::excel(424, "Object required"))
     }
@@ -1886,8 +1886,8 @@ impl WorkbookAutomation {
         let (left, top, width, height) = if let Some(id) = Self::control_id(target) {
             host.anchor_rectangle(sheet, &Self::control_of(session, sheet, id)?.anchor)
         } else {
-            let id = Self::shape_id_of(target)?;
-            host.shape_rectangle(sheet, &Self::shape_of(session, sheet, id)?)
+            let place = host.object_rectangle(sheet, Self::shape_id_of(target)?);
+            return place.ok_or_else(|| AutoError::excel(424, "Object required"));
         };
         Ok([left, top, width, height])
     }
@@ -1918,7 +1918,18 @@ impl WorkbookAutomation {
         }
         let id = Self::shape_id_of(target)?;
         let value = number(call.args.last().ok_or_else(geometry::bad_count)?)?;
-        let [left, top, width, height] = rectangle_with(side, value);
+        let [left, top, mut width, mut height] = rectangle_with(side, value);
+        // An object that keeps its proportions takes its other side along.
+        if matches!(side, Side::Width | Side::Height) {
+            let (locked, held) = self.read_host(target, |session, sheet, _| {
+                Ok((Self::shape_of(session, sheet, id)?.lock_aspect, Self::shape_rectangle(session, sheet, target)?))
+            })?;
+            let (own, other) = if matches!(side, Side::Width) { (held[2], held[3]) } else { (held[3], held[2]) };
+            if locked && own > 0.0 {
+                let other = Some(Points::new(other * value / own));
+                if matches!(side, Side::Width) { height = other } else { width = other }
+            }
+        }
         self.shape_command(
             target,
             call,
@@ -2104,32 +2115,11 @@ impl WorkbookAutomation {
             return reply;
         }
         no_args(call)?;
-        let ObjectKey::Report {
-            item: ReportItem::ColorFormat(id, line),
-            ..
-        } = &target.key
-        else {
-            return Err(geometry::type_mismatch());
-        };
-        let (id, line) = (*id, *line);
-        self.read_host(target, |s, sheet, _| {
-            let shape = Self::shape_of(s, sheet, id)?;
-            let colour = if line {
-                shape.line.colour.clone()
-            } else {
-                match shape.fill {
-                    ShapeFill::Solid(c) => Some(c),
-                    _ => None,
-                }
-            };
-            match colour {
-                Some(ShapeColour::Rgb(v)) => Ok(AutoValue::I4(colour_to_rgb(v) as i32)),
-                // A colour the style or a theme decides: Excel's RGB for it is not recorded.
-                _ => Err(AutoError::not_modelled(
-                    "ColorFormat.RGB of a style or theme colour",
-                    SHAPES,
-                )),
-            }
+        let colour = self.look_colour(target)?;
+        self.read_host(target, |s, _, _| {
+            let shown = crate::shape_colour::resolve(&colour, s.host().theme_colours());
+            let shown = shown.ok_or_else(|| AutoError::not_modelled("ColorFormat.RGB of a colour no theme gives", SHAPES))?;
+            Ok(AutoValue::I4(colour_to_rgb(shown.rgb) as i32))
         })
     }
     pub(super) fn colour_put_rgb(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -2142,37 +2132,10 @@ impl WorkbookAutomation {
         if let Some(reply) = self.text_colour_member(target, call) {
             return reply;
         }
-        let ObjectKey::Report {
-            item: ReportItem::ColorFormat(id, line),
-            ..
-        } = &target.key
-        else {
-            return Err(geometry::type_mismatch());
-        };
-        let (id, line) = (*id, *line);
         let colour = rgb_to_colour(geometry::integer(
             call.args.last().ok_or_else(geometry::bad_count)?,
         )?)?;
-        let (_, sheet, _) = Self::report_key(target)?;
-        self.command(call, |s| {
-            let shape = Self::shape_of(s, sheet, id)?;
-            let change = if line {
-                let mut next: ShapeLine = shape.line.clone();
-                next.colour = Some(colour.clone());
-                next.hidden = false;
-                ShapeChange::Line { id, line: next }
-            } else {
-                ShapeChange::Fill {
-                    id,
-                    fill: ShapeFill::Solid(colour.clone()),
-                }
-            };
-            Ok(WorkbookCommand::Shape {
-                sheet,
-                revision: s.host().revision().get(),
-                change,
-            })
-        })
+        self.put_look_colour(target, call, colour)
     }
     pub(super) fn line_weight(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if Self::chart_paint_of(target).is_some() {
@@ -2183,10 +2146,7 @@ impl WorkbookAutomation {
         self.read_host(target, |s, sheet, _| {
             match Self::shape_of(s, sheet, id)?.line.weight {
                 Some(w) => Ok(single(w as f64 / EMU_PER_POINT)),
-                None => Err(AutoError::not_modelled(
-                    "LineFormat.Weight of a style-driven line",
-                    SHAPES,
-                )),
+                None => Ok(single(Self::style_weight(s, &Self::shape_of(s, sheet, id)?) as f64 / EMU_PER_POINT)),
             }
         })
     }

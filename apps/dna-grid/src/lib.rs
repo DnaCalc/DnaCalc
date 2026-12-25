@@ -67,6 +67,7 @@ mod object_draw;
 mod object_select;
 mod object_menu;
 mod objects;
+mod open_notes;
 mod outline;
 mod paging;
 mod painted;
@@ -1376,7 +1377,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
 /// Close a worksheet gesture through the shell's Escape command.
 pub fn cancel_interaction(session: Session) -> bool {
     if axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
-        || range_drop::cancel(session) || range_drag::cancel_active(session) || object_drag::cancel(session) || object_draw::cancel(session)
+        || range_drop::cancel(session) || range_drag::cancel_active(session) || object_drag::cancel(session) || open_notes::cancel(session) || object_draw::cancel(session)
         || object_select::cancel(session)
         || column_entries::cancel(session) || object_menu::cancel(session)
         || cell_menu::escape(session) || border_pen::cancel(session)
@@ -3704,21 +3705,36 @@ fn worksheet(
                         let watch = worksheet_objects?;
                         let query = show_drawing_objects.then_some(query::Objects { sheet });
                         let objects = watch.at(query);
+                        let viewport = || objects::Viewport {
+                            page: layer_page.get(),
+                            layout: &chart_layout,
+                            column_scale,
+                            frozen_rows,
+                            frozen_columns,
+                            scroll: chart_scroll,
+                            range,
+                        };
                         if let (true, Live::Ready(answer)) = (on_sheet, &objects) {
                             charts::note(session, sheet, &answer.body);
                         }
-                        match objects {
+                        let notes = match &objects {
+                            Live::Ready(answer) if editable && excerpt.is_none() => {
+                                let seen = || worksheet_window.with(|shown| shown.iter().flat_map(|shown| &shown.window.cells).filter_map(|cell| {
+                                    let review = cell.review.as_deref().filter(|review| !review.threaded)?;
+                                    let text = review.messages.first()?.text.clone();
+                                    Some(calc_skin::OpenNote { at: cell.at, text, look: *review.look.clone()? })
+                                }).collect::<Vec<_>>());
+                                Some(open_notes::of_sheet(session, &answer.body.open_notes, seen)).filter(|notes| !notes.is_empty())
+                            }
+                            _ => None,
+                        }.map(|notes| {
+                            let merges = worksheet_window.with_untracked(|shown| shown.as_ref()
+                                .and_then(|shown| shown.geometry.as_ref()).map(|geometry| geometry.merges.clone()).unwrap_or_default());
+                            open_notes::layer(session, focus, viewport(), &merges, notes)
+                        });
+                        let objects = match objects {
                             Live::Ready(answer) if !answer.body.charts.is_empty() || !answer.body.drawings.is_empty() || !answer.body.controls.is_empty() => {
-                                let viewport = objects::Viewport {
-                                    page: layer_page.get(),
-                                    layout: &chart_layout,
-                                    column_scale,
-                                    frozen_rows,
-                                    frozen_columns,
-                                    scroll: chart_scroll,
-                                    range,
-                                };
-                                let layer = objects::layer(session, focus, viewport, answer.body);
+                                let layer = objects::layer(session, focus, viewport(), answer.body);
                                 Some(if excerpt.is_some() {
                                     view! { <div class="dna-sheet-still" inert>{layer}</div> }.into_any()
                                 } else {
@@ -3726,13 +3742,13 @@ fn worksheet(
                                 })
                             }
                             _ => None,
-                        }
+                        };
+                        Some(view! { {objects}{notes} })
                     }}
                     {on_sheet.then_some(drawing)}
                 }.into_any()
             })}
             {editable.then(|| trace::layer(session, content, page))}
-            {editable.then(|| reviews::layer(session, content, page, worksheet_window))}
             {focus_cell::layer(session, content, page, worksheet_window)}
             {editable.then(|| invalid_circles::layer(session, content, page, worksheet_window))}
             // The draft's one in-cell editor. Its cell's slot adopts it ([`EditorSlot`]); it waits

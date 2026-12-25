@@ -392,6 +392,10 @@ pub struct Shape {
     pub name: String,
     /// The alternative text, `cNvPr descr`.
     pub description: Option<String>,
+    /// `cNvPr title`.
+    pub title: Option<String>,
+    /// `noChangeAspect` of the object's locks: sizing one side sizes the other. (dc-3zb90)
+    pub lock_aspect: bool,
     /// The saved DrawingML macro assignment, if any.
     pub macro_name: Option<String>,
     pub kind: ShapeKind,
@@ -472,6 +476,8 @@ impl Shape {
             id,
             name,
             description: None,
+            title: None,
+            lock_aspect: false,
             macro_name: None,
             kind,
             anchor,

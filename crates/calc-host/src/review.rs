@@ -47,6 +47,14 @@ pub enum ReviewAction {
         /// Open when true.
         shown: bool,
     },
+    /// Put a note's box at another place, or give it another size.
+    Place {
+        /// Index of the record in the sheet review records.
+        index: u32,
+        /// The column, the offset in it, the row and the offset in it of the top left corner and then of the bottom right
+        /// one, counted from 0, the offsets in pixels at 100 %.
+        anchor: [u32; 8],
+    },
     /// Replace the text of an existing note or comment.
     Edit {
         /// Index of the record in the sheet review records.
@@ -244,6 +252,22 @@ pub(crate) fn prepare(
                 return Err("Only a note can stay open".into());
             }
             note.shown = shown;
+        }
+        ReviewAction::Place { index, anchor } => {
+            use calc_doc_model::value::{MAX_COLUMNS, MAX_ROWS};
+            let note = notes
+                .get_mut(index as usize)
+                .filter(|n| n.at == at && !n.compatibility)
+                .ok_or("The note no longer belongs to this cell")?;
+            if note.source.as_ref().is_some_and(ReviewSource::threaded) {
+                return Err("Only a note has a box".into());
+            }
+            let [left, dx, top, dy, right, dx2, bottom, dy2] = anchor;
+            if (left, dx) > (right, dx2) || (top, dy) > (bottom, dy2) || right >= MAX_COLUMNS || bottom >= MAX_ROWS {
+                return Err("Choose a place on the worksheet for the note".into());
+            }
+            let fill = note_frame(note).fill;
+            note.frame = Some(NoteFrame::of_anchor(at, anchor, fill));
         }
         ReviewAction::Edit { index, text } => {
             check_text(&text)?;
