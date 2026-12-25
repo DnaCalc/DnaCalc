@@ -59,6 +59,7 @@ mod fitting;
 mod focus_cell;
 mod invalid_circles;
 mod form_controls;
+mod slicers;
 mod live_controls;
 mod object_arrange;
 mod object_drag;

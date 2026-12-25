@@ -367,6 +367,17 @@
 .dna-draw-line > svg { position: absolute; inline-size: 100%; block-size: 100%; overflow: visible; stroke: var(--dna-accent-ink); }
 .dna-shape-entry { position: absolute; box-sizing: border-box; margin: 0; padding: 0.3rem 0.6rem; border: 1px dashed var(--dna-accent-ink); background: var(--dna-paper); color: var(--dna-ink); font-family: inherit; resize: none; pointer-events: auto; }
 .dna-object-outline { position: absolute; outline: 1px dashed var(--dna-accent-ink); pointer-events: none; }
+.dna-slicer { position: absolute; pointer-events: none; }
+.dna-slicer-list { overflow: hidden auto; scrollbar-width: thin; pointer-events: auto; }
+.dna-slicer-item { display: block; width: 100%; min-width: 0; cursor: default; pointer-events: auto; }
+.dna-slicer-item:hover { filter: brightness(0.94); }
+.dna-slicer :is(.dna-slicer-item, .dna-slicer-tool):focus-visible { outline: 2px solid #217346; outline-offset: -2px; }
+.dna-slicer-tool { position: absolute; display: grid; place-items: center; padding: 2px; border: 1px solid transparent; background: none; pointer-events: auto; }
+.dna-slicer-tool svg { width: 100%; height: 100%; fill: none; stroke: #444; stroke-width: 1.2; }
+.dna-slicer-tool:hover:not(:disabled) { background: #e6e6e6; }
+.dna-slicer-tool[aria-pressed="true"] { background: #d0d0d0; border-color: #8a8a8a; }
+.dna-slicer-tool:not(:disabled) .dna-slicer-cross { stroke: #d83b01; }
+.dna-slicer-tool:disabled { opacity: 0.35; }
 /* A click takes hold of a shape only where it is painted: elsewhere in its box the cells below answer. */
 .dna-workbook .dna-sheet-object.dna-sheet-shape { background: transparent; pointer-events: none; line-height: normal; }
 .dna-sheet-shape svg :is(path, rect), .dna-sheet-object.dna-sheet-shape :is(img, p, math) { pointer-events: visiblePainted; }

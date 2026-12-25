@@ -14,3 +14,6 @@ Another 471 answers of the command are not here. DNA Calc refuses 283 of them an
 belong to the computer that Excel ran on (folders, the user's name, the size of the window), to the toolbars of Excel 95
 and to the place of a chart's parts. The place of the group is left out too: Excel saved `info.xlsm` after its answers,
 and wrote another place for the group. Names and folders of that computer were taken out.
+
+152 of the answers in `answers.tsv` are of GET.CHART.ITEM where Excel itself fails with status 32. DNA Calc refuses that function always,
+with the same status, so they say nothing about it. The workbook has no links, so GET.LINK.INFO is tested only without one.

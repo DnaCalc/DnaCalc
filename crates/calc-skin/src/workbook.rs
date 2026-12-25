@@ -385,6 +385,8 @@ pub enum WorkbookQuery {
     Comments { sheet: Sheet },
     /// The cells that Watch Window follows, in tab order, with what they hold. New in 1.48.
     WatchedCells,
+    /// The open workbooks that this window can show. New in 1.79.
+    OpenWorkbooks,
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
     /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
     DuplicateRows { selected: Area, columns: Vec<u32>, header: Option<bool> },
@@ -1292,6 +1294,23 @@ pub struct ReviewedCell {
     pub threaded: bool,
 }
 
+/// The open workbooks a person can see, in opening order, without add-ins and hidden ones.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenWorkbooks {
+    pub workbooks: Vec<OpenWorkbook>,
+    /// The one on show.
+    pub shown: WorkbookId,
+}
+
+/// One entry of View, Switch Windows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenWorkbook {
+    pub workbook: WorkbookId,
+    pub name: String,
+    /// Whether it has changes that its file does not have.
+    pub unsaved: bool,
+}
+
 /// The cells that the workbook watches.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WatchedCells {
@@ -2029,6 +2048,9 @@ pub enum ModelChange {
     InsertPivotFrom { source: String, at: Key, to: Option<Key> },
     /// Give the PivotTable at `at` these fields in its four areas. New in 1.60.
     ArrangePivot { at: Key, arrangement: crate::PivotArrangement },
+    /// Insert > Slicer: a slicer for each of these columns, counted from 0, of the table at `at`. The first has its corner
+    /// at the cell `corner` of the table's sheet, each next one a little lower and to the right. New in 1.81.
+    InsertSlicers { at: Key, columns: Vec<u32>, corner: Key },
     /// Change the layout, the style or the name of the PivotTable at `at`. New in 1.60.
     ChangePivot { at: Key, change: crate::PivotEdit },
     /// Move PivotTable: the first cell of the PivotTable at `at` becomes `to`. New in 1.60.
@@ -3081,6 +3103,8 @@ pub enum Operation {
     /// without Windows ([`crate::FileMacros::windows_compatibility`]). It gives no right. New in 1.78.
     SetWindowsCompatibility { workbook: WorkbookId, on: bool },
     RunMacro { approval: u64 },
+    /// Show another of the open workbooks ([`WorkbookQuery::OpenWorkbooks`]) in this window. New in 1.79.
+    SwitchWorkbook { to: WorkbookId },
     /// Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. New in 1.61.
     ControlInput { workbook: WorkbookId, sheet: Sheet, control: String, input: crate::ControlInput },
     /// Use the Forms control or the drawing with the id `object`: change its value, then run its macro. New in 1.63.

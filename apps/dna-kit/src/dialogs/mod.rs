@@ -41,6 +41,7 @@ pub mod insert_delete;
 mod insert_chart;
 pub mod insert_function;
 mod insert_pivot;
+mod insert_slicer;
 pub mod merge;
 pub mod create_table;
 pub mod table_design;
@@ -182,6 +183,7 @@ pub const FAMILIES: &[&Family] = &[
     &alt_text::FAMILY,
     &edit_ranges::FAMILY,
     &insert_pivot::FAMILY,
+    &insert_slicer::FAMILY,
     &insert_pivot::MOVE,
     &insert_pivot::SOURCE,
     &pivot_value::FAMILY,
@@ -203,6 +205,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
     commands.push(insert_chart::command(view, session));
     commands.push(paste_name::command(view, session));
     commands.push(crate::circular::command(view, session));
+    commands.push(crate::windows::command(view, session));
     commands.extend(name_manager::commands(view, session));
     commands.extend(scenario_manager::commands(view, session));
     commands.extend(sheet_tabs::commands(view, session));
