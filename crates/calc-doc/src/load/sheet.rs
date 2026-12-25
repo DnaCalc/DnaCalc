@@ -40,6 +40,10 @@ pub(super) struct SheetLoad {
     pub(super) protected: bool,
     /// `sheetPr transitionEvaluation`: the sheet's Lotus evaluation option (dc-4oy5).
     pub(super) lotus_evaluation: bool,
+    /// `sheetPr transitionEntry`: formulas are entered as in Lotus 1-2-3.
+    pub(super) lotus_entry: bool,
+    /// Whether the sheet keeps a consolidation.
+    pub(super) consolidates: bool,
     /// The `codeName` of the part's first `sheetPr` when that comes before `sheetData`, as the
     /// worksheet reader read it; `None` for a sheet whose part it did not read (dc-pun36).
     pub(super) code_name: Option<Option<String>>,
@@ -1174,6 +1178,8 @@ fn empty_load(source: Arc<SourcePart>) -> SheetLoad {
         review: Default::default(),
         protected: false,
         lotus_evaluation: false,
+            lotus_entry: false,
+            consolidates: false,
         code_name: None,
         protection: None,
         merged_areas: Vec::new(),
@@ -1253,6 +1259,8 @@ pub(super) fn load_sheet(
             review: super::review::read(package, part, id),
             protected: false,
             lotus_evaluation: false,
+            lotus_entry: false,
+            consolidates: false,
             code_name: Some(None),
             protection: None,
             merged_areas: Vec::new(),
@@ -1413,6 +1421,21 @@ pub(super) fn load_sheet(
                 let read = super::validation::read_validations(&mut events)?;
                 sheet.load.validations.extend(read);
             }
+            Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "dataConsolidate") => {
+                // Excel writes the element, with nothing in it, for some sheets that were never consolidated.
+                let set = ["function", "startLabels", "leftLabels", "topLabels", "link"];
+                sheet.load.consolidates = set.iter().any(|name| element.attribute(name).is_some());
+                while let Some(event) = events.next()? {
+                    match event {
+                        XmlEvent::Start(_) => {
+                            sheet.load.consolidates = true;
+                            events.skip()?;
+                        }
+                        XmlEvent::End(_) => break,
+                        _ => {}
+                    }
+                }
+            }
             Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "pivotParts") => {
                 super::pivot::read_parts(package, part, id, &mut events, &mut sheet.load.pivots)?;
             }
@@ -1443,6 +1466,7 @@ pub(super) fn load_sheet(
             Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "sheetPr") => {
                 sheet.load.lotus_evaluation =
                     matches!(element.attribute("transitionEvaluation"), Some("1" | "true"));
+                sheet.load.lotus_entry = matches!(element.attribute("transitionEntry"), Some("1" | "true"));
                 // The code name VBA knows the sheet by, read where `vba_document_names` looks.
                 if !sheet_properties && !sheet_data {
                     sheet.load.code_name = Some(element.attribute("codeName").map(str::to_owned));

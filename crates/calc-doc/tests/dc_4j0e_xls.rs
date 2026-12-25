@@ -1452,7 +1452,8 @@ fn ole_summary_properties_survive_conversion_and_save() {
     };
     properties.push((2, ansi(b"A & B _x0041_\rC")));
     properties.push((3, ansi(b"bad\x01subject")));
-    properties.push((4, ansi(b"caf\xE9")));
+    // Excel 2003 counts the NULs that fill the last four bytes too.
+    properties.push((4, ansi(b"caf\xE9\0\0\0")));
     let mut unicode = 31u32.to_le_bytes().to_vec(); unicode.extend(3u32.to_le_bytes());
     unicode.extend(u16s(&[0x6771, 0x4eac, 0]));
     properties.push((8, unicode));
@@ -2567,7 +2568,7 @@ fn formats_fonts_fills_borders_and_cell_styles() {
         alignment: 0x20 | 0x08 | 0x02,
         used: 0xFC,
         border1: 0x1 | (8 << 16),
-        border2: 1 << 25,
+        border2: 1 << 26,
         fill: 13 | (64 << 7),
         ..Xf::plain()
     };

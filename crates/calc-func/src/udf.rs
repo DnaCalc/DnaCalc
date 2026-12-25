@@ -535,6 +535,12 @@ pub trait UserFunctionContext {
     fn user_view(&self) -> Option<UserView> {
         None
     }
+    /// The answer of one of Excel's macro functions about a workbook ([`crate::WorkbookFacts::information`]), by its
+    /// C API number. `Err` has the status that the add-in gets.
+    fn information(&mut self, function: i32, operands: &[CalcValue], home: Option<crate::value::SheetId>) -> Result<CalcValue, (i32, String)> {
+        let _ = (operands, home);
+        Err((32, format!("dc-9x1fr: macro function {function} needs a workbook")))
+    }
     /// The plain name of a sheet (for `ActiveSheet.Name`), from the same metadata view as
     /// [`UserFunctionContext::reference_qualifier`].
     fn sheet_name(&mut self, _sheet: crate::value::SheetId) -> Result<String, String> {

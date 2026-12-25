@@ -1,0 +1,23 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"paste-transposed-over-itself",
+ "scenario_sha256":"76661bb695627f61f006adfa78d17fc9745ec3bdfa4d02ae3ec0305554e056f7",
+ "environment":{"excel_version":"16.0","excel_build":"20625","excel_file_version":"16.0.20625.20232","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"eg2","time":"2026-12-25T08:54:48Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"S","cells":{"A2":"n:3ff0000000000000","D2":"n:3ff0000000000000","E2":"n:4000000000000000","A3":"n:4014000000000000","D3":"n:4008000000000000","E3":"n:4010000000000000"},"formulas":{"A2":"=1","E2":"=D2+1"},"spills":{}}],
+   "counts":{"cells":6,"formulas":2,"spills":0},"digest":"fc71209c3b6c79d6f667f91f135e0e7003ffcb953581b01329a64009ac3f2c85"},
+  {"step":1,"op":["calc-mode","manual"],"calculation_state":0,"sheets":[
+   {"name":"S","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":6,"formulas":2,"spills":0},"digest":"fc71209c3b6c79d6f667f91f135e0e7003ffcb953581b01329a64009ac3f2c85"},
+  {"step":2,"op":["paste-transposed","S!A2:A3","S!A2"],"error":"This selection isn't valid. Make sure the copy and paste areas don't overlap unless they are the same size and shape.","calculation_state":0,"sheets":[
+   {"name":"S","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":6,"formulas":2,"spills":0},"digest":"fc71209c3b6c79d6f667f91f135e0e7003ffcb953581b01329a64009ac3f2c85"},
+  {"step":3,"op":["formula","S!B9","=A2"],"calculation_state":2,"sheets":[
+   {"name":"S","cells":{"B9":"n:3ff0000000000000"},"cells_gone":[],"formulas":{"B9":"=A2"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":7,"formulas":3,"spills":0},"digest":"e2b1ce80e3262d07ea733ff9b69831c6ef295a93f20186f2bad28aa27e60e505"},
+  {"step":4,"op":["paste-transposed","S!D2:E3","S!D2"],"error":"This selection isn't valid. Make sure the copy and paste areas don't overlap unless they are the same size and shape.","calculation_state":2,"sheets":[
+   {"name":"S","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":7,"formulas":3,"spills":0},"digest":"e2b1ce80e3262d07ea733ff9b69831c6ef295a93f20186f2bad28aa27e60e505"},
+  {"step":5,"op":["formula","S!B10","=D2+E2"],"calculation_state":2,"sheets":[
+   {"name":"S","cells":{"B10":"n:4008000000000000"},"cells_gone":[],"formulas":{"B10":"=D2+E2"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":8,"formulas":4,"spills":0},"digest":"d6f4249ba152172fddec708a4ff5f284b1b20688e2a03721db9a2a25b16a148f"}
+ ]}

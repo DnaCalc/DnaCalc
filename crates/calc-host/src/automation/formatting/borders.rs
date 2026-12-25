@@ -12,10 +12,10 @@ const NO_LINE: i32 = -4142;
 // XlBordersIndex.
 pub(super) const DIAGONAL_DOWN: i32 = 5;
 pub(super) const DIAGONAL_UP: i32 = 6;
-pub(super) const LEFT: i32 = 7;
-pub(super) const TOP: i32 = 8;
-pub(super) const BOTTOM: i32 = 9;
-pub(super) const RIGHT: i32 = 10;
+pub(in crate::automation) const LEFT: i32 = 7;
+pub(in crate::automation) const TOP: i32 = 8;
+pub(in crate::automation) const BOTTOM: i32 = 9;
+pub(in crate::automation) const RIGHT: i32 = 10;
 const INSIDE_VERTICAL: i32 = 11;
 const INSIDE_HORIZONTAL: i32 = 12;
 const OUTSIDE_SIDES: &[(i32, BorderSide)] = &[
@@ -122,12 +122,12 @@ fn patch_for(edge: i32, change: &EdgeChange) -> FormatPatch {
     }
 }
 
-fn cell_border(host: &HostState, style: u32) -> Result<Option<&Border>, AutoError> {
+pub(in crate::automation) fn cell_border(host: &HostState, style: u32) -> Result<Option<&Border>, AutoError> {
     crate::border_for_style(host.styles(), style)
         .map_err(|reason| AutoError::not_modelled(reason, OWNER))
 }
 
-pub(super) fn side(border: Option<&Border>, edge: i32) -> Option<&BorderEdge> {
+pub(in crate::automation) fn side(border: Option<&Border>, edge: i32) -> Option<&BorderEdge> {
     let border = border?;
     match edge {
         LEFT => border.left.as_ref(),

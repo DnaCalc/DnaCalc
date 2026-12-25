@@ -210,7 +210,8 @@ fn a_vba_add_in_loads_from_the_window_and_comes_back_with_the_next_start() {
     let folder = folder("vba");
     let file = folder.join("Beside.xlam");
     std::fs::write(&file, xlam(BESIDE)).unwrap();
-    let there = format!("{}|Beside.xlam", calc_host_vba::excel_path(&folder));
+    let shown = if cfg!(windows) { calc_host_vba::excel_path(&folder) } else { folder.to_string_lossy().into_owned() };
+    let there = format!("{shown}|Beside.xlam");
     let settings = folder.join("settings");
 
     let program = Program::start(&settings, MacroSecurity::Off);
@@ -245,6 +246,42 @@ fn a_vba_add_in_loads_from_the_window_and_comes_back_with_the_next_start() {
     program.ask(AddinCommand::Remove { id: kept.id }, MacroSecurity::Off).unwrap();
     drop(program);
     assert!(Program::start(&settings, MacroSecurity::Off).list().addins.is_empty());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Native-only: writes an add-in and the per-user list. The code of a VBA add-in finds the computer's own paths until the
+/// person turns Windows compatibility on for it, and the list keeps that choice.
+#[cfg(not(windows))]
+#[test]
+fn a_vba_add_in_finds_windows_paths_with_windows_compatibility() {
+    let folder = folder("vba-windows");
+    let file = folder.join("Beside.xlam");
+    std::fs::write(&file, xlam(BESIDE)).unwrap();
+    let own = folder.to_string_lossy().into_owned();
+    let windows = format!("Z:{}|Beside.xlam", own.replace('/', "\\"));
+    let settings = folder.join("settings");
+    let level = MacroSecurity::Unguarded;
+
+    let program = Program::start(&settings, level);
+    program.enter(1, "=Beside()");
+    program.browse(&file, level);
+    let loaded = program.only();
+    assert_eq!((loaded.state, loaded.windows_compatibility), (AddinState::Loaded, Some(false)));
+    assert_eq!(program.shown(1), format!("{own}|Beside.xlam"));
+    program.ask(AddinCommand::Unload { id: loaded.id.clone() }, level).unwrap();
+    program.ask(AddinCommand::WindowsCompatibility { id: loaded.id.clone(), on: true }, level).unwrap();
+    program.ask(AddinCommand::Load { id: loaded.id, approved: false }, level).unwrap();
+    program.settle();
+    assert_eq!((program.only().state, program.only().windows_compatibility), (AddinState::Loaded, Some(true)));
+    assert_eq!(program.shown(1), windows);
+    drop(program);
+
+    let program = Program::start(&settings, level);
+    program.settle();
+    program.enter(1, "=Beside()");
+    program.settle();
+    assert_eq!((program.shown(1), program.only().windows_compatibility), (windows, Some(true)));
+    drop(program);
     std::fs::remove_dir_all(folder).unwrap();
 }
 

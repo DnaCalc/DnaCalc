@@ -31,6 +31,8 @@ mod fetch;
 mod office;
 mod agent_door;
 mod carrier;
+#[cfg(all(not(windows), any(feature = "window", test)))]
+mod compatibility;
 #[cfg(all(target_os = "linux", any(feature = "window", test)))]
 mod desktop_look;
 #[cfg(any(windows, feature = "window", test))]
@@ -241,7 +243,7 @@ fn run() -> Result<(), String> {
     let mut vba_addins = calc_host_vba::VbaAddins::default();
     for xll in &xlls {
         for note in addins::load_named(
-            &mut addins, &mut vba_addins, &calc_host::automation::HostRuntime::thread_default(), policy.level(), xll,
+            &mut addins, &mut vba_addins, &calc_host::automation::HostRuntime::thread_default(), policy.level(), xll, false,
         )? {
             eprintln!("dna-calc-desktop: {}: {note}", xll.display());
         }
@@ -308,7 +310,8 @@ usage: dna-calc [workbook] [options]
   --macros <level>    off, guarded or unguarded, for this run instead of the level chosen in the program
   --addin <file>      load an add-in for this run (repeatable): .xlam or .xla, an Office Add-in's .zip or manifest,
                       or a .so or .xll built for Linux, which needs --macros unguarded
-  --windows-compatibility   try the --addin files that were made for Windows as they are: an .xll made with Excel-DNA.
+  --windows-compatibility   for this run, try what was made for Windows as it is. Macros find Windows paths and stand-ins
+                      for some of Windows' own functions, and an --addin .xll made with Excel-DNA loads.
                       What it can do changes from version to version
   --size <w>x<h>      the size of the window
   --debug-vba         let an IDE debug the workbook's macros

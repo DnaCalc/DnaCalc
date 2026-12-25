@@ -36,11 +36,22 @@ still needs Unguarded, as any native add-in does.
 | A Windows Excel-DNA `.xll` | Refused. The message names the setting. | Its .NET parts are taken out and run in our Excel-DNA host. |
 | Another Windows `.xll` (C, C++) | Refused. | Refused: it is machine code for Windows. |
 | Excel's objects in a .NET add-in, cast to COM interfaces | No | Yes, through a proxy. |
-| VBA: `C:\...` paths, `Declare` of Windows functions | To be decided with the VBA work: see below. | Translated and stood in for. |
+| VBA: paths | The computer's own: `/home/ann/book.xlsm`, separator `/`. | `C:\...` for the home folder, `Z:\` for the rest, separator `\`. |
+| VBA: `Declare` of a Windows function | Error 53. The message names the setting. | About 60 have a stand-in. The others give an error. |
+| VBA: `Declare` of a library built for Linux or Mac | Yes, at Unguarded | Yes, at Unguarded |
 | VBA: classes that are plain language (`Scripting.Dictionary`, `Collection`) | Yes | Yes |
 
-VBA's part is built by the work on macros off Windows. Until it is connected, macros behave as they did: `dnacalc` always translates paths
-through its mounts, the window does not, and both stand in for some Windows functions at Unguarded.
+## Macros
+
+- **Whose choice.** A workbook's is a check box in the macro bar of the app, kept in `windows-compatibility.json` in the settings folder
+  (`apps/dna-calc-desktop/src/compatibility.rs`). It is `Operation::SetWindowsCompatibility` and `FileMacros::windows_compatibility` in the
+  page's contract, and choosing starts the workbook's macros again. A VBA add-in's choice is the add-in's, as for an `.xll`.
+- **Files.** `crates/calc-host-vba/src/macro_files.rs` makes one plan for a workbook or add-in: which folders its code reaches, and what
+  they are called. The app and `dnacalc` both use it. `dnacalc --mounts FILE` names the folders itself, and that turns Windows paths on too.
+- **At Guarded** code reaches no files either way, except folders given with `--mounts`.
+- **Windows' own functions.** `crates/calc-vba/src/runtime/portable_declare.rs` refuses them in the portable way, so that code written
+  there meets nothing that only looks like Windows. The stand-ins behind the setting are CalcVBA's.
+- **Not yet.** `dnacalc serve` gives VBA add-ins no files, so the option changes nothing for them. In the browser there is no choice.
 
 ## How a Windows Excel-DNA add-in is loaded
 

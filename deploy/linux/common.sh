@@ -30,14 +30,14 @@ tarball() {
     -cf - "$2" | gzip -9n > "$3"
 }
 
-# excel_dna <folder>: Excel-DNA's own files, for Windows add-ins with Windows compatibility on (docs/architecture/
-# WINDOWS_COMPATIBILITY.md). `migration/linux-addins.sh build exceldna` makes them. A package without them says so when
-# someone loads such an add-in.
-excel_dna() {
+# The folder with Excel-DNA's own files, which Windows add-ins need when Windows compatibility is on
+# (docs/architecture/WINDOWS_COMPATIBILITY.md). It fails when they are not there: every package has them. Call it before
+# the long build.
+excel_dna_files() {
   local from=${DNACALC_EXCEL_DNA:-${LINUX_ADDINS:-$HOME/work/linux-addins}/exceldna-build/excel-dna}
-  if [ -f "$from/ExcelDna.Host.Linux.so" ]; then
-    install -D -m 0644 -t "$1" "$from"/*
-  else
-    echo "WARNING: no Excel-DNA files in $from: this package cannot run Windows add-ins" >&2
+  if [ ! -f "$from/ExcelDna.Host.Linux.so" ]; then
+    echo "ERROR: no Excel-DNA files in $from. Make them with: migration/linux-addins.sh build exceldna" >&2
+    return 1
   fi
+  realpath -e "$from"
 }

@@ -1,0 +1,14 @@
+{
+  "case": "paste-transposed-over-itself",
+  "description": "Cells pasted transposed over part of themselves: refused or taken, and what a formula entered under manual calculation then shows",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": ["fuzz"],
+  "steps": [
+    ["calc-mode", "manual"],
+    ["paste-transposed", "S!A2:A3", "S!A2"],
+    ["formula", "S!B9", "=A2"],
+    ["paste-transposed", "S!D2:E3", "S!D2"],
+    ["formula", "S!B10", "=D2+E2"]
+  ],
+  "workbook": {"sheets": [{"name": "S", "cells": {"A2": "=1", "A3": 5, "D2": 1, "E2": "=D2+1", "D3": 3, "E3": 4}}]}
+}

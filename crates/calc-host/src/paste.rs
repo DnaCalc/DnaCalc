@@ -797,6 +797,10 @@ fn prepare_paste_plan(
             let target = snapshot
                 .target_oriented(to, transpose)
                 .map_err(|e| e.to_string())?;
+            // Excel 16.0.20625, dc-v3ikr.48.
+            if transpose && snapshot.area().cell_count() > 1 && snapshot.area().intersection(target).is_some() {
+                return Err("This selection isn't valid. Make sure the copy and paste areas don't overlap unless they are the same size and shape.".to_owned());
+            }
             let edits = snapshot
                 .edits_oriented(host, to, mode, cut, None, transpose)
                 .map_err(|e| e.to_string())?;

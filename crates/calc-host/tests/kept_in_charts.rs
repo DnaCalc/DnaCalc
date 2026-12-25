@@ -515,3 +515,96 @@ fn a_chart_reads_every_area_of_a_union() {
         assert!(reads.iter().any(|area| area.contains(at(&book, row, 2))), "row {row} of {reads:?}");
     }
 }
+
+/// A point's own color stays with its cell when another row is hidden, and its number in the file counts the points that
+/// show (Excel 16.0.20625, 25 December 2026).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_painted_point_keeps_its_color_when_another_row_is_hidden() {
+    let look = r#"<c:invertIfNegative val="0"/><c:bubble3D val="0"/><c:spPr><a:solidFill><a:srgbClr val="F00BAD"/></a:solidFill></c:spPr></c:dPt>"#;
+    let label = r#"<c:showVal val="1"/><c:showCatName val="1"/></c:dLbl>"#;
+    let file = with_in_series(
+        CHARTS,
+        &format!(r#"<c:dPt><c:idx val="2"/>{look}<c:dLbls><c:dLbl><c:idx val="2"/>{label}<c:showVal val="0"/></c:dLbls>"#),
+    );
+    let mut book = open(&file);
+    let painted = |book: &HostSession| {
+        let series = chart(book, "chart1.xml").plots[0].series[0].clone();
+        let labels = series.labels.map(|labels| labels.points).unwrap_or_default();
+        assert_eq!(series.points.iter().map(|(at, _)| *at).collect::<Vec<_>>(), labels.iter().map(|(at, _)| *at as usize).collect::<Vec<_>>());
+        series.points.first().map(|(at, paint)| (series.values[*at], paint.fill.clone().unwrap()))
+    };
+    let march = Some((Some(9.), "F00BAD".to_owned()));
+    assert_eq!(painted(&book), march);
+    let hide = |book: &mut HostSession, row: u32, hidden: bool| {
+        let format = calc_doc_model::AxisFormat::default().with_hidden(hidden);
+        let edit = calc_host::AxisFormatEdit::new(sheet(book), Axis::Rows, row, format).unwrap();
+        act(book, SkinIntent::Edit { edits: vec![calc_host::CellEdit::AxisFormat(edit)] });
+    };
+    hide(&mut book, 3, true);
+    assert_eq!(painted(&book), march);
+    let bytes = saved(&mut book);
+    let text = part_text(&bytes, CHART);
+    assert!(text.contains(&format!(r#"<c:dPt><c:idx val="1"/>{look}"#)), "{text}");
+    assert!(text.contains(&format!(r#"<c:dLbl><c:idx val="1"/>{label}"#)), "{text}");
+    assert_eq!(painted(&open(&bytes)), march);
+    // The point itself is hidden: no other point takes its color, and it comes back with it.
+    hide(&mut book, 4, true);
+    assert_eq!(painted(&book), None);
+    assert!(!part_text(&saved(&mut book), CHART).contains("F00BAD"));
+    hide(&mut book, 4, false);
+    hide(&mut book, 3, false);
+    assert_eq!(painted(&book), march);
+    assert!(part_text(&saved(&mut book), CHART).contains(&format!(r#"<c:dPt><c:idx val="2"/>{look}"#)));
+    act(&mut book, SkinIntent::Undo);
+    assert_eq!(painted(&book), march);
+}
+
+/// What a chart leaves out: labels show the parts that they don't name, and an automatic date axis whose cells have no
+/// date format counts names (Excel 16.0.20625, 25 December 2026).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_chart_reads_what_its_file_leaves_out() {
+    let labels = |stated: &str| {
+        let book = open(&with_in_series(CHARTS, &format!("<c:dLbls>{stated}</c:dLbls>")));
+        let labels = chart(&book, "chart1.xml").plots[0].series[0].labels.clone().unwrap();
+        [labels.value, labels.category, labels.series]
+    };
+    assert_eq!(labels(r#"<c:showVal val="0"/>"#), [false, true, true]);
+    assert_eq!(labels(r#"<c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/>"#), [true, false, false]);
+
+    let dates = package_with_part_from(CHARTS, CHART, |xml| xml.replace("c:catAx>", "c:dateAx>"));
+    let kind = |bytes: &[u8]| chart(&open(bytes), "chart1.xml").axes.iter().find(|axis| axis.kind != "valAx").unwrap().kind.clone();
+    assert_eq!(kind(&dates), "catAx");
+    assert_eq!(kind(&with(&dates, CHART, r#"<c:auto val="1"/>"#, r#"<c:auto val="0"/>"#)), "dateAx");
+}
+
+/// A line treats #N/A as an empty cell where the chart says so, and otherwise goes straight past it (Excel 16.0.20625,
+/// 25 December 2026).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_line_treats_na_as_an_empty_cell() {
+    let points = |shown: &str, setting: &str, entry: &str| {
+        let bytes = package_with_part_from(CHARTS, CHART, |xml| {
+            let line = replaced(&xml.replace("c:barChart>", "c:lineChart>"), "<c:dispBlanksAs", "/>", "");
+            let options = format!(
+                r#"<c:dispBlanksAs val="{shown}"/><c:extLst><c:ext uri="{{56B9EC1D-385E-4148-901F-78D8002777C0}}" xmlns:c16r3="http://schemas.microsoft.com/office/drawing/2017/03/chart"><c16r3:dataDisplayOptions16><c16r3:dispNaAsBlank val="{setting}"/></c16r3:dataDisplayOptions16></c:ext></c:extLst></c:chart>"#
+            );
+            replaced(&line, "<c:extLst", "</c:extLst>", "").replace("</c:chart>", &options)
+        });
+        let mut book = open(&bytes);
+        enter(&mut book, 3, 2, entry);
+        let view = chart(&book, "chart1.xml");
+        let series = &view.plots[0].series[0];
+        (series.values.clone(), series.passed.clone())
+    };
+    assert_eq!(points("zero", "1", "=NA()").0[1], Some(0.));
+    assert_eq!(points("gap", "1", "=NA()").0[1], None);
+    for shown in ["zero", "gap", "span"] {
+        assert_eq!(points(shown, "1", "=NA()"), points(shown, "1", ""));
+        // With the setting off a line goes past #N/A, and an empty cell is as before.
+        let past = points(shown, "0", "=NA()");
+        assert_eq!((past.0[1], &past.1[..]), (None, &[1][..]));
+        assert_eq!(points(shown, "0", ""), points(shown, "1", ""));
+    }
+}

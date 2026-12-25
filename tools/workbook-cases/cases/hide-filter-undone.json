@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "hide-filter-undone",
+  "description": "the undo of a filter on a sheet whose rows are hidden to the end shows the rows it hid",
+  "shape": [
+    "fuzz"
+  ],
+  "fuzz": {
+    "property": "undo"
+  },
+  "steps": [
+    [
+      "hide-rows",
+      "S",
+      10,
+      1048567
+    ],
+    [
+      "filter",
+      "S!A1:A6",
+      1,
+      "=b"
+    ],
+    [
+      "undo"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": "h",
+          "A2": "a",
+          "A3": "b",
+          "A4": "a",
+          "A5": "b",
+          "A6": "c"
+        }
+      }
+    ]
+  }
+}
