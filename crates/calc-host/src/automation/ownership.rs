@@ -17,7 +17,7 @@ use calc_object_model::{BookPart, Handler, Paint, PaintLevel, PivotFieldKey, Rep
 const OWNERSHIP: &str = "dc-3zb90";
 
 /// The class's own name: `_Chart` is `Chart`.
-fn class_name(target: &ObjectRef) -> &'static str {
+pub(super) fn class_name(target: &ObjectRef) -> &'static str {
     Descriptor::get().ty(target.interface).name.trim_start_matches('_')
 }
 
@@ -120,6 +120,7 @@ impl WorkbookAutomation {
             Paint::Area => ("ChartArea", Item::ChartArea(part.clone())),
             Paint::Plot => ("PlotArea", Item::PlotArea(part.clone())),
             Paint::Series(place) => ("Series", Item::Series(part.clone(), *place)),
+            Paint::Point(series, point) => ("Point", Item::Point(part.clone(), *series, *point)),
         };
         let sorted = |place: &SortPlace| ("Sort", Item::Sort(place.clone()));
         let (class, owner) = match item {
@@ -138,6 +139,7 @@ impl WorkbookAutomation {
             | Item::ChartTitle(part)
             | Item::ChartArea(part)
             | Item::PlotArea(part)
+            | Item::ChartGroups(part, _)
             | Item::SeriesCollection(part)
             | Item::FullSeriesCollection(part) => ("Chart", Item::Chart(part.clone())),
             Item::Axis(part, _) if class == "Axis" => ("Chart", Item::Chart(part.clone())),
@@ -146,12 +148,22 @@ impl WorkbookAutomation {
             }
             Item::SeriesInterior(part, place)
             | Item::SeriesBorder(part, place)
-            | Item::DataLabels(part, place) => ("Series", Item::Series(part.clone(), *place)),
+            | Item::DataLabels(part, place)
+            | Item::Points(part, place)
+            | Item::Point(part, place, _)
+            | Item::Trendlines(part, place)
+            | Item::Trendline(part, place, _)
+            | Item::ErrorBars(part, place) => ("Series", Item::Series(part.clone(), *place)),
+            Item::DataLabel(part, series, point) => ("Point", Item::Point(part.clone(), *series, *point)),
+            Item::Series(part, _) => ("ChartGroup", Item::ChartGroup(part.clone(), self.series_plot(target)?.0 as u32)),
+            Item::ChartGroup(part, _) if class == "ChartGroup" => ("Chart", Item::Chart(part.clone())),
+            Item::ChartGroup(..) => ("ChartGroup", item.clone()),
             Item::ChartBorder(part, plot) => painted(part, if *plot { &Paint::Plot } else { &Paint::Area }),
             Item::ChartPaint(part, paint, level) => match level {
                 PaintLevel::Interior | PaintLevel::Format => painted(part, paint),
-                PaintLevel::Fill => ("ChartFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Format)),
+                PaintLevel::Fill | PaintLevel::Line => ("ChartFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Format)),
                 PaintLevel::ForeColor => ("FillFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Fill)),
+                PaintLevel::LineColor => ("LineFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Line)),
             },
 
             // Drawings. A shape's frames and formats are held by the shape's key or its number.
@@ -199,7 +211,6 @@ impl WorkbookAutomation {
                 (class, Item::FormatCondition(*rule))
             }
             Item::FormatCondition(_) => return self.invoke_named(target, "AppliesTo", InvokeKind::Get, &[]),
-            Item::Series(..) | Item::DataLabel(..) => return Err(AutoError::not_modelled(call.label(), OWNERSHIP)),
 
             _ => return self.sheet_parent(target, sheet),
         };

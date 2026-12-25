@@ -1606,8 +1606,7 @@ pub(crate) fn prepare_series(
                 .map(|s| s.index),
         )
         .max()
-        .unwrap_or(0)
-        .checked_add(1)
+        .map_or(Some(0), |last| last.checked_add(1))
         .ok_or("The series index limit was reached")?;
     let total = chart.plots.iter().map(|p| p.series.len()).sum::<usize>();
     // A series a macro's chart gains takes the next uniqueId counter (dc-piw0.10 Q17).
@@ -1641,7 +1640,7 @@ pub(crate) fn prepare_series(
         if position.is_none() && total >= 255 {
             return Err("A chart can have at most 255 series (dc-zjsg)".into());
         }
-        if position.is_none() && matches!(p.kind.as_str(), "pieChart" | "doughnutChart") {
+        if position.is_none() && !p.series.is_empty() && matches!(p.kind.as_str(), "pieChart" | "doughnutChart") {
             return Err(
                 "Adding pie or doughnut series is not modelled; edit the existing series (dc-zjsg)"
                     .into(),

@@ -22,6 +22,7 @@ mod filter;
 mod modern;
 mod stored;
 mod font;
+mod looks;
 pub(crate) fn check_frames(
     package: &Package,
     base: &ModelRoot,
@@ -301,11 +302,12 @@ fn source_with_xml(
         if old.kind != "stockChart" && (new.kind == "lineChart" || !new.high_low_lines && !new.up_down_bars && (new.kind == "areaChart" || !new.drop_lines)) {
             (retained.drop_lines, retained.high_low_lines, retained.up_down_bars) = (old.drop_lines, old.high_low_lines, old.up_down_bars);
         }
-        // The gap, the overlap and a doughnut's hole follow a change of type; alone they are not saved.
+        // The gap, the overlap and a doughnut's hole follow a change of type.
         if plot_type_changed(old, new) {
             retained.hole = old.hole;
             (retained.bar_gap, retained.bar_overlap) = (old.bar_gap, old.bar_overlap);
         }
+        looks::retain_plot(old, &mut retained).map_err(invalid)?;
         if retained != *old || !valid_plot_type(old, new) {
             return Err(invalid(
                 "Changing these plot properties is not modelled (dc-zjsg)",
@@ -380,6 +382,8 @@ fn source_with_xml(
                     (keep.smooth, keep.invert) = (original.smooth, original.invert);
                     keep.invert_color.clone_from(&original.invert_color);
                     keep.marker.clone_from(&original.marker);
+                } else {
+                    looks::retain_series(&old.kind, original, &mut keep).map_err(invalid)?;
                 }
                 if keep != *original {
                     return Err(invalid(
@@ -1357,11 +1361,7 @@ fn plot_series(
                         span,
                         end,
                         "overlap",
-                        Some(if matches!(after.grouping.as_deref(), Some("stacked" | "percentStacked")) {
-                            "100"
-                        } else {
-                            "0"
-                        }),
+                        Some(&after.bar_overlap.to_string()),
                         patches,
                     );
                 } else if converted && e.name.namespace.as_deref() == Some(C) {
@@ -1446,19 +1446,10 @@ fn plot_series(
         })?;
         patches.push(((at, at), added));
     }
+    looks::patch_plot(&others, root.1, close, before, after, patches);
     if set_overlap && !overlap {
         let at = late.unwrap_or(close);
-        patches.push((
-            (at, at),
-            fresh_number(
-                "overlap",
-                if matches!(after.grouping.as_deref(), Some("stacked" | "percentStacked")) {
-                    "100"
-                } else {
-                    "0"
-                },
-            ),
-        ));
+        patches.push(((at, at), fresh_number("overlap", &after.bar_overlap.to_string())));
     }
     analysis::patch_plot(&others, close, before, after, patches);
     if before.kind == "pieChart" && after.kind == "doughnutChart" {
@@ -1786,6 +1777,10 @@ fn series_source(
                     end
                 } else if before.labels != after.labels && e.name.is(C, "dLbls") {
                     labels_patch(xml, reader, s, before.labels.as_ref(), after.labels.as_ref(), patches)?
+                } else if kind == next_kind && before.marker != after.marker && e.name.is(C, "marker") && before.marker.is_some() {
+                    looks::patch_marker(xml, reader, s, before.marker.as_ref().expect("a marker"), after.marker.as_ref(), patches)?
+                } else if kind == next_kind && (before.points != after.points || before.exploded != after.exploded) && e.name.is(C, "dPt") {
+                    looks::patch_point(xml, reader, before, after, patches)?
                 } else {
                     reader.element_end()?
                 };
@@ -1889,6 +1884,9 @@ fn series_source(
                 patches.push(((at, at), colour::fresh_series(after.fill.as_deref(), &after.line)));
             }
             look_at = patches.len();
+            if kind == next_kind {
+                looks::patch_series(kind, &children, close, before, after, patches);
+            }
             patches.extend(fresh_labels.take());
             // Another kind takes its own away with the rest that only the old one has.
             if kind == next_kind || series_child(next_kind, "trendline") {
@@ -1919,7 +1917,9 @@ fn series_source(
             patches.push(((at, at), bytes));
         }
     }
-    if kind != next_kind {
+    if kind == next_kind {
+        looks::patch_smooth(&children, close, before, after, patches);
+    } else {
         // What only the new kind has is stated, because Excel takes each of these as on where it is left out. Before the
         // series' data, and after it.
         let [look, smooth] = series_looks(next_kind, after);
