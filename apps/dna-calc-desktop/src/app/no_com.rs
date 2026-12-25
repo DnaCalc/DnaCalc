@@ -98,8 +98,12 @@ impl App {
     pub(super) fn admit_com_addins(&self, _: MacroSecurity) {}
 
     /// Once per tick, with no workbook held: the macros that native add-ins queued, which Excel runs when it is idle.
+    /// Until the page has its workbook they wait: the provisional one is never seen.
     pub(super) fn run_addin_macros(&self) {
         let Ok(addins) = self.addins.try_borrow() else { return };
+        if self.skin.try_borrow().map_or(true, |carrier| carrier.primary().is_none()) {
+            return;
+        }
         let calculating = || self.with_shown_host(|host| host.has_pending_calculation()).unwrap_or(true);
         if !addins.native().has_queued_macros() || calculating() {
             return;

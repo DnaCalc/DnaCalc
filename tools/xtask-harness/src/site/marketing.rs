@@ -124,6 +124,11 @@ const HELP: &[(&str, &str, &str)] = &[
         "Let your own AI agent into an open workbook, where it proposes changes that you accept or dismiss.",
     ),
     (
+        "agents.md",
+        "/help/agents/",
+        "Start here if you are an AI agent: workbooks, macros, debugging, views, function reference and libraries, and which tool does what.",
+    ),
+    (
         "classic-grid.md",
         "/help/classic-grid/",
         "Look up grid controls, keyboard shortcuts, Paste Special and Flash Fill.",

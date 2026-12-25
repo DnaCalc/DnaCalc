@@ -33,8 +33,8 @@ as it is, and a case whose right answer only Excel knows goes to Excel without b
 | Property | What must hold | What it catches |
 |---|---|---|
 | sound | No panic, no failed recalculation, no step that ends the process | Crashes, broken scheduling |
-| settled | After an automatic recalculation, and after Calculate, no formula is stale or without a value; under manual calculation a formula always shows a value; no spill covers a merged cell or one with content | Lost invalidations, values lost by an edit or an undo |
-| refusal | A refused step changes nothing, and steps Excel always takes (a sheet deleted, moved or renamed, a calculation) are not refused | Half-made edits, missing features |
+| settled | After an automatic recalculation, and after Calculate, no formula is stale or without a value; under manual calculation too a formula always shows a value, no spill covers a merged cell or one with content, and no cell shows a value that no formula gives | Lost invalidations, values lost by an edit or an undo, what a deleted spill leaves behind |
+| refusal | A refused step changes nothing and gives a reason that Excel has too and that holds of the workbook, or the bead of what is still to be built; steps Excel always takes are not refused, and a part of an array is never changed | Half-made edits, missing features |
 | fresh | After each step the values are those of the same workbook built anew | Incremental recalculation |
 | threads | Four calculation threads give what one gives | Races, order in the parallel scheduler |
 | slices | A calculation stopped after every cell gives what an unbroken one gives | Suspended and resumed work |
@@ -44,10 +44,20 @@ as it is, and a case whose right answer only Excel knows goes to Excel without b
 | followed | A client sent only changes holds what one that asks for every cell gets | The grid's updates |
 | undo | Undoing every step gives each earlier state, redoing gives each later one, and no cell loses its value on the way | History |
 | there-and-back | Inserting and deleting a row, or renaming a sheet and back, changes nothing | Structural edits, formula text |
-| reentry | The formula text a cell shows, entered again, gives the same formula and value | The formula bar, parser and printer |
+| reentry | The formula text a cell shows, entered again, gives the same formula and value; after every step the text read again is stored as the cell holds it, an array formula or an ordinary one | The formula bar, parser and printer |
 | modelled | Each step the recalculation's scheduler takes is one the TLA+ model of the scheduler allows | Scheduling the model rules out |
 | explained | A value is what a second, small evaluator reads from the formula's text and the cells shown (`fuzz/explain.rs`, some fifty functions; it says nothing where it is unsure) | A wrong value every other run agrees on |
+| unasked | Under manual calculation a formula shows another value only where it was entered, was in the way or was calculated | Values that change, or stay, while a workbook is out of date by right |
+| macro | A macro that takes all the steps leaves the workbook as the steps do, and undoing it brings back the workbook before it | What a macro's one undo step has to keep |
+| written | After a step each formula's text is what a second, small reader of references makes of it (`fuzz/texts.rs`): moved with rows and columns, renamed, lost, or copied | A reference that goes wrong and by chance gives the right value |
 | kept | Where a step only moves cells, renames or hides, a formula whose precedents kept their values keeps its own | References that do not follow |
+
+Under manual calculation most comparisons have nothing to say, as a workbook is out of date by right. There `settled`,
+`unasked` and `explained` (for what was just entered) judge each step, and a case that ends so is calculated once more at
+the end, so that what it has lost track of shows against a workbook built anew.
+
+The rules of `written` are Excel's: a test asks them of every step in Excel's recorded answers
+(`excel_keeps_these_rules`; other folders of answers can be named in `WORKBOOK_FUZZ_EXCEL`).
 
 What Excel itself leaves open is not compared: arrays that contend for the same cells, circular references, and
 arrays that feed themselves. These are counted as `left_out`.

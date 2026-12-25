@@ -25,6 +25,7 @@ const SEVERAL: FieldId = "pivot-options.several-filters";
 const LISTS: FieldId = "pivot-options.custom-lists";
 const HEADERS: FieldId = "pivot-options.field-headers";
 const DETAILS: FieldId = "pivot-options.show-details";
+const BUTTONS: FieldId = "pivot-options.buttons";
 /// Never drawn: the PivotTable as it was when the window opened.
 const AUTOFIT: FieldId = "pivot-options.autofit";
 const HELD: FieldId = "pivot-options.held";
@@ -73,7 +74,10 @@ pub static FAMILY: Family = Family {
         }, Tab {
             id: "display",
             label: "Display",
-            fields: vec![Field::new(HEADERS, "&Display field captions and filter drop downs", Kind::Check).in_group("Display")],
+            fields: vec![
+                Field::new(BUTTONS, "&Show expand/collapse buttons", Kind::Check).in_group("Display"),
+                Field::new(HEADERS, "&Display field captions and filter drop downs", Kind::Check).in_group("Display"),
+            ],
         }, Tab {
             id: "data",
             label: "Data",
@@ -125,7 +129,7 @@ fn fill(state: &mut State, facts: &PivotFacts) {
     }
     for (id, value) in [
         (MERGE, held.merge_labels), (ROWS, held.row_totals), (COLUMNS, held.column_totals), (SEVERAL, held.several_filters), (LISTS, held.custom_lists),
-        (HEADERS, held.field_headers), (DETAILS, held.show_details), (AUTOFIT, held.autofit),
+        (HEADERS, held.field_headers), (DETAILS, held.show_details), (BUTTONS, held.buttons), (AUTOFIT, held.autofit),
     ] {
         state.set_flag(id, value);
     }
@@ -155,6 +159,7 @@ fn asked(state: &State) -> Result<(String, PivotSettings), String> {
         custom_lists: on(LISTS),
         field_headers: on(HEADERS),
         show_details: on(DETAILS),
+        buttons: on(BUTTONS),
         autofit: on(AUTOFIT),
     }))
 }

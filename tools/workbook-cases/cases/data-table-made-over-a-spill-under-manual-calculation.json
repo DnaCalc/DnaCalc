@@ -1,0 +1,33 @@
+{
+  "case": "data-table-made-over-a-spill-under-manual-calculation",
+  "description": "a data table made in the way of a spill collapses it at once",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "property": "settled"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "data-table",
+      "My Sheet!C6:C7",
+      null,
+      "My Sheet!A2"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "My Sheet",
+        "cells": {
+          "C4": "=B1:B6"
+        }
+      }
+    ]
+  }
+}

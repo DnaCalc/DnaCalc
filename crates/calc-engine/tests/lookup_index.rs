@@ -477,13 +477,23 @@ fn the_index_answers_as_the_search_does_beside_spills_and_what_if_tables() {
 #[test]
 fn the_index_answers_as_the_search_does_in_a_links_cache() {
     let _ = take_spill_work();
-    for seed in 300..330u64 {
+    let (mut live, mut mixed) = (0, 0);
+    for seed in 300..345u64 {
         let draw = &mut Draw(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let mut ids: IdAllocator<SheetId> = IdAllocator::new();
         let (sheet, linked) = (ids.issue().unwrap(), ids.issue().unwrap());
         let (mut held_there, mut blanks) = (std::collections::BTreeMap::new(), BTreeSet::new());
+        // In a third of the workbooks the other one is open, in half of those with its formulas not
+        // calculated: their cells are then read from the link's cache, and the others are not.
+        let open = seed % 3 == 1;
+        let calculated = seed % 2 == 0;
+        let mut there = Vec::new();
         for at in (1..=40).flat_map(|row| (1..=3).map(move |column| (row, column))).chain((1..=26).map(|column| (50, column))) {
-            match held(draw) {
+            let input = held(draw);
+            if let Some(input) = &input {
+                there.push((CellKey::new(linked, at.0, at.1).unwrap(), input.clone()));
+            }
+            match input {
                 Some(CellInput::Number(value)) => drop(held_there.insert(at, CachedValue::Number(value))),
                 Some(CellInput::Text(value)) => drop(held_there.insert(at, CachedValue::Text(value))),
                 Some(CellInput::Logical(value)) => drop(held_there.insert(at, CachedValue::Logical(value))),
@@ -528,6 +538,18 @@ fn the_index_answers_as_the_search_does_in_a_links_cache() {
         let root = ModelRoot::with_definitions(AuthoredRevision::new(0), vec![entry], cells, SkinLayout::default(), definitions);
         let mut book = Book { sheet, root: root.unwrap(), watched };
         let (mut indexed, mut plain) = (EngineState::new(&book.root), EngineState::new(&book.root));
+        if open {
+            let name = SheetName::new(ExcelText::from_interop_assignment("Data")).unwrap();
+            let entry = SheetEntry::new(linked, SheetKey::new(1), name, SheetVisibility::Visible);
+            let source = ModelRoot::with_cells(AuthoredRevision::new(0), vec![entry], there).unwrap();
+            let mut state = EngineState::new(&source);
+            if calculated {
+                calculate(&mut state, &source, WorkBudget::UNLIMITED, &mut Unobserved);
+            }
+            let snapshot = state.linked_snapshot(source).unwrap();
+            indexed.set_linked_workbook(1, Some(snapshot.clone()));
+            plain.set_linked_workbook(1, Some(snapshot));
+        }
         for round in 0..3 {
             calculate(&mut indexed, &book.root, WorkBudget::UNLIMITED, &mut Unobserved);
             calculate(&mut plain, &book.root, WorkBudget::UNLIMITED, &mut Watching);
@@ -540,6 +562,11 @@ fn the_index_answers_as_the_search_does_in_a_links_cache() {
                     _ => None,
                 };
                 assert_eq!(marked(&indexed), marked(&plain), "seed {seed}, round {round}, {cell:?}");
+                if open {
+                    let marked = marked(&plain) == Some(true);
+                    live += u32::from(!marked);
+                    mixed += u32::from(marked);
+                }
             }
             let input = number(draw.below(4) as f64);
             let operation = WorkbookOp::SetCell { at: book.at(1 + draw.below(4) as u32, 8), input };
@@ -548,4 +575,5 @@ fn the_index_answers_as_the_search_does_in_a_links_cache() {
     }
     let answered = take_spill_work().indexed_searches;
     assert!(answered > 500, "the index answered {answered} searches");
+    assert!(live > 100 && mixed > 100, "{live} results not marked, {mixed} marked");
 }

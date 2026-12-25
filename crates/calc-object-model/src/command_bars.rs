@@ -97,6 +97,8 @@ struct Entry {
     parent: Option<u64>,
     children: Vec<u64>,
     controls: Option<u64>,
+    /// `CommandBarPopup.CommandBar`: the menu that a popup control opens, holding the same controls.
+    menu: Option<u64>,
     owner: Option<u64>,
     builtin: bool,
     builtin_id: Option<i32>,
@@ -119,6 +121,7 @@ impl Entry {
             parent,
             children: Vec::new(),
             controls: None,
+            menu: None,
             owner,
             builtin: false,
             builtin_id: None,
@@ -183,6 +186,23 @@ impl State {
         Ok(controls)
     }
 
+    /// The menu of a popup control as a command bar.
+    fn menu_of(&mut self, popup: u64) -> Result<u64, AutoError> {
+        let controls = self.controls(popup)?;
+        let entry = &self.entries[&popup];
+        if let Some(menu) = entry.menu {
+            return Ok(menu);
+        }
+        let mut menu = Entry::new(Kind::Bar, Some(popup), entry.owner);
+        menu.builtin = entry.builtin;
+        menu.caption = entry.caption.clone();
+        menu.position = BAR_POPUP;
+        menu.controls = Some(controls);
+        let menu = self.insert(menu);
+        self.entries.get_mut(&popup).unwrap().menu = Some(menu);
+        Ok(menu)
+    }
+
     fn entry_at(&self, parent: u64, index: &AutoValue) -> Result<u64, AutoError> {
         let children = &self
             .entries
@@ -240,6 +260,7 @@ impl State {
                 parent.children.retain(|child| *child != token);
             }
             pending.extend(entry.controls);
+            pending.extend(entry.menu);
             pending.extend(entry.children);
             if self.popup.is_some_and(|popup| popup.bar == token) {
                 self.popup = None;
@@ -411,6 +432,15 @@ impl Default for CommandBars {
             button.caption = ExcelText::from_utf16_code_units(caption.encode_utf16().collect());
             state.add(controls, button, &AutoValue::Missing).expect("selected-cell filter command");
         }
+        // The shortcut menus of row and column headings and of sheet tabs, which macros turn off and on. They list
+        // none of Excel's own commands yet.
+        for name in ["Row", "Column", "Ply"] {
+            let mut menu = Entry::new(Kind::Bar, Some(BAR_LIST), None);
+            menu.builtin = true;
+            menu.position = BAR_POPUP;
+            menu.caption = ExcelText::from_utf16_code_units(name.encode_utf16().collect());
+            state.add(BAR_LIST, menu, &AutoValue::Missing).expect("initial shortcut menu");
+        }
         Self {
             state: RefCell::new(state),
         }
@@ -489,10 +519,20 @@ impl CommandBars {
             (Bars | Controls, "Item", Get | Method) => Ok(AutoValue::Object(
                 state.object(state.entry_at(token, call.arg(0))?)?,
             )),
+            // The menu bar that shows. Excel shows the Worksheet Menu Bar unless a chart is active.
+            (Bars, "ActiveMenuBar", Get) => {
+                let shown = entry.children.iter().copied()
+                    .find(|bar| state.entries.get(bar).is_some_and(|bar| bar.menu_bar && bar.visible));
+                shown.map_or(Ok(AutoValue::Empty), |bar| state.object(bar).map(AutoValue::Object))
+            }
             (Bars | Bar, "FindControl", Method) => state.find_control(token, call),
             (Bar | Popup, "Controls", Get) => {
                 let controls = state.controls(token)?;
                 Ok(AutoValue::Object(state.object(controls)?))
+            }
+            (Popup, "CommandBar", Get) => {
+                let menu = state.menu_of(token)?;
+                Ok(AutoValue::Object(state.object(menu)?))
             }
             (Bars, "Add", Method) => {
                 let mut entry = Entry::new(Bar, Some(token), owner);
@@ -924,5 +964,49 @@ mod tests {
             assert!(matches!(refused, Err(AutoError::Status(FAILED))));
         }
         assert_eq!(number(invoke(&button, "Style", Get, vec![])), 15);
+    }
+
+    /// Opening macros of published workbooks turn these shortcut menus off and take the active menu bar (dc-jiaqa).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn shortcut_menus_turn_off_and_the_active_menu_bar_is_the_worksheets() {
+        let bars = CommandBars::default();
+        let application = ObjectRef::new(Descriptor::get().id("_Application").unwrap(), ObjectKey::Application);
+        let invoke = |target: &ObjectRef, name, kind, args| {
+            let interface = target.interface;
+            let member = Descriptor::get().member(interface, name, kind).unwrap();
+            bars.invoke(application.clone(), target, &Call { interface, member, args, lcid: 0 }, Some(1)).unwrap()
+        };
+        let object = |reply| {
+            let AutoValue::Object(object) = reply else { panic!("{reply:?}") };
+            object
+        };
+        let list = object(invoke(&application, "CommandBars", Get, vec![]));
+        for name in ["Cell", "Row", "Column", "Ply"] {
+            let bar = object(invoke(&list, "Item", Get, vec![AutoValue::text(name)]));
+            assert!(matches!(invoke(&bar, "BuiltIn", Get, vec![]), AutoValue::Bool(true)));
+            assert!(matches!(invoke(&bar, "Enabled", Get, vec![]), AutoValue::Bool(true)));
+            invoke(&bar, "Enabled", Put, vec![AutoValue::Bool(false)]);
+            assert!(matches!(invoke(&bar, "Enabled", Get, vec![]), AutoValue::Bool(false)), "{name}");
+        }
+        let active = object(invoke(&list, "ActiveMenuBar", Get, vec![]));
+        assert_eq!(active, object(invoke(&list, "Item", Get, vec![AutoValue::text("Worksheet Menu Bar")])));
+        assert!(bars.menus().is_empty());
+
+        let controls = object(invoke(&active, "Controls", Get, vec![]));
+        let popup = object(invoke(&controls, "Add", Method, vec![AutoValue::I4(10)]));
+        invoke(&popup, "Caption", Put, vec![AutoValue::text("Tasks")]);
+        let menu = object(invoke(&popup, "CommandBar", Get, vec![]));
+        assert_eq!(menu, object(invoke(&popup, "CommandBar", Get, vec![])));
+        let of_menu = object(invoke(&menu, "Controls", Get, vec![]));
+        let button = object(invoke(&of_menu, "Add", Method, vec![AutoValue::I4(1), AutoValue::I4(1)]));
+        invoke(&button, "Caption", Put, vec![AutoValue::text("Open")]);
+        assert_eq!(of_menu, object(invoke(&popup, "Controls", Get, vec![])));
+        let shown = bars.menus();
+        assert_eq!(shown[0].items[0].label, "Tasks");
+        assert_eq!(shown[0].items[0].children.as_ref().unwrap()[0].label, "Open");
+        invoke(&popup, "Delete", Method, vec![]);
+        assert!(bars.menus().is_empty());
+        assert_eq!(bars.state.borrow().entries.values().filter(|entry| entry.owner.is_some()).count(), 0);
     }
 }

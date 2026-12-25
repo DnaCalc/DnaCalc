@@ -2,8 +2,9 @@
 //! sample in the workbook's colours (dc-s9mzo).
 use calc_doc::cell_styles::built_in_cell_styles;
 use calc_doc::look::{Appearance, CellLook, LookColor, appearance};
+use calc_doc::pivot_style::{built_in_pivot_styles, style_sample};
 use calc_doc::table_style::{TableDress, TableRow, TableShape, built_in_table_styles};
-use calc_doc_model::{Border, BorderEdge, CellStyle, DifferentialFormat, StyleTable, TableStyle};
+use calc_doc_model::{Border, BorderEdge, CellStyle, DifferentialFormat, StyleColor, StyleTable, TableStyle};
 use calc_host::HostState;
 use calc_host::value::CellKey;
 use calc_skin::{StyleChoice, StyleChoices, StyleSample};
@@ -29,10 +30,7 @@ pub(crate) fn tables(host: &HostState, at: CellKey) -> StyleChoices {
     let own = host.styles().table_styles.iter().flat_map(|styles| &styles.custom).filter(|style| style.table);
     let named = own.map(|style| (style.name.clone(), style.name.clone(), CUSTOM.to_owned()))
         .chain(built_in_table_styles().filter_map(|name| {
-            // `TableStyleMedium2` is Table Style Medium 2, under Medium.
-            let place = name.strip_prefix("TableStyle")?;
-            let digit = place.find(|letter: char| letter.is_ascii_digit())?;
-            let (kind, number) = place.split_at(digit);
+            let (kind, number) = kind_and_number(name.strip_prefix("TableStyle")?)?;
             Some((name.to_owned(), format!("Table Style {kind} {number}"), kind.to_owned()))
         }));
     StyleChoices {
@@ -43,6 +41,43 @@ pub(crate) fn tables(host: &HostState, at: CellKey) -> StyleChoices {
             let shape = TableShape { header: true, data_rows: 4, totals: false, columns: 3 };
             let rows = std::iter::once(TableRow::Header).chain((0..4).map(TableRow::Data));
             let samples = rows.map(|row| dress.as_ref().map_or_else(StyleSample::default, |dress| sample(host, &dress.look(shape, row, 1)))).collect();
+            StyleChoice { name, label, heading, samples }
+        }).collect(),
+    }
+}
+
+/// `Medium2` is style 2 under Medium.
+fn kind_and_number(place: &str) -> Option<(&str, &str)> {
+    Some(place.split_at(place.find(|letter: char| letter.is_ascii_digit())?))
+}
+
+/// The workbook's PivotTable styles, with the one that the PivotTable at `at` has.
+pub(crate) fn pivots(host: &HostState, at: CellKey) -> StyleChoices {
+    let table = crate::pivot_facts::table_at(host, at);
+    let own = host.styles().table_styles.iter().flat_map(|styles| &styles.custom).filter(|style| style.pivot);
+    let named = own.map(|style| (style.name.clone(), style.name.clone(), CUSTOM.to_owned()))
+        .chain(built_in_pivot_styles().filter_map(|name| {
+            let (kind, number) = kind_and_number(name.strip_prefix("PivotStyle")?)?;
+            Some((name.to_owned(), format!("Pivot Style {kind} {number}"), kind.to_owned()))
+        }));
+    StyleChoices {
+        chosen: table.and_then(|table| table.style.as_ref()?.attributes.get("name").cloned()),
+        styles: named.map(|(name, label, heading)| {
+            let looks = style_sample(&name, host.styles(), host.theme_colours()).unwrap_or_default();
+            let samples = looks.iter().map(|look| {
+                let shown = |color: &StyleColor| host.resolved_style_color(color).as_deref().and_then(crate::query::rgb_channels);
+                let [_, above, below, beside] = &look.borders;
+                StyleSample {
+                    fill: look.fill.as_ref().and_then(shown),
+                    ink: look.font_color.as_ref().and_then(shown),
+                    bold: look.bold == Some(true),
+                    italic: look.italic == Some(true),
+                    underline: false,
+                    above: line(host, above.as_ref()),
+                    below: line(host, below.as_ref()),
+                    beside: line(host, beside.as_ref()),
+                }
+            }).collect();
             StyleChoice { name, label, heading, samples }
         }).collect(),
     }

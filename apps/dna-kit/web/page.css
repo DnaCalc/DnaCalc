@@ -284,7 +284,7 @@
 .dna-chat-entry input { flex: 1 1 12rem; min-inline-size: 0; }
 .dna-chat-entry small { flex-basis: 100%; }
 .dna-agent-door { display: grid; gap: var(--dna-gap-1); justify-items: start; }
-.dna-agent-door input { inline-size: 100%; box-sizing: border-box; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.dna-agent-door textarea { inline-size: 100%; resize: vertical; white-space: pre; overflow-x: auto; box-sizing: border-box; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
 
 .dna-live-tree { max-width: 80ch; margin-block-start: var(--dna-gap-2); }
 .dna-live-tree table { border-collapse: collapse; }

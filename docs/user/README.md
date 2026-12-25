@@ -42,7 +42,8 @@ its cells. You make one with the **App builder** in the same menu.
 [Try it in the browser](https://dnacalc.com/onecalc/)
 
 **Your own agent.** DNA Calc calls no AI service. If you use an AI agent, you can let it into the workbook you have open. It proposes changes,
-and you accept or dismiss them. [Your own agent in a workbook](your-own-agent.md)
+and you accept or dismiss them. [Your own agent in a workbook](your-own-agent.md). An agent can also work on workbook files, macros and views from the command
+line. [What an AI agent can use](agents.md)
 
 ## Small things you may meet
 
@@ -61,3 +62,4 @@ Excel saved, and reads or changes cells. `dnacalc tui book.xlsx` opens a workboo
 - [Macros in DNA Calc](macros.md)
 - [Add-ins in DNA Calc](add-ins.md)
 - [Your own agent in a workbook](your-own-agent.md)
+- [What an AI agent can use](agents.md)

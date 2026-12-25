@@ -407,6 +407,10 @@ impl Sheet<'_> {
             let ink = (self.color)(cell.font_color.unwrap_or_default());
             layers.push(Layer { rank: 1, rect: Rect { x, y, w: side, h: side }, filling: Filling::Image(cell_icons::checkbox(ticked, &ink)) });
         }
+        if let Some((cell, collapsed)) = cell.and_then(|cell| Some((cell, super::pivot_detail::collapsed(cell)?))) {
+            let (x, y, side) = super::pivot_detail::button_place(cell, height_px, self.scale);
+            layers.push(Layer { rank: 1, rect: Rect { x, y, w: side, h: side }, filling: Filling::Image(cell_icons::expander(collapsed)) });
+        }
         // A fill covers the grid lines on all four sides of its cell.
         let filled = |cell: Option<&WorkbookCell>| cell.and_then(WorkbookCell::display_fill).map(Colour::Rgb);
         let own = art(cell).is_some() || filled(cell).is_some();

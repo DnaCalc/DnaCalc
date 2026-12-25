@@ -116,6 +116,7 @@ mod session;
 mod session_look;
 mod source;
 mod strict;
+pub mod pivot_style;
 pub mod table_style;
 pub mod cell_styles;
 mod vba;
@@ -138,7 +139,7 @@ pub use load::{
     ChartSeries, ColorScale, ColumnSpan, ConditionalFormat, ConditionalRule, CustomProperty,
     DataBar, DateSystem, DisplayObjects, DocumentProperties, DrawingPoint, EditRange,
     FORMULA_MAX_UTF16_CODE_UNITS, FileProtection, FormulaRecord, IconSet, LayoutWarning, LoadError,
-    LoadRepair, LoadedSheet, LoadedWorkbook, PropertiesError, PropertyKind, ReviewLink, ReviewNote,
+    LoadRepair, LoadedSheet, LoadedWorkbook, PropertiesError, PropertiesOfFile, PropertyKind, ReviewLink, ReviewNote,
     RowFormat, SharedFormula, SheetActiveXControl, SheetCharts, SheetGeometry, SheetReview,
     SheetView, SheetViewMode, SheetZooms, TextQueryTable, Threshold, Validation, load,
     load_preserving_sheet_ids,

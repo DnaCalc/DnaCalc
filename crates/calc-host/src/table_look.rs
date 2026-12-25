@@ -4,6 +4,7 @@ use calc_doc::table_style::{TableDress, TableRow, TableShape};
 use calc_doc_model::Table;
 use calc_doc_model::value::{CellKey, GridArea, SheetId};
 
+use crate::pivot_style::PivotLooks;
 use crate::state::HostState;
 
 /// How a style's look meets the cell's own format.
@@ -11,7 +12,7 @@ use crate::state::HostState;
 pub enum StyleLook {
     /// A table's: the cell's own format wins.
     Under(CellLook),
-    /// A PivotTable's measured layers: they stand over the format the cell was given when the
+    /// A PivotTable's: they stand over the format the cell was given when the
     /// PivotTable was laid out.
     Over(CellLook),
 }
@@ -29,7 +30,7 @@ struct Dressed {
 /// The styles of a sheet's tables, prepared for one revision ([`HostState::table_looks`]).
 pub struct TableLooks {
     tables: Vec<Dressed>,
-    pivots: bool,
+    pivots: PivotLooks,
 }
 
 impl TableLooks {
@@ -39,15 +40,13 @@ impl TableLooks {
             let look = table.look(at);
             return (!look.is_empty()).then_some(StyleLook::Under(look));
         }
-        if !self.pivots {
-            return None;
-        }
-        let pivot = host.pivot_style_look(at)?;
+        let pivot = self.pivots.look(host, at)?;
         let color = |color: Option<_>| color.and_then(|color| crate::conditional::resolve(host, &color));
         let [left, top, bottom, right] = pivot.borders;
         let border = calc_doc_model::Border { left, top, bottom, right, ..Default::default() };
         let look = CellLook {
             bold: pivot.bold,
+            italic: pivot.italic,
             font_color: color(pivot.font_color),
             fill: color(pivot.fill),
             border: (border != Default::default()).then_some(border),
@@ -111,7 +110,7 @@ impl HostState {
                 .filter(|table| table.sheet == sheet)
                 .filter_map(|table| Dressed::new(self, table))
                 .collect(),
-            pivots: definitions.pivots().sheet(sheet).is_some_and(|sheet| !sheet.tables.is_empty()),
+            pivots: PivotLooks::new(self, sheet),
         }
     }
 }
