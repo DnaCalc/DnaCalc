@@ -1,0 +1,202 @@
+Excel	16.0.20625 country 1/27
+typed under	done	done
+typed under	table	A1:C6
+typed under	G1	=SUM(B2:B6)
+typed under	G2	=SUM(B3:B5)
+typed under	G3	=SUM(B1:B6)
+typed under	G4	=SUM(A2:C6)
+typed under	G5	=SUM(B2:E5)
+typed under	G6	=SUM(B2:B4)
+typed under	G7	=SUM($B$2:$B$6)
+typed under	G8	=SUM(B2:B6,C2:C6)
+typed under	G9	=B5
+typed under	name	=S!$B$2:$B$6
+typed under	condition	=SUM($B$2:$B$6)>3
+typed under	list	=$A$2:$A$6
+typed under	chart	=SERIES(,,S!$B$2:$B$6,1)
+resize	done	done
+resize	table	A1:C7
+resize	G1	=SUM(B2:B7)
+resize	G2	=SUM(B3:B5)
+resize	G3	=SUM(B1:B7)
+resize	G4	=SUM(A2:C7)
+resize	G5	=SUM(B2:E5)
+resize	G6	=SUM(B2:B4)
+resize	G7	=SUM($B$2:$B$7)
+resize	G8	=SUM(B2:B7,C2:C7)
+resize	G9	=B5
+resize	name	=S!$B$2:$B$7
+resize	condition	=SUM($B$2:$B$7)>3
+resize	list	=$A$2:$A$7
+resize	chart	=SERIES(,,S!$B$2:$B$7,1)
+ListRows.Add	done	done
+ListRows.Add	table	A1:C6
+ListRows.Add	G1	=SUM(B2:B6)
+ListRows.Add	G2	=SUM(B3:B5)
+ListRows.Add	G3	=SUM(B1:B6)
+ListRows.Add	G4	=SUM(A2:C6)
+ListRows.Add	G5	=SUM(B2:E5)
+ListRows.Add	G6	=SUM(B2:B4)
+ListRows.Add	G7	=SUM($B$2:$B$6)
+ListRows.Add	G8	=SUM(B2:B6,C2:C6)
+ListRows.Add	G9	=B5
+ListRows.Add	name	=S!$B$2:$B$6
+ListRows.Add	condition	=SUM($B$2:$B$6)>3
+ListRows.Add	list	=$A$2:$A$6
+ListRows.Add	chart	=SERIES(,,S!$B$2:$B$6,1)
+pasted under	done	done
+pasted under	table	A1:C7
+pasted under	G1	=SUM(B2:B7)
+pasted under	G2	=SUM(B3:B5)
+pasted under	G3	=SUM(B1:B7)
+pasted under	G4	=SUM(A2:C7)
+pasted under	G5	=SUM(B2:E5)
+pasted under	G6	=SUM(B2:B4)
+pasted under	G7	=SUM($B$2:$B$7)
+pasted under	G8	=SUM(B2:B7,C2:C7)
+pasted under	G9	=B5
+pasted under	name	=S!$B$2:$B$7
+pasted under	condition	=SUM($B$2:$B$7)>3
+pasted under	list	=$A$2:$A$7
+pasted under	chart	=SERIES(,,S!$B$2:$B$7,1)
+total row on, then a row at the end	done	done
+total row on, then a row at the end	table	A1:C7
+total row on, then a row at the end	G1	=SUM(B2:B6)
+total row on, then a row at the end	G2	=SUM(B3:B5)
+total row on, then a row at the end	G3	=SUM(B1:B6)
+total row on, then a row at the end	G4	=SUM(A2:C6)
+total row on, then a row at the end	G5	=SUM(B2:E5)
+total row on, then a row at the end	G6	=SUM(B2:B4)
+total row on, then a row at the end	G7	=SUM($B$2:$B$6)
+total row on, then a row at the end	G8	=SUM(B2:B6,C2:C6)
+total row on, then a row at the end	G9	=B5
+total row on, then a row at the end	name	=S!$B$2:$B$6
+total row on, then a row at the end	condition	=SUM($B$2:$B$6)>3
+total row on, then a row at the end	list	=$A$2:$A$6
+total row on, then a row at the end	chart	=SERIES(,,S!$B$2:$B$6,1)
+=B5 in D2 of a column that is: empty	done	done
+=B5 in D2 of a column that is: empty	D2:D5	=B5 | =B6 | =B7 | =B8
+=B5 in D2 of a column that is: formula	done	done
+=B5 in D2 of a column that is: formula	D2:D5	=B5 | =B6 | =B7 | =B8
+=B5 in D2 of a column that is: formula and one of its own	done	done
+=B5 in D2 of a column that is: formula and one of its own	D2:D5	=B5 | 99 | =[@Rate]+1 | =[@Rate]+1
+=B2 in D2 of a column that is: empty	done	done
+=B2 in D2 of a column that is: empty	D2:D5	=B2 | =B3 | =B4 | =B5
+=B2 in D2 of a column that is: formula	done	done
+=B2 in D2 of a column that is: formula	D2:D5	=B2 | =B3 | =B4 | =B5
+=B2 in D2 of a column that is: formula and one of its own	done	done
+=B2 in D2 of a column that is: formula and one of its own	D2:D5	=B2 | 99 | =[@Rate]+1 | =[@Rate]+1
+=SUM(B2:B5) in D2 of a column that is: empty	done	done
+=SUM(B2:B5) in D2 of a column that is: empty	D2:D5	=SUM(B2:B5) | =SUM(B3:B6) | =SUM(B4:B7) | =SUM(B5:B8)
+=SUM(B2:B5) in D2 of a column that is: formula	done	done
+=SUM(B2:B5) in D2 of a column that is: formula	D2:D5	=SUM(B2:B5) | =SUM(B3:B6) | =SUM(B4:B7) | =SUM(B5:B8)
+=SUM(B2:B5) in D2 of a column that is: formula and one of its own	done	done
+=SUM(B2:B5) in D2 of a column that is: formula and one of its own	D2:D5	=SUM(B2:B5) | 99 | =[@Rate]+1 | =[@Rate]+1
+=SUM($B$2:$B$5) in D2 of a column that is: empty	done	done
+=SUM($B$2:$B$5) in D2 of a column that is: empty	D2:D5	=SUM($B$2:$B$5) | =SUM($B$2:$B$5) | =SUM($B$2:$B$5) | =SUM($B$2:$B$5)
+=SUM($B$2:$B$5) in D2 of a column that is: formula	done	done
+=SUM($B$2:$B$5) in D2 of a column that is: formula	D2:D5	=SUM($B$2:$B$5) | =SUM($B$2:$B$5) | =SUM($B$2:$B$5) | =SUM($B$2:$B$5)
+=SUM($B$2:$B$5) in D2 of a column that is: formula and one of its own	done	done
+=SUM($B$2:$B$5) in D2 of a column that is: formula and one of its own	D2:D5	=SUM($B$2:$B$5) | 99 | =[@Rate]+1 | =[@Rate]+1
+=[@Qty]*2 in D2 of a column that is: empty	done	done
+=[@Qty]*2 in D2 of a column that is: empty	D2:D5	=[@Qty]*2 | =[@Qty]*2 | =[@Qty]*2 | =[@Qty]*2
+=[@Qty]*2 in D2 of a column that is: formula	done	done
+=[@Qty]*2 in D2 of a column that is: formula	D2:D5	=[@Qty]*2 | =[@Qty]*2 | =[@Qty]*2 | =[@Qty]*2
+=[@Qty]*2 in D2 of a column that is: formula and one of its own	done	done
+=[@Qty]*2 in D2 of a column that is: formula and one of its own	D2:D5	=[@Qty]*2 | 99 | =[@Rate]+1 | =[@Rate]+1
+=ROWS(T) in D2 of a column that is: empty	done	done
+=ROWS(T) in D2 of a column that is: empty	D2:D5	=ROWS(T) | =ROWS(T) | =ROWS(T) | =ROWS(T)
+=ROWS(T) in D2 of a column that is: formula	done	done
+=ROWS(T) in D2 of a column that is: formula	D2:D5	=ROWS(T) | =ROWS(T) | =ROWS(T) | =ROWS(T)
+=ROWS(T) in D2 of a column that is: formula and one of its own	done	done
+=ROWS(T) in D2 of a column that is: formula and one of its own	D2:D5	=ROWS(T) | 99 | =[@Rate]+1 | =[@Rate]+1
+=1+1 in D2 of a column that is: empty	done	done
+=1+1 in D2 of a column that is: empty	D2:D5	=1+1 | =1+1 | =1+1 | =1+1
+=1+1 in D2 of a column that is: formula	done	done
+=1+1 in D2 of a column that is: formula	D2:D5	=1+1 | =1+1 | =1+1 | =1+1
+=1+1 in D2 of a column that is: formula and one of its own	done	done
+=1+1 in D2 of a column that is: formula and one of its own	D2:D5	=1+1 | 99 | =[@Rate]+1 | =[@Rate]+1
+=NOW() in D2 of a column that is: empty	done	done
+=NOW() in D2 of a column that is: empty	D2:D5	=NOW() | =NOW() | =NOW() | =NOW()
+=NOW() in D2 of a column that is: formula	done	done
+=NOW() in D2 of a column that is: formula	D2:D5	=NOW() | =NOW() | =NOW() | =NOW()
+=NOW() in D2 of a column that is: formula and one of its own	done	done
+=NOW() in D2 of a column that is: formula and one of its own	D2:D5	=NOW() | 99 | =[@Rate]+1 | =[@Rate]+1
+=B5 in D4 of a column that is: empty	done	done
+=B5 in D4 of a column that is: empty	D2:D5	=B3 | =B4 | =B5 | =B6
+=B5 in D4 of a column that is: formula	done	done
+=B5 in D4 of a column that is: formula	D2:D5	=B3 | =B4 | =B5 | =B6
+=B5 in D4 of a column that is: formula and one of its own	done	done
+=B5 in D4 of a column that is: formula and one of its own	D2:D5	=[@Rate]+1 | 99 | =B5 | =[@Rate]+1
+=B2 in D4 of a column that is: empty	done	done
+=B2 in D4 of a column that is: empty	D2:D5	 |  | =B2 | 
+=B2 in D4 of a column that is: formula	done	done
+=B2 in D4 of a column that is: formula	D2:D5	=[@Rate]+1 | =[@Rate]+1 | =B2 | =[@Rate]+1
+=B2 in D4 of a column that is: formula and one of its own	done	done
+=B2 in D4 of a column that is: formula and one of its own	D2:D5	=[@Rate]+1 | 99 | =B2 | =[@Rate]+1
+=SUM(B2:B5) in D4 of a column that is: empty	done	done
+=SUM(B2:B5) in D4 of a column that is: empty	D2:D5	 |  | =SUM(B2:B5) | 
+=SUM(B2:B5) in D4 of a column that is: formula	done	done
+=SUM(B2:B5) in D4 of a column that is: formula	D2:D5	=[@Rate]+1 | =[@Rate]+1 | =SUM(B2:B5) | =[@Rate]+1
+=SUM(B2:B5) in D4 of a column that is: formula and one of its own	done	done
+=SUM(B2:B5) in D4 of a column that is: formula and one of its own	D2:D5	=[@Rate]+1 | 99 | =SUM(B2:B5) | =[@Rate]+1
+=SUM($B$2:$B$5) in D4 of a column that is: empty	done	done
+=SUM($B$2:$B$5) in D4 of a column that is: empty	D2:D5	=SUM($B$2:$B$5) | =SUM($B$2:$B$5) | =SUM($B$2:$B$5) | =SUM($B$2:$B$5)
+=SUM($B$2:$B$5) in D4 of a column that is: formula	done	done
+=SUM($B$2:$B$5) in D4 of a column that is: formula	D2:D5	=SUM($B$2:$B$5) | =SUM($B$2:$B$5) | =SUM($B$2:$B$5) | =SUM($B$2:$B$5)
+=SUM($B$2:$B$5) in D4 of a column that is: formula and one of its own	done	done
+=SUM($B$2:$B$5) in D4 of a column that is: formula and one of its own	D2:D5	=[@Rate]+1 | 99 | =SUM($B$2:$B$5) | =[@Rate]+1
+=[@Qty]*2 in D4 of a column that is: empty	done	done
+=[@Qty]*2 in D4 of a column that is: empty	D2:D5	=[@Qty]*2 | =[@Qty]*2 | =[@Qty]*2 | =[@Qty]*2
+=[@Qty]*2 in D4 of a column that is: formula	done	done
+=[@Qty]*2 in D4 of a column that is: formula	D2:D5	=[@Qty]*2 | =[@Qty]*2 | =[@Qty]*2 | =[@Qty]*2
+=[@Qty]*2 in D4 of a column that is: formula and one of its own	done	done
+=[@Qty]*2 in D4 of a column that is: formula and one of its own	D2:D5	=[@Rate]+1 | 99 | =[@Qty]*2 | =[@Rate]+1
+=ROWS(T) in D4 of a column that is: empty	done	done
+=ROWS(T) in D4 of a column that is: empty	D2:D5	=ROWS(T) | =ROWS(T) | =ROWS(T) | =ROWS(T)
+=ROWS(T) in D4 of a column that is: formula	done	done
+=ROWS(T) in D4 of a column that is: formula	D2:D5	=ROWS(T) | =ROWS(T) | =ROWS(T) | =ROWS(T)
+=ROWS(T) in D4 of a column that is: formula and one of its own	done	done
+=ROWS(T) in D4 of a column that is: formula and one of its own	D2:D5	=[@Rate]+1 | 99 | =ROWS(T) | =[@Rate]+1
+=1+1 in D4 of a column that is: empty	done	done
+=1+1 in D4 of a column that is: empty	D2:D5	=1+1 | =1+1 | =1+1 | =1+1
+=1+1 in D4 of a column that is: formula	done	done
+=1+1 in D4 of a column that is: formula	D2:D5	=1+1 | =1+1 | =1+1 | =1+1
+=1+1 in D4 of a column that is: formula and one of its own	done	done
+=1+1 in D4 of a column that is: formula and one of its own	D2:D5	=[@Rate]+1 | 99 | =1+1 | =[@Rate]+1
+=NOW() in D4 of a column that is: empty	done	done
+=NOW() in D4 of a column that is: empty	D2:D5	=NOW() | =NOW() | =NOW() | =NOW()
+=NOW() in D4 of a column that is: formula	done	done
+=NOW() in D4 of a column that is: formula	D2:D5	=NOW() | =NOW() | =NOW() | =NOW()
+=NOW() in D4 of a column that is: formula and one of its own	done	done
+=NOW() in D4 of a column that is: formula and one of its own	D2:D5	=[@Rate]+1 | 99 | =NOW() | =[@Rate]+1
+under Qty =SUM(B2:B5)	done	done
+under Qty =SUM(B2:B5)	table	A1:C6 totals True rows 4
+under Qty =SUM(B2:B5)	A6:C6	 | =SUM(B2:B5) | 
+under Qty =SUM(T[Qty])	done	done
+under Qty =SUM(T[Qty])	table	A1:C6 totals True rows 4
+under Qty =SUM(T[Qty])	A6:C6	 | =SUM([Qty]) | 
+under Qty =SUBTOTAL(109,T[Qty])	done	done
+under Qty =SUBTOTAL(109,T[Qty])	table	A1:C6 totals True rows 4
+under Qty =SUBTOTAL(109,T[Qty])	A6:C6	 | =SUBTOTAL(109,[Qty]) | 
+under Qty =SUBTOTAL(109,B2:B5)	done	done
+under Qty =SUBTOTAL(109,B2:B5)	table	A1:C6 totals True rows 4
+under Qty =SUBTOTAL(109,B2:B5)	A6:C6	 | =SUBTOTAL(109,B2:B5) | 
+under Qty =COUNTA(T[Item])	done	done
+under Qty =COUNTA(T[Item])	table	A1:C6 totals True rows 4
+under Qty =COUNTA(T[Item])	A6:C6	 | =COUNTA([Item]) | 
+under Qty =B5	done	done
+under Qty =B5	table	A1:C6 totals True rows 4
+under Qty =B5	A6:C6	 | =B5 | 
+under Qty =ROWS(T)	done	done
+under Qty =ROWS(T)	table	A1:C6 totals True rows 4
+under Qty =ROWS(T)	A6:C6	 | =ROWS(T) | 
+under Qty =SUM(T[Rate])	done	done
+under Qty =SUM(T[Rate])	table	A1:C6 totals True rows 4
+under Qty =SUM(T[Rate])	A6:C6	 | =SUM([Rate]) | 
+under Qty =AVERAGE(B2:B5)	done	done
+under Qty =AVERAGE(B2:B5)	table	A1:C6 totals True rows 4
+under Qty =AVERAGE(B2:B5)	A6:C6	 | =AVERAGE(B2:B5) | 
+under Qty =SUM(B2:B4)	done	done
+under Qty =SUM(B2:B4)	table	A1:C6 totals True rows 4
+under Qty =SUM(B2:B4)	A6:C6	 | =SUM(B2:B4) | 

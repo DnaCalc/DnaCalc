@@ -459,15 +459,17 @@ fn empty_row_filled(host: &HostState, table: &Table, entered: impl Fn(CellKey) -
         .collect()
 }
 
-/// The formulas that read all data rows of `table` reach the `count` rows that joined it at the end (Excel 16.0.20625,
-/// 25 December 2026: `SUM(B2:B5)` becomes `SUM(B2:B6)` with ListRows.Add, and with a paste over the last row).
-fn reach_joined_rows(host: &HostState, table: &Table, count: u32, edits: &mut Vec<CellEdit>) {
+/// The formulas, names, rules and charts that read all data rows of `table`, with its header or without, reach the
+/// `count` rows that joined it at the end, and so do the column formulas of `grown` (Excel 16.0.20625, 25 December
+/// 2026, table-follow.tsv: `SUM(B2:B5)` becomes `SUM(B2:B6)`, but not in `SUM(B3:B5)` or `SUM(B2:E5)`).
+fn reach_joined_rows(host: &HostState, table: &Table, grown: &mut Table, count: u32, edits: &mut Vec<CellEdit>) {
     let cell = |row, column| CellKey::new(table.sheet, row, column).expect("a cell of the table");
     let data = GridArea::new(
         cell(table.area.first().row() + table.header_rows, table.area.first().column()),
         cell(table.area.last().row() - table.totals_rows, table.area.last().column()),
     );
     let Ok(data) = data else { return };
+    let reach = |at, source: &str| calc_engine::reach_new_rows(host.model(), source, at, data, table.header_rows > 0, count);
     // Where the edits put a formula, the last of them says what it is.
     let mut written: BTreeMap<CellKey, FormulaText> = BTreeMap::new();
     for edit in edits.iter() {
@@ -496,12 +498,101 @@ fn reach_joined_rows(host: &HostState, table: &Table, count: u32, edits: &mut Ve
         }
     }
     for (at, formula) in written {
-        let next = calc_engine::reach_new_rows(model, &formula.text().to_string_lossy(), at, data, count);
+        let next = reach(at, &formula.text().to_string_lossy());
         let next = next.and_then(|text| FormulaText::with_form(calc_value::ExcelText::from_utf16_code_units(text.encode_utf16().collect()), formula.form()).ok());
         if let Some(next) = next {
             edits.push(CellEdit::Set { at, input: CellInput::Formula(next) });
         }
     }
+    for (index, source) in grown.column_formulas.iter_mut().enumerate() {
+        let at = cell(data.first().row(), data.first().column() + index as u32);
+        if let Some(next) = source.as_deref().and_then(|source| reach(at, source)) {
+            *source = Some(next);
+        }
+    }
+    reach_in_definitions(host, table.sheet, &reach, edits);
+}
+
+/// Puts what `reach` makes of them in place of the names, the rules and the ranges of charts.
+fn reach_in_definitions(host: &HostState, on: crate::value::SheetId, reach: &dyn Fn(CellKey, &str) -> Option<String>, edits: &mut Vec<CellEdit>) {
+    let definitions = host.model().definitions();
+    let mut made = Vec::new();
+    // Where the edits put a rule, a name or a chart already, the last of them says what it is.
+    let held = |sheet| {
+        let conditions = edits.iter().rev().find_map(|edit| match edit {
+            CellEdit::ConditionalRules { sheet: own, rules } if *own == sheet => Some(rules.as_slice()),
+            _ => None,
+        });
+        let validations = edits.iter().rev().find_map(|edit| match edit {
+            CellEdit::Validations { sheet: own, rules } if *own == sheet => Some(rules.as_slice()),
+            _ => None,
+        });
+        (conditions.unwrap_or(definitions.conditional_rules(sheet)).to_vec(), validations.unwrap_or(definitions.validations(sheet)).to_vec())
+    };
+    let follow = |at: Option<CellKey>, sources: &mut dyn Iterator<Item = &mut String>| {
+        let mut changed = false;
+        for source in sources {
+            if let Some(next) = at.and_then(|at| reach(at, source)) {
+                changed = true;
+                *source = next;
+            }
+        }
+        changed
+    };
+    for sheet in host.sheets().iter().map(|sheet| sheet.id()) {
+        let (mut conditions, mut validations) = held(sheet);
+        let mut changed = false;
+        for rule in &mut conditions {
+            changed |= follow(rule.origin(), &mut rule.formulas.iter_mut().chain(&mut rule.threshold_formulas));
+        }
+        if changed {
+            made.push(CellEdit::ConditionalRules { sheet, rules: conditions });
+        }
+        let mut changed = false;
+        for rule in &mut validations {
+            let at = rule.areas.first().and_then(|&(row, column, _, _)| CellKey::new(sheet, row, column).ok());
+            changed |= follow(at, &mut [&mut rule.formula1, &mut rule.formula2].into_iter().flatten());
+        }
+        if changed {
+            made.push(CellEdit::Validations { sheet, rules: validations });
+        }
+    }
+    // Their references name the worksheet.
+    let origin = |sheet| CellKey::new(sheet, 1, 1).ok();
+    for name in definitions.names() {
+        let own = edits.iter().rev().find_map(|edit| match edit {
+            CellEdit::SetName { name: own, scope, formula } if *scope == name.scope && calc_value::workbook_names_equal(own, &name.name) => Some(formula.clone()),
+            _ => None,
+        });
+        let Some(mut formula) = own.unwrap_or_else(|| Some(name.formula.clone())) else { continue };
+        if follow(origin(on), &mut std::iter::once(&mut formula)) {
+            made.push(CellEdit::SetName { name: name.name.clone(), scope: name.scope, formula: Some(formula) });
+        }
+    }
+    for (sheet, held) in definitions.all_charts() {
+        let own = edits.iter().rev().find_map(|edit| match edit {
+            CellEdit::Charts { sheet: own, charts } if *own == sheet => Some(charts.as_slice()),
+            _ => None,
+        });
+        let mut charts = own.unwrap_or(held).to_vec();
+        let mut any = false;
+        for chart in &mut charts {
+            let mut next = chart.clone();
+            // The stored text of a chart from the file still means the cells before rows or columns of the sheet moved,
+            // and one that can't be written again stays as it is.
+            if (chart.made || host.axis_edits.is_empty())
+                && follow(origin(sheet), &mut next.formulas_mut())
+                && host.loaded().check_chart_properties(sheet, &next).is_ok()
+            {
+                *chart = next;
+                any = true;
+            }
+        }
+        if any {
+            made.push(CellEdit::Charts { sheet, charts });
+        }
+    }
+    edits.append(&mut made);
 }
 
 /// Takes the shift into the calculated columns' formulas, which are written for the first data row: the first row that
@@ -1220,7 +1311,7 @@ pub(crate) fn prepare(
                         }
                     }
                     if at_the_end {
-                        reach_joined_rows(host, &old, count, &mut edits);
+                        reach_joined_rows(host, &old, &mut table, count, &mut edits);
                     }
                     // The new rows have the format of the row above them; a checkbox starts out as FALSE.
                     let model = if cells.first().row() > first.row() + old.header_rows { cells.first().row() - 1 } else { cells.first().row() };
@@ -1438,7 +1529,7 @@ pub(crate) fn prepare(
                         }
                         edits.extend(crate::table_formats::new_rows(host, host.styles(), &table, first_new_row, bottom)?);
                         edits.extend(total_formats(host, &old, area));
-                        reach_joined_rows(host, &old, bottom + 1 - first_new_row, &mut edits);
+                        reach_joined_rows(host, &old, &mut table, bottom + 1 - first_new_row, &mut edits);
                     }
                 }
                 TableChange::Options {
@@ -1885,6 +1976,27 @@ pub(crate) fn outside(host: &HostState, entered: GridArea) -> Vec<GridArea> {
     }
 }
 
+/// A formula that reads the table, entered in one cell right under it, makes a total row there with nothing in its other
+/// cells (Excel 16.0.20625, 25 December 2026, table-follow.tsv).
+fn total_row_entered(host: &HostState, table: &Table, entered: GridArea, grown: GridArea) -> Option<Vec<CellEdit>> {
+    let at = entered.first();
+    let Some(input @ CellInput::Formula(formula)) = host.model().cell(at) else { return None };
+    if entered != GridArea::cell(at) || at.row() != table.area.last().row() + 1 || table.totals_rows > 0
+        || !calc_engine::refers_to(host.model(), &formula.text().to_string_lossy(), at, table.area)
+    {
+        return None;
+    }
+    let mut tables = host.model().definitions().tables().to_vec();
+    let own = tables.iter_mut().find(|own| own.part == table.part)?;
+    let columns = own.columns.len();
+    (own.area, own.totals_rows) = (grown, 1);
+    (own.totals_functions, own.totals_labels, own.totals_formulas) = (vec![None; columns], vec![None; columns], vec![None; columns]);
+    let mut edits = Vec::new();
+    keep_total(host, &mut edits, own, (at.column() - table.area.first().column()) as usize, at, Some(input.clone()));
+    edits.insert(0, CellEdit::Tables(tables));
+    Some(edits)
+}
+
 /// Excel's table AutoExpansion after values are typed or pasted into blank cells beside a table (m5 tbl-type-below,
 /// tbl-type-right-header; m7 tbl-col-type-right, tbl-col-type-header-right): the rows or columns that [`beside`] gives
 /// join the table. A new column whose header cell is blank is named after its left neighbour
@@ -1908,6 +2020,9 @@ pub(crate) fn auto_expansion(host: &HostState, entered: GridArea, over: bool) ->
         return None;
     }
     let grown = GridArea::new(first, added.last()).ok()?;
+    if let Some(edits) = total_row_entered(host, table, entered, grown) {
+        return Some(edits);
+    }
     let mut edits = prepare(
         host,
         host.revision().get(),
@@ -2092,6 +2207,11 @@ pub(crate) fn column_fill(host: &HostState, at: CellKey) -> Option<Vec<CellEdit>
     }
     let top = CellKey::new(at.sheet(), first, at.column()).ok()?;
     let formula = if top == at { typed.clone() } else { calc_engine::relocate_formula(host.model(), typed, at, top)? };
+    // A reference that would leave the sheet in a row above keeps the entry to its own cell.
+    let lost = |formula: &FormulaText| formula.text().to_string_lossy().matches("#REF!").count();
+    if lost(&formula) > lost(typed) {
+        return None;
+    }
     let change = TableChange::CalculatedColumn {
         part: table.part.clone(),
         column: at.column(),

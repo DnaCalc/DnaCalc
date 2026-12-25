@@ -1027,7 +1027,10 @@ impl WorkbookAutomation {
             formats.append(&mut edits);
             edits = formats;
         }
-        Ok(SessionCommand::Edit { edits })
+        Ok(match crate::tables::entered_area(areas.iter().copied()) {
+            Some(entered) if mode != RangeValueMode::Records => SessionCommand::EnterValues { edits, entered },
+            _ => SessionCommand::Edit { edits },
+        })
     }
     /// `Application.Calculate`, `CalculateFull` and `CalculateFullRebuild` act on every open workbook (Excel
     /// 16.0.20625, ww22: with the active workbook clean and another dirty, Calculate refreshed the dirty one and raised
