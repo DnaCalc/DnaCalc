@@ -240,6 +240,27 @@ pub trait WorkbookEventObserver {
     }
 }
 
+/// How many calculations ended since the last [`HostSession::take_calculation_endings`]: what an
+/// add-in hears that registered a function with the C API's `xlEventRegister`.
+///
+/// Excel tells it of Calculate Now, a full calculation, an automatic one after an edit and one
+/// after new live data, and not of `Application.Calculate`, `Worksheet.Calculate` and
+/// `Range.Calculate` (docs/architecture/ASYNC_IN_CELLS.md 2.1 and 3.4.2), which aren't counted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CalculationEndings {
+    /// Calculations that were interrupted. Excel tells such a one twice: cancelled, then ended.
+    pub cancelled: u64,
+    /// Calculations that ran to their end.
+    pub completed: u64,
+}
+
+impl CalculationEndings {
+    /// Whether there is nothing to tell.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// A callback error or an event delivery refusal recorded by the session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkbookEventFailure {
@@ -955,6 +976,11 @@ impl HostSession {
         let Some(completion) = delta.completion() else {
             return;
         };
+        if completion.outcome == crate::CompletionOutcome::Complete
+            && (completion.coverage.calculated > 0 || self.host.calculation_demanded)
+        {
+            self.host.calculation_endings.completed += 1;
+        }
         let state = &mut self.workbook_events;
         let (_, sheets) = state.calculation.take().expect("completed command");
         // The Changes this calculation's entries wait for follow its own Calculate and

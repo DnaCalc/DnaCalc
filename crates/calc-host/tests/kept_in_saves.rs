@@ -1,0 +1,426 @@
+//! What a save has to keep, and what it once lost: names of sheets that carry other programs' attributes, namespace
+//! prefixes, protection in binary workbooks, chart ranges after two changes, strict dates, shared pictures, links.
+#![allow(non_snake_case)]
+
+use super::round_trip::{package_with_part_from, package_with_parts_from, part_text};
+use calc_host::value::{CellKey, SheetId};
+use calc_host::{
+    Axis, AxisChange, AxisEdit, CellEdit, CellInput, FiniteNumber, HostOptions, HostSession, MemorySource, OpenPolicy, ProtectSheet,
+    SaveFormat, SavePolicy, SheetChange, SkinIntent, WorkbookCommand,
+};
+use std::sync::Arc;
+
+const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const SHEET: &str = "xl/worksheets/sheet1.xml";
+const WORKBOOK: &str = "xl/workbook.xml";
+const BINARY: &[u8] = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsb");
+
+fn try_open(bytes: &[u8]) -> Result<HostSession, String> {
+    HostSession::open(Arc::new(MemorySource::new(bytes.to_vec())), &OpenPolicy::default(), HostOptions::default())
+        .map_err(|error| format!("{error:?}"))
+}
+
+fn open(bytes: &[u8]) -> HostSession {
+    try_open(bytes).expect("it opens")
+}
+
+fn three_sheets() -> Vec<u8> {
+    calc_doc::blank_package_for_sheets(&["First", "Second", "Third"]).unwrap()
+}
+
+/// `package` with `from` in `part` replaced by `to`.
+fn with(package: &[u8], part: &str, from: &str, to: &str) -> Vec<u8> {
+    package_with_part_from(package, part, |xml| {
+        assert!(xml.contains(from), "{part} has no {from}: {xml}");
+        xml.replacen(from, to, 1)
+    })
+}
+
+fn with_rows(package: &[u8], rows: &str) -> Vec<u8> {
+    with(package, SHEET, "<sheetData/>", &format!("<sheetData>{rows}</sheetData>"))
+}
+
+fn sheet(book: &HostSession, index: usize) -> SheetId {
+    book.host().sheets()[index].id()
+}
+
+fn cell(book: &HostSession, index: usize, row: u32, column: u32) -> String {
+    match book.host().model().cell(CellKey::new(sheet(book, index), row, column).unwrap()) {
+        Some(CellInput::Text(text)) => text.text().to_string_lossy().to_string(),
+        Some(CellInput::Number(number)) => number.get().to_string(),
+        other => format!("{other:?}"),
+    }
+}
+
+fn act(book: &mut HostSession, intent: SkinIntent) {
+    let receipt = book.dispatch(intent);
+    assert!(receipt.accepted(), "{:?}", receipt.error);
+}
+
+fn enter(book: &mut HostSession, row: u32, column: u32, text: &str) {
+    let at = CellKey::new(sheet(book, 0), row, column).unwrap();
+    act(book, SkinIntent::EnterCell { at, text: text.into() });
+}
+
+fn change_sheet(book: &mut HostSession, index: usize, change: SheetChange) {
+    let sheet = Some(sheet(book, index));
+    act(book, SkinIntent::Command(WorkbookCommand::Sheet { sheet, change }));
+}
+
+fn insert_row(book: &mut HostSession) {
+    let sheet = sheet(book, 0);
+    act(book, SkinIntent::EditAxis(AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, 1, 1).unwrap()));
+}
+
+fn move_first_sheet(book: &mut HostSession) {
+    let edit = calc_doc_model::SheetEdit::Move { sheet: sheet(book, 0), position: 2.try_into().unwrap() };
+    act(book, SkinIntent::Edit { edits: vec![CellEdit::Sheet(edit)] });
+}
+
+fn saved_as(book: &mut HostSession, policy: &SavePolicy) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    book.save(policy, &mut bytes).map_err(|error| format!("{error:?}"))?;
+    Ok(bytes)
+}
+
+fn saved(book: &mut HostSession) -> Vec<u8> {
+    saved_as(book, &SavePolicy::default()).expect("it saves")
+}
+
+/// Another program's attribute called `id` is not the sheet's relationship.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_renamed_sheet_keeps_its_own_cells() {
+    let bytes = with_rows(&three_sheets(), r#"<row r="1"><c r="A1"><v>10</v></c></row>"#);
+    let bytes = with(&bytes, "xl/worksheets/sheet2.xml", "<sheetData/>", r#"<sheetData><row r="1"><c r="A1"><v>20</v></c></row></sheetData>"#);
+    let bytes = with(
+        &bytes,
+        WORKBOOK,
+        r#"<sheet name="Second""#,
+        r#"<sheet xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:z="urn:extra" mc:Ignorable="z" z:id="rId1" name="Second""#,
+    );
+    let mut book = open(&bytes);
+    let before = [cell(&book, 0, 1, 1), cell(&book, 1, 1, 1)];
+    change_sheet(&mut book, 0, SheetChange::Rename { name: "Input data".into() });
+    let again = open(&saved(&mut book));
+    assert_eq!([cell(&again, 0, 1, 1), cell(&again, 1, 1, 1)], before);
+    assert_eq!(before, ["10", "20"]);
+}
+
+/// The prefix of a formula may be declared on the formula alone, so its value can't use it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_new_value_beside_a_formula_with_a_prefix_of_its_own_can_be_read() {
+    let bytes = with_rows(
+        &three_sheets(),
+        &format!(r#"<row r="1"><c r="A1"><v>3</v></c><c r="B1"><ss:f xmlns:ss="{MAIN}">A1+1</ss:f><v>4</v></c></row>"#),
+    );
+    let mut book = open(&bytes);
+    enter(&mut book, 1, 1, "25");
+    let bytes = saved(&mut book);
+    assert!(part_text(&bytes, SHEET).contains("A1+1</ss:f><v>26</v></c>"), "{}", part_text(&bytes, SHEET));
+}
+
+/// The binary writer has no protection and no properties. A changed cell beside them doesn't make their loss silent.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_refuses_what_it_cannot_write_also_beside_a_changed_cell() {
+    let binary = SavePolicy { format: SaveFormat::Xlsb, ..SavePolicy::default() };
+    for change in ["none", "sheet", "book", "title"] {
+        let mut book = open(BINARY);
+        enter(&mut book, 50, 4, "7");
+        let first = sheet(&book, 0);
+        match change {
+            "sheet" => book.protect_sheet(first, &ProtectSheet { contents: true, ..ProtectSheet::default() }).unwrap(),
+            "book" => book.protect_workbook(None, Some(true)).unwrap(),
+            "title" => {
+                let mut properties = book.host().document_properties().unwrap();
+                properties.title = Some("Quarterly results".into());
+                book.set_document_properties(properties);
+            }
+            _ => {}
+        }
+        match saved_as(&mut book, &binary) {
+            Ok(bytes) => {
+                assert_eq!(change, "none");
+                assert_eq!(cell(&open(&bytes), 0, 50, 4), "7");
+            }
+            Err(why) => assert!(change != "none" && why.contains("BinaryChangesNotModelled"), "{change}: {why}"),
+        }
+    }
+}
+
+/// Excel's binary files hold no subnormal result: it is zero there.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_writes_a_subnormal_result_as_zero() {
+    let mut book = open(BINARY);
+    let first = sheet(&book, 0);
+    let edits = [0x0010_0000_0000_0001_u64, 0x0010_0000_0000_0000]
+        .into_iter()
+        .zip(2..)
+        .map(|(bits, row)| CellEdit::Set {
+            at: CellKey::new(first, row, 8).unwrap(),
+            input: CellInput::Number(FiniteNumber::from_bits(bits).unwrap()),
+        })
+        .collect();
+    act(&mut book, SkinIntent::Edit { edits });
+    enter(&mut book, 1, 8, "=H2-H3");
+    act(&mut book, SkinIntent::Recalculate);
+    let bytes = saved_as(&mut book, &SavePolicy { format: SaveFormat::Xlsb, ..SavePolicy::default() }).unwrap();
+    let again = open(&bytes);
+    let kept = again.host().loaded().sheet(sheet(&again, 0)).unwrap().formula(1, 8).unwrap().cache().unwrap().value().to_value();
+    assert_eq!(kept.as_number().unwrap().to_bits(), 0);
+}
+
+/// A row inserted and a sheet renamed, in either order, move a chart's ranges and rename them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_chart_follows_an_inserted_row_and_a_new_sheet_name_together() {
+    for rename_first in [true, false] {
+        let mut book = open(include_bytes!("fixtures/dc_6yw/charts.xlsx"));
+        if !rename_first {
+            insert_row(&mut book);
+        }
+        change_sheet(&mut book, 0, SheetChange::Rename { name: "Input data".into() });
+        if rename_first {
+            insert_row(&mut book);
+        }
+        let xml = part_text(&saved(&mut book), "xl/charts/chart1.xml");
+        for range in ["$B$2<", "$A$3:$A$8<", "$B$3:$B$8<"] {
+            assert!(xml.contains(&format!("<c:f>'Input data'!{range}")), "{rename_first} {range}: {xml}");
+        }
+    }
+}
+
+/// A part's name and a link to it may differ in case.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_picture_two_sheets_share_stays_when_one_goes() {
+    let link = |target: &str| {
+        format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="bg" Type="{OFFICE}/image" Target="../media/{target}"/></Relationships>"#)
+    };
+    let picture = format!(r#"<picture xmlns:r="{OFFICE}" r:id="bg"/></worksheet>"#);
+    let bytes = with(&three_sheets(), SHEET, "</worksheet>", &picture);
+    let bytes = with(&bytes, "xl/worksheets/sheet2.xml", "</worksheet>", &picture);
+    let (first, second) = (link("Spot.png"), link("spot.png"));
+    let bytes = package_with_parts_from(
+        &bytes,
+        "[Content_Types].xml",
+        |xml| xml.replacen("</Types>", r#"<Default Extension="png" ContentType="image/png"/></Types>"#, 1),
+        &[
+            ("xl/media/spot.png", b"not looked at"),
+            ("xl/worksheets/_rels/sheet1.xml.rels", first.as_bytes()),
+            ("xl/worksheets/_rels/sheet2.xml.rels", second.as_bytes()),
+        ],
+    );
+    let mut book = open(&bytes);
+    change_sheet(&mut book, 0, SheetChange::Remove);
+    assert_eq!(part_text(&saved(&mut book), "xl/media/spot.png"), "not looked at");
+}
+
+/// The spaces around `localSheetId` are allowed. The view stays on its sheets when others move or go.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn sheet_names_and_the_view_follow_their_sheets() {
+    let bytes = with(&three_sheets(), WORKBOOK, "<sheets>", r#"<bookViews><workbookView activeTab="2" firstSheet="1"/></bookViews><sheets>"#);
+    let bytes = with(
+        &bytes,
+        WORKBOOK,
+        "</sheets>",
+        r#"</sheets><definedNames><definedName name="Local" localSheetId=" 1 ">Second!$A$2</definedName></definedNames>"#,
+    );
+    for (change, tabs, first, active) in [("rename", "1", "1", "2"), ("move", "0", "0", "2"), ("remove", "0", "0", "1")] {
+        let mut book = open(&bytes);
+        match change {
+            "rename" => change_sheet(&mut book, 0, SheetChange::Rename { name: "Other".into() }),
+            "move" => move_first_sheet(&mut book),
+            _ => change_sheet(&mut book, 0, SheetChange::Remove),
+        }
+        let xml = part_text(&saved(&mut book), WORKBOOK);
+        assert_eq!(xml.split("localSheetId=\"").nth(1).unwrap().split('"').next().unwrap().trim(), tabs, "{change}: {xml}");
+        assert!(xml.contains(&format!("activeTab=\"{active}\"")), "{change}: {xml}");
+        assert!(xml.contains(&format!("firstSheet=\"{first}\"")), "{change}: {xml}");
+    }
+}
+
+/// Text that looks like an escape comes back as it was, also just before a character that needs one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_that_looks_like_an_escape_comes_back() {
+    let texts = ["_x0041_", "_x0041\rZ", "_x000D\rZ", "_x0041\u{7f}Z", "_x0041\u{1}", "_x0041_x000D_", "_x0041\tZ", "_x004\rZ"];
+    let mut book = open(&calc_host::blank_package());
+    for (text, row) in texts.iter().zip(1..) {
+        enter(&mut book, row, 1, text);
+    }
+    let again = open(&saved(&mut book));
+    for (text, row) in texts.iter().zip(1..) {
+        assert_eq!((&cell(&book, 0, row, 1), &cell(&again, 0, row, 1)), (&text.to_string(), &text.to_string()));
+    }
+    let names: Vec<_> = open(&calc_doc::blank_package_for_sheets(&["_x0041_", "A"]).unwrap())
+        .host().sheets().iter().map(|sheet| sheet.name().text().to_string_lossy().to_string()).collect();
+    assert_eq!(names, ["_x0041_", "A"]);
+}
+
+/// XML reads the line ends of a CDATA section as those of other text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn line_ends_are_the_same_in_a_cdata_section() {
+    let bytes = with_rows(
+        &three_sheets(),
+        "<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t><![CDATA[A\r\nB\rC]]></t></is></c><c r=\"B1\" t=\"inlineStr\"><is><t>A\r\nB\rC</t></is></c></row>",
+    );
+    let book = open(&bytes);
+    assert_eq!((cell(&book, 0, 1, 1), cell(&book, 0, 1, 2)), ("A\nB\nC".into(), "A\nB\nC".into()));
+}
+
+/// A link to a file is relative to the workbook's folder. The opened file's links stay relative to the folder it was
+/// opened from, however often the workbook moves; one made later belongs to the folder it was made in.
+#[cfg(unix)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn links_lead_to_the_same_files_after_every_save() {
+    let bytes = with(
+        &three_sheets(),
+        SHEET,
+        "<sheetData/>",
+        &format!(r#"<sheetData/><hyperlinks xmlns:r="{OFFICE}"><hyperlink ref="A1" r:id="doc"/></hyperlinks>"#),
+    );
+    let links = format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="doc" Type="{OFFICE}/hyperlink" Target="notes.html" TargetMode="External"/></Relationships>"#);
+    let bytes = package_with_parts_from(&bytes, WORKBOOK, str::to_owned, &[("xl/worksheets/_rels/sheet1.xml.rels", links.as_bytes())]);
+    let mut book = open(&bytes);
+    assert!(book.relocation_to("/work/old/report.xlsx").is_none());
+    book.set_file_location("/work/old/report.xlsx".into());
+    let mut save_in = |path: &str| {
+        let policy = SavePolicy { relocation: book.relocation_to(path), ..SavePolicy::default() };
+        let bytes = saved_as(&mut book, &policy).unwrap();
+        book.set_file_identity(path.rsplit('/').next().unwrap(), false);
+        book.set_file_location(path.into());
+        let xml = part_text(&bytes, "xl/worksheets/_rels/sheet1.xml.rels");
+        xml.split("Target=\"").nth(1).unwrap().split('"').next().unwrap().to_owned()
+    };
+    assert_eq!(save_in("/work/old/report.xlsx"), "notes.html");
+    assert_eq!(save_in("/work/new/report.xlsx"), "../old/notes.html");
+    assert_eq!(save_in("/work/new/report.xlsx"), "../old/notes.html");
+    assert_eq!(save_in("/work/new/deep/other.xlsx"), "../../old/notes.html");
+    assert_eq!(save_in("/work/old/back.xlsx"), "notes.html");
+}
+
+/// Changing one custom property leaves the others as the file has them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_changed_custom_property_leaves_the_others_alone() {
+    const JOB: &str = r#"<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="9" name="Job" linkTarget="JobCell"><vt:lpwstr>  001  </vt:lpwstr></property>"#;
+    let part = format!(
+        r#"<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">{JOB} <property fmtid="{{D5CDD505-2E9C-101B-9397-08002B2CF9AE}}" pid="12" name="Count"><vt:ui2>3</vt:ui2></property><property fmtid="{{D5CDD505-2E9C-101B-9397-08002B2CF9AE}}" pid="10" name="Tag"><vt:lpwstr>old</vt:lpwstr></property></Properties>"#
+    );
+    let bytes = with(&three_sheets(), "_rels/.rels", "</Relationships>", &format!(r#"<Relationship Id="props" Type="{OFFICE}/custom-properties" Target="docProps/custom.xml"/></Relationships>"#));
+    let bytes = package_with_parts_from(
+        &bytes,
+        "[Content_Types].xml",
+        |xml| xml.replacen("</Types>", r#"<Override PartName="/docProps/custom.xml" ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml"/></Types>"#, 1),
+        &[("docProps/custom.xml", part.as_bytes())],
+    );
+    let mut book = open(&bytes);
+    let mut properties = book.host().document_properties().unwrap();
+    assert_eq!(properties.custom[0].value, "  001  ");
+    properties.custom[1].value = "4".into();
+    let mut added = properties.custom[2].clone();
+    added.name = "New & \"more\"".into();
+    properties.custom.remove(2);
+    properties.custom.push(added);
+    properties.custom.push(calc_doc::CustomProperty { name: "Last".into(), kind: calc_doc::PropertyKind::Number, value: "2.5".into() });
+    book.set_document_properties(properties.clone());
+    let bytes = saved(&mut book);
+    let xml = part_text(&bytes, "docProps/custom.xml");
+    assert!(xml.contains(JOB), "{xml}");
+    assert!(xml.contains(r#"pid="12" name="Count"><vt:ui2>4</vt:ui2>"#), "{xml}");
+    assert!(xml.contains(r#"pid="13" name="New &amp; &quot;more&quot;""#), "{xml}");
+    assert!(xml.contains(r#"pid="14" name="Last"><vt:r8 "#), "{xml}");
+    assert_eq!(open(&bytes).host().document_properties().unwrap().custom, properties.custom);
+    assert!(!xml.contains("Tag"), "{xml}");
+    // A property with another name alone keeps its place and number.
+    properties = book.host().loaded().document_properties().unwrap();
+    properties.custom[2].name = "Label".into();
+    book.set_document_properties(properties);
+    let xml = part_text(&saved(&mut book), "docProps/custom.xml");
+    assert_eq!(xml, part.replace("\"Tag\"", "\"Label\""));
+}
+
+/// What another program keeps with a cell stays when the cell gets another value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_new_value_keeps_the_extensions_of_its_cell() {
+    const KEPT: &str = r#"<extLst><ext uri="urn:data"><d:label xmlns:d="urn:data">OWNER</d:label></ext></extLst></c>"#;
+    let bytes = with_rows(&three_sheets(), &format!(r#"<row r="1"><c r="A1"><v>10</v>{KEPT}</row>"#));
+    for text in ["25", "words", "=1+1"] {
+        let mut book = open(&bytes);
+        enter(&mut book, 1, 1, text);
+        let bytes = saved(&mut book);
+        let xml = part_text(&bytes, SHEET);
+        assert!(xml.contains(KEPT) && !xml.contains("<v>10</v>"), "{text}: {xml}");
+        assert_ne!(cell(&open(&bytes), 0, 1, 1), "10");
+    }
+}
+
+/// A form control's cell moves in both parts that name it, whatever prefix the drawing gives Excel's names.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_linked_cell_moves_in_a_drawing_with_other_prefixes() {
+    let drawing = "xl/drawings/vmlDrawing1.vml";
+    let bytes = package_with_part_from(include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx"), drawing, |xml| {
+        xml.replace("xmlns:x=", "xmlns:xx=").replace("<x:", "<xx:").replace("</x:", "</xx:")
+            .replace("xmlns:v=", "xmlns:w=").replace("<v:", "<w:").replace("</v:", "</w:")
+    });
+    let mut book = open(&bytes);
+    insert_row(&mut book);
+    let after = part_text(&saved(&mut book), drawing);
+    assert!(part_text(&bytes, drawing).contains("<xx:FmlaLink>$B$2<"));
+    assert!(after.contains("<xx:FmlaLink>$B$3<") && !after.contains("<xx:FmlaLink>$B$2<"), "{after}");
+}
+
+/// A slicer cache names its PivotTables, with either kind of quotes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_sheet_with_a_filtered_pivot_table_stays() {
+    for name in ["name=\"pvt_m5\"", "name='pvt_m5'", "name = 'pvt&#95;m5'"] {
+        let cache = format!("<slicerCacheDefinition xmlns=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\" name=\"Slicer_Region\" sourceName=\"Region\"><pivotTables><pivotTable tabId=\"2\" {name}/></pivotTables></slicerCacheDefinition>");
+        let bytes = with(
+            include_bytes!("fixtures/pivot/m5-structure/base-range.xlsx"),
+            "xl/_rels/workbook.xml.rels",
+            "</Relationships>",
+            r#"<Relationship Id="rSl" Type="http://schemas.microsoft.com/office/2007/relationships/slicerCache" Target="slicerCaches/slicerCache1.xml"/></Relationships>"#,
+        );
+        let bytes = package_with_parts_from(
+            &bytes,
+            "[Content_Types].xml",
+            |xml| xml.replacen("</Types>", r#"<Override PartName="/xl/slicerCaches/slicerCache1.xml" ContentType="application/vnd.ms-excel.slicerCache+xml"/></Types>"#, 1),
+            &[("xl/slicerCaches/slicerCache1.xml", cache.as_bytes())],
+        );
+        let mut book = open(&bytes);
+        let out = Some(sheet(&book, 1));
+        let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet { sheet: out, change: SheetChange::Remove }));
+        assert!(!receipt.accepted(), "{name}");
+    }
+}
+
+/// Protection goes into the file, so changing it is a change of the workbook. Asking for what is there is not.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn changed_protection_is_a_change_of_the_workbook() {
+    type Change = fn(&mut HostSession);
+    let steps: [(&str, Change, bool); 6] = [
+        ("protect the sheet", |book| book.protect_sheet(sheet(book, 0), &ProtectSheet { contents: true, ..ProtectSheet::default() }).unwrap(), true),
+        ("unprotect it", |book| book.unprotect_sheet(sheet(book, 0), None).unwrap(), true),
+        ("unprotect it again", |book| book.unprotect_sheet(sheet(book, 0), None).unwrap(), false),
+        ("protect the workbook", |book| book.protect_workbook(None, Some(true)).unwrap(), true),
+        ("protect it again", |book| book.protect_workbook(None, Some(true)).unwrap(), false),
+        ("unprotect the workbook", |book| book.unprotect_workbook(None).unwrap(), true),
+    ];
+    let mut book = open(&three_sheets());
+    for (step, change, changes) in steps {
+        book.set_saved(true);
+        change(&mut book);
+        assert_eq!(book.is_saved(), !changes, "{step}");
+    }
+}

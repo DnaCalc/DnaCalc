@@ -333,6 +333,19 @@ impl ApplicationAddins {
         Err("no native add-in is loaded".into())
     }
 
+    /// Tell the native add-ins that asked for it which calculations ended.
+    pub(crate) fn tell_calculations(&self, take: impl FnOnce() -> calc_host::CalculationEndings) {
+        #[cfg(target_os = "linux")]
+        if let Some(host) = &self.native
+            && host.native().hears_calculations()
+        {
+            let ended = take();
+            host.native().tell_calculations(ended.cancelled, ended.completed);
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = take;
+    }
+
     /// What the native add-ins sent back since the last turn: asynchronous returns, and the RTD
     /// updates (only those an evaluation in progress may see while `evaluating`).
     pub(crate) fn poll(&self, evaluating: bool) -> Polled {

@@ -1451,6 +1451,7 @@ impl<'j> Rewrite<'_, 'j> {
         // The cell's `<f>` and `<v>`, and where it ends.
         let mut formula: Option<FormulaChild> = None;
         let mut value: Option<(usize, usize)> = None;
+        let mut extensions: Option<(usize, usize)> = None;
         let end = if tag.is_empty() {
             self.reader.expect()?;
             span.1
@@ -1467,6 +1468,8 @@ impl<'j> Rewrite<'_, 'j> {
                             });
                         } else if child.name.is(MAIN_NAMESPACE, "v") {
                             value = Some((child_span.0, child_end));
+                        } else if child.name.is(MAIN_NAMESPACE, "extLst") {
+                            extensions = Some((child_span.0, child_end));
                         }
                     }
                     (XmlEvent::Text(_), _) => {}
@@ -1513,6 +1516,22 @@ impl<'j> Rewrite<'_, 'j> {
             ) => {
                 let mut bytes = Vec::new();
                 self.new_cell(Some(tag), b"", row, column, change, &mut bytes);
+                // What another program keeps with the cell stays with it. Text that was pasted brought its own.
+                if let Some((from, to)) = extensions
+                    && !bytes.is_empty()
+                    && super::structural::find(&bytes, 0, b"extLst>").is_none()
+                {
+                    let mut closing = Vec::new();
+                    end_tag(tag.prefix(), b"c", &mut closing);
+                    if bytes.ends_with(b"/>") {
+                        bytes.truncate(bytes.len() - 2);
+                        bytes.push(b'>');
+                    } else {
+                        bytes.truncate(bytes.len() - closing.len());
+                    }
+                    bytes.extend_from_slice(&self.source()[from..to]);
+                    bytes.extend_from_slice(&closing);
+                }
                 self.splice.replace((span.0, end), &bytes);
                 if shared_string {
                     self.strings.removed += 1;
@@ -1730,7 +1749,8 @@ impl<'j> Rewrite<'_, 'j> {
                     .and_then(|record| record.cache())
                     .is_some();
                 let new_value = cache.map(|(_, text, _)| {
-                    let prefix = formula_raw.prefix();
+                    // The formula's own prefix may be declared on the formula alone.
+                    let prefix = tag.prefix();
                     let mut bytes = Vec::new();
                     start_tag(prefix, b"v", &mut bytes);
                     bytes.extend_from_slice(&text);

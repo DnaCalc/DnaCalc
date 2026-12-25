@@ -7,14 +7,16 @@ use super::text::{RawTag, Splice};
 use super::{SaveRefusal, strings};
 use crate::opc::{Package, RELATIONSHIPS_NAMESPACE, TargetMode};
 use crate::xml::XmlEvent;
-use std::collections::BTreeSet;
-use std::path::{Component, Path};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Component, Path, PathBuf};
 
 /// The source and destination directories of a save on the same filesystem root.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SaveRelocation {
     source: Vec<String>,
     destination: Vec<String>,
+    /// The links that are relative to another folder than `source`, by target; `None` for one on another root.
+    held: BTreeMap<String, Option<Vec<String>>>,
 }
 
 impl SaveRelocation {
@@ -26,7 +28,18 @@ impl SaveRelocation {
         (same_component(&source_root, &destination_root) && source != destination).then_some(Self {
             source,
             destination,
+            held: BTreeMap::new(),
         })
+    }
+
+    /// Describe the save of a workbook whose links are not all relative to the folder it is in now. `held` gives the
+    /// folder that each of those targets belongs to; every other link belongs to `source`.
+    pub fn with_links(source: &Path, destination: &Path, held: &BTreeMap<String, PathBuf>) -> Option<Self> {
+        let (root, to) = directory(destination)?;
+        let folder = |path: &Path| directory(path).filter(|(own, _)| same_component(own, &root)).map(|(_, parts)| parts);
+        let held: BTreeMap<_, _> = held.iter().map(|(target, path)| (target.clone(), folder(path))).collect();
+        let source = folder(source).unwrap_or_else(|| to.clone());
+        (source != to || !held.is_empty()).then_some(Self { source, destination: to, held })
     }
 
     fn target(&self, value: &str) -> Option<String> {
@@ -34,7 +47,11 @@ impl SaveRelocation {
         if value.is_empty() || value.starts_with(['/', '\\']) || value.contains([':', '?', '#']) {
             return None;
         }
-        let mut target: Vec<_> = self.source.iter().map(String::as_str).collect();
+        let source = match self.held.get(value) {
+            Some(folder) => folder.as_ref()?,
+            None => &self.source,
+        };
+        let mut target: Vec<_> = source.iter().map(String::as_str).collect();
         for piece in value.split(['/', '\\']) {
             match piece {
                 "" | "." => {}
@@ -45,7 +62,7 @@ impl SaveRelocation {
             }
         }
         let mut relative = relative_to(&target, &self.destination);
-        if relative == relative_to(&target, &self.source) {
+        if relative == relative_to(&target, source) {
             // Excel keeps the incoming spelling when moving does not change the relative path.
             return None;
         }

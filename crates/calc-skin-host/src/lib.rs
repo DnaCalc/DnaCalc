@@ -1024,6 +1024,11 @@ impl SkinHost {
         query::print_sheet(&self.state.borrow(), sheet)
     }
 
+    /// The calculations that ended since the last call, for the program's native add-ins.
+    pub fn take_calculation_endings(&self) -> calc_host::CalculationEndings {
+        self.state.borrow_mut().session_mut().take_calculation_endings()
+    }
+
     /// Lets the native application perform its existing file or automation operation on this session.
     pub fn with_session<R>(
         &self,

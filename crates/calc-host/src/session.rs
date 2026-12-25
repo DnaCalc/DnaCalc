@@ -544,6 +544,11 @@ pub struct MacroHistory {
 pub struct HostSession {
     pub(crate) workbook_events: crate::events::WorkbookEventState,
     file_location: Option<String>,
+    /// The folder of the workbook's file, kept while Save As gives the workbook its new name.
+    file_folder: Option<std::path::PathBuf>,
+    /// The folder that a link's relative address belongs to, for the links that were there before the workbook moved to
+    /// another folder. The model and the file it was opened from keep each address as it was.
+    link_folders: BTreeMap<String, std::path::PathBuf>,
     /// The content that is in the workbook's file (`Workbook.Saved`). `None` after `Saved = False`.
     saved: Option<calc_doc_model::AuthoredRevision>,
     recalc_budget: WorkBudget,
@@ -815,6 +820,16 @@ impl HostSession {
             folder: (!folder.is_empty()).then(|| folder.to_owned()),
             name: name.to_owned(),
         }));
+        let folder = std::path::Path::new(&full_name).parent().map(std::path::Path::to_owned);
+        if let Some(old) = std::mem::replace(&mut self.file_folder, folder)
+            && self.file_folder.as_ref() != Some(&old)
+        {
+            let authored = self.host.model.definitions().all_review_links()
+                .flat_map(|(_, links)| links).filter_map(|link| link.target.clone());
+            for target in self.host.loaded().hyperlink_targets().into_iter().chain(authored) {
+                self.link_folders.entry(target).or_insert_with(|| old.clone());
+            }
+        }
         self.file_location = Some(full_name);
         self.host.publish_project(self.file_full_name());
         self.notify_workbook_context();
@@ -863,6 +878,12 @@ impl HostSession {
     pub fn file_location(&self) -> Option<&str> {
         self.file_location.as_deref()
     }
+    /// What a save as the file `full_name` does with the links to files, whose addresses are relative to the folder of
+    /// the workbook. `None` when the workbook has no file yet.
+    pub fn relocation_to(&self, full_name: &str) -> Option<calc_doc::SaveRelocation> {
+        let destination = std::path::Path::new(full_name).parent()?;
+        calc_doc::SaveRelocation::with_links(self.file_folder.as_deref()?, destination, &self.link_folders)
+    }
     /// Whether the workbook has no changes that its file does not have (`Workbook.Saved`).
     pub fn is_saved(&self) -> bool {
         self.saved == Some(self.host.revision())
@@ -888,6 +909,8 @@ impl HostSession {
         HostSession {
             workbook_events: crate::events::WorkbookEventState::default(),
             file_location: None,
+            file_folder: None,
+            link_folders: BTreeMap::new(),
             saved: Some(host.loaded().model().revision()),
             recalc_budget: WorkBudget::UNLIMITED,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
@@ -1032,14 +1055,22 @@ impl HostSession {
     /// change. It isn't the person's Cancel: under automatic calculation what is left to calculate still is.
     fn stop_calculation_for_new_context(&mut self) {
         let cancelled = self.host.calculation_cancelled;
+        let endings = self.host.calculation_endings;
         self.cancel_calculation();
         self.host.calculation_cancelled = cancelled;
+        self.host.calculation_endings = endings;
+    }
+
+    /// The calculations that ended since the last call, for the native add-ins.
+    pub fn take_calculation_endings(&mut self) -> crate::CalculationEndings {
+        std::mem::take(&mut self.host.calculation_endings)
     }
 
     /// Cancels scheduled or retained calculation and revokes its continuation handles.
     pub fn cancel_calculation(&mut self) {
         self.host.revoke_calculation_handles();
         if let Some(mut work) = self.host.work.take() {
+            self.host.calculation_endings.cancelled += 1;
             self.host.record_calc_events(work.take_events());
             let receipt = work.completion(
                 calc_engine::contract::CompletionOutcome::Cancelled,
