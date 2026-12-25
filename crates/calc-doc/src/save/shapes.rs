@@ -402,6 +402,9 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
     let mut macro_name = Vec::new();
     attribute_value(&calc_doc_model::file_macro(shape.macro_name.as_deref().unwrap_or_default()), &mut macro_name);
     let macro_name = String::from_utf8(macro_name).expect("attributes are UTF-8");
+    let mut link = Vec::new();
+    attribute_value(shape.text_link.as_deref().unwrap_or_default(), &mut link);
+    let link = String::from_utf8(link).expect("attributes are UTF-8");
     let mut xfrm = String::from("<a:xfrm");
     if shape.rotation != 0 {
         xfrm.push_str(&format!(" rot=\"{}\"", shape.rotation));
@@ -538,7 +541,7 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
     } else {
         out.extend(
             format!(
-                "<xdr:sp macro={macro_name} textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/><xdr:cNvSpPr{}/></xdr:nvSpPr>",
+                "<xdr:sp macro={macro_name} textlink={link}><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/><xdr:cNvSpPr{}/></xdr:nvSpPr>",
                 if text_box { " txBox=\"1\"" } else { "" }
             )
             .as_bytes(),

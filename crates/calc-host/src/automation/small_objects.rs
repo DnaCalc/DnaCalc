@@ -127,12 +127,6 @@ impl WorkbookAutomation {
                 m.with_target(t, |_, meta| Ok(AutoValue::Object(object(&c.member.name, ObjectKey::BookPart { workbook: meta.workbook, part: part.clone() }))))
             });
         }
-        handlers.on("Connections", "Count", Get, |m, t, c| {
-            no_args(c)?;
-            m.with_target(t, |_, meta| {
-                Ok(AutoValue::I4(meta.model.definitions().data_model().map_or(0, |model| model.connections.len()) as i32))
-            })
-        });
         // The custom views of a file are kept as they are, and not read: only a workbook without any has a count.
         handlers.on("CustomViews", "Count", Get, |m, t, c| {
             no_args(c)?;
@@ -191,21 +185,6 @@ impl WorkbookAutomation {
         });
         Self::register_document_properties(handlers);
         Self::register_cell_objects(handlers);
-        handlers.on("Worksheet", "QueryTables", Get, |m, t, c| {
-            no_args(c)?;
-            let ObjectKey::Worksheet { workbook, sheet } = t.key else { return Err(geometry::type_mismatch()) };
-            let item = calc_object_model::ReportItem::QueryTables;
-            m.with_target(t, |_, _| Ok(super::report::report(workbook, sheet, "QueryTables", item.clone())))
-        });
-        handlers.on("QueryTables", "Count", Get, |m, t, c| {
-            no_args(c)?;
-            m.read_host(t, |session, sheet, _| {
-                if session.host().loaded().has_query_tables(sheet) {
-                    return Err(AutoError::not_modelled("QueryTables of a sheet that has some", RANGES));
-                }
-                Ok(AutoValue::I4(0))
-            })
-        });
     }
 
     fn table_style_names(session: &HostSession) -> Vec<String> {

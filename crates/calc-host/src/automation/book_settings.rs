@@ -237,7 +237,7 @@ impl WorkbookAutomation {
         })
     }
 
-    fn set_settings(&self, target: &ObjectRef, change: impl Fn(&mut calc_doc::BookSettings)) -> Reply {
+    pub(super) fn set_settings(&self, target: &ObjectRef, change: impl Fn(&mut calc_doc::BookSettings)) -> Reply {
         self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;

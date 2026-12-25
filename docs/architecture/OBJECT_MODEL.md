@@ -569,6 +569,26 @@ copied button are Excel's default ones: the model does not hold their font.
 To ask Excel: the names of copied tables and shapes (here a pasted object whose name is taken gets a number), where `Paste`
 puts an object without a destination, and how far `Duplicate` moves a chart.
 
+## 10k. Sparklines, text files and shapes that show a cell (dc-3zb90)
+
+- `Range.SparklineGroups` and what is in it (`automation/sparkline_groups.rs`) make the changes of the Sparkline tab
+  (`crate::SparklineChange`). A group is held by a cell of one of its sparklines, so it is the same object while others come
+  and go. After `ModifyLocation` or `Modify` it is found through its new cells only.
+- `Worksheet.QueryTables` and `Workbook.Connections` (`automation/query_tables.rs`) are what the file holds of connections and
+  query tables (`calc_doc::Queries`): a setting is the attribute of the same meaning. The settings of a query over a
+  database or a web page can be read; `Add` and `Refresh` take text files only (`TEXT;path`).
+- `QueryTable.Refresh` reads the file by the rules of `Workbooks.OpenText`, in US English, with the query's own separators
+  and fixed widths, waits for it also with `BackgroundQuery:=True`, and moves the cells beside or below as `RefreshStyle`
+  says. The cells filled are those of the sheet's defined name with the query's name. `TextFileTrailingMinusNumbers`,
+  `TextFileVisualLayout`, `CommandType` and `RefreshWithRefreshAll` have no place in the file and are forgotten with it.
+  `Workbook.RefreshAll` still reads the file's own comma queries only.
+- A shape or text box shows the text of a cell (`Shape::text_link`, the file's `textlink`), on the page and in macros
+  (`Rectangle.Formula`, `TextBox.Formula`, reached through `Selection`). The reference follows inserted rows, moved cells,
+  renamed and copied sheets. A text given to the shape ends it.
+
+To ask Excel: the names of queries and connections made from the same file twice, what `Delete` leaves behind, the settings
+of a new query, what the first refresh does with cells in its way, and the defaults of a new sparkline group.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.
