@@ -16,6 +16,14 @@ const WATCHER: &str = r#"
 Public WithEvents App As Application
 Public Heard As String
 Public Refuse As Boolean
+Public Ends As Boolean
+Private Sub App_AfterCalculate()
+ If Ends Then Heard = Heard & "end "
+End Sub
+Private Sub App_WorkbookBeforePrint(ByVal Wb As Workbook, Cancel As Boolean)
+ Heard = Heard & "printing:" & Wb.Name & " "
+ Cancel = True
+End Sub
 Private Sub App_NewWorkbook(ByVal Wb As Workbook)
  Heard = Heard & "new:" & Wb.Name & " "
 End Sub

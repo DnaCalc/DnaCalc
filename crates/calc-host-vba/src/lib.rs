@@ -1603,6 +1603,12 @@ impl WorkbookEventHandler for WorkbookEvents {
             self.tell_own_application(session, ApplicationEvent::SheetCalculate { sheet }, &mut false)
         })
     }
+    fn after_calculate(&self, session: &mut calc_host::HostSession) -> Result<(), String> {
+        if !self.automatic_events {
+            return Ok(());
+        }
+        self.delivering(|| self.tell_own_application(session, ApplicationEvent::AfterCalculate, &mut false))
+    }
     fn selection_changed(
         &self,
         session: &mut calc_host::HostSession,
