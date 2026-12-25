@@ -103,11 +103,13 @@ pub const COMMANDS: &[XlcCommand] = &[
     c(98, "xlcFormulaArray", "FORMULA.ARRAY", 2, "Range.FormulaArray"),
     c(109, "xlcSelect", "SELECT", 2, "Range.Select"),
     c(110, "xlcDeleteName", "DELETE.NAME", 1, "Name.Delete"),
+    c(119, "xlcNew", "NEW", 3, "Workbooks.Add"),
     c(120, "xlcCancelCopy", "CANCEL.COPY", 1, "_Application.CutCopyMode"),
     c(122, "xlcMessage", "MESSAGE", 2, "_Application.StatusBar"),
     c(127, "xlcRowHeight", "ROW.HEIGHT", 4, "Range.RowHeight"),
     c(132, "xlcSelectSpecial", "SELECT.SPECIAL", 3, "Range.SpecialCells"),
     c(141, "xlcEcho", "ECHO", 1, "_Application.ScreenUpdating"),
+    c(144, "xlcFileClose", "FILE.CLOSE", 2, "_Workbook.Close"),
     c(
         167,
         "xlcCalculateDocument",
@@ -214,11 +216,13 @@ pub fn execute(model: &dyn ObjectModel, ordinal: u16, operands: &[AutoValue]) ->
             98 => run.formula_array(),
             109 => run.select(),
             110 => run.delete_name(),
+            119 => run.new_workbook(),
             120 => run.put(&run.application(), "CutCopyMode", AutoValue::Bool(false)),
             122 => run.message(),
             127 => run.row_height(),
             132 => run.select_special(),
             141 => run.echo(),
+            144 => run.file_close(),
             167 => run.calculate_document(),
             291 => run.workbook_select(),
             292 => run.workbook_activate(),
@@ -380,6 +384,52 @@ impl Run<'_> {
     fn calculate_document(&self) -> Result<(), XlcError> {
         let sheet = self.object(&self.application(), "ActiveSheet")?;
         self.method(&sheet, "Calculate", vec![])
+    }
+
+    // NEW (type_num, xy_series, add_logical): 1 is a workbook of one worksheet, 5 an ordinary one, and a text its template.
+    // An omitted type is a sheet of the kind that is in front.
+    fn new_workbook(&self) -> Result<(), XlcError> {
+        self.require_supported_operands(1, "NEW with a chart's operands")?;
+        let template = match self.operand(0) {
+            template @ AutoValue::Text(_) => template.clone(),
+            AutoValue::Missing => AutoValue::I4(-4167),
+            _ => match self.number(0)? {
+                1.0 => AutoValue::I4(-4167), // xlWBATWorksheet
+                5.0 => AutoValue::Missing,
+                2.0 | 3.0 | 4.0 | 6.0 | 7.0 => return Err(refuse("NEW of a sheet that is no worksheet")),
+                _ => return Err(AutoError::excel(1004, "Invalid sheet type").into()),
+            },
+        };
+        let args = if template.is_missing() { vec![] } else { vec![template] };
+        let books = self.object(&self.application(), "Workbooks")?;
+        let made = self.call(&books, "Add", InvokeKind::Method, args);
+        self.model.released(&books);
+        if let AutoValue::Object(book) = made? {
+            self.model.released(&book);
+        }
+        Ok(())
+    }
+
+    // FILE.CLOSE (save_logical, route_logical): the active workbook. Without the first operand Excel asks the person.
+    fn file_close(&self) -> Result<(), XlcError> {
+        self.require_supported_operands(1, "FILE.CLOSE with a routing slip")?;
+        let book = self.object(&self.application(), "ActiveWorkbook")?;
+        let save = match self.operand(0) {
+            AutoValue::Missing => {
+                let AutoValue::Bool(saved) = self.call(&book, "Saved", InvokeKind::Get, vec![])? else {
+                    return Err(XlcError::Operand("Saved did not answer a Boolean"));
+                };
+                if !saved {
+                    self.model.released(&book);
+                    return Err(refuse("FILE.CLOSE that asks whether to save"));
+                }
+                false
+            }
+            _ => self.number(0)? != 0.0,
+        };
+        let closed = self.method(&book, "Close", vec![AutoValue::Bool(save)]);
+        self.model.released(&book);
+        closed
     }
 
     // SAVE (): the active workbook.

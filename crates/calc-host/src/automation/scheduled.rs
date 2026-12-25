@@ -84,6 +84,35 @@ impl ScheduledMacros {
             .retain(|(_, owner, _), _| *owner != workbook);
     }
 
+    /// See [`HostRuntime::set_time`].
+    pub(super) fn set(
+        &self,
+        workbook: u64,
+        procedure: String,
+        time: f64,
+        latest: Option<f64>,
+        schedule: bool,
+    ) -> Result<(), AutoError> {
+        let now = self.now().ok_or_else(|| AutoError::not_modelled("Application.OnTime without a local clock", OWNER))?;
+        for time in [Some(time), latest].into_iter().flatten() {
+            if !(0.0..END_OF_CALENDAR).contains(&time) {
+                return Err(AutoError::excel(1004, "Invalid Application.OnTime date"));
+            }
+        }
+        let due = dispatch_time(time, now).round() as i64;
+        let (owner, name) = (workbook, procedure.to_ascii_lowercase());
+        let mut jobs = self.jobs.borrow_mut();
+        if schedule {
+            let expires = latest.map(|latest| dispatch_time(latest, now));
+            jobs.insert((due, owner, name), Job { procedure, expires });
+            return Ok(());
+        }
+        let key = (due, owner, name);
+        let removed = jobs.remove(&key).is_some()
+            || (time < 1.0 && jobs.remove(&(due - SECONDS_PER_DAY as i64, key.1, key.2)).is_some());
+        if removed { Ok(()) } else { Err(AutoError::excel(1004, "The scheduled macro was not found")) }
+    }
+
     pub(super) fn take_due(&self, ready: bool) -> Option<(u64, String)> {
         if self.jobs.borrow().is_empty() {
             return None;
@@ -123,33 +152,9 @@ impl WorkbookAutomation {
             .as_text()
             .filter(|name| !name.trim().is_empty())
             .ok_or_else(geometry::type_mismatch)?;
-        let runtime = self.runtime();
-        let scheduler = &runtime.scheduled_macros;
-        let now = scheduler.now().ok_or_else(|| {
-            AutoError::not_modelled("Application.OnTime without a local clock", OWNER)
-        })?;
-        let requested = date_serial(call.arg(0))?;
-        let due = dispatch_time(requested, now).round() as i64;
-        let key = (due, meta.workbook, procedure.to_ascii_lowercase());
         let schedule = call.arg(3).is_missing() || geometry::boolean(call.arg(3))?;
-        let mut jobs = scheduler.jobs.borrow_mut();
-        if schedule {
-            let expires = if call.arg(2).is_missing() {
-                None
-            } else {
-                Some(dispatch_time(date_serial(call.arg(2))?, now))
-            };
-            jobs.insert(key, Job { procedure, expires });
-        } else {
-            let removed = jobs.remove(&key).is_some()
-                || (requested < 1.0
-                    && jobs
-                        .remove(&(due - SECONDS_PER_DAY as i64, key.1, key.2))
-                        .is_some());
-            if !removed {
-                return Err(AutoError::excel(1004, "The scheduled macro was not found"));
-            }
-        }
+        let latest = if call.arg(2).is_missing() { None } else { Some(date_serial(call.arg(2))?) };
+        self.runtime().set_time(meta.workbook, procedure, date_serial(call.arg(0))?, latest, schedule)?;
         Ok(AutoValue::Empty)
     }
 
@@ -217,11 +222,7 @@ fn number(value: &AutoValue) -> Option<f64> {
 }
 
 fn date_serial(value: &AutoValue) -> Result<f64, AutoError> {
-    let serial = number(value).ok_or_else(geometry::type_mismatch)?;
-    if !(0.0..END_OF_CALENDAR).contains(&serial) {
-        return Err(AutoError::excel(1004, "Invalid Application.OnTime date"));
-    }
-    Ok(serial)
+    number(value).ok_or_else(geometry::type_mismatch)
 }
 
 fn dispatch_time(serial: f64, now: f64) -> f64 {

@@ -303,6 +303,7 @@ impl WorkbookAutomation {
             let from_undo = runtime.app.invoking_undo.get();
             let before = (registered.is_some() || from_undo).then(|| session.host().skin_stamp());
             let previous = std::mem::replace(&mut session.host.editor, crate::Editor::Program);
+            session.program_edited = true;
             let reply = call(session);
             session.host.editor = previous;
             if let Some(before) = before {

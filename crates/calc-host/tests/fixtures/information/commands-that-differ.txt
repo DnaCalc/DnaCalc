@@ -8,9 +8,10 @@ Play:198 Selection
 Play:199 ActiveCell
 Play:218 Selection
 Play:219 ActiveCell
-Play:237 SelectSpecial 13
-Play:241 SelectSpecial 14
 Play:362 GetCell 16 [play.xlsx]Play!R2C2
 Play:366 GetCell 16 [play.xlsx]Play!R2C2
 Play:368 GetCell 16 [play.xlsx]Play!R2C2
+Play:478 Documents
+Play:479 GetDocument 1
+Play:483 Documents
 Names:492 GetName "!Area"
