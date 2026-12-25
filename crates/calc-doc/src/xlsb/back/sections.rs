@@ -71,9 +71,9 @@ struct Item {
 
 /// An area of cells, its rows and columns from 0.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Area {
-    rows: (u32, u32),
-    columns: (u32, u32),
+pub(crate) struct Area {
+    pub(crate) rows: (u32, u32),
+    pub(crate) columns: (u32, u32),
 }
 
 const LAST: (u32, u32) = (1_048_575, 16_383);
@@ -115,7 +115,7 @@ impl Area {
         format!("{}:{}", corner(self.rows.0, self.columns.0), corner(self.rows.1, self.columns.1))
     }
 
-    fn first(&self) -> Origin {
+    pub(super) fn first(&self) -> Origin {
         Origin { row: self.rows.0, column: self.columns.0 }
     }
 }
