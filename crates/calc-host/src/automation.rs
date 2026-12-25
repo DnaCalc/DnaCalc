@@ -73,6 +73,7 @@ mod ownership;
 mod pictures;
 mod pivot_macros;
 mod pivot_members;
+mod pivot_select;
 mod pivot_tables;
 mod print;
 mod print_files;

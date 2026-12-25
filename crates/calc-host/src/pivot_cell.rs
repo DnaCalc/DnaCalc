@@ -117,10 +117,29 @@ fn table_at(host: &HostState, at: CellKey) -> Option<&PivotTable> {
     host.model().definitions().pivots().sheet(at.sheet())?.tables.iter().find(|table| table.area.contains(at) && !table.collapsed)
 }
 
+/// What `at` shows: a value field's total or, for `true`, its name, and what Sort orders from there.
+fn shown(host: &HostState, table: &PivotTable, at: CellKey) -> (Option<u32>, bool, Option<Order>) {
+    let (value, order) = read(table, at).unwrap_or_default();
+    if value.is_some() || order.is_some() {
+        return (value, false, order);
+    }
+    // A name of a value field is that of no other field, but an item can read the same.
+    let named = crate::tables::cell_text(host, at).ok()
+        .and_then(|text| table.data_fields.iter().position(|data| data.name.as_ref() == Some(&text)))
+        .and_then(|value| u32::try_from(value).ok());
+    // Excel 16.0.20625 sorts the items of one row field by the values under the name. With several fields it is not
+    // known which of them (dc-2y7n7).
+    let order = match table.row_fields[..] {
+        [field] if field >= 0 && table.column_fields.iter().all(|&field| field == -2) => named.map(|value| Order { field: field as usize, measure: Some(value), at: Vec::new() }),
+        _ => None,
+    };
+    (named, named.is_some(), order)
+}
+
 /// What the cell `at` of a PivotTable shows and sorts.
 pub fn pivot_cell(host: &HostState, at: CellKey) -> Option<PivotCell> {
     let table = table_at(host, at)?;
-    let (value, order) = read(table, at).unwrap_or_default();
+    let (value, heading, order) = shown(host, table, at);
     let label = order.as_ref().filter(|order| order.measure.is_none()).and_then(|order| u32::try_from(order.field).ok());
     let sort = order.and_then(|order| {
         let saved = table.fields.get(order.field)?;
@@ -131,16 +150,14 @@ pub fn pivot_cell(host: &HostState, at: CellKey) -> Option<PivotCell> {
         let content = if order.measure.is_some() { ColumnContent::Number } else { field_content(host, table, order.field)? };
         Some(PivotCellSort { field: order.field, content, sorted })
     });
-    // A name of a value field is that of no other field, but an item can read the same.
-    let named = value.or(label).is_none().then(|| crate::tables::cell_text(host, at).ok()).flatten()
-        .and_then(|text| table.data_fields.iter().position(|data| data.name.as_ref() == Some(&text)));
-    Some(PivotCell { value: value.or(named.map(|at| at as u32)), heading: named.is_some(), label, sort })
+    Some(PivotCell { value, heading, label, sort })
 }
 
 /// Sort from the cell `at` of a PivotTable: from a value, the items of its row by the values of its column; from a
 /// label, the items of its field by their labels. `None` when nothing changes.
 pub fn prepare_pivot_sort_from(host: &HostState, at: CellKey, descending: bool) -> Result<Option<Vec<CellEdit>>, String> {
     let table = table_at(host, at).ok_or("Select a cell of a PivotTable first")?;
-    let order = read(table, at).and_then(|(_, order)| order).ok_or("Select a value or a label of the PivotTable to sort")?;
+    let (.., order) = shown(host, table, at);
+    let order = order.ok_or("Select a value or a label of the PivotTable to sort")?;
     set_sort(host, table, order.field, PivotSort::Sorted { descending, by: order.measure }, order.at)
 }

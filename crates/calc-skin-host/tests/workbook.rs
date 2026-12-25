@@ -3434,7 +3434,8 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     assert_eq!((step.summary, step.caption.as_str()), (PivotSummary::Max, "Step"));
     // The value's name in the header says the same of its field, and is no total.
     let heading = (held.area.0.2..first).find_map(|row| cell(row, held.area.1.3).filter(|cell| cell.heading)).unwrap();
-    assert_eq!((heading.value, heading.shown, heading.sort), (sorted.value, Some(PivotCalculation::Difference), None));
+    // The name of the values sorts the one row field by them, as Excel's menu does.
+    assert_eq!((heading.value, heading.shown, heading.sort), (sorted.value, Some(PivotCalculation::Difference), sorted.sort));
     assert_eq!(cell(first, held.area.1.3).map(|cell| (cell.heading, cell.shown)), Some((false, Some(PivotCalculation::Difference))));
     // Change Data Source: without the last record.
     change(33, ModelChange::ChangePivot { at: top, change: PivotEdit::Source(Area(at(1, 1), at(3, 3))) }).unwrap();

@@ -2083,6 +2083,9 @@ pub enum ModelChange {
     ShowPivotDetail { at: Key, widths: Vec<f64> },
     /// Show or hide the items under the PivotTable label at `at`. New in 1.40.
     ExpandPivotItem { at: Key, expand: bool },
+    /// Move, keep or hide the item whose label `at` is, or expand or collapse its whole field. Keep and Hide take the
+    /// labels in `areas`. New in 1.82.
+    ChangePivotItems { at: Key, areas: Vec<Area>, change: crate::PivotItemEdit },
     /// Put a source field (`PivotLabel::fields`) under the PivotTable label at `at`, as the innermost field of the
     /// rows or columns, and show its items under that label only. New in 1.40.
     AddPivotInnerField { at: Key, field: u32 },

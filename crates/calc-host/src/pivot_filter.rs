@@ -276,9 +276,15 @@ pub fn pivot_arrows(host: &HostState, sheet: SheetId) -> Vec<PivotArrow> {
         .collect()
 }
 
+/// The arrow at `at`, or what it would list for the field whose label is there: Excel's right-click menu of a label has
+/// the same filters.
 fn arrow_at(host: &HostState, at: CellKey) -> Option<(&PivotTable, PivotArrow)> {
-    host.model().definitions().pivots().sheet(at.sheet())?.tables.iter()
-        .find_map(|table| Some((table, table_arrows(table).into_iter().find(|arrow| arrow.at == at)?)))
+    let tables = &host.model().definitions().pivots().sheet(at.sheet())?.tables;
+    tables.iter().find_map(|table| Some((table, table_arrows(table).into_iter().find(|arrow| arrow.at == at)?)))
+        .or_else(|| tables.iter().find_map(|table| {
+            let label = crate::pivot_expand::label_place(table, at)?;
+            Some((table, PivotArrow { at, fields: vec![label.field] }))
+        }))
 }
 
 /// The cache of the PivotTable whose filter arrow is at `at`.
@@ -564,10 +570,15 @@ pub fn prepare_pivot_rule(
 }
 
 /// Adds a filter in the place of the field's others, or of the one of its sort where the table allows several.
+/// Adds a filter by labels or by a value in place of one of its own kind and, unless `beside`, of the other kind.
+fn set_rule_beside(table: &mut PivotTable, field: usize, added: (Option<u32>, PivotFilterKind), beside: bool) {
+    let label = added.0.is_none();
+    set_rules(table, field, |other| beside && other.is_label() != label, Some(added));
+}
+
 fn add_rule(table: &mut PivotTable, field: usize, added: (Option<u32>, PivotFilterKind)) {
     let several = on(&table.attributes, "multipleFieldFilters", true);
-    let label = added.0.is_none();
-    set_rules(table, field, |other| several && other.is_label() != label, Some(added));
+    set_rule_beside(table, field, added, several);
     if !several {
         show_all(table, field);
     }
@@ -597,7 +608,14 @@ pub(crate) fn change_filters(
     relayout_one(host, host.model().definitions().pivots(), table, Some(table.area.sheet()), None, |changed, _| {
         changed.filters.retain(|filter| keep(filter));
         match added {
-            Some(added) => add_rule(changed, field, added),
+            // A macro's filter by a value stands beside one by labels, also where the table allows one filter for a field
+            // (Excel 16.0.20729, dc-2y7n7.1).
+            Some(added) => {
+                set_rule_beside(changed, field, added, true);
+                if !on(&changed.attributes, "multipleFieldFilters", true) {
+                    show_all(changed, field);
+                }
+            }
             None => set_rules(changed, field, |_| true, None),
         }
         Ok(())

@@ -214,6 +214,52 @@ pub struct PivotCell {
     /// What Sort orders from here, or nothing where it cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort: Option<PivotCellSort>,
+    /// The item whose row or column label it shows. New in 1.82.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<PivotCellItem>,
+}
+
+/// An item of a row or column field, for the right-click menu of its label. New in 1.82.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotCellItem {
+    pub name: String,
+    /// Whether the items under it show; nothing for an item of the innermost field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expanded: Option<bool>,
+    /// It can move before the item that stands before it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub back: bool,
+    /// It can move after the item that stands after it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forward: bool,
+    /// Its field has a filter.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub filtered: bool,
+}
+
+/// Where an item goes among those of its field that the PivotTable shows. New in 1.82.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotItemMove {
+    Beginning,
+    /// One place up, or to the left.
+    Back,
+    /// One place down, or to the right.
+    Forward,
+    End,
+}
+
+/// A change of the items of one row or column field, from the label of one of them. New in 1.82.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotItemEdit {
+    Move(PivotItemMove),
+    /// Keep Only Selected Items.
+    Keep,
+    /// Hide Selected Items.
+    Hide,
+    /// Show or hide what is under every item of the field.
+    ExpandField(bool),
 }
 
 /// What Sort orders from a cell of a PivotTable. New in 1.64.

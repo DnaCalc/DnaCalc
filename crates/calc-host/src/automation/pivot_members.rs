@@ -221,6 +221,18 @@ impl<'a> Places<'a> {
 
     fn value_field(&self, place: u32, label: bool) -> Option<Vec<GridArea>> {
         let table = self.table;
+        if let Some(level) = table.row_fields.iter().position(|field| *field == -2) {
+            // Beside the names of the values in the rows, without the subtotals.
+            let rows: Vec<_> = plain(&table.row_items).into_iter().filter(|&at| {
+                let line = &table.row_items[at as usize];
+                line.kind == "data" && line.data_index == place && (line.repeat as usize..line.repeat as usize + line.indexes.len()).contains(&level)
+            }).collect();
+            return Some(if label {
+                self.crossing(&rows.iter().map(|row| row + self.row).collect::<Vec<_>>(), &[*row_label_columns(table).get(level)?])
+            } else {
+                self.values(rows, if table.column_fields.is_empty() { vec![0] } else { plain(&table.col_items) })
+            });
+        }
         let mine = |items: &[PivotAxisItem]| plain(items).into_iter().filter(|&at| items[at as usize].data_index == place).collect::<Vec<_>>();
         let level = table.column_fields.iter().position(|field| *field == -2);
         if table.data_fields.len() > 1 && level.is_none() {
@@ -250,14 +262,17 @@ impl<'a> Places<'a> {
                 let line = &table.row_items[*at as usize];
                 (line.repeat as usize..line.repeat as usize + line.indexes.len()).contains(&level)
             };
-            let rows: Vec<_> = shown(&table.row_items, level).filter(begins).collect();
+            let on = |name: &str| table.fields.get(field as usize).is_some_and(|field| flag(field.attributes.get(name), true));
+            // In compact form an item is its own line; in the others all the lines beside its label are its own
+            // (Excel 16.0.20729, dc-2y7n7.1).
+            let compact = on("compact") && on("outline");
+            let rows: Vec<_> = shown(&table.row_items, level).filter(|at| !compact || begins(at)).collect();
             if label {
                 let column = *row_label_columns(table).get(level)?;
                 return Some(self.crossing(&rows.iter().map(|row| row + self.row).collect::<Vec<_>>(), &[column]));
             }
-            // The values of an outer item stand beside its label only where its subtotal is on top.
-            let on = |name: &str| table.fields.get(field as usize).is_some_and(|field| flag(field.attributes.get(name), true));
-            return (level + 1 == table.row_fields.len() || on("outline") && on("subtotalTop") && on("defaultSubtotal"))
+            // Without its subtotal on top an outer item in compact form has no values beside its label.
+            return (level + 1 == table.row_fields.len() || !compact || on("subtotalTop") && on("defaultSubtotal"))
                 .then(|| self.values(rows, if table.column_fields.is_empty() { vec![0] } else { plain(&table.col_items) }));
         }
         let level = table.column_fields.iter().position(|own| *own == field as i32)?;
@@ -287,6 +302,13 @@ fn data_labels(table: &PivotTable) -> Option<Vec<GridArea>> {
     }
     let places = Places::of(table)?;
     let last = table.area.last().column() - table.area.first().column();
+    if let Some(level) = table.row_fields.iter().position(|field| *field == -2) {
+        let column = *row_label_columns(table).get(level)?;
+        return Some(vec![places.area((places.row.checked_sub(1)?, table.area.last().row() - table.area.first().row()), (column, column))?]);
+    }
+    if table.data_fields.len() == 1 && !table.column_fields.is_empty() {
+        return Some(vec![places.area((0, 0), (0, 0))?]);
+    }
     if table.column_fields.is_empty() || table.column_fields.last() == Some(&-2) {
         return Some(vec![places.area((places.row.checked_sub(1)?, places.row - 1), (places.column, last))?]);
     }
@@ -376,9 +398,6 @@ impl WorkbookAutomation {
                 m.pivot_areas(t, c, "PivotField", |table| {
                     if let PivotFieldKey::Source(field) = key && let Some(area) = page_cell(table, field, !label) {
                         return Ok(Some(vec![area]));
-                    }
-                    if table.data_fields.len() > 1 && table.row_fields.contains(&-2) && matches!(key, PivotFieldKey::Data(_)) {
-                        return Err(AutoError::not_modelled(format!("{} with Values in the rows", c.label()), OWNER));
                     }
                     Ok(Places::of(table).and_then(|places| places.field(key, label)))
                 })

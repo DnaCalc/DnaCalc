@@ -180,7 +180,7 @@ STEPS
  pt.ManualUpdate = False: Say "off", "", Shown(pt)
  r = said"#;
 
-/// Each way to write the records and the place, and Excel's name for it. All of them are refused.
+/// Each way to write the records and the place, and Excel's name for it. All of them are refused, for the place in A1 form.
 const WAYS: [(&str, &str, &str); 7] = [
     ("text A1", "Data!A1:F7", "S1!A5"),
     ("text A1 with quotes and dollars", "'Data'!$A$1:$F$7", "'S2'!$A$5"),
@@ -288,7 +288,10 @@ fn dc_2y7n7_1__pivot_members_answer_as_in_excel() {
     let cases = CASES.replace("CACHE", &members("caches", "with a table")).replace("TABLE", &members("full", "table"))
         .replace("FIELD", &members("full", "field Region")).replace("ITEM", &members("full", "item Region East"))
         .replace("WAYS", &ways).replace("STEPS", &steps);
-    let said = run_with(PARTS, &cases, calc_vba::Backend::Jit);
+    compare(&excel, &run_with(PARTS, &cases, calc_vba::Backend::Jit));
+}
+
+fn compare(excel: &[&str], said: &str) {
     let ours: Vec<&str> = said.lines().collect();
     let wrong: Vec<String> = (0..excel.len().max(ours.len()))
         .map(|line| (excel.get(line).copied().unwrap_or_default().trim_end(), ours.get(line).copied().unwrap_or_default().trim_end()))
@@ -296,4 +299,136 @@ fn dc_2y7n7_1__pivot_members_answer_as_in_excel() {
         .map(|(excel, ours)| format!("Excel: {excel}\nours:  {ours}"))
         .collect();
     assert!(wrong.is_empty(), "{} of {} answers differ:\n{}", wrong.len(), excel.len(), wrong.join("\n"));
+}
+
+/// The questions that the first answers left open.
+const MORE_PARTS: &str = r#"
+Private Sub Tell(ByVal what As String, ByVal member As String, ByVal answer As String)
+ If Err.Number <> 0 Then answer = Told()
+ Say what, member, answer
+End Sub
+Private Sub Texts(ByVal label As String, ByVal source As String, ByVal place As String)
+ Dim made, t
+ On Error Resume Next
+ Set made = book.PivotCaches().Create(1, source): Tell label, "Create", "made, SourceData " & made.SourceData
+ Set t = made.CreatePivotTable(place)
+ If Err.Number <> 0 Then Say label, "CreatePivotTable", Told(): Exit Sub
+ Tell label, "CreatePivotTable", t.Name & " " & t.TableRange1.Address(False, False) & " " & t.SourceData
+End Sub
+Private Function Places(ByVal f As Object) As String
+ Dim i
+ For i = 1 To f.PivotItems().Count
+  Places = Places & " " & f.PivotItems(i).Name & "/" & f.PivotItems(i).Position
+ Next
+ Places = Mid(Places, 2)
+End Function
+Private Function Sorted(ByVal f As Object) As String
+ Sorted = f.AutoSortOrder & " " & f.AutoSortField & " " & Places(f)
+End Function
+Private Function Style() As String
+ If TypeName(pt.TableStyle2) = "String" Then Style = pt.TableStyle2 Else Style = pt.TableStyle2.Name
+End Function
+Private Sub Ranges(ByVal label As String, ByVal name As String, ByVal layout As Long, ByVal two As Boolean, ByVal down As Boolean)
+ Dim g, n, i
+ On Error Resume Next
+ NewTable name
+ pt.PivotFields("Product").Orientation = 1: pt.PivotFields("Region").Orientation = 1: pt.PivotFields("Year").Orientation = 2: pt.RowAxisLayout layout
+ pt.AddDataField pt.PivotFields("Amount"): If two Then pt.AddDataField pt.PivotFields("Qty")
+ If down Then pt.DataPivotField.Orientation = 1
+ Say label, "cells", Shown(pt)
+ For Each g In Split("TableRange1 RowRange ColumnRange DataBodyRange DataLabelRange")
+  Say label, g, Got(pt, g)
+ Next
+ For Each n In Split("Product,Region,Year,Values,Sum of Amount", ",")
+  For Each g In Split("LabelRange DataRange")
+   Say label, n & " " & g, Got(pt.PivotFields(n), g)
+   If Err.Number <> 0 Then Say label, n & " " & g, "-": Err.Clear
+  Next
+ Next
+ For Each n In Split("Product Bolts,Region East,Year 2025", ",")
+  i = Split(n)
+  For Each g In Split("LabelRange DataRange")
+   Say label, n & " " & g, Got(pt.PivotFields(i(0)).PivotItems(i(1)), g)
+  Next
+ Next
+End Sub
+Private Sub Selects(ByVal layout As Long)
+ Dim what, mode
+ On Error Resume Next
+ NewTable "Select" & layout
+ pt.PivotFields("Product").Orientation = 1: pt.PivotFields("Region").Orientation = 1: pt.PivotFields("Year").Orientation = 2: pt.RowAxisLayout layout
+ pt.AddDataField pt.PivotFields("Amount"): pt.Parent.Activate
+ Say "layout " & layout, "cells", Shown(pt)
+ For Each what In Split("Product[All]|Region[All]|Product|Bolts|Region[East]|Bolts East|Year[2025]|'2025'|Product[All;Total]|Product[All;Data,Total]|'Row Grand Total'|'Column Grand Total'||'Sum of Amount'|Nowhere[All]", "|")
+  For mode = 0 To 2
+   pt.Parent.Range("Z1").Select: Err.Clear
+   pt.PivotSelect what, mode, True
+   If Err.Number <> 0 Then
+    Say "layout " & layout & " " & what, "mode " & mode, "refused": Err.Clear
+   Else
+    Say "layout " & layout & " " & what, "mode " & mode, Selection.Address(False, False)
+   End If
+  Next
+ Next
+End Sub
+"#;
+
+const MORE_CASES: &str = r#" On Error Resume Next
+ Dim r0, c0, rows, f, o, w, sum, several
+ Set book = Application.Workbooks.Add(): Set data = book.Worksheets(1): data.Name = "Data"
+ rows = Array(Array("Region", "Product", "Year", "Amount", "Qty", "Note"), Array("East", "Nuts", 2024, 10, 1, "a"), Array("West", "Bolts", 2024, 20, 2, ""), Array("East", "Bolts", 2025, 30, 3, "b"), Array("North", "Nuts", 2025, 40, 4, "c"), Array("West", "Nuts", 2025, 50, 5, ""), Array("East", "Bolts", 2024, 60, 6, "d"))
+ For r0 = 0 To 6: For c0 = 0 To 5
+  If rows(r0)(c0) <> "" Then data.Cells(r0 + 1, c0 + 1).Value2 = rows(r0)(c0)
+ Next: Next
+ For r0 = 1 To 4: NewSheet "Place" & r0: Next
+ state = "text"
+ Texts "source A1, place R1C1", "Data!A1:F7", "Place1!R5C1"
+ Texts "source R1C1, place A1", "Data!R1C1:R7C6", "Place2!A5"
+ Texts "both R1C1", "Data!R1C1:R7C6", "Place3!R5C1"
+ Texts "both A1", "Data!A1:F7", "Place4!A5"
+ state = "pages": NewTable "Pages": Err.Clear
+ For Each f In Array("Region", "Product", "Year"): pt.PivotFields(f).Orientation = 3: Next
+ Tell "as made", "", "order " & pt.PageFieldOrder & " wrap " & pt.PageFieldWrapCount & " " & Shown(pt)
+ For o = 1 To 2: For w = 0 To 2
+  pt.PageFieldOrder = o: pt.PageFieldWrapCount = w
+  Tell "order " & o & " wrap " & w, "set", "order " & pt.PageFieldOrder & " wrap " & pt.PageFieldWrapCount
+  Tell "order " & o & " wrap " & w, "cells", pt.TableRange2.Address(False, False) & " " & Shown(pt)
+ Next: Next
+ pt.PivotFields("Year").CurrentPage = "1999": Tell "CurrentPage of an absent item while (All)", "", pt.PivotFields("Year").CurrentPage.Name
+ state = "style": NewTable "Style": pt.PivotFields("Region").Orientation = 1: pt.AddDataField pt.PivotFields("Amount")
+ pt.TableStyle2 = "PivotStyleDark3": Tell "dark", "", Style()
+ pt.TableStyle2 = "No such style": Tell "unknown name", "", Style()
+ pt.TableStyle2 = "PivotStyleDark3": pt.TableStyle2 = "": Tell "dark again, then empty", "", Style()
+ state = "clear": pt.TableStyle2 = "PivotStyleDark3": pt.ColumnGrand = False: pt.PivotFields("Region").Caption = "Area": pt.ClearTable
+ thing = "": For f = 1 To 6: thing = thing & "," & pt.PivotFields(f).Name: Next
+ Tell "ClearTable", "", Style() & " " & pt.TableRange1.Address(False, False) & " grand " & pt.ColumnGrand & " fields " & Mid(thing, 2)
+ state = "sort": NewTable "Sorted": pt.PivotFields("Region").Orientation = 1: pt.AddDataField pt.PivotFields("Amount")
+ Set f = pt.PivotFields("Region"): Err.Clear
+ f.AutoSort 2, "Sum of Amount": Tell "descending by Sum of Amount", "", Sorted(f) & " " & Shown(pt)
+ f.PivotItems("East").Position = 3: Tell "position of East while sorted", "", Sorted(f) & " " & Shown(pt)
+ f.AutoSort 1, "Region": Tell "ascending by its own name", "", Sorted(f)
+ f.AutoSort 2, "Nowhere": Tell "descending by a name that is not there", "", Sorted(f) & " " & Shown(pt)
+ state = "two filters": Set sum = pt.DataFields(1): Err.Clear
+ For Each several In Array(False, True)
+  pt.AllowMultipleFilters = several: f.ClearAllFilters: f.PivotFilters.Add2 21, , "st"
+  Tell "allowed " & several, "set", f.PivotFilters.Count
+  Set o = f.PivotFilters.Add2(9, sum, 80): Tell "allowed " & several, "second", "type " & o.FilterType & " order " & o.Order
+  Tell "allowed " & several, "after", f.PivotFilters.Count & ": " & f.PivotFilters(1).FilterType & "," & f.PivotFilters(2).FilterType & " " & Shown(pt)
+ Next
+ state = "ranges"
+ Ranges "tabular, one value", "Shape5", 1, False, False
+ Ranges "outline, one value", "Shape6", 2, False, False
+ Ranges "compact, one value", "Shape7", 0, False, False
+ Ranges "tabular, two values", "Shape8", 1, True, False
+ Ranges "outline, two values in rows", "Shape9", 2, True, True
+ Ranges "compact, two values in rows", "Shape10", 0, True, True
+ Ranges "tabular, two values in rows", "Shape11", 1, True, True
+ state = "select": Selects 0: Selects 1
+ r = said"#;
+
+/// Native-only: the macros run in the native backend.
+#[test]
+fn dc_2y7n7_1__the_open_questions_about_pivot_members() {
+    let excel: Vec<&str> = include_str!("fixtures/pivot-answers/more.tsv").lines().skip(1).collect();
+    compare(&excel, &run_with(&format!("{PARTS}{MORE_PARTS}"), MORE_CASES, calc_vba::Backend::Jit));
 }

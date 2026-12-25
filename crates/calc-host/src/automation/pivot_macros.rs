@@ -350,10 +350,7 @@ impl WorkbookAutomation {
                 let known = calc_doc::pivot_style::built_in_pivot_styles().find(|known| calc_value::workbook_names_equal(known, &name))
                     .map(str::to_owned)
                     .or_else(|| host.styles().table_styles.iter().flat_map(|styles| &styles.custom).map(|style| &style.name).find(|known| calc_value::workbook_names_equal(known, &name)).cloned());
-                // Excel takes the name of a style that isn't there. The table keeps the style it has.
-                if !name.is_empty() && known.is_none() {
-                    return Ok(Vec::new());
-                }
+                // Excel takes the name of a style that isn't there. The table then has none (16.0.20729, dc-2y7n7.1).
                 crate::prepare_pivot_design(host, table.area.first(), &PivotDesign::Style(known)).map_err(refused(c))
             })
         });
@@ -430,14 +427,16 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.edit_table(t, c, |host, table| {
                 let mut edits = Arrangement { rows: Vec::new(), columns: Vec::new(), pages: Vec::new(), values: Vec::new() }.edits(host, table).map_err(refused(c))?;
-                // The captions, the layout and the settings go too: it is a new PivotTable under the old name.
+                // The captions and the layout go too. The style and the settings stay.
                 if let Some(CellEdit::Pivots(state)) = edits.iter_mut().rev().find(|edit| matches!(edit, CellEdit::Pivots(_)))
                     && let Some(cleared) = std::sync::Arc::make_mut(state).sheets.values_mut().flat_map(|sheet| &mut sheet.tables).find(|other| other.part == table.part)
                 {
                     let items: Vec<_> = cleared.fields.iter().map(|field| field.items.clone()).collect();
-                    let (style, area) = (cleared.style.clone(), cleared.area);
+                    let (style, area, settings) = (cleared.style.clone(), cleared.area, cleared.attributes.clone());
                     *cleared = crate::pivot::empty_table(&table.name, &table.part, table.cache_id, area.first(), items.len());
                     (cleared.style, cleared.area) = (style, area);
+                    let gone = |name: &str| name.ends_with("Caption") || ["compact", "outline", "compactData", "outlineData", "gridDropZones"].contains(&name);
+                    cleared.attributes.extend(settings.into_iter().filter(|(name, _)| !gone(name)));
                     for (field, items) in cleared.fields.iter_mut().zip(items) {
                         field.items = items;
                         for item in &mut field.items {
@@ -499,6 +498,7 @@ impl WorkbookAutomation {
         handlers.on("PivotTable", "AddFields", Method, Self::add_fields);
         Self::register_pivot_field(handlers);
         Self::register_pivot_members(handlers);
+        Self::register_pivot_select(handlers);
         Self::register_pivot_items(handlers);
     }
 
@@ -860,7 +860,7 @@ impl WorkbookAutomation {
     }
 
     /// The same with the state of the host, for what the labels of dates need.
-    fn read_pivot_host(&self, target: &ObjectRef, mut read: impl FnMut(&HostState, &PivotTable) -> Reply) -> Reply {
+    pub(super) fn read_pivot_host(&self, target: &ObjectRef, mut read: impl FnMut(&HostState, &PivotTable) -> Reply) -> Reply {
         let part = Self::pivot_part(target)?;
         self.read_host(target, |session, sheet, _| {
             let host = session.host();
@@ -1031,16 +1031,7 @@ impl WorkbookAutomation {
                 }
                 text => {
                     let text = report::text_arg(text)?;
-                    let own = a1_text(meta, &text, active);
-                    // Cells are written in R1C1 form here. Excel takes a range in A1 form, and then refuses to make a
-                    // PivotTable of it (dc-2y7n7.1).
-                    let cell = |cell: &str| {
-                        let cell = cell.replace('$', "");
-                        let row = cell.trim_start_matches(|c: char| c.is_ascii_alphabetic());
-                        (1..=3).contains(&(cell.len() - row.len())) && !row.is_empty() && row.bytes().all(|c| c.is_ascii_digit())
-                    };
-                    let a1 = own == text && text.rsplit('!').next().is_some_and(|cells| cells.split(':').all(cell));
-                    if a1 { REFUSED_RECORDS.to_owned() } else { own }
+                    a1_text(meta, &text, active)
                 }
             };
             let number = self.with_book_state(|state| {
@@ -1151,7 +1142,13 @@ impl WorkbookAutomation {
                 let value = match &destination {
                     AutoValue::Text(_) => {
                         let active = self.book_active(meta).ok_or_else(failed)?;
-                        AutoValue::text(&a1_text(meta, &report::text_arg(&destination)?, active))
+                        let text = report::text_arg(&destination)?;
+                        let own = a1_text(meta, &text, active);
+                        // Excel takes the place in R1C1 form only; the records may be in either (16.0.20729, dc-2y7n7.1).
+                        if own == text && matches!(crate::resolve_reference_text(&meta.model, active, &text), calc_fml::reference::TextReference::Area(_)) {
+                            return Err(AutoError::excel(5, "Invalid procedure call or argument"));
+                        }
+                        AutoValue::text(&own)
                     }
                     other => other.clone(),
                 };
@@ -1165,9 +1162,6 @@ impl WorkbookAutomation {
         let shared = self.cache_id(&*self.metadata()?, target)?;
         self.edit_pivots(target, call, |session| {
             let host = session.host();
-            if text == REFUSED_RECORDS {
-                return Err(AutoError::excel(5, "Invalid procedure call or argument"));
-            }
             let records = records(text, *active)?;
             // Excel's own sentence for a source it cannot read.
             records.of(host).map_err(|_| AutoError::excel(1004, "The PivotTable field name is not valid. To create a PivotTable report, you must use data that is organized as a list with labeled columns. If you are changing the name of a PivotTable field, you must type a new name for the field."))?;
@@ -1485,11 +1479,12 @@ impl WorkbookAutomation {
                     Some(item) => vec![item.0],
                     None if name.eq_ignore_ascii_case("(All)") => choices.items.iter().map(|item| item.0).collect(),
                     // Excel gives the item that shows this caption (16.0.20625, dc-2y7n7.1).
+                    // With all the items chosen it has none to give it to.
                     None => match table.page_fields.iter().find(|page| page.field == field).and_then(|page| page.selected_item) {
                         Some(only) => {
                             return crate::pivot::rename_item(host, host.model().definitions().pivots(), table, field as usize, only as usize, name).map_err(refused(call));
                         }
-                        None => return Err(unable(call, "PivotField")),
+                        None => return Err(AutoError::excel(1004, "Application-defined or object-defined error")),
                     },
                 },
             };
@@ -1517,23 +1512,15 @@ impl WorkbookAutomation {
     fn put_item_position(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let wanted = one_number(call)?;
         self.edit_item(target, call, |host, table, field, from| {
-            let saved = &table.fields[field as usize];
             let places: Vec<_> = items_of(host, table, field)?.iter().map(|item| item.0).collect();
             let to = usize::try_from(wanted - 1).ok().and_then(|place| places.get(place).copied()).ok_or_else(|| unable(call, "PivotItem"))?;
             if to == from {
                 return Ok(Vec::new());
             }
-            let named = |attribute: &str| table.data_fields.iter().any(|data| data.attributes.get(attribute).is_some_and(|value| *value == field.to_string()));
-            if crate::pivot_filter::sorted_by(saved) != PivotSort::Manual || !table.formats.is_empty() || table.page_fields.iter().any(|page| page.field == field)
-                || named("baseField") && table.data_fields.iter().any(|data| data.attributes.contains_key("showDataAs") || data.extended_show.is_some())
-            {
-                return Err(AutoError::not_modelled("PivotItem.Position in a sorted, filtered or formatted field", OWNER));
+            if crate::pivot_items::is_held(table, field as usize) {
+                return Err(AutoError::not_modelled("PivotItem.Position in a filtered or formatted field", OWNER));
             }
-            relayout(host, table, |table| {
-                let items = &mut table.fields[field as usize].items;
-                let item = items.remove(from);
-                items.insert(to, item);
-            }).map_err(refused(call))
+            crate::pivot_items::move_item(host, table, field as usize, from, to).map_err(refused(call))
         })
     }
 }
@@ -1605,9 +1592,6 @@ pub(super) fn label_arg(value: &AutoValue) -> Result<String, AutoError> {
         other => report::text_arg(other)?,
     })
 }
-
-/// Records that Excel takes and then can't make a PivotTable of. No range or name reads so.
-const REFUSED_RECORDS: &str = "!";
 
 /// The caches of the workbook that a PivotTable reads. One whose last PivotTable was deleted is gone for Excel; the host
 /// drops it when it saves.
