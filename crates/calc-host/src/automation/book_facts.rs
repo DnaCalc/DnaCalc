@@ -15,6 +15,57 @@ fn profile_of(meta: &BookView) -> calc_func::locale::FormatProfile {
     meta.formats.profile.clone().unwrap_or_else(|| calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs))
 }
 
+/// `xlCountrySetting`: the country of Windows' regional settings, as its telephone code (Excel in South Africa: 27).
+fn country_of(id: calc_func::locale::LocaleId) -> Option<i32> {
+    use calc_func::locale::LocaleId as L;
+    Some(match id {
+        L::EnUs | L::EnCa => 1,
+        L::EnGb => 44,
+        L::EnIe => 353,
+        L::EnAu => 61,
+        L::EnNz => 64,
+        L::EnZa => 27,
+        L::EnIn => 91,
+        L::EnPh => 63,
+        L::DeDe => 49,
+        L::DeCh => 41,
+        L::TrTr => 90,
+        L::RuRu => 7,
+        L::FiFi => 358,
+        L::EtEe => 372,
+        L::LvLv => 371,
+        L::LtLt => 370,
+        L::SkSk => 421,
+        L::CsCz => 420,
+        L::NbNo | L::NnNo => 47,
+        L::FrFr => 33,
+        L::EsEs => 34,
+        L::PtPt => 351,
+        L::ItIt => 39,
+        L::NlNl => 31,
+        L::PlPl => 48,
+        L::PtBr => 55,
+        L::JaJp => 81,
+        L::KoKr => 82,
+        L::ZhCn => 86,
+        L::HuHu => 36,
+        L::SvSe => 46,
+        L::DaDk => 45,
+        L::EsMx => 52,
+        L::EsCo => 57,
+        L::EsCl => 56,
+        L::EsAr => 54,
+        L::ZhTw => 886,
+        L::RoRo => 40,
+        L::ElGr => 30,
+        L::HrHr => 385,
+        L::SlSi => 386,
+        L::UkUa => 380,
+        L::BgBg => 359,
+        L::CurrentExcelHost => return None,
+    })
+}
+
 /// The Allow* properties of `Protection`, which are the arguments of `Worksheet.Protect`.
 const ALLOWED: [(&str, Allow); 11] = [
     ("AllowFormattingCells", Allow::FormattingCells),
@@ -187,6 +238,7 @@ impl WorkbookAutomation {
             let profile = profile_of(meta);
             let text = |text: &str| Ok(AutoValue::text(text));
             match index {
+                2 => country_of(profile.id).map(AutoValue::I4).ok_or_else(|| AutoError::not_modelled("Application.International(2)", RANGES)),
                 3 => text(profile.decimal_separator),
                 4 => text(profile.thousands_separator),
                 5 => text(profile.list_separator),

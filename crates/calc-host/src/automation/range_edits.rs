@@ -328,6 +328,8 @@ impl WorkbookAutomation {
             ObjectKey::RangeView { axis: RangeAxis::Columns, .. } => Axis::Columns,
             _ if area.column_count() == calc_value::MAX_COLUMNS => Axis::Rows,
             _ if area.row_count() == calc_value::MAX_ROWS => Axis::Columns,
+            // Excel 16.0.20625 groups the columns of B2:C4.
+            _ if matches!(member, "Group" | "Ungroup") => Axis::Columns,
             _ => return Err(failed("Range", member)),
         };
         Ok(match axis {

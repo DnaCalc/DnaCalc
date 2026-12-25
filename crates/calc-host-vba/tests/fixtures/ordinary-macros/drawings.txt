@@ -75,7 +75,7 @@ With ActiveSheet.Shapes.AddTextbox(1, 10, 10, 100, 40).TextFrame
 End With
 # d_group | 2/6/1
 Dim g: ActiveSheet.Shapes.AddShape(1, 10, 10, 20, 20).Name = "a": ActiveSheet.Shapes.AddShape(1, 50, 10, 20, 20).Name = "b": r = ActiveSheet.Shapes.Count: Set g = ActiveSheet.Shapes.Range(Array("a", "b")).Group: r = r & "/" & g.Type & "/" & ActiveSheet.Shapes.Count
-# d_arrow | Arrow: Right 1/33/90
+# d_arrow | Right Arrow 1/33/90
 Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(msoShapeRightArrow, 10, 10, 20, 20): s.Rotation = 90: r = s.Name & "/" & s.AutoShapeType & "/" & s.Rotation
 # d_line | 4/2
 Dim s As Shape: Set s = ActiveSheet.Shapes.AddLine(10, 10, 50, 50): s.Line.DashStyle = msoLineDash: s.Line.EndArrowheadStyle = msoArrowheadTriangle: r = s.Line.DashStyle & "/" & s.Line.EndArrowheadStyle

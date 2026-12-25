@@ -18755,9 +18755,8 @@ fn dc_oxh8w_62__format_condition_applies_to_and_priority() {
     assert!(r.is_err(), "{r:?}");
 }
 
-/// dc-jupjv / dc-qrnem: Excel creates top-10, above-average and duplicate-values rules via AddTop10,
-/// AddAboveAverage and AddUniqueValues (dc-oawf4), not FormatConditions.Add(5|8|12); those stay typed
-/// refusals citing dc-jupjv until Excel's error behaviour on Add(5|8|12) is recorded.
+/// dc-jupjv: FormatConditions.Add with the types 5, 8 and 12 makes the rules of AddTop10, AddUniqueValues and
+/// AddAboveAverage (Excel 16.0.20625).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_jupjv__format_conditions_add_top10_average_and_duplicates() {
@@ -18772,14 +18771,11 @@ fn dc_jupjv__format_conditions_add_top10_average_and_duplicates() {
             InvokeKind::Method,
             vec![AutoValue::I4(kind)],
         );
-        assert!(
-            matches!(&r, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-jupjv"),
-            "{kind}: {r:?}"
-        );
+        assert_eq!(int(invoke(&model, &obj(r.unwrap()), "Type", vec![]).unwrap()), kind);
     }
     assert_eq!(
         int(invoke(&model, &conditions, "Count", vec![]).unwrap()),
-        0
+        3
     );
 }
 
@@ -22233,29 +22229,12 @@ fn dc_p3rg9__window_caption_coercion_state_split_and_app_windows() {
     );
 }
 
-/// dc-qrnem (rw12 Finding 13): FormatConditions.Add(5|8|12) stays a typed refusal (Excel creates those
-/// via AddTop10/AddAboveAverage/AddUniqueValues, owned by dc-oawf4/dc-jupjv), and ConditionalChange::Format
-/// checks dxf sharing across ALL sheets in the workbook before mutating in place.
+/// dc-qrnem (rw12 Finding 13): ConditionalChange::Format checks dxf sharing across ALL sheets in the workbook
+/// before mutating in place.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_qrnem_format_conditions_add_5_8_12_refuse_and_cross_sheet_dxf_copy_on_write() {
+fn dc_qrnem_cross_sheet_dxf_copy_on_write() {
     let (host, model, _) = blank_report();
-    let target = range(&model, "B2:B6");
-    let conditions = obj(invoke(&model, &target, "FormatConditions", vec![]).unwrap());
-    for kind in [5, 8, 12] {
-        let r = invoke_kind(
-            &model,
-            &conditions,
-            "Add",
-            InvokeKind::Method,
-            vec![AutoValue::I4(kind)],
-        );
-        assert!(
-            matches!(&r, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-jupjv"),
-            "Add({kind}) must refuse citing dc-jupjv: {r:?}"
-        );
-    }
-
     // Add a second sheet and create one red conditional rule on each sheet so both share the same new dxf.
     {
         let mut session = host.session.borrow_mut();

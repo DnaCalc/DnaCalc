@@ -270,6 +270,8 @@ pub enum VisualPart {
     BarColor,
     /// The shortest (`false`) or longest bar.
     BarPoint(bool),
+    /// The line around a data bar.
+    BarBorder,
 }
 
 /// The kinds of Forms control, each with a collection of its own on `Worksheet` (`Buttons`, `CheckBoxes`, …).
