@@ -11531,6 +11531,37 @@ fn dc_62ywo_a_formula_reads_a_name_that_its_own_batch_defines() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// With Excel's choice off a table takes in nothing by itself, however it is entered; the choice is the application's.
+#[test]
+/// Native-only: opens a workbook file.
+fn dc_p1ef1_14__a_table_stays_as_it_is_when_the_person_wants_it() {
+    let host = SkinHost::new(
+        HostSession::open(Arc::new(MemorySource::new(include_bytes!("fixtures/jobs-list.xlsx").to_vec())), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+    );
+    let port = port(&host);
+    let sheet = ask(&port, query::Summary).sheets[0].sheet;
+    let commit = |id: u64, column, row, text: &str| {
+        let stamp = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut request = batch(id, vec![Change::Model(ModelChange::Enter { at: Key(sheet.0, sheet.1, row, column), text: text.into(), over: false })]);
+        (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+        port.commit(request).unwrap();
+        while host.advance() {}
+        host.with_session(SelectionCause::Open, |session| {
+            let area = session.host().model().definitions().tables()[0].area;
+            (area.last().row(), area.last().column())
+        })
+    };
+    let typing = |grow, fill| calc_skin::TableTyping { grow, fill };
+    assert_eq!(ask(&port, query::Summary).table_typing, Some(typing(true, true)));
+    let before = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    assert_eq!(port.run(Operation::SetTableTyping(typing(false, true))).unwrap(), before);
+    assert_eq!(ask(&port, query::Summary).table_typing, Some(typing(false, true)));
+    assert_eq!(commit(1, 1, 13, "Harbour wall"), (12, 8));
+    port.run(Operation::SetTableTyping(typing(true, true))).unwrap();
+    assert_eq!(commit(2, 2, 13, "Marine Works"), (12, 8), "a cell beside a filled one");
+    assert_eq!(commit(3, 9, 5, "new"), (12, 9));
+}
+
 /// The jobs list, a table in A4:H12 with a calculated column F, a list rule on C5:C12 and conditional formats on C5:C40,
 /// and what each change makes of it as in Excel 16.0.20625 (24 December 2026).
 #[test]

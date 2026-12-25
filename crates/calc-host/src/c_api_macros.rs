@@ -4,7 +4,7 @@
 use crate::automation::WorkbookAutomation;
 use calc_object_model::addin_calls::AddinObjects;
 use calc_value::{CalcArray, CalcValue, EXCEL_TEXT_MAX_UTF16_CODE_UNITS, ExcelText, ReferenceLike, SheetId};
-pub use calc_xll_values::MacroWorkbook;
+pub use calc_xll_values::{MacroWorkbook, RibbonText};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;

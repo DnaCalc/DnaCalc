@@ -1,6 +1,6 @@
 {
   "name": "dnacalc",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Excel's functions, formulas and workbooks in JavaScript, without Excel",
   "license": "MIT",
   "author": "DNA Kode, Inc.",

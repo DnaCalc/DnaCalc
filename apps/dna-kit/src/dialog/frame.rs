@@ -94,6 +94,8 @@ pub enum Commit {
     FillLists(Vec<Vec<String>>),
     /// Calculate as this processor, and keep that as the person's own setting.
     Processor(calc_skin::Processor),
+    /// Let tables do this by themselves, and keep that as the person's own setting.
+    TableTyping(calc_skin::TableTyping),
     /// Move the selection to an address, as Go To does.
     GoTo(String),
     /// Insert text at the formula editor's opening selection, leaving its draft uncommitted.
@@ -515,6 +517,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         Commit::Run(operation, notice) => session.operate(operation, notice),
         Commit::FillLists(lists) => crate::fill_lists::set(session, lists),
         Commit::Processor(processor) => crate::processor::choose(session, processor),
+        Commit::TableTyping(typing) => crate::table_typing::choose(session, typing),
         Commit::GoTo(address) => session.go_to(address),
         Commit::InsertDraft(text) => {
             insertion.ok_or("Open a formula draft first.")?.insert(session, &text)?;

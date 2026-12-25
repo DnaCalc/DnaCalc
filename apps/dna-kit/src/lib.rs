@@ -1,5 +1,6 @@
 //! Strand components, the workbook session as signals, and the registration surface for views.
 
+pub mod addin_ribbon;
 pub mod arrange;
 mod assistant;
 pub mod border_pen;
@@ -22,6 +23,7 @@ mod extension;
 pub mod files;
 pub mod fill_lists;
 pub mod processor;
+pub mod table_typing;
 pub mod workbook_open;
 pub mod worksheet_menu;
 pub mod focus_cell;

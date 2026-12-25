@@ -18,8 +18,10 @@ pub fn prepare_data_table(
     const INPUT: &str = "Input cell reference is not valid.";
     let (first, last) = (area.first(), area.last());
     let sheet = area.sheet();
+    // One row or one column has nothing to fill.
     let filled = CellKey::new(sheet, first.row() + 1, first.column() + 1)
         .ok()
+        .filter(|start| start.row() <= last.row() && start.column() <= last.column())
         .and_then(|start| GridArea::new(start, last).ok())
         .ok_or("Select the cells that hold the formulas and the values, and the cells to fill.")?;
     let inputs = match (row_input, column_input) {

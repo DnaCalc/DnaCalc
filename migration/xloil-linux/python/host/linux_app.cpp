@@ -592,17 +592,17 @@ namespace xloil
 
   void listenToHost(const wstring& event, bool on)
   {
-    static const std::set<wstring> offered{ L"SheetChange", L"SheetCalculate", L"SheetSelectionChange", L"AfterCalculate" };
+    static const std::set<wstring> offered{ L"SheetChange", L"SheetCalculate", L"SheetSelectionChange", L"AfterCalculate",
+      L"NewWorkbook", L"WorkbookOpen", L"WorkbookBeforeSave", L"WorkbookAfterSave", L"WorkbookBeforeClose", L"WorkbookBeforePrint",
+      L"WorkbookNewSheet", L"SheetActivate", L"SheetDeactivate", L"SheetBeforeDoubleClick" };
     if (!offered.count(event))
     {
       // The other names are of folders that are watched for changes to Python files, and of xlOil's own events.
       static const auto known = [] {
         std::set<wstring> all;
 #define KNOWN(event) all.insert(Event::event().name())
-        KNOWN(WorkbookOpen); KNOWN(NewWorkbook); KNOWN(SheetBeforeDoubleClick); KNOWN(SheetBeforeRightClick);
-        KNOWN(SheetActivate); KNOWN(SheetDeactivate); KNOWN(WorkbookAfterClose); KNOWN(WorkbookRename);
-        KNOWN(WorkbookActivate); KNOWN(WorkbookDeactivate); KNOWN(WorkbookBeforeClose); KNOWN(WorkbookBeforeSave);
-        KNOWN(WorkbookAfterSave); KNOWN(WorkbookBeforePrint); KNOWN(WorkbookNewSheet);
+        KNOWN(SheetBeforeRightClick); KNOWN(WorkbookAfterClose); KNOWN(WorkbookRename);
+        KNOWN(WorkbookActivate); KNOWN(WorkbookDeactivate);
 #undef KNOWN
         return all;
       }();
@@ -630,12 +630,39 @@ extern "C" __attribute__((visibility("default"))) short xloilTellEvents()
       if (told(0, 0).toString() != L"s") return 1;
       const auto event = told(1, 0).toString();
       vector<UnknownObject> arguments;
-      for (ExcelArray::row_t row = 2; row < told.nRows(); ++row) arguments.push_back(held(told, row));
+      // Logicals: whether Save As asks, whether the save succeeded, and last whether what follows is cancelled.
+      vector<bool> flags;
+      for (ExcelArray::row_t row = 2; row < told.nRows(); ++row)
+      {
+        if (told(row, 0).toString()[0] == L'o') arguments.push_back(held(told, row));
+        else flags.push_back(told(row, 1).get<bool>(false));
+      }
       const auto sheet = arguments.empty() ? wstring() : text(arguments[0], L"Name");
+      const auto& book = sheet;
+      bool cancel = !flags.empty() && flags.back();
       if (event == L"AfterCalculate") Event::AfterCalculate().fire();
       else if (event == L"SheetCalculate") Event::SheetCalculate().fire(sheet.c_str());
       else if (event == L"SheetChange") Event::SheetChange().fire(sheet.c_str(), ExcelRange(arguments.at(1)));
       else if (event == L"SheetSelectionChange") Event::SheetSelectionChange().fire(sheet.c_str(), ExcelRange(arguments.at(1)));
+      else if (event == L"SheetActivate") Event::SheetActivate().fire(sheet.c_str());
+      else if (event == L"SheetDeactivate") Event::SheetDeactivate().fire(sheet.c_str());
+      else if (event == L"NewWorkbook") Event::NewWorkbook().fire(book.c_str());
+      else if (event == L"WorkbookOpen") Event::WorkbookOpen().fire(text(arguments.at(0), L"Path").c_str(), book.c_str());
+      else if (event == L"WorkbookNewSheet") Event::WorkbookNewSheet().fire(book.c_str(), text(arguments.at(1), L"Name").c_str());
+      else if (event == L"WorkbookAfterSave") Event::WorkbookAfterSave().fire(book.c_str(), cancel);
+      else if (event == L"WorkbookBeforeSave") Event::WorkbookBeforeSave().fire(book.c_str(), flags.at(0), cancel);
+      else if (event == L"WorkbookBeforeClose") Event::WorkbookBeforeClose().fire(book.c_str(), cancel);
+      else if (event == L"WorkbookBeforePrint") Event::WorkbookBeforePrint().fire(book.c_str(), cancel);
+      else if (event == L"SheetBeforeDoubleClick") Event::SheetBeforeDoubleClick().fire(sheet.c_str(), ExcelRange(arguments.at(1)), cancel);
+      if (event.find(L"Before") != wstring::npos)
+      {
+        // DNA Calc waits for the answer.
+        vector<ExcelObj> answer;
+        answer.emplace_back(0);
+        for (const auto* word : { L"", L"cancel", L"" }) answer.emplace_back(word);
+        answer.emplace_back(cancel);
+        callHost(answer);
+      }
     }
   }
   catch (const std::exception& e)

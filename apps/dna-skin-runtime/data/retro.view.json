@@ -518,7 +518,7 @@
             "kind": "button",
             "label": "AutoCorrect Options…",
             "mnemonic": "A",
-            "unavailable": {"owner": "dc-xsjc1", "reason": "DNA Calc does not have this yet."}
+            "command": "classic.autocorrect-options"
           },
           {"id": "tools.line-5", "kind": "separator"},
           {"id": "tools.customize", "kind": "button", "label": "Customize…", "mnemonic": "C", "command": "arrange.open"},

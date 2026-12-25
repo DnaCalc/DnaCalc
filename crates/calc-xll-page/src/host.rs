@@ -4,7 +4,7 @@ use crate::wire::{In, Out};
 use crate::{AddinLink, MacroWorkbook, Serve};
 use calc_fml::{CallableProvider, CallableTable};
 use calc_value::{CalcValue, WorksheetErrorCode, fold_workbook_name};
-use calc_xll_values::{RegistrationDocs, SheetMap, XllSignature, normalize_return};
+use calc_xll_values::{AddinRibbon, RegistrationDocs, RibbonText, SheetMap, XllSignature, normalize_return};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -33,6 +33,8 @@ pub(crate) struct State {
     pub closed: bool,
     /// The asynchronous calls that have not returned.
     pub waiting: BTreeSet<u64>,
+    /// What it has on the ribbon.
+    pub ribbon: AddinRibbon,
 }
 
 pub(crate) struct Registration {
@@ -139,6 +141,16 @@ impl PageXll {
             .find(|registration| registration.macro_type == 2 && fold_workbook_name(&registration.name) == wanted)
             .ok_or_else(|| format!("The add-in has no command {command}."))?;
         crate::function::run(&self.addin, registration, workbook)
+    }
+
+    /// What the add-in has on the ribbon.
+    pub fn ribbon(&self) -> Vec<RibbonText> {
+        self.addin.state.borrow().ribbon.texts()
+    }
+
+    /// Keep what the person did on its ribbon, for the command that hears of it.
+    pub fn tell_ribbon(&self, event: String) {
+        self.addin.state.borrow_mut().ribbon.tell(event);
     }
 
     /// What of the add-in a page does not have, for the person who loaded it.

@@ -1,6 +1,9 @@
 //! Excel's heading strips: the row-number column and the column-letter row.
 
 use calc_skin::metrics::GridMetrics;
+use calc_skin::{TableOption, WorksheetGeometry, grid::{Area, Key}};
+use dna_kit::Session;
+use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::Element};
 
 /// The strips `metrics::sheet_metrics` reserves before the outline gutters, at 100%.
 const GENERIC_ROW_HEADINGS: f64 = 64.;
@@ -31,6 +34,78 @@ pub(crate) fn excel_headings(mut layout: GridMetrics, digit_px: f64, last_row: u
 /// unmeasured font counts 7 pixels, as the strips do.
 pub(crate) fn digit(digit_px: f64) -> f64 {
     if digit_px.is_finite() && digit_px >= 1. { digit_px } else { 7. }
+}
+
+/// The table whose column names stand in the column headings, because its header row is scrolled away.
+#[derive(Clone, PartialEq)]
+pub(crate) struct TableHeadings {
+    /// The first cell of its header row.
+    header: Key,
+    columns: Vec<String>,
+    /// Whether the header has filter arrows, and the columns that have a filter now.
+    filter: bool,
+    filtered: Vec<u32>,
+}
+
+impl TableHeadings {
+    fn column(&self, column: u32) -> Option<(Key, &str)> {
+        let name = self.columns.get(column.checked_sub(self.header.3)? as usize)?;
+        Some((Key(self.header.0, self.header.1, self.header.2, column), name))
+    }
+}
+
+/// The table of the active cell, once its header row is above the rows that show and one of its rows still shows.
+/// Frozen rows keep the letters, as in Excel.
+pub(crate) fn table_headings(session: Session, active: Option<Key>, geometry: Option<&WorksheetGeometry>) -> Option<TableHeadings> {
+    let (active, geometry) = (active?, geometry?);
+    let table = geometry.table_at(active)?;
+    if geometry.frozen_rows > 0 || !table.options.contains(&TableOption::HeaderRow) {
+        return None;
+    }
+    let above = super::paging::rows_above(session);
+    let measures = super::display_metrics(geometry);
+    let start = |row: u32| measures.row_start(row) - measures.row_start(1);
+    let Area(header, last) = table.area;
+    // A fraction of a pixel is not a row.
+    (above + 0.5 >= start(header.2 + 1) && above + 0.5 < start(last.2 + 1)).then(|| TableHeadings {
+        header,
+        columns: table.columns.clone(),
+        filter: table.options.contains(&TableOption::FilterButton),
+        filtered: geometry.filtered_headers.iter().filter(|at| at.2 == header.2).map(|at| at.3).collect(),
+    })
+}
+
+/// What a column's heading reads: its letters, or the name of its column in the table with the filter arrow.
+pub(crate) fn heading_text(session: Session, shown: Memo<Option<TableHeadings>>, column: u32, letters: String) -> impl IntoView {
+    let named = Memo::new(move |_| shown.with(|shown| {
+        let shown = shown.as_ref()?;
+        let (at, name) = shown.column(column)?;
+        Some((at, name.to_owned(), shown.filter, shown.filtered.contains(&column)))
+    }));
+    move || match named.get() {
+        None => letters.clone().into_any(),
+        Some((at, name, filter, filtered)) => {
+            let label = format!("Filter {name}");
+            view! {
+                <span class="dna-table-heading" class:dna-table-heading-filter=filter title=name.clone()>{name.clone()}</span>
+                {filter.then(|| view! {
+                    <button type="button" tabindex="-1" class="dna-heading-arrow" data-dnacalc="table-heading-filter" data-filtered=filtered.to_string()
+                        aria-label=label
+                        on:pointerdown=|event| { event.prevent_default(); event.stop_propagation(); }
+                        on:mousedown=|event| event.stop_propagation()
+                        on:dblclick=|event| event.stop_propagation()
+                        on:click=move |event| {
+                            event.stop_propagation();
+                            let heading = event.current_target().and_then(|target| target.dyn_into::<Element>().ok())
+                                .and_then(|button| button.closest("th").ok().flatten());
+                            if let Some(heading) = heading {
+                                super::column_entries::open_under_heading(session, at, &heading);
+                            }
+                        }></button>
+                })}
+            }.into_any()
+        }
+    }
 }
 
 #[cfg(test)]

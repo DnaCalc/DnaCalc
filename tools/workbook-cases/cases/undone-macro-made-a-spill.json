@@ -1,0 +1,29 @@
+{
+  "case": "undone-macro-made-a-spill",
+  "description": "the spill a macro put over a formula goes when the macro is undone",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "formula",
+      "T-2!E1",
+      "=$A2:A3"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "E1": "=1"
+        },
+        "name": "T-2"
+      }
+    ]
+  }
+}

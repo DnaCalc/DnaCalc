@@ -178,8 +178,13 @@ r = Workbooks.Count
 DoEvents: r = "ok"
 # app_displaycomment | -1
 Application.DisplayCommentIndicator = xlCommentIndicatorOnly: r = Application.DisplayCommentIndicator
-# app_autocorrect | ok
-Application.AutoCorrect.AutoFillFormulasInLists = False: r = "ok"
+# app_autocorrect | True True False
+With Application.AutoCorrect
+r = .AutoExpandListRange & " " & .AutoFillFormulasInLists
+.AutoFillFormulasInLists = False
+r = r & " " & .AutoFillFormulasInLists
+.AutoFillFormulasInLists = True
+End With
 # app_filedialog | 4
 Dim fd: Set fd = Application.FileDialog(msoFileDialogFolderPicker): fd.Title = "Pick": fd.AllowMultiSelect = False: r = fd.DialogType
 # app_filedialog_open | True

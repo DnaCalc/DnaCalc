@@ -81,6 +81,9 @@ namespace Microsoft.Office.Interop.Excel
                     try { handler.DynamicInvoke(arguments); }
                     catch (System.Reflection.TargetInvocationException why) { Console.Error.WriteLine(why.InnerException); }
                 }
+                // The last argument of an event that asks whether to go on is `ref bool Cancel`.
+                if (((string)told[1, 0]).Contains("Before") && arguments[arguments.Length - 1] is bool cancel)
+                    Send(0, "", "cancel", new object[] { cancel });
             }
         }
 

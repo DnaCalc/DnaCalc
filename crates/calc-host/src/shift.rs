@@ -63,7 +63,7 @@ fn prepare_shift(
     {
         return Err("Cell shifts on protected worksheets are unavailable (dc-971p)".into());
     }
-    if area.cell_count() > 10000 {
+    if table.is_none() && area.cell_count() > 10000 {
         return Err("Shift at most 10000 selected cells at once".into());
     }
     let end = CellKey::new(
@@ -176,7 +176,8 @@ fn prepare_shift(
             tail.contains(at).then_some(at)
         }));
     }
-    if positions.len() > 100000 {
+    // A table's own command moves as many cells as the table and what is under it have.
+    if table.is_none() && positions.len() > 100000 {
         return Err("Shift at most 100000 occupied or styled cells at once".into());
     }
     if insert && positions.iter().any(|at| edit.cell(*at).is_none()) {

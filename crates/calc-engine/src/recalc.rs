@@ -4033,7 +4033,7 @@ fn bind<'a>(
             if plan.calls().any(|target| target.traits().is_subtotal) {
                 state.subtotal_cells.insert(at);
             }
-            let mut placed = prerequisites(instance);
+            let mut placed = prerequisites(instance, |area| is_table_data(inputs, area));
             // A call of a function nobody publishes compiles to #NAME? without its arguments, and the
             // formula still names their cells (dc-6c98a).
             if calls_unknown(plan) {
@@ -4115,7 +4115,14 @@ fn bind_table_cell(state: &mut EngineState, inputs: &ModelRoot, node: NodeId, at
 }
 
 /// What a placed formula reads: distinct placed references and bound definition identities.
-fn prerequisites(instance: &FormulaInstance) -> Vec<Prerequisite> {
+///
+/// Of a table's column a formula of that table's rows reads only the cell in its own row (`[@Qty]`), so a
+/// change of one row reaches that row's formulas alone, and a row that builds on the row above makes no
+/// circular reference.
+/// `is_table_data` says which areas are rows of a table.
+fn prerequisites(instance: &FormulaInstance, is_table_data: impl Fn(GridArea) -> bool) -> Vec<Prerequisite> {
+    let own_row = instance.plan().own_row_references();
+    let row = instance.anchor().cell().row();
     let mut out: Vec<Prerequisite> = Vec::with_capacity(instance.areas().len());
     for proof in instance.plan().name_bindings() {
         if let Some(bound) = proof.resolved {
@@ -4125,16 +4132,40 @@ fn prerequisites(instance: &FormulaInstance) -> Vec<Prerequisite> {
             }
         }
     }
-    for (operand, placed) in instance.plan().references().iter().zip(instance.areas()) {
+    for (index, (operand, placed)) in instance.plan().references().iter().zip(instance.areas()).enumerate() {
         let Ok(area) = placed else {
             continue;
         };
-        let prerequisite = shaped_prerequisite(&operand.shape, *area);
+        let own = own_row.contains(&index)
+            && (area.first().row()..=area.last().row()).contains(&row)
+            && is_table_data(*area);
+        let prerequisite = if own {
+            area_prerequisite(own_row_of(*area, row))
+        } else {
+            shaped_prerequisite(&operand.shape, *area)
+        };
         if !out.contains(&prerequisite) {
             out.push(prerequisite);
         }
     }
     out
+}
+
+/// Whether `area` is all data rows of one or more columns of a table.
+fn is_table_data(inputs: &ModelRoot, area: GridArea) -> bool {
+    inputs.definitions().tables().iter().any(|table| {
+        table.sheet == area.sheet()
+            && table.area.first().row() + table.header_rows == area.first().row()
+            && table.area.last().row() - table.totals_rows == area.last().row()
+            && (table.area.first().column()..=table.area.last().column()).contains(&area.first().column())
+            && area.last().column() <= table.area.last().column()
+    })
+}
+
+/// The cells of `area` in `row`, one of its rows.
+fn own_row_of(area: GridArea, row: u32) -> GridArea {
+    let cell = |column| CellKey::new(area.sheet(), row, column).expect("a cell of a placed area lies on the grid");
+    GridArea::new(cell(area.first().column()), cell(area.last().column())).expect("one row of a placed area is an area")
 }
 
 /// Whether the plan holds a call of a function nobody publishes.
@@ -4150,7 +4181,9 @@ fn read_prerequisites<'p>(
     placed: &'p [Prerequisite],
 ) -> std::borrow::Cow<'p, [Prerequisite]> {
     match state.bindings.get(&node) {
-        Some(Binding::Placed(instance, _)) if calls_unknown(instance.plan()) => prerequisites(instance).into(),
+        Some(Binding::Placed(instance, _)) if calls_unknown(instance.plan()) => {
+            prerequisites(instance, |area| !placed.contains(&area_prerequisite(area))).into()
+        },
         _ => placed.into(),
     }
 }
@@ -4170,7 +4203,12 @@ fn written_prerequisites(
     for site in calc_fml::bind_references(&tree, ReferenceNotation::A1, source_anchor, &catalog) {
         let Ok(operand) = site.binding else { continue };
         let Ok(area) = operand.instantiate(anchor) else { continue };
-        let prerequisite = shaped_prerequisite(&operand.shape, area);
+        let row = anchor.cell().row();
+        let prerequisite = if site.this_row && (area.first().row()..=area.last().row()).contains(&row) {
+            area_prerequisite(own_row_of(area, row))
+        } else {
+            shaped_prerequisite(&operand.shape, area)
+        };
         if !out.contains(&prerequisite) {
             out.push(prerequisite);
         }

@@ -7,7 +7,7 @@ use calc_host::automation::{
 use calc_host::HostSession;
 use calc_host::c_api_macros::{AddinWorkbook, MacroWorkbook};
 use calc_object_model::addin_calls::AddinObjects;
-use calc_object_model::addin_events::AddinEvents;
+use calc_object_model::addin_events::{AddinEvents, RunNow};
 use calc_object_model::profile::ApplicationHost;
 use calc_object_model::{AutoError, AutoValue, ObjectModel};
 use calc_skin::{MacroSecurity, WorkbookId};
@@ -22,9 +22,22 @@ pub struct AddinMacros {
     objects: Rc<AddinObjects>,
     /// Whether the last workbook's events reach the add-ins, once they do.
     hears: RefCell<Option<Rc<Cell<bool>>>>,
+    /// The workbooks that were open when an add-in first listened, and those it was told of since.
+    known: RefCell<Vec<WorkbookId>>,
+    now: RefCell<Option<RunCommand>>,
 }
 
+/// Runs a command of an add-in on a workbook: `(add-in, command, workbook)`.
+pub type RunCommand = Rc<dyn Fn(&str, &str, Rc<dyn MacroWorkbook>) -> Result<(), String>>;
+
 impl AddinMacros {
+    /// Give the way to run a command while an event waits for it. Then add-ins can listen to the events that ask whether
+    /// to go on, such as `WorkbookBeforeClose`. The command shows no pane.
+    pub fn runs_at_once(&self, run: RunCommand) {
+        self.objects.can_ask(true);
+        self.now.replace(Some(run));
+    }
+
     /// Run `command`, which `name` calls, on the workbook of `host`: `run` enters the add-in's code with it. All
     /// it changes is one step of the workbook's history, as a VBA macro's changes are. `addin` is the add-in's
     /// number in the program's list, whose panes the command may show.
@@ -115,8 +128,26 @@ impl AddinMacros {
         }
         let on = Rc::new(Cell::new(true));
         let plain: Rc<dyn ObjectModel> = model.clone();
-        let events = AddinEvents::new(self.objects.clone(), Rc::downgrade(&plain), on.clone());
-        state.session_mut().add_workbook_event_observer(model.observer(Rc::new(events)));
+        let now = self.now.borrow().clone().map(|run| {
+            let (objects, model) = (self.objects.clone(), Rc::downgrade(model));
+            let now: RunNow = Rc::new(move |addin, command| {
+                let model = model.upgrade().ok_or("The workbook is closed.")?;
+                run(addin, command, Rc::new(AddinWorkbook::new(model, objects.clone(), None)))
+            });
+            now
+        });
+        let events = Rc::new(AddinEvents::new(self.objects.clone(), Rc::downgrade(&plain), on.clone(), now));
+        let workbook = state.stamp().workbook;
+        let mut known = self.known.borrow_mut();
+        let first = known.is_empty();
+        if !known.contains(&workbook) {
+            known.push(workbook);
+            // The one that is there when an add-in begins to listen was opened before.
+            if !first && let Err(why) = model.announce(&mut state.session_mut(), events.as_ref()) {
+                eprintln!("An add-in could not be told of the workbook: {}", why.description());
+            }
+        }
+        state.session_mut().add_workbook_event_observer(model.observer(events));
         *hears = Some(on);
     }
 

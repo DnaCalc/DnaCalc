@@ -429,6 +429,12 @@ impl<'a> Frame<'a> {
                 Ok(Write::Value(workbook.object(values)).into())
             }
             XL_DNA_PANE => Ok(Write::Value(self.workbook.ok_or_else(no_panes)?.pane(values)?).into()),
+            // An add-in's worksheet functions change nothing of the program.
+            ribbon if (ribbon == XL_DNA_RIBBON || is_menu_function(ribbon)) && (self.workbook.is_some() || self.registration.is_none()) => {
+                let own = &mut self.addin.state.borrow_mut().ribbon;
+                let answer = if ribbon == XL_DNA_RIBBON { own.call(values)? } else { own.menu(ribbon, values)? };
+                Ok(Write::Value(answer).into())
+            }
             // A page has no status bar for an add-in's progress. The add-in is told so, and nobody else needs it.
             XLC_MESSAGE => Ok(Reply::status(INVALID_FUNCTION)),
             f if f & XL_COMMAND != 0 && self.workbook.is_some() => {

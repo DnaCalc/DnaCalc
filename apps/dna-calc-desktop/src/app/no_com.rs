@@ -122,6 +122,15 @@ impl App {
         self.with_shown_host(|host| self.com.macros.tell_events(host, &self.addin_list.desk));
     }
 
+    /// An event such as `WorkbookBeforeSave` waits for the commands of the add-ins that listen to it.
+    pub(super) fn let_events_ask_addins(self: &std::rc::Rc<Self>) {
+        let app = std::rc::Rc::downgrade(self);
+        self.com.macros.runs_at_once(std::rc::Rc::new(move |_, command, workbook| {
+            let app = app.upgrade().ok_or("DNA Calc is closing.")?;
+            crate::addins::run_now(&app.addins, command, workbook)
+        }));
+    }
+
     pub(super) fn run_addin_command(
         &self,
         addin: &str,

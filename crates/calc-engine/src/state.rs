@@ -590,8 +590,12 @@ impl DeletedResults {
             let shown = engine.node_at(*at).and_then(|node| engine.results.of(node));
             shown.is_none_or(|shown| shown.clone().without_stamp() != *held)
         });
+        let kept: BTreeSet<CellKey> = self.results.iter().map(|(at, _)| *at).collect();
         for (spills, index) in [(&mut self.spills, &engine.spills), (&mut self.cached_arrays, &engine.cached_arrays)] {
-            spills.retain(|spill| index.get(spill.anchor()) != Some(spill));
+            // A value goes with the cells it fills.
+            spills.retain(|spill| {
+                index.get(spill.anchor()) != Some(spill) || kept.contains(&spill.anchor())
+            });
         }
         self
     }
@@ -1737,6 +1741,11 @@ impl EngineState {
                 self.results.publish(node, *at, result.clone(), None);
                 // Like any held value it is read by a formula entered later.
                 self.entered.remove(&node);
+                // What a formula entered here since then filled goes with it.
+                if let Some(spill) = self.spills.remove(*at) {
+                    self.released_spills.insert(*at, spill);
+                }
+                self.cached_arrays.remove(*at);
             }
         }
         for (spills, index) in [

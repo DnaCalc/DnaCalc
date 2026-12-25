@@ -1656,6 +1656,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     calc_host::CalcMode::Manual => calc_skin::CalculationMode::Manual,
                 }),
                 processor: Some(processor(state)),
+                table_typing: Some({
+                    let typing = held.table_typing();
+                    calc_skin::TableTyping { grow: typing.grow, fill: typing.fill }
+                }),
                 edited: stamp.model != state.saved_at.model,
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),
@@ -2613,6 +2617,7 @@ pub(crate) fn table_facts(table: &calc_doc_model::Table) -> calc_skin::TableFact
         name: table.display_name.clone(),
         area: Area::of(table.area),
         options: options.into_iter().filter(|(_, on)| *on).map(|(option, _)| option).collect(),
+        columns: table.columns.clone(),
     }
 }
 

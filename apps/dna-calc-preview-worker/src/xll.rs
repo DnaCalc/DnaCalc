@@ -4,6 +4,7 @@
 use calc_doc::{PackageLimits, archive_files};
 use calc_host::{CallableTable, value::CalcValue};
 use calc_skin::AddinFeatures;
+use calc_skin_host::{AddinDesk, RibbonPress, XllRibbon};
 use calc_xll_page::{AddinLink, PageXll, dotnet_package};
 use std::rc::Rc;
 
@@ -24,6 +25,7 @@ struct Loaded {
     id: String,
     addin: PageXll,
     functions: CallableTable,
+    ribbon: XllRibbon,
 }
 
 /// The loaded C API add-ins of one page.
@@ -63,12 +65,30 @@ impl XllAddins {
             return Err(why);
         }
         let told = (AddinFeatures::of(addin.names(), false).with_commands(addin.commands()), addin.notes());
-        self.loaded.push(Loaded { id: id.into(), addin, functions: own });
+        self.loaded.push(Loaded { id: id.into(), addin, functions: own, ribbon: XllRibbon::default() });
         Ok(told)
     }
 
     pub(crate) fn get(&self, id: &str) -> Option<&PageXll> {
         self.loaded.iter().find(|loaded| loaded.id == id).map(|loaded| &loaded.addin)
+    }
+
+    /// Show on `desk` what the add-in has on the ribbon now.
+    pub(crate) fn show_ribbon(&mut self, id: &str, desk: &AddinDesk) -> Result<(), String> {
+        let Some(loaded) = self.loaded.iter_mut().find(|loaded| loaded.id == id) else { return Ok(()) };
+        let read = loaded.ribbon.show(loaded.addin.ribbon());
+        desk.set_ribbon(id, loaded.ribbon.controls());
+        read
+    }
+
+    /// The command that a press on the add-in's ribbon runs. The add-in hears what was pressed.
+    pub(crate) fn pressed(&mut self, id: &str, press: &RibbonPress) -> Result<String, String> {
+        let loaded = self.loaded.iter_mut().find(|loaded| loaded.id == id).ok_or("The add-in is not loaded.")?;
+        let run = loaded.ribbon.press(press)?;
+        if let Some(event) = run.event {
+            loaded.addin.tell_ribbon(event);
+        }
+        Ok(run.command)
     }
 
     /// The results of asynchronous functions, by the request that waits for each.

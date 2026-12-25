@@ -200,6 +200,7 @@ fn replays(operation: &Operation) -> Option<bool> {
         // These leave the workbook as it is.
         Operation::SetMacroSecurity(_)
         | Operation::SetProcessor(_)
+        | Operation::SetTableTyping(_)
         | Operation::Propose(_)
         | Operation::Say { .. }
         | Operation::AdmitAgent { .. }
@@ -426,6 +427,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         | Operation::CalculateObserved => "Calculate",
         Operation::SetCalculation(_) => "Calculation options",
         Operation::SetProcessor(_) => "Processor",
+        Operation::SetTableTyping(_) => "AutoCorrect Options",
         Operation::RefreshAll { .. } => "Refresh All",
         Operation::CancelCalculation => "Cancel calculation",
         Operation::ToggleGridlines { .. } => "Gridlines",

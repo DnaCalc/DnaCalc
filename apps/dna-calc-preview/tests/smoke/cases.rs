@@ -26774,6 +26774,94 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-p1ef1.14: a table beside a typed cell, with Excel's two choices off and on again.
+    Case {
+        name: "AutoCorrect Options keeps tables from taking in rows and filling formulas, as a personal setting",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Qty\u{e004}Twice\u{e007}East\u{e004}4\u{e007}West\u{e004}9\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "9")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e009}t\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=table]", true)),
+            Action::Keys("grid", "\u{e03a}ft"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='classic.autocorrect-options']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='classic.autocorrect-options']"),
+            Action::Wait(Check::Rendered("[data-dialog='autocorrect'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='autocorrect.table-growth']"),
+            Action::Click("[data-field='autocorrect.table-formulas']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='autocorrect']")),
+            Action::Wait(Check::Js("both are kept as personal settings",
+                "['growth', 'formulas'].every(name => localStorage.getItem(`dnacalc.table-${name}`) === 'off')")),
+            Action::Click("[data-cell=C2]"),
+            Action::Keys("grid", "=B2*2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "8")),
+            Action::Click("[data-cell=A4]"),
+            Action::Keys("grid", "North\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "North")),
+            Action::Wait(Check::Text("[data-cell=C3]", "")),
+            Action::Click("[data-cell=A4]"),
+            Action::Wait(Check::Js("the row under the table stays outside it", "!document.querySelector('[data-ribbon-tab=table]')")),
+            Action::Keys("grid", "\u{e03a}ft"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='classic.autocorrect-options']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='classic.autocorrect-options']"),
+            Action::Wait(Check::Rendered("[data-dialog='autocorrect'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the dialog shows both off",
+                "['growth', 'formulas'].every(name => !document.querySelector(`[data-field='autocorrect.table-${name}']`).checked)")),
+            Action::Click("[data-field='autocorrect.table-growth']"),
+            Action::Click("[data-field='autocorrect.table-formulas']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='autocorrect']")),
+            Action::Click("[data-cell=A4]"),
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "")),
+            Action::Keys("grid", "South\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "South")),
+            Action::Click("[data-cell=A4]"),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=table]", true)),
+        ],
+        checks: &[
+            Check::Js("nothing is kept for the usual choice", "localStorage.getItem('dnacalc.table-growth') === null"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    // dc-p1ef1.12: the names of a table's columns, with their filter arrows, while its header row is scrolled away.
+    Case {
+        name: "A table's column names stand in for the column letters while its header is scrolled away",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Quantity\u{e007}East\u{e004}4\u{e007}West\u{e004}9\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "9")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e009}t\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='create-table.range']", "=$A$1:$B$60"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=table]", true)),
+            Action::Wait(Check::Text("[data-sheet-column=A]", "A")),
+            Action::ScrollGrid(0, 200),
+            Action::Wait(Check::Text("[data-sheet-column=A] .dna-table-heading", "Area")),
+            Action::Wait(Check::Text("[data-sheet-column=B] .dna-table-heading", "Quantity")),
+            Action::Wait(Check::Text("[data-sheet-column=C]", "C")),
+            Action::Click("[data-sheet-column=A] [data-dnacalc=table-heading-filter]"),
+            Action::Wait(Check::Rendered("[data-dnacalc=column-entry-list]", true)),
+            Action::Wait(Check::Js("the list stands under the heading",
+                "(list => Math.abs(list.top - document.querySelector('th[data-sheet-column=A]').getBoundingClientRect().bottom) < 4)(document.querySelector('[data-dnacalc=column-entry-list]').getBoundingClientRect())")),
+            Action::Click("[data-sheet-column=A] [data-dnacalc=table-heading-filter]"),
+            Action::Wait(Check::Absent("[data-dnacalc=column-entry-list]")),
+            // Another cell outside the table brings the letters back, and so does its header.
+            Action::Click("[data-cell=D20]"),
+            Action::Wait(Check::Text("[data-sheet-column=A]", "A")),
+            Action::Click("[data-cell=B20]"),
+            Action::Wait(Check::Text("[data-sheet-column=A] .dna-table-heading", "Area")),
+            Action::ScrollGrid(0, -200),
+            Action::Wait(Check::Text("[data-sheet-column=A]", "A")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -26786,7 +26874,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 695;
+const DIALOG_CASES: usize = 697;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -31413,4 +31501,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("processor-option", 692),
     dialog_single_case("classic-pivot-field", 693),
     dialog_single_case("pivot-styles", 694),
+    dialog_single_case("autocorrect-options", 695),
+    dialog_single_case("table-headings", 696),
 ];

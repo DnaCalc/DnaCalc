@@ -32,6 +32,7 @@
     {"id":"value","version":1,"label":"Value","regions":["page"],"props_schema":{"additionalProperties":false,"properties":{"label":{"type":"string"}},"required":[],"type":"object"},"slots":[{"name":"value","source_kind":"value","direction":"read","required":true,"many":false}],"commands":[],"states":["reading","stale","refused","missing"],"capabilities":[],"focus":"none","cardinality":"many","example":{"bind":{"value":{"address":"Model!B2","anchor":"00000000-0000-0000-0000-000000000001"}},"component":"value","id":"value-1","kind":"part","props":{"label":"Total"}}}
   ],
   "commands": [
+    {"id":"add-in.press","args":{},"label":"Use an add-in's control","enabled_when":"mode:ready"},
     {"id":"app.apply-inputs","args":null,"label":"Apply inputs","enabled_when":"view:app && writable"},
     {"id":"app.close-print","args":null,"label":"Close print options","enabled_when":"view:app"},
     {"id":"app.commit-input","args":{},"label":"Apply this input","enabled_when":"view:app && writable"},
@@ -88,6 +89,7 @@
     {"id":"classic.advanced-filter","args":null,"label":"Advanced Filter","enabled_when":"block:grid && mode:ready && writable","idMso":["AdvancedFilterDialog"]},
     {"id":"classic.alt-text","args":null,"label":"Alt Text","enabled_when":"block:grid && mode:object && writable","idMso":["AltTextPaneRibbon"]},
     {"id":"classic.apply-names","args":null,"label":"Apply Names","enabled_when":"block:grid && mode:ready && writable","idMso":["NamesApply"]},
+    {"id":"classic.autocorrect-options","args":null,"label":"AutoCorrect Options","enabled_when":"block:grid && mode:ready && writable"},
     {"id":"classic.border-colors","args":null,"label":"More Border Colors","enabled_when":"block:grid && mode:ready && writable","idMso":["BorderMoreColorsDialog"]},
     {"id":"classic.cell-comment","args":null,"label":"New Comment or Reply","enabled_when":"block:grid && mode:ready && writable","idMso":["InsertNewComment","NewThreadedComment"],"chords":[{"chord":"Ctrl+Shift+F2","when":"block:grid && mode:ready && writable","layer":"view"},{"chord":"Ctrl+Shift+F2","when":"block:grid && mode:ready && writable && editing","layer":"editor"}]},
     {"id":"classic.cell-note","args":null,"label":"New or Edit Note","enabled_when":"block:grid && mode:ready && writable","idMso":["NewCommentLegacy"],"chords":[{"chord":"Shift+F2","when":"block:grid && mode:ready && writable","layer":"view"},{"chord":"Shift+F2","when":"block:grid && mode:ready && writable && editing","layer":"editor"}]},

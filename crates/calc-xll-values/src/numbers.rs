@@ -71,3 +71,5 @@ pub const XL_GET_INST_PTR: i32 = 16403;
 pub const XL_DNA_OBJECT: i32 = 16384 | 0x0d4e;
 /// DNA Calc's own: a form in a task pane, and what the person did in it ([`crate::MacroWorkbook::pane`]).
 pub const XL_DNA_PANE: i32 = 16384 | 0x0d4f;
+/// DNA Calc's own: a ribbon, and what the person did on it ([`crate::AddinRibbon::call`]).
+pub const XL_DNA_RIBBON: i32 = 16384 | 0x0d50;

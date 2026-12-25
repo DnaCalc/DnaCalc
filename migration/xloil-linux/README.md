@@ -46,7 +46,7 @@ doesn't find its symbols.
 | xlOil-Dynamic: machine code for each registered function | `linux_dynamic.cpp`, `gen_stubs.py`: exported functions made beforehand, 256 for each number of arguments up to 8, 32 for each up to 32 |
 | RTD server over COM | `linux_rtd.cpp`: the `DnaCalcRtd*` exports that `calc-xll-host` asks (`src/rtd.rs`). Async and streaming functions and `RtdServer` go through it |
 | Application, Workbook, Worksheet, Range over COM | `linux_app.cpp`: the C API function `xlDnaObject`, in commands and events only |
-| Events over COM | `linux_app.cpp`: `SheetChange`, `SheetCalculate`, `SheetSelectionChange`; `AfterCalculate` from the C API. The others never fire |
+| Events over COM | `linux_app.cpp`, from `xlDnaObject`; `AfterCalculate` from the C API. `SheetBeforeRightClick`, `WorkbookAfterClose`, `WorkbookRename`, `WorkbookActivate`, `WorkbookDeactivate` and those of add-ins being installed never fire |
 | Excel's main thread through a hidden window | `linux_thread.cpp`: a queue, and the host's doorbell `DnaCalcPostMacro`. Each add-in has its own hidden commands, so that the host knows who works |
 | Directory watching | `linux_files.cpp`: inotify. It loads a saved Python file again |
 | Plugins and settings files | `linux_plugins.cpp`: `<add-in>.ini` from `XLOIL_SETTINGS_DIR`, `$XDG_CONFIG_HOME/xlOil` (or `~/.config/xlOil`), or beside the .xll. `Plugins`, `LogLevel`, `LogFile`, `LogMaxSize` and `LogNumberOfFiles` hold |
@@ -54,6 +54,9 @@ doesn't find its symbols.
 
 Python starts once in a process and is never ended, because numpy can't start twice. An add-in that is closed gives back its functions,
 events and live data; the last one leaves Python waiting.
+
+`ExcelGUI` is a Python class here (`python/host/_host_ribbon.py`): it calls the functions that the ribbon's XML names and gives the host the
+finished XML through `xlDnaRibbon`, in a macro of the XLL that the ribbon belongs to (`linux_ribbon.cpp`).
 
 Not built: PyCOM, PyRibbon, PyImage and PySource (functions kept with a workbook). The status bar and `Application.Run` have
 nothing behind them. A call to one of these throws "not available on Linux" (`python/host/gen_unavailable.py` writes those functions from the missing symbols).
