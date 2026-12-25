@@ -314,7 +314,7 @@ fn pass(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) -> Res
 
 /// Whether the item `index` of a field that is not grouped passes a date filter.
 fn date_passes(cache: &PivotCache, field: usize, index: u32, kind: &PivotFilterKind) -> Result<bool, &'static str> {
-    let source = cache.fields.get(field).filter(|field| field.group.is_none())
+    let source = cache.fields.get(field).filter(|field| !field.is_grouped())
         .ok_or("A date filter of a grouped field is not modelled")?;
     match source.items.get(index as usize) {
         Some(PivotItem::Missing | PivotItem::Text(_)) => date_fits(None, kind),
