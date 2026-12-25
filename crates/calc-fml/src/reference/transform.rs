@@ -1207,7 +1207,15 @@ pub fn convert_notation_with_type(
     reference_type: Option<ReferenceType>,
     catalog: &dyn ReferenceCatalog,
 ) -> Option<String> {
-    convert_notation_impl(text, at, from, to, reference_type, catalog, Placing::Formula)
+    convert_notation_impl(text, (at, at), from, to, reference_type, catalog, Placing::Formula)
+}
+
+/// The A1 formula `text` (without `=`) of the cell `from` as a copy of it in the cell `to` has it: every relative row
+/// or column keeps its offset from the formula's cell, and one that leaves the grid is `#REF!`. The text is never
+/// written in R1C1 on the way, where the parameters of `LAMBDA(r,c,r*c)` would read as a row and a column.
+pub fn relocated(text: &str, from: CellKey, to: CellKey, catalog: &dyn ReferenceCatalog) -> Option<String> {
+    let a1 = ReferenceNotation::A1;
+    convert_notation_impl(text, (from, to), a1, a1, None, catalog, Placing::Formula)
 }
 
 /// Spell an invariant R1C1 name definition as the document stores it in A1 notation.
@@ -1219,7 +1227,7 @@ pub fn convert_defined_name_r1c1(
 ) -> Option<String> {
     let origin = CellKey::new(sheet, 1, 1).expect("A1 is within the sheet");
     convert_notation_impl(
-        text, origin, ReferenceNotation::R1C1, ReferenceNotation::A1, None, catalog, Placing::Name,
+        text, (origin, origin), ReferenceNotation::R1C1, ReferenceNotation::A1, None, catalog, Placing::Name,
     )
 }
 
@@ -1235,7 +1243,7 @@ pub fn convert_defined_name_r1c1(
 /// in parentheses (`SUM(A:B)` shows `SUM(A:(B))`) (sweep280 money r18 RB, RD and RG, Excel
 /// 16.0.20625). `None` when the formula does not read in R1C1 either.
 pub fn read_entry_in_r1c1(text: &str, at: CellKey, catalog: &dyn ReferenceCatalog) -> Option<String> {
-    convert_notation_impl(text, at, ReferenceNotation::R1C1, ReferenceNotation::A1, None, catalog, Placing::Entry)
+    convert_notation_impl(text, (at, at), ReferenceNotation::R1C1, ReferenceNotation::A1, None, catalog, Placing::Entry)
 }
 
 /// How a conversion to A1 places a relative reference, and what it does with one that does not bind.
@@ -1252,9 +1260,10 @@ enum Placing {
     Entry,
 }
 
+/// `text` read in `from` notation in the cell `at` and written in `to` notation for the cell `placed`.
 fn convert_notation_impl(
     text: &str,
-    at: CellKey,
+    (at, placed): (CellKey, CellKey),
     from: ReferenceNotation,
     to: ReferenceNotation,
     reference_type: Option<ReferenceType>,
@@ -1269,7 +1278,7 @@ fn convert_notation_impl(
     if placing == Placing::Entry && crate::eval::check_entry_in(&tree, from).is_err() {
         return None;
     }
-    if from == to && reference_type.is_none() {
+    if from == to && reference_type.is_none() && at == placed {
         return Some(text.to_owned());
     }
     let units: Vec<u16> = source.encode_utf16().collect();
@@ -1316,7 +1325,7 @@ fn convert_notation_impl(
         });
         let body = match to {
             ReferenceNotation::R1C1 => r1c1_text(shape),
-            ReferenceNotation::A1 => a1_text(shape, at, placing != Placing::Formula),
+            ReferenceNotation::A1 => a1_text(shape, placed, placing != Placing::Formula),
         };
         let body = match body.split_once(':').and_then(|(first, last)| ordered_ends(first, last)) {
             Some((first, last)) if to == ReferenceNotation::A1 && placing != Placing::Name => {

@@ -1,0 +1,39 @@
+{
+  "case": "row-and-column-parameters-entered-over-cells",
+  "description": "LAMBDA(r,c,...) entered over several cells keeps its parameters in each of them",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "property": "written"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "enter",
+      "Q1!B4:B5",
+      "=BYCOL(F2:F3,LAMBDA(c,MAX(c)))"
+    ],
+    [
+      "enter",
+      "Q1!H1:H2",
+      "=SUM(MAKEARRAY(2,3,LAMBDA(r,c,r*c+F2)))"
+    ],
+    [
+      "insert-cols",
+      "Q1",
+      1,
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Q1",
+        "cells": {
+          "F2": 3
+        }
+      }
+    ]
+  }
+}

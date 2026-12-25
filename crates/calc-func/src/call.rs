@@ -508,6 +508,8 @@ pub(crate) struct KeptRange {
     pub(crate) width: u32,
     /// Its cells that hold a value, by offset.
     pub(crate) held: Vec<(u64, CalcValue)>,
+    /// For each of them the first that holds the same value; empty until a second criterion asks.
+    pub(crate) first_alike: Vec<usize>,
 }
 
 impl<'s> EvalServices<'s> {

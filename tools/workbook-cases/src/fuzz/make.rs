@@ -341,8 +341,8 @@ struct Maker<'a> {
     sheets: Vec<String>,
     names: Vec<String>,
     tables: Vec<String>,
-    /// Cells known to hold a formula.
-    formulas: Vec<(String, At)>,
+    /// Cells known to hold a formula, with its text as it was entered.
+    formulas: Vec<(String, At, String)>,
     /// Cells that a formula names.
     reads: Vec<(String, At)>,
     /// Where the last step was taken.
@@ -488,6 +488,9 @@ impl Maker<'_> {
     }
 
     fn formula(&mut self) -> String {
+        if !self.names.is_empty() && self.rng.percent(5) {
+            return format!("={}", self.rng.pick(&self.names));
+        }
         format!("={}", self.expression(2))
     }
 
@@ -629,7 +632,7 @@ impl Maker<'_> {
     fn note(&mut self, sheet: String, at: At, formula: &str) {
         let named = cells_read(&sheet, formula, &self.sheets);
         self.reads.extend(named);
-        self.formulas.push((sheet, at));
+        self.formulas.push((sheet, at, formula.to_owned()));
     }
 
     /// Where a step is taken: now and then at a cell that a formula reads, or where the last step was, so that one step
@@ -807,6 +810,19 @@ impl Maker<'_> {
                 step.push(self.constant());
             }
             "formula" => {
+                // Now and then a formula is typed again as it was: what it means can have changed since.
+                let again = if self.formulas.is_empty() || !self.rng.percent(15) {
+                    None
+                } else {
+                    Some(self.rng.pick(&self.formulas).clone())
+                };
+                let again = again.filter(|(sheet, ..)| self.sheets.contains(sheet));
+                if let Some((sheet, at, formula)) = again {
+                    step.push(json!(format!("{sheet}!{}", cell_name(at))));
+                    step.push(json!(formula));
+                    self.last = Some((sheet, at));
+                    return step;
+                }
                 let (sheet, at) = self.place();
                 step.push(json!(format!("{sheet}!{}", cell_name(at))));
                 let formula = self.formula_in(at);
@@ -942,9 +958,9 @@ impl Maker<'_> {
                 } else {
                     Some(self.rng.pick(&self.formulas).clone())
                 };
-                let own = own.filter(|(sheet, _)| self.sheets.contains(sheet));
+                let own = own.filter(|(sheet, ..)| self.sheets.contains(sheet));
                 step.push(match own {
-                    Some((sheet, at)) => json!(format!("{sheet}!{}", range_name(at, at))),
+                    Some((sheet, at, _)) => json!(format!("{sheet}!{}", range_name(at, at))),
                     None => json!(self.range_ref()),
                 });
                 step.push(json!(*self.rng.pick(&[
@@ -1384,7 +1400,7 @@ fn maker_after<'a>(case: &Case, steps: usize, rng: &'a mut Rng) -> Maker<'a> {
         for (at, value) in &sheet.cells {
             if let Some(formula) = value.as_str().filter(|text| text.starts_with('=')) {
                 reads.extend(cells_read(&sheet.name, formula, &sheets));
-                formulas.push((sheet.name.clone(), *at));
+                formulas.push((sheet.name.clone(), *at, formula.to_owned()));
             }
         }
     }
