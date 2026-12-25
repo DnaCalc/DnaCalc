@@ -10,6 +10,8 @@ use calcvba_runtime::{
 use calcvba_symbol::manifest as sym;
 use std::{collections::BTreeMap, sync::Arc};
 mod cache;
+#[cfg(forms_code)]
+mod forms_code;
 mod outside_rules;
 mod portable_declare;
 pub(crate) use cache::neutral::adapter_error;
@@ -359,12 +361,17 @@ impl Module {
                     None => calcvba_host::Module::load_project_for_debugging(manifest, references, mode),
                 }
             } else if calcforms {
-                calcvba_host::Module::load_project_with_compiled_references(
-                    manifest,
-                    &[calcforms_calcvba_adapter::office::library_image()],
-                    resolver,
-                    mode,
-                )
+                let load = || {
+                    calcvba_host::Module::load_project_with_compiled_references(
+                        manifest,
+                        &[calcforms_calcvba_adapter::office::library_image()],
+                        resolver,
+                        mode,
+                    )
+                };
+                #[cfg(forms_code)]
+                let load = || forms_code::attach(load);
+                load()
             } else {
                 calcvba_host::Module::load_project_with_portability(manifest, resolver, mode)
             }

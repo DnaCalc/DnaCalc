@@ -17,6 +17,11 @@ pub trait WorkbookFiles {
     fn read(&self, _path: &str) -> Option<Result<Vec<u8>, AutoError>> {
         None
     }
+    /// Whether these are the files of an add-in's own code or of another program, which run with the person's rights.
+    /// They save and close any open workbook. A macro's files are those of its own workbook.
+    fn of_program(&self) -> bool {
+        false
+    }
     /// How a macro names the workbook file that the program has as `path`.
     fn shown_path(&self, path: &str) -> String {
         path.to_owned()
@@ -45,6 +50,24 @@ impl WorkbookAutomation {
             self.context_changed(session);
             Ok(reply)
         })
+    }
+}
+
+impl WorkbookAutomation {
+    /// The files of an add-in or another program, where the caller is one.
+    pub(super) fn program_files(&self) -> Option<&dyn WorkbookFiles> {
+        self.host.workbook_files().filter(|files| files.of_program())
+    }
+
+    /// One of the members above on another open workbook, for an add-in or another program.
+    pub(super) fn foreign_file(&self, files: &dyn WorkbookFiles, book: &super::books::Listed, call: &Call<'_>) -> Reply {
+        let session = self.runtime().session_of(book.id).ok_or(AutoError::Disconnected)?;
+        let mut session = session.try_borrow_mut().map_err(|_| super::busy())?;
+        let reply = book_file(&self.runtime(), files, &mut session, book.id, call)?;
+        if let Some(handle) = &book.automation {
+            handle.session_changed(&session);
+        }
+        Ok(reply)
     }
 }
 

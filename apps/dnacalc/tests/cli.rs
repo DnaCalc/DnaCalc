@@ -1151,6 +1151,29 @@ fn run_open_reports_private_handler_effects_and_failures() {
     }
 }
 
+/// `--click` presses a button on the sheet, which gives its macro `Application.Caller`, or runs a macro by its name.
+#[test]
+fn run_open_clicks_a_shape_and_a_macro() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+
+    let module = |name, kind, source| SourceModule { name, kind, source };
+    let bytes = calc_doc::source_vba_package(&[
+        module("ThisWorkbook", SourceModuleKind::Workbook,
+            "Private Sub Workbook_Open()\n With Worksheets(1).Shapes.AddShape(1, 10, 10, 50, 20)\n .Name = \"Go\"\n .OnAction = \"'Named 2'\"\n End With\nEnd Sub\n"),
+        module("Module1", SourceModuleKind::Standard,
+            "Sub Named(ByVal Row As Long)\n Cells(Row, 1).Value = Application.Caller\nEnd Sub\nSub Fails()\n Err.Raise 1000\nEnd Sub\n"),
+    ]).unwrap();
+    let path = temp("click.xlsm");
+    std::fs::write(&path, bytes).unwrap();
+    let run = |click: &str| dnacalc(&["run", &path, "--open", "A2", "--click", click, "--macro-level", "guarded", "--json"]);
+    let (report, code, text) = run("Sheet1!Go");
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(report["cells"][0]["value"]["value"], "Go");
+    assert_eq!(report["clicks"][0]["entry"], "Module1.Named");
+    let (report, code, _) = run("Module1.Fails");
+    assert_eq!((code, &report["clicks"][0]["outcome"]["kind"]), (1, &serde_json::json!("runtime-error")));
+}
+
 #[test]
 fn run_open_drives_sheet_events_through_grid_actions() {
     use calc_doc::{SourceModule, SourceModuleKind};
