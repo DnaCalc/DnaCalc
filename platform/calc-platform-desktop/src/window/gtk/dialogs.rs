@@ -146,6 +146,7 @@ fn boxed(owner: Option<&gtk::Window>, title: &str, text: &str, buttons: Buttons,
     let (yes, no, cancel) = (ResponseType::Yes, ResponseType::No, ResponseType::Cancel);
     let (choices, default): (&[_], _) = match buttons {
         Buttons::Ok => (&[("_OK", ResponseType::Ok)], ResponseType::Ok),
+        Buttons::OkCancel => (&[("_Cancel", cancel), ("_OK", ResponseType::Ok)], ResponseType::Ok),
         Buttons::YesNo => (&[("_No", no), ("_Yes", yes)], yes),
         Buttons::YesNoCancel => (&[("_Cancel", cancel), ("_No", no), ("_Yes", yes)], yes),
         Buttons::SaveDontSaveCancel => (&[("Do_n't Save", no), ("_Cancel", cancel), ("_Save", yes)], yes),

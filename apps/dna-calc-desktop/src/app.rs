@@ -290,6 +290,8 @@ fn vba_pump() -> Box<dyn FnMut(crate::vba_debug::Stopped)> {
 thread_local! {
     /// Whether a macro's `Application.Wait` holds this thread and the pump below dispatches its messages.
     static HOLDING: Cell<bool> = const { Cell::new(false) };
+    /// Whether an add-in's message box waits for the person, while the add-in's macro has the workbook.
+    static ASKING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The window's messages while `Application.Wait` holds the thread, as in an add-in's `Auto_Open` (dc-hgdyh). A macro
@@ -688,6 +690,9 @@ impl App {
     }
 
     fn tick(&self) {
+        if ASKING.get() {
+            return;
+        }
         if self.show_by.get().is_some_and(|by| Instant::now() >= by) {
             self.show_by.set(None);
             if self.com.waits_for_page() {
