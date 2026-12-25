@@ -148,6 +148,7 @@ fn n(value: f64) -> CalcValue {
 
 fn table(id: u32, name: &str, area: GridArea, columns: &[&str]) -> Table {
     Table {
+        insert_row: false,
         id,
         style: Default::default(),
         filter: None,
