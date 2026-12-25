@@ -134,6 +134,10 @@ pub trait WorkbookEventHandler {
     ) -> Result<(), String> {
         Ok(())
     }
+    /// Tell the project's own listeners to the application that a calculation ended.
+    fn after_calculate(&self, _session: &mut HostSession) -> Result<(), String> {
+        Ok(())
+    }
     /// Handle a document event; return true to cancel its default action when supported.
     fn document_event(
         &self,
@@ -597,9 +601,9 @@ impl HostSession {
                 Notice::Selection { sheet, target } => owner.selection_changed(self, *sheet, target),
                 Notice::Calculate { sheet } => owner.worksheet_calculate(self, *sheet),
                 Notice::Document(event) => owner.document_event(self, event).map(|cancelled| cancel = cancelled),
-                Notice::AfterCalculate => Ok(()),
+                Notice::AfterCalculate => owner.after_calculate(self),
             };
-            if !matches!(notice, Notice::AfterCalculate) && owner.paused() {
+            if owner.paused() {
                 if let Notice::Change { active, .. } = &mut notice {
                     let change = std::mem::replace(&mut self.workbook_events.active_change, enclosing);
                     *active = change.expect("the change being told");
