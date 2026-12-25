@@ -2072,8 +2072,14 @@ pub enum ModelChange {
     /// Order the items of `field` on its axis, from the PivotTable arrow at `at`. New in 1.43.
     SortPivot { at: Key, field: u32, sort: crate::PivotSort },
     /// Sort from a cell of a PivotTable: from a value, the items of its row by the values of its column; from a label,
-    /// the items of its field by their labels. New in 1.64.
-    SortPivotFrom { at: Key, descending: bool },
+    /// the items of its field by their labels. New in 1.64. With `across`, from a value the items of its column by the
+    /// values of its row, which is new in 1.86.
+    SortPivotFrom {
+        at: Key,
+        descending: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        across: bool,
+    },
     /// Filter `field` by its labels or a value field, from the PivotTable arrow at `at`. The rule takes the place of
     /// the field's other filters, unless the table allows several for a field. None clears all the field's filters.
     /// New in 1.47.
@@ -2093,6 +2099,8 @@ pub enum ModelChange {
     /// Move, keep or hide the item whose label `at` is, or expand or collapse its whole field. Keep and Hide take the
     /// labels in `areas`. New in 1.83.
     ChangePivotItems { at: Key, areas: Vec<Area>, change: crate::PivotItemEdit },
+    /// Group or ungroup the items whose labels are in `areas`, or the whole field of the label at `at`. New in 1.85.
+    GroupPivotItems { at: Key, areas: Vec<Area>, edit: crate::PivotGroupEdit },
     /// Put a source field (`PivotLabel::fields`) under the PivotTable label at `at`, as the innermost field of the
     /// rows or columns, and show its items under that label only. New in 1.40.
     AddPivotInnerField { at: Key, field: u32 },

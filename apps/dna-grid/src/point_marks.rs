@@ -270,9 +270,10 @@ fn destination(drag: &Drag, at: Key) -> Area {
     )
 }
 
-fn hovered_cell(event: &leptos::ev::PointerEvent, sheet: Sheet) -> Option<Key> {
-    let viewport = event.current_target()?.dyn_into::<Element>().ok()?;
-    super::pointer_cell(&viewport, event, sheet)
+/// Whether the outline of a reference is dragged with this pointer.
+pub(super) fn held(session: Session, event: &leptos::ev::PointerEvent) -> bool {
+    event.buttons() & 1 != 0 && session.mounted::<ReferenceDrag>().0
+        .with_untracked(|drag| drag.as_ref().is_some_and(|drag| drag.pointer == event.pointer_id()))
 }
 
 pub(super) fn move_border(session: Session, event: &leptos::ev::PointerEvent) -> bool {
@@ -293,7 +294,7 @@ pub(super) fn move_border(session: Session, event: &leptos::ev::PointerEvent) ->
         state.set(None);
         return true;
     }
-    if let Some(at) = hovered_cell(event, sheet) {
+    if let Some(at) = super::pointer_cell(session, event, sheet) {
         state.update(|drag| {
             if let Some(drag) = drag {
                 drag.preview = destination(drag, at);
@@ -319,7 +320,7 @@ pub(super) fn finish(session: Session, event: &leptos::ev::PointerEvent, apply: 
     let sheet = Sheet(drag.grabbed.0, drag.grabbed.1);
     if apply
         && still_editing(session, &drag)
-        && let Some(at) = hovered_cell(event, sheet)
+        && let Some(at) = super::pointer_cell(session, event, sheet)
     {
         let to = destination(&drag, at);
         if to != drag.original.area

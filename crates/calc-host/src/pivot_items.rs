@@ -1,6 +1,6 @@
 //! What the right-click menu of an item's label does with a PivotTable: the item takes another place, it alone stays or
 //! goes, and its whole field expands or collapses (Excel 16.0.20625, dc-2y7n7).
-use crate::pivot_expand::{is_off, label_place};
+use crate::pivot_expand::{Place, is_off, label_place};
 use crate::pivot_filter::{field_choices, show_items, sorted_by};
 use crate::{CellEdit, HostState, PivotSort, pivot::relayout_one};
 use calc_doc_model::pivot::PivotTable;
@@ -51,28 +51,56 @@ pub(crate) fn is_held(table: &PivotTable, field: usize) -> bool {
         || based("baseField") && table.data_fields.iter().any(|data| data.attributes.contains_key("showDataAs") || data.extended_show.is_some())
 }
 
-/// Whether an item of `field` can move from its label. A sorted field shows its items in another order than their own.
-fn can_move(table: &PivotTable, field: usize) -> bool {
-    table.fields.get(field).is_some_and(|saved| sorted_by(saved) == PivotSort::Manual) && !is_held(table, field)
-}
-
 /// The item at the place `from` of `field` goes to the place `to`. A sorted field is sorted no more (Excel 16.0.20729,
 /// dc-2y7n7.1).
 pub(crate) fn move_item(host: &HostState, table: &PivotTable, field: usize, from: usize, to: usize) -> Result<Vec<CellEdit>, String> {
+    let mut order: Vec<usize> = (0..table.fields[field].items.len()).collect();
+    let item = order.remove(from);
+    order.insert(to, item);
+    put_in_order(host, table, field, &order)
+}
+
+/// The items of `field` stand in this order from now on, and the field is sorted no more.
+fn put_in_order(host: &HostState, table: &PivotTable, field: usize, order: &[usize]) -> Result<Vec<CellEdit>, String> {
     relayout_one(host, host.model().definitions().pivots(), table, Some(table.area.sheet()), None, |changed, _| {
         let saved = &mut changed.fields[field];
         saved.attributes.remove("sortType");
         (saved.sort_measure, saved.sort_at) = (None, Vec::new());
-        let items = &mut saved.items;
-        let item = items.remove(from);
-        items.insert(to, item);
+        saved.items = order.iter().map(|&at| saved.items[at].clone()).collect();
         Ok(())
     })
 }
 
-/// The items of `field` that the table shows, by their places.
-fn shown(table: &PivotTable, field: usize) -> Vec<usize> {
-    table.fields[field].items.iter().enumerate().filter(|(_, item)| item.kind == "data" && !item.hidden).map(|(at, _)| at).collect()
+/// The items that stand beside the one at `place`, under the same item of the field before, in the order shown.
+fn beside(table: &PivotTable, place: &Place<'_>) -> Vec<usize> {
+    let lines = if place.columns { &table.col_items } else { &table.row_items };
+    let lines = lines.iter().filter(|line| line.kind == "data");
+    let mut groups = vec![Vec::new()];
+    for line in lines {
+        // A line names the levels that differ from the line before it.
+        let same = line.repeat as usize;
+        if same < place.level {
+            groups.push(Vec::new());
+        }
+        if let Some(&item) = place.level.checked_sub(same).and_then(|at| line.indexes.get(at)) && let Some(group) = groups.last_mut() {
+            group.push((std::ptr::from_ref(line), item as usize));
+        }
+    }
+    groups.into_iter().find(|group| group.iter().any(|(line, _)| std::ptr::eq(*line, place.line)))
+        .map(|group| group.into_iter().map(|(_, item)| item).collect()).unwrap_or_default()
+}
+
+/// The places of the items of `field`, in the order that they have once one of `beside` moves. A sorted field takes the
+/// order that these show for all its items (Excel 16.0.20729, dc-2y7n7).
+fn own_order(table: &PivotTable, field: usize, beside: &[usize]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..table.fields[field].items.len()).collect();
+    if sorted_by(&table.fields[field]) != PivotSort::Manual {
+        let mut shown = beside.iter();
+        for at in order.iter_mut().filter(|at| beside.contains(*at)) {
+            *at = *shown.next().unwrap_or(at);
+        }
+    }
+    order
 }
 
 pub fn pivot_item_label(host: &HostState, at: CellKey) -> Option<PivotItemLabel> {
@@ -80,9 +108,9 @@ pub fn pivot_item_label(host: &HostState, at: CellKey) -> Option<PivotItemLabel>
     let place = label_place(table, at)?;
     let choices = field_choices(host, table, place.field, &[place.field]).ok()?;
     let name = choices.items.iter().find(|item| item.0 == place.position)?.1.clone();
-    let shown = shown(table, place.field);
+    let shown = beside(table, &place);
     let own = shown.iter().position(|item| *item == place.position)?;
-    let moves = if can_move(table, place.field) { (own > 0, own + 1 < shown.len()) } else { (false, false) };
+    let moves = if is_held(table, place.field) { (false, false) } else { (own > 0, own + 1 < shown.len()) };
     let expanded = (!place.innermost() && !is_off(table.attributes.get("enableDrill")))
         .then(|| !table.fields[place.field].items[place.position].collapsed);
     let filtered = choices.items.iter().any(|item| !item.2) || table.filters.iter().any(|filter| filter.field as usize == place.field);
@@ -97,10 +125,10 @@ pub fn prepare_pivot_items(host: &HostState, at: CellKey, areas: &[GridArea], ed
     let field = place.field;
     let edits = match edit {
         PivotItemEdit::Move(to) => {
-            if !can_move(table, field) {
-                return Err("The items of a sorted field, or of one that a filter, a format or a calculation holds on to, do not move this way in DNA Calc".into());
+            if is_held(table, field) {
+                return Err("The items of a field that a filter, a format or a calculation holds on to do not move this way in DNA Calc".into());
             }
-            let shown = shown(table, field);
+            let shown = beside(table, &place);
             let own = shown.iter().position(|item| *item == place.position).ok_or("The PivotTable does not show the item")?;
             let to = match to {
                 PivotItemMove::Beginning => shown.first(),
@@ -109,7 +137,14 @@ pub fn prepare_pivot_items(host: &HostState, at: CellKey, areas: &[GridArea], ed
                 PivotItemMove::End => shown.last(),
             };
             match to {
-                Some(&to) if to != place.position => move_item(host, table, field, place.position, to)?,
+                Some(&to) if to != place.position => {
+                    let mut order = own_order(table, field, &shown);
+                    let place_of = |item: usize| order.iter().position(|own| *own == item);
+                    let (from, to) = place_of(place.position).zip(place_of(to)).ok_or("The PivotTable does not show the item")?;
+                    let item = order.remove(from);
+                    order.insert(to, item);
+                    put_in_order(host, table, field, &order)?
+                }
                 _ => return Ok(None),
             }
         }

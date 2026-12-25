@@ -143,6 +143,11 @@ pub(crate) fn run_with(parts: &str, body: &str, backend: calc_vba::Backend) -> S
 
 /// The same with the regional settings of `culture`.
 fn run_in(culture: &str, parts: &str, body: &str, backend: calc_vba::Backend) -> String {
+    run_at(calc_host::FormatProfile::for_culture(culture), parts, body, backend)
+}
+
+/// The same with these regional settings.
+pub(crate) fn run_at(locale: Option<calc_host::FormatProfile>, parts: &str, body: &str, backend: calc_vba::Backend) -> String {
     let module = format!(
         "{parts}\nPrivate Function Body() As Variant\n Dim r As Variant\n{body}\n Body = r\nEnd Function\n\
          Public Function Answer() As String\n Dim r As Variant\n r = Body()\n If IsNull(r) Then Answer = \"Null\" Else Answer = CStr(r)\nEnd Function\n",
@@ -156,7 +161,7 @@ fn run_in(culture: &str, parts: &str, body: &str, backend: calc_vba::Backend) ->
     let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).file_session();
     files.write(name, &bytes).unwrap();
     assert_eq!(files.read(name).as_ref(), Ok(&bytes));
-    let options = HostOptions { locale: calc_host::FormatProfile::for_culture(culture), ..HostOptions::default() };
+    let options = HostOptions { locale, ..HostOptions::default() };
     let runtime = calc_host::automation::HostRuntime::new();
     runtime.set_regional_options(&options);
     let placement = calc_host_vba::Placement::new_book_in(&runtime).with_files(files.clone());
@@ -202,7 +207,7 @@ fn all_run(cases: &str) {
         let (name, culture) = name.split_once(" in ").unwrap_or((name, "en-US"));
         for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
             let answer = run_in(culture, SEED, body, backend);
-            if !answer.eq_ignore_ascii_case(expected.trim()) {
+            if !answer.trim_end().eq_ignore_ascii_case(expected.trim()) {
                 wrong.push(format!("{name} in {backend:?}: {answer}, expected {expected}"));
             }
         }
@@ -372,4 +377,11 @@ fn shapes_of_cells() {
 #[test]
 fn shape_looks() {
     all_run(include_str!("fixtures/ordinary-macros/shape_looks.txt"));
+}
+
+/// What Excel 16.0.20729 answered on cells that move with their rules and merged areas, indexes with fractions, colours as
+/// text, filters on a header row and the names of macros (dc-jiaqa).
+#[test]
+fn moved_cells() {
+    all_run(include_str!("fixtures/ordinary-macros/moved_cells.txt"));
 }

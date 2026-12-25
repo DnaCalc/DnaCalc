@@ -331,13 +331,6 @@ fn checkbox_state<'a>(control: &'a FormControl, linked: Option<&CalcValue>) -> &
 }
 
 impl HostState {
-    /// The visible Forms checkbox at this drawing identity, if it has an assigned macro.
-    pub fn assigned_forms_checkbox(&self, sheet: SheetId, id: u32) -> Option<&FormControl> {
-        self.model().definitions().controls(sheet).iter().find(|control| {
-            control.id == id && !control.hidden && control.kind == "CheckBox" && control.macro_name.is_some()
-        })
-    }
-
     /// What a person's `used` of the Forms control `id` changes: its linked cell, or its own state where it has none.
     /// `None` for a control that is not there, nothing for one without a value.
     pub fn use_form_control(&self, sheet: SheetId, id: u32, used: ControlUse) -> Option<Vec<crate::CellEdit>> {

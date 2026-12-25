@@ -65,7 +65,14 @@ impl calc_host::automation::AddinCommands for Commands {
     fn run(&self, name: &str) -> Result<(), String> {
         let app = self.0.upgrade().ok_or("DNA Calc is closing.")?;
         let addins = app.addins.try_borrow().map_err(|_| BUSY)?;
-        addins.run(name, &[]).map(drop)
+        // Its C API reaches the workbook, and the others that it goes to, as on the other systems. COM can call in
+        // meanwhile, so the workbook is not held.
+        let model = app.com.automation.borrow().clone();
+        let workbook = calc_host::c_api_macros::AddinWorkbook::new(model, app.com.objects.clone(), None);
+        let before = addins.native().set_macro_workbook(Some(Rc::new(workbook)));
+        let ran = addins.run(name, &[]);
+        addins.native().set_macro_workbook(before);
+        ran.map(drop)
     }
 }
 

@@ -67,7 +67,7 @@ pub struct WorkbookEvents {
     waiting_macro: std::cell::RefCell<Option<(DialogQuestion, PausedMacro)>>,
 }
 
-pub use command::{
+pub use command::{shown_shape, 
     Denial, InvocationKind, InvocationRecord, MacroProgress, Outcome, PausedMacro, PausedPrompt, ProcedureArg, ProcedureEntry,
     ProcedureKind, ProcedureResult,
 };

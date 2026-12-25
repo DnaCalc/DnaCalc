@@ -458,9 +458,10 @@ impl<'a> Frame<'a> {
             other => {
                 let name = worksheet_name(other)
                     .ok_or_else(|| (INVALID_FUNCTION, format!("dc-snz.2: unsupported C API callback {other}")))?;
-                let value = match self.context.as_mut() {
-                    Some(context) => context.worksheet_function_for(name, values, "dc-snz.2"),
-                    None => worksheet_value(name, values),
+                let value = match (self.context.as_mut(), self.workbook) {
+                    (Some(context), _) => context.worksheet_function_for(name, values, "dc-snz.2"),
+                    (None, Some(workbook)) => workbook.worksheet(name, values),
+                    (None, None) => worksheet_value(name, values),
                 };
                 Ok(Write::Value(value.map_err(failed)?).into())
             }

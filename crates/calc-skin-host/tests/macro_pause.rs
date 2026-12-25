@@ -1557,7 +1557,8 @@ fn a_person_uses_the_form_controls_on_a_sheet() {
 #[test]
 fn a_click_runs_the_macro_of_an_object() {
     let source = "Sub Clicked()\n Dim Answer As Long\n Answer = MsgBox(\"Go on?\", vbYesNo)\n Range(\"A1\").Value2 = Application.Caller\n Range(\"A2\").Value2 = Answer\nEnd Sub\n\
-        Sub Quick()\n Range(\"A3\").Value2 = Application.Caller\nEnd Sub\n";
+        Sub Quick()\n Range(\"A3\").Value2 = Application.Caller\nEnd Sub\n\
+        Sub Named(ByVal Row As Long, Text As String)\n Cells(Row, 1).Value2 = Text & Application.Caller\n End\nEnd Sub\n";
     let bench = Bench::trusted(source, "", "");
     let sheet = bench.sheet().id();
     let at = |column, row| calc_doc_model::DrawingPoint { column, column_offset: 0, row, row_offset: 0 };
@@ -1583,7 +1584,8 @@ fn a_click_runs_the_macro_of_an_object() {
         macro_name: Some(assigned.into()),
         prints: true,
     };
-    let controls = vec![control(1, "Go", "Button", "[0]!Clicked"), control(3, "Tick", "CheckBox", "Quick"), control(5, "Lost", "Button", "[0]!Gone")];
+    let controls = vec![control(1, "Go", "Button", "[0]!Clicked"), control(3, "Tick", "CheckBox", "Quick"), control(5, "Lost", "Button", "[0]!Gone"),
+        control(7, "Add", "Button", "[0]!'Named 4, \"by \"'"), control(9, "Few", "Button", "[0]!'Named 4'"), control(11, "Kept", "Button", "[0]!_xludf.Quick")];
     let edit = calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Controls { sheet, controls }] };
     assert!(bench.session.borrow_mut().dispatch(edit).accepted());
 
@@ -1594,7 +1596,39 @@ fn a_click_runs_the_macro_of_an_object() {
     bench.use_object("Tick", ObjectUse::Press).unwrap();
     assert_eq!(bench.cell(3, 1), "Tick");
     assert!(bench.form_control("Tick").starts_with("Checked"));
-    assert!(matches!(bench.use_object("Lost", ObjectUse::Press), Err(Refusal::Excel { .. })));
+    for lost in ["Lost", "Few"] {
+        assert!(matches!(bench.use_object(lost, ObjectUse::Press), Err(Refusal::Excel { .. })));
+    }
+    // The macro ends with End, which is no failure.
+    bench.use_object("Add", ObjectUse::Press).unwrap();
+    assert_eq!(bench.cell(4, 1), "by Add");
+    // Excel's file format marks a macro whose name could be a later function's.
+    bench.use_object("Kept", ObjectUse::Press).unwrap();
+    assert_eq!(bench.cell(3, 1), "Kept");
+    assert_eq!(bench.failures(), Vec::<String>::new());
+}
+
+/// An object inside a group runs its own macro, and what a click on the group's other objects runs is the group's.
+#[test]
+fn a_click_runs_the_macro_of_an_object_in_a_group() {
+    let source = "Sub Draw()\n Dim Number\n For Number = 1 To 2\n ActiveSheet.Shapes.AddShape(1, 10, 40 * Number, 50, 20).Name = \"Part\" & Number\n Next\n\
+         ActiveSheet.Shapes(\"Part2\").OnAction = \"Clicked\"\n\
+         ActiveSheet.Shapes.Range(Array(\"Part1\", \"Part2\")).Group.Name = \"Both\"\nEnd Sub\n\
+        Sub Clicked()\n Range(\"A1\").Value2 = Application.Caller\nEnd Sub\n";
+    let bench = Bench::trusted(source, "", "");
+    bench.start("Draw");
+    bench.settle();
+    let sheet = bench.sheet();
+    let query = query::Objects { sheet };
+    let answer = query::Objects::decode(WorkbookPort::ask(&bench.page, query.request(), BUDGET).unwrap()).unwrap();
+    let group = answer.body.drawings.into_iter().find(|drawing| drawing.name == "Both").expect("the group");
+    assert!(!group.has_macro);
+    let runs: Vec<_> = group.appearance.unwrap().children.iter().map(|child| child.runs).collect();
+    let [None, Some(object)] = runs[..] else { panic!("{runs:?}") };
+    let workbook = bench.session.borrow().host().skin_stamp().workbook;
+    bench.ask(WorkbookRequest::Run(Operation::UseObject { workbook, sheet, object, how: ObjectUse::Press })).unwrap();
+    bench.settle();
+    assert_eq!(bench.cell(1, 1), "Part2");
     assert_eq!(bench.failures(), Vec::<String>::new());
 }
 

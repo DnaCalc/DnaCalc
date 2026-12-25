@@ -369,6 +369,15 @@ fn dc_2y7n7__sort_from_a_cell_orders_its_row_by_the_values_of_its_column() {
     assert_eq!(cells(&book, sheet), excel("q2", "inner by Amount in the first column line, rising"));
     assert_eq!(table(&book).fields[1].sort_at, [(2, 0)]);
 
+    // Sort By Value names both directions of a total, and Left to Right orders the quarters by the values of this row.
+    let ways = |book: &HostSession, name: &str| {
+        calc_host::pivot_value_sorts(book.host(), at(sheet, name)).into_iter().map(|way| (way.across, way.field, way.sorted, way.items.join("/"))).collect::<Vec<_>>()
+    };
+    assert_eq!(ways(&book, "B9"), [(false, 1, Some(false), "Q1".to_owned()), (true, 2, None, "East/Ink".to_owned())]);
+    // The column of the totals stands under no quarter, and names and labels have nothing.
+    assert_eq!(ways(&book, "F9"), [(false, 1, None, String::new())]);
+    assert_eq!((ways(&book, "C7"), ways(&book, "A9")), (Vec::new(), Vec::new()));
+
     // A row of an outer item orders the outer field, the column of totals names no quarter, and the grand total row
     // orders the quarters.
     let cell = from(&mut book, "F8", true);
@@ -379,6 +388,17 @@ fn dc_2y7n7__sort_from_a_cell_orders_its_row_by_the_values_of_its_column() {
     let last = named(CellKey::new(sheet, table(&book).area.last().row(), 2).unwrap());
     assert_eq!(from(&mut book, &last, true).sort, numbers(2, true));
     assert_eq!(["B6", "C6"].map(|name| super::pivot_filters::cell(&book, at(sheet, name))), ["Q2", "Q1"]);
+
+    // Left to Right: the quarters by the values of one row.
+    let quarters = |book: &HostSession| ["B6", "C6"].map(|name| super::pivot_filters::cell(book, at(sheet, name)));
+    for (descending, first) in [(false, "Q1"), (true, "Q2")] {
+        let edits = calc_host::prepare_pivot_sort_across(book.host(), at(sheet, "B7"), descending).unwrap().unwrap();
+        run(&mut book, SkinIntent::Edit { edits });
+        let own: Vec<f64> = ["B7", "C7"].iter().map(|name| super::pivot_filters::cell(&book, at(sheet, name)).parse().unwrap()).collect();
+        assert!(own[0] < own[1] || descending && own[0] > own[1], "{own:?}");
+        assert_eq!(quarters(&book)[0], first);
+        assert_eq!(ways(&book, "B7")[1].2, Some(descending));
+    }
 
     // A label orders its own field by the labels; a total's caption and the headers order nothing.
     let label = from(&mut book, "A7", false);

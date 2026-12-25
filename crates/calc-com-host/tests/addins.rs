@@ -6,7 +6,8 @@
 
 use calc_com_host::{IUnknown, NoWorksheetAddins, PanePlace, Projection, TaskPanes};
 use calc_host::automation::{AutomationHost, HostRuntime, WorkbookAutomation, busy};
-use calc_host::{HostSession, MemorySource, blank_package};
+use calc_host::{HostSession, MemorySource, ProjectionRequest, blank_package, project};
+use calc_value::CellKey;
 use calc_object_model::profile::ApplicationHost;
 use calc_object_model::{AutoError, AutoValue};
 use std::cell::RefCell;
@@ -216,6 +217,7 @@ impl TaskPanes for Panes {
 struct App {
     projection: Rc<Projection>,
     panes: Rc<Panes>,
+    session: Rc<RefCell<HostSession>>,
     _model: Rc<WorkbookAutomation>,
     _runtime: Rc<HostRuntime>,
 }
@@ -230,11 +232,12 @@ impl App {
         let model = Rc::new(WorkbookAutomation::with_runtime(Rc::new(Host(session.clone())), &runtime));
         model.context_changed_from_host_in(session.borrow().host(), "Book1", Some(workbook));
         projection.bind_model(model.clone()).unwrap();
+        session.borrow_mut().set_workbook_event_observer(Some(model.observer(projection.clone())));
         let panes = Rc::new(Panes::default());
         projection.set_task_panes(panes.clone());
         projection.set_registered_com_addins(true).unwrap();
         projection.com_addins().unwrap();
-        Self { projection, panes, _model: model, _runtime: runtime }
+        Self { projection, panes, session, _model: model, _runtime: runtime }
     }
 }
 
@@ -256,6 +259,12 @@ fn an_installed_vsto_addin_connects_with_microsofts_runtime() {
         let clicked = app.projection.click_ribbon(button.token);
         std::thread::sleep(std::time::Duration::from_millis(200));
         println!("  {press}: {clicked:?} {:?}", answers.take());
+        let session = app.session.borrow();
+        let sheet = session.host().sheets()[0].id();
+        let cells = (1..=4).map(|row| CellKey::new(sheet, row, 1).unwrap()).collect();
+        for cell in project(session.host(), &ProjectionRequest { cells }).unwrap().cells() {
+            println!("  {:?}", cell.value());
+        }
     }
     println!("  ribbon {:?}", app.projection.ribbons());
     println!("  panes {:?}", app.panes.log.borrow());

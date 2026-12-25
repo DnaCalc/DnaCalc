@@ -109,6 +109,11 @@ pub(super) fn begin(session: Session, at: Area, event: &PointerEvent) -> bool {
     true
 }
 
+/// Whether a stroke goes on.
+pub(super) fn drawing(session: Session) -> bool {
+    session.mounted::<Drawing>().0.with_untracked(Option::is_some)
+}
+
 /// The pointer came over the cell at `to`. Whether it is drawing.
 pub(super) fn over(session: Session, to: Area) -> bool {
     let drawing = session.mounted::<Drawing>().0;

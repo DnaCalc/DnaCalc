@@ -4,7 +4,7 @@ use super::*;
 
 fn unused(cache: &PivotCache, field: usize, item: &PivotFieldItem) -> bool {
     item.kind == "data"
-        && (item.missing || item.index.is_some_and(|index| cache.fields.get(field).is_some_and(|field| field.unused_items.contains(&index))))
+        && (item.missing || item.index.is_some_and(|index| cache.fields.get(field).is_some_and(|field| field.is_unused(index))))
 }
 
 /// The table and its cache without those items; `None` when there are none. The list of a report filter with a choice stays,

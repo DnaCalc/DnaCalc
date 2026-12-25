@@ -15,8 +15,12 @@
 //! [`crate::HostSession`] refuses an entry a stop rule does not allow
 //! ([`crate::IntentError::Validation`]); a warning or information rule's message is the caller's
 //! to show before the entry is kept. Custom rules and formula entries use a disposable authored
-//! candidate and the ordinary evaluator, including its dependent formulas. Unavailable candidate
-//! calculations return a Stop refusal naming their owner; nothing commits.
+//! candidate and the ordinary evaluator, including its dependent formulas. A rule that reads no formula
+//! that the entry changes is decided from the values on show, without that calculation. Unavailable
+//! candidate calculations return a Stop refusal naming their owner; nothing commits.
+//!
+//! What a macro or an add-in writes is not checked: validation is for what a person types (Microsoft's
+//! support page "Apply data validation to cells").
 
 use crate::conditional::projected_value;
 use crate::state::HostState;
@@ -508,11 +512,22 @@ impl HostState {
             }
         }
         if let Some(&(first, ..)) = calculated.first() {
+            let calculated_now = self.engine.stale(&self.model).is_some_and(|stale| stale.is_empty());
+            if calculated_now && let Some(found) = self.check_unaffected(entries, cleared, &calculated) {
+                failures.extend(found);
+                return failures;
+            }
             match self.candidate(entries, cleared) {
                 Ok((model, engine)) => failures.extend(calculated.into_iter().filter_map(|(at, rule, origin)| {
-                    self.check_candidate(&model, &engine, at, rule, origin).err().map(|failure| (at, failure))
+                    self.check_candidate(&model, &engine, DetachedReadPolicy::CurrentValues, at, rule, origin)
+                        .and_then(|allowed| if allowed { Ok(()) } else { Err(failure_of(rule)) })
+                        .err()
+                        .map(|failure| (at, failure))
                 })),
-                Err(failure) => failures.push((first, failure)),
+                Err(failure) => match self.check_unaffected(entries, cleared, &calculated) {
+                    Some(found) => failures.extend(found),
+                    None => failures.push((first, failure)),
+                },
             }
         }
         failures
@@ -639,6 +654,51 @@ impl HostState {
         };
         if allowed { Ok(()) } else { Err(fail()) }
     }
+    /// What the rules of `calculated` say of the entries where they read no formula that the entries change, so that
+    /// nothing has to be calculated and no function of the workbook is called: a list in cells that the entry leaves
+    /// alone, or a condition about the entry itself. `None` when a rule needs more than that.
+    fn check_unaffected(
+        &self,
+        entries: &[(CellKey, Option<&CellInput>)],
+        cleared: &[GridArea],
+        calculated: &[(CellKey, &Validation, CellKey)],
+    ) -> Option<Vec<(CellKey, ValidationFailure)>> {
+        // A formula goes in as the value it gives.
+        let context = DetachedEvaluationContext::new(&self.engine, &self.model, DetachedReadPolicy::PublishedValues).ok()?;
+        let mut given = Vec::with_capacity(entries.len());
+        for &(at, input) in entries {
+            given.push((at, match input {
+                Some(CellInput::Formula(formula)) => {
+                    let text = formula.text().to_string_lossy();
+                    let formula = context.compile(text.trim_start_matches('='), at, formula.form()).ok()?;
+                    Some(value_input(&formula.evaluate_in(&context, at).ok()?)?)
+                }
+                input => input.cloned(),
+            }));
+        }
+        let changed = entries.iter().map(|&(at, _)| GridArea::cell(at)).chain(cleared.iter().copied());
+        let mut affected = std::collections::BTreeSet::new();
+        let mut waiting: Vec<GridArea> = changed.collect();
+        while let Some(area) = waiting.pop() {
+            for reader in self.engine.readers_of_area(&self.model, area) {
+                if affected.insert(reader) {
+                    waiting.push(self.engine.spill(reader).map_or(GridArea::cell(reader), |spill| spill.area()));
+                }
+            }
+        }
+        let given: Vec<_> = given.iter().map(|(at, input)| (*at, input.as_ref())).collect();
+        let model = self.candidate_model(&given, cleared).ok()?;
+        // What an entry changes has no value here, so a rule that reads it gives no answer.
+        let engine = self.engine.rebuilt_holding_results(&model, &|at| (!affected.contains(&at)).then_some(at));
+        let mut failures = Vec::new();
+        for &(at, rule, origin) in calculated {
+            if !self.check_candidate(&model, &engine, DetachedReadPolicy::PublishedValues, at, rule, origin).ok()? {
+                failures.push((at, failure_of(rule)));
+            }
+        }
+        Some(failures)
+    }
+
     /// The workbook with the proposed entries, calculated in a disposable engine through the ordinary
     /// calculation path. The live model, results and history are never modified. Dependent
     /// formulas see the candidate too; no file cache supplies a validation value.
@@ -647,7 +707,6 @@ impl HostState {
         entries: &[(CellKey, Option<&CellInput>)],
         cleared: &[calc_value::GridArea],
     ) -> Result<(std::sync::Arc<calc_doc_model::ModelRoot>, calc_engine::EngineState), ValidationFailure> {
-        use calc_doc_model::{ArrayFormula, ArrayKind, FormulaText, OpBatch, WorkbookOp};
         // Providers can carry mutable state shared by their Rc. A scratch engine must not call
         // them as a side effect of an entry that may be rejected.
         // The host's own routes (fetch, import, RTD) are registered in every page; only a workbook
@@ -662,6 +721,47 @@ impl HostState {
                 "Candidate validation currently checks workbooks with at most 4,096 formulas.",
             ));
         }
+        let model = self.candidate_model(entries, cleared)?;
+        let mut engine = self.engine.rebuilt(&model);
+        engine.set_tables_deferred(false);
+        engine.set_workbook_facts(Some(self.workbook_facts()));
+        let mut work = calc_engine::begin_recalc(&mut engine, &model, self.options.numeric.clone())
+            .map_err(|_| unavailable("The candidate calculation cannot start."))?
+            .with_external_inputs(self.rtd_inputs.clone());
+        if engine.has_user_calls() {
+            return Err(unavailable(
+                "Candidate validation with registered user functions is unavailable.",
+            ));
+        }
+        if calc_engine::step(
+            &engine,
+            &model,
+            &mut work,
+            calc_engine::WorkBudget::evaluations(32768),
+            &mut calc_engine::Unobserved,
+        ) != calc_engine::RecalcProgress::Complete
+        {
+            return Err(unavailable(
+                "The candidate calculation needs more work or an external input.",
+            ));
+        }
+        calc_engine::finish(&mut engine, &model, work)
+            .map_err(|_| unavailable("The candidate calculation did not finish."))?;
+        if !engine.circular_cells().is_empty() {
+            return Err(unavailable(
+                "Candidate validation of circular calculations is unavailable.",
+            ));
+        }
+        Ok((model, engine))
+    }
+
+    /// The authored workbook with the proposed entries.
+    fn candidate_model(
+        &self,
+        entries: &[(CellKey, Option<&CellInput>)],
+        cleared: &[calc_value::GridArea],
+    ) -> Result<std::sync::Arc<calc_doc_model::ModelRoot>, ValidationFailure> {
+        use calc_doc_model::{ArrayFormula, ArrayKind, FormulaText, OpBatch, WorkbookOp};
         let operation = |(at, input): (CellKey, Option<&CellInput>)| Ok(match input {
             Some(CellInput::Formula(f)) => {
                 let file = calc_doc::file_form(f, self.model.definitions().names())
@@ -702,40 +802,9 @@ impl HostState {
             base: self.model.revision(),
             operations,
         };
-        let model = calc_doc::prepare_edit(&self.model, &batch)
+        Ok(calc_doc::prepare_edit(&self.model, &batch)
             .map_err(|_| unavailable("The entry cannot be applied to its cells."))?
-            .into_model();
-        let mut engine = self.engine.rebuilt(&model);
-        engine.set_tables_deferred(false);
-        engine.set_workbook_facts(Some(self.workbook_facts()));
-        let mut work = calc_engine::begin_recalc(&mut engine, &model, self.options.numeric.clone())
-            .map_err(|_| unavailable("The candidate calculation cannot start."))?
-            .with_external_inputs(self.rtd_inputs.clone());
-        if engine.has_user_calls() {
-            return Err(unavailable(
-                "Candidate validation with registered user functions is unavailable.",
-            ));
-        }
-        if calc_engine::step(
-            &engine,
-            &model,
-            &mut work,
-            calc_engine::WorkBudget::evaluations(32768),
-            &mut calc_engine::Unobserved,
-        ) != calc_engine::RecalcProgress::Complete
-        {
-            return Err(unavailable(
-                "The candidate calculation needs more work or an external input.",
-            ));
-        }
-        calc_engine::finish(&mut engine, &model, work)
-            .map_err(|_| unavailable("The candidate calculation did not finish."))?;
-        if !engine.circular_cells().is_empty() {
-            return Err(unavailable(
-                "Candidate validation of circular calculations is unavailable.",
-            ));
-        }
-        Ok((model, engine))
+            .into_model())
     }
 
     /// Whether `rule` allows what the cell at `at` holds in the calculated candidate.
@@ -743,14 +812,15 @@ impl HostState {
         &self,
         model: &calc_doc_model::ModelRoot,
         engine: &calc_engine::EngineState,
+        policy: DetachedReadPolicy,
         at: CellKey,
         rule: &Validation,
         origin: CellKey,
-    ) -> Result<(), ValidationFailure> {
+    ) -> Result<bool, ValidationFailure> {
         let context = DetachedEvaluationContext::new_with_numeric_mode(
             engine,
             model,
-            DetachedReadPolicy::CurrentValues,
+            policy,
             &self.options.numeric,
         )
         .map_err(|_| unavailable("The candidate snapshot is unavailable."))?;
@@ -759,7 +829,7 @@ impl HostState {
             .cell(at)
             .ok_or_else(|| unavailable("The candidate has no calculated value."))?;
         if matches!(value.core_ref(), CoreRef::Empty) && rule.allow_blank {
-            return Ok(());
+            return Ok(true);
         }
         let bound = |f: &Option<String>| -> Option<f64> {
             match values.single(f.as_deref()?, origin, at)?.core_ref() {
@@ -787,7 +857,7 @@ impl HostState {
                 _ => return None,
             })
         };
-        let allowed = match rule.kind.as_str() {
+        match rule.kind.as_str() {
             "custom" => values
                 .single(
                     rule.formula1
@@ -842,12 +912,7 @@ impl HostState {
             }),
             _ => None,
         }
-        .ok_or_else(|| unavailable("The validation criteria have no current calculated value."))?;
-        if allowed {
-            Ok(())
-        } else {
-            Err(failure_of(rule))
-        }
+        .ok_or_else(|| unavailable("The validation criteria have no current calculated value."))
     }
 
     fn shows_waiting_values(&self) -> bool {

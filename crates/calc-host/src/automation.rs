@@ -42,7 +42,7 @@ pub use registered_macros::AddinCommands;
 mod scheduled;
 pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
 pub use books::{
-    AppCalculate, BookFactory, BookRunner, BookTarget, HostRuntime, PausableMacro, ReadFile, opener_events_enabled, set_book_factory,
+    AppCalculate, BookFactory, BookRunner, BookTarget, HostRuntime, PausableMacro, ReadFile, opener_events_enabled, macro_and_book, set_book_factory,
     set_book_read_only,
 };
 
@@ -80,6 +80,7 @@ mod navigation;
 mod ownership;
 mod pictures;
 mod pivot_macros;
+mod pivot_group_members;
 mod pivot_members;
 mod pivot_select;
 mod pivot_tables;
@@ -417,6 +418,12 @@ enum Access<'a> {
     Session(&'a HostSession, bool),
 }
 
+/// `Range("NoSuchName")` fails as a member, a text that is no name as an argument (Excel 16.0.20729: `Range("A1;B2")`).
+fn no_range(text: &str) -> AutoError {
+    let name = text.chars().all(|c| c.is_alphanumeric() || "_.\\?!'$ ".contains(c));
+    AutoError::excel(1004, if name { "" } else { "Application-defined or object-defined error" })
+}
+
 impl WorkbookAutomation {
     /// Run a shape's assigned macro with its name as Application.Caller.
     pub fn with_shape_caller<T>(name: &str, call: impl FnOnce() -> T) -> T {
@@ -748,19 +755,7 @@ impl WorkbookAutomation {
                                 Ok(v.clone())
                             })
                             .collect::<Result<Vec<_>, _>>()?;
-                        let environment = session.host().entry_environment();
-                        let numeric = session.host().recalc_context().numeric;
-                        let mut random = target
-                            .uses_context(calc_catalogue::ContextFacility::Random)
-                            .then(|| session.host().engine.direct_function_random());
-                        let mut reader = SessionCells(session, *strict);
-                        let mut services =
-                            calc_func::EvalServices::with_cells(&numeric, &mut reader)
-                                .with_environment(&environment);
-                        if let Some(random) = &mut random {
-                            services = services.with_random(random);
-                        }
-                        worksheet_function::catalogue_call(name, &args, &mut services)
+                        function_on(session, *strict, target, name, &args, None)
                     }
                 }),
             );
@@ -1191,7 +1186,7 @@ impl WorkbookAutomation {
                             sheet,
                         )?);
                     }
-                    return geometry::union(&ranges);
+                    return geometry::union(&ranges).map_err(|_| AutoError::excel(1004, ""));
                 }
                 let text = without_book(&text, book_name(&self.book_full_name(meta))).map_or(text, Into::into);
                 let at = sheet
@@ -1216,16 +1211,20 @@ impl WorkbookAutomation {
                 if let ReferenceTarget::Area(area) = target {
                     return Ok(ReferenceLike::area(area));
                 }
+                // `Range("Print_Area")`: a name that Excel makes itself has a prefix in the file. It may hold several areas.
+                if let Some(stored) = navigation::stored_built_in_name(&text) {
+                    return self.range_argument(access, meta, &AutoValue::text(&stored), sheet);
+                }
                 // Any formula that gives a reference names a range: a table's column, a name defined with OFFSET, an
                 // intersection. (dc-jiaqa)
                 if let Access::Session(session, _) = access
                     && let Ok(open) = session.host().inspect_formula(at)
                     && let Ok(value) = open.evaluate_reference(&format!("={}", text.trim().trim_start_matches('=')))
                 {
-                    return value.as_reference().cloned().ok_or_else(|| AutoError::excel(1004, ""));
+                    return value.as_reference().cloned().ok_or_else(|| no_range(&text));
                 }
                 match target {
-                    ReferenceTarget::Invalid => Err(AutoError::excel(1004, "")),
+                    ReferenceTarget::Invalid => Err(no_range(&text)),
                     _ => Err(AutoError::not_modelled(
                         "Application.Range address form",
                         OWNER,
@@ -2985,6 +2984,28 @@ fn read_session(
     .ok_or_else(|| AutoError::not_modelled("Range.Value array shape", OWNER))
 }
 
+/// One worksheet function on the cells of `session`. `now` is the time it reads, or else that of the last calculation.
+fn function_on(
+    session: &HostSession,
+    strict: bool,
+    target: calc_func::FunctionCallTarget<'_>,
+    name: &str,
+    args: &[CalcValue],
+    now: Option<f64>,
+) -> Result<CalcValue, AutoError> {
+    let mut environment = session.host().entry_environment();
+    environment.now = now.or(environment.now);
+    let numeric = session.host().recalc_context().numeric;
+    let mut random = target
+        .uses_context(calc_catalogue::ContextFacility::Random)
+        .then(|| session.host().engine.direct_function_random());
+    let mut reader = SessionCells(session, strict);
+    let mut services = calc_func::EvalServices::with_cells(&numeric, &mut reader).with_environment(&environment);
+    if let Some(random) = &mut random {
+        services = services.with_random(random);
+    }
+    worksheet_function::catalogue_call(name, args, &mut services)
+}
 struct SessionCells<'a>(&'a HostSession, bool);
 impl calc_func::CellReader for SessionCells<'_> {
     fn read_area(

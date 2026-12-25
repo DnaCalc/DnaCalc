@@ -309,6 +309,7 @@ pub(crate) fn submit(
                     status: None,
                     xl_set: None,
                     xlc: None,
+                    worksheet: None,
                     opening: None,
                     early: Vec::new(),
                     workbook: None,

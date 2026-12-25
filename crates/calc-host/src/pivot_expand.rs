@@ -1,7 +1,7 @@
 //! Expanding and collapsing the items on a PivotTable's rows and columns, and the field that Excel's dialog Show Detail puts under
 //! them (Excel 16.0.20625, docs/research/show-details-2026-12-23, dc-b4k8c).
 use crate::{CellEdit, HostState, pivot::relayout_one, pivot_cell::{row_label_columns, row_label_level}};
-use calc_doc_model::pivot::PivotTable;
+use calc_doc_model::pivot::{PivotAxisItem, PivotTable};
 use calc_value::CellKey;
 
 const OWNER: &str = "dc-b4k8c";
@@ -29,10 +29,12 @@ pub(crate) fn is_off(value: Option<&String>) -> bool {
 /// An item's place on an axis of its table.
 pub(crate) struct Place<'a> {
     axis: &'a [i32],
-    level: usize,
+    pub(crate) level: usize,
     pub(crate) field: usize,
     pub(crate) position: usize,
-    columns: bool,
+    pub(crate) columns: bool,
+    /// The line of the axis that shows it.
+    pub(crate) line: &'a PivotAxisItem,
 }
 
 impl Place<'_> {
@@ -56,22 +58,22 @@ pub(crate) fn label_place(table: &PivotTable, at: CellKey) -> Option<Place<'_>> 
     let column = at.column() - table.area.first().column();
     let (data_row, data_column) = (number("firstDataRow")?, number("firstDataCol")?);
     let columns = column >= data_column;
-    let (axis, level, position) = if columns {
+    let (axis, level, position, line) = if columns {
         if row >= data_row {
             return None;
         }
         // Every column field has a header row of its own; an item names the levels that differ from the last one.
         let level = row.checked_sub(number("firstHeaderRow")?)? as usize;
         let item = table.col_items.get((column - data_column) as usize).filter(|item| item.kind == "data")?;
-        (&table.column_fields, level, *item.indexes.get(level.checked_sub(item.repeat as usize)?)?)
+        (&table.column_fields, level, *item.indexes.get(level.checked_sub(item.repeat as usize)?)?, item)
     } else {
         let item = table.row_items.get(row.checked_sub(data_row)? as usize).filter(|item| item.kind == "data")?;
         let level = row_label_level(table, item, column)?;
-        (&table.row_fields, level, *item.indexes.get(level - item.repeat as usize)?)
+        (&table.row_fields, level, *item.indexes.get(level - item.repeat as usize)?, item)
     };
     let (field, position) = (usize::try_from(*axis.get(level)?).ok()?, position as usize);
     table.fields.get(field)?.items.get(position)?;
-    Some(Place { axis, level, field, position, columns })
+    Some(Place { axis, level, field, position, columns, line })
 }
 
 /// What stands before a label of a PivotTable's rows or columns.
@@ -107,7 +109,7 @@ pub fn pivot_label(host: &HostState, at: CellKey) -> Option<PivotLabel> {
     let table = table_at(host, at)?;
     let place = place(table, at)?;
     let innermost = place.innermost();
-    let Place { axis, level, field, position, columns } = place;
+    let Place { axis, level, field, position, columns, .. } = place;
     let held = &table.fields[field].items[position];
     // Excel was asked for the fields under an innermost label in compact tables only.
     if innermost && (level + 1 < axis.len() || is_off(table.attributes.get("compact"))

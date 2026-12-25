@@ -29,6 +29,17 @@ pub struct WebViewOptions<'a> {
     pub user_data: &'a Path,
     /// Chromium's switches. WebKit has none, so they are refused.
     pub browser_args: String,
+    /// What the window shows until its page does. WebKit's view comes at once and needs none.
+    pub look: crate::StartLook,
+}
+
+/// [`WebView::begin`]'s answer. WebKit's view has nothing to wait for.
+pub struct StartingWebView(Result<WebView, String>);
+
+impl StartingWebView {
+    pub fn finish(self) -> Result<WebView, String> {
+        self.0
+    }
 }
 
 type Handler = Rc<dyn Fn(String)>;
@@ -65,6 +76,11 @@ pub struct WebView {
 }
 
 impl WebView {
+    /// As on Windows, where the browser takes a while to come.
+    pub fn begin(parent: *mut c_void, options: &WebViewOptions<'_>) -> StartingWebView {
+        StartingWebView(Self::create(parent, options))
+    }
+
     /// The view of the window `parent`. It shows from [`Self::navigate`] on.
     pub fn create(parent: *mut c_void, options: &WebViewOptions<'_>) -> Result<Self, String> {
         if !options.browser_args.trim().is_empty() {

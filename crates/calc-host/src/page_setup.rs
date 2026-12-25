@@ -165,6 +165,8 @@ pub(crate) fn prepare(
                             "Print titles need whole rows and/or whole columns (dc-971p)".into(),
                         );
                     }
+                } else if a == b {
+                    format!("${}${}", col(a.column()), a.row())
                 } else {
                     format!(
                         "${}${}:${}${}",

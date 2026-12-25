@@ -260,16 +260,16 @@ fn dc_971p_40__skipped_blanks_keep_their_rules() {
     assert_eq!(priorities, [1, 2]);
 }
 
-/// Inserting cells is refused beside a validation made in this session as beside one of the file.
+/// Cells that move take a validation made in this session along as they take one of the file (Excel 16.0.20729).
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-fn dc_971p_40__a_new_validation_counts_when_cells_are_inserted() {
+fn dc_971p_40__a_new_validation_moves_when_cells_are_inserted() {
     let mut book = book("");
     put(&mut book, &[("A2", "7"), ("A3", "8"), ("B1", "8")]);
     list(&mut book, "$A$2:$A$3", vec![(1, 2, 1, 2)]);
-    assert!(shift_cell_edits(book.host(), area(&book, "A2", "A2"), true, true).is_err());
+    let edits = shift_cell_edits(book.host(), area(&book, "A2", "A2"), true, true).unwrap();
     let book = again(&mut book);
-    assert!(shift_cell_edits(book.host(), area(&book, "A2", "A2"), true, true).is_err());
+    assert_eq!(shift_cell_edits(book.host(), area(&book, "A2", "A2"), true, true).unwrap().len(), edits.len());
 }
 
 /// A filter whose range the file writes with `$` moves with its columns.

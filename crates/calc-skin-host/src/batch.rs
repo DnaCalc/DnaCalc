@@ -2709,7 +2709,7 @@ fn prepare_one(
                         pivot_cache = calc_host::pivot_cache_at(host, at);
                     }
                 }
-                ModelChange::SortPivotFrom { at, descending } => {
+                ModelChange::SortPivotFrom { at, descending, across } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Sort the PivotTable in a single workbook change"));
@@ -2718,7 +2718,8 @@ fn prepare_one(
                     let held = state.session();
                     let host = held.host();
                     allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
-                    if let Some(sorted) = calc_host::prepare_pivot_sort_from(host, at, *descending)
+                    let sort = if *across { calc_host::prepare_pivot_sort_across } else { calc_host::prepare_pivot_sort_from };
+                    if let Some(sorted) = sort(host, at, *descending)
                         .map_err(|reason| Refusal::Excel { reason })?
                     {
                         edits.extend(sorted);
@@ -2750,6 +2751,23 @@ fn prepare_one(
                     allowed(host, GridArea::cell(at), needed)?;
                     if let Some(changed) = calc_host::prepare_pivot_items(host, at, &chosen, change).map_err(|reason| Refusal::Excel { reason })? {
                         edits.extend(changed);
+                        areas.push(GridArea::cell(at));
+                        pivot_cache = crate::pivot_facts::table_at(host, at).map(|table| table.cache_id);
+                    }
+                }
+                ModelChange::GroupPivotItems { at, areas: chosen, edit } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Group the items of a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let chosen = chosen.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+                    let held = state.session();
+                    let host = held.host();
+                    allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
+                    let grouped = crate::pivot_facts::grouped(host, at, &chosen, edit).map_err(|reason| Refusal::Excel { reason })?;
+                    if !grouped.is_empty() {
+                        edits.extend(grouped);
                         areas.push(GridArea::cell(at));
                         pivot_cache = crate::pivot_facts::table_at(host, at).map(|table| table.cache_id);
                     }

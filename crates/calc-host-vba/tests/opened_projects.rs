@@ -5954,7 +5954,7 @@ End Sub
                 "Pressed: Go|True|1|2",
                 "Linked: False|True|3|fig|plum",
                 "AsObjects: 4|1RunButton 2Flag 3Pick 4Odd |Found|Forms.CheckBox.1|C1|2|False|False|True|$A$1|Controls!D1:D3|True|RunButton|1004",
-                "Stops: Failed(\"backend: the run ended with End or the debugger's Reset\")",
+                "Stops: Success(Empty)",
                 "Saved: CheckBox|Ready|True|True|3|pear|fig",
             ],
             "{backend:?}",

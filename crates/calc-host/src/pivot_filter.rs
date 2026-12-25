@@ -171,7 +171,7 @@ pub(crate) fn typed_date(host: &HostState, text: &str) -> Option<f64> {
 }
 
 /// The date a filter holds, as it can be typed again: the region's short date, with the time where it has one.
-fn shown_date(host: &HostState, kept: &str) -> String {
+pub(crate) fn shown_date(host: &HostState, kept: &str) -> String {
     let Ok(serial) = kept.parse::<f64>() else { return kept.to_owned() };
     let value = calc_value::CalcValue::number(serial);
     [14, 22].into_iter()
@@ -359,25 +359,28 @@ pub(crate) fn field_choices(host: &HostState, table: &PivotTable, field: usize, 
 
 /// Writes the date labels of the fields in use as text, for the captions of their subtotals and for GETPIVOTDATA.
 pub(crate) fn write_date_texts(host: &HostState, table: &mut PivotTable, cache: &PivotCache) {
-    date_texts(&DateLook { styles: host.styles(), locale: host.entry_environment().profile, date1904: host.declared_date1904() }, table, cache);
+    date_texts(&DateLook { styles: host.styles(), builtin: &host.builtin_formats, locale: host.entry_environment().profile, date1904: host.declared_date1904() }, table, cache);
 }
 
 /// What the text of a date depends on.
 struct DateLook<'a> {
     styles: &'a calc_doc_model::StyleTable,
+    /// The built-in formats that follow the region.
+    builtin: &'a std::collections::BTreeMap<u32, String>,
     locale: Option<calc_func::locale::FormatProfile>,
     date1904: bool,
 }
 
 /// The model of an opened workbook with the date labels of its PivotTables, which GETPIVOTDATA reads before any layout.
-pub(crate) fn with_date_texts(model: std::sync::Arc<calc_doc_model::ModelRoot>, locale: Option<calc_func::locale::FormatProfile>, date1904: bool) -> std::sync::Arc<calc_doc_model::ModelRoot> {
+pub(crate) fn with_date_texts(model: std::sync::Arc<calc_doc_model::ModelRoot>, options: &crate::HostOptions, date1904: bool) -> std::sync::Arc<calc_doc_model::ModelRoot> {
     let pivots = model.definitions().pivots();
     let dated = |cache: &PivotCache| cache.fields.iter().any(|field| field.items.iter().any(|item| matches!(item, PivotItem::Date(_))));
     if !pivots.caches.caches.values().any(|cache| dated(cache)) {
         return model;
     }
     let mut state = (**pivots).clone();
-    let look = DateLook { styles: model.definitions().styles(), locale, date1904 };
+    let builtin = crate::format::builtin_formats(options);
+    let look = DateLook { styles: model.definitions().styles(), builtin: &builtin, locale: options.locale, date1904 };
     for table in state.sheets.values_mut().flat_map(|sheet| &mut sheet.tables) {
         if let Some(cache) = pivots.caches.caches.get(&table.cache_id) {
             date_texts(&look, table, cache);
@@ -403,15 +406,16 @@ fn date_texts(look: &DateLook<'_>, table: &mut PivotTable, cache: &PivotCache) {
 
 /// The text of a date item without a caption of its own, in the number format of its labels.
 fn date_text(host: &HostState, table: &PivotTable, cache: &PivotCache, field: usize, item: &calc_doc_model::pivot::PivotFieldItem) -> Option<String> {
-    let look = DateLook { styles: host.styles(), locale: host.entry_environment().profile, date1904: host.declared_date1904() };
+    let look = DateLook { styles: host.styles(), builtin: &host.builtin_formats, locale: host.entry_environment().profile, date1904: host.declared_date1904() };
     item_date_text(&look, table, cache, field, item.index.filter(|_| item.caption.is_none())?)
 }
 
 fn item_date_text(look: &DateLook<'_>, table: &PivotTable, cache: &PivotCache, field: usize, item: u32) -> Option<String> {
-    let source = cache.fields.get(field).filter(|source| source.group.is_none())?;
+    let source = cache.fields.get(field).filter(|source| !source.is_grouped())?;
     let serial = source.items.get(item as usize)?.date_serial()?;
     let id = calc_engine::pivot::item_format(table, cache, field, item)?;
     let code = look.styles.number_formats.iter().find(|format| format.id == id).map(|format| format.code.as_str())
+        .or_else(|| look.builtin.get(&id).map(String::as_str))
         .or_else(|| calc_doc_model::builtin_number_format(id))?;
     let value = calc_value::CalcValue::number(serial);
     // A session without a regional profile shows numbers as en-US does.
@@ -427,7 +431,7 @@ fn item_date_text(look: &DateLook<'_>, table: &PivotTable, cache: &PivotCache, f
 /// Numbers or dates where every item is one, apart from a blank.
 fn content(table: &PivotTable, cache: &PivotCache, field: usize) -> ColumnContent {
     let source = &cache.fields[field];
-    if source.group.is_some() {
+    if source.is_grouped() {
         return ColumnContent::Text;
     }
     let mut items = table.fields[field].items.iter()
