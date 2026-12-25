@@ -6,8 +6,8 @@
 //!
 //! The documentation doesn't say how the application then reaches the ribbon and the panes. Asked for the documented interfaces, the
 //! runtime of 2010 (10.0.60910) has none before `Load`. Afterwards it has `IDTExtensibility2`, `ICustomTaskPaneConsumer`, `IDispatch` and
-//! `IServiceProvider`. So we call the first as for any COM add-in, and ask for the ribbon as a service, since
-//! `AddInBase.RequestService` answers each interface by its GUID.
+//! `IServiceProvider`. So we call the first as for any COM add-in. As a service it has the ribbon and the panes for an empty service id,
+//! and nothing for any other id. The test below asks all this again of whatever runtime is installed.
 use super::*;
 use crate::interfaces::{IDTExtensibility2_Impl, IManagedAddin};
 use std::ffi::c_void;
@@ -31,15 +31,11 @@ pub(super) fn loader(manifest: &str) -> windows::core::Result<(IDTExtensibility2
     Ok((Loaded { loader, manifest: BSTR::from(manifest) }.into(), asked))
 }
 
-/// The interface `I` of a loaded add-in: its loader's, or a service of it.
+/// The interface `I` of a loaded add-in: a service of its loader, or the loader's own.
 pub(super) fn offered<I: Interface>(loader: &IUnknown) -> windows::core::Result<I> {
-    loader.cast::<I>().or_else(|_| {
-        let services = loader.cast::<IServiceProvider>()?;
-        // An add-in without it answers in many ways. All mean that it isn't there.
-        unsafe { services.QueryService::<I>(&I::IID) }
-            .or_else(|_| unsafe { services.QueryService::<IUnknown>(&I::IID) }?.cast())
-            .map_err(|_| E_NOINTERFACE.into())
-    })
+    let service = loader.cast::<IServiceProvider>().and_then(|services| unsafe { services.QueryService::<I>(&GUID::zeroed()) });
+    // An add-in without it answers in many ways. All mean that it isn't there.
+    service.or_else(|_| loader.cast::<I>()).map_err(|_| E_NOINTERFACE.into())
 }
 
 impl Loaded {
