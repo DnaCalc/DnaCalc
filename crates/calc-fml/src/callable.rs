@@ -11,6 +11,9 @@ use std::{
 /// existing precedence. Hosts replace this registry atomically when loading a new module.
 pub use calc_func::UserCallableIdentity as CallableHandle;
 
+/// The provider of the macro language's functions, which only the formulas of defined names may call.
+pub(crate) const MACRO_FUNCTIONS: &str = "dna:macro-functions";
+
 /// Binding-only projection; no session or thread-bound executable owners.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CallableBindings {
@@ -643,6 +646,16 @@ impl CallableTable {
         }
     }
 
+    /// Whether no function is registered at all.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Whether the macro language's functions are registered.
+    pub fn holds_macro_functions(&self) -> bool {
+        self.provides(MACRO_FUNCTIONS)
+    }
+
     /// Whether any registration is published under `provider` (compared as a path).
     pub fn provides(&self, provider: &str) -> bool {
         let key = Self::provider_key(provider);
@@ -760,6 +773,11 @@ impl CallableTable {
             .spelling();
         self.register_for(Some(provider), spelling, Rc::new(crate::rtd::RtdFunction))
             .expect("a provider cleared above");
+    }
+
+    /// Register a function of the macro language (`GET.CELL`), which only the formulas of defined names find.
+    pub fn register_macro_function(&mut self, name: &str, function: Rc<dyn UserFunction>) -> Result<(), String> {
+        self.register_for(Some(MACRO_FUNCTIONS), name, function)
     }
 
     /// Bind the fetching functions to `route`, replacing any earlier route's.

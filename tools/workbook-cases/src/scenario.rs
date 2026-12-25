@@ -10,7 +10,9 @@
 //!
 //! 1. Excel's states are rebuilt from the deltas of `excel.json`, and each is checked against the
 //!    counts and the digest the file gives for it. `scenario_sha256` and `book_sha256` must be the
-//!    hashes of the two other files. A case that fails these checks is not judged (exit 1).
+//!    hashes of the two other files. A case that fails these checks is not judged (exit 1). Where
+//!    Excel's `book.xlsx` is not kept, `excel.json` states no hash of it, and the workbook is made
+//!    from what `scenario.json` says of it.
 //! 2. `book.xlsx` is opened as the application opens a file: `HostSession::open` on the bytes, the
 //!    file name set, the clock set, then `SkinIntent::Recalculate` driven to completion. The
 //!    calculation mode is automatic (state 0 is Excel's reading in automatic mode). The locale is
@@ -80,6 +82,7 @@ use std::sync::Arc;
 mod edits;
 mod standins;
 use edits::Edit;
+pub(crate) use edits::history;
 use standins::AddIns;
 
 pub const USAGE: &str =
@@ -1417,6 +1420,8 @@ pub(crate) struct Drive {
     pub(crate) trouble: Option<String>,
     /// The case's add-in stand-ins, which answer the asynchronous calls a calculation waits for.
     pub(crate) addins: Option<Rc<AddIns>>,
+    /// The next step is taken before the calculation this one started has ended.
+    pub(crate) hasty: bool,
 }
 
 impl Drive {
@@ -1506,7 +1511,9 @@ pub(crate) fn received(
     if let Some(error) = &receipt.error {
         return Err(error.to_string());
     }
-    settle(session, receipt.recalc, drive);
+    if !drive.hasty {
+        settle(session, receipt.recalc, drive);
+    }
     Ok(())
 }
 
@@ -2932,6 +2939,12 @@ fn case_names(root: &Path) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
+/// The workbook that `scenario` describes, made anew: for a case whose Excel file is not kept.
+fn built_book(scenario: &[u8]) -> Result<Vec<u8>, String> {
+    let document = serde_json::from_slice(scenario).map_err(|error| error.to_string())?;
+    crate::fuzz::built_book(&document)
+}
+
 /// Judges the named cases under `root`, or every case when none is named.
 fn run_cases(root: &Path, only: &[String]) -> Result<RunResult, String> {
     let names = if only.is_empty() {
@@ -2958,7 +2971,15 @@ fn run_cases(root: &Path, only: &[String]) -> Result<RunResult, String> {
             continue;
         }
         let judged = read("excel.json")
-            .and_then(|excel| Ok((read(BOOK_NAME)?, excel)))
+            .and_then(|excel| {
+                let book = if folder.join(BOOK_NAME).is_file() {
+                    read(BOOK_NAME)?
+                } else {
+                    built_book(&scenario)
+                        .map_err(|why| format!("{name} has no {BOOK_NAME}: {why}"))?
+                };
+                Ok((book, excel))
+            })
             .map_err(Unjudged::from)
             .and_then(|(book, excel)| judge_case(&name, &scenario, &book, &excel));
         match judged {

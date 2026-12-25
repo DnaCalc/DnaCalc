@@ -224,7 +224,12 @@ impl HostRuntime {
     }
     /// A new, empty runtime. Join it with [`WorkbookAutomation::with_runtime`].
     pub fn new() -> Rc<Self> {
-        Rc::new(Self::build())
+        let runtime = Rc::new(Self::build());
+        runtime.known_to_its_books()
+    }
+    fn known_to_its_books(self: Rc<Self>) -> Rc<Self> {
+        let _ = self.open_providers.runtime.set(Rc::downgrade(&self));
+        self
     }
     /// The runtime the calling thread's workbooks join when none is named.
     pub fn thread_default() -> Rc<Self> {
@@ -688,7 +693,7 @@ thread_local! {
     /// Never dropped (dc-edqo0): at thread exit its sessions would drop while the thread's other thread-locals are
     /// being destroyed, and a session's drop reaches them (on Windows the main thread's too, as the process ends).
     static DEFAULT_RUNTIME: std::mem::ManuallyDrop<Rc<HostRuntime>> =
-        std::mem::ManuallyDrop::new(Rc::new(HostRuntime::build()));
+        std::mem::ManuallyDrop::new(HostRuntime::new());
     /// The runtime whose `Workbooks.Add` / `Workbooks.Open` is calling the factory right now.
     static OPENING: RefCell<Option<std::rc::Weak<HostRuntime>>> = const { RefCell::new(None) };
 }

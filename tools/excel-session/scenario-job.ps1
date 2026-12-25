@@ -283,6 +283,17 @@ function Invoke-Step($Book, $Step) {
             $arguments = [object[]]::new(1); $arguments[0] = Get-StepRange $Book ([string]$Step[2])
             [void](Invoke-ComMethod $list 'Resize' $arguments)
         }
+        'cut' { [void](Get-StepRange $Book ([string]$Step[1])).Cut((Get-StepRange $Book ([string]$Step[2]))); $excel.CutCopyMode = 0 }
+        'delete-cells' { [void](Get-StepRange $Book ([string]$Step[1])).Delete($(if ([string]$Step[2] -eq 'cols') { -4159 } else { -4162 })) }
+        'insert-cells' { [void](Get-StepRange $Book ([string]$Step[1])).Insert($(if ([string]$Step[2] -eq 'cols') { -4161 } else { -4121 })) }
+        'paste-values' { [void](Get-StepRange $Book ([string]$Step[1])).Copy(); try { [void](Get-StepRange $Book ([string]$Step[2])).PasteSpecial(-4163, -4142, $false, $false) } finally { $excel.CutCopyMode = 0 } }
+        'paste-transposed' { [void](Get-StepRange $Book ([string]$Step[1])).Copy(); try { [void](Get-StepRange $Book ([string]$Step[2])).PasteSpecial(-4104, -4142, $false, $true) } finally { $excel.CutCopyMode = 0 } }
+        'table-column-formula' {
+            $list = $null
+            foreach ($ws in $Book.Worksheets) { foreach ($candidate in $ws.ListObjects) { if ([string]$candidate.Name -eq [string]$Step[1]) { $list = $candidate } } }
+            if ($null -eq $list) { throw "no table $($Step[1])" }
+            $list.ListColumns.Item([string]$Step[2]).DataBodyRange.Formula2 = '=' + [string]$Step[3]
+        }
         default { throw "unknown step $op" }
     }
 }

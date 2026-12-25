@@ -200,7 +200,7 @@ fn stored_macro(name: &str, book: &str) -> Option<String> {
 }
 
 /// The macro as `OnAction` gives it: with the name of the workbook it belongs to.
-fn shown_macro(stored: Option<&str>, book: &str) -> String {
+pub(super) fn shown_macro(stored: Option<&str>, book: &str) -> String {
     match stored {
         None => String::new(),
         Some(name) => match name.strip_prefix("[0]!") {

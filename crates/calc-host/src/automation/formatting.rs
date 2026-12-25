@@ -5,11 +5,11 @@ use crate::{
     format_samples, style_alignment,
 };
 
-mod borders;
+pub(super) mod borders;
 mod condition_rules;
 mod conditions;
-mod font;
-mod interior;
+pub(super) mod font;
+pub(super) mod interior;
 mod merge;
 pub(super) use conditions::is_condition_part;
 pub(super) use interior::{color_bgr, color_index};

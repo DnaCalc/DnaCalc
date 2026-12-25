@@ -231,6 +231,15 @@ impl OwnedSession {
     pub(crate) fn has_mounted_files(&self) -> bool {
         self.spreadsheet.as_ref().is_some_and(|host| host.has_mounted_files())
     }
+    pub(crate) fn shown_path(&self, path: &str) -> Option<String> {
+        self.spreadsheet.as_ref()?.shown_path(path)
+    }
+    pub(crate) fn host_path(&self, path: &str) -> Option<String> {
+        self.spreadsheet.as_ref()?.host_path(path)
+    }
+    pub(crate) fn uses_windows_paths(&self) -> bool {
+        self.spreadsheet.as_ref().is_none_or(|host| host.uses_windows_paths())
+    }
     pub(crate) fn windows_path_for_host(&self, path: &std::path::Path) -> Option<String> {
         self.spreadsheet
             .as_ref()

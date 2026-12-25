@@ -13,6 +13,14 @@ pub trait WorkbookFiles {
     fn full_path(&self, path: &str) -> String;
     fn exists(&self, path: &str) -> bool;
     fn write(&self, path: &str, bytes: &[u8]) -> Result<(), AutoError>;
+    /// How a macro names the workbook file that the program has as `path`.
+    fn shown_path(&self, path: &str) -> String {
+        path.to_owned()
+    }
+    /// The program's path for the workbook file that a macro names `path`.
+    fn program_path(&self, path: String) -> String {
+        path
+    }
 }
 
 impl WorkbookAutomation {
@@ -87,7 +95,7 @@ fn format_of(session: &HostSession) -> SaveFormat {
 /// `Workbook.Save`, `SaveAs` and `SaveCopyAs`.
 fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSession, id: u64, call: &Call<'_>) -> Reply {
     let how = call.member.name.as_str();
-    let own = session.file_full_name().to_owned();
+    let own = files.shown_path(session.file_full_name());
     let on_disk = !book_path(&own).is_empty();
     let current = format_of(session);
     let read_only = runtime.is_read_only(id);
@@ -173,7 +181,7 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
         format,
         // Excel asks whether to leave the macros out. With nobody asked it does. A text file has none anyway.
         drop_macros: text.is_some() || !runtime.display_alerts(),
-        relocation: on_disk.then(|| session.relocation_to(&path)).flatten(),
+        relocation: on_disk.then(|| session.relocation_to(&files.program_path(path.clone()))).flatten(),
         ..SavePolicy::default()
     };
     let mut bytes = Vec::new();
@@ -215,7 +223,7 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
             }));
         }
         if !same {
-            session.set_file_location(path);
+            session.set_file_location(files.program_path(path));
             runtime.set_book_read_only(id, false);
         }
         runtime.set_text_file(id, text);
@@ -233,6 +241,12 @@ static FORMATS: [(i64, &str, SaveFormat); 6] = [
     (54, "xltx", SaveFormat::Spreadsheet(SpreadsheetFormat::Xltx)),
     (55, "xlam", SaveFormat::Spreadsheet(SpreadsheetFormat::Xlam)),
 ];
+
+/// The `XlFileFormat` number of a workbook's file: its extension says it, else what the file holds.
+pub(super) fn format_number(name: &str, host: &crate::HostState) -> Option<i64> {
+    let own = known_extension(name).map_or(SaveFormat::Spreadsheet(host.loaded().spreadsheet_format()), |(.., format)| *format);
+    FORMATS.iter().find(|(.., known)| *known == own).map(|(number, ..)| *number)
+}
 
 /// The format that the extension of `path` stands for.
 fn known_extension(path: &str) -> Option<&'static (i64, &'static str, SaveFormat)> {

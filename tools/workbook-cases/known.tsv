@@ -17,12 +17,25 @@ loaded | refused one way: AutoFilter cannot read unloaded data*	dc-v3ikr.53
 loaded | value nothing for n | calc-mode insert-rows*	dc-v3ikr.55
 loaded | refused one way: Shifting cells with merged, array, table*	dc-v3ikr.53
 sound | calculation: the recalculation was refused: iterative range calculation with circular formulas*	dc-y2o
-refusal | for no reason Excel has: the edit was refused: the document refused the edit: operation # sets the error *	dc-v3ikr.56
 settled | no value under manual calculation | calc-mode enter*	dc-v3ikr.55
 loaded | no value under manual calculation | calc-mode*	dc-v3ikr.55
 save | value refused for n | data-table*	dc-v3ikr.54
 there-and-back | value refused for n | data-table*	dc-v3ikr.54
-unasked | a value changed uncalculated | calc-mode rename-name*	dc-v3ikr.57
 loaded | refused one way: Sort could not calculate the row order*	dc-v3ikr.53
 written | a formula did not follow | delete-cols name*	dc-v3ikr.50
 reentry | value n for e:2015 | cut | =XLOOKUP*	dc-v3ikr.60
+reopened | refused one way: Sort*	dc-v3ikr.31
+reopened | refused one way: Shifting cells with merged, array, table*	dc-v3ikr.53
+loaded | refused one way: the edit was refused: the document refused the edit: Table data cannot contain array*	dc-v3ikr.53
+undo | redo: a cell with content | array *	dc-v3ikr.55
+undo | redo leaves a cell without its value | data-table except-tables*	dc-v3ikr.55
+grouped | no value under manual calculation | array calc-mode insert-rows*	dc-v3ikr.55
+displays | a data bar shows other values than the cells | calc-mode*	dc-r6wjb
+settled | the circular reference shown is none*	dc-r6wjb
+refusal | Excel never calculates a part of an array*	dc-r6wjb
+reopened | value n for n | calc-mode data-table formula insert-rows*	dc-r6wjb
+iterated | value n for n | calc-mode data-table except-tables*	dc-r6wjb
+explained | wrong value of =INFO(T) | calc-mode*	dc-r6wjb
+hasty | value Some("n for Some("n | calc-mode calculate-range set*	dc-r6wjb
+hasty | value Some("e for Some("n | calc-mode calculate-range set*	dc-r6wjb
+explained | wrong value of =R*N | *	dc-r6wjb

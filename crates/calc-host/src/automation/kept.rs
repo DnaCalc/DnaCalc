@@ -138,6 +138,24 @@ fn initial(target: &ObjectRef, call: &Call<'_>) -> Option<(KeptKey, Initial)> {
     list.iter().find(|(name, _)| *name == member).map(|(_, initial)| (key, *initial))
 }
 
+/// The value Excel starts with for a property of a list, as a cell holds it.
+fn default_of(list: &[(&str, Initial)], member: &str) -> Option<CalcValue> {
+    list.iter().find(|(name, _)| *name == member).map(|(_, initial)| match *initial {
+        Flag(on) => CalcValue::logical(on),
+        Number(number) => CalcValue::number(f64::from(number)),
+        Points(points) => CalcValue::number(points),
+        Text(text) => CalcValue::text(calc_value::ExcelText::from_interop_assignment(text)),
+    })
+}
+
+pub(super) fn application_default(member: &str) -> Option<CalcValue> {
+    default_of(APPLICATION, member)
+}
+
+pub(super) fn window_default(member: &str) -> Option<CalcValue> {
+    default_of(WINDOW, member)
+}
+
 impl WorkbookAutomation {
     pub(super) fn register_kept(handlers: &mut Handlers<Self>) {
         // These two change what a table does after an entry, so they are no mere values.

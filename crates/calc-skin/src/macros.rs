@@ -10,6 +10,10 @@ pub struct FileMacros {
     pub enabled: bool,
     pub blocked: Option<String>,
     pub error: Option<String>,
+    /// Whether Windows compatibility is on for this workbook. `None` where there is no such choice: on Windows and on
+    /// pages.
+    #[serde(default)]
+    pub windows_compatibility: Option<bool>,
 }
 
 /// The operator's preflight for one named procedure in the current workbook.

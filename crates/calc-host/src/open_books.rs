@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 #[derive(Debug, Default)]
 pub(crate) struct OpenProviders {
     generation: Cell<u64>,
+    /// The application whose workbooks these are.
+    pub(crate) runtime: std::cell::OnceCell<std::rc::Weak<crate::automation::HostRuntime>>,
     books: RefCell<BTreeMap<u64, (String, calc_fml::CallableTable)>>,
     /// Each open workbook's number of worksheets, which INFO("numfile") adds up.
     worksheets: RefCell<BTreeMap<u64, u32>>,

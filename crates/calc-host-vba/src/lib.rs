@@ -18,6 +18,8 @@ use std::{
 
 mod addin;
 mod addins;
+#[cfg(not(any(windows, target_arch = "wasm32")))]
+pub mod macro_files;
 mod application_events;
 use calc_host::automation::ApplicationEvent;
 mod ribbon;
@@ -143,6 +145,12 @@ fn not_written(path: &str, why: &str) -> AutoError {
 /// Workbooks are saved where the project's own file statements write. A project without files leaves them with its
 /// other output.
 impl calc_host::automation::WorkbookFiles for VbaAutomationHost {
+    fn shown_path(&self, path: &str) -> String {
+        self.owner.borrow().upgrade().and_then(|owner| owner.project.shown_path(path)).unwrap_or_else(|| path.to_owned())
+    }
+    fn program_path(&self, path: String) -> String {
+        self.owner.borrow().upgrade().and_then(|owner| owner.project.host_path(&path)).unwrap_or(path)
+    }
     fn full_path(&self, path: &str) -> String {
         self.owner.borrow().upgrade().and_then(|owner| owner.project.full_path(path)).unwrap_or_else(|| path.to_owned())
     }
@@ -159,10 +167,11 @@ impl calc_host::automation::WorkbookFiles for VbaAutomationHost {
 
 impl VbaAutomationHost {
     fn translate_picked_path(&self, raw: &str) -> Result<String, String> {
-        let mapped = self
-            .owner
-            .borrow()
-            .upgrade()
+        let owner = self.owner.borrow().upgrade();
+        if owner.as_ref().is_some_and(|owner| !owner.project.uses_windows_paths()) {
+            return Ok(raw.to_owned());
+        }
+        let mapped = owner
             .and_then(|owner| owner.project.windows_path_for_host(std::path::Path::new(raw)));
         if let Some(windows) = mapped {
             return Ok(windows);
@@ -186,6 +195,13 @@ fn later() -> AutoError {
 impl AutomationHost for VbaAutomationHost {
     fn workbook_files(&self) -> Option<&dyn calc_host::automation::WorkbookFiles> {
         Some(self)
+    }
+
+    fn path_separator(&self) -> &'static str {
+        match self.owner.borrow().upgrade() {
+            Some(owner) if !owner.project.uses_windows_paths() => "/",
+            _ => "\\",
+        }
     }
 
     /// A person is asked by whoever runs the macro, on every platform; `input_box` refuses a run that has nobody.

@@ -347,7 +347,7 @@ impl WorkbookAutomation {
 
     fn get_path_separator(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        Ok(AutoValue::text("\\"))
+        Ok(AutoValue::text(self.host.path_separator()))
     }
 
     fn get_default_save_format(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {

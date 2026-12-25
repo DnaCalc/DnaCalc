@@ -558,6 +558,82 @@ End Function
     assert_eq!(cells[1]["value"]["value"], r"D:\Models\");
 }
 
+/// The two ways macros see this computer off Windows: its own paths and libraries, or Windows' with the setting on.
+#[cfg(target_os = "linux")]
+#[test]
+fn windows_paths_and_calls_need_windows_compatibility() {
+    let book = dialog_workbook(
+        "two-ways.xlsm",
+        r#"Private Declare PtrSafe Function GetTickCount Lib "kernel32" () As Long
+Private Declare PtrSafe Function CAbs Lib "libc.so.6" Alias "abs" (ByVal value As Long) As Long
+Public Function Files() As String
+    Dim path As String, line As String
+    path = ThisWorkbook.Path & Application.PathSeparator & "two-ways-note.txt"
+    Open path For Output As #1
+    Print #1, "kept"
+    Close #1
+    Open path For Input As #1
+    Line Input #1, line
+    Close #1
+    Files = Application.PathSeparator & "|" & ThisWorkbook.FullName & "|" & Dir(path) & "|" & line
+End Function
+Public Function Fso() As Boolean
+    Fso = CreateObject("Scripting.FileSystemObject").FileExists(ThisWorkbook.FullName)
+End Function
+Public Function Windows() As String
+    On Error Resume Next
+    Dim ticks As Long, shell As Object
+    ticks = GetTickCount()
+    Windows = Err.Number & "|" & Err.Description
+    Err.Clear
+    Set shell = CreateObject("WScript.Shell")
+    Windows = Windows & "|" & Err.Number
+    Err.Clear
+    Windows = Windows & "|" & CAbs(-7) & "|" & Err.Number
+End Function
+Public Function CopyBook() As String
+    Dim copied As Workbook
+    ThisWorkbook.SaveCopyAs ThisWorkbook.Path & Application.PathSeparator & "two-ways-copy.xlsm"
+    Set copied = Workbooks.Open(ThisWorkbook.Path & Application.PathSeparator & "two-ways-copy.xlsm")
+    CopyBook = copied.FullName
+End Function
+"#,
+    );
+    let book = std::fs::canonicalize(book).unwrap();
+    let (book, folder) = (book.to_str().unwrap(), book.parent().unwrap().to_str().unwrap());
+    let run = |name: &str, level: &str, extra: &[&str]| {
+        let name = format!("Dialogs.{name}");
+        let mut args = vec!["run", book, "--macro", &name, "--macro-level", level, "--json"];
+        args.extend(extra);
+        dnacalc(&args).0
+    };
+    let windows: &[&str] = &["--windows-compatibility"];
+
+    let plain = run("Files", "unguarded", &[]);
+    assert_eq!(plain["result"]["value"], format!("/|{book}|two-ways-note.txt|kept"), "{plain}");
+    let mapped = run("Files", "unguarded", windows);
+    let mapped = mapped["result"]["value"].as_str().unwrap_or_else(|| panic!("{mapped}")).to_owned();
+    assert!(mapped.starts_with("\\|") && mapped.contains(":\\") && mapped.ends_with("\\two-ways.xlsm|two-ways-note.txt|kept"), "{mapped}");
+
+    for extra in [&[], windows] {
+        assert_eq!(run("Fso", "unguarded", extra)["result"]["value"], true);
+        // The setting gives no right.
+        assert_eq!(run("Files", "guarded", extra)["invocation"]["outcome"]["number"], 70);
+        let copied = run("CopyBook", "guarded", extra);
+        assert_eq!(copied["invocation"]["outcome"]["number"], 1004, "{copied}");
+        assert!(!Path::new(folder).join("two-ways-copy.xlsm").exists());
+    }
+
+    let plain = run("Windows", "unguarded", &[]);
+    let plain = plain["result"]["value"].as_str().unwrap_or_else(|| panic!("{plain}")).to_owned();
+    assert!(plain.starts_with("53|kernel32 is a part of Windows") && plain.ends_with("|429|7|0"), "{plain}");
+    assert_eq!(run("Windows", "unguarded", windows)["result"]["value"], "0||0|7|0");
+
+    let copied = run("CopyBook", "unguarded", &[]);
+    assert_eq!(copied["result"]["value"], format!("{folder}/two-ways-copy.xlsm"), "{copied}");
+    std::fs::remove_file(Path::new(folder).join("two-ways-copy.xlsm")).unwrap();
+}
+
 #[cfg(windows)]
 #[test]
 fn native_workbook_paths_use_the_windows_location() {
