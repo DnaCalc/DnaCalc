@@ -304,6 +304,32 @@ fn wait_pump(frame: *mut std::ffi::c_void) -> bool {
     escaped || calc_platform_desktop::client_size(frame).is_none()
 }
 
+/// An add-in's message box. The program takes no other work until the person answers it, as the add-in's macro has the
+/// workbook. `buttons` is `MsgBox`'s number, and so is the answer.
+fn ask_for_addin(frame: *mut std::ffi::c_void, text: &str, title: &str, buttons: i32) -> Option<i32> {
+    use calc_platform_desktop::dialogs::{self, Buttons, Pressed};
+    let (choices, ok) = match buttons & 7 {
+        0 => (Buttons::Ok, 1),
+        1 => (Buttons::OkCancel, 1),
+        3 => (Buttons::YesNoCancel, 1),
+        4 => (Buttons::YesNo, 1),
+        // Retry and Cancel. The box says OK for Retry.
+        5 => (Buttons::OkCancel, 4),
+        _ => return None,
+    };
+    let stop = buttons & 0x70 == 0x10;
+    let (held, asked) = (HOLDING.replace(true), ASKING.replace(true));
+    let pressed = dialogs::message(frame, title, text, choices, stop);
+    HOLDING.set(held);
+    ASKING.set(asked);
+    Some(match pressed {
+        Pressed::Ok => ok,
+        Pressed::Cancel => 2,
+        Pressed::Yes => 6,
+        Pressed::No => 7,
+    })
+}
+
 impl App {
     fn post(&self, text: &str, bytes: Option<&[u8]>) {
         self.post_to(0, text, bytes);
@@ -927,6 +953,13 @@ Open the download page now?"
         // The add-ins below load before Classic's workbook opens.
         runtime.set_regional_options(&crate::carrier::regional_options());
         runtime.set_wait_pump(move || wait_pump(frame));
+        runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
+        runtime.set_message_box(Rc::new(move |text, title, buttons| ask_for_addin(frame, text, title, buttons)));
+        let opening = Rc::downgrade(&runtime);
+        set.native().set_opening_handler(Rc::new(move |command, operands| {
+            let runtime = opening.upgrade().ok_or((calc_xll_abi::FAILED, "DNA Calc is closing".to_owned()))?;
+            calc_host::c_api_macros::opening_xlc(&runtime, command, operands)
+        }));
         com::admit(&set, &crate::addins::com_admission_at_start(macro_policy))?;
         for xll in &o.xlls {
             let level = macro_policy.level();
@@ -995,6 +1028,8 @@ Open the download page now?"
     });
     #[cfg(not(windows))]
     app.let_events_ask_addins();
+    #[cfg(windows)]
+    app.addin_list.desk.runs_commands_with(Rc::new(manage_addins::Commands(Rc::downgrade(&app))));
     if app.web.is_some() {
         let weak = Rc::downgrade(&app);
         *app.forms.borrow_mut() = Some(calc_vba::calcforms::MessageLink::start(move |message| {

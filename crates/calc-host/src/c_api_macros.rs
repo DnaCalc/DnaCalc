@@ -3,7 +3,7 @@
 
 use crate::automation::WorkbookAutomation;
 use calc_object_model::addin_calls::AddinObjects;
-use calc_value::{CalcArray, CalcValue, EXCEL_TEXT_MAX_UTF16_CODE_UNITS, ExcelText, ReferenceLike, SheetId};
+use calc_value::{CalcArray, CalcValue, CellKey, EXCEL_TEXT_MAX_UTF16_CODE_UNITS, ExcelText, GridArea, ReferenceLike, SheetId};
 pub use calc_xll_values::{MacroWorkbook, RibbonText};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -109,88 +109,173 @@ fn told_text(event: &str) -> CalcValue {
     CalcValue::array(CalcArray::from_rows(pieces.map(|piece| vec![text(piece)]).collect()).expect("each row has one cell"))
 }
 
-/// One workbook as the commands of rebuilt add-ins see it. The caller lends the model its session
-/// ([`WorkbookAutomation::with_event_session`]) around each command.
+/// One workbook as the commands of rebuilt add-ins see it, and the one that a command makes or brings to the front
+/// (`xlcNew`). The caller lends the model its session ([`WorkbookAutomation::with_event_session`]) around each command.
 pub struct AddinWorkbook {
     model: Rc<WorkbookAutomation>,
+    /// The active workbook when the command began. `model` is in front until another comes there.
+    began: Option<u64>,
     objects: Rc<AddinObjects>,
     /// `None` where the commands of several add-ins run at once.
     panes: Option<Rc<AddinPanes>>,
 }
 
+/// The sheets of each workbook have the same numbers. For an add-in, those of the workbooks that its command did not
+/// begin with have the workbook's identity above this bit of the generation.
+const BOOK_BIT: u32 = 12;
+
 impl AddinWorkbook {
     /// `objects` are the program's own, since an add-in can keep an object from one command to the next.
     pub fn new(model: Rc<WorkbookAutomation>, objects: Rc<AddinObjects>, panes: Option<Rc<AddinPanes>>) -> Self {
-        Self { model, objects, panes }
+        let began = model.runtime().active_workbook();
+        Self { model, began, objects, panes }
     }
 
-    /// `ALERT` (message_text, type_num, help_ref): 1 asks with OK and Cancel, 2 informs and 3 warns. FALSE says Cancel.
-    /// From Microsoft's reference: Excel's own box waits for a person, so its answers were not asked for (dc-17spk.17).
-    fn alert(&self, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
-        use calc_xll_values::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER};
-        let (text, kind) = match operands {
-            [text] => (text, None),
-            [text, kind] => (text, Some(kind).filter(|kind| !kind.is_missing())),
-            [_, _, _] => return Err((INVALID_FUNCTION, "dc-17spk.17: ALERT with a help topic is not modelled".into())),
-            _ => return Err((INVALID_COUNT, "ALERT takes one to three operands".into())),
-        };
-        let text = match (text.as_text(), text.as_number()) {
-            (Some(text), _) => text.to_string_lossy(),
-            (_, Some(number)) => number.to_string(),
-            _ => return Err((INVALID_OPER, "ALERT shows a text".into())),
-        };
-        // MsgBox's numbers: OK and Cancel with a question mark, and the marks for information and a warning.
-        let buttons = match kind.map_or(Some(2.0), CalcValue::as_number) {
-            Some(1.0) => 1 + 32,
-            Some(2.0) => 64,
-            Some(3.0) => 48,
-            _ => return Err((FAILED, "ALERT knows the types 1, 2 and 3".into())),
-        };
-        let pressed = self.objects.message(&text, "DNA Calc", buttons)
-            .ok_or_else(|| (INVALID_FUNCTION, "dc-17spk.17: ALERT needs a program with a window".to_owned()))?;
-        Ok(CalcValue::logical(pressed == 1))
+    /// The workbook in front, and the mark of its sheets.
+    fn front(&self) -> Result<(Rc<WorkbookAutomation>, u32), String> {
+        match self.model.runtime().active_workbook() {
+            Some(active) if Some(active) != self.began => self.other(active),
+            _ => Ok((self.model.clone(), 0)),
+        }
     }
+
+    fn other(&self, workbook: u64) -> Result<(Rc<WorkbookAutomation>, u32), String> {
+        if self.model.workbook_identity().is_ok_and(|own| own == workbook) {
+            return Ok((self.model.clone(), 0));
+        }
+        let mark = u32::try_from(workbook).ok().filter(|mark| *mark < 1 << (32 - BOOK_BIT));
+        let model = self.model.runtime().automation_of(workbook);
+        model.zip(mark).ok_or_else(|| "dc-17spk.17: the workbook is closed".into())
+    }
+
+    /// Lend `model` its session, which only the workbook that the command began with has already.
+    fn lent<T>(&self, model: &Rc<WorkbookAutomation>, call: impl FnOnce() -> T) -> Result<T, String> {
+        if Rc::ptr_eq(model, &self.model) || model.is_lent() {
+            return Ok(call());
+        }
+        let session = model.workbook_identity().ok().and_then(|own| self.model.runtime().session_of(own));
+        let session = session.ok_or("dc-17spk.17: the workbook is closed")?;
+        let mut session = session.try_borrow_mut().map_err(|_| "dc-17spk.17: the workbook is busy")?;
+        Ok(model.with_event_session(&mut session, false, call))
+    }
+
+    /// The workbook of a sheet, as an add-in has it, and the sheet as the workbook has it.
+    fn home_of(&self, sheet: SheetId) -> Result<(Rc<WorkbookAutomation>, SheetId), String> {
+        let mark = sheet.generation() >> BOOK_BIT;
+        if mark == 0 {
+            return Ok((self.model.clone(), sheet));
+        }
+        let own = SheetId::from_parts(sheet.slot(), sheet.generation() & ((1 << BOOK_BIT) - 1));
+        self.other(mark.into()).map(|(model, _)| (model, own))
+    }
+
+    fn home_of_reference(&self, reference: &ReferenceLike) -> Result<(Rc<WorkbookAutomation>, ReferenceLike), String> {
+        let sheet = reference.areas().first().ok_or("the reference is empty")?.sheet();
+        let (model, own) = self.home_of(sheet)?;
+        if reference.areas().iter().any(|area| area.sheet() != sheet) {
+            return Err("dc-17spk.17: a reference to several sheets is not modelled".into());
+        }
+        Ok((model, on_sheet(reference, own)))
+    }
+
+    /// The operands as the workbook that they refer to has them, or else the one in front, and the mark of its sheets.
+    fn addressed(&self, operands: &[CalcValue]) -> Result<(Rc<WorkbookAutomation>, u32, Vec<CalcValue>), String> {
+        let sheets = || operands.iter().filter_map(|operand| operand.as_reference()).filter_map(|own| own.areas().first());
+        let Some(first) = sheets().next().map(|area| area.sheet().generation() >> BOOK_BIT) else {
+            let (model, mark) = self.front()?;
+            return Ok((model, mark, operands.to_vec()));
+        };
+        if sheets().any(|area| area.sheet().generation() >> BOOK_BIT != first) {
+            return Err("dc-17spk.17: references to several workbooks are not modelled".into());
+        }
+        let model = if first == 0 { self.model.clone() } else { self.other(first.into())?.0 };
+        let own = operands.iter().map(|operand| match operand.as_reference() {
+            Some(reference) => self.home_of_reference(reference).map(|(_, own)| CalcValue::reference(own)),
+            None => Ok(operand.clone()),
+        });
+        Ok((model, first, own.collect::<Result<_, _>>()?))
+    }
+}
+
+fn marked(sheet: SheetId, mark: u32) -> SheetId {
+    SheetId::from_parts(sheet.slot(), sheet.generation() | mark << BOOK_BIT)
+}
+
+fn on_sheet(reference: &ReferenceLike, sheet: SheetId) -> ReferenceLike {
+    let moved = |at: CellKey| CellKey::new(sheet, at.row(), at.column()).expect("the cell is on the grid");
+    let areas = reference.areas().iter().map(|area| GridArea::new(moved(area.first()), moved(area.last())).expect("the area was one"));
+    ReferenceLike::from_areas(areas.collect()).expect("the reference had an area")
 }
 
 impl MacroWorkbook for AddinWorkbook {
     fn active_sheet(&self) -> Option<SheetId> {
-        self.model.macro_sheet()
+        let (model, mark) = self.front().ok()?;
+        self.lent(&model, || model.macro_sheet()).ok()?.map(|sheet| marked(sheet, mark))
     }
     fn sheet_name(&self, sheet: SheetId) -> Result<String, String> {
-        self.model.sheet_with_book(sheet).map_err(|why| why.description())
+        let (model, own) = self.home_of(sheet)?;
+        self.lent(&model, || model.sheet_with_book(own))?.map_err(|why| why.description())
     }
     fn sheet_named(&self, name: &str) -> Option<SheetId> {
-        self.model.sheet_by_text(name)
+        let named = |(model, mark): (Rc<WorkbookAutomation>, u32)| {
+            self.lent(&model, || model.sheet_by_text(name)).ok()?.map(|sheet| marked(sheet, mark))
+        };
+        let front = self.front().ok().and_then(named);
+        // A name without its workbook is one of the workbook in front.
+        front.or_else(|| {
+            let open = if name.starts_with('[') { self.model.runtime().held_workbook_ids() } else { Vec::new() };
+            open.into_iter().find_map(|workbook| self.other(workbook).ok().and_then(named))
+        })
     }
     fn read(&self, reference: &ReferenceLike) -> Result<CalcValue, String> {
-        self.model.xl_coerce(reference).map_err(|why| why.description())
+        let (model, own) = self.home_of_reference(reference)?;
+        self.lent(&model, || model.xl_coerce(&own))?.map_err(|why| why.description())
     }
     fn set(&self, destination: &ReferenceLike, value: Option<&CalcValue>) -> Result<(), String> {
-        self.model.xl_set(destination, value).map_err(|why| why.description())
+        let (model, own) = self.home_of_reference(destination)?;
+        self.lent(&model, || model.xl_set(&own, value))?.map_err(|why| why.description())
     }
     fn command(&self, function: i32, operands: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)> {
-        if function == calc_xll_values::XL_COMMAND | 118 {
-            return self.alert(operands).map(Some);
+        if function == ALERT {
+            return alert(operands, |text, title, buttons| self.objects.message(text, title, buttons)).map(Some);
         }
-        workbook_xlc(self.model.as_ref(), function, operands)
+        let (model, _, operands) = self.addressed(operands).map_err(|why| (calc_xll_values::FAILED, why))?;
+        let front = self.front().map_err(|why| (calc_xll_values::FAILED, why))?.0;
+        if !Rc::ptr_eq(&model, &front) {
+            let why = "dc-17spk.17: a command on cells of a workbook that is not in front is not modelled";
+            return Err((calc_xll_values::FAILED, why.into()));
+        }
+        if function & 0x3FFF == FILE_CLOSE {
+            // It closes the workbook in front, which can't close while it is lent.
+            return workbook_xlc(self.model.as_ref(), function, &operands);
+        }
+        self.lent(&front, || workbook_xlc(front.as_ref(), function, &operands)).map_err(|why| (calc_xll_values::FAILED, why))?
     }
     fn look(&self, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
         use calc_xll_values::{FAILED, INVALID_COUNT, XLF_SELECTION, is_information};
         let failed = |why: calc_object_model::AutoError| (FAILED, why.description());
-        if is_information(function) {
-            return self.model.xl_information(function, operands).map_err(failed)?;
-        }
-        if !operands.is_empty() {
-            return Err((INVALID_COUNT, "ACTIVE.CELL and SELECTION take no arguments".into()));
-        }
-        if self.model.xl_chart_is_active().map_err(failed)? {
-            // Excel answers the word for the selection, and for the active cell that of the worksheet that was last in front.
-            return match function {
-                XLF_SELECTION => Ok(CalcValue::text(calc_value::ExcelText::from_interop_assignment("Chart"))),
-                _ => Err((FAILED, "dc-9x1fr: ACTIVE.CELL while a chart sheet is active is not modelled".into())),
-            };
-        }
-        self.model.xl_selected(function == XLF_SELECTION).map(CalcValue::reference).map_err(failed)
+        let (model, mark, operands) = self.addressed(operands).map_err(|why| (FAILED, why))?;
+        let outward = |answer: CalcValue| match answer.as_reference().filter(|_| mark != 0) {
+            Some(own) => CalcValue::reference(on_sheet(own, marked(own.areas()[0].sheet(), mark))),
+            None => answer,
+        };
+        let ask = || {
+            if is_information(function) {
+                return model.xl_information(function, &operands).map_err(failed)?.map(outward);
+            }
+            if !operands.is_empty() {
+                return Err((INVALID_COUNT, "ACTIVE.CELL and SELECTION take no arguments".into()));
+            }
+            if model.xl_chart_is_active().map_err(failed)? {
+                // Excel answers the word for the selection, and for the active cell that of the worksheet that was last in front.
+                return match function {
+                    XLF_SELECTION => Ok(CalcValue::text(calc_value::ExcelText::from_interop_assignment("Chart"))),
+                    _ => Err((FAILED, "dc-9x1fr: ACTIVE.CELL while a chart sheet is active is not modelled".into())),
+                };
+            }
+            model.xl_selected(function == XLF_SELECTION).map(CalcValue::reference).map(outward).map_err(failed)
+        };
+        self.lent(&model, ask).map_err(|why| (FAILED, why))?
     }
     fn object(&self, operands: &[CalcValue]) -> CalcValue {
         self.objects.call(self.model.as_ref(), operands)
@@ -198,6 +283,111 @@ impl MacroWorkbook for AddinWorkbook {
     fn pane(&self, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
         self.panes.as_ref().ok_or_else(calc_xll_values::no_panes)?.call(operands)
     }
+}
+
+/// `ALERT` (message_text, type_num, help_ref): 1 asks with OK and Cancel, 2 informs and 3 warns. FALSE says Cancel.
+/// From Microsoft's reference: Excel's own box waits for a person, so its answers were not asked for (dc-17spk.17).
+fn alert(operands: &[CalcValue], show: impl FnOnce(&str, &str, i32) -> Option<i32>) -> Result<CalcValue, (i32, String)> {
+    use calc_xll_values::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER};
+    let (text, kind) = match operands {
+        [text] => (text, None),
+        [text, kind] => (text, Some(kind).filter(|kind| !kind.is_missing())),
+        [_, _, _] => return Err((INVALID_FUNCTION, "dc-17spk.17: ALERT with a help topic is not modelled".into())),
+        _ => return Err((INVALID_COUNT, "ALERT takes one to three operands".into())),
+    };
+    let text = match (text.as_text(), text.as_number()) {
+        (Some(text), _) => text.to_string_lossy(),
+        (_, Some(number)) => number.to_string(),
+        _ => return Err((INVALID_OPER, "ALERT shows a text".into())),
+    };
+    // MsgBox's numbers: OK and Cancel with a question mark, and the marks for information and a warning.
+    let buttons = match kind.map_or(Some(2.0), CalcValue::as_number) {
+        Some(1.0) => 1 + 32,
+        Some(2.0) => 64,
+        Some(3.0) => 48,
+        _ => return Err((FAILED, "ALERT knows the types 1, 2 and 3".into())),
+    };
+    let pressed = show(&text, "DNA Calc", buttons)
+        .ok_or_else(|| (INVALID_FUNCTION, "dc-17spk.17: ALERT needs a program with a window".to_owned()))?;
+    Ok(CalcValue::logical(pressed == 1))
+}
+
+const FILE_CLOSE: i32 = 144;
+const ALERT: i32 = calc_xll_values::XL_COMMAND | 118;
+const ON_TIME: i32 = calc_xll_values::XL_COMMAND | 148;
+const ON_KEY: i32 = calc_xll_values::XL_COMMAND | 168;
+const ON_RECALC: i32 = calc_xll_values::XL_COMMAND | 227;
+
+/// The commands that work on the program and not on a workbook, so that an add-in can call them while it opens too:
+/// `ON.KEY`, `ON.TIME`, `ON.RECALC` and `ALERT`. `None` for any other. `workbook` is the one in front, `date` reads a
+/// date or a time in a text. Answers of Excel 16.0.20729 (tests/fixtures/information/commands.tsv).
+pub fn program_xlc(
+    runtime: &crate::automation::HostRuntime,
+    workbook: Option<u64>,
+    date: impl Fn(&str) -> Option<f64>,
+    function: i32,
+    operands: &[CalcValue],
+) -> Option<Result<Option<CalcValue>, (i32, String)>> {
+    use calc_xll_values::{FAILED, INVALID_COUNT, INVALID_OPER};
+    let most = match function {
+        ALERT => return Some(alert(operands, |text, title, buttons| runtime.show_message(text, title, buttons)).map(Some)),
+        ON_TIME => 4,
+        ON_KEY | ON_RECALC => 2,
+        _ => return None,
+    };
+    let workbook = workbook.unwrap_or_default();
+    let operand = |at: usize| operands.get(at).filter(|operand| !operand.is_missing() && !operand.is_empty());
+    let text = |at: usize| match operand(at) {
+        None => Ok(None),
+        Some(operand) => {
+            let text = operand.as_text().ok_or_else(|| (INVALID_OPER, "a name or a key is a text".to_owned()))?;
+            Ok(Some(text.to_string_lossy()))
+        }
+    };
+    let time = |at: usize| match operand(at) {
+        None => Ok(None),
+        Some(operand) => {
+            let time = operand.as_number().or_else(|| date(&operand.as_text()?.to_string_lossy()));
+            time.map(Some).ok_or_else(|| (FAILED, "ON.TIME needs a time".to_owned()))
+        }
+    };
+    let failed = |why: calc_object_model::AutoError| (FAILED, why.description());
+    let run = || {
+        if operands.len() > most {
+            return Err((INVALID_COUNT, format!("it takes at most {most} operands")));
+        }
+        match function {
+            ON_KEY => {
+                let key = text(0)?.ok_or_else(|| (FAILED, "ON.KEY needs a key".to_owned()))?;
+                runtime.set_key(workbook, &key, text(1)?).map_err(failed)?;
+            }
+            ON_TIME => {
+                let when = time(0)?.ok_or_else(|| (FAILED, "ON.TIME needs a time".to_owned()))?;
+                let procedure = text(1)?.filter(|name| !name.trim().is_empty());
+                let procedure = procedure.ok_or_else(|| (FAILED, "ON.TIME needs a macro".to_owned()))?;
+                let insert = match operand(3) {
+                    None => true,
+                    Some(insert) => insert.as_logical().or_else(|| insert.as_number().map(|number| number != 0.0))
+                        .ok_or_else(|| (INVALID_OPER, "insert_logical is TRUE or FALSE".to_owned()))?,
+                };
+                runtime.set_time(workbook, procedure, when, time(2)?, insert).map_err(failed)?;
+            }
+            _ => runtime.set_after_calculation(workbook, text(0)?, text(1)?),
+        }
+        Ok(Some(CalcValue::logical(true)))
+    };
+    Some(run())
+}
+
+/// [`program_xlc`] for an add-in that opens or closes, when no workbook takes its commands.
+pub fn opening_xlc(
+    runtime: &crate::automation::HostRuntime,
+    function: i32,
+    operands: &[CalcValue],
+) -> Result<Option<CalcValue>, (i32, String)> {
+    let served = program_xlc(runtime, None, |_| None, function, operands);
+    served.unwrap_or_else(|| Err((calc_xll_values::INVALID_FUNCTION, ": while an add-in opens or closes".into())))
+        .map_err(|why| missing_xlc(runtime, function, why))
 }
 
 /// Run one of Excel's own commands on the workbook of `model`. An add-in names cells by references; a command that takes a
@@ -226,8 +416,26 @@ pub fn workbook_xlc(model: &WorkbookAutomation, function: i32, operands: &[CalcV
         }
         Ok(CalcValue::text(ExcelText::from_interop_assignment(&name)))
     }).collect::<Result<Vec<_>, _>>()?;
-    measured_xlc(model, function, &operands)
+    let runtime = model.runtime();
+    let ran = program_xlc(&runtime, model.workbook_identity().ok(), |text| model.date_from_text(text), function, &operands)
+        .unwrap_or_else(|| measured_xlc(model, function, &operands));
+    ran.map_err(|why| missing_xlc(&runtime, function, why))
 }
+
+/// Note the command that `why` says DNA Calc lacks. The add-in gets what Excel gives for a command that failed.
+fn missing_xlc(runtime: &crate::automation::HostRuntime, function: i32, (status, why): (i32, String)) -> (i32, String) {
+    use calc_xll_values::{FAILED, INVALID_FUNCTION, XL_COMMAND, XL_INTL, XL_PROMPT};
+    if status != INVALID_FUNCTION {
+        return (status, why);
+    }
+    let name = calc_xll_values::command_name(function & !(XL_COMMAND | XL_INTL | XL_PROMPT)).unwrap_or("an unknown command");
+    let form = why.split_once(": ").map_or(why.as_str(), |(_, form)| form);
+    let missing = if form == NO_COMMAND { name.to_owned() } else { format!("{name} ({form})") };
+    runtime.note_missing_command(&missing);
+    (FAILED, format!("dc-17spk.17: DNA Calc does not have {missing} yet"))
+}
+
+const NO_COMMAND: &str = "the command is not modelled";
 
 /// Run one of Excel's own commands, in the forms that Excel was asked about.
 pub fn measured_xlc(
@@ -245,7 +453,7 @@ pub fn measured_xlc(
     let unsupported = || {
         (
             INVALID_FUNCTION,
-            "dc-17spk.17: C2 command is not modelled".into(),
+            format!("dc-17spk.17: {NO_COMMAND}"),
         )
     };
     let flags = function & (XL_INTL | XL_PROMPT);
@@ -254,8 +462,8 @@ pub fn measured_xlc(
     match (command.xlm, flags, operands) {
         (
             "CALCULATE.DOCUMENT" | "CALCULATE.NOW" | "CANCEL.COPY" | "CLEAR" | "COLUMN.WIDTH" | "COPY" | "CUT" | "DEFINE.NAME"
-            | "DELETE.NAME" | "ECHO" | "EDIT.DELETE" | "FORMAT.NUMBER" | "FORMULA" | "FORMULA.ARRAY" | "FORMULA.GOTO"
-            | "INSERT" | "OPTIONS.CALCULATION" | "PASTE" | "PASTE.SPECIAL" | "ROW.HEIGHT" | "SELECT" | "SELECT.SPECIAL"
+            | "DELETE.NAME" | "ECHO" | "EDIT.DELETE" | "FILE.CLOSE" | "FORMAT.NUMBER" | "FORMULA" | "FORMULA.ARRAY" | "FORMULA.GOTO"
+            | "INSERT" | "NEW" | "OPTIONS.CALCULATION" | "PASTE" | "PASTE.SPECIAL" | "ROW.HEIGHT" | "SELECT" | "SELECT.SPECIAL"
             | "WORKBOOK.ACTIVATE" | "WORKBOOK.INSERT" | "WORKBOOK.NAME" | "WORKBOOK.SELECT",
             0,
             _,

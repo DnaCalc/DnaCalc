@@ -25,9 +25,9 @@ without a screen, so what depends on a drawn window (the fitted width of a colum
 
 - `play.xlsx`: the workbook before the first command. Its calculation mode and selection were set in the file by hand, to
   what Excel had when it was asked.
-- `commands.tsv`: 279 calls in the order they ran, those named `Play` and those named `Names` each in a new copy of the
+- `commands.tsv`: 300 calls in the order they ran, those named `Play` and those named `Names` each in a new copy of the
   workbook: a command (`xlc...`), then questions that show what it did. Each line has a name, a function number, ten
   operands and Excel's answer. Commands that DNA Calc does not have, with their questions, were left out.
-- `commands-that-differ.txt`: the lines where DNA Calc answers otherwise. FORMULA.GOTO without a reference is refused, two
-  kinds of SELECT.SPECIAL fail with another status, the areas of a selection come in another order, and the command line has
-  no window to scroll.
+- `commands-that-differ.txt`: the lines where DNA Calc answers otherwise. FORMULA.GOTO without a reference is refused, the
+  areas of a selection come in another order, the command line has no window to scroll, and the name of a new workbook has
+  another number, as that Excel had made some before.
