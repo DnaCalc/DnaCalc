@@ -697,6 +697,9 @@ pub struct WorkbookSummary {
     /// Whose processor's last digits the application calculates. New in 1.67.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processor: Option<ProcessorFacts>,
+    /// What tables do by themselves after an entry. New in 1.75.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table_typing: Option<TableTyping>,
     pub edited: bool,
     pub layout_edited: bool,
     pub date1904: bool,
@@ -725,6 +728,15 @@ pub enum Processor {
     This,
     Intel,
     Amd,
+}
+
+/// What tables do by themselves after an entry, in every workbook of the application. New in 1.75.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableTyping {
+    /// Take in the rows and columns that are typed or pasted beside a table.
+    pub grow: bool,
+    /// Give a whole column the formula entered in one of its cells.
+    pub fill: bool,
 }
 
 /// The processor choice of the application now. New in 1.67.
@@ -3086,6 +3098,8 @@ pub enum Operation {
     /// Calculate as this processor in every workbook of the application, open now or later. No file keeps it.
     /// New in 1.67.
     SetProcessor(Processor),
+    /// What tables do by themselves after an entry. No file keeps it, and it leaves no step to undo. New in 1.75.
+    SetTableTyping(TableTyping),
     /// Data > Refresh All: every PivotTable reads its source again. New in 1.59.
     RefreshAll { workbook: WorkbookId },
     ToggleGridlines { workbook: WorkbookId, sheet: Sheet },

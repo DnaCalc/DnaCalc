@@ -74,6 +74,13 @@ impl State {
                 .flat_map(|sheet| sheet.cells.values())
                 .any(refused)
     }
+
+    /// A formula has no value at all, such as one with a table that does not exist, once the next step waits.
+    pub fn valueless(&self) -> bool {
+        let sheets = &self.book.sheets;
+        (sheets.iter().flat_map(|sheet| sheet.cells.values()))
+            .any(|cell| matches!(cell.standing, Standing::Stale(_)))
+    }
 }
 
 pub(crate) struct Run {
@@ -462,6 +469,8 @@ fn any_form(case: &Case) -> bool {
         "fill-down",
         "fill-right",
         "paste-transposed",
+        "cut",
+        "table-unlist",
     ];
     (case.steps.iter()).any(|step| makes.iter().any(|op| step[0] == *op))
 }
@@ -541,6 +550,8 @@ pub(crate) struct Difference {
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Except {
     pub values: bool,
+    /// Turning on precision as displayed rounds the constants for good, whatever is undone after.
+    pub constants: bool,
     pub sheet_names: bool,
     /// A file just opened keeps values and no refusals or spill ranges: those come with its first calculation.
     pub uncalculated: bool,
@@ -548,7 +559,7 @@ pub(crate) struct Except {
     pub same_way: bool,
 }
 
-const SPILL: &str = "e:2045";
+pub(crate) const SPILL: &str = "e:2045";
 
 /// The first difference of `a` and `b`, or `Err` when two arrays that contend for the same cells came out
 /// the other way round: the first to fill them keeps them, which depends on the order of calculation.
@@ -600,7 +611,7 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
                 cell.filter(|cell| cell.standing == Standing::Constant)
                     .and_then(|cell| cell.value.clone())
             };
-            if constant(left) != constant(right) {
+            if !except.constants && constant(left) != constant(right) {
                 return found(
                     "constant",
                     place,

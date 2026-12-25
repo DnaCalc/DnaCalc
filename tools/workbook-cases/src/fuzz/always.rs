@@ -2,7 +2,7 @@
 //! is out of date by right and comparing it with one calculated anew says nothing.
 
 use super::explain::{Area, Moves};
-use super::run::State;
+use super::run::{SPILL, State};
 use super::texts::areas_read;
 use crate::scenario::{
     At, Standing, cell_name, key_at, parse_cell_ref, parse_range, parse_range_ref,
@@ -181,6 +181,21 @@ pub(crate) fn unasked(
             if entered.iter().any(|area| area.meets(&own)) || cell.value.is_none() {
                 continue;
             }
+            // What a step moved into the way of the spill collapses it.
+            let blocked = cell.spill.is_some()
+                && now.value.as_deref() == Some(SPILL)
+                && there.cells.iter().any(|(at, held)| {
+                    let within = |line: u32, first: u32, own: usize| {
+                        (first..first + own as u32).contains(&line)
+                    };
+                    *at != place
+                        && (held.holds_formula || held.standing == Standing::Constant)
+                        && within(at.0, place.0, own.rows())
+                        && within(at.1, place.1, own.columns())
+                });
+            if blocked {
+                continue;
+            }
             judged += 1;
             if now.value != cell.value {
                 let detail = format!(
@@ -324,13 +339,17 @@ pub(crate) fn reasoned(step: &[Value], before: &State, why: &str) -> bool {
             && (why.contains("data table") || cuts_an_array(step, before) != Some(false))
         || why.contains("columns of the table") && !facts.tables.is_empty()
         || no_such_part(before, why)
-        // Excel has no formula that is not calculated, so what it would do with one cannot be asked.
-        || why.contains("no current calculated value") && (before.unvalued() || !facts.fixed.is_empty())
+        // Excel has no formula without a value, so what it would do with one cannot be asked. That one has none is
+        // judged by itself, under manual calculation too.
+        || why.contains("no current calculated value")
+            && (before.unvalued() || before.valueless() || !facts.fixed.is_empty())
         // A sheet moved to a place that a sheet deleted before left empty.
         || why.contains("Choose a worksheet position") && op == "move-sheet"
             && step.get(2).and_then(Value::as_u64).is_some_and(|place| place as usize > sheets.len())
+        || why.contains("move cells in a table") && facts.tables.len() > 1
         || why.contains("enable AutoFilter first") && op == "filter-again"
-        || why.contains("Input cell reference is not valid") && op == "data-table"
+        || op == "data-table"
+            && (why.contains("Input cell reference is not valid") || why.contains("the cells to fill"))
         || why.contains("merge")
         // What is typed can be no formula at all.
         || why.contains("the parser reads with a diagnostic") && matches!(op, "formula" | "enter" | "array")

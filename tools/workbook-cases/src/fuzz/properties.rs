@@ -710,7 +710,10 @@ impl Checker<'_> {
                     // A copied formula shows the value it was copied with.
                     let typed = ["set", "type", "formula", "enter"]
                         .contains(&step[0].as_str().unwrap_or_default());
-                    only = entered(step, state).filter(|_| typed);
+                    // What is typed beside a table can make the table grow, after it was calculated.
+                    let grown = !(states[k - 1].facts.tables.iter().map(|table| table.area))
+                        .eq(state.facts.tables.iter().map(|table| table.area));
+                    only = entered(step, state).filter(|_| typed && !grown);
                     if only.is_none() {
                         continue;
                     }
@@ -839,7 +842,8 @@ impl Checker<'_> {
         Ok(())
     }
 
-    /// Takes every step within one macro, then undoes the macro.
+    /// Takes the later steps within one macro, then undoes the macro. The first ones go before it, so that under manual
+    /// calculation some values are out of date by then, and must come back so.
     fn whole_macro(&mut self, states: &[State]) -> Result<(), Failure> {
         let case = self.case;
         // A macro has no undo of its own, and a step that is refused would end it.
@@ -847,19 +851,35 @@ impl Checker<'_> {
         if !case.steps.iter().all(whole) || states.iter().any(|state| state.circular) {
             return Ok(());
         }
+        let calculates = |step: &Vec<Value>| {
+            (step[0].as_str()).is_some_and(|op| op.starts_with("calc") || op == "iteration")
+        };
+        let settled = case
+            .steps
+            .iter()
+            .rposition(calculates)
+            .map_or(0, |last| last + 1);
+        let split = match case.steps.len() - settled {
+            0 => 0,
+            left => settled + left / 2,
+        };
+        let before = &states[split];
         let ran = guarded(|| {
             let mut started = start(case, Way::default())?;
             let session = &mut started.session;
             let mut drive = Drive::default();
+            for step in &case.steps[..split] {
+                let _ = take(session, step, &mut drive);
+            }
             session.with_macro_history("macro:fuzz".to_owned(), "Fuzz", |session| {
-                for step in &case.steps {
+                for step in &case.steps[split..] {
                     // Refused here as it was in the plain run, which judges it.
                     let _ = take(session, step, &mut drive);
                 }
             });
             let mut seen = vec![state_of(session, drive, None)?];
             // What a macro did is not done again: Excel keeps no redo of it, and neither do we.
-            if session.history_depth().0 > states[0].depth {
+            if session.history_depth().0 > before.depth {
                 let entry = session.skin_entry_for_restore(false);
                 let restore =
                     SkinIntent::RestoreMacroCheckpoint(entry.ok_or("no entry of the macro")?.id);
@@ -872,8 +892,9 @@ impl Checker<'_> {
         let last = states.last().expect("a state");
         for (state, (held, at)) in ran.iter().zip([
             (last, "after all steps in a macro"),
-            (&states[0], "after the macro was undone"),
+            (before, "after the macro was undone"),
         ]) {
+            let undone = std::ptr::eq(held, before) && split > 0;
             if let Some((kind, detail)) = astray(state, true, false) {
                 return Err(Failure {
                     property: Property::Macro,
@@ -882,9 +903,9 @@ impl Checker<'_> {
                 });
             }
             let except = Except {
-                values: state.book.manual
-                    || held.book.manual
+                values: (state.book.manual || held.book.manual) && !undone
                     || state.displayed_precision != held.displayed_precision,
+                constants: state.displayed_precision != held.displayed_precision,
                 ..Except::default()
             };
             self.alike(state, held, except)
@@ -1251,6 +1272,7 @@ impl Checker<'_> {
                 let values = state.book.manual || states[k].book.manual || !same_precision;
                 let except = Except {
                     values,
+                    constants: !same_precision,
                     ..Except::default()
                 };
                 if let Err(difference) = self.alike(&state, &states[k], except) {

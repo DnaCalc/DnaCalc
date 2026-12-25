@@ -11,7 +11,7 @@ use crate::{
     opc::Package,
     xml::{XmlEvent, XmlLimits, XmlPart},
 };
-use calc_doc_model::{ModelRoot, Table};
+use calc_doc_model::{ModelRoot, Table, TableSource};
 use std::{borrow::Cow, collections::BTreeSet};
 const TABLE_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table";
 const REL_ATTR: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -119,6 +119,7 @@ fn columns(xml: &XmlPart, table: &Table, model: &ModelRoot) -> Result<Vec<u8>, S
     let records =
         super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, "tableColumn"))?;
     let mut used = BTreeSet::new();
+    let mut record_ids: Vec<u32> = Vec::new();
     let mut record_names: Vec<Option<String>> = Vec::new();
     for record in &records {
         let part = XmlPart::new(
@@ -129,41 +130,45 @@ fn columns(xml: &XmlPart, table: &Table, model: &ModelRoot) -> Result<Vec<u8>, S
         let mut r = Reader::new(&part);
         let mut name = None;
         if let (XmlEvent::Start(e), _) = r.expect()? {
-            if let Some(id) = e.attribute("id").and_then(|s| s.parse::<u32>().ok()) {
-                used.insert(id);
-            }
+            let id = e.attribute("id").and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+            used.insert(id);
+            record_ids.push(id);
             name = e.attribute("name").map(str::to_owned);
         }
         record_names.push(name);
     }
-    // Each column keeps the record of its own name (columns went or came in); when the count is unchanged a
-    // column that was only renamed keeps the record in its place; a column the part never had gets a new one.
+    // Each column keeps its own record, however it is called and wherever it stands now; a column that the part was
+    // given since the file was opened is known by its name.
     let mut taken = vec![false; records.len()];
     let mut record_for: Vec<Option<usize>> = table
-        .columns
+        .column_ids
         .iter()
-        .map(|name| {
-            let by_name = (0..records.len())
-                .find(|&r| !taken[r] && record_names[r].as_deref() == Some(name.as_str()))?;
-            taken[by_name] = true;
-            Some(by_name)
+        .map(|&id| {
+            let own = (0..records.len()).find(|&r| id != 0 && record_ids[r] == id && !taken[r])?;
+            taken[own] = true;
+            Some(own)
         })
         .collect();
-    if records.len() == table.columns.len() {
-        for (index, record) in record_for.iter_mut().enumerate().filter(|(index, _)| !taken[*index]) {
-            record.get_or_insert(index);
+    record_for.resize(table.columns.len(), None);
+    for (name, record) in table.columns.iter().zip(&mut record_for).filter(|(_, record)| record.is_none()) {
+        *record = (0..records.len()).find(|&r| !taken[r] && record_names[r].as_deref() == Some(name.as_str()));
+        if let Some(record) = *record {
+            taken[record] = true;
         }
     }
     let totals = totals_formulas(table, model);
     let mut out = Vec::new();
     for (index, name) in table.columns.iter().enumerate() {
-        let fresh = (1..=u32::MAX)
-            .find(|id| !used.contains(id))
+        // Past every id of the part, so that one that was given up is not used again.
+        let fresh = used.last().map_or(Some(1), |last| last.checked_add(1))
+            .or_else(|| (1..=u32::MAX).find(|id| !used.contains(id)))
             .ok_or_else(|| SaveRefusal::InvalidPart {
                 part: xml.name().into(),
                 detail: "Table column IDs are exhausted".into(),
             })?;
-        used.insert(fresh);
+        if record_for[index].is_none() {
+            used.insert(fresh);
+        }
         let default = format!("<tableColumn xmlns=\"{MAIN_NAMESPACE}\" id=\"{}\"/>", fresh);
         let bytes = record_for
             .get(index)
@@ -237,6 +242,76 @@ fn columns(xml: &XmlPart, table: &Table, model: &ModelRoot) -> Result<Vec<u8>, S
         &tag.rebuilt(&[("count", Some(&count))], tag.is_empty()),
     );
     Ok(splice.finish())
+}
+/// The fields of the query that fills `table`, whose part is now `xml`, follow the table's columns: a column that the
+/// person added is a field without data (`dataBound="0"`), and the name of a field that lost its column stands among the
+/// deleted ones, so that a refresh doesn't bring it back (ECMA-376 18.12.2 to 18.12.6). Returns the table's part, whose
+/// new columns name their fields.
+fn query_fields(package: &Package, out: &mut Changes, xml: &XmlPart, table: &Table) -> Result<Vec<u8>, SaveRefusal> {
+    let source = |xml: &XmlPart, name: &str| super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, name));
+    let record = |bytes: Vec<u8>, name: &str| -> Result<(XmlPart, crate::xml::XmlElement, (usize, usize)), SaveRefusal> {
+        let part = XmlPart::new("query-record.xml".into(), bytes, XmlLimits::default());
+        let (element, span) = Reader::new(&part).root(name)?;
+        Ok((part, element, span))
+    };
+    let query = package.relationships_of(Some(&table.part)).and_then(|related| {
+        related.items().iter().find(|item| item.kind.ends_with("/queryTable"))?.resolved.clone()
+    });
+    let Some(query) = query.filter(|query| package.part(query).is_some()) else { return Ok(xml.bytes().to_vec()) };
+    let part = parts::current_part(package, out, &query, b"")?;
+    // A query that was never run lists no fields.
+    let Some(refresh) = source(&part, "queryTableRefresh")?.into_iter().next() else { return Ok(xml.bytes().to_vec()) };
+    let (refresh, about, _) = record(refresh, "queryTableRefresh")?;
+    let mut fields = Vec::new();
+    for bytes in source(&refresh, "queryTableField")? {
+        let (_, field, _) = record(bytes.clone(), "queryTableField")?;
+        fields.push((field.attribute("id").and_then(|id| id.parse::<u32>().ok()).unwrap_or(0), field, bytes));
+    }
+    let last = fields.iter().map(|(id, ..)| *id).max().unwrap_or(0);
+    let mut next = about.attribute("nextId").and_then(|id| id.parse::<u32>().ok()).unwrap_or(1).max(last + 1);
+    let (mut columns, mut listed) = (Vec::new(), Vec::new());
+    for bytes in source(xml, "tableColumn")? {
+        let (column, element, span) = record(bytes, "tableColumn")?;
+        let held = element.attribute("queryTableFieldId").and_then(|id| id.parse::<u32>().ok());
+        if let Some(place) = held.and_then(|held| fields.iter().position(|(id, ..)| *id == held)) {
+            listed.extend(fields.remove(place).2);
+            columns.extend(column.bytes());
+            continue;
+        }
+        let (id, field) = (element.attribute("id").unwrap_or_default().to_owned(), next.to_string());
+        next += 1;
+        listed.extend(format!("<queryTableField xmlns=\"{MAIN_NAMESPACE}\" id=\"{field}\" dataBound=\"0\" tableColumnId=\"{id}\"/>").into_bytes());
+        let tag = RawTag::parse(&column.bytes()[span.0..span.1]);
+        let tag = tag.rebuilt(&[("uniqueName", Some(&id)), ("queryTableFieldId", Some(&field))], tag.is_empty());
+        let mut splice = Splice::new(column.bytes());
+        splice.replace(span, &tag);
+        columns.extend(splice.finish());
+    }
+    let count = |opening: &str, count: usize, body: &[u8]| {
+        [format!("<{opening} xmlns=\"{MAIN_NAMESPACE}\" count=\"{count}\">").as_bytes(), body, format!("</{opening}>").as_bytes()].concat()
+    };
+    let mut deleted = source(&refresh, "deletedField")?;
+    for (_, field, _) in &fields {
+        if let Some(name) = field.attribute("name").filter(|_| !matches!(field.attribute("dataBound"), Some("0" | "false"))) {
+            let mut bytes = format!("<deletedField xmlns=\"{MAIN_NAMESPACE}\" name=").into_bytes();
+            xstring_attribute(&name.encode_utf16().collect::<Vec<_>>(), &mut bytes);
+            bytes.extend(b"/>");
+            deleted.push(bytes);
+        }
+    }
+    let refresh = refresh.with_bytes(parts::root_child(&refresh, "queryTableRefresh", "queryTableFields",
+        &count("queryTableFields", table.columns.len(), &listed), &["queryTableDeletedFields", "sortState", "extLst"])?);
+    let deleted = if deleted.is_empty() { Vec::new() } else { count("queryTableDeletedFields", deleted.len(), &deleted.concat()) };
+    let refresh = refresh.with_bytes(parts::root_child(&refresh, "queryTableRefresh", "queryTableDeletedFields", &deleted, &["sortState", "extLst"])?);
+    let (_, span) = Reader::new(&refresh).root("queryTableRefresh")?;
+    let mut splice = Splice::new(refresh.bytes());
+    splice.replace(span, &RawTag::parse(&refresh.bytes()[span.0..span.1]).rebuilt(&[("nextId", Some(&next.to_string()))], false));
+    let written = parts::root_child(&part, "queryTable", "queryTableRefresh", &splice.finish(), &["extLst"])?;
+    parts::put_part(package, out, &query, written);
+    let container = source(xml, "tableColumns")?.into_iter().next().unwrap_or_default();
+    let (container, ..) = record(container, "tableColumns")?;
+    let container = parts::root_child(&container, "tableColumns", "tableColumn", &columns, &["extLst"])?;
+    parts::root_child(xml, "table", "tableColumns", &container, &["tableStyleInfo", "extLst"])
 }
 fn style(xml: &XmlPart, table: &Table) -> Result<Vec<u8>, SaveRefusal> {
     let old = super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, "tableStyleInfo"))?
@@ -319,6 +394,7 @@ pub(super) fn finish(
                 || t.totals_labels != table.totals_labels
                 || t.column_formulas != table.column_formulas
                 || t.column_formats != table.column_formats
+                || t.column_ids != table.column_ids
         }) {
             xml = xml.with_bytes(parts::root_child(
                 &xml,
@@ -357,6 +433,9 @@ pub(super) fn finish(
                 &style(&xml, table)?,
                 &["extLst"],
             )?);
+        }
+        if matches!(table.source, Some(TableSource::Query { .. })) && old.is_none_or(|t| t.columns.len() != table.columns.len() || t.column_ids != table.column_ids) {
+            xml = xml.with_bytes(query_fields(package, out, &xml, table)?);
         }
         parts::put_part(package, out, &table.part, xml.bytes().to_vec());
         parts::ensure_content_type(

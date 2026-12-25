@@ -571,6 +571,8 @@ pub struct HostSession {
     next_seq: u64,
     active_command: Rc<Cell<Option<ActiveCommand>>>,
     screen_updating: RefCell<Rc<Cell<bool>>>,
+    /// What tables do by themselves after an entry: the runtime's cell once an object model adopts it.
+    table_typing: RefCell<Rc<Cell<crate::TableTyping>>>,
     /// `Application.DefaultFilePath`: the runtime's cell once an object model adopts it, until then the session's own.
     default_file_path: RefCell<Rc<RefCell<Option<String>>>>,
     /// Set while [`HostSession::enter_in_break_mode`] commits: VBA is stopped in the debugger.
@@ -898,6 +900,7 @@ impl HostSession {
             active_command: Rc::new(Cell::new(None)),
             screen_updating: RefCell::new(Rc::new(Cell::new(true))),
             default_file_path: RefCell::new(Rc::default()),
+            table_typing: RefCell::default(),
             in_break_mode: false,
         }
     }
@@ -1342,6 +1345,20 @@ impl HostSession {
     /// Adopt the runtime's ScreenUpdating cell, so the session and the object model read and write one value.
     pub(crate) fn share_screen_updating(&self, shared: Rc<Cell<bool>>) {
         *self.screen_updating.borrow_mut() = shared;
+    }
+
+    /// Adopt the runtime's choice of what tables do by themselves.
+    pub(crate) fn share_table_typing(&self, shared: Rc<Cell<crate::TableTyping>>) {
+        *self.table_typing.borrow_mut() = shared;
+    }
+
+    /// What tables do by themselves after an entry: one choice for every workbook of the application.
+    pub fn table_typing(&self) -> crate::TableTyping {
+        self.table_typing.borrow().get()
+    }
+
+    pub fn set_table_typing(&self, typing: crate::TableTyping) {
+        self.table_typing.borrow().set(typing);
     }
 
     /// Metadata from the same undo and redo steps used by workbook commands.
@@ -1890,6 +1907,9 @@ impl HostSession {
     /// that takes.
     pub fn make_room_under_table(&mut self, entered: GridArea, entry: &calc_session_types::HistoryEntry) -> usize {
         let mut made = 0;
+        if !self.table_typing().grow {
+            return made;
+        }
         for change in crate::tables::room_under(&self.host, entered).into_iter().flatten() {
             let command = crate::WorkbookCommand::Table { revision: self.host.revision().get(), change };
             let Ok(edits) = self.prepare_workbook_command(command) else { break };
@@ -1922,6 +1942,9 @@ impl HostSession {
         entry: calc_session_types::HistoryEntry,
         typed: &mut IntentReceipt,
     ) -> Option<IntentReceipt> {
+        if !self.table_typing().grow {
+            return None;
+        }
         let edits = crate::tables::auto_expansion(&self.host, entered, true)?;
         let done = self.follow_entry(edits, Some(entry), typed);
         if done.accepted() {
@@ -1957,6 +1980,9 @@ impl HostSession {
         entry: Option<calc_session_types::HistoryEntry>,
         typed: &mut IntentReceipt,
     ) -> Option<IntentReceipt> {
+        if !self.table_typing().fill {
+            return None;
+        }
         let edits = crate::tables::column_fill(&self.host, at)?;
         Some(self.follow_entry(edits, entry, typed))
     }
@@ -1984,6 +2010,9 @@ impl HostSession {
         entry: Option<calc_session_types::HistoryEntry>,
         typed: &mut IntentReceipt,
     ) -> Option<IntentReceipt> {
+        if !self.table_typing().grow {
+            return None;
+        }
         // A new column takes its name from what its header cell shows, so a formula typed there is calculated first
         // (dc-v3ikr.13).
         let top = entered.first();
@@ -2143,6 +2172,13 @@ impl HostSession {
                         change: crate::TableChange::Resize { .. } | crate::TableChange::CalculatedColumn { .. },
                         ..
                     });
+                let command = match command {
+                    crate::WorkbookCommand::SortRows { area, keys, header, revision } => {
+                        let options = crate::SortOptions::default();
+                        crate::WorkbookCommand::SortRowsWithOptions { area, keys, header, revision, options }
+                    }
+                    command => command,
+                };
                 let prepared = match &command {
                     crate::WorkbookCommand::SortRowsWithOptions {
                         area,
@@ -2155,7 +2191,7 @@ impl HostSession {
                             &self.host, *area, keys, *header, *revision, options,
                         )
                         .map(|(edits, rows)| {
-                            held = crate::copy::shown_values_of_moved_rows(&self.host, *area, &rows);
+                            held = crate::copy::shown_values_of_moved_rows(&self.host, *area, &rows, &edits);
                             edits
                         })
                     }
@@ -2249,7 +2285,9 @@ impl HostSession {
                     None => {
                         self.prepare_entry_formats(&typed).and_then(|formats| {
                             let mut edits = typed.into_iter().flat_map(|entry| entry.edits).chain(formats).collect();
-                            crate::tables::columns_entered(&self.host, &mut edits, entries.iter().map(|(area, _)| *area));
+                            if self.table_typing().fill {
+                                crate::tables::columns_entered(&self.host, &mut edits, entries.iter().map(|(area, _)| *area));
+                            }
                             self.enter(edits, &mut receipt)
                         })
                     }
@@ -3506,12 +3544,8 @@ impl HostSession {
         self.collapse_spills(replacing.into_iter().collect(), receipt);
         let mut left = usize::MAX;
         loop {
-            entered.retain(|at| {
-                !matches!(
-                    self.host.engine.result(*at),
-                    Some(calc_engine::FormulaResult::Calculated { .. } | calc_engine::FormulaResult::FileCached(_))
-                )
-            });
+            // The value of the formula that stood there before is not the entered one's.
+            entered.retain(|at| self.host.engine.permitted_cache(*at).is_none());
             if entered.is_empty() || entered.len() >= left {
                 break;
             }
@@ -3643,6 +3677,9 @@ impl HostSession {
         if held.is_empty() {
             return;
         }
+        // What a cell holds stands for the entered formula's value.
+        let kept: BTreeSet<CellKey> = held.iter().map(|(at, _)| *at).collect();
+        self.unshown.retain(|at| !kept.contains(at));
         for (at, result) in held {
             self.replacing.remove(&at);
             self.host.engine.hold_result(at, result);

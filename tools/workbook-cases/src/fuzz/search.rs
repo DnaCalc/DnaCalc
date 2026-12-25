@@ -526,7 +526,9 @@ pub(crate) fn run(plan: &Plan) -> Result<bool, String> {
     let end = Duration::from_secs(plan.seconds);
     let start = |index: u64, life: u64| -> Result<Watched, String> {
         let left = end.saturating_sub(began.elapsed()).as_secs().max(1);
-        let seed = plan.seed.wrapping_add(index).wrapping_add(life * 1_000_003);
+        // Runs with seeds side by side share no worker.
+        let seed =
+            (plan.seed.wrapping_mul(1_000).wrapping_add(index)).wrapping_add(life * 1_000_003);
         let mut command = Command::new(&program);
         command.args([
             "worker",

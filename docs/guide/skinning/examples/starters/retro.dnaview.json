@@ -1116,14 +1116,11 @@
             "mnemonic": "I"
           },
           {
+            "command": "classic.autocorrect-options",
             "id": "tools.autocorrect-options",
             "kind": "button",
             "label": "AutoCorrect Options…",
-            "mnemonic": "A",
-            "unavailable": {
-              "owner": "dc-xsjc1",
-              "reason": "DNA Calc does not have this yet."
-            }
+            "mnemonic": "A"
           },
           {
             "id": "tools.line-5",
