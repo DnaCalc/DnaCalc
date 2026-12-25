@@ -162,7 +162,7 @@ impl PivotRule {
 }
 
 /// The serial number of a date as typed in the workbook's region.
-fn typed_date(host: &HostState, text: &str) -> Option<f64> {
+pub(crate) fn typed_date(host: &HostState, text: &str) -> Option<f64> {
     let number = match crate::interpret_entry_in(text.trim(), Some(&host.entry_environment())) {
         Ok(Some(calc_doc_model::CellInput::Number(number))) => number.get(),
         _ => text.trim().parse().ok()?,
@@ -276,9 +276,15 @@ pub fn pivot_arrows(host: &HostState, sheet: SheetId) -> Vec<PivotArrow> {
         .collect()
 }
 
+/// The arrow at `at`, or what it would list for the field whose label is there: Excel's right-click menu of a label has
+/// the same filters.
 fn arrow_at(host: &HostState, at: CellKey) -> Option<(&PivotTable, PivotArrow)> {
-    host.model().definitions().pivots().sheet(at.sheet())?.tables.iter()
-        .find_map(|table| Some((table, table_arrows(table).into_iter().find(|arrow| arrow.at == at)?)))
+    let tables = &host.model().definitions().pivots().sheet(at.sheet())?.tables;
+    tables.iter().find_map(|table| Some((table, table_arrows(table).into_iter().find(|arrow| arrow.at == at)?)))
+        .or_else(|| tables.iter().find_map(|table| {
+            let label = crate::pivot_expand::label_place(table, at)?;
+            Some((table, PivotArrow { at, fields: vec![label.field] }))
+        }))
 }
 
 /// The cache of the PivotTable whose filter arrow is at `at`.
@@ -559,14 +565,60 @@ pub fn prepare_pivot_rule(
     if !fits {
         return Err("The PivotTable's field has no such filter".into());
     }
-    let label = rule.is_label();
     let checked = rule.checked(host, choices.measures.len())?;
-    changed_rules(host, at, |table| {
-        let several = on(&table.attributes, "multipleFieldFilters", true);
-        set_rules(table, field, |other| several && other.is_label() != label, Some(checked));
-        if !several {
-            show_all(table, field);
+    changed_rules(host, at, |table| add_rule(table, field, checked))
+}
+
+/// Adds a filter in the place of the field's others, or of the one of its sort where the table allows several.
+/// Adds a filter by labels or by a value in place of one of its own kind and, unless `beside`, of the other kind.
+fn set_rule_beside(table: &mut PivotTable, field: usize, added: (Option<u32>, PivotFilterKind), beside: bool) {
+    let label = added.0.is_none();
+    set_rules(table, field, |other| beside && other.is_label() != label, Some(added));
+}
+
+fn add_rule(table: &mut PivotTable, field: usize, added: (Option<u32>, PivotFilterKind)) {
+    let several = on(&table.attributes, "multipleFieldFilters", true);
+    set_rule_beside(table, field, added, several);
+    if !several {
+        show_all(table, field);
+    }
+}
+
+/// Filter `field` as a macro does it, with the operands of `kind` already read.
+pub(crate) fn add_filter(host: &HostState, table: &PivotTable, field: usize, measure: Option<u32>, kind: PivotFilterKind) -> Result<Vec<CellEdit>, String> {
+    let choices = field_choices(host, table, field, &[field])?;
+    let fits = match &kind {
+        PivotFilterKind::Label(_) => choices.by_label,
+        PivotFilterKind::Date(_) | PivotFilterKind::Period { .. } => choices.by_date,
+        _ => choices.by_value,
+    };
+    if !fits {
+        return Err("The PivotTable's field has no such filter".into());
+    }
+    change_filters(host, table, field, |_| true, Some((measure, kind)))
+}
+
+/// Keep the filters of the table that `keep` accepts, and add one to `field`.
+pub(crate) fn change_filters(
+    host: &HostState, table: &PivotTable, field: usize, keep: impl Fn(&PivotFilter) -> bool, added: Option<(Option<u32>, PivotFilterKind)>,
+) -> Result<Vec<CellEdit>, String> {
+    if host.protection_refuses(table.area.sheet(), crate::ProtectedEdit::PivotFilter)? {
+        return Err("The worksheet is protected without Use PivotTable reports".into());
+    }
+    relayout_one(host, host.model().definitions().pivots(), table, Some(table.area.sheet()), None, |changed, _| {
+        changed.filters.retain(|filter| keep(filter));
+        match added {
+            // A macro's filter by a value stands beside one by labels, also where the table allows one filter for a field
+            // (Excel 16.0.20729, dc-2y7n7.1).
+            Some(added) => {
+                set_rule_beside(changed, field, added, true);
+                if !on(&changed.attributes, "multipleFieldFilters", true) {
+                    show_all(changed, field);
+                }
+            }
+            None => set_rules(changed, field, |_| true, None),
         }
+        Ok(())
     })
 }
 
@@ -608,6 +660,25 @@ pub(crate) fn show_items(
     shown: &[usize],
     choices: &PivotFieldChoices,
 ) -> Result<Option<Vec<CellEdit>>, String> {
+    show_items_as(host, table, field, shown, choices, false)
+}
+
+/// The same where a macro ticks the items one by one: a report filter then stands on several items, also when one is
+/// left. It says so until the same ticks are set once more, and then names the item (Excel 16.0.20625, dc-2y7n7.1).
+pub(crate) fn tick_items(
+    host: &HostState, table: &PivotTable, field: usize, shown: &[usize], choices: &PivotFieldChoices,
+) -> Result<Option<Vec<CellEdit>>, String> {
+    show_items_as(host, table, field, shown, choices, true)
+}
+
+fn show_items_as(
+    host: &HostState,
+    table: &PivotTable,
+    field: usize,
+    shown: &[usize],
+    choices: &PivotFieldChoices,
+    ticks: bool,
+) -> Result<Option<Vec<CellEdit>>, String> {
     if host.protection_refuses(table.area.sheet(), crate::ProtectedEdit::PivotFilter)? {
         return Err("The worksheet is protected without Use PivotTable reports".into());
     }
@@ -618,13 +689,16 @@ pub(crate) fn show_items(
     if shown.is_empty() {
         return Err("Choose at least one item to show in the PivotTable".into());
     }
-    if choices.items.iter().all(|(position, _, now)| shown.contains(position) == *now) {
-        return Ok(None);
-    }
+    let same = choices.items.iter().all(|(position, _, now)| shown.contains(position) == *now);
     let page = table.page_fields.iter().position(|page| page.field as usize == field);
     let all = shown.len() == choices.items.len();
+    let only = (page.is_some() && !all && shown.len() == 1).then(|| shown[0]);
+    let named_again = ticks && same && only.is_some() && page.is_some_and(|page| table.page_fields[page].selected_item.is_none());
+    if same && !named_again {
+        return Ok(None);
+    }
     // A report filter with one item keeps it as its choice; with several it hides the others.
-    let single = (page.is_some() && !all && shown.len() == 1).then(|| shown[0]);
+    let single = only.filter(|_| !ticks);
     let mut edits = relayout_one(host, host.model().definitions().pivots(), table, Some(table.area.sheet()), None, |changed, _| {
         if !on(&changed.attributes, "multipleFieldFilters", true) {
             set_rules(changed, field, |_| false, None);
@@ -650,6 +724,7 @@ pub(crate) fn show_items(
     });
     let arrow = now.map(table_arrows).unwrap_or_default().into_iter().find(|arrow| page.is_some() && arrow.fields == [field]);
     if let Some(PivotArrow { at, .. }) = arrow {
+        let single = single.or(only.filter(|_| named_again));
         let text = match single {
             Some(only) => choices.items.iter().find(|item| item.0 == only).map(|item| item.1.as_str()).unwrap_or_default(),
             None if all => "(All)",

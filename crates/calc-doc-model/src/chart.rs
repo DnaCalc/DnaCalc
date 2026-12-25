@@ -411,16 +411,18 @@ impl ChartSeries {
 }
 
 impl Chart {
-    /// Every formula of the chart: its title's, those of its series, and those only its part holds.
+    /// Every formula of the chart: those of its title and its axes' titles, those of its series, and those only its part holds.
     pub fn formulas(&self) -> impl Iterator<Item = &String> {
         let series = self.plots.iter().flat_map(|plot| &plot.series).flat_map(ChartSeries::sources);
-        self.title_formula.iter().chain(series.filter_map(|data| data.formula.as_ref())).chain(&self.kept_formulas)
+        let axes = self.axes.iter().filter_map(|axis| axis.title_formula.as_ref());
+        self.title_formula.iter().chain(axes).chain(series.filter_map(|data| data.formula.as_ref())).chain(&self.kept_formulas)
     }
 
     /// [`Chart::formulas`], to change.
     pub fn formulas_mut(&mut self) -> impl Iterator<Item = &mut String> {
         let series = self.plots.iter_mut().flat_map(|plot| &mut plot.series).flat_map(ChartSeries::sources_mut);
-        self.title_formula.iter_mut().chain(series.filter_map(|data| data.formula.as_mut())).chain(&mut self.kept_formulas)
+        let axes = self.axes.iter_mut().filter_map(|axis| axis.title_formula.as_mut());
+        self.title_formula.iter_mut().chain(axes).chain(series.filter_map(|data| data.formula.as_mut())).chain(&mut self.kept_formulas)
     }
 
     /// The series as Excel numbers them, whichever plot draws them: for each number the place of the series counted over
@@ -540,8 +542,10 @@ pub struct ChartAxis {
     pub number_format: Option<String>,
     /// Explicit RGB for the major gridlines, when their line is supported.
     pub major_gridline_color: Option<String>,
-    /// Literal title text, when available.
+    /// The text of the title, when available; of a title that shows a cell, what the file last saw there.
     pub title: Option<String>,
+    /// The cell the title shows.
+    pub title_formula: Option<String>,
     pub minimum: Option<String>,
     pub maximum: Option<String>,
     pub major_unit: Option<String>,

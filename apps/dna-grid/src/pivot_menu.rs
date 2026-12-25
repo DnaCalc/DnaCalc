@@ -56,13 +56,13 @@ const CALCULATIONS: [(&str, &str, PivotCalculation); 15] = [
 ];
 
 /// The PivotTable with the active cell.
-fn table(session: Session) -> Option<Arc<PivotFacts>> {
+pub(super) fn table(session: Session) -> Option<Arc<PivotFacts>> {
     let at = session.active()?;
     session.local::<ActivePivot>().0.get().filter(|facts| contains_cell(&[facts.area], at))
 }
 
 /// Where `field` stands among the rows and the columns.
-fn slot(facts: &PivotFacts, field: PivotPlace) -> Option<Slot> {
+pub(super) fn slot(facts: &PivotFacts, field: PivotPlace) -> Option<Slot> {
     let held = &facts.arrangement;
     [(FieldArea::Rows, &held.rows), (FieldArea::Columns, &held.columns)].into_iter()
         .find_map(|(area, places)| Some(Slot { area, at: places.iter().position(|place| *place == field)? }))
@@ -99,17 +99,27 @@ fn current(session: Session, cell: &PivotCell) -> Option<&'static str> {
     SUMMARIES.iter().find(|(.., own)| *own == now).map(|(id, ..)| *id)
 }
 
-/// The entries for `cell`. `sort`, `summarize` and `show` open the submenus of [`sorts`], [`summaries`] and [`shows`].
-pub(super) fn items(session: Session, cell: &PivotCell, [copy, sort, summarize, show]: [&'static str; 4]) -> Vec<Entry> {
+/// The entries for `cell`. The names are those of Copy and of the entries that open a submenu.
+pub(super) fn items(session: Session, cell: &PivotCell, [copy, sort, summarize, show, filter, detail, shift]: [&'static str; 7]) -> Vec<Entry> {
     let mut items: Vec<Entry> = vec![(copy, "Copy".into()), (format_cells::OPEN, "Format Cells…".into())];
     if cell.value.is_some() {
         items.push((NUMBER_FORMAT, "Number Format…".into()));
     }
-    items.extend([(REFRESH, "Refresh".into()), (DELETE, "Delete PivotTable".into()), (sort, "Sort".into())]);
+    items.extend([(REFRESH, "Refresh".into()), (DELETE, "Delete PivotTable".into())]);
+    // The heading over the labels has nothing to sort in this menu (Excel 16.0.20625, dc-2y7n7).
+    if cell.value.is_some() || cell.label.is_some() {
+        items.push((sort, "Sort".into()));
+    }
+    if cell.item.is_some() {
+        items.push((filter, "Filter".into()));
+    }
     if let Some((slot, name)) = table(session).filter(|facts| facts.fixed.is_none()).and_then(|facts| shown(&facts, cell)) {
         let label = slot.area != FieldArea::Values;
         if label {
             items.push((SUBTOTAL, format!("Subtotal \u{201c}{name}\u{201d}").into()));
+            if cell.item.is_some() {
+                items.extend([(detail, "Expand/Collapse".into()), (shift, "Move".into())]);
+            }
         }
         items.push((REMOVE, format!("Remove \u{201c}{name}\u{201d}").into()));
         if cell.heading && table(session).is_some_and(|facts| facts.arrangement.values.len() > 1) {
@@ -132,11 +142,11 @@ pub(super) fn items(session: Session, cell: &PivotCell, [copy, sort, summarize, 
     items
 }
 
-/// The two ways to sort from `cell`, named after what decides the order.
-pub(super) fn sorts(cell: &PivotCell) -> Vec<(&'static str, &'static str)> {
+/// The ways to sort from `cell`, named after what decides the order.
+pub(super) fn sorts(cell: &PivotCell) -> Vec<Entry> {
     let content = cell.sort.map_or(FilterContent::Text, |sort| sort.content);
     let [(ascending, _), (descending, _)] = pivot_sort::orders(content);
-    vec![(ASCENDING, ascending), (DESCENDING, descending)]
+    vec![(ASCENDING, ascending.into()), (DESCENDING, descending.into()), super::pivot_item_menu::more_sort()]
 }
 
 /// The entries of Summarize Values By.
@@ -150,7 +160,7 @@ pub(super) fn shows() -> Vec<(&'static str, &'static str)> {
 }
 
 /// Asks what the active cell shows, for a command that needs it.
-fn with_cell(session: Session, then: impl FnOnce(PivotCell) + 'static) -> Result<(), String> {
+pub(super) fn with_cell(session: Session, then: impl FnOnce(PivotCell) + 'static) -> Result<(), String> {
     let at = session.active().ok_or("Select a cell of a PivotTable.")?;
     session.ask_once(query::PivotCellAt { at }, move |answer| match answer {
         Ok(answer) if session.stamp() == Some(answer.stamp) && session.active() == Some(at) => {
@@ -162,7 +172,7 @@ fn with_cell(session: Session, then: impl FnOnce(PivotCell) + 'static) -> Result
     Ok(())
 }
 
-fn refuse(session: Session, reason: &str) {
+pub(super) fn refuse(session: Session, reason: &str) {
     session.refuse(calc_skin::Refusal::Invalid { reason: reason.into() });
 }
 
@@ -300,5 +310,6 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     ];
     commands.extend(SUMMARIES.map(summarize));
     commands.extend(CALCULATIONS.map(show));
+    commands.extend(super::pivot_item_menu::commands(view, session));
     commands
 }

@@ -56,14 +56,14 @@ For Each pf In pt.RowFields: r = r & " " & pf.Name: Next
 r = r & ", columns -, values"
 For Each pf In pt.DataFields: r = r & " " & pf.Name: Next
 # frame_ranges | $B$4:$D$21/0/0/5
-Call Seed: Dim pt As PivotTable: Set pt = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!A1:E6").CreatePivotTable("Spare!B4", "P")
+Call Seed: Dim pt As PivotTable: Set pt = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!R1C1:R6C5").CreatePivotTable("Spare!R4C2", "P")
 r = pt.TableRange1.Address & "/" & pt.RowFields.Count & "/" & pt.DataFields.Count & "/" & pt.HiddenFields.Count
 # new_sheet | 4/$A$3:$C$20
-Call Seed: Dim pt As PivotTable: Set pt = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!A1:E6").CreatePivotTable("")
+Call Seed: Dim pt As PivotTable: Set pt = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!R1C1:R6C5").CreatePivotTable("")
 r = Worksheets.Count & "/" & pt.TableRange1.Address
 # caches | 0/1/Data!R1C1:R6C5/5
 Call Seed: Dim n: n = ActiveWorkbook.PivotCaches.Count
-Dim pt: Set pt = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!A1:E6").CreatePivotTable("Spare!A3", "P")
+Dim pt: Set pt = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!R1C1:R6C5").CreatePivotTable("Spare!R3C1", "P")
 r = n & "/" & ActiveWorkbook.PivotCaches.Count & "/" & pt.SourceData & "/" & pt.PivotCache.RecordCount
 # columns_pages | East 0/West 8/North 10/3:0
 Dim pt As PivotTable, pf: Seed: Set pt = P("Region", "Qty")
@@ -145,13 +145,13 @@ r = pt.RowRange.Address & "/" & pt.DataBodyRange.Address & "/" & pt.PageRange.Ad
 Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): On Error Resume Next: r = pt.PivotFields("Nothing").Name: r = Err.Number & " " & Err.Description
 # table_source | Sales/5/9
 Dim pt As PivotTable: Seed: Worksheets("Data").ListObjects.Add(xlSrcRange, Range("Data!A1:E6"), , xlYes).Name = "Sales"
-Set pt = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Sales").CreatePivotTable("Spare!A3", "P"): r = pt.SourceData & "/" & pt.PivotCache.RecordCount
+Set pt = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Sales").CreatePivotTable("Spare!R3C1", "P"): r = pt.SourceData & "/" & pt.PivotCache.RecordCount
 pt.PivotFields("Region").Orientation = xlRowField: pt.AddDataField pt.PivotFields("Qty"): Range("Data!B2").Value = 3: pt.PivotCache.Refresh: r = r & "/" & Range("Spare!B5").Value
 # refresh | True/108
 Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): Range("Data!B2").Value = 102: r = pt.RefreshTable & "/" & Range("Spare!B5").Value
 # renamed | Sales by region/Area/Region/Area
 Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): pt.Name = "Sales by region": pt.PivotFields("Region").Caption = "Area"
-r = Worksheets("Spare").PivotTables("Sales by region").Name & "/" & pt.PivotFields("Area").Name & "/" & pt.PivotFields("Area").SourceName & "/" & pt.PivotFields("Region").Caption
+r = Worksheets("Spare").PivotTables("Sales by region").Name & "/" & pt.PivotFields("Area").Name & "/" & pt.PivotFields("Area").SourceName & "/" & pt.RowFields(1).Caption
 # saved | P/Region/Sum of Qty/True/0/All of it/PivotStyleMedium4/West/False/0
 Dim pt As PivotTable, wb As Workbook: Seed: Set pt = P("Part", "Qty"): Application.DisplayAlerts = False
 pt.PivotFields("Region").Orientation = xlPageField: pt.PivotFields("Region").CurrentPage = "West": pt.GrandTotalName = "All of it": pt.TableStyle2 = "PivotStyleMedium4"

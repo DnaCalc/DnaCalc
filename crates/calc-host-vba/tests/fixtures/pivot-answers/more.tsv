@@ -1,0 +1,283 @@
+Excel	16.0.20729	1
+text	source A1, place R1C1	Create	made, SourceData Data!R1C1:R7C6
+text	source A1, place R1C1	CreatePivotTable	PivotTable1 A5:C22 Data!R1C1:R7C6
+text	source R1C1, place A1	Create	made, SourceData Data!R1C1:R7C6
+text	source R1C1, place A1	CreatePivotTable	refused Invalid procedure call or argument
+text	both R1C1	Create	made, SourceData Data!R1C1:R7C6
+text	both R1C1	CreatePivotTable	PivotTable2 A5:C22 Data!R1C1:R7C6
+text	both A1	Create	made, SourceData Data!R1C1:R7C6
+text	both A1	CreatePivotTable	refused Invalid procedure call or argument
+pages	as made		order 1 wrap 0 A1=Year;B1=(All);A2=Product;B2=(All);A3=Region;B3=(All)
+pages	order 1 wrap 0	set	order 1 wrap 0
+pages	order 1 wrap 0	cells	A1:B3 A1=Year;B1=(All);A2=Product;B2=(All);A3=Region;B3=(All)
+pages	order 1 wrap 1	set	order 1 wrap 1
+pages	order 1 wrap 1	cells	A3:H3 A3=Year;B3=(All);D3=Product;E3=(All);G3=Region;H3=(All)
+pages	order 1 wrap 2	set	order 1 wrap 2
+pages	order 1 wrap 2	cells	A2:E3 A2=Year;B2=(All);D2=Region;E2=(All);A3=Product;B3=(All)
+pages	order 2 wrap 0	set	order 2 wrap 0
+pages	order 2 wrap 0	cells	A3:H3 A3=Year;B3=(All);D3=Product;E3=(All);G3=Region;H3=(All)
+pages	order 2 wrap 1	set	order 2 wrap 1
+pages	order 2 wrap 1	cells	A1:B3 A1=Year;B1=(All);A2=Product;B2=(All);A3=Region;B3=(All)
+pages	order 2 wrap 2	set	order 2 wrap 2
+pages	order 2 wrap 2	cells	A2:E3 A2=Year;B2=(All);D2=Product;E2=(All);A3=Region;B3=(All)
+pages	CurrentPage of an absent item while (All)		refused
+style	dark		PivotStyleDark3
+style	unknown name
+style	dark again, then empty
+clear	ClearTable		PivotStyleDark3 A5:C22 grand False fields Region,Product,Year,Amount,Qty,Note
+sort	descending by Sum of Amount		2 Sum of Amount East/1 North/2 West/3 A5=Row Labels;B5=Sum of Amount;A6=East;B6=100;A7=West;B7=70;A8=North;B8=40;A9=Grand Total;B9=210
+sort	position of East while sorted		-4135 Region North/1 West/2 East/3 A5=Row Labels;B5=Sum of Amount;A6=North;B6=40;A7=West;B7=70;A8=East;B8=100;A9=Grand Total;B9=210
+sort	ascending by its own name		1 Region East/1 North/2 West/3
+sort	descending by a name that is not there		1 Region East/1 North/2 West/3 A5=Row Labels;B5=Sum of Amount;A6=East;B6=100;A7=North;B7=40;A8=West;B8=70;A9=Grand Total;B9=210
+two filters	allowed False	set	1
+two filters	allowed False	second	type 9 order 1
+two filters	allowed False	after	2: 21,9 A5=Row Labels;B5=Sum of Amount;A6=East;B6=100;A7=Grand Total;B7=100
+two filters	allowed True	set	1
+two filters	allowed True	second	type 9 order 1
+two filters	allowed True	after	2: 21,9 A5=Row Labels;B5=Sum of Amount;A6=East;B6=100;A7=Grand Total;B7=100
+ranges	tabular, one value	cells	A5=Sum of Amount;C5=Year;A6=Product;B6=Region;C6=2024;D6=2025;E6=Grand Total;A7=Bolts;B7=East;C7=60;D7=30;E7=90;B8=West;C8=20;E8=20;A9=Bolts Total;C9=80;D9=30;E9=110;A10=Nuts;B10=East;C10=10;E10=10;B11=North;D11=40;E11=40;B12=West;D12=50;E12=50;A13=Nuts Total;C13=10;D13=90;E13=100;A14=Grand Total;C14=90;D14=120;E14=210
+ranges	tabular, one value	TableRange1	A5:E14
+ranges	tabular, one value	RowRange	A6:B14
+ranges	tabular, one value	ColumnRange	C5:E6
+ranges	tabular, one value	DataBodyRange	C7:E14
+ranges	tabular, one value	DataLabelRange	A5
+ranges	tabular, one value	Product LabelRange	A6
+ranges	tabular, one value	Product DataRange	A7:A13
+ranges	tabular, one value	Region LabelRange	B6
+ranges	tabular, one value	Region DataRange	B7:B13
+ranges	tabular, one value	Year LabelRange	C5
+ranges	tabular, one value	Year DataRange	C6:D6
+ranges	tabular, one value	Values LabelRange	-
+ranges	tabular, one value	Values DataRange	-
+ranges	tabular, one value	Sum of Amount LabelRange	A5
+ranges	tabular, one value	Sum of Amount DataRange	C7:D13
+ranges	tabular, one value	Product Bolts LabelRange	A7:A8
+ranges	tabular, one value	Product Bolts DataRange	C7:D8
+ranges	tabular, one value	Region East LabelRange	B7,B10
+ranges	tabular, one value	Region East DataRange	C7:D7,C10:D10
+ranges	tabular, one value	Year 2025 LabelRange	D6
+ranges	tabular, one value	Year 2025 DataRange	D7:D13
+ranges	outline, one value	cells	A5=Sum of Amount;C5=Year;A6=Product;B6=Region;C6=2024;D6=2025;E6=Grand Total;A7=Bolts;C7=80;D7=30;E7=110;B8=East;C8=60;D8=30;E8=90;B9=West;C9=20;E9=20;A10=Nuts;C10=10;D10=90;E10=100;B11=East;C11=10;E11=10;B12=North;D12=40;E12=40;B13=West;D13=50;E13=50;A14=Grand Total;C14=90;D14=120;E14=210
+ranges	outline, one value	TableRange1	A5:E14
+ranges	outline, one value	RowRange	A6:B14
+ranges	outline, one value	ColumnRange	C5:E6
+ranges	outline, one value	DataBodyRange	C7:E14
+ranges	outline, one value	DataLabelRange	A5
+ranges	outline, one value	Product LabelRange	A6
+ranges	outline, one value	Product DataRange	A7:A13
+ranges	outline, one value	Region LabelRange	B6
+ranges	outline, one value	Region DataRange	B7:B13
+ranges	outline, one value	Year LabelRange	C5
+ranges	outline, one value	Year DataRange	C6:D6
+ranges	outline, one value	Values LabelRange	-
+ranges	outline, one value	Values DataRange	-
+ranges	outline, one value	Sum of Amount LabelRange	A5
+ranges	outline, one value	Sum of Amount DataRange	C7:D13
+ranges	outline, one value	Product Bolts LabelRange	A7:A9
+ranges	outline, one value	Product Bolts DataRange	C7:D9
+ranges	outline, one value	Region East LabelRange	B8,B11
+ranges	outline, one value	Region East DataRange	C8:D8,C11:D11
+ranges	outline, one value	Year 2025 LabelRange	D6
+ranges	outline, one value	Year 2025 DataRange	D7:D13
+ranges	compact, one value	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;B7=80;C7=30;D7=110;A8=East;B8=60;C8=30;D8=90;A9=West;B9=20;D9=20;A10=Nuts;B10=10;C10=90;D10=100;A11=East;B11=10;D11=10;A12=North;C12=40;D12=40;A13=West;C13=50;D13=50;A14=Grand Total;B14=90;C14=120;D14=210
+ranges	compact, one value	TableRange1	A5:D14
+ranges	compact, one value	RowRange	A6:A14
+ranges	compact, one value	ColumnRange	B5:D6
+ranges	compact, one value	DataBodyRange	B7:D14
+ranges	compact, one value	DataLabelRange	A5
+ranges	compact, one value	Product LabelRange	A6
+ranges	compact, one value	Product DataRange	A7:A13
+ranges	compact, one value	Region LabelRange	A6
+ranges	compact, one value	Region DataRange	A7:A13
+ranges	compact, one value	Year LabelRange	B5
+ranges	compact, one value	Year DataRange	B6:C6
+ranges	compact, one value	Values LabelRange	-
+ranges	compact, one value	Values DataRange	-
+ranges	compact, one value	Sum of Amount LabelRange	A5
+ranges	compact, one value	Sum of Amount DataRange	B7:C13
+ranges	compact, one value	Product Bolts LabelRange	A7
+ranges	compact, one value	Product Bolts DataRange	B7:C7
+ranges	compact, one value	Region East LabelRange	A8,A11
+ranges	compact, one value	Region East DataRange	B8:C8,B11:C11
+ranges	compact, one value	Year 2025 LabelRange	C6
+ranges	compact, one value	Year 2025 DataRange	C7:C13
+ranges	tabular, two values	cells	C5=Year;D5=Values;C6=2024;E6=2025;G6=Total Sum of Amount;H6=Total Sum of Qty;A7=Product;B7=Region;C7=Sum of Amount;D7=Sum of Qty;E7=Sum of Amount;F7=Sum of Qty;A8=Bolts;B8=East;C8=60;D8=6;E8=30;F8=3;G8=90;H8=9;B9=West;C9=20;D9=2;G9=20;H9=2;A10=Bolts Total;C10=80;D10=8;E10=30;F10=3;G10=110;H10=11;A11=Nuts;B11=East;C11=10;D11=1;G11=10;H11=1;B12=North;E12=40;F12=4;G12=40;H12=4;B13=West;E13=50;F13=5;G13=50;H13=5;A14=Nuts Total;C14=10;D14=1;E14=90;F14=9;G14=100;H14=10;A15=Grand Total;C15=90;D15=9;E15=120;F15=12;G15=210;H15=21
+ranges	tabular, two values	TableRange1	A5:H15
+ranges	tabular, two values	RowRange	A7:B15
+ranges	tabular, two values	ColumnRange	C5:H7
+ranges	tabular, two values	DataBodyRange	C8:H15
+ranges	tabular, two values	DataLabelRange	C7:H7
+ranges	tabular, two values	Product LabelRange	A7
+ranges	tabular, two values	Product DataRange	A8:A14
+ranges	tabular, two values	Region LabelRange	B7
+ranges	tabular, two values	Region DataRange	B8:B14
+ranges	tabular, two values	Year LabelRange	C5
+ranges	tabular, two values	Year DataRange	C6:F6
+ranges	tabular, two values	Values LabelRange	D5
+ranges	tabular, two values	Values DataRange	C7:F7
+ranges	tabular, two values	Sum of Amount LabelRange	C7,E7
+ranges	tabular, two values	Sum of Amount DataRange	C8:C14,E8:E14
+ranges	tabular, two values	Product Bolts LabelRange	A8:A9
+ranges	tabular, two values	Product Bolts DataRange	C8:F9
+ranges	tabular, two values	Region East LabelRange	B8,B11
+ranges	tabular, two values	Region East DataRange	C8:F8,C11:F11
+ranges	tabular, two values	Year 2025 LabelRange	E6:F6
+ranges	tabular, two values	Year 2025 DataRange	E8:F14
+ranges	outline, two values in rows	cells	D5=Year;A6=Product;B6=Region;C6=Values;D6=2024;E6=2025;F6=Grand Total;A7=Bolts;B8=East;C9=Sum of Amount;D9=60;E9=30;F9=90;C10=Sum of Qty;D10=6;E10=3;F10=9;B11=West;C12=Sum of Amount;D12=20;F12=20;C13=Sum of Qty;D13=2;F13=2;A14=Bolts Sum of Amount;D14=80;E14=30;F14=110;A15=Bolts Sum of Qty;D15=8;E15=3;F15=11;A16=Nuts;B17=East;C18=Sum of Amount;D18=10;F18=10;C19=Sum of Qty;D19=1;F19=1;B20=North;C21=Sum of Amount;E21=40;F21=40;C22=Sum of Qty;E22=4;F22=4;B23=West;C24=Sum of Amount;E24=50;F24=50;C25=Sum of Qty;E25=5;F25=5;A26=Nuts Sum of Amount;D26=10;E26=90;F26=100;A27=Nuts Sum of Qty;D27=1;E27=9;F27=10;A28=Total Sum of Amount;D28=90;E28=120;F28=210;A29=Total Sum of Qty;D29=9;E29=12;F29=21
+ranges	outline, two values in rows	TableRange1	A5:F29
+ranges	outline, two values in rows	RowRange	A6:C29
+ranges	outline, two values in rows	ColumnRange	D5:F6
+ranges	outline, two values in rows	DataBodyRange	D7:F29
+ranges	outline, two values in rows	DataLabelRange	C6:C29
+ranges	outline, two values in rows	Product LabelRange	A6
+ranges	outline, two values in rows	Product DataRange	A7:A27
+ranges	outline, two values in rows	Region LabelRange	B6
+ranges	outline, two values in rows	Region DataRange	B7:B27
+ranges	outline, two values in rows	Year LabelRange	D5
+ranges	outline, two values in rows	Year DataRange	D6:E6
+ranges	outline, two values in rows	Values LabelRange	C6
+ranges	outline, two values in rows	Values DataRange	C7:C27
+ranges	outline, two values in rows	Sum of Amount LabelRange	C9,C12,C18,C21,C24
+ranges	outline, two values in rows	Sum of Amount DataRange	D9:E9,D12:E12,D18:E18,D21:E21,D24:E24
+ranges	outline, two values in rows	Product Bolts LabelRange	A7:A13
+ranges	outline, two values in rows	Product Bolts DataRange	D7:E13
+ranges	outline, two values in rows	Region East LabelRange	B8:B10,B17:B19
+ranges	outline, two values in rows	Region East DataRange	D8:E10,D17:E19
+ranges	outline, two values in rows	Year 2025 LabelRange	E6
+ranges	outline, two values in rows	Year 2025 DataRange	E7:E27
+ranges	compact, two values in rows	cells	B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;A8=East;A9=Sum of Amount;B9=60;C9=30;D9=90;A10=Sum of Qty;B10=6;C10=3;D10=9;A11=West;A12=Sum of Amount;B12=20;D12=20;A13=Sum of Qty;B13=2;D13=2;A14=Bolts Sum of Amount;B14=80;C14=30;D14=110;A15=Bolts Sum of Qty;B15=8;C15=3;D15=11;A16=Nuts;A17=East;A18=Sum of Amount;B18=10;D18=10;A19=Sum of Qty;B19=1;D19=1;A20=North;A21=Sum of Amount;C21=40;D21=40;A22=Sum of Qty;C22=4;D22=4;A23=West;A24=Sum of Amount;C24=50;D24=50;A25=Sum of Qty;C25=5;D25=5;A26=Nuts Sum of Amount;B26=10;C26=90;D26=100;A27=Nuts Sum of Qty;B27=1;C27=9;D27=10;A28=Total Sum of Amount;B28=90;C28=120;D28=210;A29=Total Sum of Qty;B29=9;C29=12;D29=21
+ranges	compact, two values in rows	TableRange1	A5:D29
+ranges	compact, two values in rows	RowRange	A6:A29
+ranges	compact, two values in rows	ColumnRange	B5:D6
+ranges	compact, two values in rows	DataBodyRange	B7:D29
+ranges	compact, two values in rows	DataLabelRange	A6:A29
+ranges	compact, two values in rows	Product LabelRange	A6
+ranges	compact, two values in rows	Product DataRange	A7:A27
+ranges	compact, two values in rows	Region LabelRange	A6
+ranges	compact, two values in rows	Region DataRange	A7:A27
+ranges	compact, two values in rows	Year LabelRange	B5
+ranges	compact, two values in rows	Year DataRange	B6:C6
+ranges	compact, two values in rows	Values LabelRange	A6
+ranges	compact, two values in rows	Values DataRange	A7:A27
+ranges	compact, two values in rows	Sum of Amount LabelRange	A9,A12,A18,A21,A24
+ranges	compact, two values in rows	Sum of Amount DataRange	B9:C9,B12:C12,B18:C18,B21:C21,B24:C24
+ranges	compact, two values in rows	Product Bolts LabelRange	A7
+ranges	compact, two values in rows	Product Bolts DataRange	B7:C7
+ranges	compact, two values in rows	Region East LabelRange	A8,A17
+ranges	compact, two values in rows	Region East DataRange	B8:C8,B17:C17
+ranges	compact, two values in rows	Year 2025 LabelRange	C6
+ranges	compact, two values in rows	Year 2025 DataRange	C7:C27
+ranges	tabular, two values in rows	cells	D5=Year;A6=Product;B6=Region;C6=Values;D6=2024;E6=2025;F6=Grand Total;A7=Bolts;B7=East;C7=Sum of Amount;D7=60;E7=30;F7=90;C8=Sum of Qty;D8=6;E8=3;F8=9;B9=West;C9=Sum of Amount;D9=20;F9=20;C10=Sum of Qty;D10=2;F10=2;A11=Bolts Sum of Amount;D11=80;E11=30;F11=110;A12=Bolts Sum of Qty;D12=8;E12=3;F12=11;A13=Nuts;B13=East;C13=Sum of Amount;D13=10;F13=10;C14=Sum of Qty;D14=1;F14=1;B15=North;C15=Sum of Amount;E15=40;F15=40;C16=Sum of Qty;E16=4;F16=4;B17=West;C17=Sum of Amount;E17=50;F17=50;C18=Sum of Qty;E18=5;F18=5;A19=Nuts Sum of Amount;D19=10;E19=90;F19=100;A20=Nuts Sum of Qty;D20=1;E20=9;F20=10;A21=Total Sum of Amount;D21=90;E21=120;F21=210;A22=Total Sum of Qty;D22=9;E22=12;F22=21
+ranges	tabular, two values in rows	TableRange1	A5:F22
+ranges	tabular, two values in rows	RowRange	A6:C22
+ranges	tabular, two values in rows	ColumnRange	D5:F6
+ranges	tabular, two values in rows	DataBodyRange	D7:F22
+ranges	tabular, two values in rows	DataLabelRange	C6:C22
+ranges	tabular, two values in rows	Product LabelRange	A6
+ranges	tabular, two values in rows	Product DataRange	A7:A20
+ranges	tabular, two values in rows	Region LabelRange	B6
+ranges	tabular, two values in rows	Region DataRange	B7:B20
+ranges	tabular, two values in rows	Year LabelRange	D5
+ranges	tabular, two values in rows	Year DataRange	D6:E6
+ranges	tabular, two values in rows	Values LabelRange	C6
+ranges	tabular, two values in rows	Values DataRange	C7:C20
+ranges	tabular, two values in rows	Sum of Amount LabelRange	C7,C9,C13,C15,C17
+ranges	tabular, two values in rows	Sum of Amount DataRange	D7:E7,D9:E9,D13:E13,D15:E15,D17:E17
+ranges	tabular, two values in rows	Product Bolts LabelRange	A7:A10
+ranges	tabular, two values in rows	Product Bolts DataRange	D7:E10
+ranges	tabular, two values in rows	Region East LabelRange	B7:B8,B13:B14
+ranges	tabular, two values in rows	Region East DataRange	D7:E8,D13:E14
+ranges	tabular, two values in rows	Year 2025 LabelRange	E6
+ranges	tabular, two values in rows	Year 2025 DataRange	E7:E20
+select	layout 0	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;B7=80;C7=30;D7=110;A8=East;B8=60;C8=30;D8=90;A9=West;B9=20;D9=20;A10=Nuts;B10=10;C10=90;D10=100;A11=East;B11=10;D11=10;A12=North;C12=40;D12=40;A13=West;C13=50;D13=50;A14=Grand Total;B14=90;C14=120;D14=210
+select	layout 0 Product[All]	mode 0	A7:D13
+select	layout 0 Product[All]	mode 1	A7:A13
+select	layout 0 Product[All]	mode 2	B7:D13
+select	layout 0 Region[All]	mode 0	A8:D9,A11:D13
+select	layout 0 Region[All]	mode 1	A8:A9,A11:A13
+select	layout 0 Region[All]	mode 2	B8:D9,B11:D13
+select	layout 0 Product	mode 0	A7:D13
+select	layout 0 Product	mode 1	A7:A13
+select	layout 0 Product	mode 2	B7:D13
+select	layout 0 Bolts	mode 0	A7:D9
+select	layout 0 Bolts	mode 1	A7:A9
+select	layout 0 Bolts	mode 2	B7:D9
+select	layout 0 Region[East]	mode 0	A8:D8,A11:D11
+select	layout 0 Region[East]	mode 1	A8,A11
+select	layout 0 Region[East]	mode 2	B8:D8,B11:D11
+select	layout 0 Bolts East	mode 0	B8:D8
+select	layout 0 Bolts East	mode 1	refused
+select	layout 0 Bolts East	mode 2	B8:D8
+select	layout 0 Year[2025]	mode 0	refused
+select	layout 0 Year[2025]	mode 1	refused
+select	layout 0 Year[2025]	mode 2	refused
+select	layout 0 '2025'	mode 0	C6:C14
+select	layout 0 '2025'	mode 1	C6
+select	layout 0 '2025'	mode 2	C7:C14
+select	layout 0 Product[All;Total]	mode 0	refused
+select	layout 0 Product[All;Total]	mode 1	refused
+select	layout 0 Product[All;Total]	mode 2	refused
+select	layout 0 Product[All;Data,Total]	mode 0	A7:D13
+select	layout 0 Product[All;Data,Total]	mode 1	A7:A13
+select	layout 0 Product[All;Data,Total]	mode 2	B7:D13
+select	layout 0 'Row Grand Total'	mode 0	D6:D14
+select	layout 0 'Row Grand Total'	mode 1	D6
+select	layout 0 'Row Grand Total'	mode 2	D7:D14
+select	layout 0 'Column Grand Total'	mode 0	A14:D14
+select	layout 0 'Column Grand Total'	mode 1	A14
+select	layout 0 'Column Grand Total'	mode 2	B14:D14
+select	layout 0 	mode 0	A5:D14
+select	layout 0 	mode 1	A5:A14,B5:D6
+select	layout 0 	mode 2	B7:D14
+select	layout 0 'Sum of Amount'	mode 0	B7:D14
+select	layout 0 'Sum of Amount'	mode 1	refused
+select	layout 0 'Sum of Amount'	mode 2	B7:D14
+select	layout 0 Nowhere[All]	mode 0	refused
+select	layout 0 Nowhere[All]	mode 1	refused
+select	layout 0 Nowhere[All]	mode 2	refused
+select	layout 1	cells	A5=Sum of Amount;C5=Year;A6=Product;B6=Region;C6=2024;D6=2025;E6=Grand Total;A7=Bolts;B7=East;C7=60;D7=30;E7=90;B8=West;C8=20;E8=20;A9=Bolts Total;C9=80;D9=30;E9=110;A10=Nuts;B10=East;C10=10;E10=10;B11=North;D11=40;E11=40;B12=West;D12=50;E12=50;A13=Nuts Total;C13=10;D13=90;E13=100;A14=Grand Total;C14=90;D14=120;E14=210
+select	layout 1 Product[All]	mode 0	A7:A8,A10:A12,C7:E8,C10:E12
+select	layout 1 Product[All]	mode 1	A7:A8,A10:A12
+select	layout 1 Product[All]	mode 2	C7:E8,C10:E12
+select	layout 1 Region[All]	mode 0	B7:E8,B10:E12
+select	layout 1 Region[All]	mode 1	B7:B8,B10:B12
+select	layout 1 Region[All]	mode 2	C7:E8,C10:E12
+select	layout 1 Product	mode 0	A7:A8,A10:A12,C7:E8,C10:E12
+select	layout 1 Product	mode 1	A7:A8,A10:A12
+select	layout 1 Product	mode 2	C7:E8,C10:E12
+select	layout 1 Bolts	mode 0	A7:A8,C7:E8
+select	layout 1 Bolts	mode 1	A7:A8
+select	layout 1 Bolts	mode 2	C7:E8
+select	layout 1 Region[East]	mode 0	B7:E7,B10:E10
+select	layout 1 Region[East]	mode 1	B7,B10
+select	layout 1 Region[East]	mode 2	C7:E7,C10:E10
+select	layout 1 Bolts East	mode 0	C7:E7
+select	layout 1 Bolts East	mode 1	refused
+select	layout 1 Bolts East	mode 2	C7:E7
+select	layout 1 Year[2025]	mode 0	refused
+select	layout 1 Year[2025]	mode 1	refused
+select	layout 1 Year[2025]	mode 2	refused
+select	layout 1 '2025'	mode 0	D6:D14
+select	layout 1 '2025'	mode 1	D6
+select	layout 1 '2025'	mode 2	D7:D14
+select	layout 1 Product[All;Total]	mode 0	A9:E9,A13:E13
+select	layout 1 Product[All;Total]	mode 1	A9:B9,A13:B13
+select	layout 1 Product[All;Total]	mode 2	C9:E9,C13:E13
+select	layout 1 Product[All;Data,Total]	mode 0	A7:A8,A9:B9,A10:A12,A13:B13,C7:E13
+select	layout 1 Product[All;Data,Total]	mode 1	A7:A8,A9:B9,A10:A12,A13:B13
+select	layout 1 Product[All;Data,Total]	mode 2	C7:E13
+select	layout 1 'Row Grand Total'	mode 0	E6:E14
+select	layout 1 'Row Grand Total'	mode 1	E6
+select	layout 1 'Row Grand Total'	mode 2	E7:E14
+select	layout 1 'Column Grand Total'	mode 0	A14:E14
+select	layout 1 'Column Grand Total'	mode 1	A14:B14
+select	layout 1 'Column Grand Total'	mode 2	C14:E14
+select	layout 1 	mode 0	A5:E14
+select	layout 1 	mode 1	A5:B14,C5:E6
+select	layout 1 	mode 2	C7:E14
+select	layout 1 'Sum of Amount'	mode 0	C7:E14
+select	layout 1 'Sum of Amount'	mode 1	refused
+select	layout 1 'Sum of Amount'	mode 2	C7:E14
+select	layout 1 Nowhere[All]	mode 0	refused
+select	layout 1 Nowhere[All]	mode 1	refused
+select	layout 1 Nowhere[All]	mode 2	refused

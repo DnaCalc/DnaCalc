@@ -284,8 +284,8 @@ pub enum BookPart {
     /// `Workbook.PivotCaches`.
     PivotCaches,
     /// What `PivotCaches.Create` gives: the records to come, before a PivotTable reads them, as the program named them,
-    /// and the worksheet that was active.
-    PivotRecords(String, SheetId),
+    /// the worksheet that was active, and the number of the call, since each has a cache of its own.
+    PivotRecords(String, SheetId, u32),
     /// `Workbook.Connections`.
     Connections,
     /// `Workbook.CustomViews`.
@@ -394,6 +394,10 @@ pub enum ReportItem {
     SortField(SortPlace, u64),
     /// The query tables of the worksheet.
     QueryTables,
+    /// The custom properties of the sheet. (dc-3zb90)
+    CustomProperties,
+    /// One of them, from zero.
+    CustomProperty(u32),
     /// The worksheet’s pivot table collection.
     PivotTables,
     /// A pivot table, identified by its part.
@@ -406,6 +410,10 @@ pub enum ReportItem {
     PivotItems(String, u32),
     /// One of them, by its number in the cache, which it keeps when it moves. `None` is "(All)", which a report filter shows.
     PivotItem(String, u32, Option<u32>),
+    /// The filters by labels, dates and values of the source field with that number.
+    PivotFilters(String, u32),
+    /// One of them, by its number in the table.
+    PivotFilter(String, u32, u32),
     /// The worksheet's table collection.
     ListObjects,
     /// A table, by its table part.

@@ -350,10 +350,11 @@ impl Walker<'_> {
                     }
                     self.printed = level;
                 }
-                if here.blank_after {
-                    self.lines.push(Line { item: axis_item("blank", 0, vec![place]), labels: Vec::new(), caption: None, shows: None, function: None });
-                    self.printed = level;
-                }
+            }
+            // A collapsed item keeps its blank line (Excel 16.0.20625, dc-2y7n7.1).
+            if here.blank_after {
+                self.lines.push(Line { item: axis_item("blank", 0, vec![place]), labels: Vec::new(), caption: None, shows: None, function: None });
+                self.printed = level;
             }
             if here.field.is_some() {
                 source.pop();

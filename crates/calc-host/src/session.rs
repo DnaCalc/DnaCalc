@@ -699,6 +699,12 @@ impl HostSession {
         self.set_saved(false);
     }
 
+    /// Changes the settings that only macros change. The next save writes them; Undo does not take them back.
+    pub fn change_book_settings(&mut self, change: impl FnOnce(&mut calc_doc::BookSettings)) {
+        change(Arc::make_mut(&mut self.host.settings));
+        self.set_saved(false);
+    }
+
     /// Sets the worksheet view's mode (Normal, Page Layout, Page Break Preview).
     pub fn set_sheet_view_mode(&mut self, sheet: SheetId, mode: calc_doc::SheetViewMode) -> Result<(), IntentError> {
         self.host.sheet_view(sheet).ok_or(IntentError::UnknownSheet(sheet))?;

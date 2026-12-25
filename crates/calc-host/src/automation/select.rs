@@ -175,6 +175,19 @@ impl WorkbookAutomation {
         }
     }
 
+    /// Select `areas` of one worksheet, which must be the active one, as `Range.Select` does.
+    pub(super) fn select_areas(&self, areas: &[GridArea], class: &str, member: &str) -> Reply {
+        self.with_write(|session| {
+            if Self::session_active_sheet(session) != areas.first().map(|area| area.sheet()) {
+                return Err(Self::failed(class, member));
+            }
+            let selection = session.expand_selection_for_merges(Self::range_selection(areas));
+            self.select_intent(session, selection, class, member)?;
+            self.context_changed(session);
+            Ok(AutoValue::Bool(true))
+        })
+    }
+
     /// Range.Select: the range's sheet must be the active one, as in Excel (1004 otherwise).
     fn range_select(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;

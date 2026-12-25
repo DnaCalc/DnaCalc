@@ -211,6 +211,20 @@ impl WorkbookAutomation {
                     {
                         return Ok(AutoValue::text(&crate::shown_formula(root, at).unwrap_or_default()));
                     }
+                    // What a PivotTable shows reads as if it were typed (Excel 16.0.20625, dc-2y7n7.1).
+                    if input.is_none() && let (Some(root), ProjectedValue::Calculated { value, .. }) = (root, cell.value())
+                        && root.definitions().pivots().contains(at)
+                    {
+                        return match value.core_ref() {
+                            calc_value::CoreRef::Number(number) => {
+                                let number = calc_doc_model::FiniteNumber::new(number).map(CellInput::Number);
+                                Ok(AutoValue::text(&constant_entry_text(number.as_ref())))
+                            }
+                            calc_value::CoreRef::Text(text) => Ok(AutoValue::Text(text.clone())),
+                            calc_value::CoreRef::Empty => Ok(AutoValue::text("")),
+                            _ => Err(AutoError::not_modelled("Range.Formula of an error or truth value of a PivotTable", FORMULA_OWNER)),
+                        };
+                    }
                     let Some(CellInput::Formula(formula)) = input else {
                         return if formula2 && !local {
                             match (cell.spill(), cell.value()) {

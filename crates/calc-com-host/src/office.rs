@@ -31,6 +31,7 @@ use windows::{
 
 mod panes;
 mod ribbon;
+mod vsto;
 pub use panes::{PanePlace, TaskPanes};
 
 type Result<T> = std::result::Result<T, AutoError>;
@@ -95,6 +96,8 @@ struct Addin {
     startup_pending: Cell<bool>,
     description: ExcelText,
     extension: RefCell<Option<IDTExtensibility2>>,
+    /// The loader of a VSTO add-in, which answers for what other add-ins implement themselves.
+    loader: RefCell<Option<windows::core::IUnknown>>,
     public: RefCell<Option<IDispatch>>,
     lease: RefCell<Option<Rc<ModuleLease>>>,
     connected: Cell<bool>,
@@ -118,6 +121,9 @@ impl Drop for Addin {
         }
         if let Some(extension) = self.extension.get_mut().take() {
             std::mem::forget(extension);
+        }
+        if let Some(loader) = self.loader.get_mut().take() {
+            std::mem::forget(loader);
         }
         if let Some(lease) = self.lease.get_mut().take() {
             std::mem::forget(lease);
@@ -540,6 +546,14 @@ impl Office {
             .unwrap()
             .clone())
     }
+    /// The interface `I` of a connected add-in.
+    fn offered<I: Interface>(data: &Addin) -> Result<windows::core::Result<I>> {
+        let loader = data.loader.borrow().clone();
+        Ok(match loader {
+            Some(loader) => vsto::offered(&loader),
+            None => Self::extension(data)?.cast(),
+        })
+    }
     fn custom(call: impl FnOnce(*mut *mut SAFEARRAY) -> HRESULT) -> Result<()> {
         let mut array = ptr::null_mut();
         let result = call(&mut array);
@@ -597,9 +611,11 @@ impl Office {
             self.mark_ribbon_changed();
             let object = data.public.take();
             let owned = data.extension.take();
+            let loader = data.loader.take();
             let lease = data.lease.take();
             drop(object);
             drop(owned);
+            drop(loader);
             drop(extension);
             drop(lease);
             return Ok(());
@@ -613,17 +629,17 @@ impl Office {
         }
         let application = state.wrap(&state.application())?;
         let item = state.wrap(&node.target)?;
-        let context = match data.server {
-            Server::InProcess(_) => CLSCTX_INPROC_SERVER,
-            Server::Local => CLSCTX_LOCAL_SERVER,
-        };
-        let lease;
-        let extension =
-            unsafe { CoCreateInstance::<_, IDTExtensibility2>(&data.clsid, None, context) }
-                .map_err(status)?;
-        lease = match &data.server {
-            Server::InProcess(path) => Some(Rc::new(ModuleLease::retain(path)?)),
-            Server::Local => None,
+        let make = |context| unsafe { CoCreateInstance::<_, IDTExtensibility2>(&data.clsid, None, context) }.map_err(status);
+        let (extension, loader, lease) = match &data.server {
+            Server::InProcess(path) => {
+                let extension = make(CLSCTX_INPROC_SERVER)?;
+                (extension, None, Some(Rc::new(ModuleLease::retain(path)?)))
+            }
+            Server::Local => (make(CLSCTX_LOCAL_SERVER)?, None, None),
+            Server::Vsto(manifest) => {
+                let (extension, loader) = vsto::loader(manifest).map_err(status)?;
+                (extension, Some(loader), None)
+            }
         };
         // Activation can reenter the STA before the connection is visible.
         if self.closing.get() || self.addin_mode.get() == AddinMode::Disabled {
@@ -637,6 +653,7 @@ impl Office {
         // Publish all live ownership before OnConnection can set COMAddIn.Object or reenter.
         *data.lease.borrow_mut() = lease;
         *data.extension.borrow_mut() = Some(extension);
+        *data.loader.borrow_mut() = loader;
         data.connected.set(true);
         let generation = data.generation.get();
         let extension = Self::extension(&data)?;
@@ -654,9 +671,15 @@ impl Office {
         drop(values::ArrayOwner(custom));
         let result = connected
             .and_then(|_| Self::custom(|array| unsafe { extension.OnAddInsUpdate(array) }))
-            .and_then(|_| self.offer_panes(node, &extension));
+            .and_then(|_| self.offer_panes(node, &data));
         if let Err(e) = result {
             data.failure.set(Some(e.number()));
+            // Microsoft's runtime loaded nothing, for example because it doesn't trust the add-in.
+            if let Some(loader) = data.loader.take() {
+                data.connected.set(false);
+                let extension = data.extension.take();
+                drop((extension, loader));
+            }
             return Err(e);
         }
         if generation != data.generation.get() || !data.connected.get() {
@@ -692,8 +715,12 @@ impl Office {
             }) {
                 continue;
             }
-            let Some((clsid, server)) = native::server(&progid) else {
-                continue;
+            let (clsid, server) = match &registration.manifest {
+                Some(manifest) => (vsto::LOADER, Server::Vsto(manifest.clone())),
+                None => match native::server(&progid) {
+                    Some(found) => found,
+                    None => continue,
+                },
             };
             let is_xll = Self::is_xll(&state, &server);
             if mode == AddinMode::Xll && !is_xll {
@@ -709,6 +736,7 @@ impl Office {
                 startup_pending: Cell::new(false),
                 description: text(&registration.description),
                 extension: RefCell::default(),
+                loader: RefCell::default(),
                 public: RefCell::default(),
                 lease: RefCell::default(),
                 connected: Cell::new(false),
@@ -909,11 +937,7 @@ impl Office {
             }
             let generation = data.generation.get();
             let _lease = data.lease.borrow().clone();
-            let extension = Self::extension(&data)?;
-            if generation != data.generation.get() || !data.connected.get() {
-                return failure(E_ABORT);
-            }
-            let ribbon = extension.cast::<IRibbonExtensibility>();
+            let ribbon = Self::offered::<IRibbonExtensibility>(&data)?;
             if generation != data.generation.get() || !data.connected.get() {
                 return failure(E_ABORT);
             }
@@ -959,7 +983,7 @@ impl Office {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interfaces::{IDTExtensibility2_Impl, IRibbonExtensibility_Impl};
+    use crate::interfaces::{IDTExtensibility2_Impl, IManagedAddin, IManagedAddin_Impl, IRibbonExtensibility_Impl};
     use std::path::PathBuf;
     use windows::core::{IUnknownImpl, implement};
 
@@ -1187,6 +1211,7 @@ mod tests {
             startup_pending: Cell::new(false),
             description: text(""),
             extension: RefCell::default(),
+                loader: RefCell::default(),
             public: RefCell::default(),
             lease: RefCell::default(),
             connected: Cell::new(false),
@@ -1203,8 +1228,89 @@ mod tests {
         }
     }
 
+    /// Microsoft's VSTO runtime as we know it from its documentation: it loads one add-in, whose ribbon is a service.
+    #[implement(IManagedAddin, IServiceProvider, Agile = false)]
+    struct Runtime {
+        ribbon: IDTExtensibility2,
+        trace: Rc<RefCell<Vec<String>>>,
+        application: Rc<Cell<usize>>,
+    }
+    impl IManagedAddin_Impl for Runtime_Impl {
+        unsafe fn Load(&self, manifest: *const u16, application: *mut std::ffi::c_void) -> HRESULT {
+            let manifest = unsafe { PCWSTR(manifest).to_string() }.unwrap();
+            self.trace.borrow_mut().push(format!("load {manifest}"));
+            self.application.set(application as usize);
+            if manifest == "refused" { E_ACCESSDENIED } else { S_OK }
+        }
+        unsafe fn Unload(&self) -> HRESULT {
+            self.trace.borrow_mut().push("unload".into());
+            S_OK
+        }
+    }
+    impl IServiceProvider_Impl for Runtime_Impl {
+        fn QueryService(&self, service: *const GUID, iid: *const GUID, object: *mut *mut std::ffi::c_void) -> windows::core::Result<()> {
+            if unsafe { *service } != IRibbonExtensibility::IID {
+                return Err(E_FAIL.into());
+            }
+            unsafe { self.ribbon.query(iid, object) }.ok()
+        }
+    }
+
+    /// Native-only: a VSTO add-in is loaded by the class that Microsoft documents, and its ribbon works.
+    #[test]
+    fn a_vsto_add_in_is_loaded_with_its_manifest_and_offers_its_ribbon_as_a_service() {
+        let _apartment = crate::tests::Apartment::new();
+        let projection = crate::Projection::new(1, Rc::new(calc_xll_host::XllHost::new(1))).unwrap();
+        let application = projection.application().unwrap();
+        let office = &projection.state.office;
+        let collection = office.addins().unwrap();
+        let add = |manifest: &str| {
+            let node = office.make(collection.target.clone(), Role::Addin).unwrap();
+            collection.children.borrow_mut().push(Office::key(&node));
+            let mut registration = data(PathBuf::new());
+            registration.clsid = vsto::LOADER;
+            registration.server = Server::Vsto(manifest.into());
+            registration.startup = true;
+            node.addin.replace(Some(Rc::new(registration)));
+            node
+        };
+        let node = add("C:\\Sample.vsto|vstolocal");
+        let trace = Rc::new(Trace::default());
+        let ribbon: IDTExtensibility2 = Provider {
+            state: Rc::downgrade(&projection.state),
+            node: node.clone(),
+            mode: 0,
+            live: Rc::new(Cell::new(1)),
+            trace: Some(trace.clone()),
+        }
+        .into();
+        let (loads, seen) = (Rc::new(RefCell::default()), Rc::new(Cell::new(0)));
+        let runtime: IManagedAddin = Runtime { ribbon, trace: loads.clone(), application: seen.clone() }.into();
+        let factory: IClassFactory = FixtureFactory(runtime.cast().unwrap()).into();
+        let cookie = unsafe { CoRegisterClassObject(&vsto::LOADER, &factory, CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE) }.unwrap();
+        projection.set_registered_com_addins(true).unwrap();
+        assert!(office.connect_startup(&collection).is_empty());
+        assert_eq!(seen.get(), application.as_raw() as usize);
+
+        let buttons = projection.ribbon_buttons().unwrap();
+        assert_eq!(buttons.len(), 1);
+        assert_eq!(buttons[0].label, "Run test");
+        projection.click_ribbon(buttons[0].token).unwrap();
+        assert!(trace.calls.borrow().contains(&("onAction", 0)));
+        // The runtime loads, and the add-in's own class is not called as another add-in is.
+        assert!(!trace.calls.borrow().iter().any(|(call, _)| *call == "connection" || *call == "startup"));
+
+        let refused = add("refused");
+        assert_eq!(office.connect(&refused, Connection::AfterStartup), Err(AutoError::Status(E_ACCESSDENIED.0)));
+        office.connect(&node, Connection::UserClosed).unwrap();
+        assert_eq!(*loads.borrow(), ["load C:\\Sample.vsto|vstolocal", "load refused", "unload"]);
+        assert!(projection.ribbon_buttons().unwrap().is_empty());
+        unsafe { CoRevokeClassObject(cookie) }.unwrap();
+        drop(projection);
+    }
+
     #[implement(IClassFactory, Agile = false)]
-    struct FixtureFactory(IDTExtensibility2);
+    struct FixtureFactory(windows::core::IUnknown);
 
     impl IClassFactory_Impl for FixtureFactory_Impl {
         fn CreateInstance(
@@ -1243,7 +1349,7 @@ mod tests {
         }
         .into();
         let clsid = unsafe { CoCreateGuid() }.unwrap();
-        let factory: IClassFactory = FixtureFactory(provider).into();
+        let factory: IClassFactory = FixtureFactory(provider.into()).into();
         let cookie = unsafe {
             CoRegisterClassObject(&clsid, &factory, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE)
         }

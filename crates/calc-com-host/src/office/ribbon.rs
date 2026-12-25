@@ -145,7 +145,11 @@ impl Office {
         let ribbon = Rc::new(LiveRibbon { ui, buttons });
         data.ribbon.replace(Some(ribbon.clone()));
         if let Some(name) = parsed.on_load {
-            self.ribbon_invoke(data, &name, &ribbon.ui)?;
+            // An add-in without the callback, or whose callback fails, keeps its ribbon.
+            let loaded = self.ribbon_invoke(data, &name, &ribbon.ui);
+            if !data.connected.get() {
+                loaded?;
+            }
         }
         Ok(())
     }
@@ -153,7 +157,12 @@ impl Office {
     fn ribbon_invoke(&self, data: &Addin, name: &str, argument: &Node) -> Result<VARIANT> {
         let generation = data.generation.get();
         let _lease = data.lease.borrow().clone();
-        let receiver = Self::extension(data)?.cast::<IDispatch>().map_err(status)?;
+        // The ribbon of a VSTO add-in is an object of its own.
+        let receiver: IDispatch = match data.loader.borrow().clone() {
+            Some(loader) => vsto::offered::<IRibbonExtensibility>(&loader).and_then(|ribbon| ribbon.cast()),
+            None => Self::extension(data)?.cast(),
+        }
+        .map_err(status)?;
         let name = BSTR::from(name);
         let mut dispid = 0;
         unsafe {
