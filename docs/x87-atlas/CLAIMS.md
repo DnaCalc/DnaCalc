@@ -97,6 +97,24 @@ those four follow in their own sections.
 
 ## The Intel model of FYL2X
 
+Since 2026-12-25 (dc-gj1cr.5) the model follows the steps the processor takes, found from our own
+runs of the instruction on INTEL-6-207: the free choice of y makes the whole 67-bit logarithm
+before the multiplication visible. The steps and constants are in calc-func
+`soft87::fyl2x_intel_log2`. They replace every form described further down, which stays as the
+record of how the older model was reached.
+
+| Id | Set | Intel model equal of rows (RN; RD; RU) | Exact rounding |
+|---|---|---|---|
+| `X87.FYL2X.INTEL-6-207.VALUE-holdout-steps` | `map-ln`; `map-log10`; `map-pow`, `map --seed 0x7c412251 --rows 1048576`, numbers not used in the fit | 1,048,576; 1,048,576; 1,048,576 / 1,048,576; 1,048,576; 1,048,576 / 1,048,576; 1,048,576; 1,048,576 of 1,048,576 each | 982,990; 982,981; 982,981 / 983,122; 982,835; 982,835 / 983,223; 982,956; 982,956 |
+| `X87.FYL2X.INTEL-6-207.VALUE-log-67` | The 67-bit logarithm itself, random x (the C form of the same steps) | 22 of 64,000,000 differ | |
+| `X87.FYL2X.INTEL-6-207.VALUE-model-test` | calc-func test `fyl2x_models_against_this_processor` | 20,000 of 20,000 to nearest and toward zero | |
+
+A power of two below 1 has no exact logarithm on the hardware: log2(1/2) is one unit at 67 bits
+short of -1, so with y = 1 rounding up gives `bffe:ffffffffffffffff`. Checked on one Intel
+processor (family 6 model 207); INTEL-6-60 is not yet asked again with the new model.
+
+### The model before 2026-12-25
+
 `Soft-Intel` and `Hybrid-Intel` answer FYL2X as log2(x) cut toward zero to 67 bits, times y
 exactly, rounded once under the rounding control (calc-func `soft87::intel::ext_fyl2x`; the form
 lane fsp1 fitted to probe results, dc-as2q1). From 7/8 to 9/8 (the near-1 path, dc-gj1cr.5) the
