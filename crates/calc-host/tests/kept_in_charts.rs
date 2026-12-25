@@ -1,0 +1,517 @@
+//! What a chart has to keep when its workbook changes and is saved: the cells it reads after cuts, inserted cells and new
+//! names, its labels, its levels of names, and the parts of the file that nothing changed.
+#![allow(non_snake_case)]
+
+use super::round_trip::{package_with_part_from, package_with_parts_from, part_text};
+use calc_host::value::{CellKey, GridArea, SheetId};
+use calc_host::{
+    Axis, AxisChange, AxisEdit, ChartView, HostOptions, HostSession, MemorySource, NameEdit, OpenPolicy, SavePolicy, SheetChange,
+    SkinIntent, WorkbookCommand,
+};
+use std::sync::Arc;
+
+const CHARTS: &[u8] = include_bytes!("fixtures/dc_6yw/charts.xlsx");
+const KINDS: &[u8] = include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-kinds.xlsx");
+const PIVOT: &[u8] = include_bytes!("fixtures/pivot/m5-structure/base-range.xlsx");
+const CHART: &str = "xl/charts/chart1.xml";
+const BUBBLE: &str = "xl/charts/chart5.xml";
+const MODERN: &str = "xl/charts/chartEx1.xml";
+const SHEET: &str = "xl/worksheets/sheet1.xml";
+const WORKBOOK: &str = "xl/workbook.xml";
+const CATEGORIES: &str = "<c:cat>";
+
+fn open(bytes: &[u8]) -> HostSession {
+    let mut book =
+        HostSession::open(Arc::new(MemorySource::new(bytes.to_vec())), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    act(&mut book, SkinIntent::Recalculate);
+    book
+}
+
+fn act(book: &mut HostSession, intent: SkinIntent) {
+    let receipt = book.dispatch(intent);
+    assert!(receipt.accepted(), "{:?}", receipt.error);
+}
+
+/// `package` with the first `from` in `part` replaced by `to`.
+fn with(package: &[u8], part: &str, from: &str, to: &str) -> Vec<u8> {
+    package_with_part_from(package, part, |xml| {
+        assert!(xml.contains(from), "{part} has no {from}: {xml}");
+        xml.replacen(from, to, 1)
+    })
+}
+
+/// `package` with `added` before the first series' categories.
+fn with_in_series(package: &[u8], added: &str) -> Vec<u8> {
+    with(package, CHART, CATEGORIES, &format!("{added}{CATEGORIES}"))
+}
+
+/// `xml` with every element from `start` to `end` replaced by `to`.
+fn replaced(xml: &str, start: &str, end: &str, to: &str) -> String {
+    let mut out = String::new();
+    let mut rest = xml;
+    while let Some(at) = rest.find(start) {
+        out.push_str(&rest[..at]);
+        out.push_str(to);
+        rest = &rest[at + rest[at..].find(end).unwrap() + end.len()..];
+    }
+    out + rest
+}
+
+fn bars(formula: &str, cache: &str) -> String {
+    format!(
+        "<c:errBars><c:errDir val=\"y\"/><c:errBarType val=\"plus\"/><c:errValType val=\"cust\"/><c:plus><c:numRef><c:f>{formula}</c:f>{cache}</c:numRef></c:plus></c:errBars>"
+    )
+}
+
+fn sheet(book: &HostSession) -> SheetId {
+    book.host().sheets()[0].id()
+}
+
+fn at(book: &HostSession, row: u32, column: u32) -> CellKey {
+    CellKey::new(sheet(book), row, column).unwrap()
+}
+
+fn enter(book: &mut HostSession, row: u32, column: u32, text: &str) {
+    let at = at(book, row, column);
+    act(book, SkinIntent::EnterCell { at, text: text.into() });
+}
+
+fn command(book: &mut HostSession, command: WorkbookCommand) {
+    act(book, SkinIntent::Command(command));
+}
+
+fn revision(book: &HostSession) -> u64 {
+    book.host().revision().get()
+}
+
+fn chart(book: &HostSession, part: &str) -> ChartView {
+    let charts = book.host().charts(sheet(book)).0;
+    charts.into_iter().find(|chart| chart.part.ends_with(part)).expect("the chart")
+}
+
+/// Every formula of the first chart of the first sheet, as the workbook has them now.
+fn formulas(book: &HostSession) -> Vec<String> {
+    let host = book.host();
+    let mut chart = host.current_chart(sheet(book), &host.model().definitions().charts(sheet(book))[0]).into_owned();
+    chart.formulas_mut().map(|formula| formula.clone()).collect()
+}
+
+fn insert_row(book: &mut HostSession, before: u32) {
+    let sheet = sheet(book);
+    act(book, SkinIntent::EditAxis(AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, before, 1).unwrap()));
+}
+
+fn rename(book: &mut HostSession, index: usize, name: &str) {
+    let sheet = Some(book.host().sheets()[index].id());
+    command(book, WorkbookCommand::Sheet { sheet, change: SheetChange::Rename { name: name.into() } });
+}
+
+fn saved(book: &mut HostSession) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    book.save(&SavePolicy::default(), &mut bytes).expect("it saves");
+    bytes
+}
+
+/// A saved part without the prefix that an element written anew declares once more.
+fn plain_text(package: &[u8], part: &str) -> String {
+    let text = part_text(package, part);
+    ["c", "cx", "a"].into_iter().fold(text, |text, prefix| {
+        let start = format!(" xmlns:{prefix}=\"");
+        let mut parts = text.split(&start);
+        let first = parts.next().unwrap().to_owned();
+        parts.fold(first, |text, rest| text + &rest[rest.find('"').unwrap() + 1..])
+    })
+}
+
+/// The text of the formulas in a saved part.
+fn in_file(package: &[u8], part: &str) -> Vec<String> {
+    part_text(package, part)
+        .split("<c:f>")
+        .skip(1)
+        .map(|rest| rest.split("</c:f>").next().unwrap().to_owned())
+        .collect()
+}
+
+/// A workbook with the numbers 10 and 20 in B2:B3 and a chart of them, made here; `opened` saves and opens it once more.
+fn small(opened: bool) -> HostSession {
+    let mut book = open(&calc_host::blank_package());
+    for (row, column, text) in [(1, 1, "Month"), (1, 2, "North"), (2, 1, "Jan"), (3, 1, "Feb"), (2, 2, "10"), (3, 2, "20")] {
+        enter(&mut book, row, column, text);
+    }
+    let area = GridArea::new(at(&book, 1, 1), at(&book, 3, 2)).unwrap();
+    let revision = revision(&book);
+    command(
+        &mut book,
+        WorkbookCommand::ChartCreate { revision, area, kind: "column".into(), rows: false, headers: true, categories: true },
+    );
+    if opened { open(&saved(&mut book)) } else { book }
+}
+
+const LINKED_LABEL: &str = r#"<c:dLbls><c:dLbl><c:idx val="0"/><c:tx><c:strRef><c:f>Data!$D$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>Total</c:v></c:pt></c:strCache></c:strRef></c:tx><c:spPr><a:solidFill><a:srgbClr val="ABCDEF"/></a:solidFill></c:spPr><c:dLblPos val="outEnd"/></c:dLbl><c:showVal val="0"/></c:dLbls>"#;
+
+/// Finding 1: another place for a label is a change of its place alone.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_moved_data_label_keeps_its_cell_and_its_fill() {
+    let mut book = open(&with_in_series(CHARTS, LINKED_LABEL));
+    let sheet = sheet(&book);
+    let mut labels = book.host().model().definitions().charts(sheet)[0].plots[0].series[0].labels.clone().unwrap();
+    labels.points[0].1.position = Some("inEnd".into());
+    let part = chart(&book, "chart1.xml").part;
+    let revision = revision(&book);
+    command(&mut book, WorkbookCommand::ChartSeriesLabels { sheet, revision, part, plot: 0, series: 0, labels: Some(labels) });
+    let text = plain_text(&saved(&mut book), CHART);
+    assert!(text.contains(&LINKED_LABEL.replace("outEnd", "inEnd")), "{text}");
+}
+
+/// Finding 2: a cut takes the chart along, one made here and one of the file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_chart_follows_the_values_that_are_cut() {
+    for opened in [false, true] {
+        let mut book = small(opened);
+        let from = GridArea::new(at(&book, 2, 2), at(&book, 3, 2)).unwrap();
+        let to = GridArea::cell(at(&book, 2, 3));
+        act(&mut book, SkinIntent::Copy { from, to, cut: true });
+        let values = |book: &HostSession| chart(book, ".xml").plots[0].series[0].values.clone();
+        assert_eq!(values(&book), [Some(10.), Some(20.)], "opened: {opened}");
+        assert!(formulas(&book).contains(&"Sheet1!$C$2:$C$3".to_owned()), "{:?}", formulas(&book));
+        let again = open(&saved(&mut book));
+        assert_eq!(values(&again), [Some(10.), Some(20.)]);
+        assert_eq!(formulas(&again), formulas(&book));
+        act(&mut book, SkinIntent::Undo);
+        assert!(formulas(&book).contains(&"Sheet1!$B$2:$B$3".to_owned()));
+    }
+}
+
+/// Finding 3: Insert Cells moves what a chart made here reads, as it moves a SUM's range.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_chart_keeps_its_last_point_when_cells_are_inserted() {
+    let mut book = small(false);
+    let area = GridArea::cell(at(&book, 2, 2));
+    command(&mut book, WorkbookCommand::ShiftCells { area, down: true, insert: true, from_after: false });
+    assert_eq!(chart(&book, ".xml").plots[0].series[0].values, [Some(10.), Some(20.)]);
+    let again = open(&saved(&mut book));
+    assert_eq!(chart(&again, ".xml").plots[0].series[0].values, [Some(10.), Some(20.)]);
+}
+
+/// Finding 4: a source on a sheet the file did not have follows that sheet's rows before the first save too.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_source_on_a_new_sheet_follows_an_inserted_row() {
+    let mut book = small(true);
+    let first = sheet(&book);
+    command(&mut book, WorkbookCommand::Sheet { sheet: None, change: SheetChange::Add { name: "Other".into() } });
+    let other = book.host().sheets().iter().find(|sheet| sheet.name().text().to_string_lossy() == "Other").unwrap().id();
+    let cell = |row: u32, column: u32| CellKey::new(other, row, column).unwrap();
+    for (row, column, text) in [(1, 2, "East"), (2, 1, "Jan"), (3, 1, "Feb"), (2, 2, "22"), (3, 2, "33")] {
+        act(&mut book, SkinIntent::EnterCell { at: cell(row, column), text: text.into() });
+    }
+    let (part, revision) = (chart(&book, ".xml").part, revision(&book));
+    command(
+        &mut book,
+        WorkbookCommand::ChartSeries {
+            sheet: first,
+            part,
+            revision,
+            plot: 0,
+            series: Some(0),
+            name: Some("=Other!B1".into()),
+            categories: Some("Other!A2:A3".into()),
+            values: Some("Other!B2:B3".into()),
+            remove: false,
+        },
+    );
+    act(&mut book, SkinIntent::EditAxis(AxisEdit::new(other, Axis::Rows, AxisChange::Insert, 1, 1).unwrap()));
+    let read = |book: &HostSession| {
+        let series = chart(book, ".xml").plots[0].series[0].clone();
+        (series.name, series.values)
+    };
+    let expected = ("East".to_owned(), vec![Some(22.), Some(33.)]);
+    assert_eq!(read(&book), expected);
+    assert_eq!(read(&open(&saved(&mut book))), expected);
+}
+
+/// Finding 5: the amounts of error bars follow with the values of their series: rows, and a new name of the sheet.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn error_amounts_follow_with_their_series() {
+    let file = with_in_series(CHARTS, &bars("Data!$C$2:$C$7", ""));
+    let amounts = |book: &HostSession| chart(book, "chart1.xml").plots[0].series[0].error_bars[0].plus.clone().unwrap().cache;
+    let expected = amounts(&open(&file));
+    assert_eq!(expected.iter().flatten().collect::<Vec<_>>(), ["8", "11", "14", "10", "19", "13"]);
+    for (change, formula) in [("row", "Data!$C$3:$C$8"), ("name", "Fresh!$C$2:$C$7")] {
+        let mut book = open(&file);
+        if change == "row" { insert_row(&mut book, 1) } else { rename(&mut book, 0, "Fresh") }
+        assert_eq!(amounts(&book), expected, "{change}");
+        let bytes = saved(&mut book);
+        assert!(part_text(&bytes, CHART).contains(&format!("<c:plus><c:numRef><c:f>{formula}</c:f>")), "{:?}", in_file(&bytes, CHART));
+        assert_eq!(amounts(&open(&bytes)), expected);
+    }
+}
+
+/// Finding 6: a label that shows a cell follows the new name of the sheet, and shows the cell's text of now.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_label_of_a_cell_follows_the_name_of_its_sheet() {
+    let mut book = open(&with_in_series(CHARTS, LINKED_LABEL));
+    enter(&mut book, 1, 4, "Now");
+    rename(&mut book, 0, "Fresh");
+    let bytes = saved(&mut book);
+    assert_eq!(in_file(&bytes, CHART).iter().filter(|formula| *formula == "Fresh!$D$1").count(), 1);
+    assert!(in_file(&bytes, CHART).iter().all(|formula| formula.starts_with("Fresh!")), "{:?}", in_file(&bytes, CHART));
+    for book in [&book, &open(&bytes)] {
+        let labels = chart(book, "chart1.xml").plots[0].series[0].labels.clone().unwrap();
+        assert_eq!(labels.points[0].1.source.as_ref().unwrap().cache, [Some("Now".to_owned())]);
+    }
+}
+
+/// Finding 7: the range of "Value From Cells" is in an extension, and moves with the rows as well.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn labels_from_cells_follow_an_inserted_row() {
+    let file = with(
+        CHARTS,
+        CHART,
+        "<c:extLst>",
+        r#"<c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}" xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart"><c15:datalabelsRange><c15:f>Data!$C$2:$C$7</c15:f><c15:dlblRangeCache><c:ptCount val="6"/><c:pt idx="0"><c:v>8</c:v></c:pt></c15:dlblRangeCache></c15:datalabelsRange></c:ext>"#,
+    );
+    let mut book = open(&file);
+    insert_row(&mut book, 1);
+    let text = plain_text(&saved(&mut book), CHART);
+    assert!(text.contains("<c15:f>Data!$C$3:$C$8</c15:f>"), "{text}");
+}
+
+/// Finding 8: a PivotChart names its PivotTable with the sheet that it stands on.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_pivot_chart_follows_the_name_of_its_tables_sheet() {
+    let bytes = with(
+        PIVOT,
+        "[Content_Types].xml",
+        "</Types>",
+        r#"<Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>"#,
+    );
+    let bytes = with(
+        &bytes,
+        "xl/worksheets/_rels/sheet2.xml.rels",
+        "</Relationships>",
+        r#"<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>"#,
+    );
+    let drawing = part_text(CHARTS, "xl/drawings/drawing1.xml");
+    let end = "</xdr:twoCellAnchor>";
+    let drawing = format!("{}{end}</xdr:wsDr>", drawing.split(end).next().unwrap());
+    let source = "<c:pivotSource><c:name>[pivot.xlsx]Out!pvt_m5</c:name><c:fmtId val=\"0\"/></c:pivotSource>";
+    let text = part_text(CHARTS, CHART).replacen("<c:chart>", &format!("{source}<c:chart>"), 1).replace("Data!", "Out!");
+    let bytes = package_with_parts_from(
+        &bytes,
+        "xl/worksheets/sheet2.xml",
+        |xml| xml.replace("</worksheet>", "<drawing r:id=\"rId2\"/></worksheet>"),
+        &[
+            ("xl/drawings/drawing1.xml", drawing.as_bytes()),
+            ("xl/drawings/_rels/drawing1.xml.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/></Relationships>"#),
+            (CHART, text.as_bytes()),
+        ],
+    );
+    let mut book = open(&bytes);
+    let index = book.host().sheets().iter().position(|sheet| sheet.name().text().to_string_lossy() == "Out").unwrap();
+    rename(&mut book, index, "It's here");
+    let text = plain_text(&saved(&mut book), CHART);
+    assert!(text.contains("<c:name>[pivot.xlsx]It's here!pvt_m5</c:name>"), "{text}");
+    assert!(text.contains("'It''s here'!$B$2:$B$7"), "{text}");
+}
+
+fn two_levels() -> Vec<u8> {
+    let level = |names: [&str; 6]| {
+        let points: String = names.iter().enumerate().map(|(at, name)| format!("<c:pt idx=\"{at}\"><c:v>{name}</c:v></c:pt>")).collect();
+        format!("<c:lvl>{points}</c:lvl>")
+    };
+    let categories = format!(
+        "<c:cat><c:multiLvlStrRef><c:f>Data!$A$2:$B$7</c:f><c:multiLvlStrCache><c:ptCount val=\"6\"/>{}{}</c:multiLvlStrCache></c:multiLvlStrRef></c:cat>",
+        level(["12", "18", "9", "22", "15", "27"]),
+        level(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
+    );
+    package_with_part_from(CHARTS, CHART, |xml| replaced(xml, CATEGORIES, "</c:cat>", &categories))
+}
+
+/// Finding 9: two levels of names are six points with two names each, before and after a save.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn levels_of_names_stay_levels() {
+    let mut book = open(&two_levels());
+    let read = |book: &HostSession| {
+        let series = chart(book, "chart1.xml").plots[0].series[0].clone();
+        assert_eq!((series.categories.len(), series.values.len()), (6, 6));
+        series.outer_levels
+    };
+    let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"].map(|name| Some(name.to_owned()));
+    assert_eq!(read(&book), [names.to_vec()]);
+    rename(&mut book, 0, "Fresh");
+    let bytes = saved(&mut book);
+    let text = part_text(&bytes, CHART);
+    assert!(text.contains("<c:multiLvlStrRef><c:f>Fresh!$A$2:$B$7</c:f>"), "{text}");
+    assert_eq!(text.matches("<c:lvl>").count(), 4, "{text}");
+    assert_eq!(read(&open(&bytes)), [names.to_vec()]);
+}
+
+/// Finding 10: a defined name that a chart reads for its bubbles can't change under it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_name_that_sizes_bubbles_is_not_renamed_under_them() {
+    let bytes = with(KINDS, BUBBLE, "Kinds!$D$2:$D$6", "Sizes");
+    let name = "<definedName name=\"Sizes\">Kinds!$D$2:$D$6</definedName>";
+    let bytes = package_with_part_from(&bytes, WORKBOOK, |xml| {
+        if xml.contains("</definedNames>") {
+            xml.replacen("</definedNames>", &format!("{name}</definedNames>"), 1)
+        } else {
+            xml.replacen("</sheets>", &format!("</sheets><definedNames>{name}</definedNames>"), 1)
+        }
+    });
+    let mut book = open(&bytes);
+    let scope = calc_doc_model::NameScope::Workbook;
+    let node = book.host().model().definitions().name_table().lookup(scope, "Sizes").unwrap();
+    let edit = NameEdit {
+        id: Some(node.id()),
+        version: Some(node.binding_version()),
+        name: "Radii".into(),
+        scope,
+        formula: Some("Kinds!$D$2:$D$6".into()),
+    };
+    assert!(!book.dispatch(SkinIntent::Command(WorkbookCommand::Name(edit))).accepted());
+    enter(&mut book, 2, 4, "99");
+    assert_eq!(chart(&book, "chart5.xml").plots[0].series[0].sizes[0], Some(99.));
+}
+
+/// Finding 11: a hidden row elsewhere changes neither a blank cell nor the last of a long column of values.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_hidden_row_leaves_the_other_points_as_they_are() {
+    let mut book = open(&with(CHARTS, CHART, "Data!$B$2:$B$7", "Data!$B$2:$B$32769"));
+    enter(&mut book, 32769, 2, "777");
+    let ends = |book: &HostSession| {
+        let values = chart(book, "chart1.xml").plots[0].series[0].values.clone();
+        (values.len(), values[values.len() - 2], values[values.len() - 1])
+    };
+    let expected = (32768, None, Some(777.));
+    assert_eq!(ends(&book), expected);
+    let sheet = sheet(&book);
+    let hidden = calc_doc_model::AxisFormat::default().with_hidden(true);
+    let edit = calc_host::AxisFormatEdit::new(sheet, Axis::Rows, 40000, hidden).unwrap();
+    act(&mut book, SkinIntent::Edit { edits: vec![calc_host::CellEdit::AxisFormat(edit)] });
+    assert_eq!(ends(&book), expected);
+}
+
+/// Finding 12: a chart that shows saved values of a book that isn't open says so, for sizes and error amounts too.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn saved_sizes_and_error_amounts_are_marked_as_saved() {
+    let book = open(&with(KINDS, BUBBLE, "Kinds!$D$2:$D$6", "[1]Else!$D$2:$D$6"));
+    assert!(chart(&book, "chart5.xml").plots[0].series[0].cached);
+    let points: String = (0..6).map(|at| format!("<c:pt idx=\"{at}\"><c:v>19</c:v></c:pt>")).collect();
+    let cache = format!("<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val=\"6\"/>{points}</c:numCache>");
+    let book = open(&with_in_series(CHARTS, &bars("[1]Else!$C$2:$C$7", &cache)));
+    assert!(chart(&book, "chart1.xml").plots[0].series[0].cached);
+    assert!(!chart(&open(CHARTS), "chart1.xml").plots[0].series[0].cached);
+}
+
+/// Finding 13: the largest number a series can have.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_series_with_the_largest_index_is_shown() {
+    let file = package_with_part_from(CHARTS, CHART, |xml| {
+        replaced(&xml.replacen("<c:idx val=\"0\"/>", "<c:idx val=\"4294967295\"/>", 1), "<c:tx>", "</c:tx>", "")
+    });
+    assert_eq!(chart(&open(&file), "chart1.xml").plots[0].series[0].name, "Series4294967296");
+}
+
+/// Finding 14: a series of numbers in the chart itself has as many places as it states.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_literal_series_keeps_its_empty_places() {
+    let literal = "<c:val><c:numLit><c:formatCode>General</c:formatCode><c:ptCount val=\"6\"/><c:pt idx=\"0\"><c:v>7</c:v></c:pt></c:numLit></c:val>";
+    let mut book = open(&package_with_part_from(CHARTS, CHART, |xml| replaced(xml, "<c:val>", "</c:val>", literal)));
+    let expected = [Some(7.), None, None, None, None, None];
+    assert_eq!(chart(&book, "chart1.xml").plots[0].series[0].values, expected);
+    assert_eq!(chart(&open(&saved(&mut book)), "chart1.xml").plots[0].series[0].values, expected);
+}
+
+/// Finding 15: another place for the legend of a newer chart kind keeps what else the legend has.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_moved_legend_of_a_newer_chart_keeps_its_look() {
+    let legend = r#"<cx:legend pos="t" align="ctr" overlay="1"><cx:spPr><a:solidFill><a:srgbClr val="ABCDEF"/></a:solidFill></cx:spPr><cx:extLst><cx:ext uri="urn:test"/></cx:extLst></cx:legend>"#;
+    let mut book = open(&with(KINDS, MODERN, r#"<cx:legend pos="t" align="ctr" overlay="0"/>"#, legend));
+    let (sheet, part, revision) = (sheet(&book), chart(&book, "chartEx1.xml").part, revision(&book));
+    command(&mut book, WorkbookCommand::ChartLegend { sheet, revision, part, position: "b".into() });
+    let text = plain_text(&saved(&mut book), MODERN);
+    assert!(text.contains(&legend.replace("pos=\"t\"", "pos=\"b\"")), "{text}");
+}
+
+const AREA: &str = r#"<c:spPr><a:solidFill><a:srgbClr val="AABBCC"/></a:solidFill><a:ln w="19050" cap="rnd"><a:solidFill><a:srgbClr val="112233"/></a:solidFill><a:prstDash val="dash"/><a:round/><a:extLst><a:ext uri="urn:test"/></a:extLst></a:ln></c:spPr>"#;
+
+/// Findings 16 and 17: another line color keeps the line's shape, and a cleared fill is gone at once.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_chart_area_changes_only_what_was_asked() {
+    let file = with(CHARTS, CHART, "<c:printSettings>", &format!("{AREA}<c:printSettings>"));
+    let mut book = open(&file);
+    let (sheet, part) = (sheet(&book), chart(&book, "chart1.xml").part);
+    let mut border = book.host().model().definitions().charts(sheet)[0].area_border.clone();
+    border.color = Some("654321".into());
+    let revision = revision(&book);
+    command(&mut book, WorkbookCommand::ChartAreaBorder { sheet, part: part.clone(), revision, plot_area: false, border });
+    let text = plain_text(&saved(&mut book), CHART);
+    assert!(text.contains(&AREA.replace("112233", "654321")), "{text}");
+
+    let mut book = open(&file);
+    assert_eq!(chart(&book, "chart1.xml").area_paint.fill.as_deref(), Some("AABBCC"));
+    let revision = self::revision(&book);
+    command(&mut book, WorkbookCommand::ChartAreaStyle { sheet, part, revision, plot_area: false, fill: None });
+    assert_eq!(chart(&book, "chart1.xml").area_paint.fill, None);
+    assert_eq!(chart(&open(&saved(&mut book)), "chart1.xml").area_paint.fill, None);
+}
+
+/// Finding 18: a title that shows a cell shows its text of now, in both chart formats.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_linked_title_shows_its_cell() {
+    let linked = r#"<c:strRef><c:f>Data!$B$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>North</c:v></c:pt></c:strCache></c:strRef>"#;
+    let file = package_with_part_from(CHARTS, CHART, |xml| {
+        let (start, end) = (xml.find("<c:rich>").unwrap(), xml.find("</c:rich>").unwrap() + "</c:rich>".len());
+        format!("{}{linked}{}", &xml[..start], &xml[end..])
+    });
+    let modern = with(KINDS, MODERN, "<cx:v>Waterfall</cx:v>", "<cx:f>Kinds!$F$1</cx:f><cx:v>Change</cx:v>");
+    for (file, part, column) in [(file, "chart1.xml", 2), (modern, "chartEx1.xml", 6)] {
+        let mut book = open(&file);
+        enter(&mut book, 1, column, "New");
+        assert_eq!(chart(&book, part).title.as_deref(), Some("New"));
+        assert_eq!(chart(&open(&saved(&mut book)), part).title.as_deref(), Some("New"));
+    }
+}
+
+/// Finding 21: a series named by a date shows it as its cell does.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_series_named_by_a_date_shows_the_date() {
+    let file = with(CHARTS, SHEET, r#"<c r="B1" t="s"><v>1</v>"#, r#"<c r="B1" s="1"><v>45000</v>"#);
+    let file = package_with_part_from(&file, "xl/styles.xml", |xml| {
+        xml.replacen("<cellXfs count=\"1\">", "<cellXfs count=\"2\">", 1).replacen(
+            "</cellXfs>",
+            "<xf numFmtId=\"14\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/></cellXfs>",
+            1,
+        )
+    });
+    assert_eq!(chart(&open(&file), "chart1.xml").plots[0].series[0].name, "3/15/2023");
+}
+
+/// Finding 22: every area of a union is a cell the chart reads.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_chart_reads_every_area_of_a_union() {
+    let book = open(&with(CHARTS, CHART, "Data!$B$2:$B$7", "(Data!$B$2:$B$3,Data!$B$6:$B$7)"));
+    let reads = book.host().chart_reads(sheet(&book), &book.host().model().definitions().charts(sheet(&book))[0].name).unwrap();
+    for row in [2, 3, 6, 7] {
+        assert!(reads.iter().any(|area| area.contains(at(&book, row, 2))), "row {row} of {reads:?}");
+    }
+}

@@ -579,7 +579,7 @@ Outside those portable profile counts, `crates/calc-com-host/src/office.rs` regi
   4. **No Linux in-process C API command dispatcher:** `crates/calc-xll-host/src/lib.rs:82-89` compiles only a failing stub on non-Windows because Win32 DLL loading and callback dispatch are coupled.
   5. **`XL_INTL` / `XL_PROMPT` handling:** flags are preserved in `calc-xll-abi`, not yet decoded for command dispatch.
   6. **No `Application.ExecuteExcel4Macro`:** XLM text macros cannot invoke the same command table yet.
-  7. **`xlEventRegister` firing:** registered callbacks in `State::events` (`callbacks.rs:864`) are not yet fired by `HostSession` on interactive calculation end/cancel.
+  7. **`xlEventRegister` firing:** registered callbacks in `State::events` (`callbacks.rs:864`) are called since 25 December 2026: `HostSession::take_calculation_endings` counts the cancelled and the ended calculations by the measured rules, and each program gives them to `XllHost::tell_calculations`.
 
 ### 7.4 Face 3 (Office.js — Add-in runtime & JS custom functions) today and gaps
 

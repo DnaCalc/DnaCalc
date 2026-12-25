@@ -74,6 +74,8 @@ impl fmt::Display for ValidationFailure {
 
 /// The most items a drop-down lists.
 pub const LIST_LIMIT: usize = 32_767;
+/// The most cells one source of a chart reads: a whole column.
+const CHART_LIMIT: u64 = 1 << 20;
 
 fn style_of(validation: &Validation) -> ErrorStyle {
     match validation.error_style.as_str() {
@@ -302,30 +304,86 @@ impl HostState {
             );
         }
         Some(
-            self.formula_values_in(formula, origin, at, caches, context, None, false)?
+            self.formula_values_in(formula, origin, at, caches, context)?
                 .into_iter()
                 .flatten()
                 .collect(),
         )
     }
 
+    /// The cells a chart's formula reads, area by area; none for one that is not a reference.
+    pub(crate) fn chart_areas(&self, formula: &str, origin: CellKey) -> Vec<calc_value::GridArea> {
+        match self.chart_formula(formula, origin) {
+            Some(value) => match value.core_ref() {
+                CoreRef::Reference(reference) => reference.areas().to_vec(),
+                _ => Vec::new(),
+            },
+            None => Vec::new(),
+        }
+    }
+
+    /// What a chart's formula gives, a reference as itself.
+    fn chart_formula(&self, formula: &str, origin: CellKey) -> Option<CalcValue> {
+        let context = DetachedEvaluationContext::new(&self.engine, &self.model, DetachedReadPolicy::PublishedValues).ok()?;
+        let formula = context
+            .compile(formula.trim().trim_start_matches('='), origin, calc_fml::FormulaForm::Dynamic)
+            .ok()?;
+        formula.with_reference_result().evaluate_in(&context, origin).ok()
+    }
+
+    /// The points a chart reads with a formula, and whether some are values the file saved that nothing here
+    /// calculated: a reference's cells in order, area by area and row by row, without those that `layouts` hides (`None`
+    /// for a blank cell or one without a value), an array's values, or the one value. `None` when the formula does not
+    /// evaluate or reads more than [`CHART_LIMIT`] cells.
+    pub(crate) fn chart_values(
+        &self,
+        formula: &str,
+        origin: CellKey,
+        layouts: Option<&calc_doc_model::AxisLayouts>,
+    ) -> Option<(Vec<Option<CalcValue>>, bool)> {
+        let value = self.chart_formula(formula, origin)?;
+        let reference = match value.core_ref() {
+            CoreRef::Reference(reference) => reference,
+            CoreRef::Array(array) => return Some((array.iter_row_major().cloned().map(Some).collect(), false)),
+            _ => return Some((vec![Some(value)], false)),
+        };
+        let cells = reference.areas().iter().map(|area| area.cell_count()).sum::<u64>();
+        if cells > CHART_LIMIT {
+            return None;
+        }
+        let mut points = Vec::with_capacity(cells as usize);
+        let mut saved = false;
+        for area in reference.areas() {
+            // Of a large area only the part in use is read; the rest is blank.
+            let used = if cells > LIST_LIMIT as u64 { self.used_area(area.sheet()) } else { Some(*area) };
+            let mut read = Vec::new();
+            for row in area.first().row()..=area.last().row() {
+                for column in area.first().column()..=area.last().column() {
+                    let at = CellKey::new(area.sheet(), row, column).ok()?;
+                    if layouts.is_none_or(|layouts| layouts.cell_visible(at)) {
+                        if used.is_some_and(|used| used.contains(at)) {
+                            read.push((points.len(), at));
+                        }
+                        points.push(None);
+                    }
+                }
+            }
+            for read in read.chunks(LIST_LIMIT) {
+                let page = project(self, &ProjectionRequest { cells: read.iter().map(|(_, at)| *at).collect() }).ok()?;
+                for ((point, _), cell) in read.iter().zip(page.cells()) {
+                    saved |= matches!(cell.value(), crate::ProjectedValue::FileCached(_));
+                    points[*point] = projected_value(cell.value());
+                }
+            }
+        }
+        Some((points, saved))
+    }
+
     /// The values a formula gives at `at` (relative to `origin`), evaluated by the one evaluator
     /// ([`calc_engine::DetachedFormula`], in its dynamic-array form): a reference's cells in
     /// order, area by area and row by row (`None` for a blank cell or one without a value; at most
     /// [`LIST_LIMIT`]), an array's values row by row, or the one value. `None` when the formula
-    /// does not compile or evaluate. A chart can exclude reference cells from this read by
-    /// visibility. A validation list reads every referenced cell.
-    pub(crate) fn formula_values(
-        &self,
-        formula: &str,
-        origin: CellKey,
-        at: CellKey,
-        visible_layouts: Option<&calc_doc_model::AxisLayouts>,
-    ) -> Option<Vec<Option<CalcValue>>> {
-        // Read cell by cell, an empty one stays empty; in an array it would be zero.
-        self.formula_values_in(formula, origin, at, true, None, visible_layouts, true)
-    }
-
+    /// does not compile or evaluate. A validation list reads every referenced cell.
     fn formula_values_in(
         &self,
         formula: &str,
@@ -333,8 +391,6 @@ impl HostState {
         at: CellKey,
         caches: bool,
         context: Option<&DetachedEvaluationContext<'_>>,
-        visible_layouts: Option<&calc_doc_model::AxisLayouts>,
-        cells: bool,
     ) -> Option<Vec<Option<CalcValue>>> {
         let owned;
         let context = match context {
@@ -365,11 +421,6 @@ impl HostState {
                 calc_fml::FormulaForm::Dynamic,
             )
             .ok()?;
-        let compiled = if visible_layouts.is_some() || cells {
-            compiled.with_reference_result()
-        } else {
-            compiled
-        };
         let value = compiled.evaluate_in(context, at).ok()?;
         match value.core_ref() {
             CoreRef::Reference(reference) => {
@@ -384,12 +435,6 @@ impl HostState {
                 {
                     return None;
                 }
-                // More cells than are read one by one come as an array.
-                if cells && visible_layouts.is_none()
-                    && reference.areas().iter().map(|area| area.cell_count()).sum::<u64>() > LIST_LIMIT as u64
-                {
-                    return self.formula_values_in(formula, origin, at, caches, Some(context), None, false);
-                }
                 let mut cells = Vec::new();
                 'areas: for area in reference.areas() {
                     for row in area.first().row()..=area.last().row() {
@@ -402,9 +447,6 @@ impl HostState {
                             }
                         }
                     }
-                }
-                if let Some(layouts) = visible_layouts {
-                    cells.retain(|cell| layouts.cell_visible(*cell));
                 }
                 if !caches {
                     return cells

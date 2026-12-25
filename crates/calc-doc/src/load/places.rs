@@ -105,7 +105,7 @@ pub(super) fn extension_references<'a>(package: &Package, parts: impl Iterator<I
     Some(out)
 }
 
-/// The texts of all `f` elements in the parts that a chart relationship leads to.
+/// The texts of all formulas (`f`, and the `sqref` of a filtered source) in the parts that a chart relationship leads to.
 pub(super) fn chart_references(package: &Package) -> Option<Vec<String>> {
     let mut parts = std::collections::BTreeSet::new();
     for relationship in package.relationships().iter().flat_map(|rels| rels.items()) {
@@ -120,7 +120,7 @@ pub(super) fn chart_references(package: &Package) -> Option<Vec<String>> {
         let mut inside = false;
         while let Some(event) = reader.next_event().ok()? {
             match event {
-                XmlEvent::Start(e) => inside = e.name.local == "f",
+                XmlEvent::Start(e) => inside = matches!(e.name.local.as_str(), "f" | "sqref"),
                 XmlEvent::Text(text) if inside && !text.trim().is_empty() => out.push(text.trim().to_owned()),
                 XmlEvent::Text(_) => {}
                 XmlEvent::End(_) => inside = false,

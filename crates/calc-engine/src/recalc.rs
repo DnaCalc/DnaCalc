@@ -480,6 +480,9 @@ pub struct RecalcWork {
     invalidated_outside: BTreeSet<NodeId>,
     revision: AuthoredRevision,
     generation: u64,
+    /// The root it was admitted with, and the state's count of format edits then.
+    edition: u64,
+    format_edits: u64,
     coordinates: u64,
     calculation: Calculation,
     environment: Option<calc_fml::CalcEnvironment>,
@@ -2016,6 +2019,8 @@ fn begin_with_scope(
         invalidated_outside: BTreeSet::new(),
         revision,
         generation: state.generation,
+        edition: inputs.edition(),
+        format_edits: state.format_edits,
         coordinates: state.contract.coordinates,
         calculation: Calculation::new(revision, CalcTick::new(state.last_tick), mode),
         environment: state.environment(),
@@ -2178,6 +2183,9 @@ pub fn supersede_recalc_scoped(
     let predecessor = previous.admission.command;
     let mut events = previous.take_events();
     previous.progress.spans.clear();
+    // A result rounded to its cell's number format does not say so in its certificate.
+    let rounded_before =
+        previous.uses_displayed_precision() && previous.format_edits != state.format_edits;
     // A newly discovered dynamic read may not have been published into the graph yet.
     // Its certificate still invalidates that candidate and the graph's existing readers.
     let changed: BTreeSet<NodeId> = previous
@@ -2185,7 +2193,7 @@ pub fn supersede_recalc_scoped(
         .staged_results()
         .filter_map(|(node, result)| {
             let stamp = result.stamp()?;
-            (!certificate_valid(
+            (rounded_before || !certificate_valid(
                 state,
                 inputs,
                 &previous.progress,
@@ -2365,6 +2373,7 @@ pub fn step(
     if work.failure.is_none()
         && (state.revision() != work.revision
             || inputs.revision() != work.revision
+            || inputs.edition() != work.edition
             || state.generation != work.generation
             || !work.inputs_current(state)
             || !work.callables_current(state)
@@ -2734,9 +2743,14 @@ fn carry_waiting_calls(state: &EngineState, inputs: &ModelRoot, previous: &mut R
         || !next.can_overlap_async()
         || !previous.callables_current(state)
         || state.environment != previous.environment.map(Into::into)
+        // What the formula has worked out so far, and the arguments it passed, are of that processor.
+        || previous.calculation.mode() != next.calculation.mode()
     {
         return;
     }
+    let same_draws = previous.random_seed == next.random_seed
+        && previous.environment.and_then(|environment| environment.now)
+            == next.environment.and_then(|environment| environment.now);
     let waiting = std::mem::take(&mut previous.async_waits);
     if let Some(node) = previous.local.current_node.get()
         && previous.local.activation.is_some()
@@ -2749,6 +2763,11 @@ fn carry_waiting_calls(state: &EngineState, inputs: &ModelRoot, previous: &mut R
             && next.progress.is_scheduled(node)
             && !next.progress.is_evaluated(node)
             && !local.effects.volatile()
+            // A function it called earlier may have taken the formula from the volatile ones, though what it
+            // reads now is the time.
+            && (same_draws
+                || !matches!(state.bindings.get(&node),
+                    Some(Binding::Placed(instance, _)) if instance.plan().reads_volatile_inputs()))
             && previous.requirements.get(&node).map_or(1, |held| held.required)
                 == state.contract.requirement(node).required
             && local.effects.external_inputs().iter().all(|read| state.contract.external_read_stands(read))
@@ -3562,6 +3581,7 @@ pub fn finish(
     }
     if state.revision() != work.revision
         || inputs.revision() != work.revision
+        || inputs.edition() != work.edition
         || state.generation != work.generation
         || !work.inputs_current(state)
         || !work.callables_current(state)
@@ -4070,7 +4090,7 @@ fn bind<'a>(
 
 /// The table that holds the formula at `at`, as a part of its template key: the area, which no two
 /// tables of a sheet share, or nothing outside every table.
-fn own_table_key(inputs: &ModelRoot, at: CellKey) -> String {
+pub(crate) fn own_table_key(inputs: &ModelRoot, at: CellKey) -> String {
     let tables = inputs.definitions().tables();
     match tables.iter().find(|table| table.area.contains(at)) {
         Some(table) => {
@@ -8721,7 +8741,9 @@ fn evaluate_unstamped(
                 return Ok(Attempt::Kept);
             }
             return Ok(match outcome {
-                crate::data_table::TableOutcome::Value(value) => {
+                crate::data_table::TableOutcome::Value { value, external } => {
+                    let calculation =
+                        if external { calculation.with_external_links() } else { calculation };
                     match NotModeled::publishable(value)
                         .and_then(|value| shared.round_cell_result(formula, value))
                     {
@@ -9784,7 +9806,8 @@ impl RecalcWork {
             || self
                 .requirements
                 .get(&node)
-                .is_none_or(|r| r.required != token.required)
+                .map_or(1, |r| r.required)
+                != token.required
         {
             return Err(AsyncRejection::RequirementsChanged);
         }

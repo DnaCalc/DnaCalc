@@ -1587,7 +1587,7 @@ pub(crate) fn prepare_move(
     let (from, to, corner) = moved_extent(host, sheet, part, destination)?;
     let mut edits = move_table(host, sheet, part, corner, &[], None)?;
     let moving = crate::copy::move_coordinates(host, from, to.first());
-    crate::copy::move_outside_references(host, from, to, &moving, host.model().definitions(), &mut edits);
+    crate::copy::move_outside_references(host, from, to, &moving, host.model().definitions(), &mut edits)?;
     Ok(edits)
 }
 
@@ -3866,7 +3866,7 @@ impl crate::HostSession {
             }
             other => other,
         };
-        crate::copy::move_outside_references(host, from, to, &moving, host.model().definitions(), &mut edits);
+        crate::copy::move_outside_references(host, from, to, &moving, host.model().definitions(), &mut edits)?;
         Ok(PivotSheet { sheet, name, at: corner, selected: to, edits })
     }
 }

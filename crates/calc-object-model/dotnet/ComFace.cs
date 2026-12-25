@@ -1,9 +1,10 @@
-// An experiment (Govert, 25 December 2026), not wired into anything: Excel's objects for an add-in that was compiled for
-// Windows against Microsoft.Office.Interop.Excel and is loaded here as it is.
+// Excel's objects for an add-in that was compiled for Windows against Microsoft.Office.Interop.Excel and is loaded here as
+// it is: only with Windows compatibility on (docs/architecture/WINDOWS_COMPATIBILITY.md).
 //
 // Such an add-in calls COM interfaces: those of the interop library, or copies of the ones it uses that the compiler embedded
 // in the add-in ("Embed Interop Types"). Without COM they are ordinary .NET interfaces, so an object can be made that
 // implements them. Each call then goes by its member's name to DNA Calc's own object, as `dynamic` already does.
+#if WINDOWS_COMPATIBILITY
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -75,10 +76,19 @@ namespace Microsoft.Office.Interop.Excel
             // A framework library has none, and asking it for its types costs time.
             if (!interop && !one.GetReferencedAssemblies().Any(r => r.Name == "ExcelDna.Integration" || r.Name == "mscorlib"))
                 return new Dictionary<string, Type>();
-            // Not GetTypes: a Visual Basic library for .NET Framework has classes of its own (My.Computer) that .NET can't load.
-            return one.GetExportedTypes().Where(t => t.IsInterface && t.FullName.StartsWith(Names, StringComparison.Ordinal)
+            return Types(one).Where(t => t.IsInterface && t.FullName.StartsWith(Names, StringComparison.Ordinal)
                     && (interop || t.IsDefined(typeof(TypeIdentifierAttribute), false)))
                 .ToDictionary(t => t.Name);
+        }
+
+        // Some of a .NET Framework library's classes can't be loaded: those that derive from one that .NET hasn't got, as a Visual
+        // Basic library's My.Computer does, or log4net's for System.Web. The others count.
+        static IEnumerable<Type> Types(Assembly one)
+        {
+            try { return one.GetExportedTypes(); }
+            catch (Exception why) when (why is System.IO.IOException || why is TypeLoadException || why is ReflectionTypeLoadException) { }
+            try { return one.GetTypes(); }
+            catch (ReflectionTypeLoadException some) { return some.Types.Where(t => t != null); }
         }
 
         protected override object Invoke(MethodInfo method, object[] arguments)
@@ -90,8 +100,13 @@ namespace Microsoft.Office.Interop.Excel
             if (method.IsSpecialName && name.StartsWith("get_", StringComparison.Ordinal)) answer = Held.Get(name.Substring(4), arguments);
             else if (method.IsSpecialName && (name.StartsWith("set_", StringComparison.Ordinal) || name.StartsWith("let_", StringComparison.Ordinal)))
                 Held.Put(name.Substring(4), arguments);
-            else if (method.IsSpecialName && (name.StartsWith("add_", StringComparison.Ordinal) || name.StartsWith("remove_", StringComparison.Ordinal)))
-                throw new NotSupportedException($"The event {name.Substring(name.IndexOf('_') + 1)} of an add-in compiled for Windows.");
+            // The compiler's own copy of an event's methods doesn't say that they are special.
+            else if (arguments.Length == 1 && arguments[0] is Delegate &&
+                (name.StartsWith("add_", StringComparison.Ordinal) || name.StartsWith("remove_", StringComparison.Ordinal)))
+            {
+                string happens = name.Substring(name.IndexOf('_') + 1);
+                if (name[0] == 'a') Held.Listen(happens, (Delegate)arguments[0]); else Held.Ignore(happens, (Delegate)arguments[0]);
+            }
             else answer = Held.Call(name, arguments);
             return As(answer, method.ReturnType);
         }
@@ -104,6 +119,22 @@ namespace Microsoft.Office.Interop.Excel
             if (wanted.IsEnum) return Enum.ToObject(wanted, Convert.ToInt32(value));
             if (value is IConvertible && wanted.IsValueType || wanted == typeof(string)) return Convert.ChangeType(value, wanted, System.Globalization.CultureInfo.InvariantCulture);
             return value;
+        }
+
+        /// <summary>Calls a handler of the add-in, whose own interfaces its arguments have. What it leaves in a `ref` argument comes back.</summary>
+        internal static void Tell(Delegate handler, object[] arguments)
+        {
+            ParameterInfo[] wanted = handler.Method.GetParameters();
+            // A static method behind a delegate can have a first parameter that the delegate fills in itself.
+            int skip = wanted.Length - arguments.Length;
+            object[] given = arguments.Select((one, i) =>
+            {
+                Type type = wanted[skip + i].ParameterType;
+                return As(one, type.IsByRef ? type.GetElementType() : type);
+            }).ToArray();
+            handler.DynamicInvoke(given);
+            for (int i = 0; i < given.Length; i++)
+                if (wanted[skip + i].ParameterType.IsByRef) arguments[i] = given[i];
         }
 
         IEnumerator Each()
@@ -127,3 +158,4 @@ namespace Microsoft.Office.Interop.Excel
         }
     }
 }
+#endif

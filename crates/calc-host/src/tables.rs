@@ -449,6 +449,11 @@ fn rename_references(
     renamed: &dyn Fn(Option<CellKey>, &str) -> Result<String, String>,
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), String> {
+    for source in crate::chart::unheld_references(host).ok_or_else(|| refusal("An unread chart cannot be checked for this rename"))? {
+        if renamed(None, &source)? != source {
+            return Err(refusal("A chart uses this name in a place that isn't read"));
+        }
+    }
     for sheet in host.sheets() {
         if host
             .loaded()
@@ -466,22 +471,12 @@ fn rename_references(
                     "An unread chart cannot be checked for this rename",
                 ));
             }
-            for chart in &charts.charts {
-                for source in chart.title_formula.iter().map(String::as_str).chain(
-                    chart
-                        .plots
-                        .iter()
-                        .flat_map(|p| &p.series)
-                        .flat_map(|s| [s.name.as_ref(), s.categories.as_ref(), s.values.as_ref()])
-                        .flatten()
-                        .filter_map(|d| d.formula.as_deref()),
-                ) {
-                    if renamed(None, source)? != source {
-                        return Err(refusal(
-                            "A chart source uses this name; chart formula authoring is unavailable",
-                        ));
-                    }
-                }
+        }
+        for source in host.model().definitions().charts(sheet.id()).iter().flat_map(|chart| chart.formulas()) {
+            if renamed(None, source)? != *source {
+                return Err(refusal(
+                    "A chart source uses this name; chart formula authoring is unavailable",
+                ));
             }
         }
         for (at, input) in host.model().sheet_cells(sheet.id()).into_iter().flatten() {

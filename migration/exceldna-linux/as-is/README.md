@@ -2,7 +2,7 @@
 
 Govert's question of 25 December 2026: most Excel-DNA add-ins are managed code beside or inside the native Excel-DNA `.xll`.
 Can our Linux or browser host use that .NET assembly as it is? Can we tell beforehand when it would be a problem? Does it
-matter whether it was built for .NET Framework or .NET? **Nothing here is part of DNA Calc or of the packages.**
+matter whether it was built for .NET Framework or .NET?
 
 ## Answers
 
@@ -27,33 +27,15 @@ matter whether it was built for .NET Framework or .NET? **Nothing here is part o
 | | A Visual Basic library has its own `My.Computer` and `My.Application`, whose base classes .NET on Linux lacks. Functions work; code that asks the assembly for all its types throws. |
 | Either | WinForms, WPF, `System.Drawing`, the registry, COM servers, Windows libraries, `Marshal.ReleaseComObject`: not off Windows. |
 
-## Excel's objects
+## What became of it
 
-`(Application)ExcelDnaUtil.Application` is a cast to a COM interface: the interop library's, or a copy that the compiler embedded in the
-add-in. Without COM these are ordinary interfaces. `ComFace.cs` makes an object that implements the ones the add-in
-has and sends each call by its member's name to DNA Calc's object library, as `dynamic` does. With it `probe/` (a report macro with
-`Range`, `Cells`, `Font`, `UsedRange`, `WorksheetFunction`, `Worksheets.Add`, `foreach`) gives the right sheet in all four builds:
-`net472` and `net6.0-windows`, interop types embedded or not. Without it no build does.
-
-Not in it: events, `ref` arguments, Office's own library (`office.dll`), and `Marshal.ReleaseComObject`, which ends the macro.
-
-To try it: add `ComFace.cs` to the project that `cargo xtask object-library` writes; let `Application.Connect` return
-`object`, `ComFace.Of(new Application(0))`; in `ExcelObject.Simple` use `ComFace.Behind(value) is ExcelObject held`; and give
-`ExcelObject` this member:
-
-```csharp
-public override bool TryConvert(ConvertBinder binder, out object result) { result = ComFace.Of(this); return binder.Type.IsInstanceOfType(result); }
-```
-
-## If one of these is wanted
-
-1. Take the Windows `.xll` itself: `unpack.py` reads the assemblies and the `.dna` out of it (resources, some with LZMA). The host
-   would keep them in its temporary folder, as it does for our own packed add-ins, and allow a newer .NET.
-2. The checker as a command, which says how many functions will work.
-3. `ComFace` in `DnaCalc.Excel`, with events.
+It is part of DNA Calc now, under the setting Windows compatibility: `docs/architecture/WINDOWS_COMPATIBILITY.md`. The Windows `.xll` itself is
+read (`crates/calc-addin-host/src/windows_addin.rs`), and Excel's objects have the add-in's COM interfaces
+(`crates/calc-object-model/dotnet/ComFace.cs`), events included. Not in it: Office's own library (`office.dll`) and `Marshal.ReleaseComObject`.
+The checker below is still a program of its own; DNA Calc looks only at the names an add-in uses.
 
 ## Files
 
 `check/`: `dotnet run -- <Microsoft.NETCore.App.Ref/.../ref/net10.0> <our ExcelDna.Integration.dll> <add-in.dll>... [-v]`, full paths. A function
 without `[ExcelFunction]` isn't counted. `run.py`: the samples against `samples.json`; its folders are those of the
-trial. `unpack.py <xll> <folder>`. `probe/`: `-p:Embed=false` for interop types that are not embedded.
+trial. `unpack.py <xll> <folder>`. The add-in with a report macro is `../windows-addin/`.

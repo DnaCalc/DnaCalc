@@ -410,6 +410,7 @@ impl DetachedFormula {
             reference_result: true,
             compiled_inputs: inputs.pin(),
             caller_sheet: anchor.sheet(),
+            tables: crate::detached::TablesUsed::of(&catalog.base, inputs, anchor),
             selected_name: Some(BoundName {
                 id: catalog.selected.id(),
                 version: catalog.selected.binding_version(),
