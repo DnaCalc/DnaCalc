@@ -24,14 +24,14 @@ const POSITIONS: [(i32, &str); 9] = [
     (1, "b"),
 ];
 
-fn shows(labels: &ChartLabels) -> bool {
+pub(super) fn shows(labels: &ChartLabels) -> bool {
     !labels.deleted && (labels.value || labels.category || labels.series || labels.percent)
 }
 
 impl WorkbookAutomation {
     /// The labels a series shows (its own, else its plot's) and whether the series states its own, with the
     /// command's coordinates (plot position, series index).
-    fn labels_state(
+    pub(super) fn labels_state(
         &self,
         target: &ObjectRef,
     ) -> Result<(Option<ChartLabels>, bool, bool, u32, u32), AutoError> {
@@ -63,7 +63,7 @@ impl WorkbookAutomation {
         Ok((plot, series))
     }
 
-    fn labels_command(
+    pub(super) fn labels_command(
         &self,
         target: &ObjectRef,
         call: &Call<'_>,
@@ -188,7 +188,7 @@ impl WorkbookAutomation {
                 workbook,
                 sheet,
                 "DataLabels",
-                ReportItem::DataLabels(part, place as u32),
+                ReportItem::DataLabels(part, Self::held_series(target)?),
             ));
         }
         let count = self.point_count(target, place)?;
@@ -197,12 +197,12 @@ impl WorkbookAutomation {
             workbook,
             sheet,
             "DataLabel",
-            ReportItem::DataLabel(part, place as u32, point),
+            ReportItem::DataLabel(part, Self::held_series(target)?, point),
         ))
     }
 
     /// The zero-based point a 1-based index names among `count` points; out of range is 1004.
-    fn point_index(index: &AutoValue, count: usize) -> Result<u32, AutoError> {
+    pub(super) fn point_index(index: &AutoValue, count: usize) -> Result<u32, AutoError> {
         let at = geometry::integer(index)?;
         if at < 1 || at > count as i64 {
             return Err(AutoError::excel(
@@ -214,7 +214,7 @@ impl WorkbookAutomation {
     }
 
     /// The number of points of the series at `place`: the values the chart draws for it now.
-    fn point_count(&self, target: &ObjectRef, place: usize) -> Result<usize, AutoError> {
+    pub(super) fn point_count(&self, target: &ObjectRef, place: usize) -> Result<usize, AutoError> {
         let part = Self::chart_token(target)?;
         self.read_host(target, |s, sheet, _| {
             let view = s.host().chart_view_by_part(sheet, &part, true)
@@ -255,7 +255,7 @@ impl WorkbookAutomation {
     }
 
     /// What the object shows: the series' labels, or for a point's label its own state (else the series').
-    fn labels_shown(&self, target: &ObjectRef) -> Result<Option<ChartLabels>, AutoError> {
+    pub(super) fn labels_shown(&self, target: &ObjectRef) -> Result<Option<ChartLabels>, AutoError> {
         let (labels, ..) = self.labels_state(target)?;
         let Some(point) = Self::label_point(target) else {
             return Ok(labels.filter(shows));
@@ -306,7 +306,7 @@ impl WorkbookAutomation {
             return self.labels_command(target, call, Some(next));
         };
         let (labels, ..) = self.labels_state(target)?;
-        let mut series = labels.filter(shows).ok_or_else(|| {
+        let mut series = labels.filter(|labels| shows(labels) || !labels.points.is_empty()).ok_or_else(|| {
             AutoError::excel(1004, "Unable to set the property of the DataLabel class")
         })?;
         let mut next = self.labels_shown(target)?.ok_or_else(|| {
