@@ -1074,7 +1074,7 @@
     "RANDARRAY"
    ],
    "id": "randarray-tiny-range",
-   "likely_cause": "Excel gives up at once and leaves the cell marked as not calculated, and our service waited for the mark to go away. Why Excel gives up here is not known; perhaps it cannot find a number between the two.",
+   "likely_cause": "Excel gives up at once with a message that it ran out of resources, and leaves the cell marked as not calculated. A program that waits for the mark or behind the message sees no answer. Why Excel gives up here is not known; perhaps it cannot find a number between the two.",
    "ours": "0x014a100edbe64ebc",
    "outcome": "not-a-hang",
    "pattern": "Decimal random numbers with min and max closer together than about 1E-301, for example 0 and 2^-1000, or 0 and the smallest number a formula can calculate.",
@@ -1375,7 +1375,7 @@
     "EXPAND"
    ],
    "id": "array-of-a-whole-sheet",
-   "likely_cause": "The time and memory for the cells. How much of each has not been measured.",
+   "likely_cause": "The time and memory for the cells. SEQUENCE(10000,10000) was there in less than a minute and took at least 4.9 GB of memory. The larger ones have not been measured.",
    "ours": "fault:NotModeled:Evaluation(Function(NotImplemented { id: FunctionId(310.1), argument: None }))",
    "outcome": "slow",
    "pattern": "An array of about 100 million cells or more that Excel can still make.",
