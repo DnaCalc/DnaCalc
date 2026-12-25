@@ -156,7 +156,7 @@ impl WorkbookAutomation {
             | Item::ErrorBars(part, place) => ("Series", Item::Series(part.clone(), *place)),
             Item::DataLabel(part, series, point) => ("Point", Item::Point(part.clone(), *series, *point)),
             Item::Series(part, _) => ("ChartGroup", Item::ChartGroup(part.clone(), self.series_plot(target)?.0 as u32)),
-            Item::ChartGroup(part, _) if class == "ChartGroup" => ("Chart", Item::Chart(part.clone())),
+            Item::ChartGroup(part, _) if matches!(class, "ChartGroup" | "SeriesCollection") => ("Chart", Item::Chart(part.clone())),
             Item::ChartGroup(..) => ("ChartGroup", item.clone()),
             Item::ChartBorder(part, plot) => painted(part, if *plot { &Paint::Plot } else { &Paint::Area }),
             Item::ChartPaint(part, paint, level) => match level {

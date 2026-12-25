@@ -30,6 +30,3 @@ loaded | refused one way: the edit was refused: the document refused the edit: T
 undo | redo: a cell with content | array *	dc-v3ikr.55
 undo | redo leaves a cell without its value | data-table except-tables*	dc-v3ikr.55
 grouped | no value under manual calculation | array calc-mode insert-rows*	dc-v3ikr.55
-sound | panic at crates/calc-engine/src/recalc.rs*	dc-v3ikr.61
-settled | out of date | calculate-due*	dc-v3ikr.61
-settled | out of date | array calculate-due*	dc-v3ikr.61

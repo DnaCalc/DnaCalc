@@ -252,6 +252,8 @@ pub struct ShapePicture {
     pub svg: Option<PictureMedia>,
     /// `a:srcRect` `l`, `t`, `r`, `b` in thousandths of a percent (negative extends the image).
     pub crop: [i64; 4],
+    /// The file a linked picture shows (`a:blip r:link`), as its external relationship names it.
+    pub link: Option<String>,
 }
 
 /// A text body's properties as the drawing part states them (`a:bodyPr`, the paragraphs' `a:pPr algn`

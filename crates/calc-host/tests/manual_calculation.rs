@@ -400,3 +400,17 @@ fn an_undone_cut_during_a_range_calculation_shows_what_it_shows_without_one() {
         assert_eq!(shown(&book, "A1 B1 C1 D1 E1"), "1 2 -? 4 5", "{working}");
     }
 }
+
+/// Allowing iteration: 0 becomes FALSE without a change that iteration counts, so the reader above the circle keeps 0
+/// until the next calculation, and the one below it does not (Excel 16.0.20625, 25 December 2026, dc-v3ikr.62).
+#[test]
+fn a_reader_above_a_circle_waits_when_iteration_is_allowed() {
+    let mut book = blank();
+    enter(&mut book, &[("C3", "=COUNT(A1:C4)>1"), ("G1", "=C3"), ("G9", "=C3")]);
+    assert_eq!(shown(&book, "C3 G1 G9"), "0 0 0");
+    iterate(&mut book, 100);
+    assert_eq!(shown(&book, "C3 G1 G9"), "Logical(false) 0 Logical(false)");
+    go(&mut book, SkinIntent::Recalculate);
+    drain(&mut book);
+    assert_eq!(shown(&book, "C3 G1 G9"), "Logical(false) Logical(false) Logical(false)");
+}
