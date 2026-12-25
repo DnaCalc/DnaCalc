@@ -185,7 +185,7 @@ impl App {
 
 /// A message box with the buttons that `MsgBox` has for `buttons`, and its answer.
 fn message_box(frame: *mut std::ffi::c_void, text: &str, title: &str, buttons: i32) -> Option<i32> {
-    use calc_platform_desktop::{Buttons, Pressed, dialogs};
+    use calc_platform_desktop::dialogs::{self, Buttons, Pressed};
     let (choices, ok) = match buttons & 7 {
         0 => (Buttons::Ok, 1),
         1 => (Buttons::OkCancel, 1),
