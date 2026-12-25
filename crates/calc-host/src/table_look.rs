@@ -95,6 +95,14 @@ impl Dressed {
     }
 }
 
+/// What the style of `table` gives each of its cells when no filter hides a row.
+pub(crate) fn unfiltered_look(host: &HostState, table: &Table) -> Option<impl Fn(CellKey) -> CellLook + use<>> {
+    let mut dressed = Dressed::new(host, table)?;
+    dressed.shape.data_rows += dressed.hidden.len() as u32;
+    dressed.hidden.clear();
+    Some(move |at| dressed.look(at))
+}
+
 impl HostState {
     /// Whether tables can use the style `name`: one of the workbook's own or a built-in one.
     pub fn has_table_style(&self, name: &str) -> bool {

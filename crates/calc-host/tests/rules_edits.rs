@@ -348,36 +348,36 @@ fn dc_971p_40__two_changes_of_rows_do_not_lose_the_first_cell_of_a_rule() {
     holds(&mut book, |book| rules(book, "D5"), "syes", "syes");
 }
 
-/// The references of a rule to a cut cell follow it, and those of the rule's other cells stay.
+/// A cut changes a rule as its first cell reads it, and the rule stays one: Excel 16.0.20625 says `=D2>1 on B2:B3`
+/// after A2, which only B2 reads, went to D2, and leaves `=A2>1 on B2:B3` when A3 goes.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-fn dc_971p_40__a_cut_changes_a_rule_only_for_the_cells_that_read_it() {
-    // B2 reads A2, which goes to D2; B3 goes on reading A3.
+fn dc_971p_40__a_cut_changes_a_rule_as_its_first_cell_reads_it() {
     let mut book = book(&pair("B2:B3", "$A2=7"));
     put(&mut book, &[("A2", "9"), ("A3", "7"), ("B3", "1")]);
     assert_eq!(rules(&book, "B2 B3"), "cno syes");
     cut(&mut book, "A2", "D2");
-    holds(&mut book, |book| rules(book, "B2 B3"), "cno syes", "cno syes");
-    put(&mut book, &[("D2", "7"), ("A2", "5")]);
+    holds(&mut book, |book| rules(book, "B2 B3"), "cno syes", "cno cno");
+    put(&mut book, &[("D2", "7"), ("D3", "7"), ("A2", "5")]);
     assert_eq!(rules(&book, "B2 B3"), "syes syes");
 
     let mut book = self::book(&pair("B2:B3", "$A2=7"));
     put(&mut book, &[("A3", "7"), ("B3", "1")]);
-    cut(&mut book, "A3", "D4");
-    holds(&mut book, |book| rules(book, "B2 B3"), "cno syes", "cno syes");
-    put(&mut book, &[("D4", "8")]);
-    assert_eq!(rules(&book, "B2 B3"), "cno cno");
+    cut(&mut book, "A3", "D3");
+    holds(&mut book, |book| rules(book, "B2 B3"), "cno syes", "cno cno");
+    put(&mut book, &[("A3", "7")]);
+    assert_eq!(rules(&book, "B2 B3"), "cno syes");
 
-    // The rule of the cut cells themselves: B2 reads B3, which goes along, and B3 reads B4, which stays.
+    // The rule of the cut cells themselves: B2 reads B3, which goes along.
     let mut book = self::book(&pair("B2:B3", "B3=7"));
     put(&mut book, &[("B2", "1"), ("B3", "7"), ("B4", "7")]);
     let snapshot = CopySnapshot::capture(book.host(), area(&book, "B2", "B3")).unwrap();
     let source = PasteSource::Snapshot { snapshot: &snapshot, cut: true };
     let plan = prepare_paste(book.host(), source, area(&book, "D2", "D2"), PasteMode::All).unwrap();
     command(&mut book, W::Paste(plan));
-    holds(&mut book, |book| rules(book, "B2 D2 D3"), "syes -free -free", "-free syes syes");
-    put(&mut book, &[("B4", "8")]);
-    assert_eq!(rules(&book, "D2 D3"), "syes cno");
+    holds(&mut book, |book| rules(book, "B2 D2 D3"), "syes -free -free", "-free syes cno");
+    put(&mut book, &[("D4", "7")]);
+    assert_eq!(rules(&book, "D2 D3"), "syes syes");
 }
 
 /// A rule that reads another cell of the same paste sees what the paste puts there.
@@ -428,6 +428,29 @@ fn dc_971p_40__a_condition_that_gives_an_error_allows_nothing() {
         assert_eq!(book.dispatch(SkinIntent::EnterCell { at: cell, text: "5".into() }).accepted(), allowed, "{formula}");
         assert_eq!(shown(&book, "B3"), if allowed { "5" } else { "7" }, "{formula}");
     }
+}
+
+/// An Above Average format leaves errors out and counts a cell in two of its areas twice (Excel 16.0.20625,
+/// 25 December 2026).
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__above_average_leaves_out_errors_and_counts_a_cell_twice() {
+    let colored = |areas: &str, cells: &[(&str, &str)]| {
+        let mut book = book(&format!(
+            r#"<conditionalFormatting sqref="{areas}"><cfRule type="aboveAverage" priority="1"/></conditionalFormatting>"#
+        ));
+        put(&mut book, cells);
+        let host = book.host();
+        (1..=8).filter(|row| {
+            let at = CellKey::new(sheet(&book), *row, 1).unwrap();
+            host.conditional_formats(at.sheet()).explain(host, at).iter().any(|(_, said)| said.starts_with("Condition true"))
+        }).map(|row| row.to_string()).collect::<Vec<_>>().join(" ")
+    };
+    let three = [("A1", "0"), ("A2", "6"), ("A3", "10")];
+    assert_eq!(colored("A1:A3", &three), "2 3");
+    assert_eq!(colored("A1:A3 A3", &three), "3");
+    let mixed = [("A2", "1"), ("A3", "Hi"), ("A4", "=NA()"), ("A6", "hi"), ("A7", "5"), ("A8", "5")];
+    assert_eq!(colored("A2:A8", &mixed), "7 8");
 }
 
 /// Reapply filters a table again and sorts what it shows as it was sorted last, in one step.

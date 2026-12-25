@@ -310,10 +310,7 @@ pub fn table_as_range(text: &str, table: &TableInfo, at: Option<CellKey>, sheet:
     let mut refused = None;
     let next = respell(text, &mut |token| {
         let parsed = ours(token)?;
-        let written = cells(&parsed, table, at).map(|cells| match at {
-            Some(at) if at.sheet() == table.sheet => cells,
-            _ => format!("{sheet}{cells}"),
-        });
+        let written = cells(&parsed, table, at).map(|cells| format!("{sheet}{cells}"));
         written.map_err(|reason| refused = Some(reason)).ok()
     });
     refused.map_or(Ok(next), Err)
@@ -337,7 +334,9 @@ fn cells(parsed: &Parsed, table: &TableInfo, at: Option<CellKey>) -> Result<Stri
         top = row.ok_or("A formula outside the table's rows asks for its own row of the table")?;
         bottom = top;
     }
-    let name = |row, column| format!("${}${row}", super::column_letters(column));
+    // The formula's own row stays its own: `S!$B2` (Excel 16.0.20625, 25 December 2026).
+    let own = if bound.this_row { "" } else { "$" };
+    let name = |row, column| format!("${}{own}{row}", super::column_letters(column));
     Ok(match (top, left) == (bottom, right) {
         true => name(top, left),
         false => format!("{}:{}", name(top, left), name(bottom, right)),
@@ -932,7 +931,8 @@ mod tests {
     }
 
     /// Convert to Range: "all cell references change to their equivalent absolute A1 style references" (Microsoft,
-    /// "Using structured references with Excel tables").
+    /// "Using structured references with Excel tables"); with the sheet's name everywhere, and the row of a cell's own
+    /// row relative (Excel 16.0.20625, 25 December 2026, dc-p1ef1).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[allow(non_snake_case)]
@@ -951,11 +951,11 @@ mod tests {
         let outside = Some(at(9, 9));
         let elsewhere = Some(CellKey::new(SheetId::from_parts(1, 1), 3, 3).unwrap());
         for (before, cell, after) in [
-            ("=SUM(orders[Qty])", outside, "=SUM($B$2:$B$4)"),
+            ("=SUM(orders[Qty])", outside, "=SUM(Data!$B$2:$B$4)"),
             ("=SUM(Orders[Qty])", elsewhere, "=SUM(Data!$B$2:$B$4)"),
-            ("=ROWS(Orders[])+ROWS(Orders)", outside, "=ROWS($A$2:$C$4)+ROWS($A$2:$C$4)"),
-            ("=Orders[[#This Row],[Qty]]*[Price]", inside, "=$B$3*$C$2:$C$4"),
-            ("=COUNTA(Orders[[#Headers],[Qty]:[Price]])", outside, "=COUNTA($B$1:$C$1)"),
+            ("=ROWS(Orders[])+ROWS(Orders)", outside, "=ROWS(Data!$A$2:$C$4)+ROWS(Data!$A$2:$C$4)"),
+            ("=Orders[[#This Row],[Qty]]*[Price]", inside, "=Data!$B3*Data!$C$2:$C$4"),
+            ("=COUNTA(Orders[[#Headers],[Qty]:[Price]])", outside, "=COUNTA(Data!$B$1:$C$1)"),
             ("=Orders[[#Totals],[Qty]]", None, "=Data!$B$5"),
         ] {
             assert_eq!(table_as_range(before, &table, cell, "Data!").unwrap().as_deref(), Some(after), "{before}");

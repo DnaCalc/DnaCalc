@@ -25178,17 +25178,11 @@ fn dc_971p_41__calculated_row_insert_fills_and_filtered_fill_refuses_atomically(
         }))
         .accepted()
     );
+    // A filtered table can take in rows (Excel 16.0.20625, 25 December 2026, dc-p1ef1).
+    let grown = T::Resize { part: part.clone(), area: GridArea::new(at(s, "A1"), at(s, "B4")).unwrap() };
+    assert!(table_action(&mut book, grown).accepted());
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
     let before = book.host().revision();
-    assert!(
-        !table_action(
-            &mut book,
-            T::Resize {
-                part: part.clone(),
-                area: GridArea::new(at(s, "A1"), at(s, "B4")).unwrap()
-            }
-        )
-        .accepted()
-    );
     assert!(
         !table_action(
             &mut book,

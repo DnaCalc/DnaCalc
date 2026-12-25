@@ -1,0 +1,670 @@
+# What Excel 16.0.20625 (country 1 and 27) does, by table-rows.ps1 and table-edges.ps1 of dc-p1ef1: case, question, answer.
+start	table	A1:F6
+start	ListRows.Count	4
+start	DataBodyRange	cells
+start	InsertRowRange	null
+start	headers	Item | Qty | Rate | Total | Column1 | 0
+start	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+start	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+start	hidden	
+DataBodyRange.Delete	done	done
+DataBodyRange.Delete	table	A1:F3
+DataBodyRange.Delete	ListRows.Count	0
+DataBodyRange.Delete	DataBodyRange	null
+DataBodyRange.Delete	InsertRowRange	cells
+DataBodyRange.Delete	headers	Item | Qty | Rate | Total | Column1 | 0
+DataBodyRange.Delete	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; F3 =COUNTA([Total]) -> 0.00 ; A4 under -> under
+DataBodyRange.Delete	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General -4142 False ; B4 General -4142 False ; A5 General -4142 False ; B5 General -4142 False
+DataBodyRange.Delete	hidden	
+then again	Delete the empty row	refused
+then again	table	A1:F3
+then again	ListRows.Count	0
+then again	DataBodyRange	null
+then again	InsertRowRange	cells
+then again	headers	Item | Qty | Rate | Total | Column1 | 0
+then again	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; F3 =COUNTA([Total]) -> 0.00 ; A4 under -> under
+then again	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General -4142 False ; B4 General -4142 False ; A5 General -4142 False ; B5 General -4142 False
+then again	hidden	
+then x in A2	done	done
+then x in A2	table	A1:F3
+then x in A2	ListRows.Count	1
+then x in A2	DataBodyRange	cells
+then x in A2	InsertRowRange	null
+then x in A2	headers	Item | Qty | Rate | Total | Column1 | 0
+then x in A2	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 x -> x ; D2 =[@Qty]*[@Rate] -> 0 ; F2 =#REF! -> #REF! ; F3 =COUNTA([Total]) -> 1.00 ; A4 under -> under
+then x in A2	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General -4142 False ; B4 General -4142 False ; A5 General -4142 False ; B5 General -4142 False
+then x in A2	hidden	
+then A2 cleared	done	done
+then A2 cleared	table	A1:F3
+then A2 cleared	ListRows.Count	1
+then A2 cleared	DataBodyRange	cells
+then A2 cleared	InsertRowRange	null
+then A2 cleared	headers	Item | Qty | Rate | Total | Column1 | 0
+then A2 cleared	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; F2 =#REF! -> #REF! ; F3 =COUNTA([Total]) -> 0.00 ; A4 under -> under
+then A2 cleared	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General -4142 False ; B4 General -4142 False ; A5 General -4142 False ; B5 General -4142 False
+then A2 cleared	hidden	
+rows one by one	done	done
+rows one by one	table	A1:F3
+rows one by one	ListRows.Count	0
+rows one by one	DataBodyRange	null
+rows one by one	InsertRowRange	cells
+rows one by one	headers	Item | Qty | Rate | Total | Column1 | 0
+rows one by one	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; F3 =COUNTA([Total]) -> 0.00 ; A4 under -> under
+rows one by one	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General -4142 False ; B4 General -4142 False ; A5 General -4142 False ; B5 General -4142 False
+rows one by one	hidden	
+then ListRows.Add	done	done
+then ListRows.Add	table	A1:F3
+then ListRows.Add	ListRows.Count	1
+then ListRows.Add	DataBodyRange	cells
+then ListRows.Add	InsertRowRange	null
+then ListRows.Add	headers	Item | Qty | Rate | Total | Column1 | 0
+then ListRows.Add	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; D2 =[@Qty]*[@Rate] -> 0 ; F2 =#REF! -> #REF! ; F3 =COUNTA([Total]) -> 1.00 ; A4 under -> under
+then ListRows.Add	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General -4142 False ; B4 General -4142 False ; A5 General -4142 False ; B5 General -4142 False
+then ListRows.Add	hidden	
+then ListRows.Add again	done	done
+then ListRows.Add again	table	A1:F4
+then ListRows.Add again	ListRows.Count	2
+then ListRows.Add again	DataBodyRange	cells
+then ListRows.Add again	InsertRowRange	null
+then ListRows.Add again	headers	Item | Qty | Rate | Total | Column1 | 0
+then ListRows.Add again	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; D2 =[@Qty]*[@Rate] -> 0 ; F2 =#REF! -> #REF! ; D3 =[@Qty]*[@Rate] -> 0 ; F3 =#REF! -> #REF! ; F4 =COUNTA([Total]) -> 2.00 ; A5 under -> under
+then ListRows.Add again	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General -4142 False ; B5 General -4142 False
+then ListRows.Add again	hidden	
+sheet rows 2 to 5 deleted	done	done
+sheet rows 2 to 5 deleted	table	A1:F3
+sheet rows 2 to 5 deleted	ListRows.Count	0
+sheet rows 2 to 5 deleted	DataBodyRange	null
+sheet rows 2 to 5 deleted	InsertRowRange	cells
+sheet rows 2 to 5 deleted	headers	Item | Qty | Rate | Total | Column1 | 0
+sheet rows 2 to 5 deleted	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; F3 =COUNTA([Total]) -> 0.00 ; A4 under -> under
+sheet rows 2 to 5 deleted	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General -4142 False ; B4 General -4142 False ; A5 General -4142 False ; B5 General -4142 False
+sheet rows 2 to 5 deleted	hidden	
+with a total row	done	done
+with a total row	table	A1:F3
+with a total row	ListRows.Count	0
+with a total row	DataBodyRange	null
+with a total row	InsertRowRange	cells
+with a total row	headers	Item | Qty | Rate | Total | Column1 | 0
+with a total row	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; F3 =COUNTA([Total]) -> 0.00 ; A4 under -> under
+with a total row	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General -4142 False ; B4 General -4142 False ; A5 General -4142 False ; B5 General -4142 False
+with a total row	hidden	
+then total row, 5 in B2	done	done
+then total row, 5 in B2	table	A1:F3
+then total row, 5 in B2	ListRows.Count	1
+then total row, 5 in B2	DataBodyRange	cells
+then total row, 5 in B2	InsertRowRange	null
+then total row, 5 in B2	headers	Item | Qty | Rate | Total | Column1 | 0
+then total row, 5 in B2	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; B2 5 -> 5.00 ; D2 =[@Qty]*[@Rate] -> 0 ; F2 =#REF! -> #REF! ; F3 =COUNTA([Total]) -> 1.00 ; A4 under -> under
+then total row, 5 in B2	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General -4142 False ; B4 General -4142 False ; A5 General -4142 False ; B5 General -4142 False
+then total row, 5 in B2	hidden	
+with a note and a link in row 2	done	done
+with a note and a link in row 2	table	A1:F3
+with a note and a link in row 2	ListRows.Count	0
+with a note and a link in row 2	DataBodyRange	null
+with a note and a link in row 2	InsertRowRange	cells
+with a note and a link in row 2	headers	Item | Qty | Rate | Total | Column1 | 0
+with a note and a link in row 2	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; F3 =COUNTA([Total]) -> 0.00 ; A4 under -> under
+with a note and a link in row 2	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General -4142 False ; B4 General -4142 False ; A5 General -4142 False ; B5 General -4142 False
+with a note and a link in row 2	hidden	
+note and link	left	1 notes, 0 links
+made of a header alone	made	J1:K2 rows 0 body null
+made of a header alone	done	done
+made of a header alone	table	A1:F6
+made of a header alone	ListRows.Count	4
+made of a header alone	DataBodyRange	cells
+made of a header alone	InsertRowRange	null
+made of a header alone	headers	Item | Qty | Rate | Total | Column1 | 0
+made of a header alone	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+made of a header alone	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+made of a header alone	hidden	
+Range(A3:D3).Insert System.Reflection.Missing	done	done
+Range(A3:D3).Insert System.Reflection.Missing	table	A1:F7
+Range(A3:D3).Insert System.Reflection.Missing	ListRows.Count	5
+Range(A3:D3).Insert System.Reflection.Missing	DataBodyRange	cells
+Range(A3:D3).Insert System.Reflection.Missing	InsertRowRange	null
+Range(A3:D3).Insert System.Reflection.Missing	headers	Item | Qty | Rate | Total | Column1 | 0
+Range(A3:D3).Insert System.Reflection.Missing	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B5 -> 5.00 ; D3 =[@Qty]*[@Rate] -> 0 ; F3 =B6 -> 7.00 ; A4 b -> b ; B4 3 -> 3.00 ; C4 4 -> 4 ; D4 =[@Qty]*[@Rate] -> 12 ; E4 beside -> beside ; F4 =B6 -> 7.00 ; A5 c -> c ; B5 5 -> 5.00 ; C5 6 -> 6 ; D5 =[@Qty]*[@Rate] -> 30 ; F5 =SUM(B2:B6) -> 16.00 ; A6 d -> d ; B6 7 -> 7.00 ; C6 8 -> 8 ; D6 =[@Qty]*[@Rate] -> 56 ; F6 =ROWS(T) -> 5.00 ; F7 =COUNTA([Total]) -> 5.00 ; A8 under -> under
+Range(A3:D3).Insert System.Reflection.Missing	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 False ; B5 0.00 -4142 False
+Range(A3:D3).Insert System.Reflection.Missing	hidden	
+Range(A3:D4).Insert -4121	done	refused
+Range(A3:D4).Insert -4121	table	A1:F6
+Range(A3:D4).Insert -4121	ListRows.Count	4
+Range(A3:D4).Insert -4121	DataBodyRange	cells
+Range(A3:D4).Insert -4121	InsertRowRange	null
+Range(A3:D4).Insert -4121	headers	Item | Qty | Rate | Total | Column1 | 0
+Range(A3:D4).Insert -4121	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+Range(A3:D4).Insert -4121	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+Range(A3:D4).Insert -4121	hidden	
+Range(A3:B3).Insert -4121	done	refused
+Range(A3:B3).Insert -4121	table	A1:F6
+Range(A3:B3).Insert -4121	ListRows.Count	4
+Range(A3:B3).Insert -4121	DataBodyRange	cells
+Range(A3:B3).Insert -4121	InsertRowRange	null
+Range(A3:B3).Insert -4121	headers	Item | Qty | Rate | Total | Column1 | 0
+Range(A3:B3).Insert -4121	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+Range(A3:B3).Insert -4121	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+Range(A3:B3).Insert -4121	hidden	
+Range(B1:B5).Insert System.Reflection.Missing	done	refused
+Range(B1:B5).Insert System.Reflection.Missing	table	A1:F6
+Range(B1:B5).Insert System.Reflection.Missing	ListRows.Count	4
+Range(B1:B5).Insert System.Reflection.Missing	DataBodyRange	cells
+Range(B1:B5).Insert System.Reflection.Missing	InsertRowRange	null
+Range(B1:B5).Insert System.Reflection.Missing	headers	Item | Qty | Rate | Total | Column1 | 0
+Range(B1:B5).Insert System.Reflection.Missing	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+Range(B1:B5).Insert System.Reflection.Missing	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+Range(B1:B5).Insert System.Reflection.Missing	hidden	
+Range(B2:B5).Insert -4161	done	refused
+Range(B2:B5).Insert -4161	table	A1:F6
+Range(B2:B5).Insert -4161	ListRows.Count	4
+Range(B2:B5).Insert -4161	DataBodyRange	cells
+Range(B2:B5).Insert -4161	InsertRowRange	null
+Range(B2:B5).Insert -4161	headers	Item | Qty | Rate | Total | Column1 | 0
+Range(B2:B5).Insert -4161	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+Range(B2:B5).Insert -4161	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+Range(B2:B5).Insert -4161	hidden	
+Range(A3:B3).Delete -4162	done	done
+Range(A3:B3).Delete -4162	table	A1:F5
+Range(A3:B3).Delete -4162	ListRows.Count	3
+Range(A3:B3).Delete -4162	DataBodyRange	cells
+Range(A3:B3).Delete -4162	InsertRowRange	null
+Range(A3:B3).Delete -4162	headers	Item | Qty | Rate | Total | Column1 | 0
+Range(A3:B3).Delete -4162	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B3 -> 5.00 ; A3 c -> c ; B3 5 -> 5.00 ; C3 6 -> 6 ; D3 =[@Qty]*[@Rate] -> 30 ; F3 =SUM(B2:B4) -> 13.00 ; A4 d -> d ; B4 7 -> 7.00 ; C4 8 -> 8 ; D4 =[@Qty]*[@Rate] -> 56 ; F4 =ROWS(T) -> 3.00 ; F5 =COUNTA([Total]) -> 3.00 ; A6 under -> under
+Range(A3:B3).Delete -4162	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 True ; B4 0.00 -4142 False ; A5 General 6 False ; B5 0.00 -4142 False
+Range(A3:B3).Delete -4162	hidden	
+Range(B1:B5).Delete System.Reflection.Missing	done	refused
+Range(B1:B5).Delete System.Reflection.Missing	table	A1:F6
+Range(B1:B5).Delete System.Reflection.Missing	ListRows.Count	4
+Range(B1:B5).Delete System.Reflection.Missing	DataBodyRange	cells
+Range(B1:B5).Delete System.Reflection.Missing	InsertRowRange	null
+Range(B1:B5).Delete System.Reflection.Missing	headers	Item | Qty | Rate | Total | Column1 | 0
+Range(B1:B5).Delete System.Reflection.Missing	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+Range(B1:B5).Delete System.Reflection.Missing	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+Range(B1:B5).Delete System.Reflection.Missing	hidden	
+Range(B2:B5).Delete -4159	done	done
+Range(B2:B5).Delete -4159	table	A1:E6
+Range(B2:B5).Delete -4159	ListRows.Count	4
+Range(B2:B5).Delete -4159	DataBodyRange	cells
+Range(B2:B5).Delete -4159	InsertRowRange	null
+Range(B2:B5).Delete -4159	headers	Item | Rate | Total | Column1 | 0
+Range(B2:B5).Delete -4159	cells	A1 Item -> Item ; B1 Rate -> Rate ; C1 Total -> Total ; D1 Column1 -> Column1 ; E1 0 -> 0 ; A2 a -> a ; B2 2 -> 2 ; C2 =#REF!*[@Rate] -> #REF! ; E2 =#REF! -> #REF! ; A3 b -> b ; B3 4 -> 4 ; C3 =#REF!*[@Rate] -> #REF! ; D3 beside -> beside ; E3 =#REF! -> #REF! ; A4 c -> c ; B4 6 -> 6 ; C4 =#REF!*[@Rate] -> #REF! ; E4 =SUM(#REF!) -> #REF! ; A5 d -> d ; B5 8 -> 8 ; C5 =#REF!*[@Rate] -> #REF! ; E5 =ROWS(T) -> 4.00 ; E6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+Range(B2:B5).Delete -4159	formats	A2 General 6 False ; B2 General -4142 False ; A3 General 6 False ; B3 General -4142 False ; A4 General 6 False ; B4 General -4142 False ; A5 General 6 True ; B5 General -4142 False
+Range(B2:B5).Delete -4159	hidden	
+Range(B2:B5).Delete -4162	done	done
+Range(B2:B5).Delete -4162	table	A1:F3
+Range(B2:B5).Delete -4162	ListRows.Count	0
+Range(B2:B5).Delete -4162	DataBodyRange	null
+Range(B2:B5).Delete -4162	InsertRowRange	cells
+Range(B2:B5).Delete -4162	headers	Item | Qty | Rate | Total | Column1 | 0
+Range(B2:B5).Delete -4162	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; F3 =COUNTA([Total]) -> 0.00 ; A4 under -> under
+Range(B2:B5).Delete -4162	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General -4142 False ; B4 General -4142 False ; A5 General -4142 False ; B5 General -4142 False
+Range(B2:B5).Delete -4162	hidden	
+Range(A2:D5).Delete -4159	done	done
+Range(A2:D5).Delete -4159	table	A1:B6
+Range(A2:D5).Delete -4159	ListRows.Count	4
+Range(A2:D5).Delete -4159	DataBodyRange	cells
+Range(A2:D5).Delete -4159	InsertRowRange	null
+Range(A2:D5).Delete -4159	headers	Column1 | 0
+Range(A2:D5).Delete -4159	cells	A1 Column1 -> Column1 ; B1 0 -> 0 ; B2 =#REF! -> #REF! ; A3 beside -> beside ; B3 =#REF! -> #REF! ; B4 =SUM(#REF!) -> #REF! ; B5 =ROWS(T) -> 4.00 ; B6 =COUNTA(#REF!) -> 1.00 ; A7 under -> under
+Range(A2:D5).Delete -4159	formats	A2 General -4142 False ; B2 0.00 -4142 False ; A3 General -4142 False ; B3 0.00 -4142 False ; A4 General -4142 False ; B4 0.00 -4142 False ; A5 General -4142 False ; B5 0.00 -4142 False
+Range(A2:D5).Delete -4159	hidden	
+Range(A3:E3).Delete -4162	done	done
+Range(A3:E3).Delete -4162	table	A1:F5
+Range(A3:E3).Delete -4162	ListRows.Count	3
+Range(A3:E3).Delete -4162	DataBodyRange	cells
+Range(A3:E3).Delete -4162	InsertRowRange	null
+Range(A3:E3).Delete -4162	headers	Item | Qty | Rate | Total | Column1 | 0
+Range(A3:E3).Delete -4162	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B3 -> 5.00 ; A3 c -> c ; B3 5 -> 5.00 ; C3 6 -> 6 ; D3 =[@Qty]*[@Rate] -> 30 ; F3 =SUM(B2:B4) -> 13.00 ; A4 d -> d ; B4 7 -> 7.00 ; C4 8 -> 8 ; D4 =[@Qty]*[@Rate] -> 56 ; F4 =ROWS(T) -> 3.00 ; F5 =COUNTA([Total]) -> 3.00 ; A6 under -> under
+Range(A3:E3).Delete -4162	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 True ; B4 0.00 -4142 False ; A5 General 6 False ; B5 0.00 -4142 False
+Range(A3:E3).Delete -4162	hidden	
+formula in one cell of an empty column	done	done
+formula in one cell of an empty column	table	A1:F6
+formula in one cell of an empty column	ListRows.Count	4
+formula in one cell of an empty column	DataBodyRange	cells
+formula in one cell of an empty column	InsertRowRange	null
+formula in one cell of an empty column	headers	Item | Qty | Rate | Total | Column1 | 0
+formula in one cell of an empty column	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 =LEN([@Item])+9 -> 10.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 20 ; F2 =B4 -> 10.00 ; A3 b -> b ; B3 =LEN([@Item])+9 -> 10.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 40 ; E3 beside -> beside ; F3 =B5 -> 10.00 ; A4 c -> c ; B4 =LEN([@Item])+9 -> 10.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 60 ; F4 =SUM(B2:B5) -> 40.00 ; A5 d -> d ; B5 =LEN([@Item])+9 -> 10.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 80 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+formula in one cell of an empty column	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+formula in one cell of an empty column	hidden	
+formula in one cell of a filled column	done	done
+formula in one cell of a filled column	table	A1:F6
+formula in one cell of a filled column	ListRows.Count	4
+formula in one cell of a filled column	DataBodyRange	cells
+formula in one cell of a filled column	InsertRowRange	null
+formula in one cell of a filled column	headers	Item | Qty | Rate | Total | Column1 | 0
+formula in one cell of a filled column	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 =LEN([@Item])+9 -> 10.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 40 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 23.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+formula in one cell of a filled column	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+formula in one cell of a filled column	hidden	
+formula in the whole filled column	done	done
+formula in the whole filled column	table	A1:F6
+formula in the whole filled column	ListRows.Count	4
+formula in the whole filled column	DataBodyRange	cells
+formula in the whole filled column	InsertRowRange	null
+formula in the whole filled column	headers	Item | Qty | Rate | Total | Column1 | 0
+formula in the whole filled column	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 =C2+1 -> 3.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 6 ; F2 =B4 -> 7.00 ; A3 b -> b ; B3 =C3+1 -> 5.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 20 ; E3 beside -> beside ; F3 =B5 -> 9.00 ; A4 c -> c ; B4 =C4+1 -> 7.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 42 ; F4 =SUM(B2:B5) -> 24.00 ; A5 d -> d ; B5 =C5+1 -> 9.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 72 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+formula in the whole filled column	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+formula in the whole filled column	hidden	
+then a row	done	done
+then a row	table	A1:F7
+then a row	ListRows.Count	5
+then a row	DataBodyRange	cells
+then a row	InsertRowRange	null
+then a row	headers	Item | Qty | Rate | Total | Column1 | 0
+then a row	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 =C2+1 -> 3.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 6 ; F2 =B4 -> 7.00 ; A3 b -> b ; B3 =C3+1 -> 5.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 20 ; E3 beside -> beside ; F3 =B5 -> 9.00 ; A4 c -> c ; B4 =C4+1 -> 7.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 42 ; F4 =SUM(B2:B6) -> 25.00 ; A5 d -> d ; B5 =C5+1 -> 9.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 72 ; F5 =ROWS(T) -> 5.00 ; B6 =C6+1 -> 1.00 ; D6 =[@Qty]*[@Rate] -> 0 ; F6 =B8 -> 0.00 ; F7 =COUNTA([Total]) -> 5.00 ; A8 under -> under
+then a row	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+then a row	hidden	
+values over the calculated column	done	done
+values over the calculated column	table	A1:F6
+values over the calculated column	ListRows.Count	4
+values over the calculated column	DataBodyRange	cells
+values over the calculated column	InsertRowRange	null
+values over the calculated column	headers	Item | Qty | Rate | Total | Column1 | 0
+values over the calculated column	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 9 -> 9 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 9 -> 9 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 9 -> 9 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 9 -> 9 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+values over the calculated column	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+values over the calculated column	hidden	
+cut under onto header	done	done
+cut under onto header	table	A1:F6
+cut under onto header	ListRows.Count	4
+cut under onto header	DataBodyRange	cells
+cut under onto header	InsertRowRange	null
+cut under onto header	headers	Item | under | Rate | Total | Column1 | 0
+cut under onto header	cells	A1 Item -> Item ; B1 under -> under ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@under]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@under]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@under]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@under]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00
+cut under onto header	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+cut under onto header	hidden	
+cut two cells onto two headers	done	done
+cut two cells onto two headers	table	A1:F6
+cut two cells onto two headers	ListRows.Count	4
+cut two cells onto two headers	DataBodyRange	cells
+cut two cells onto two headers	InsertRowRange	null
+cut two cells onto two headers	headers	Item | x | y | Total | Column1 | 0
+cut two cells onto two headers	cells	A1 Item -> Item ; B1 x -> x ; C1 y -> y ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@x]*[@y] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@x]*[@y] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@x]*[@y] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@x]*[@y] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+cut two cells onto two headers	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+cut two cells onto two headers	hidden	
+cut number onto header	done	done
+cut number onto header	table	A1:F6
+cut number onto header	ListRows.Count	4
+cut number onto header	DataBodyRange	cells
+cut number onto header	InsertRowRange	null
+cut number onto header	headers	Item | 5 | Rate | Total | Column1 | 0
+cut number onto header	cells	A1 Item -> Item ; B1 5 -> 5 ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@5]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@5]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@5]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@5]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+cut number onto header	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+cut number onto header	hidden	
+cut formula onto header	done	done
+cut formula onto header	table	A1:F6
+cut formula onto header	ListRows.Count	4
+cut formula onto header	DataBodyRange	cells
+cut formula onto header	InsertRowRange	null
+cut formula onto header	headers	Item | 2 | Rate | Total | Column1 | 0
+cut formula onto header	cells	A1 Item -> Item ; B1 2 -> 2 ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@2]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@2]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@2]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@2]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+cut formula onto header	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+cut formula onto header	hidden	
+cut an empty cell onto header	done	done
+cut an empty cell onto header	table	A1:F6
+cut an empty cell onto header	ListRows.Count	4
+cut an empty cell onto header	DataBodyRange	cells
+cut an empty cell onto header	InsertRowRange	null
+cut an empty cell onto header	headers	Item | Column2 | Rate | Total | Column1 | 0
+cut an empty cell onto header	cells	A1 Item -> Item ; B1 Column2 -> Column2 ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Column2]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Column2]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Column2]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Column2]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+cut an empty cell onto header	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+cut an empty cell onto header	hidden	
+cut a taken name onto header	done	done
+cut a taken name onto header	table	A1:F6
+cut a taken name onto header	ListRows.Count	4
+cut a taken name onto header	DataBodyRange	cells
+cut a taken name onto header	InsertRowRange	null
+cut a taken name onto header	headers	Item | Rate | Rate2 | Total | Column1 | 0
+cut a taken name onto header	cells	A1 Item -> Item ; B1 Rate -> Rate ; C1 Rate2 -> Rate2 ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Rate]*[@Rate2] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Rate]*[@Rate2] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Rate]*[@Rate2] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Rate]*[@Rate2] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+cut a taken name onto header	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+cut a taken name onto header	hidden	
+cut a header away	done	done
+cut a header away	table	A1:F6
+cut a header away	ListRows.Count	4
+cut a header away	DataBodyRange	cells
+cut a header away	InsertRowRange	null
+cut a header away	headers	Item | Column2 | Rate | Total | Column1 | 0
+cut a header away	cells	A1 Item -> Item ; B1 Column2 -> Column2 ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; H1 Qty -> Qty ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Column2]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Column2]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Column2]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Column2]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+cut a header away	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+cut a header away	hidden	
+cut a header onto another	done	done
+cut a header onto another	table	A1:F6
+cut a header onto another	ListRows.Count	4
+cut a header onto another	DataBodyRange	cells
+cut a header onto another	InsertRowRange	null
+cut a header onto another	headers	Item | Column2 | Qty | Total | Column1 | 0
+cut a header onto another	cells	A1 Item -> Item ; B1 Column2 -> Column2 ; C1 Qty -> Qty ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Column2]*[@Qty] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Column2]*[@Qty] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Column2]*[@Qty] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Column2]*[@Qty] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+cut a header onto another	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+cut a header onto another	hidden	
+cut a column with its header beside	done	done
+cut a column with its header beside	table	A1:F6
+cut a column with its header beside	ListRows.Count	4
+cut a column with its header beside	DataBodyRange	cells
+cut a column with its header beside	InsertRowRange	null
+cut a column with its header beside	headers	Item | Column2 | Rate | Total | Column1 | 0
+cut a column with its header beside	cells	A1 Item -> Item ; B1 Column2 -> Column2 ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; H1 Qty -> Qty ; A2 a -> a ; C2 2 -> 2 ; D2 =[@Column2]*[@Rate] -> 0 ; F2 =H4 -> 5.00 ; H2 1 -> 1.00 ; A3 b -> b ; C3 4 -> 4 ; D3 =[@Column2]*[@Rate] -> 0 ; E3 beside -> beside ; F3 =H5 -> 7.00 ; H3 3 -> 3.00 ; A4 c -> c ; C4 6 -> 6 ; D4 =[@Column2]*[@Rate] -> 0 ; F4 =SUM(H2:H5) -> 16.00 ; H4 5 -> 5.00 ; A5 d -> d ; C5 8 -> 8 ; D5 =[@Column2]*[@Rate] -> 0 ; F5 =ROWS(T) -> 4.00 ; H5 7 -> 7.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+cut a column with its header beside	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+cut a column with its header beside	hidden	
+cut a data cell away	done	done
+cut a data cell away	table	A1:F6
+cut a data cell away	ListRows.Count	4
+cut a data cell away	DataBodyRange	cells
+cut a data cell away	InsertRowRange	null
+cut a data cell away	headers	Item | Qty | Rate | Total | Column1 | 0
+cut a data cell away	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; H1 3 -> 3.00 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 0 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 13.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+cut a data cell away	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+cut a data cell away	hidden	
+cut a cell onto header and data	done	done
+cut a cell onto header and data	table	A1:F6
+cut a cell onto header and data	ListRows.Count	4
+cut a cell onto header and data	DataBodyRange	cells
+cut a cell onto header and data	InsertRowRange	null
+cut a cell onto header and data	headers	Item | x | Rate | Total | Column1 | 0
+cut a cell onto header and data	cells	A1 Item -> Item ; B1 x -> x ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 y -> y ; C2 2 -> 2 ; D2 =[@x]*[@Rate] -> #VALUE! ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@x]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@x]*[@Rate] -> 30 ; F4 =SUM(B3:B5) -> 15.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@x]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+cut a cell onto header and data	formats	A2 General 6 False ; B2 General -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+cut a cell onto header and data	hidden	
+cut onto total	done	done
+cut onto total	table	A1:F6
+cut onto total	ListRows.Count	4
+cut onto total	DataBodyRange	cells
+cut onto total	InsertRowRange	null
+cut onto total	headers	Item | Qty | Rate | Total | Column1 | 0
+cut onto total	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; B6 x -> x ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+cut onto total	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+cut onto total	hidden	
+filtered	done	done
+filtered	table	A1:F6
+filtered	ListRows.Count	4
+filtered	DataBodyRange	cells
+filtered	InsertRowRange	null
+filtered	headers	Item | Qty | Rate | Total | Column1 | 0
+filtered	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+filtered	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+filtered	hidden	2 4
+filtered, row 3 deleted	done	refused
+filtered, row 3 deleted	table	A1:F6
+filtered, row 3 deleted	ListRows.Count	4
+filtered, row 3 deleted	DataBodyRange	cells
+filtered, row 3 deleted	InsertRowRange	null
+filtered, row 3 deleted	headers	Item | Qty | Rate | Total | Column1 | 0
+filtered, row 3 deleted	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+filtered, row 3 deleted	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+filtered, row 3 deleted	hidden	2 4
+filtered, a row inserted at 3	done	refused
+filtered, a row inserted at 3	table	A1:F6
+filtered, a row inserted at 3	ListRows.Count	4
+filtered, a row inserted at 3	DataBodyRange	cells
+filtered, a row inserted at 3	InsertRowRange	null
+filtered, a row inserted at 3	headers	Item | Qty | Rate | Total | Column1 | 0
+filtered, a row inserted at 3	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+filtered, a row inserted at 3	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+filtered, a row inserted at 3	hidden	2 4
+filtered, a row added	done	done
+filtered, a row added	table	A1:F7
+filtered, a row added	ListRows.Count	5
+filtered, a row added	DataBodyRange	cells
+filtered, a row added	InsertRowRange	null
+filtered, a row added	headers	Item | Qty | Rate | Total | Column1 | 0
+filtered, a row added	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B6) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 5.00 ; D6 =[@Qty]*[@Rate] -> 0 ; F6 =B8 -> 0.00 ; F7 =COUNTA([Total]) -> 5.00 ; A8 under -> under
+filtered, a row added	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+filtered, a row added	hidden	2 4
+filtered, DataBodyRange.Delete	done	done
+filtered, DataBodyRange.Delete	table	A1:F4
+filtered, DataBodyRange.Delete	ListRows.Count	2
+filtered, DataBodyRange.Delete	DataBodyRange	cells
+filtered, DataBodyRange.Delete	InsertRowRange	null
+filtered, DataBodyRange.Delete	headers	Item | Qty | Rate | Total | Column1 | 0
+filtered, DataBodyRange.Delete	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B3 -> 5.00 ; A3 c -> c ; B3 5 -> 5.00 ; C3 6 -> 6 ; D3 =[@Qty]*[@Rate] -> 30 ; F3 =SUM(B2:B3) -> 6.00 ; F4 =COUNTA([Total]) -> 2.00 ; A5 under -> under
+filtered, DataBodyRange.Delete	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General -4142 False ; B5 General -4142 False
+filtered, DataBodyRange.Delete	hidden	2 3
+filtered, visible rows deleted	done	refused
+filtered, visible rows deleted	table	A1:F6
+filtered, visible rows deleted	ListRows.Count	4
+filtered, visible rows deleted	DataBodyRange	cells
+filtered, visible rows deleted	InsertRowRange	null
+filtered, visible rows deleted	headers	Item | Qty | Rate | Total | Column1 | 0
+filtered, visible rows deleted	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+filtered, visible rows deleted	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+filtered, visible rows deleted	hidden	2 4
+filtered, typed under	done	done
+filtered, typed under	table	A1:F6
+filtered, typed under	ListRows.Count	4
+filtered, typed under	DataBodyRange	cells
+filtered, typed under	InsertRowRange	null
+filtered, typed under	headers	Item | Qty | Rate | Total | Column1 | 0
+filtered, typed under	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; A6 e -> e ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+filtered, typed under	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+filtered, typed under	hidden	2 4
+filtered, resized	done	done
+filtered, resized	table	A1:D6
+filtered, resized	ListRows.Count	4
+filtered, resized	DataBodyRange	cells
+filtered, resized	InsertRowRange	null
+filtered, resized	headers	Item | Qty | Rate | Total
+filtered, resized	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA(T[Total]) -> 4.00 ; A7 under -> under
+filtered, resized	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+filtered, resized	hidden	2 4
+filtered, column added	done	done
+filtered, column added	table	A1:G6
+filtered, column added	ListRows.Count	4
+filtered, column added	DataBodyRange	cells
+filtered, column added	InsertRowRange	null
+filtered, column added	headers	Column2 | Item | Qty | Rate | Total | Column1 | 0
+filtered, column added	cells	A1 Column2 -> Column2 ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Rate -> Rate ; E1 Total -> Total ; F1 Column1 -> Column1 ; G1 0 -> 0 ; B2 a -> a ; C2 1 -> 1.00 ; D2 2 -> 2 ; E2 =[@Qty]*[@Rate] -> 2 ; G2 =C4 -> 5.00 ; B3 b -> b ; C3 3 -> 3.00 ; D3 4 -> 4 ; E3 =[@Qty]*[@Rate] -> 12 ; F3 beside -> beside ; G3 =C5 -> 7.00 ; B4 c -> c ; C4 5 -> 5.00 ; D4 6 -> 6 ; E4 =[@Qty]*[@Rate] -> 30 ; G4 =SUM(C2:C5) -> 16.00 ; B5 d -> d ; C5 7 -> 7.00 ; D5 8 -> 8 ; E5 =[@Qty]*[@Rate] -> 56 ; G5 =ROWS(T) -> 4.00 ; G6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+filtered, column added	formats	A2 General 6 False ; B2 General 6 False ; A3 General 6 False ; B3 General 6 False ; A4 General 6 False ; B4 General 6 False ; A5 General 6 True ; B5 General 6 True
+filtered, column added	hidden	2 4
+filtered, the filtered column deleted	done	done
+filtered, the filtered column deleted	table	A1:E6
+filtered, the filtered column deleted	ListRows.Count	4
+filtered, the filtered column deleted	DataBodyRange	cells
+filtered, the filtered column deleted	InsertRowRange	null
+filtered, the filtered column deleted	headers	Qty | Rate | Total | Column1 | 0
+filtered, the filtered column deleted	cells	A1 Qty -> Qty ; B1 Rate -> Rate ; C1 Total -> Total ; D1 Column1 -> Column1 ; E1 0 -> 0 ; A2 1 -> 1.00 ; B2 2 -> 2 ; C2 =[@Qty]*[@Rate] -> 2 ; E2 =A4 -> 5.00 ; A3 3 -> 3.00 ; B3 4 -> 4 ; C3 =[@Qty]*[@Rate] -> 12 ; D3 beside -> beside ; E3 =A5 -> 7.00 ; A4 5 -> 5.00 ; B4 6 -> 6 ; C4 =[@Qty]*[@Rate] -> 30 ; E4 =SUM(A2:A5) -> 16.00 ; A5 7 -> 7.00 ; B5 8 -> 8 ; C5 =[@Qty]*[@Rate] -> 56 ; E5 =ROWS(T) -> 4.00 ; E6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+filtered, the filtered column deleted	formats	A2 0.00 -4142 False ; B2 General -4142 False ; A3 0.00 -4142 False ; B3 General -4142 False ; A4 0.00 -4142 False ; B4 General -4142 False ; A5 0.00 -4142 False ; B5 General -4142 False
+filtered, the filtered column deleted	hidden	
+filtered, another column deleted	done	done
+filtered, another column deleted	table	A1:E6
+filtered, another column deleted	ListRows.Count	4
+filtered, another column deleted	DataBodyRange	cells
+filtered, another column deleted	InsertRowRange	null
+filtered, another column deleted	headers	Item | Rate | Total | Column1 | 0
+filtered, another column deleted	cells	A1 Item -> Item ; B1 Rate -> Rate ; C1 Total -> Total ; D1 Column1 -> Column1 ; E1 0 -> 0 ; A2 a -> a ; B2 2 -> 2 ; C2 =#REF!*[@Rate] -> #REF! ; E2 =#REF! -> #REF! ; A3 b -> b ; B3 4 -> 4 ; C3 =#REF!*[@Rate] -> #REF! ; D3 beside -> beside ; E3 =#REF! -> #REF! ; A4 c -> c ; B4 6 -> 6 ; C4 =#REF!*[@Rate] -> #REF! ; E4 =SUM(#REF!) -> #REF! ; A5 d -> d ; B5 8 -> 8 ; C5 =#REF!*[@Rate] -> #REF! ; E5 =ROWS(T) -> 4.00 ; E6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+filtered, another column deleted	formats	A2 General 6 False ; B2 General -4142 False ; A3 General 6 False ; B3 General -4142 False ; A4 General 6 False ; B4 General -4142 False ; A5 General 6 True ; B5 General -4142 False
+filtered, another column deleted	hidden	2 4
+filtered, column formula	done	done
+filtered, column formula	table	A1:F6
+filtered, column formula	ListRows.Count	4
+filtered, column formula	DataBodyRange	cells
+filtered, column formula	InsertRowRange	null
+filtered, column formula	headers	Item | Qty | Rate | Total | Column1 | 0
+filtered, column formula	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 =1+1 -> 2.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 8 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 15.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+filtered, column formula	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+filtered, column formula	hidden	2 4
+filtered, sorted by Qty falling	done	done
+filtered, sorted by Qty falling	table	A1:F6
+filtered, sorted by Qty falling	ListRows.Count	4
+filtered, sorted by Qty falling	DataBodyRange	cells
+filtered, sorted by Qty falling	InsertRowRange	null
+filtered, sorted by Qty falling	headers	Item | Qty | Rate | Total | Column1 | 0
+filtered, sorted by Qty falling	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 d -> d ; B3 7 -> 7.00 ; C3 8 -> 8 ; D3 =[@Qty]*[@Rate] -> 56 ; F3 =ROWS(T) -> 4.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 b -> b ; B5 3 -> 3.00 ; C5 4 -> 4 ; D5 =[@Qty]*[@Rate] -> 12 ; E5 beside -> beside ; F5 =B7 -> 0.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+filtered, sorted by Qty falling	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 True ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 False ; B5 0.00 -4142 False
+filtered, sorted by Qty falling	hidden	2 4
+filtered, total row on	done	done
+filtered, total row on	table	A1:F6
+filtered, total row on	ListRows.Count	4
+filtered, total row on	DataBodyRange	cells
+filtered, total row on	InsertRowRange	null
+filtered, total row on	headers	Item | Qty | Rate | Total | Column1 | 0
+filtered, total row on	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+filtered, total row on	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+filtered, total row on	hidden	2 4
+filtered, header off	done	done
+filtered, header off	table	A2:F6
+filtered, header off	ListRows.Count	4
+filtered, header off	DataBodyRange	cells
+filtered, header off	InsertRowRange	null
+filtered, header off	headers	Item | Qty | Rate | Total | Column1 | 0
+filtered, header off	cells	A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; F6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+filtered, header off	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+filtered, header off	hidden	
+filtered, unlisted	done	done
+filtered, unlisted	table	error
+filtered, unlisted	ListRows.Count	null
+filtered, unlisted	DataBodyRange	null
+filtered, unlisted	InsertRowRange	null
+filtered, unlisted	headers	
+filtered, unlisted	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =S!$B2*S!$C2 -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =S!$B3*S!$C3 -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =S!$B4*S!$C4 -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =S!$B5*S!$C5 -> 56 ; F5 =ROWS(S!$A$2:$F$5) -> 4.00 ; F6 =COUNTA(S!$D$2:$D$5) -> 4.00 ; A7 under -> under
+filtered, unlisted	formats	A2 General 6 False ; B2 0.00 20 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 20 False ; A5 General 6 True ; B5 0.00 -4142 False
+filtered, unlisted	hidden	
+paste over the end	done	done
+paste over the end	table	A1:F8
+paste over the end	ListRows.Count	6
+paste over the end	DataBodyRange	cells
+paste over the end	InsertRowRange	null
+paste over the end	headers	Item | Qty | Rate | Total | Column1 | 0
+paste over the end	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B7) -> 16.00 ; A5 100 -> 100 ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 6.00 ; A6 200 -> 200 ; D6 =[@Qty]*[@Rate] -> 0 ; F6 =B8 -> 0.00 ; A7 300 -> 300 ; D7 =[@Qty]*[@Rate] -> 0 ; F7 =B9 -> 0.00 ; A8 mine -> mine ; F8 =COUNTA([Total]) -> 6.00
+paste over the end	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General -4142 False ; B5 0.00 -4142 False
+paste over the end	hidden	
+paste over the end, last sheet row filled	done	done
+paste over the end, last sheet row filled	table	A1:F8
+paste over the end, last sheet row filled	ListRows.Count	6
+paste over the end, last sheet row filled	DataBodyRange	cells
+paste over the end, last sheet row filled	InsertRowRange	null
+paste over the end, last sheet row filled	headers	Item | Qty | Rate | Total | Column1 | 0
+paste over the end, last sheet row filled	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B7) -> 16.00 ; A5 100 -> 100 ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 6.00 ; A6 200 -> 200 ; D6 =[@Qty]*[@Rate] -> 0 ; F6 =B8 -> 0.00 ; A7 300 -> 300 ; D7 =[@Qty]*[@Rate] -> 0 ; F7 =B9 -> 0.00 ; A8 mine -> mine ; F8 =COUNTA([Total]) -> 6.00
+paste over the end, last sheet row filled	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General -4142 False ; B5 0.00 -4142 False
+paste over the end, last sheet row filled	hidden	
+paste over the end, last sheet row filled	B1048576	limit
+paste over the end, filtered	done	done
+paste over the end, filtered	table	A1:F7
+paste over the end, filtered	ListRows.Count	5
+paste over the end, filtered	DataBodyRange	cells
+paste over the end, filtered	InsertRowRange	null
+paste over the end, filtered	headers	Item | Qty | Rate | Total | Column1 | 0
+paste over the end, filtered	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B6) -> 16.00 ; A5 100 -> 100 ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 5.00 ; A6 200 -> 200 ; D6 =[@Qty]*[@Rate] -> 0 ; F6 =B8 -> 0.00 ; A7 mine -> mine ; F7 =COUNTA([Total]) -> 5.00
+paste over the end, filtered	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General -4142 False ; B5 0.00 -4142 False
+paste over the end, filtered	hidden	3
+paste over the end, a wider table below	done	done
+paste over the end, a wider table below	table	A1:F8
+paste over the end, a wider table below	ListRows.Count	6
+paste over the end, a wider table below	DataBodyRange	cells
+paste over the end, a wider table below	InsertRowRange	null
+paste over the end, a wider table below	headers	Item | Qty | Rate | Total | Column1 | 0
+paste over the end, a wider table below	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B7) -> 16.00 ; A5 100 -> 100 ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 6.00 ; A6 200 -> 200 ; D6 =[@Qty]*[@Rate] -> 0 ; F6 =B8 -> 0.00 ; A7 300 -> 300 ; D7 =[@Qty]*[@Rate] -> 0 ; F7 =B9 -> Column1 ; A8 mine -> mine ; F8 =COUNTA([Total]) -> 6.00 ; A9 P -> P ; B9 Column1 -> Column1 ; C9 Column2 -> Column2 ; D9 Column3 -> Column3 ; E9 Column4 -> Column4 ; F9 Column5 -> Column5 ; G9 Column6 -> Column6 ; H9 Q -> Q
+paste over the end, a wider table below	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General -4142 False ; B5 0.00 -4142 False
+paste over the end, a wider table below	hidden	
+paste into the empty table	done	done
+paste into the empty table	table	A1:F5
+paste into the empty table	ListRows.Count	3
+paste into the empty table	DataBodyRange	cells
+paste into the empty table	InsertRowRange	null
+paste into the empty table	headers	Item | Qty | Rate | Total | Column1 | 0
+paste into the empty table	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 100 -> 100 ; D2 =[@Qty]*[@Rate] -> 0 ; F2 =#REF! -> #REF! ; A3 200 -> 200 ; D3 =[@Qty]*[@Rate] -> 0 ; F3 =#REF! -> #REF! ; A4 300 -> 300 ; D4 =[@Qty]*[@Rate] -> 0 ; F4 =#REF! -> #REF! ; A5 mine -> mine ; F5 =COUNTA([Total]) -> 3.00
+paste into the empty table	formats	A2 General -4142 False ; B2 0.00 -4142 False ; A3 General -4142 False ; B3 0.00 -4142 False ; A4 General -4142 False ; B4 0.00 -4142 False ; A5 General 6 False ; B5 0.00 -4142 False
+paste into the empty table	hidden	
+formats over the end	done	done
+formats over the end	table	A1:F6
+formats over the end	ListRows.Count	4
+formats over the end	DataBodyRange	cells
+formats over the end	InsertRowRange	null
+formats over the end	headers	Item | Qty | Rate | Total | Column1 | 0
+formats over the end	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; A6 mine -> mine ; F6 =COUNTA([Total]) -> 4.00
+formats over the end	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General -4142 False ; B5 0.00 -4142 False
+formats over the end	hidden	
+formats over the end	italic	False True True True False False
+formats under the end	done	done
+formats under the end	table	A1:F6
+formats under the end	ListRows.Count	4
+formats under the end	DataBodyRange	cells
+formats under the end	InsertRowRange	null
+formats under the end	headers	Item | Qty | Rate | Total | Column1 | 0
+formats under the end	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; A6 mine -> mine ; F6 =COUNTA([Total]) -> 4.00
+formats under the end	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+formats under the end	hidden	
+paste over the total row, growing off	done	done
+paste over the total row, growing off	table	A1:F9
+paste over the total row, growing off	ListRows.Count	7
+paste over the total row, growing off	DataBodyRange	cells
+paste over the total row, growing off	InsertRowRange	null
+paste over the total row, growing off	headers	Item | Qty | Rate | Total | Column1 | 0
+paste over the total row, growing off	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B8) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 7.00 ; A6 100 -> 100 ; D6 =[@Qty]*[@Rate] -> 0 ; F6 =B8 -> 0.00 ; A7 200 -> 200 ; D7 =[@Qty]*[@Rate] -> 0 ; F7 =B9 -> 0.00 ; A8 300 -> 300 ; D8 =[@Qty]*[@Rate] -> 0 ; F8 =B10 -> 0.00 ; F9 =COUNTA([Total]) -> 7.00 ; A10 under -> under
+paste over the total row, growing off	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+paste over the total row, growing off	hidden	
+paste over the total row, growing off	ShowTotals	True
+resize over a filled cell under a calculated column	done	done
+resize over a filled cell under a calculated column	table	A1:D6
+resize over a filled cell under a calculated column	ListRows.Count	4
+resize over a filled cell under a calculated column	DataBodyRange	cells
+resize over a filled cell under a calculated column	InsertRowRange	null
+resize over a filled cell under a calculated column	headers	Item | Qty | Rate | Total
+resize over a filled cell under a calculated column	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; F1 0 -> 0 ; A2 a -> a ; B2 1 -> 1.00 ; C2 2 -> 2 ; D2 =[@Qty]*[@Rate] -> 2 ; F2 =B4 -> 5.00 ; A3 b -> b ; B3 3 -> 3.00 ; C3 4 -> 4 ; D3 =[@Qty]*[@Rate] -> 12 ; E3 beside -> beside ; F3 =B5 -> 7.00 ; A4 c -> c ; B4 5 -> 5.00 ; C4 6 -> 6 ; D4 =[@Qty]*[@Rate] -> 30 ; F4 =SUM(B2:B5) -> 16.00 ; A5 d -> d ; B5 7 -> 7.00 ; C5 8 -> 8 ; D5 =[@Qty]*[@Rate] -> 56 ; F5 =ROWS(T) -> 4.00 ; D6 999 -> 999 ; F6 =COUNTA(T[Total]) -> 4.00 ; A7 under -> under
+resize over a filled cell under a calculated column	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General 6 False ; B4 0.00 -4142 False ; A5 General 6 True ; B5 0.00 -4142 False
+resize over a filled cell under a calculated column	hidden	
+three rows added to the empty table	done	refused
+three rows added to the empty table	table	A1:F3
+three rows added to the empty table	ListRows.Count	0
+three rows added to the empty table	DataBodyRange	null
+three rows added to the empty table	InsertRowRange	cells
+three rows added to the empty table	headers	Item | Qty | Rate | Total | Column1 | 0
+three rows added to the empty table	cells	A1 Item -> Item ; B1 Qty -> Qty ; C1 Rate -> Rate ; D1 Total -> Total ; E1 Column1 -> Column1 ; F1 0 -> 0 ; F3 =COUNTA([Total]) -> 0.00 ; A4 under -> under
+three rows added to the empty table	formats	A2 General 6 False ; B2 0.00 -4142 False ; A3 General 6 False ; B3 0.00 -4142 False ; A4 General -4142 False ; B4 General -4142 False ; A5 General -4142 False ; B5 General -4142 False
+three rows added to the empty table	hidden	
+row inserted above a table at the last row	done	refused
+row inserted above a table at the last row	table	A1048575:A1048576 rows 1
+column inserted at 16384 with a table at the last column	done	refused
+column inserted at 16384 with a table at the last column	table	XFC2:XFD3 columns Left,Right
+column inserted at 1 with a table at the last column	done	refused
+column inserted at 1 with a table at the last column	table	XFC2:XFD3 columns Left,Right
+table row inserted, a note on the last sheet row	done	refused
+table row inserted, a note on the last sheet row	notes	1
+table column inserted, a link on the last sheet column	done	refused
+table column inserted, a link on the last sheet column	links	1
+filtered sheet column deleted, two filters False	done	done
+filtered sheet column deleted, two filters False	table	A1:E6
+filtered sheet column deleted, two filters False	ListRows.Count	4
+filtered sheet column deleted, two filters False	DataBodyRange	cells
+filtered sheet column deleted, two filters False	InsertRowRange	null
+filtered sheet column deleted, two filters False	headers	Item | Rate | Total | Column1 | 0
+filtered sheet column deleted, two filters False	cells	A1 Item -> Item ; B1 Rate -> Rate ; C1 Total -> Total ; D1 Column1 -> Column1 ; E1 0 -> 0 ; G1 =SUBTOTAL(3,T[Item]) -> 4 ; A2 a -> a ; B2 2 -> 2 ; C2 =#REF!*[@Rate] -> #REF! ; E2 =#REF! -> #REF! ; A3 b -> b ; B3 4 -> 4 ; C3 =#REF!*[@Rate] -> #REF! ; D3 beside -> beside ; E3 =#REF! -> #REF! ; A4 c -> c ; B4 6 -> 6 ; C4 =#REF!*[@Rate] -> #REF! ; E4 =SUM(#REF!) -> #REF! ; A5 d -> d ; B5 8 -> 8 ; C5 =#REF!*[@Rate] -> #REF! ; E5 =ROWS(T) -> 4.00 ; E6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+filtered sheet column deleted, two filters False	formats	A2 General 6 False ; B2 General -4142 False ; A3 General 6 False ; B3 General -4142 False ; A4 General 6 False ; B4 General -4142 False ; A5 General 6 True ; B5 General -4142 False
+filtered sheet column deleted, two filters False	hidden	
+filtered sheet column deleted, two filters False	SUBTOTAL	4
+filtered sheet column deleted, two filters True	done	done
+filtered sheet column deleted, two filters True	table	A1:E6
+filtered sheet column deleted, two filters True	ListRows.Count	4
+filtered sheet column deleted, two filters True	DataBodyRange	cells
+filtered sheet column deleted, two filters True	InsertRowRange	null
+filtered sheet column deleted, two filters True	headers	Item | Rate | Total | Column1 | 0
+filtered sheet column deleted, two filters True	cells	A1 Item -> Item ; B1 Rate -> Rate ; C1 Total -> Total ; D1 Column1 -> Column1 ; E1 0 -> 0 ; G1 =SUBTOTAL(3,T[Item]) -> 3 ; A2 a -> a ; B2 2 -> 2 ; C2 =#REF!*[@Rate] -> #REF! ; E2 =#REF! -> #REF! ; A3 b -> b ; B3 4 -> 4 ; C3 =#REF!*[@Rate] -> #REF! ; D3 beside -> beside ; E3 =#REF! -> #REF! ; A4 c -> c ; B4 6 -> 6 ; C4 =#REF!*[@Rate] -> #REF! ; E4 =SUM(#REF!) -> #REF! ; A5 d -> d ; B5 8 -> 8 ; C5 =#REF!*[@Rate] -> #REF! ; E5 =ROWS(T) -> 4.00 ; E6 =COUNTA([Total]) -> 4.00 ; A7 under -> under
+filtered sheet column deleted, two filters True	formats	A2 General 6 False ; B2 General -4142 False ; A3 General 6 False ; B3 General -4142 False ; A4 General 6 False ; B4 General -4142 False ; A5 General 6 True ; B5 General -4142 False
+filtered sheet column deleted, two filters True	hidden	5
+filtered sheet column deleted, two filters True	SUBTOTAL	3
+rule H2:H5 =B2>4, row inserted at 3	done	done
+rule H2:H5 =B2>4, row inserted at 3	formats	H2:H5 =B2>4
+rule H2:H5 =B2>4, row inserted at 3	validation	H2 =B2>4 ; I2  ; H3 =B3>4 ; I3  ; H4 =B4>4 ; I4  ; H5 =B5>4 ; I5  ; H6  ; I6 
+rule H2:H5 =B2>4, row inserted at 3	validation in B	B2  ; B3  ; B4  ; B5  ; B6 
+rule H2:H5 =B2>4, row deleted at 3	done	done
+rule H2:H5 =B2>4, row deleted at 3	formats	H2:H5 =B2>4
+rule H2:H5 =B2>4, row deleted at 3	validation	H2 =B2>4 ; I2  ; H3 =B3>4 ; I3  ; H4 =B4>4 ; I4  ; H5 =B5>4 ; I5  ; H6  ; I6 
+rule H2:H5 =B2>4, row deleted at 3	validation in B	B2  ; B3  ; B4  ; B5  ; B6 
+rule H2:I5 =B2>4, row inserted at 3	done	done
+rule H2:I5 =B2>4, row inserted at 3	formats	H2:I5 =B2>4
+rule H2:I5 =B2>4, row inserted at 3	validation	H2 =B2>4 ; I2 =C2>4 ; H3 =B3>4 ; I3 =C3>4 ; H4 =B4>4 ; I4 =C4>4 ; H5 =B5>4 ; I5 =C5>4 ; H6  ; I6 
+rule H2:I5 =B2>4, row inserted at 3	validation in B	B2  ; B3  ; B4  ; B5  ; B6 
+rule H2:I5 =B2>4, row deleted at 3	done	done
+rule H2:I5 =B2>4, row deleted at 3	formats	H2:I5 =B2>4
+rule H2:I5 =B2>4, row deleted at 3	validation	H2 =B2>4 ; I2 =C2>4 ; H3 =B3>4 ; I3 =C3>4 ; H4 =B4>4 ; I4 =C4>4 ; H5 =B5>4 ; I5 =C5>4 ; H6  ; I6 
+rule H2:I5 =B2>4, row deleted at 3	validation in B	B2  ; B3  ; B4  ; B5  ; B6 
+rule B2:B5 =$H2>4, row inserted at 3	done	done
+rule B2:B5 =$H2>4, row inserted at 3	formats	B2:B3 =$H2>4 ; B4:B6 =$H3>4
+rule B2:B5 =$H2>4, row inserted at 3	validation	H2  ; I2  ; H3  ; I3  ; H4  ; I4  ; H5  ; I5  ; H6  ; I6 
+rule B2:B5 =$H2>4, row inserted at 3	validation in B	B2 =$H2>4 ; B3 =$H3>4 ; B4 =$H3>4 ; B5 =$H4>4 ; B6 =$H5>4
+rule B2:B5 =$H2>4, row deleted at 3	done	done
+rule B2:B5 =$H2>4, row deleted at 3	formats	B2 =$H2>4 ; B3:B4 =$H4>4
+rule B2:B5 =$H2>4, row deleted at 3	validation	H2  ; I2  ; H3  ; I3  ; H4  ; I4  ; H5  ; I5  ; H6  ; I6 
+rule B2:B5 =$H2>4, row deleted at 3	validation in B	B2 =$H2>4 ; B3 =$H4>4 ; B4 =$H5>4 ; B5  ; B6 
+rule B2:B5 =C2>4, row inserted at 3	done	done
+rule B2:B5 =C2>4, row inserted at 3	formats	B2:B6 =C2>4
+rule B2:B5 =C2>4, row inserted at 3	validation	H2  ; I2  ; H3  ; I3  ; H4  ; I4  ; H5  ; I5  ; H6  ; I6 
+rule B2:B5 =C2>4, row inserted at 3	validation in B	B2 =C2>4 ; B3 =C3>4 ; B4 =C4>4 ; B5 =C5>4 ; B6 =C6>4
+rule B2:B5 =C2>4, row deleted at 3	done	done
+rule B2:B5 =C2>4, row deleted at 3	formats	B2:B4 =C2>4
+rule B2:B5 =C2>4, row deleted at 3	validation	H2  ; I2  ; H3  ; I3  ; H4  ; I4  ; H5  ; I5  ; H6  ; I6 
+rule B2:B5 =C2>4, row deleted at 3	validation in B	B2 =C2>4 ; B3 =C3>4 ; B4 =C4>4 ; B5  ; B6 

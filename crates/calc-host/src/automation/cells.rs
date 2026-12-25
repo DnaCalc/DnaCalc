@@ -60,7 +60,7 @@ impl WorkbookAutomation {
             return self.copy_to_another_book(target, destination, cut);
         }
         // A Copy only reads its source: the destination is what is written (a Cut also clears the source).
-        self.mutate(target, call, |session, range| {
+        self.mutate_table_pasting(target, call, true, |session, range| {
             let range = range.ok_or_else(geometry::type_mismatch)?;
             if range.area_count() != 1 {
                 return Err(AutoError::not_modelled(
@@ -100,6 +100,51 @@ impl WorkbookAutomation {
         // What was marked before stays marked.
         *self.runtime().app.clipboard.borrow_mut() = kept;
         copied.map(|_| AutoValue::Bool(true))
+    }
+
+    /// [`Self::mutate`] for a paste: with `fills` it puts something in cells, and a table there makes room for it and
+    /// takes in the cells beside it, as after a person's paste (Excel 16.0.20625, 25 December 2026, table-edges.tsv).
+    pub(super) fn mutate_table_pasting(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        fills: bool,
+        intent: impl FnMut(&HostSession, Option<ReferenceLike>) -> Result<SessionCommand, AutoError>,
+    ) -> Reply {
+        let intent = std::cell::RefCell::new(intent);
+        let paste = std::cell::RefCell::new(None);
+        let pre = |session: &mut HostSession, range: Option<&ReferenceLike>| {
+            if fills && !session.host().model().definitions().tables().is_empty() {
+                let to = match (*intent.borrow_mut())(session, range.cloned())? {
+                    SessionCommand::Command(WorkbookCommand::Paste(plan)) if plan.coordinates().is_none() => Some(plan.target()),
+                    // Fewer cells than were copied, and it is pasted once from the first.
+                    SessionCommand::Copy { from, to, cut: false } if to.row_count() < from.row_count() || to.column_count() < from.column_count() => {
+                        let end = CellKey::new(to.sheet(), to.first().row() + from.row_count() - 1, to.first().column() + from.column_count() - 1);
+                        end.ok().and_then(|end| GridArea::new(to.first(), end).ok())
+                    }
+                    SessionCommand::Copy { to, cut: false, .. } => Some(to),
+                    _ => None,
+                };
+                if let Some(to) = to {
+                    let ready = session.before_program_paste(to).map_err(|reason| super::mutation::refused_edit(reason, OWNER))?;
+                    *paste.borrow_mut() = Some(ready);
+                }
+            }
+            Ok(super::mutation::PreWrite::Same)
+        };
+        let reply = self.mutate_pre(target, call, OWNER, pre, |session, range| (*intent.borrow_mut())(session, range));
+        if let Some(ready) = paste.take() {
+            let mut ready = Some(ready);
+            self.with_write(|session| {
+                if let Some(ready) = ready.take() {
+                    let progress = session.after_program_paste(ready, reply.is_ok());
+                    Self::settle(session, progress, call)?;
+                    self.context_changed(session);
+                }
+                Ok(AutoValue::Empty)
+            })?;
+        }
+        reply
     }
 
     /// Insert or Delete: whole rows or columns shift the sheet's axis, other ranges shift cells along the
@@ -157,6 +202,16 @@ impl WorkbookAutomation {
             None => Ok(area),
         };
         let guard = |session: &HostSession, area: GridArea| self.guard_shift(session, widened(area)?, insert);
+        // Several areas at once in a filtered table are refused as one of its rows is.
+        self.with_range(target, |access, _, range, _| {
+            let host = Self::session_of(access, call)?.host();
+            let filtered = |table: &calc_doc_model::Table| table.filter.as_ref().is_some_and(|filter| !filter.columns.is_empty());
+            let meets = |table: &&calc_doc_model::Table| filtered(table) && range.areas().iter().any(|area| area.intersection(table.area).is_some());
+            if range.area_count() > 1 && host.model().definitions().tables().iter().any(|table| meets(&table)) {
+                return Err(AutoError::excel(1004, format!("{} method of Range class failed", if insert { "Insert" } else { "Delete" })));
+            }
+            Ok(AutoValue::Empty)
+        })?;
         self.mutate_range_guarded(target, call, super::OWNER, guard, |session, range| {
             let area = widened(range.areas()[0])?;
             room.set(Some(area));
@@ -208,7 +263,13 @@ impl WorkbookAutomation {
                         || area.column_count() == 1 && area.row_count() == 1
                 }
             };
-            if !from_after && let Some(change) = Self::table_shift(session, area, shift, insert) {
+            if !from_after && let Some(change) = Self::table_shift(session, area, shift, down, insert)? {
+                if let crate::TableChange::ShiftRow { part, insert: false, .. } = &change
+                    && let Some(edits) = crate::tables::shown_rows_deleted(session, part)
+                {
+                    let edits = edits.map_err(|reason| super::mutation::refused_edit(reason, OWNER))?;
+                    return Ok(SessionCommand::Edit { edits });
+                }
                 return Ok(SessionCommand::Command(WorkbookCommand::Table { revision: session.host().revision().get(), change }));
             }
             Ok(SessionCommand::Command(WorkbookCommand::ShiftCells {
@@ -224,25 +285,53 @@ impl WorkbookAutomation {
         Ok(AutoValue::Bool(true))
     }
 
-    /// Inserting or deleting cells over the whole width of a table's data rows is a change of its rows, and over its
-    /// whole height one of its columns, whichever way the shape of the cells points.
-    fn table_shift(session: &HostSession, area: GridArea, shift: Option<i64>, insert: bool) -> Option<crate::TableChange> {
+    /// Inserting or deleting cells of a table is a change of its rows or columns, whichever way the shape of the cells
+    /// points: whole rows of the table go up for a part of their cells, and whole columns to the left for their data
+    /// cells. A new row that is asked for by its direction takes the table's whole width. Any other shift would move a
+    /// part of the table and is refused (Excel 16.0.20625, 25 December 2026, table-rows.tsv).
+    fn table_shift(session: &HostSession, area: GridArea, shift: Option<i64>, down: bool, insert: bool) -> Result<Option<crate::TableChange>, AutoError> {
         let (first, last) = (area.first(), area.last());
-        let definitions = session.host().model().definitions();
-        let table = definitions.tables().iter().find(|table| table.area.contains(first) && table.area.contains(last))?;
+        let model = session.host().model();
+        let tables = model.definitions().tables();
+        let Some(table) = tables.iter().find(|table| table.area.contains(first) && table.area.contains(last)) else {
+            // A table goes along as a whole or not at all.
+            let parted = tables.iter().filter(|table| table.area.intersection(area).is_some()).any(|table| {
+                let (top, bottom) = (table.area.first(), table.area.last());
+                let goes_down = (first.column()..=last.column()).contains(&top.column()) && bottom.column() <= last.column() && first.row() <= top.row();
+                let goes_right = (first.row()..=last.row()).contains(&top.row()) && bottom.row() <= last.row() && first.column() <= top.column();
+                let covered = area.contains(top) && area.contains(bottom);
+                if insert { !if down { goes_down } else { goes_right } } else { !covered }
+            });
+            return if parted { Err(AutoError::excel(1004, crate::tables::says::MOVES_A_TABLE)) } else { Ok(None) };
+        };
         let (top, bottom) = (table.area.first(), table.area.last());
-        let across = shift.is_some_and(|shift| shift == if insert { XL_SHIFT_TO_RIGHT } else { XL_SHIFT_TO_LEFT });
-        let data = top.row() + table.header_rows..=bottom.row() - table.totals_rows;
-        let (part, cells) = (table.part.clone(), area);
-        if !across && (first.column(), last.column()) == (top.column(), bottom.column()) && data.contains(&first.row()) && data.contains(&last.row()) {
-            return Some(crate::TableChange::ShiftRow { part, cells, insert });
+        let cell = |row, column| CellKey::new(table.sheet, row, column).expect("a cell of the table");
+        let data = (top.row() + table.header_rows, bottom.row() - table.totals_rows);
+        let in_data = data.0 <= first.row() && last.row() <= data.1;
+        let whole_width = (first.column(), last.column()) == (top.column(), bottom.column());
+        let whole_height = (first.row(), last.row()) == (top.row(), bottom.row()) || (first.row(), last.row()) == data;
+        let wide = area.column_count() >= area.row_count();
+        let across = match shift {
+            Some(shift) => shift == if insert { XL_SHIFT_TO_RIGHT } else { XL_SHIFT_TO_LEFT },
+            None => !whole_width && !(wide && in_data),
+        };
+        let part = table.part.clone();
+        if !across && in_data && (whole_width || shift.is_none() || !insert) {
+            if !insert && model.table_is_empty(table) {
+                return Err(AutoError::excel(1004, crate::tables::says::NO_DATA));
+            }
+            let cells = GridArea::new(cell(first.row(), top.column()), cell(last.row(), bottom.column())).expect("rows of the table");
+            return Ok(Some(crate::TableChange::ShiftRow { part, cells, insert }));
         }
-        let down = shift.is_some() && !across;
-        let height = (first.row(), last.row()) == (top.row(), bottom.row());
-        (!down && height && (first.column(), last.column()) != (top.column(), bottom.column())).then_some(match insert {
-            true => crate::TableChange::InsertColumn { part, cells },
-            false => crate::TableChange::DeleteColumn { part, cells },
-        })
+        let full = (first.row(), last.row()) == (top.row(), bottom.row());
+        if across && !whole_width && (full || whole_height && !insert) {
+            let cells = GridArea::new(cell(top.row(), first.column()), cell(bottom.row(), last.column())).expect("columns of the table");
+            return Ok(Some(match insert {
+                true => crate::TableChange::InsertColumn { part, cells },
+                false => crate::TableChange::DeleteColumn { part, cells },
+            }));
+        }
+        Err(AutoError::excel(1004, crate::tables::says::MOVES_A_TABLE))
     }
 
     /// The marked cells that `Range.Insert` puts in: those of the last Copy or Cut, while they are marked.

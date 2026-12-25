@@ -33,15 +33,17 @@ Private Function P(ByVal rowField As String, ByVal valueField As String) As Pivo
  P.PivotFields(rowField).Orientation = xlRowField
  P.AddDataField P.PivotFields(valueField)
 End Function
-Private Function Shown(ByVal r As Variant) As String
- If IsNull(r) Then Shown = "Null" Else Shown = CStr(r)
-End Function
 "#;
 
 fn run(body: &str, backend: calc_vba::Backend) -> String {
+    run_with(SEED, body, backend)
+}
+
+/// The answer of a function with this body, in a module that also has the procedures `parts`.
+pub(crate) fn run_with(parts: &str, body: &str, backend: calc_vba::Backend) -> String {
     let module = format!(
-        "{SEED}\nPrivate Function Body() As Variant\n Dim r As Variant\n{body}\n Body = r\nEnd Function\n\
-         Public Function Answer() As String\n Answer = Shown(Body())\nEnd Function\n",
+        "{parts}\nPrivate Function Body() As Variant\n Dim r As Variant\n{body}\n Body = r\nEnd Function\n\
+         Public Function Answer() As String\n Dim r As Variant\n r = Body()\n If IsNull(r) Then Answer = \"Null\" Else Answer = CStr(r)\nEnd Function\n",
     );
     let module = calc_doc::SourceModule { name: "Module1", kind: calc_doc::SourceModuleKind::Standard, source: &module };
     let bytes = calc_doc::source_vba_package_for_sheets(&["Data", "Results", "Spare"], &[module]).unwrap();

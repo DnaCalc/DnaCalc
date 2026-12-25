@@ -163,6 +163,10 @@ pub(crate) fn prepare(host: &HostState, selected: GridArea, rule: &ValidationRul
         _ if formula1.is_none() => return Err(invalid("You must enter a Value.")),
         _ => {}
     }
+    let compares = !matches!(rule.allow, ValidationAllow::AnyValue | ValidationAllow::List | ValidationAllow::Custom);
+    if compares && [&formula1, &formula2].into_iter().flatten().any(|formula| host.names_several_cells(formula)) {
+        return Err(invalid("A reference here must be to one cell. Use a function to get one value from several cells."));
+    }
     let text = |value: &str| (!value.is_empty()).then(|| value.to_owned());
     let kind = ALLOW.iter().find(|(allow, _)| *allow == rule.allow).map(|(_, name)| *name).unwrap_or("none");
     let operator = OPERATOR.iter().find(|(operator, _)| *operator == rule.operator).map(|(_, name)| *name).unwrap_or("between");

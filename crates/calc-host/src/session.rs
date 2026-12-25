@@ -495,6 +495,14 @@ struct PivotFit {
     before: BeforePaste,
 }
 
+/// A program's paste on its way ([`HostSession::before_program_paste`]).
+pub(crate) struct ProgramPaste {
+    entered: GridArea,
+    room: usize,
+    before: BeforePaste,
+    outside: Option<Vec<GridArea>>,
+}
+
 /// The workbook before a paste, which Undo brings back when a table took in rows of it in the same step.
 pub struct BeforePaste {
     model: Arc<calc_doc_model::ModelRoot>,
@@ -1948,15 +1956,23 @@ impl HostSession {
     /// done is part of that paste's step in the history: [`Self::join_room`] once it is made. Returns how many steps
     /// that takes, or why the cells can't move, with nothing changed: the paste would write over them.
     pub fn make_room_under_table(&mut self, entered: GridArea, entry: &calc_session_types::HistoryEntry) -> Result<usize, String> {
+        let changes = crate::tables::room_under(&self.host, entered).unwrap_or_default();
+        self.make_room(entered, changes, Some(entry))
+    }
+
+    fn make_room(&mut self, entered: GridArea, changes: Vec<crate::TableChange>, entry: Option<&calc_session_types::HistoryEntry>) -> Result<usize, String> {
         let mut made = 0;
-        if !self.table_typing().grow {
+        if !self.gives_way(entered) {
             return Ok(made);
         }
-        for change in crate::tables::room_under(&self.host, entered).into_iter().flatten() {
+        for change in changes {
             let command = crate::WorkbookCommand::Table { revision: self.host.revision().get(), change };
-            let refused = match self.prepare_workbook_command(command) {
-                Ok(edits) => self.dispatch_skin_edit(edits, entry.clone()).error.map(|error| error.to_string()),
-                Err(error) => Some(error.to_string()),
+            let refused = match entry {
+                Some(entry) => match self.prepare_workbook_command(command) {
+                    Ok(edits) => self.dispatch_skin_edit(edits, entry.clone()).error.map(|error| error.to_string()),
+                    Err(error) => Some(error.to_string()),
+                },
+                None => self.dispatch(SkinIntent::Command(command)).error.map(|error| error.to_string()),
             };
             if let Some(reason) = refused {
                 for _ in 0..made {
@@ -1967,6 +1983,47 @@ impl HostSession {
             made += 1;
         }
         Ok(made)
+    }
+
+    /// Whether a paste into `entered`, which passes the last row of the table it starts in, moves what stands there. A
+    /// total row that is itself pasted over goes down always.
+    pub fn gives_way(&self, entered: GridArea) -> bool {
+        self.table_typing().grow || crate::tables::in_total_row(&self.host, entered)
+    }
+
+    /// Before a program pastes into `entered`: the table there makes room, as for a person's paste.
+    pub(crate) fn before_program_paste(&mut self, entered: GridArea) -> Result<ProgramPaste, String> {
+        let before = self.before_paste();
+        let changes = crate::tables::room_under(&self.host, entered)
+            .or_else(|| Some(vec![crate::tables::total_row_lower(&self.host, entered)?]))
+            .unwrap_or_default();
+        let room = self.make_room(entered, changes, None)?;
+        Ok(ProgramPaste { entered, room, before, outside: self.joins_table(entered, false) })
+    }
+
+    /// After that paste, or its refusal: the cells beside a table join it, and all of it is one step.
+    pub(crate) fn after_program_paste(&mut self, paste: ProgramPaste, done: bool) -> Option<HostProgress> {
+        if !done {
+            for _ in 0..paste.room {
+                self.dispatch(SkinIntent::Undo);
+            }
+            return None;
+        }
+        self.join_room(paste.room, &paste.before);
+        if !paste.outside.is_some_and(|outside| self.any_filled(&outside)) || !self.table_typing().grow {
+            return None;
+        }
+        let mut progress = None;
+        for over in [true, false] {
+            if let Some(edits) = crate::tables::auto_expansion(&self.host, paste.entered, over) {
+                let grown = self.dispatch(SkinIntent::Edit { edits });
+                if over && grown.accepted() {
+                    self.history.join_last(paste.before.model.clone(), paste.before.way.clone());
+                }
+                progress = grown.recalc.or(progress);
+            }
+        }
+        progress
     }
 
     /// Join the last `steps` steps, made for one paste, and the paste into one that goes back to `before`.
@@ -2331,13 +2388,26 @@ impl HostSession {
                 match refused {
                     Some(error) => Err(error),
                     None => {
-                        self.prepare_entry_formats(&typed).and_then(|formats| {
+                        let entered = crate::tables::entered_area(entries.iter().map(|(area, _)| *area));
+                        let was_blank = entered.is_some_and(|area| !self.any_filled(&[area]));
+                        let done = self.prepare_entry_formats(&typed).and_then(|formats| {
                             let mut edits = typed.into_iter().flat_map(|entry| entry.edits).chain(formats).collect();
                             if self.table_typing().fill {
                                 crate::tables::columns_entered(&self.host, &mut edits, entries.iter().map(|(area, _)| *area));
                             }
                             self.enter(edits, &mut receipt)
-                        })
+                        });
+                        // What a program enters makes a table grow and fills a column as typing does (Excel
+                        // 16.0.20625, 25 December 2026, table-rows.tsv).
+                        if let (Ok(()), Some(area)) = (&done, entered) {
+                            if was_blank && self.any_filled(&[area]) {
+                                let _ = self.grow_table(area, None, &mut receipt);
+                            }
+                            if area.first() == area.last() {
+                                let _ = self.dispatch_column_fill(area.first(), None, &mut receipt);
+                            }
+                        }
+                        done
                     }
                 }
             }
@@ -3993,8 +4063,13 @@ impl HostSession {
             }
         }
         crate::table_formats::follow_formats(&self.host, &mut edits).map_err(IntentError::Workbook)?;
-        if coordinates.is_empty() {
-            crate::tables::follow_first_rows(&self.host, &mut edits).map_err(IntentError::Workbook)?;
+        let moved = coordinates.iter().rev().find_map(|change| match change {
+            calc_fml::reference::StructuralEdit::MoveCells { area, to, .. } => Some((*area, *to)),
+            _ => None,
+        });
+        crate::tables::follow_moved(&self.host, &mut edits, moved).map_err(IntentError::Workbook)?;
+        if let Some((from, to)) = moved {
+            crate::table_formats::left_cells(&self.host, from, to, &mut edits).map_err(IntentError::Workbook)?;
         }
         crate::command::as_displayed(&self.host, &[], &mut edits);
         let mut inverse = inverse(&self.host.model, &Way::of(&self.host), &edits);

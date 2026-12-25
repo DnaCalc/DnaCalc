@@ -3180,7 +3180,7 @@ fn prepare_one(
     }
     if let Some(entered) = pasted
         && paste_plan.is_none()
-        && state.session().table_typing().grow
+        && state.session().gives_way(entered)
         && calc_host::totals_give_way(state.session().host(), entered, &mut edits)
     {
         filter_sheets.insert(entered.sheet());

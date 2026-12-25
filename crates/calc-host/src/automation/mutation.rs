@@ -25,6 +25,14 @@ pub(super) enum RangeValueMode {
     Value2,
 }
 
+/// An edit the workbook refused: Excel's own error where it refuses with the same sentence, else not modelled.
+pub(super) fn refused_edit(reason: String, owner: &'static str) -> AutoError {
+    match crate::tables::says::found_in(&reason) {
+        Some(sentence) => AutoError::excel(1004, sentence),
+        None => AutoError::not_modelled(reason, owner),
+    }
+}
+
 impl WorkbookAutomation {
     /// The sheet a C API macro's reference means when it names none.
     pub fn macro_sheet(&self) -> Option<SheetId> {
@@ -1127,10 +1135,7 @@ impl WorkbookAutomation {
                         committed_revision = Some(commit.revision());
                     }
                     if let Some(error) = receipt.error {
-                        return Err(AutoError::not_modelled(
-                            format!("{}: {error}", call.label()),
-                            owner,
-                        ));
+                        return Err(refused_edit(format!("{}: {error}", call.label()), owner));
                     }
                     progress = receipt.recalc;
                 }

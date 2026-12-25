@@ -1,0 +1,444 @@
+# start
+NewSheet
+State "start", False
+# DataBodyRange.Delete
+NewSheet
+t.DataBodyRange.Delete
+State "DataBodyRange.Delete"
+Err.Clear
+s.Range("A2:D2").Delete
+Done "then again", "Delete the empty row"
+State "then again", False
+Err.Clear
+s.Range("A2").Value2 = "x"
+State "then x in A2"
+Err.Clear
+s.Range("A2:D2").ClearContents
+State "then A2 cleared"
+# rows one by one
+NewSheet
+Dim i
+For i = 4 To 1 Step -1
+t.ListRows(i).Delete
+Next
+State "rows one by one"
+Err.Clear
+t.ListRows.Add
+State "then ListRows.Add"
+Err.Clear
+t.ListRows.Add
+State "then ListRows.Add again"
+# sheet rows 2 to 5 deleted
+NewSheet
+s.Range("2:5").Delete
+State "sheet rows 2 to 5 deleted"
+# with a total row
+NewSheet
+t.ShowTotals = True
+t.DataBodyRange.Delete
+State "with a total row"
+Err.Clear
+s.Range("B2").Value2 = 5
+State "then total row, 5 in B2"
+# with a note and a link in row 2
+NewSheet
+s.Range("A2").AddComment "n"
+s.Hyperlinks.Add s.Range("A3"), "https://example.com"
+s.Hyperlinks.Add s.Range("A2"), "https://example.com"
+t.DataBodyRange.Delete
+State "with a note and a link in row 2"
+Say "note and link", "left", s.Comments.Count & " notes, " & s.Hyperlinks.Count & " links"
+# made of a header alone
+NewSheet
+s.Range("J1").Value2 = "H"
+s.Range("K1").Value2 = "I"
+Dim n
+Set n = s.ListObjects.Add(1, s.Range("J1:K1"), , 1)
+made = n.Range.Address(False, False) & " rows " & n.ListRows.Count & " body " & IIf(n.DataBodyRange Is Nothing, "null", "cells")
+State "made of a header alone"
+Say "made of a header alone", "made", made
+# Range(A3:D3).Insert System.Reflection.Missing
+NewSheet
+s.Range("A3:D3").Insert
+State "Range(A3:D3).Insert System.Reflection.Missing"
+# Range(A3:D4).Insert -4121
+NewSheet
+s.Range("A3:D4").Insert -4121
+State "Range(A3:D4).Insert -4121"
+# Range(A3:B3).Insert -4121
+NewSheet
+s.Range("A3:B3").Insert -4121
+State "Range(A3:B3).Insert -4121"
+# Range(B1:B5).Insert System.Reflection.Missing
+NewSheet
+s.Range("B1:B5").Insert
+State "Range(B1:B5).Insert System.Reflection.Missing"
+# Range(B2:B5).Insert -4161
+NewSheet
+s.Range("B2:B5").Insert -4161
+State "Range(B2:B5).Insert -4161"
+# Range(A3:B3).Delete -4162
+NewSheet
+s.Range("A3:B3").Delete -4162
+State "Range(A3:B3).Delete -4162"
+# Range(B1:B5).Delete System.Reflection.Missing
+NewSheet
+s.Range("B1:B5").Delete
+State "Range(B1:B5).Delete System.Reflection.Missing"
+# Range(B2:B5).Delete -4159
+NewSheet
+s.Range("B2:B5").Delete -4159
+State "Range(B2:B5).Delete -4159"
+# Range(B2:B5).Delete -4162
+NewSheet
+s.Range("B2:B5").Delete -4162
+State "Range(B2:B5).Delete -4162"
+# Range(A2:D5).Delete -4159
+NewSheet
+s.Range("A2:D5").Delete -4159
+State "Range(A2:D5).Delete -4159"
+# Range(A3:E3).Delete -4162
+NewSheet
+s.Range("A3:E3").Delete -4162
+State "Range(A3:E3).Delete -4162"
+# formula in one cell of an empty column
+NewSheet
+s.Range("B2:B5").ClearContents
+s.Range("B3").Formula = "=LEN([@Item])+9"
+State "formula in one cell of an empty column"
+# formula in one cell of a filled column
+NewSheet
+s.Range("B3").Formula = "=LEN([@Item])+9"
+State "formula in one cell of a filled column"
+# formula in the whole filled column
+NewSheet
+s.Range("B2:B5").Formula = "=C2+1"
+State "formula in the whole filled column"
+Err.Clear
+t.ListRows.Add
+State "then a row"
+# values over the calculated column
+NewSheet
+s.Range("D2:D5").Value2 = 9
+State "values over the calculated column"
+# cut under onto header
+NewSheet
+s.Range("A7").Cut s.Range("B1")
+State "cut under onto header"
+# cut two cells onto two headers
+NewSheet
+s.Range("H1").Value2 = "x"
+s.Range("I1").Value2 = "y"
+s.Range("H1:I1").Cut s.Range("B1")
+State "cut two cells onto two headers"
+# cut number onto header
+NewSheet
+s.Range("H1").Value2 = 5
+s.Range("H1").Cut s.Range("B1")
+State "cut number onto header"
+# cut formula onto header
+NewSheet
+s.Range("H1").Formula = "=1+1"
+s.Range("H1").Cut s.Range("B1")
+State "cut formula onto header"
+# cut an empty cell onto header
+NewSheet
+s.Range("H1").Cut s.Range("B1")
+State "cut an empty cell onto header"
+# cut a taken name onto header
+NewSheet
+s.Range("H1").Value2 = "Rate"
+s.Range("H1").Cut s.Range("B1")
+State "cut a taken name onto header"
+# cut a header away
+NewSheet
+s.Range("B1").Cut s.Range("H1")
+State "cut a header away"
+# cut a header onto another
+NewSheet
+s.Range("B1").Cut s.Range("C1")
+State "cut a header onto another"
+# cut a column with its header beside
+NewSheet
+s.Range("B1:B5").Cut s.Range("H1")
+State "cut a column with its header beside"
+# cut a data cell away
+NewSheet
+s.Range("B3").Cut s.Range("H1")
+State "cut a data cell away"
+# cut a cell onto header and data
+NewSheet
+s.Range("H1").Value2 = "x"
+s.Range("H2").Value2 = "y"
+s.Range("H1:H2").Cut s.Range("B1")
+State "cut a cell onto header and data"
+# cut onto total
+NewSheet
+t.ShowTotals = True
+s.Range("H1").Value2 = "x"
+s.Range("H1").Cut s.Range("B6")
+State "cut onto total"
+# filtered
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+State "filtered"
+# filtered, row 3 deleted
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+t.ListRows(2).Delete
+State "filtered, row 3 deleted"
+# filtered, a row inserted at 3
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+t.ListRows.Add 2
+State "filtered, a row inserted at 3"
+# filtered, a row added
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+t.ListRows.Add
+State "filtered, a row added"
+# filtered, DataBodyRange.Delete
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+t.DataBodyRange.Delete
+State "filtered, DataBodyRange.Delete"
+# filtered, visible rows deleted
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+t.DataBodyRange.SpecialCells(12).EntireRow.Delete
+State "filtered, visible rows deleted"
+# filtered, typed under
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+s.Range("A6").Value2 = "e"
+State "filtered, typed under"
+# filtered, resized
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+t.Resize s.Range("A1:D6")
+State "filtered, resized"
+# filtered, column added
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+t.ListColumns.Add 1
+State "filtered, column added"
+# filtered, the filtered column deleted
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+t.ListColumns(1).Delete
+State "filtered, the filtered column deleted"
+# filtered, another column deleted
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+t.ListColumns(2).Delete
+State "filtered, another column deleted"
+# filtered, column formula
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+s.Range("B3").Formula = "=1+1"
+State "filtered, column formula"
+# filtered, sorted by Qty falling
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+t.Sort.SortFields.Clear
+t.Sort.SortFields.Add t.ListColumns(2).Range, 0, 2
+t.Sort.Header = 1
+t.Sort.Apply
+State "filtered, sorted by Qty falling"
+# filtered, total row on
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+t.ShowTotals = True
+State "filtered, total row on"
+# filtered, header off
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+t.ShowHeaders = False
+State "filtered, header off"
+# filtered, unlisted
+NewSheet
+t.Range.AutoFilter 1, Array("b", "d"), 7
+t.Unlist
+State "filtered, unlisted"
+# paste over the end
+NewSheet
+Ready
+Paste "A5", -4104
+State "paste over the end"
+# paste over the end, last sheet row filled
+NewSheet
+Ready
+s.Range("B1048576").Value2 = "limit"
+Paste "A5", -4104
+State "paste over the end, last sheet row filled"
+Say "paste over the end, last sheet row filled", "B1048576", s.Range("B1048576").Formula
+# paste over the end, filtered
+NewSheet
+Ready
+t.Range.AutoFilter 1, "<>b"
+Paste "A5", -4104
+State "paste over the end, filtered"
+# paste over the end, a wider table below
+NewSheet
+Ready
+s.Range("A9").Value2 = "P"
+s.Range("H9").Value2 = "Q"
+s.ListObjects.Add 1, s.Range("A9:H11"), , 1
+Paste "A5", -4104
+State "paste over the end, a wider table below"
+# paste into the empty table
+NewSheet
+Ready
+t.DataBodyRange.Delete
+Paste "A2", -4104
+State "paste into the empty table"
+# formats over the end
+NewSheet
+Ready
+Paste "A5", -4122
+State "formats over the end"
+Dim c, i
+For Each c In s.Range("A4:A9").Cells: i = i & " " & c.Font.Italic: Next
+Say "formats over the end", "italic", Mid(i, 2)
+# formats under the end
+NewSheet
+Ready
+Paste "A6", -4122
+State "formats under the end"
+# paste over the total row, growing off
+NewSheet
+t.ShowTotals = True
+s.Range("K1").Value2 = 100: s.Range("K2").Value2 = 200: s.Range("K3").Value2 = 300
+Application.AutoCorrect.AutoExpandListRange = False
+Paste "A6", -4104
+State "paste over the total row, growing off"
+Say "paste over the total row, growing off", "ShowTotals", t.ShowTotals
+# resize over a filled cell under a calculated column
+NewSheet
+Application.AutoCorrect.AutoExpandListRange = False
+s.Range("D6").Value2 = 999
+Application.AutoCorrect.AutoExpandListRange = True
+t.Resize s.Range("A1:D6")
+State "resize over a filled cell under a calculated column"
+# three rows added to the empty table
+NewSheet
+s.Range("A7").Value2 = "under"
+t.DataBodyRange.Delete
+s.Range("A2:D4").Insert -4121
+State "three rows added to the empty table"
+# tables at the last row and column
+Dim s, t, u, at, x
+Set s = ActiveWorkbook.Worksheets("Spare")
+s.Activate
+s.Range("A1048575").Value2 = "Qty"
+Set t = s.ListObjects.Add(1, s.Range("A1048575:A1048576"), , 1)
+s.Rows(1).Insert
+Done "row inserted above a table at the last row", "done"
+Say "row inserted above a table at the last row", "table", t.Range.Address(False, False) & " rows " & t.ListRows.Count
+s.Range("XFC1").Value2 = "Left": s.Range("XFD1").Value2 = "Right": s.Range("XFC2").Value2 = 5
+Set u = s.ListObjects.Add(1, s.Range("XFC1:XFD3"), , 1)
+u.ShowHeaders = False
+Err.Clear
+For Each at In Array(16384, 1)
+x = "column inserted at " & at & " with a table at the last column"
+s.Columns(at).Insert
+Done x, "done"
+Say x, "table", u.Range.Address(False, False) & " columns " & u.ListColumns(1).Name & "," & u.ListColumns(2).Name
+Next
+# a note and a link at the end
+NewSheet
+s.Range("A1048576").AddComment "important"
+s.Hyperlinks.Add s.Range("XFD2"), "https://example.com"
+t.ListRows.Add 2
+Done "table row inserted, a note on the last sheet row", "done"
+Say "table row inserted, a note on the last sheet row", "notes", s.Comments.Count
+t.ListColumns.Add 2
+Done "table column inserted, a link on the last sheet column", "done"
+Say "table column inserted, a link on the last sheet column", "links", s.Hyperlinks.Count
+# filtered sheet column deleted, two filters False
+NewSheet
+s.Range("H1").Formula = "=SUBTOTAL(3,T[Item])"
+t.Range.AutoFilter 2, ">4"
+s.Columns(2).Delete
+State "filtered sheet column deleted, two filters False"
+Say "filtered sheet column deleted, two filters False", "SUBTOTAL", s.Range("G1").Value2
+# filtered sheet column deleted, two filters True
+NewSheet
+s.Range("H1").Formula = "=SUBTOTAL(3,T[Item])"
+t.Range.AutoFilter 2, ">4"
+t.Range.AutoFilter 1, "<>d"
+s.Columns(2).Delete
+State "filtered sheet column deleted, two filters True"
+Say "filtered sheet column deleted, two filters True", "SUBTOTAL", s.Range("G1").Value2
+# rule H2:H5 =B2>4, row inserted at 3
+NewSheet
+s.Range("H2:H5").Select
+s.Range("H2:H5").Cells(1).Activate
+s.Range("H2:H5").FormatConditions.Add 2, , "=B2>4"
+s.Range("H2:H5").Validation.Add 7, 1, , "=B2>4"
+t.ListRows.Add 2
+Done "rule H2:H5 =B2>4, row inserted at 3", "done"
+Rules "rule H2:H5 =B2>4, row inserted at 3"
+# rule H2:H5 =B2>4, row deleted at 3
+NewSheet
+s.Range("H2:H5").Select
+s.Range("H2:H5").Cells(1).Activate
+s.Range("H2:H5").FormatConditions.Add 2, , "=B2>4"
+s.Range("H2:H5").Validation.Add 7, 1, , "=B2>4"
+t.ListRows(2).Delete
+Done "rule H2:H5 =B2>4, row deleted at 3", "done"
+Rules "rule H2:H5 =B2>4, row deleted at 3"
+# rule H2:I5 =B2>4, row inserted at 3
+NewSheet
+s.Range("H2:I5").Select
+s.Range("H2:I5").Cells(1).Activate
+s.Range("H2:I5").FormatConditions.Add 2, , "=B2>4"
+s.Range("H2:I5").Validation.Add 7, 1, , "=B2>4"
+t.ListRows.Add 2
+Done "rule H2:I5 =B2>4, row inserted at 3", "done"
+Rules "rule H2:I5 =B2>4, row inserted at 3"
+# rule H2:I5 =B2>4, row deleted at 3
+NewSheet
+s.Range("H2:I5").Select
+s.Range("H2:I5").Cells(1).Activate
+s.Range("H2:I5").FormatConditions.Add 2, , "=B2>4"
+s.Range("H2:I5").Validation.Add 7, 1, , "=B2>4"
+t.ListRows(2).Delete
+Done "rule H2:I5 =B2>4, row deleted at 3", "done"
+Rules "rule H2:I5 =B2>4, row deleted at 3"
+# rule B2:B5 =$H2>4, row inserted at 3
+NewSheet
+s.Range("B2:B5").Select
+s.Range("B2:B5").Cells(1).Activate
+s.Range("B2:B5").FormatConditions.Add 2, , "=$H2>4"
+s.Range("B2:B5").Validation.Add 7, 1, , "=$H2>4"
+t.ListRows.Add 2
+Done "rule B2:B5 =$H2>4, row inserted at 3", "done"
+Rules "rule B2:B5 =$H2>4, row inserted at 3"
+# rule B2:B5 =$H2>4, row deleted at 3
+NewSheet
+s.Range("B2:B5").Select
+s.Range("B2:B5").Cells(1).Activate
+s.Range("B2:B5").FormatConditions.Add 2, , "=$H2>4"
+s.Range("B2:B5").Validation.Add 7, 1, , "=$H2>4"
+t.ListRows(2).Delete
+Done "rule B2:B5 =$H2>4, row deleted at 3", "done"
+Rules "rule B2:B5 =$H2>4, row deleted at 3"
+# rule B2:B5 =C2>4, row inserted at 3
+NewSheet
+s.Range("B2:B5").Select
+s.Range("B2:B5").Cells(1).Activate
+s.Range("B2:B5").FormatConditions.Add 2, , "=C2>4"
+s.Range("B2:B5").Validation.Add 7, 1, , "=C2>4"
+t.ListRows.Add 2
+Done "rule B2:B5 =C2>4, row inserted at 3", "done"
+Rules "rule B2:B5 =C2>4, row inserted at 3"
+# rule B2:B5 =C2>4, row deleted at 3
+NewSheet
+s.Range("B2:B5").Select
+s.Range("B2:B5").Cells(1).Activate
+s.Range("B2:B5").FormatConditions.Add 2, , "=C2>4"
+s.Range("B2:B5").Validation.Add 7, 1, , "=C2>4"
+t.ListRows(2).Delete
+Done "rule B2:B5 =C2>4, row deleted at 3", "done"
+Rules "rule B2:B5 =C2>4, row deleted at 3"

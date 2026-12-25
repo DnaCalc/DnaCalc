@@ -13,7 +13,6 @@
 //! [`relocate_formula`] is the text a copy of a formula cell writes in another cell, and
 //! [`move_references`] the text a move (cut and paste) of cells leaves a formula with (dc-09v).
 
-use std::collections::BTreeSet;
 
 use crate::read::SnapshotCatalog;
 use calc_doc_model::{
@@ -334,36 +333,51 @@ pub fn shift_formula(
     })
 }
 
-/// How far the relative ends of the references of `formula`, which stands at `at`, to the sheet `on` are from it: the
-/// rows, and the columns.
-pub fn relative_ends(root: &ModelRoot, formula: &str, at: CellKey, on: SheetId) -> (BTreeSet<i64>, BTreeSet<i64>) {
+/// The references of `formula`, entered at `at` with its `=`: where each stands, in UTF-16 code units, and its cells.
+pub fn reference_sites(root: &ModelRoot, formula: &str, at: CellKey) -> Vec<(usize, usize, GridArea)> {
     use calc_fml::reference::{FormulaAnchor, bind_references};
     let catalog = SnapshotCatalog::new(root);
-    let tree = calc_fml::parse_formula(&format!("={}", formula.strip_prefix('=').unwrap_or(formula)));
-    let (mut rows, mut columns) = (BTreeSet::new(), BTreeSet::new());
-    // A relative end goes along when the formula stands one cell further.
-    let step = |line: u32, max: u32| if line < max { line + 1 } else { line - 1 };
-    let Ok(beside) = CellKey::new(at.sheet(), step(at.row(), calc_value::MAX_ROWS), step(at.column(), calc_value::MAX_COLUMNS)) else {
-        return (rows, columns);
-    };
-    for site in bind_references(&tree, ReferenceNotation::A1, FormulaAnchor::new(at), &catalog) {
-        let Ok(operand) = site.binding else { continue };
-        let (Ok(here), Ok(there)) = (operand.instantiate(FormulaAnchor::new(at)), operand.instantiate(FormulaAnchor::new(beside))) else {
-            continue;
-        };
-        if here.sheet() != on {
-            continue;
-        }
-        for (end, moved) in [(here.first(), there.first()), (here.last(), there.last())] {
-            if end.row() != moved.row() {
-                rows.insert(i64::from(end.row()) - i64::from(at.row()));
-            }
-            if end.column() != moved.column() {
-                columns.insert(i64::from(end.column()) - i64::from(at.column()));
-            }
+    let tree = calc_fml::parse_formula(formula);
+    let anchor = FormulaAnchor::new(at);
+    bind_references(&tree, ReferenceNotation::A1, anchor, &catalog)
+        .into_iter()
+        .filter(|site| !site.structured)
+        .filter_map(|site| {
+            let area = site.binding.ok()?.instantiate(anchor).ok()?;
+            Some((site.span.start as usize, site.span.end() as usize, area))
+        })
+        .collect()
+}
+
+/// `formula` with every reference to all rows of `data`, in some of its columns, reaching `count` rows further; `None`
+/// when it has none.
+pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridArea, count: u32) -> Option<String> {
+    if !formula.contains(':') {
+        return None;
+    }
+    let whole = format!("={}", formula.strip_prefix('=').unwrap_or(formula));
+    let mut found: Vec<(usize, usize)> = reference_sites(root, &whole, at)
+        .into_iter()
+        .filter(|(_, _, area)| {
+            (area.first().row(), area.last().row()) == (data.first().row(), data.last().row())
+                && data.contains(area.first()) && data.contains(area.last())
+        })
+        .map(|(start, end, _)| (start, end))
+        .collect();
+    if found.is_empty() {
+        return None;
+    }
+    found.sort_unstable();
+    let mut units: Vec<u16> = whole.encode_utf16().collect();
+    let digits = |unit: &u16| (u16::from(b'0')..=u16::from(b'9')).contains(unit);
+    let last = (data.last().row() + count).to_string();
+    for (start, end) in found.into_iter().rev() {
+        let from = end - units[start..end].iter().rev().take_while(|unit| digits(unit)).count();
+        if from < end {
+            units.splice(from..end, last.encode_utf16());
         }
     }
-    (rows, columns)
+    String::from_utf16(&units[1..]).ok()
 }
 
 /// Relocate through the ordinary copy route only when every grid reference binds, its canonical

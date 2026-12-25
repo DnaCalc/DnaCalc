@@ -1560,7 +1560,9 @@ pub(crate) fn prepare(
         } => prepare_sort_rows(host, area, &keys, header, revision, &SortOptions::default()),
         WorkbookCommand::Name(edit) => crate::names::prepare(host, edit),
         WorkbookCommand::FormatCells { areas, patch } => {
-            crate::format::prepare(host, &areas, &patch)
+            let mut edits = crate::format::prepare(host, &areas, &patch)?;
+            crate::table_formats::follow_asked_formats(host, &areas, &mut edits)?;
+            Ok(edits)
         }
         WorkbookCommand::MergeCells { areas, across } => {
             crate::merge::prepare_merge(host, &areas, across)

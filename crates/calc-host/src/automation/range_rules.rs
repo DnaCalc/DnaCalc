@@ -230,7 +230,12 @@ impl WorkbookAutomation {
             let rule = host.model().definitions().validations(range.sheet()).iter()
                 .find(|rule| !stands_on(rule, &first).is_empty())
                 .ok_or_else(refused)?;
-            Ok(read(rule))
+            // Its formulas as this cell reads them (Excel 16.0.20625, 25 December 2026, table-edges.tsv).
+            let mut rule = rule.clone();
+            if let Some(origin) = crate::copy_metadata::areas(&rule, range.sheet()).first().map(|area| area.first()) {
+                rebase(host, &mut rule, origin, first.first())?;
+            }
+            Ok(read(&rule))
         })
     }
 
@@ -309,6 +314,10 @@ impl WorkbookAutomation {
         rule.formula1 = if rule.kind == "none" { None } else { Self::validation_formula(session, call.arg(3), list)? };
         rule.formula2 = if two { Self::validation_formula(session, call.arg(4), false)? } else { None };
         if (rule.kind != "none" && rule.formula1.is_none()) || (two && rule.formula2.is_none()) {
+            return Err(refused());
+        }
+        let bounds = !matches!(rule.kind.as_str(), "none" | "list" | "custom");
+        if bounds && [&rule.formula1, &rule.formula2].into_iter().flatten().any(|formula| session.host().names_several_cells(formula)) {
             return Err(refused());
         }
         Ok(())

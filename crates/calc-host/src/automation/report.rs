@@ -534,10 +534,7 @@ impl WorkbookAutomation {
             let receipt =
                 session.execute(SessionCommand::Command(command));
             if let Some(error) = receipt.error {
-                return Err(AutoError::not_modelled(
-                    format!("{}: {error:?}", call.label()),
-                    OWNER,
-                ));
+                return Err(super::mutation::refused_edit(format!("{}: {error:?}", call.label()), OWNER));
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)
@@ -762,9 +759,6 @@ impl WorkbookAutomation {
                 })
             })?;
             area = GridArea::new(area.first(), bottom(area, 1)?).unwrap();
-        } else if area.row_count() == 1 {
-            // A one-row source with headers gets an empty data row below it (Q12 e).
-            area = GridArea::new(area.first(), bottom(area, 1)?).unwrap();
         }
         let style = match call.arg(5) {
             AutoValue::Missing => None,
@@ -813,14 +807,12 @@ impl WorkbookAutomation {
     }
     /// `ListObject.Unlist`: the table goes, its cells stay (dc-piw0.10 Q14).
     fn table_unlist(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        no_args(call)?;
         let part = Self::table_part(target)?;
-        self.command(call, |s| {
-            Ok(WorkbookCommand::Table {
-                revision: s.host().revision().get(),
-                change: TableChange::Unlist { part: part.clone() },
-            })
-        })
+        self.table_goes(call, TableChange::Convert { part })
+    }
+    fn table_goes(&self, call: &Call<'_>, change: TableChange) -> Reply {
+        no_args(call)?;
+        self.command(call, |s| Ok(WorkbookCommand::Table { revision: s.host().revision().get(), change: change.clone() }))
     }
     /// `ListObject.Delete`: the table and the cells of its range go.
     fn table_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -830,7 +822,7 @@ impl WorkbookAutomation {
             self.guard_table_features(s, sheet, 1004)?;
             Ok(Self::table_of(s, sheet, &part)?.area)
         })?;
-        self.table_unlist(target, call)?;
+        self.table_goes(call, TableChange::Unlist { part: Self::table_part(target)? })?;
         self.with_write(|session| {
             let receipt = session.execute(SessionCommand::Edit {
                     edits: vec![crate::CellEdit::Clear { area }],

@@ -28,3 +28,7 @@ mod program_application;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "ordinary_macros.rs"]
 mod ordinary_macros;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "table_changes.rs"]
+mod table_changes;

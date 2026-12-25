@@ -272,7 +272,7 @@ fn dc_p1ef1__a_note_or_a_link_is_not_pushed_past_the_edge_of_the_sheet() {
     for mut book in [book, opened] {
         for change in [shift(&part, area(sheet, "A3", "B3"), true), Change::InsertColumn { part: part.clone(), cells: area(sheet, "B1", "B3") }] {
             let receipt = table_action(&mut book, change);
-            assert!(format!("{:?}", receipt.error).contains("past the worksheet edge"), "{:?}", receipt.error);
+            assert!(format!("{:?}", receipt.error).contains("off the end of the worksheet"), "{:?}", receipt.error);
         }
         let definitions = book.host().model().definitions();
         assert_eq!((definitions.review_notes(sheet).len(), definitions.review_links(sheet).len()), (1, 1));
@@ -337,7 +337,7 @@ fn dc_p1ef1__rows_come_back_when_the_filtered_column_of_the_sheet_is_deleted() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_p1ef1__each_cell_of_a_rule_keeps_testing_its_own_cell() {
+fn dc_p1ef1__a_rule_beside_a_table_stays_one_when_rows_come_or_go() {
     let ranges = |book: &HostSession| {
         let sheet = book.host().sheets()[0].id();
         let definitions = book.host().model().definitions();
@@ -355,13 +355,13 @@ fn dc_p1ef1__each_cell_of_a_rule_keeps_testing_its_own_cell() {
     };
     // (the rule's cells and test before, the inserted or deleted rows, and the rules after)
     for (cells, test, rows, insert, after) in [
-        // Beside the table: the cell in row 3 goes on testing y's amount, now in row 4.
-        ("E2:E3", "B2&gt;7", ("A3", "B3"), true, vec!["E2:E2 B2>7", "E3:E3 B4>7"]),
-        ("E2:F3", "B2&gt;7", ("A3", "B3"), true, vec!["E2:F2,F3:F3 B2>7", "E3:E3 B4>7"]),
+        // Beside the table the rule stays one and reads as its first cell does (Excel 16.0.20625, 25 December 2026).
+        ("E2:E3", "B2&gt;7", ("A3", "B3"), true, vec!["E2:E3 B2>7"]),
+        ("E2:F3", "B2&gt;7", ("A3", "B3"), true, vec!["E2:F3 B2>7"]),
         ("E2:E3", "$B$3&gt;7", ("A3", "B3"), true, vec!["E2:E3 $B$4>7"]),
         ("E2:E3", "D2&gt;7", ("A3", "B3"), true, vec!["E2:E3 D2>7"]),
-        ("E3:E6", "B2&gt;7", ("A3", "B3"), true, vec!["E3:E3 B2>7", "E4:E6 B4>7"]),
-        ("E3:E6", "B2&gt;7", ("A2", "B2"), false, vec!["E3:E3 #REF!>7", "E4:E6 B2>7"]),
+        ("E3:E6", "B2&gt;7", ("A3", "B3"), true, vec!["E3:E6 B2>7"]),
+        ("E3:E6", "B2&gt;7", ("A2", "B2"), false, vec!["E3:E6 #REF!>7"]),
         // In the table: a cell that goes down tests the cell beside the table where it was.
         ("B2:B3", "$E2&gt;7", ("A3", "B3"), true, vec!["B2:B3 $E2>7", "B4:B4 $E3>7"]),
         ("B2:B3", "A2&gt;7", ("A3", "B3"), true, vec!["B2:B4 A2>7"]),
