@@ -54,7 +54,7 @@ pub mod reference;
 pub mod syntax;
 pub use calc_catalogue::EXCEL_FUNCTION_IDS;
 
-pub use calc_func::{ConditionalObserver, EntryRule, OperandForm};
+pub use calc_func::{ConditionalObserver, CriterionVerdict, EntryRule, OperandForm};
 pub use eval::{
     CompileError, CompiledPlan, ContinuationProgress, EntryRejection, EvalContinuation, EvalFault,
     EvalFrame, EvalScratch, EvalStep, EvaluatedNode, EvaluationObserver, NodeRecorder, RecordedNode, RecordedNodes, RecordedLambda, LambdaEntry, MAX_RECORDED_NODES, TracedNode, compile_traced, compile_traced_with_bindings, EvaluationReport, ExecutedCall,

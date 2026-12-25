@@ -97,11 +97,12 @@ impl<'a> FormulaInspection<'a> {
         reference_result: bool,
     ) -> Result<CalcValue, InspectionRefusal> {
         let (state, inputs) = (self.context.state, self.context.inputs);
+        let catalog = SnapshotCatalog::new(inputs);
         let plan = calc_fml::compile_traced_with_bindings(
             &parse_formula(formula),
             ReferenceNotation::A1,
             FormulaAnchor::new(self.at),
-            &SnapshotCatalog::new(inputs),
+            &catalog,
             form,
             &self.functions,
         )
@@ -112,6 +113,7 @@ impl<'a> FormulaInspection<'a> {
             compiled_inputs: inputs.pin(),
             caller_sheet: self.at.sheet(),
             selected_name: None,
+            tables: crate::detached::TablesUsed::of(&catalog, inputs, self.at),
         };
         let mut random = self.random();
         // As in a calculation: the week start is known only to the one formula that uses it.

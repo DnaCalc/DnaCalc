@@ -14,6 +14,13 @@ use std::fmt;
 use std::hash::BuildHasherDefault;
 use std::sync::Arc;
 
+/// The file a link names, as the workbook states it.
+pub(crate) type LinkTarget = (Option<String>, Option<String>);
+
+pub(crate) fn link_target(book: &calc_doc_model::ExternalBook) -> LinkTarget {
+    (book.target.clone(), book.absolute_target.clone())
+}
+
 /// One formula participant of the graph: its interned ID, the cell it anchors, and what it reads
 /// once its plan is bound. It holds no formula text and no value: the authored formula stays in
 /// the document model.
@@ -414,6 +421,9 @@ pub struct EngineState {
     pub(crate) pivot_results: crate::pivot::PivotResults,
     pub(crate) linked_workbooks: Arc<crate::linked::LinkedWorkbooks>,
     pub(crate) linked_input_version: u64,
+    /// The file each link names, by its number: a workbook attached to a link is that file's, and does not
+    /// stay when an undo gives the link another one ([`EngineState::rebuilt`]).
+    pub(crate) link_targets: BTreeMap<u32, LinkTarget>,
     pub(crate) contract: crate::contract::ContractState,
     /// Nonlocal certificate facets retain conservative validation. Ordinary dependency reads
     /// use the graph's invalidation and publication candidates instead of a workbook scan.
@@ -472,6 +482,9 @@ pub struct EngineState {
     /// (precision as displayed): a new format then needs the formula calculated again, since the
     /// published number no longer holds the digits it would show (dc-c9oeh).
     pub(crate) displayed_precision: bool,
+    /// How many edits gave cells another number format: a value rounded to its cell's format before one is not
+    /// taken over by a calculation after it.
+    pub(crate) format_edits: u64,
     /// The bound nodes whose formulas call a volatile function; every recalculation calculates
     /// them.
     pub(crate) volatile: BTreeSet<NodeId>,
@@ -606,12 +619,34 @@ pub struct Validation<'a> {
     state: &'a EngineState,
     inputs: &'a ModelRoot,
     progress: crate::read::Progress,
+    unsettled: std::cell::OnceCell<HashSet<NodeId>>,
 }
 
 impl<'a> Validation<'a> {
     /// The claim of the result at `at`, if it is still up to date ([`EngineState::validated_result`]).
     pub fn result(&self, at: CellKey) -> Option<&'a crate::contract::FreshnessClaim> {
+        if self.unsettled().contains(&self.state.node_at(at)?) {
+            return None;
+        }
         self.state.validated_with(self.inputs, &self.progress, at)
+    }
+
+    /// What a new clock or random seed reaches. Its volatile formulas know it at once; the formulas that read
+    /// them, directly or through others, are told when the next recalculation begins.
+    fn unsettled(&self) -> &HashSet<NodeId> {
+        self.unsettled.get_or_init(|| {
+            let roots = &self.state.contract.facility_roots;
+            if roots.is_empty() || self.inputs.revision() != self.state.revision {
+                return HashSet::new();
+            }
+            crate::recalc::dirty_closure(self.state, self.inputs, roots.clone(), &|node| {
+                crate::recalc::invalidation_areas(self.state, self.inputs, node)
+            })
+            .members()
+            .iter()
+            .copied()
+            .collect()
+        })
     }
 }
 
@@ -756,6 +791,7 @@ impl EngineState {
             observe_result_differences: false,
             pivot_results: self.pivot_results.clone(),
             linked_workbooks: self.linked_workbooks.clone(),
+            link_targets: self.link_targets.clone(),
             linked_input_version: self.linked_input_version,
             contract: self.contract.clone(),
             certificate_watch: self.certificate_watch.clone(),
@@ -784,6 +820,7 @@ impl EngineState {
             generation: self.generation,
             published_mode: self.published_mode.clone(),
             displayed_precision: self.displayed_precision,
+            format_edits: self.format_edits,
             volatile: self.volatile.clone(),
             subtotal_cells: self.subtotal_cells.clone(),
             spills: self.spills.clone(),
@@ -960,6 +997,11 @@ impl EngineState {
             pivot_results: Default::default(),
             linked_workbooks: Default::default(),
             linked_input_version: 0,
+            link_targets: inputs
+                .definitions()
+                .external_books()
+                .map(|(number, book)| (number, link_target(book)))
+                .collect(),
             contract: crate::contract::ContractState::new(),
             certificate_watch: BTreeSet::new(),
             refused_file_caches: BTreeMap::new(),
@@ -987,6 +1029,7 @@ impl EngineState {
             generation: 0,
             published_mode: None,
             displayed_precision: false,
+            format_edits: 0,
             entered: BTreeSet::new(),
             volatile: BTreeSet::new(),
             subtotal_cells: BTreeSet::new(),
@@ -1043,14 +1086,7 @@ impl EngineState {
             }
         }
         state.anchor_index = AnchorIndex::build(&state.by_anchor);
-        if inputs
-            .definitions()
-            .pivots()
-            .caches
-            .caches
-            .values()
-            .any(|c| c.snapshot.is_some())
-        {
+        if crate::pivot::has_output(inputs.definitions().pivots()) {
             state.pivot_results = crate::pivot::calculate(
                 inputs.definitions().pivots(),
                 crate::CalcTick::new(state.allocate_tick()),
@@ -1538,13 +1574,22 @@ impl EngineState {
         inputs: &ModelRoot,
         at: CellKey,
     ) -> Option<&crate::contract::FreshnessClaim> {
-        self.validated_with(inputs, &crate::read::Progress::new(0), at)
+        let validation = self.validation(inputs);
+        if validation.unsettled().contains(&self.node_at(at)?) {
+            return None;
+        }
+        self.validated_with(inputs, &validation.progress, at)
     }
 
     /// Checks many results against this state, which cannot change meanwhile: what several of them read is
     /// looked through once (dc-flmmy).
     pub fn validation<'a>(&'a self, inputs: &'a ModelRoot) -> Validation<'a> {
-        Validation { state: self, inputs, progress: crate::read::Progress::new(0) }
+        Validation {
+            state: self,
+            inputs,
+            progress: crate::read::Progress::new(0),
+            unsettled: Default::default(),
+        }
     }
 
     fn validated_with(
@@ -1592,6 +1637,28 @@ impl EngineState {
         self.subtotal_cells.range(area.first()..=area.last()).copied().filter(|at| area.contains(*at)).collect()
     }
 
+    /// The rows of `area` that hold something and that their sheet hides because it does not list them
+    /// ([`calc_doc_model::AxisLayouts::rows_hidden_by_default`]), as the published results stand.
+    pub fn rows_hidden_by_default(&self, inputs: &ModelRoot, area: GridArea) -> Vec<u32> {
+        let layouts = inputs.definitions().axis_layouts();
+        if !layouts.rows_hidden_by_default(area.sheet()) {
+            return Vec::new();
+        }
+        let mut rows: BTreeSet<u32> =
+            inputs.cells(area).into_iter().flatten().map(|(at, _)| at.row()).collect();
+        for spill in self.spills.meeting(area) {
+            let held = spill.area();
+            rows.extend(
+                held.first().row().max(area.first().row())..=held.last().row().min(area.last().row()),
+            );
+        }
+        let within = area.first()..=area.last();
+        rows.extend(self.by_anchor.range(within.clone()).map(|(at, _)| *at).filter(|at| area.contains(*at)).map(|at| at.row()));
+        rows.extend(self.pivot_results.cells.range(within).map(|(at, _)| *at).filter(|at| area.contains(*at)).map(|at| at.row()));
+        rows.retain(|row| !layouts.lists_row(area.sheet(), *row));
+        rows.into_iter().collect()
+    }
+
     /// Give an explicit worksheet-function call outside formula evaluation its own random
     /// stream. The call consumes no draws from a cell's retained evaluation.
     pub fn direct_function_random(&self) -> impl calc_fml::RandomSource + use<> {
@@ -1632,17 +1699,19 @@ impl EngineState {
         state.observe_result_differences = self.observe_result_differences;
         state.linked_workbooks = self.linked_workbooks.clone();
         state.linked_input_version = self.linked_input_version;
+        let moved: Vec<u32> = self
+            .linked_workbooks
+            .keys()
+            .copied()
+            .filter(|number| self.link_targets.get(number) != state.link_targets.get(number))
+            .collect();
+        for number in moved {
+            state.set_linked_workbook(number, None);
+        }
         state.callables = self.callables.clone();
         state.last_tick = self.last_tick;
         state.tick_sequence = self.tick_sequence.clone();
-        if inputs
-            .definitions()
-            .pivots()
-            .caches
-            .caches
-            .values()
-            .any(|c| c.snapshot.is_some())
-        {
+        if crate::pivot::has_output(inputs.definitions().pivots()) {
             state.pivot_results = crate::pivot::calculate(
                 inputs.definitions().pivots(),
                 crate::CalcTick::new(state.allocate_tick()),
@@ -1797,6 +1866,12 @@ impl EngineState {
             return false;
         };
         self.results.publish(node, at, result.without_stamp(), None);
+        // A clean formula shows a value it did not calculate from here on, so it and its readers are due again.
+        if self.pending.insert(node) {
+            self.contract.invalidate([node]);
+            // The readers are found when the next calculation begins, which then looks at every result.
+            self.certificate_context = None;
+        }
         // The shown value is a held cache like any other: a formula entered later reads it (dc-7fpkr).
         self.entered.remove(&node);
         // The cells an array here filled are no part of the value shown now. Left, a circular reference would keep

@@ -1,6 +1,7 @@
 //! Only owned values and request messages cross this boundary. The evaluator and its
 //! borrowed reader remain on the main lane; native calls and their frees use one worker.
 use crate::native::{Module, Registration, State, XllFunction};
+use calc_xll_abi::coerce;
 use calc_func::UserFunctionContext;
 use calc_value::{CalcValue, CellKey, ReferenceLike};
 use std::{
@@ -228,6 +229,12 @@ pub(crate) fn read_arguments(
                 calc_func::ReferenceRead::Value(value) => *argument = value,
                 calc_func::ReferenceRead::Pending => return Err(calc_xll_abi::UNCALCED_RETURN.into()),
             }
+        }
+        // An argument the function cannot take ends the call before the ones after it are read.
+        if let Some(scalar) = kind.scalar()
+            && (argument.as_error().is_some() || coerce(argument.clone(), scalar).is_err())
+        {
+            break;
         }
     }
     Ok(arguments)
