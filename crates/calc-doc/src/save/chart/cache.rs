@@ -212,7 +212,7 @@ fn cache_of(
 }
 
 /// The sheet and corners of a series reference such as `Sheet1!$B$2:$B$4` or `'My Sheet'!$A$1`.
-fn reference(model: &ModelRoot, text: &str) -> Option<(SheetId, u32, u32, u32, u32)> {
+pub(crate) fn reference(model: &ModelRoot, text: &str) -> Option<(SheetId, u32, u32, u32, u32)> {
     let (sheet, cells) = text.trim_start_matches('=').rsplit_once('!')?;
     let sheet = match sheet.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
         Some(quoted) => quoted.replace("''", "'"),

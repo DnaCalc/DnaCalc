@@ -46,7 +46,7 @@ encodings, NaN payloads and flags are dc-r8tc9 and no Excel chain reaches them):
 | Model | State |
 |---|---|
 | AMD, all four | no known difference from the hardware since 2026-12-15. The last fresh sets, zero misses each: F2XM1, FPATAN and FPTAN 75,497,472 results, FYL2X 12,582,912 ([CLAIMS.md](../x87-atlas/CLAIMS.md)) |
-| Intel, all four | close, not exact. `x87-atlas map --seed 20261224 --rows 1048576` on INTEL-6-207, to nearest, misses of 1,048,576 per call shape: FYL2X 43, 33, 31 (LN, LOG10, POWER); F2XM1 140, 130 (EXP, power of two); FPATAN 1, 8, 0 (ATAN, reduced, ATAN2); FPTAN 2 |
+| Intel, all four | close, not exact. `x87-atlas map --seed 20261224 --rows 1048576` on INTEL-6-207, to nearest, misses of 1,048,576 per call shape: F2XM1 140, 130 (EXP, power of two); FPATAN 1, 8, 0 (ATAN, reduced, ATAN2); FPTAN 2. FYL2X follows the processor's own steps since 2026-12-25: 0, 0, 0 (LN, LOG10, POWER) on fresh numbers (seed 0x7c412251) |
 | both | precision control is ignored, as on the hardware; rounding control is honoured |
 
 The 220 recorded Excel answers with scalar arguments that the default build misses on an Intel

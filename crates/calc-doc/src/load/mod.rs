@@ -153,7 +153,7 @@ pub struct EditRange {
     pub security: Option<String>,
 }
 
-/// The consolidation that a sheet keeps (`dataConsolidate`), without the areas it gathers.
+/// The consolidation that a sheet keeps (`dataConsolidate`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Consolidation {
     /// The function's name in the file, `sum` where none is stated.
@@ -162,6 +162,9 @@ pub struct Consolidation {
     pub left_labels: bool,
     pub start_labels: bool,
     pub links: bool,
+    /// The areas it gathers, as the file names them: the sheet and the cells. `None` for one that is named or in
+    /// another workbook.
+    pub areas: Vec<Option<(String, String)>>,
 }
 
 /// One sheet's records beside the model: its part, and the style and formula records of its

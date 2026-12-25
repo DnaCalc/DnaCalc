@@ -746,6 +746,9 @@ pub fn run_message_loop(
             });
             continue;
         }
+        if crate::task_pane::takes(&message) {
+            continue;
+        }
         unsafe {
             TranslateMessage(&message);
             DispatchMessageW(&message);

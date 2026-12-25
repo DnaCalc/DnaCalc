@@ -187,6 +187,14 @@ pub enum SkinIntent {
         /// Whether texts read under the user's region (Range.Formula2Local), not as US English.
         regional: bool,
     },
+    /// Values that a program puts into the cells of `entered`: the edits as one transaction, then what a table does
+    /// after an entry there.
+    EnterValues {
+        /// Authored model edits in application order.
+        edits: Vec<CellEdit>,
+        /// The cells that got the values.
+        entered: GridArea,
+    },
     /// Cell edits (values, formulas and clears, over any cells) applied in order as one
     /// transaction and one undo step.
     Edit {
@@ -2204,6 +2212,20 @@ impl HostSession {
         intent: SkinIntent,
         history: Option<SkinHistory>,
     ) -> IntentReceipt {
+        if let SkinIntent::EnterValues { edits, entered } = intent {
+            let was_blank = !self.any_filled(&[entered]);
+            let mut receipt = self.dispatch_with_history(ingress, SkinIntent::Edit { edits }, history);
+            if receipt.error.is_none() {
+                if was_blank && self.any_filled(&[entered]) {
+                    let _ = self.grow_table(entered, None, &mut receipt);
+                }
+                if entered == GridArea::cell(entered.first()) {
+                    let _ = self.dispatch_column_fill(entered.first(), None, &mut receipt);
+                }
+                receipt.revision = self.host.revision();
+            }
+            return receipt;
+        }
         let seq = self.next_seq;
         self.next_seq = self
             .next_seq
@@ -2439,6 +2461,7 @@ impl HostSession {
                     }),
                 None => Err(IntentError::EmptySelection),
             },
+            SkinIntent::EnterValues { .. } => unreachable!("entered above"),
             SkinIntent::Edit { edits } => match history {
                 Some(SkinHistory::Moves { entry, coordinates }) => {
                     self.record_edit(edits, coordinates, None, Some(entry), &mut receipt)

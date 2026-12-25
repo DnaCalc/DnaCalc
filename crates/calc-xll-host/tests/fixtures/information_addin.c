@@ -180,22 +180,22 @@ EXPORT int __stdcall InfoList(void) {
     if (!(in = fopen(from, "r"))) return 0;
     if (!(out = fopen(to, "wb"))) { fclose(in); return 0; }
     while (fgets(line, sizeof line, in)) {
-        char *parts[8] = {0}, *at = line;
-        XLOPER12 values[5];
-        LPXLOPER12 args[5];
-        int borrowed[5], i, n = 0;
+        char *parts[13] = {0}, *at = line;
+        XLOPER12 values[10];
+        LPXLOPER12 args[10];
+        int borrowed[10], i, n = 0;
         Text t;
         line[strcspn(line, "\r\n")] = 0;
         if (!*line) continue;
-        while (at && n < 7) { parts[n++] = at; at = strchr(at, '\t'); if (at) *at++ = 0; }
-        for (i = 0; i < 5; i++) { operand(&values[i], i + 2 < n ? parts[i + 2] : "", &borrowed[i]); args[i] = &values[i]; }
-        t = ask(atoi(parts[1]), 5, args);
+        while (at && n < 12) { parts[n++] = at; at = strchr(at, '\t'); if (at) *at++ = 0; }
+        for (i = 0; i < 10; i++) { operand(&values[i], i + 2 < n ? parts[i + 2] : "", &borrowed[i]); args[i] = &values[i]; }
+        t = ask(atoi(parts[1]), 10, args);
         fprintf(out, "%s\t", parts[0]);
         utf8(out, &t);
         fputc('\n', out);
         fflush(out);
         free(t.at);
-        for (i = 0; i < 5; i++) {
+        for (i = 0; i < 10; i++) {
             if (borrowed[i]) Excel12v(xlFree, 0, 1, &args[i]);
             else if ((values[i].xltype & 0x0fff) == xltypeStr) free(values[i].val.str);
         }

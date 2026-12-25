@@ -32,3 +32,5 @@ mod ordinary_macros;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "table_changes.rs"]
 mod table_changes;
+#[path = "table_follow.rs"]
+mod table_follow;

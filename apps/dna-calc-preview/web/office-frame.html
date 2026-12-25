@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <!-- An Office Add-in's task pane. The page around it (dna-kit office_panes.rs) shows this in a sandboxed frame, so it
      has an origin of its own, and this policy lets it load nothing but the add-in's own files, which that page posts. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob: data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob: data:; form-action 'none'">
 <title>Add-in</title>
 <script>
 addEventListener("message", function start(event) {

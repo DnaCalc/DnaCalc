@@ -217,9 +217,9 @@ impl Table {
 /// What fills a table that is not of the sheet's own making (`tableType`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TableSource {
-    /// A query over a connection. A defined name of the sheet, usually hidden, has the area of the table (MS-OI29500
-    /// 2.1.826).
-    Query { range_name: String },
+    /// A query over a connection. A defined name of the sheet, usually hidden, has the area that the query fills
+    /// (MS-OI29500 2.1.826): the table's columns whose ids stand in `bound`, without a total row.
+    Query { range_name: String, bound: Vec<u32> },
     /// The elements of a mapped XML file.
     Xml,
 }

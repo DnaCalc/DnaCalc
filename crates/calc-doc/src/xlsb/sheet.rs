@@ -943,7 +943,7 @@ impl Writer<'_> {
                 })?;
                 #[cfg(test)]
                 if let Ok(text) = printed.as_ref() {
-                    super::encode::tests::observe(text, rgce, rgcb, &context);
+                    super::encode::tests::observe(super::encode::Form::Cell, text, rgce, rgcb, &context);
                 }
                 match printed {
                     Ok(text) => {
@@ -1044,6 +1044,8 @@ impl Writer<'_> {
             let (rgce, rgcb) = parsed(&mut c, "BrtArrFmla")?;
             let text = formula::print(rgce, rgcb, &context, origin)?
                 .map_err(|_| Malformed("an array formula holding a PtgExp".to_owned()))?;
+            #[cfg(test)]
+            super::encode::tests::observe(super::encode::Form::Array, &text, rgce, rgcb, &context);
             if flags & 0x01 != 0 {
                 attributes.push(("aca", "1".to_owned()));
             }
@@ -1700,6 +1702,8 @@ impl Rule {
             let text = formula::print(rgce, rgcb, context, origin)?.map_err(|_| {
                 Malformed("a conditional format's formula holding a PtgExp".to_owned())
             })?;
+            #[cfg(test)]
+            super::encode::tests::observe(super::encode::Form::Condition, &text, rgce, rgcb, context);
             formulas.push(text);
         }
         let type_name = match (kind, template) {
@@ -1985,9 +1989,14 @@ fn validation(c: &mut Cursor<'_>, x: &mut Xml, context: &formula::Context<'_>) -
             formulas.push(None);
             continue;
         }
-        formulas.push(Some(formula::print(rgce, rgcb, context, origin)?.map_err(
-            |_| Malformed("a data validation formula holding a PtgExp".to_owned()),
-        )?));
+        let text = formula::print(rgce, rgcb, context, origin)?
+            .map_err(|_| Malformed("a data validation formula holding a PtgExp".to_owned()))?;
+        #[cfg(test)]
+        super::encode::tests::observe(
+            if flags & 0xF == 3 { super::encode::Form::List } else { super::encode::Form::Rule },
+            &text, rgce, rgcb, context,
+        );
+        formulas.push(Some(text));
     }
     let mut attributes = validation_attributes(flags, strings)?;
     attributes.push(("sqref", sqref_text));

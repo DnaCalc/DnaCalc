@@ -49,6 +49,12 @@ impl AddinObjects {
         self.messages.replace(Some(show));
     }
 
+    /// Show a message box and wait. `None` in a program without a window, or when it has no such buttons.
+    pub fn message(&self, text: &str, title: &str, buttons: i32) -> Option<i32> {
+        let show = self.messages.borrow().clone();
+        show.and_then(|show| show(text, title, buttons))
+    }
+
     /// How many objects are held and not released.
     pub fn held(&self) -> usize {
         self.held.borrow().len()
@@ -103,8 +109,7 @@ impl AddinObjects {
             let [text, title, buttons] = given else { return Err(crate::geometry::bad_count()) };
             let word = |value: &CalcValue| value.as_text().map(|text| text.to_string_lossy()).unwrap_or_default();
             let buttons = buttons.as_number().ok_or_else(crate::geometry::type_mismatch)? as i32;
-            let show = self.messages.borrow().clone();
-            let answer = show.and_then(|show| show(&word(text), &word(title), buttons));
+            let answer = self.message(&word(text), &word(title), buttons);
             return answer.map(AutoValue::I4).ok_or_else(|| AutoError::NotModelled { what: "a message box with these buttons".into(), owner: OWNER });
         }
         let number = target.as_number().ok_or_else(crate::geometry::type_mismatch)?;

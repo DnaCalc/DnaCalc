@@ -123,7 +123,7 @@ tasks hand over (default 0). A streaming function gives its first value.
 | Work handed over by another thread | | `ExcelAsyncUtil.QueueAsMacro` | `xlo.excel_callback` |
 | [Events](#events) of the workbook and its sheets | | `Application`, `Workbook` and `Worksheet` events | `xlo.event` |
 | Tabs and buttons on the ribbon | [`xlDnaRibbon`](#the-ribbon), `xlfAddMenu`, `xlfAddCommand` | `ExcelRibbon`, `MenuName`, `MenuText` | `xlo.ExcelGUI` |
-| Panes beside the sheet | `xlDnaPane` | web page or CalcForms: [ADDIN_PANES.md](ADDIN_PANES.md) | no |
+| Panes beside the sheet | `xlDnaPane` | `CustomTaskPaneFactory` with a user control, also with WebView2 in it: [CUSTOM_TASK_PANES.md](CUSTOM_TASK_PANES.md); web page or CalcForms: [ADDIN_PANES.md](ADDIN_PANES.md) | no |
 | `ExcelDna.Registration` | | yes | |
 | One file to give away | yes | yes | no, a folder |
 
@@ -186,12 +186,13 @@ Excel-DNA). Any other worksheet function gets `xlretInvXlfn`, as in Excel. A for
 - Folders are those the workbook's macros see (`Workbook.Path`), with a drive letter and backslashes: `GET.DOCUMENT(2)` of `plan.xlsx`
   opened by `dnacalc` is `C:\Users\ada\Workbooks\plan`. A macro can open files by such a path. .NET, C and Python on Linux can't, so
   take the add-in's own folder from `xlGetName`. Without a folder, in the browser for example, the answer is `#N/A`.
-- `GET.FORMULA("S1")` is the formula of the first series while a chart sheet is active. The answer follows Microsoft's macro
-  reference and wasn't compared with Excel's.
+- `GET.FORMULA("S1")` is an empty text while a chart sheet is active, as in Excel, though Microsoft's macro reference promises
+  the formula of the first series.
 - Refused, with the status `xlretFailed`: folders of Excel's own files, the place of a chart's parts inside the chart, the toolbars
-  of Excel 95 and their tools, how much of a window shows, and the linked cell's place of a control, the areas of a
-  sheet's stored consolidation, and `GET.DOCUMENT(84)` of a sheet with a circular reference. `GET.WORKSPACE(26)` is the name
-  set in DNA Calc.
+  of Excel 95 and their tools, how much of a window shows, and the linked cell's place of a control. `GET.WORKSPACE(26)` is the
+  name set in DNA Calc.
+- `FORMULA.CONVERT` (`xlfFormulaConvert`) changes a formula between A1 and R1C1. It follows Microsoft's macro reference and
+  wasn't compared with Excel's answers.
 
 Our answers were compared with Excel's on one workbook with 6,442 questions: 5,844 (91%) are equal, and most of the others belong
 to the computer or to what is refused. Not counted as equal are 152 questions to `GET.CHART.ITEM` that Excel fails and DNA Calc refuses. The questions and answers are in
