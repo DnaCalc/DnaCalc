@@ -204,6 +204,16 @@ pub struct ModelMeasure {
     pub expression: String,
 }
 
+impl Table {
+    /// The id of a new column, one that no column of this table has had: a record of the file that a deleted column left
+    /// goes to no other one.
+    pub fn new_column_id(&mut self) -> u32 {
+        let last = self.column_ids.iter().copied().fold(self.last_column_id, u32::max);
+        self.last_column_id = last.saturating_add(1);
+        self.last_column_id
+    }
+}
+
 /// What fills a table that is not of the sheet's own making (`tableType`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TableSource {
@@ -239,8 +249,10 @@ pub struct Table {
     pub column_formulas: Vec<Option<String>>,
     /// For each column, the differential format that rows new in the table get (`dataDxfId`).
     pub column_formats: Vec<Option<u32>>,
-    /// For each column, its `id` in the file; 0 for one that the file does not have yet.
+    /// For each column, its `id` in the file, by which a slicer names it. Ask [`Table::new_column_id`] for a new one.
     pub column_ids: Vec<u32>,
+    /// The highest id that a column has had here.
+    pub last_column_id: u32,
     /// Where the rows come from, when not from the sheet itself.
     pub source: Option<TableSource>,
     /// The table's `name`.
@@ -651,6 +663,39 @@ impl Definitions {
         self.shapes
             .iter()
             .map(|(sheet, shapes)| (*sheet, shapes.as_ref()))
+    }
+    /// What goes with the tables and columns that `tables` no longer has: the sheets with slicers of theirs, and the
+    /// caches that only those slicers used.
+    pub fn lost_slicers(&self, tables: &[Table]) -> (Vec<SheetId>, Vec<String>) {
+        let (mut sheets, mut lost, mut held) = (Vec::new(), Vec::new(), std::collections::BTreeSet::new());
+        for (sheet, shapes) in &self.shapes {
+            for slicer in shapes.iter().filter_map(|shape| shape.slicer.as_deref()) {
+                if slicer.filters(tables) {
+                    held.insert(slicer.cache.clone());
+                } else {
+                    sheets.push(*sheet);
+                    lost.push(slicer.cache.clone());
+                }
+            }
+        }
+        sheets.dedup();
+        lost.sort();
+        lost.dedup();
+        lost.retain(|cache| !held.contains(cache));
+        (sheets, lost)
+    }
+    /// Without the slicers of tables and columns that are gone, and without their names.
+    pub(crate) fn without_lost_slicers(mut self) -> Self {
+        let (sheets, caches) = self.lost_slicers(&self.tables);
+        for sheet in sheets {
+            let mut shapes = self.shapes(sheet).to_vec();
+            shapes.retain(|shape| shape.slicer.as_deref().is_none_or(|slicer| slicer.filters(&self.tables)));
+            self = self.with_shapes(sheet, shapes);
+        }
+        if !caches.is_empty() {
+            self.names.retain(|name| !(name.scope == NameScope::Workbook && caches.contains(&name.name)));
+        }
+        self
     }
     pub fn with_shapes(mut self, sheet: SheetId, shapes: Vec<crate::Shape>) -> Self {
         if shapes.is_empty() {

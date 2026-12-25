@@ -12719,3 +12719,191 @@ fn dc_l3q7i__autofit_leaves_room_for_a_filter_arrow() {
     operator.commit(revised(5, stamp(), ModelChange::ChangeTable { at: at(2, 1), change: off })).unwrap();
     assert_eq!(rooms(false), [None; 6]);
 }
+
+/// The slicers of a table: what they show, the filter they set, and what the saved file keeps of them.
+#[test]
+/// Native-only: opens a workbook file.
+fn dc_p1ef1_11__slicers_filter_their_table_and_are_saved() {
+    let open = |bytes: Vec<u8>| SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap());
+    let host = open(include_bytes!("fixtures/jobs-list.xlsx").to_vec());
+    let send = |host: &SkinHost, id: u64, change: ModelChange| {
+        let port = port(host);
+        let stamp = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut request = batch(id, vec![Change::Model(change)]);
+        (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+        port.commit(request).unwrap();
+        while host.advance() {}
+    };
+    let sheet = |host: &SkinHost| ask(&port(host), query::Summary).sheets[0].sheet;
+    let key = |host: &SkinHost, row, column| Key(sheet(host).0, sheet(host).1, row, column);
+    let slicers = |host: &SkinHost| -> Vec<calc_skin::DrawingObject> {
+        read_objects(&port(host), sheet(host)).drawings.into_iter().filter(|drawing| drawing.kind == calc_skin::DrawingKind::Slicer).collect()
+    };
+    // The labels of a slicer, a chosen one with `*` and one without rows with `-`.
+    let shown = |host: &SkinHost, index: usize| -> Vec<String> {
+        let slicer = slicers(host)[index].slicer.clone().unwrap();
+        assert_eq!(slicer.reason, None);
+        slicer.items.iter().map(|item| format!("{}{}{}", item.label, if item.chosen { "*" } else { "" }, if item.has_data { "" } else { "-" })).collect()
+    };
+    let undo = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| assert!(session.dispatch(calc_host::SkinIntent::Undo).accepted()));
+    let saved = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    let names = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+        session.host().model().definitions().names().iter().map(|name| format!("{}={}", name.name, name.formula)).filter(|name| name.contains("Slicer_")).collect::<Vec<_>>()
+    });
+    let parts = |bytes: &[u8]| -> Vec<String> {
+        let text = String::from_utf8_lossy(bytes);
+        ["xl/slicers/slicer1.xml", "xl/slicerCaches/slicerCache1.xml", "xl/slicerCaches/slicerCache2.xml"].into_iter()
+            .filter(|part| text.contains(part)).map(str::to_owned).collect()
+    };
+
+    send(&host, 1, ModelChange::InsertSlicers { at: key(&host, 6, 1), columns: vec![1, 2], corner: key(&host, 4, 10) });
+    let made = slicers(&host);
+    assert_eq!(made.len(), 2);
+    let whole = (shown(&host, 0), shown(&host, 1));
+    assert!(whole.0.iter().all(|item| item.ends_with('*')), "{whole:?}");
+    assert_eq!(names(&host).len(), 2);
+
+    // A click: one value of the first, and what is left without rows in the second.
+    let first = made[0].slicer.clone().unwrap();
+    let header = first.header.unwrap();
+    assert_eq!((header.2, header.3), (4, 2));
+    let one = |host: &SkinHost, id| send(host, id, ModelChange::SetColumnFilter { at: Key(sheet(host).0, sheet(host).1, header.2, header.3), values: vec![first.items[0].value.clone().unwrap()], blank: false, clear: false });
+    one(&host, 2);
+    assert_eq!(shown(&host, 0).iter().filter(|item| item.contains('*')).count(), 1);
+    let filtered = (shown(&host, 0), shown(&host, 1));
+    assert!(filtered.1.iter().any(|item| item.ends_with('-')), "{filtered:?}");
+
+    // The file keeps both, with their filter; they are opened, moved and deleted there.
+    let bytes = saved(&host);
+    assert_eq!(parts(&bytes).len(), 3);
+    let again = open(bytes);
+    assert_eq!((shown(&again, 0), shown(&again, 1)), filtered);
+    assert_eq!(names(&again), names(&host));
+    let frame = slicers(&again)[1].frame.clone().unwrap();
+    let place = |host: &SkinHost, id, name: &str| send(host, id, ModelChange::PlaceObjects { sheet: sheet(host), places: vec![(name.to_owned(), frame.clone())] });
+    place(&again, 1, &made[0].name);
+    let moved = open(saved(&again));
+    assert_eq!(slicers(&moved)[0].frame, Some(frame.clone()));
+    assert_eq!((shown(&moved, 0), shown(&moved, 1)), filtered);
+
+    // A copy filters too and has a name of its own.
+    send(&moved, 1, ModelChange::DuplicateObjects { sheet: sheet(&moved), names: vec![made[0].name.clone()] });
+    let copied = open(saved(&moved));
+    assert_eq!(slicers(&copied).len(), 3);
+    assert_ne!(slicers(&copied)[2].name, made[0].name);
+    assert_eq!(shown(&copied, 2), filtered.0);
+    assert_eq!(names(&copied).len(), 2, "copies share a cache");
+
+    // Deleting one, and then a column with the other.
+    send(&again, 2, ModelChange::DeleteObjects { sheet: sheet(&again), names: vec![made[1].name.clone()] });
+    assert_eq!((slicers(&again).len(), names(&again).len()), (1, 1));
+    let left = open(saved(&again));
+    assert_eq!(parts(&saved(&again)).len(), 2);
+    assert_eq!((slicers(&left).len(), shown(&left, 0)), (1, filtered.0.clone()));
+    let column = Area(key(&left, 5, 2), key(&left, 5, 2));
+    send(&left, 1, ModelChange::SetColumnFilter { at: key(&left, 4, 2), values: vec![], blank: false, clear: true });
+    send(&left, 2, ModelChange::ShiftTable { selected: column, shift: calc_skin::TableShift::DeleteColumns });
+    assert_eq!((slicers(&left).len(), names(&left).len()), (0, 0));
+    let none = saved(&left);
+    assert_eq!(parts(&none), Vec::<String>::new());
+    assert_eq!(slicers(&open(none)).len(), 0);
+    undo(&left);
+    assert_eq!((slicers(&left).len(), names(&left).len()), (1, 1));
+    assert_eq!(shown(&open(saved(&left)), 0), whole.0);
+}
+
+/// Slicers of files that Excel 16.0.20625 made (25 December 2026, table-slicers.tsv): their buttons as it lists them,
+/// also after a filter by a condition and after edits, and the colors that it draws the built-in styles in.
+#[test]
+/// Native-only: opens workbook files.
+fn dc_p1ef1_11__slicers_of_excel_s_files_show_what_excel_shows() {
+    let open = |bytes: &[u8]| SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes.to_vec())), &OpenPolicy::default(), HostOptions::default()).unwrap());
+    // By name, each slicer's buttons: a chosen one with `*`, one without rows with `-`.
+    let shown = |host: &SkinHost| -> std::collections::BTreeMap<String, (calc_skin::SlicerObject, String)> {
+        let sheet = ask(&port(host), query::Summary).sheets[0].sheet;
+        read_objects(&port(host), sheet).drawings.into_iter().filter_map(|drawing| {
+            let slicer = *drawing.slicer?;
+            assert_eq!(slicer.reason, None);
+            let text = slicer.items.iter().map(|item| {
+                let label = if item.value.is_none() { "(blank)" } else { &item.label };
+                format!("{label}{}{}", if item.chosen { "*" } else { "" }, if item.has_data { "" } else { "-" })
+            }).collect::<Vec<_>>().join(" ");
+            Some((drawing.name, (slicer, text)))
+        }).collect()
+    };
+    let text = |host: &SkinHost, name: &str| shown(host)[name].1.clone();
+    let change = |host: &SkinHost, id: u64, row: u32, column: u32, change: &dyn Fn(Key) -> ModelChange| {
+        let port = port(host);
+        let summary = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let sheet = ask(&port, query::Summary).sheets[0].sheet;
+        let mut request = batch(id, vec![Change::Model(change(Key(sheet.0, sheet.1, row, column)))]);
+        (request.base, request.workbook) = (Some(summary.model), Some(summary.workbook));
+        port.commit(request).unwrap();
+        while host.advance() {}
+    };
+
+    let made = open(include_bytes!("fixtures/slicers/slicers-made.xlsx"));
+    assert_eq!(text(&made, "Region"), "East* North* South* west* Zoo* (blank)*");
+    assert_eq!(text(&made, "Qty"), "-3.00* 1.50* 2.00* 7.00* 10.00* 100.00* (blank)*");
+    assert_eq!(text(&made, "Day"), "2023-03-15* 2023-04-15* 2024-03-15* 2025-12-09* (blank)*");
+    assert_eq!(text(&made, "Done"), "FALSE* TRUE* (blank)*");
+    assert_eq!(text(&made, "Note"), "9* 10* a* b* c* x* #N/A* (blank)*");
+
+    let east = open(include_bytes!("fixtures/slicers/slicers-east.xlsx"));
+    assert_eq!(text(&east, "Region"), "East* North South west Zoo (blank)");
+    assert_eq!(text(&east, "Qty"), "-3.00* 2.00* (blank)* 1.50*- 7.00*- 10.00*- 100.00*-");
+    assert_eq!(text(&east, "Note"), "10* a* c* 9*- b*- x*- #N/A*- (blank)*-");
+
+    // A filter by a condition chooses no button of its own column.
+    change(&made, 1, 1, 2, &|at| ModelChange::FilterColumn {
+        at,
+        filter: calc_skin::ColumnFilter::Custom {
+            and: true,
+            conditions: vec![calc_skin::FilterCondition { test: calc_skin::FilterTest::GreaterThan, value: "2".into() }],
+        },
+    });
+    assert_eq!(text(&made, "Qty"), "-3.00 1.50 2.00 7.00 10.00 100.00 (blank)");
+    assert_eq!(text(&made, "Region"), "North* South* west* East*- Zoo*- (blank)*-");
+
+    // Downwards, in two columns, with a caption of its own; then a new header and another value.
+    let looks = open(include_bytes!("fixtures/slicers/slicers-looks.xlsx"));
+    let region = shown(&looks)["Region"].0.clone();
+    assert_eq!((region.caption.as_deref(), region.columns, region.row_height), (Some("Where"), 2, 304_800));
+    assert_eq!(shown(&looks)["Qty"].0.caption, None);
+    assert_eq!(text(&looks, "Region"), "Zoo* west* South* North* East* (blank)*");
+    change(&looks, 1, 1, 1, &|at| ModelChange::Enter { at, text: "Area".into(), over: false });
+    change(&looks, 2, 2, 1, &|at| ModelChange::Enter { at, text: "New".into(), over: false });
+    assert_eq!(text(&looks, "Region"), "Zoo* West* South* North* New* East* (blank)*");
+    assert_eq!(shown(&looks)["Region"].0.caption.as_deref(), Some("Where"));
+
+    // Chosen, chosen without rows and not chosen, each as fill, border and text.
+    let styles = open(include_bytes!("fixtures/slicers/slicers-styles.xlsx"));
+    let sheets = ask(&port(&styles), query::Summary).sheets;
+    let look = sheets.iter().find(|sheet| sheet.name == "Styles").unwrap().sheet;
+    let drawn: Vec<String> = read_objects(&port(&styles), look).drawings.into_iter().filter_map(|drawing| drawing.slicer).map(|slicer| {
+        let look = slicer.look;
+        let item = |place: usize| {
+            let item = &look.items[place];
+            format!("{} {} {}", item.fill, item.border, item.text)
+        };
+        format!("{} {} | {} | {} | {}", look.border, look.header_line, item(0), item(1), item(2))
+    }).collect();
+    let (light, dark) = ("FFFFFF CCCCCC 000000", "C0C0C0 C0C0C0 000000");
+    let accents = [
+        ("156082", "83CCEB", "C0E6F5", "104861"), ("E97132", "F7C7AC", "FBE2D5", "BE5014"), ("196B24", "83E28E", "C1F0C8", "12501A"),
+        ("0F9ED5", "94DCF8", "CAEDFB", "0C769E"), ("A02B93", "E49EDD", "F2CEEF", "782170"), ("4EA72E", "B5E6A2", "DAF2D0", "3C7D22"),
+    ];
+    let mut expected: Vec<String> = accents.iter().map(|(plain, lighter, lightest, _)| {
+        format!("{plain} {plain} | {lighter} 999999 000000 | {lightest} CCCCCC 828282 | {light}")
+    }).collect();
+    expected.extend(accents.iter().map(|(plain, lighter, _, darker)| {
+        format!("{plain} {plain} | {plain} {plain} FFFFFF | {lighter} {lighter} {darker} | {dark}")
+    }));
+    expected.push(format!("808080 A6A6A6 | BFBFBF 999999 000000 | D9D9D9 CCCCCC 000000 | {light}"));
+    expected.push("4F81BD 4F81BD | A6BDE0 999999 000000 | D3E1F5 CCCCCC 828282 | E9ECEF CCCCCC 000000".into());
+    assert_eq!(drawn, expected);
+}

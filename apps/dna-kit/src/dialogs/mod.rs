@@ -41,6 +41,7 @@ pub mod insert_delete;
 mod insert_chart;
 pub mod insert_function;
 mod insert_pivot;
+mod insert_slicer;
 pub mod merge;
 pub mod create_table;
 pub mod table_design;
@@ -182,6 +183,7 @@ pub const FAMILIES: &[&Family] = &[
     &alt_text::FAMILY,
     &edit_ranges::FAMILY,
     &insert_pivot::FAMILY,
+    &insert_slicer::FAMILY,
     &insert_pivot::MOVE,
     &insert_pivot::SOURCE,
     &pivot_value::FAMILY,

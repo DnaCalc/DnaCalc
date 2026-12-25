@@ -57,6 +57,7 @@ mod scenario;
 pub(crate) mod sheet;
 pub(crate) mod sheet_names;
 mod shift;
+pub(crate) mod slicers;
 mod sparkline;
 pub(crate) mod strings;
 mod styles;

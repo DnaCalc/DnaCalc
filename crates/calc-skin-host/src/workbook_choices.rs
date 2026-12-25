@@ -212,6 +212,8 @@ impl State {
                 let folder = files.default_directory();
                 self.session_mut().set_default_file_path(folder);
             }
+        }
+        if self.macros.desktop() || self.shelf.follows() {
             // Macros make and open further workbooks. The files of these are read and written with the rights of the
             // macro that names them; an add-in's own code gets no files here, and an opened file runs no macros.
             calc_host_vba::install_application_in(&self.runtime, calc_host_vba::ApplicationOptions {

@@ -121,7 +121,12 @@ impl Shared {
                     let data = read(part.name())?;
                     let (id, table) =
                         table_ref(&data).map_err(|error| refusal(part.name(), error.0))?;
-                    tables.insert(id, table);
+                    let own = |sheet: &super::workbook::Sheet| {
+                        let items = sheet.part.as_deref().and_then(|sheet| package.relationships_of(Some(sheet)));
+                        items.is_some_and(|held| held.items().iter().any(|item| item.resolved.as_deref() == Some(part.name())))
+                    };
+                    let tab = book.sheets.iter().position(own).map(|tab| tab as u32);
+                    tables.insert(id, TableRef { tab, ..table });
                 }
                 Some("application/vnd.ms-excel.styles") => {
                     let data = read(part.name())?;
@@ -317,6 +322,7 @@ fn table_ref(data: &[u8]) -> Read<(u32, TableRef)> {
         TableRef {
             name: list.display_name.clone(),
             columns,
+            tab: None,
         },
     ))
 }

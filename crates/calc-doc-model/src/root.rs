@@ -1328,6 +1328,7 @@ impl ModelRoot {
             Some(definitions) => Arc::new(definitions),
             None => Arc::clone(&self.definitions),
         };
+        let tables_set = tables.is_some();
         if text_sources.is_some()
             || tables.is_some()
             || pivots.is_some()
@@ -1444,6 +1445,9 @@ impl ModelRoot {
             if let Some(names) = names {
                 next = next.with_name_table(names);
             }
+            if tables_set {
+                next = next.without_lost_slicers();
+            }
             definitions = Arc::new(next);
         }
         Ok(Arc::new(ModelRoot {
@@ -1518,7 +1522,7 @@ impl ModelRoot {
             cells: pages,
             layout: Arc::new(parts.layout),
             view_part: parts.view_part,
-            definitions: Arc::new(parts.definitions),
+            definitions: Arc::new(parts.definitions.without_lost_slicers()),
             lineage: self.lineage,
             edition: new_edition(),
         })

@@ -138,6 +138,7 @@
   "classic.insert-page-break": "Inserts a page break at the one selected cell, row or column.",
   "classic.insert-pivot": "Opens PivotTable from table or range, which makes an empty PivotTable over a list of records.",
   "classic.insert-rows": "Inserts whole rows at the rows of the one selected range.",
+  "classic.insert-slicer": "Opens Insert Slicers for the table at the active cell. Each chosen column gets a slicer: buttons on the sheet that filter the table by the column's values.",
   "classic.key-tips": "Shows the key tips of the ribbon, or takes them away.",
   "classic.line-sparklines": "Opens Create Sparklines, which puts a small line chart of a row or column of data in each cell of the location.",
   "classic.margins-narrow": "Sets the active sheet's page margins to Narrow.",

@@ -19,9 +19,9 @@ dates has format 14. A value with no source rows gives a table with one empty ro
 
 ## Column widths
 
-In pixels at 96 DPI with a Normal digit of 7: with rows, the largest of 65, the header's fitted width plus 20, and the
-longest text's fitted width; without rows, the larger of 64 and the header's fitted width plus 19. Seen: Region 67,
-Quarter 71, Units 65, Amount 72, Day 73.
+In pixels at 96 DPI with a Normal digit of 7: with rows, the largest of 65, the header's fitted width plus 17, and the
+longest text's fitted width; without rows, the larger of 64 and the header's fitted width plus 16. Seen: Region 67,
+Quarter 71, Units 65, Amount 72, Day 73. With the letter widths measured on 25 December the rule gives Region 66.
 
 ## Where a double-click makes no sheet
 
