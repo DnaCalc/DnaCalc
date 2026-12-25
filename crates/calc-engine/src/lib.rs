@@ -162,7 +162,7 @@ pub use state::{CalculationInputVersion, DeletedResults, EngineState, FormulaNod
 pub use structural::{
     ReferenceRewriter, convert_defined_name_r1c1, copied_sheet_formula, copied_sheet_text, convert_formula_notation, convert_formula_reference_type, read_entry_in_r1c1,
     move_edit, move_name, move_references, relocate_formula,
-    relocate_formula_losslessly, shift_formula,
+    relative_ends, relocate_formula_losslessly, shift_formula,
 };
 
 pub use contract::{

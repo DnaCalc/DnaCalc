@@ -446,6 +446,20 @@ fn check_axis_edit(root: &ModelRoot, operation: usize, edit: AxisEdit) -> Result
         if root.cells(band).into_iter().flatten().next().is_some() {
             return Err(EditError::PushedOffGrid { operation });
         }
+        // A table keeps all its columns, a row of data and its total row; its empty last rows can give way.
+        let pushed = root.definitions().tables().iter().filter(|table| table.sheet == edit.sheet()).any(|table| {
+            let (first, last) = (table.area.first(), table.area.last());
+            match edit.axis() {
+                Axis::Columns => edit.first() <= last.column() && last.column() >= band_first,
+                Axis::Rows => edit.first() <= last.row() && last.row() >= band_first && {
+                    let top = if edit.first() <= first.row() { first.row() + edit.count() } else { first.row() };
+                    table.totals_rows > 0 || top + table.header_rows > size
+                },
+            }
+        });
+        if pushed {
+            return Err(EditError::PushedOffGrid { operation });
+        }
     }
     Ok(())
 }

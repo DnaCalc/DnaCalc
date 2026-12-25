@@ -1672,7 +1672,8 @@ impl WorkbookPort for Connection {
                 let before_paste = state.session().before_paste();
                 let mut room = 0;
                 if let Some(area) = prepared.pasted {
-                    room = state.session_mut().make_room_under_table(area, &entry);
+                    room = state.session_mut().make_room_under_table(area, &entry)
+                        .map_err(|reason| Refusal::Excel { reason })?;
                 }
                 if room > 0 {
                     scope_changed = true;

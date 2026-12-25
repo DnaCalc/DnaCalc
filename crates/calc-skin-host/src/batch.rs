@@ -1560,7 +1560,12 @@ fn prepare_one(
                         },
                     })?;
                     let target = plan.target();
-                    pasted = Some(target);
+                    // Formats, notes, rules and widths alone fill no cell, so no table takes the cells in.
+                    let fills = !matches!(contents, PasteContents::Special {
+                        part: PastePart::Formats | PastePart::Painted | PastePart::Comments | PastePart::Validation | PastePart::ColumnWidths,
+                        ..
+                    });
+                    pasted = fills.then_some(target);
                     areas.push(target);
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
@@ -3171,6 +3176,7 @@ fn prepare_one(
     }
     if let Some(entered) = pasted
         && paste_plan.is_none()
+        && state.session().table_typing().grow
         && calc_host::totals_give_way(state.session().host(), entered, &mut edits)
     {
         filter_sheets.insert(entered.sheet());

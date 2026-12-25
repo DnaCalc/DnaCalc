@@ -1904,21 +1904,27 @@ impl HostSession {
 
     /// Make room under the table that a paste or fill into `entered` starts in, when cells there are in its way. What was
     /// done is part of that paste's step in the history: [`Self::join_room`] once it is made. Returns how many steps
-    /// that takes.
-    pub fn make_room_under_table(&mut self, entered: GridArea, entry: &calc_session_types::HistoryEntry) -> usize {
+    /// that takes, or why the cells can't move, with nothing changed: the paste would write over them.
+    pub fn make_room_under_table(&mut self, entered: GridArea, entry: &calc_session_types::HistoryEntry) -> Result<usize, String> {
         let mut made = 0;
         if !self.table_typing().grow {
-            return made;
+            return Ok(made);
         }
         for change in crate::tables::room_under(&self.host, entered).into_iter().flatten() {
             let command = crate::WorkbookCommand::Table { revision: self.host.revision().get(), change };
-            let Ok(edits) = self.prepare_workbook_command(command) else { break };
-            if !self.dispatch_skin_edit(edits, entry.clone()).accepted() {
-                break;
+            let refused = match self.prepare_workbook_command(command) {
+                Ok(edits) => self.dispatch_skin_edit(edits, entry.clone()).error.map(|error| error.to_string()),
+                Err(error) => Some(error.to_string()),
+            };
+            if let Some(reason) = refused {
+                for _ in 0..made {
+                    self.dispatch(SkinIntent::Undo);
+                }
+                return Err(format!("The cells below the table can't make room for this. {reason}"));
             }
             made += 1;
         }
-        made
+        Ok(made)
     }
 
     /// Join the last `steps` steps, made for one paste, and the paste into one that goes back to `before`.
@@ -3897,6 +3903,30 @@ impl HostSession {
                 table.insert_row = true;
             }
             edits.push(CellEdit::Tables(tables));
+        }
+        let filters = crate::filter::without_deleted_columns(&self.host, &edits).map_err(IntentError::Workbook)?;
+        if !filters.is_empty() {
+            // The other rows come back in the same step.
+            let after = crate::command::preview_slice(&mut self.host, &edits).map_err(IntentError::Command)?;
+            let mut tables = after.definitions().tables().to_vec();
+            for (sheet, part, rows) in filters {
+                match part {
+                    Some(part) => {
+                        if let Some(filter) = tables.iter_mut().find(|table| table.part == part).and_then(|table| table.filter.as_mut()) {
+                            filter.filtered_rows = rows;
+                        }
+                    }
+                    None => {
+                        if let Some(filter) = after.definitions().auto_filter(sheet) {
+                            let filter = calc_doc_model::AutoFilter { filtered_rows: rows, ..filter.clone() };
+                            edits.push(CellEdit::AutoFilter { sheet, filter: Some(filter) });
+                        }
+                    }
+                }
+            }
+            if tables != after.definitions().tables() {
+                edits.push(CellEdit::Tables(tables));
+            }
         }
         crate::table_formats::follow_formats(&self.host, &mut edits).map_err(IntentError::Workbook)?;
         if coordinates.is_empty() {
