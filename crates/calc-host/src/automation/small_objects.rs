@@ -51,6 +51,11 @@ fn picker_of(target: &ObjectRef) -> Result<i32, AutoError> {
     }
 }
 
+/// The dialog that a list of its filters or chosen files belongs to.
+pub(super) fn picker_owner(part: &ObjectRef) -> Reply {
+    picker_of(part).map(|kind| picker("FileDialog", kind))
+}
+
 /// An OLE date of a time as XML Schema writes it, in the zone it is written in.
 fn date_of(text: &str) -> Option<f64> {
     let number = |range: std::ops::Range<usize>| text.get(range).and_then(|part| part.parse::<i64>().ok());

@@ -64,6 +64,7 @@ pub(crate) mod find;
 pub(crate) mod formula;
 mod mutation;
 mod navigation;
+mod ownership;
 mod pivot_macros;
 mod pivot_tables;
 mod print;
@@ -585,9 +586,11 @@ impl WorkbookAutomation {
             InvokeKind::Put,
             Self::put_events,
         );
+        let fallback = ValuesOnly::new(host.clone());
+        Self::register_ownership(&mut handlers, fallback.handlers());
         Self {
             runtime: Rc::downgrade(&HostRuntime::thread_default()),
-            fallback: ValuesOnly::new(host.clone()),
+            fallback,
             policy,
             host,
             handlers,

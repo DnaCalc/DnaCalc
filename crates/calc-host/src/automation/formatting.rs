@@ -15,6 +15,11 @@ pub(super) use conditions::is_condition_part;
 pub(super) use interior::{color_bgr, color_index};
 mod styles;
 
+/// The class of the conditional format rule at that position of the sheet's list.
+pub(super) fn condition_rule_class(session: &HostSession, sheet: SheetId, index: u32) -> Result<&'static str, AutoError> {
+    conditions::rule_at(session, sheet, index).map(|(_, rule)| condition_rules::class_of(&rule.kind))
+}
+
 const OWNER: &str = "dc-oxh8w.2";
 const AUTOFIT_OWNER: &str = "dc-igr0p";
 
