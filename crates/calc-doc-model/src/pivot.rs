@@ -97,6 +97,9 @@ pub struct PivotCacheGroup {
     pub discrete: Option<Vec<u32>>,
     /// Labels for numeric groups on a source field, distinct from its original shared items.
     pub numeric_items: Option<Vec<PivotItem>>,
+    /// For ranges, the group item of each shared item of the base field, as `discrete` has it for items grouped by hand.
+    /// The file does not hold them.
+    pub places: Vec<u32>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SheetPivots {
