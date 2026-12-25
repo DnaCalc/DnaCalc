@@ -837,10 +837,12 @@ impl ModelRoot {
                         return None;
                     }
                     for formula in rule.formulas.iter_mut().chain(&mut rule.threshold_formulas) {
-                        let text = FormulaText::new(ExcelText::from_utf16_code_units(
+                        // A file can hold an empty formula, which stays as it is.
+                        let Ok(text) = FormulaText::new(ExcelText::from_utf16_code_units(
                             formula.encode_utf16().collect(),
-                        ))
-                        .expect("a loaded conditional formula");
+                        )) else {
+                            continue;
+                        };
                         if let Some(next) = rewriter.formula(self, &text, old, &change) {
                             *formula = next
                                 .text()

@@ -3296,11 +3296,6 @@ impl HostSession {
                     }
                     (other, _) => other,
                 };
-                if let Err(failure) = self.host.check_entry(at, input.as_ref()) {
-                    if failure.style == crate::validation::ErrorStyle::Stop {
-                        return Err(IntentError::Validation(failure));
-                    }
-                }
                 edits.push(match input {
                     // The formula as entered. The commit and the preview write its file form, where the names
                     // that the same edits define are known (dc-62ywo: `=Rate*A1` beside a new name Rate).
@@ -3309,6 +3304,19 @@ impl HostSession {
                         area: GridArea::cell(at),
                     },
                 });
+            }
+        }
+        let entries: Vec<_> = edits
+            .iter()
+            .filter_map(|edit| match edit {
+                CellEdit::Set { at, input } => Some((*at, Some(input))),
+                CellEdit::Clear { area } => Some((area.first(), None)),
+                _ => None,
+            })
+            .collect();
+        for (_, failure) in self.host.check_entries(&entries, &[]) {
+            if failure.style == crate::validation::ErrorStyle::Stop {
+                return Err(IntentError::Validation(failure));
             }
         }
         Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route })

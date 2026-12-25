@@ -24,7 +24,7 @@ macros and add-ins. Parts of Excel are still missing or differ; the tracker list
   [Formula Explorer](https://dnacalc.com/onecalc/) is live.
 - **On Linux, in a window:** the same desktop app as on Windows, with macros, forms and add-ins.
   [docs/guide/LINUX.md](docs/guide/LINUX.md) goes from installing it to an add-in of your own.
-  [Download the first preview](https://github.com/DnaCalc/DnaCalc/releases/tag/linux-v0.1.0).
+  [Download the preview](https://github.com/DnaCalc/DnaCalc/releases/tag/linux-v0.2.0).
 - **On the Linux command line:** `apps/dnacalc` recalculates workbooks, compares them with the values Excel stored,
   edits cells, and runs macros and add-ins.
 - **On Windows:** the desktop app is a preview.
