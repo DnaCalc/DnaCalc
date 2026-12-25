@@ -63,7 +63,7 @@ own libraries do not. When you load the add-in, DNA Calc names what it noticed o
 
 A **COM add-in** made with .NET can be tried with it too: choose its `.dll` in the folder where it is installed. This is new. Our own C#
 example works: a tab on the ribbon, a report written into cells, and events. Of the add-ins we took from others, most needed something
-that isn't there yet, so expect yours to need it too. Add-ins made with C++ or VB6 cannot run this way. Those made with Visual Studio's Office tools (VSTO) do
+that isn't there yet, so expect yours to need it too. A task pane with Windows Forms controls does not show. Add-ins made with C++ or VB6 cannot run this way. Those made with Visual Studio's Office tools (VSTO) do
 not run yet.
 
 Windows compatibility gives an add-in no extra rights. Its [macro security](#macro-security-of-an-add-in) still decides what it may do. In the Windows app the setting does not exist, because everything there runs as it was built. In the browser it does

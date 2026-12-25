@@ -76,18 +76,28 @@ On Windows the registry says which class of which file Excel starts. Here the pe
 1. The file has to be a .NET library that names `IDTExtensibility2`. It stays in its folder, with its settings and libraries.
 2. Our own small Excel-DNA add-in (`crates/calc-addin-host/dotnet/ComAddIn.cs`) is packed with our host and told where the file is. It
    finds the public classes that implement `IDTExtensibility2`, by the interface's GUID, and starts them.
-3. It calls them in Excel's order: `OnConnection`, `GetCustomUI`, the ribbon's `onLoad`, `OnStartupComplete`, and at the end
+3. It calls them in Excel's order: `OnConnection`, `GetCustomUI`, the ribbon's `onLoad`, `CTPFactoryAvailable`, `OnStartupComplete`, and at the end
    `OnBeginShutdown` and `OnDisconnection`. Of several ribbons in one file, the first is shown.
 4. Excel's objects get the add-in's own interfaces (`crates/calc-object-model/dotnet/ComFace.cs`), known by GUID. So it doesn't matter
    whether the compiler embedded them, the add-in brings the libraries, or it counts on Office to have them. For the last case there are
    stand-ins, made from our own description of the object model (`tools/xtask-harness/src/interop_library.rs`). They are not Microsoft's.
 5. `InvokeMember` and `dynamic` work as with COM: any number of arguments, and numbers for enumerations.
 
+Task panes (`crates/calc-addin-host/dotnet/TaskPanes.cs`):
+
+- `CreateCTP` makes the class of the add-in that has this ProgID, GUID or full name. Title, `Visible`, `ContentControl`, `Window`, `Delete` and
+  `VisibleStateChange` work, also when the person closes the pane.
+- In Excel the content is an ActiveX control, usually a `UserControl` of Windows Forms. Here it has to be a control of `DnaCalc.Forms`, which
+  needs a recompile: see [ADDIN_PANES.md](ADDIN_PANES.md). `CreateCTP` of anything else fails and says so, and the add-in goes on without
+  its pane when it asked at its start.
+- `DockPosition`, `Width` and `Height` are kept and told to `xlDnaPane`, which doesn't place panes yet: every pane is at the right.
+- Not known: at what place in the order Excel calls `CTPFactoryAvailable`. Microsoft doesn't say. We call it last before `OnStartupComplete`.
+
 What isn't there:
 
 - `Marshal.ReleaseComObject` fails, by the owner's choice. NetOffice refuses our objects, because they are not COM objects.
 - `System.Windows.Forms` has message boxes and nothing else. A library of that name beside the add-in comes first.
-- WPF, the registry, task panes, `CreateObject` of the add-in's own class.
+- WPF, the registry, `CreateObject` of the add-in's own class.
 - An add-in that fails to start is still listed as loaded. A message says why, and the whole error is in the error output.
 
-`migration/exceldna-linux/com-addin` is the example that the tests run, compiled in three ways.
+`migration/exceldna-linux/com-addin` is the example that the tests run, compiled in three ways. `pane-com-addin` beside it has a task pane.
