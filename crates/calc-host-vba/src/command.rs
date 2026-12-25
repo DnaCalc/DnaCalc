@@ -1074,14 +1074,14 @@ mod tests {
             assert!(matches!(result, Err(AutoError::Excel { number: 1004, .. })), "{name}: {result:?}");
         }
         let standard = run(&mut session, &owner, &[AutoValue::text("StandardAction")]);
-        assert!(matches!(standard, Ok(AutoValue::R8(2.0))), "{standard:?}");
+        assert!(matches!(standard, Ok(AutoValue::I4(2))), "{standard:?}");
         for (name, value) in [
-            ("Sheet1.SheetAction", 1.0),
-            ("ThisWorkbook.BookAction", 3.0),
-            ("'Click.xlsm'!ThisWorkbook.BookAction", 3.0),
+            ("Sheet1.SheetAction", 1),
+            ("ThisWorkbook.BookAction", 3),
+            ("'Click.xlsm'!ThisWorkbook.BookAction", 3),
         ] {
             let qualified = run(&mut session, &owner, &[AutoValue::text(name)]);
-            assert!(matches!(qualified, Ok(AutoValue::R8(actual)) if actual == value), "{name}: {qualified:?}");
+            assert!(matches!(qualified, Ok(AutoValue::I4(actual)) if actual == value), "{name}: {qualified:?}");
         }
     }
 

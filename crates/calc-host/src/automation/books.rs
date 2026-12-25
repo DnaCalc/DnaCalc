@@ -1358,7 +1358,6 @@ impl WorkbookAutomation {
         runtime.tell_switched(before, told);
         Ok(reply)
     }
-    /// `Workbook.Close` of the workbook the call comes from: it is the one running, so it stays open.
     /// `Workbook.Close` of the workbook whose macro runs. Excel stops the macro there. Here the macro goes on, and the
     /// workbook closes after it, with its `Workbook_BeforeClose`.
     fn workbook_close_own(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1384,7 +1383,12 @@ impl WorkbookAutomation {
                 }
             }
         }
-        self.host.close_after_macro(id, ask)?;
+        // The program knows its open files by this number.
+        let shown = self.with_access(|access| match access {
+            super::Access::Session(session, _) => Ok(session.host().skin_stamp().workbook.0),
+            _ => Err(busy()),
+        })?;
+        self.host.close_after_macro(shown, ask)?;
         Ok(AutoValue::Empty)
     }
     /// `Workbook.ReadOnly`: whether the workbook was opened read-only.
