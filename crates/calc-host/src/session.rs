@@ -2172,6 +2172,13 @@ impl HostSession {
                         change: crate::TableChange::Resize { .. } | crate::TableChange::CalculatedColumn { .. },
                         ..
                     });
+                let command = match command {
+                    crate::WorkbookCommand::SortRows { area, keys, header, revision } => {
+                        let options = crate::SortOptions::default();
+                        crate::WorkbookCommand::SortRowsWithOptions { area, keys, header, revision, options }
+                    }
+                    command => command,
+                };
                 let prepared = match &command {
                     crate::WorkbookCommand::SortRowsWithOptions {
                         area,
@@ -2184,7 +2191,7 @@ impl HostSession {
                             &self.host, *area, keys, *header, *revision, options,
                         )
                         .map(|(edits, rows)| {
-                            held = crate::copy::shown_values_of_moved_rows(&self.host, *area, &rows);
+                            held = crate::copy::shown_values_of_moved_rows(&self.host, *area, &rows, &edits);
                             edits
                         })
                     }
@@ -3670,6 +3677,9 @@ impl HostSession {
         if held.is_empty() {
             return;
         }
+        // What a cell holds stands for the entered formula's value.
+        let kept: BTreeSet<CellKey> = held.iter().map(|(at, _)| *at).collect();
+        self.unshown.retain(|at| !kept.contains(at));
         for (at, result) in held {
             self.replacing.remove(&at);
             self.host.engine.hold_result(at, result);
