@@ -292,6 +292,8 @@ fn flatten_auto(value: &AutoValue) -> Result<CalcValue> {
         return Ok(CalcValue::error(calc_value::WorksheetErrorCode::NA));
     }
     match value {
+        // The worksheet's own serial number, as `calc_xll_host::rtd::rtd_value` has it.
+        AutoValue::Date(serial) => values::to_calc(&AutoValue::R8(*serial)),
         AutoValue::Empty
         | AutoValue::Null
         | AutoValue::I2(_)

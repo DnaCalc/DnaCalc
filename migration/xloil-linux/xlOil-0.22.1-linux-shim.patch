@@ -1,5 +1,5 @@
 diff --git a/include/xloil/AppObjects.h b/include/xloil/AppObjects.h
-index 220e78ed..2cdfbff3 100644
+index 220e78e..2cdfbff 100644
 --- a/include/xloil/AppObjects.h
 +++ b/include/xloil/AppObjects.h
 @@ -58,7 +58,7 @@ namespace xloil
@@ -21,7 +21,7 @@ index 220e78ed..2cdfbff3 100644
  
      T get(const std::wstring_view& name) const;
 diff --git a/include/xloil/DynamicRegister.h b/include/xloil/DynamicRegister.h
-index b772b1db..c4c1590a 100644
+index b772b1d..c4c1590 100644
 --- a/include/xloil/DynamicRegister.h
 +++ b/include/xloil/DynamicRegister.h
 @@ -44,7 +44,7 @@ namespace xloil
@@ -95,7 +95,7 @@ index b772b1db..c4c1590a 100644
        _registerFunction = detail::dynamicCallbackFromLambda<TRet, TFunc>(func);
        if (info)
 diff --git a/include/xloil/Events.h b/include/xloil/Events.h
-index cc505943..10fa6408 100644
+index cc50594..10fa640 100644
 --- a/include/xloil/Events.h
 +++ b/include/xloil/Events.h
 @@ -150,7 +150,7 @@ namespace xloil
@@ -118,7 +118,7 @@ index cc505943..10fa6408 100644
          return _collector(copy, std::forward<Args>(args)...);
        }
 diff --git a/include/xloil/ExcelCall.h b/include/xloil/ExcelCall.h
-index 9efb7cd7..830200a3 100644
+index 9efb7cd..830200a 100644
 --- a/include/xloil/ExcelCall.h
 +++ b/include/xloil/ExcelCall.h
 @@ -38,7 +38,10 @@ namespace xloil
@@ -146,7 +146,7 @@ index 9efb7cd7..830200a3 100644
        }
  
 diff --git a/include/xloil/ExcelObj.h b/include/xloil/ExcelObj.h
-index 77407613..9711baf2 100644
+index 7740761..2bd4375 100644
 --- a/include/xloil/ExcelObj.h
 +++ b/include/xloil/ExcelObj.h
 @@ -134,22 +134,23 @@ namespace xloil
@@ -198,6 +198,15 @@ index 77407613..9711baf2 100644
      explicit ExcelObj(BasicPString<wchar_t, PStringAllocator<wchar_t>>&& pstr)
      {
        val.str.data = pstr.release();
+@@ -307,7 +307,7 @@ namespace xloil
+     /// Catch constructor: purpose is to avoid pointers
+     /// being auto-cast to integral / bool types
+     /// </summary>
+-    template <class T> explicit ExcelObj(T* t) { static_assert(false); }
++    template <class T> explicit ExcelObj(T* t) { static_assert(sizeof(T) == 0); }
+ 
+     /// <summary>
+     /// Copy constructor
 @@ -425,7 +425,7 @@ namespace xloil
      /// </summary>
      bool operator==(const std::wstring_view& that) const
@@ -305,7 +314,7 @@ index 77407613..9711baf2 100644
        case ExcelType::Missing: return functor(MissingVal());
        case ExcelType::Err:     return functor(CellError(val.err));
 diff --git a/include/xloil/Log.h b/include/xloil/Log.h
-index 2ee4eca0..77da8adb 100644
+index 2ee4eca..77da8ad 100644
 --- a/include/xloil/Log.h
 +++ b/include/xloil/Log.h
 @@ -4,11 +4,47 @@
@@ -373,7 +382,7 @@ index 2ee4eca0..77da8adb 100644
  #include <spdlog/spdlog.h> 
  
 diff --git a/include/xloil/ObjectCache.h b/include/xloil/ObjectCache.h
-index 4a35767c..9e3420c4 100644
+index 4a35767..9e3420c 100644
 --- a/include/xloil/ObjectCache.h
 +++ b/include/xloil/ObjectCache.h
 @@ -61,22 +61,14 @@ namespace xloil
@@ -413,7 +422,7 @@ index 4a35767c..9e3420c4 100644
        uint16_t iPos = 0;
        {
 diff --git a/include/xloil/PString.h b/include/xloil/PString.h
-index 4621a8df..4c25b505 100644
+index 4621a8d..4c25b50 100644
 --- a/include/xloil/PString.h
 +++ b/include/xloil/PString.h
 @@ -55,7 +55,7 @@ namespace xloil
@@ -480,7 +489,7 @@ index 4621a8df..4c25b505 100644
      /// <summary>
      /// Constructs a view of an existing Pascal string given its
 diff --git a/include/xloil/Plugin.h b/include/xloil/Plugin.h
-index c0f31bea..2fb7b40b 100644
+index c0f31be..2fb7b40 100644
 --- a/include/xloil/Plugin.h
 +++ b/include/xloil/Plugin.h
 @@ -13,8 +13,10 @@ namespace xloil
@@ -495,7 +504,7 @@ index c0f31bea..2fb7b40b 100644
    /// <summary>
    /// Throws if the version of xlOil used to build the plugin does not exactly match
 diff --git a/include/xloil/RtdServer.h b/include/xloil/RtdServer.h
-index ba826ab4..8068815a 100644
+index ba826ab..8068815 100644
 --- a/include/xloil/RtdServer.h
 +++ b/include/xloil/RtdServer.h
 @@ -177,7 +177,7 @@ namespace xloil
@@ -508,7 +517,7 @@ index ba826ab4..8068815a 100644
        void wait() override
        {
 diff --git a/include/xloil/StaticRegister.h b/include/xloil/StaticRegister.h
-index 4381e301..b77ca308 100644
+index 4381e30..b77ca30 100644
 --- a/include/xloil/StaticRegister.h
 +++ b/include/xloil/StaticRegister.h
 @@ -236,6 +236,8 @@ namespace xloil
@@ -530,7 +539,7 @@ index 4381e301..b77ca308 100644
  #else
  #define XLOIL_STDCALL
 diff --git a/include/xloil/StringUtils.h b/include/xloil/StringUtils.h
-index b1b57d79..81cfbcbe 100644
+index b1b57d7..81cfbcb 100644
 --- a/include/xloil/StringUtils.h
 +++ b/include/xloil/StringUtils.h
 @@ -7,11 +7,22 @@ namespace xloil
@@ -579,7 +588,7 @@ index b1b57d79..81cfbcbe 100644
  
    namespace detail
 diff --git a/include/xloil/XlCallSlim.h b/include/xloil/XlCallSlim.h
-index 9dcacb28..c5d328e8 100644
+index 9dcacb2..c5d328e 100644
 --- a/include/xloil/XlCallSlim.h
 +++ b/include/xloil/XlCallSlim.h
 @@ -26,7 +26,7 @@ namespace msxll
@@ -592,7 +601,7 @@ index 9dcacb28..c5d328e8 100644
    typedef __int32 BOOL;			/* Boolean */
    typedef wchar_t XCHAR;			/* Wide Character */
 diff --git a/libs/xlOil_Python/Package/xloil/_core.py b/libs/xlOil_Python/Package/xloil/_core.py
-index fc481106..7315e23f 100644
+index fc48110..7315e23 100644
 --- a/libs/xlOil_Python/Package/xloil/_core.py
 +++ b/libs/xlOil_Python/Package/xloil/_core.py
 @@ -71,6 +71,10 @@ except ImportError:
@@ -616,7 +625,7 @@ index fc481106..7315e23f 100644
  
      import warnings
 diff --git a/libs/xlOil_Python/Package/xloil/_paths.py b/libs/xlOil_Python/Package/xloil/_paths.py
-index 5f214ece..d75584d4 100644
+index 5f214ec..d75584d 100644
 --- a/libs/xlOil_Python/Package/xloil/_paths.py
 +++ b/libs/xlOil_Python/Package/xloil/_paths.py
 @@ -43,6 +43,10 @@ def _get_environment_strings():
@@ -631,7 +640,7 @@ index 5f214ece..d75584d4 100644
      import locale
  
 diff --git a/libs/xlOil_Python/Package/xloil/importer.py b/libs/xlOil_Python/Package/xloil/importer.py
-index af2bdeed..cf1be50b 100644
+index af2bdee..cf1be50 100644
 --- a/libs/xlOil_Python/Package/xloil/importer.py
 +++ b/libs/xlOil_Python/Package/xloil/importer.py
 @@ -376,8 +376,11 @@ class _LoadAndScanHook(SourceFileLoader):
@@ -649,7 +658,7 @@ index af2bdeed..cf1be50b 100644
              log_except(f"Import failed: {e}")
              raise
 diff --git a/src/xlOil-COM/RtdAsyncManager.cpp b/src/xlOil-COM/RtdAsyncManager.cpp
-index 7571914f..d70be213 100644
+index 7571914..d70be21 100644
 --- a/src/xlOil-COM/RtdAsyncManager.cpp
 +++ b/src/xlOil-COM/RtdAsyncManager.cpp
 @@ -39,7 +39,8 @@ namespace
@@ -663,7 +672,7 @@ index 7571914f..d70be213 100644
          // spin
  #endif
 diff --git a/src/xlOil-Dynamic/PEHelper.h b/src/xlOil-Dynamic/PEHelper.h
-index 35ef172a..b30bab13 100644
+index 35ef172..b30bab1 100644
 --- a/src/xlOil-Dynamic/PEHelper.h
 +++ b/src/xlOil-Dynamic/PEHelper.h
 @@ -63,7 +63,7 @@ namespace xloil
@@ -685,7 +694,7 @@ index 35ef172a..b30bab13 100644
      return std::string(name);
  #else
 diff --git a/src/xlOil-XLL/Caller.cpp b/src/xlOil-XLL/Caller.cpp
-index d453dec1..60b369b5 100644
+index d453dec..60b369b 100644
 --- a/src/xlOil-XLL/Caller.cpp
 +++ b/src/xlOil-XLL/Caller.cpp
 @@ -25,6 +25,7 @@ namespace
@@ -708,7 +717,7 @@ index d453dec1..60b369b5 100644
  
  namespace xloil
 diff --git a/src/xlOil-XLL/Date.cpp b/src/xlOil-XLL/Date.cpp
-index fe14120e..5ff8ff27 100644
+index fe14120..5ff8ff2 100644
 --- a/src/xlOil-XLL/Date.cpp
 +++ b/src/xlOil-XLL/Date.cpp
 @@ -1,3 +1,5 @@
@@ -793,7 +802,7 @@ index fe14120e..5ff8ff27 100644
        return false;
      }
 diff --git a/src/xlOil-XLL/State.cpp b/src/xlOil-XLL/State.cpp
-index 2f876367..05696006 100644
+index 2f87636..0569600 100644
 --- a/src/xlOil-XLL/State.cpp
 +++ b/src/xlOil-XLL/State.cpp
 @@ -23,7 +23,7 @@ namespace xloil
@@ -828,7 +837,7 @@ index 2f876367..05696006 100644
      void setCoreHandle(void* coreHInstance)
      {
 diff --git a/src/xlOil/Interface.cpp b/src/xlOil/Interface.cpp
-index 60a887af..24bd1d47 100644
+index 60a887a..24bd1d4 100644
 --- a/src/xlOil/Interface.cpp
 +++ b/src/xlOil/Interface.cpp
 @@ -64,13 +64,14 @@ namespace xloil
@@ -888,7 +897,7 @@ index 60a887af..24bd1d47 100644
          _vbaModuleName = wstring(theAutoGenModulePrefix) + L"_linked__";
          action = LocalFuncs::CLEAR_MODULES;
 diff --git a/src/xlOilHelpers/Environment.cpp b/src/xlOilHelpers/Environment.cpp
-index 348140b5..16e19e21 100644
+index 348140b..16e19e2 100644
 --- a/src/xlOilHelpers/Environment.cpp
 +++ b/src/xlOilHelpers/Environment.cpp
 @@ -160,30 +160,41 @@ namespace xloil
@@ -953,7 +962,7 @@ index 348140b5..16e19e21 100644
  
 diff --git a/src/xlOilHelpers/GuidUtils_linux.cpp b/src/xlOilHelpers/GuidUtils_linux.cpp
 new file mode 100644
-index 00000000..dda7e11d
+index 0000000..dda7e11
 --- /dev/null
 +++ b/src/xlOilHelpers/GuidUtils_linux.cpp
 @@ -0,0 +1,115 @@
