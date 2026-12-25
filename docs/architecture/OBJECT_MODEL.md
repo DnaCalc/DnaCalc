@@ -426,7 +426,8 @@ calc-host-vba's ordinary macros. A series has its place in the chart by `c:order
 
 ## 10e. Members that recorded macros use (dc-3zb90)
 
-- A picture gets its own size from its file where `AddPicture` is given -1. Linked pictures are refused.
+- A picture gets its own size from its file where `AddPicture` is given -1. `Pictures.Insert` and `AddPicture` with a link
+  give a linked picture (type 11, `a:blip r:link`); DNA Calc keeps the image in the file beside the link in every case.
 - A macro that activates, adds, opens or closes a workbook raises `Deactivate` of the one and `Activate` of the other.
 - `Range.CopyFromRecordset` reads the recordset through the host's COM (`calc-vba/src/recordset.rs`: `EOF`, then
   `GetRows`) and gives calc-host an array of fields by records, so calc-host never sees a foreign object. An Excel-DNA
@@ -435,7 +436,13 @@ calc-host-vba's ordinary macros. A series has its place in the chart by `c:order
   object, as in Excel. CalcVBA passes it on; `calc-vba/src/projection.rs` reads its default member unless the member
   takes objects (`takes_object`: `Series.Values`, `Series.XValues`, `IconSetCondition.IconSet`).
 
-What was built from the documentation only is asked in MemberQuestions.bas.
+Excel answered 48 questions about these members on 25 December (MemberQuestions.bas); 38 of the answers are the fixture
+`member_answers.txt`. Still different: `Series.PlotOrder` cannot be set, a new series has one point where Excel has none, a
+label does not grow with its text, a file that is no picture is refused where Excel shows a placeholder, and
+`CopyFromRecordset` of an array gives error 13 where Excel gives 424. Of the application's events a VBA project hears only
+opening, activating, deactivating and selecting (dc-p89s2). Excel's order: when a workbook is added, opened or closed,
+`NewWorkbook`, `WorkbookOpen` or `WorkbookBeforeClose` comes first, then `WindowDeactivate`, `WorkbookDeactivate`,
+`WorkbookActivate` and `WindowActivate`.
 
 ## 11. Open items
 

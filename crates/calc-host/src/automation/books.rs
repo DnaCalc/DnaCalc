@@ -1057,10 +1057,10 @@ impl WorkbookAutomation {
             })
     }
     /// `path` in full, as the calling macro's own files name it.
-    fn full_path(&self, path: &str) -> String {
+    pub(super) fn full_path(&self, path: &str) -> String {
         self.host.workbook_files().map_or_else(|| path.to_owned(), |files| files.full_path(path))
     }
-    fn read_file(&self, path: &str) -> Option<Result<Vec<u8>, AutoError>> {
+    pub(super) fn read_file(&self, path: &str) -> Option<Result<Vec<u8>, AutoError>> {
         self.host.workbook_files()?.read(path)
     }
     fn books_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

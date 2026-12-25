@@ -139,11 +139,6 @@ pub trait AutomationHost: ApplicationHost {
         None
     }
 
-    /// The bytes of the file at `path` in the macro's own file namespace. `None` where the macro's host has no files.
-    fn read_file(&self, _path: &str) -> Option<Result<Vec<u8>, String>> {
-        None
-    }
-
     /// `Application.PathSeparator`: a backslash, except where macros name files as Linux does.
     fn path_separator(&self) -> &'static str {
         "\\"

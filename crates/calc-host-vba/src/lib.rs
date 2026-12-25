@@ -204,10 +204,6 @@ impl AutomationHost for VbaAutomationHost {
         Some(self)
     }
 
-    fn read_file(&self, path: &str) -> Option<Result<Vec<u8>, String>> {
-        self.owner.borrow().upgrade()?.project.read_file(path)
-    }
-
     fn path_separator(&self) -> &'static str {
         match self.owner.borrow().upgrade() {
             Some(owner) if !owner.project.uses_windows_paths() => "/",

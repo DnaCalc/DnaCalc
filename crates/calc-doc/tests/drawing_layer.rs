@@ -917,7 +917,7 @@ fn pictures() -> Vec<Shape> {
             shape.line = ShapeLine { weight: Some(38_100), colour: Some(ShapeColour::Rgb(0xC00000)), dash: Some("dash".into()), ..Default::default() };
         }
         shape.description = Some(format!("{name} (test card)"));
-        shape.media = Some(ShapePicture { image: Some(image), svg, crop });
+        shape.media = Some(ShapePicture { image: Some(image), svg, crop, link: None });
         shapes.push(shape);
     }
     shapes
@@ -1102,7 +1102,7 @@ fn paint3_shapes() -> Vec<Shape> {
         let mut p = Shape::new(id, name.into(), ShapeKind::Picture, slot(0, 0, 0, 0));
         p.geometry = Some("rect".into());
         p.description = Some(format!("{name} (test card)"));
-        p.media = Some(ShapePicture { image: Some(media("image/png", CARD_PNG)), svg: None, crop });
+        p.media = Some(ShapePicture { image: Some(media("image/png", CARD_PNG)), svg: None, crop, link: None });
         p
     };
     const PW: i64 = 1_828_800;

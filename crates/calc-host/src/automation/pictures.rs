@@ -107,10 +107,15 @@ impl WorkbookAutomation {
         let path = text_arg(call.arg(0))?;
         self.read_host(target, |_, _, _| Ok(()))?;
         let bytes = self
-            .host
             .read_file(&path)
             .ok_or_else(|| AutoError::not_modelled(format!("{} where the macro has no files", call.label()), PICTURES))?
-            .map_err(|_| AutoError::excel(1004, "The specified file wasn't found."))?;
+            .map_err(|why| match why {
+                // Excel's words for a file that is not there; a macro level that bars files says so itself.
+                AutoError::Excel { ref description, .. } if !description.contains("macro level") => {
+                    AutoError::excel(1004, "The specified file wasn't found.")
+                }
+                why => why,
+            })?;
         let facts = crate::picture_size::picture_facts(&bytes)
             // Excel shows a placeholder for it.
             .ok_or_else(|| AutoError::not_modelled(format!("{} of a file that is no picture", call.label()), PICTURES))?;
@@ -142,7 +147,7 @@ impl WorkbookAutomation {
                     content_type: facts.content_type.into(),
                     bytes: bytes.clone(),
                     description: None,
-                    link: linked.then(|| file_url(&path)),
+                    link: linked.then(|| file_url(&self.full_path(&path))),
                     name: Some(format!("Picture {new}")),
                 },
             })
