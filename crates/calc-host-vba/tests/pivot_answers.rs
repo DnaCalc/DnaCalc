@@ -609,3 +609,49 @@ fn dc_2y7n7__pivot_groups_are_the_same_as_in_excel() {
     let locale = calc_func::locale::format_profile(calc_func::locale::LocaleId::EnZa).with_separators(".", ",");
     compare(&excel, &run_at(locale, GROUP_PARTS, GROUP_CASES, calc_vba::Backend::Jit));
 }
+
+/// Show Values As together with a sort by the same value: the plain totals decide the order, except where a value is
+/// compared with the item before.
+const SORTED_SHOWS: &str = r#" Dim book, data, pt, f, v, c, shape, way, base, order, n, r2, k, rows, line, out
+ Set book = Application.Workbooks.Add(): Set data = book.Worksheets(1): data.Name = "Data"
+ rows = Array("Region,Product,Year,Amount", "East,Nuts,2024,10", "East,Bolts,2024,35", "East,Pins,2024,20", "East,Nuts,2025,60", "East,Pins,2025,5", "West,Nuts,2024,50", "West,Bolts,2024,15", "West,Bolts,2025,90", "West,Rings,2025,40", "North,Pins,2024,25", "North,Bolts,2025,8", "North,Nuts,2025,70")
+ data.Range("C1:C13").NumberFormat = "@"
+ For r2 = 0 To 12: For k = 0 To 3
+  If r2 > 0 And k = 3 Then data.Cells(r2 + 1, 4).Value2 = CDbl(Split(rows(r2), ",")(3)) Else data.Cells(r2 + 1, k + 1).Value2 = Split(rows(r2), ",")(k)
+ Next: Next
+ For Each shape In Array("one", "two"): For Each way In Array(0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15): For Each base In Array("Product", "Region"): For Each order In Array(1, 2)
+  If Not (base = "Region" And (shape = "one" Or way = 0 Or (way >= 6 And way <= 11))) Then
+   n = n + 1: book.Worksheets.Add().Name = "Case" & n
+   Set pt = book.PivotCaches().Create(1, "Data!R1C1:R13C4", 8).CreatePivotTable("Case" & n & "!R3C1", "P" & n): pt.RowAxisLayout 1
+   If shape = "two" Then pt.PivotFields("Region").Orientation = 1
+   pt.PivotFields("Product").Orientation = 1: pt.PivotFields("Year").Orientation = 2
+   Set v = pt.AddDataField(pt.PivotFields("Amount"), "Total")
+   If way <> 0 Then v.Calculation = way
+   If (way >= 2 And way <= 5) Or way >= 12 Then v.BaseField = base
+   If way >= 2 And way <= 4 Then v.BaseItem = "(previous)"
+   pt.PivotFields("Product").AutoSort order, "Total"
+   ' Excel makes the columns as wide as their numbers.
+   book.Worksheets("Case" & n).Range("A:E").ColumnWidth = 30: line = ""
+   For Each c In pt.TableRange2.Cells
+    If Not IsEmpty(c.Value2) Then
+     If IsError(c.Value2) Then line = line & ";" & c.Address(False, False) & "=" & c.Text & "|" & (CLng(c.Value2) - 2146828288#) Else line = line & ";" & c.Address(False, False) & "=" & c.Text & "|" & c.Value2
+    End If
+   Next
+   out = out & shape & vbTab & "calculation " & way & vbTab & "base " & base & vbTab & "order " & order & vbTab & Mid(line, 2) & vbLf
+  End If
+ Next: Next: Next: Next
+ r = out"#;
+
+/// Native-only: the macros run in the native backend.
+#[test]
+fn dc_2y7n7__shown_calculations_follow_a_sort_by_their_values_as_in_excel() {
+    let excel: Vec<&str> = include_str!("fixtures/pivot-answers/show-sort.tsv").lines().skip(1).collect();
+    // The answers were written by PowerShell, which writes 0.05 where a macro writes 5E-02.
+    let plain = |line: &str| line.split(';').map(|cell| match cell.rsplit_once('|').map(|(text, value)| (text, value.parse::<f64>())) {
+        Some((text, Ok(value))) => format!("{text}|{value}"),
+        _ => cell.to_owned(),
+    }).collect::<Vec<_>>().join(";");
+    let excel: Vec<String> = excel.into_iter().map(plain).collect();
+    let ours: Vec<String> = run_at(None, "", SORTED_SHOWS, calc_vba::Backend::Jit).lines().map(plain).collect();
+    compare(&excel.iter().map(String::as_str).collect::<Vec<_>>(), &ours.join("\n"));
+}

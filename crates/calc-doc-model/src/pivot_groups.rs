@@ -96,7 +96,9 @@ impl GroupRange {
 
     pub fn is_valid(&self) -> bool {
         let whole = self.unit == GroupUnit::Range || self.unit == GroupUnit::Days && self.step.fract() == 0. || self.step == 1.;
-        self.step > 0. && self.start <= self.end && whole && self.ranges() <= MOST
+        // The end of the last day that a date can name.
+        let dates = self.unit == GroupUnit::Range || self.start >= 0. && self.end <= 2_958_466.;
+        self.step > 0. && self.start <= self.end && whole && dates && self.ranges() <= MOST
     }
 
     /// The attributes of the file's `rangePr`.
