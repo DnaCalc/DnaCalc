@@ -877,6 +877,7 @@
   "recovery.dismiss": "Closes the notice that says how the recovery went.",
   "recovery.inspect": "Shows or hides the list of recovered edits.",
   "recovery.restore": "Applies the recovered edits to the workbook.",
+  "report.open": "Opens the box in which a person tells us what is missing. Nothing is sent until they press Submit.",
   "ribbon.arrange": "Keeps a person's changes of the ribbon, or puts the ribbon back as it came with null.",
   "ribbon.export": "Gives you a file with your ribbon and Quick Access Toolbar customizations, which Excel can import too.",
   "ribbon.import": "Reads a customization file of Excel or DNA Calc and, after a question, puts it in place of your own customizations.",

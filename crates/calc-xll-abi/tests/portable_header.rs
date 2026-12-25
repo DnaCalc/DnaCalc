@@ -140,9 +140,7 @@ int main(void) {
 fn the_c_addin_fixture_compiles_unchanged_for_this_platform() {
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../calc-xll-host/tests/fixtures/portable_addin.c");
     let text = std::fs::read_to_string(&fixture).unwrap();
-    // A condition may choose between the ways a test builds it (DNA_...), never between platforms.
-    let neutral = |line: &str| !line.starts_with("#if") || line.starts_with("#ifdef DNA_");
-    assert!(text.lines().map(str::trim).all(neutral) && !text.contains("_WIN32"), "the fixture source is platform neutral");
+    assert!(!text.contains("#if") && !text.contains("_WIN32"), "the fixture source is platform neutral");
     let dir = std::env::temp_dir().join(format!("xlcall-fixture-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let library = dir.join("portable_addin.so");

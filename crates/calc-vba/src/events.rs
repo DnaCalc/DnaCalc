@@ -12,7 +12,7 @@ mod real_libraries;
 mod tests;
 pub use source::{
     EventPage, EventReadContext, EventSource, PausedEvent, ProcedureArg, ProcedureEntry, ProcedureError, ProcedureKind,
-    FinishedRun, ParameterKind, PausedRun, ProcedureParameter, ProcedureResult, RunProgress, resuming,
+    FinishedRun, ParameterKind, PausedRun, ProcedureParameter, ProcedureResult, RunProgress, resuming, take_missing,
 };
 pub(crate) use source::{
     PausedProcedure, PausedRaise,

@@ -73,6 +73,90 @@ pub(crate) fn filled(chart: &Chart, source: &CacheSource<'_>) -> Chart {
     chart
 }
 
+/// The most cells of one source that a save reads for its cache.
+const LIMIT: u64 = 1 << 18;
+
+/// `chart` as its part has it, with the points that its cells show now, and `None` where the part has those. Excel 16.0.20625
+/// writes the cells of the hidden rows into no cache, and numbers the others anew (25 December 2026). A source is left as it
+/// is where a value is not known, or where what Excel writes for it is not.
+pub(crate) fn current(chart: &Chart, source: &CacheSource<'_>, unknown: &dyn Fn(CellKey) -> bool) -> Option<Chart> {
+    let layouts = chart.plot_visible_only.then(|| source.model.definitions().visible_axis_layouts());
+    let mut now = chart.clone();
+    let mut changed = false;
+    for plot in now.plots.iter_mut().filter(|plot| !plot.kind.starts_with("cx:")) {
+        for series in &mut plot.series {
+            let categories = if series.outer_levels.is_empty() { series.categories.as_mut() } else { None };
+            for (data, visibility) in [
+                (series.name.as_mut(), None),
+                (categories, layouts.as_ref()),
+                (series.values.as_mut(), layouts.as_ref()),
+                (series.bubble_sizes.as_mut(), layouts.as_ref()),
+            ] {
+                let Some(data) = data else { continue };
+                if let Some(cache) = known_points(source, data, visibility, unknown)
+                    && !same_points(&data.cache, &cache)
+                {
+                    data.cache = cache;
+                    changed = true;
+                }
+            }
+        }
+    }
+    changed.then_some(now)
+}
+
+fn known_points(
+    source: &CacheSource<'_>,
+    data: &ChartData,
+    layouts: Option<&AxisLayouts>,
+    unknown: &dyn Fn(CellKey) -> bool,
+) -> Option<Vec<Option<String>>> {
+    let (sheet, top, left, bottom, right) = reference(source.model, data.formula.as_deref()?)?;
+    if u64::from(bottom - top + 1) * u64::from(right - left + 1) > LIMIT {
+        return None;
+    }
+    let mut points = Vec::new();
+    for row in top..=bottom {
+        for column in left..=right {
+            let at = CellKey::new(sheet, row, column).ok()?;
+            if !layouts.is_none_or(|layouts| layouts.cell_visible(at)) {
+                continue;
+            }
+            let value = match source.model.cell(at) {
+                Some(CellInput::Formula(_)) => Some(source.values?.get(&at)?.clone()),
+                Some(CellInput::Number(n)) => Some(CachedValue::Number(*n)),
+                Some(CellInput::Text(t)) => Some(CachedValue::Text(t.clone())),
+                Some(CellInput::Logical(_)) => return None,
+                Some(CellInput::Error(e)) => Some(CachedValue::Error(*e)),
+                // A cell that a formula beside it fills.
+                None => match source.values.and_then(|values| values.get(&at)) {
+                    None if unknown(at) => return None,
+                    value => value.cloned(),
+                },
+            };
+            points.push(match value {
+                None => None,
+                Some(CachedValue::Number(n)) if data.numeric => Some(super::super::text::number(n.get())),
+                Some(CachedValue::Error(e)) if data.numeric && e == calc_doc_model::value::WorksheetErrorCode::NA => Some(e.excel_spelling().to_owned()),
+                Some(CachedValue::Text(t)) if !data.numeric => Some(t.text().to_string_lossy()),
+                Some(_) => return None,
+            });
+        }
+    }
+    Some(points)
+}
+
+/// Whether two caches hold the same points, however their numbers are written. A read cache ends at its last point.
+fn same_points(old: &[Option<String>], new: &[Option<String>]) -> bool {
+    let point = |points: &[Option<String>], at: usize| points.get(at).cloned().flatten();
+    (0..old.len().max(new.len())).all(|at| match (point(old, at), point(new, at)) {
+        (Some(old), Some(new)) => {
+            old == new || matches!((old.trim().parse::<f64>(), new.parse::<f64>()), (Ok(old), Ok(new)) if old == new)
+        }
+        (old, new) => old == new,
+    })
+}
+
 /// The names of a hierarchy, a level each, the outermost first: the columns of a categories reference beside values in
 /// one column, or its rows over values in one row. `None` where the categories are one line.
 fn category_levels(

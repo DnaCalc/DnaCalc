@@ -1,0 +1,16 @@
+# The address that takes reports from people who use DNA Calc: https://dnacalc.com/feedback (dc-z3zg5).
+# It is its own workspace, never a member of the DnaCalc workspace, and has no dependencies, so it builds
+# on the site host in seconds. deploy/OWNER_STEPS.md, section 5, installs it.
+[package]
+name = "dnacalc-feedback"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Takes a report as plain text over HTTP and adds it to a file for the day."
+
+[workspace]
+
+[profile.release]
+opt-level = 2
+debug = false

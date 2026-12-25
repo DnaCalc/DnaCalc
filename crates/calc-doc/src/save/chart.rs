@@ -1027,6 +1027,29 @@ pub(super) fn finish(
     Ok(())
 }
 
+/// Writes into the parts of the file's charts what their cells hold now, once everything else is written: a chart whose
+/// own settings did not change gets the values that did.
+pub(super) fn refresh(package: &Package, after: &ModelRoot, out: &mut Changes, caches: &cache::CacheSource<'_>, unknown: &dyn Fn(calc_doc_model::value::CellKey) -> bool) -> Result<(), SaveRefusal> {
+    for chart in after.definitions().all_charts().flat_map(|(_, charts)| charts).filter(|chart| !chart.made && chart.copy_of.is_none()) {
+        if out.removed.contains(&chart.part) {
+            continue;
+        }
+        let Ok(held) = read_part(package, &chart.part) else { continue };
+        let held = match out.rewritten.get(&chart.part) {
+            Some(bytes) => held.with_bytes(bytes.clone()),
+            None => held,
+        };
+        let Some(read) = crate::load::chart::read_again(&held, chart) else { continue };
+        if let Some(now) = cache::current(&read, caches, unknown) {
+            let (bytes, _) = formulas::follow(&held, &read, &now)?;
+            if bytes != held.bytes() {
+                out.rewritten.insert(chart.part.clone(), bytes);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Keep literal run and paragraph formatting; a changed title occupies the first run.
 /// Later runs retain their properties with empty text, so their old characters cannot survive.
 fn literal_title(
