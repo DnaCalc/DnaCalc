@@ -21,6 +21,9 @@ pub(super) fn write(ws: &Workspace, out: &Path) -> Result<(), String> {
         );
     }
 
+    // CalcVBA includes the verifier flag (set from debug assertions) in the JIT
+    // configuration. A dev writer's file is refused by a web worker and vice versa.
+    let profile = profile();
     let target = ws.target_dir().join("forms-code");
     let build = cargo::output(
         Command::new(cargo::cargo_program())
@@ -28,6 +31,8 @@ pub(super) fn write(ws: &Workspace, out: &Path) -> Result<(), String> {
             .args([
                 "rustc",
                 "--locked",
+                "--profile",
+                &profile,
                 "-p",
                 "calc-host-vba",
                 "--example",
@@ -82,10 +87,14 @@ pub(super) fn write(ws: &Workspace, out: &Path) -> Result<(), String> {
         .and_then(|package| package["manifest_path"].as_str())
         .and_then(|path| Path::new(path).ancestors().nth(3))
         .ok_or("cargo metadata did not locate calcvba-host")?;
+    let writer = target
+        .join(WASI)
+        .join(if profile == "dev" { "debug" } else { &profile })
+        .join("examples/forms-code.wasm");
     let run = cargo::output(
         Command::new(node)
             .arg(root.join("scripts/run-wasm.mjs"))
-            .arg(target.join("wasm32-wasip1/debug/examples/forms-code.wasm")),
+            .arg(writer),
     )?;
     if !run.status.success() || run.stdout.is_empty() {
         return Err(format!(
