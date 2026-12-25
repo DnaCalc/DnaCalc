@@ -198,6 +198,16 @@ impl<'a> Outline<'a> {
     }
 }
 
+/// Whether an extension is DNA Calc's own note of which rows were hidden by hand in an outline. Excel has no record
+/// for one, so an .xlsb file goes without it: the rows stay hidden.
+fn of_ours(extension: &Node) -> bool {
+    extension.name == "ext" && extension.get("uri") == Some(crate::load::outline::NAMESPACE)
+}
+
+fn of_excel(lists: Vec<Node>) -> Vec<Node> {
+    lists.into_iter().flat_map(|list| list.children).filter(|extension| !of_ours(extension)).collect()
+}
+
 /// The part, and whether it holds a formula without a result: Excel has to calculate it when it opens the workbook.
 pub(super) fn rewrite(
     part: &[u8],
@@ -238,7 +248,8 @@ pub(super) fn rewrite(
             uncalculated = cells(&mut out, part, &spans, block, &old, &new, &formulas, source, default_height)?;
             continue;
         }
-        let unchanged = old.raw(name) == new.raw(name);
+        let unchanged = old.raw(name) == new.raw(name)
+            || name == "extLst" && of_excel(old.nodes(name)?) == of_excel(new.nodes(name)?);
         // The conversion carries only some of the extension's records: they move below.
         if unchanged || name == "extLst" && moves.is_some() {
             own.iter().for_each(|block| out.extend_from_slice(&part[block.start..block.end]));
@@ -321,6 +332,9 @@ fn verify(part: &[u8], planned: &Outline<'_>, shared: &Shared, tab: Option<u32>)
 
 /// A part as the conversion says it: without what stands for a default, and with numbers as the records keep them.
 fn tidy(mut node: Node) -> Node {
+    if node.name == "extLst" {
+        node.children.retain(|child| !of_ours(child));
+    }
     if node.name == "autoFilter" {
         return super::filter::tidy(node);
     }
