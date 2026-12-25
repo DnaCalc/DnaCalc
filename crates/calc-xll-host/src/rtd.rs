@@ -145,6 +145,10 @@ pub trait RtdServerObject {
     fn disconnect_data(&mut self, topic: i32) -> Result<(), i32>;
     fn heartbeat(&mut self) -> Result<i32, i32>;
     fn server_terminate(&mut self) -> Result<(), i32>;
+    /// The handle of the add-in whose code this is, when the source knows it. That add-in stays while the server runs.
+    fn module(&self) -> Option<usize> {
+        None
+    }
 }
 /// Makes the server object for a ProgID (`REGDB_E_CLASSNOTREG` when nothing serves it).
 pub trait RtdServerSource {
@@ -813,9 +817,10 @@ impl RtdService for RtdClient {
             })
             .collect()
     }
-    fn has_live_servers(&self) -> bool {
+    fn has_live_servers(&self, module: usize) -> bool {
+        let its = |server: &Server| server.object.module().is_none_or(|own| own == module);
         self.state.borrow().close_failure.is_some()
-            || self.servers.try_borrow().is_ok_and(|servers| !servers.servers.is_empty())
+            || self.servers.try_borrow().is_ok_and(|servers| servers.servers.values().any(its))
     }
     fn end_calls(&self, providers: &BTreeSet<RtdProvider>) -> Result<(), String> {
         let mut state =
@@ -1222,7 +1227,7 @@ struct Entries {
 }
 struct XllServer {
     // The module stays loaded while its server runs (XllHost refuses removal until then).
-    _module: std::rc::Rc<crate::native::Module>,
+    module: std::rc::Rc<crate::native::Module>,
     handle: i64,
     entries: Entries,
     /// The events table the add-in keeps from ServerStart, and the notices behind it. Both are
@@ -1261,7 +1266,7 @@ impl RtdServerSource for XllServers {
                 }
             };
             return Ok(Box::new(XllServer {
-                _module: module,
+                module,
                 handle,
                 entries,
                 events: None,
@@ -1292,6 +1297,9 @@ fn hresult(code: i32) -> Result<(), i32> {
     if code < 0 { Err(code) } else { Ok(()) }
 }
 impl RtdServerObject for XllServer {
+    fn module(&self) -> Option<usize> {
+        Some(self.module.handle as usize)
+    }
     fn server_start(&mut self, notices: &Arc<RtdNotices>) -> Result<i32, i32> {
         let events: &'static Events = Box::leak(Box::new(Events {
             context: Arc::into_raw(notices.clone()),

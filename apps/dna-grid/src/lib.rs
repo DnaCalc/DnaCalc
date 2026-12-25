@@ -155,6 +155,8 @@ struct CellHit {
     link: Option<calc_skin::CellHyperlink>,
     /// The event is on the cell's checkbox.
     on_checkbox: bool,
+    /// The event is on the button of a PivotTable's label: whether that shows the items under it.
+    on_button: Option<bool>,
     element: leptos::web_sys::Element,
 }
 
@@ -2917,7 +2919,9 @@ fn worksheet(
                         let on_checkbox = editable && shown.is_some_and(|cell| checkbox_font.with_value(|(face, scale)| {
                             checkboxes::under(event, &element, cell, face.as_ref(), *scale)
                         }));
-                        Some(CellHit { key, drawn: merged::extent(key, slot), merge, link, on_checkbox, element })
+                        let on_button = shown.filter(|_| editable)
+                            .and_then(|cell| pivot_detail::on_button(event, &element, cell, checkbox_font.with_value(|(_, scale)| *scale)));
+                        Some(CellHit { key, drawn: merged::extent(key, slot), merge, link, on_checkbox, on_button, element })
                     })
                 };
                 // The place on the sheet of an event over cells that wait ([`rows::Waiting`]).
@@ -3560,7 +3564,7 @@ fn worksheet(
                             }
                         }
                         on:click=move |event: leptos::ev::MouseEvent| {
-                            let Some(CellHit { key, drawn, merge, link: hyperlink, on_checkbox, element }) = hit(&event) else { return };
+                            let Some(CellHit { key, drawn, merge, link: hyperlink, on_checkbox, on_button, element }) = hit(&event) else { return };
                             // A click in any pane selects the complete merge, like arrow navigation.
                             let select_drawn = move || match merge {
                                 Some(merge) => select_areas(session, merge.0, vec![merge]),
@@ -3577,8 +3581,12 @@ fn worksheet(
                             // A click made while the last change is still on its way takes effect after it, a filter
                             // arrow's too.
                             let on_checkbox = on_checkbox && !event.shift_key() && !event.ctrl_key() && !event.meta_key();
+                            let on_button = on_button.filter(|_| !event.shift_key() && !event.ctrl_key() && !event.meta_key());
                             let click_drawn = move || {
                                 select_drawn();
+                                if let Some(expand) = on_button {
+                                    pivot_detail::turn(session, merge.map_or(key, |merge| merge.0), expand);
+                                }
                                 if on_checkbox {
                                     let _ = session.run(&Invocation {
                                         command: CommandId::new(dna_kit::checkboxes::TOGGLE),
@@ -3631,7 +3639,7 @@ fn worksheet(
                                 }
                                 return;
                             }
-                            if (on_arrow || on_checkbox) && session.mode() == InputMode::Ready {
+                            if (on_arrow || on_checkbox || on_button.is_some()) && session.mode() == InputMode::Ready {
                                 click_drawn();
                                 return;
                             }
@@ -3654,9 +3662,9 @@ fn worksheet(
                             }
                         }
                         on:dblclick=move |event: leptos::ev::MouseEvent| {
-                            let Some(CellHit { key, drawn, on_checkbox, .. }) = hit(&event) else { return };
-                            // Its two clicks have ticked and cleared the checkbox.
-                            if editable && !on_checkbox && session.mode() != InputMode::Point {
+                            let Some(CellHit { key, drawn, on_checkbox, on_button, .. }) = hit(&event) else { return };
+                            // Its two clicks have ticked and cleared the checkbox, or used the button of a label.
+                            if editable && !on_checkbox && on_button.is_none() && session.mode() != InputMode::Point {
                                 if let Some(direction) = selected_border(session, drawn, &event).filter(|_| !event.ctrl_key()) {
                                     let _ = session.run(&Invocation {
                                         command: CommandId::new(data_edge_command(direction, event.shift_key())),

@@ -1,0 +1,153 @@
+# Add-ins for DNA Calc on Linux: C, C#, Python
+
+For someone, or an agent, who has an add-in for Excel or wants to write one. An `.xll` made for Windows doesn't load on
+Linux. The same source, built again, does: worksheet functions, functions that answer later, live data, commands, panes.
+Nothing here needs Windows, Excel or Wine.
+
+| You write in | You need | Example |
+|---|---|---|
+| C or C++, Excel's C API | a C compiler and our `xlcall.h` | [first.c](../guide/linux/addins/c/first.c) |
+| C#, Visual Basic, F# with [Excel-DNA](https://excel-dna.net) | the .NET SDK 10 and two packages | [csharp](../guide/linux/addins/csharp) |
+| Python with [xlOil](https://github.com/cunnane/xlOil) | Python 3 with numpy, and one folder; no compiler | [Prices.py](../guide/linux/addins/python/Prices.py) |
+
+An add-in in JavaScript, or one that must run in the web page too, is another way: [LINUX.md](../guide/LINUX.md#4-add-ins)
+and [ADDIN_PANES.md](ADDIN_PANES.md).
+
+State on 25 December 2026: 64-bit Intel and AMD only. The Linux versions of Excel-DNA and xlOil are ours, made from their public sources, and
+are **not in NuGet or PyPI yet**, so the first step is to build them.
+
+## 1. Build the libraries once
+
+In a clone of this repository, on Ubuntu 24.04 with Rust and `sudo apt install g++ python3-dev python3-numpy`:
+
+```sh
+LINUX_ADDINS=~/linux-addins migration/linux-addins.sh build            # both; or: build exceldna, build xloil
+```
+
+It takes about five minutes, fetches exactly known commits, and gets .NET into that folder when the computer has none.
+What an author needs is then in `~/linux-addins/packages`:
+
+- `ExcelDna.AddIn.Linux.0.1.0-linux.nupkg` and `DnaCalc.Excel.0.1.0-linux.nupkg`;
+- `xloil-python-<Python version>-linux-x86_64.tar.gz`, for that version of Python only;
+- `samples/`: 28 add-ins ready to load, most of them [Excel-DNA's own samples](https://github.com/Excel-DNA/samples).
+
+## 2. Build an add-in
+
+### C or C++
+
+```sh
+cd docs/guide/linux/addins/c
+cc -shared -fPIC -fshort-wchar -I../../../../../crates/calc-xll-abi/include \
+   -o first.xll first.c ../../../../../crates/calc-xll-abi/include/xlcall.c
+```
+
+- `-fshort-wchar` is needed: Excel's characters have 16 bits. `L"..."` is then right, but the C library's `wcslen`, `wprintf` and their
+  like are wrong, because they expect 32 bits. Use `xlcall_wcslen`, or loops of your own.
+- Our `xlcall.h` has Microsoft's names and layouts, so most sources need no change. `WinMain`, `DllMain`, the registry and
+  `MessageBox` do.
+- Leave out `-fshort-wchar` and `XLOPER12` strings are wrong without a message from the compiler. That is the first thing to check when text looks broken.
+
+### C# with Excel-DNA
+
+```sh
+cd docs/guide/linux/addins/csharp
+dotnet build -c Release -p:RestoreSources="$HOME/linux-addins/packages;https://api.nuget.org/v3/index.json"
+ls bin/Release/net10.0/packed/FirstAddIn.xll       # one file with everything but .NET itself
+```
+
+- The project has `net10.0` as target, a reference to `ExcelDna.AddIn.Linux` and a file `<Project>-AddIn.dna`. On Windows
+  Excel-DNA writes the `.dna` file itself; here you supply it.
+- To keep one project for both systems, give it two targets and a condition on the references, as
+  [HtmlPaneExample.csproj](../../crates/calc-form-pane/dotnet/HtmlPaneExample/HtmlPaneExample.csproj) does.
+- `DnaCalc.Excel` holds `Microsoft.Office.Interop.Excel` for DNA Calc. With it `(Application)ExcelDnaUtil.Application` works in
+  commands and panes. A member that DNA Calc doesn't have isn't in it, so the compiler tells you, not the user.
+- Native libraries of a NuGet package (SQLite, for one) must lie beside the add-in; [Data](../../crates/calc-form-pane/dotnet/Data) shows it.
+- Who uses the add-in needs the .NET runtime 10, not the SDK.
+
+### Python with xlOil
+
+```sh
+mkdir ~/my-addin && tar -xzf ~/linux-addins/packages/xloil-python-*.tar.gz -C ~/my-addin --strip-components=1
+cp docs/guide/linux/addins/python/Prices.py ~/my-addin/
+cp ~/my-addin/xlOil.xll ~/my-addin/Prices.xll      # the .xll loads the .py with the same name
+```
+
+Nothing is compiled: write the Python file, copy `xlOil.xll` to its name. When you save the file while the app has the
+add-in open, its functions are loaded again. `MyFunctions.py` and `LiveFunctions.py` in the folder show more.
+
+## 3. Load it
+
+In the app: **View**, **Macros**, **Unguarded** (an add-in is a program with all your rights), then Alt+Q, `add-ins`, Enter,
+**Browse...**. Its commands are in the same window. For one run: `dna-calc --addin Prices.xll --macros unguarded`.
+
+From a script, which is also the quickest test:
+
+```sh
+dnacalc set book.xlsx C1 '=WITH_TAX(100)' --addin ~/my-addin/Prices.xll --macro-level unguarded --out out.xlsx
+dnacalc get out.xlsx C1                   --addin ~/my-addin/Prices.xll --macro-level unguarded --json
+dnacalc run book.xlsx --macro PriceList   --addin ~/my-addin/Prices.xll --macro-level unguarded --out out.xlsx C2
+```
+
+`--addin` can be given more than once, and works with `run`, `recalc`, `diff`, `get`, `set`, `print` and `serve`. `--wait <seconds>` is how
+long a calculation waits for functions that answer later (default 30). After a command it is how long the program takes the work that the command's own
+tasks hand over (default 0). A streaming function gives its first value.
+
+## 4. What works
+
+| | C, C++ | Excel-DNA | xlOil Python |
+|---|---|---|---|
+| Functions with numbers, text, arrays, optional arguments, spilled results | yes | yes | yes |
+| Functions that answer later | `xlAsyncReturn` | `ExcelAsyncUtil.Run`, `RunTask`, `ExcelAsyncHandle` | `async def` |
+| Functions that keep changing | our `DnaCalcRtd*` exports ([rtd.rs](../../crates/calc-xll-host/src/rtd.rs)) | `Observe`, `ExcelRtdServer`, `XlCall.RTD`, Rx | `async def` with `yield`, `xlo.RtdServer` |
+| The calling cell | `xlfCaller` | `XlCall.xlfCaller` | `xlo.Caller()` |
+| Commands that change the workbook | `xlSet`, `xlc...`: [C_API_COMMANDS.md](C_API_COMMANDS.md) | the same, and `Application`, `Workbook`, `Range` ... | `xlo.app()`, `active_workbook()`, `Range` ... |
+| Work handed over by another thread | | `ExcelAsyncUtil.QueueAsMacro` | `xlo.excel_callback` |
+| Events of the sheet | | those in [ADDIN_PANES.md](ADDIN_PANES.md#web-page-panes) | `SheetChange`, `SheetCalculate`, `SheetSelectionChange`, `AfterCalculate` |
+| Panes beside the sheet | `xlDnaPane` | web page or CalcForms: [ADDIN_PANES.md](ADDIN_PANES.md) | no |
+| `ExcelDna.Registration` | | yes | |
+| One file to give away | yes | yes | no, a folder |
+
+Events and panes need the app: `dnacalc` has no person who changes a cell.
+
+## 5. What does not work, and what to do
+
+| Not there | Do this |
+|---|---|
+| The registry | read a settings file beside the add-in, or under `$XDG_CONFIG_HOME` |
+| `[DllImport]` of Windows libraries, `Declare` | .NET's own classes, or a Linux library |
+| COM: `CreateObject`, `to_com()`, `win32com`, COM servers, RTD servers registered in Windows | a class of the add-in itself; `ExcelRtdServer` and `xlo.RtdServer` need no COM here |
+| The ribbon (`CustomUI`, `ExcelRibbon`, `xlo.ExcelGUI`) and command bars | commands: they are in the Add-ins window. `MenuText` is shown there |
+| WinForms and WPF, in panes and windows | a web page pane or a CalcForms pane |
+| Excel's objects inside a worksheet function, `Range` as its parameter | take the values as the argument. In Excel this is discouraged too |
+| `GET.CELL` and its like inside a worksheet function, also one marked as a macro function | a command, or an argument |
+| `Application.Run` of an add-in's command, from an add-in | call your own method |
+| Events of opening, saving and closing a workbook | none yet |
+| xlOil: functions that belong to one workbook, `xlo.linked_workbook`, status bar, pictures in cells | functions of the add-in |
+
+A call that isn't there gives an error in the cell or an exception that names it. None pretends to work. Report the name at
+<https://github.com/DnaCalc/DnaCalc/issues>.
+
+## 6. When it fails
+
+| You see | Look at |
+|---|---|
+| the add-in doesn't load | the reason in the Add-ins window, or on the terminal that started the program. `ldd first.xll` shows a library that is missing |
+| `#NAME?` | it isn't loaded, or the function wasn't registered: Excel-DNA and xlOil write why on the terminal |
+| `#VALUE!` from C# | an exception. `EXCELDNA_DIAGNOSTICS_SOURCE_LEVEL=Verbose` in the environment writes more to the terminal |
+| anything in Python | `XLOIL_LOG=1` writes more; the exception's text is in the cell |
+| `You must install or update .NET` | the .NET runtime 10 is not there, or `DOTNET_ROOT` doesn't name its folder |
+| broken text in C | `-fshort-wchar`, see above |
+| `#N/A` that stays, from a script | the function hadn't answered: a longer `--wait` |
+
+Two rules that prevent most trouble: a worksheet function only turns its arguments into an answer, and anything that
+changes the workbook happens in a command.
+
+## 7. How we know
+
+`migration/linux-addins.sh test` loads all of this in the program and compares the results: Excel-DNA's test add-in and 28 samples, xlOil's functions, live
+data, commands and events, and the first add-ins of this page. DNA Calc's nightly build runs it (`tools/xtask/src/nightly.rs`, step 7). In a
+comparison of 26 cells of one Excel-DNA library with Excel for Windows on 23 December 2026, 21 were equal to the last bit; the others need the registry, a Windows library,
+COM, or are functions that answer later.
+
+How the two libraries were made for Linux, for who wants to change them: [Excel-DNA](../../migration/exceldna-linux/README.md),
+[xlOil](../../migration/xloil-linux/README.md).

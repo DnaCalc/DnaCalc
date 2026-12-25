@@ -208,6 +208,13 @@ pub(crate) fn checkbox(ticked: bool, ink: &str) -> String {
     url(&drawing)
 }
 
+/// The button before a PivotTable's label: a plus sign when the items under it are hidden, else a minus sign.
+pub(crate) fn expander(collapsed: bool) -> String {
+    let cross = if collapsed { "M8 4.5v7M4.5 8h7" } else { "M4.5 8h7" };
+    url(&format!("<rect x='.9' y='.9' width='14.2' height='14.2' fill='#ffffff' stroke='#8c8c8c' stroke-width='1.7'/>\
+        <path d='{cross}' fill='none' stroke='#404040' stroke-width='1.7'/>"))
+}
+
 /// Where a checkbox stands in a cell of `width` by `height` with a font of `points`: where the cell's alignment would put
 /// its text, and as large as an icon. `horizontal` is the resolved one, not General.
 pub(crate) fn checkbox_place(
