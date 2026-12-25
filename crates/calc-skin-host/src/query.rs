@@ -703,7 +703,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::PageSetup { .. } => authored,
         // The theme is the file's.
         WorkbookQuery::ColorPalette => false,
-        WorkbookQuery::TableStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
+        WorkbookQuery::TableStyles { .. } | WorkbookQuery::PivotStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
         WorkbookQuery::ReviewedCells | WorkbookQuery::Comments { .. } | WorkbookQuery::SparklineSources { .. } | WorkbookQuery::SparklineStyles { .. } => authored,
         WorkbookQuery::DuplicateRows { .. } | WorkbookQuery::InvalidCells { .. } => authored || recalculated,
         WorkbookQuery::Statistics { .. } => authored,
@@ -1936,6 +1936,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::TableStyles { at } => {
             meter.work(1, 0, 0)?;
             query::TableStylesAt::encode(&crate::style_gallery::tables(host, cell(*at)?))?
+        }
+        WorkbookQuery::PivotStyles { at } => {
+            meter.work(1, 0, 0)?;
+            query::PivotStylesAt::encode(&crate::style_gallery::pivots(host, cell(*at)?))?
         }
         WorkbookQuery::CellStyles { at } => {
             meter.work(1, 0, 0)?;
