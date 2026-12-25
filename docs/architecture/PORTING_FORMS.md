@@ -39,7 +39,10 @@ Take the example's [project file](../../crates/calc-form-pane/dotnet/PortedForms
    An old project may need `EmbeddedResourceUseDependentUponConvention` set to `true` as in the example, so that the `.resx`
    is found under the name of its class in both builds.
 4. For Excel `LangVersion` 14, because `MessageBox.ShowAsync` is added to Microsoft's class there.
-5. In the `.dna` file for Linux a `Reference` to `DnaCalc.Forms.dll` with `Pack="true"`.
+5. For Excel, when `dotnet build` makes it and a `.resx` has pictures: `GenerateResourceUsePreserializedResources`, the package
+   `System.Resources.Extensions`, and an [App.config](../../crates/calc-form-pane/dotnet/PortedForms/App.config) with its redirects. ExcelDna.AddIn
+   puts that beside the add-in as `.xll.config`. Without the redirect the form with the pictures doesn't open, and Excel shows no message.
+6. In the `.dna` file for Linux a `Reference` to `DnaCalc.Forms.dll` with `Pack="true"`.
 
 ## 3. The changes in the code
 
@@ -70,7 +73,9 @@ always, and the awaited lines go on at once.
     e.Cancel = true;
     if (await MessageBox.ShowAsync("Discard this order?", ...) != DialogResult.OK) return;
     _discard = true;
-    Close();
+    BeginInvoke(new Action(Close));
+
+A plain `Close()` works in DNA Calc only. In Excel the answer comes while the form is still closing, and closing it again in that does nothing.
 
 **Panes.** `TaskPanes.Create(new CustomerControl(), "Customers")` makes one in both programs; set `Visible` in a
 command. In Excel it is `CustomTaskPaneFactory.CreateCustomTaskPane`.

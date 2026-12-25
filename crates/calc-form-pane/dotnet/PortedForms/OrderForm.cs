@@ -15,7 +15,7 @@ namespace PortedForms
             InitializeComponent();
         }
 
-        /// <summary>The order as a row of the sheet.</summary>
+        /// <summary>The order as a row of the sheet. The date is a text, as a number would need a number format too.</summary>
         public object[] Order => new object[]
         {
             customerBox.Text, (double)quantityBox.Value, unitCombo.Text, collectRadio.Checked ? "Collected" : datePicker.Value.ToString("yyyy-MM-dd"),
@@ -58,8 +58,8 @@ namespace PortedForms
             e.Cancel = true;
             if (await MessageBox.ShowAsync(this, "Discard this order?", Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return;
             _discard = true;
-            DialogResult = DialogResult.Cancel;
-            Close();
+            // In Excel the answer is here while the form is still closing, and a Close() in that does nothing.
+            BeginInvoke(new Action(Close));
         }
     }
 }
