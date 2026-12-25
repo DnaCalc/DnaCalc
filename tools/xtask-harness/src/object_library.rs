@@ -47,7 +47,12 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     let folder = std::path::Path::new(folder);
     let written = std::fs::create_dir_all(folder).and_then(|()| {
-        files().into_iter().try_for_each(|(name, text)| std::fs::write(folder.join(name), text))
+        files().into_iter().try_for_each(|(name, text)| std::fs::write(folder.join(name), text))?;
+        crate::interop_library::files().into_iter().try_for_each(|(name, text)| {
+            let file = folder.join(name);
+            std::fs::create_dir_all(file.parent().expect("it is in a folder"))?;
+            std::fs::write(file, text)
+        })
     });
     match written {
         Ok(()) => {
@@ -353,7 +358,7 @@ fn classes() -> String {
     for name in library.classes.keys() {
         writeln!(out, "                case \"{name}\": return new {name}(number);").unwrap();
     }
-    out.push_str("                default: return new ExcelObject(number);\n            }\n        }\n    }\n");
+    out.push_str("                default: return new ExcelObject(number, name);\n            }\n        }\n    }\n");
     for (_, interface, events) in EVENTS {
         out.push_str(&library.events(interface, events));
     }

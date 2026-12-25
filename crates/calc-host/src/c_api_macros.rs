@@ -77,6 +77,10 @@ impl AddinPanes {
             }
             None => text(2)?,
         };
+        // Where a pane is to be is not a form. The add-in hears that nothing here places panes.
+        if form.starts_with("place:") {
+            return Err((INVALID_OPER, "xlDnaPane can't place a pane yet".into()));
+        }
         let form = Some(form).filter(|form| !form.is_empty());
         let request = PaneRequest { name, title: text(1)?, form, command: text(3)?, seen: told.seen };
         self.asked.borrow_mut().push(request);
@@ -128,7 +132,7 @@ impl MacroWorkbook for AddinWorkbook {
         self.model.xl_set(destination, value).map_err(|why| why.description())
     }
     fn command(&self, function: i32, operands: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)> {
-        measured_xlc(self.model.as_ref(), function, operands)
+        workbook_xlc(self.model.as_ref(), function, operands)
     }
     fn look(&self, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
         use calc_xll_values::{FAILED, INVALID_COUNT, XLF_SELECTION, is_information};
@@ -154,6 +158,30 @@ impl MacroWorkbook for AddinWorkbook {
     fn pane(&self, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
         self.panes.as_ref().ok_or_else(calc_xll_values::no_panes)?.call(operands)
     }
+}
+
+/// Run one of Excel's own commands on the workbook of `model`. An add-in names cells by references; a command that takes a
+/// value there gets what the cells hold.
+pub fn workbook_xlc(model: &WorkbookAutomation, function: i32, operands: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)> {
+    use crate::c_api_commands::{command_for_callback, reference_operands};
+    use calc_xll_values::{INVALID_OPER, XL_INTL, XL_PROMPT};
+    let places = command_for_callback((function & !(XL_INTL | XL_PROMPT)) as u32).map_or(&[][..], reference_operands);
+    let failed = |why: calc_object_model::AutoError| (INVALID_OPER, why.description());
+    let operands = operands.iter().enumerate().map(|(place, operand)| {
+        let Some(reference) = operand.as_reference() else { return Ok(operand.clone()) };
+        if !places.contains(&place) {
+            return model.xl_coerce(reference).map_err(failed);
+        }
+        let [area] = reference.areas() else {
+            return Err((INVALID_OPER, "dc-17spk.17: a command on several areas at once is not modelled".into()));
+        };
+        let corner = |at: calc_value::CellKey| format!("R{}C{}", at.row(), at.column());
+        let sheet = model.xl_sheet_name(area.sheet()).map_err(failed)?.replace('\'', "''");
+        let name = format!("'{sheet}'!{}:{}", corner(area.first()), corner(area.last()));
+        let name = if area.cell_count() == 1 { name[..name.rfind(':').unwrap_or(name.len())].to_owned() } else { name };
+        Ok(CalcValue::text(ExcelText::from_interop_assignment(&name)))
+    }).collect::<Result<Vec<_>, _>>()?;
+    measured_xlc(model, function, &operands)
 }
 
 /// Run one of Excel's own commands, in the forms that Excel was asked about.

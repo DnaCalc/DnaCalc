@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A COM add-in as Visual Studio makes one for Excel on Windows: DNA Calc's tests run its .dll as it is, with Windows
+       compatibility on. Interop says where the compiled code finds Excel's types: `embed` has copies in the add-in (Embed Interop
+       Types), `beside` brings the libraries along, `office` counts on Office to have them. -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Interop>embed</Interop>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ExcelDna.Interop" Version="15.0.1" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="Extensibility" HintPath="$(Extensibility)" Private="false" />
+    <EmbeddedResource Include="Ribbon.xml" LogicalName="Ribbon.xml" />
+  </ItemGroup>
+  <Target Name="NoEmbed" AfterTargets="ResolveAssemblyReferences" Condition="'$(Interop)' != 'embed'">
+    <ItemGroup>
+      <Library Include="@(ReferencePath)" Condition="'%(Filename)' == 'Microsoft.Office.Interop.Excel' or '%(Filename)' == 'office' or '%(Filename)' == 'Microsoft.Vbe.Interop'" />
+      <ReferencePath Remove="@(Library)" />
+      <ReferencePath Include="@(Library)" EmbedInteropTypes="false" />
+      <ReferenceCopyLocalPaths Include="@(Library)" Condition="'$(Interop)' == 'beside'" />
+    </ItemGroup>
+  </Target>
+</Project>

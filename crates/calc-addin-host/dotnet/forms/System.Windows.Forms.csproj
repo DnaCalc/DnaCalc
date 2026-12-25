@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Message boxes for an add-in that was made for Windows (docs/architecture/WINDOWS_COMPATIBILITY.md). It is not Windows Forms, and a
+       library of this name that the add-in brings along comes first. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>System.Windows.Forms</AssemblyName>
+    <AssemblyVersion>10.0.0.0</AssemblyVersion>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+</Project>
