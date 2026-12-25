@@ -365,6 +365,8 @@ pub fn value_detail(table: &PivotTable, cache: &PivotCache, at: CellKey) -> Resu
     let axes: Vec<usize> = table.row_fields.iter().chain(&table.column_fields)
         .filter_map(|&field| usize::try_from(field).ok())
         .collect();
+    let folded = super::filter::one_spelling(table, cache);
+    let cache = folded.as_ref().unwrap_or(cache);
     let snapshot = cache.snapshot.as_ref().ok_or_else(|| bad("The source rows are not available"))?;
     let mut found = Vec::new();
     let passing = super::filter::passing(table, cache, snapshot)?;

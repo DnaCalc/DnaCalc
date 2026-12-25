@@ -90,6 +90,9 @@ mod pivot_detail;
 #[path = "pivot_answers.rs"]
 mod pivot_answers;
 
+#[path = "pivot_edits.rs"]
+mod pivot_edits;
+
 #[path = "pivot_filters.rs"]
 mod pivot_filters;
 

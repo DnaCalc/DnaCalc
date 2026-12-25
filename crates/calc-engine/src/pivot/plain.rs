@@ -716,6 +716,17 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
         }
     }
     let label_row = u32::from(source_columns);
+    // With several summaries of one column beside each other, an error of the source that the first, a sum, shows in the
+    // line of grand totals stands in all of that line, also where the others count (Excel, m1-calculation err-values).
+    // Under values on the rows it stands in each of their lines.
+    let one_source = !source_columns && table.data_fields.len() > 1 && table.column_fields == [-2]
+        && table.data_fields[0].subtotal == "sum" && table.data_fields.iter().all(|data| data.field == table.data_fields[0].field);
+    let common_error = totals.get(&(Vec::new(), Vec::new(), 0)).filter(|_| one_source).and_then(|total| match total.result("sum").core_ref() {
+        calc_value::CoreRef::Error(error) => Some(error),
+        _ => None,
+    });
+    let crossed = source_columns && table.row_fields.contains(&-2)
+        && rows.iter().find_map(|level| level.field).is_some_and(|field| !truthy(table.fields[field].attributes.get("compact"), true));
     for (at, line) in column_lines.iter().enumerate() {
         let column = width + at as u32;
         for &(level, group) in &line.labels {
@@ -755,7 +766,8 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
                 {
                     return Err(bad("This input for a chosen subtotal is not modelled"));
                 }
-                cells.insert(at, total.result(kind));
+                let error = common_error.or_else(|| total.source_error().filter(|_| crossed)).filter(|_| down.is_empty());
+                cells.insert(at, error.map_or_else(|| total.result(kind), CalcValue::error));
             } else if let Some(shown) = super::render::empty_cell(table, function.unwrap_or(&data.subtotal)) {
                 cells.insert(at, shown);
             }

@@ -42,6 +42,10 @@ fn string_attr(name: &str, value: &str, out: &mut Vec<u8>) {
 }
 fn attrs(values: &BTreeMap<String, String>, out: &mut Vec<u8>) {
     for (k, v) in values {
+        if crate::load::pivot::is_text(k) {
+            string_attr(k, v, out);
+            continue;
+        }
         attr(k, v, out);
     }
 }

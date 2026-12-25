@@ -456,6 +456,14 @@ pub fn prepare_pivot_design(host: &HostState, at: CellKey, design: &PivotDesign)
     })
 }
 
+/// Whether a value field is shown as a calculation along a base field, and whether it is compared with one item of it.
+pub(crate) fn has_base_field(data: &PivotDataField) -> bool {
+    show_of(data).0.has_base_field()
+}
+pub(crate) fn has_base_item(data: &PivotDataField) -> bool {
+    matches!(show_of(data).2, Some(PivotBaseItem::Item(_)))
+}
+
 /// The value field of the PivotTable at `at` that the cell belongs to, or the first.
 pub fn pivot_value_at(host: &HostState, at: CellKey) -> Option<u32> {
     let table = table_with(host, at)?;
@@ -567,7 +575,8 @@ pub fn pivot_field_look(table: &PivotTable, field: usize) -> Option<PivotFieldLo
 /// records its list of items says it: a field of numbers alone has none.
 pub fn pivot_field_is_numeric(cache: &PivotCache, field: usize) -> bool {
     let number = |item: &PivotItem| match item {
-        PivotItem::Index(at) => cache.fields[field].items.get(*at as usize).map(|item| matches!(item, PivotItem::Number(_))),
+        PivotItem::Index(at) => cache.fields[field].items.get(*at as usize).filter(|item| !matches!(item, PivotItem::Missing))
+            .map(|item| matches!(item, PivotItem::Number(_))),
         PivotItem::Missing => None,
         other => Some(matches!(other, PivotItem::Number(_))),
     };
