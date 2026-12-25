@@ -892,6 +892,12 @@ impl LoadedWorkbook {
         crate::save::chart::check_shapes(&self.package, &self.model, &self.sheet_or_new(sheet, false), original, shapes)
     }
 
+    /// The part that holds the drawing objects of a sheet of the file.
+    pub fn drawing_part(&self, sheet: SheetId) -> Option<String> {
+        let links = self.package.relationships_of(Some(self.sheet(sheet)?.part().name()))?;
+        links.items().iter().find(|link| link.kind.ends_with("/drawing"))?.resolved.clone()
+    }
+
     /// The loaded sheet, or for one a session made, which has no loaded part, the empty part the saver starts from
     /// (dc-oxh8w.23, dc-e0v7r.1).
     fn sheet_or_new(&self, sheet: SheetId, chart_sheet: bool) -> std::borrow::Cow<'_, LoadedSheet> {
@@ -1069,7 +1075,7 @@ impl LoadedWorkbook {
             match rel.kind.rsplit('/').next().unwrap_or("") {
                 // The records behind these are modelled, or are a printer's own settings.
                 "comments" | "threadedComment" | "vmlDrawing" | "hyperlink" | "drawing" | "table"
-                | "printerSettings" => {}
+                | "printerSettings" | "customProperty" => {}
                 "image" => return Some("a background picture"),
                 "slicer" | "timeline" => return Some("slicers or timelines"),
                 "pivotTable" => return Some("PivotTables"),
@@ -1089,7 +1095,6 @@ impl LoadedWorkbook {
                     "legacyDrawingHF" => return Some("pictures in its header or footer"),
                     "customSheetViews" => return Some("custom views"),
                     "dataConsolidate" => return Some("data consolidation settings"),
-                    "customProperties" => return Some("custom properties"),
                     "webPublishItems" => return Some("web publishing settings"),
                     _ => {}
                 },
@@ -1767,6 +1772,16 @@ impl LoadedWorkbook {
             .into_iter()
             .map(|part| self.package.read_part(&part).map(|bytes| (part, bytes)))
             .collect()
+    }
+
+    /// The custom properties of the sheet, each a name and a text (`Worksheet.CustomProperties`).
+    pub fn sheet_custom_properties(&self, sheet: SheetId) -> Result<Vec<(String, String)>, crate::PartReadError> {
+        self.sheet(sheet).map_or_else(|| Ok(Vec::new()), |own| crate::book_settings::custom_properties(&self.package, own.part().name()))
+    }
+
+    /// The workbook's connections and query tables (`Workbook.Connections`, `Worksheet.QueryTables`).
+    pub fn queries(&self) -> Result<crate::Queries, crate::PartReadError> {
+        crate::queries::held(&self.package, &self.workbook_part, &self.sheets)
     }
 
     /// The workbook's custom XML items as `Workbook.CustomXMLParts` lists them, without DNA Calc's own.

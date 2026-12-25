@@ -130,7 +130,7 @@ Private Function Again() As Chart
  Set Again = Workbooks.Open(path).Worksheets("Data").ChartObjects(1).Chart
 End Function
 Private Function P(ByVal rowField As String, ByVal valueField As String) As PivotTable
- Set P = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!A1:E6").CreatePivotTable("Spare!A3", "P")
+ Set P = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!A1:E6").CreatePivotTable("Spare!R3C1", "P")
  P.PivotFields(rowField).Orientation = xlRowField
  P.AddDataField P.PivotFields(valueField)
 End Function
@@ -307,6 +307,18 @@ fn chart_elements() {
     all_run(include_str!("fixtures/ordinary-macros/chart_elements.txt"));
 }
 
+/// Custom properties of sheets, settings of the workbook, hyperlinks and Excel 4.0 expressions (dc-3zb90).
+#[test]
+fn workbook_settings() {
+    all_run(include_str!("fixtures/ordinary-macros/workbook_settings.txt"));
+}
+
+/// Sheets copied with their shapes, tables, buttons and links (dc-3zb90).
+#[test]
+fn sheet_objects() {
+    all_run(include_str!("fixtures/ordinary-macros/sheet_objects.txt"));
+}
+
 /// What Excel 16.0.20729 answered on 25 December 2026 to questions about titles, axes and legends (dc-3zb90).
 #[test]
 fn title_answers() {
@@ -336,4 +348,22 @@ fn copy_from_recordset() {
 #[test]
 fn excel_answers() {
     all_run(include_str!("fixtures/ordinary-macros/excel_answers.txt"));
+}
+
+/// `Range.SparklineGroups` (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn sparklines() {
+    all_run(include_str!("fixtures/ordinary-macros/sparklines.txt"));
+}
+
+/// Text files through `Worksheet.QueryTables`, and `Workbook.Connections` (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn query_tables() {
+    all_run(include_str!("fixtures/ordinary-macros/query_tables.txt"));
+}
+
+/// Shapes that show the text of a cell (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn shapes_of_cells() {
+    all_run(include_str!("fixtures/ordinary-macros/shapes_of_cells.txt"));
 }

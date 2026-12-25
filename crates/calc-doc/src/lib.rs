@@ -96,6 +96,10 @@
 
 mod alternate_styles;
 mod blank;
+mod book_settings;
+mod queries;
+pub use book_settings::{BookSettings, names_book};
+pub use queries::{Attributes, Connection, Queries, QueryTable, TextColumn};
 mod custom_xml;
 pub use custom_xml::{CustomXmlItem, CustomXmlPart};
 mod edit;

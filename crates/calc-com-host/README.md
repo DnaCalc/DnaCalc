@@ -39,6 +39,39 @@ Calc's page (codex-runs/om-acceptance-20261114/REPORT.md); the Excel-DNA and xlO
 page comparison has not run yet. Unsupported members return the descriptor-named 1004 refusal and record
 it through the supplied model; they do not read cached workbook answers.
 
+## Add-ins made with NetOffice and VSTO
+
+**NetOffice** add-ins are ordinary COM add-ins, and NetOffice gets real COM objects from us. Its own seven Excel samples are part of the test corpus, on
+Windows only. Nothing of theirs is in this repository: `migration/netoffice/build.py FOLDER` fetches one commit and builds it.
+
+```powershell
+python migration/netoffice/build.py C:\work\netoffice
+$env:NETOFFICE_BUILD = "C:\work\netoffice"     # and $env:ADDIN = part of one ProgID, to run only that one
+cargo test -p calc-com-host --test addins -- --ignored --nocapture
+```
+
+The test registers each sample for this user while it runs, with LoadBehavior 0 so that Excel doesn't load it, and stops when the key is there already. It
+connects the sample, presses every button of its ribbon, closes and prints the message boxes, and disconnects it. The boxes
+do show, so on a computer that someone is using run it on a private desktop (`tools/excel-session/on-private-desktop.ps1`).
+
+**VSTO** add-ins have a `Manifest` value in their key and no class of their own. `office/vsto.rs` does what Microsoft documents for a host
+("IManagedAddin interface" in the unmanaged API reference): it makes Microsoft's loader and gives it the manifest and our Application.
+The loader has to be installed (Microsoft's
+"Visual Studio 2010 Tools for Office Runtime"; Office brings it), and it decides itself whether it trusts the add-in. Once it has loaded the
+add-in it offers `IDTExtensibility2`, which we call as for any COM add-in. The documentation doesn't say how the host gets the ribbon and task panes.
+The loader answers for both through `IServiceProvider` with an empty service id. To try an installed one (only a button named in
+`VSTO_PRESS` is pressed):
+
+```powershell
+$env:VSTO_ADDIN = "ExcelVstoAddIn1"     # its key under Software\Microsoft\Office\Excel\Addins
+cargo test -p calc-com-host --test addins vsto -- --ignored --nocapture
+```
+
+On 25 December 2026 all seven samples passed on Windows, and two VSTO add-ins started there, with their buttons and labels. Not yet seen: a VSTO
+button that does something, and any of this in the app's own window. A menu that an add-in fills while it is open (`dynamicMenu`) doesn't show.
+
+Off Windows neither runs: [why, and what it would take](../../docs/architecture/WINDOWS_COMPATIBILITY.md#netoffice-and-vsto-on-windows-only-until-someone-asks).
+
 ## In the client's own process
 
 `in_process` is what the exported functions of `dnacalc.dll` do (dc-nqe35): a class factory whose every

@@ -12,7 +12,7 @@
 use super::formatting::condition_rule_class;
 use super::report::report;
 use super::*;
-use calc_object_model::{BookPart, ElementFace, Handler, Paint, PaintLevel, PivotFieldKey, ReportItem, SortPlace, VisualPart, XmlPlace};
+use calc_object_model::{BookPart, ElementFace, Handler, Paint, PaintLevel, PivotFieldKey, ReportItem, SortPlace, SparkPart, SparkPlace, VisualPart, XmlPlace};
 
 const OWNERSHIP: &str = "dc-3zb90";
 
@@ -67,6 +67,7 @@ impl WorkbookAutomation {
                 let (class, collection) = match part {
                     BookPart::Xml(XmlPlace::Part(_)) => ("CustomXMLParts", BookPart::Xml(XmlPlace::Parts(None))),
                     BookPart::Xml(_) => return self.xml_parent(target),
+                    BookPart::Connection(_) if class_name(target) == "TextConnection" => ("WorkbookConnection", part.clone()),
                     BookPart::TableStyle(_) => ("TableStyles", BookPart::TableStyles),
                     BookPart::IconSet(_) => ("IconSets", BookPart::IconSets),
                     _ => return self.book_parent(target, *workbook),
@@ -215,9 +216,26 @@ impl WorkbookAutomation {
 
             // PivotTables.
             Item::PivotFields(part, _) | Item::PivotField(part, _) => ("PivotTable", Item::PivotTable(part.clone())),
-            Item::PivotItems(part, field) | Item::PivotItem(part, field, _) => {
+            Item::PivotItems(part, field) | Item::PivotItem(part, field, _) | Item::PivotFilters(part, field) | Item::PivotFilter(part, field, _) => {
                 ("PivotField", Item::PivotField(part.clone(), PivotFieldKey::Source(*field)))
             }
+
+            // Sparklines.
+            Item::Sparklines(place) => {
+                let of = |place| Item::Sparklines(place);
+                match *place {
+                    SparkPlace::One(cell) | SparkPlace::Points(cell) | SparkPlace::Axes(cell) | SparkPlace::Paint(cell, SparkPart::Series) => {
+                        ("SparklineGroup", of(SparkPlace::Group(cell)))
+                    }
+                    SparkPlace::Horizontal(cell) | SparkPlace::Vertical(cell) => ("SparkAxes", of(SparkPlace::Axes(cell))),
+                    SparkPlace::Color(cell, SparkPart::Axis) => ("SparkHorizontalAxis", of(SparkPlace::Horizontal(cell))),
+                    SparkPlace::Color(cell, _) => ("SparkPoints", of(SparkPlace::Points(cell))),
+                    SparkPlace::Paint(cell, part) => ("SparkColor", of(SparkPlace::Color(cell, part))),
+                    SparkPlace::Group(_) => return self.sheet_parent(target, sheet),
+                }
+            }
+
+            Item::QueryTables | Item::QueryTable(_) => return self.sheet_parent(target, sheet),
 
             // Conditional formats: the parts of a rule belong to the rule.
             Item::ConditionVisual(rule, VisualPart::Color(at)) => {

@@ -321,6 +321,7 @@ impl HostRuntime {
             AppCommand::MarkCopy(MarkedCopy { area, mut clip }) => {
                 clip.mark(area);
                 *self.app.clipboard.borrow_mut() = Some(clip);
+                self.app.copied_objects.borrow_mut().take();
                 Some(RuntimeEvent::CopyMark(Some(area)))
             }
             AppCommand::ClearMark => self

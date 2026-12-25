@@ -1,5 +1,8 @@
 //! Private, in-memory Automation type information generated from the one descriptor.
 //! No file is saved and no library is registered. The cache belongs to the caller's STA.
+//!
+//! In memory each interface is in a library with the name and id of the one it comes from, Excel's or Office's: NetOffice looks at
+//! that id to choose its class for an object. A reference from one library to another is an IDispatch there.
 use crate::{runtime::guid, values::status};
 use calc_object_model::{
     AutoError, Descriptor, InterfaceId, InvokeKind, ParamFlag,
@@ -14,7 +17,7 @@ use windows::{
 const SYSTEM: SYSKIND = if cfg!(target_pointer_width = "32") { SYS_WIN32 } else { SYS_WIN64 };
 
 struct Types {
-    _library: ICreateTypeLib2,
+    _libraries: Vec<ICreateTypeLib2>,
     interfaces: HashMap<InterfaceId, ITypeInfo>,
 }
 thread_local! { static TYPES: RefCell<Option<Result<Types, AutoError>>> = const { RefCell::new(None) }; }
@@ -52,38 +55,50 @@ struct Saved<'a> {
 
 fn build(saved: Option<&Saved>) -> Result<Types, AutoError> {
     unsafe {
-        let file = match saved {
-            Some(saved) => PCWSTR(saved.file.as_ptr()),
-            None => windows::core::w!("DnaCalcObjects.tlb"),
-        };
-        let library = CreateTypeLib2(SYSTEM, file).map_err(status)?;
-        library
-            .SetName(windows::core::w!("DnaCalcObjects"))
-            .map_err(status)?;
+        let descriptor = Descriptor::get();
+        let mut libraries: Vec<(String, ICreateTypeLib2)> = Vec::new();
         if let Some(saved) = saved {
+            let library = CreateTypeLib2(SYSTEM, PCWSTR(saved.file.as_ptr())).map_err(status)?;
+            library
+                .SetName(windows::core::w!("DnaCalcObjects"))
+                .map_err(status)?;
             library.SetGuid(&saved.libid).map_err(status)?;
             library.SetVersion(1, 0).map_err(status)?;
             library
                 .SetDocString(windows::core::w!("DNA Calc Object Library"))
                 .map_err(status)?;
+            libraries.push((String::new(), library));
         }
-        let descriptor = Descriptor::get();
         let mut creates = HashMap::new();
         let mut interfaces = HashMap::new();
-        let mut used = std::collections::HashSet::from(["dnacalcobjects".to_owned(), "dnacalcapplication".to_owned()]);
+        let mut used = std::collections::HashSet::from([".dnacalcobjects".to_owned(), ".dnacalcapplication".to_owned()]);
         for (id, ty) in descriptor
             .types()
             .filter(|(_, ty)| ty.kind != TypeKind::Coclass)
         {
+            let from = descriptor.library(id);
+            let at = if saved.is_some() { "" } else { &from.name };
+            let library = match libraries.iter().find(|(name, _)| name == at) {
+                Some((_, library)) => library.clone(),
+                None => {
+                    let library = CreateTypeLib2(SYSTEM, PCWSTR(wide(&format!("{at}.tlb")).as_ptr())).map_err(status)?;
+                    library.SetName(PCWSTR(wide(at).as_ptr())).map_err(status)?;
+                    library.SetGuid(&windows::Win32::System::Com::CLSIDFromString(PCWSTR(wide(&from.guid).as_ptr())).map_err(status)?).map_err(status)?;
+                    let mut version = from.version.split('.').map(|part| part.parse().unwrap_or(0));
+                    library.SetVersion(version.next().unwrap_or(1), version.next().unwrap_or(0)).map_err(status)?;
+                    libraries.push((at.to_owned(), library.clone()));
+                    library
+                }
+            };
             // A type library's names are unique case-insensitively; MSForms repeats Excel's Font, Page and Pages,
             // so a repeat is named after its library (MSForms_Font): CreateTypeInfo fails with
             // TYPE_E_NAMECONFLICT (0x8002802d) otherwise, and with it every type lookup and --register-com.
-            let unique = if used.insert(ty.name.to_lowercase()) {
+            let unique = if used.insert(format!("{at}.{}", ty.name.to_lowercase())) {
                 ty.name.clone()
             } else {
-                let library: String = descriptor.library(id).name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+                let library: String = from.name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
                 let name = format!("{library}_{}", ty.name);
-                used.insert(name.to_lowercase());
+                used.insert(format!("{at}.{}", name.to_lowercase()));
                 name
             };
             let name = wide(&unique);
@@ -100,8 +115,14 @@ fn build(saved: Option<&Saved>) -> Result<Types, AutoError> {
             creates.insert(id, create);
         }
         for (id, create) in &creates {
+            let near: HashMap<_, _> = interfaces
+                .iter()
+                .filter(|(other, _)| saved.is_some() || descriptor.library(**other).guid == descriptor.library(*id).guid)
+                .map(|(other, info)| (*other, info.clone()))
+                .collect();
+            let interfaces = &near;
             for (index, member) in descriptor.members(*id).into_iter().enumerate() {
-                add_member(create, *id, index as u32, member, &interfaces)?;
+                add_member(create, *id, index as u32, member, interfaces)?;
             }
             if let Err(why) = create.LayOut() {
                 let name = &descriptor.ty(*id).name;
@@ -118,7 +139,7 @@ fn build(saved: Option<&Saved>) -> Result<Types, AutoError> {
                         .CreateTypeInfo(windows::core::w!("Probe"), TKIND_DISPATCH)
                         .map_err(status)?;
                     for (index, member) in members.iter().enumerate() {
-                        add_member(&probe, *id, index as u32, member, &interfaces)?;
+                        add_member(&probe, *id, index as u32, member, interfaces)?;
                     }
                     if let Err(why) = probe.LayOut() {
                         let kinds: Vec<_> = members.iter().map(|m| format!("{}:{:?}/{}", m.name, m.invoke, m.params.len())).collect();
@@ -128,7 +149,7 @@ fn build(saved: Option<&Saved>) -> Result<Types, AutoError> {
                 return Err(status(why));
             }
         }
-        if let Some(saved) = saved {
+        if let (Some(saved), Some((_, library))) = (saved, libraries.first()) {
             // The coclass a client creates: DnaCalc.Application, whose default interface is
             // the Application dispinterface.
             // Excel's descriptor names the dispatch interface `_Application`; `Application` is its coclass.
@@ -155,7 +176,7 @@ fn build(saved: Option<&Saved>) -> Result<Types, AutoError> {
             library.SaveAllChanges().map_err(status)?;
         }
         Ok(Types {
-            _library: library,
+            _libraries: libraries.into_iter().map(|(_, library)| library).collect(),
             interfaces,
         })
     }
@@ -364,6 +385,9 @@ fn describe(
         },
         TypeRef::Pointer(inner) | TypeRef::SafeArray(inner) => {
             let mut child = Box::new(describe(&inner, create, interfaces, arena)?);
+            if !array && matches!(child.vt, VT_DISPATCH | VT_UNKNOWN) && matches!(&*inner, TypeRef::Named(_)) {
+                return Ok(*child);
+            }
             let pointer = &mut *child as *mut TYPEDESC;
             arena.push(child);
             return Ok(TYPEDESC {
@@ -405,6 +429,22 @@ mod tests {
         let descriptor = calc_object_model::Descriptor::get();
         let (dispatch, _) = descriptor.types().find(|(_, t)| t.name == "_Application" || t.name == "Application" && t.kind != super::TypeKind::Coclass).expect("a dispatch Application type");
         super::get(dispatch).expect("in-memory type information");
+        for (name, library) in [("Range", "Excel"), ("_CustomTaskPane", "Office")] {
+            let info = super::get(descriptor.id(name).unwrap()).unwrap();
+            let (mut containing, mut index) = (None, 0);
+            let mut named = windows::core::BSTR::new();
+            let id = unsafe {
+                info.GetContainingTypeLib(&mut containing, &mut index).unwrap();
+                let containing = containing.unwrap();
+                containing.GetDocumentation(-1, Some(&mut named), None, std::ptr::null_mut(), None).unwrap();
+                let attributes = containing.GetLibAttr().unwrap();
+                let id = (*attributes).guid;
+                containing.ReleaseTLibAttr(attributes);
+                id
+            };
+            let expected = descriptor.library(descriptor.id(name).unwrap());
+            assert_eq!((named.to_string().as_str(), super::braced(&id)), (library, expected.guid.clone()));
+        }
         let file = std::env::temp_dir().join(format!("calc-com-host-typeinfo-{}.tlb", std::process::id()));
         super::write_type_library(&file).expect("the registration type library");
         assert!(std::fs::metadata(&file).unwrap().len() > 0);

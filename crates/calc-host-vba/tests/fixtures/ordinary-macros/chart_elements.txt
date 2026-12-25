@@ -118,3 +118,12 @@ Dim c As Chart: Set c = Plot(xlColumnClustered): c.Delete
 E: r = "error " & Err.Number
 # chart_refresh | 1/2/True
 Dim c As Chart: Set c = Plot(xlColumnClustered): c.Refresh: c.Deselect: r = c.SeriesCollection(1).PlotColorIndex & "/" & c.SeriesCollection(2).PlotColorIndex & "/" & (c.DisplayBlanksAs = xlNotPlotted)
+
+# axis_title_cell | =Data!$B$1/Qty/Amount/=Data!$B$1/Amount/Pieces/Pieces/Pieces
+Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): a.HasTitle = True: a.AxisTitle.Font.Size = 14: a.AxisTitle.Text = "=Data!R1C2": r = a.AxisTitle.Formula & "/" & a.AxisTitle.Text: Range("B1") = "Amount": r = r & "/" & a.AxisTitle.Text: Set b = Again().Axes(xlValue): r = r & "/" & b.AxisTitle.Formula & "/" & b.AxisTitle.Text: b.AxisTitle.Text = "Pieces": r = r & "/" & b.AxisTitle.Text & "/" & b.AxisTitle.Formula: ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\more.xlsm": Set c = Workbooks.Open(ThisWorkbook.Path & "\more.xlsm").Worksheets("Data").ChartObjects(1).Chart: r = r & "/" & c.Axes(xlValue).AxisTitle.Text
+
+# axis_title_cell_looks | =Data!$B$1/14/255/Qty/=Data!$B$3
+Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): a.HasTitle = True: a.AxisTitle.Font.Size = 14: a.AxisTitle.Font.Color = vbRed: a.AxisTitle.Formula = "=Data!$B$1": Set t = Again().Axes(xlValue).AxisTitle: r = t.Formula & "/" & t.Font.Size & "/" & t.Font.Color & "/" & t.Text: Rows("1:2").Insert: r = r & "/" & t.Formula
+
+# axis_title_restyled | Units/14/255
+Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): a.HasTitle = True: a.AxisTitle.Font.Size = 14: a.AxisTitle.Font.Color = vbRed: Set c = Again(): c.Axes(xlValue).AxisTitle.Text = "Units": ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\more.xlsm": Set c = Workbooks.Open(ThisWorkbook.Path & "\more.xlsm").Worksheets("Data").ChartObjects(1).Chart: Set t = c.Axes(xlValue).AxisTitle: r = t.Text & "/" & t.Font.Size & "/" & t.Font.Color

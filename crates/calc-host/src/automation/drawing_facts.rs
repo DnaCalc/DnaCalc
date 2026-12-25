@@ -15,7 +15,7 @@ const SHAPES: &str = "dc-zjsg";
 const EMU: f64 = 12_700.0;
 
 /// The old drawing classes a macro gets from `Buttons`, `Selection` and the like. Each has the common members.
-const DRAWING_CLASSES: [&str; 14] = [
+pub(super) const DRAWING_CLASSES: [&str; 14] = [
     "Button", "CheckBox", "OptionButton", "DropDown", "ListBox", "Label", "GroupBox", "ScrollBar", "Spinner", "Rectangle", "TextBox",
     "Picture", "GroupObject", "ChartObject",
 ];
@@ -400,6 +400,22 @@ impl WorkbookAutomation {
                 on(class, member, Put, Self::drawing_put_text);
             }
             on(class, "Characters", Get, Self::drawing_characters);
+            if matches!(class, "Rectangle" | "TextBox") {
+                on(class, "Formula", Get, |m, t, c| {
+                    no_args(c)?;
+                    let id = Self::shape_only(t)?;
+                    m.read_host(t, |session, sheet, _| {
+                        let link = session.host().shape_text_link(sheet, &Self::shape_of(session, sheet, id)?);
+                        Ok(AutoValue::text(&link.map(|link| format!("={link}")).unwrap_or_default()))
+                    })
+                });
+                on(class, "Formula", Put, |m, t, c| {
+                    let id = Self::shape_only(t)?;
+                    let text = text_arg(one(c)?)?;
+                    let link = if text.is_empty() { None } else { Some(m.linked_cell(&text)?.0) };
+                    m.shape_command(t, c, ShapeChange::TextLink { id, link })
+                });
+            }
             on(class, "Font", Get, |m, t, c| m.drawing_part(t, c, "Font"));
             on(class, "Index", Get, |m, t, c| {
                 no_args(c)?;
@@ -1245,7 +1261,7 @@ impl WorkbookAutomation {
         (book == workbook && there && Self::session_active_sheet(session) == Some(sheet)).then_some(object)
     }
 
-    fn ranged(&self, target: &ObjectRef) -> Result<Vec<ObjectRef>, AutoError> {
+    pub(super) fn ranged(&self, target: &ObjectRef) -> Result<Vec<ObjectRef>, AutoError> {
         let (workbook, sheet, item) = Self::report_key(target)?;
         let ReportItem::ShapeRange(items) = item else { return Err(gone()) };
         items.into_iter().map(|item| match report(workbook, sheet, "Shape", item) {
@@ -1291,7 +1307,11 @@ impl WorkbookAutomation {
     }
 
     fn shape_text(&self, target: &ObjectRef) -> Result<String, AutoError> {
-        self.shape_body(target, |shape, _| Ok(shape.text.clone().unwrap_or_default().join("\n")))
+        let id = Self::shape_only(target)?;
+        self.read_host(target, |session, sheet, _| {
+            let shape = Self::shape_of(session, sheet, id)?;
+            Ok(session.host().shown_shape(sheet, &shape).text.clone().unwrap_or_default().join("\n"))
+        })
     }
 
     fn drawing_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

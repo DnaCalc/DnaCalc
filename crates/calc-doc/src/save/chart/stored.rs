@@ -45,6 +45,8 @@ pub(crate) struct StoredPlan<'a> {
     pub(crate) originals: BTreeMap<u32, &'a Shape>,
     /// Every stored object at any depth, by identity, as the file stores it: what a copy is written from.
     pub(crate) sources: BTreeMap<u32, &'a Shape>,
+    /// What the sheet is called in the file that is written.
+    pub(crate) sheet_name: Option<String>,
 }
 
 impl StoredPlan<'_> {
@@ -87,6 +89,7 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
                 (same.flip_horizontal, same.flip_vertical) = (stored.flip_horizontal, stored.flip_vertical);
                 (same.fill, same.line, same.text) = (stored.fill.clone(), stored.line.clone(), stored.text.clone());
                 same.name = stored.name.clone();
+                (same.macro_name, same.text_link) = (stored.macro_name.clone(), stored.text_link.clone());
                 same.hidden = stored.hidden;
                 same.description = stored.description.clone();
                 // `save/slicers.rs` writes what a slicer shows.
@@ -98,7 +101,7 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
                     (same.geometry, same.adjust) = (stored.geometry.clone(), stored.adjust.clone());
                 }
                 if same != **stored || stored.kept.is_some() {
-                    return Err(refuse("Editing an imported drawing object outside its geometry, name, visibility, alternative text, text, fill or outline is not modelled"));
+                    return Err(refuse("Editing an imported drawing object outside its geometry, name, visibility, alternative text, macro, text, fill or outline is not modelled"));
                 }
                 edits.insert(stored.id, StoredEdit::Changed(stored, now));
             }
@@ -138,7 +141,7 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
     originals.retain(|id, stored| {
         !in_place.contains(id) && found.get(id) == Some(&1) && find_kind(&new, *id) == Some(stored.kind)
     });
-    Ok(StoredPlan { edits, new, layout, originals, sources })
+    Ok(StoredPlan { edits, new, layout, originals, sources, sheet_name: None })
 }
 
 fn find_kind(shapes: &[Shape], id: u32) -> Option<ShapeKind> {
@@ -442,17 +445,22 @@ fn object_patches(
             out,
         )?;
     }
-    if now.macro_name != stored.macro_name {
+    let name = |shape: &Shape| calc_doc_model::file_macro(shape.macro_name.as_deref().unwrap_or_default()).to_string();
+    let link = |shape: &Shape| shape.text_link.clone().unwrap_or_default();
+    for (name, was, is) in [("macro", name(stored), name(now)), ("textlink", link(stored), link(now))] {
+        if was == is {
+            continue;
+        }
         let tag = String::from_utf8_lossy(&ix.source[obj.start..obj.tag_end]).into_owned();
         let mut value = Vec::new();
-        super::super::text::attribute_value(&calc_doc_model::file_macro(now.macro_name.as_deref().unwrap_or_default()), &mut value);
-        let value = String::from_utf8(value).expect("macro names are UTF-8");
-        let held = tag_attributes(&tag).into_iter().find(|(name, _)| *name == "macro").map(|(_, span)| span);
+        super::super::text::attribute_value(&is, &mut value);
+        let value = String::from_utf8(value).expect("macro names and references are UTF-8");
+        let held = tag_attributes(&tag).into_iter().find(|(held, _)| *held == name).map(|(_, span)| span);
         let patch = match held {
             Some(span) => ((obj.start + span.start, obj.start + span.end), value.into_bytes()),
             None => {
                 let at = obj.start + 1 + obj.name.len();
-                ((at, at), format!(" macro={value}").into_bytes())
+                ((at, at), format!(" {name}={value}").into_bytes())
             }
         };
         out.push(patch);
@@ -874,6 +882,78 @@ pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape, remap: &BTreeM
     child_patches(&ix, object, stored, now, remap, &mut patches)?;
     let o = &ix.els[object];
     Ok(apply(ix.source, (o.start, o.end), patches))
+}
+
+/// The element of an object that another sheet's drawing stores, for the drawing `to`: what it names by relationships
+/// (pictures, links) gets relationships of `to`. `renamed` is the sheet it came along with, as the file calls it, and what
+/// the copy of that sheet is called.
+pub(crate) fn from_another_drawing(
+    package: &crate::opc::Package, out: &mut super::super::author::Changes, from: &str, to: &str, stored: &Shape, now: &Shape,
+    remap: &BTreeMap<u32, u32>, renamed: Option<(&str, &str)>,
+) -> Result<Vec<u8>, SaveRefusal> {
+    use super::super::parts;
+    use crate::opc::TargetMode;
+    let xml = super::super::strings::read_part(package, from)?;
+    let body = element(&xml, stored, now, remap)?;
+    // The names the element uses are bound where it stands in its own drawing.
+    let mut bound: BTreeMap<String, String> = BTreeMap::new();
+    let ix = index(&xml)?;
+    let object = ix.objects(stored.id)[0];
+    for at in ix.ancestors(object) {
+        let tag = String::from_utf8_lossy(&ix.source[ix.els[at].start..ix.els[at].tag_end]);
+        for (name, value) in tag_attributes(&tag).into_iter().filter(|(name, _)| *name == "xmlns" || name.starts_with("xmlns:")) {
+            bound.entry(name.to_owned()).or_insert_with(|| tag[value].to_owned());
+        }
+    }
+    let names: String = bound.iter().map(|(name, value)| format!(" {name}={value}")).collect();
+    let open = format!("<whole{names}>");
+    let whole = XmlPart::new(to.to_owned(), [open.as_bytes(), &body, b"</whole>"].concat(), crate::xml::XmlLimits::default());
+    let own = package.relationships_of(Some(from));
+    let mut patches: Vec<Patch> = Vec::new();
+    let mut reader = Reader::new(&whole);
+    let mut first = true;
+    while let Some((event, span)) = reader.next()? {
+        let XmlEvent::Start(start) = event else { continue };
+        if span.0 < open.len() {
+            continue;
+        }
+        let tag = String::from_utf8_lossy(&whole.bytes()[span.0..span.1]).into_owned();
+        let attributes = tag_attributes(&tag);
+        if std::mem::take(&mut first) {
+            let missing: String = bound.iter().filter(|(name, _)| !attributes.iter().any(|(held, _)| held == name))
+                .map(|(name, value)| format!(" {name}={value}")).collect();
+            let at = span.0 + 1 + tag[1..].find(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/')).unwrap_or(0);
+            patches.push(((at, at), missing.into_bytes()));
+        }
+        for (name, value) in attributes {
+            let (prefixed, local) = name.split_once(':').map_or((false, name), |(_, local)| (true, local));
+            let attribute = start.attributes.iter().find(|own| own.name.local == local && own.name.namespace.is_some() == prefixed);
+            let Some(attribute) = attribute else { continue };
+            let place = (span.0 + value.start, span.0 + value.end);
+            if attribute.name.is(REL, local) && !attribute.value.is_empty() {
+                let link = own.and_then(|own| own.items().iter().find(|link| link.id == attribute.value))
+                    .ok_or_else(|| refuse("A copied object names a relationship its drawing does not have"))?;
+                if !["/image", "/hyperlink"].iter().any(|kind| link.kind.ends_with(kind)) {
+                    return Err(refuse("An object with a part of its own cannot be copied to another sheet yet"));
+                }
+                let id = match &link.resolved {
+                    Some(part) if link.mode == TargetMode::Internal && package.part(part).is_some() => parts::ensure_relationship(package, out, to, &link.kind, part)?,
+                    _ => parts::ensure_relationship_target(package, out, to, &link.kind, &link.target, link.mode)?,
+                };
+                patches.push((place, format!("\"{id}\"").into_bytes()));
+            } else if local == "textlink"
+                && let Some((was, is)) = renamed
+                && let Some((sheet, cell)) = attribute.value.rsplit_once('!')
+                && calc_doc_model::value::workbook_names_equal(sheet.trim_matches('\'').replace("''", "'").as_str(), was)
+            {
+                let mut text = Vec::new();
+                super::super::text::attribute_value(&format!("{}!{cell}", calc_fml::reference::format_sheet_qualifier(is)), &mut text);
+                patches.push((place, text));
+            }
+        }
+    }
+    let end = whole.bytes().len() - b"</whole>".len();
+    Ok(apply(whole.bytes(), (open.len(), end), patches))
 }
 
 /// A stored group's children as `now` holds them (dc-zjsg.4): each child's own element, inside the group's, patched

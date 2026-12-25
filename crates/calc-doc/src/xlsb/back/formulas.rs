@@ -170,7 +170,8 @@ fn as_read(text: String) -> String {
     while let Some(c) = rest.chars().next() {
         if quote.is_none() && rest.starts_with(ERROR) {
             out.push_str(ERROR);
-            rest = &rest[ERROR.len()..];
+            // Deleted cells of a deleted sheet say it twice.
+            rest = rest.trim_start_matches(ERROR);
             let end = address_end(rest, true).or_else(|| address_end(rest, false)).unwrap_or(0);
             let corner = |text: &str| corner(text).is_some_and(|corner| corner.row.is_some() || corner.column.is_some());
             if end > 0 && rest[..end].split(':').all(corner) {
@@ -301,6 +302,7 @@ mod tests {
             ("\"A$1:A$1048576\"&'A$1:A$1048576'!B1", "\"A$1:A$1048576\"&'A$1:A$1048576'!B1"),
             ("$A$1:$XFD$1048576", "$A$1:$XFD$1048576"),
             ("[2]#REF!$B$5:$L$20+#REF!A1", "[2]#REF!+#REF!"),
+            ("OR(#REF!#REF!=1,A1)", "OR(#REF!=1,A1)"),
             ("A$1:A$1048575", "A$1:A$1048575"),
         ] {
             assert_eq!(super::as_read(text.to_owned()), read, "{text}");

@@ -1,0 +1,114 @@
+# sheet_with_shapes | 3/Box/Line/Hi/40/Round
+With ActiveSheet.Shapes
+.AddShape(msoShapeRoundedRectangle, 10, 40, 90, 30).Name = "Box": .AddLine(5, 5, 60, 60).Name = "Line": .AddTextbox(1, 100, 100, 80, 20).TextFrame.Characters.Text = "Hi"
+End With
+Dim c As Worksheet
+ActiveSheet.Copy After:=Worksheets(Worksheets.Count)
+Set c = ActiveSheet
+r = c.Shapes.Count & "/" & c.Shapes(1).Name & "/" & c.Shapes(2).Name & "/" & c.Shapes(3).TextFrame.Characters.Text & "/" & c.Shapes("Box").Top & "/" & IIf(c.Shapes(1).AutoShapeType = msoShapeRoundedRectangle, "Round", "no")
+
+# shapes_of_a_file_on_a_copied_sheet | 2/Box/Hello/255/March/2/Hello/65280
+Dim w As Workbook, s As Shape
+Set s = ActiveSheet.Shapes.AddShape(msoShapeRectangle, 10, 40, 90, 30): s.Name = "Box": s.TextFrame.Characters.Text = "Hello": s.Fill.ForeColor.RGB = 255: s.TextFrame.Characters.Font.Bold = True
+ActiveSheet.Shapes.AddShape(msoShapeOval, 10, 90, 90, 30).OnAction = "Someone"
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\one.xlsm": Set w = Workbooks.Open(ThisWorkbook.Path & "\one.xlsm")
+w.Worksheets("Data").Copy After:=w.Worksheets(w.Worksheets.Count)
+With ActiveSheet
+r = .Shapes.Count & "/" & .Shapes(1).Name & "/" & .Shapes(1).TextFrame.Characters.Text & "/" & .Shapes(1).Fill.ForeColor.RGB
+.Name = "March": .Shapes(1).Fill.ForeColor.RGB = 65280
+End With
+w.SaveCopyAs ThisWorkbook.Path & "\two.xlsm": w.Close False: Set w = Workbooks.Open(ThisWorkbook.Path & "\two.xlsm")
+With w.Worksheets("March")
+r = r & "/" & .Name & "/" & .Shapes.Count & "/" & .Shapes(1).TextFrame.Characters.Text & "/" & .Shapes(1).Fill.ForeColor.RGB
+End With
+
+# sheet_with_table | 2/Table12/60/60/120
+Dim t As ListObject, c As Worksheet
+Range("A1:B4").Value = [{"Item","Qty";"a",10;"b",20;"c",30}]
+Set t = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:B4"), , xlYes): t.Name = "Table1"
+Range("D1").Formula = "=SUM(Table1[Qty])"
+ActiveSheet.Copy After:=ActiveSheet: Set c = ActiveSheet
+r = c.Parent.Worksheets("Data").ListObjects.Count + c.ListObjects.Count & "/" & c.ListObjects(1).Name & "/" & c.Range("D1").Value
+c.Range("B2").Value = 70: r = r & "/" & Worksheets("Data").Range("D1").Value & "/" & c.Range("D1").Value
+
+# sheet_with_table_saved | Table12/=SUM(Table12[Qty])/60/2
+Dim w As Workbook
+Range("A1:B4").Value = [{"Item","Qty";"a",10;"b",20;"c",30}]
+ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:B4"), , xlYes).Name = "Table1"
+Range("D1").Formula = "=SUM(Table1[Qty])": ActiveSheet.Copy After:=ActiveSheet: ActiveSheet.Name = "Copy"
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\t.xlsm": Set w = Workbooks.Open(ThisWorkbook.Path & "\t.xlsm")
+With w.Worksheets("Copy")
+r = .ListObjects(1).Name & "/" & .Range("D1").Formula & "/" & .Range("D1").Value & "/" & .ListObjects(1).ListColumns.Count
+End With
+
+# sheet_with_buttons | 2/Run/Go/True/1
+Dim c As Worksheet, w As Workbook
+With ActiveSheet.Buttons.Add(10, 10, 80, 20)
+.Caption = "Run": .OnAction = "Go"
+End With
+ActiveSheet.CheckBoxes.Add(10, 50, 80, 20).LinkedCell = "$F$1"
+ActiveSheet.Copy After:=ActiveSheet: Set c = ActiveSheet: c.Name = "Copy"
+r = c.Buttons.Count + c.CheckBoxes.Count & "/" & c.Buttons(1).Caption & "/" & c.Buttons(1).OnAction
+c.CheckBoxes(1).Value = xlOn: r = r & "/" & c.Range("F1").Value
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\b.xlsm": Set w = Workbooks.Open(ThisWorkbook.Path & "\b.xlsm")
+r = r & "/" & w.Worksheets("Copy").Buttons.Count
+
+# sheet_with_place_links | Data!A5/Copied/Data!A5
+Dim w As Workbook
+ActiveSheet.Hyperlinks.Add Range("A1"), "", "Data!A5", , "Go": ActiveSheet.Copy After:=ActiveSheet: ActiveSheet.Name = "Copied"
+r = ActiveSheet.Hyperlinks(1).SubAddress & "/" & ActiveSheet.Name
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\l.xlsm": Set w = Workbooks.Open(ThisWorkbook.Path & "\l.xlsm")
+r = r & "/" & w.Worksheets("Copied").Hyperlinks(1).SubAddress
+
+# copy_a_shape | 2/48/60/True
+With ActiveSheet.Shapes.AddShape(msoShapeRectangle, 10, 10, 90, 60)
+.Name = "Box": .Copy
+End With
+Range("B4").Select: ActiveSheet.Paste
+With ActiveSheet.Shapes(ActiveSheet.Shapes.Count)
+r = ActiveSheet.Shapes.Count & "/" & .Left & "/" & .Height & "/" & (Selection.Name = .Name)
+End With
+
+# copy_a_chart_to_another_sheet | 1/1/True/9
+Dim o As ChartObject, w As Worksheet
+Range("A1:A3").Value = 3: Set o = ActiveSheet.ChartObjects.Add(10, 10, 200, 120): o.Chart.SetSourceData Range("A1:A3")
+o.Copy: Set w = Worksheets.Add(After:=ActiveSheet): w.Paste w.Range("C3")
+r = w.ChartObjects.Count & "/" & w.ChartObjects(1).Chart.SeriesCollection.Count & "/" & (w.ChartObjects(1).Left = w.Range("C3").Left) & "/" & WorksheetFunction.Sum(w.ChartObjects(1).Chart.SeriesCollection(1).Values)
+
+# cut_a_shape | 0/1/Hi
+Dim w As Worksheet
+With ActiveSheet.Shapes.AddTextbox(1, 10, 10, 90, 60)
+.TextFrame.Characters.Text = "Hi": .Cut
+End With
+r = ActiveSheet.Shapes.Count: Set w = Worksheets.Add(After:=ActiveSheet): w.Paste
+r = r & "/" & w.Shapes.Count & "/" & w.Shapes(1).TextFrame.Characters.Text
+
+# duplicate_a_chart | 2/200/True
+Dim o As Object
+Range("A1:A3").Value = 3: ActiveSheet.ChartObjects.Add(10, 10, 200, 120).Chart.SetSourceData Range("A1:A3")
+Set o = ActiveSheet.ChartObjects(1).Duplicate
+r = ActiveSheet.ChartObjects.Count & "/" & o.Width & "/" & (o.Left > 10)
+
+# copied_cells_come_after_a_copied_shape | 1/7
+ActiveSheet.Shapes.AddShape(msoShapeRectangle, 10, 10, 90, 60).Copy: Range("A1").Value = 7: Range("A1").Copy: Range("D1").Select: ActiveSheet.Paste
+r = ActiveSheet.Shapes.Count & "/" & Range("D1").Value
+
+# align_shapes | 10/10/70/20
+Dim s: Set s = ActiveSheet.Shapes
+s.AddShape(msoShapeRectangle, 10, 10, 50, 20).Name = "a": s.AddShape(msoShapeRectangle, 40, 50, 80, 20).Name = "b"
+With s.Range(Array("a", "b"))
+.Align msoAlignLefts, msoFalse: r = s("a").Left & "/" & s("b").Left
+.Align msoAlignRights, msoFalse: r = r & "/" & s("a").Left - s("b").Left + 40
+.Align msoAlignTops, msoFalse: r = r & "/" & s("a").Top + s("b").Top
+End With
+
+# distribute_shapes | 10/60/110
+Dim s: Set s = ActiveSheet.Shapes
+s.AddShape(msoShapeRectangle, 10, 10, 30, 20).Name = "a": s.AddShape(msoShapeRectangle, 110, 50, 30, 20).Name = "b": s.AddShape(msoShapeRectangle, 45, 50, 30, 20).Name = "c"
+s.Range(Array("a", "b", "c")).Distribute msoDistributeHorizontally, msoFalse: r = s("a").Left & "/" & s("c").Left & "/" & s("b").Left
+
+# duplicate_and_ungroup_a_range | 2/2/2
+Dim s: Set s = ActiveSheet.Shapes
+s.AddShape msoShapeRectangle, 10, 10, 30, 20: s.AddShape msoShapeRectangle, 110, 50, 30, 20
+r = s.Range(Array(1, 2)).Duplicate.Count: s.Range(Array(3, 4)).Delete: r = r & "/" & s.Count
+r = r & "/" & ActiveSheet.Shapes.Range(Array(s.Range(Array(1, 2)).Group.Name)).Ungroup.Count

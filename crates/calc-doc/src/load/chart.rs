@@ -839,6 +839,30 @@ fn read_chart_xml_within(
                     title.push(' ');
                 }
             }
+            // Without a text of its own Excel writes the title itself.
+            (_, title @ ("title" | "tx")) if names.starts_with(&["chart", "plotArea"])
+                && names.get(2).is_some_and(|axis| axis.ends_with("Ax")) && names[3..] == ["title"][..usize::from(title == "tx")]
+                && element.name.namespace.as_deref() == Some(CHART_NAMESPACE) =>
+            {
+                if let Some(axis) = chart.axes.last_mut() {
+                    axis.title = (title == "title").then(|| "Axis Title".to_owned());
+                }
+            }
+            // A title that shows a cell, with the text the file last saw there.
+            (_, "f" | "v") if names.starts_with(&["chart", "plotArea"]) && names.get(3..6) == Some(&["title", "tx", "strRef"])
+                && names[2].ends_with("Ax") && element.name.namespace.as_deref() == Some(CHART_NAMESPACE) =>
+            {
+                let text = events.text()?;
+                if let Some(axis) = chart.axes.last_mut() {
+                    if local == "f" {
+                        axis.title.get_or_insert_default();
+                        axis.title_formula = Some(text);
+                    } else {
+                        axis.title = Some(text);
+                    }
+                }
+                continue;
+            }
             (_, "t") if in_axis_title
                 && !axis_title_has_field
                 && element.name.namespace.as_deref()
@@ -1773,19 +1797,22 @@ mod tests {
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn axis_titles_read_rich_text_without_using_linked_caches() {
+    fn axis_titles_read_rich_text_and_the_cells_they_show() {
         let text = format!(r#"<c:chartSpace xmlns:c="{CHART_NAMESPACE}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:plotArea>
             <c:catAx><c:axId val="1"/><c:title><c:tx><c:rich><a:p><a:r><a:t>East &amp; </a:t></a:r><a:r><a:t>West</a:t></a:r></a:p><a:p><a:r><a:t>regions</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx>
             <c:valAx><c:axId val="2"/><c:title><c:tx><c:strRef><c:f>Sheet1!A1</c:f><c:strCache><c:pt idx="0"><c:v>stale</c:v></c:pt></c:strCache></c:strRef></c:tx></c:title></c:valAx>
             <c:valAx><c:axId val="3"/><c:title><c:tx><c:rich><a:p><a:r><a:t>Prefix</a:t></a:r><a:fld id="x" type="date"><a:t>stale field</a:t></a:fld><a:r><a:t>Suffix</a:t></a:r></a:p></c:rich></c:tx></c:title></c:valAx>
+            <c:valAx><c:axId val="4"/><c:title><c:overlay val="0"/></c:title></c:valAx>
             </c:plotArea></c:chart></c:chartSpace>"#);
         let xml = XmlPart::new("chart.xml".into(), text.into_bytes(), crate::xml::XmlLimits::default());
         let chart = read_chart_xml(&xml, "chart.xml", "Chart".into(), ChartAnchor::Absolute {
             x: 0, y: 0, width: 100, height: 100,
         }).unwrap();
         assert_eq!(chart.axes[0].title.as_deref(), Some("East & West regions"));
-        assert_eq!(chart.axes[1].title, None);
+        assert_eq!((chart.axes[1].title.as_deref(), chart.axes[1].title_formula.as_deref()), (Some("stale"), Some("Sheet1!A1")));
         assert_eq!(chart.axes[2].title, None);
+        assert_eq!(chart.axes[3].title.as_deref(), Some("Axis Title"));
+        assert!(chart.kept_formulas.is_empty());
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -329,7 +329,10 @@ fn a_binary_save_writes_names() {
         name(book, None, NameScope::Workbook, "Kept_Zone", Some(&format!("='{tab}'!$B$2:$C$5")));
         name(book, None, NameScope::Sheet(sheet), "Kept_Apart", Some(&format!("='{tab}'!$A$1")));
         name(book, None, NameScope::Workbook, "Kept_Rate", Some("=0.15"));
-        for (row, text) in [(40, "=SUM(Kept_Zone)"), (41, "=Kept_Rate*2"), (42, "=Kept_Apart")] {
+        name(book, None, NameScope::Workbook, "Kept_Both", Some(&format!("='{tab}'!$A$1:$A$2,'{tab}'!$C$1:$C$2")));
+        name(book, None, NameScope::Workbook, "Kept_Length", Some(&format!("=OFFSET('{tab}'!$A$1,0,0,COUNTA('{tab}'!$A:$A),1)")));
+        name(book, None, NameScope::Workbook, "Kept_Choice", Some(&format!("=IF('{tab}'!$A$1:$A$3>1,'{tab}'!$A$1:$A$3,0)")));
+        for (row, text) in [(40, "=SUM(Kept_Zone)"), (41, "=Kept_Rate*2"), (42, "=Kept_Apart"), (43, "=SUM(Kept_Both)"), (44, "=ROWS(Kept_Length)"), (45, "=SUM(Kept_Choice)")] {
             act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, row, 1).unwrap(), text: text.into() });
         }
     });
@@ -483,7 +486,11 @@ fn a_binary_save_writes_entered_formulas_of_many_kinds() {
 fn a_binary_save_writes_dynamic_arrays() {
     same_as_xml("dynamic-arrays", &|book| {
         let sheet = first(book);
-        for (row, text) in ["=A1:A3*2", "=ROUND(A1:A5,1)", "=B1:B3&\"x\""].iter().enumerate() {
+        let formulas = [
+            "=A1:A3*2", "=ROUND(A1:A5,1)", "=B1:B3&\"x\"", "=SUM(IF(A1:A5>1,A1:A5))+0*A1:A2", "=TRANSPOSE(A1:A3)",
+            "=IF(ISNUMBER(A1:A5),ABS(A1:A5),0)", "=IFERROR(1/A1:A5,-1)", "=INDEX(A1:C5,2,0)*2",
+        ];
+        for (row, text) in formulas.iter().enumerate() {
             act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 60 + 10 * row as u32, 8).unwrap(), text: (*text).into() });
         }
     });

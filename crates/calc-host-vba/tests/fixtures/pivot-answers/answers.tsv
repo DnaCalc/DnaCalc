@@ -1,0 +1,985 @@
+What	Of	Member	Excel 16.0.20625
+caches	none	Count	0
+caches	none	Item(1)	refused Subscript out of range
+caches	created, no table	Count	0
+caches	created, no table	Index	0
+caches	created, no table	SourceType	1
+caches	created, no table	SourceData	Data!R1C1:R7C6
+caches	created, no table	RecordCount	0
+caches	created, no table	RefreshOnFileOpen	False
+caches	created, no table	MissingItemsLimit	-1
+caches	created, no table	EnableRefresh	True
+caches	created, no table	Version	8
+caches	created, no table	OLAP	False
+caches	created, no table	OptimizeCache	False
+caches	created, no table	BackgroundQuery	False
+caches	with a table	Count	1
+caches	with a table	Index	1
+caches	with a table	SourceType	1
+caches	with a table	SourceData	Data!R1C1:R7C6
+caches	with a table	RecordCount	6
+caches	with a table	RefreshOnFileOpen	False
+caches	with a table	MissingItemsLimit	-1
+caches	with a table	EnableRefresh	True
+caches	with a table	Version	8
+caches	with a table	OLAP	False
+caches	with a table	OptimizeCache	False
+caches	with a table	BackgroundQuery	False
+frame	table	ColumnGrand	True
+frame	table	HasAutoFormat	True
+frame	table	InnerDetail	-
+frame	table	Name	PFrame
+frame	table	RowGrand	True
+frame	table	SaveData	True
+frame	table	SourceData	Data!R1C1:R7C6
+frame	table	Value	PFrame
+frame	table	CacheIndex	1
+frame	table	DisplayErrorString	False
+frame	table	DisplayNullString	True
+frame	table	EnableDrilldown	True
+frame	table	EnableFieldDialog	True
+frame	table	EnableWizard	True
+frame	table	ErrorString	
+frame	table	ManualUpdate	False
+frame	table	MergeLabels	False
+frame	table	NullString	
+frame	table	SubtotalHiddenPageItems	False
+frame	table	PageFieldOrder	1
+frame	table	PageFieldStyle	
+frame	table	PageFieldWrapCount	0
+frame	table	PreserveFormatting	True
+frame	table	SelectionMode	-
+frame	table	TableStyle	
+frame	table	Tag	
+frame	table	VacatedStyle	
+frame	table	PrintTitles	False
+frame	table	GrandTotalName	Grand Total
+frame	table	SmallGrid	False
+frame	table	RepeatItemsOnEachPrintedPage	True
+frame	table	TotalsAnnotation	False
+frame	table	EnableDataValueEditing	False
+frame	table	EnableFieldList	True
+frame	table	VisualTotals	True
+frame	table	Version	8
+frame	table	DisplayEmptyRow	-
+frame	table	DisplayEmptyColumn	-
+frame	table	ShowDrillIndicators	True
+frame	table	PrintDrillIndicators	False
+frame	table	DisplayMemberPropertyTooltips	True
+frame	table	DisplayContextTooltips	True
+frame	table	CompactRowIndent	1
+frame	table	LayoutRowDefault	0
+frame	table	DisplayFieldCaptions	True
+frame	table	InGridDropZones	False
+frame	table	TableStyle2	PivotStyleLight16
+frame	table	ShowTableStyleLastColumn	True
+frame	table	ShowTableStyleRowStripes	False
+frame	table	ShowTableStyleColumnStripes	False
+frame	table	ShowTableStyleRowHeaders	True
+frame	table	ShowTableStyleColumnHeaders	True
+frame	table	AllowMultipleFilters	False
+frame	table	CompactLayoutRowHeader	Row Labels
+frame	table	CompactLayoutColumnHeader	Column Labels
+frame	table	FieldListSortAscending	False
+frame	table	SortUsingCustomLists	True
+frame	table	Location	
+frame	table	AlternativeText	
+frame	table	Summary	
+frame	table	ShowValuesRow	False
+frame	table	CalculatedMembersInFilters	False
+frame	table	Hidden	False
+frame	table	TableRange1	A5:C22
+frame	table	TableRange2	A5:C22
+frame	table	RowRange	-
+frame	table	ColumnRange	-
+frame	table	DataBodyRange	A6:C22
+frame	table	DataLabelRange	-
+frame	table	PageRange	-
+frame	table	PageRangeCells	-
+frame	table	DataPivotField	Values
+frame	list	PivotFields	6: Region | Product | Year | Amount | Qty | Note
+frame	list	RowFields	0: -
+frame	list	ColumnFields	0: -
+frame	list	PageFields	0: -
+frame	list	DataFields	0: -
+frame	list	VisibleFields	0: -
+frame	list	HiddenFields	6: Region | Product | Year | Amount | Qty | Note
+frame	table	cells	
+frame	field Region	Name	Region
+frame	field Region	Caption	Region
+frame	field Region	SourceName	Region
+frame	field Region	Value	Region
+frame	field Region	SourceCaption	-
+frame	field Region	Orientation	0
+frame	field Region	Position	Error 2042
+frame	field Region	Function	-
+frame	field Region	NumberFormat	-
+frame	field Region	DataType	-4158
+frame	field Region	Calculation	-
+frame	field Region	BaseField	-
+frame	field Region	BaseItem	-
+frame	field Region	TotalLevels	1
+frame	field Region	GroupLevel	1
+frame	field Region	ShowAllItems	False
+frame	field Region	AutoSortOrder	-4135
+frame	field Region	AutoSortField	Region
+frame	field Region	AutoShowType	-4135
+frame	field Region	AutoShowRange	-4160
+frame	field Region	AutoShowCount	10
+frame	field Region	AutoShowField	
+frame	field Region	CurrentPage	-
+frame	field Region	CurrentPageName	-
+frame	field Region	LayoutBlankLine	False
+frame	field Region	LayoutSubtotalLocation	1
+frame	field Region	LayoutPageBreak	False
+frame	field Region	LayoutForm	1
+frame	field Region	LayoutCompactRow	True
+frame	field Region	SubtotalName	
+frame	field Region	StandardFormula	-
+frame	field Region	IsCalculated	False
+frame	field Region	DrilledDown	-
+frame	field Region	ShowDetail	-
+frame	field Region	EnableItemSelection	True
+frame	field Region	EnableMultiplePageItems	False
+frame	field Region	AllItemsVisible	True
+frame	field Region	ShowingInAxis	False
+frame	field Region	IncludeNewItemsInFilter	False
+frame	field Region	RepeatLabels	False
+frame	field Region	DatabaseSort	False
+frame	field Region	Hidden	-
+frame	field Region	DragToRow	True
+frame	field Region	DragToData	True
+frame	field Region	LabelRange	-
+frame	field Region	DataRange	-
+frame	field Region	Subtotals(1)	True
+frame	field Region	Subtotals(2)	False
+frame	field Region	Subtotals(3)	False
+frame	field Region	Subtotals(4)	False
+frame	field Region	Subtotals(5)	False
+frame	field Region	Subtotals(6)	False
+frame	field Region	Subtotals(7)	False
+frame	field Region	Subtotals(8)	False
+frame	field Region	Subtotals(9)	False
+frame	field Region	Subtotals(10)	False
+frame	field Region	Subtotals(11)	False
+frame	field Region	Subtotals(12)	False
+frame	field Amount	Name	Amount
+frame	field Amount	Caption	Amount
+frame	field Amount	SourceName	Amount
+frame	field Amount	Value	Amount
+frame	field Amount	SourceCaption	-
+frame	field Amount	Orientation	0
+frame	field Amount	Position	Error 2042
+frame	field Amount	Function	-
+frame	field Amount	NumberFormat	General
+frame	field Amount	DataType	-4145
+frame	field Amount	Calculation	-
+frame	field Amount	BaseField	-
+frame	field Amount	BaseItem	-
+frame	field Amount	TotalLevels	1
+frame	field Amount	GroupLevel	1
+frame	field Amount	ShowAllItems	False
+frame	field Amount	AutoSortOrder	-4135
+frame	field Amount	AutoSortField	Amount
+frame	field Amount	AutoShowType	-4135
+frame	field Amount	AutoShowRange	-4160
+frame	field Amount	AutoShowCount	10
+frame	field Amount	AutoShowField	
+frame	field Amount	CurrentPage	-
+frame	field Amount	CurrentPageName	-
+frame	field Amount	LayoutBlankLine	False
+frame	field Amount	LayoutSubtotalLocation	1
+frame	field Amount	LayoutPageBreak	False
+frame	field Amount	LayoutForm	1
+frame	field Amount	LayoutCompactRow	True
+frame	field Amount	SubtotalName	
+frame	field Amount	StandardFormula	-
+frame	field Amount	IsCalculated	False
+frame	field Amount	DrilledDown	-
+frame	field Amount	ShowDetail	-
+frame	field Amount	EnableItemSelection	True
+frame	field Amount	EnableMultiplePageItems	False
+frame	field Amount	AllItemsVisible	True
+frame	field Amount	ShowingInAxis	False
+frame	field Amount	IncludeNewItemsInFilter	False
+frame	field Amount	RepeatLabels	False
+frame	field Amount	DatabaseSort	False
+frame	field Amount	Hidden	-
+frame	field Amount	DragToRow	True
+frame	field Amount	DragToData	True
+frame	field Amount	LabelRange	-
+frame	field Amount	DataRange	-
+frame	field Amount	Subtotals(1)	True
+frame	field Amount	Subtotals(2)	False
+frame	field Amount	Subtotals(3)	False
+frame	field Amount	Subtotals(4)	False
+frame	field Amount	Subtotals(5)	False
+frame	field Amount	Subtotals(6)	False
+frame	field Amount	Subtotals(7)	False
+frame	field Amount	Subtotals(8)	False
+frame	field Amount	Subtotals(9)	False
+frame	field Amount	Subtotals(10)	False
+frame	field Amount	Subtotals(11)	False
+frame	field Amount	Subtotals(12)	False
+caches	second table on the same object	Count	1
+caches	same source, another Create	Count	2
+create	text A1		refused Invalid procedure call or argument
+create	text A1 with quotes and dollars		refused Invalid procedure call or argument
+create	text without a sheet, Data active		refused Invalid procedure call or argument
+create	wrong text		refused Invalid procedure call or argument
+create	header only		refused Invalid procedure call or argument
+create	place without a sheet		refused Invalid procedure call or argument
+create	place of two cells		refused Invalid procedure call or argument
+create	ranges		PivotTable1 A5:C22 Data!R1C1:R7C6
+create	name in use		PFrame
+create	over another		refused We couldn't insert your PivotTable at the selected location in the sheet "Frame" because there's already a PivotTable "PFrame" there. Make space and try again.
+create	place omitted		Sheet12 A3:C20 sheets 11 to 12
+steps	Region to rows	answer	-
+steps	Region to rows	cells	A5=Row Labels;A6=East;A7=North;A8=West;A9=Grand Total
+steps	Product to rows, no position	answer	-
+steps	Product to rows, no position	cells	A5=Row Labels;A6=East;A7=Bolts;A8=Nuts;A9=North;A10=Nuts;A11=West;A12=Bolts;A13=Nuts;A14=Grand Total
+steps	Product to position 1	answer	-
+steps	Product to position 1	cells	A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=North;A12=West;A13=Grand Total
+steps	Product to position 5 of 2	answer	refused Unable to set the Position property of the PivotField class
+steps	Product to position 5 of 2	cells	A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=North;A12=West;A13=Grand Total
+steps	Product to position 0	answer	refused Unable to set the Position property of the PivotField class
+steps	Product to position 0	cells	A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=North;A12=West;A13=Grand Total
+steps	AddDataField Amount	answer	Sum of Amount
+steps	AddDataField Amount	cells	A5=Row Labels;B5=Sum of Amount;A6=Bolts;B6=110;A7=East;B7=90;A8=West;B8=20;A9=Nuts;B9=100;A10=East;B10=10;A11=North;B11=40;A12=West;B12=50;A13=Grand Total;B13=210
+steps	AddDataField Qty with nothing else	answer	Sum of Qty
+steps	AddDataField Qty with nothing else	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Qty;A6=Bolts;B6=110;C6=11;A7=East;B7=90;C7=9;A8=West;B8=20;C8=2;A9=Nuts;B9=100;C9=10;A10=East;B10=10;C10=1;A11=North;B11=40;C11=4;A12=West;B12=50;C12=5;A13=Grand Total;B13=210;C13=21
+steps	AddDataField Note with nothing else	answer	Count of Note
+steps	AddDataField Note with nothing else	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Qty;D5=Count of Note;A6=Bolts;B6=110;C6=11;D6=2;A7=East;B7=90;C7=9;D7=2;A8=West;B8=20;C8=2;A9=Nuts;B9=100;C9=10;D9=2;A10=East;B10=10;C10=1;D10=1;A11=North;B11=40;C11=4;D11=1;A12=West;B12=50;C12=5;A13=Grand Total;B13=210;C13=21;D13=4
+steps	AddDataField Amount again	answer	Sum of Amount2
+steps	AddDataField Amount again	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Qty;D5=Count of Note;E5=Sum of Amount2;A6=Bolts;B6=110;C6=11;D6=2;E6=110;A7=East;B7=90;C7=9;D7=2;E7=90;A8=West;B8=20;C8=2;E8=20;A9=Nuts;B9=100;C9=10;D9=2;E9=100;A10=East;B10=10;C10=1;D10=1;E10=10;A11=North;B11=40;C11=4;D11=1;E11=40;A12=West;B12=50;C12=5;E12=50;A13=Grand Total;B13=210;C13=21;D13=4;E13=210
+steps	AddDataField Qty with a caption in use	answer	refused
+steps	AddDataField Qty with a caption in use	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Qty;D5=Count of Note;E5=Sum of Amount2;A6=Bolts;B6=110;C6=11;D6=2;E6=110;A7=East;B7=90;C7=9;D7=2;E7=90;A8=West;B8=20;C8=2;E8=20;A9=Nuts;B9=100;C9=10;D9=2;E9=100;A10=East;B10=10;C10=1;D10=1;E10=10;A11=North;B11=40;C11=4;D11=1;E11=40;A12=West;B12=50;C12=5;E12=50;A13=Grand Total;B13=210;C13=21;D13=4;E13=210
+steps	AddDataField Qty with the name of a field	answer	refused
+steps	AddDataField Qty with the name of a field	cells	A5=Row Labels;B5=Sum of Amount;C5=Sum of Qty;D5=Count of Note;E5=Sum of Amount2;A6=Bolts;B6=110;C6=11;D6=2;E6=110;A7=East;B7=90;C7=9;D7=2;E7=90;A8=West;B8=20;C8=2;E8=20;A9=Nuts;B9=100;C9=10;D9=2;E9=100;A10=East;B10=10;C10=1;D10=1;E10=10;A11=North;B11=40;C11=4;D11=1;E11=40;A12=West;B12=50;C12=5;E12=50;A13=Grand Total;B13=210;C13=21;D13=4;E13=210
+steps	Year to columns	answer	-
+steps	Year to columns	cells	B5=Column Labels;B6=Sum of Amount;D6=Sum of Qty;F6=Count of Note;H6=Sum of Amount2;J6=Total Sum of Amount;K6=Total Sum of Qty;L6=Total Count of Note;M6=Total Sum of Amount2;A7=Row Labels;B7=2024;C7=2025;D7=2024;E7=2025;F7=2024;G7=2025;H7=2024;I7=2025;A8=Bolts;B8=80;C8=30;D8=8;E8=3;F8=1;G8=1;H8=80;I8=30;J8=110;K8=11;L8=2;M8=110;A9=East;B9=60;C9=30;D9=6;E9=3;F9=1;G9=1;H9=60;I9=30;J9=90;K9=9;L9=2;M9=90;A10=West;B10=20;D10=2;H10=20;J10=20;K10=2;M10=20;A11=Nuts;B11=10;C11=90;D11=1;E11=9;F11=1;G11=1;H11=10;I11=90;J11=100;K11=10;L11=2;M11=100;A12=East;B12=10;D12=1;F12=1;H12=10;J12=10;K12=1;L12=1;M12=10;A13=North;C13=40;E13=4;G13=1;I13=40;J13=40;K13=4;L13=1;M13=40;A14=West;C14=50;E14=5;I14=50;J14=50;K14=5;M14=50;A15=Grand Total;B15=90;C15=120;D15=9;E15=12;F15=2;G15=2;H15=90;I15=120;J15=210;K15=21;L15=4;M15=210
+steps	Values to rows	answer	-
+steps	Values to rows	cells	B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;A8=East;A9=Sum of Amount;B9=60;C9=30;D9=90;A10=Sum of Qty;B10=6;C10=3;D10=9;A11=Count of Note;B11=1;C11=1;D11=2;A12=Sum of Amount2;B12=60;C12=30;D12=90;A13=West;A14=Sum of Amount;B14=20;D14=20;A15=Sum of Qty;B15=2;D15=2;A16=Count of Note;A17=Sum of Amount2;B17=20;D17=20;A18=Bolts Sum of Amount;B18=80;C18=30;D18=110;A19=Bolts Sum of Qty;B19=8;C19=3;D19=11;A20=Bolts Count of Note;B20=1;C20=1;D20=2;A21=Bolts Sum of Amount2;B21=80;C21=30;D21=110;A22=Nuts;A23=East;A24=Sum of Amount;B24=10;D24=10;A25=Sum of Qty;B25=1;D25=1;A26=Count of Note;B26=1;D26=1;A27=Sum of Amount2;B27=10;D27=10;A28=North;A29=Sum of Amount;C29=40;D29=40;A30=Sum of Qty;C30=4;D30=4;A31=Count of Note;C31=1;D31=1;A32=Sum of Amount2;C32=40;D32=40;A33=West;A34=Sum of Amount;C34=50;D34=50;A35=Sum of Qty;C35=5;D35=5;A36=Count of Note;A37=Sum of Amount2;C37=50;D37=50;A38=Nuts Sum of Amount;B38=10;C38=90;D38=100;A39=Nuts Sum of Qty;B39=1;C39=9;D39=10;A40=Nuts Count of Note;B40=1;C40=1;D40=2;A41=Nuts Sum of Amount2;B41=10;C41=90;D41=100;A42=Total Sum of Amount;B42=90;C42=120;D42=210;A43=Total Sum of Qty;B43=9;C43=12;D43=21;A44=Total Count of Note;B44=2;C44=2;D44=4;A45=Total Sum of Amount2;B45=90;C45=120;D45=210
+steps	Values to rows, position 1	answer	-
+steps	Values to rows, position 1	cells	C5=Column Labels;A6=Row Labels;B6=Product;C6=2024;D6=2025;E6=Grand Total;A7=Sum of Amount;B7=Bolts;C7=80;D7=30;E7=110;B8=East;C8=60;D8=30;E8=90;B9=West;C9=20;E9=20;B10=Nuts;C10=10;D10=90;E10=100;B11=East;C11=10;E11=10;B12=North;D12=40;E12=40;B13=West;D13=50;E13=50;A14=Sum of Qty;B14=Bolts;C14=8;D14=3;E14=11;B15=East;C15=6;D15=3;E15=9;B16=West;C16=2;E16=2;B17=Nuts;C17=1;D17=9;E17=10;B18=East;C18=1;E18=1;B19=North;D19=4;E19=4;B20=West;D20=5;E20=5;A21=Count of Note;B21=Bolts;C21=1;D21=1;E21=2;B22=East;C22=1;D22=1;E22=2;B23=West;B24=Nuts;C24=1;D24=1;E24=2;B25=East;C25=1;E25=1;B26=North;D26=1;E26=1;B27=West;A28=Sum of Amount2;B28=Bolts;C28=80;D28=30;E28=110;B29=East;C29=60;D29=30;E29=90;B30=West;C30=20;E30=20;B31=Nuts;C31=10;D31=90;E31=100;B32=East;C32=10;E32=10;B33=North;D33=40;E33=40;B34=West;D34=50;E34=50;A35=Total Sum of Amount;C35=90;D35=120;E35=210;A36=Total Sum of Qty;C36=9;D36=12;E36=21;A37=Total Count of Note;C37=2;D37=2;E37=4;A38=Total Sum of Amount2;C38=90;D38=120;E38=210
+steps	Values hidden	answer	-
+steps	Values hidden	cells	B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;A8=East;A9=West;A10=Nuts;A11=East;A12=North;A13=West;A14=Grand Total
+steps	Count of Note hidden	answer	refused Unable to get the PivotFields property of the PivotTable class
+steps	Count of Note hidden	cells	B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;A8=East;A9=West;A10=Nuts;A11=East;A12=North;A13=West;A14=Grand Total
+steps	Amount hidden, which stands in the values twice	answer	refused Unable to set the Orientation property of the PivotField class
+steps	Amount hidden, which stands in the values twice	cells	B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;A8=East;A9=West;A10=Nuts;A11=East;A12=North;A13=West;A14=Grand Total
+steps	Sum of Qty to position 1	answer	refused Unable to get the PivotFields property of the PivotTable class
+steps	Sum of Qty to position 1	cells	B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;A8=East;A9=West;A10=Nuts;A11=East;A12=North;A13=West;A14=Grand Total
+steps	Sum of Qty as average	answer	refused Unable to get the PivotFields property of the PivotTable class
+steps	Sum of Qty as average	cells	B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;A8=East;A9=West;A10=Nuts;A11=East;A12=North;A13=West;A14=Grand Total
+steps	caption of a value field that is a field	answer	refused Unable to get the DataFields property of the PivotTable class
+steps	caption of a value field that is a field	cells	B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;A8=East;A9=West;A10=Nuts;A11=East;A12=North;A13=West;A14=Grand Total
+steps	caption of a value field	answer	refused Unable to get the DataFields property of the PivotTable class
+steps	caption of a value field	cells	B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;A8=East;A9=West;A10=Nuts;A11=East;A12=North;A13=West;A14=Grand Total
+steps	number format of a value field	answer	refused Unable to get the DataFields property of the PivotTable class
+steps	number format of a value field	cells	B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;A8=East;A9=West;A10=Nuts;A11=East;A12=North;A13=West;A14=Grand Total
+steps	caption of a row field	answer	-
+steps	caption of a row field	cells	B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;A8=East;A9=West;A10=Nuts;A11=East;A12=North;A13=West;A14=Grand Total
+steps	Name of a row field	answer	-
+steps	Name of a row field	cells	B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;A8=East;A9=West;A10=Nuts;A11=East;A12=North;A13=West;A14=Grand Total
+steps	the field by its old name	answer	refused Unable to get the PivotFields property of the PivotTable class
+steps	the field by its old name	cells	B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=Bolts;A8=East;A9=West;A10=Nuts;A11=East;A12=North;A13=West;A14=Grand Total
+steps	Year to the filters	answer	-
+steps	Year to the filters	cells	A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=North;A12=West;A13=Grand Total
+steps	Note to the filters, no position	answer	-
+steps	Note to the filters, no position	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=North;A12=West;A13=Grand Total
+steps	CurrentPage 2025 as text	answer	-
+steps	CurrentPage 2025 as text	cells	A2=Note;B2=(All);A3=Year;B3=2025;A5=Row Labels;A6=Bolts;A7=East;A8=Nuts;A9=North;A10=West;A11=Grand Total
+steps	CurrentPage 2024 as a number	answer	-
+steps	CurrentPage 2024 as a number	cells	A2=Note;B2=(All);A3=Year;B3=2024;A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=Grand Total
+steps	CurrentPage of an item that is not there	answer	-
+steps	CurrentPage of an item that is not there	cells	A2=Note;B2=(All);A3=Year;B3=1999;A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=Grand Total
+steps	CurrentPage (All)	answer	-
+steps	CurrentPage (All)	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=North;A12=West;A13=Grand Total
+steps	CurrentPage of a row field	answer	refused Unable to set the CurrentPage property of the PivotField class
+steps	CurrentPage of a row field	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=North;A12=West;A13=Grand Total
+steps	ticks of a filter field without several items	answer	-
+steps	ticks of a filter field without several items	cells	A2=Note;B2=(All);A3=Year;B3=(Multiple Items);A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=Grand Total
+steps	several items	answer	-
+steps	several items	cells	A2=Note;B2=(All);A3=Year;B3=(Multiple Items);A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=Grand Total
+steps	ticks of a filter field with several items	answer	-
+steps	ticks of a filter field with several items	cells	A2=Note;B2=(All);A3=Year;B3=1999;A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=Grand Total
+steps	ClearAllFilters of the field	answer	-
+steps	ClearAllFilters of the field	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=North;A12=West;A13=Grand Total
+steps	hide East	answer	-
+steps	hide East	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=West;A8=Nuts;A9=North;A10=West;A11=Grand Total
+steps	hide West	answer	-
+steps	hide West	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Nuts;A7=North;A8=Grand Total
+steps	hide the last item	answer	refused Unable to set the Visible property of the PivotItem class
+steps	hide the last item	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Nuts;A7=North;A8=Grand Total
+steps	ClearManualFilter	answer	-
+steps	ClearManualFilter	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=North;A12=West;A13=Grand Total
+steps	AutoSort Zone down by its labels	answer	-
+steps	AutoSort Zone down by its labels	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=West;A8=East;A9=Nuts;A10=West;A11=North;A12=East;A13=Grand Total
+steps	AutoSort Zone up by a value field	answer	-
+steps	AutoSort Zone up by a value field	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=West;A8=East;A9=Nuts;A10=West;A11=North;A12=East;A13=Grand Total
+steps	AutoSort by the source name of a value field	answer	-
+steps	AutoSort by the source name of a value field	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=West;A8=East;A9=Nuts;A10=West;A11=North;A12=East;A13=Grand Total
+steps	AutoSort by nothing there	answer	-
+steps	AutoSort by nothing there	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=West;A8=East;A9=Nuts;A10=West;A11=North;A12=East;A13=Grand Total
+steps	Position of an item while sorted	answer	-
+steps	Position of an item while sorted	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=West;A8=East;A9=Nuts;A10=West;A11=North;A12=East;A13=Grand Total
+steps	AutoSort manual	answer	-
+steps	AutoSort manual	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=West;A8=East;A9=Nuts;A10=West;A11=North;A12=East;A13=Grand Total
+steps	Position of an item	answer	-
+steps	Position of an item	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=West;A8=East;A9=Nuts;A10=West;A11=North;A12=East;A13=Grand Total
+steps	caption of an item	answer	-
+steps	caption of an item	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=Far west;A8=East;A9=Nuts;A10=Far west;A11=North;A12=East;A13=Grand Total
+steps	Subtotals(1) of Product off	answer	-
+steps	Subtotals(1) of Product off	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=Far west;A8=East;A9=Nuts;A10=Far west;A11=North;A12=East;A13=Grand Total
+steps	Subtotals of Product as an array	answer	-
+steps	Subtotals of Product as an array	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A11=Nuts;A12=Far west;A13=North;A14=East;A15=Nuts Sum;A16=Nuts Average;A17=Grand Total
+steps	LayoutForm tabular of Product	answer	-
+steps	LayoutForm tabular of Product	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;B5=Zone;A6=Bolts;B6=Far west;B7=East;A8=Bolts Sum;A9=Bolts Average;A10=Nuts;B10=Far west;B11=North;B12=East;A13=Nuts Sum;A14=Nuts Average;A15=Grand Total
+steps	LayoutCompactRow of Product back on	answer	-
+steps	LayoutCompactRow of Product back on	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;B5=Zone;A6=Bolts;B6=Far west;B7=East;A8=Bolts Sum;A9=Bolts Average;A10=Nuts;B10=Far west;B11=North;B12=East;A13=Nuts Sum;A14=Nuts Average;A15=Grand Total
+steps	LayoutBlankLine of Product	answer	-
+steps	LayoutBlankLine of Product	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;B5=Zone;A6=Bolts;B6=Far west;B7=East;A8=Bolts Sum;A9=Bolts Average;A11=Nuts;B11=Far west;B12=North;B13=East;A14=Nuts Sum;A15=Nuts Average;A17=Grand Total
+steps	RepeatLabels of Product	answer	-
+steps	RepeatLabels of Product	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;B5=Zone;A6=Bolts;B6=Far west;A7=Bolts;B7=East;A8=Bolts Sum;A9=Bolts Average;A11=Nuts;B11=Far west;A12=Nuts;B12=North;A13=Nuts;B13=East;A14=Nuts Sum;A15=Nuts Average;A17=Grand Total
+steps	RowAxisLayout outline	answer	-
+steps	RowAxisLayout outline	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Product;B5=Zone;A6=Bolts;A7=Bolts;B7=Far west;A8=Bolts;B8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Nuts;B13=Far west;A14=Nuts;B14=North;A15=Nuts;B15=East;A16=Nuts Sum;A17=Nuts Average;A19=Grand Total
+steps	RepeatAllLabels on	answer	-
+steps	RepeatAllLabels on	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Product;B5=Zone;A6=Bolts;A7=Bolts;B7=Far west;A8=Bolts;B8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Nuts;B13=Far west;A14=Nuts;B14=North;A15=Nuts;B15=East;A16=Nuts Sum;A17=Nuts Average;A19=Grand Total
+steps	SubtotalLocation bottom	answer	-
+steps	SubtotalLocation bottom	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Product;B5=Zone;A6=Bolts;A7=Bolts;B7=Far west;A8=Bolts;B8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Nuts;B13=Far west;A14=Nuts;B14=North;A15=Nuts;B15=East;A16=Nuts Sum;A17=Nuts Average;A19=Grand Total
+steps	RowAxisLayout compact	answer	-
+steps	RowAxisLayout compact	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=Grand Total
+steps	ShowDetail of an item off	answer	-
+steps	ShowDetail of an item off	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A14=Grand Total
+steps	ShowDetail of the field on	answer	-
+steps	ShowDetail of the field on	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=Grand Total
+steps	Calculation percent of total	answer	refused Unable to get the DataFields property of the PivotTable class
+steps	Calculation percent of total	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=Grand Total
+steps	Calculation difference from	answer	refused Unable to get the DataFields property of the PivotTable class
+steps	Calculation difference from	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=Grand Total
+steps	Calculation none	answer	refused Unable to get the DataFields property of the PivotTable class
+steps	Calculation none	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=Grand Total
+steps	GrandTotalName	answer	-
+steps	GrandTotalName	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=Row Labels;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=All of it
+steps	CompactLayoutRowHeader	answer	-
+steps	CompactLayoutRowHeader	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=What;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=All of it
+steps	TableStyle2 of a name that is not there	answer	-
+steps	TableStyle2 of a name that is not there	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=What;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=All of it
+steps	TableStyle2	answer	-
+steps	TableStyle2	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=What;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=All of it
+steps	TableStyle2 empty	answer	-
+steps	TableStyle2 empty	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=What;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=All of it
+steps	Name in use	answer	-
+steps	Name in use	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=What;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=All of it
+steps	Name	answer	-
+steps	Name	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=What;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=All of it
+steps	a field that is not there	answer	refused Unable to get the PivotFields property of the PivotTable class
+steps	a field that is not there	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=What;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=All of it
+steps	a field by a number too high	answer	refused Unable to get the PivotFields property of the PivotTable class
+steps	a field by a number too high	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=What;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=All of it
+steps	an item that is not there	answer	refused Unable to get the PivotItems property of the PivotField class
+steps	an item that is not there	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=What;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=All of it
+steps	GetPivotData	answer	refused
+steps	GetPivotData	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=What;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=All of it
+steps	ClearAllFilters of the table	answer	-
+steps	ClearAllFilters of the table	cells	A2=Note;B2=(All);A3=Year;B3=(All);A5=What;A6=Bolts;A7=Far west;A8=East;A9=Bolts Sum;A10=Bolts Average;A12=Nuts;A13=Far west;A14=North;A15=East;A16=Nuts Sum;A17=Nuts Average;A19=All of it
+steps	ClearTable	answer	-
+steps	ClearTable	cells	
+steps	AddFields rows and pages	answer	True
+steps	AddFields rows and pages	cells	A3=Product;B3=(All);B5=Column Labels;A6=Row Labels;B6=2024;C6=2025;D6=Grand Total;A7=East;A8=North;A9=West;A10=Grand Total
+steps	AddFields with arrays	answer	True
+steps	AddFields with arrays	cells	A5=Row Labels;A6=Bolts;A7=East;A8=West;A9=Nuts;A10=East;A11=North;A12=West;A13=Grand Total
+steps	AddFields adds to the table	answer	True
+steps	AddFields adds to the table	cells	A5=Row Labels;A6=Bolts;A7=East;A8=b;A9=d;A10=West;A11=(blank);A12=Nuts;A13=East;A14=a;A15=North;A16=c;A17=West;A18=(blank);A19=Grand Total
+steps	TableRange2.Clear	answer	0
+full	table	ColumnGrand	True
+full	table	HasAutoFormat	True
+full	table	InnerDetail	-
+full	table	Name	PFull
+full	table	RowGrand	True
+full	table	SaveData	True
+full	table	SourceData	Data!R1C1:R7C6
+full	table	Value	PFull
+full	table	CacheIndex	6
+full	table	DisplayErrorString	False
+full	table	DisplayNullString	True
+full	table	EnableDrilldown	True
+full	table	EnableFieldDialog	True
+full	table	EnableWizard	True
+full	table	ErrorString	
+full	table	ManualUpdate	False
+full	table	MergeLabels	False
+full	table	NullString	
+full	table	SubtotalHiddenPageItems	False
+full	table	PageFieldOrder	1
+full	table	PageFieldStyle	
+full	table	PageFieldWrapCount	0
+full	table	PreserveFormatting	True
+full	table	SelectionMode	-
+full	table	TableStyle	
+full	table	Tag	
+full	table	VacatedStyle	
+full	table	PrintTitles	False
+full	table	GrandTotalName	Grand Total
+full	table	SmallGrid	False
+full	table	RepeatItemsOnEachPrintedPage	True
+full	table	TotalsAnnotation	False
+full	table	EnableDataValueEditing	False
+full	table	EnableFieldList	True
+full	table	VisualTotals	True
+full	table	Version	8
+full	table	DisplayEmptyRow	-
+full	table	DisplayEmptyColumn	-
+full	table	ShowDrillIndicators	True
+full	table	PrintDrillIndicators	False
+full	table	DisplayMemberPropertyTooltips	True
+full	table	DisplayContextTooltips	True
+full	table	CompactRowIndent	1
+full	table	LayoutRowDefault	0
+full	table	DisplayFieldCaptions	True
+full	table	InGridDropZones	False
+full	table	TableStyle2	PivotStyleLight16
+full	table	ShowTableStyleLastColumn	True
+full	table	ShowTableStyleRowStripes	False
+full	table	ShowTableStyleColumnStripes	False
+full	table	ShowTableStyleRowHeaders	True
+full	table	ShowTableStyleColumnHeaders	True
+full	table	AllowMultipleFilters	False
+full	table	CompactLayoutRowHeader	Row Labels
+full	table	CompactLayoutColumnHeader	Column Labels
+full	table	FieldListSortAscending	False
+full	table	SortUsingCustomLists	True
+full	table	Location	
+full	table	AlternativeText	
+full	table	Summary	
+full	table	ShowValuesRow	False
+full	table	CalculatedMembersInFilters	False
+full	table	Hidden	False
+full	table	TableRange1	A5:G16
+full	table	TableRange2	A3:G16
+full	table	RowRange	A7:A16
+full	table	ColumnRange	B5:G7
+full	table	DataBodyRange	B8:G16
+full	table	DataLabelRange	B7:G7
+full	table	PageRange	A3:B3
+full	table	PageRangeCells	A3:B3
+full	table	DataPivotField	Values
+full	list	PivotFields	7: Region | Product | Year | Amount | Qty | Note | Values
+full	list	RowFields	2: Region | Product
+full	list	ColumnFields	2: Year | Values
+full	list	PageFields	1: Note
+full	list	DataFields	2: Total | Count of Qty
+full	list	VisibleFields	7: Region | Product | Year | Note | Values | Total | Count of Qty
+full	list	HiddenFields	0: -
+full	table	cells	A3=Note;B3=(All);B5=Column Labels;B6=2024;D6=2025;F6=Total Total;G6=Total Count of Qty;A7=Row Labels;B7=Total;C7=Count of Qty;D7=Total;E7=Count of Qty;A8=East;B8=70;C8=2;D8=30;E8=1;F8=100;G8=3;A9=Bolts;B9=60;C9=1;D9=30;E9=1;F9=90;G9=2;A10=Nuts;B10=10;C10=1;F10=10;G10=1;A11=North;D11=40;E11=1;F11=40;G11=1;A12=Nuts;D12=40;E12=1;F12=40;G12=1;A13=West;B13=20;C13=1;D13=50;E13=1;F13=70;G13=2;A14=Bolts;B14=20;C14=1;F14=20;G14=1;A15=Nuts;D15=50;E15=1;F15=50;G15=1;A16=Grand Total;B16=90;C16=3;D16=120;E16=3;F16=210;G16=6
+full	field Region	Name	Region
+full	field Region	Caption	Region
+full	field Region	SourceName	Region
+full	field Region	Value	Region
+full	field Region	SourceCaption	-
+full	field Region	Orientation	1
+full	field Region	Position	1
+full	field Region	Function	-
+full	field Region	NumberFormat	-
+full	field Region	DataType	-4158
+full	field Region	Calculation	-
+full	field Region	BaseField	-
+full	field Region	BaseItem	-
+full	field Region	TotalLevels	1
+full	field Region	GroupLevel	1
+full	field Region	ShowAllItems	False
+full	field Region	AutoSortOrder	-4135
+full	field Region	AutoSortField	Region
+full	field Region	AutoShowType	-4135
+full	field Region	AutoShowRange	-4160
+full	field Region	AutoShowCount	10
+full	field Region	AutoShowField	
+full	field Region	CurrentPage	-
+full	field Region	CurrentPageName	-
+full	field Region	LayoutBlankLine	False
+full	field Region	LayoutSubtotalLocation	1
+full	field Region	LayoutPageBreak	False
+full	field Region	LayoutForm	1
+full	field Region	LayoutCompactRow	True
+full	field Region	SubtotalName	
+full	field Region	StandardFormula	-
+full	field Region	IsCalculated	False
+full	field Region	DrilledDown	-
+full	field Region	ShowDetail	-
+full	field Region	EnableItemSelection	True
+full	field Region	EnableMultiplePageItems	False
+full	field Region	AllItemsVisible	True
+full	field Region	ShowingInAxis	True
+full	field Region	IncludeNewItemsInFilter	False
+full	field Region	RepeatLabels	False
+full	field Region	DatabaseSort	False
+full	field Region	Hidden	-
+full	field Region	DragToRow	True
+full	field Region	DragToData	True
+full	field Region	LabelRange	A7
+full	field Region	DataRange	A8:A15
+full	field Region	Subtotals(1)	True
+full	field Region	Subtotals(2)	False
+full	field Region	Subtotals(3)	False
+full	field Region	Subtotals(4)	False
+full	field Region	Subtotals(5)	False
+full	field Region	Subtotals(6)	False
+full	field Region	Subtotals(7)	False
+full	field Region	Subtotals(8)	False
+full	field Region	Subtotals(9)	False
+full	field Region	Subtotals(10)	False
+full	field Region	Subtotals(11)	False
+full	field Region	Subtotals(12)	False
+full	field Product	Name	Product
+full	field Product	Caption	Product
+full	field Product	SourceName	Product
+full	field Product	Value	Product
+full	field Product	SourceCaption	-
+full	field Product	Orientation	1
+full	field Product	Position	2
+full	field Product	Function	-
+full	field Product	NumberFormat	-
+full	field Product	DataType	-4158
+full	field Product	Calculation	-
+full	field Product	BaseField	-
+full	field Product	BaseItem	-
+full	field Product	TotalLevels	1
+full	field Product	GroupLevel	1
+full	field Product	ShowAllItems	False
+full	field Product	AutoSortOrder	-4135
+full	field Product	AutoSortField	Product
+full	field Product	AutoShowType	-4135
+full	field Product	AutoShowRange	-4160
+full	field Product	AutoShowCount	10
+full	field Product	AutoShowField	
+full	field Product	CurrentPage	-
+full	field Product	CurrentPageName	-
+full	field Product	LayoutBlankLine	False
+full	field Product	LayoutSubtotalLocation	1
+full	field Product	LayoutPageBreak	False
+full	field Product	LayoutForm	1
+full	field Product	LayoutCompactRow	True
+full	field Product	SubtotalName	
+full	field Product	StandardFormula	-
+full	field Product	IsCalculated	False
+full	field Product	DrilledDown	-
+full	field Product	ShowDetail	-
+full	field Product	EnableItemSelection	True
+full	field Product	EnableMultiplePageItems	False
+full	field Product	AllItemsVisible	True
+full	field Product	ShowingInAxis	True
+full	field Product	IncludeNewItemsInFilter	False
+full	field Product	RepeatLabels	False
+full	field Product	DatabaseSort	False
+full	field Product	Hidden	-
+full	field Product	DragToRow	True
+full	field Product	DragToData	True
+full	field Product	LabelRange	A7
+full	field Product	DataRange	A8:A15
+full	field Product	Subtotals(1)	True
+full	field Product	Subtotals(2)	False
+full	field Product	Subtotals(3)	False
+full	field Product	Subtotals(4)	False
+full	field Product	Subtotals(5)	False
+full	field Product	Subtotals(6)	False
+full	field Product	Subtotals(7)	False
+full	field Product	Subtotals(8)	False
+full	field Product	Subtotals(9)	False
+full	field Product	Subtotals(10)	False
+full	field Product	Subtotals(11)	False
+full	field Product	Subtotals(12)	False
+full	field Year	Name	Year
+full	field Year	Caption	Year
+full	field Year	SourceName	Year
+full	field Year	Value	Year
+full	field Year	SourceCaption	-
+full	field Year	Orientation	2
+full	field Year	Position	1
+full	field Year	Function	-
+full	field Year	NumberFormat	General
+full	field Year	DataType	-4145
+full	field Year	Calculation	-
+full	field Year	BaseField	-
+full	field Year	BaseItem	-
+full	field Year	TotalLevels	1
+full	field Year	GroupLevel	1
+full	field Year	ShowAllItems	False
+full	field Year	AutoSortOrder	-4135
+full	field Year	AutoSortField	Year
+full	field Year	AutoShowType	-4135
+full	field Year	AutoShowRange	-4160
+full	field Year	AutoShowCount	10
+full	field Year	AutoShowField	
+full	field Year	CurrentPage	-
+full	field Year	CurrentPageName	-
+full	field Year	LayoutBlankLine	False
+full	field Year	LayoutSubtotalLocation	1
+full	field Year	LayoutPageBreak	False
+full	field Year	LayoutForm	1
+full	field Year	LayoutCompactRow	True
+full	field Year	SubtotalName	
+full	field Year	StandardFormula	-
+full	field Year	IsCalculated	False
+full	field Year	DrilledDown	-
+full	field Year	ShowDetail	-
+full	field Year	EnableItemSelection	True
+full	field Year	EnableMultiplePageItems	False
+full	field Year	AllItemsVisible	True
+full	field Year	ShowingInAxis	True
+full	field Year	IncludeNewItemsInFilter	False
+full	field Year	RepeatLabels	False
+full	field Year	DatabaseSort	False
+full	field Year	Hidden	-
+full	field Year	DragToRow	True
+full	field Year	DragToData	True
+full	field Year	LabelRange	B5
+full	field Year	DataRange	B6:E6
+full	field Year	Subtotals(1)	True
+full	field Year	Subtotals(2)	False
+full	field Year	Subtotals(3)	False
+full	field Year	Subtotals(4)	False
+full	field Year	Subtotals(5)	False
+full	field Year	Subtotals(6)	False
+full	field Year	Subtotals(7)	False
+full	field Year	Subtotals(8)	False
+full	field Year	Subtotals(9)	False
+full	field Year	Subtotals(10)	False
+full	field Year	Subtotals(11)	False
+full	field Year	Subtotals(12)	False
+full	field Note	Name	Note
+full	field Note	Caption	Note
+full	field Note	SourceName	Note
+full	field Note	Value	Note
+full	field Note	SourceCaption	-
+full	field Note	Orientation	3
+full	field Note	Position	1
+full	field Note	Function	-
+full	field Note	NumberFormat	-
+full	field Note	DataType	-4158
+full	field Note	Calculation	-
+full	field Note	BaseField	-
+full	field Note	BaseItem	-
+full	field Note	TotalLevels	1
+full	field Note	GroupLevel	1
+full	field Note	ShowAllItems	False
+full	field Note	AutoSortOrder	-4135
+full	field Note	AutoSortField	Note
+full	field Note	AutoShowType	-4135
+full	field Note	AutoShowRange	-4160
+full	field Note	AutoShowCount	10
+full	field Note	AutoShowField	
+full	field Note	CurrentPage	(All)
+full	field Note	CurrentPageName	-
+full	field Note	LayoutBlankLine	False
+full	field Note	LayoutSubtotalLocation	1
+full	field Note	LayoutPageBreak	False
+full	field Note	LayoutForm	1
+full	field Note	LayoutCompactRow	True
+full	field Note	SubtotalName	
+full	field Note	StandardFormula	-
+full	field Note	IsCalculated	False
+full	field Note	DrilledDown	-
+full	field Note	ShowDetail	-
+full	field Note	EnableItemSelection	True
+full	field Note	EnableMultiplePageItems	False
+full	field Note	AllItemsVisible	True
+full	field Note	ShowingInAxis	True
+full	field Note	IncludeNewItemsInFilter	False
+full	field Note	RepeatLabels	False
+full	field Note	DatabaseSort	False
+full	field Note	Hidden	-
+full	field Note	DragToRow	True
+full	field Note	DragToData	True
+full	field Note	LabelRange	A3
+full	field Note	DataRange	B3
+full	field Note	Subtotals(1)	True
+full	field Note	Subtotals(2)	False
+full	field Note	Subtotals(3)	False
+full	field Note	Subtotals(4)	False
+full	field Note	Subtotals(5)	False
+full	field Note	Subtotals(6)	False
+full	field Note	Subtotals(7)	False
+full	field Note	Subtotals(8)	False
+full	field Note	Subtotals(9)	False
+full	field Note	Subtotals(10)	False
+full	field Note	Subtotals(11)	False
+full	field Note	Subtotals(12)	False
+full	field Amount	Name	Amount
+full	field Amount	Caption	Amount
+full	field Amount	SourceName	Amount
+full	field Amount	Value	Amount
+full	field Amount	SourceCaption	-
+full	field Amount	Orientation	0
+full	field Amount	Position	Error 2042
+full	field Amount	Function	-
+full	field Amount	NumberFormat	General
+full	field Amount	DataType	-4145
+full	field Amount	Calculation	-
+full	field Amount	BaseField	-
+full	field Amount	BaseItem	-
+full	field Amount	TotalLevels	1
+full	field Amount	GroupLevel	1
+full	field Amount	ShowAllItems	False
+full	field Amount	AutoSortOrder	-4135
+full	field Amount	AutoSortField	Amount
+full	field Amount	AutoShowType	-4135
+full	field Amount	AutoShowRange	-4160
+full	field Amount	AutoShowCount	10
+full	field Amount	AutoShowField	
+full	field Amount	CurrentPage	-
+full	field Amount	CurrentPageName	-
+full	field Amount	LayoutBlankLine	False
+full	field Amount	LayoutSubtotalLocation	1
+full	field Amount	LayoutPageBreak	False
+full	field Amount	LayoutForm	1
+full	field Amount	LayoutCompactRow	True
+full	field Amount	SubtotalName	
+full	field Amount	StandardFormula	-
+full	field Amount	IsCalculated	False
+full	field Amount	DrilledDown	-
+full	field Amount	ShowDetail	-
+full	field Amount	EnableItemSelection	True
+full	field Amount	EnableMultiplePageItems	False
+full	field Amount	AllItemsVisible	True
+full	field Amount	ShowingInAxis	True
+full	field Amount	IncludeNewItemsInFilter	False
+full	field Amount	RepeatLabels	False
+full	field Amount	DatabaseSort	False
+full	field Amount	Hidden	-
+full	field Amount	DragToRow	True
+full	field Amount	DragToData	True
+full	field Amount	LabelRange	-
+full	field Amount	DataRange	-
+full	field Amount	Subtotals(1)	True
+full	field Amount	Subtotals(2)	False
+full	field Amount	Subtotals(3)	False
+full	field Amount	Subtotals(4)	False
+full	field Amount	Subtotals(5)	False
+full	field Amount	Subtotals(6)	False
+full	field Amount	Subtotals(7)	False
+full	field Amount	Subtotals(8)	False
+full	field Amount	Subtotals(9)	False
+full	field Amount	Subtotals(10)	False
+full	field Amount	Subtotals(11)	False
+full	field Amount	Subtotals(12)	False
+full	field Qty	Name	Qty
+full	field Qty	Caption	Qty
+full	field Qty	SourceName	Qty
+full	field Qty	Value	Qty
+full	field Qty	SourceCaption	-
+full	field Qty	Orientation	0
+full	field Qty	Position	Error 2042
+full	field Qty	Function	-
+full	field Qty	NumberFormat	General
+full	field Qty	DataType	-4145
+full	field Qty	Calculation	-
+full	field Qty	BaseField	-
+full	field Qty	BaseItem	-
+full	field Qty	TotalLevels	1
+full	field Qty	GroupLevel	1
+full	field Qty	ShowAllItems	False
+full	field Qty	AutoSortOrder	-4135
+full	field Qty	AutoSortField	Qty
+full	field Qty	AutoShowType	-4135
+full	field Qty	AutoShowRange	-4160
+full	field Qty	AutoShowCount	10
+full	field Qty	AutoShowField	
+full	field Qty	CurrentPage	-
+full	field Qty	CurrentPageName	-
+full	field Qty	LayoutBlankLine	False
+full	field Qty	LayoutSubtotalLocation	1
+full	field Qty	LayoutPageBreak	False
+full	field Qty	LayoutForm	1
+full	field Qty	LayoutCompactRow	True
+full	field Qty	SubtotalName	
+full	field Qty	StandardFormula	-
+full	field Qty	IsCalculated	False
+full	field Qty	DrilledDown	-
+full	field Qty	ShowDetail	-
+full	field Qty	EnableItemSelection	True
+full	field Qty	EnableMultiplePageItems	False
+full	field Qty	AllItemsVisible	True
+full	field Qty	ShowingInAxis	True
+full	field Qty	IncludeNewItemsInFilter	False
+full	field Qty	RepeatLabels	False
+full	field Qty	DatabaseSort	False
+full	field Qty	Hidden	-
+full	field Qty	DragToRow	True
+full	field Qty	DragToData	True
+full	field Qty	LabelRange	-
+full	field Qty	DataRange	-
+full	field Qty	Subtotals(1)	True
+full	field Qty	Subtotals(2)	False
+full	field Qty	Subtotals(3)	False
+full	field Qty	Subtotals(4)	False
+full	field Qty	Subtotals(5)	False
+full	field Qty	Subtotals(6)	False
+full	field Qty	Subtotals(7)	False
+full	field Qty	Subtotals(8)	False
+full	field Qty	Subtotals(9)	False
+full	field Qty	Subtotals(10)	False
+full	field Qty	Subtotals(11)	False
+full	field Qty	Subtotals(12)	False
+full	field Total	Name	Total
+full	field Total	Caption	Total
+full	field Total	SourceName	Amount
+full	field Total	Value	Total
+full	field Total	SourceCaption	-
+full	field Total	Orientation	4
+full	field Total	Position	1
+full	field Total	Function	-4157
+full	field Total	NumberFormat	General
+full	field Total	DataType	-4145
+full	field Total	Calculation	-4143
+full	field Total	BaseField	-
+full	field Total	BaseItem	-
+full	field Total	TotalLevels	1
+full	field Total	GroupLevel	1
+full	field Total	ShowAllItems	False
+full	field Total	AutoSortOrder	-
+full	field Total	AutoSortField	-
+full	field Total	AutoShowType	-
+full	field Total	AutoShowRange	-
+full	field Total	AutoShowCount	-
+full	field Total	AutoShowField	-
+full	field Total	CurrentPage	-
+full	field Total	CurrentPageName	-
+full	field Total	LayoutBlankLine	-
+full	field Total	LayoutSubtotalLocation	-
+full	field Total	LayoutPageBreak	-
+full	field Total	LayoutForm	0
+full	field Total	LayoutCompactRow	True
+full	field Total	SubtotalName	-
+full	field Total	StandardFormula	-
+full	field Total	IsCalculated	-
+full	field Total	DrilledDown	-
+full	field Total	ShowDetail	-
+full	field Total	EnableItemSelection	-
+full	field Total	EnableMultiplePageItems	-
+full	field Total	AllItemsVisible	-
+full	field Total	ShowingInAxis	True
+full	field Total	IncludeNewItemsInFilter	-
+full	field Total	RepeatLabels	-
+full	field Total	DatabaseSort	-
+full	field Total	Hidden	-
+full	field Total	DragToRow	-
+full	field Total	DragToData	-
+full	field Total	LabelRange	B7,D7
+full	field Total	DataRange	B8:B15,D8:D15
+full	field Total	Subtotals(1)	refused Unable to get the Subtotals property of the PivotField class
+full	field Total	Subtotals(2)	refused Unable to get the Subtotals property of the PivotField class
+full	field Total	Subtotals(3)	refused Unable to get the Subtotals property of the PivotField class
+full	field Total	Subtotals(4)	refused Unable to get the Subtotals property of the PivotField class
+full	field Total	Subtotals(5)	refused Unable to get the Subtotals property of the PivotField class
+full	field Total	Subtotals(6)	refused Unable to get the Subtotals property of the PivotField class
+full	field Total	Subtotals(7)	refused Unable to get the Subtotals property of the PivotField class
+full	field Total	Subtotals(8)	refused Unable to get the Subtotals property of the PivotField class
+full	field Total	Subtotals(9)	refused Unable to get the Subtotals property of the PivotField class
+full	field Total	Subtotals(10)	refused Unable to get the Subtotals property of the PivotField class
+full	field Total	Subtotals(11)	refused Unable to get the Subtotals property of the PivotField class
+full	field Total	Subtotals(12)	refused Unable to get the Subtotals property of the PivotField class
+full	field Values	Name	Values
+full	field Values	Caption	Values
+full	field Values	SourceName	Error 2042
+full	field Values	Value	Values
+full	field Values	SourceCaption	-
+full	field Values	Orientation	2
+full	field Values	Position	2
+full	field Values	Function	-
+full	field Values	NumberFormat	-
+full	field Values	DataType	-4158
+full	field Values	Calculation	-
+full	field Values	BaseField	-
+full	field Values	BaseItem	-
+full	field Values	TotalLevels	Error 2042
+full	field Values	GroupLevel	Error 2042
+full	field Values	ShowAllItems	Error 2042
+full	field Values	AutoSortOrder	-
+full	field Values	AutoSortField	-
+full	field Values	AutoShowType	-
+full	field Values	AutoShowRange	-
+full	field Values	AutoShowCount	-
+full	field Values	AutoShowField	-
+full	field Values	CurrentPage	-
+full	field Values	CurrentPageName	-
+full	field Values	LayoutBlankLine	-
+full	field Values	LayoutSubtotalLocation	-
+full	field Values	LayoutPageBreak	-
+full	field Values	LayoutForm	0
+full	field Values	LayoutCompactRow	True
+full	field Values	SubtotalName	-
+full	field Values	StandardFormula	-
+full	field Values	IsCalculated	-
+full	field Values	DrilledDown	-
+full	field Values	ShowDetail	-
+full	field Values	EnableItemSelection	True
+full	field Values	EnableMultiplePageItems	-
+full	field Values	AllItemsVisible	-
+full	field Values	ShowingInAxis	True
+full	field Values	IncludeNewItemsInFilter	-
+full	field Values	RepeatLabels	-
+full	field Values	DatabaseSort	-
+full	field Values	Hidden	-
+full	field Values	DragToRow	-
+full	field Values	DragToData	-
+full	field Values	LabelRange	C5
+full	field Values	DataRange	B7:E7
+full	field Values	Subtotals(1)	refused Unable to get the Subtotals property of the PivotField class
+full	field Values	Subtotals(2)	refused Unable to get the Subtotals property of the PivotField class
+full	field Values	Subtotals(3)	refused Unable to get the Subtotals property of the PivotField class
+full	field Values	Subtotals(4)	refused Unable to get the Subtotals property of the PivotField class
+full	field Values	Subtotals(5)	refused Unable to get the Subtotals property of the PivotField class
+full	field Values	Subtotals(6)	refused Unable to get the Subtotals property of the PivotField class
+full	field Values	Subtotals(7)	refused Unable to get the Subtotals property of the PivotField class
+full	field Values	Subtotals(8)	refused Unable to get the Subtotals property of the PivotField class
+full	field Values	Subtotals(9)	refused Unable to get the Subtotals property of the PivotField class
+full	field Values	Subtotals(10)	refused Unable to get the Subtotals property of the PivotField class
+full	field Values	Subtotals(11)	refused Unable to get the Subtotals property of the PivotField class
+full	field Values	Subtotals(12)	refused Unable to get the Subtotals property of the PivotField class
+full	item Region East	Name	East
+full	item Year 2025	Name	2025
+full	item Region East	Caption	East
+full	item Year 2025	Caption	2025
+full	item Region East	SourceName	East
+full	item Year 2025	SourceName	2025
+full	item Region East	Value	East
+full	item Year 2025	Value	2025
+full	item Region East	Visible	True
+full	item Year 2025	Visible	True
+full	item Region East	Position	1
+full	item Year 2025	Position	2
+full	item Region East	ShowDetail	True
+full	item Year 2025	ShowDetail	True
+full	item Region East	DrilledDown	-
+full	item Year 2025	DrilledDown	-
+full	item Region East	RecordCount	3
+full	item Year 2025	RecordCount	3
+full	item Region East	IsCalculated	False
+full	item Year 2025	IsCalculated	False
+full	item Region East	LabelRange	A8
+full	item Year 2025	LabelRange	D6:E6
+full	item Region East	DataRange	B8:E8
+full	item Year 2025	DataRange	D8:E15
+filters	caption equals	answer	type 15 value East active True order -1
+filters	caption equals	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=100;A7=Grand Total;B7=100
+filters	caption equals	Count	1
+filters	caption equals	clear	cleared
+filters	caption contains	answer	type 21 value st active True order -1
+filters	caption contains	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=100;A7=West;B7=70;A8=Grand Total;B8=170
+filters	caption contains	Count	1
+filters	caption contains	clear	cleared
+filters	value greater than	answer	type 9 value 60 active True order 1
+filters	value greater than	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=100;A7=West;B7=70;A8=Grand Total;B8=170
+filters	value greater than	Count	1
+filters	value greater than	clear	cleared
+filters	top 1	answer	type 1 value 1 active True order 1
+filters	top 1	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=100;A7=Grand Total;B7=100
+filters	top 1	Count	1
+filters	top 1	clear	cleared
+filters	value filter without a value field	answer	refused Invalid procedure call or argument
+filters	value filter without a value field	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=100;A7=North;B7=40;A8=West;B8=70;A9=Grand Total;B9=210
+filters	value filter without a value field	Count	0
+filters	value filter without a value field	clear	cleared
+manual update	on		A5=Row Labels;B5=Sum of Amount;A6=East;B6=100;A7=Bolts;B7=90;A8=Nuts;B8=10;A9=North;B9=40;A10=Nuts;B10=40;A11=West;B11=70;A12=Bolts;B12=20;A13=Nuts;B13=50;A14=Grand Total;B14=210
+manual update	off		A5=Row Labels;B5=Sum of Amount;A6=East;B6=100;A7=Bolts;B7=90;A8=Nuts;B8=10;A9=North;B9=40;A10=Nuts;B10=40;A11=West;B11=70;A12=Bolts;B12=20;A13=Nuts;B13=50;A14=Grand Total;B14=210

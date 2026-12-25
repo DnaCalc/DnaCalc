@@ -69,11 +69,18 @@ pub(crate) mod find;
 pub(crate) mod formula;
 pub(crate) mod custom_xml;
 mod more_members;
+mod book_settings;
+mod query_tables;
+mod sparkline_groups;
+pub(crate) mod object_clipboard;
+mod excel4;
 mod mutation;
 mod navigation;
 mod ownership;
 mod pictures;
 mod pivot_macros;
+mod pivot_members;
+mod pivot_select;
 mod pivot_tables;
 mod print;
 mod print_files;
@@ -365,6 +372,9 @@ pub(super) struct BookState {
     style_handles: Vec<(u32, String)>,
     /// The workbook's file name (`Workbook.FullName`): one value for every scope, set by Save As and by the session.
     full_name: String,
+    /// How many caches `PivotCaches.Create` has given out, and which cache of the workbook each became (dc-2y7n7.1).
+    pivot_records: u32,
+    pivot_caches: HashMap<u32, u32>,
     /// An add-in workbook remains available by name without appearing in the visible workbook list.
     is_addin_package: bool,
     /// An Automation override of the package's initial workbook presentation.
@@ -599,6 +609,11 @@ impl WorkbookAutomation {
         Self::register_addin_list(&mut handlers);
         Self::register_app_members(&mut handlers);
         Self::register_more_members(&mut handlers);
+        Self::register_book_settings(&mut handlers);
+        Self::register_query_tables(&mut handlers);
+        Self::register_sparklines(&mut handlers);
+        Self::register_object_clipboard(&mut handlers);
+        Self::register_excel4(&mut handlers);
         Self::register_book_facts(&mut handlers);
         Self::register_clipboard(&mut handlers);
         Self::register_application(&mut handlers);
@@ -1721,7 +1736,11 @@ impl WorkbookAutomation {
     }
     /// Excel's xlExcelLinks returns a one-based list of saved workbook sources or Empty.
     fn link_sources(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_target(target, |_, meta| {
+        self.with_target(target, |access, meta| {
+            let broken = match access {
+                Access::Session(session, _) => Self::broken_links(session),
+                Access::Invocation(_) => Vec::new(),
+            };
             if call.args.len() > 1 {
                 return Err(geometry::bad_count());
             }
@@ -1746,7 +1765,10 @@ impl WorkbookAutomation {
 
             let full_name = self.book_full_name(meta);
             let mut paths = Vec::new();
-            for (_, book) in definitions.external_books() {
+            for (number, book) in definitions.external_books() {
+                if broken.contains(&number) {
+                    continue;
+                }
                 // In BIFF, a single space marks an unused supporting link (MS-XLS SupBook).
                 if book.target.as_deref() == Some(" ") && book.absolute_target.is_none() {
                     continue;

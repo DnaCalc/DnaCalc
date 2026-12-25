@@ -41,6 +41,13 @@ impl Points {
 /// One change to the drawing objects of a sheet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShapeChange {
+    /// The shape shows the text of the cell `link` (`Sheet1!$A$1`); `None` leaves it the text it has.
+    TextLink {
+        /// The shape's identity.
+        id: u32,
+        /// The cell.
+        link: Option<String>,
+    },
     /// A new auto shape (`geometry` is the preset name, e.g. `rect`), text box (`rect`) or
     /// line or connector (`line`, `straightConnector1`), its rectangle in points.
     Add {
@@ -325,16 +332,12 @@ impl CopiedShape {
         Ok(Self::of(host, sheet, shape, &Stored::of(host, sheet)))
     }
 
-    /// The object for another sheet. What the file stores of an object beyond the model is written from its element in
-    /// the drawing of its own sheet, so elsewhere only a picture and an object this session made have all of theirs.
-    pub(crate) fn elsewhere(&self) -> Result<Self, String> {
+    /// The object for another sheet than `sheet`. What the file stores of an object beyond the model is written from its
+    /// element in the drawing of its own sheet.
+    pub(crate) fn elsewhere(&self, host: &HostState, sheet: SheetId) -> Result<Self, String> {
         let mut copy = self.clone();
-        if self.stored || self.shape.copy_of.is_some() {
-            if self.shape.kind != ShapeKind::Picture || self.shape.media.as_ref().is_none_or(|media| media.image.is_none()) {
-                return Err(refusal("A shape the file holds can only be copied on its own sheet yet"));
-            }
-            (copy.stored, copy.shape.copy_of) = (false, None);
-        }
+        stored_elsewhere(host, sheet, &mut copy.shape, false)?;
+        copy.stored = false;
         Ok(copy)
     }
 
@@ -368,7 +371,7 @@ impl CopiedShape {
         let mut renumbered = Ids::new();
         renumber(&mut copy, &mut next, &mut renumbered);
         reglue(&mut copy, &renumbered);
-        copy.copy_of = if self.stored { Some(source.id) } else { source.copy_of };
+        copy.copy_of = if self.stored && source.copy_of.is_none() { Some(source.id) } else { source.copy_of };
         // A default name ("Rectangle 3") is renumbered from the copy's identity; one the user gave stays.
         if let Some((base, number)) = source.name.rsplit_once(' ')
             && number.parse::<u32>().ok() == Some(source.id.saturating_sub(1))
@@ -380,6 +383,38 @@ impl CopiedShape {
         set_place(host, sheet, &mut copy, false, (r.0.max(0.0), r.1.max(0.0), r.2, r.3));
         (copy, renumbered)
     }
+}
+
+/// Says of an object of `sheet` that goes to another one, and of what is in it, where the file stores it.
+fn stored_elsewhere(host: &HostState, sheet: SheetId, shape: &mut Shape, whole_sheet: bool) -> Result<(), String> {
+    fn held(shapes: &[Shape], id: u32, kind: ShapeKind) -> bool {
+        shapes.iter().any(|shape| shape.id == id && shape.kind == kind || held(&shape.children, id, kind))
+    }
+    if shape.copy_from.is_some() {
+        return Ok(());
+    }
+    if shape.copy_of.is_none() && held(host.loaded().model().definitions().shapes(sheet), shape.id, shape.kind) {
+        shape.copy_of = Some(shape.id);
+    }
+    if shape.copy_of.is_some() {
+        let part = host.loaded().drawing_part(sheet).ok_or_else(|| refusal("The shape's drawing is not in the file"))?;
+        shape.copy_from = Some(calc_doc_model::DrawingSource { sheet, part, whole_sheet });
+        return Ok(());
+    }
+    shape.children.iter_mut().try_for_each(|child| stored_elsewhere(host, sheet, child, whole_sheet))
+}
+
+/// The objects of `sheet` for a copy of the whole sheet: each keeps its name, its place and its number.
+pub(crate) fn for_sheet_copy(host: &HostState, sheet: SheetId) -> Result<Vec<Shape>, String> {
+    let mut shapes = Frame::new(host, sheet).current(host, host.shapes(sheet));
+    for shape in &mut shapes {
+        if shape.kept.is_some() || contains_kept(shape) || shape.kind == ShapeKind::Slicer {
+            return Err(refusal("An equation, ink, SmartArt, OLE or ActiveX object or a slicer cannot be copied yet"));
+        }
+        stored_elsewhere(host, sheet, shape, true)?;
+        shape.made = true;
+    }
+    Ok(shapes)
 }
 
 /// A top-level shape's anchor rectangle in points: a stored one's as its anchor states it, one this session made as
@@ -1631,6 +1666,8 @@ pub(crate) fn prepare(
             if !matches!(shapes[index].kind, ShapeKind::Shape | ShapeKind::TextBox) {
                 return Err(refusal("Only a shape or text box holds text"));
             }
+            // A text of its own takes the place of a cell's.
+            shapes[index].text_link = None;
             // Excel (Q8): a carriage return or CR LF starts a paragraph; a bare line feed stays in
             // its paragraph.
             let normalized = text.replace("\r\n", "\r");
@@ -1638,6 +1675,16 @@ pub(crate) fn prepare(
             if text.is_empty() {
                 shapes[index].text = None;
             }
+        }
+        ShapeChange::TextLink { id, link } => {
+            let index = find_editable(&shapes, id, false)?;
+            if !matches!(shapes[index].kind, ShapeKind::Shape | ShapeKind::TextBox) {
+                return Err(refusal("Only a shape or text box shows a cell"));
+            }
+            // What the cell shows now is kept in the file, as a reader without the cells has it.
+            shapes[index].text_link = link;
+            let shown = host.shown_shape(sheet, &shapes[index]).text.clone();
+            shapes[index].text = shown;
         }
         ShapeChange::Macro { id, name } => {
             let index = find_editable(&shapes, id, true)?;
