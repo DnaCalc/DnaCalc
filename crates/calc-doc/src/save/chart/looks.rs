@@ -189,10 +189,10 @@ fn painted(
     if before == after {
         return Ok(None);
     }
-    let line = border(after);
+    let (held, line) = (border(before), border(after));
     let edit = colour::AreaEdit {
         fill: (before.fill != after.fill).then_some(after.fill.as_deref()),
-        border: (border(before) != line).then_some(&line),
+        border: (held != line).then_some((&held, &line)),
     };
     let (end, bytes) = colour::replace_area(xml, reader, span, edit)?;
     patches.push(((span.0, end), bytes));
