@@ -17,6 +17,8 @@ pub(super) struct MacroCard {
     unblock: RwSignal<Option<WorkbookId>>,
     /// The person wants to make Unguarded the default, and reads what that means first.
     warns: RwSignal<bool>,
+    /// "Cancel" of that warning.
+    keeps: NodeRef<leptos::html::Button>,
     field: NodeRef<leptos::html::Input>,
 }
 
@@ -31,8 +33,13 @@ impl MacroCard {
             error: RwSignal::new(None),
             unblock: RwSignal::new(None),
             warns: RwSignal::new(false),
+            keeps: NodeRef::new(),
             field: NodeRef::new(),
         };
+        // The panel is low: the focus brings the whole warning into view, and Enter then changes nothing.
+        Effect::new(move |_| if let Some(cancel) = card.keeps.get() {
+            let _ = cancel.focus();
+        });
         session.register(
             super::spec(COMMAND, "Run macro…", "!editing")
                 .args(dna_kit::commands::Args::Schema(serde_json::json!({ "type": ["null", "string"] }))),
@@ -356,7 +363,7 @@ impl MacroCard {
                                         disabled=move || self.busy.get() || session.mode().editing()
                                         on:click=move |_| self.choose_level(session, MacroSecurity::Unguarded)>"Make Unguarded the default"</button>
                                     " "
-                                    <button type="button" data-dnacalc="unguarded-default-no" on:click=move |_| self.warns.set(false)>"Cancel"</button>
+                                    <button type="button" node_ref=self.keeps data-dnacalc="unguarded-default-no" on:click=move |_| self.warns.set(false)>"Cancel"</button>
                                 </div>
                             </Show>
                             {review.procedure.map(|procedure| view! {

@@ -1382,6 +1382,8 @@ section.dna-book-review button[aria-pressed="true"] { font-weight: 600; outline:
 section.dna-book-review [role="alertdialog"], section.dna-book-review [data-dnacalc="unblock-macros"], section.dna-book-review [data-dnacalc="unguarded-default"] {
     padding: var(--dna-gap-2); border: 1px solid currentColor; max-inline-size: 46rem;
 }
+section.dna-book-review :is(h2, h3, p) { margin-block: var(--dna-gap-2); }
+section.dna-book-review :is(h2, h3) { font-size: inherit; }
 section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-book-review-write { display: inline-flex; align-items: baseline; gap: var(--dna-gap-2); }
 .dna-book-review-write code { white-space: normal; overflow-wrap: anywhere; }
