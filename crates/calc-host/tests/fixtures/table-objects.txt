@@ -1,0 +1,61 @@
+Excel 16.0.20625.20232, region en-ZA, 25 December 2026
+Excel 16.0 build 20625
+## start; table A1:C4; column A: Item 201 301 401 501 601 701 801 901 1001 1101 1201 1301 1401 1501 1601 
+  wide A8:F10 : TopLeftCell A8 BottomRightCell G11 Top 105 Left 0 Width 293.25 Height 45 placement 2
+  table width A12:C14 : TopLeftCell A12 BottomRightCell D15 Top 165 Left 0 Width 149.25 Height 45 placement 2
+  added: left part A8:B10 : TopLeftCell A8 BottomRightCell C11 Top 105 Left 0 Width 101.25 Height 45 placement 2
+  added: beside E8:F10 : TopLeftCell E8 BottomRightCell G11 Top 105 Left 197.25 Width 96 Height 45 placement 2
+  added: from C8:D10 : TopLeftCell C8 BottomRightCell E11 Top 105 Left 101.25 Width 96 Height 45 placement 2
+  added: from D12:G14 : TopLeftCell D12 BottomRightCell H15 Top 165 Left 149.25 Width 192 Height 45 placement 2
+  added: two rows wide A6:F6 : TopLeftCell A6 BottomRightCell G7 Top 75 Left 0 Width 293.25 Height 15 placement 2
+## a table row inserted above row 3; table A1:C5; column A: Item 201  301 401 501 601 701 801 901 1001 1101 1201 1301 1401 1501 1601
+  wide A8:F10 : TopLeftCell A9 BottomRightCell G12 Top 120 Left 0 Width 293.25 Height 45 placement 2
+  table width A12:C14 : TopLeftCell A13 BottomRightCell D16 Top 180 Left 0 Width 149.25 Height 45 placement 2
+  added: left part A8:B10 : TopLeftCell A9 BottomRightCell C12 Top 120 Left 0 Width 101.25 Height 45 placement 2
+  added: beside E8:F10 : TopLeftCell E8 BottomRightCell G11 Top 105 Left 197.25 Width 96 Height 45 placement 2
+  added: from C8:D10 : TopLeftCell C9 BottomRightCell E12 Top 120 Left 101.25 Width 96 Height 45 placement 2
+  added: from D12:G14 : TopLeftCell D12 BottomRightCell H15 Top 165 Left 149.25 Width 192 Height 45 placement 2
+  added: two rows wide A6:F6 : TopLeftCell A7 BottomRightCell G8 Top 90 Left 0 Width 293.25 Height 15 placement 2
+## then table row 3 deleted; table A1:C4; column A: Item 201 301 401 501 601 701 801 901 1001 1101 1201 1301 1401 1501 1601 
+  wide A8:F10 : TopLeftCell A8 BottomRightCell G11 Top 105 Left 0 Width 293.25 Height 45 placement 2
+  table width A12:C14 : TopLeftCell A12 BottomRightCell D15 Top 165 Left 0 Width 149.25 Height 45 placement 2
+  added: left part A8:B10 : TopLeftCell A8 BottomRightCell C11 Top 105 Left 0 Width 101.25 Height 45 placement 2
+  added: beside E8:F10 : TopLeftCell E8 BottomRightCell G11 Top 105 Left 197.25 Width 96 Height 45 placement 2
+  added: from C8:D10 : TopLeftCell C8 BottomRightCell E11 Top 105 Left 101.25 Width 96 Height 45 placement 2
+  added: from D12:G14 : TopLeftCell D12 BottomRightCell H15 Top 165 Left 149.25 Width 192 Height 45 placement 2
+  added: two rows wide A6:F6 : TopLeftCell A6 BottomRightCell G7 Top 75 Left 0 Width 293.25 Height 15 placement 2
+## one more table row deleted; table A1:C3; column A: Item 201 401 501 601 701 801 901 1001 1101 1201 1301 1401 1501 1601  
+  wide A8:F10 : TopLeftCell A7 BottomRightCell G10 Top 90 Left 0 Width 293.25 Height 45 placement 2
+  table width A12:C14 : TopLeftCell A11 BottomRightCell D14 Top 150 Left 0 Width 149.25 Height 45 placement 2
+  added: left part A8:B10 : TopLeftCell A7 BottomRightCell C10 Top 90 Left 0 Width 101.25 Height 45 placement 2
+  added: beside E8:F10 : TopLeftCell E8 BottomRightCell G11 Top 105 Left 197.25 Width 96 Height 45 placement 2
+  added: from C8:D10 : TopLeftCell C7 BottomRightCell E10 Top 90 Left 101.25 Width 96 Height 45 placement 2
+  added: from D12:G14 : TopLeftCell D12 BottomRightCell H15 Top 165 Left 149.25 Width 192 Height 45 placement 2
+  added: two rows wide A6:F6 : TopLeftCell A5 BottomRightCell G6 Top 60 Left 0 Width 293.25 Height 15 placement 2
+
+SECOND RUN, the table in C1:E4
+Excel 16.0 build 20625
+## start; table C1:E4; column A: 101 201 301 401 501 601 701 801 901 1001 1101 1201 1301 1401 1501 1601 
+  from left over all A8:F10 : TopLeftCell A8 BottomRightCell G11 Top 105 Left 0 Width 293.25 Height 45 placement 2
+  from left over part A12:C14 : TopLeftCell A12 BottomRightCell D15 Top 165 Left 0 Width 144 Height 45 placement 2
+  left only A15:B16 : TopLeftCell A15 BottomRightCell C17 Top 210 Left 0 Width 96 Height 30 placement 2
+  table width C8:E10 : TopLeftCell C8 BottomRightCell F11 Top 105 Left 96 Width 149.25 Height 45 placement 2
+  inside D12:D14 : TopLeftCell D12 BottomRightCell E15 Top 165 Left 144 Width 53.25 Height 45 placement 2
+## a table row inserted above row 3; table C1:E5; column A: 101 201 301 401 501 601 701 801 901 1001 1101 1201 1301 1401 1501 1601 
+  from left over all A8:F10 : TopLeftCell A8 BottomRightCell G11 Top 105 Left 0 Width 293.25 Height 45 placement 2
+  from left over part A12:C14 : TopLeftCell A12 BottomRightCell D15 Top 165 Left 0 Width 144 Height 45 placement 2
+  left only A15:B16 : TopLeftCell A15 BottomRightCell C17 Top 210 Left 0 Width 96 Height 30 placement 2
+  table width C8:E10 : TopLeftCell C9 BottomRightCell F12 Top 120 Left 96 Width 149.25 Height 45 placement 2
+  inside D12:D14 : TopLeftCell D13 BottomRightCell E16 Top 180 Left 144 Width 53.25 Height 45 placement 2
+## then table row 3 deleted; table C1:E4; column A: 101 201 301 401 501 601 701 801 901 1001 1101 1201 1301 1401 1501 1601 
+  from left over all A8:F10 : TopLeftCell A8 BottomRightCell G11 Top 105 Left 0 Width 293.25 Height 45 placement 2
+  from left over part A12:C14 : TopLeftCell A12 BottomRightCell D15 Top 165 Left 0 Width 144 Height 45 placement 2
+  left only A15:B16 : TopLeftCell A15 BottomRightCell C17 Top 210 Left 0 Width 96 Height 30 placement 2
+  table width C8:E10 : TopLeftCell C8 BottomRightCell F11 Top 105 Left 96 Width 149.25 Height 45 placement 2
+  inside D12:D14 : TopLeftCell D12 BottomRightCell E15 Top 165 Left 144 Width 53.25 Height 45 placement 2
+## one more table row deleted; table C1:E3; column A: 101 201 301 401 501 601 701 801 901 1001 1101 1201 1301 1401 1501 1601 
+  from left over all A8:F10 : TopLeftCell A8 BottomRightCell G11 Top 105 Left 0 Width 293.25 Height 45 placement 2
+  from left over part A12:C14 : TopLeftCell A12 BottomRightCell D15 Top 165 Left 0 Width 144 Height 45 placement 2
+  left only A15:B16 : TopLeftCell A15 BottomRightCell C17 Top 210 Left 0 Width 96 Height 30 placement 2
+  table width C8:E10 : TopLeftCell C7 BottomRightCell F10 Top 90 Left 96 Width 149.25 Height 45 placement 2
+  inside D12:D14 : TopLeftCell D11 BottomRightCell E14 Top 150 Left 144 Width 53.25 Height 45 placement 2
