@@ -4013,6 +4013,10 @@ impl HostSession {
         if coordinates.is_empty() {
             crate::tables::follow_first_rows(&self.host, &mut edits).map_err(IntentError::Workbook)?;
         }
+        if coordinates.is_empty() && crate::chart_points::may_move(&self.host, &edits) {
+            let after = crate::command::preview_slice(&mut self.host, &edits).map_err(IntentError::Command)?;
+            edits.extend(crate::chart_points::follow_visibility(&self.host, &after));
+        }
         crate::command::as_displayed(&self.host, &[], &mut edits);
         let mut inverse = inverse(&self.host.model, &Way::of(&self.host), &edits);
         if let Ok(inverse) = &mut inverse {

@@ -396,28 +396,26 @@ fn line_svg(
     attributes: &str,
 ) -> String {
     let mut svg = String::new();
-    let joined: Vec<_>;
-    let points = if chart.blanks_spanned && !varied {
-        joined = points.iter().filter(|point| point.is_some()).copied().collect();
-        &joined[..]
-    } else {
-        points
-    };
+    // The points that the line passes or breaks at, without those it goes straight past.
+    let at: Vec<usize> = (0..points.len())
+        .filter(|at| points[*at].is_some() || !(chart.blanks_spanned || series.passed.contains(at)))
+        .collect();
+    let points: Vec<_> = at.iter().map(|at| points[*at]).collect();
     let mut write = |d: &str, color: &str| {
         if let Some(stroke) = line_stroke(chart, series, color) {
             let _ = write!(svg, "<path d=\"{d}\" fill=\"none\" {stroke} stroke-linecap=\"round\" stroke-linejoin=\"round\"{attributes}/>");
         }
     };
     if varied {
-        for (point, step) in series_steps(points, series.smooth) {
+        for (point, step) in series_steps(&points, series.smooth) {
             if let Some((x, y)) = point.checked_sub(1).and_then(|before| points[before])
                 && !step.starts_with('M')
             {
-                write(&format!("M{x:.1} {y:.1} {step}"), &point_color(chart, series, point, true));
+                write(&format!("M{x:.1} {y:.1} {step}"), &point_color(chart, series, at[point], true));
             }
         }
     } else {
-        write(&series_line(points, series.smooth), &series.color);
+        write(&series_line(&points, series.smooth), &series.color);
     }
     svg
 }
@@ -3765,6 +3763,29 @@ mod tests {
         // 4: the plot on the secondary axes lies on top, and stands last in the legend, though the file has it first.
         assert!(drawn["4c"].find("data-plot=\"1\"") < drawn["4c"].find("data-plot=\"0\""));
         assert!(drawn.values().all(|svg| svg.contains(" rx=\"10\"")));
+    }
+
+    /// A line goes straight past a point at #N/A, in one color or in many, as where it joins the points beside empty cells.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_line_goes_straight_past_na() {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
+        let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-defaults.xlsx").to_vec();
+        let book = HostSession::open(std::sync::Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        for vary in [false, true] {
+            let mut chart = book.host().charts(book.host().sheets()[0].id()).0.into_iter().find(|chart| chart.name == "1b").unwrap();
+            chart.plots[0].series.truncate(1);
+            chart.plots[0].vary_colors = vary;
+            chart.blanks_spanned = false;
+            chart.plots[0].series[0].values[1] = None;
+            let broken = chart_svg(&chart, 504., 315.);
+            chart.plots[0].series[0].passed = vec![1];
+            let past = chart_svg(&chart, 504., 315.);
+            chart.plots[0].series[0].passed.clear();
+            chart.blanks_spanned = true;
+            assert_ne!(past, broken);
+            assert_eq!(past, chart_svg(&chart, 504., 315.));
+        }
     }
 
     /// chart-rings.xlsx (made with XlsxWriter): rings, turned and moved slices, gradients and error bars on a stack.

@@ -749,6 +749,7 @@ fn empty(part: String) -> Chart {
         id,
         cross_axis: Some(3 - id),
         kind: kind.into(),
+        auto: kind == "catAx",
         position: Some(position.into()),
         cross_between: (kind == "valAx").then(|| "between".into()),
         major_gridlines: (kind == "valAx").then(Default::default),
@@ -756,7 +757,7 @@ fn empty(part: String) -> Chart {
     };
     Chart {
         edit_as: None,
-        looks: Default::default(),
+        looks: calc_doc_model::ChartLooks { na_as_blank: true, ..Default::default() },
         part,
         name: "Chart 1".into(),
         description: None,

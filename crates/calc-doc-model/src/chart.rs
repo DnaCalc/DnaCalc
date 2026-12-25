@@ -153,6 +153,21 @@ pub struct ChartGradient {
     pub path: bool,
 }
 
+/// A point with a look of its own whose number changed as rows or columns of its series were hidden or shown: the numbers
+/// of `c:dPt` and `c:dLbl` count only the points that show (Excel 16.0.20625, 25 December 2026).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct MovedPoint {
+    /// Its number in the file; `None` for one that the file has no look of.
+    pub stored: Option<u32>,
+    /// Its place among all cells of the series.
+    pub place: u32,
+    /// Its number now; `None` while it is hidden, and its look then waits here.
+    pub shown: Option<u32>,
+    pub paint: Option<ChartPaint>,
+    pub exploded: Option<u32>,
+    pub label: Option<Box<ChartLabels>>,
+}
+
 /// One `c:ser`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ChartSeries {
@@ -170,6 +185,8 @@ pub struct ChartSeries {
     pub points: Vec<(u32, ChartPaint)>,
     /// `c:explosion` of a pie's or doughnut's series (`None`) and of its points, in percent of the radius.
     pub exploded: Vec<(Option<u32>, u32)>,
+    /// The points that hidden rows or columns gave another number since the file was read.
+    pub moved_points: Vec<MovedPoint>,
     /// `c:idx`: the series' place in the chart's colours.
     pub index: u32,
     /// A simple series-wide value-label setting; complex labels remain unmodelled.
@@ -432,6 +449,8 @@ pub struct ChartLooks {
     pub titled: bool,
     /// `c:dispBlanksAs`.
     pub blanks: ChartBlanks,
+    /// `c16r3:dispNaAsBlank`: a cell with #N/A is drawn as an empty one.
+    pub na_as_blank: bool,
 }
 
 /// What a line does at an empty cell.
@@ -467,6 +486,8 @@ pub struct ChartAxis {
     pub minor_gridlines: Option<ChartPaint>,
     /// `c:minorUnit`, as written.
     pub minor_unit: Option<String>,
+    /// `c:auto`: whether the axis counts dates follows from the format of its cells.
+    pub auto: bool,
     /// `c:baseTimeUnit` of a date axis: `days`, `months` or `years`.
     pub base_unit: Option<String>,
     /// The axis' `c:spPr`, for drawing.
