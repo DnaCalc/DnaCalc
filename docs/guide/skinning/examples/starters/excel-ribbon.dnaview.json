@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "a2beeb0cabe87935",
+      "revision": "1018e640f3e6dcd9",
       "tabs": [
         {
           "command": "file.page",
@@ -5522,17 +5522,6 @@
               "kind": "split",
               "label": "Macros",
               "line": "tall"
-            },
-            {
-              "id": "w-y-line",
-              "kind": "separator"
-            },
-            {
-              "command": "studio.open",
-              "id": "w-y",
-              "keytip": "Y",
-              "kind": "button",
-              "label": "Customisation Studio"
             }
           ],
           "keytip": "W",

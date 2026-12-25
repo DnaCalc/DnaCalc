@@ -27175,6 +27175,79 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=A3]", "first"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-2y7n7: labels under B5 are items in column A from A6 down; the cells are Excel's for the same groups.
+    Case {
+        name: "A PivotTable's items are grouped by hand, by a step and by months and years, and ungrouped",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/pivot/groups/items-one.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "items-one.xlsx")),
+            Action::Wait(Check::Text("[data-cell=A6]", "Center")),
+            Action::ContextClick("[data-cell=B6]", false),
+            Action::Wait(Check::Rendered("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-field-settings']", true)),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-group']")),
+            Action::KeyChord("", "\u{e00c}"),
+            // An item of a sorted field moves, and the field is sorted no more.
+            Action::ContextClick("[data-cell=B6]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-sort']"),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-sort-descending']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A6]", "East")),
+            Action::ContextClick("[data-cell=A7]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-move']"),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-item-back']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A6]", "North")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A6]", "East")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A6]", "Center")),
+            Action::Drag("[data-cell=A6]", "[data-cell=A7]"),
+            Action::ContextClick("[data-cell=A7]", false),
+            Action::Wait(Check::Text("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-group']", "Group\u{2026}")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-group']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A6]", "Group1")),
+            Action::Wait(Check::Text("[data-cell=B7]", "East")),
+            Action::ContextClick("[data-cell=A6]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-ungroup']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A6]", "Center")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A6]", "Group1")),
+            // Numbers: the window proposes the step, and another start is used.
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/pivot/groups/number-01-ungrouped.xlsx"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "number-01-ungrouped.xlsx")),
+            Action::Wait(Check::Text("[data-cell=A6]", "5")),
+            Action::Click("[data-cell=A7]"),
+            Action::KeyChord("\u{e00a}\u{e008}", "\u{e014}"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-grouping'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='pivot-group.start']", "5")),
+            Action::Wait(Check::Value("[data-field='pivot-group.end']", "100")),
+            Action::Wait(Check::Value("[data-field='pivot-group.by']", "10")),
+            Action::Into("[data-field='pivot-group.start']", "0"),
+            Action::Wait(Check::Js("a typed start is no longer automatic", "__dnaProbe().dialog.fields['pivot-group.auto-start'] === false")),
+            Action::Into("[data-field='pivot-group.by']", "25"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=A6]", "0-24")),
+            Action::Wait(Check::Text("[data-cell=B6]", "100")),
+            // Dates: the ribbon's Group Field, months from the start and years with them.
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/pivot/groups/date-months-1-ungrouped.xlsx"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "date-months-1-ungrouped.xlsx")),
+            Action::Wait(Check::Text("[data-cell=B6]", "10")),
+            Action::ContextClick("[data-cell=A7]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-group']"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-grouping'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("months are chosen", "__dnaProbe().dialog.fields['pivot-group.months'] === true")),
+            Action::SetChecked("[data-field='pivot-group.years']", true),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=A6]", "2023")),
+            Action::Wait(Check::Text("[data-cell=B6]", "Nov")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C6]", "30"),
+            Check::Text("mode", "Ready"),
+        ],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27187,7 +27260,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 702;
+const DIALOG_CASES: usize = 703;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -31821,4 +31894,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("switch-windows", 699),
     dialog_single_case("skin-on-canvases", 700),
     dialog_single_case("workbooks-beside", 701),
+    dialog_single_case("pivot-group", 702),
 ];
