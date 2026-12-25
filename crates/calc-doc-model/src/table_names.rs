@@ -32,6 +32,30 @@ pub fn free_column_name(names: &[String]) -> String {
         .expect("a free column name")
 }
 
+/// The names that several blank headers take one after the other, each as [`free_column_name`] gives it.
+pub struct FreeColumnNames {
+    taken: std::collections::HashSet<String>,
+    next: u64,
+}
+
+impl FreeColumnNames {
+    /// Beside the columns `names`.
+    pub fn new<'a>(names: impl IntoIterator<Item = &'a String>) -> Self {
+        Self { taken: names.into_iter().map(|name| name.to_lowercase()).collect(), next: 1 }
+    }
+
+    /// The next free name, which is then taken.
+    pub fn take(&mut self) -> String {
+        loop {
+            let name = format!("Column{}", self.next);
+            self.next += 1;
+            if !self.taken.contains(&name.to_lowercase()) {
+                return name;
+            }
+        }
+    }
+}
+
 /// `name` with the smallest number from 2 appended that no name of `names` has: how Excel names a
 /// header that repeats another.
 pub fn numbered_duplicate(name: &str, names: &[String]) -> String {

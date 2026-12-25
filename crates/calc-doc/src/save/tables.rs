@@ -75,6 +75,51 @@ fn sort_state(table: &Table) -> Vec<u8> {
     out.push_str("</sortState>");
     out.into_bytes()
 }
+/// The record of a sort that the model doesn't hold (by color, by a list, with case, of columns), for the place and the
+/// columns that `table` has now: a key follows its column, and goes with it. `xml` is the part with the old place `was`.
+fn kept_sort_state(xml: &XmlPart, was: &str, table: &Table) -> Result<Vec<u8>, SaveRefusal> {
+    let source = |xml: &XmlPart, name: &str| super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, name));
+    let record = |bytes: Vec<u8>, name: &str| -> Result<(XmlPart, crate::xml::XmlElement, (usize, usize)), SaveRefusal> {
+        let part = XmlPart::new("table-sort.xml".into(), bytes, XmlLimits::default());
+        let (element, span) = Reader::new(&part).root(name)?;
+        Ok((part, element, span))
+    };
+    let Some(state) = source(xml, "sortState")?.into_iter().next() else { return Ok(Vec::new()) };
+    let (first, last) = (table.area.first(), table.area.last());
+    let (top, bottom) = (first.row() + table.header_rows, last.row() - table.totals_rows);
+    let columns_were = source(xml, "tableColumn")?.into_iter()
+        .map(|column| Ok(record(column, "tableColumn")?.1.attribute("id").and_then(|id| id.parse::<u32>().ok())))
+        .collect::<Result<Vec<_>, SaveRefusal>>()?;
+    let Some((_, left, _, _)) = crate::load::address::area(was).filter(|_| top <= bottom) else { return Ok(Vec::new()) };
+    let (state, about, _) = record(state, "sortState")?;
+    if matches!(about.attribute("columnSort"), Some("1" | "true")) {
+        return Ok(Vec::new());
+    }
+    let body = |from: u32, to: u32| format!("{}:{}", super::text::a1(top, from), super::text::a1(bottom, to));
+    let mut keys = Vec::new();
+    for key in source(&state, "sortCondition")? {
+        let (key, about, span) = record(key, "sortCondition")?;
+        let column = about.attribute("ref").and_then(crate::load::address::area)
+            .filter(|(_, from, _, to)| from == to)
+            .and_then(|(_, column, _, _)| *columns_were.get(column.checked_sub(left)? as usize)?)
+            .and_then(|id| table.column_ids.iter().position(|held| *held == id));
+        let Some(column) = column else { continue };
+        let column = first.column() + column as u32;
+        let tag = RawTag::parse(&key.bytes()[span.0..span.1]);
+        let mut splice = Splice::new(key.bytes());
+        splice.replace(span, &tag.rebuilt(&[("ref", Some(&body(column, column)))], tag.is_empty()));
+        keys.extend(splice.finish());
+    }
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    let state = state.with_bytes(parts::root_child(&state, "sortState", "sortCondition", &keys, &["extLst"])?);
+    let (_, span) = Reader::new(&state).root("sortState")?;
+    let mut splice = Splice::new(state.bytes());
+    splice.replace(span, &RawTag::parse(&state.bytes()[span.0..span.1]).rebuilt(&[("ref", Some(&body(first.column(), last.column())))], false));
+    Ok(splice.finish())
+}
+
 /// The formula of each column with a `custom` total.
 fn totals_formulas(table: &Table, model: &ModelRoot) -> Vec<Option<String>> {
     (0..table.columns.len()).map(|index| model.totals_formula(table, index)).collect()
@@ -115,7 +160,8 @@ fn formula_child(part: &XmlPart, name: &str, source: Option<&str>, after: &[&str
     parts::root_child(part, "tableColumn", name, &formula, after)
 }
 
-fn columns(xml: &XmlPart, table: &Table, model: &ModelRoot) -> Result<Vec<u8>, SaveRefusal> {
+/// The columns of `table` in its part `xml`. `opened` is the table as the file had it.
+fn columns(xml: &XmlPart, opened: Option<&Table>, table: &Table, model: &ModelRoot) -> Result<Vec<u8>, SaveRefusal> {
     let records =
         super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, "tableColumn"))?;
     let mut used = BTreeSet::new();
@@ -138,7 +184,9 @@ fn columns(xml: &XmlPart, table: &Table, model: &ModelRoot) -> Result<Vec<u8>, S
         record_names.push(name);
     }
     // Each column keeps its own record, however it is called and wherever it stands now; a column that the part was
-    // given since the file was opened is known by its name.
+    // given since the file was opened is known by its name. The record of a deleted column goes to no other column, for
+    // it can bind the column to a query or an XML file.
+    let of_the_file = |id: u32| opened.is_some_and(|opened| opened.column_ids.contains(&id));
     let mut taken = vec![false; records.len()];
     let mut record_for: Vec<Option<usize>> = table
         .column_ids
@@ -151,7 +199,7 @@ fn columns(xml: &XmlPart, table: &Table, model: &ModelRoot) -> Result<Vec<u8>, S
         .collect();
     record_for.resize(table.columns.len(), None);
     for (name, record) in table.columns.iter().zip(&mut record_for).filter(|(_, record)| record.is_none()) {
-        *record = (0..records.len()).find(|&r| !taken[r] && record_names[r].as_deref() == Some(name.as_str()));
+        *record = (0..records.len()).find(|&r| !taken[r] && !of_the_file(record_ids[r]) && record_names[r].as_deref() == Some(name.as_str()));
         if let Some(record) = *record {
             taken[record] = true;
         }
@@ -267,8 +315,9 @@ fn query_fields(package: &Package, out: &mut Changes, xml: &XmlPart, table: &Tab
         let (_, field, _) = record(bytes.clone(), "queryTableField")?;
         fields.push((field.attribute("id").and_then(|id| id.parse::<u32>().ok()).unwrap_or(0), field, bytes));
     }
-    let last = fields.iter().map(|(id, ..)| *id).max().unwrap_or(0);
-    let mut next = about.attribute("nextId").and_then(|id| id.parse::<u32>().ok()).unwrap_or(1).max(last + 1);
+    let mut used: BTreeSet<u32> = fields.iter().map(|(id, ..)| *id).collect();
+    let last = used.last().copied().unwrap_or(0);
+    let mut next = about.attribute("nextId").and_then(|id| id.parse::<u32>().ok()).unwrap_or(1).max(last.saturating_add(1));
     let (mut columns, mut listed) = (Vec::new(), Vec::new());
     for bytes in source(xml, "tableColumn")? {
         let (column, element, span) = record(bytes, "tableColumn")?;
@@ -278,8 +327,11 @@ fn query_fields(package: &Package, out: &mut Changes, xml: &XmlPart, table: &Tab
             columns.extend(column.bytes());
             continue;
         }
-        let (id, field) = (element.attribute("id").unwrap_or_default().to_owned(), next.to_string());
-        next += 1;
+        let field = Some(next).filter(|id| !used.contains(id)).or_else(|| (1..=u32::MAX).find(|id| !used.contains(id)))
+            .ok_or_else(|| SaveRefusal::InvalidPart { part: query.clone(), detail: "Query field IDs are exhausted".into() })?;
+        used.insert(field);
+        next = next.max(field.saturating_add(1));
+        let (id, field) = (element.attribute("id").unwrap_or_default().to_owned(), field.to_string());
         listed.extend(format!("<queryTableField xmlns=\"{MAIN_NAMESPACE}\" id=\"{field}\" dataBound=\"0\" tableColumnId=\"{id}\"/>").into_bytes());
         let tag = RawTag::parse(&column.bytes()[span.0..span.1]);
         let tag = tag.rebuilt(&[("uniqueName", Some(&id)), ("queryTableFieldId", Some(&field))], tag.is_empty());
@@ -383,10 +435,13 @@ pub(super) fn finish(
         // The range of the last sort followed the rows and columns, but not another change of the table's place.
         let placed = area(table.area);
         let mut reader = Reader::new(&xml);
-        let stale = reader.root("table")?.0.attribute("ref").is_some_and(|held| held != placed);
+        let was = reader.root("table")?.0.attribute("ref").unwrap_or_default().to_owned();
+        let stale = !was.is_empty() && was != placed;
         xml = xml.with_bytes(root(&xml, table, model.table_is_empty(table))?);
-        if stale || old.is_none_or(|t| t.sorted != table.sorted) {
-            xml = xml.with_bytes(parts::root_child(&xml, "table", "sortState", &sort_state(table), &["tableColumns", "tableStyleInfo", "extLst"])?);
+        if stale || old.is_none_or(|t| t.sorted != table.sorted || t.column_ids != table.column_ids) {
+            let kept = table.sorted.is_empty() && old.is_some_and(|t| t.sorted.is_empty());
+            let sort = if kept { kept_sort_state(&xml, &was, table)? } else { sort_state(table) };
+            xml = xml.with_bytes(parts::root_child(&xml, "table", "sortState", &sort, &["tableColumns", "tableStyleInfo", "extLst"])?);
         }
         if totals_changed || old.is_none_or(|t| {
             t.columns != table.columns
@@ -400,7 +455,7 @@ pub(super) fn finish(
                 &xml,
                 "table",
                 "tableColumns",
-                &columns(&xml, table, model)?,
+                &columns(&xml, old, table, model)?,
                 &["tableStyleInfo", "extLst"],
             )?);
         }

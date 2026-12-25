@@ -830,6 +830,9 @@ fn at_(sheet: SheetId, address: &str) -> CellKey {
     at(sheet, address)
 }
 
+#[path = "table_edits.rs"]
+mod table_edits;
+
 fn at(sheet: SheetId, address: &str) -> CellKey {
     let split = address.find(|c: char| c.is_ascii_digit()).unwrap();
     let (letters, digits) = address.split_at(split);
@@ -24013,12 +24016,8 @@ fn dc_971p_41__imported_custom_totals_and_linked_tables_keep_their_source() {
         }
     }
 }
-/// A table that a query fills takes rows and columns as any other, and the query's part and its hidden name follow:
-/// an added column is a field without data, a removed one a deleted field (ECMA-376 18.12.2 to 18.12.6).
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_p1ef1_13__a_table_of_a_query_is_changed_and_its_query_follows() {
-    use calc_host::TableChange as T;
+/// A workbook whose table of two columns and rows is filled by a query, with the table's part and its column names.
+fn query_table_package() -> (Vec<u8>, String, Vec<String>) {
     let mut book = session(&calc_host::blank_package());
     let (_, part) = create_test_table(&mut book);
     let mut saved = Vec::new();
@@ -24047,6 +24046,15 @@ fn dc_p1ef1_13__a_table_of_a_query_is_changed_and_its_query_follows() {
         |xml| xml.replace("</sheets>", &format!("</sheets><definedNames><definedName name=\"External_Data_1\" localSheetId=\"0\" hidden=\"1\">{sheet}!$A$1:$B$3</definedName></definedNames>")),
         &[(rels.as_str(), related.as_bytes()), ("xl/queryTables/queryTable1.xml", query.as_bytes())],
     );
+    (bytes, part, names)
+}
+/// A table that a query fills takes rows and columns as any other, and the query's part and its hidden name follow:
+/// an added column is a field without data, a removed one a deleted field (ECMA-376 18.12.2 to 18.12.6).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_13__a_table_of_a_query_is_changed_and_its_query_follows() {
+    use calc_host::TableChange as T;
+    let (bytes, part, names) = query_table_package();
     let mut book = session(&bytes);
     let s = book.host().sheets()[0].id();
     let range = |book: &HostSession| {

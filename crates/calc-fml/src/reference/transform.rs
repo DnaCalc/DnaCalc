@@ -860,7 +860,7 @@ fn axis_site(
         return None;
     }
     let text = String::from_utf16(&units[site.span.start..site.span.end()]).ok()?;
-    let (qualifier, body) = split_qualifier(&text);
+    let (qualifier, body) = if site.structured { split_table_qualifier(&text) } else { split_qualifier(&text) };
     // A structured reference names its table and columns, which move with the cells.
     if site.structured {
         let gone = |area| edit.area(area).is_none();
@@ -1301,7 +1301,7 @@ fn convert_notation_impl(
             continue;
         }
         let written = String::from_utf16(&units[site.span.start..site.span.end()]).ok()?;
-        let (qualifier, selector) = split_qualifier(&written);
+        let (qualifier, selector) = if site.structured { split_table_qualifier(&written) } else { split_qualifier(&written) };
         // A table selector keeps its authored membership and current-row semantics
         // through a copy. Converting its bound area would freeze it to old cells.
         if super::structured::is_selector(selector)
@@ -1570,6 +1570,14 @@ fn span_tail(rest: &str) -> Option<usize> {
     let last = name[..bang].trim();
     (!last.is_empty() && !last.starts_with('.') && !last.contains([':', '\'']))
         .then(|| rest.len() - name.len() + bang + 1)
+}
+
+/// As [`split_qualifier`], for a structured reference: a `!` in a column's name (`Sales[Net!]`) ends no qualifier.
+fn split_table_qualifier(text: &str) -> (&str, &str) {
+    let quoted = text.starts_with('\'');
+    let split = split_qualifier(text);
+    let brackets = text.find('[').unwrap_or(text.len());
+    if quoted || split.0.len() <= brackets { split } else { ("", text) }
 }
 
 /// A site's text split into its leading qualifier (`Sheet2!`, `'Q2 Data'!`, `Ja:Ma!`, `#REF!` or
