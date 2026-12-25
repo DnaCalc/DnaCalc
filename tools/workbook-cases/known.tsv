@@ -30,15 +30,6 @@ loaded | refused one way: the edit was refused: the document refused the edit: T
 undo | redo: a cell with content | array *	dc-v3ikr.55
 undo | redo leaves a cell without its value | data-table except-tables*	dc-v3ikr.55
 grouped | no value under manual calculation | array calc-mode insert-rows*	dc-v3ikr.55
-displays | a data bar shows other values than the cells | calc-mode*	dc-r6wjb
-settled | the circular reference shown is none*	dc-r6wjb
-refusal | Excel never calculates a part of an array*	dc-r6wjb
-reopened | value n for n | calc-mode data-table formula insert-rows*	dc-r6wjb
-iterated | value n for n | calc-mode data-table except-tables*	dc-r6wjb
-explained | wrong value of =INFO(T) | calc-mode*	dc-r6wjb
-hasty | value Some("n for Some("n | calc-mode calculate-range set*	dc-r6wjb
-hasty | value Some("e for Some("n | calc-mode calculate-range set*	dc-r6wjb
-explained | wrong value of =R*N | *	dc-r6wjb
 sound | panic at crates/calc-engine/src/recalc.rs*	dc-v3ikr.61
 settled | out of date | calculate-due*	dc-v3ikr.61
 settled | out of date | array calculate-due*	dc-v3ikr.61

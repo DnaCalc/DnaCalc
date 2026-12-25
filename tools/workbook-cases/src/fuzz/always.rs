@@ -337,6 +337,7 @@ pub(crate) fn reasoned(step: &[Value], before: &State, why: &str) -> bool {
         || (why.contains("part of the array") || why.contains("part of a data table")
             || why.contains("changes part of the array formula"))
             && (why.contains("data table") || cuts_an_array(step, before) != Some(false))
+        || why.contains("calculate part of an array") && calculates_a_part(step, before)
         || why.contains("columns of the table") && !facts.tables.is_empty()
         || no_such_part(before, why)
         // Excel has no formula without a value, so what it would do with one cannot be asked. That one has none is
@@ -354,6 +355,16 @@ pub(crate) fn reasoned(step: &[Value], before: &State, why: &str) -> bool {
         || why.contains("merge")
         // What is typed can be no formula at all.
         || why.contains("the parser reads with a diagnostic") && matches!(op, "formula" | "enter" | "array")
+}
+
+/// Whether a step calculates a range that holds a part of an array formula entered over a range, and not the rest.
+pub(crate) fn calculates_a_part(step: &[Value], before: &State) -> bool {
+    step[0] == "calculate-range"
+        && entered(&[json!("clear"), step[1].clone()], before).is_some_and(|cells| {
+            (before.facts.arrays.iter()).any(|area| {
+                cells.iter().any(|cells| area.meets(cells) && !(cells.holds(area.first) && cells.holds(area.last)))
+            })
+        })
 }
 
 /// Whether `why` says that a table has no column of a name, or no data row on a line, and that is so.
