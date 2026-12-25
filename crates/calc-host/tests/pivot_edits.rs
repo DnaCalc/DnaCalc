@@ -218,18 +218,86 @@ fn dc_2y7n7__nothing_of_a_deleted_table_stays() {
     assert_eq!(look(&book), "Row Labels|Sum of Val / A|10 / B|20 / C|50 / Grand Total|80");
 }
 
-/// The first cell of a table without room holds #SPILL!, so a value there would be lost with it.
+/// A moved table takes its first cell, whatever that holds, and no other filled cell (Excel 16.0.20625,
+/// pivot-edges.tsv).
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-fn dc_2y7n7__a_table_does_not_move_onto_a_filled_cell() {
+fn dc_2y7n7__a_table_moves_onto_a_filled_first_cell_only() {
     let (mut book, _) = made(ABC, &[0], &[], &[], &["sum"]);
     let sheet = table(&book).area.sheet();
     enter(&mut book, at(sheet, 10, 4), "mine");
-    assert!(!move_to(&mut book, "D10"));
-    assert_eq!((shown(&book, at(sheet, 10, 4)), table(&book).area.first()), ("mine".into(), at(sheet, 3, 1)));
-    // Beside the first cell it stays, and the table has no room.
     assert!(move_to(&mut book, "D9"));
     assert_eq!((shown(&book, at(sheet, 10, 4)), shown(&book, at(sheet, 9, 4))), ("mine".into(), "#SPILL!".into()));
+    assert!(move_to(&mut book, "A3"));
+    assert_eq!(body(&book), "A|10 / B|20 / C|50 / Grand Total|80");
+    assert!(move_to(&mut book, "D10"));
+    holds(&mut book, |book| shown(book, at(table(book).area.sheet(), 10, 4)), "mine", "Row Labels");
+    assert_eq!(body(&book), "A|10 / B|20 / C|50 / Grand Total|80");
+}
+
+/// A value compared with an item that the table no longer shows is #N/A in every row, and in the total when the item
+/// was unticked (Excel 16.0.20625, pivot-edges.tsv).
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__a_value_compared_with_an_absent_item_is_not_available() {
+    let before = "A|-10 / B| / C|30 / Grand Total|";
+    let compared = || {
+        let (mut book, source) = made(ABC, &[0], &[], &[], &["sum"]);
+        show(&mut book, 0, PivotShowAs::Difference, Some(1));
+        (book, source)
+    };
+    let (mut book, _) = compared();
+    rule(&mut book, 0, top("1"));
+    holds(&mut book, body, before, "C|#N/A / Grand Total|");
+
+    let (mut book, _) = compared();
+    tick(&mut book, 0, &[0, 2]);
+    holds(&mut book, body, before, "A|#N/A / C|#N/A / Grand Total|#N/A");
+
+    let (mut book, source) = compared();
+    enter(&mut book, at(source, 62, 1), "Z");
+    refresh(&mut book).unwrap();
+    holds(&mut book, body, before, "A|#N/A / C|#N/A / Z|#N/A / Grand Total|");
+    let listed = |book: &HostSession| table(book).fields[0].items.iter().map(|item| (item.index, item.missing)).collect::<Vec<_>>();
+    assert_eq!(listed(&book), [(Some(0), false), (Some(1), true), (Some(2), false), (Some(3), false), (None, false)]);
+    assert_eq!(table(&book).data_fields[0].attributes["baseItem"], "1");
+    // The table still knows the item, and finds it again.
+    enter(&mut book, at(source, 62, 1), "B");
+    refresh(&mut book).unwrap();
+    assert_eq!(body(&book), before);
+
+    let (mut book, source) = compared();
+    enter(&mut book, at(source, 60, 1), "Other");
+    refresh(&mut book).unwrap();
+    let look = |book: &HostSession| cells(book, table(book).area);
+    holds(&mut book, look, "Row Labels|Sum of Val / A|-10 / B| / C|30 / Grand Total|", "Sum of Val / 80");
+}
+
+/// The remaining answers of pivot-edges.tsv: columns inside a filtered table, a number beside the same number as text,
+/// and an error in the totals of values on the rows.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__more_edges_that_excel_answered() {
+    let (mut book, source) = made(PAGE, &[1], &[], &[0], &["sum"]);
+    let sheet = table(&book).area.sheet();
+    assert!(!edit_axis(&mut book, sheet, Axis::Columns, AxisChange::Insert, 2, 1));
+    assert!(!edit_axis(&mut book, sheet, Axis::Rows, AxisChange::Delete, 2, 1));
+    // The chosen item loses its last record.
+    tick(&mut book, 0, &[1]);
+    enter(&mut book, at(source, 62, 1), "X");
+    refresh(&mut book).unwrap();
+    assert_eq!((shown(&book, at(sheet, 1, 2)), body(&book)), ("X".into(), "A|10 / B|20 / C|50 / Grand Total|80".into()));
+
+    let (mut book, _) = made("Key,Val 5,10 '5,20 7,50", &[0], &[], &[], &["sum"]);
+    assert_eq!(body(&book), "5|10 / 7|50 / 5|20 / Grand Total|80");
+    let place = at(table(&book).area.sheet(), 60, 12);
+    for (item, value) in [("5", "10"), ("\"5\"", "20")] {
+        enter(&mut book, place, &format!("=GETPIVOTDATA(\"Sum of Val\",$A$3,\"Key\",{item})"));
+        assert_eq!(shown(&book, place), value);
+    }
+
+    let (book, _) = made("Key,Val A,10 A,=NA() B,20", &[0], &[], &[], &["sum", "count"]);
+    assert_eq!(body(&book), "A|#N/A|2 / B|20|1 / Grand Total|#N/A|#N/A");
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -269,10 +337,10 @@ fn dc_2y7n7__a_running_total_follows_its_field_when_the_source_changes() {
     records(&mut book, source, "ColKey,RowKey,Val X,A,10 Y,A,20 X,B,50 Y,B,70");
     refresh(&mut book).unwrap();
     holds(&mut book, look, expected, expected);
-    // Without the column of the base field the refresh says so, and nothing changes.
+    // Without the column of the base field the value is shown as it is again (pivot-edges.tsv).
     enter(&mut book, at(source, 60, 2), "Other");
-    assert!(refresh(&mut book).unwrap_err().contains("compared"));
-    assert_eq!(look(&book), expected);
+    refresh(&mut book).unwrap();
+    holds(&mut book, body, "Row Labels|X|Y|Grand Total / A|10|20|30 / B|60|90|150 / Grand Total|||", "|X|Y|Grand Total / Sum of Val|60|90|150");
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -145,6 +145,12 @@ fn owners() {
     all_run(include_str!("fixtures/ordinary-macros/owners.txt"));
 }
 
+/// Charts formatted as recorded macros do it: groups, series, points, markers and trendlines (dc-3zb90).
+#[test]
+fn chart_format() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_format.txt"));
+}
+
 /// Custom XML parts, where add-ins keep their own data in a workbook (dc-3zb90).
 #[test]
 fn custom_xml() {

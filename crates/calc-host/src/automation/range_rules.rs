@@ -353,6 +353,9 @@ impl WorkbookAutomation {
                 formula2: None,
             };
             Self::fill_validation(session, call, &mut rule)?;
+            if session.host().custom_rule_gives_an_error(&rule, range.areas()[0].first()) {
+                return Err(refused());
+            }
             validation_beside(session.host(), range, rule, call)
         })
     }

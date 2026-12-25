@@ -2,11 +2,11 @@
 Range("B2:C4").Group: r = "0/" & Rows(3).OutlineLevel & "/" & Columns(2).OutlineLevel: Range("7:8").Group: r = r & "/" & Rows(7).OutlineLevel
 # x_validation_base | =A1>0/=A1>0/=A3>0
 Range("F10").Select: Range("B1:B5").Validation.Add xlValidateCustom, , , "=A1>0": r = Range("B1:B5").Validation.Formula1 & "/" & Range("B1").Validation.Formula1 & "/" & Range("B3").Validation.Formula1
-# x_condition_types | 3=0,ColorScale 4=0,Databar 5=0,Top10 6=0,IconSetCondition 8=0,UniqueValues 9=449,Nothing 11=449,Nothing 12=0,AboveAverage 
+# x_condition_types | 3=0,ColorScale 4=0,Databar 5=0,Top10 6=0,IconSetCondition 8=0,UniqueValues 9=449,Nothing 11=449,Nothing 12=0,AboveAverage/
 Dim c As Object, t: On Error Resume Next
-For Each t In Array(3, 4, 5, 6, 8, 9, 11, 12): Set c = Nothing: Err.Clear: Set c = Range("A1:A5").FormatConditions.Add(t): r = r & t & "=" & Err.Number & "," & TypeName(c) & " ": Next
-# x_scale_defaults | 1,0 2,0 1,0 5,50 2,0 
-Dim n, i, c: For n = 2 To 3: Set c = Range("A1:A5").FormatConditions.AddColorScale(n): For i = 1 To n: r = r & c.ColorScaleCriteria(i).Type & "," & c.ColorScaleCriteria(i).Value & " ": Next: Next
+For Each t In Array(3, 4, 5, 6, 8, 9, 11, 12): Set c = Nothing: Err.Clear: Set c = Range("A1:A5").FormatConditions.Add(t): r = r & t & "=" & Err.Number & "," & TypeName(c) & " ": Next: r = Trim(r) & "/"
+# x_scale_defaults | 1,0 2,0 1,0 5,50 2,0/
+Dim n, i, c: For n = 2 To 3: Set c = Range("A1:A5").FormatConditions.AddColorScale(n): For i = 1 To n: r = r & c.ColorScaleCriteria(i).Type & "," & c.ColorScaleCriteria(i).Value & " ": Next: Next: r = Trim(r) & "/"
 # x_bar_defaults | C68E63/1/2/1/2/0
 Dim c: Set c = Range("A1:A5").FormatConditions.AddDatabar: r = Hex$(c.BarColor.Color) & "/" & c.MinPoint.Type & "/" & c.MaxPoint.Type & "/" & c.BarFillType & "/" & c.AxisPosition & "/" & c.BarBorder.Type
 # x_onaction | AskAll/True
@@ -28,10 +28,10 @@ Open p For Input As #1: Do Until EOF(1): Line Input #1, s: r = r & s & "|": Loop
 Set wb = Workbooks.Add(xlWBATWorksheet): Range("A1").Value = "tab" & vbTab & "in": wb.SaveAs p, xlCSV: wb.Close False: Open p For Input As #1: Line Input #1, s: r = r & s & "|": Close #1
 # x_csv_day | Date/True/d-mmm
 Dim wb As Workbook, p: p = ThisWorkbook.Path & "\day.csv": Open p For Output As #1: Print #1, "1-2": Close #1: Set wb = Workbooks.Open(p): r = TypeName(Range("A1").Value) & "/" & (Range("A1").Value = DateSerial(Year(Now), 1, 2)) & "/" & Range("A1").NumberFormat
-# x_opentext_types | String:007:@ Date:45296:m/d/yyyy Double:3:General Double:4:General Date:45296:m/d/yyyy Date:45296:m/d/yyyy 
+# x_opentext_types | String:007:@ Date:45296:m/d/yyyy Double:3:General Double:4:General Date:45296:m/d/yyyy Date:45296:m/d/yyyy/
 Dim p, c: p = ThisWorkbook.Path & "\types.txt": Open p For Output As #1: Print #1, "007;5/1/2024;drop;3;;4;2024-01-05;20240501": Close #1
-Workbooks.OpenText p, xlWindows, 1, xlDelimited, xlDoubleQuote, True, Semicolon:=True, FieldInfo:=Array(Array(1, 2), Array(2, 4), Array(3, 9), Array(7, 5), Array(8, 8))
-For Each c In ActiveSheet.UsedRange: r = r & TypeName(c.Value) & ":" & c.Formula & ":" & c.NumberFormat & " ": Next
+Workbooks.OpenText p, xlWindows, 1, xlDelimited, xlDoubleQuote, True, Semicolon:=True, FieldInfo:=Array(Array(1, 2), Array(2, 4), Array(3, 9), Array(6, 5), Array(7, 8))
+For Each c In ActiveSheet.UsedRange: r = r & TypeName(c.Value) & ":" & c.Formula & ":" & c.NumberFormat & " ": Next: r = Trim(r) & "/"
 # x_delete_all | 1004/A workbook must contain at least one visible worksheet. /4
 On Error Resume Next: Workbooks.Add: Do While Worksheets.Count < 4: Worksheets.Add: Loop: Application.DisplayAlerts = False: Worksheets.Delete: r = Err.Number & "/" & Split(Err.Description, vbLf)(0) & "/" & Worksheets.Count
 # x_new_names | Sheet1/Sheet2/Book1

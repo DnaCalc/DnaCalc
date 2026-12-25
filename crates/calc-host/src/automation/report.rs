@@ -174,7 +174,7 @@ impl WorkbookAutomation {
         }
         on("Series", "Border", Get, Self::series_border);
         on("ChartFormat", "Fill", Get, Self::paint_next);
-        on("ChartFillFormat", "ForeColor", Get, Self::paint_next);
+        on("ChartFormat", "Line", Get, Self::paint_line);
         on("Interior", "Color", Get, Self::interior_color);
         on("Interior", "Color", Put, Self::interior_put_color);
         on("Series", "HasDataLabels", Get, Self::series_has_labels);

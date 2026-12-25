@@ -405,7 +405,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             // after it; area (but its second series, below), pie and doughnut series nothing more.
             // A chart the interface makes writes them too: left out, each of them is on.
             if p.kind == "barChart" || bubble {
-                series.extend(fresh_number("invertIfNegative", "0"));
+                series.extend(fresh_number("invertIfNegative", if s.invert { "1" } else { "0" }));
             }
             // The prices of a stock chart are marks on its high-low lines, without a line of their own.
             if stock && s.fill.is_none() && s.line == ChartBorder::default() {
@@ -419,17 +419,13 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             if excel && p.kind == "areaChart" && position == 1 && s.fill.is_none() && s.line == calc_doc_model::ChartBorder::default() {
                 series.extend(b"<c:spPr><a:ln w=\"25400\"><a:noFill/></a:ln></c:spPr>");
             }
-            if p.kind == "lineChart" {
+            if p.kind == "lineChart" && s.marker.is_none() && !p.markers {
                 series.extend(b"<c:marker><c:symbol val=\"none\"/></c:marker>");
             }
-            if (stock || matches!(p.kind.as_str(), "radarChart" | "scatterChart")) && let Some(marker) = &s.marker {
-                series.extend(b"<c:marker>");
-                series.extend(fresh_number("symbol", marker.symbol.as_deref().unwrap_or("auto")));
-                if let Some(size) = marker.size {
-                    series.extend(fresh_number("size", &size.to_string()));
-                }
-                series.extend(b"</c:marker>");
+            if (stock || matches!(p.kind.as_str(), "lineChart" | "radarChart" | "scatterChart")) && let Some(marker) = &s.marker {
+                series.extend(looks::marker_xml(marker));
             }
+            series.extend(looks::fresh_points(&p.kind, s));
             if let Some(labels) = s.labels.as_ref() {
                 series.extend(super::labels_xml(labels, &[]));
             }
@@ -444,7 +440,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
                 series.extend(data_xml_with("bubbleSize", s.bubble_sizes.as_ref(), excel));
                 series.extend(fresh_number("bubble3D", "0"));
             } else if scatter || stock || p.kind == "lineChart" {
-                series.extend(fresh_number("smooth", "0"));
+                series.extend(fresh_number("smooth", if s.smooth { "1" } else { "0" }));
             }
             // Excel gives every series a `c16:uniqueId`: a counter and the chart's GUID. The GUID
             // is fixed by the part name (a save is reproducible); Excel's is random. The counter
@@ -470,25 +466,28 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         bytes.extend(analysis::fresh_plot(p));
         if excel {
             if p.kind == "lineChart" {
+                if p.markers {
+                    bytes.extend(fresh_number("marker", "1"));
+                }
                 bytes.extend(fresh_number("smooth", "0"));
             }
-            if round {
-                bytes.extend(fresh_number("firstSliceAng", "0"));
-            }
+        }
+        if round && (excel || p.first_slice != 0) {
+            bytes.extend(fresh_number("firstSliceAng", &p.first_slice.to_string()));
         }
         if bubble {
             bytes.extend(fresh_number("bubbleScale", &p.bubble_scale.unwrap_or(100).to_string()));
             bytes.extend(fresh_number("showNegBubbles", "0"));
         }
         if p.kind == "barChart" {
-            bytes.extend(fresh_number("gapWidth", "150"));
+            bytes.extend(fresh_number("gapWidth", &p.bar_gap.to_string()));
             // Excel writes overlap only for a stacked or 100% stacked bar plot (UI28, UI30 P10).
-            if matches!(p.grouping.as_deref(), Some("stacked" | "percentStacked")) {
-                bytes.extend(fresh_number("overlap", "100"));
+            if p.bar_overlap != 0 || matches!(p.grouping.as_deref(), Some("stacked" | "percentStacked")) {
+                bytes.extend(fresh_number("overlap", &p.bar_overlap.to_string()));
             }
         }
         if p.kind == "doughnutChart" {
-            bytes.extend(fresh_number("holeSize", "50"));
+            bytes.extend(fresh_number("holeSize", &if p.hole == 0 { 50 } else { p.hole }.to_string()));
         }
         for id in &p.axis_ids {
             bytes.extend(fresh_number("axId", &id.to_string()));

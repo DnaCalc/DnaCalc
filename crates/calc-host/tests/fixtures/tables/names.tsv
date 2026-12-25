@@ -1,0 +1,126 @@
+excel	16.0 20625 decimal . list , country 1
+A rename before	SourceData	String Sales
+A rename after	SourceData	String Orders
+A rename refresh	result	Boolean True
+A rename refresh	cells	String A3 Row Labels -> Row Labels ; B3 Sum of Qty -> Sum of Qty ; A4 a -> a ; B4 3 -> 3 ; A5 b -> b ; B5 2 -> 2 ; A6 z -> z ; B6 1 -> 1 ; A7 Grand Total -> Grand Total ; B7 6 -> 6
+A rename undo	result	ERROR 800A03EC Unable to get the Undo property of the Application class
+A rename file	<cacheSource type="worksheet"><worksheetSource name="Orders"/></cacheSource>
+A unlist before	SourceData	String Sales
+A unlist after	SourceData	String 'My Data'!R1C1:R4C2
+A unlist refresh	result	Boolean True
+A unlist refresh	cells	String A3 Row Labels -> Row Labels ; B3 Sum of Qty -> Sum of Qty ; A4 a -> a ; B4 3 -> 3 ; A5 b -> b ; B5 2 -> 2 ; A6 z -> z ; B6 1 -> 1 ; A7 Grand Total -> Grand Total ; B7 6 -> 6
+A unlist undo	result	ERROR 800A03EC Unable to get the Undo property of the Application class
+A unlist file	<cacheSource type="worksheet"><worksheetSource ref="A1:B4" sheet="My Data"/></cacheSource>
+A unlist-totals before	SourceData	String Sales
+A unlist-totals after	SourceData	String 'My Data'!R1C1:R4C2
+A unlist-totals refresh	result	Boolean True
+A unlist-totals refresh	cells	String A3 Row Labels -> Row Labels ; B3 Sum of Qty -> Sum of Qty ; A4 a -> a ; B4 3 -> 3 ; A5 b -> b ; B5 2 -> 2 ; A6 z -> z ; B6 1 -> 1 ; A7 Grand Total -> Grand Total ; B7 6 -> 6
+A unlist-totals undo	result	ERROR 800A03EC Unable to get the Undo property of the Application class
+A unlist-totals file	<cacheSource type="worksheet"><worksheetSource ref="A1:B4" sheet="My Data"/></cacheSource>
+B head 'Qty' to A1:D4 totals False	resize	String A1:D4
+B head 'Qty' to A1:D4 totals False	names	String Qty | Item | Qty2 | Twice
+B head 'Qty' to A1:D4 totals False	cells	String A1 Qty -> Qty ; B1 Item -> Item ; C1 Qty2 -> Qty2 ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty2]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty2]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty2]*2 -> 6
+B head 'Qty' to A1:D4 totals True	resize	String A1:D5
+B head 'Qty' to A1:D4 totals True	names	String Qty | Item | Qty2 | Twice
+B head 'Qty' to A1:D4 totals True	cells	String A1 Qty -> Qty ; B1 Item -> Item ; C1 Qty2 -> Qty2 ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty2]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty2]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty2]*2 -> 6 ; A5 beside -> beside ; B5 Total -> Total ; C5 =SUBTOTAL(109,[Qty2]) -> 6 ; D5 =SUBTOTAL(109,[Twice]) -> 12
+B head 'Qty' to A1:C4 totals False	resize	String A1:C4
+B head 'Qty' to A1:C4 totals False	names	String Qty | Item | Qty2
+B head 'Qty' to A1:C4 totals False	cells	String A1 Qty -> Qty ; B1 Item -> Item ; C1 Qty2 -> Qty2 ; D1 Twice -> Twice ; H1 =SUM(#REF!) -> #REF! ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =T[@Qty2]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =T[@Qty2]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =T[@Qty2]*2 -> 6
+B head 'Qty' to A1:C4 totals True	resize	String A1:C5
+B head 'Qty' to A1:C4 totals True	names	String Qty | Item | Qty2
+B head 'Qty' to A1:C4 totals True	cells	String A1 Qty -> Qty ; B1 Item -> Item ; C1 Qty2 -> Qty2 ; D1 Twice -> Twice ; H1 =SUM(#REF!) -> #REF! ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =T[@Qty2]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =T[@Qty2]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =T[@Qty2]*2 -> 6 ; A5 beside -> beside ; B5 Total -> Total ; C5 =SUBTOTAL(109,[Qty2]) -> 6 ; D5 =SUBTOTAL(109,#REF!) -> #REF!
+B head 'Qty' to C1:D4 totals False	resize	String C1:D4
+B head 'Qty' to C1:D4 totals False	names	String Qty | Twice
+B head 'Qty' to C1:D4 totals False	cells	String A1 Qty -> Qty ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(#REF!) -> 1 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6
+B head 'Qty' to C1:D4 totals True	resize	String C1:D5
+B head 'Qty' to C1:D4 totals True	names	String Qty | Twice
+B head 'Qty' to C1:D4 totals True	cells	String A1 Qty -> Qty ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(#REF!) -> 1 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; A5 beside -> beside ; B5 Total -> Total ; C5 =SUBTOTAL(109,[Qty]) -> 6 ; D5 =SUBTOTAL(109,[Twice]) -> 12
+B head 'Qty' to C1:E5 totals False	resize	String C1:E5
+B head 'Qty' to C1:E5 totals False	names	String Qty | Twice | Column1
+B head 'Qty' to C1:E5 totals False	cells	String A1 Qty -> Qty ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; E1 Column1 -> Column1 ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(#REF!) -> 1 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; D5 =[@Qty]*2 -> 0
+B head 'Qty' to C1:E5 totals True	resize	String C1:E5
+B head 'Qty' to C1:E5 totals True	names	String Qty | Twice | Column1
+B head 'Qty' to C1:E5 totals True	cells	String A1 Qty -> Qty ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; E1 Column1 -> Column1 ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(#REF!) -> 1 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; A5 beside -> beside ; B5 Total -> Total ; C5 =SUBTOTAL(109,[Qty]) -> 6 ; D5 =SUBTOTAL(109,[Twice]) -> 12
+B head 'Qty' to A1:D6 totals False	resize	String A1:D6
+B head 'Qty' to A1:D6 totals False	names	String Qty | Item | Qty2 | Twice
+B head 'Qty' to A1:D6 totals False	cells	String A1 Qty -> Qty ; B1 Item -> Item ; C1 Qty2 -> Qty2 ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty2]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty2]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty2]*2 -> 6 ; D5 =[@Qty2]*2 -> 0 ; D6 =[@Qty2]*2 -> 0
+B head 'Qty' to A1:D6 totals True	resize	String A1:D6
+B head 'Qty' to A1:D6 totals True	names	String Qty | Item | Qty2 | Twice
+B head 'Qty' to A1:D6 totals True	cells	String A1 Qty -> Qty ; B1 Item -> Item ; C1 Qty2 -> Qty2 ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty2]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty2]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty2]*2 -> 6 ; A5 beside -> beside ; D5 =[@Qty2]*2 -> 0 ; B6 Total -> Total ; C6 =SUBTOTAL(109,[Qty2]) -> 6 ; D6 =SUBTOTAL(109,[Twice]) -> 12
+B head 'Left' to A1:D4 totals False	resize	String A1:D4
+B head 'Left' to A1:D4 totals False	names	String Left | Item | Qty | Twice
+B head 'Left' to A1:D4 totals False	cells	String A1 Left -> Left ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6
+B head 'Left' to A1:D4 totals True	resize	String A1:D5
+B head 'Left' to A1:D4 totals True	names	String Left | Item | Qty | Twice
+B head 'Left' to A1:D4 totals True	cells	String A1 Left -> Left ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; A5 beside -> beside ; B5 Total -> Total ; C5 =SUBTOTAL(109,[Qty]) -> 6 ; D5 =SUBTOTAL(109,[Twice]) -> 12
+B head 'Left' to A1:C4 totals False	resize	String A1:C4
+B head 'Left' to A1:C4 totals False	names	String Left | Item | Qty
+B head 'Left' to A1:C4 totals False	cells	String A1 Left -> Left ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(#REF!) -> #REF! ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =T[@Qty]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =T[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =T[@Qty]*2 -> 6
+B head 'Left' to A1:C4 totals True	resize	String A1:C5
+B head 'Left' to A1:C4 totals True	names	String Left | Item | Qty
+B head 'Left' to A1:C4 totals True	cells	String A1 Left -> Left ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(#REF!) -> #REF! ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =T[@Qty]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =T[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =T[@Qty]*2 -> 6 ; A5 beside -> beside ; B5 Total -> Total ; C5 =SUBTOTAL(109,[Qty]) -> 6 ; D5 =SUBTOTAL(109,#REF!) -> #REF!
+B head 'Left' to C1:D4 totals False	resize	String C1:D4
+B head 'Left' to C1:D4 totals False	names	String Qty | Twice
+B head 'Left' to C1:D4 totals False	cells	String A1 Left -> Left ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(#REF!) -> 1 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6
+B head 'Left' to C1:D4 totals True	resize	String C1:D5
+B head 'Left' to C1:D4 totals True	names	String Qty | Twice
+B head 'Left' to C1:D4 totals True	cells	String A1 Left -> Left ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(#REF!) -> 1 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; A5 beside -> beside ; B5 Total -> Total ; C5 =SUBTOTAL(109,[Qty]) -> 6 ; D5 =SUBTOTAL(109,[Twice]) -> 12
+B head 'Left' to C1:E5 totals False	resize	String C1:E5
+B head 'Left' to C1:E5 totals False	names	String Qty | Twice | Column1
+B head 'Left' to C1:E5 totals False	cells	String A1 Left -> Left ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; E1 Column1 -> Column1 ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(#REF!) -> 1 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; D5 =[@Qty]*2 -> 0
+B head 'Left' to C1:E5 totals True	resize	String C1:E5
+B head 'Left' to C1:E5 totals True	names	String Qty | Twice | Column1
+B head 'Left' to C1:E5 totals True	cells	String A1 Left -> Left ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; E1 Column1 -> Column1 ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(#REF!) -> 1 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; A5 beside -> beside ; B5 Total -> Total ; C5 =SUBTOTAL(109,[Qty]) -> 6 ; D5 =SUBTOTAL(109,[Twice]) -> 12
+B head 'Left' to A1:D6 totals False	resize	String A1:D6
+B head 'Left' to A1:D6 totals False	names	String Left | Item | Qty | Twice
+B head 'Left' to A1:D6 totals False	cells	String A1 Left -> Left ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; D5 =[@Qty]*2 -> 0 ; D6 =[@Qty]*2 -> 0
+B head 'Left' to A1:D6 totals True	resize	String A1:D6
+B head 'Left' to A1:D6 totals True	names	String Left | Item | Qty | Twice
+B head 'Left' to A1:D6 totals True	cells	String A1 Left -> Left ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; A5 beside -> beside ; D5 =[@Qty]*2 -> 0 ; B6 Total -> Total ; C6 =SUBTOTAL(109,[Qty]) -> 6 ; D6 =SUBTOTAL(109,[Twice]) -> 12
+B head '' to A1:D4 totals False	resize	String A1:D4
+B head '' to A1:D4 totals False	names	String Column1 | Item | Qty | Twice
+B head '' to A1:D4 totals False	cells	String A1 Column1 -> Column1 ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6
+B head '' to A1:D4 totals True	resize	String A1:D5
+B head '' to A1:D4 totals True	names	String Column1 | Item | Qty | Twice
+B head '' to A1:D4 totals True	cells	String A1 Column1 -> Column1 ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; A5 beside -> beside ; B5 Total -> Total ; C5 =SUBTOTAL(109,[Qty]) -> 6 ; D5 =SUBTOTAL(109,[Twice]) -> 12
+B head '' to A1:C4 totals False	resize	String A1:C4
+B head '' to A1:C4 totals False	names	String Column1 | Item | Qty
+B head '' to A1:C4 totals False	cells	String A1 Column1 -> Column1 ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(#REF!) -> #REF! ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =T[@Qty]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =T[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =T[@Qty]*2 -> 6
+B head '' to A1:C4 totals True	resize	String A1:C5
+B head '' to A1:C4 totals True	names	String Column1 | Item | Qty
+B head '' to A1:C4 totals True	cells	String A1 Column1 -> Column1 ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(#REF!) -> #REF! ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =T[@Qty]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =T[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =T[@Qty]*2 -> 6 ; A5 beside -> beside ; B5 Total -> Total ; C5 =SUBTOTAL(109,[Qty]) -> 6 ; D5 =SUBTOTAL(109,#REF!) -> #REF!
+B head '' to C1:D4 totals False	resize	String C1:D4
+B head '' to C1:D4 totals False	names	String Qty | Twice
+B head '' to C1:D4 totals False	cells	String B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(#REF!) -> 1 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6
+B head '' to C1:D4 totals True	resize	String C1:D5
+B head '' to C1:D4 totals True	names	String Qty | Twice
+B head '' to C1:D4 totals True	cells	String B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(#REF!) -> 1 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; A5 beside -> beside ; B5 Total -> Total ; C5 =SUBTOTAL(109,[Qty]) -> 6 ; D5 =SUBTOTAL(109,[Twice]) -> 12
+B head '' to C1:E5 totals False	resize	String C1:E5
+B head '' to C1:E5 totals False	names	String Qty | Twice | Column1
+B head '' to C1:E5 totals False	cells	String B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; E1 Column1 -> Column1 ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(#REF!) -> 1 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; D5 =[@Qty]*2 -> 0
+B head '' to C1:E5 totals True	resize	String C1:E5
+B head '' to C1:E5 totals True	names	String Qty | Twice | Column1
+B head '' to C1:E5 totals True	cells	String B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; E1 Column1 -> Column1 ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(#REF!) -> 1 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; A5 beside -> beside ; B5 Total -> Total ; C5 =SUBTOTAL(109,[Qty]) -> 6 ; D5 =SUBTOTAL(109,[Twice]) -> 12
+B head '' to A1:D6 totals False	resize	String A1:D6
+B head '' to A1:D6 totals False	names	String Column1 | Item | Qty | Twice
+B head '' to A1:D6 totals False	cells	String A1 Column1 -> Column1 ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; D5 =[@Qty]*2 -> 0 ; D6 =[@Qty]*2 -> 0
+B head '' to A1:D6 totals True	resize	String A1:D6
+B head '' to A1:D6 totals True	names	String Column1 | Item | Qty | Twice
+B head '' to A1:D6 totals True	cells	String A1 Column1 -> Column1 ; B1 Item -> Item ; C1 Qty -> Qty ; D1 Twice -> Twice ; H1 =SUM(T[Twice]) -> 12 ; A2 l2 -> l2 ; B2 a -> a ; C2 1 -> 1 ; D2 =[@Qty]*2 -> 2 ; H2 =COUNTA(T[Item]) -> 3 ; A3 l3 -> l3 ; B3 b -> b ; C3 2 -> 2 ; D3 =[@Qty]*2 -> 4 ; A4 l4 -> l4 ; B4 c -> c ; C4 3 -> 3 ; D4 =[@Qty]*2 -> 6 ; A5 beside -> beside ; D5 =[@Qty]*2 -> 0 ; B6 Total -> Total ; C6 =SUBTOTAL(109,[Qty]) -> 6 ; D6 =SUBTOTAL(109,[Twice]) -> 12
+B limits to B2:D5	resize	ERROR 800A03EC This range won't work because it doesn't align with the existing table. The table requires headers to remain in the same row and include at least one row of data, and the new range should overlap the existing table.
+B limits to F1:G4	resize	ERROR 800A03EC This range won't work because it doesn't align with the existing table. The table requires headers to remain in the same row and include at least one row of data, and the new range should overlap the existing table.
+B limits to D1:F4	resize	String D1:F4
+B limits to A1:B4	resize	String A1:B4
+C	macro	String added
+C =Seen([@Qty])	set	String =Seen([@Qty])
+C =Seen([@Qty])	rows calculated after A3	String 3 
+C =Seen(@T[Qty])	set	String =@Seen(@[Qty])
+C =Seen(@T[Qty])	rows calculated after A3	String 2 3 4 5 
+C =Seen(@$A$2:$A$5)	set	String =@Seen(@$A$2:$A$5)
+C =Seen(@$A$2:$A$5)	rows calculated after A3	String 3 
+C =Seen(SUM(T[[#This Row],[Qty]:[Qty]]))	set	String =Seen(SUM(T[@[Qty]:[Qty]]))
+C =Seen(SUM(T[[#This Row],[Qty]:[Qty]]))	rows calculated after A3	String 3 
+C balance	cells	String A1 Open -> Open ; B1 Amount -> Amount ; C1 Close -> Close ; A2 100 -> 100 ; B2 5 -> 5 ; C2 =[@Open]+[@Amount] -> 105 ; A3 =C2 -> 105 ; B3 7 -> 7 ; C3 =[@Open]+[@Amount] -> 112 ; A4 =C3 -> 112 ; B4 9 -> 9 ; C4 =[@Open]+[@Amount] -> 121
+C balance	CircularReference	String none
+C balance in cells	cells	String A1 Open -> Open ; B1 Amount -> Amount ; C1 Close -> Close ; A2 100 -> 100 ; B2 5 -> 5 ; C2 =$A$2:$A$4+$B$2:$B$4 -> 105 ; A3 =C2 -> 105 ; B3 7 -> 7 ; C3 =$A$2:$A$4+$B$2:$B$4 -> 112 ; A4 =C3 -> 112 ; B4 9 -> 9 ; C4 =$A$2:$A$4+$B$2:$B$4 -> 121
+C balance in cells	CircularReference	String none
