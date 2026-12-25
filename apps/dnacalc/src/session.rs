@@ -76,6 +76,7 @@ fn settle(addins: &ApplicationAddins, wait: Option<Duration>, session: &mut Host
         let came = addins.poll(!calls.is_empty());
         if came.is_empty() && (!calls.is_empty() || !session.has_pending_calculation()) {
             let waiting = calls.len() + unanswered(session, addins.live_cells());
+            addins.tell_calculations(|| session.take_calculation_endings());
             if waiting == 0 || Instant::now() >= end {
                 return Ok(waiting);
             }

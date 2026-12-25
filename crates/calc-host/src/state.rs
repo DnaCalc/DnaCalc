@@ -275,6 +275,8 @@ pub struct HostState {
     /// A calculation that was not asked for and calculated no formula did not run for the
     /// workbook's events (`AfterCalculate`).
     pub(crate) calculation_demanded: bool,
+    /// The calculations that ended and that nobody told the native add-ins of yet.
+    pub(crate) calculation_endings: crate::CalculationEndings,
     /// The serial date and time NOW and TODAY read ([`HostState::set_clock`]); `None` refuses
     /// them.
     pub(crate) clock: Option<f64>,
@@ -815,6 +817,7 @@ impl HostState {
             calculation_interest: Vec::new(),
             full_calculate_requested: false,
             transformed_calculation_scope: None,
+            calculation_endings: Default::default(),
             requested_calculation: None,
             observe_requested_calculation: false,
             calculation_source: None,

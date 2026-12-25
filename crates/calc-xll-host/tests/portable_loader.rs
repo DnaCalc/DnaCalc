@@ -384,3 +384,30 @@ fn a_registration_of_another_addins_export_ends_with_that_addin() {
     assert!(host.run("DnaPortableAdd", &[]).is_err());
     host.close().unwrap();
 }
+
+/// Native-only: runs the system C compiler and dlopens the result.
+/// xlEventRegister: an edit's automatic calculation tells the add-in that it ended; a cancelled
+/// one that it was cancelled, and then that it ended.
+#[test]
+fn an_addin_hears_that_a_calculation_ended_or_was_cancelled() {
+    let library = build_fixture("nested_addin").with_file_name("nested_events.so");
+    std::fs::copy(build_fixture("nested_addin"), &library).unwrap();
+    let host = XllHost::new(0);
+    host.load(&library).unwrap();
+    assert!(host.hears_calculations());
+    let heard = |session: &mut HostSession| {
+        let ended = session.take_calculation_endings();
+        host.tell_calculations(ended.cancelled, ended.completed);
+        host.run("NestedEndings", &[]).unwrap().as_number().unwrap()
+    };
+    let mut session = book();
+    let _ = session.take_calculation_endings();
+    enter(&mut session, 1, 1, "=1+1");
+    assert_eq!(heard(&mut session), 1.0);
+    assert_eq!(heard(&mut session), 1.0, "told once");
+    host.tell_calculations(1, 0);
+    assert_eq!(host.run("NestedEndings", &[]).unwrap().as_number(), Some(101.0));
+    host.unload(&library).unwrap();
+    assert!(!host.hears_calculations());
+    host.close().unwrap();
+}

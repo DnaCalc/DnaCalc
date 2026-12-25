@@ -1026,14 +1026,22 @@ impl HostSession {
     /// change. It isn't the person's Cancel: under automatic calculation what is left to calculate still is.
     fn stop_calculation_for_new_context(&mut self) {
         let cancelled = self.host.calculation_cancelled;
+        let endings = self.host.calculation_endings;
         self.cancel_calculation();
         self.host.calculation_cancelled = cancelled;
+        self.host.calculation_endings = endings;
+    }
+
+    /// The calculations that ended since the last call, for the native add-ins.
+    pub fn take_calculation_endings(&mut self) -> crate::CalculationEndings {
+        std::mem::take(&mut self.host.calculation_endings)
     }
 
     /// Cancels scheduled or retained calculation and revokes its continuation handles.
     pub fn cancel_calculation(&mut self) {
         self.host.revoke_calculation_handles();
         if let Some(mut work) = self.host.work.take() {
+            self.host.calculation_endings.cancelled += 1;
             self.host.record_calc_events(work.take_events());
             let receipt = work.completion(
                 calc_engine::contract::CompletionOutcome::Cancelled,
