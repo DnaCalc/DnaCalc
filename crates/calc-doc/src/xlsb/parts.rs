@@ -818,7 +818,7 @@ pub(crate) fn external_link(part: &str, data: &[u8]) -> Result<Vec<u8>, OpenErro
                                 .ok_or_else(|| Malformed(format!("the error code 0x{code:02X}")))?;
                             (Some("e"), Some(error.to_owned()))
                         }
-                        _ => (Some("str"), Some(text(&c.wide("BrtExternCellString")?))),
+                        _ => (Some("str"), Some(text(&c.nullable_wide("BrtExternCellString")?.unwrap_or_default()))),
                     };
                     let mut attributes = vec![("r", reference)];
                     if let Some(kind) = kind {

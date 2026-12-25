@@ -498,7 +498,7 @@ fn share(
     for (sheet, text) in formulas {
         // Each turn adds what the formula lacks first.
         for _ in 0..256 {
-            let Some(missing) = super::encode::missing(&text, &shared.context(sheet), super::encode::Class::Value) else { break };
+            let Some(missing) = super::encode::missing(&text, &shared.context(sheet), super::encode::Form::Cell) else { break };
             lists.add(&missing, &mut shared)?;
         }
     }
