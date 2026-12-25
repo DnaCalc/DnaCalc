@@ -376,6 +376,8 @@ pub enum PivotFieldSet {
     Data,
     Visible,
     Hidden,
+    /// `PivotTable.CalculatedFields`.
+    Calculated,
 }
 
 /// A field of a PivotTable, by its number from zero.
@@ -530,9 +532,8 @@ pub enum ReportItem {
     /// One of its fields.
     PivotField(String, PivotFieldKey),
     /// The items of the source field with that number.
-    PivotItems(String, u32),
-    /// Those of its items that are shown, or that are hidden.
-    PivotItemsShown(String, u32, bool),
+    /// All items of a field, or only those that show or that do not.
+    PivotItems(String, u32, Option<bool>),
     /// One of them, by its number in the cache, which it keeps when it moves. `None` is "(All)", which a report filter shows.
     PivotItem(String, u32, Option<u32>),
     /// The filters by labels, dates and values of the source field with that number.
