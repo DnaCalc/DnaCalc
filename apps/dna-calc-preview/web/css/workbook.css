@@ -11,8 +11,9 @@
 @keyframes dna-loading { from { transform: translateX(-10%); } to { transform: translateX(160%); } }
 @media (prefers-reduced-motion: reduce) { .dna-loading-bar::after { animation: none; width: 100%; opacity: .5; } }
 .dna-workbook {
+    position: relative;
     display: grid;
-    grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto auto;
     height: 100dvh;
     background: var(--dna-bg);
     color: var(--dna-ink);
@@ -1140,10 +1141,11 @@
 .dna-book-mast { grid-row: 1; }
 .dna-book-deck { grid-row: 2; }
 .dna-book-bridge { grid-row: 3; }
-.dna-book-search { grid-row: 4; }
-.dna-book-stage { grid-row: 5; }
-.dna-book-sheets { grid-row: 6; }
-.dna-workbook > .dna-book-strip { grid-row: 7; }
+.dna-book-notices { grid-row: 4; min-inline-size: 0; }
+.dna-book-search { grid-row: 5; }
+.dna-book-stage { grid-row: 6; }
+.dna-book-sheets { grid-row: 7; }
+.dna-workbook > .dna-book-strip { grid-row: 8; }
 /* A refusal no strip on the page shows. */
 .dna-refusal-overlay {
     position: fixed;
@@ -1387,15 +1389,61 @@
 
 /* A review stands between the formula bar and the sheet: long code scrolls inside it, so the sheet keeps its place. */
 section.dna-book-review { max-block-size: 40vh; overflow: auto; padding: var(--dna-gap-2); border-block-end: 1px solid var(--dna-line); }
-section.dna-book-review[data-dnacalc="macro-bar"] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-1) var(--dna-gap-4); }
-section.dna-book-review[data-dnacalc="macro-bar"] label { display: inline-flex; align-items: center; gap: var(--dna-gap-2); }
-section.dna-book-review button[aria-pressed="true"] { font-weight: 600; outline: 2px solid currentColor; outline-offset: -2px; }
-section.dna-book-review [role="alertdialog"], section.dna-book-review [data-dnacalc="unblock-macros"], section.dna-book-review [data-dnacalc="unguarded-default"] {
-    padding: var(--dna-gap-2); border: 1px solid currentColor; max-inline-size: 46rem;
-}
 section.dna-book-review :is(h2, h3, p) { margin-block: var(--dna-gap-2); }
 section.dna-book-review :is(h2, h3) { font-size: inherit; }
 section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
+/* What the window has to say or ask, each on a line of its own above the sheet. */
+.dna-book-notices > .dna-recovery {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-3); padding: 5px var(--dna-gap-4);
+    background: var(--dna-paper-2); border-block-end: 1px solid var(--dna-line);
+}
+.dna-book-notices > .dna-recovery > span { flex: 1; }
+.dna-workbook .dna-recovery > button { padding: 3px 11px; }
+.dna-recovery-diff { flex-basis: 100%; margin: 0; padding-inline-start: 2rem; }
+/* About a file's macros. It goes when the person has chosen. */
+.dna-macro-bar {
+    display: flex; align-items: center; gap: var(--dna-gap-3) var(--dna-gap-4); min-inline-size: 0;
+    padding: 5px var(--dna-gap-4); background: var(--dna-amber-soft); color: var(--dna-ink);
+    border-block-end: 1px solid color-mix(in srgb, var(--dna-amber) 45%, var(--dna-line));
+}
+.dna-macro-shield { flex: none; color: color-mix(in srgb, var(--dna-amber) 60%, var(--dna-ink)); }
+.dna-macro-bar p { flex: 1 1 auto; min-inline-size: 0; margin: 0; }
+.dna-macro-bar a, .dna-macro-card a { color: var(--dna-accent-ink); }
+.dna-macro-level { color: var(--dna-ink-2); }
+.dna-macro-bar-choices { display: flex; flex: none; align-items: center; gap: var(--dna-gap-3); }
+.dna-workbook :is(.dna-macro-bar-choices, .dna-macro-card) button { padding: 3px 11px; }
+.dna-workbook .dna-macro-main { border-color: var(--dna-accent-ink); background: var(--dna-accent-ink); color: var(--dna-paper); font-weight: 600; }
+.dna-workbook .dna-macro-main:hover { background: color-mix(in srgb, var(--dna-accent-ink) 86%, var(--dna-ink)); }
+.dna-workbook :is(.dna-macro-bar, .dna-macro-card) .dna-macro-hide { padding: 0 7px; border-color: transparent; background: none; font-size: 1.15rem; line-height: 1.4; }
+.dna-workbook .dna-macro-hide:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--dna-ink) 10%, transparent); }
+@media (max-width: 46rem) {
+    .dna-macro-bar { flex-wrap: wrap; }
+    .dna-macro-bar p { flex-basis: calc(100% - 3rem); }
+}
+/* One macro, reviewed and run beside the sheet. Long code scrolls inside it. */
+.dna-macro-card {
+    position: absolute; grid-area: 6 / 1; justify-self: end; align-self: start; z-index: 20; box-sizing: border-box; overflow: auto;
+    inline-size: min(27rem, 100% - 2 * var(--dna-gap-5)); max-block-size: calc(100% - 2 * var(--dna-gap-5));
+    margin: var(--dna-gap-5); padding: var(--dna-gap-4) var(--dna-gap-5) var(--dna-gap-5);
+    border: 1px solid var(--dna-line); border-radius: var(--dna-radius-card); background: var(--dna-paper);
+    box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
+}
+.dna-macro-card header { display: flex; align-items: center; justify-content: space-between; }
+.dna-macro-card h2 { margin: 0; font-size: 1rem; }
+.dna-macro-card h3 { margin-block: var(--dna-gap-5) var(--dna-gap-2); font-size: 0.875rem; }
+.dna-macro-card :is(p, ul) { margin-block: var(--dna-gap-3); }
+.dna-macro-card ul { padding-inline-start: 1.2rem; }
+.dna-macro-card form { display: flex; align-items: end; gap: var(--dna-gap-3); margin-block: var(--dna-gap-3) var(--dna-gap-4); }
+.dna-macro-card label { display: grid; flex: 1; gap: 3px; min-inline-size: 0; color: var(--dna-ink-2); }
+.dna-workbook .dna-macro-card input { box-sizing: border-box; inline-size: 100%; padding: 3px 7px; }
+.dna-macro-note { color: var(--dna-ink-2); }
+.dna-workbook .dna-macro-card .dna-macro-link { padding: 0; border: 0; background: none; color: var(--dna-accent-ink); text-decoration: underline; }
+.dna-macro-levels { display: flex; }
+.dna-workbook .dna-macro-levels button { flex: 1; border-radius: 0; }
+.dna-workbook .dna-macro-levels button + button { border-inline-start: 0; }
+.dna-workbook .dna-macro-levels button[aria-pressed="true"] { background: var(--dna-accent-soft); color: var(--dna-accent-ink); font-weight: 600; }
+.dna-workbook .dna-macro-levels button:disabled { color: var(--dna-ink-3); cursor: default; }
+.dna-macro-card pre { max-block-size: 34vh; overflow: auto; padding: var(--dna-gap-4); border-radius: var(--dna-radius-chip); background: var(--dna-paper-2); }
 .dna-book-review-write { display: inline-flex; align-items: baseline; gap: var(--dna-gap-2); }
 .dna-book-review-write code { white-space: normal; overflow-wrap: anywhere; }
 .dna-book-seam[data-dnacalc="seam-review"] {

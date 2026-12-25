@@ -250,6 +250,21 @@ pub fn special_cells<S>(
                     }
                 }
             }
+            if formulas {
+                // Each cell of an array or a data table has its formula (Excel 16.0.20729).
+                let definitions = host.model().definitions();
+                let arrays = definitions.arrays().filter(|own| own.kind() == calc_doc_model::ArrayKind::Legacy).map(|own| own.area());
+                let tables = definitions.data_tables().iter().map(|table| table.area());
+                let filled = arrays.chain(tables).filter(|area| area.sheet() == sheet && area.cell_count() > 1);
+                for part in filled.flat_map(|own| scope.iter().filter_map(move |area| own.intersection(*area))) {
+                    work(part.cell_count())?;
+                    for row in part.first().row()..=part.last().row() {
+                        keys.extend((part.first().column()..=part.last().column()).filter_map(|column| CellKey::new(sheet, row, column).ok()));
+                    }
+                }
+                keys.sort_unstable();
+                keys.dedup();
+            }
             // A constant is its entry; a formula is of the kind its current value has.
             let mut cells = BTreeSet::new();
             if formulas {
