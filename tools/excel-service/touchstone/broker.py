@@ -110,6 +110,9 @@ ISOLATION_FAIL_SECONDS = 300.0     # past any batch deadline: queued isolated ca
 STOP_GRACE_SECONDS = 20.0          # stop waits this long for the run process to exit before it ends the tree
 STALL_NOTE_SECONDS = 1800.0
 KILL_WAIT_SECONDS = 40.0           # a worker kill that takes longer is abandoned (dc-lbq7e): the slot goes down, the loop goes on
+FRESH_EVERY_SECONDS = 24 * 3600.0   # the daily fresh-Excel check
+FRESH_RETRY_SECONDS = 3600.0       # a check that failed is tried again no sooner than this (dc-59lfb)
+FRESH_TRIES = 3                    # after this many failures in a row the check waits for the next day
 RESTART_WAIT_SLACK = 30.0          # past the worker's own start/restart limit, before the broker stops waiting for it
 LOOP_STALL_SECONDS = 20.0          # a main loop that has not ticked this long gets its thread stacks written to loop-stall.txt
 
@@ -341,7 +344,9 @@ class Broker:
         self.leak_counter = 0
         self.pending_checks = collections.deque()
         self.leak_checks = {"checked": 0, "differences": 0, "skipped": 0}
-        self.last_fresh = time.time()
+        self.last_fresh = time.time()          # the last check that passed, or that was given up for the day
+        self.last_fresh_try = 0.0
+        self.fresh_failures = 0
         self.fresh_running = False
         self.build_changed = False
         self.started = time.time()
@@ -1533,6 +1538,7 @@ class Broker:
             except Exception:
                 pass
         if fresh.get("error"):
+            self.log_event("fresh-sample-failed", detail=str(fresh["error"])[:200])
             return {"error": fresh["error"]}
         different = 0
         for (g, ty, v), b in zip(picked, fresh["groups"]):
@@ -1785,7 +1791,8 @@ class Broker:
         reason = None
         if trigger.exists():
             reason = "requested"
-        elif self.recent and time.time() - self.last_fresh > 24 * 3600:
+        elif (self.recent and time.time() - self.last_fresh > FRESH_EVERY_SECONDS
+                and time.time() - self.last_fresh_try >= FRESH_RETRY_SECONDS):
             reason = "daily"
         elif self.build_changed and self.recent and time.time() - self.started > 120:
             reason = "build-change"
@@ -1793,14 +1800,33 @@ class Broker:
         if reason and not self.fresh_running and self.recent:
             trigger.unlink(missing_ok=True)
             self.fresh_running = True
+            self.last_fresh_try = time.time()
 
             async def run():
+                failed = True
                 try:
                     summary = await self.fresh_sample(reason=reason)
+                    failed = "error" in summary
                     self.write_diagnostic("fresh-sample.json", json.dumps(summary))
                 finally:
+                    self.note_fresh(failed)
                     self.fresh_running = False
             asyncio.create_task(run())
+
+    def note_fresh(self, failed):
+        """Every failed check has cost an Excel start and its diagnostic logs: on 2026-12-24 and 25 a check that kept
+        failing started about 40 Excels an hour (dc-59lfb). The next try waits, takes other calls, and after
+        FRESH_TRIES failures in a row the check is over for the day."""
+        if not failed:
+            self.fresh_failures = 0
+            return
+        self.fresh_failures += 1
+        self.recent.clear()
+        self.recent_calls = 0
+        if self.fresh_failures >= FRESH_TRIES:
+            self.log_event("fresh-sample-given-up", failures=self.fresh_failures)
+            self.fresh_failures = 0
+            self.last_fresh = time.time()
 
     def broker_flags(self):
         flags = []
