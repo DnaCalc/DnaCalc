@@ -655,3 +655,43 @@ fn dc_2y7n7__shown_calculations_follow_a_sort_by_their_values_as_in_excel() {
     let ours: Vec<String> = run_at(None, "", SORTED_SHOWS, calc_vba::Backend::Jit).lines().map(plain).collect();
     compare(&excel.iter().map(String::as_str).collect::<Vec<_>>(), &ours.join("\n"));
 }
+
+/// One of several value fields by its name: Region down, Year and the values across, the grand totals in F and G.
+const VALUE_NAMES: &str = r#" Dim data, pt, rows, i, k, name, how, line
+ Set data = Application.Workbooks.Add().Worksheets(1): data.Name = "Data"
+ rows = Array("Region,Year,Amount,Quantity", "East,2024,1,2", "North,2024,3,4", "South,2024,5,6", "East,2025,7,8", "North,2025,9,10", "South,2025,11,12")
+ data.Range("B1:B7").NumberFormat = "@"
+ For i = 0 To 6: For k = 0 To 3
+  If i > 0 And k > 1 Then data.Cells(i + 1, k + 1).Value2 = CDbl(Split(rows(i), ",")(k)) Else data.Cells(i + 1, k + 1).Value2 = Split(rows(i), ",")(k)
+ Next: Next
+ data.Parent.Worksheets.Add().Name = "P"
+ Set pt = data.Parent.PivotCaches().Create(1, "Data!R1C1:R7C4", 8).CreatePivotTable("P!R3C1", "Pivot")
+ pt.PivotFields("Region").Orientation = 1: pt.PivotFields("Year").Orientation = 2
+ pt.AddDataField pt.PivotFields("Quantity"), "Sum of Quantity": pt.AddDataField pt.PivotFields("Amount"), "Sum of Amount"
+ On Error Resume Next
+ r = pt.TableRange1.Address(False, False)
+ For Each name In Array("Sum of Amount", "'Sum of Amount'", "Values['Sum of Amount']", "Year[All]", "Year", "Year['2024']", "'Sum of Quantity' Year['2024']", "Data['Sum of Amount']")
+  line = name
+  For Each how In Array(0, 1, 2)
+   data.Parent.Worksheets("P").Range("J1").Select: Err.Clear
+   pt.PivotSelect name, how, True
+   If Err.Number = 0 Then line = line & " / " & Selection.Address(False, False) Else line = line & " / " & Left(Err.Description, 30)
+  Next
+  r = r & vbLf & line
+ Next"#;
+
+/// Native-only: the macros run in the native backend.
+#[test]
+fn dc_2y7n7_1__a_name_selects_one_of_several_value_fields() {
+    // Excel 16.0.20729, 25 December 2026.
+    let excel = "A3:G9
+Sum of Amount / C5:C9,E5:E9,G6:G9 / C5,E5 / C6:C9,E6:E9,G6:G9
+'Sum of Amount' / C5:C9,E5:E9,G6:G9 / C5,E5 / C6:C9,E6:E9,G6:G9
+Values['Sum of Amount'] / C5:C9,E5:E9,G6:G9 / C5,E5 / C6:C9,E6:E9,G6:G9
+Year[All] / B4:E4,B6:E9 / B4:E4 / B6:E9
+Year / B4:E4,B6:E9 / B4:E4 / B6:E9
+Year['2024'] / B4:C4,B6:C9 / B4:C4 / B6:C9
+'Sum of Quantity' Year['2024'] / B5:B9 / B5 / B6:B9
+Data['Sum of Amount'] / An item name cannot be found.  / An item name cannot be found.  / An item name cannot be found. ";
+    compare(&excel.lines().collect::<Vec<_>>(), &run_at(None, "", VALUE_NAMES, calc_vba::Backend::Jit));
+}
