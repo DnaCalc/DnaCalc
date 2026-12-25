@@ -246,7 +246,11 @@ fn admit_at(load: &AddinLoad<'_>, kept: Option<&Kept>, now: Option<&str>, origin
     let stored = kept.and_then(|kept| kept.security);
     let (own, changed) = match kind {
         AddinKind::Com => (stored, None),
-        _ => level_of_changed_file(stored, kept.and_then(|kept| kept.fingerprint.as_deref()), now.unwrap_or_default(), default),
+        _ => {
+            // The default does not load a file from the internet or the network, so no older choice does either.
+            let undecided = if blocked.is_some() { MacroSecurity::Off } else { default };
+            level_of_changed_file(stored, kept.and_then(|kept| kept.fingerprint.as_deref()), now.unwrap_or_default(), undecided)
+        }
     };
     match own {
         Some(MacroSecurity::Off) => {

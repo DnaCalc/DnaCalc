@@ -45,7 +45,7 @@ pub fn file_fingerprint(file: &[u8]) -> String {
 }
 
 /// The person's level for a file that holds `now`, and the level that no longer holds because the file changed. A change
-/// never raises the level: one that is no higher than the default stays.
+/// never raises the level: one that is no higher than what the file gets by default stays.
 pub fn level_of_changed_file(
     kept: Option<MacroSecurity>,
     fingerprint: Option<&str>,
@@ -141,14 +141,16 @@ impl State {
             Some(WindowsCompatibility::NoChoice) | None => false,
         };
         let now = file.as_deref().unwrap_or_default();
-        let (own, changed) = level_of_changed_file(choice.security, choice.fingerprint.as_deref(), now, default.default_level());
-        choice.security = own;
         // Formulas alone reach outside a workbook too, at Unguarded.
         let held = desktop && match origin.block() {
             None => false,
             Some(MacroBlock::Unknown) => has_project,
             Some(_) => true,
         };
+        // What this file gets without a choice: a new download in the place of a trusted file does not start either.
+        let undecided = default.for_file(None, held).level();
+        let (own, changed) = level_of_changed_file(choice.security, choice.fingerprint.as_deref(), now, undecided);
+        choice.security = own;
         ChoiceForFile { policy: default.for_file(own, held), choice, file, changed, windows }
     }
 

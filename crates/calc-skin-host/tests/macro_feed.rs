@@ -469,6 +469,8 @@ fn a_workbook_keeps_the_level_its_person_chose_for_it() {
     page.run(Operation::SetMacroSecurity(Unguarded)).unwrap();
     assert_eq!(level(&open(one, FileOrigin::Local, &other).1), (Guarded, true, None));
     assert_eq!(level(&open(two, FileOrigin::Local, &bytes).1), (Unguarded, true, None));
+    // But the default would not start a new download, so neither does the choice for the file it replaced.
+    assert_eq!(level(&open(one, FileOrigin::Zone(3), &other).1), (Off, false, Some(Guarded)));
 
     // The default does not start a file from the internet or the network. Its person can, and hears where it came from
     // before it gets everything.
