@@ -72,7 +72,7 @@ fn anchor_frame(anchor: &Node, out: &mut Vec<super::chart::Frame>) {
 
 /// The Excel 2016 chart frames of the drawing part `part`, in its order: each frame's name, anchor and relationship.
 pub(super) fn frames(package: &Package, part: &str) -> Vec<super::chart::Frame> {
-    let Some(root) = part_tree(package, part) else { return Vec::new() };
+    let Some(root) = super::read_xml(package, part).ok().and_then(|xml| super::drawing::xml_tree(&super::identities::distinct(xml))) else { return Vec::new() };
     let mut out = Vec::new();
     for child in &root.children {
         match child.local.as_str() {

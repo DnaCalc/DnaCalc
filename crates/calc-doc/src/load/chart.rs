@@ -168,7 +168,7 @@ fn read_drawing(
     package: &Package,
     part: &str,
 ) -> Result<(Vec<Frame>, usize), LoadError> {
-    let xml = read_xml(package, part)?;
+    let xml = super::identities::distinct(read_xml(package, part)?);
     let mut events = Events::new(&xml);
     events.root(
         SPREADSHEET_DRAWING,
