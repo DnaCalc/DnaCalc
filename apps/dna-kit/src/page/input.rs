@@ -149,6 +149,25 @@ impl PageInput {
     }
 }
 
+/// The cell of the page field that had the keys last, the view it was in, and the active cell at that time.
+#[derive(Clone, Copy, Default)]
+struct LastField(StoredValue<Option<(calc_skin::ViewId, Key, Option<Key>)>>);
+
+/// A person went into the field of an input that writes the cell `at`.
+pub(super) fn worked_in(session: Session, at: Option<Key>) {
+    let field = untrack(|| at.map(|at| (session.view(), at, session.active())));
+    session.local::<LastField>().0.set_value(field);
+}
+
+/// The cell of the page field a person was in last, when that was in `view` and they have selected nothing since.
+/// It is told once.
+pub fn field_cell(session: Session, view: &calc_skin::ViewId) -> Option<Key> {
+    let last = session.local::<LastField>().0;
+    let (own, at, active) = last.get_value()?;
+    last.set_value(None);
+    (own == *view && untrack(|| session.active()) == active).then_some(at)
+}
+
 /// Opens a registered page in a named place for as long as the calling component is mounted. Only a page
 /// allowed to write is given a handle.
 pub fn open(session: Session, place: &str, page: &Page, access: PageAccess) -> Option<PageInput> {
