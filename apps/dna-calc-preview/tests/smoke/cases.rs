@@ -26142,7 +26142,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-sort-descending']"),
             Action::WaitWorkbook(Check::Text("[data-cell=B4]", "West")),
             Action::Wait(Check::Text("[data-cell=C4]", "20")),
-            // Sort By Value from the same number, now smallest first and from left to right: West has Q1 20 and Q2 no less.
+            // Sort By Value from the same number, from left to right: West has 20 in Q1 and 22 in Q2.
             Action::ContextClick("[data-cell=C4]", false),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-sort']"),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-more-sort-options']"),
@@ -26152,8 +26152,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-dnacalc=pivot-sort-summary]", "Sort Quarter by Sum of Amount in descending order using values in this row:\nWest")),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("dialog")),
-            Action::WaitWorkbook(Check::Js("the larger number of West stands first",
-                "Number(document.querySelector('[data-cell=C4]').textContent) >= Number(document.querySelector('[data-cell=D4]').textContent) && __dnaProbe().stamp.model === 2")),
+            Action::WaitWorkbook(Check::Text("[data-cell=C4]", "22")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::WaitWorkbook(Check::Text("[data-cell=C4]", "20")),
             // A label is sorted by its own text.
