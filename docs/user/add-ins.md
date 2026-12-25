@@ -8,7 +8,7 @@ depends on how it was made and on where you run DNA Calc.
 | Add-in | Windows app | Linux app | Browser |
 |---|---|---|---|
 | VBA add-in (`.xlam`, `.xla`) | Yes | Yes | Yes |
-| XLL add-in, as built for Windows (`.xll`) | Yes | No | No |
+| XLL add-in, as built for Windows (`.xll`) | Yes | Some, with [Windows compatibility](#windows-compatibility) | No |
 | XLL add-in, built again for Linux or the browser | No | Yes | Yes |
 | COM add-in | Yes | No | No |
 | Office Add-in (JavaScript) | Yes | Yes | Yes |
@@ -25,7 +25,8 @@ If you don't know which kind you have, look at the file:
 
 ## An XLL add-in on Linux or in the browser
 
-An `.xll` file is a Windows program, so it cannot run on Linux or in a web page. Its source code often can. If you have the source, or
+An `.xll` file is a Windows program, so it cannot run on Linux or in a web page. Its source code often can. (On Linux you can also
+[try the file you have](#windows-compatibility), if it was made with Excel-DNA.) If you have the source, or
 know who wrote the add-in, it can be built again:
 
 - **C and C++** add-ins that use Excel's C API are built again with the header files from DNA Calc: for Linux as a shared library
@@ -38,6 +39,28 @@ Functions that only calculate usually work unchanged. Code that uses the Windows
 not work after it is built again, and has to be changed.
 
 [DNA Calc on Linux](https://github.com/DnaCalc/DnaCalc/blob/master/docs/guide/LINUX.md) goes from installing the Linux app to a first add-in of your own.
+
+## Windows compatibility
+
+On Linux you can use DNA Calc in two ways:
+
+- **Portable**, the normal way. You use add-ins that were made for Linux or built again for it. What works is what our pages say,
+  and it stays that way from one version to the next. Choose this if you make add-ins for DNA Calc.
+- **With Windows compatibility.** You have an add-in that was made for Windows, and you want to try it as it is. DNA Calc does its
+  best: it takes the parts of the add-in that can run here and stands in for some of what Windows would give them. It may work, work in part, or not work, and
+  that can change with each version, in both directions. Windows has something like it, to run an old program "as if on Windows XP".
+
+It is off until you turn it on, for one add-in at a time: choose the add-in in the Add-ins window, tick **Windows compatibility** and press **Load**. DNA Calc remembers it. On the
+command line it is `--windows-compatibility`.
+
+Now it runs `.xll` files made with **Excel-DNA**, for .NET Framework 4 or for .NET 6 and later. You need
+[.NET 10 or later](https://dotnet.microsoft.com/download) on your computer. Of 21 examples of Excel-DNA's own, 20 work as their Windows files.
+Functions, live data, commands and most work with cells do. Windows and dialogs of Windows Forms or WPF, the registry and Windows'
+own libraries do not. When you load the add-in, DNA Calc names what it noticed of these. An `.xll` written in C or C++ cannot run this way.
+
+Windows compatibility gives an add-in no extra rights. [Macro security](macros.md) still decides what it may do, and an XLL needs
+**Unguarded**. In the Windows app the setting does not exist, because everything there runs as it was built. In the browser it does
+not exist yet.
 
 ## Load an add-in
 

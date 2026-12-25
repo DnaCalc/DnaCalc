@@ -36,6 +36,8 @@ chmod 0644 "$dir/README.txt"
 notices dnacalc "$target" > "$dir/THIRD-PARTY-NOTICES.txt"
 printf 'dnacalc %s\ncommit %s\ntarget %s\n' "$version" "$commit" "$target" > "$dir/BUILD"
 
+excel_dna "$dir/excel-dna"
+
 tarball=dnacalc-$version-linux-x64.tar.gz
 tarball "$stage" "dnacalc-$version" "$out/$tarball"
 
@@ -46,6 +48,7 @@ install -m 0755 "$dir/dnacalc" "$deb/usr/bin/dnacalc"
 install -m 0644 "$dir/LICENSE" "$deb/usr/share/doc/dnacalc/copyright"
 install -m 0644 "$dir/README.txt" "$deb/usr/share/doc/dnacalc/README"
 install -m 0644 "$dir/THIRD-PARTY-NOTICES.txt" "$deb/usr/share/doc/dnacalc/THIRD-PARTY-NOTICES.txt"
+if [ -d "$dir/excel-dna" ]; then install -D -m 0644 -t "$deb/usr/share/dnacalc/excel-dna" "$dir/excel-dna"/*; fi
 size=$(du -sk "$deb/usr" | cut -f1)
 cat > "$deb/DEBIAN/control" <<C
 Package: dnacalc

@@ -277,9 +277,11 @@ fn load_addins(cli: &Cli, session: &HostSession) -> Result<Rc<ApplicationAddins>
         active_sheet: sheets.first().map(|(_, name)| *name),
         sheets: &sheets,
     };
-    Ok(Rc::new(
-        ApplicationAddins::load(&cli.addins, cli.level, &document).map_err(fail)?,
-    ))
+    let addins = ApplicationAddins::load_with(&cli.addins, cli.level, cli.windows_compatibility, &document).map_err(fail)?;
+    for (file, note) in addins.notes() {
+        eprintln!("dnacalc: {file}: {note}");
+    }
+    Ok(Rc::new(addins))
 }
 
 /// Reopen the workbook with fresh VBA state and the application's existing add-ins.

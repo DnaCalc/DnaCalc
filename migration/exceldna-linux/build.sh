@@ -54,4 +54,18 @@ cp "$OUT/managed/ExcelDna.ManagedHost.dll" "$OUT/managed/ExcelDna.Loader.dll" "$
 [ -f "$OUT/managed/ExcelDna.ManagedHost.deps.json" ] || true
 cp "$OUT/addin/ExcelDnaTestAddIn.dll" "$OUT/"
 cp "$HERE/addin/ExcelDnaTest.dna" "$OUT/"
+# The folder that DNA Calc needs to run Windows add-ins as they are (docs/architecture/WINDOWS_COMPATIBILITY.md). In it Excel's
+# objects have the add-in's own COM interfaces too.
+[ -d "$OUT/objects-com" ] && rm -r "$OUT/objects-com"
+mkdir -p "$OUT/objects-com" "$OUT/excel-dna"
+cp "$OBJECTS"/*.cs "$OBJECTS"/*.csproj "$OUT/objects-com/"
+dotnet build "$OUT/objects-com/DnaCalc.Excel.csproj" -c Release -p:DefineConstants=WINDOWS_COMPATIBILITY -o "$OUT/objects-com/out" -v q
+cp "$OUT/objects-com/out/DnaCalc.Excel.dll" "$OUT/ExcelDna.Host.Linux.so" "$OUT/ExcelDna.ManagedHost.dll" "$OUT/ExcelDna.Loader.dll" \
+  "$OUT/ExcelDna.Integration.dll" "$SRC/LICENSE.txt" "$OUT/excel-dna/"
+# An add-in as Windows has it, for the tests of that: its projects are built elsewhere, so that nothing stays here.
+for embed in true false; do
+  at=$OUT/windows-addin/embed-$embed
+  mkdir -p "$at"; cp "$HERE"/windows-addin/* "$at/"
+  dotnet build "$at/WindowsAddIn.csproj" -c Release -v q -p:Embed=$embed
+done
 echo "built: $OUT"
