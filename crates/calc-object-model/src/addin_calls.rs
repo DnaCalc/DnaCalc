@@ -5,8 +5,8 @@
 //!
 //! 1. the target: 0 for the Application, or the number of an object an earlier call answered;
 //! 2. the member's name, in any case; `""` with `release`;
-//! 3. `get`, `put`, `call` or `release` ([`InvokeKind::Get`] also finds a method, as Automation does), or `listen`
-//!    or `event` ([`crate::addin_events`]);
+//! 3. `get`, `put`, `call` or `release` ([`InvokeKind::Get`] also finds a method, as Automation does), or `listen`,
+//!    `event` or `cancel` ([`crate::addin_events`]);
 //! 4. the types of the arguments, separated by spaces, or `""` when each is what it looks like;
 //! 5. the arguments, up to the last one given. A `put` ends with the assigned value. `release` takes numbers of
 //!    objects that the add-in does not use any more.
@@ -90,6 +90,10 @@ impl AddinObjects {
         }
         let number = target.as_number().ok_or_else(crate::geometry::type_mismatch)?;
         let target = if number == 0. { model.application() } else { self.object(number)? };
+        if how == "cancel" {
+            self.listeners.cancel.set(given.first().and_then(CalcValue::as_logical).ok_or_else(crate::geometry::type_mismatch)?);
+            return Ok(AutoValue::Empty);
+        }
         if how == "listen" {
             let command = given.first().and_then(CalcValue::as_text).ok_or_else(crate::geometry::bad_count)?;
             return self.listen(target, number, name, &command.to_string_lossy());

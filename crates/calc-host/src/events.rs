@@ -1051,6 +1051,24 @@ impl HostSession {
         cancel
     }
 
+    /// The sheet a person sees, a worksheet or a chart sheet.
+    pub fn sheet_in_front(&self) -> Option<SheetId> {
+        crate::automation::WorkbookAutomation::session_active_sheet(self)
+    }
+
+    /// Raise the events of an edit that put another sheet in front of `left`: a sheet it inserted, or one it
+    /// unhid. Excel tells of the new sheet first, then of the one left and the one entered.
+    pub fn notify_sheet_in_front(&mut self, left: Option<SheetId>, inserted: bool) {
+        let Some(sheet) = self.sheet_in_front().filter(|sheet| left != Some(*sheet)) else { return };
+        if inserted {
+            self.notify_document_event(DocumentEvent::NewSheet { sheet });
+        }
+        if let Some(sheet) = left {
+            self.notify_document_event(DocumentEvent::SheetDeactivate { sheet });
+        }
+        self.notify_document_event(DocumentEvent::SheetActivate { sheet });
+    }
+
     /// Notify the outgoing window and then the incoming one, after activation is visible.
     pub(crate) fn notify_window_switch(&mut self, previous: u32, current: u32) {
         if previous != current {

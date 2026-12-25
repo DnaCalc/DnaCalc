@@ -191,6 +191,16 @@ pub(crate) fn run_on(
     })
 }
 
+/// Run a command while an event waits for it, as `WorkbookBeforeSave` does ([`AddinMacros::runs_at_once`]).
+#[cfg(not(windows))]
+pub(crate) fn run_now(native: &RefCell<AddinHost>, command: &str, workbook: Rc<dyn calc_host::c_api_macros::MacroWorkbook>) -> Result<(), String> {
+    let native = native.try_borrow().map_err(|_| BUSY)?;
+    let before = native.native().set_macro_workbook(Some(workbook));
+    let ran = native.run(command, &[]);
+    native.native().set_macro_workbook(before);
+    ran.map(drop)
+}
+
 /// Run the macros that the add-ins' threads queued, each add-in's in its own name: it may show its panes, and listen to
 /// events. Whether they changed what the add-ins have registered, as xlOil does when a Python file is saved: then
 /// [`Addins::registered_again`].

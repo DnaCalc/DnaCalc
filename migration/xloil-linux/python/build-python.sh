@@ -55,6 +55,6 @@ g++ $COMMON $LINKFLAGS -s -o $KIT/xlOil.xll $HERE/python/driver/xloil_addin.cpp 
 for lib in core host; do strip --strip-unneeded -o $KIT/lib/libxloil_$lib.so $OUT/libxloil_$lib.so; done
 ln -s libxloil_host.so $KIT/lib/libxloil_python.so
 cp -r $R/libs/xlOil_Python/Package/xloil $KIT/lib/python/
-for name in MyFunctions LiveFunctions Ribbon; do cp $HERE/python/driver/$name.py $KIT/; cp $KIT/xlOil.xll $KIT/$name.xll; done
+for name in MyFunctions LiveFunctions Ribbon SaveCheck; do cp $HERE/python/driver/$name.py $KIT/; cp $KIT/xlOil.xll $KIT/$name.xll; done
 cp $R/LICENSE* $KIT/lib/ 2>/dev/null
 echo "Built for Python $PYVER" > $KIT/lib/python-version

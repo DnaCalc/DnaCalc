@@ -32,6 +32,7 @@
     {"id":"value","version":1,"label":"Value","regions":["page"],"props_schema":{"additionalProperties":false,"properties":{"label":{"type":"string"}},"required":[],"type":"object"},"slots":[{"name":"value","source_kind":"value","direction":"read","required":true,"many":false}],"commands":[],"states":["reading","stale","refused","missing"],"capabilities":[],"focus":"none","cardinality":"many","example":{"bind":{"value":{"address":"Model!B2","anchor":"00000000-0000-0000-0000-000000000001"}},"component":"value","id":"value-1","kind":"part","props":{"label":"Total"}}}
   ],
   "commands": [
+    {"id":"add-in.press","args":{},"label":"Use an add-in's control","enabled_when":"mode:ready"},
     {"id":"app.apply-inputs","args":null,"label":"Apply inputs","enabled_when":"view:app && writable"},
     {"id":"app.close-print","args":null,"label":"Close print options","enabled_when":"view:app"},
     {"id":"app.commit-input","args":{},"label":"Apply this input","enabled_when":"view:app && writable"},

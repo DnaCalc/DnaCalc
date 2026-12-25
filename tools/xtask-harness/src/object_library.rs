@@ -9,7 +9,7 @@
 //! A type that the descriptor does not hold is `object`: its members do not compile, rather than fail in a macro.
 
 use calc_object_model::descriptor::{Descriptor, InvokeKind, Member, Param, ParamFlag, TypeInfo, TypeKind, TypeRef};
-use calc_object_model::addin_events::EVENTS;
+use calc_object_model::addin_events::{EVENTS, asks};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::process::ExitCode;
@@ -275,7 +275,13 @@ impl Library {
         let (mut delegates, mut listed) = (String::new(), String::new());
         for event in events {
             let member = members.iter().find(|member| member.name == *event).expect("it is described");
-            let (parameters, _) = self.parameters(member);
+            let (mut parameters, _) = self.parameters(member);
+            if asks(event) {
+                // A handler answers through it, as in Excel.
+                assert_eq!(member.arguments().last().and_then(|param| param.name.as_deref()), Some("Cancel"), "{interface}.{event}");
+                let others = parameters.rsplit_once(", ").map_or(String::new(), |(others, _)| format!("{others}, "));
+                parameters = format!("{others}ref bool @Cancel");
+            }
             writeln!(delegates, "    public delegate void {interface}_{event}EventHandler({parameters});").unwrap();
             writeln!(listed, "        event {interface}_{event}EventHandler {event};").unwrap();
         }
@@ -375,6 +381,8 @@ mod tests {
             "public abstract class WorksheetMembers : ExcelObject, DocEvents_Event\n",
             "public delegate void AppEvents_SheetChangeEventHandler(object @Sh, global::Microsoft.Office.Interop.Excel.Range @Target);",
             "public event AppEvents_SheetCalculateEventHandler SheetCalculate {",
+            "public delegate void AppEvents_WorkbookBeforeSaveEventHandler(global::Microsoft.Office.Interop.Excel.Workbook @Wb, bool @SaveAsUI, ref bool @Cancel);",
+            "public event WorkbookEvents_BeforeCloseEventHandler BeforeClose {",
             // Worksheet has a method of this name.
             "        event DocEvents_CalculateEventHandler DocEvents_Event.Calculate {",
             "case \"Range\": return new Range(number);",

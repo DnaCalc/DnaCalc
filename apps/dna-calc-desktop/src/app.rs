@@ -939,6 +939,8 @@ Open the download page now?"
         replaying: Cell::new(false),
         forms: RefCell::default(),
     });
+    #[cfg(not(windows))]
+    app.let_events_ask_addins();
     if app.web.is_some() {
         let weak = Rc::downgrade(&app);
         *app.forms.borrow_mut() = Some(calc_vba::calcforms::MessageLink::start(move |message| {

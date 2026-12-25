@@ -1691,6 +1691,11 @@ impl WorkbookPort for Connection {
                     .and_then(|area| Some((area, state.session().joins_table(area, entered.is_some())?, state.session().before_paste())));
                 let fill = HistoryEntry { label: "Fill".into(), ..entry.clone() };
                 let growth = HistoryEntry { label: "Table AutoExpansion".into(), ..entry.clone() };
+                let shows = prepared.show.map(|sheet| {
+                    let session = state.session();
+                    let there = session.host().sheets().iter().any(|held| held.id() == sheet);
+                    (session.sheet_in_front(), !there && prepared.copied.is_none())
+                });
                 let mut receipt = match prepared.change {
                     batch::PreparedChange::Paste(paste, _) => state.session_mut().dispatch_skin_paste(paste, entry),
                     batch::PreparedChange::Moves(moves) => state.session_mut().dispatch_skin_moves(moves, entry),
@@ -1744,6 +1749,9 @@ impl WorkbookPort for Connection {
                     })
                 };
                 state.record_touch(before, touched, pending);
+                if let Some((left, inserted)) = shows {
+                    state.session_mut().notify_sheet_in_front(left, inserted);
+                }
                 if state.selection_moved() {
                     state.update_selection(SelectionCause::History);
                 }

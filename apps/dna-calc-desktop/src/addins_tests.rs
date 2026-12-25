@@ -36,7 +36,7 @@ fn folder(name: &str) -> PathBuf {
 struct Program {
     #[cfg(windows)]
     _shell: calc_platform_desktop::Shell,
-    native: RefCell<AddinHost>,
+    native: Rc<RefCell<AddinHost>>,
     host: SkinHost,
     chosen: RefCell<Option<PathBuf>>,
     connected: RefCell<Vec<(String, bool)>>,
@@ -93,14 +93,20 @@ impl Program {
         let policy = MacroPolicy::stored(level);
         let addins = Addins::new(runtime, &native, VbaAddins::default(), folder, true, policy);
         host.set_rtd_connector(crate::office::beside(&addins.office.borrow(), native_data));
+        let (native, macros) = (Rc::new(RefCell::new(native)), AddinMacros::default());
+        #[cfg(not(windows))]
+        {
+            let native = Rc::downgrade(&native);
+            macros.runs_at_once(Rc::new(move |_, command, workbook| run_now(&native.upgrade().unwrap(), command, workbook)));
+        }
         Self {
             #[cfg(windows)]
             _shell: shell,
-            native: RefCell::new(native),
+            native,
             host,
             chosen: RefCell::default(),
             connected: RefCell::default(),
-            macros: AddinMacros::default(),
+            macros,
             addins: Some(addins),
         }
     }
@@ -905,6 +911,75 @@ fn a_python_add_in_follows_the_sheet_and_writes_it() {
     std::fs::write(mine.join("LiveFunctions.py"), source + "\n@xlo.func\ndef ADDED():\n    return 'new'\n").unwrap();
     program.enter(10, "=ADDED()");
     until(10, 1, "new");
+}
+
+/// A workbook without a title is not saved, and a new sheet has one: SaveCheck, in C# and in Python.
+#[cfg(target_os = "linux")]
+fn check_saves(library: &Path, folder: &Path) {
+    use calc_skin::query::Query;
+    use calc_skin::*;
+    let level = MacroSecurity::Unguarded;
+    let program = Program::start(folder, level);
+    // The queued macros wait while macros are off, as a workbook has them at first.
+    let origin = calc_host_vba::FileOrigin::Local;
+    program.host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), origin).unwrap();
+    program.browse(library, level);
+    let until = |what: &str, done: &dyn Fn() -> bool| {
+        let started = Instant::now();
+        while !done() {
+            if started.elapsed() > Duration::from_secs(20) {
+                let failures = program.session(|session| format!("{:?}", session.workbook_event_failures()));
+                panic!("{what}: {:?} {} {failures}", program.list(), program.shown_at(1, 1));
+            }
+            program.macros.tell_events(&program.host, &program.addins().desk);
+            run_queued(&program.native.borrow(), &program.macros, &program.host);
+            program.tick();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    let file = folder.join("Checked.xlsx");
+    let save = || program.host.save_as(file.to_str().unwrap(), SpreadsheetFormat::Xlsx, |bytes| std::fs::write(&file, bytes).map_err(|why| why.to_string()));
+    until("it listens", &|| {
+        let stopped = save() == Ok(false);
+        if !stopped {
+            let _ = std::fs::remove_file(&file);
+        }
+        stopped
+    });
+    assert_eq!(program.shown_at(1, 2), "Write a title in A1, then save");
+    assert!(!file.exists());
+    program.enter(1, "Orders");
+    assert_eq!(save(), Ok(true));
+    assert!(file.exists());
+    // The person inserts a sheet, which comes first.
+    let page = program.host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.handle(Packet { envelope: Envelope::hello(1), bytes: None });
+    let before = program.session(|session| calc_skin::grid::Sheet::of(session.host().sheets()[0].id()));
+    let stamp = query::Summary::decode(page.ask(query::Summary.request(), Budget { cells: 100, nodes: 100, edges: 100, bytes: 1 << 20, millis: 10_000 }).unwrap()).unwrap().stamp;
+    let insert = Batch {
+        id: "1".into(), workbook: Some(stamp.workbook), base: Some(stamp.model), expects: Vec::new(), selection_seq: None, label: None,
+        changes: vec![Change::Model(ModelChange::InsertWorksheetBefore { before })],
+    };
+    page.handle(Packet { envelope: Envelope::new(2, Message::WorkbookRequest(WorkbookRequest::Commit(insert))), bytes: None });
+    until("the title", &|| program.shown_at(1, 1) == "Title of Sheet2");
+}
+
+/// Native-only: an Excel-DNA add-in rebuilt for Linux answers `WorkbookBeforeSave` before the workbook is saved.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the Excel-DNA Linux build with its samples: EXCELDNA_LINUX_BUILD"]
+fn a_recompiled_excel_dna_add_in_stops_a_save() {
+    let samples = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD")).join("samples");
+    check_saves(&samples.join("SaveCheck/bin/packed/SaveCheck.xll"), &folder("excel-dna-save"));
+}
+
+/// Native-only: a Python add-in answers `WorkbookBeforeSave` before the workbook is saved.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD"]
+fn a_python_add_in_stops_a_save() {
+    let kit = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit");
+    check_saves(&kit.join("SaveCheck.xll"), &folder("python-save"));
 }
 
 /// The help page's table of which add-ins load in this program is what the program offers.
