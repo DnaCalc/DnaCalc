@@ -24042,7 +24042,8 @@ fn dc_p1ef1_13__a_table_of_a_query_is_changed_and_its_query_follows() {
     let gone = T::DeleteColumn { part: part.clone(), cells: GridArea::new(at(s, "A1"), at(s, "A5")).unwrap() };
     let done = table_action(&mut book, gone);
     assert!(done.accepted(), "{done:?}");
-    assert_eq!(range(&book), "$A$1:$B$5");
+    // The query fills its own column only.
+    assert_eq!(range(&book), "$A$1:$A$5");
     // The query's other column gets another name, which is the table's matter alone.
     let done = table_action(&mut book, T::RenameColumn { part: part.clone(), column: 1, name: "Renamed".into() });
     assert!(done.accepted(), "{done:?}");
@@ -24056,6 +24057,7 @@ fn dc_p1ef1_13__a_table_of_a_query_is_changed_and_its_query_follows() {
     assert!(!table.contains("queryTableFieldId=\"1\""), "{table}");
     for wanted in [
         "nextId=\"4\"".to_owned(),
+        "unboundColumnsRight=\"1\"".to_owned(),
         "count=\"2\"".to_owned(),
         format!("id=\"2\" name=\"{}\" tableColumnId=\"2\"", names[1]),
         "id=\"3\" dataBound=\"0\" tableColumnId=\"3\"".to_owned(),
@@ -24066,9 +24068,10 @@ fn dc_p1ef1_13__a_table_of_a_query_is_changed_and_its_query_follows() {
     let again = session(&out);
     let tables = |book: &HostSession| book.host().model().definitions().tables()[0].clone();
     assert_eq!((tables(&again).columns, tables(&again).column_ids), (tables(&book).columns, vec![2, 3]));
-    assert_eq!(range(&again), "$A$1:$B$5");
-    // Turned into a range, the table is gone; the query's area keeps its name.
+    assert_eq!(range(&again), "$A$1:$A$5");
+    // Turned into a range, the table is gone, and the name of the query's area with it.
     assert!(table_action(&mut book, T::Unlist { part }).accepted());
+    assert!(book.host().model().definitions().names().is_empty());
     let mut out = Vec::new();
     book.save(&SavePolicy::default(), &mut out).unwrap();
     assert!(session(&out).host().model().definitions().tables().is_empty());
@@ -35085,6 +35088,106 @@ fn dc_usr2c__two_matches_refuse_and_keep_the_saved_reference() {
         format!("{}{}", &xml[..start], &xml[end..])
     });
     assert!(matches!(anchor_resolution(&gone, id), Orphan { saved: Some(_) }));
+}
+
+/// A form as people make it, an anchor on `target` alone, and the file after `edits` made with the view part left as it
+/// was: what Excel does. Returns the anchor as the edited file gives it.
+fn anchor_after_outside_edits(cells: &[(&str, &str)], name: Option<&str>, target: &str, edits: impl Fn(&str) -> String) -> ViewAnchor {
+    let id = AnchorId(NonZeroU128::new(79).unwrap());
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().model().sheets()[0].id();
+    for (address, text) in cells {
+        enter(&mut book, at(sheet, address), text);
+    }
+    let part = book.host().model().view_part().as_ref().clone().with_anchor(ViewAnchor::cells(id, GridArea::cell(at(sheet, target))));
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::View(Arc::new(part))] }).accepted());
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    if let Some(cell) = name {
+        // The name is there before the anchor's evidence is written.
+        saved = package_with_part_from(&saved, "xl/workbook.xml", |xml| {
+            xml.replacen("</sheets>", &format!("</sheets><definedNames><definedName name=\"Ticket\">Sheet1!{cell}</definedName></definedNames>"), 1)
+        });
+        let mut named = session(&saved);
+        let sheet = named.host().model().sheets()[0].id();
+        enter(&mut named, at(sheet, "Z99"), "1");
+        saved.clear();
+        named.save(&SavePolicy::default(), &mut saved).unwrap();
+    }
+    let edited = package_with_part_from(&saved, "xl/worksheets/sheet1.xml", |xml| edits(xml));
+    assert_ne!(part_text(&edited, "xl/worksheets/sheet1.xml"), part_text(&saved, "xl/worksheets/sheet1.xml"));
+    open(&edited).model().view_part().anchor(id).unwrap().clone()
+}
+
+/// The person who gets the workbook changes an input in Excel: the most ordinary edit there is.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_input_changed_outside_keeps_its_anchor_where_labels_or_a_name_tell_its_place() {
+    use calc_doc_model::AnchorResolution::*;
+    let form = [("A1", "Hall"), ("A2", "Ticket price"), ("B2", "15"), ("A3", "Cost of venue"), ("B3", "1800"), ("A4", "Seats"), ("B4", "15"), ("B6", "=B3/B2")];
+    let value = |cell: &str, from: &str, to: &str| {
+        let (cell, from, to) = (cell.to_owned(), from.to_owned(), to.to_owned());
+        move |xml: &str| {
+            let start = xml.find(&format!("r=\"{cell}\"")).unwrap();
+            format!("{}{}", &xml[..start], xml[start..].replacen(&format!("<v>{from}</v>"), &format!("<v>{to}</v>"), 1))
+        }
+    };
+    let place = |anchor: &ViewAnchor| anchor.area().map(|area| (area.first().row(), area.first().column()));
+
+    let anchor = anchor_after_outside_edits(&form, None, "B2", value("B2", "15", "30"));
+    assert_eq!((anchor.resolution(), place(&anchor)), (Bound, Some((2, 2))));
+
+    // A row put in above: the label is found lower down, and a person confirms it. B4 has the old value, and no claim.
+    let down = |xml: &str| {
+        let mut xml = value("B2", "15", "30")(xml);
+        for row in (2..=6).rev() {
+            xml = xml.replace(&format!("<row r=\"{row}\""), &format!("<row r=\"{}\"", row + 1));
+            for column in ["A", "B"] {
+                xml = xml.replace(&format!("r=\"{column}{row}\""), &format!("r=\"{column}{}\"", row + 1));
+            }
+        }
+        xml
+    };
+    let anchor = anchor_after_outside_edits(&form, None, "B2", down);
+    assert!(matches!(anchor.resolution(), Relocated { .. }));
+    assert_eq!(place(&anchor), Some((3, 2)));
+
+    // Two rows with one label can't be told apart.
+    let twins = [("A2", "Rate"), ("B2", "1"), ("A3", "Rate"), ("B3", "2")];
+    let anchor = anchor_after_outside_edits(&twins, None, "B2", value("B2", "1", "5"));
+    assert!(matches!(anchor.resolution(), Orphan { saved: Some(_) }));
+
+    // Nor a value in a bare list, which a sort would exchange. One value under its heading stays known.
+    let list = [("B1", "Price"), ("B2", "1"), ("B3", "2")];
+    let anchor = anchor_after_outside_edits(&list, None, "B3", value("B3", "2", "5"));
+    assert!(matches!(anchor.resolution(), Orphan { saved: Some(_) }));
+    let anchor = anchor_after_outside_edits(&list[..2], None, "B2", value("B2", "1", "5"));
+    assert_eq!((anchor.resolution(), place(&anchor)), (Bound, Some((2, 2))));
+
+    // A sorted table: Mill's status stands where Harbour's was.
+    let table = [("A1", "Job"), ("B1", "Value"), ("A2", "Harbour"), ("B2", "48"), ("A3", "Mill"), ("B3", "126")];
+    let sorted = |xml: &str| {
+        let swap = |xml: &str, column: &str| {
+            let cell = |row: u32| {
+                let start = xml.find(&format!("r=\"{column}{row}\"")).unwrap();
+                let from = start + xml[start..].find("<v>").unwrap();
+                from..start + xml[start..].find("</v>").unwrap()
+            };
+            let (a, b) = (cell(2), cell(3));
+            format!("{}{}{}{}{}", &xml[..a.start], &xml[b.clone()], &xml[a.end..b.start], &xml[a.clone()], &xml[b.end..])
+        };
+        swap(&swap(xml, "A"), "B")
+    };
+    let anchor = anchor_after_outside_edits(&table, None, "B2", sorted);
+    assert!(matches!(anchor.resolution(), Relocated { .. }), "{anchor:?}");
+    assert_eq!(place(&anchor), Some((3, 2)));
+
+    // A name of the cell itself says it without a label.
+    let bare = [("B2", "15"), ("B3", "1800"), ("B4", "15")];
+    let anchor = anchor_after_outside_edits(&bare, Some("$B$2"), "B2", value("B2", "15", "30"));
+    assert_eq!((anchor.resolution(), place(&anchor)), (Bound, Some((2, 2))));
+    let anchor = anchor_after_outside_edits(&bare, None, "B2", value("B2", "15", "30"));
+    assert!(matches!(anchor.resolution(), Relocated { .. } | Orphan { .. }), "a person decides");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

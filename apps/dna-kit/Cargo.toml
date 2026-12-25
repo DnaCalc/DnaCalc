@@ -12,12 +12,13 @@ portability = "portable"
 [dependencies]
 calc-catalogue = { path = "../../crates/calc-catalogue" }
 calc-skin = { path = "../../crates/calc-skin" }
+base64 = "=0.22.1"
 dna-ext-sdk = { path = "../dna-ext-sdk" }
 dna-forms = { path = "../dna-forms" }
 dna-skin-runtime = { path = "../dna-skin-runtime" }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 serde_json = "=1.0.154"
-web-sys = { version = "=0.3.94", features = ["AbortSignal", "Clipboard", "CssStyleDeclaration", "DomRect", "Element", "Event", "EventInit", "EventTarget", "Headers", "HtmlElement", "HtmlIFrameElement", "HtmlTextAreaElement", "KeyboardEvent", "KeyboardEventInit", "Location", "MessageChannel", "MessageEvent", "MessagePort", "Navigator", "Node", "NodeList", "PointerEvent", "RequestCredentials", "RequestInit", "ResizeObserver", "Response", "Storage", "Window"] }
+web-sys = { version = "=0.3.94", features = ["AbortSignal", "Clipboard", "CssStyleDeclaration", "DomRect", "Document", "Element", "Event", "EventInit", "EventTarget", "Headers", "HtmlElement", "HtmlIFrameElement", "HtmlTextAreaElement", "KeyboardEvent", "KeyboardEventInit", "Location", "MessageChannel", "MessageEvent", "MessagePort", "Navigator", "Node", "NodeList", "PointerEvent", "RequestCredentials", "RequestInit", "ResizeObserver", "Response", "Storage", "Window"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.67"

@@ -599,7 +599,7 @@ impl Cells<'_> {
         let Some(record) = self.after(held, SHARED) else { return Ok(None) };
         let tokens = parsed(&self.bytes(record)[16..])?;
         let origin = |(row, column)| Origin { row, column };
-        let tokens = self.formulas.tokens(&f.text, origin(at), Some((&tokens, origin(from))), Place::Rule);
+        let tokens = self.formulas.tokens(&f.text, origin(at), Some((&tokens, origin(from))), Place::Shared);
         let Ok(tokens) = tokens else { return Ok(None) };
         let mut body = Body::default();
         area(f.get("ref").unwrap_or_default())?.put(&mut body);
@@ -797,7 +797,7 @@ impl Cells<'_> {
                 let span = held.and_then(|(from, held)| Some((from, self.after(held, ARRAY)?)));
                 let was = span.map(|(from, span)| Ok::<_, String>((from, parsed(&self.bytes(span)[17..])?))).transpose()?;
                 let was = was.as_ref().map(|(from, tokens)| (tokens, origin(*from)));
-                let tokens = self.formulas.tokens(&f.text, origin(at), was, Place::Cell)?;
+                let tokens = self.formulas.tokens(&f.text, origin(at), was, Place::Array)?;
                 let mut body = Body::default();
                 area(f.get("ref").unwrap_or_default())?.put(&mut body);
                 let other = span.map_or(0, |(_, span)| self.bytes(span)[16] & !1);

@@ -64,7 +64,7 @@ impl Office {
         Ok(AutoValue::Text(self.node(target)?.ribbon_tag.borrow().clone()))
     }
 
-    fn ribbon_context(&self, target: &ObjectRef, _: &Call<'_>) -> Result<AutoValue> {
+    pub(super) fn ribbon_context(&self, target: &ObjectRef, _: &Call<'_>) -> Result<AutoValue> {
         self.node(target)?;
         let state = self.state()?;
         let application = state.application();

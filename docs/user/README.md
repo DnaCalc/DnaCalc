@@ -56,8 +56,10 @@ line. [What an AI agent can use](agents.md)
 
 **Small form.** Ctrl+Shift+F1 hides the ribbon and the bars, so that only the cells and the formula bar are left. The same keys bring them back.
 
-**Processor.** Excel's last digits can differ between a computer with an Intel processor and one with an AMD processor. DNA Calc can calculate as
-either: **File**, **Options**, **Processor…**. You need this only when you compare results digit by digit.
+**Processor.** Some functions, such as LN and TAN, can give results in Excel that are 1 ULP apart on a computer with an Intel processor and one with
+an AMD processor. An ULP, a unit in the last place, is the step from one number that a cell can hold to the next. The two results look the same
+at 15 digits, but such a difference can grow in later formulas or change what an IF decides. DNA Calc can calculate as either: **File**,
+**Options**, **Processor…**. Choose the one whose results you need to reproduce.
 
 **`dnacalc`.** A program without a window, for scripts and for the terminal. It recalculates a workbook, compares the results with the values
 Excel saved, and reads or changes cells. `dnacalc tui book.xlsx` opens a workbook inside a terminal.

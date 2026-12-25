@@ -2801,6 +2801,7 @@ dependencies = [
 name = "dna-kit"
 version = "0.2.0"
 dependencies = [
+ "base64 0.22.1",
  "calc-catalogue",
  "calc-skin",
  "dna-ext-sdk",
@@ -2869,6 +2870,7 @@ version = "0.2.0"
 dependencies = [
  "calc-doc",
  "calc-host",
+ "calc-macro-security",
  "calc-skin",
  "calc-skin-host",
  "calc-vba",

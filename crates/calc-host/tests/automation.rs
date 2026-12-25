@@ -10147,7 +10147,6 @@ mod xlc {
                     i4(1),
                 ],
             ),
-            ("xlcSelect", vec![text("R1C1:R3C3"), text("R4C4")]),
             ("xlcRowHeight", vec![i4(20), text("R2C1"), i4(0), i4(3)]),
         ] {
             let result = run(&spy, symbol, operands.clone());
@@ -10167,6 +10166,9 @@ mod xlc {
             );
         }
         assert!(wrong.is_empty(), "{wrong:?}");
+        // Excel 16.0.20729 fails, and selects nothing, when the active cell is not in the selection.
+        let outside = run(&spy, "xlcSelect", vec![text("R1C1:R3C3"), text("R4C4")]);
+        assert_eq!(outside.unwrap_err(), XlcError::Model(AutoError::excel(1004, "Select method of Range class failed")));
         assert!(spy.calls.borrow().is_empty());
     }
 
@@ -10504,7 +10506,8 @@ mod xlc {
                 "xlcDeleteName",
                 vec![text("MissingName")],
                 &["_Application.Names Get()", "Names.Item Method('MissingName')"],
-                Some(AutoError::excel(1004, "")),
+                // TRUE for a name that is not there too (Excel 16.0.20729).
+                None,
             ),
             (
                 "xlcSave",
