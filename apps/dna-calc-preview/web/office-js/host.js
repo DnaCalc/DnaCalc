@@ -16,7 +16,7 @@
   function sandbox(addin, url, role, receive, navigated) {
     var frame = document.createElement('iframe');
     frame.title = addin.name;
-    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.setAttribute('sandbox', 'allow-scripts allow-forms');
     frame.referrerPolicy = 'no-referrer';
     var channel = new MessageChannel();
     var started, disconnected;
