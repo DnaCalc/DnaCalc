@@ -19,7 +19,7 @@ filed after the answers (section 8 lists them).
 | Windows per-user MSI | Two unsigned MSIs build on Linux: `DNA-Calc-<v>-win-x64.msi` (25.3 MB at 0.1.0) and `DNA-OneCalc-<v>-win-x64.msi` (40.3 MB), with `Install.ps1`, `installer-manifest.json`, `SHA256SUMS` | `cargo xtask package installer` | A signature; an install, upgrade and uninstall on a clean Windows machine (dc-fk66.3, open) |
 | Windows unzip | `DNA-Calc-<v>-win-x64.zip`, `DNA-OneCalc-<v>-win-x64.zip` and `package-manifest.json` | `cargo xtask package onecalc` | A signature on the files inside; a portable mode (settings go to `%LOCALAPPDATA%` today) |
 | winget | Draft manifests for 0.2.0 in `packaging/winget/` (this commit); `winget validate` accepts both | hand-written | A signed MSI at a public URL; the owner's pull request to `microsoft/winget-pkgs` |
-| Linux runner | `dnacalc-<v>-linux-x64.tar.gz` and `dnacalc_<v>_amd64.deb` (needs only glibc 2.28; `dnacalc serve` shows the workbook page in a browser) | `deploy/linux/package.sh` | Checksums and a signature beside the files; a menu entry; no desktop shell (the shell is WebView2-only) |
+| Linux runner | `dnacalc-<v>-linux-x64.tar.gz` and `dnacalc_<v>_amd64.deb` (needs only glibc 2.31; `dnacalc serve` shows the workbook page in a browser) | `deploy/linux/package.sh` | Checksums and a signature beside the files; a menu entry; no desktop shell (the shell is WebView2-only) |
 | macOS | Nothing | - | Everything; section 6 lists the seams |
 | Web | dnacalc.com and onecalc.dnacalc.com | `cargo xtask site pack` | Not an installation route; listed for completeness |
 
@@ -172,16 +172,17 @@ winget needs a public HTTPS URL whose bytes never change. That is question 2.
 
 ## 5. Route (d): Linux
 
-**Today:** two packages, the runner and the app with its own window (below). For the runner, `deploy/linux/package.sh` builds an x86-64 executable that needs only glibc 2.28 and
+**Today:** two packages, the runner and the app with its own window (below), published as
+[linux-v0.1.0](https://github.com/DnaCalc/DnaCalc/releases/tag/linux-v0.1.0) with an unsigned `SHA256SUMS`. For the runner, `deploy/linux/package.sh` builds an x86-64 executable that needs only glibc 2.31 and
 packs it as `dnacalc-<v>-linux-x64.tar.gz` and `dnacalc_<v>_amd64.deb` (`/usr/bin/dnacalc`, licence
 and notices under `/usr/share/doc/dnacalc`). `dnacalc serve` carries the workbook page and opens it
 in the user's browser on 127.0.0.1. Add-ins built for Linux load; Windows ones do not
 ([docs/guide/LINUX.md](../guide/LINUX.md)).
 
 **Next, small steps:**
-1. `SHA256SUMS` for the two files, and a detached signature of it made by the owner (GPG or
+1. A detached signature of `SHA256SUMS` made by the owner (GPG or
    minisign; the Sectigo certificate is for Authenticode and does not apply here). The key to use
-   is the owner's choice when the first Linux preview is cut.
+   is the owner's choice.
 2. The `~dev` version mapping for the .deb (RELEASES.md section 9).
 
 **AppImage, an option:** for the runner it adds nothing, because the executable already is

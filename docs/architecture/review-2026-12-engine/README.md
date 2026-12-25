@@ -323,6 +323,41 @@ are the same. Times on dna-koderbot, the two programs in turn, medians of four:
 
 The tables under "Growth by work count" are from before this step; `growth-counts.tsv` holds the counts after it.
 
+## Ten slow public workbooks (dc-h25d7.6)
+
+Of 3,700 workbooks from the public web, about 1 in 150 took more than 87 s for one full calculation. Ten of them are
+worked through here. They are named by the first eight digits of their hash, because their licence is unknown; the
+files stay out of the repositories. The table gives the seconds to open one and calculate it twice, one thread, on
+dna-koderbot, one run each on a machine with other work, so a few per cent mean nothing.
+
+| Workbook | Before | d4f284aa0 | 815e0583d | 9a1fd8e69 |
+|---|---:|---:|---:|---:|
+| 0962f784 | over 240 | 13.9 | 13.9 | 14.8 |
+| 1268b889 | over 240 | about 115 | 60.9 | 42.0 |
+| 1d84331b | over 240 | 4.7 | 4.6 | 4.6 |
+| 4be1cbbb | 161 | 35.7 | 20.2 | 19.8 |
+| 4c44e222 | 159 | 34.0 | 19.1 | 19.1 |
+| 614ef562 | 133 | 29.6 | 16.1 | 15.8 |
+| 624a200d | 9 | 9.5 | 1.4 | 1.3 |
+| 65f64401 | 39 | 14.7 | 14.6 | 15.7 |
+| 6bb9756f | over 240 | 54.6 | 8.1 | 7.7 |
+| 8ee7781d | 33 | | 26.2 | 27.6 |
+
+- **What was slow is growth:** work that grew with the square of a column's length, where a range was walked, copied
+  or listed again for every formula that reads it. The growth shapes had not shown it, as each of them has one kind of
+  range.
+- **Growing sums** (`SUM(A$1:A500)` down a column, or to the right along a row) had two such places. The certificate
+  of a range now starts from the one held for the range without its last row or column. And a cell is listed with the
+  smallest range of each line of ranges that grow from the same cells; each range leads to the next
+  (`ReverseIndex::larger_group`). In 1268b889, with some 82,000 such sums, working out the order went from 9.3 s to
+  1.9 s, and the peak memory from 1,342 to 644 MB.
+- **A list of criteria** (`COUNTIF(range, list)`) reads its range once for the whole list.
+- **Exact lookups** use the shared index also over the cells a link has saved of a workbook that is not open. Over an
+  open one they search, because there a result must say whether it read a saved cell.
+- **Values:** `evaluations.json` of `compare --dna-only` is identical before and after the second and the third column
+  of changes, for all ten. For the first, eight were compared with the old program, and the two it could not finish
+  equal the values Excel saved, bit for bit. The corpus and the bank count as before.
+
 ## Timing baseline
 
 Recorded on 23 December 2026 at `ef90ed1a1` (dc-zf3n3), on dna-koderbot (16 Haswell cores, Linux, rustc 1.94.1),

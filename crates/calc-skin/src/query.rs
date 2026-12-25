@@ -236,6 +236,9 @@ query!(
     /// The styles that the sparkline of a cell can have.
     SparklineStylesAt { at: Key } => crate::StyleChoices, |q: &SparklineStylesAt| WorkbookQuery::SparklineStyles { at: q.at });
 query!(
+    /// The styles that the PivotTable at a cell can have.
+    PivotStylesAt { at: Key } => crate::StyleChoices, |q: &PivotStylesAt| WorkbookQuery::PivotStyles { at: q.at });
+query!(
     /// The cell styles that a cell can have.
     CellStylesAt { at: Key } => crate::StyleChoices, |q: &CellStylesAt| WorkbookQuery::CellStyles { at: q.at });
 query!(

@@ -18,3 +18,7 @@ loaded | value nothing for n | calc-mode insert-rows*	dc-v3ikr.55
 loaded | refused one way: Shifting cells with merged, array, table*	dc-v3ikr.53
 sound | calculation: the recalculation was refused: iterative range calculation with circular formulas*	dc-y2o
 refusal | for no reason Excel has: the edit was refused: the document refused the edit: operation # sets the error *	dc-v3ikr.56
+settled | no value under manual calculation | calc-mode enter*	dc-v3ikr.55
+loaded | no value under manual calculation | calc-mode*	dc-v3ikr.55
+save | value refused for n | data-table*	dc-v3ikr.54
+there-and-back | value refused for n | data-table*	dc-v3ikr.54

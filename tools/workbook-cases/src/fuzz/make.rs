@@ -343,8 +343,10 @@ struct Maker<'a> {
     tables: Vec<String>,
     /// Cells known to hold a formula.
     formulas: Vec<(String, At)>,
-    /// Cells that a formula on their own sheet names.
+    /// Cells that a formula names.
     reads: Vec<(String, At)>,
+    /// Where the last step was taken.
+    last: Option<(String, At)>,
     /// Precision is as displayed: a number format then changes values.
     precise: bool,
     /// The kinds of formula and step this case is made around.
@@ -384,6 +386,23 @@ fn named_cells(formula: &str) -> Vec<At> {
         before = after;
     }
     cells
+}
+
+/// The cells `formula`, on `sheet`, names, with the sheet each is on.
+fn cells_read(sheet: &str, formula: &str, sheets: &[String]) -> Vec<(String, At)> {
+    let own = named_cells(formula)
+        .into_iter()
+        .map(|at| (sheet.to_owned(), at));
+    let others = sheets.iter().flat_map(|other| {
+        let before = format!("{}!", quoted(other));
+        let parts: Vec<&str> = formula.split(before.as_str()).skip(1).collect();
+        parts.into_iter().filter_map(move |part| {
+            let end = part.find(|c: char| !c.is_ascii_alphanumeric() && c != '$');
+            let cell = part[..end.unwrap_or(part.len())].replace('$', "");
+            Some((other.clone(), parse_cell(&cell)?))
+        })
+    });
+    own.chain(others).collect()
 }
 
 fn quoted(sheet: &str) -> String {
@@ -608,21 +627,42 @@ impl Maker<'_> {
     }
 
     fn note(&mut self, sheet: String, at: At, formula: &str) {
-        let named = named_cells(formula)
-            .into_iter()
-            .map(|at| (sheet.clone(), at));
+        let named = cells_read(&sheet, formula, &self.sheets);
         self.reads.extend(named);
         self.formulas.push((sheet, at));
     }
 
+    /// Where a step is taken: now and then at a cell that a formula reads, or where the last step was, so that one step
+    /// meets what another left. Steps strewn over the sheets seldom do.
+    fn place(&mut self) -> (String, At) {
+        let aimed = match self.rng.below(100) {
+            0..25 if !self.reads.is_empty() => Some(self.rng.pick(&self.reads).clone()),
+            25..45 => self.last.clone(),
+            _ => None,
+        };
+        let place = aimed
+            .filter(|(sheet, _)| self.sheets.contains(sheet))
+            .unwrap_or_else(|| (self.sheet(), self.at()));
+        self.last = Some(place.clone());
+        place
+    }
+
     fn cell_ref(&mut self) -> String {
-        let (sheet, at) = (self.sheet(), self.at());
+        let (sheet, at) = self.place();
         format!("{sheet}!{}", cell_name(at))
     }
 
     fn range_ref(&mut self) -> String {
-        let (sheet, (first, last)) = (self.sheet(), self.area());
-        format!("{sheet}!{}", range_name(first, last))
+        let (sheet, at) = self.place();
+        let (first, last) = self.area();
+        // The area starts at the place, or a row above it.
+        let above = u32::from(at.0 > 1 && self.rng.percent(20));
+        let first_row = at.0 - above;
+        let last = (
+            first_row + (last.0 - first.0) + above,
+            at.1 + (last.1 - first.1),
+        );
+        format!("{sheet}!{}", range_name((first_row, at.1), last))
     }
 
     fn unused_sheet_name(&mut self) -> String {
@@ -767,7 +807,7 @@ impl Maker<'_> {
                 step.push(self.constant());
             }
             "formula" => {
-                let (sheet, at) = (self.sheet(), self.at());
+                let (sheet, at) = self.place();
                 step.push(json!(format!("{sheet}!{}", cell_name(at))));
                 let formula = self.formula_in(at);
                 self.note(sheet, at, &formula);
@@ -781,13 +821,15 @@ impl Maker<'_> {
             }
             "clear" => step.push(json!(self.range_ref())),
             "insert-rows" | "delete-rows" => {
-                step.push(json!(self.sheet()));
-                step.push(json!(1 + self.rng.below(ROWS as usize)));
+                let (sheet, at) = self.place();
+                step.push(json!(sheet));
+                step.push(json!(at.0));
                 step.push(json!(1 + self.rng.below(2)));
             }
             "insert-cols" | "delete-cols" => {
-                step.push(json!(self.sheet()));
-                step.push(json!(1 + self.rng.below(COLUMNS as usize)));
+                let (sheet, at) = self.place();
+                step.push(json!(sheet));
+                step.push(json!(at.1));
                 step.push(json!(1));
             }
             "copy" => {
@@ -795,7 +837,7 @@ impl Maker<'_> {
                 step.push(json!(self.cell_ref()));
             }
             "fill-down" | "fill-right" => {
-                let (sheet, at) = (self.sheet(), self.at());
+                let (sheet, at) = self.place();
                 let more = 1 + self.rng.below(4) as u32;
                 let last = if op == "fill-down" {
                     (at.0 + more, at.1)
@@ -805,7 +847,7 @@ impl Maker<'_> {
                 step.push(json!(format!("{sheet}!{}", range_name(at, last))));
             }
             "sort" => {
-                let (sheet, at) = (self.sheet(), self.at());
+                let (sheet, at) = self.place();
                 let last = (
                     at.0 + 2 + self.rng.below(4) as u32,
                     at.1 + self.rng.below(3) as u32,
@@ -822,7 +864,12 @@ impl Maker<'_> {
                 step.extend([json!(name), json!(position)]);
             }
             "delete-sheet" => {
-                let index = self.rng.below(self.sheets.len());
+                let (sheet, _) = self.place();
+                let index = self
+                    .sheets
+                    .iter()
+                    .position(|held| *held == sheet)
+                    .expect("one of the sheets");
                 step.push(json!(self.sheets[index]));
                 if self.sheets.len() > 1 {
                     self.sheets.remove(index);
@@ -881,7 +928,7 @@ impl Maker<'_> {
                 }
             }
             "merge" | "unmerge" => {
-                let (sheet, at) = (self.sheet(), self.at());
+                let (sheet, at) = self.place();
                 let last = (
                     at.0 + self.rng.below(3) as u32,
                     at.1 + 1 + self.rng.below(2) as u32,
@@ -915,7 +962,7 @@ impl Maker<'_> {
                 step.push(json!(1 + self.rng.below(3)));
             }
             "filter" => {
-                let (sheet, at) = (self.sheet(), self.at());
+                let (sheet, at) = self.place();
                 let last = (
                     at.0 + 3 + self.rng.below(6) as u32,
                     at.1 + self.rng.below(3) as u32,
@@ -950,7 +997,7 @@ impl Maker<'_> {
                 }));
             }
             "data-table" => {
-                let (sheet, at) = (self.sheet(), self.at());
+                let (sheet, at) = self.place();
                 let first = (at.0 + 1, at.1 + 1);
                 let last = (
                     first.0 + 1 + self.rng.below(3) as u32,
@@ -965,7 +1012,7 @@ impl Maker<'_> {
             }
             "iteration" => step.push(json!(self.rng.percent(75))),
             "table-add" => {
-                let (sheet, at) = (self.sheet(), self.at());
+                let (sheet, at) = self.place();
                 let last = (
                     at.0 + 2 + self.rng.below(4) as u32,
                     at.1 + self.rng.below(3) as u32,
@@ -1191,6 +1238,7 @@ pub(crate) fn make(arm: &str, held: Option<(&Case, &Case)>, rng: &mut Rng) -> Ca
         tables: Vec::new(),
         formulas: Vec::new(),
         reads: Vec::new(),
+        last: None,
         precise: false,
         form: arm
             .strip_prefix("new/formula/")
@@ -1335,14 +1383,16 @@ fn maker_after<'a>(case: &Case, steps: usize, rng: &'a mut Rng) -> Maker<'a> {
     for sheet in &case.sheets {
         for (at, value) in &sheet.cells {
             if let Some(formula) = value.as_str().filter(|text| text.starts_with('=')) {
-                let named = named_cells(formula)
-                    .into_iter()
-                    .map(|at| (sheet.name.clone(), at));
-                reads.extend(named);
+                reads.extend(cells_read(&sheet.name, formula, &sheets));
                 formulas.push((sheet.name.clone(), *at));
             }
         }
     }
+    // Where the step before was taken, if it names a cell.
+    let last = steps
+        .checked_sub(1)
+        .and_then(|before| case.steps[before].get(1)?.as_str()?.rsplit_once('!'))
+        .and_then(|(sheet, area)| Some((sheet.to_owned(), parse_cell(area.split(':').next()?)?)));
     Maker {
         rng,
         sheets,
@@ -1350,6 +1400,7 @@ fn maker_after<'a>(case: &Case, steps: usize, rng: &'a mut Rng) -> Maker<'a> {
         tables,
         formulas,
         reads,
+        last,
         precise: case.steps[..steps]
             .iter()
             .any(|step| step[0] == "displayed-precision"),
@@ -1378,6 +1429,22 @@ mod tests {
         assert_eq!(
             named("=IF($A$1,SUM(B2:B4),'T-2'!C3)+LOG10(D5)"),
             "A1 B2 B4 D5"
+        );
+    }
+
+    #[test]
+    fn the_cells_read_on_other_sheets() {
+        let sheets = ["Data".to_owned(), "T-2".to_owned()];
+        let read = cells_read("Data", "=A1+'T-2'!$C3*SUM('T-2'!B2:B4)", &sheets);
+        let on = |sheet: &str, at| (sheet.to_owned(), at);
+        assert_eq!(
+            read,
+            [
+                on("Data", (1, 1)),
+                on("Data", (4, 2)),
+                on("T-2", (3, 3)),
+                on("T-2", (2, 2))
+            ]
         );
     }
 

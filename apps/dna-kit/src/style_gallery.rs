@@ -1,4 +1,4 @@
-//! The galleries of a ribbon whose entries the workbook gives: Format as Table, Cell Styles, Sparkline Style, Use in Formula and
+//! The galleries of a ribbon whose entries the workbook gives: Format as Table, PivotTable Styles, Cell Styles, Sparkline Style, Use in Formula and
 //! Circular References. A gallery is a menu with an entry of the gallery's command; while it is open, the workbook's styles or names stand in that entry's place.
 
 use calc_skin::{StyleChoices, StyleSample};
@@ -8,6 +8,7 @@ use serde_json::Value;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Gallery {
     Tables,
+    Pivots,
     Cells,
     Sparklines,
     Names,
@@ -28,6 +29,7 @@ impl Gallery {
     fn entry(node: &CommandNode) -> Option<Self> {
         match node.command.as_deref()? {
             "grid.table-style" => Some(Self::Tables),
+            "grid.pivot-style" => Some(Self::Pivots),
             "grid.cell-style" => Some(Self::Cells),
             "grid.sparkline-style" => Some(Self::Sparklines),
             crate::dialogs::paste_name::USE => Some(Self::Names),
@@ -39,6 +41,7 @@ impl Gallery {
     pub fn name(self) -> &'static str {
         match self {
             Self::Tables => "tables",
+            Self::Pivots => "pivots",
             Self::Cells => "cells",
             Self::Sparklines => "sparklines",
             Self::Names => "names",

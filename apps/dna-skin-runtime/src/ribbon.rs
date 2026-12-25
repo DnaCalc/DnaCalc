@@ -1149,9 +1149,9 @@ mod tests {
         assert_eq!(shapes.len(), 1 + 11 + 11 + 9 + 8 + 4 + 4);
         let (pictures, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabPictureToolsFormat/"));
         assert_eq!(pictures.len(), 11 + 9 + 8 + 4);
-        // The PivotTable styles that are drawn.
+        // The PivotTable styles stand in the place of the first.
         let (pivots, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabPivotTableToolsDesign/GroupPivotTableStyles/"));
-        assert_eq!(pivots.len(), 5 + 5 + 3);
+        assert_eq!(pivots, ["TabPivotTableToolsDesign/GroupPivotTableStyles/PivotTableStylesGallery/dna:pivot-style.default"]);
         assert!(own.iter().all(|path| path.starts_with("TabSparklineDesign/")), "{own:?}");
         assert_eq!(own.len(), 1 + 7 * 10 + 9 + 3);
         // Check boxes on a contextual tab stand three high.
