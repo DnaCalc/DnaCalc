@@ -1,6 +1,6 @@
 @{
     RootModule = 'DnaCalc.psm1'
-    ModuleVersion = '0.1.0'
+    ModuleVersion = '0.2.0'
     CompatiblePSEditions = @('Core')
     GUID = '6e0c0f0e-3b0e-4a52-9f0b-2f4d5d1c7a10'
     Author = 'DNA Kode, Inc.'

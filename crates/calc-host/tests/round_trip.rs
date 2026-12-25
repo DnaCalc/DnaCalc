@@ -35943,7 +35943,9 @@ fn dc_utpc6__sort_and_filter_take_the_values_shown_under_manual_calculation() {
         assert!(receipt.accepted(), "{receipt:?}");
         let texts = ["A1", "A2", "A3"].map(|cell| written_formula(&book, at(s, cell)));
         assert_eq!(texts, sorted);
-        assert!(matches!(session_value(&book, at(s, "A1")), ProjectedValue::Stale(_)));
+        let ProjectedValue::Stale(first) = session_value(&book, at(s, "A1")) else { panic!("not calculated") };
+        let least = shown.iter().min().unwrap().parse().unwrap();
+        assert_eq!(first.last_value(), Some(&CalcValue::number(least)), "the value moves with its row");
     }
     let (mut book, s) = book(["1", "2", "3"], ["9", "2", "0"]);
     // The first row is the header.

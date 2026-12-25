@@ -100,6 +100,7 @@ for q in ('queue', 'hqueue'):
 s = os.statvfs('/'); out['free_gb'] = s.f_bavail * s.f_frsize / 1e9
 out['nightly'] = (open(H + '/nightly-build/nights.tsv').read().rstrip().splitlines() or [''])[-1].split('\t') if mtime(H + '/nightly-build/nights.tsv') else None
 out['green'] = ([l.split('\t') for l in open(H + '/nightly-build/nights.tsv').read().splitlines() if l.split('\t')[2:3] == ['green']] or [None])[-1] if mtime(H + '/nightly-build/nights.tsv') else None
+out['published'] = ([l.split('\t')[0] for l in open(H + '/nightly-build/nights.tsv').read().splitlines() if l.split('\t')[8:9] and l.split('\t')[8][:2] == '20'] or [''])[-1] if mtime(H + '/nightly-build/nights.tsv') else ''
 if FUZZ:
     D = H + '/function-fuzzer/'  # the program: cargo xtask fuzz smart, docs/design/function-fuzzer.md
     lines = lambda f: [json.loads(x) for x in open(D + f, errors='replace') if x.endswith('}\n')] if mtime(D + f) else []
@@ -158,7 +159,8 @@ def check_stopped(hosts, open_beads):
         yield 70, 'no nightly build ' + (f'since {last[0]}' if last else 'has run yet') + ' (dna-koderbot:~/nightly-build/nights.tsv)'
     elif last and last[2] != 'green':
         yield 80, f'nightly build of {last[0]} at {last[1]}: {last[2]}, {last[4]} failed ({last[6]}); logs in dna-koderbot:~/nightly-build/logs/; one master-red bead, see AGENTS.md'
-    elif last and last[8:9] and last[8][:2] != '20':
+    # 25 Dec: a second run of one commit that leaves the publish to later (--commit --hold) made this line cry wolf
+    elif last and last[8:9] and last[8][:2] != '20' and not any(h and age(h.get('published') or '2000-01-01') < 2 for h in hosts.values()):
         yield 80, f'nightly build of {last[0]} passed, but dnacalc.com was {last[8]}; log dna-koderbot:~/nightly-build/logs/{last[0]}.publish.log'
     for pid_file in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'loop.pid')):  # 10 Dec 2026: an app restart killed one
         lane = os.path.dirname(pid_file)
