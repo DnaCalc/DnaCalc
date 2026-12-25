@@ -281,6 +281,7 @@ impl ObjectKey {
                     | ReportItem::ListObject(_)
                     | ReportItem::ListColumn(..)
                     | ReportItem::Shapes
+                    | ReportItem::ChartShapes(_)
                     | ReportItem::Shape(_)
             ),
             _ => false,
@@ -612,6 +613,8 @@ pub enum ReportItem {
     ChartShape(String),
     /// The worksheet's shapes collection.
     Shapes,
+    /// The shapes that lie in a chart, by chart part. (dc-3zb90)
+    ChartShapes(String),
     /// The hyperlink of the shape with that drawing ID.
     ShapeLink(u32),
     /// A worksheet shape identified by its drawing ID.

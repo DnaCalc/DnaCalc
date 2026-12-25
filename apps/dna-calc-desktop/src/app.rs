@@ -1082,6 +1082,7 @@ Open the download page now?"
             timer.check();
             if app.finish_pending_close()
                 || app.quits_when_asked()
+                || app.closes_when_asked()
             {
                 app.quit.set(true);
             }

@@ -193,6 +193,10 @@ impl WorkbookAutomation {
                     (self.read_host(target, |session, sheet, item| Self::drawing_class(session, sheet, item))?, item.clone())
                 }
                 "Font2" | "ParagraphFormat2" => ("TextRange2", Item::TextRange2(*id)),
+                _ if crate::chart_shapes::place_of(*id).is_some() => {
+                    let (part, _) = crate::chart_shapes::place_of(*id).expect("asked above");
+                    ("Chart", Item::Chart(part))
+                }
                 _ => return self.sheet_parent(target, sheet),
             },
             Item::TextFrame2(id) | Item::FillFormat(id) | Item::LineFormat(id) | Item::ConnectorFormat(id) | Item::Adjustments(id) => {
@@ -230,6 +234,7 @@ impl WorkbookAutomation {
             Item::HeaderPage(_) => ("PageSetup", Item::PageSetup),
             Item::HeaderText(first, _) => ("Page", Item::HeaderPage(*first)),
 
+            Item::ChartShapes(part) => ("Chart", Item::Chart(part.clone())),
             Item::ShapeLink(id) => ("Shape", Item::Shape(*id)),
 
             // Threaded comments.

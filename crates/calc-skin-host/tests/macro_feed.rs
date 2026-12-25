@@ -1062,6 +1062,39 @@ End Sub
     assert_eq!(quits(MacroSecurity::Guarded, true), (Some(true), true));
 }
 
+/// `ThisWorkbook.Close` closes the workbook after its macro. Only a macro with full rights can discard changes unasked.
+#[test]
+fn dc_oxh8w_75__a_macro_closes_its_own_workbook() {
+    use calc_host_vba::FileOrigin;
+    let closes = |how: &str, level, can_close| {
+        let code = format!("Private Sub Workbook_Open()\n    {how}\nEnd Sub\n");
+        let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+            ("Module1", ""), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", &code),
+        ]));
+        let host = SkinHost::new(HostSession::open(
+            Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(),
+        ).unwrap());
+        let runtime = host.runtime();
+        if can_close {
+            runtime.let_macros_quit();
+        }
+        host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), FileOrigin::Local).unwrap();
+        let own = host.file().unwrap().workbook.0;
+        let asked = runtime.take_close();
+        assert_eq!(runtime.take_close(), None, "asked once");
+        asked.map(|(id, ask)| (id == own, ask))
+    };
+    use MacroSecurity::{Guarded, Unguarded};
+    assert_eq!(closes("ThisWorkbook.Close", Unguarded, true), Some((true, true)));
+    assert_eq!(closes("ThisWorkbook.Close SaveChanges:=False", Unguarded, true), Some((true, false)));
+    assert_eq!(closes("ActiveWorkbook.Close False", Guarded, true), Some((true, true)));
+    assert_eq!(closes("Application.DisplayAlerts = False: ThisWorkbook.Close", Unguarded, true), Some((true, false)));
+    // One without a file is asked about, as Excel shows its Save As window.
+    assert_eq!(closes("ThisWorkbook.Saved = False: ThisWorkbook.Close True", Unguarded, true), Some((true, true)));
+    assert_eq!(closes("Workbooks.Close", Unguarded, true), Some((true, true)));
+    assert_eq!(closes("ThisWorkbook.Close False", Unguarded, false), None, "a page keeps it open");
+}
+
 /// A bare name in the code of a workbook or a sheet means that workbook or sheet, also while another one is active.
 #[test]
 fn dc_jiaqa__a_workbooks_and_a_sheets_own_code_mean_themselves() {

@@ -76,6 +76,10 @@ Range("A1").TextToColumns Destination:=Range("A1"), DataType:=xlDelimited, TextQ
 r = Range("B1").Value & "/" & Range("C1").Value
 # range_ttc_fixed | cd
 Range("A1").Value = "abcd": Range("A1").TextToColumns DataType:=xlFixedWidth, FieldInfo:=Array(Array(0, 1), Array(2, 1)): r = Range("B1").Value
+# range_ttc_separators | 1234.56/-7.5/x.y
+Range("A1").Value = "1.234,56;7,5-;x.y"
+Range("A1").TextToColumns Destination:=Range("A1"), DataType:=xlDelimited, Semicolon:=True, DecimalSeparator:=",", ThousandsSeparator:=".", TrailingMinusNumbers:=True
+r = Str(Range("A1").Value) & "/" & Range("B1").Value & "/" & Range("C1").Value: r = Trim(r)
 # range_paste_values | 7.5/False
 Call Seed: Range("D2").Copy: Range("G2").PasteSpecial Paste:=xlPasteValues, Operation:=xlNone, SkipBlanks:=False, Transpose:=False: Application.CutCopyMode = False
 r = Range("G2").Value & "/" & Range("G2").HasFormula

@@ -66,7 +66,7 @@ impl App {
             "file.save-as" => self.save_shown(true).map(drop),
             // Close: the workbook on show, and with the last one the window. A changed workbook is asked about as ever.
             "window.close" if self.own_windows.is_none() && self.with_shown_host(|host| host.other_files().len()).unwrap_or_default() > 0 => {
-                self.close_shown()
+                self.close_shown(true)
             }
             "window.close" => {
                 if self.may_close() && self.leave(&self.window()) == super::closing::CloseAnswer::Ends {

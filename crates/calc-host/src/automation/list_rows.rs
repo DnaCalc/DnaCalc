@@ -219,9 +219,14 @@ impl WorkbookAutomation {
         if call.args.len() > 14 {
             return Err(geometry::bad_count());
         }
-        if (11..14).any(|index| !matches!(call.arg(index), AutoValue::Missing | AutoValue::Empty)) {
-            return Err(AutoError::not_modelled("Range.TextToColumns with its own separators or trailing minus signs", "dc-1g3je"));
-        }
+        // DecimalSeparator and ThousandsSeparator: the first character counts.
+        let separator = |index: usize| match call.arg(index) {
+            AutoValue::Missing | AutoValue::Empty => Ok(None),
+            AutoValue::Text(text) => Ok(text.to_string_lossy().chars().next()),
+            _ => Err(wrong()),
+        };
+        let (decimal, thousands) = (separator(11)?, separator(12)?);
+        let trailing_minus = flag(call.arg(13), false)?;
         let to = match call.arg(0) {
             AutoValue::Missing | AutoValue::Empty => None,
             AutoValue::Object(ObjectRef { key: ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. }, .. })
@@ -282,7 +287,24 @@ impl WorkbookAutomation {
                 Some(held) => self.resolve(&mut Access::Session(session, false), held)?.areas()[0].first(),
                 None => area.first(),
             };
-            let fields = session.split_fields(area, to, &split, &reads, true).map_err(refused)?;
+            let mut fields = session.split_fields(area, to, &split, &reads, true).map_err(refused)?;
+            if let Some(profile) = session.host().entry_environment().profile {
+                let of = |text: &str| text.chars().next();
+                let from = (
+                    decimal.or_else(|| of(profile.decimal_separator)).unwrap_or('.'),
+                    thousands.or_else(|| of(profile.thousands_separator)).unwrap_or(','),
+                );
+                for field in fields.iter_mut().filter(|field| !field.as_text) {
+                    let minus = trailing_minus && crate::text_file::has_trailing_minus(&field.text);
+                    if (minus || decimal.is_some() || thousands.is_some())
+                        && let Some(number) = crate::text_file::number_text(
+                            &field.text, from, minus, (profile.decimal_separator, profile.thousands_separator),
+                        )
+                    {
+                        field.text = number;
+                    }
+                }
+            }
             for field in &fields {
                 self.guard_area(session, GridArea::cell(field.at))?;
             }

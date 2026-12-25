@@ -123,6 +123,7 @@ pub mod c_api_macros;
 mod formula_policy;
 mod navigation;
 mod page_setup;
+mod chart_shapes;
 pub mod page_export;
 pub mod portability;
 pub mod print_members;

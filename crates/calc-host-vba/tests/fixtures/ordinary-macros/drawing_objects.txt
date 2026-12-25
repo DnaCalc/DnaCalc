@@ -19,3 +19,39 @@ Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(msoShapeOval, 10, 10, 80, 20
 On Error Resume Next
 Dim o As Object: Set o = s.OLEFormat
 r = Err.Number
+# text boxes and shapes in a chart | TextBox/TextBox 1/Budget/3: TextBox 1:17:200:1 Ring:1:70:2 TextBox 4:17:10:3 Chart
+Dim c As Chart, x As Shape
+Range("A1:B3").Value = 3
+ActiveSheet.ChartObjects.Add 20, 20, 360, 220
+ActiveSheet.ChartObjects(1).Activate
+Set c = ActiveChart
+c.Shapes.AddTextbox(1, 200, 20, 120, 30).Select
+r = TypeName(Selection) & "/" & Selection.Name
+Selection.ShapeRange(1).TextFrame2.TextRange.Text = "Budget"
+r = r & "/" & c.Shapes("TextBox 1").TextFrame2.TextRange.Text
+Set x = c.Shapes.AddShape(9, 60, 60, 80, 40)
+x.Name = "Ring": x.Left = 70: x.Fill.Visible = False
+c.Shapes.AddLine 60, 160, 250, 60
+c.Shapes.AddLabel(1, 10, 190, 80, 20).TextFrame.Characters.Text = "note"
+c.Shapes(3).Delete
+r = r & "/" & c.Shapes.Count & ":"
+For Each x In c.Shapes
+r = r & " " & x.Name & ":" & x.Type & ":" & Round(x.Left, 3) & ":" & x.ZOrderPosition
+Next
+r = r & " " & TypeName(c.Shapes.Parent)
+# the shapes of a chart are not the sheet's, and go with the chart's size | 1/1/50/25
+Dim o As ChartObject
+Set o = ActiveSheet.ChartObjects.Add(20, 20, 200, 100)
+o.Chart.Shapes.AddShape 1, 50, 25, 50, 25
+r = ActiveSheet.Shapes.Count & "/" & o.Chart.Shapes.Count
+o.Width = 400: o.Height = 200
+With o.Chart.Shapes(1)
+.Left = .Left / 2: .Top = .Top / 2
+r = r & "/" & Round(.Left, 2) & "/" & Round(.Top, 2)
+End With
+# all shapes of a chart are deleted | 0
+Dim o As ChartObject
+Set o = ActiveSheet.ChartObjects.Add(20, 20, 200, 100)
+o.Chart.Shapes.AddShape 1, 50, 25, 50, 25: o.Chart.Shapes.AddShape 9, 5, 5, 50, 25
+Do While o.Chart.Shapes.Count > 0: o.Chart.Shapes(1).Delete: Loop
+r = o.Chart.Shapes.Count

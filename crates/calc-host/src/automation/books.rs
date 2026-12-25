@@ -1359,13 +1359,33 @@ impl WorkbookAutomation {
         Ok(reply)
     }
     /// `Workbook.Close` of the workbook the call comes from: it is the one running, so it stays open.
-    fn workbook_close_own(&self, target: &ObjectRef, _call: &Call<'_>) -> Reply {
-        self.with_target(target, |_, _| {
-            Err(AutoError::not_modelled(
-                "Workbook.Close of the workbook whose macro is running",
-                "dc-oxh8w.75",
-            ))
-        })
+    /// `Workbook.Close` of the workbook whose macro runs. Excel stops the macro there. Here the macro goes on, and the
+    /// workbook closes after it, with its `Workbook_BeforeClose`.
+    fn workbook_close_own(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_target(target, |_, _| Ok(AutoValue::Empty))?;
+        let id = self.metadata()?.workbook;
+        let (save, filename) = close_arguments(call)?;
+        let runtime = self.runtime();
+        let mut ask = save.is_none() && runtime.display_alerts();
+        if save == Some(true) {
+            let (saved, own) = self.with_access(|access| {
+                let super::Access::Session(session, _) = access else { return Err(busy()) };
+                Ok((session.is_saved(), session.file_full_name().to_owned()))
+            })?;
+            match filename.filter(|name| !name.is_empty()) {
+                Some(name) if !name.eq_ignore_ascii_case(&own) => {
+                    self.invoke_named(target, "SaveAs", InvokeKind::Method, &[AutoValue::text(&name)])?;
+                }
+                _ if saved => {}
+                // Excel shows its Save As window. The program asks the same after the macro.
+                _ if book_path(&own).is_empty() || runtime.is_read_only(id) => ask = true,
+                _ => {
+                    self.invoke_named(target, "Save", InvokeKind::Method, &[])?;
+                }
+            }
+        }
+        self.host.close_after_macro(id, ask)?;
+        Ok(AutoValue::Empty)
     }
     /// `Workbook.ReadOnly`: whether the workbook was opened read-only.
     fn workbook_read_only(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1553,29 +1573,7 @@ impl WorkbookAutomation {
     }
     /// `Workbook.Close(SaveChanges, Filename, RouteWorkbook)` of another open workbook.
     fn close_book(&self, book: &Listed, call: &Call<'_>) -> Reply {
-        if call.args.len() > 3 {
-            return Err(geometry::bad_count());
-        }
-        let flag = |index: usize| match call.arg(index) {
-            AutoValue::Missing => Ok(None),
-            AutoValue::Bool(b) => Ok(Some(*b)),
-            _ => Err(AutoError::excel(
-                1004,
-                "Workbook.Close: SaveChanges and RouteWorkbook must be Boolean",
-            )),
-        };
-        let save = flag(0)?;
-        let filename = match call.arg(1) {
-            AutoValue::Missing | AutoValue::Empty => None,
-            AutoValue::Text(t) => Some(t.to_string_lossy()),
-            _ => {
-                return Err(AutoError::excel(
-                    1004,
-                    "Workbook.Close: Filename must be text",
-                ));
-            }
-        };
-        flag(2)?;
+        let (save, filename) = close_arguments(call)?;
         let runner = book.runner.as_ref().filter(|_| book.owned).ok_or_else(|| {
             AutoError::not_modelled(
                 "Workbook.Close of a workbook the host opened",
@@ -1680,21 +1678,52 @@ impl WorkbookAutomation {
             let books: Vec<_> = self.open_books()?.into_iter().filter(|book| !book.is_addin).collect();
             let own = self.metadata()?.workbook;
             if books.iter().any(|b| {
-                b.id == own || !b.owned || b.automation.as_ref().is_some_and(|a| a.is_lent())
+                b.id != own && (!b.owned || b.automation.as_ref().is_some_and(|a| a.is_lent()))
             }) {
                 return Err(AutoError::not_modelled(
-                    "Workbooks.Close including the workbook whose macro is running",
+                    "Workbooks.Close including another workbook whose macro is running",
                     "dc-oxh8w.75",
                 ));
             }
-            for book in &books {
+            for book in books.iter().filter(|book| book.id != own) {
                 if book.runner.as_ref().ok_or_else(busy)?.close()? {
                     self.unregister(book.id);
                 }
             }
+            if books.iter().any(|book| book.id == own) {
+                self.host.close_after_macro(own, self.runtime().display_alerts())?;
+            }
             Ok(AutoValue::Empty)
         })
     }
+}
+
+/// SaveChanges and Filename of `Workbook.Close(SaveChanges, Filename, RouteWorkbook)`.
+fn close_arguments(call: &Call<'_>) -> Result<(Option<bool>, Option<String>), AutoError> {
+    if call.args.len() > 3 {
+        return Err(geometry::bad_count());
+    }
+    let flag = |index: usize| match call.arg(index) {
+        AutoValue::Missing => Ok(None),
+        AutoValue::Bool(b) => Ok(Some(*b)),
+        _ => Err(AutoError::excel(
+            1004,
+            "Workbook.Close: SaveChanges and RouteWorkbook must be Boolean",
+        )),
+    };
+    let save = flag(0)?;
+    let filename = match call.arg(1) {
+        AutoValue::Missing | AutoValue::Empty => None,
+        AutoValue::Text(t) => Some(t.to_string_lossy()),
+        _ => {
+            return Err(AutoError::excel(
+                1004,
+                "Workbook.Close: Filename must be text",
+            ));
+        }
+    };
+    flag(2)?;
+    Ok((save, filename))
 }
 
 /// Whose an object is.

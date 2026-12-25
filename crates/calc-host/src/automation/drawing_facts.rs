@@ -547,7 +547,7 @@ impl WorkbookAutomation {
             let (workbook, sheet, _) = Self::report_key(t)?;
             let new = m.read_host(t, |session, sheet, _| {
                 Self::shape_of(session, sheet, id)?;
-                Ok(session.host().next_drawing_id(sheet))
+                Self::next_beside(session, sheet, id)
             })?;
             // Ctrl+D's step (docs/design/front-end).
             m.shape_command(t, c, ShapeChange::Duplicate { id, dx: Points::new(12.0), dy: Points::new(12.0) })?;
@@ -889,7 +889,7 @@ impl WorkbookAutomation {
             if ids.len() < 2 {
                 return Err(AutoError::excel(-2147024891, "Grouping is disabled for the selected shapes."));
             }
-            let id = m.read_host(t, |session, sheet, _| Ok(session.host().next_drawing_id(sheet)))?;
+            let id = m.read_host(t, |session, sheet, _| Self::next_beside(session, sheet, ids[0]))?;
             m.shape_command(t, c, ShapeChange::Group { ids })?;
             Ok(report(workbook, sheet, "Shape", ReportItem::Shape(id)))
         });
@@ -1153,7 +1153,7 @@ impl WorkbookAutomation {
     fn order(&self, target: &ObjectRef, call: &Call<'_>, order: ShapeOrder) -> Reply {
         let id = Self::shape_only(target)?;
         let there = self.read_host(target, |session, sheet, _| {
-            let shapes = session.host().model().definitions().shapes(sheet);
+            let shapes = session.host().shapes_beside(sheet, id);
             Ok(match order {
                 ShapeOrder::Front | ShapeOrder::Forward => shapes.last(),
                 ShapeOrder::Back | ShapeOrder::Backward => shapes.first(),
@@ -1300,8 +1300,9 @@ impl WorkbookAutomation {
                 ("ChartArea", ReportItem::ChartArea(part.clone()))
             }
             _ => {
+                let chart = Self::shape_id_of(target).ok().and_then(crate::chart_shapes::place_of).map(|(part, _)| (sheet, part));
                 self.with_write(|session| {
-                    session.set_selected_chart(None);
+                    session.set_selected_chart(chart.clone());
                     Ok(AutoValue::Empty)
                 })?;
                 (interface, item)
@@ -1317,7 +1318,7 @@ impl WorkbookAutomation {
         let held = self.runtime().app.selected_drawing.borrow().clone();
         let (book, sheet, object) = held?;
         let there = match &object.key {
-            ObjectKey::Report { item: ReportItem::Shape(id), .. } => session.host().shapes(sheet).iter().any(|shape| shape.id == *id),
+            ObjectKey::Report { item: ReportItem::Shape(id), .. } => session.host().shapes_beside(sheet, *id).iter().any(|shape| shape.id == *id),
             ObjectKey::Report { item: ReportItem::FormControl(id), .. } => Self::control_of(session, sheet, *id).is_ok(),
             ObjectKey::Report { item: ReportItem::ChartArea(part), .. } => {
                 session.selected_chart().is_some_and(|(at, selected)| at == sheet && selected == *part)

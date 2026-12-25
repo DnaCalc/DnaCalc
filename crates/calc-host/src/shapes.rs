@@ -41,6 +41,13 @@ impl Points {
 /// One change to the drawing objects of a sheet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShapeChange {
+    /// A new object that lies in a chart.
+    InChart {
+        /// The chart's part.
+        part: String,
+        /// The object, its place in points from the chart's corner.
+        change: Box<ShapeChange>,
+    },
     /// The shape shows the text of the cell `link` (`Sheet1!$A$1`); `None` leaves it the text it has.
     TextLink {
         /// The shape's identity.
@@ -309,7 +316,8 @@ pub enum ShapeOrder {
 }
 
 /// The file's own top-level objects (identity and kind).
-struct Stored(std::collections::BTreeMap<u32, ShapeKind>);
+#[derive(Default)]
+pub(crate) struct Stored(std::collections::BTreeMap<u32, ShapeKind>);
 
 impl Stored {
     fn of(host: &HostState, sheet: SheetId) -> Self {
@@ -330,7 +338,7 @@ fn contains_kept(shape: &Shape) -> bool {
 
 /// Whether Excel stores the anchor of a shape turned by `rotation` as the shape's box turned a quarter (from 45 up to
 /// 135 degrees, and from 225 up to 315).
-fn quarter(rotation: i64) -> bool {
+pub(crate) fn quarter(rotation: i64) -> bool {
     (45.0..135.0).contains(&(rotation as f64 / 60_000.0).rem_euclid(180.0))
 }
 
@@ -983,7 +991,7 @@ impl HostState {
                 if child.id == id { Some(place) } else { within(child, place, id) }
             })
         }
-        self.shapes(sheet).iter().find_map(|shape| {
+        self.shapes_beside(sheet, id).iter().find_map(|shape| {
             let place = self.shape_rectangle(sheet, shape).into();
             if shape.id == id { Some(place) } else { within(shape, place, id) }
         })
@@ -1597,11 +1605,22 @@ pub(crate) fn prepare(
     if host.loaded().workbook_part().ends_with(".bin") {
         return Err(refusal("Save as XLSX and reopen before adding shapes"));
     }
+    let (chart, change) = crate::chart_shapes::within(change)?;
+    if let Some(part) = chart {
+        return crate::chart_shapes::prepare(host, sheet, &part, change);
+    }
     let frame = Frame::new(host, sheet);
-    let mut shapes = frame.current(host, host.shapes(sheet));
     // The file's own top-level objects, by identity (a deleted one's identity is never issued again, so one is
     // stored while it is at the top level with its kind): a stored one's rectangle is its anchor's.
     let originals = &Stored::of(host, sheet);
+    let shapes = changed(host, sheet, frame.current(host, host.shapes(sheet)), originals, host.next_drawing_id(sheet), change)?;
+    finish(host, sheet, &frame, originals, shapes)
+}
+
+/// `shapes` after `change`, a new one with the number `next`.
+pub(crate) fn changed(
+    host: &HostState, sheet: SheetId, mut shapes: Vec<Shape>, originals: &Stored, next: u32, change: ShapeChange,
+) -> Result<Vec<Shape>, String> {
     let find = |shapes: &[Shape], id: u32| -> Result<usize, String> {
         let index = shapes
             .iter()
@@ -1638,7 +1657,7 @@ pub(crate) fn prepare(
     if refused {
         return Err(refusal("A slicer can be moved and sized, but not grouped, turned or given another outline or a macro"));
     }
-    let next_id = || -> u32 { host.next_drawing_id(sheet) };
+    let next_id = || next;
     let finite = |v: f64| v.is_finite() && (-1.0e7..=1.0e7).contains(&v);
     match change {
         ShapeChange::Add {
@@ -1800,7 +1819,7 @@ pub(crate) fn prepare(
             let wanted = [left, top, width, height].map(|side| side.map(Points::get));
             if !shapes.iter().any(|shape| shape.id == id) {
                 place_in_group(host, sheet, &mut shapes, id, wanted, originals)?;
-                return finish(host, sheet, &frame, originals, shapes);
+                return Ok(shapes);
             }
             let index = find_editable(&shapes, id, true)?;
             let stored = originals.holds(&shapes[index]);
@@ -2141,8 +2160,9 @@ pub(crate) fn prepare(
             }
             reroute(host, sheet, &mut shapes, index, originals);
         }
+        ShapeChange::InChart { .. } => return Err(refusal("The chart no longer exists")),
     }
-    finish(host, sheet, &frame, originals, shapes)
+    Ok(shapes)
 }
 
 /// The edit that gives the sheet `shapes`, read through `frame`.

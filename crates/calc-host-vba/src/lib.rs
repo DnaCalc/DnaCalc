@@ -141,6 +141,13 @@ impl ApplicationHost for VbaAutomationHost {
             false => Err(AutoError::not_modelled("_Application.Quit in a page", "dc-4ov5z")),
         }
     }
+    fn close_after_macro(&self, workbook: u64, ask: bool) -> Result<(), AutoError> {
+        let owner = self.owner.borrow().upgrade();
+        match owner.is_some_and(|owner| owner.automation.runtime().ask_to_close(workbook, self.guarded || ask)) {
+            true => Ok(()),
+            false => Err(AutoError::not_modelled("Workbook.Close of the workbook whose macro is running, in a page", "dc-oxh8w.75")),
+        }
+    }
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), AutoError> {
         if let Some(owner) = self.owner.borrow().upgrade().filter(|owner| owner.project.has_mounted_files()) {
             return owner.project.write_file(path, bytes).expect("the files are mounted").map_err(|why| not_written(path, &why));

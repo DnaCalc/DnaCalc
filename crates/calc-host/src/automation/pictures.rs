@@ -132,24 +132,25 @@ impl WorkbookAutomation {
         }
         let bytes: Arc<[u8]> = bytes.into();
         let link = linked.then(|| file_url(&self.full_path(&path)));
-        let id = self.put_picture(call, sheet, (left, top), (width, height), facts.content_type, bytes, link)?;
+        let id = self.put_picture(target, call, (left, top), (width, height), facts.content_type, bytes, link)?;
         Ok(report(workbook, sheet, interface, ReportItem::Shape(id)))
     }
 
     /// Puts a picture on `sheet`, places and sizes in points. Its number in the drawing.
     pub(super) fn put_picture(
-        &self, call: &Call<'_>, sheet: SheetId, (left, top): (f64, f64), (width, height): (f64, f64), content_type: &str,
+        &self, target: &ObjectRef, call: &Call<'_>, (left, top): (f64, f64), (width, height): (f64, f64), content_type: &str,
         bytes: Arc<[u8]>, link: Option<String>,
     ) -> Result<u32, AutoError> {
+        let (_, sheet, _) = Self::report_key(target)?;
         let mut id = None;
         self.command(call, |session| {
             self.guard_drawing_objects(session, sheet)?;
-            let new = session.host().next_drawing_id(sheet);
-            id = Some(new);
+            let (own, new) = Self::next_shape(session, target)?;
+            id = Some(own);
             Ok(WorkbookCommand::Shape {
                 sheet,
                 revision: session.host().revision().get(),
-                change: ShapeChange::AddPicture {
+                change: Self::on_drawing(target, ShapeChange::AddPicture {
                     left: Points::new(left),
                     top: Points::new(top),
                     width: Points::new(width),
@@ -158,8 +159,8 @@ impl WorkbookAutomation {
                     bytes: bytes.clone(),
                     description: None,
                     link: link.clone(),
-                    name: Some(format!("Picture {new}")),
-                },
+                    name: Some(format!("Picture {}", if own == new { new } else { new - 1 })),
+                }),
             })
         })?;
         id.ok_or_else(busy)

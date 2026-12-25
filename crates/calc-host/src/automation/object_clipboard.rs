@@ -308,7 +308,7 @@ impl WorkbookAutomation {
                     let corner = self.read_host(target, |session, sheet, _| {
                         Ok(cell.map_or((0.0, 0.0), |at| session.host().cell_corner(sheet, at.row(), at.column())))
                     })?;
-                    let id = self.put_picture(call, sheet, corner, *size, "image/png", bytes.clone(), None)?;
+                    let id = self.put_picture(target, call, corner, *size, "image/png", bytes.clone(), None)?;
                     vec![ReportItem::Shape(id)]
                 }
             };

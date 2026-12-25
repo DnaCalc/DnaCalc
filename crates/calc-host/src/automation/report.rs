@@ -367,6 +367,11 @@ impl WorkbookAutomation {
         on("OLEObject", "Width", Get, Self::ole_object_width);
         on("OLEObject", "Height", Get, Self::ole_object_height);
         on("Shapes", "Count", Get, Self::shapes_count);
+        on("Chart", "Shapes", Get, |m, t, c| {
+            no_args(c)?;
+            let part = Self::chart_token(t)?;
+            m.collection(t, "Shapes", ReportItem::ChartShapes(part))
+        });
         on("Shapes", "Item", Method, Self::shapes_item);
         on("Shapes", "_Default", Method, Self::shapes_item);
         on("Shapes", "AddShape", Method, Self::shapes_add_shape);

@@ -678,7 +678,19 @@ Not compared with Excel yet; the questions are in `/mnt/project-files/object-mod
 - `Chart.shapes` of the document model holds what lies in a chart (`c:userShapes`), read from files, drawn over the chart
   (`calc-chart-render/src/shapes.rs`) and saved (`calc-doc/src/save/chart/inside.rs`): shapes a file holds stay byte for byte, new
   ones follow them. A changed or moved one is refused.
+- `Chart.Shapes` gives them to macros. A shape in a chart goes by a number that names its chart too (`chart_shapes.rs`), so every
+  member of a sheet's shapes works on it, its place in points from the chart's corner. It has no cells (`TopLeftCell` is error 1004),
+  and its `Parent` is the chart (not compared with Excel). A shape that a file has in a chart can be read and deleted, not changed.
 - A chart without any series is drawn blank, as Excel draws it.
+
+## 10q. Closing the workbook whose macro runs (dc-oxh8w.75)
+
+- `ThisWorkbook.Close` saves at once when SaveChanges is True. The workbook closes after the macro, with its
+  `Workbook_BeforeClose`: the program looks at `HostRuntime::take_close`. Excel stops the macro at the call; here what follows
+  still runs.
+- The person is asked about changes when SaveChanges is left out and DisplayAlerts is on, when a workbook to save has no file, and
+  always for a Guarded macro. `Workbooks.Close` closes the others first.
+- A page in a browser has no window to close and refuses, as for `Application.Quit`.
 
 ## 11. Open items
 
