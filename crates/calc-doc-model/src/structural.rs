@@ -406,8 +406,11 @@ impl ModelRoot {
             let text = moved.clone().unwrap_or(text);
             let rewritten = rewriter.formula(self, &text, kept, &change);
             let text = rewritten.clone().unwrap_or(text);
-            let now = moved_cell(edit, kept)?;
-            let home = anchor.and_then(|row| cell(row, now.column())).and_then(|to| relocated(&text, now, to));
+            // A hidden total stays as it reads, also where the row it is kept for is deleted.
+            let home = anchor.and_then(|row| {
+                let now = moved_cell(edit, kept)?;
+                relocated(&text, now, cell(row, now.column())?)
+            });
             if moved.is_none() && rewritten.is_none() && home.is_none() {
                 return None;
             }
