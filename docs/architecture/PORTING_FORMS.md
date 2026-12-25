@@ -14,6 +14,8 @@ missing from the library, and the compiler lists it.
 The example is `crates/calc-form-pane/dotnet/PortedForms`: a customer pane from the samples of NetOffice, whose Designer
 file is byte for byte the original, and an order dialog box with tabs, a group, a date, checks and questions.
 
+![The order dialog box in DNA Calc on Linux](pictures/ported-order-form.webp)
+
 ## 1. Is it worth it?
 
 | Your form | Do this |
@@ -34,6 +36,8 @@ Take the example's [project file](../../crates/calc-form-pane/dotnet/PortedForms
    that one source serves both.
 3. For `net10.0` an import of `Forms/DnaCalc.Forms.targets`. It references the library, and leaves the pictures out of
    the `.resx` files, because .NET reads those on Windows only. A Designer file that asks for one gets `null`.
+   An old project may need `EmbeddedResourceUseDependentUponConvention` set to `true` as in the example, so that the `.resx`
+   is found under the name of its class in both builds.
 4. For Excel `LangVersion` 14, because `MessageBox.ShowAsync` is added to Microsoft's class there.
 5. In the `.dna` file for Linux a `Reference` to `DnaCalc.Forms.dll` with `Pack="true"`.
 
@@ -100,7 +104,7 @@ command of the add-in. In Excel the C API does not work in a handler of a form: 
 | `PictureBox`, `ImageList` | compile and keep their room; nothing is shown |
 | `MenuStrip`, `ToolStrip`, `StatusStrip`, `ContextMenuStrip` | not there. Use the ribbon, buttons, a label |
 | `RichTextBox`, `WebBrowser`, `MaskedTextBox`, `MonthCalendar`, `TrackBar`, `Timer` | not there |
-| `OpenFileDialog`, `SaveFileDialog`, `ColorDialog`, `FontDialog` | not there. `Application.GetOpenFilename` asks for a file |
+| `OpenFileDialog`, `SaveFileDialog`, `ColorDialog`, `FontDialog` | not there, and `Application.GetOpenFilename` does not answer an add-in in a browser. Take the path in a `TextBox` |
 
 `Anchor`, `Dock`, `Margin`, `Padding`, `MinimumSize` and the layout panels place controls as in Windows. A form that was designed on a
 screen with larger text (`AutoScaleDimensions`) is brought back to the same size. In a pane that is lower than the
