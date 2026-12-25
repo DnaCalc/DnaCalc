@@ -601,14 +601,9 @@ impl WorkbookAutomation {
 
     fn range_list_object(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.with_range(target, |_, meta, range, view| {
-            let [area] = range.areas() else {
-                return Err(AutoError::not_modelled("Range.ListObject for multiple areas", "dc-5wcnb"));
-            };
-            if view != RangeAxis::Cells || area.first() != area.last() {
-                return Err(AutoError::not_modelled("Range.ListObject for multiple cells", "dc-5wcnb"));
-            }
-            let at = area.first();
+        self.with_range(target, |_, meta, range, _| {
+            // The table of the range's first cell.
+            let at = range.areas()[0].first();
             let table = meta
                 .model
                 .definitions()

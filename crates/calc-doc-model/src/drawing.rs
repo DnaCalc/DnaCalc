@@ -587,6 +587,8 @@ pub struct FormControl {
     pub macro_name: Option<String>,
     /// `controlPr print` (true when absent): printed with the sheet.
     pub prints: bool,
+    /// `controlPr locked` (true when absent): it can't be used while the sheet is protected.
+    pub locked: bool,
 }
 
 /// A sheet's drawing objects and how many the reading left alone.

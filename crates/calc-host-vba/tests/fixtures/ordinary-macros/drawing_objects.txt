@@ -55,3 +55,9 @@ Set o = ActiveSheet.ChartObjects.Add(20, 20, 200, 100)
 o.Chart.Shapes.AddShape 1, 50, 25, 50, 25: o.Chart.Shapes.AddShape 9, 5, 5, 50, 25
 Do While o.Chart.Shapes.Count > 0: o.Chart.Shapes(1).Delete: Loop
 r = o.Chart.Shapes.Count
+# the settings of a form's button and check box | False Go on True
+Dim s, o
+Set s = ActiveSheet.Shapes.AddFormControl(0, 10, 160, 80, 20)
+s.Locked = False: s.TextFrame.Characters.Text = "Go on"
+Set o = ActiveSheet.CheckBoxes.Add(10, 100, 80, 20): o.Display3DShading = True
+r = s.Locked & " " & s.TextFrame.Characters.Text & " " & o.Display3DShading

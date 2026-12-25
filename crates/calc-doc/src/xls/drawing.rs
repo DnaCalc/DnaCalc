@@ -879,6 +879,7 @@ impl Drawing {
                         flat: false,
                         macro_name: object.macro_name.clone(),
                         prints: object.prints,
+                        locked: true,
                     });
                     continue;
                 }

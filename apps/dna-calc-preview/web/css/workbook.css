@@ -1066,7 +1066,7 @@
 .dna-sheet td:has(> .dna-incoming-text) { overflow: visible; }
 .dna-sheet .dna-incoming-text { display: flex; box-sizing: border-box; position: relative; z-index: 1; pointer-events: none; overflow: clip visible; }
 .dna-incoming-text > span { flex: none; line-height: var(--dna-cell-text, 18px); }
-.dna-incoming-text > span::before { content: attr(data-text); }
+.dna-incoming-text > span::before, .dna-incoming-text .dna-text-pieces > [data-text]::before { content: attr(data-text); }
 .dna-sheet .dna-align-fill { text-align: left; }
 .dna-width-probe { position: absolute; width: max-content; visibility: hidden; }
 .dna-sheet .dna-fit-text { display: block; overflow: clip visible; white-space: pre; }

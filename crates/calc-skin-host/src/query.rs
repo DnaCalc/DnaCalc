@@ -1334,7 +1334,7 @@ fn over(upper: CellBorders, lower: CellBorders) -> CellBorders {
     }
 }
 
-fn dress_font(font: &mut CellFontEffects, look: &calc_host::CellLook) {
+pub(crate) fn dress_font(font: &mut CellFontEffects, look: &calc_host::CellLook) {
     font.bold = look.bold.unwrap_or(font.bold);
     font.italic = look.italic.unwrap_or(font.italic);
     font.strikethrough = look.strike.unwrap_or(font.strikethrough);
@@ -1513,6 +1513,13 @@ fn show_cell_with(
     {
         alignment_shown.horizontal = calc_skin::HorizontalAlignment::Left;
     }
+    // The parts of a text that have looks of their own, where the cell shows the text as it is.
+    let pieces = match projected.input() {
+        Some(calc_doc_model::CellInput::Text(own)) if own.text().utf16_code_units().iter().copied().eq(text.encode_utf16()) => {
+            crate::cell_format::text_pieces(host, at, style, &text, conditional_ink.or(section_color), look)
+        }
+        _ => Vec::new(),
+    };
     WorkbookCell {
         at: Key::of(at),
         input,
@@ -1528,6 +1535,7 @@ fn show_cell_with(
         wrap_text: alignment.is_some_and(|alignment| alignment.wrap_text),
         font_effects,
         face: crate::cell_format::cell_face(host, style).map(Box::new),
+        pieces,
         row_face: None,
         font_color,
         solid_fill,

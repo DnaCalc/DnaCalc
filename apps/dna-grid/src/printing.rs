@@ -1051,7 +1051,7 @@ fn region(
             }
             let align = cell.map(|c|c.alignment).unwrap_or_default();
             let horizontal = alignment::horizontal(align.horizontal,cell.map(|c|&c.shown.value));
-            let font = cell.map(|c|c.font_effects).unwrap_or_default();
+            let font = cell.filter(|c| c.pieces.is_empty()).map(|c|c.font_effects).unwrap_or_default();
             let edges = super::borders::Sheet {
                 cells,
                 joined: &|a, b| merged::joined(&slots, &doc.geometry.merges, a, b),
@@ -1100,18 +1100,20 @@ fn region(
                 slack: face.or(normal).map_or(0., |face| face.number_slack()),
                 icon: alignment::number_beside_icon(cell, horizontal, normal, 1.),
             });
+            let pieces = cell.filter(|c| !c.pieces.is_empty() && !text.is_empty())
+                .map(|c| super::text_pieces::view(&c.pieces, normal, 1., c.display_fill().is_some(), false));
             let entry = if turned {
-                alignment::turned_text(text, align, false, None)
+                alignment::turned_text(pieces.unwrap_or_else(|| text.into_any()), align, false, None)
             } else if across > 0. {
-                alignment::across_text(text, general, across, false, None)
-            } else if !text.is_empty() && (general.is_some() || horizontal==H::Fill || shrink) {
+                alignment::across_text(text, pieces, general, across, false, None)
+            } else if pieces.is_none() && !text.is_empty() && (general.is_some() || horizontal==H::Fill || shrink) {
                 crate::fitting::fitted(text,general,horizontal==H::Fill,shrink,false,None)
             } else if cell.is_some_and(|c|c.wrap_text) || matches!(horizontal,H::Justify|H::Distributed) {
                 let height = (row..=piece.map_or(row,|p|p.last.0)).map(|r|layout.height(r)).sum::<f64>();
-                view! {<span class="dna-wrapped-text" style:max-height=px(height-1.)>{text}</span>}.into_any()
+                view! {<span class="dna-wrapped-text" style:max-height=px(height-1.)>{pieces.unwrap_or_else(|| text.into_any())}</span>}.into_any()
             } else if let Some(room) = &overflow {
-                alignment::overflow_text(text, room, horizontal, layout.width(col), false, None)
-            } else { text.into_any() };
+                alignment::overflow_text(pieces.unwrap_or_else(|| text.into_any()), room, horizontal, layout.width(col), false, None)
+            } else { pieces.unwrap_or_else(|| text.into_any()) };
             // Keep the full merge width for fitting and centering. The
             // fragment clips the text to its own page.
             let entry = if let Some((left, right, top)) = shift {

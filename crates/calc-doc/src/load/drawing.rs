@@ -296,6 +296,7 @@ fn vml_form_control(shape: &Node, data: &Node, id: u32, caption: Option<&str>, h
         flat: flag("NoThreeD") || flag("NoThreeD2"),
         macro_name: text("FmlaMacro"),
         prints: data.child("PrintObject").is_none() || flag("PrintObject"),
+        locked: data.child("Locked").is_none() || flag("Locked"),
     })
 }
 
@@ -515,6 +516,7 @@ fn form_controls(package: &Package, relationships: Option<&crate::opc::Relations
             flat: pr.flag("noThreeD"),
             macro_name: properties.attribute("macro").map(str::to_owned),
             prints: !matches!(properties.attribute("print"), Some("0" | "false")),
+            locked: !matches!(properties.attribute("locked"), Some("0" | "false")),
         });
     }
     (form, active_x)

@@ -733,6 +733,61 @@ fn underline_style(font: &Font) -> Option<UnderlineStyle> {
     UNDERLINE.into_iter().find(|value| underline(*value) == name)
 }
 
+/// The parts of `text` in `at` that look different from one another; none where it has one look. `ink` is the
+/// color of a number format or of a conditional format, which goes before the fonts'.
+pub(crate) fn text_pieces(
+    host: &HostState,
+    at: CellKey,
+    style: u32,
+    text: &str,
+    ink: Option<[u8; 3]>,
+    look: Option<&calc_host::CellLook>,
+) -> Vec<calc_skin::TextPiece> {
+    let own = records(host, style).font;
+    let mut runs = host.text_runs(at);
+    // The cell's own font draws no small letters, so such a text is one piece.
+    if runs.is_empty() && own.is_some_and(|font| font.vert_align.is_some()) {
+        runs.push(calc_doc_model::TextRun { start: 0, font: None });
+    }
+    if runs.is_empty() || text.is_empty() {
+        return Vec::new();
+    }
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let plain = Font::default();
+    runs.iter().enumerate().filter_map(|(index, run)| {
+        let end = runs.get(index + 1).map_or(units.len(), |next| (next.start as usize).min(units.len()));
+        let part = units.get(run.start as usize..end).filter(|part| !part.is_empty())?;
+        let font = run.font.as_ref().or(own).unwrap_or(&plain);
+        let mut effects = font_effects(font);
+        if let Some(look) = look {
+            crate::query::dress_font(&mut effects, look);
+        }
+        Some(calc_skin::TextPiece {
+            text: String::from_utf16_lossy(part),
+            effects,
+            face: face_of(host, font).map(Box::new),
+            color: ink.or_else(|| match color(host, font.color.as_ref()) {
+                Some(FormatColor::Rgb(rgb)) => Some(rgb),
+                _ => None,
+            }),
+            script: match font.vert_align.as_deref() {
+                Some("superscript") => Some(calc_skin::TextScript::Superscript),
+                Some("subscript") => Some(calc_skin::TextScript::Subscript),
+                _ => None,
+            },
+        })
+    }).collect()
+}
+
+fn font_effects(font: &Font) -> CellFontEffects {
+    CellFontEffects {
+        bold: font.bold,
+        italic: font.italic,
+        underline: underline_style(font).filter(|style| *style != UnderlineStyle::None),
+        strikethrough: font.strike,
+    }
+}
+
 pub(crate) fn grid_style(host: &HostState, style: u32) -> (CellFontEffects, Option<[u8; 3]>, Option<[u8; 3]>) {
     let Records { font, fill } = records(host, style);
     let rgb = |value| match color(host, value) {
@@ -742,12 +797,7 @@ pub(crate) fn grid_style(host: &HostState, style: u32) -> (CellFontEffects, Opti
     let ink = rgb(font.and_then(|font| font.color.as_ref()));
     let background = rgb(fill.filter(|fill| fill.pattern_type.as_deref() == Some("solid"))
         .and_then(|fill| fill.fg_color.as_ref()));
-    let effects = font.map_or_else(CellFontEffects::default, |font| CellFontEffects {
-        bold: font.bold,
-        italic: font.italic,
-        underline: underline_style(font).filter(|style| *style != UnderlineStyle::None),
-        strikethrough: font.strike,
-    });
+    let effects = font.map_or_else(CellFontEffects::default, font_effects);
     (effects, ink, background)
 }
 
@@ -788,7 +838,10 @@ pub(crate) fn normal_face(host: &HostState) -> Option<CellFace> {
 
 /// The face of cells in `style`, where it is not the Normal style's.
 pub(crate) fn cell_face(host: &HostState, style: u32) -> Option<CellFace> {
-    let font = records(host, style).font?;
+    face_of(host, records(host, style).font?)
+}
+
+fn face_of(host: &HostState, font: &Font) -> Option<CellFace> {
     let normal = host.default_font();
     let name = font.name.as_deref().or(normal.map(|(name, _)| name))?;
     let size = font.size.as_deref().and_then(|size| size.trim().parse().ok())

@@ -141,7 +141,7 @@ pub use structural::{
 };
 pub use style::{
     Alignment, Border, BorderEdge, CellFormat, CellStyle, CustomTableStyle, DifferentialFormat, Fill, Font,
-    GradientFill, GradientStop, NumberFormat, Protection, StyleColor, StyleRun, StyleRuns,
+    GradientFill, GradientStop, NumberFormat, Protection, RichText, TextRun, StyleColor, StyleRun, StyleRuns,
     StyleSources, StyleTable, TableStyleElement, TableStyles, WorkbookColors, builtin_number_format,
     style_intersection,
 };

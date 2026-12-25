@@ -594,8 +594,8 @@ impl CopySnapshot {
     }
 
     /// Sort cell inputs/styles through the clipboard relocator. The complete permutation
-    /// applies metadata once, after every source row has been read from immutable snapshots.
-    pub(crate) fn sorted_row_edits(
+    /// applies metadata once, after every source row (or column) has been read from immutable snapshots.
+    pub(crate) fn sorted_edits(
         host: &HostState,
         from: GridArea,
         to: GridArea,
@@ -1439,6 +1439,9 @@ fn copy_edits_from(
     let in_legacy = |at: CellKey| legacy.iter().any(|array| array.area().contains(at));
 
     let mut edits = Vec::with_capacity(to.cell_count() as usize);
+    // The looks of parts of a text go with a whole cell. A sort moves them itself.
+    let mut texts = BTreeMap::new();
+    let with_texts = include_metadata && mode == PasteMode::All && !source_model.definitions().text_sources().is_empty();
     if let Some((table, _)) = &restored {
         if table != host.styles().as_ref() {
             edits.push(CellEdit::Styles(Arc::new(table.clone())));
@@ -1800,10 +1803,12 @@ fn copy_edits_from(
                         input: CellInput::Formula(formula),
                     }
                 }
-                Some(input) => CellEdit::Set {
-                    at: target,
-                    input: input.clone(),
-                },
+                Some(input) => {
+                    if with_texts && let Some(record) = crate::rich_text::copied(source_model, source, foreign) {
+                        texts.insert(target, record);
+                    }
+                    CellEdit::Set { at: target, input: input.clone() }
+                }
                 // A cell a dynamic array filled holds nothing of its own, so a copy leaves the target empty
                 // (dc-qst8n); a fill repeats its value.
                 None => match snapshot
@@ -1825,6 +1830,9 @@ fn copy_edits_from(
             };
             edits.push(edit);
         }
+    }
+    if !texts.is_empty() {
+        edits.push(CellEdit::TextSources(texts));
     }
     if cut {
         move_outside_references(host, from, to, &moving, definitions, &mut edits).map_err(CopyRefusal::Chart)?;

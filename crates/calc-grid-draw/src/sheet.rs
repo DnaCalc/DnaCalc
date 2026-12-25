@@ -381,13 +381,14 @@ impl Region<'_> {
         let cell = Space { x0: self.x(column), y0: self.y(row), x1: self.x(column + 1), y1: self.y(row + 1) };
         let shown = Space { x0: self.x(first), x1: self.x(end + 1), ..cell };
         let style = self.style(source);
-        let line = self.paper.fonts.line(style, &one_line(&source.text));
-        let x = self.start(source, line.width, cell, style, 0.);
-        if x + line.width <= shown.x0 {
+        let line = self.parts(source, (0, source.text.len()), 1.);
+        let width = length(&line);
+        let x = self.start(source, width, cell, style, 0.);
+        if x + width <= shown.x0 {
             return;
         }
-        crossed.extend(free.iter().copied().take_while(|&column| self.x(column + 1) < x + line.width).map(|column| (row, column)));
-        self.write(source, &line, x, self.baseline(source, style, cell), Some(shown.rect()), out, faces);
+        crossed.extend(free.iter().copied().take_while(|&column| self.x(column + 1) < x + width).map(|column| (row, column)));
+        self.write(&line, Place { x, baseline: self.baseline(source, style, cell), clip: Some(shown.rect()), turn: None, stretch: 0. }, faces, out);
     }
 
     fn look<'a>(&'a self, cell: &'a WorkbookCell, style: Style<'a>) -> Look<'a> {
@@ -397,9 +398,51 @@ impl Region<'_> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn write(&self, cell: &WorkbookCell, line: &Line, x: f64, baseline: f64, clip: Option<Rect>, out: &mut Vec<Item>, faces: &mut Vec<Arc<Face>>) {
-        text::place(line, &self.look(cell, self.style(cell)), Place { x, baseline, clip, turn: None, stretch: 0. }, faces, out);
+    /// The letters `from..to` of the cell's text on one line, in parts where they look different from one another,
+    /// `factor` as large as the cell says.
+    fn parts<'a>(&'a self, cell: &'a WorkbookCell, (from, to): (usize, usize), factor: f64) -> Vec<Part<'a>> {
+        if cell.pieces.is_empty() {
+            let mut style = self.style(cell);
+            style.size *= factor;
+            return vec![Part { line: self.paper.fonts.line(style, &one_line(&cell.text[from..to])), look: self.look(cell, style), rise: 0. }];
+        }
+        let mut start = 0;
+        cell.pieces.iter().filter_map(|piece| {
+            let own = (start, start + piece.text.len());
+            start = own.1;
+            let (first, last) = (from.max(own.0), to.min(own.1));
+            (first < last).then(|| {
+                let mut look = self.piece_look(piece);
+                look.style.size *= factor;
+                let line = self.paper.fonts.line(look.style, &one_line(&piece.text[first - own.0..last - own.0]));
+                // The letters above the line stand a third of the font's height up, those under it a seventh down.
+                let full = look.style.size * if piece.script.is_some() { 1.5 } else { 1. };
+                let rise = match piece.script {
+                    Some(calc_skin::TextScript::Superscript) => full / 3.,
+                    Some(calc_skin::TextScript::Subscript) => -full / 7.,
+                    None => 0.,
+                };
+                Part { line, look, rise }
+            })
+        }).collect()
+    }
+
+    fn piece_look<'a>(&'a self, piece: &'a calc_skin::TextPiece) -> Look<'a> {
+        let face = piece.face.as_deref().unwrap_or(self.paper.normal());
+        let size = self.paper.em(face.size, true) * if piece.script.is_some() { 2. / 3. } else { 1. };
+        Look {
+            style: Style { face, size, bold: piece.effects.bold, italic: piece.effects.italic },
+            color: self.paper.color(piece.color.unwrap_or_default()),
+            underline: piece.effects.underline, strike: piece.effects.strikethrough,
+        }
+    }
+
+    fn write(&self, parts: &[Part<'_>], at: Place, faces: &mut Vec<Arc<Face>>, out: &mut Vec<Item>) {
+        let mut x = at.x;
+        for Part { line, look, rise } in parts {
+            text::place(line, look, Place { x, baseline: at.baseline - rise, ..at }, faces, out);
+            x += line.width + at.stretch * spaces(line) as f64;
+        }
     }
 
     /// The space beside the text at both sides of its cell: a quarter of a digit and four of 600 dots to an inch. In
@@ -468,7 +511,15 @@ impl Region<'_> {
         let bottom = self.baseline(cell, style, space);
 
         if cell.wrap_text || matches!(align, H::Justify | H::Distributed) {
-            let lines = text::wrap(fonts, style, shown, inside.max(1.));
+            // A mark for an error has one look.
+            let rich = !cell.pieces.is_empty() && !error;
+            let lines: Vec<(Vec<Part>, bool)> = if rich {
+                text::breaks(shown, inside.max(1.), &|from, to| length(&self.parts(cell, (from, to), 1.))).into_iter()
+                    .map(|(from, to, ends)| (self.parts(cell, (from, to), 1.), ends)).collect()
+            } else {
+                text::wrap(fonts, style, shown, inside.max(1.)).into_iter()
+                    .map(|(line, ends)| (vec![Part { line, look: self.look(cell, style), rise: 0. }], ends)).collect()
+            };
             // The step of Excel's wrapped lines, which is the height of a row of one line.
             let rate = if self.layout.row_height > 0. { self.paper.bands.row_height / self.layout.row_height * self.unit() } else { self.pixel() };
             let step = self.face(cell).line() * rate;
@@ -479,10 +530,11 @@ impl Region<'_> {
                 V::Top | V::Justify => bottom,
             };
             for (index, (line, ends)) in lines.iter().enumerate() {
-                let spaces: usize = line.runs.iter().map(|run| run.text.bytes().filter(|&byte| byte == b' ').count()).sum();
-                let stretch = if spaces > 0 && (align == H::Justify && !ends || align == H::Distributed) { (inside - line.width).max(0.) / spaces as f64 } else { 0. };
-                let x = self.start(cell, line.width, space, style, beside);
-                text::place(line, &self.look(cell, style), Place { x, baseline: top + step * index as f64, clip, turn: None, stretch }, faces, out);
+                let spaces: usize = line.iter().map(|part| spaces(&part.line)).sum();
+                let width = length(line);
+                let stretch = if spaces > 0 && (align == H::Justify && !ends || align == H::Distributed) { (inside - width).max(0.) / spaces as f64 } else { 0. };
+                let x = self.start(cell, width, space, style, beside);
+                self.write(line, Place { x, baseline: top + step * index as f64, clip, turn: None, stretch }, faces, out);
             }
             return;
         }
@@ -502,6 +554,11 @@ impl Region<'_> {
             }
         }
         let inside = space.x1 - space.x0 - 2. * self.pad(style) - self.indent(cell) - icon;
+        let line = if !cell.pieces.is_empty() && !error && align != H::Fill {
+            let whole = self.parts(cell, (0, cell.text.len()), 1.);
+            let wide = length(&whole);
+            if cell.alignment.shrink && wide > inside && inside > 0. { self.parts(cell, (0, cell.text.len()), inside / wide) } else { whole }
+        } else {
         let line = if cell.alignment.shrink && !(number && shown == "#####") {
             let whole = fonts.line(style, &shown);
             if whole.width > inside && inside > 0. {
@@ -522,12 +579,15 @@ impl Region<'_> {
         } else {
             fonts.line(style, &shown)
         };
-        let x = self.start(cell, line.width, space, style, beside);
+        vec![Part { line, look: self.look(cell, style), rise: 0. }]
+        };
+        let width = length(&line);
+        let x = self.start(cell, width, space, style, beside);
         let runs_over = matches!(cell.shown.value, RawValue::Text(_)) && !cell.alignment.shrink && !room.merged
             && matches!(align, H::Left | H::Center | H::Right);
         if runs_over {
             // Over the empty cells beside it, as far as the text goes.
-            let (from, to) = (x, x + line.width);
+            let (from, to) = (x, x + width);
             for &column in right {
                 if space.x1 >= to {
                     break;
@@ -544,7 +604,7 @@ impl Region<'_> {
             }
             clip = Some(space.rect());
         }
-        text::place(&line, &self.look(cell, style), Place { x, baseline: bottom, clip, turn: None, stretch: 0. }, faces, out);
+        self.write(&line, Place { x, baseline: bottom, clip, turn: None, stretch: 0. }, faces, out);
     }
 
     /// Text at an angle, or its letters stacked (`dna-grid`'s alignment.rs, `turned_text`): the box around the turned
@@ -603,6 +663,22 @@ impl Region<'_> {
         let turn: Matrix = [cos, sin, -sin, cos, x, y].map(|part| part as f32);
         text::place(&line, &look, Place { x: slide * length, baseline: -rise, clip: Some(clip.rect()), turn: Some(turn), stretch: 0. }, faces, out);
     }
+}
+
+/// Letters of a line that look alike.
+struct Part<'a> {
+    line: Line,
+    look: Look<'a>,
+    /// How far they stand above the line.
+    rise: f64,
+}
+
+fn length(parts: &[Part<'_>]) -> f64 {
+    parts.iter().map(|part| part.line.width).sum()
+}
+
+fn spaces(line: &Line) -> usize {
+    line.runs.iter().map(|run| run.text.bytes().filter(|&byte| byte == b' ').count()).sum()
 }
 
 /// A cell that does not wrap shows its line breaks as nothing.

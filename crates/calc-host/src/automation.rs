@@ -2080,13 +2080,15 @@ impl WorkbookAutomation {
                     .all(|range| range.areas().iter().any(|area| area.contains(cell)));
                 return Ok(contained.then_some(ReferenceLike::cell(cell)));
             }
-            if ranges.iter().any(|range| range.areas().len() != 1) {
-                return Err(AutoError::not_modelled("Application.Intersect with multi-area ranges", OWNER));
-            }
-            let area = ranges[1..].iter().try_fold(ranges[0].areas()[0], |area, next| {
-                area.intersection(next.areas()[0])
+            // Every area of a range meets every area of the next one.
+            let areas = ranges[1..].iter().fold(ranges[0].areas().to_vec(), |areas, next| {
+                areas.iter().flat_map(|area| next.areas().iter().filter_map(|other| area.intersection(*other))).collect()
             });
-            Ok(area.map(ReferenceLike::area))
+            if areas.is_empty() {
+                return Ok(None);
+            }
+            ReferenceLike::from_areas(areas).map(Some)
+                .map_err(|_| AutoError::excel(1004, "Intersect method of Application class failed"))
         })
     }
 

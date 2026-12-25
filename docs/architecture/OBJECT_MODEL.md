@@ -692,6 +692,21 @@ Not compared with Excel yet; the questions are in `/mnt/project-files/object-mod
   always for a Guarded macro. `Workbooks.Close` closes the others first.
 - A page in a browser has no window to close and refuses, as for `Application.Quit`.
 
+## 10r. Parts of a cell's text, and ranges of several areas (dc-3zb90)
+
+- `Range.Characters(Start, Length).Font` reads and sets the font of a part of a text. The stretches (`TextRun`) are read from the
+  cell's record in the file, `<is>` or a shared string (calc-doc `rich_text.rs`), and a change writes the record anew with its own
+  `<is>`. A stretch without a font follows the cell. `Font.Bold` of a cell whose stretches differ is Null.
+- A font for the whole cell reaches every stretch, Clear Formats leaves one look, `Characters.Text`, `Insert` and `Delete` keep the
+  looks of the other letters, and a copied or sorted cell takes them along. A number, or a text that a formula gives, has one look:
+  setting a part is error 1004. A text with phonetic guides refuses, since they would be lost.
+- `WorkbookCell::pieces` (1.85) gives a view the text in pieces, each with its whole look. The worksheet, the printed page and the
+  PDF draw them, and raised and lowered letters too, also where the whole cell has them. A row does not grow by itself for a
+  larger letter in a part of a text.
+- `Insert` and `Delete` of several areas work from the last to the first; areas that overlap are error 1004. `Intersect` meets every
+  area of each range with every area of the next. `Range.ListObject` is the table of the first cell. A sort from left to right
+  refuses merged cells, tables, arrays, notes and links in the range. None of these is compared with Excel yet.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

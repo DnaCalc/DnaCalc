@@ -151,6 +151,7 @@ fn vml_changes(before: &FormControl, after: &FormControl) -> Vec<(&'static str, 
     put(before.checked != after.checked, "Checked", checked(&after.checked));
     put(before.horizontal != after.horizontal, "Horiz", flag(after.horizontal));
     put(before.flat != after.flat, "NoThreeD", flag(after.flat));
+    put(before.locked != after.locked, "Locked", (!after.locked).then(|| "False".to_owned()));
     out
 }
 
@@ -361,6 +362,9 @@ pub(super) fn edit(
                 }
                 if old.prints != new.prints {
                     changes.push(("print", (!new.prints).then_some("0")));
+                }
+                if old.locked != new.locked {
+                    changes.push(("locked", (!new.locked).then_some("0")));
                 }
                 if !changes.is_empty() {
                     edits.push(retag(source, properties, &changes));

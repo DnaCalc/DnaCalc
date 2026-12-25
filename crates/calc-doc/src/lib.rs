@@ -115,6 +115,8 @@ mod password;
 mod policy;
 mod office_ui;
 mod ribbon;
+mod rich_text;
+pub use rich_text::{rich_record, rich_text};
 mod save;
 mod session;
 mod session_look;

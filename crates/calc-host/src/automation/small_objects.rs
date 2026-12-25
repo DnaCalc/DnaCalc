@@ -589,17 +589,17 @@ impl WorkbookAutomation {
             });
             handlers.on("Characters", member, Put, |m, t, c| {
                 if Self::of_drawing(t) { return m.drawing_characters_member(t, c); }
-                m.put_characters(t, text_of(c.arg(0))?)
+                m.put_characters(t, c, text_of(c.arg(0))?)
             });
         }
         handlers.on("Characters", "Insert", InvokeKind::Method, |m, t, c| {
             if Self::of_drawing(t) { return m.drawing_characters_member(t, c); }
-            m.put_characters(t, text_of(c.arg(0))?)
+            m.put_characters(t, c, text_of(c.arg(0))?)
         });
         handlers.on("Characters", "Delete", InvokeKind::Method, |m, t, c| {
             if Self::of_drawing(t) { return m.drawing_characters_member(t, c); }
             no_args(c)?;
-            m.put_characters(t, String::new())
+            m.put_characters(t, c, String::new())
         });
         handlers.on("Characters", "Font", Get, |m, t, c| {
             if Self::of_drawing(t) { return m.drawing_characters_member(t, c); }
@@ -607,7 +607,7 @@ impl WorkbookAutomation {
             let (before, _, after) = m.characters(t)?;
             let ObjectKey::Characters { reference, .. } = &t.key else { return Err(geometry::type_mismatch()) };
             if !before.is_empty() || !after.is_empty() {
-                return Err(AutoError::not_modelled("Range.Characters.Font of a part of the text", RANGES));
+                return Ok(AutoValue::Object(object("Font", t.key.clone())));
             }
             m.invoke_named(&object("Range", ObjectKey::Range(reference.clone())), "Font", Get, &[])
         });
@@ -627,9 +627,27 @@ impl WorkbookAutomation {
         Ok((text[..from].to_vec(), text[from..to].to_vec(), text[to..].to_vec()))
     }
 
-    fn put_characters(&self, target: &ObjectRef, text: String) -> Reply {
-        let (mut whole, _, after) = self.characters(target)?;
+    fn put_characters(&self, target: &ObjectRef, call: &Call<'_>, text: String) -> Reply {
+        let (mut whole, old, after) = self.characters(target)?;
         let ObjectKey::Characters { reference, .. } = &target.key else { return Err(geometry::type_mismatch()) };
+        // The other parts of the text keep their looks.
+        let mut rich = false;
+        self.with_range(target, |access, _, range, _| {
+            if let Access::Session(session, _) = access {
+                rich = !session.host().text_runs(range.areas()[0].first()).is_empty();
+            }
+            Ok(AutoValue::Empty)
+        })?;
+        if rich {
+            let new: Vec<u16> = text.encode_utf16().collect();
+            let (from, to) = (whole.len() as u32, (whole.len() + old.len()) as u32);
+            let range = object("Range", ObjectKey::Range(reference.clone()));
+            return self.mutate_areas(&range, call, |session, range| {
+                let edits = crate::rich_text::replace_part(session.host(), range.areas()[0].first(), from, to, &new)
+                    .map_err(|reason| AutoError::not_modelled(reason, RANGES))?;
+                Ok(crate::SessionCommand::Edit { edits })
+            });
+        }
         whole.extend(text.encode_utf16());
         whole.extend(after);
         let range = object("Range", ObjectKey::Range(reference.clone()));

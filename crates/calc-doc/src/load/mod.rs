@@ -60,7 +60,7 @@ mod shift;
 pub(crate) mod slicers;
 mod sparkline;
 pub(crate) mod strings;
-mod styles;
+pub(crate) mod styles;
 pub(crate) mod tables;
 mod theme;
 pub(crate) mod validation;
@@ -2993,15 +2993,11 @@ pub fn load_preserving_sheet_ids(
             .collect(),
     });
     let styles = Arc::new(styles);
-    let decorated = match workbook_part_of(package, &workbook, SHARED_STRINGS)? {
-        Some(part) => crate::save::decorated_indices(&read_xml(package, &part)?).map_err(|_| {
-            LoadError::InvalidPart {
-                part,
-                detail: "text source could not be retained",
-            }
-        })?,
+    let rich_strings = match workbook_part_of(package, &workbook, SHARED_STRINGS)? {
+        Some(part) => crate::rich_text::shared(&read_xml(package, &part)?)?,
         None => Default::default(),
     };
+    let decorated: std::collections::BTreeSet<u32> = rich_strings.keys().copied().collect();
     let mut text_sources = BTreeMap::new();
     for ((sheet, declaration), &(markup, values)) in
         sheets.iter().zip(&declared).zip(&sheet_text_flags)
@@ -3027,6 +3023,7 @@ pub fn load_preserving_sheet_ids(
     }
     let mut definitions = Definitions::new(arrays, names, tables, unloaded)
         .with_text_sources(text_sources)
+        .with_rich_strings(rich_strings)
         .with_pivots(pivot_state)
         .with_data_model(data_model)
         .with_styles(Arc::clone(&styles))

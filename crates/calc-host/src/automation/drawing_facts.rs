@@ -418,6 +418,18 @@ impl WorkbookAutomation {
                 });
             }
             on(class, "Font", Get, |m, t, c| m.drawing_part(t, c, "Font"));
+            on(class, "Display3DShading", Get, |m, t, c| {
+                no_args(c)?;
+                let id = m.control_only(t)?;
+                m.read_host(t, |session, sheet, _| Ok(AutoValue::Bool(!Self::control_of(session, sheet, id)?.flat)))
+            });
+            on(class, "Display3DShading", Put, |m, t, c| {
+                let (id, on) = (m.control_only(t)?, truth(one(c)?)?);
+                m.change_control(t, c, id, |control| {
+                    control.flat = !on;
+                    Ok(())
+                })
+            });
             on(class, "Index", Get, |m, t, c| {
                 no_args(c)?;
                 let id = m.control_only(t)?;
@@ -456,8 +468,10 @@ impl WorkbookAutomation {
                             Ok(AutoValue::Bool(if lock { shape.locked } else { shape.prints }))
                         }),
                         Drawn::Chart(_) => m.real_chart(t, |chart| AutoValue::Bool(if lock { chart.locked } else { chart.prints })),
-                        Drawn::Control(id) if !lock => m.read_host(t, |session, sheet, _| Ok(AutoValue::Bool(Self::control_of(session, sheet, id)?.prints))),
-                        Drawn::Control(_) => Err(AutoError::not_modelled(format!("{} of a Forms control", c.label()), SHAPES)),
+                        Drawn::Control(id) => m.read_host(t, |session, sheet, _| {
+                            let control = Self::control_of(session, sheet, id)?;
+                            Ok(AutoValue::Bool(if lock { control.locked } else { control.prints }))
+                        }),
                     }
                 });
                 on(class, member, Put, |m, t, c| {
@@ -469,11 +483,10 @@ impl WorkbookAutomation {
                             *(if lock { &mut chart.locked } else { &mut chart.prints }) = on;
                             Ok(())
                         }),
-                        Drawn::Control(id) if !lock => m.change_control(t, c, id, |control| {
-                            control.prints = on;
+                        Drawn::Control(id) => m.change_control(t, c, id, |control| {
+                            *(if lock { &mut control.locked } else { &mut control.prints }) = on;
                             Ok(())
                         }),
-                        Drawn::Control(_) => Err(AutoError::not_modelled(format!("{} of a Forms control", c.label()), SHAPES)),
                     }
                 });
             }
@@ -602,7 +615,9 @@ impl WorkbookAutomation {
             });
         }
         on("Shape", "TextFrame", Get, |m, t, c| {
-            Self::shape_only(t)?;
+            if let Drawn::Chart(_) = Self::drawn(t)? {
+                return Err(AutoError::not_modelled("Shape.TextFrame of a chart", SHAPES));
+            }
             m.drawing_part(t, c, "TextFrame")
         });
         on("Shape", "ControlFormat", Get, |m, t, c| {
@@ -1693,6 +1708,7 @@ impl WorkbookAutomation {
                 flat: false,
                 macro_name: None,
                 prints: kind != "Button",
+                locked: true,
             });
             Ok(vec![CellEdit::Controls { sheet, controls }])
         })?;

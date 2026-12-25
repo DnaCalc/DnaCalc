@@ -150,3 +150,46 @@ Range("A100").Show: r = "ok"
 # range_subtotal | 24
 Call Seed: Range("A1:E6").Sort Range("E1"), xlAscending, Header:=xlYes: Range("A1:E6").Subtotal GroupBy:=5, Function:=xlSum, TotalList:=Array(2), Replace:=True, PageBreaks:=False, SummaryBelowData:=True
 r = 5 + Range("B" & Rows.Count).End(xlUp).Value
+# several areas go in and out, the last one first | ,1,2,,3,4/1,2,3,4
+Range("J1").Value = 1: Range("J2").Value = 2: Range("J3").Value = 3: Range("J4").Value = 4
+Range("J1,J3").Insert xlShiftDown
+For i = 1 To 6: r = r & IIf(i > 1, ",", "") & Range("J" & i).Value: Next
+Range("J1,J4").Delete xlShiftUp
+r = r & "/" & Range("J1").Value & "," & Range("J2").Value & "," & Range("J3").Value & "," & Range("J4").Value
+# a sort from left to right | 123/321
+Range("K1").Value = 3: Range("L1").Value = 1: Range("M1").Value = 2
+Range("K1:M1").Sort Key1:=Range("K1"), Order1:=xlAscending, Header:=xlNo, Orientation:=xlLeftToRight
+r = Range("K1").Value & Range("L1").Value & Range("M1").Value
+With ActiveSheet.Sort
+.SortFields.Clear: .SortFields.Add Key:=Range("K1:M1"), Order:=xlDescending
+.SetRange Range("K1:M1"): .Header = xlNo: .Orientation = xlLeftToRight: .Apply
+End With
+r = r & "/" & Range("K1").Value & Range("L1").Value & Range("M1").Value
+# every area of one range meets every area of the next | $B$2,$D$2:$D$3 $A$2:$B$2,$D$2:$E$2,$D$5:$E$5
+r = Application.Intersect(Range("A1:B2,D1:E5"), Range("B2:D3")).Address & " " & Application.Intersect(Range("A1:B2,D1:E5"), Range("A2:E2,A5:E5")).Address
+# the table of the first cell | Table1/True
+Range("F1").Value = "h": Range("G1").Value = "k": ActiveSheet.ListObjects.Add xlSrcRange, Range("F1:G3"), , xlYes
+r = Range("F1:G2").ListObject.Name & "/" & (Range("E1:G2").ListObject Is Nothing)
+# a part of a text has a font of its own | True/False/True 255/0 20
+Range("A5").Value = "Hello world"
+With Range("A5").Characters(1, 5).Font
+.Bold = True: .Color = vbRed: .Size = 20
+End With
+r = Range("A5").Characters(1, 5).Font.Bold & "/" & Range("A5").Characters(7, 2).Font.Bold & "/" & IsNull(Range("A5").Font.Bold)
+r = r & " " & Range("A5").Characters(1, 5).Font.Color & "/" & Range("A5").Characters(7).Font.Color & " " & Range("A5").Characters(2, 1).Font.Size
+# raised and lowered letters | True/False/True
+Range("A6").Value = "x2 + H2O": Range("A6").Characters(2, 1).Font.Superscript = True: Range("A6").Characters(7, 1).Font.Subscript = True
+r = Range("A6").Characters(2, 1).Font.Superscript & "/" & Range("A6").Characters(1, 1).Font.Superscript & "/" & Range("A6").Characters(7, 1).Font.Subscript
+# the parts keep their looks when characters change | Hey world/True/False
+Range("A5").Value = "Hello world": Range("A5").Characters(1, 5).Font.Italic = True
+Range("A5").Characters(3, 3).Text = "y"
+r = Range("A5").Value & "/" & Range("A5").Characters(3, 1).Font.Italic & "/" & Range("A5").Characters(4).Font.Italic
+# a font for the whole cell reaches every part, and a copy takes the parts along | 16711680/True/True/False
+Range("A5").Value = "Hello world": Range("A5").Characters(1, 5).Font.Bold = True: Range("A5").Font.Color = vbBlue
+Range("A5").Copy Range("B8")
+r = Range("A5").Characters(1, 5).Font.Color & "/" & Range("A5").Characters(1, 5).Font.Bold & "/" & Range("B8").Characters(1, 5).Font.Bold
+Range("B8").ClearFormats: r = r & "/" & Range("B8").Font.Bold
+# a number has no parts of different looks | 1004
+Range("A5").Value = 12
+On Error Resume Next
+Range("A5").Characters(1, 1).Font.Bold = True: r = Err.Number
