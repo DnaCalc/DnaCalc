@@ -385,7 +385,7 @@ pub enum WorkbookQuery {
     Comments { sheet: Sheet },
     /// The cells that Watch Window follows, in tab order, with what they hold. New in 1.48.
     WatchedCells,
-    /// The open workbooks that this window can show. New in 1.79.
+    /// The open workbooks that this window can show. New in 1.80.
     OpenWorkbooks,
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
     /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
@@ -3103,7 +3103,7 @@ pub enum Operation {
     /// without Windows ([`crate::FileMacros::windows_compatibility`]). It gives no right. New in 1.78.
     SetWindowsCompatibility { workbook: WorkbookId, on: bool },
     RunMacro { approval: u64 },
-    /// Show another of the open workbooks ([`WorkbookQuery::OpenWorkbooks`]) in this window. New in 1.79.
+    /// Show another of the open workbooks ([`WorkbookQuery::OpenWorkbooks`]) in this window. New in 1.80.
     SwitchWorkbook { to: WorkbookId },
     /// Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. New in 1.61.
     ControlInput { workbook: WorkbookId, sheet: Sheet, control: String, input: crate::ControlInput },

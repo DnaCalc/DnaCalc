@@ -1093,46 +1093,12 @@ impl WorkbookAutomation {
         })?;
         Ok(AutoValue::text(&name))
     }
-    /// `=SERIES(name, categories, values, order)` over the references and literals the series holds.
+    /// `Series.Formula`.
     pub(super) fn series_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let (place, series) = self.series_at(target)?;
         let place = self.series_number(target, place)?;
-        let part = |source: Option<&calc_doc_model::ChartData>, named: bool| {
-            let Some(data) = source else {
-                return String::new();
-            };
-            if let Some(formula) = &data.formula {
-                return Self::excel_reference(formula);
-            }
-            if data.cache.is_empty() {
-                return String::new();
-            }
-            let points = data
-                .cache
-                .iter()
-                .map(|point| {
-                    point.as_ref().map(|point| {
-                        if data.numeric {
-                            point.clone()
-                        } else {
-                            format!("\"{}\"", point.replace('"', "\"\""))
-                        }
-                    })
-                })
-                .collect::<Option<Vec<_>>>();
-            // A name in words stands without the braces of an array.
-            points
-                .map(|points| if named { points.join(",") } else { format!("{{{}}}", points.join(",")) })
-                .unwrap_or_default()
-        };
-        Ok(AutoValue::text(&format!(
-            "=SERIES({},{},{},{})",
-            part(series.name.as_ref(), true),
-            part(series.categories.as_ref(), false),
-            part(series.values.as_ref(), false),
-            place + 1
-        )))
+        Ok(AutoValue::text(&crate::chart::series_formula(&series, place + 1)))
     }
     /// `Series.Values` / `Series.XValues`: the points the series reads now (cells' values), as a
     /// one-dimensional, 1-based array; a series without the data answers Empty.

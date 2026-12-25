@@ -188,16 +188,17 @@ fn a_binary_save_keeps_the_protection_of_objects_alone() {
     assert!(!again.host().sheet_contents_protected(sheet(&again, 0)));
 }
 
-/// What a binary save cannot write refuses it, also beside protection that it can write.
+/// A binary save writes a sheet's new name and its protection together.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn a_binary_save_refuses_a_new_name_beside_protection() {
+fn a_binary_save_writes_a_new_name_beside_protection() {
     let mut book = open(BINARY);
     change_sheet(&mut book, 0, SheetChange::Rename { name: "Renamed".into() });
     let first = sheet(&book, 0);
     book.protect_sheet(first, &ProtectSheet { contents: true, ..ProtectSheet::default() }).unwrap();
-    let why = saved_as(&mut book, &SavePolicy { format: SaveFormat::Xlsb, ..SavePolicy::default() }).unwrap_err();
-    assert!(why.contains("BinaryChangesNotModelled"), "{why}");
+    let again = open(&saved_as(&mut book, &SavePolicy { format: SaveFormat::Xlsb, ..SavePolicy::default() }).unwrap());
+    assert_eq!(again.host().sheets()[0].name().text().to_string_lossy(), "Renamed");
+    assert!(again.host().sheet_contents_protected(sheet(&again, 0)));
 }
 
 /// Excel's binary files hold no subnormal result: it is zero there.

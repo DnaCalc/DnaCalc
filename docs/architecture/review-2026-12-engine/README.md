@@ -358,6 +358,37 @@ dna-koderbot, one run each on a machine with other work, so a few per cent mean 
   of changes, for all ten. For the first, eight were compared with the old program, and the two it could not finish
   equal the values Excel saved, bit for bit. The corpus and the bank count as before.
 
+Two later batches: `COUNTIF` with a list of criteria tests equal cells once, and consecutive reads of single cells
+are recorded as one (65f64401 from 14.7 to 8.4 s, 8ee7781d from 27 to 21 s, 4be1cbbb to 17.5 s, 4c44e222 to 16.0 s
+in the measure of the table).
+
+### As the app calculates them
+
+`compare` keeps more than the app does, so its times are not what a person waits for. These are the seconds in the
+app's own session on 25 December, one thread, the means of two runs, with other work on the machine. "Entry" is a
+constant typed into an empty cell that no formula reads. F9 with nothing changed takes about as long as an entry.
+
+| Workbook | Open | Calculate everything | Entry, at 91acf7950 | Entry, at fab7a8b4f |
+|---|---:|---:|---:|---:|
+| 0962f784 | 1.8 | 5.6 | 0.16 | 0.13 |
+| 1268b889 | 3.3 | 8.4 | about 13 | 8.1 |
+| 1d84331b | 1.6 | 1.2 | 0.1 | 0.1 |
+| 4be1cbbb | 6.0 | 7.8 | 6.8 | 4.8 |
+| 4c44e222 | 5.2 | 7.6 | 6.5 | 4.7 |
+| 614ef562 | 4.6 | 5.7 | 0.9 | 0.9 |
+| 624a200d | 0.9 | 0.4 | 0.02 | 0.02 |
+| 65f64401 | 1.8 | 3.4 | 9.4 | 2.7 |
+| 6bb9756f | 2.4 | 2.5 | 0.27 | 0.27 |
+| 8ee7781d | 3.2 | 18.8 | 0.4 | 0.4 |
+
+- **Why an entry took so long in four of them:** they use volatile functions (`INDIRECT`, `OFFSET`, `CELL`, `NOW`),
+  and nearly every formula depends on one, so each calculation has nearly everything to do. That is so in Excel too.
+  The engine does not stop at a volatile formula whose value stayed the same (RECALC_CONTRACT.md, rule 10).
+- **Finding what is due** took 70% of an entry in 65f64401: every dynamic array looked through all readers below and
+  beside it, because it might spill there. Now only the arrays whose reach lies in no other array's do.
+- **Certificates** took 40% in 1268b889. Its formulas read some 64,000 different, overlapping stretches of columns,
+  so what was found for one stretch served no other. They now share pieces of 32 rows.
+
 ## Timing baseline
 
 Recorded on 23 December 2026 at `ef90ed1a1` (dc-zf3n3), on dna-koderbot (16 Haswell cores, Linux, rustc 1.94.1),

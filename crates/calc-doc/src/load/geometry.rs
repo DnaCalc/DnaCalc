@@ -132,6 +132,8 @@ pub struct SheetView {
     pub show_zeros: Option<bool>,
     /// Whether outline symbols are shown (`showOutlineSymbols`; Excel defaults to true).
     pub show_outline_symbols: Option<bool>,
+    /// The colour of the gridlines as an index of the workbook's colours (`colorId`); none where it is automatic.
+    pub grid_color: Option<u8>,
     /// A chart sheet fits its window (`zoomToFit`) rather than having a zoom of its own.
     pub zoom_to_fit: bool,
 }

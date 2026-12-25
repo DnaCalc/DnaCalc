@@ -15,14 +15,14 @@ pub(crate) const BRT_NAME: u16 = 39;
 const BRT_FILE_VERSION: u16 = 128;
 const BRT_FILE_SHARING: u16 = 548;
 const BRT_FILE_SHARING_ISO: u16 = 676;
-const BRT_WB_PROP: u16 = 153;
-const BRT_BUNDLE_SH: u16 = 156;
-const BRT_CALC_PROP: u16 = 157;
-const BRT_BOOK_VIEW: u16 = 158;
+pub(super) const BRT_WB_PROP: u16 = 153;
+pub(super) const BRT_BUNDLE_SH: u16 = 156;
+pub(super) const BRT_CALC_PROP: u16 = 157;
+pub(super) const BRT_BOOK_VIEW: u16 = 158;
 const BRT_SUP_BOOK_SRC: u16 = 355;
-const BRT_SUP_SELF: u16 = 357;
+pub(super) const BRT_SUP_SELF: u16 = 357;
 const BRT_SUP_SAME: u16 = 358;
-const BRT_EXTERN_SHEET: u16 = 362;
+pub(super) const BRT_EXTERN_SHEET: u16 = 362;
 const BRT_SUP_ADDIN: u16 = 667;
 const BRT_PLACEHOLDER_NAME: u16 = 361;
 const BRT_ABS_PATH_15: u16 = 2071;
@@ -72,6 +72,12 @@ impl Name {
         } else {
             self.name.clone()
         }
+    }
+
+    /// Whether SpreadsheetML lists the name: not a future function's, a LAMBDA parameter's or one with no formula (a
+    /// user-defined function a formula calls).
+    pub(crate) fn listed(&self) -> bool {
+        !self.future_function() && !self.name.starts_with(calc_catalogue::PARAMETER_PREFIX) && !self.rgce.is_empty()
     }
 
     /// A future function's name (`_xlfn.XLOOKUP`), which a SpreadsheetML part does not list.
@@ -571,11 +577,7 @@ pub(crate) fn write(book: &Book, shared: &Shared) -> Result<Vec<u8>, OpenError> 
     let listed: Vec<&Name> = book
         .names
         .iter()
-        .filter(|name| {
-            // A future function's name, a LAMBDA parameter's and a name with no formula (a
-            // user-defined function a formula calls) are not listed in SpreadsheetML.
-            !name.future_function() && !name.name.starts_with(calc_catalogue::PARAMETER_PREFIX) && !name.rgce.is_empty()
-        })
+        .filter(|name| name.listed())
         .collect();
     if !listed.is_empty() {
         x.open("definedNames", &[]);
