@@ -36616,3 +36616,98 @@ fn dc_p1ef1_9__a_running_balance_in_a_table_is_no_circular_reference() {
     assert_eq!(closes(&held, &["C3", "C4", "C5"]), [106., 126., 135.]);
     assert!(held.host().circular_cells().is_empty());
 }
+
+/// Resize Table to a range that starts in another column: the columns that stay keep their name, formula and total, a
+/// new one takes the text above it, and one that leaves keeps its cells (dc-p1ef1.7).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_7__a_table_is_resized_to_another_first_column() {
+    use calc_host::TableChange as T;
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (cell, text) in [("B1", "Item"), ("C1", "Qty"), ("D1", "Twice"), ("A2", "x"), ("B2", "a"), ("C2", "3"), ("B3", "b"), ("C3", "4"), ("B4", "c"), ("C4", "5")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    let area = |first: &str, last: &str| GridArea::new(at(s, first), at(s, last)).unwrap();
+    assert!(table_action(&mut book, T::Create { area: area("B1", "D3"), name: "Sales".into() }).accepted());
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    enter(&mut book, at(s, "D2"), "=[@Qty]*2");
+    enter(&mut book, at(s, "F1"), "=SUM(Sales[Twice])");
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    // As made here, and as read from a file.
+    for mut book in [book, session(&saved)] {
+        let resize = |book: &mut HostSession, first: &str, last: &str| table_action(book, T::Resize { part: part.clone(), area: area(first, last) });
+        let holds = |book: &mut HostSession, columns: &[&str], sum: f64| {
+            let mut saved = Vec::new();
+            book.save(&SavePolicy::default(), &mut saved).unwrap();
+            let mut read = session(&saved);
+            assert!(read.dispatch(SkinIntent::Recalculate).accepted());
+            for held in [&*book, &read] {
+                let table = &held.host().model().definitions().tables()[0];
+                assert_eq!(table.columns, columns);
+                let twice = columns.iter().position(|name| *name == "Twice").unwrap();
+                for (index, formula) in table.column_formulas.iter().enumerate() {
+                    assert_eq!(formula.is_some(), index == twice, "{columns:?} {index}");
+                }
+                assert_eq!(calculated(held.host(), at(s, "F1")), Some(CalcValue::number(sum)));
+                let filter = table.filter.as_ref().unwrap();
+                assert_eq!(filter.area, table.area);
+            }
+        };
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+        holds(&mut book, &["Item", "Qty", "Twice"], 14.);
+        // One column more on the left, and a row more: the header cell was blank.
+        let done = resize(&mut book, "A1", "D4");
+        assert!(done.accepted(), "{done:?}");
+        holds(&mut book, &["Column1", "Item", "Qty", "Twice"], 24.);
+        assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, "A1"))), "Column1");
+        assert_eq!(calculated(book.host(), at(s, "D4")), Some(CalcValue::number(10.)));
+        // The first columns leave, and their cells stay.
+        let done = resize(&mut book, "C1", "D3");
+        assert!(done.accepted(), "{done:?}");
+        holds(&mut book, &["Qty", "Twice"], 14.);
+        assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, "B1"))), "Item");
+        // As many columns as before, one place to the left.
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        holds(&mut book, &["Item", "Qty", "Twice"], 14.);
+        // Another header row, or no cell in common.
+        assert!(!resize(&mut book, "B2", "D4").accepted());
+        assert!(!resize(&mut book, "G1", "H4").accepted());
+    }
+}
+
+/// A total row stays with the columns that stay, and a new first column brings what stands beside it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_7__totals_and_sorts_follow_their_columns() {
+    use calc_host::TableChange as T;
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (cell, text) in [("A1", "Qty"), ("B1", "Item"), ("C1", "Qty"), ("A2", "1"), ("B2", "a"), ("C2", "3"), ("A3", "2"), ("B3", "b"), ("C3", "4"), ("A4", "all")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    let area = |first: &str, last: &str| GridArea::new(at(s, first), at(s, last)).unwrap();
+    assert!(table_action(&mut book, T::Create { area: area("B1", "C3"), name: "Sales".into() }).accepted());
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    let look = |totals| T::Options { part: part.clone(), headers: true, totals, style: "TableStyleMedium2".into(), row_stripes: true, column_stripes: false, first_column: false, last_column: false };
+    assert!(table_action(&mut book, look(true)).accepted());
+    assert!(table_action(&mut book, T::Total { part: part.clone(), column: 3, function: "sum".into() }).accepted());
+    assert_eq!(calculated(book.host(), at(s, "C4")), Some(CalcValue::number(7.)));
+    let done = table_action(&mut book, T::Resize { part: part.clone(), area: area("A1", "C4") });
+    assert!(done.accepted(), "{done:?}");
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let mut read = session(&saved);
+    assert!(read.dispatch(SkinIntent::Recalculate).accepted());
+    for held in [&book, &read] {
+        let table = &held.host().model().definitions().tables()[0];
+        // The name that the table has already stays; the new column with the same text gets a number.
+        assert_eq!(table.columns, ["Qty2", "Item", "Qty"]);
+        assert_eq!(table.totals_functions, [None, None, Some("sum".to_owned())]);
+        assert_eq!(table.totals_labels[0].as_deref(), Some("all"));
+        assert_eq!(calculated(held.host(), at(s, "C4")), Some(CalcValue::number(7.)));
+        assert_eq!(calc_host::search::entry_text(held.host().model().cell(at(s, "A1"))), "Qty2");
+    }
+}
