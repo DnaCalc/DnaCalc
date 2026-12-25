@@ -1855,7 +1855,7 @@ End Sub"#,
         report["error"]
             .as_str()
             .unwrap()
-            .contains("rebuilt for Linux")
+            .contains("built again for Linux")
     );
 
     let (_, code, text) = dnacalc(&[
