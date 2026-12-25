@@ -31,7 +31,7 @@ pub(crate) enum CellValue {
 
 impl CellValue {
     /// The value's bytes in a cell record, after the Cell structure.
-    fn bytes(&self) -> Vec<u8> {
+    pub(super) fn bytes(&self) -> Vec<u8> {
         match self {
             CellValue::Number(number) => number.to_le_bytes().to_vec(),
             CellValue::Text(units) => {
@@ -49,7 +49,7 @@ impl CellValue {
 
     /// The constant record that holds the value (BrtCellReal, BrtCellSt, BrtCellBool,
     /// BrtCellError).
-    fn constant_kind(&self) -> u16 {
+    pub(super) fn constant_kind(&self) -> u16 {
         match self {
             CellValue::Number(_) => BRT_CELL_REAL,
             CellValue::Text(_) => BRT_CELL_ST,
@@ -60,7 +60,7 @@ impl CellValue {
 
     /// The formula record that caches the value (BrtFmlaNum, BrtFmlaString, BrtFmlaBool,
     /// BrtFmlaError).
-    fn formula_kind(&self) -> u16 {
+    pub(super) fn formula_kind(&self) -> u16 {
         match self {
             CellValue::Number(_) => BRT_FMLA_NUM,
             CellValue::Text(_) => BRT_FMLA_STRING,
@@ -298,7 +298,7 @@ pub(super) fn header(kind: u16, size: usize) -> Vec<u8> {
 }
 
 /// The length of the cached result a formula record of `kind` holds at `body[8..]`.
-fn cached_length(kind: u16, body: &[u8]) -> Option<usize> {
+pub(super) fn cached_length(kind: u16, body: &[u8]) -> Option<usize> {
     match kind {
         BRT_FMLA_NUM => Some(8),
         BRT_FMLA_BOOL | BRT_FMLA_ERROR => Some(1),
@@ -530,7 +530,7 @@ const BRT_BEGIN_SHEET_DATA: u16 = 145;
 const BRT_END_SHEET_DATA: u16 = 146;
 const BRT_WS_FMT_INFO: u16 = 485;
 
-fn is_cell(kind: u16) -> bool {
+pub(super) fn is_cell(kind: u16) -> bool {
     (BRT_CELL_BLANK..=BRT_FMLA_ERROR).contains(&kind) || kind == BRT_CELL_RSTRING
 }
 
@@ -542,7 +542,7 @@ fn read_u32(body: &[u8], at: usize) -> Result<u32, String> {
 
 /// A row's column spans (BrtColSpan, MS-XLSB 2.5.9): for each block of 1024 columns holding a
 /// cell, the smallest and largest column of its cells, in block order.
-fn column_spans(columns: &std::collections::BTreeSet<u32>) -> Vec<(u32, u32)> {
+pub(super) fn column_spans(columns: &std::collections::BTreeSet<u32>) -> Vec<(u32, u32)> {
     let mut out: Vec<(u32, u32)> = Vec::new();
     for &column in columns {
         match out.last_mut() {
@@ -556,7 +556,7 @@ fn column_spans(columns: &std::collections::BTreeSet<u32>) -> Vec<(u32, u32)> {
 /// A row header with `spans` in place of its own (BrtRowHdr, MS-XLSB 2.4.772: rw, ixfe, miyRw,
 /// three bytes of flags, then ccolspan and rgBrtColspan; the union of the spans MUST hold every
 /// cell of the row).
-fn row_header(fixed: &[u8], spans: &[(u32, u32)]) -> Vec<u8> {
+pub(super) fn row_header(fixed: &[u8], spans: &[(u32, u32)]) -> Vec<u8> {
     let mut body = fixed[..13].to_vec();
     body.extend_from_slice(&(spans.len() as u32).to_le_bytes());
     for (first, last) in spans {

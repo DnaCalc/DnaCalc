@@ -20,3 +20,7 @@ Dim w As New Watcher, b As Workbook: Set b = Workbooks.Add: Set w.App = Applicat
 Dim w As New Watcher, b As Workbook: Set b = Workbooks.Add: Set w.App = Application: b.SaveAs ThisWorkbook.Path & "\sv.xlsx", 51: r = Trim(w.Heard): Set w.App = Nothing: b.Close False
 # ours_switched_off | 
 Dim w As New Watcher, b As Workbook: Set w.App = Application: Application.EnableEvents = False: Set b = Workbooks.Add: b.Worksheets(1).Range("A1").Value = 5: b.Close False: Application.EnableEvents = True: r = w.Heard
+# ours_calculated | end |calc:Data end |calc:Data end |calc:Data end
+Dim w As New Watcher: Range("D1").Formula = "=A1+1": Set w.App = Application: w.Ends = True: Application.Calculate: r = w.Heard: w.Heard = "": Application.CalculateFull: r = r & "|" & w.Heard: w.Heard = "": ActiveSheet.Calculate: r = r & "|" & w.Heard: w.Heard = "": Range("D1").Calculate: r = r & "|" & Trim(w.Heard): Set w.App = Nothing
+# ours_printed | printing:B
+Dim w As New Watcher: Range("A1").Value = 1: Set w.App = Application: ActiveSheet.PrintOut PrintToFile:=True, PrToFileName:=ThisWorkbook.Path & "\dna_print.prn": r = Trim(Replace(w.Heard, ActiveWorkbook.Name, "B")): Set w.App = Nothing

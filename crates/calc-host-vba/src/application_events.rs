@@ -18,7 +18,7 @@ impl ApplicationEventObserver for WorkbookEvents {
     ) -> Result<(), String> {
         use ApplicationEvent as E;
         let own = origin.workbook_identity().is_ok_and(|workbook| self.automation.workbook_identity() == Ok(workbook));
-        if own && !matches!(event, E::NewWorkbook | E::WorkbookOpen | E::AfterCalculate) {
+        if own && !matches!(event, E::NewWorkbook | E::WorkbookOpen) {
             // Told with the workbook's own events (`tell_application`), so that it may wait for the page.
             return Ok(());
         }
