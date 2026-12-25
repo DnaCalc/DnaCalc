@@ -301,6 +301,13 @@ fn drawing(
         appearance: None,
         layer: 0,
         has_macro: shape.macro_name.is_some(),
+        link: shape.link.as_ref().filter(|_| shape.macro_name.is_none()).map(|link| Box::new(calc_skin::CellHyperlink {
+            target: match &link.address {
+                Some(address) => calc_skin::HyperlinkTarget::External { address: address.clone(), location: link.location.clone() },
+                None => calc_skin::HyperlinkTarget::Internal(link.location.clone().unwrap_or_default()),
+            },
+            tooltip: link.tip.clone(),
+        })),
         control: None,
         slicer: shape.slicer.as_deref().map(|slicer| crate::slicers::object(host, slicer, meter)).transpose()?.map(Box::new),
     })

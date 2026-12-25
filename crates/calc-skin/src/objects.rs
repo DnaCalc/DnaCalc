@@ -284,6 +284,9 @@ pub struct DrawingObject {
     /// A click runs its assigned macro. New in 1.63.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_macro: bool,
+    /// Where a click leads, when it runs no macro. New in 1.85.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Box<crate::CellHyperlink>>,
     /// An ActiveX control that works: the file's macros are on. New in 1.61.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<Box<LiveControl>>,

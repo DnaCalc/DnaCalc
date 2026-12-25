@@ -12,7 +12,7 @@ use crate::xml::XmlEvent;
 use calc_doc_model::{
     ChartAnchor, CustomGeometry, DrawingNode, DrawingPoint, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, ShapePattern, ShapeStyle,
     ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeFill, ShapeShadow,
-    PictureMedia, ShapeGradient, ShapeKind, ShapeLine, ShapePicture, ShapeTextRun, SheetShapes,
+    PictureMedia, ShapeGradient, ShapeKind, ShapeLine, ShapeLink, ShapePicture, ShapeTextRun, SheetShapes,
 };
 
 const DRAWING: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
@@ -679,6 +679,11 @@ fn resolve_media(
     for child in &mut shape.children {
         resolve_media(package, relationships, child, kept);
     }
+    // Until here the address holds the relationship's id.
+    shape.link = shape.link.take().and_then(|link| {
+        let held = relationships?.items().iter().find(|r| Some(&r.id) == link.address.as_ref())?;
+        Some(ShapeLink::of_target(&held.target, link.tip))
+    });
     let Some(media) = shape.media.as_mut() else {
         return;
     };
@@ -960,6 +965,11 @@ fn object_shape(node: &Node, anchor: ChartAnchor) -> Option<Shape> {
         .map(|link| link.trim_start_matches('=')).filter(|link| !link.is_empty()).map(str::to_owned);
     shape.hidden = identity.flag("hidden");
     shape.description = identity.attribute("descr").map(str::to_owned);
+    shape.link = identity.child("hlinkClick").map(|link| ShapeLink {
+        address: link.attribute("r:id").map(str::to_owned),
+        location: None,
+        tip: link.attribute("tooltip").map(str::to_owned),
+    });
     shape.title = identity.attribute("title").map(str::to_owned);
     shape.lock_aspect = non_visual.children.iter()
         .flat_map(|own| &own.children)

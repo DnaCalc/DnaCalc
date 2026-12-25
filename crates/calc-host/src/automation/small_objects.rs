@@ -57,7 +57,7 @@ pub(super) fn picker_owner(part: &ObjectRef) -> Reply {
 }
 
 /// An OLE date of a time as XML Schema writes it, in the zone it is written in.
-fn date_of(text: &str) -> Option<f64> {
+pub(super) fn date_of(text: &str) -> Option<f64> {
     let number = |range: std::ops::Range<usize>| text.get(range).and_then(|part| part.parse::<i64>().ok());
     let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
     let seconds = number(11..13).unwrap_or(0) * 3600 + number(14..16).unwrap_or(0) * 60 + number(17..19).unwrap_or(0);

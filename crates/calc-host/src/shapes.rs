@@ -189,6 +189,13 @@ pub enum ShapeChange {
         /// The replacement text formatting.
         body: Box<calc_doc_model::ShapeBody>,
     },
+    /// Where a click on the object leads.
+    Link {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// The link, or none.
+        link: Option<calc_doc_model::ShapeLink>,
+    },
     /// Whether the sheet's protection covers the object, and whether it prints with the sheet; `None` leaves it.
     Follows {
         /// The drawing object ID on this sheet.
@@ -1857,6 +1864,7 @@ pub(crate) fn prepare(
         ShapeChange::Body { id, body } => {
             anywhere(&mut shapes, id)?.body = *body;
         }
+        ShapeChange::Link { id, link } => anywhere(&mut shapes, id)?.link = link,
         ShapeChange::Follows { id, locked, prints } => {
             let index = find_editable(&shapes, id, true)?;
             let shape = &mut shapes[index];

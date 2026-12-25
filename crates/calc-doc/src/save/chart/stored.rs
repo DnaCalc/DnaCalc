@@ -140,6 +140,7 @@ fn rewritable(stored: &Shape, now: &Shape) -> bool {
     (same.fill, same.line, same.shadow) = (stored.fill.clone(), stored.line.clone(), stored.shadow.clone());
     (same.text, same.body) = (stored.text.clone(), stored.body.clone());
     (same.name, same.description, same.title) = (stored.name.clone(), stored.description.clone(), stored.title.clone());
+    same.link = stored.link.clone();
     (same.macro_name, same.text_link) = (stored.macro_name.clone(), stored.text_link.clone());
     (same.hidden, same.lock_aspect) = (stored.hidden, stored.lock_aspect);
     (same.prints, same.locked) = (stored.prints, stored.locked);
@@ -328,7 +329,7 @@ fn object_patches(
     at: usize,
     stored: &Shape,
     now: &Shape,
-    remap: &BTreeMap<u32, u32>,
+    remap: &shapes::Names,
     out: &mut Vec<Patch>,
 ) -> Result<(), SaveRefusal> {
     let id = remap.get(&now.id).copied().unwrap_or(now.id);
@@ -535,6 +536,9 @@ fn object_patches(
             out,
         )?;
     }
+    if now.link != stored.link {
+        link_patch(ix, at, now, remap, out)?;
+    }
     let name = |shape: &Shape| calc_doc_model::file_macro(shape.macro_name.as_deref().unwrap_or_default()).to_string();
     let link = |shape: &Shape| shape.text_link.clone().unwrap_or_default();
     for (name, was, is) in [("macro", name(stored), name(now)), ("textlink", link(stored), link(now))] {
@@ -563,7 +567,7 @@ fn object_patches(
 
 /// A connector's ends (`a:stCxn`, `a:endCxn` in its `xdr:cNvCxnSpPr`) written as `now` states them: an end it no
 /// longer has removed, one glued anew written, the locks beside them kept.
-fn glue_patches(ix: &Index<'_>, at: usize, now: &Shape, remap: &BTreeMap<u32, u32>, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+fn glue_patches(ix: &Index<'_>, at: usize, now: &Shape, remap: &shapes::Names, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
     let properties = ix
         .child(at, "nvCxnSpPr")
         .and_then(|nv| ix.child(nv, "cNvCxnSpPr"))
@@ -625,6 +629,36 @@ fn frame_c_nv_pr_patch(
         None => rewritten,
     };
     out.push(((e.start, e.tag_end), rewritten.into_bytes()));
+    Ok(())
+}
+
+/// The link of the object in its `cNvPr`, whose tag may be patched already.
+fn link_patch(ix: &Index<'_>, at: usize, now: &Shape, names: &shapes::Names, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+    let link = match &now.link {
+        Some(link) => names.link(link).ok_or_else(|| refuse("The link of a stored object has no relationship"))?,
+        None => Vec::new(),
+    };
+    let own = ix.children(at).find(|&c| ix.els[c].local.starts_with("nv")).and_then(|nv| ix.child(nv, "cNvPr"))
+        .ok_or_else(|| refuse("The stored object has no cNvPr to change"))?;
+    if let Some(held) = ix.child(own, "hlinkClick") {
+        out.push(((ix.els[held].start, ix.els[held].end), link));
+        return Ok(());
+    }
+    let e = &ix.els[own];
+    let place = (e.start, e.tag_end);
+    let mut tag = match out.iter().position(|(held, _)| *held == place) {
+        Some(at) => out.remove(at).1,
+        None => ix.source[place.0..place.1].to_vec(),
+    };
+    if !link.is_empty() && tag.ends_with(b"/>") {
+        tag.truncate(tag.len() - 2);
+        tag.push(b'>');
+        tag.extend(&link);
+        tag.extend(format!("</{}>", e.name).as_bytes());
+    } else {
+        tag.extend(&link);
+    }
+    out.push((place, tag));
     Ok(())
 }
 
@@ -1052,7 +1086,7 @@ fn lock_patch(ix: &Index<'_>, at: usize, on: bool, out: &mut Vec<Patch>) -> Resu
 /// written as it is now. Everything else stays byte for byte.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn edit(xml: &XmlPart, edits: &BTreeMap<u32, StoredEdit<'_>>) -> Result<Vec<u8>, SaveRefusal> {
-    edit_with_charts(xml, edits, &BTreeMap::new(), &BTreeSet::new())
+    edit_with_charts(xml, edits, &BTreeMap::new(), &BTreeSet::new(), &shapes::Names::default())
 }
 
 /// The attributes of an anchor's `clientData` that change; one that is on is left out, as the file does.
@@ -1083,6 +1117,7 @@ pub(crate) fn edit_with_charts(
     edits: &BTreeMap<u32, StoredEdit<'_>>,
     chart_anchors: &BTreeMap<String, FrameEdit>,
     deleted_charts: &BTreeSet<String>,
+    names: &shapes::Names,
 ) -> Result<Vec<u8>, SaveRefusal> {
     let ix = index(xml)?;
     let mut patches = Vec::new();
@@ -1121,8 +1156,8 @@ pub(crate) fn edit_with_charts(
                         }
                     }
                     for object in ix.objects(now.id).into_iter().filter(|&o| inside(o)) {
-                        object_patches(&ix, object, stored, now, &BTreeMap::new(), &mut patches)?;
-                        child_patches(&ix, object, stored, now, &BTreeMap::new(), &mut patches)?;
+                        object_patches(&ix, object, stored, now, names, &mut patches)?;
+                        child_patches(&ix, object, stored, now, names, &mut patches)?;
                     }
                 }
             }
@@ -1213,7 +1248,7 @@ pub(crate) fn edit_with_charts(
 /// The element of the stored object `stored` (at any depth of the original part `xml`) as `now` states it, to be
 /// written in a new place: into a group the session made, or out of a group it took apart. `None` when the part
 /// does not hold it once, outside any block of alternatives.
-pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape, remap: &BTreeMap<u32, u32>) -> Result<Vec<u8>, SaveRefusal> {
+pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape, remap: &shapes::Names) -> Result<Vec<u8>, SaveRefusal> {
     let ix = index(xml)?;
     let objects = ix.objects(stored.id);
     let [object] = objects[..] else {
@@ -1234,9 +1269,12 @@ pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape, remap: &BTreeM
 /// the copy of that sheet is called.
 pub(crate) fn from_another_drawing(
     package: &crate::opc::Package, out: &mut super::super::author::Changes, from: &str, to: &str, stored: &Shape, now: &Shape,
-    remap: &BTreeMap<u32, u32>, renamed: Option<(&str, &str)>,
+    remap: &shapes::Names, renamed: Option<(&str, &str)>,
 ) -> Result<Vec<u8>, SaveRefusal> {
     use super::super::parts;
+    if stored.link != now.link {
+        return Err(refuse("A copied object whose link was changed cannot be written to another sheet yet"));
+    }
     use crate::opc::TargetMode;
     let xml = super::super::strings::read_part(package, from)?;
     let body = element(&xml, stored, now, remap)?;
@@ -1309,7 +1347,7 @@ fn child_patches(
     group: usize,
     stored: &Shape,
     now: &Shape,
-    remap: &BTreeMap<u32, u32>,
+    remap: &shapes::Names,
     out: &mut Vec<Patch>,
 ) -> Result<(), SaveRefusal> {
     if stored.children == now.children {
@@ -1453,7 +1491,7 @@ mod tests {
         let frames = |m: BTreeMap<String, ChartAnchor>| -> BTreeMap<String, super::FrameEdit> {
             m.into_iter().map(|(k, a)| (k, super::FrameEdit { anchor: Some(a), name: None, hidden: None, description: None, edit_as: None, prints: None, locked: None })).collect()
         };
-        let out = String::from_utf8(edit_with_charts(&part, &BTreeMap::new(), &frames(anchors), &BTreeSet::new()).unwrap()).unwrap();
+        let out = String::from_utf8(edit_with_charts(&part, &BTreeMap::new(), &frames(anchors), &BTreeSet::new(), &super::shapes::Names::default()).unwrap()).unwrap();
         let expected = xml
             .replace("<xdr:row>19</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>", "<xdr:row>17</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>")
             .replace("<xdr:row>30</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>", "<xdr:row>28</xdr:row><xdr:rowOff>127000</xdr:rowOff></xdr:to>");
@@ -1466,6 +1504,6 @@ mod tests {
                 to: DrawingPoint::default(),
             },
         )]);
-        assert!(edit_with_charts(&part, &BTreeMap::new(), &frames(missing), &BTreeSet::new()).is_err());
+        assert!(edit_with_charts(&part, &BTreeMap::new(), &frames(missing), &BTreeSet::new(), &super::shapes::Names::default()).is_err());
     }
 }

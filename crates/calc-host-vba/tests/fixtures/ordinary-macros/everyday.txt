@@ -67,3 +67,22 @@ s.Select: r = r & "|" & CStr(s.Locked) & " " & CStr(Selection.PrintObject)
 s.Locked = msoTrue: b.Save: b.Close False: Set b = Workbooks.Open(p)
 b.Sheets(1).Shapes("Box").Select: r = r & "|" & CStr(b.Sheets(1).Shapes("Box").Locked) & " " & CStr(Selection.PrintObject)
 r = r & "|" & CStr(b.Sheets(1).ChartObjects(1).Locked): b.Close False
+
+# hyperlinks of shapes, kept in the file | 2 Hyperlink 1  'My Data'!B2 Go there|https://example.org/a top|3 Box x.xlsx 1|2 False
+Dim b, w, p, s, h, c: p = ThisWorkbook.Path & "\links.xlsx": Set b = Workbooks.Add: Application.DisplayAlerts = False: Set w = b.Sheets(1)
+Set s = w.Shapes.AddShape(1, 10, 10, 50, 50): s.Name = "Box": Set c = w.Shapes.AddShape(1, 90, 10, 50, 50): c.Name = "Page"
+Set h = w.Hyperlinks.Add(s, "", "'My Data'!B2", "Go there"): w.Hyperlinks.Add Anchor:=c, Address:="https://example.org/a", SubAddress:="top"
+r = w.Hyperlinks.Count & " " & TypeName(h) & " " & h.Type & " " & h.Address & " " & s.Hyperlink.SubAddress & " " & h.ScreenTip
+r = r & "|" & w.Hyperlinks(2).Address & " " & c.Hyperlink.SubAddress
+b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p): Set w = b.Sheets(1)
+Set c = w.Shapes.AddShape(1, 10, 90, 50, 50): c.Name = "New": w.Hyperlinks.Add c, "x.xlsx", "Sheet1!A1"
+w.Shapes("Box").Hyperlink.Address = "x.xlsx": w.Shapes("Box").Hyperlink.SubAddress = "": w.Shapes("Box").Name = "Box2"
+b.Save: b.Close False: Set b = Workbooks.Open(p): Set w = b.Sheets(1)
+r = r & "|" & w.Hyperlinks.Count & " " & Left(w.Shapes("Box2").Hyperlink.Shape.Name, 3) & " " & w.Shapes("Box2").Hyperlink.Address & " " & w.Shapes("New").Hyperlink.Type
+w.Shapes("Box2").Hyperlink.Delete: b.Save: b.Close False: Set b = Workbooks.Open(p): Set w = b.Sheets(1)
+On Error Resume Next: Set h = Nothing: Set h = w.Shapes("Box2").Hyperlink: On Error GoTo 0
+r = r & "|" & w.Hyperlinks.Count & " " & CStr(Not h Is Nothing): b.Close False
+
+# a shape leads to a cell | Data!$C$5
+Dim s: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 50, 50): ActiveSheet.Hyperlinks.Add s, "", "C5"
+s.Hyperlink.Follow: r = ActiveSheet.Name & "!" & ActiveCell.Address

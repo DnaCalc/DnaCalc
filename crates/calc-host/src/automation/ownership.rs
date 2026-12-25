@@ -12,7 +12,7 @@
 use super::formatting::condition_rule_class;
 use super::report::report;
 use super::*;
-use calc_object_model::{BookPart, ElementFace, Handler, NotePart, Paint, PaintLevel, PivotFieldKey, ReportItem, ShapeLook, SortPlace, SparkPart, SparkPlace, VisualPart, XmlPlace};
+use calc_object_model::{BookPart, ElementFace, Handler, NotePart, ThreadPart, Paint, PaintLevel, PivotFieldKey, ReportItem, ShapeLook, SortPlace, SparkPart, SparkPlace, VisualPart, XmlPlace};
 
 const OWNERSHIP: &str = "dc-3zb90";
 
@@ -223,12 +223,20 @@ impl WorkbookAutomation {
 
             // PivotTables.
             Item::PivotFields(part, _) | Item::PivotField(part, _) => ("PivotTable", Item::PivotTable(part.clone())),
-            Item::PivotItems(part, field) | Item::PivotItem(part, field, _) | Item::PivotFilters(part, field) | Item::PivotFilter(part, field, _) => {
+            Item::PivotItems(part, field) | Item::PivotItemsShown(part, field, _) | Item::PivotItem(part, field, _) | Item::PivotFilters(part, field) | Item::PivotFilter(part, field, _) => {
                 ("PivotField", Item::PivotField(part.clone(), PivotFieldKey::Source(*field)))
             }
 
             Item::HeaderPage(_) => ("PageSetup", Item::PageSetup),
             Item::HeaderText(first, _) => ("Page", Item::HeaderPage(*first)),
+
+            Item::ShapeLink(id) => ("Shape", Item::Shape(*id)),
+
+            // Threaded comments.
+            Item::Thread(cell, ThreadPart::Comment) => {
+                return self.with_target(target, |access, _| self.acquire(access, &ReferenceLike::cell(*cell), RangeAxis::Cells));
+            }
+            Item::Thread(cell, _) => ("CommentThreaded", Item::Thread(*cell, ThreadPart::Comment)),
 
             // The box of a note.
             Item::Note(cell, part) => match *part {
@@ -273,7 +281,7 @@ impl WorkbookAutomation {
     }
 
     /// The worksheet, dialog sheet or chart sheet the object is on.
-    fn sheet_parent(&self, target: &ObjectRef, sheet: SheetId) -> Reply {
+    pub(super) fn sheet_parent(&self, target: &ObjectRef, sheet: SheetId) -> Reply {
         self.with_target(target, |_, meta| Self::project_sheet(meta, sheet))
     }
 }

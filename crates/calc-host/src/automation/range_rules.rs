@@ -170,13 +170,19 @@ impl WorkbookAutomation {
         handlers.on("Hyperlinks", "Add", Method, Self::add_hyperlink);
         handlers.on("Hyperlinks", "Count", Get, |m, t, c| {
             no_args(c)?;
-            m.with_target(t, |access, _| Ok(AutoValue::I4(m.link_areas(access, t, c)?.len() as i32)))
+            let cells = m.with_target(t, |access, _| Ok(AutoValue::I4(m.link_areas(access, t, c)?.len() as i32)))?;
+            Ok(AutoValue::I4(geometry::integer(&cells)? as i32 + m.linked_shapes(t)?.len() as i32))
         });
         for member in ["Item", "_Default"] {
             handlers.on("Hyperlinks", member, Get, |m, t, c| {
+                let shapes = m.linked_shapes(t)?;
                 m.with_target(t, |access, _| {
                     let index = geometry::integer(c.arg(0))?;
                     let areas = m.link_areas(access, t, c)?;
+                    // The links of the shapes come after those of the cells.
+                    if let Some(shape) = usize::try_from(index - 1).ok().and_then(|at| shapes.get(at.checked_sub(areas.len())?)) {
+                        return Ok(shape.clone());
+                    }
                     let area = usize::try_from(index - 1).ok().and_then(|index| areas.get(index))
                         .ok_or_else(|| AutoError::excel(9, "Subscript out of range"))?;
                     m.component_at(access, &ReferenceLike::area(*area), "Hyperlink")
@@ -582,15 +588,12 @@ impl WorkbookAutomation {
         }
         let anchor = match call.arg(0) {
             AutoValue::Object(anchor @ ObjectRef { key: ObjectKey::Range(_) | ObjectKey::RangeView { .. }, .. }) => anchor.clone(),
-            AutoValue::Object(ObjectRef { key: ObjectKey::Report { item: ReportItem::Shape(_), .. }, .. }) => {
-                return Err(AutoError::not_modelled("Hyperlinks.Add on a shape", RANGES));
+            AutoValue::Object(shape @ ObjectRef { key: ObjectKey::Report { item: ReportItem::Shape(_), .. }, .. }) => {
+                return self.add_shape_link(shape, call);
             }
             _ => return Err(geometry::type_mismatch()),
         };
-        let optional = |value: &AutoValue| match value {
-            AutoValue::Missing | AutoValue::Empty => Ok(None),
-            value => Self::entry_of(value).map(|text| Some(text).filter(|text| !text.is_empty())),
-        };
+        let optional = Self::link_text;
         let (mut address, mut location) = (optional(call.arg(1))?, optional(call.arg(2))?);
         if let Some(inside) = address.as_deref().and_then(|address| address.strip_prefix('#')).map(str::to_owned) {
             address = None;
@@ -638,9 +641,21 @@ impl WorkbookAutomation {
         self.component(&anchor, &call.with(Vec::new()), "Hyperlink")
     }
 
+    pub(super) fn link_text(value: &AutoValue) -> Result<Option<String>, AutoError> {
+        match value {
+            AutoValue::Missing | AutoValue::Empty => Ok(None),
+            value => Self::entry_of(value).map(|text| Some(text).filter(|text| !text.is_empty())),
+        }
+    }
+
     /// `Hyperlinks.Delete` and `Hyperlink.Delete` take the link and the cells' format away; the text stays.
     fn delete_hyperlinks(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        for shape in self.linked_shapes(target)? {
+            if let AutoValue::Object(shape) = shape {
+                self.invoke_named(&shape, "Delete", InvokeKind::Method, &[])?;
+            }
+        }
         let mut areas = Vec::new();
         self.with_target(target, |access, _| {
             areas = self.link_areas(access, target, call)?;

@@ -383,6 +383,32 @@ pub fn file_macro(name: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Where a click on an object leads: a file or a page, a place in it or in this workbook, and the text shown over it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ShapeLink {
+    /// A file or a page; `None` for a place in this workbook.
+    pub address: Option<String>,
+    /// The place, as `Sheet2!A1` or a name.
+    pub location: Option<String>,
+    /// `a:hlinkClick tooltip`.
+    pub tip: Option<String>,
+}
+
+impl ShapeLink {
+    /// The link of a relationship's target, whose place stands behind a `#`.
+    pub fn of_target(target: &str, tip: Option<String>) -> Self {
+        let part = |text: &str| Some(text.to_owned()).filter(|text| !text.is_empty());
+        let (address, location) = target.split_once('#').unwrap_or((target, ""));
+        Self { address: part(address), location: part(location), tip }
+    }
+
+    /// The target the file states.
+    pub fn target(&self) -> String {
+        let place = self.location.as_ref().map_or(String::new(), |place| format!("#{place}"));
+        format!("{}{place}", self.address.as_deref().unwrap_or_default())
+    }
+}
+
 /// One drawing object.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Shape {
@@ -398,6 +424,8 @@ pub struct Shape {
     pub lock_aspect: bool,
     /// The saved DrawingML macro assignment, if any.
     pub macro_name: Option<String>,
+    /// `cNvPr a:hlinkClick`: where a click leads. (dc-3zb90)
+    pub link: Option<ShapeLink>,
     pub kind: ShapeKind,
     /// The anchor of a top-level object. A group's children carry their group's anchor.
     pub anchor: ChartAnchor,
@@ -481,6 +509,7 @@ impl Shape {
             title: None,
             lock_aspect: false,
             macro_name: None,
+            link: None,
             kind,
             anchor,
             edit_as: None,

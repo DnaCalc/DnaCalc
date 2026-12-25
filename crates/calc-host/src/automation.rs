@@ -72,6 +72,8 @@ mod more_members;
 mod book_settings;
 mod query_tables;
 mod everyday;
+mod threads;
+mod shape_links;
 mod note_shapes;
 mod sought_formats;
 mod shape_looks;
@@ -618,6 +620,8 @@ impl WorkbookAutomation {
         Self::register_sparklines(&mut handlers);
         Self::register_shape_looks(&mut handlers);
         Self::register_everyday(&mut handlers);
+        Self::register_threads(&mut handlers);
+        Self::register_shape_links(&mut handlers);
         Self::register_sought_formats(&mut handlers);
         Self::register_object_clipboard(&mut handlers);
         Self::register_excel4(&mut handlers);
@@ -2226,6 +2230,9 @@ impl ObjectModel for WorkbookAutomation {
             return answer;
         }
         if let Some(answer) = self.note_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.shape_link_member(target, call) {
             return answer;
         }
         if let Some(answer) = self.chart_element_member(target, call) {

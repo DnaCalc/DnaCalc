@@ -391,6 +391,8 @@ impl WorkbookAutomation {
             let name = report::text_arg(c.args.last().ok_or_else(geometry::bad_count)?)?;
             m.edit_table(t, c, |host, table| crate::prepare_pivot_rename(host, table.area.first(), &name).map_err(|_| unable(c, "PivotTable")))
         });
+        handlers.on("PivotTable", "SourceData", Put, Self::change_pivot_source);
+        handlers.on("PivotTable", "ChangePivotCache", Method, Self::change_pivot_source);
         handlers.on("PivotTable", "SourceData", Get, |m, t, c| m.read_table(t, c, |meta, table| {
             let cache = meta.model.definitions().pivots().caches.caches.get(&table.cache_id).ok_or_else(gone)?;
             source_text(meta, cache)
@@ -765,16 +767,32 @@ impl WorkbookAutomation {
             if c.arg(0).is_missing() {
                 return m.read_table_any(t, |_, _| Ok(report::report(workbook, sheet, "PivotItems", ReportItem::PivotItems(part.clone(), field))));
             }
-            m.pivot_item(t, c, field)
+            m.pivot_item(t, c, field, None)
         });
+        for member in ["VisibleItems", "HiddenItems"] {
+            handlers.on("PivotField", member, Get, |m, t, c| {
+                let shown = c.member.name == "VisibleItems";
+                let (workbook, sheet, ReportItem::PivotField(part, key)) = Self::report_key(t)? else { return Err(geometry::type_mismatch()) };
+                let PivotFieldKey::Source(field) = key else { return Err(AutoError::not_modelled(c.label(), OWNER)) };
+                if c.arg(0).is_missing() {
+                    return m.read_table_any(t, |_, _| {
+                        Ok(report::report(workbook, sheet, "PivotItems", ReportItem::PivotItemsShown(part.clone(), field, shown)))
+                    });
+                }
+                m.pivot_item(t, c, field, Some(shown))
+            });
+        }
         handlers.on("PivotItems", "Item", Method, |m, t, c| {
-            let ReportItem::PivotItems(_, field) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
-            m.pivot_item(t, c, field)
+            let (field, shown) = item_list(t)?;
+            m.pivot_item(t, c, field, shown)
         });
         handlers.on("PivotItems", "Count", Get, |m, t, c| {
             no_args(c)?;
-            let ReportItem::PivotItems(_, field) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
-            m.read_pivot_host(t, |host, table| Ok(AutoValue::I4(items_of(host, table, field)?.len() as i32)))
+            let (field, shown) = item_list(t)?;
+            m.read_pivot_host(t, |host, table| {
+                let items = items_of(host, table, field)?;
+                Ok(AutoValue::I4(items.iter().filter(|item| shown.is_none_or(|shown| item.2 == shown)).count() as i32))
+            })
         });
         for member in ["Name", "Caption", "Value", "_Default"] {
             handlers.on("PivotItem", member, Get, |m, t, c| m.read_item(t, c, |_, item| Ok(AutoValue::text(&item.1))));
@@ -840,6 +858,7 @@ impl WorkbookAutomation {
     fn pivot_part(target: &ObjectRef) -> Result<String, AutoError> {
         match Self::report_key(target)?.2 {
             ReportItem::PivotTable(part) | ReportItem::PivotFields(part, _) | ReportItem::PivotField(part, _) | ReportItem::PivotItems(part, _)
+            | ReportItem::PivotItemsShown(part, ..)
             | ReportItem::PivotItem(part, ..) | ReportItem::PivotFilters(part, _) | ReportItem::PivotFilter(part, ..) => Ok(part),
             _ => Err(geometry::type_mismatch()),
         }
@@ -1040,6 +1059,45 @@ impl WorkbookAutomation {
             });
             Ok(book_part("PivotCache", meta.workbook, BookPart::PivotRecords(text, active.sheet(), number)))
         })
+    }
+
+    /// `PivotTable.ChangePivotCache(PivotCache)` and `SourceData = `: other records for the PivotTable, named by a text or
+    /// by a cache. It gets a cache of its own, also where it is given that of another PivotTable.
+    fn change_pivot_source(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [source] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+        let mut made = None;
+        let mut named = None;
+        self.with_target(target, |_, meta| {
+            let (_, sheet, _) = Self::report_key(target)?;
+            let corner = CellKey::new(sheet, 1, 1).map_err(|_| gone())?;
+            named = Some(match source {
+                AutoValue::Object(ObjectRef { key: ObjectKey::BookPart { part: BookPart::PivotRecords(text, active, number), .. }, .. }) => {
+                    made = Some(*number);
+                    (text.clone(), *active)
+                }
+                AutoValue::Object(cache @ ObjectRef { key: ObjectKey::PivotCache { .. }, .. }) => {
+                    let id = self.cache_id(meta, cache)?.ok_or_else(gone)?;
+                    let held = meta.model.definitions().pivots().caches.caches.get(&id).ok_or_else(gone)?;
+                    (a1_text(meta, &source_words(&meta.model, held)?, corner), sheet)
+                }
+                AutoValue::Object(_) => return Err(geometry::type_mismatch()),
+                text => (a1_text(meta, &report::text_arg(text)?, corner), sheet),
+            });
+            Ok(AutoValue::Empty)
+        })?;
+        let (text, sheet) = named.ok_or_else(gone)?;
+        self.edit_table(target, call, |host, table| {
+            crate::pivot_design::prepare_pivot_source(host, table.area.first(), records(&text, sheet)?).map_err(refused(call))
+        })?;
+        if let Some(number) = made {
+            let mut id = None;
+            self.read_table_any(target, |_, table| {
+                id = Some(table.cache_id);
+                Ok(AutoValue::Empty)
+            })?;
+            self.with_book_state(|state| state.pivot_caches.extend(id.map(|id| (number, id))));
+        }
+        Ok(AutoValue::Empty)
     }
 
     /// The cache that `target` names. One from `PivotCaches.Create` is the cache of the first PivotTable made of it.
@@ -1494,12 +1552,13 @@ impl WorkbookAutomation {
 
     // --- items -------------------------------------------------------------------------------
 
-    fn pivot_item(&self, target: &ObjectRef, call: &Call<'_>, field: u32) -> Reply {
+    fn pivot_item(&self, target: &ObjectRef, call: &Call<'_>, field: u32, shown: Option<bool>) -> Reply {
         let [index] = call.args.as_slice() else { return Err(geometry::bad_count()) };
         let part = Self::pivot_part(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
         self.read_pivot_host(target, |host, table| {
-            let items = items_of(host, table, field)?;
+            let mut items = items_of(host, table, field)?;
+            items.retain(|item| shown.is_none_or(|shown| item.2 == shown));
             let item = match index.as_text() {
                 Some(name) => items.iter().find(|item| calc_value::workbook_names_equal(&item.1, &name)),
                 None => usize::try_from(geometry::integer(index)? - 1).ok().and_then(|index| items.get(index)),
@@ -1535,6 +1594,15 @@ fn a1_text(meta: &BookView, text: &str, active: CellKey) -> String {
         return text.to_owned();
     }
     formula::convert_text(&meta.model, text, active, true).map_or_else(|_| text.to_owned(), |text| text.trim_start_matches('=').to_owned())
+}
+
+/// The field whose items a list holds, and which of them.
+fn item_list(target: &ObjectRef) -> Result<(u32, Option<bool>), AutoError> {
+    match WorkbookAutomation::report_key(target)?.2 {
+        ReportItem::PivotItems(_, field) => Ok((field, None)),
+        ReportItem::PivotItemsShown(_, field, shown) => Ok((field, Some(shown))),
+        _ => Err(geometry::type_mismatch()),
+    }
 }
 
 fn records(text: &str, sheet: SheetId) -> Result<crate::PivotRecords, AutoError> {

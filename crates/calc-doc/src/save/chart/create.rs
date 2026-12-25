@@ -14,6 +14,7 @@ const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const DRAWING: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
 const IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const HYPERLINK: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 const CHART: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
 const CHARTEX: &str = "http://schemas.microsoft.com/office/2014/relationships/chartEx";
 
@@ -1048,6 +1049,21 @@ pub(crate) fn add_with(
     let mut xml = distinct(parts::current_part(package, out, &drawing, empty.as_bytes())?);
     let original_xml = xml.with_bytes(xml.bytes().to_vec());
     let shape_edits = plan.map(|p| &p.edits);
+    // The relationships of the objects' links.
+    let mut names = super::super::shapes::Names::default();
+    let mut linked: Vec<&calc_doc_model::Shape> = new_shapes.iter().collect();
+    linked.extend(shape_edits.iter().flat_map(|edits| edits.values()).filter_map(|edit| match edit {
+        super::stored::StoredEdit::Changed(_, now) => Some(*now),
+        super::stored::StoredEdit::Deleted => None,
+    }));
+    while let Some(shape) = linked.pop() {
+        linked.extend(&shape.children);
+        // One copied from another drawing brings its own.
+        let Some(link) = shape.link.as_ref().filter(|_| shape.copy_from.is_none()) else { continue };
+        let mode = if link.address.is_some() { TargetMode::External } else { TargetMode::Internal };
+        let id = parts::ensure_relationship_target(package, out, &drawing, HYPERLINK, &link.target(), mode)?;
+        names.links.insert(link.target(), id);
+    }
     if shape_edits.is_some_and(|e| !e.is_empty()) || !chart_map.is_empty() || !deleted.is_empty() {
         // The model holds anchors as they were before the session's row and column edits, which the save moves the
         // stored part through. With such edits on this sheet the stored objects are edited in the part as the file
@@ -1058,12 +1074,12 @@ pub(crate) fn add_with(
         match moved {
             Some(_) => {
                 let stored = distinct(super::super::strings::read_part(package, &drawing)?);
-                let edited = super::stored::edit_with_charts(&stored, edits, &chart_map, &deleted)?;
+                let edited = super::stored::edit_with_charts(&stored, edits, &chart_map, &deleted, &names)?;
                 let body = moved_part(edited, &drawing, source, structural)?;
                 xml = xml.with_bytes(body);
             }
             None => {
-                let edited = super::stored::edit_with_charts(&xml, edits, &chart_map, &deleted)?;
+                let edited = super::stored::edit_with_charts(&xml, edits, &chart_map, &deleted, &names)?;
                 xml = xml.with_bytes(edited);
             }
         }
@@ -1087,7 +1103,7 @@ pub(crate) fn add_with(
     let mut frames = Vec::new();
     // Authored shapes keep their ids when the drawing leaves them free; one that collides with
     // an id of the drawing is given the next free one, and the connectors glued to it follow.
-    let mut remap: std::collections::BTreeMap<u32, u32> = Default::default();
+    let mut remap = names;
     // A chart a macro made keeps its identity when the drawing leaves it free (its name `Chart N`
     // is that identity less one); the shapes take theirs around it.
     let mut chart_ids: std::collections::BTreeMap<&str, u32> = Default::default();
@@ -1114,7 +1130,7 @@ pub(crate) fn add_with(
             shape.id
         };
         ids.insert(id);
-        remap.insert(shape.id, id);
+        remap.ids.insert(shape.id, id);
     }
     for chart in new {
         let suffix = chart

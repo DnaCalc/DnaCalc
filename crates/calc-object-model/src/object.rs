@@ -95,6 +95,17 @@ pub enum SoughtPart {
     Border(i32),
 }
 
+/// A threaded comment, one of its replies by its number from 1, or all of them. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ThreadPart {
+    /// `CommentThreaded`.
+    Comment,
+    /// One of its `Replies`.
+    Reply(u32),
+    /// Its `Replies`.
+    Replies,
+}
+
 /// The box of a note (`Comment.Shape`) or a part of it. (dc-3zb90)
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NotePart {
@@ -473,6 +484,10 @@ pub enum SortPlace {
 pub enum ReportItem {
     /// The notes of the sheet. (dc-jiaqa)
     Comments,
+    /// The threaded comments of the sheet. (dc-3zb90)
+    Threads,
+    /// The threaded comment of that cell, or a part of it.
+    Thread(CellKey, ThreadPart),
     /// The box of the note in that cell, or a part of it. (dc-3zb90)
     Note(CellKey, NotePart),
     /// The color of the sheet's tab.
@@ -515,6 +530,8 @@ pub enum ReportItem {
     PivotField(String, PivotFieldKey),
     /// The items of the source field with that number.
     PivotItems(String, u32),
+    /// Those of its items that are shown, or that are hidden.
+    PivotItemsShown(String, u32, bool),
     /// One of them, by its number in the cache, which it keeps when it moves. `None` is "(All)", which a report filter shows.
     PivotItem(String, u32, Option<u32>),
     /// The filters by labels, dates and values of the source field with that number.
@@ -595,6 +612,8 @@ pub enum ReportItem {
     ChartShape(String),
     /// The worksheet's shapes collection.
     Shapes,
+    /// The hyperlink of the shape with that drawing ID.
+    ShapeLink(u32),
     /// A worksheet shape identified by its drawing ID.
     Shape(u32),
     /// A Forms control as a member of the worksheet drawing collection, by shape ID.

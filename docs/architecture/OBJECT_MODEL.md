@@ -640,6 +640,12 @@ the names and numbers of notes in `Shapes`; the answers of `Placement`, `Line` a
 - `ChartObject.Placement` is the anchor's `editAs`, `PrintObject` and `Locked` of a chart or shape are `fPrintsWithSheet` and
   `fLocksWithSheet` of its `clientData`, changed in a stored drawing as well. Of a chart made here that stands by one cell,
   `Placement` gives the second one. The lock is kept in the file; protection of drawing objects itself is not enforced by it.
+- A shape's hyperlink (`automation/shape_links.rs`) is the `a:hlinkClick` of its `cNvPr`. `Worksheet.Hyperlinks` counts those of
+  the shapes after those of the cells; the order is a guess. On the sheet a click follows the link unless the shape runs a macro.
+- Threaded comments (`automation/threads.rs`) are the review records the page shows, changed by the same preparations. The time is
+  the local one. Not there: `Delete`, which the review records refuse as well, and `Author`, whose class isn't in the descriptor.
+- `PivotField.VisibleItems` and `HiddenItems` are `PivotItems` with a filter. `PivotTable.ChangePivotCache` and `SourceData = `
+  give the PivotTable a cache of its own, also where it is given that of another PivotTable; Excel shares it.
 
 To ask Excel: what a cell without a fill or with an automatic colour is when a colour is looked for, whether `FindNext` keeps
 the format, `What:=""` with a replacement, the values a new `CellFormat` reads, and `PrintQuality` without an index.

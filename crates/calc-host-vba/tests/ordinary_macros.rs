@@ -391,3 +391,9 @@ fn sought_formats() {
 fn everyday() {
     all_run(include_str!("fixtures/ordinary-macros/everyday.txt"));
 }
+
+/// Threaded comments (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn threads() {
+    all_run(include_str!("fixtures/ordinary-macros/threads.txt"));
+}

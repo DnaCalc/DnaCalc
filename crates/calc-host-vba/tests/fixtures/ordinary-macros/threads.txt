@@ -1,0 +1,24 @@
+# a thread and its replies | 0 True|First note 2 one two False 1|True Range CommentThreaded
+Dim c, a, b, w: Set w = ActiveSheet: r = w.CommentsThreaded.Count & " " & CStr(Range("B2").CommentThreaded Is Nothing)
+Set c = Range("B2").AddCommentThreaded("First note"): Set a = c.AddReply("one"): c.AddReply "two"
+r = r & "|" & Range("B2").CommentThreaded.Text & " " & c.Replies.Count & " " & a.Text & " " & c.Replies(2).Text & " " & CStr(c.Resolved) & " " & w.CommentsThreaded.Count
+c.Resolved = True: r = r & "|" & CStr(w.CommentsThreaded(1).Resolved) & " " & TypeName(c.Parent) & " " & TypeName(a.Parent)
+
+# texts, dates and the next thread | Second line True True B5 True
+Dim c, d: Set c = Range("B2").AddCommentThreaded("First"): Range("B5").AddCommentThreaded "Below"
+c.Text "Second": c.Text " line", 7, False
+Set d = Range("B2").CommentThreaded
+r = d.Text & " " & CStr(Abs(d.Date - Now) < 0.01) & " " & CStr(Range("B2").Comment Is Nothing)
+r = r & " " & c.Next.Parent.Address(0, 0) & " " & CStr(c.Previous Is Nothing)
+
+# kept in the file | One:a:b:True 2
+Dim b, p, c, d: p = ThisWorkbook.Path & "\threads.xlsx": Set b = Workbooks.Add: Application.DisplayAlerts = False
+Set c = b.Sheets(1).Range("C3").AddCommentThreaded("One"): c.AddReply "a": c.AddReply "b": c.Resolved = True
+b.Sheets(1).Range("A9").AddCommentThreaded "Other"
+b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p): Set c = b.Sheets(1).Range("C3").CommentThreaded: r = c.Text
+For Each d In c.Replies: r = r & ":" & d.Text: Next
+r = r & ":" & CStr(c.Resolved) & " " & b.Sheets(1).CommentsThreaded.Count: b.Close False
+
+# one comment to a cell | 1004 1004
+On Error Resume Next: Range("B2").AddCommentThreaded "a": Range("B2").AddCommentThreaded "b": r = Err.Number: Err.Clear
+Range("D1:D2").AddCommentThreaded "b": r = r & " " & Err.Number
