@@ -143,6 +143,11 @@ pub(crate) fn run_with(parts: &str, body: &str, backend: calc_vba::Backend) -> S
 
 /// The same with the regional settings of `culture`.
 fn run_in(culture: &str, parts: &str, body: &str, backend: calc_vba::Backend) -> String {
+    run_at(calc_host::FormatProfile::for_culture(culture), parts, body, backend)
+}
+
+/// The same with these regional settings.
+pub(crate) fn run_at(locale: Option<calc_host::FormatProfile>, parts: &str, body: &str, backend: calc_vba::Backend) -> String {
     let module = format!(
         "{parts}\nPrivate Function Body() As Variant\n Dim r As Variant\n{body}\n Body = r\nEnd Function\n\
          Public Function Answer() As String\n Dim r As Variant\n r = Body()\n If IsNull(r) Then Answer = \"Null\" Else Answer = CStr(r)\nEnd Function\n",
@@ -156,7 +161,7 @@ fn run_in(culture: &str, parts: &str, body: &str, backend: calc_vba::Backend) ->
     let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).file_session();
     files.write(name, &bytes).unwrap();
     assert_eq!(files.read(name).as_ref(), Ok(&bytes));
-    let options = HostOptions { locale: calc_host::FormatProfile::for_culture(culture), ..HostOptions::default() };
+    let options = HostOptions { locale, ..HostOptions::default() };
     let runtime = calc_host::automation::HostRuntime::new();
     runtime.set_regional_options(&options);
     let placement = calc_host_vba::Placement::new_book_in(&runtime).with_files(files.clone());
@@ -366,4 +371,10 @@ fn query_tables() {
 #[test]
 fn shapes_of_cells() {
     all_run(include_str!("fixtures/ordinary-macros/shapes_of_cells.txt"));
+}
+
+/// Theme colours, gradients, shadows, crops and the objects of a group (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn shape_looks() {
+    all_run(include_str!("fixtures/ordinary-macros/shape_looks.txt"));
 }

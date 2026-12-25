@@ -5,6 +5,7 @@
 
 use super::report::{report, text_arg};
 use super::report_draw::{Side, number};
+use super::shape_looks::{style_fill, text_colour};
 use super::*;
 use crate::{CellEdit, ControlUse, Points, SessionCommand, ShapeChange, ShapeOrder, WorkbookCommand};
 use InvokeKind::{Get, Method, Put};
@@ -306,11 +307,11 @@ fn out_of_range() -> AutoError {
     AutoError::excel(-2147024809, "The specified value is out of range.")
 }
 
-fn tri(on: bool) -> AutoValue {
+pub(super) fn tri(on: bool) -> AutoValue {
     AutoValue::I4(if on { -1 } else { 0 })
 }
 
-fn truth(value: &AutoValue) -> Result<bool, AutoError> {
+pub(super) fn truth(value: &AutoValue) -> Result<bool, AutoError> {
     match value {
         AutoValue::Bool(on) => Ok(*on),
         other => Ok(number(other)? != 0.0),
@@ -537,8 +538,7 @@ impl WorkbookAutomation {
         on("Shape", "LockAspectRatio", Get, |m, t, c| {
             no_args(c)?;
             m.read_host(t, |session, sheet, item| {
-                let picture = matches!(item, ReportItem::Shape(id) if Self::shape_of(session, sheet, *id)?.kind == ShapeKind::Picture);
-                Ok(tri(picture))
+                Ok(tri(matches!(item, ReportItem::Shape(id) if Self::shape_of(session, sheet, *id)?.lock_aspect)))
             })
         });
         on("Shape", "LockAspectRatio", Put, |m, t, c| {
@@ -546,20 +546,27 @@ impl WorkbookAutomation {
             if truth(&m.invoke_named(t, "LockAspectRatio", Get, &[])?)? == on {
                 return Ok(AutoValue::Empty);
             }
-            Err(AutoError::not_modelled("Shape.LockAspectRatio other than the object's own", SHAPES))
+            let id = Self::shape_only(t)?;
+            m.shape_command(t, c, ShapeChange::LockAspect { id, on })
         });
         for member in ["ScaleWidth", "ScaleHeight"] {
             on("Shape", member, Method, |m, t, c| {
                 let factor = number(c.arg(0))?;
-                if truth(c.arg(1))? {
-                    return Err(AutoError::not_modelled(format!("{} relative to the original size", c.label()), SHAPES));
-                }
-                if !c.arg(2).is_missing() && geometry::integer(c.arg(2))? != 0 {
-                    return Err(AutoError::not_modelled(format!("{} from the middle or the far corner", c.label()), SHAPES));
-                }
-                let side = &c.member.name["Scale".len()..];
+                let (side, corner) = if c.member.name == "ScaleWidth" { ("Width", "Left") } else { ("Height", "Top") };
                 let now = number(&m.invoke_named(t, side, Get, &[])?)?;
-                m.invoke_named(t, side, Put, &[AutoValue::R4((now * factor) as f32)])
+                let whole = if truth(c.arg(1))? { m.original_size(t)?[usize::from(side == "Height")] } else { now };
+                // MsoScaleFrom: the corner, the middle or the far corner stays where it is.
+                let share = match c.arg(2) {
+                    AutoValue::Missing => 0.0,
+                    from => match geometry::integer(from)? { 0 => 0.0, 1 => 0.5, 2 => 1.0, _ => return Err(out_of_range()) },
+                };
+                let at = number(&m.invoke_named(t, corner, Get, &[])?)?;
+                m.invoke_named(t, side, Put, &[AutoValue::R4((whole * factor) as f32)])?;
+                if share > 0.0 {
+                    let then = number(&m.invoke_named(t, side, Get, &[])?)?;
+                    m.invoke_named(t, corner, Put, &[AutoValue::R4((at + (now - then) * share) as f32)])?;
+                }
+                Ok(AutoValue::Empty)
             });
         }
         on("Shape", "TextFrame", Get, |m, t, c| {
@@ -719,10 +726,14 @@ impl WorkbookAutomation {
             let (_, _, item) = Self::report_key(t)?;
             let ReportItem::FillFormat(id) = item else { return Ok(AutoValue::Empty) };
             let fill = m.read_host(t, |session, sheet, _| Ok(Self::shape_of(session, sheet, id)?.fill))?;
-            match fill {
-                calc_doc_model::ShapeFill::Style | calc_doc_model::ShapeFill::Solid(_) => Ok(AutoValue::Empty),
-                _ => Err(AutoError::not_modelled("FillFormat.Solid of a gradient, pattern, picture or no fill", SHAPES)),
-            }
+            let colour = match fill {
+                calc_doc_model::ShapeFill::Style | calc_doc_model::ShapeFill::Solid(_) => return Ok(AutoValue::Empty),
+                calc_doc_model::ShapeFill::Gradient(held) => held.stops.first().map(|(_, colour)| colour.clone()),
+                calc_doc_model::ShapeFill::Pattern(held) => Some(held.foreground.unwrap_or(ShapeColour::Rgb(0))),
+                _ => None,
+            };
+            let colour = colour.ok_or_else(|| AutoError::not_modelled("FillFormat.Solid of a picture or no fill", SHAPES))?;
+            m.shape_command(t, c, ShapeChange::Fill { id, fill: calc_doc_model::ShapeFill::Solid(colour) })
         });
         on("FillFormat", "Transparency", Get, |m, t, c| {
             no_args(c)?;
@@ -749,6 +760,10 @@ impl WorkbookAutomation {
                     m.shape_command(t, c, ShapeChange::Fill { id, fill: calc_doc_model::ShapeFill::Solid(with_transparency(colour, clear)) })
                 }
                 _ if clear == 0.0 => Ok(AutoValue::Empty),
+                calc_doc_model::ShapeFill::Style => {
+                    let colour = m.read_host(t, |session, sheet, _| Ok(style_fill(&Self::shape_of(session, sheet, id)?)))?;
+                    m.shape_command(t, c, ShapeChange::Fill { id, fill: calc_doc_model::ShapeFill::Solid(with_transparency(colour, clear)) })
+                }
                 _ => Err(AutoError::not_modelled("FillFormat.Transparency of a fill that is not one stated colour", SHAPES)),
             }
         });
@@ -846,7 +861,9 @@ impl WorkbookAutomation {
             m.shape_command(t, c, ShapeChange::Group { ids })?;
             Ok(report(workbook, sheet, "Shape", ReportItem::Shape(id)))
         });
-        for member in ["Fill", "Line", "TextFrame", "TextFrame2", "ConnectorFormat", "Adjustments", "Chart"] {
+        for member in [
+            "Fill", "Line", "TextFrame", "TextFrame2", "ConnectorFormat", "Adjustments", "Chart", "Shadow", "PictureFormat", "GroupItems", "ParentGroup",
+        ] {
             on("ShapeRange", member, Get, |m, t, c| {
                 no_args(c)?;
                 match m.ranged(t)?.as_slice() {
@@ -858,7 +875,7 @@ impl WorkbookAutomation {
         for (member, kind) in [
             ("Name", Get), ("Left", Get), ("Top", Get), ("Width", Get), ("Height", Get), ("Visible", Get), ("Rotation", Get), ("Type", Get),
             ("AutoShapeType", Get), ("AlternativeText", Get), ("LockAspectRatio", Get), ("ZOrderPosition", Get), ("ID", Get),
-            ("HorizontalFlip", Get), ("VerticalFlip", Get), ("HasChart", Get), ("Connector", Get),
+            ("HorizontalFlip", Get), ("VerticalFlip", Get), ("HasChart", Get), ("Connector", Get), ("Title", Get), ("Child", Get),
         ] {
             on("ShapeRange", member, kind, |m, t, c| {
                 no_args(c)?;
@@ -876,7 +893,7 @@ impl WorkbookAutomation {
             });
         }
         for (member, kind) in [
-            ("Name", Put), ("Left", Put), ("Top", Put), ("Width", Put), ("Height", Put), ("Visible", Put), ("Rotation", Put), ("AlternativeText", Put),
+            ("Name", Put), ("Left", Put), ("Top", Put), ("Width", Put), ("Height", Put), ("Visible", Put), ("Rotation", Put), ("AlternativeText", Put), ("Title", Put),
             ("LockAspectRatio", Put), ("Delete", Method), ("IncrementLeft", Method), ("IncrementTop", Method), ("IncrementRotation", Method),
             ("Flip", Method), ("ScaleWidth", Method), ("ScaleHeight", Method),
         ] {
@@ -1026,7 +1043,7 @@ impl WorkbookAutomation {
         })
     }
 
-    fn shape_only(target: &ObjectRef) -> Result<u32, AutoError> {
+    pub(super) fn shape_only(target: &ObjectRef) -> Result<u32, AutoError> {
         match Self::drawn(target)? {
             Drawn::Shape(id) => Ok(id),
             _ => Err(AutoError::not_modelled("This member of a chart or Forms control in Shapes", SHAPES)),
@@ -1379,7 +1396,9 @@ impl WorkbookAutomation {
         if let Drawn::Control(_) = Self::drawn(target)? {
             return Err(AutoError::not_modelled("The font of a Forms control", SHAPES));
         }
-        let default_face = self.read_host(target, |session, _, _| Ok(session.host().default_font_name().map(str::to_owned)))?;
+        let (default_face, theme) = self.read_host(target, |session, _, _| {
+            Ok((session.host().default_font_name().map(str::to_owned), session.host().theme_colours().to_vec()))
+        })?;
         self.shape_body(target, |shape, body| Ok(match call.member.name.as_str() {
             "Bold" if two => tri(body.bold),
             "Italic" if two => tri(body.italic),
@@ -1399,8 +1418,11 @@ impl WorkbookAutomation {
             "Color" => match (&body.colour, shape.kind) {
                 (Some(ShapeColour::Rgb(rgb)), _) => AutoValue::I4(swapped(*rgb) as i32),
                 (None, ShapeKind::TextBox) => AutoValue::I4(0),
-                (None, _) if shape.made => AutoValue::I4(0xff_ffff),
-                _ => return Err(AutoError::not_modelled("Font.Color of a theme or style colour", SHAPES)),
+                _ => {
+                    let shown = crate::shape_colour::resolve(&text_colour(shape), &theme);
+                    let shown = shown.ok_or_else(|| AutoError::not_modelled("Font.Color of a colour no theme gives", SHAPES))?;
+                    AutoValue::I4(swapped(shown.rgb) as i32)
+                }
             },
             _ => return Err(AutoError::not_modelled(format!("{} of a shape's text", call.label()), SHAPES)),
         }))
@@ -1759,12 +1781,12 @@ fn swapped(colour: u32) -> u32 {
     (colour & 0xff) << 16 | colour & 0xff00 | colour >> 16 & 0xff
 }
 
-fn transparency(colour: &ShapeColour) -> f64 {
+pub(super) fn transparency(colour: &ShapeColour) -> f64 {
     let ShapeColour::Modified(_, modifiers) = colour else { return 0.0 };
     modifiers.iter().find(|(name, _)| name == "alpha").map_or(0.0, |(_, alpha)| 1.0 - *alpha as f64 / 100_000.0)
 }
 
-fn with_transparency(colour: ShapeColour, clear: f64) -> ShapeColour {
+pub(super) fn with_transparency(colour: ShapeColour, clear: f64) -> ShapeColour {
     let (base, mut modifiers) = match colour {
         ShapeColour::Modified(base, modifiers) => (base, modifiers),
         plain => (Box::new(plain), Vec::new()),

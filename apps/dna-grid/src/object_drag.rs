@@ -18,7 +18,7 @@ const ROWS: u32 = 1_048_576;
 const COLUMNS: u32 = 16_384;
 
 /// How far the pointer goes before a press becomes a drag, in screen pixels.
-const SLACK: f64 = 3.0;
+pub(super) const SLACK: f64 = 3.0;
 
 /// Where the worksheet drew its objects last: their frames before the shift to the grid line, on its scale.
 #[derive(Clone, Copy)]
@@ -133,13 +133,13 @@ pub(super) const HANDLES: [(i8, i8, &str); 8] = [
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Pull {
-    dx: f64,
-    dy: f64,
+pub(super) struct Pull {
+    pub dx: f64,
+    pub dy: f64,
     /// Shift keeps the direction of a move and the proportions of an object. A picture keeps them by itself.
-    steady: bool,
+    pub steady: bool,
     /// Alt puts the edges on the gridlines.
-    snap: bool,
+    pub snap: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -162,7 +162,7 @@ struct ObjectDrag {
 }
 
 /// The rectangle that a pull of `grip` makes of `rect`.
-fn pulled(rect: ObjectRect, grip: Grip, pull: Pull, locked: bool, snap: impl Fn(f64, bool) -> f64) -> ObjectRect {
+pub(super) fn pulled(rect: ObjectRect, grip: Grip, pull: Pull, locked: bool, snap: impl Fn(f64, bool) -> f64) -> ObjectRect {
     let Pull { mut dx, mut dy, steady, snap: snaps } = pull;
     let edge = |at: f64, columns: bool| if snaps { snap(at.max(0.0), columns) } else { at.max(0.0) };
     match grip {

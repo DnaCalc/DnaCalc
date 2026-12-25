@@ -371,7 +371,7 @@ fn dc_5m6h8__a_person_filters_links_and_annotates_where_the_list_allows_it() {
     let unlink = |row, column| ModelChange::Clear { areas: vec![one(sheet, row, column)], what: ClearWhat::Links };
     let note = || ModelChange::ReviewCell {
         at: key(sheet, 1, 1),
-        change: ReviewChange::NewNote { author: "Reader".into(), text: "Look".into() },
+        change: ReviewChange::NewNote { author: "Reader".into(), text: "Look".into(), shown: false },
     };
     let rename = || ModelChange::EditScenario {
         scenario: ScenarioRef { sheet, name: "Low".into() },

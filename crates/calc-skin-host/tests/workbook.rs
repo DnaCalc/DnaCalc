@@ -3434,8 +3434,9 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     assert_eq!((step.summary, step.caption.as_str()), (PivotSummary::Max, "Step"));
     // The value's name in the header says the same of its field, and is no total.
     let heading = (held.area.0.2..first).find_map(|row| cell(row, held.area.1.3).filter(|cell| cell.heading)).unwrap();
-    // The name of the values sorts the one row field by them, as Excel's menu does.
-    assert_eq!((heading.value, heading.shown, heading.sort), (sorted.value, Some(PivotCalculation::Difference), sorted.sort));
+    // The name of one of several values puts these in order: here they stand from Z to A.
+    let values = Some(PivotCellSort { field: 2, content: calc_skin::FilterContent::Number, sorted: Some(true) });
+    assert_eq!((heading.value, heading.shown, heading.sort), (sorted.value, Some(PivotCalculation::Difference), values));
     assert_eq!(cell(first, held.area.1.3).map(|cell| (cell.heading, cell.shown)), Some((false, Some(PivotCalculation::Difference))));
     // Change Data Source: without the last record.
     change(33, ModelChange::ChangePivot { at: top, change: PivotEdit::Source(Area(at(1, 1), at(3, 3))) }).unwrap();
@@ -5120,7 +5121,7 @@ fn classic_cell_reviews_follow_history_and_reopen_without_compatibility_notes() 
     let edit = |id, at, change| revised(id, stamp(), ModelChange::ReviewCell { at, change });
     let read = |at| ask(&operator, query::Cells { interest: Interest::Area(Area(at, at)) }).cells
         .into_iter().next().and_then(|cell| cell.review);
-    let new_note = || ReviewChange::NewNote { author: "Lee".into(), text: "First".into() };
+    let new_note = || ReviewChange::NewNote { author: "Lee".into(), text: "First".into(), shown: false };
     let comment = |reply, text: &str| ReviewChange::Comment {
         author: if reply { "Jo" } else { "Lee" }.into(),
         text: text.into(), timestamp: "2026-12-15T00:00:00Z".into(), reply,
@@ -5187,7 +5188,7 @@ fn dc_sei2d__a_note_left_open_stays_open_in_the_file() {
         ask(&port(host), query::Cells { interest: Interest::Area(Area(at, at)) }).cells[0].review.as_ref().unwrap().shown
     });
     for (id, column) in [(1, 2), (2, 3)] {
-        let note = ReviewChange::NewNote { author: "Lee".into(), text: "First".into() };
+        let note = ReviewChange::NewNote { author: "Lee".into(), text: "First".into(), shown: false };
         change(&host, id, Key(sheet.0, sheet.1, 2, column), note).unwrap();
     }
     // A note that has no box yet, and then ones whose box the file holds.
@@ -6075,7 +6076,7 @@ fn dc_coi23__clear_takes_what_it_names_from_the_selected_cells_only() {
             at: at(row, 1), target: HyperlinkTarget::Internal("B9".into()), display: None, tooltip: None,
         })).unwrap();
         operator.commit(revised(id + 1, stamp(), ModelChange::ReviewCell {
-            at: at(row, 1), change: ReviewChange::NewNote { author: "Lee".into(), text: "First".into() },
+            at: at(row, 1), change: ReviewChange::NewNote { author: "Lee".into(), text: "First".into(), shown: false },
         })).unwrap();
     }
     // Text, fill, conditional fill, link and note of a cell.
@@ -7448,7 +7449,7 @@ fn dc_sei2d__reviewed_cells_are_listed_row_by_row_with_their_kind() {
     let operator = port(&host);
     let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
     let at = |row, column| Key(sheet.0, sheet.1, row, column);
-    let note = || ReviewChange::NewNote { author: "A".into(), text: "note".into() };
+    let note = || ReviewChange::NewNote { author: "A".into(), text: "note".into(), shown: false };
     let comment = ReviewChange::Comment { author: "A".into(), text: "hello".into(), timestamp: "2026-12-23T10:00:00.000Z".into(), reply: false };
     for (number, (at, change)) in (1..).zip([(at(5, 1), note()), (at(2, 3), comment), (at(2, 1), note())]) {
         operator.commit(revised(number, stamp(), ModelChange::ReviewCell { at, change })).unwrap();
@@ -7505,7 +7506,7 @@ fn dc_sei2d__remove_duplicates_keeps_the_first_row_and_moves_the_rest_up_inside_
     data.base = Some(stamp().model);
     operator.commit(data).unwrap();
     operator.commit(revised(2, stamp(), ModelChange::ReviewCell {
-        at: at(4, 1), change: ReviewChange::NewNote { author: "A".into(), text: "twice".into() },
+        at: at(4, 1), change: ReviewChange::NewNote { author: "A".into(), text: "twice".into(), shown: false },
     })).unwrap();
     let shown = |first, last| {
         while host.advance() {}
@@ -8554,7 +8555,7 @@ fn dc_sei2d__invalid_cells_and_statistics_are_counted() {
         selected: Area(at(2, 1), at(5, 1)),
         settings: ValidationSettings::List { source: "a,b".into() },
     })).unwrap();
-    let note = ReviewChange::NewNote { author: "Lee".into(), text: "First".into() };
+    let note = ReviewChange::NewNote { author: "Lee".into(), text: "First".into(), shown: false };
     operator.commit(revised(3, stamp(), ModelChange::ReviewCell { at: at(2, 1), change: note })).unwrap();
     let invalid = || ask(&operator, query::InvalidCellsOf { sheet });
     assert_eq!(invalid(), calc_skin::InvalidCells { cells: vec![at(3, 1), at(4, 1)], truncated: false });
@@ -10917,7 +10918,7 @@ fn dc_sei2d__a_sheet_lists_its_comments_with_replies_and_no_notes() {
         (at(7, 1), comment("Pat", "Second", false)),
         (at(2, 4), comment("Pat", "First", false)),
         (at(2, 4), comment("Sam", "Answer", true)),
-        (at(1, 1), ReviewChange::NewNote { author: "Lee".into(), text: "A note".into() }),
+        (at(1, 1), ReviewChange::NewNote { author: "Lee".into(), text: "A note".into(), shown: false }),
     ];
     for (id, (at, change)) in (1..).zip(steps) {
         operator.commit(revised(id, stamp(), ModelChange::ReviewCell { at, change })).unwrap();
@@ -11175,7 +11176,7 @@ fn dc_971p_57__open_notes_keep_their_box_and_print_where_they_stand() {
         let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
         operator.commit(revised(id, stamp, change)).unwrap();
     };
-    let note = |text: &str| ReviewChange::NewNote { author: "Lee".into(), text: text.into() };
+    let note = |text: &str| ReviewChange::NewNote { author: "Lee".into(), text: text.into(), shown: false };
     change(&host, 1, ModelChange::ReviewCell { at: at(1, 1), change: note("At the top") });
     change(&host, 2, ModelChange::ReviewCell { at: at(60, 2), change: note("Far below") });
     change(&host, 3, ModelChange::ReviewCell { at: at(60, 2), change: ReviewChange::ShowNote { shown: true } });
@@ -11225,6 +11226,40 @@ fn dc_971p_57__open_notes_keep_their_box_and_print_where_they_stand() {
     assert_eq!(corners(&look(&reopened, sheet, 60, 2)), corners(&longer));
     assert_eq!(corners(&look(&reopened, sheet, 1, 1)), corners(&top));
     assert_eq!(print(&reopened, sheet).open_notes.len(), 1);
+
+    // The sheet's objects name the notes that stand open, also far from the cells that are shown.
+    let open = |host: &SkinHost, sheet| ask(&port(host), query::Objects { sheet }).open_notes;
+    assert_eq!(open(&reopened, sheet).iter().map(|note| (note.at.2, note.text.as_str())).collect::<Vec<_>>(), [(60, "Far below")]);
+
+    // The box of a note of the file goes to another place and gets another size; the file keeps the rest of the note.
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let corner = |row, dy, column, dx| calc_skin::NoteCorner { cell: at(row, column), dx, dy };
+    let place = |from, to| ModelChange::ReviewCell { at: at(60, 2), change: ReviewChange::PlaceNote { from, to } };
+    change(&reopened, 20, place(corner(50, 3, 5, 7), corner(58, 11, 8, 1)));
+    let moved = look(&reopened, sheet, 60, 2);
+    assert_eq!(corners(&moved), [(50, 3, 5, 7), (58, 11, 8, 1)]);
+    assert_eq!((moved.fill.clone(), moved.runs.clone()), (longer.fill.clone(), longer.runs.clone()));
+    let operator = port(&reopened);
+    let refused = |change| {
+        let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        operator.commit(revised(21, stamp, change)).unwrap_err()
+    };
+    refused(place(corner(58, 0, 5, 0), corner(50, 0, 8, 0)));
+    refused(ModelChange::ReviewCell {
+        at: at(9, 9), change: ReviewChange::PlaceNote { from: corner(1, 0, 1, 0), to: corner(2, 0, 2, 0) },
+    });
+    // A note made under Show All Notes stays open too.
+    change(&reopened, 22, ModelChange::ReviewCell {
+        at: at(70, 2), change: ReviewChange::NewNote { author: "Lee".into(), text: "Later".into(), shown: true },
+    });
+    let mut bytes = Vec::new();
+    reopened.with_session(SelectionCause::History, |session| {
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    });
+    let (again, sheet) = object_fixture(&bytes);
+    assert_eq!(corners(&look(&again, sheet, 60, 2)), corners(&moved));
+    assert_eq!(corners(&look(&again, sheet, 1, 1)), corners(&top));
+    assert_eq!(open(&again, sheet).iter().map(|note| note.at.2).collect::<Vec<_>>(), [60, 70]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -11457,7 +11492,7 @@ fn dc_sei2d__notes_become_comments_and_stay_so_in_the_file() {
     };
     let note = |column, author: &str, text: &str| ModelChange::ReviewCell {
         at: Key(sheet.0, sheet.1, 2, column),
-        change: ReviewChange::NewNote { author: author.into(), text: text.into() },
+        change: ReviewChange::NewNote { author: author.into(), text: text.into(), shown: false },
     };
     let reopen = |host: &SkinHost| {
         let mut bytes = Vec::new();

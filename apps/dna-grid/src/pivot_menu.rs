@@ -118,7 +118,9 @@ pub(super) fn items(session: Session, cell: &PivotCell, [copy, sort, summarize, 
         if label {
             items.push((SUBTOTAL, format!("Subtotal \u{201c}{name}\u{201d}").into()));
             if cell.item.is_some() {
-                items.extend([(detail, "Expand/Collapse".into()), (shift, "Move".into())]);
+                items.push((detail, "Expand/Collapse".into()));
+                items.extend(super::pivot_item_menu::groups());
+                items.push((shift, "Move".into()));
             }
         }
         items.push((REMOVE, format!("Remove \u{201c}{name}\u{201d}").into()));
