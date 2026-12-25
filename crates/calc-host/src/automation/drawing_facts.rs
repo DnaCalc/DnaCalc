@@ -9,7 +9,7 @@ use super::shape_looks::{style_fill, text_colour};
 use super::*;
 use crate::{CellEdit, ControlUse, Points, SessionCommand, ShapeChange, ShapeOrder, WorkbookCommand};
 use InvokeKind::{Get, Method, Put};
-use calc_doc_model::{ChartAnchor, FormControl, Shape, ShapeBody, ShapeColour, ShapeKind};
+use calc_doc_model::{ChartAnchor, ControlFont, ControlLook, FormControl, Shape, ShapeBody, ShapeColour, ShapeKind};
 use calc_object_model::{ControlClass, Handler, ReportItem};
 
 const SHAPES: &str = "dc-zjsg";
@@ -1463,8 +1463,8 @@ impl WorkbookAutomation {
     pub(super) fn drawing_font_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let two = call.label().starts_with("Font2");
-        if let Drawn::Control(_) = Self::drawn(target)? {
-            return Err(AutoError::not_modelled("The font of a Forms control", SHAPES));
+        if let Drawn::Control(id) = Self::drawn(target)? {
+            return self.button_font_get(target, call, id);
         }
         let (default_face, theme) = self.read_host(target, |session, _, _| {
             Ok((session.host().default_font_name().map(str::to_owned), session.host().theme_colours().to_vec()))
@@ -1498,10 +1498,85 @@ impl WorkbookAutomation {
         }))
     }
 
+    /// A Forms button's font. The other controls draw their captions in the system's font.
+    fn button_font_get(&self, target: &ObjectRef, call: &Call<'_>, id: u32) -> Reply {
+        self.read_host(target, |session, sheet, _| {
+            let control = Self::control_of(session, sheet, id)?;
+            if control.kind != "Button" {
+                return Err(AutoError::not_modelled("The font of a Forms control other than a button", SHAPES));
+            }
+            let font = control.look.font.clone().unwrap_or_else(|| plain_font(session.host().default_font_name()));
+            Ok(match call.member.name.as_str() {
+                "Bold" => AutoValue::Bool(font.bold),
+                "Italic" => AutoValue::Bool(font.italic),
+                "Strikethrough" => AutoValue::Bool(font.strike),
+                "Size" => AutoValue::R8(font.size as f64 / 100.0),
+                "Name" => AutoValue::text(&font.face),
+                "Underline" => AutoValue::I4(if font.underline { 2 } else { -4142 }),
+                "FontStyle" => AutoValue::text(match (font.bold, font.italic) {
+                    (true, true) => "Bold Italic",
+                    (true, false) => "Bold",
+                    (false, true) => "Italic",
+                    _ => "Regular",
+                }),
+                "Color" => AutoValue::R8(f64::from(swapped(font.colour))),
+                "ColorIndex" => AutoValue::I4(super::chart_format::palette_index(&format!("{:06X}", font.colour))?),
+                "Superscript" | "Subscript" => AutoValue::Bool(false),
+                _ => return Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES)),
+            })
+        })
+    }
+
+    fn button_font_put(&self, target: &ObjectRef, call: &Call<'_>, id: u32, value: &AutoValue) -> Reply {
+        let face = self.read_host(target, |session, _, _| Ok(session.host().default_font_name().map(str::to_owned)))?;
+        self.change_control(target, call, id, |control| {
+            if control.kind != "Button" {
+                return Err(AutoError::not_modelled("The font of a Forms control other than a button", SHAPES));
+            }
+            let font = control.look.font.get_or_insert_with(|| plain_font(face.as_deref()));
+            match call.member.name.as_str() {
+                "Bold" => font.bold = truth(value)?,
+                "Italic" => font.italic = truth(value)?,
+                "Strikethrough" => font.strike = truth(value)?,
+                "Underline" => font.underline = match value {
+                    AutoValue::Bool(on) => *on,
+                    other => match geometry::integer(other)? {
+                        -4142 => false,
+                        2 => true,
+                        _ => return Err(AutoError::not_modelled("Font.Underline of a button other than single", SHAPES)),
+                    },
+                },
+                "Size" => {
+                    let points = number(value)?;
+                    if !(1.0..=409.0).contains(&points) {
+                        return Err(AutoError::excel(1004, "Unable to set the Size property of the Font class"));
+                    }
+                    // A file holds twentieths of a point.
+                    font.size = (points * 20.0).round() as i64 * 5;
+                }
+                "Name" => font.face = text_arg(value)?,
+                "FontStyle" => {
+                    let style = text_arg(value)?.to_ascii_lowercase();
+                    (font.bold, font.italic) = (style.contains("bold"), style.contains("italic"));
+                }
+                "Color" => {
+                    font.colour = swapped(u32::try_from(geometry::integer(value)?).ok().filter(|bgr| *bgr <= 0xff_ffff).ok_or_else(out_of_range)?);
+                }
+                "ColorIndex" => font.colour = match geometry::integer(value)? {
+                    -4105 => 0,
+                    index => super::chart_elements::palette_color(index).and_then(|rgb| u32::from_str_radix(&rgb, 16).ok())
+                        .ok_or_else(|| AutoError::excel(1004, "Unable to set the ColorIndex property of the Font class"))?,
+                },
+                _ => return Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES)),
+            }
+            Ok(())
+        })
+    }
+
     pub(super) fn drawing_font_put(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let value = one(call)?;
-        if let Drawn::Control(_) = Self::drawn(target)? {
-            return Err(AutoError::not_modelled("The font of a Forms control", SHAPES));
+        if let Drawn::Control(id) = Self::drawn(target)? {
+            return self.button_font_put(target, call, id, value);
         }
         self.change_body(target, call, |_, body| {
             match call.member.name.as_str() {
@@ -1554,10 +1629,21 @@ impl WorkbookAutomation {
     /// XlHAlign and XlVAlign of a shape's text.
     fn frame_alignment(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        if let Drawn::Control(_) = Self::drawn(target)? {
-            return Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES));
-        }
         let across = call.member.name == "HorizontalAlignment";
+        if let Drawn::Control(id) = Self::drawn(target)? {
+            return self.read_host(target, |session, sheet, _| {
+                let look = &Self::control_of(session, sheet, id)?.look;
+                Ok(AutoValue::I4(match if across { &look.across } else { &look.down }.as_deref() {
+                    Some("center") => -4108,
+                    Some("right") => -4152,
+                    Some("bottom") => -4107,
+                    Some("justify") => -4130,
+                    Some("distributed") => -4117,
+                    _ if across => -4131,
+                    _ => -4160,
+                }))
+            });
+        }
         self.shape_body(target, |shape, body| Ok(AutoValue::I4(if across {
             match alignment(shape, body) { "ctr" => -4108, "r" => -4152, "just" => -4130, "dist" => -4117, _ => -4131 }
         } else {
@@ -1566,9 +1652,6 @@ impl WorkbookAutomation {
     }
 
     fn frame_put_alignment(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        if let Drawn::Control(_) = Self::drawn(target)? {
-            return Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES));
-        }
         let across = call.member.name == "HorizontalAlignment";
         let asked = match (across, geometry::integer(one(call)?)?) {
             (_, -4108) => "ctr",
@@ -1580,6 +1663,13 @@ impl WorkbookAutomation {
             (false, -4107) => "b",
             _ => return Err(out_of_range()),
         };
+        if let Drawn::Control(id) = Self::drawn(target)? {
+            return self.change_control(target, call, id, |control| {
+                let side = match asked { "ctr" => "center", "just" => "justify", "dist" => "distributed", "l" => "left", "r" => "right", "t" => "top", _ => "bottom" };
+                *(if across { &mut control.look.across } else { &mut control.look.down }) = Some(side.to_owned());
+                Ok(())
+            });
+        }
         self.change_body(target, call, |shape, body| {
             if across {
                 body.alignment = vec![Some(asked.to_owned()); shape.text.as_ref().map_or(1, |text| text.len().max(1))];
@@ -1709,6 +1799,15 @@ impl WorkbookAutomation {
                 macro_name: None,
                 prints: kind != "Button",
                 locked: true,
+                look: if kind == "Button" {
+                    ControlLook {
+                        font: Some(plain_font(session.host().default_font_name())),
+                        across: Some("center".into()),
+                        down: Some("center".into()),
+                    }
+                } else {
+                    ControlLook::default()
+                },
             });
             Ok(vec![CellEdit::Controls { sheet, controls }])
         })?;
@@ -1845,6 +1944,11 @@ fn control_anchor(session: &HostSession, sheet: SheetId, [left, top, width, heig
 /// The alignment of the first paragraph.
 fn alignment<'a>(_: &Shape, body: &'a ShapeBody) -> &'a str {
     body.alignment.first().and_then(|held| held.as_deref()).unwrap_or("l")
+}
+
+/// The font of a button made by a macro, and of one whose file states none: the workbook's own, in 11 points.
+fn plain_font(face: Option<&str>) -> ControlFont {
+    ControlFont { face: face.unwrap_or("Calibri").to_owned(), size: 1100, bold: false, italic: false, underline: false, strike: false, colour: 0 }
 }
 
 /// `RRGGBB` and the BGR number VBA uses, each from the other.

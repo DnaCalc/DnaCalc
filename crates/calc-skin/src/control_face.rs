@@ -12,6 +12,8 @@ pub struct ControlFace<'a> {
     pub value: i64,
     pub min: i64,
     pub max: i64,
+    /// A button's font and the place of its caption.
+    pub look: Option<&'a crate::CaptionLook>,
 }
 
 fn escape(text: &str) -> String {
@@ -31,7 +33,23 @@ pub fn control_markup(c: ControlFace<'_>, w: f64, h: f64, zoom: f64) -> String {
     let mut out = String::new();
     match c.kind {
         "Button" => {
-            let _ = write!(out, "<div data-act=\"run\" style=\"position:absolute;inset:0;box-sizing:border-box;{FACE};display:flex;align-items:center;justify-content:flex-start;padding:0 {}px;font-size:{font}px;{FONT};cursor:pointer\">{caption}</div>", 3.0 * zoom);
+            let side = |side: Option<&str>, none| match side {
+                Some("left" | "top") => "flex-start",
+                Some("right" | "bottom") => "flex-end",
+                Some(_) => "center",
+                None => none,
+            };
+            let across = side(c.look.and_then(|look| look.across.as_deref()), "flex-start");
+            let down = side(c.look.and_then(|look| look.down.as_deref()), "center");
+            let own = c.look.and_then(|look| look.font.as_ref()).map(|font| format!(
+                ";font:{} {} {}px '{}',Calibri,Carlito,sans-serif;color:{};text-decoration:{}{}",
+                if font.italic { "italic" } else { "normal" }, if font.bold { "bold" } else { "normal" },
+                font.size * 4.0 / 3.0 * zoom, escape(&font.face.replace(['\'', '\\', ';'], "")), escape(&font.color.replace(';', "")),
+                if font.underline { "underline" } else { "none" }, if font.strikethrough { " line-through" } else { "" },
+            )).unwrap_or_default().replace("none line-through", "line-through");
+            // The caption wraps at the button's sides, as Excel's does.
+            let align = match across { "flex-start" => "left", "flex-end" => "right", _ => "center" };
+            let _ = write!(out, "<div data-act=\"run\" style=\"position:absolute;inset:0;box-sizing:border-box;{FACE};display:flex;align-items:{down};justify-content:{across};padding:0 {}px;font-size:{font}px;{FONT}{own};text-align:{align};white-space:pre-wrap;cursor:pointer\">{caption}</div>", 3.0 * zoom);
         }
         "CheckBox" | "Radio" => {
             let size = 13.0 * zoom;

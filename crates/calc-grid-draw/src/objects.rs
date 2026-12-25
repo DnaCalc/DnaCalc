@@ -249,6 +249,46 @@ impl Region<'_> {
     }
 }
 
+/// A button's caption in its font, each of its lines on one line.
+fn button_caption(c: &FormControlObject, w: f64, h: f64, caption: &str) -> String {
+    let look = c.caption_look.as_ref();
+    let font = look.and_then(|look| look.font.as_ref());
+    let size = font.map_or(11., |font| font.size * 96. / 72.);
+    let (x, anchor) = match look.and_then(|look| look.across.as_deref()) {
+        None | Some("left") => (4., "start"),
+        Some("right") => (w - 4., "end"),
+        Some(_) => (w / 2., "middle"),
+    };
+    let lines: Vec<&str> = caption.lines().collect();
+    let tall = if font.is_some() { 1.2 * size } else { 15. };
+    let all = tall * lines.len() as f64;
+    let top = match look.and_then(|look| look.down.as_deref()) {
+        Some("top") => 1.,
+        Some("bottom") => h - 1. - all,
+        _ => (h - all) / 2.,
+    };
+    let looks = match font {
+        Some(font) => {
+            let line = match (font.underline, font.strikethrough) {
+                (true, true) => "underline line-through",
+                (true, false) => "underline",
+                (false, true) => "line-through",
+                _ => "none",
+            };
+            format!(
+                "font-family=\"'{}', Calibri, Carlito\" font-weight=\"{}\" font-style=\"{}\" text-decoration=\"{line}\" fill=\"{}\"",
+                escape(&font.face.replace('\'', "")), if font.bold { "bold" } else { "normal" },
+                if font.italic { "italic" } else { "normal" }, escape(&font.color),
+            )
+        }
+        None => "font-family=\"Segoe UI, Tahoma\" fill=\"#000000\"".to_owned(),
+    };
+    lines.iter().enumerate().map(|(index, line)| format!(
+        "<text x=\"{x}\" y=\"{}\" text-anchor=\"{anchor}\" font-size=\"{size}\" {looks} xml:space=\"preserve\">{}</text>",
+        top + tall * (index as f64 + 0.5) + size * 4. / 11., escape(line),
+    )).collect()
+}
+
 /// A form control as `calc_skin::control_markup` states it, in its own `w` by `h` screen pixels.
 fn control_svg(c: &FormControlObject, w: f64, h: f64) -> String {
     let text = |x: f64, y: f64, text: &str, color: &str| format!(
@@ -274,7 +314,7 @@ fn control_svg(c: &FormControlObject, w: f64, h: f64) -> String {
     };
     let caption = c.caption.as_deref().unwrap_or("");
     let body = match c.kind.as_str() {
-        "Button" => raised(0., 0., w, h) + &text(4., h / 2., caption, "#000000"),
+        "Button" => raised(0., 0., w, h) + &button_caption(c, w, h, caption),
         "CheckBox" | "Radio" => {
             let y = (h - 13.) / 2.;
             let radio = c.kind == "Radio";

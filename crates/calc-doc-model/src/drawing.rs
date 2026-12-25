@@ -589,6 +589,32 @@ pub struct FormControl {
     pub prints: bool,
     /// `controlPr locked` (true when absent): it can't be used while the sheet is protected.
     pub locked: bool,
+    /// How the caption is written.
+    pub look: ControlLook,
+}
+
+/// The font and place of a form control's caption. Only a button's caption has a font of its own; the other controls
+/// draw theirs in the system's font.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ControlLook {
+    pub font: Option<ControlFont>,
+    /// `textHAlign`: `left`, `center`, `right`, `justify` or `distributed`.
+    pub across: Option<String>,
+    /// `textVAlign`: `top`, `center`, `bottom`, `justify` or `distributed`.
+    pub down: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ControlFont {
+    pub face: String,
+    /// Hundredths of a point.
+    pub size: i64,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+    /// `0xRRGGBB`.
+    pub colour: u32,
 }
 
 /// A sheet's drawing objects and how many the reading left alone.

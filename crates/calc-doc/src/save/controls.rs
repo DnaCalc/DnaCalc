@@ -51,7 +51,8 @@ pub(super) fn check(sheet: &str, control: &FormControl, stored: Option<&FormCont
             ($($field:ident => $empty:expr),*) => {$( if old.$field == control.$field { probe.$field = $empty; } )*};
         }
         unchanged!(value => None, min => None, max => None, increment => None, page => None, horizontal => false,
-            checked => None, range => None, selected => None, drop_lines => None, caption => None, link => None);
+            checked => None, range => None, selected => None, drop_lines => None, caption => None, link => None,
+            look => Default::default());
     }
     check_fields(sheet, control, &probe)
 }
@@ -97,11 +98,22 @@ fn check_fields(sheet: &str, whole: &FormControl, control: &FormControl) -> Resu
     if control.link.is_some() && matches!(kind, "Button" | "GBox" | "Label") {
         return Err(refuse(sheet, format!("A {kind} form control has no linked cell")));
     }
+    if control.look.font.is_some() && kind != "Button" {
+        return Err(refuse(sheet, format!("The caption of a {kind} form control has no font of its own")));
+    }
+    if control.look.font.as_ref().is_some_and(|font| !(100..=40_900).contains(&font.size) || font.face.is_empty()) {
+        return Err(refuse(sheet, "A form control's font has a name and 1 to 409 points"));
+    }
+    if [&control.look.across, &control.look.down].into_iter().flatten().any(|side| {
+        !matches!(side.as_str(), "left" | "right" | "top" | "bottom" | "center" | "justify" | "distributed")
+    }) {
+        return Err(refuse(sheet, "A form control's caption stands at a side no file has"));
+    }
     let control = whole;
     if !matches!(control.anchor, ChartAnchor::TwoCell { .. }) {
         return Err(refuse(sheet, "A form control is anchored between two cells"));
     }
-    for text in [Some(&control.name), control.caption.as_ref(), control.link.as_ref(), control.range.as_ref(), control.macro_name.as_ref()]
+    for text in [Some(&control.name), control.caption.as_ref(), control.link.as_ref(), control.range.as_ref(), control.macro_name.as_ref(), control.look.font.as_ref().map(|font| &font.face)]
         .into_iter()
         .flatten()
     {
@@ -216,6 +228,11 @@ pub(crate) fn control_prop(control: &FormControl, first: bool) -> String {
     if let Some(range) = &control.range {
         out.push_str(&format!(" fmlaRange={}", quoted(range)));
     }
+    for (name, side) in [("textHAlign", &control.look.across), ("textVAlign", &control.look.down)] {
+        if let Some(side) = side {
+            out.push_str(&format!(" {name}={}", quoted(side)));
+        }
+    }
     out.push_str("/>");
     out
 }
@@ -268,12 +285,15 @@ pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
     if control.flat {
         data.push_str("<x:NoThreeD/>");
     }
-    let align = if matches!(control.kind.as_str(), "Button") { "center" } else { "left" };
+    for (name, side) in [("TextHAlign", &control.look.across), ("TextVAlign", &control.look.down)] {
+        if let Some(side) = side {
+            data.push_str(&format!("<x:{name}>{}</x:{name}>", vml_side(side)));
+        }
+    }
     let text = match &control.caption {
-        Some(caption) if has_caption(&control.kind) => format!(
-            "<v:textbox style=\"mso-direction-alt:auto\" o:singleclick=\"f\"><div style=\"text-align:{align}\"><font face=\"Calibri\" size=\"220\" color=\"auto\">{}</font></div></v:textbox>",
-            escape(caption)
-        ),
+        Some(_) if has_caption(&control.kind) => {
+            format!("<v:textbox style=\"mso-direction-alt:auto\" o:singleclick=\"f\">{}</v:textbox>", vml_text(control))
+        }
         _ => String::new(),
     };
     let (fill, stroke) = if matches!(control.kind.as_str(), "Button" | "GBox") { ("", "") } else { (" filled=\"f\" fillcolor=\"window [65]\"", " stroked=\"f\" strokecolor=\"windowText [64]\"") };
@@ -283,6 +303,40 @@ pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
         id = control.id,
         kind = vml_kind(&control.kind),
     )
+}
+
+/// A side of `textHAlign` or `textVAlign` as the legacy drawing writes it: with a capital.
+pub(super) fn vml_side(side: &str) -> String {
+    let mut letters = side.chars();
+    letters.next().map(|first| first.to_ascii_uppercase().to_string() + letters.as_str()).unwrap_or_default()
+}
+
+/// How the text of the legacy drawing's `div` stands.
+pub(super) fn div_side(control: &FormControl) -> &str {
+    match control.look.across.as_deref() {
+        Some("distributed") => "justify",
+        Some(side) => side,
+        None if control.kind == "Button" => "center",
+        None => "left",
+    }
+}
+
+/// What the `textbox` of the control's shape in the legacy drawing holds.
+pub(super) fn vml_text(control: &FormControl) -> String {
+    let mut text = escape(control.caption.as_deref().unwrap_or_default());
+    let font = match &control.look.font {
+        Some(font) => {
+            for (on, name) in [(font.strike, "s"), (font.underline, "u"), (font.italic, "i"), (font.bold, "b")] {
+                if on {
+                    text = format!("<{name}>{text}</{name}>");
+                }
+            }
+            format!("face={} size=\"{}\" color=\"#{:06X}\"", quoted(&font.face), font.size / 5, font.colour)
+        }
+        // A control that states no font; `auto` is what tells it from one that states this font.
+        None => "face=\"Calibri\" size=\"220\" color=\"auto\"".to_owned(),
+    };
+    format!("<div style=\"text-align:{}\"><font {font}>{text}</font></div>", div_side(control))
 }
 
 /// Write `controls` as the controls of `sheet` (a worksheet part with none stored).

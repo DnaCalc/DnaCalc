@@ -40,6 +40,11 @@ pub enum ReviewAction {
         /// Resolve the thread when true or reopen it when false.
         resolved: bool,
     },
+    /// Remove a comment thread by its first comment, or one of its replies.
+    Remove {
+        /// Index of the record in the sheet review records.
+        index: u32,
+    },
     /// Leave a note open beside its cell, or close it.
     Show {
         /// Index of the record in the sheet review records.
@@ -301,6 +306,21 @@ pub(crate) fn prepare(
             note.replace_text(text);
             note.format(start, end, &patch).map_err(str::to_owned)?;
         }
+        ReviewAction::Remove { index } => {
+            let note = notes
+                .get(index as usize)
+                .filter(|n| n.at == at)
+                .ok_or("The comment no longer belongs to this cell")?;
+            let id = match &note.source {
+                Some(ReviewSource::Thread { id, .. }) => id.clone(),
+                _ => return Err("Choose a threaded comment".into()),
+            };
+            if root_id(&notes, &id)? == id {
+                notes.retain(|n| n.at != at);
+            } else {
+                notes.remove(index as usize);
+            }
+        }
         ReviewAction::Resolve { index, resolved } => {
             let note = notes
                 .get(index as usize)
@@ -416,7 +436,7 @@ fn check_text(text: &str) -> Result<(), String> {
     }
 }
 
-/// Remove legacy comments in the selected areas through the workbook's review edit.
+/// Remove the notes and the comment threads in the selected areas through the workbook's review edit.
 pub(crate) fn prepare_clear_legacy_notes(
     host: &HostState,
     range: &ReferenceLike,
@@ -427,8 +447,6 @@ pub(crate) fn prepare_clear_legacy_notes(
     for note in original {
         if !range.areas().iter().any(|area| area.contains(note.at)) {
             notes.push(note.clone());
-        } else if note.compatibility || note.source.as_ref().is_some_and(ReviewSource::threaded) {
-            return Err("Clearing threaded comments is unavailable".into());
         }
     }
     if notes.len() == original.len() {

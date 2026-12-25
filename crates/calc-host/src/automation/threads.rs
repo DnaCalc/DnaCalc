@@ -81,7 +81,7 @@ impl WorkbookAutomation {
         });
         for (member, kind) in [
             ("Text", Method), ("Date", Get), ("Resolved", Get), ("Resolved", Put), ("Replies", Get), ("AddReply", Method), ("Next", Method),
-            ("Previous", Method),
+            ("Previous", Method), ("Delete", Method),
         ] {
             handlers.on("CommentThreaded", member, kind, |m, t, c| m.thread_member(t, c).unwrap_or_else(|| Err(geometry::type_mismatch())));
         }
@@ -190,6 +190,10 @@ impl WorkbookAutomation {
                 self.write_thread(target, call, at, &text_arg(text)?, Some(place))?;
                 let count = self.read_host(target, |session, _, _| Ok(thread_at(session.host(), at).len() as u32))?;
                 Ok(Self::thread(workbook, at, ThreadPart::Reply(count - 1)))
+            }
+            ("Delete", Method) => {
+                no_args(call)?;
+                self.review(target, call, at, &ReviewAction::Remove { index: place })
             }
             ("Next" | "Previous", Method) => {
                 no_args(call)?;

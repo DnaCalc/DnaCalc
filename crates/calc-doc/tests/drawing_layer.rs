@@ -1484,6 +1484,7 @@ fn scroll_bar() -> calc_doc::model::FormControl {
         macro_name: None,
         prints: true,
         locked: true,
+        look: Default::default(),
     }
 }
 
@@ -1536,6 +1537,7 @@ fn plain_control(id: u32, kind: &str, from: (u32, u32), to: (u32, u32)) -> calc_
         macro_name: None,
         prints: true,
         locked: true,
+        look: Default::default(),
     }
 }
 
@@ -1647,6 +1649,49 @@ fn dc_yddnw__editing_stored_controls_rewrites_only_what_changed() {
     let model = edited(&again, vec![]);
     let (twice, _) = save_model(&again, &model);
     assert_eq!(load(&twice).sheets()[0].shapes().controls, controls);
+}
+
+/// dc-3zb90: a button's font and the place of its caption, of a new button and of a stored one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90__the_font_of_a_button_round_trips() {
+    let font = |face: &str, size, bold, colour| calc_doc::model::ControlFont {
+        face: face.into(), size, bold, italic: bold, underline: bold, strike: false, colour,
+    };
+    let loaded = load(WORKBOOK);
+    let sheet = first_sheet(&loaded);
+    let mut button = plain_control(1025, "Button", (1, 1), (3, 3));
+    button.caption = Some("Go & stop".into());
+    button.look.font = Some(font("Arial", 1450, true, 0xC0_10_20));
+    (button.look.across, button.look.down) = (Some("center".into()), Some("bottom".into()));
+    let mut plain = plain_control(1026, "Button", (1, 4), (3, 5));
+    plain.caption = Some("Plain".into());
+    let mut controls = vec![button, plain];
+    let model = edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: controls.clone() }]);
+    let (saved, _) = save_model(&loaded, &model);
+    let again = load(&saved);
+    assert_eq!(again.sheets()[0].shapes().controls, controls);
+    // Changed where it is stored now, with the caption.
+    controls[0].look.font = Some(font("Calibri", 1100, false, 0));
+    controls[0].look.across = Some("right".into());
+    controls[1].look.font = Some(font("Segoe UI", 900, true, 0xFF));
+    controls[1].caption = Some("Plainer".into());
+    let model = edited(&again, vec![WorkbookOp::SetControls { sheet, controls: controls.clone() }]);
+    let (saved, _) = save_model(&again, &model);
+    assert_eq!(load(&saved).sheets()[0].shapes().controls, controls);
+
+    // A control whose font only the hidden shape of the drawing states.
+    let loaded = load(FORM_CONTROLS);
+    let sheet = first_sheet(&loaded);
+    let mut controls = loaded.model().definitions().controls(sheet).to_vec();
+    assert_eq!(controls[0].look, calc_doc::model::ControlLook {
+        font: Some(font("Segoe UI", 800, false, 0)), across: Some("left".into()), down: Some("center".into()),
+    });
+    controls[0].look.font = Some(font("Arial", 1200, true, 0x00_80_00));
+    controls[0].look.across = Some("center".into());
+    let model = edited(&loaded, vec![WorkbookOp::SetControls { sheet, controls: controls.clone() }]);
+    let (saved, _) = save_model(&loaded, &model);
+    assert_eq!(load(&saved).sheets()[0].shapes().controls, controls);
 }
 
 /// dc-yddnw: a removed stored control leaves the sheet, its ctrlProp part and relationship, the legacy drawing and the

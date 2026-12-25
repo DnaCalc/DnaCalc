@@ -22,3 +22,14 @@ r = r & ":" & CStr(c.Resolved) & " " & b.Sheets(1).CommentsThreaded.Count: b.Clo
 # one comment to a cell | 1004 1004
 On Error Resume Next: Range("B2").AddCommentThreaded "a": Range("B2").AddCommentThreaded "b": r = Err.Number: Err.Clear
 Range("D1:D2").AddCommentThreaded "b": r = r & " " & Err.Number
+
+# deleted and cleared | 1 two|0 True|1|0 7
+Dim b, p, c, w: p = ThisWorkbook.Path & "\threads2.xlsx": Set b = Workbooks.Add: Application.DisplayAlerts = False: Set w = b.Sheets(1)
+Set c = w.Range("C3").AddCommentThreaded("One"): c.AddReply "one": c.AddReply "two": c.Replies(1).Delete
+r = c.Replies.Count & " " & c.Replies(1).Text
+c.Delete: r = r & "|" & w.CommentsThreaded.Count & " " & CStr(w.Range("C3").CommentThreaded Is Nothing)
+w.Range("C3").AddCommentThreaded("Again").AddReply "r": w.Range("C5").AddCommentThreaded "Other": w.Range("C5").Value = 7
+b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p): Set w = b.Sheets(1)
+w.Range("C3").CommentThreaded.Delete: r = r & "|" & w.CommentsThreaded.Count
+w.Range("C4:C6").ClearComments: b.Save: b.Close False: Set b = Workbooks.Open(p): Set w = b.Sheets(1)
+r = r & "|" & w.CommentsThreaded.Count & " " & w.Range("C5").Value: b.Close False

@@ -10,7 +10,7 @@
 use super::{
     SaveRefusal,
     author::Changes,
-    controls::{AFTER_CONTROLS, check, control_unit, controls_element, escape, first_buttons, vml_anchor, vml_points, vml_shape},
+    controls::{AFTER_CONTROLS, check, control_unit, controls_element, div_side, escape, first_buttons, quoted, vml_anchor, vml_points, vml_shape, vml_side, vml_text},
     parts,
     reader::Reader,
     text::{RawTag, Splice},
@@ -119,7 +119,60 @@ fn property_changes(before: &FormControl, after: &FormControl) -> Vec<(&'static 
     put(before.range != after.range, "fmlaRange", after.range.clone());
     put(before.horizontal != after.horizontal, "horiz", flag(after.horizontal));
     put(before.flat != after.flat, "noThreeD", flag(after.flat));
+    put(before.look.across != after.look.across, "textHAlign", after.look.across.clone());
+    put(before.look.down != after.look.down, "textVAlign", after.look.down.clone());
     out
+}
+
+/// The caption's font and place in the hidden shape that Excel keeps for a control in the sheet's drawing. The legacy
+/// drawing is what holds them; this copy follows where it states them. Whether it
+/// took a changed font.
+fn drawing_look(source: &[u8], unit: &Node, old: &FormControl, new: &FormControl, edits: &mut Vec<Edit>) -> bool {
+    if old.look.across != new.look.across {
+        let side = match new.look.across.as_deref() {
+            Some("center") => "ctr",
+            Some("right") => "r",
+            Some("justify") => "just",
+            Some("distributed") => "dist",
+            _ => "l",
+        };
+        for paragraph in all(unit, "pPr") {
+            edits.push(retag(source, paragraph, &[("algn", Some(side))]));
+        }
+    }
+    if old.look.down != new.look.down {
+        let side = match new.look.down.as_deref() {
+            Some("center") => "ctr",
+            Some("bottom") => "b",
+            Some("justify") => "just",
+            Some("distributed") => "dist",
+            _ => "t",
+        };
+        for body in all(unit, "bodyPr") {
+            edits.push(retag(source, body, &[("anchor", Some(side))]));
+        }
+    }
+    if old.look.font != new.look.font
+        && let Some(font) = &new.look.font
+    {
+        let flag = |on: bool| if on { "1" } else { "0" };
+        let look = format!(
+            "<a:rPr xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" sz=\"{}\" b=\"{}\" i=\"{}\" u=\"{}\" strike=\"{}\"><a:solidFill><a:srgbClr val=\"{:06X}\"/></a:solidFill><a:latin typeface={face}/><a:cs typeface={face}/></a:rPr>",
+            font.size,
+            flag(font.bold),
+            flag(font.italic),
+            if font.underline { "sng" } else { "none" },
+            if font.strike { "sngStrike" } else { "noStrike" },
+            font.colour,
+            face = quoted(&font.face),
+        );
+        let runs = all(unit, "rPr");
+        for run in &runs {
+            edits.push((unit_range(run), look.clone().into_bytes()));
+        }
+        return !runs.is_empty();
+    }
+    false
 }
 
 /// The VML child elements (`x:Tag`) `after` changes from `before`: the tag and its text (`None` removes it, `Some("")`
@@ -152,6 +205,8 @@ fn vml_changes(before: &FormControl, after: &FormControl) -> Vec<(&'static str, 
     put(before.horizontal != after.horizontal, "Horiz", flag(after.horizontal));
     put(before.flat != after.flat, "NoThreeD", flag(after.flat));
     put(before.locked != after.locked, "Locked", (!after.locked).then(|| "False".to_owned()));
+    put(before.look.across != after.look.across, "TextHAlign", after.look.across.as_deref().map(vml_side));
+    put(before.look.down != after.look.down, "TextVAlign", after.look.down.as_deref().map(vml_side));
     out
 }
 
@@ -408,6 +463,7 @@ pub(super) fn edit(
     let vml = relationship_target(package, sheet, "/vmlDrawing");
     let mut drop_vml = false;
     let mut caption_carried: BTreeSet<u32> = BTreeSet::new();
+    let mut font_carried: BTreeSet<u32> = BTreeSet::new();
     if let Some((vml_id, vml_name)) = &vml {
         let part = parts::current_part(package, out, vml_name, b"")?;
         let vml_root = parse(vml_name, &part)?;
@@ -465,8 +521,24 @@ pub(super) fn edit(
                     vml_edits.push(((data.end_tag.0, data.end_tag.0), element.into_bytes()));
                 }
             }
+            let textbox = all(shape, "textbox").into_iter().next();
+            if old.look.font != new.look.font {
+                // The whole caption takes one font, whatever parts it had.
+                if let Some(textbox) = textbox {
+                    vml_edits.push((inner(textbox), vml_text(new).into_bytes()));
+                    caption_carried.insert(id);
+                    font_carried.insert(id);
+                }
+            } else if old.look.across != new.look.across
+                && let Some(textbox) = textbox
+            {
+                for div in all(textbox, "div") {
+                    vml_edits.push(retag(vml_source, div, &[("style", Some(&format!("text-align:{}", div_side(new))))]));
+                }
+            }
             if old.caption != new.caption
-                && let Some(textbox) = all(shape, "textbox").into_iter().next()
+                && old.look.font == new.look.font
+                && let Some(textbox) = textbox
             {
                 let fonts: Vec<&Node> = all(textbox, "font").into_iter().filter(|f| f.children.is_empty()).collect();
                 if let [font] = fonts[..] {
@@ -513,6 +585,9 @@ pub(super) fn edit(
                     if old.name != new.name {
                         drawing_edits.push(retag(drawing_source, prop, &[("name", Some(&new.name))]));
                     }
+                    if drawing_look(drawing_source, unit, old, new, &mut drawing_edits) {
+                        font_carried.insert(id);
+                    }
                     if old.caption != new.caption {
                         let texts = all(unit, "t");
                         if let [text] = texts[..] {
@@ -530,6 +605,9 @@ pub(super) fn edit(
         }
     }
     for (old, new) in &changed {
+        if old.look.font != new.look.font && !font_carried.contains(&new.id) {
+            return Err(refuse(sheet, "A stored control's font is held nowhere this save can edit"));
+        }
         if old.caption != new.caption && !caption_carried.contains(&new.id) {
             return Err(refuse(sheet, "A stored control's caption is held nowhere this save can edit"));
         }

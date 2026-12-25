@@ -414,6 +414,37 @@ pub struct FormControlObject {
     pub max: Option<i64>,
     pub increment: Option<i64>,
     pub has_macro: bool,
+    /// How a button's caption is written, where the workbook states it.
+    /// ADDED in contract minor 85.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_look: Option<CaptionLook>,
+}
+
+/// The font and place of a button's caption.
+/// ADDED in contract minor 85.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CaptionLook {
+    /// The font; `None` is the system's.
+    pub font: Option<CaptionFont>,
+    /// `left`, `center`, `right`, `justify` or `distributed`.
+    pub across: Option<String>,
+    /// `top`, `center`, `bottom`, `justify` or `distributed`.
+    pub down: Option<String>,
+}
+
+/// The font of a button's caption.
+/// ADDED in contract minor 85.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CaptionFont {
+    pub face: String,
+    /// In points.
+    pub size: f64,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strikethrough: bool,
+    /// `#RRGGBB`.
+    pub color: String,
 }
 
 /// One object in worksheet pixels, before clipping to a pane or print region.

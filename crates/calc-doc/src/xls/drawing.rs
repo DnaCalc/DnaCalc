@@ -880,6 +880,7 @@ impl Drawing {
                         macro_name: object.macro_name.clone(),
                         prints: object.prints,
                         locked: true,
+                        look: Default::default(),
                     });
                     continue;
                 }

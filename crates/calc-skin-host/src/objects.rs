@@ -6,7 +6,7 @@ use calc_host::{ChartCorner, ChartKind, ChartPlace, HostState, LookColor};
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::{
     ChartData, ChartObject, ChartPlotData, ChartPlotKind, ChartSeriesData, DrawingKind,
-    DrawingObject, FormControlObject, ObjectColor, ObjectCorner, ObjectFrame, PictureObject,
+    CaptionFont, CaptionLook, DrawingObject, FormControlObject, ObjectColor, ObjectCorner, ObjectFrame, PictureObject,
     Refusal, SourceRef, SparklineObject, WorksheetObjects,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -173,7 +173,7 @@ pub(crate) fn worksheet_objects(
             Ok(FormControlObject {
                 id: control.id,
                 name: control.name,
-                kind: control.kind,
+                kind: control.kind.clone(),
                 frame: host.frame_place(id, &control.anchor, None, false).map(frame),
                 caption: control.caption,
                 linked_cell,
@@ -187,6 +187,19 @@ pub(crate) fn worksheet_objects(
                 max: control.max,
                 increment: control.increment,
                 has_macro: control.macro_name.is_some(),
+                caption_look: (control.kind == "Button" && control.look != Default::default()).then(|| CaptionLook {
+                    font: control.look.font.map(|font| CaptionFont {
+                        face: font.face,
+                        size: font.size as f64 / 100.0,
+                        bold: font.bold,
+                        italic: font.italic,
+                        underline: font.underline,
+                        strikethrough: font.strike,
+                        color: format!("#{:06X}", font.colour),
+                    }),
+                    across: control.look.across,
+                    down: control.look.down,
+                }),
             })
         })
         .collect::<Result<_, Refusal>>()?;
