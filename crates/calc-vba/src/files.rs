@@ -251,6 +251,14 @@ impl FileSession {
         self.host.fs().windows_path_for_host(path)
     }
 
+    /// How macros name the computer's file `path`: by its own path, or by a Windows one where this session has those.
+    pub fn name_of(&self, path: &Path) -> Option<String> {
+        if !cfg!(windows) && !uses_windows_paths(self.host.policy()) {
+            return Some(path.to_string_lossy().into_owned());
+        }
+        self.windows_path(path)
+    }
+
     pub fn set_default_directory(&mut self, directory: String) -> Result<(), String> {
         if !cfg!(windows) && !uses_windows_paths(self.host.policy()) {
             // The current directory is the process's own here; the person chose it.

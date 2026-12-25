@@ -4,6 +4,8 @@
 
 use calc_addin_host::{AddinHost, RtdClient};
 use calc_host::{CallableTable, HostSession, ProjectedValue, ProjectionRequest, automation::HostRuntime};
+#[cfg(not(windows))]
+use calc_host_vba::macro_files::MacroFiles;
 use calc_host_vba::{MACRO_STEPS, FileOrigin, Placement, ProjectGrant, VbaAddinFile, VbaAddins, is_vba_addin};
 use calc_macro_security::{MacroPolicy, MacroSecurity, VbaPolicy};
 use calc_skin::{AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinRoute, AddinState, AddinSummary, AddinWay, WorkbookId};
@@ -35,13 +37,21 @@ fn load_vba(
     base: &CallableTable,
 ) -> Result<String, String> {
     let place = place(path)?;
+    let placement = Placement::new_book_in(runtime);
+    #[cfg(windows)]
+    let full_name = calc_host_vba::excel_path(Path::new(&place));
+    #[cfg(not(windows))]
+    let (placement, full_name) = {
+        let files = MacroFiles { workbook: Some(Path::new(&place)), ..Default::default() }.plan()?;
+        (placement.with_files(files.open()?), files.full_name().unwrap_or(&place).to_owned())
+    };
     let file = VbaAddinFile {
         key: &place,
         name: &path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
-        full_name: &calc_host_vba::excel_path(Path::new(&place)),
+        full_name: &full_name,
         bytes: std::fs::read(path).map_err(|why| format!("{}: {why}", path.display()))?,
     };
-    vba.load(file, &Placement::new_book_in(runtime), grant, base, true, MACRO_STEPS)
+    vba.load(file, &placement, grant, base, true, MACRO_STEPS)
         .map(drop)
         .map_err(|why| format!("{}: {why}", path.display()))?;
     Ok(place)

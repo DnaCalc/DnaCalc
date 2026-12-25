@@ -80,7 +80,7 @@ pub(crate) fn load_vba(
         full_name: &placement
             .context()
             .files()
-            .and_then(|files| files.windows_path(&canonical))
+            .and_then(|files| files.name_of(&canonical))
             .unwrap_or_else(|| calc_host_vba::excel_path(&canonical)),
         bytes: std::fs::read(&canonical).map_err(|why| failed(why.to_string()))?,
     };

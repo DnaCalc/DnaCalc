@@ -210,7 +210,8 @@ fn a_vba_add_in_loads_from_the_window_and_comes_back_with_the_next_start() {
     let folder = folder("vba");
     let file = folder.join("Beside.xlam");
     std::fs::write(&file, xlam(BESIDE)).unwrap();
-    let there = format!("{}|Beside.xlam", calc_host_vba::excel_path(&folder));
+    let shown = if cfg!(windows) { calc_host_vba::excel_path(&folder) } else { folder.to_string_lossy().into_owned() };
+    let there = format!("{shown}|Beside.xlam");
     let settings = folder.join("settings");
 
     let program = Program::start(&settings, MacroSecurity::Off);
