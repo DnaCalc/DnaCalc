@@ -198,6 +198,12 @@ const HOST: &str = "dnacalc.app";
 /// The workbook name the add-ins see.
 const WORKBOOK: &str = "Book1";
 
+/// A workbook that no page shows yet, and the file it is from.
+struct StartupWorkbook {
+    session: calc_host::HostSession,
+    file: Option<calc_platform_desktop::origin::OpenedFile>,
+}
+
 struct App {
     /// What COM clients and COM add-ins have of the program: on Windows only.
     com: Com,
@@ -231,6 +237,8 @@ struct App {
     rtd: Rc<dyn calc_host::RtdConnector>,
     /// The file named on the command line, given to the first worker the page starts.
     opening: RefCell<Option<calc_platform_desktop::origin::OpenedFile>>,
+    /// The first page's workbook, read while the page was still loading.
+    prepared: RefCell<Option<Result<StartupWorkbook, String>>>,
     /// The default macro security, or the level the program was started with (dc-15dk), and the
     /// per-user folder the person's choice is stored in (never a level the flag or the variable pins).
     macro_policy: Cell<calc_macro_security::MacroPolicy>,
@@ -355,26 +363,32 @@ impl App {
         }
     }
 
-    fn open_skin_primary(&self) -> Result<calc_skin_host::WireSession, String> {
-        let opened = self.opening.borrow_mut().take();
-        let origin = opened.as_ref().map(|file| file.origin).unwrap_or_default();
+    /// Reads the workbook that the first page is going to ask for: the file the program was started with, or an empty
+    /// one. No page, runtime or macro has it yet.
+    fn prepare_startup_workbook(&self) {
+        let window = self.window();
+        let first = self.provisional.borrow().is_some() && window.given.borrow().is_none();
+        let connected = window.skin.try_borrow().map_or(true, |skin| skin.has_primary());
+        if first && !connected && self.prepared.borrow().is_none() {
+            let workbook = self.read_startup_workbook();
+            note("workbook read");
+            *self.prepared.borrow_mut() = Some(workbook);
+        }
+    }
+
+    fn read_startup_workbook(&self) -> Result<StartupWorkbook, String> {
+        let file = self.opening.borrow_mut().take();
         let options = crate::carrier::regional_options();
-        // The file's own level is known when `start_file_macros` has it. Until then its formulas reach nothing.
-        let mut level = self.macro_policy.get().level();
-        let mut read = None;
-        let mut session = match opened {
-            Some(opened) => {
-                level = calc_macro_security::MacroSecurity::Off;
-                read = Some(opened.bytes.clone());
-                self.window().opened.replace(Some((opened.name.clone(), opened.bytes.clone())));
+        let session = match &file {
+            Some(file) => {
                 let mut session = calc_host::HostSession::open_named(
-                    std::sync::Arc::new(calc_host::MemorySource::new(opened.bytes)),
+                    std::sync::Arc::new(calc_host::MemorySource::new(file.bytes.clone())),
                     &calc_host::OpenPolicy::default(),
                     options,
-                    &opened.name,
+                    &file.name,
                 )
                 .map_err(|error| format!("open startup workbook: {error:?}"))?;
-                session.set_file_location(opened.path.to_string_lossy().into_owned());
+                session.set_file_location(file.path.to_string_lossy().into_owned());
                 session
             }
             None => calc_host::HostSession::open(
@@ -384,6 +398,22 @@ impl App {
             )
             .map_err(|error| format!("open blank workbook: {error:?}"))?,
         };
+        Ok(StartupWorkbook { session, file })
+    }
+
+    fn open_skin_primary(&self) -> Result<calc_skin_host::WireSession, String> {
+        let prepared = self.prepared.borrow_mut().take();
+        let StartupWorkbook { mut session, file } = prepared.unwrap_or_else(|| self.read_startup_workbook())?;
+        let origin = file.as_ref().map(|file| file.origin).unwrap_or_default();
+        // The file's own level is known when `start_file_macros` has it. Until then its formulas reach nothing.
+        let level = match &file {
+            Some(_) => calc_macro_security::MacroSecurity::Off,
+            None => self.macro_policy.get().level(),
+        };
+        let read = file.map(|file| {
+            self.window().opened.replace(Some((file.name, file.bytes.clone())));
+            file.bytes
+        });
         session.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
         session.set_fetch_route(self.fetch.clone());
         session.set_import_route(Rc::new(LocalFiles));
@@ -907,6 +937,8 @@ Open the download page now?"
     calc_platform_desktop::per_monitor_dpi_aware();
     let shell = Rc::new(Shell::new("DNA Calc")?);
     let frame = shell.workbook_hwnd();
+    #[cfg(windows)]
+    shell.start_with(window::start_look());
     // A COM start (dc-4ov5z) is not the person's until a client shows it: hidden, and it ends when
     // its last client lets go. With no page there is nothing to show (dc-j5c2s).
     com::started(!o.embedding, !o.headless);
@@ -918,8 +950,9 @@ Open the download page now?"
         }
     }
     note("window");
-    let window = Rc::new(Window::new(shell.clone(), &o, 1)?);
-    note("page prepared");
+    // The browser's processes start beside what the program does next.
+    let browser = Window::begin(&shell, &o);
+    note("browser asked for");
     // The provisional workbook, which COM clients and the add-ins see until Classic's page connects:
     // with the desktop's fetch route, add-ins and RTD, as each workbook Classic opens has them.
     let settings = calc_platform_desktop::macro_security::default_folder();
@@ -941,6 +974,8 @@ Open the download page now?"
     let session = Rc::new(RefCell::new(session));
     let provisional_book = runtime.adopt(session.clone());
     note("blank workbook");
+    #[cfg(windows)]
+    calc_platform_desktop::pump_pending();
     // The add-in set always exists: the page loads add-ins into it whenever the person asks.
     let mut functions = None;
     let mut vba_addins = calc_host_vba::VbaAddins::default();
@@ -992,6 +1027,8 @@ Open the download page now?"
         (set, rtd)
     };
     note("add-ins and COM");
+    let window = Rc::new(Window::new(shell.clone(), browser, &o, 1)?);
+    note("page prepared");
     drop(session);
     let provisional = calc_skin_host::SkinHost::attach(
         runtime.clone(),
@@ -1028,6 +1065,7 @@ Open the download page now?"
         functions: RefCell::new(functions),
         rtd,
         opening: RefCell::new(opening),
+        prepared: RefCell::default(),
         macro_policy: Cell::new(macro_policy),
         chosen_workbooks: Rc::new(crate::workbooks::ChosenWorkbooks::read(&settings, o.windows_compatibility)),
         settings,

@@ -60,7 +60,19 @@ pub(super) fn busy() -> String {
 impl App {
     /// A command Classic's page asked of the program (`desktop:<command>`).
     pub(super) fn desktop_command(&self, command: &str) {
+        // The page tells its colors: the next start begins with them.
+        if let Some(colors) = command.strip_prefix("look-at-start:") {
+            if let Err(why) = calc_platform_desktop::StartLook::remember(&calc_platform_desktop::folders::page_data(), colors) {
+                eprintln!("dna-calc-desktop: the next start has other colors: {why}");
+            }
+            return;
+        }
         let done = match command {
+            // The page has its files and prepares itself: time for the workbook it is going to ask for.
+            "prepare" => {
+                self.prepare_startup_workbook();
+                Ok(())
+            }
             "file.open" => self.open_command(),
             "file.save" => self.save_shown(false).map(drop),
             "file.save-as" => self.save_shown(true).map(drop),
