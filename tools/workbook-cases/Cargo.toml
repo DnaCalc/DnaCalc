@@ -18,7 +18,7 @@ calc-func = { path = "../../crates/calc-func" }
 calc-host = { path = "../../crates/calc-host", features = ["schedule-trace"] }
 calc-vba = { path = "../../crates/calc-vba" }
 calc-session-types = { path = "../../crates/calc-session-types" }
-calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "5c96d0a45043661e32cddff2d89211b6d2b6945a" }
+calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "0c353b31bc5037889c75e570361c55c8904d0388" }
 calc-verdict = { path = "../calc-verdict" }
 smart-fuzz = { path = "../smart-fuzz" }
 miniz_oxide = "=0.8.9"

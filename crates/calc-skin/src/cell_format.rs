@@ -15,7 +15,7 @@ pub fn normal_label_advance(ch: u8) -> Option<i32> {
         b' ' => 3,
         b'i' | b'l' | b'j' | b'I' => 4,
         b'f' | b'r' | b't' => 5,
-        b'c' | b's' | b'z' => 6,
+        b'c' | b's' | b'x' | b'z' => 6,
         b'W' | b'M' => 12,
         b'H' | b'm' | b'w' => 10,
         b'T' => 7,

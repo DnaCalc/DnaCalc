@@ -341,7 +341,11 @@ impl InsertedClip {
     fn room_at(&self, at: GridArea) -> Result<GridArea, AutoError> {
         let failed = |_| AutoError::excel(1004, "Insert method of Range class failed");
         let (rows, columns) = (whole_rows(self.area), whole_columns(self.area));
-        if !rows && whole_rows(at) || !columns && whole_columns(at) {
+        // Copied cells fill whole rows and columns that hold them a whole number of times.
+        let fills = |whole: u32, copied: u32| !self.cut && whole.is_multiple_of(copied);
+        if !rows && whole_rows(at) && !fills(MAX_COLUMNS, self.area.column_count())
+            || !columns && whole_columns(at) && !fills(MAX_ROWS, self.area.row_count())
+        {
             return Err(AutoError::not_modelled("Range.Insert of whole rows or columns while other cells are marked for copying", OWNER));
         }
         let several = |wanted: u32, copied: u32| if !self.cut && wanted.is_multiple_of(copied) { wanted } else { copied };
