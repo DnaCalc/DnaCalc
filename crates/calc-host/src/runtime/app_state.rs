@@ -49,6 +49,9 @@ pub(crate) struct AppState {
     pub multithreaded: Cell<(bool, i32, i32)>,
     /// `Application.EnableEvents`: one switch for every workbook of the application; sessions share this cell.
     pub enable_events: Rc<Cell<bool>>,
+    /// `Application.Calculation`: one mode for every workbook of the application (dc-6jt0v); sessions share this cell.
+    /// `None` while no workbook is open.
+    pub calculation: Rc<Cell<Option<calc_doc::CalcMode>>>,
     /// `Application.DisplayAlerts`: a flag the application holds; no dialog is shown here.
     pub display_alerts: Cell<bool>,
     /// `Application.EnableCancelKey`: an active macro's setting. Idle Excel reads xlInterrupt.
@@ -107,6 +110,7 @@ impl Default for AppState {
             screen_updating: Rc::new(Cell::new(true)),
             multithreaded: Cell::new((true, 0, 1)),
             enable_events: Rc::new(Cell::new(true)),
+            calculation: Rc::default(),
             display_alerts: Cell::new(true),
             cancel_key: Cell::new(None),
             status_bar: RefCell::new(None),

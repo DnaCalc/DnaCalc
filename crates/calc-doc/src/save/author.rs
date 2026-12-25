@@ -380,6 +380,7 @@ pub(super) fn plan(
         sheet_rewriter,
         cache_state,
         again,
+        shown_names,
         calc_overrides,
         repairs,
         ..
@@ -1972,6 +1973,7 @@ pub(super) fn plan(
         let caches = super::chart::cache::CacheSource {
             model,
             values: values.as_deref(),
+            shown_names,
         };
         let names = match sheet_rewriter.as_ref().filter(|_| sheet_names_changed) {
             Some(rewriter) => Some(structural::SheetNames::new(base, model, rewriter.as_ref())?),
@@ -2001,6 +2003,13 @@ pub(super) fn plan(
             &mut out,
         )?;
     }
+    let caches = super::chart::cache::CacheSource { model, values: values.as_deref(), shown_names };
+    let filled = |at: CellKey| {
+        spills.values().any(|area| area.contains(at))
+            || model.definitions().arrays().any(|array| array.area().contains(at))
+            || model.definitions().data_table_containing(at).is_some()
+    };
+    super::chart::refresh(package, model, &mut out, &caches, &filled)?;
     Ok(out)
 }
 

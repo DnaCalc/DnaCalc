@@ -10582,8 +10582,9 @@ fn dc_sei2d__table_design_changes_the_table_at_the_active_cell() {
 
     design(TableEdit::ConvertToRange).unwrap();
     assert!(facts().is_empty());
-    assert_eq!(formula(), "=SUM($B$2:$B$4)");
-    assert_eq!(texts(2), ["East", "4"]);
+    assert_eq!(formula(), "=SUM(Sheet1!$B$2:$B$4)");
+    // The empty cell keeps the look of the table's style.
+    assert_eq!(texts(2), ["East", "4", ""]);
     operator.run(Operation::Undo).unwrap();
     assert_eq!(facts()[0].name, "Orders");
 }
@@ -12041,8 +12042,8 @@ fn dc_p1ef1_5__a_table_takes_in_the_rows_and_columns_pasted_beside_it() {
 }
 
 /// A paste that starts in a table and passes its last row never writes over the cells below it: they go down, or the
-/// paste is refused with nothing changed. A paste of formats alone moves and takes in nothing, and one over the total
-/// row leaves the table alone when tables don't grow by themselves.
+/// paste is refused with nothing changed. A paste of formats alone moves and takes in nothing, and the total row gives
+/// way to one over it also when tables don't grow by themselves.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_p1ef1__a_paste_past_the_end_of_a_table_loses_no_cell() {
@@ -12051,11 +12052,12 @@ fn dc_p1ef1__a_paste_past_the_end_of_a_table_loses_no_cell() {
     for (special, to, expected) in [
         ("", 3, Some((5, "x 100 200 300 mine"))),
         ("edge", 3, None),
-        ("filtered", 3, None),
+        // Excel lets the total row cover the last value.
+        ("filtered", 3, Some((5, "x 100 200 300 mine"))),
         ("empty", 2, Some((4, "100 200 300 mine "))),
         ("formats", 3, Some((3, "x y mine  "))),
         ("formats", 4, Some((3, "x y mine  "))),
-        ("total", 4, Some((4, "x y 100 200 300"))),
+        ("total", 4, Some((7, "x y 100 200 300"))),
     ] {
         let (host, sheet) = workbook();
         let operator = port(&host);

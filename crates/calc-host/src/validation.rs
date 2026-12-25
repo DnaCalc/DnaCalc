@@ -311,6 +311,16 @@ impl HostState {
         )
     }
 
+    /// Whether `formula`, a bound of a rule about numbers, dates, times or lengths, names several cells, which Excel
+    /// refuses; it takes a function that gives them (16.0.20625, 25 December 2026, dc-971p.40).
+    pub fn names_several_cells(&self, formula: &str) -> bool {
+        let whole = format!("={}", formula.trim().trim_start_matches('='));
+        let sheet = self.model.sheets().first().map(|sheet| sheet.id());
+        let Some(at) = sheet.and_then(|sheet| CellKey::new(sheet, 1, 1).ok()) else { return false };
+        let sites = calc_engine::reference_sites(&self.model, &whole, at);
+        matches!(&sites[..], [(1, end, area)] if *end == whole.encode_utf16().count() && area.cell_count() > 1)
+    }
+
     /// The cells a chart's formula reads, area by area; none for one that is not a reference.
     pub(crate) fn chart_areas(&self, formula: &str, origin: CellKey) -> Vec<calc_value::GridArea> {
         match self.chart_formula(formula, origin) {
@@ -526,6 +536,11 @@ impl HostState {
             || input.is_none() && validation.allow_blank
             || self.is_typed_item(at, input)
         {
+            return None;
+        }
+        // Under Manual calculation an entry is compared with the values the cells show, as the drop-down lists them,
+        // before the next calculation (Excel 16.0.20625, dc-agj9n; measured for a list).
+        if self.shows_waiting_values() && validation.kind != "custom" && !matches!(input, Some(CellInput::Formula(_))) {
             return None;
         }
         let formula_criteria = if validation.kind == "list" {
@@ -835,6 +850,10 @@ impl HostState {
         }
     }
 
+    fn shows_waiting_values(&self) -> bool {
+        self.calc_mode() == calc_doc::CalcMode::Manual
+    }
+
     /// Whether a custom rule entered now for the cell at `at` gives an error, with which Excel's `Validation.Add` refuses it
     /// (Excel 16.0.20625, 25 December 2026).
     pub(crate) fn custom_rule_gives_an_error(&self, rule: &Validation, at: CellKey) -> bool {
@@ -862,12 +881,16 @@ impl HostState {
         let context = match context {
             Some(context) => context,
             None => {
-                owned = DetachedEvaluationContext::new_with_numeric_mode(
-                    &self.engine,
-                    &self.model,
-                    DetachedReadPolicy::CurrentValues,
-                    &self.options.numeric,
-                )
+                owned = if self.shows_waiting_values() {
+                    DetachedEvaluationContext::new(&self.engine, &self.model, DetachedReadPolicy::PublishedValues)
+                } else {
+                    DetachedEvaluationContext::new_with_numeric_mode(
+                        &self.engine,
+                        &self.model,
+                        DetachedReadPolicy::CurrentValues,
+                        &self.options.numeric,
+                    )
+                }
                 .ok()?;
                 &owned
             }

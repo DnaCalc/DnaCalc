@@ -495,6 +495,14 @@ struct PivotFit {
     before: BeforePaste,
 }
 
+/// A program's paste on its way ([`HostSession::before_program_paste`]).
+pub(crate) struct ProgramPaste {
+    entered: GridArea,
+    room: usize,
+    before: BeforePaste,
+    outside: Option<Vec<GridArea>>,
+}
+
 /// The workbook before a paste, which Undo brings back when a table took in rows of it in the same step.
 pub struct BeforePaste {
     model: Arc<calc_doc_model::ModelRoot>,
@@ -554,6 +562,9 @@ pub struct HostSession {
     sheet_keys: BTreeSet<crate::SheetKey>,
     /// Formulas that the running command entered under Manual calculation ([`Self::show_entered`]).
     unshown: Vec<CellKey>,
+    /// Those entered while another calculation ran, by formula, with how many steps could be undone then: they are
+    /// calculated when it ends, unless their step was undone.
+    owed: BTreeMap<calc_doc_model::value::NodeId, usize>,
     /// The PivotTables that the last step laid out and whose columns take the width of their texts: the page that shows
     /// them measures these.
     pivot_fit: Option<PivotFit>,
@@ -912,6 +923,7 @@ impl HostSession {
             recalc_budget: WorkBudget::UNLIMITED,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             unshown: Vec::new(),
+            owed: BTreeMap::new(),
             pivot_fit: None,
             replacing: BTreeSet::new(),
             moved: false,
@@ -1947,15 +1959,23 @@ impl HostSession {
     /// done is part of that paste's step in the history: [`Self::join_room`] once it is made. Returns how many steps
     /// that takes, or why the cells can't move, with nothing changed: the paste would write over them.
     pub fn make_room_under_table(&mut self, entered: GridArea, entry: &calc_session_types::HistoryEntry) -> Result<usize, String> {
+        let changes = crate::tables::room_under(&self.host, entered).unwrap_or_default();
+        self.make_room(entered, changes, Some(entry))
+    }
+
+    fn make_room(&mut self, entered: GridArea, changes: Vec<crate::TableChange>, entry: Option<&calc_session_types::HistoryEntry>) -> Result<usize, String> {
         let mut made = 0;
-        if !self.table_typing().grow {
+        if !self.gives_way(entered) {
             return Ok(made);
         }
-        for change in crate::tables::room_under(&self.host, entered).into_iter().flatten() {
+        for change in changes {
             let command = crate::WorkbookCommand::Table { revision: self.host.revision().get(), change };
-            let refused = match self.prepare_workbook_command(command) {
-                Ok(edits) => self.dispatch_skin_edit(edits, entry.clone()).error.map(|error| error.to_string()),
-                Err(error) => Some(error.to_string()),
+            let refused = match entry {
+                Some(entry) => match self.prepare_workbook_command(command) {
+                    Ok(edits) => self.dispatch_skin_edit(edits, entry.clone()).error.map(|error| error.to_string()),
+                    Err(error) => Some(error.to_string()),
+                },
+                None => self.dispatch(SkinIntent::Command(command)).error.map(|error| error.to_string()),
             };
             if let Some(reason) = refused {
                 for _ in 0..made {
@@ -1966,6 +1986,47 @@ impl HostSession {
             made += 1;
         }
         Ok(made)
+    }
+
+    /// Whether a paste into `entered`, which passes the last row of the table it starts in, moves what stands there. A
+    /// total row that is itself pasted over goes down always.
+    pub fn gives_way(&self, entered: GridArea) -> bool {
+        self.table_typing().grow || crate::tables::in_total_row(&self.host, entered)
+    }
+
+    /// Before a program pastes into `entered`: the table there makes room, as for a person's paste.
+    pub(crate) fn before_program_paste(&mut self, entered: GridArea) -> Result<ProgramPaste, String> {
+        let before = self.before_paste();
+        let changes = crate::tables::room_under(&self.host, entered)
+            .or_else(|| Some(vec![crate::tables::total_row_lower(&self.host, entered)?]))
+            .unwrap_or_default();
+        let room = self.make_room(entered, changes, None)?;
+        Ok(ProgramPaste { entered, room, before, outside: self.joins_table(entered, false) })
+    }
+
+    /// After that paste, or its refusal: the cells beside a table join it, and all of it is one step.
+    pub(crate) fn after_program_paste(&mut self, paste: ProgramPaste, done: bool) -> Option<HostProgress> {
+        if !done {
+            for _ in 0..paste.room {
+                self.dispatch(SkinIntent::Undo);
+            }
+            return None;
+        }
+        self.join_room(paste.room, &paste.before);
+        if !paste.outside.is_some_and(|outside| self.any_filled(&outside)) || !self.table_typing().grow {
+            return None;
+        }
+        let mut progress = None;
+        for over in [true, false] {
+            if let Some(edits) = crate::tables::auto_expansion(&self.host, paste.entered, over) {
+                let grown = self.dispatch(SkinIntent::Edit { edits });
+                if over && grown.accepted() {
+                    self.history.join_last(paste.before.model.clone(), paste.before.way.clone());
+                }
+                progress = grown.recalc.or(progress);
+            }
+        }
+        progress
     }
 
     /// Join the last `steps` steps, made for one paste, and the paste into one that goes back to `before`.
@@ -2330,13 +2391,26 @@ impl HostSession {
                 match refused {
                     Some(error) => Err(error),
                     None => {
-                        self.prepare_entry_formats(&typed).and_then(|formats| {
+                        let entered = crate::tables::entered_area(entries.iter().map(|(area, _)| *area));
+                        let was_blank = entered.is_some_and(|area| !self.any_filled(&[area]));
+                        let done = self.prepare_entry_formats(&typed).and_then(|formats| {
                             let mut edits = typed.into_iter().flat_map(|entry| entry.edits).chain(formats).collect();
                             if self.table_typing().fill {
                                 crate::tables::columns_entered(&self.host, &mut edits, entries.iter().map(|(area, _)| *area));
                             }
                             self.enter(edits, &mut receipt)
-                        })
+                        });
+                        // What a program enters makes a table grow and fills a column as typing does (Excel
+                        // 16.0.20625, 25 December 2026, table-rows.tsv).
+                        if let (Ok(()), Some(area)) = (&done, entered) {
+                            if was_blank && self.any_filled(&[area]) {
+                                let _ = self.grow_table(area, None, &mut receipt);
+                            }
+                            if area.first() == area.last() {
+                                let _ = self.dispatch_column_fill(area.first(), None, &mut receipt);
+                            }
+                        }
+                        done
                     }
                 }
             }
@@ -2453,6 +2527,9 @@ impl HostSession {
                     )
                 }
             }
+            SkinIntent::CalculateRange { areas } if self.divides_array(&areas) => {
+                Err(IntentError::Workbook("You can't calculate part of an array".into()))
+            }
             SkinIntent::CalculateRange { areas } => self.request_calculation(
                 calc_engine::CalcScope::Range(areas),
                 calc_engine::EvalSelection::ForceAll,
@@ -2466,17 +2543,13 @@ impl HostSession {
                 if self.host.calc_mode() != mode {
                     self.host.revoke_calculation_handles();
                 }
-                let leaving_manual = self.host.calc_mode() == CalcMode::Manual;
-                self.host.options.calc_mode = Some(mode);
-                if mode != CalcMode::Manual {
+                self.host.mode_followed.get_or_insert(self.host.calc_mode());
+                self.host.set_calc_mode(Some(mode));
+                if mode == CalcMode::Manual {
+                    self.host.mode_followed = Some(mode);
+                } else {
                     // What was cancelled, by an interrupt or a new file name, is calculated now (dc-v3ikr.18).
                     self.host.calculation_cancelled = false;
-                    // With iteration on Excel never holds a cycle as calculated, so leaving
-                    // manual calculation calculates the cycles again whatever was edited
-                    // (Excel 16.0.20625.20108, engine case manual-iteration, state 22; dc-t6eye).
-                    if leaving_manual && self.host.model().definitions().iteration().enabled() {
-                        calculate(&mut self.host);
-                    }
                     self.recalculate(&mut receipt);
                 }
                 Ok(())
@@ -2572,6 +2645,28 @@ impl HostSession {
         calculate_full(&mut self.host);
         self.recalculate(receipt);
         Ok(())
+    }
+
+    /// Whether `areas` hold some cells of an array formula entered over a range and not others. Excel refuses the
+    /// calculation of the range then, and calculates none of it (engine case legacy-arrays, state 11; dc-kr876).
+    fn divides_array(&self, areas: &[GridArea]) -> bool {
+        let holds = |at| areas.iter().any(|area| area.contains(at));
+        let meets = |a: GridArea, b: GridArea| {
+            let (from, to, first, last) = (a.first(), a.last(), b.first(), b.last());
+            a.sheet() == b.sheet()
+                && from.row() <= last.row() && first.row() <= to.row()
+                && from.column() <= last.column() && first.column() <= to.column()
+        };
+        self.host.model.definitions().arrays().any(|array| {
+            let area = array.area();
+            matches!(array.kind(), calc_doc_model::ArrayKind::Legacy)
+                && areas.iter().any(|asked| meets(*asked, area))
+                && !areas.iter().any(|asked| asked.contains(area.first()) && asked.contains(area.last()))
+                && !(area.first().row()..=area.last().row()).all(|row| {
+                    (area.first().column()..=area.last().column())
+                        .all(|column| holds(CellKey::new(area.sheet(), row, column).expect("a cell of the array")))
+                })
+        })
     }
 
     fn request_calculation(
@@ -3598,9 +3693,14 @@ impl HostSession {
         if moved {
             replacing.extend(self.spills_over_content());
         }
+        self.collapse_spills(replacing.into_iter().collect(), receipt);
+        self.show_formulas(entered, receipt);
+    }
+
+    /// Calculates `entered`, each alone. One that reads another of them has a value only after it.
+    fn show_formulas(&mut self, mut entered: Vec<CellKey>, receipt: &mut IntentReceipt) {
         entered.sort();
         entered.dedup();
-        self.collapse_spills(replacing.into_iter().collect(), receipt);
         let mut left = usize::MAX;
         loop {
             // The value of the formula that stood there before is not the entered one's.
@@ -3618,6 +3718,11 @@ impl HostSession {
     fn collapse_spills(&mut self, anchors: Vec<CellKey>, receipt: &mut IntentReceipt) {
         self.unshown.extend(&anchors);
         anchors.iter().for_each(|at| drop(self.replacing.remove(at)));
+        if self.host.work.is_some() {
+            let steps = self.history.undo_depth();
+            self.owed.extend(anchors.iter().filter_map(|at| Some((self.host.engine.node_at(*at)?, steps))));
+            return;
+        }
         for anchor in anchors {
             let budget = self.recalc_budget;
             self.recalc_budget = WorkBudget::UNLIMITED;
@@ -4010,8 +4115,13 @@ impl HostSession {
             }
         }
         crate::table_formats::follow_formats(&self.host, &mut edits).map_err(IntentError::Workbook)?;
-        if coordinates.is_empty() {
-            crate::tables::follow_first_rows(&self.host, &mut edits).map_err(IntentError::Workbook)?;
+        let moved = coordinates.iter().rev().find_map(|change| match change {
+            calc_fml::reference::StructuralEdit::MoveCells { area, to, .. } => Some((*area, *to)),
+            _ => None,
+        });
+        crate::tables::follow_moved(&self.host, &mut edits, moved).map_err(IntentError::Workbook)?;
+        if let Some((from, to)) = moved {
+            crate::table_formats::left_cells(&self.host, from, to, &mut edits).map_err(IntentError::Workbook)?;
         }
         if coordinates.is_empty() && crate::chart_points::may_move(&self.host, &edits) {
             let after = crate::command::preview_slice(&mut self.host, &edits).map_err(IntentError::Command)?;
@@ -4378,7 +4488,7 @@ impl HostSession {
                         self.restore_history_model(model, saved.way, None, [&saved.deleted, &step.taken], receipt)
                     })
                     .map(|()| {
-                        self.host.options.calc_mode = saved.calc_mode;
+                        self.host.set_calc_mode(saved.calc_mode);
                         self.set_workbook_events_enabled(saved.enable_events);
                         self.set_screen_updating(saved.screen_updating);
                     })
@@ -4395,6 +4505,8 @@ impl HostSession {
         let shown = step.before.clone();
         if checkpoint.is_none() {
             self.history.undone(step);
+            let steps = self.history.undo_depth();
+            self.owed.retain(|_, made| *made < steps);
         }
         self.show_quietly(shown, receipt);
         self.after_commit(receipt, None);
@@ -4539,6 +4651,24 @@ impl HostSession {
         let (progress, deltas) = self.advance_observed(self.recalc_budget, &mut Unobserved);
         receipt.deltas += deltas;
         receipt.recalc = Some(progress);
+        self.show_owed(receipt);
+    }
+
+    /// Calculates the formulas entered while the calculation that has just ended ran, unless it did.
+    fn show_owed(&mut self, receipt: &mut IntentReceipt) {
+        if self.owed.is_empty() || self.host.work.is_some() {
+            return;
+        }
+        let owed = std::mem::take(&mut self.owed);
+        if self.host.calc_mode() != CalcMode::Manual {
+            return;
+        }
+        let engine = &self.host.engine;
+        let cells = owed.into_keys().filter_map(|node| Some(engine.node(node)?.anchor()));
+        let cells: Vec<_> = cells.filter(|at| engine.calculation_required_at(*at)).collect();
+        // A spill entered into still has its old values, which show_formulas takes for its result.
+        self.collapse_spills(cells.clone(), receipt);
+        self.show_formulas(cells, receipt);
     }
 
     /// Advances the workbook's calculation by one step under `budget`, reporting reads to

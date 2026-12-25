@@ -312,6 +312,12 @@ fn read_chart(
     read_chart_xml_within(&xml, part, name, anchor, budget)
 }
 
+/// The chart in `xml`, the part of `chart` as a save has it so far; `None` where it is no classic chart.
+pub(crate) fn read_again(xml: &XmlPart, chart: &Chart) -> Option<Chart> {
+    let mut budget = PointBudget { older: chart.looks.older, ..PointBudget::default() };
+    read_chart_xml_within(xml, &chart.part, String::new(), chart.anchor.clone(), &mut budget).ok()
+}
+
 /// [`read_chart_xml_within`] a budget of its own.
 #[cfg(test)]
 fn read_chart_xml(

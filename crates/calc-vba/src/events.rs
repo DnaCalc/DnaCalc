@@ -12,7 +12,7 @@ mod real_libraries;
 mod tests;
 pub use source::{
     EventPage, EventReadContext, EventSource, PausedEvent, ProcedureArg, ProcedureEntry, ProcedureError, ProcedureKind,
-    FinishedRun, ParameterKind, PausedRun, ProcedureParameter, ProcedureResult, RunProgress, resuming,
+    FinishedRun, ParameterKind, PausedRun, ProcedureParameter, ProcedureResult, RunProgress, resuming, take_missing,
 };
 pub(crate) use source::{
     PausedProcedure, PausedRaise,
@@ -157,6 +157,10 @@ impl LoadedProject {
     /// Writes the file `path` anew where VBA's own file statements write it. `None` where the project has no files.
     pub fn write_file(&self, path: &str, bytes: &[u8]) -> Option<Result<(), String>> {
         self.session.whole_files().map(|files| files.write(path, bytes))
+    }
+    /// The bytes of the file `path`, as VBA's own file statements read it. `None` where the project has no files.
+    pub fn read_file(&self, path: &str) -> Option<Result<Vec<u8>, String>> {
+        self.session.whole_files().map(|files| files.read(path))
     }
     /// Whether the project's files are ones that its host mounted for it.
     pub fn has_mounted_files(&self) -> bool {

@@ -711,7 +711,12 @@ impl HostState {
                                     (read.unwrap_or_default(), series.outer_levels.clone())
                                 });
                                 let mut saved = saved || categories.saved;
-                                let categories = categories.values;
+                                let mut categories = categories.values;
+                                if let Some(data) = series.categories.as_ref().filter(|_| outer_levels.is_empty() && !matches!(plot.kind.as_str(), "scatterChart" | "bubbleChart")) {
+                                    for (place, _, text) in self.numbers_as_text(data, origin, layouts, &categories) {
+                                        categories[place] = Some(CalcValue::text(calc_doc_model::value::ExcelText::from_utf16_code_units(text.encode_utf16().collect())));
+                                    }
+                                }
                                 let names = series.name.as_ref().map(|data| self.source_values(data, origin, None)).unwrap_or_default();
                                 saved |= names.saved;
                                 let name = names
@@ -1107,30 +1112,84 @@ impl HostState {
             else {
                 return None;
             };
-            if area.cell_count() != 1 || !matches!(value.core_ref(), CoreRef::Number(_)) {
-                return None;
-            }
-            let code = self.number_format(area.first())?;
-            if code.eq_ignore_ascii_case("general") {
-                return None;
-            }
-            let environment = self.entry_environment();
-            let fallback;
-            let profile = match environment.profile.as_ref() {
-                Some(profile) => profile,
-                None => {
-                    fallback = calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs);
-                    &fallback
-                }
-            };
-            let system = if self.declared_date1904() {
-                calc_func::locale::DateSystem::System1904
-            } else {
-                calc_func::locale::DateSystem::System1900
-            };
-            calc_func::cell_text(profile, system, value, code).ok()
+            (area.cell_count() == 1).then(|| self.formatted_number(area.first(), value))?
         })();
         shown.unwrap_or_else(|| text_of(value))
+    }
+
+    /// The number `value` of the cell at `at` as the cell's own format shows it; `None` for one that has none.
+    fn formatted_number(&self, at: CellKey, value: &CalcValue) -> Option<String> {
+        if !matches!(value.core_ref(), CoreRef::Number(_)) {
+            return None;
+        }
+        let code = self.number_format(at)?;
+        if code.eq_ignore_ascii_case("general") {
+            return None;
+        }
+        let environment = self.entry_environment();
+        let fallback;
+        let profile = match environment.profile.as_ref() {
+            Some(profile) => profile,
+            None => {
+                fallback = calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs);
+                &fallback
+            }
+        };
+        let system = if self.declared_date1904() {
+            calc_func::locale::DateSystem::System1904
+        } else {
+            calc_func::locale::DateSystem::System1900
+        };
+        calc_func::cell_text(profile, system, value, code).ok()
+    }
+
+    /// The numbers among the texts that `data` reads, as their cells show them: names among which a text stands are all
+    /// texts (Excel 16.0.20625, 25 December 2026). Each has its place among the points and its cell.
+    fn numbers_as_text(&self, data: &ChartData, origin: CellKey, layouts: Option<&AxisLayouts>, values: &[Option<CalcValue>]) -> Vec<(usize, CellKey, String)> {
+        let is = |test: fn(CoreRef<'_>) -> bool| values.iter().flatten().any(|value| test(value.core_ref()));
+        let Some(formula) = data.formula.as_deref() else { return Vec::new() };
+        if values.len() > crate::validation::LIST_LIMIT || !is(|value| matches!(value, CoreRef::Number(_))) || !is(|value| matches!(value, CoreRef::Text(_))) {
+            return Vec::new();
+        }
+        let areas = self.chart_areas(formula, origin);
+        if areas.iter().map(|area| area.cell_count()).sum::<u64>() > crate::validation::CHART_LIMIT {
+            return Vec::new();
+        }
+        let cells: Vec<CellKey> = areas
+            .iter()
+            .flat_map(|area| {
+                (area.first().row()..=area.last().row()).flat_map(move |row| {
+                    (area.first().column()..=area.last().column()).filter_map(move |column| CellKey::new(area.sheet(), row, column).ok())
+                })
+            })
+            .filter(|at| layouts.is_none_or(|layouts| layouts.cell_visible(*at)))
+            .collect();
+        if cells.len() != values.len() {
+            return Vec::new();
+        }
+        let number = |(place, (at, value)): (usize, (CellKey, &Option<CalcValue>))| {
+            let value = value.as_ref().filter(|value| matches!(value.core_ref(), CoreRef::Number(_)))?;
+            Some((place, at, self.formatted_number(at, value).unwrap_or_else(|| text_of(value))))
+        };
+        cells.into_iter().zip(values).enumerate().filter_map(number).collect()
+    }
+
+    /// The numbers among the names of the workbook's charts, as their cells show them: what a save writes for them.
+    pub(crate) fn shown_chart_names(&self) -> std::collections::BTreeMap<CellKey, String> {
+        let mut shown = std::collections::BTreeMap::new();
+        for (sheet, charts) in self.model.definitions().all_charts() {
+            let Ok(origin) = CellKey::new(sheet, 1, 1) else { continue };
+            for chart in charts {
+                let chart = self.current_chart(sheet, chart);
+                for series in chart.plots.iter().flat_map(|plot| &plot.series) {
+                    if let Some(data) = series.categories.as_ref().filter(|data| !data.numeric && data.formula.is_some()) {
+                        let read = self.source_values(data, origin, None);
+                        shown.extend(self.numbers_as_text(data, origin, None, &read.values).into_iter().map(|(_, at, text)| (at, text)));
+                    }
+                }
+            }
+        }
+        shown
     }
 
     /// A drawing point's cell where the session's insertions and deletions moved it, with its
@@ -1289,6 +1348,7 @@ impl HostState {
                     .as_deref()
                     .map(|text| match text.trim().parse::<f64>() {
                         Ok(n) if data.numeric => CalcValue::number(n),
+                        Err(_) if data.numeric && text.trim() == "#N/A" => CalcValue::error(calc_value::WorksheetErrorCode::NA),
                         _ => CalcValue::text(
                             calc_doc_model::value::ExcelText::from_utf16_code_units(
                                 text.encode_utf16().collect(),
@@ -1388,6 +1448,9 @@ impl HostState {
                 Some(CoreRef::Number(n)) => Some(n),
                 None | Some(CoreRef::Empty) => blank,
                 Some(CoreRef::Error(calc_value::WorksheetErrorCode::NA)) => na,
+                // A text and an error count as zero, and TRUE as one (Excel 16.0.20625, 25 December 2026).
+                Some(CoreRef::Text(_) | CoreRef::Error(_)) => Some(0.),
+                Some(CoreRef::Logical(on)) => Some(f64::from(u8::from(on))),
                 _ => None,
             })
             .collect();

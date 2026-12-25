@@ -13,6 +13,10 @@ pub trait WorkbookFiles {
     fn full_path(&self, path: &str) -> String;
     fn exists(&self, path: &str) -> bool;
     fn write(&self, path: &str, bytes: &[u8]) -> Result<(), AutoError>;
+    /// The file `path` as the macro may read it. `None` where the macro has no files of its own.
+    fn read(&self, _path: &str) -> Option<Result<Vec<u8>, AutoError>> {
+        None
+    }
     /// How a macro names the workbook file that the program has as `path`.
     fn shown_path(&self, path: &str) -> String {
         path.to_owned()
@@ -190,6 +194,10 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
     } else {
         session.save_without_after_event(&policy, &mut bytes)
     };
+    if outcome.is_ok() && session.host().calculate_before_save() && session.calc_mode() == crate::CalcMode::Manual {
+        // The calculation before a save is the application's (probe P06).
+        runtime.calculate_beside(id, &crate::SkinIntent::Recalculate, None);
+    }
     if let Err(why) = outcome {
         if !matches!(why, crate::SaveFailed::Cancelled) && how != "SaveCopyAs" {
             session.notify_after_save(false);

@@ -17,7 +17,7 @@ dna-forms = { path = "../dna-forms" }
 dna-skin-runtime = { path = "../dna-skin-runtime" }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 serde_json = "=1.0.154"
-web-sys = { version = "=0.3.94", features = ["Clipboard", "CssStyleDeclaration", "DomRect", "Element", "Event", "EventInit", "EventTarget", "HtmlElement", "HtmlIFrameElement", "HtmlTextAreaElement", "KeyboardEvent", "KeyboardEventInit", "MessageChannel", "MessageEvent", "MessagePort", "Navigator", "Node", "NodeList", "PointerEvent", "ResizeObserver", "Storage", "Window"] }
+web-sys = { version = "=0.3.94", features = ["AbortSignal", "Clipboard", "CssStyleDeclaration", "DomRect", "Element", "Event", "EventInit", "EventTarget", "Headers", "HtmlElement", "HtmlIFrameElement", "HtmlTextAreaElement", "KeyboardEvent", "KeyboardEventInit", "Location", "MessageChannel", "MessageEvent", "MessagePort", "Navigator", "Node", "NodeList", "PointerEvent", "RequestCredentials", "RequestInit", "ResizeObserver", "Response", "Storage", "Window"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.67"

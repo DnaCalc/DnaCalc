@@ -135,7 +135,7 @@ pub fn begin_calculated_save(
         loaded: host.loaded.clone(),
         model: host.model.clone(),
         axis_edits: host.axis_edits.clone(),
-        mode: host.calc_mode(),
+        mode: host.own_calc_mode(),
         calc_settings: (host.calculate_before_save(), host.precision_as_displayed()),
         changed_parts: (host.vba_project.clone(), host.active_x.clone()),
         policy: crate::save::effective_save_policy(host, policy),
@@ -377,6 +377,8 @@ impl CalculatingSave {
             Some(receipt.clone()),
             self.calc_settings,
             self.changed_parts.clone(),
+            // What the cells show after this calculation is not known here: such names stay as the file has them.
+            Default::default(),
         )
         .map_err(CalculatedSaveError::Save)
     }

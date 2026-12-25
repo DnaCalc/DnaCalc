@@ -469,6 +469,16 @@ fn formula_value(
     }
 }
 
+/// Whether what the file saved for a cell without a formula of its own is a formula's result, which the engine keeps
+/// and moves with it: a cell of an array formula or of a data table.
+pub(crate) fn keeps_saved_value(model: &calc_doc_model::ModelRoot, at: CellKey) -> bool {
+    let definitions = model.definitions();
+    if definitions.data_table_containing(at).is_some() {
+        return model.cell(at).is_none();
+    }
+    definitions.array_containing(at).is_some() && definitions.unloaded(at).is_none()
+}
+
 /// The value of a cell that holds no input: empty, unless the model reads it as not available
 /// ([`calc_doc_model::Definitions::not_available`]).
 ///

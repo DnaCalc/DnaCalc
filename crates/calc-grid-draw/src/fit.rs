@@ -1,7 +1,7 @@
 //! What Excel's AutoFit gives a column or row, measured in the fonts a program has, without a page (dc-igr0p).
 //!
 //! Excel measures on its screen, where every character is a whole number of pixels wide. The readings in
-//! `calc-host/tests/fixtures/autofit` (Excel 16.0.20625, 96 DPI) say which: 62 of the 66 columns in Calibri and Aptos
+//! `calc-host/tests/fixtures/autofit` (Excel 16.0.20625, 96 DPI) say which: 64 of the 66 columns in Calibri and Aptos
 //! Narrow come out the same to the pixel, and so does every row.
 
 use crate::borders;
@@ -152,8 +152,6 @@ mod tests {
         assert_eq!(texts, [
             (LONG, "Calibri", false, -1),
             ("TRUE", "Calibri", false, 1),
-            (LONG, "Aptos Narrow", false, -8),
-            ("1.23E+04", "Aptos Narrow", false, 1),
         ]);
     }
 }

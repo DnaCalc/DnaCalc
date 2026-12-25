@@ -59,6 +59,9 @@ pub struct InvocationRecord {
     pub outcome: Outcome,
     /// Requests the policy denied during the call, even when VBA caught the error.
     pub denials: Vec<Denial>,
+    /// Every Excel member the call asked for that is not modelled, as a refusal names it, each once and in the
+    /// order asked, even when VBA caught the error. `outcome` holds the first.
+    pub missing: Vec<String>,
     /// Requests the policy allowed (the audit total less the denials), for the Guarded/Full record.
     pub allowed: u64,
     /// Dialog calls made by this invocation when the caller supplied a headless answer source.
@@ -527,6 +530,7 @@ impl WorkbookEvents {
         let record = InvocationRecord {
             entry: member.clone(),
             kind: InvocationKind::ShapeClick,
+            missing: vec![member.clone()],
             outcome: shape_refusal(member, owner),
             denials: vec![],
             allowed: 0,
@@ -712,6 +716,7 @@ impl WorkbookEvents {
             outcome,
             allowed: audit.total.saturating_sub(audit.denied) + formula_allowed,
             denials,
+            missing: run.missing.iter().map(|reason| split_refusal(reason).0).collect(),
             dialogs,
             // The pinned CalcVBA also keeps the errors of DNA Calc's own objects there; those
             // are not outside objects (OBJECT_MODEL.md 8a) and say themselves what is wrong.
@@ -749,6 +754,7 @@ impl WorkbookEvents {
                 kind,
                 outcome,
                 denials: vec![],
+                missing: vec![],
                 allowed: 0,
                 dialogs: vec![],
                 outside_failure: None,
@@ -775,7 +781,7 @@ impl WorkbookEvents {
                     answers.msgbox_handler.is_some() || answers.inputbox_handler.is_some()
                 });
                 self.finish_invocation(session, &entry, kind, arguments.len(), interactive, FinishedRun {
-                    result, denials: object_denials, dialogs,
+                    result, denials: object_denials, missing: calc_vba::events::take_missing(), dialogs,
                 })
             }
         };

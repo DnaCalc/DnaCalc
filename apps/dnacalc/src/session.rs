@@ -306,38 +306,10 @@ fn finish_open(
     addins: Rc<ApplicationAddins>,
     jit_report: bool,
 ) -> Result<Book, Failure> {
-    #[cfg(not(windows))]
     let (files, name) = crate::mounts::configure(cli, answers)?;
-    #[cfg(windows)]
-    let name = {
-        let _ = answers;
-        if cli.mounts.is_some() {
-            return Err(fail("--mounts is available on macOS and Linux"));
-        }
-        std::path::absolute(&cli.book)
-            .map_err(|error| fail(format!("cannot resolve {}: {error}", cli.book)))?
-            .to_string_lossy()
-            .replace('/', "\\")
-    };
     session.set_file_location(name.clone());
-    #[cfg(not(windows))]
-    {
-        session.set_default_file_path(files.default_directory());
-        session.set_current_directory(files.current_directory());
-    }
-    #[cfg(windows)]
-    {
-        let current = std::env::current_dir()
-            .ok()
-            .map(|dir| dir.to_string_lossy().replace('/', "\\"));
-        let default = std::env::var_os("USERPROFILE")
-            .map(|home| std::path::PathBuf::from(home).join("Documents"))
-            .filter(|dir| dir.is_dir())
-            .map(|dir| dir.to_string_lossy().replace('/', "\\"))
-            .or_else(|| current.clone());
-        session.set_default_file_path(default);
-        session.set_current_directory(current);
-    }
+    session.set_default_file_path(files.default_directory());
+    session.set_current_directory(files.current_directory());
     let has_project = session
         .host()
         .loaded()
@@ -354,31 +326,20 @@ fn finish_open(
     let session = Rc::new(RefCell::new(session));
     let (macros, project, vba_addins) = {
         let placement = calc_host_vba::Placement::new_book_in(&runtime);
-        #[cfg(not(windows))]
         let disk = files.clone();
-        #[cfg(not(windows))]
         let placement = placement.with_files(files);
         // Macros make, open and save further workbooks in the same files.
-        #[cfg(not(windows))]
         let (load, store) = (disk.clone(), disk);
-        #[cfg(not(windows))]
         let refused = load.needs_unguarded() && cli.level != calc_macro_security::MacroSecurity::Unguarded;
-        #[cfg(not(windows))]
         let allowed = move || match refused {
-            true => Err("macros cannot reach files at the macro level Guarded".to_owned()),
+            true => Err(calc_host_vba::files::FILES_AT_GUARDED.to_owned()),
             false => Ok(()),
         };
         calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
             max_steps: cli.steps,
             backend: cli.vba_backend,
-            #[cfg(not(windows))]
             loader: Some(Rc::new(move |path: &str| allowed().and_then(|()| load.read(path)))),
-            #[cfg(windows)]
-            loader: Some(Rc::new(|path: &str| std::fs::read(path).map_err(|error| error.to_string()))),
-            #[cfg(not(windows))]
             saver: Some(Rc::new(move |path: &str, bytes: &[u8]| allowed().and_then(|()| store.write(path, bytes)))),
-            #[cfg(windows)]
-            saver: Some(Rc::new(|path: &str, bytes: &[u8]| std::fs::write(path, bytes).map_err(|error| error.to_string()))),
             grant: cli.level.vba_policy()
                 .map(|policy| calc_host_vba::ProjectGrant::trust_all(&format!("dnacalc --macro-level {}", cli.level.key()), policy)),
             context: placement.context().clone(),

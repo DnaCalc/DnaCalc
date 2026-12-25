@@ -56,6 +56,9 @@ pub trait BookRunner {
     fn calculate(&self, kind: AppCalculate) -> Result<(), AutoError>;
 }
 
+/// Reads a file with the rights of the macro that names it. `None` where that caller has no files of its own.
+pub type ReadFile<'a> = &'a dyn Fn(&str) -> Option<Result<Vec<u8>, AutoError>>;
+
 /// Makes new workbooks for `Workbooks.Add` and `Workbooks.Open`; the host installs one.
 pub trait BookFactory {
     /// A new blank workbook, registered and active. Returns its workbook identity.
@@ -64,24 +67,17 @@ pub trait BookFactory {
     fn add_worksheet(&self) -> Result<u64, AutoError> {
         self.add()
     }
-    /// The workbook at `path`, registered and active. Returns its workbook identity.
-    fn open(&self, path: &str) -> Result<u64, AutoError>;
-    /// The workbook at `path`, applying `read_only` before `Workbook_Open` fires and with an
-    /// optional open password (ww21: ignored for unencrypted files).
-    fn open_with_options(
-        &self,
-        path: &str,
-        _read_only: bool,
-        _password: Option<&str>,
-    ) -> Result<u64, AutoError> {
-        self.open(path)
-    }
+    /// The workbook at `path`, registered and active, applying `read_only` before `Workbook_Open` fires and with an
+    /// optional open password (ww21: ignored for unencrypted files). Returns its workbook identity.
+    ///
+    /// Here and below `read` reads a file as the caller may, or says that the caller has no files of its own.
+    fn open(&self, path: &str, read: ReadFile<'_>, read_only: bool, password: Option<&str>) -> Result<u64, AutoError>;
     /// The text file at `path` as a workbook (`Workbooks.OpenText`).
-    fn open_text(&self, _path: &str, _layout: &crate::text_file::TextLayout) -> Result<u64, AutoError> {
+    fn open_text(&self, _path: &str, _read: ReadFile<'_>, _layout: &crate::text_file::TextLayout) -> Result<u64, AutoError> {
         Err(AutoError::not_modelled("Workbooks.OpenText in this host", "dc-oxh8w.75"))
     }
     /// A new workbook from the template file at `path` (`Workbooks.Add Template:=path`).
-    fn add_from(&self, path: &str) -> Result<u64, AutoError>;
+    fn add_from(&self, path: &str, read: ReadFile<'_>) -> Result<u64, AutoError>;
     /// A new workbook (named `BookN`, no macros) from package bytes: `Worksheet.Copy` to a new workbook.
     fn add_package(&self, bytes: Vec<u8>) -> Result<u64, AutoError>;
 }
@@ -1060,6 +1056,13 @@ impl WorkbookAutomation {
                 )
             })
     }
+    /// `path` in full, as the calling macro's own files name it.
+    fn full_path(&self, path: &str) -> String {
+        self.host.workbook_files().map_or_else(|| path.to_owned(), |files| files.full_path(path))
+    }
+    fn read_file(&self, path: &str) -> Option<Result<Vec<u8>, AutoError>> {
+        self.host.workbook_files()?.read(path)
+    }
     fn books_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_app_target(target, |_| {
             if call.args.len() > 1 {
@@ -1070,7 +1073,7 @@ impl WorkbookAutomation {
             let id = match call.arg(0) {
                 AutoValue::Missing => with_opener_events(&self.runtime(), || factory.add())?,
                 AutoValue::Text(path) => {
-                    with_opener_events(&self.runtime(), || factory.add_from(&path.to_string_lossy()))?
+                    with_opener_events(&self.runtime(), || factory.add_from(&self.full_path(&path.to_string_lossy()), &|path| self.read_file(path)))?
                 }
                 other => match template_kind(other) {
                     Some(-4167) => factory.add_worksheet()?,
@@ -1105,7 +1108,7 @@ impl WorkbookAutomation {
             let (read_only, password) = open_options(call)?;
             let factory = self.factory()?;
             let id = with_opener_events(&self.runtime(), || {
-                factory.open_with_options(&path.to_string_lossy(), read_only, password.as_deref())
+                factory.open(&self.full_path(&path.to_string_lossy()), &|path| self.read_file(path), read_only, password.as_deref())
             })?;
             set_book_read_only(id, read_only);
             Ok(Self::book_object(id))
@@ -1117,7 +1120,9 @@ impl WorkbookAutomation {
             let AutoValue::Text(path) = call.arg(0) else { return Err(geometry::type_mismatch()) };
             let layout = text_layout(call)?;
             let factory = self.factory()?;
-            let id = with_opener_events(&self.runtime(), || factory.open_text(&path.to_string_lossy(), &layout))?;
+            let id = with_opener_events(&self.runtime(), || {
+                factory.open_text(&self.full_path(&path.to_string_lossy()), &|path| self.read_file(path), &layout)
+            })?;
             set_book_read_only(id, false);
             Ok(AutoValue::Empty)
         })

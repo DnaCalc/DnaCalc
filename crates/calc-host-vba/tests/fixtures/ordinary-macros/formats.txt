@@ -124,3 +124,5 @@ Range("A1").NumberFormatLocal = "0.00": r = Range("A1").NumberFormatLocal
 Range("G2:H4").Merge: Range("A9").Formula = "=Merged(H3)": Range("A10").Formula = "=Merged(G1)": r = Range("A9").Value & " " & Range("A10").Value
 # valid_error | 1004/1004/7/=1/$A$3
 Dim s: s = ActiveSheet.Name: Range("A3").Value = 0: On Error Resume Next: Range("F1").Validation.Add 7, 1, 1, "=1/$A$3": r = Err.Number: Err.Clear: Range("F1").Validation.Add 7, 1, 1, "=NA()": r = r & "/" & Err.Number: Err.Clear: Range("A3").Value = 1: Range("F1").Validation.Add 7, 1, 1, "=1/$A$3": r = r & "/" & Range("F1").Validation.Type & "/" & Range("F1").Validation.Formula1
+# valid_one_cell | 1004/1004/0/0
+On Error Resume Next: Range("F1").Validation.Add 2, 1, 5, "=A2:A4": r = Err.Number: Err.Clear: Range("F1").Validation.Add 2, 1, 5, "=$A$2:$A$4": r = r & "/" & Err.Number: Err.Clear: Range("F1").Validation.Add 2, 1, 5, "=OFFSET($A$2,0,0,3)": r = r & "/" & Err.Number: Err.Clear: Range("F2").Validation.Add 2, 1, 5, "=A2:A4+0": r = r & "/" & Err.Number
