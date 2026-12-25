@@ -34,7 +34,9 @@ pub(super) fn offered<I: Interface>(loader: &IUnknown) -> windows::core::Result<
     loader.cast::<I>().or_else(|_| {
         let services = loader.cast::<IServiceProvider>()?;
         // An add-in without it answers in many ways. All mean that it isn't there.
-        unsafe { services.QueryService::<I>(&I::IID) }.map_err(|_| E_NOINTERFACE.into())
+        unsafe { services.QueryService::<I>(&I::IID) }
+            .or_else(|_| unsafe { services.QueryService::<IUnknown>(&I::IID) }?.cast())
+            .map_err(|_| E_NOINTERFACE.into())
     })
 }
 
@@ -79,4 +81,48 @@ impl IDispatch_Impl for Loaded_Impl {
     ) -> windows::core::Result<()> {
         Err(DISP_E_MEMBERNOTFOUND.into())
     }
+}
+
+/// What Microsoft's loader answers for the interfaces we ask it for, once it has loaded an installed add-in.
+#[cfg(test)]
+#[test]
+#[ignore = "needs the key name of an installed VSTO add-in for Excel in VSTO_ADDIN, and Microsoft's VSTO runtime"]
+fn what_the_installed_runtime_offers() {
+    let _apartment = crate::tests::Apartment::new();
+    let named = std::env::var("VSTO_ADDIN").expect("VSTO_ADDIN");
+    let found = registered_addins(true).unwrap().into_iter().find(|addin| addin.progid.eq_ignore_ascii_case(&named)).unwrap();
+    let projection = crate::Projection::new(0, Rc::new(crate::NoWorksheetAddins)).unwrap();
+    let application = projection.application().unwrap();
+    let loader: IManagedAddin = unsafe { CoCreateInstance(&LOADER, None, CLSCTX_INPROC_SERVER) }.unwrap();
+    let ask = |when: &str| {
+        for (name, iid) in [
+            ("IServiceProvider", IServiceProvider::IID),
+            ("IDispatch", IDispatch::IID),
+            ("IDTExtensibility2", IDTExtensibility2::IID),
+            ("IRibbonExtensibility", IRibbonExtensibility::IID),
+            ("ICustomTaskPaneConsumer", crate::interfaces::ICustomTaskPaneConsumer::IID),
+        ] {
+            let mut itself = ptr::null_mut();
+            let answer = unsafe { loader.query(&iid, &mut itself) };
+            let mut lines = format!("{when} {name}: itself {:#010x}", answer.0);
+            if !itself.is_null() {
+                drop(unsafe { IUnknown::from_raw(itself) });
+            }
+            if let Ok(services) = loader.cast::<IServiceProvider>() {
+                for (as_what, wanted) in [("same", iid), ("IUnknown", IUnknown::IID), ("IDispatch", IDispatch::IID)] {
+                    let mut service = ptr::null_mut();
+                    let answer = unsafe { (Interface::vtable(&services).QueryService)(services.as_raw(), &iid, &wanted, &mut service) };
+                    lines += &format!(", service as {as_what} {:#010x}", answer.0);
+                    if !service.is_null() {
+                        drop(unsafe { IUnknown::from_raw(service) });
+                    }
+                }
+            }
+            println!("{lines}");
+        }
+    };
+    ask("before");
+    println!("Load {:?}", unsafe { loader.Load(BSTR::from(found.manifest.unwrap()).as_ptr(), application.as_raw()) });
+    ask("after");
+    println!("Unload {:?}", unsafe { loader.Unload() });
 }
