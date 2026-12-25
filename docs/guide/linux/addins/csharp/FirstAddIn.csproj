@@ -7,6 +7,6 @@
   <ItemGroup>
     <PackageReference Include="ExcelDna.AddIn.Linux" Version="0.1.0-linux" />
     <!-- Excel's objects under their usual names, for commands. Leave it out when there are only functions. -->
-    <PackageReference Include="DnaCalc.Excel" Version="0.1.0-linux" />
+    <PackageReference Include="DnaCalc.Excel.AddIn" Version="0.1.0-linux" />
   </ItemGroup>
 </Project>

@@ -82,13 +82,14 @@ public unsafe class DnaCalcFormulas(string locale = "en-US", DateTime? now = nul
 public sealed unsafe class DnaCalcFormula
 {
     readonly DnaCalcFormulas _engine;
-    readonly nint _handle;
+    readonly nint _made;
+    nint _handle => _engine.Own(_made, "formula");
     string _text;
 
     internal DnaCalcFormula(DnaCalcFormulas engine, string text)
     {
         (_engine, _text) = (engine, text);
-        engine.Check(Native.dna_formula_new(engine.Handle, text, out _handle));
+        engine.Check(Native.dna_formula_new(engine.Handle, text, out _made));
     }
 
     public string Text

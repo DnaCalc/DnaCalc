@@ -301,10 +301,23 @@ pub unsafe extern "system" fn dna_formula_new(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_formula_free(formula: *mut Formula) {
+    if formula.is_null() {
+        return;
+    }
+    // No reference to the formula, for it goes while the call still runs.
     unsafe {
-        on_formula(formula, |held| {
-            let formulas = held.engine().part(|| Ok(Formulas::default()))?;
-            let gone = formulas.0.borrow_mut().remove(&(formula as usize));
+        let engine = (&raw const (*formula).engine).read();
+        on(engine, |engine| {
+            let formulas = engine.part(|| Ok(Formulas::default()))?;
+            let gone = {
+                let mut formulas = formulas.0.borrow_mut();
+                let at = formula as usize;
+                // A function of the program that this formula calls cannot free it.
+                if formulas.get(&at).is_some_and(|formula| formula.session.try_borrow_mut().is_err()) {
+                    return Err(bad("the formula is calculating"));
+                }
+                formulas.remove(&at)
+            };
             drop(gone);
             Ok(())
         });

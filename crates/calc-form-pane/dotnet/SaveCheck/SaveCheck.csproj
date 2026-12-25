@@ -23,7 +23,7 @@
   <!-- Without ExcelDna: a Linux add-in, packed/*.xll, from the packages that migration/exceldna-linux/build.sh makes. -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' == ''">
     <PackageReference Include="ExcelDna.AddIn.Linux" Version="0.1.0-linux" />
-    <PackageReference Include="DnaCalc.Excel" Version="0.1.0-linux" />
+    <PackageReference Include="DnaCalc.Excel.AddIn" Version="0.1.0-linux" />
   </ItemGroup>
   <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.targets" Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''" />
 </Project>

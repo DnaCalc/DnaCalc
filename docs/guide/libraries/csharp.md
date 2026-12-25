@@ -173,3 +173,16 @@ engine.Dispose();
 XLOOKUP(lookup_value, lookup_array, return_array, [if_not_found], [match_mode], [search_mode])
 The item matching a search in one array, taken from another, with a fallback and match options
 ```
+
+## After closing
+
+Closing the engine closes its workbooks and formulas. A call on one that is closed is refused.
+
+```csharp
+try { Console.WriteLine(book["B4"]); }
+catch (DnaCalcException why) { Console.WriteLine($"refused: {why.Message}"); }
+```
+
+```text
+refused: the engine is closed
+```

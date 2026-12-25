@@ -103,8 +103,12 @@ class Formulas(Functions):
 class Formula:
     """A formula with the cells around it. `formula["B1:B3"] = [1, 2, 3]` gives it cells, on any sheet."""
     def __init__(self, engine, text):
-        self.engine, self._text, self.handle = engine, text, P()
-        engine.check(lib.dna_formula_new(engine.handle, utf16(text), c.byref(self.handle)))
+        self.engine, self._text, self._handle = engine, text, P()
+        engine.check(lib.dna_formula_new(engine.handle, utf16(text), c.byref(self._handle)))
+
+    @property
+    def handle(self):
+        return self.engine.own(self._handle, "formula")
 
     @property
     def text(self):
