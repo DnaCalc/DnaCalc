@@ -42,7 +42,7 @@ no AI service itself. The agent program connects to the open workbook, over the
 
 | Part | Where |
 |---|---|
-| The door, the conversation, the protocol and the five tools | `crates/calc-skin-host/src/agent.rs` and `agent/`, without a socket |
+| The door, the conversation, the protocol, the tools and the ready-made requests | `crates/calc-skin-host/src/agent.rs` and `agent/`, without a socket |
 | The local address | HTTP: `calc-platform-desktop` `loopback.rs`. `dnacalc serve`: `apps/dnacalc/src/serve/agent.rs`. The Windows app: `apps/dna-calc-desktop/src/agent_door.rs`, which listens only while the door is open |
 | What a view reads and does: `AgentChat`, `Say`, `AdmitAgent` | `crates/calc-skin/src/chat.rs`, contract 1.23 |
 
@@ -50,6 +50,8 @@ no AI service itself. The agent program connects to the open workbook, over the
   guess, and another workbook in the same window shuts it.
 - **It proposes and never writes.** The connection has the `Propose` policy, which the host enforces. Every proposal
   is a line of the conversation with a card, and the same proposal is in the proposal review.
+- **It reads macros and does not run or change them.** `read_macros` gives the code of an unlocked project. Whether an agent may do
+  more is the owner's choice, still open on 2026-12-25.
 - **It listens by asking.** These protocols have no way to start an agent from outside, so the agent calls
   `wait_for_message` and is answered when the person writes or decides. The chat shows whether it is doing so.
 - **No page gets in.** The server refuses any request with an `Origin` or `Sec-Fetch-Site` header, a foreign `Host`,

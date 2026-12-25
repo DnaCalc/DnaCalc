@@ -27,7 +27,7 @@ they are: press Alt+Q, type add-ins, press Enter. An .xll file or a COM add-in i
 and does not load here, but the source of an .xll add-in can often be built again for Linux.
 https://dnacalc.com/help/add-ins/
 
-A first add-in to try and change is in share/doc/dna-calc/first-addin. The guide goes from here to an
+A first add-in to try and change is in share/dna-calc/first-addin. The guide goes from here to an
 add-in of your own, with what works and what does not:
 https://github.com/DnaCalc/DnaCalc/blob/master/docs/guide/LINUX.md
 

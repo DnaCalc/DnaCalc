@@ -396,6 +396,8 @@ pub enum WorkbookQuery {
     SparklineSources { at: Key },
     /// The styles that the sparkline at a cell can have. New in 1.50.
     SparklineStyles { at: Key },
+    /// The styles that the PivotTable at a cell can have. New in 1.74.
+    PivotStyles { at: Key },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
     /// The add-ins of the program. New in 1.45.

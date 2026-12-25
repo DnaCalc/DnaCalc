@@ -116,6 +116,7 @@ mod session;
 mod session_look;
 mod source;
 mod strict;
+pub mod pivot_style;
 pub mod table_style;
 pub mod cell_styles;
 mod vba;

@@ -236,8 +236,9 @@ fn span_members(inputs: &ModelRoot, one: SheetId, other: SheetId) -> Option<&[Sh
     Some(&sheets[first.min(last)..=first.max(last)])
 }
 
-/// A rectangle's rows and columns without its sheet, ordered so edges can live in sets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// A rectangle's rows and columns without its sheet, ordered so edges can live in sets, and so that
+/// the ranges that grow from the same cells, as running totals do, lie together ([`Rect::line`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Rect {
     top: u32,
     left: u32,
@@ -245,7 +246,40 @@ pub(crate) struct Rect {
     right: u32,
 }
 
+impl Ord for Rect {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        let key = |rect: &Rect| (rect.line(), if rect.wide() { rect.right } else { rect.bottom });
+        key(self).cmp(&key(other))
+    }
+}
+
+impl PartialOrd for Rect {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 impl Rect {
+    /// Whether it is wider than tall: it then grows to the right, and down otherwise.
+    fn wide(self) -> bool {
+        self.right - self.left > self.bottom - self.top
+    }
+
+    /// What the ranges that grow from the same cells in one direction share: where they begin, the
+    /// direction, and the side that stays. In order, each covers the ones before it.
+    fn line(self) -> (u32, u32, bool, u32) {
+        (self.top, self.left, self.wide(), if self.wide() { self.bottom } else { self.right })
+    }
+
+    /// The range of its line that grows to `end`, no nearer than its own.
+    fn grown_to(self, end: u32) -> Self {
+        if self.wide() {
+            Rect { right: end, ..self }
+        } else {
+            Rect { bottom: end, ..self }
+        }
+    }
+
     pub(crate) fn of(area: GridArea) -> Self {
         Rect {
             top: area.first().row(),
@@ -679,7 +713,10 @@ impl ReverseIndex {
 
     /// Adds to `out` the shared reads that cover the cell `at` (dc-1nbp.10): each rectangle that
     /// holds it, each span of whole rows or whole columns over its row or column, and each 3-D
-    /// span over it. Their readers ([`ReverseIndex::group_readers`]) and the cell's own
+    /// span over it. Of the rectangles that grow from the same cells in one direction, as those of a
+    /// running total do ([`Rect::line`]), and are filed at one level, only the smallest is given: the
+    /// others follow it by [`ReverseIndex::larger_group`], so that a column of n running totals takes
+    /// n steps and not n * n / 2 (dc-h25d7.6). Their readers ([`ReverseIndex::group_readers`]) and the cell's own
     /// ([`ReverseIndex::cell_dependents`]) are the nodes [`ReverseIndex::dependents_of_cell`]
     /// finds. A rectangle or an axis span is added once; a 3-D span once for each node that reads
     /// it.
@@ -690,12 +727,25 @@ impl ReverseIndex {
                 let Some(rects) = self.rect_blocks.get(&block_of(sheet, level, row, column)) else {
                     continue;
                 };
-                out.extend(
-                    rects
-                        .keys()
-                        .filter(|rect| rect.contains(row, column))
-                        .map(|rect| ReadGroup::Rect(sheet, *rect)),
-                );
+                let mut from = Bound::Unbounded;
+                while let Some((&rect, _)) = rects.range((from, Bound::Unbounded)).next() {
+                    if rect.top > row {
+                        break;
+                    }
+                    let (stays, end, at) = if rect.wide() {
+                        (rect.left <= column && rect.bottom >= row, rect.right, column)
+                    } else {
+                        ((rect.left..=rect.right).contains(&column), rect.bottom, row)
+                    };
+                    from = if stays && end < at {
+                        Bound::Included(rect.grown_to(at))
+                    } else {
+                        if stays {
+                            out.push(ReadGroup::Rect(sheet, rect));
+                        }
+                        Bound::Excluded(rect.grown_to(u32::MAX))
+                    };
+                }
             }
         }
         for (map, position, rows) in [
@@ -731,6 +781,18 @@ impl ReverseIndex {
                 .filter(|edge| edge.rect.contains(row, column) && covers(inputs, edge, sheet))
                 .map(|edge| ReadGroup::Span(edge.first, edge.last, edge.rect)),
         );
+    }
+
+    /// The next larger rectangle that is read, of those that grow from the same cells as `group` in
+    /// its direction ([`Rect::line`]) and are filed at its level: it covers each cell `group` does.
+    pub(crate) fn larger_group(&self, group: ReadGroup) -> Option<ReadGroup> {
+        let ReadGroup::Rect(sheet, rect) = group else {
+            return None;
+        };
+        let rects = self.rect_blocks.get(&block_of(sheet, level_of(rect), rect.top, rect.left))?;
+        let end = rect.grown_to(u32::MAX);
+        let (next, _) = rects.range((Bound::Excluded(rect), Bound::Excluded(end))).next()?;
+        Some(ReadGroup::Rect(sheet, *next))
     }
 
     /// Adds to `out` the nodes that read `group`: a rectangle's or an axis span's in ID order and

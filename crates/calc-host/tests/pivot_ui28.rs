@@ -3473,27 +3473,31 @@ fn dc_8wp_12__subtotal_styles_use_the_workbook_accents() {
     assert_eq!(dark11_body_fills, 117, "Dark11 body cells checked");
 }
 
-/// A changed neutral theme cannot silently reuse the captured Office grayscale palette.
+/// The grays of a style are shades of the theme's own white and black. Excel's styles say so (dc-j9amg); what it draws
+/// with these two themes was not captured.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_8wp_12__unmeasured_neutral_themes_do_not_reuse_office_pivot_colors() {
+fn dc_8wp_12__changed_neutral_themes_change_the_grays_of_pivot_styles() {
     use existing_wire_support::{RawEntry, build_zip, parse_zip};
     let bytes = include_bytes!("fixtures/pivot/m2-formatting/built.xlsx");
-    for (needle, replacement, pivot_name) in [
+    for (needle, replacement, pivot_name, colors) in [
         (
             "val=\"window\" lastClr=\"FFFFFF\"",
             "val=\"window\" lastClr=\"E0E0E0\"",
             "pvt_style_rows_PivotStyleDark1",
+            ["#808080", "#E0E0E0"],
         ),
         (
             "val=\"windowText\" lastClr=\"000000\"",
             "val=\"windowText\" lastClr=\"101010\"",
             "pvt_style_rows_PivotStyleDark1",
+            ["#878787", "#FFFFFF"],
         ),
         (
             "val=\"window\" lastClr=\"FFFFFF\"",
             "val=\"window\" lastClr=\"E0E0E0\"",
             "pvt_style_rows_PivotStyleDark11",
+            ["#404040", "#E0E0E0"],
         ),
     ] {
         let entries: Vec<_> = parse_zip(bytes)
@@ -3528,7 +3532,9 @@ fn dc_8wp_12__unmeasured_neutral_themes_do_not_reuse_office_pivot_colors() {
             .tables()
             .find(|table| table.name == pivot_name)
             .unwrap();
-        assert!(book.host().pivot_style_look(table.area.first()).is_none());
+        let look = book.host().pivot_style_look(table.area.first()).unwrap();
+        let shown = |color: &Option<_>| book.host().resolved_style_color(color.as_ref().unwrap()).unwrap().to_uppercase();
+        assert_eq!([shown(&look.fill), shown(&look.font_color)], colors, "{pivot_name}, {replacement}");
     }
 }
 

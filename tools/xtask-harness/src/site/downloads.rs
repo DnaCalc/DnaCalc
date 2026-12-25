@@ -16,6 +16,9 @@ pub(super) const PREVIEW_NOTES: (&str, &str) = (
 );
 
 const WEBVIEW2: &str = "Both Windows apps need the Microsoft Edge WebView2 Runtime. If the installer reports that the runtime is missing, install Microsoft's Evergreen Runtime and rerun the installer.";
+const RELEASES: &str = "https://github.com/DnaCalc/DnaCalc/releases";
+/// The version of the published release `linux-v<version>`. Change it when the next one is out, never before.
+const LINUX_RELEASE: &str = "0.1.0";
 const PENDING: &str = "Windows installer downloads will appear after signing and clean-machine installation verification.";
 
 #[derive(Deserialize)]
@@ -124,6 +127,40 @@ fn install_notes(notes: &mut String) {
     );
 }
 
+/// The files of the published Linux release, each with its link.
+pub(super) fn linux_files() -> String {
+    let version = LINUX_RELEASE;
+    let mut table = String::from(
+        r#"<div class="site-table"><table><thead><tr><th></th><th>Ubuntu and Debian</th><th>Other distributions</th></tr></thead><tbody>"#,
+    );
+    for (program, deb, tarball) in [
+        (
+            "The app, in a window: Ubuntu 24.04, Debian 13 or later",
+            format!("dna-calc_{version}_amd64.deb"),
+            format!("dna-calc-{version}-linux-x64.tar.gz"),
+        ),
+        (
+            "The command line, for scripts: Ubuntu 20.04, Debian 11 or later",
+            format!("dnacalc_{version}_amd64.deb"),
+            format!("dnacalc-{version}-linux-x64.tar.gz"),
+        ),
+    ] {
+        let _ = write!(table, r#"<tr><th scope="row">{program}</th>"#);
+        for file in [deb, tarball] {
+            let _ = write!(
+                table,
+                r#"<td><a href="{RELEASES}/download/linux-v{version}/{file}"><code>{file}</code></a></td>"#
+            );
+        }
+        table.push_str("</tr>");
+    }
+    let _ = write!(
+        table,
+        r#"</tbody></table></div><p><a href="{RELEASES}/tag/linux-v{version}">Version {version}, with what to know before you start and the SHA-256 checksums →</a></p>"#
+    );
+    table
+}
+
 pub(super) fn preview(
     root: &Path,
     output: &Path,
@@ -152,14 +189,6 @@ pub(super) fn preview(
         (
             "Formula Explorer for Windows · ZIP",
             windows_package_name(FOLDER, version, "zip"),
-        ),
-        (
-            "Linux x86-64 · tarball",
-            format!("dnacalc-{version}-linux-x64.tar.gz"),
-        ),
-        (
-            "Linux x86-64 · Debian package",
-            format!("dnacalc_{version}_amd64.deb"),
         ),
     ];
     let mut table = String::from(

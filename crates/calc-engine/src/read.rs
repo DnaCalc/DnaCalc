@@ -2709,8 +2709,11 @@ impl ReferenceReader for WorkbookReader<'_> {
         key: &calc_fml::ExactKey<'_>,
     ) -> Option<calc_fml::reference::LineSearch> {
         let (lines, own) = self.lines?;
-        // A pass of an iterating cycle changes values as it goes.
-        if self.view.iterates.is_some() {
+        // A pass of an iterating cycle changes values as it goes, and among the cells of a link whose
+        // workbook is open some are read there and some from the link's cache, which marks a result.
+        if self.view.iterates.is_some()
+            || !self.view.linked_workbooks.is_empty() && self.external_sheet(area.sheet()).is_some()
+        {
             return None;
         }
         let line = lines.searched(area, if own { Some(self.view.caller?) } else { None })?;

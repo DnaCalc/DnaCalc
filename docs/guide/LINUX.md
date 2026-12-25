@@ -14,6 +14,8 @@ Both are for 64-bit Intel and AMD processors. There is no build for ARM yet.
 
 ## 1. Install
 
+Download the files from [the release](https://github.com/DnaCalc/DnaCalc/releases/tag/linux-v0.1.0), a first preview.
+
 The app needs Ubuntu 24.04 or later, or Debian 13:
 
 ```sh
@@ -25,7 +27,7 @@ On another distribution, install WebKitGTK 4.1 (`webkit2gtk-4.1` on Fedora and A
 `dna-calc-0.1.0-linux-x64.tar.gz` anywhere and run its `bin/dna-calc`. On Arch and Omarchy there is
 [a package of its own](../../deploy/linux/omarchy/README.md).
 
-The command line needs nothing but the system's own C library (glibc 2.28, from 2018, or later): install
+The command line needs nothing but the system's own C library (glibc 2.31, from 2020, or later): install
 `dnacalc_0.1.0_amd64.deb`, or unpack `dnacalc-0.1.0-linux-x64.tar.gz` and put `dnacalc` on your `PATH`.
 
 Both keep their settings in `~/.config/dnacalc`. The app keeps the page's own data in `~/.local/share/dnacalc/webview`.
@@ -101,7 +103,8 @@ For one run, or from a script: `dna-calc --addin Tools.xlam --macros guarded`.
 
 ### Your first add-in, in JavaScript
 
-An Office Add-in needs no compiler. Make a folder with these four files; they are also in [linux/first-addin](linux/first-addin).
+An Office Add-in needs no compiler. Make a folder with these four files; they are also in [linux/first-addin](linux/first-addin), and the app's package puts them in
+`/usr/share/dna-calc/first-addin`.
 
 | File | What it holds |
 |---|---|
@@ -165,7 +168,7 @@ As of 24 December 2026. "Works" means tried in the window or from the command li
 |---|---|
 | Open, edit, calculate and save `.xlsx`, `.xlsm`, `.xlsb` | works |
 | The same calculation as on Windows, to the last bit | works: the same engine and tests |
-| VBA macros and workbook events | work, apart from the parts of Excel's object model that are missing. |
+| VBA macros and workbook events | work, apart from the parts of Excel's object model that are missing. Of 168 workbooks with macros taken from public web sites, version 0.1.0 loads the macros of 167, and in 149 the macros that start by themselves ran without a fault (`dnacalc run BOOK --open --macro-level guarded`) |
 | UserForms and controls on sheets | work, drawn by CalcForms |
 | VBA add-ins (`.xlam`) | work |
 | Office Add-ins | functions (also streaming ones and ones that answer later), task panes and ribbon buttons work. Their dialogs (`displayDialogAsync`) and signing in do not |

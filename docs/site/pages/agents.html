@@ -12,13 +12,13 @@
     <li><b>Excel's functions in code.</b> <a href="/developers/calcfunc/">CalcFunc</a> lists what works today (links, the runner, the Rust crates) and what is planned, with a Markdown edition.</li>
     <li><b>An open repository.</b> The source is MIT-licensed, and <a href="https://github.com/DnaCalc/DnaCalc/blob/master/AGENTS.md"><code>AGENTS.md</code></a> states the working rules, the checks and the honesty rules that agents and people follow in it.</li>
   </ul>
-  <h2>Designed, not yet built</h2>
-  <p>The view architecture gives an agent two separate lanes, so that a change to how a workbook looks can never change what it calculates.</p>
+  <h2>Your own agent, with you</h2>
+  <p>DNA Calc calls no AI service. You bring the agent program you already use. <a href="/help/agents/">What an AI agent can use</a> is the page to give it: it says which tool does what, for workbooks, macros, views and functions.</p>
   <ul>
-    <li><b>Looks.</b> A theme, a layout or a page of an App (a form that belongs to one workbook) is JSON data. It is validated, tried on, and kept or discarded. Accepting it changes no cell.</li>
-    <li><b>Model.</b> An agent proposes cell changes as units. A person sees the exact cells each unit writes, accepts some or all, and undoes them one at a time.</li>
-    <li><b>A trail in the file.</b> What an agent proposed and what was accepted is recorded in the workbook's view part, and can be turned off.</li>
+    <li><b>In the workbook you have open.</b> In the Windows and Linux apps you can <a href="/help/your-own-agent/">let your agent in</a>. It reads the workbook and its macros, talks with you in a chat beside the cells, and proposes changes. You see the exact cells each proposal writes, and accept or dismiss it.</li>
+    <li><b>Macros.</b> Tools built on our VBA compiler let an agent read, change and check the VBA in a workbook file, and stop code at a breakpoint.</li>
+    <li><b>Views.</b> How a workbook looks is JSON data. An agent can write a view and check it, and you import it. It changes no cell.</li>
+    <li><b>A trail in the file.</b> What an agent proposed and what was accepted is recorded in the workbook, and can be turned off.</li>
   </ul>
-  <p class="site-note">These follow milestone M6 of the <a href="https://github.com/DnaCalc/DnaCalc/blob/master/docs/design/front-end/SKIN_ARCHITECTURE.md">skin architecture</a>. This page changes when they are published.</p>
   <p><a href="/developers/">Developer guides</a> · <a href="/status/">Measurements</a></p>
 </article>

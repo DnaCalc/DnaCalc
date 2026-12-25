@@ -145,7 +145,8 @@ changes the workbook happens in a command.
 ## 7. How we know
 
 `migration/linux-addins.sh test` loads all of this in the program and compares the results: Excel-DNA's test add-in and 28 samples, xlOil's functions, live
-data, commands and events, and the first add-ins of this page. DNA Calc's nightly build runs it (`tools/xtask/src/nightly.rs`, step 7). In a
+data, commands and events, and the first add-ins of this page. It is step 7 of
+DNA Calc's nightly build (`tools/xtask/src/nightly.rs`), waiting for the owner's yes to run on that machine. All three kinds were also tried together in the app's own window. In a
 comparison of 26 cells of one Excel-DNA library with Excel for Windows on 23 December 2026, 21 were equal to the last bit; the others need the registry, a Windows library,
 COM, or are functions that answer later.
 

@@ -11,5 +11,5 @@ diff --git a/crates/calc-host/src/session.rs b/crates/calc-host/src/session.rs
 -            self.history.keep_shown(&self.host.engine, edits);
 +            PLANTED_FAULT_REACHED!();
          }
+         let filled = self.filled_by_new_rows(edits);
          let base = self.host.revision();
-         let committed =

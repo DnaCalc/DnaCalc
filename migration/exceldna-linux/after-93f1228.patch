@@ -1,0 +1,27 @@
+diff --git a/Source/ExcelDna.Integration/CApiApplication.cs b/Source/ExcelDna.Integration/CApiApplication.cs
+index 6b2ebdb..3d49dec 100644
+--- a/Source/ExcelDna.Integration/CApiApplication.cs
++++ b/Source/ExcelDna.Integration/CApiApplication.cs
+@@ -6,7 +6,9 @@ using System;
+ using System.Collections.Generic;
+ using System.Globalization;
+ using System.IO;
++using System.Linq;
+ using System.Reflection;
++using System.Runtime.Loader;
+ 
+ namespace ExcelDna.Integration
+ {
+@@ -26,8 +28,10 @@ namespace ExcelDna.Integration
+         static readonly Lazy<object> _library = new Lazy<object>(() =>
+         {
+             const string name = "DnaCalc.Excel";
+-            // It is loaded already when the add-in has used one of its types.
+-            Assembly library = Array.Find(AppDomain.CurrentDomain.GetAssemblies(), one => one.GetName().Name == name);
++            // It is loaded already when the add-in has used one of its types. Another add-in's isn't this one's: each has
++            // its own load context, and the library keeps the name of the add-in's command for events.
++            Assembly library = AssemblyLoadContext.GetLoadContext(typeof(CApiApplication).Assembly).Assemblies
++                .FirstOrDefault(one => one.GetName().Name == name);
+             if (library == null)
+             {
+                 try { library = Assembly.Load(new AssemblyName(name)); }

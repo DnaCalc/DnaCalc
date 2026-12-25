@@ -4,7 +4,7 @@
 #
 #   deploy/linux/package.sh [OUT_DIR]        default OUT_DIR: target/linux-packages
 #
-# It needs glibc 2.28 (2018) and nothing else, so it runs on every common distribution. It was a static executable until
+# It needs glibc 2.31 (2020) and nothing else, so it runs on every common distribution. It was a static executable until
 # 25 December 2026: one of those cannot open a shared library, which an add-in built for Linux is.
 # Needs: cargo-zigbuild and zig (pip install cargo-zigbuild ziglang), jq, dpkg-dev, fakeroot.
 # Version: the Cargo workspace version (no scheme of its own; release streams are dc-ysl.11).
@@ -23,7 +23,7 @@ commit=$(git rev-parse --short=12 HEAD)
 mkdir -p "$out"
 block=$(page_block "$out")
 DNACALC_CALC_PAGE=$block \
-  cargo zigbuild --locked --release -p dnacalc --target "$target.2.28" --target-dir target/pkg
+  cargo zigbuild --locked --release -p dnacalc --target "$target.2.31" --target-dir target/pkg
 bin=target/pkg/$target/release/dnacalc
 
 stage=$out/stage
@@ -54,7 +54,7 @@ Section: utils
 Priority: optional
 Architecture: amd64
 Installed-Size: $size
-Depends: libc6 (>= 2.28)
+Depends: libc6 (>= 2.31)
 Maintainer: DNA Kode, Inc. <noreply@dnakode.com>
 Homepage: https://dnacalc.com
 Description: DNA Calc headless workbook runner

@@ -1,21 +1,12 @@
-//! Measured built-in layers for captured worksheet pivot layouts.
+//! How the style of a PivotTable meets the formats of its cells. calc-doc's `pivot_style` holds the styles.
 //! These layers are presentation only; cell formats and saved pivot records remain unchanged.
 use crate::HostState;
+use calc_doc::pivot_style::PivotDress;
+use calc_doc_model::pivot::PivotTable;
 use calc_doc_model::{BorderEdge, StyleColor};
-use calc_value::CellKey;
+use calc_value::{CellKey, GridArea, SheetId};
 
-/// The supported pivot style additions, before conditional formatting.
-#[derive(Clone, Debug, Default)]
-pub struct PivotStyleLook {
-    /// Pivot style override for font weight.
-    pub bold: Option<bool>,
-    /// Pivot style override for font color.
-    pub font_color: Option<StyleColor>,
-    /// Pivot style override for the cell fill color.
-    pub fill: Option<StyleColor>,
-    /// Left, top, bottom, right. An absent edge leaves the cell's own edge in place.
-    pub borders: [Option<BorderEdge>; 4],
-}
+pub use calc_doc::pivot_style::PivotStyleLook;
 
 /// Which part of the table a cell is in, for the pivot-area coverage check.
 #[derive(Clone, Default)]
@@ -115,42 +106,11 @@ fn area_may_cover(area: &calc_doc::pivot::PivotFormatArea, region: &AreaRegion) 
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Preset {
-    Light1,
-    Light8,
-    Light12,
-    Light16,
-    Light21,
-    Medium1,
-    Medium2,
-    Medium9,
-    Medium14,
-    Medium28,
-    Dark1,
-    Dark6,
-    Dark11,
-    /// A table with no style name: Excel's DisplayFormat draws grid-style rules (measured, M2 style-none).
-    Bare,
-}
-
-fn theme(index: u32, tint: &str) -> StyleColor {
-    StyleColor {
-        theme: Some(index.to_string()),
-        tint: Some(tint.into()),
-        ..Default::default()
-    }
-}
 fn rgb(color: &str) -> StyleColor {
     StyleColor {
         rgb: Some(color.into()),
         ..Default::default()
     }
-}
-fn pivot_tint(host: &HostState, index: u32, percent: i8) -> Option<StyleColor> {
-    let base = calc_doc::look::rgb_triple(&theme(index, "0"), host.theme_colours())?;
-    let (r, g, b) = calc_doc::look::pivot_style_tint(base, percent);
-    Some(rgb(&format!("FF{r:02X}{g:02X}{b:02X}")))
 }
 fn edge(style: &str, color: StyleColor) -> BorderEdge {
     BorderEdge {
@@ -158,17 +118,6 @@ fn edge(style: &str, color: StyleColor) -> BorderEdge {
         color: Some(color),
     }
 }
-/// The page filter block: one page field sits two rows above the table, in its first two columns.
-fn in_page_block(table: &calc_doc_model::pivot::PivotTable, at: CellKey) -> bool {
-    let first = table.area.first();
-    table.page_fields.len() == 1
-        && table.location.get("rowPageCount").map(String::as_str) == Some("1")
-        && at.sheet() == first.sheet()
-        && first.row() >= 2
-        && at.row() == first.row() - 2
-        && (at.column() == first.column() || at.column() == first.column() + 1)
-}
-
 fn flag(style: &calc_doc_model::pivot::PivotStyle, name: &str) -> Option<bool> {
     match style.attributes.get(name).map(String::as_str)? {
         "1" | "true" => Some(true),
@@ -448,16 +397,22 @@ impl HostState {
         }
     }
 
-    /// The supported preset's style layer for this cell. Unsupported shapes and area formats
-    /// leave the stored appearance alone until their precedence is modelled.
+    /// What the style of the PivotTable at `at` gives this cell. [`HostState::table_looks`] answers the same for many
+    /// cells of a sheet without reading the PivotTable again for each.
     pub fn pivot_style_look(&self, at: CellKey) -> Option<PivotStyleLook> {
-        let state = self.model().definitions().pivots();
-        let mut tables = state
-            .sheet(at.sheet())?
-            .tables
-            .iter()
-            .filter(|table| table.area.contains(at) || in_page_block(table, at));
-        let table = tables.next()?;
+        PivotLooks::new(self, at.sheet()).look(self, at)
+    }
+
+    /// The gray and white rules of a PivotTable without a style, in the layouts Excel was asked about.
+    fn bare_pivot_look(&self, table: &PivotTable, at: CellKey) -> Option<PivotStyleLook> {
+        let style = table.style.as_ref()?;
+        if table.collapsed || !style.attributes.get("name").map_or("", String::as_str).is_empty()
+            || !table.unsupported.is_empty() || !table.page_fields.is_empty()
+            || !flag(style, "showColHeaders")? || !flag(style, "showRowHeaders")?
+            || flag(style, "showRowStripes")? || flag(style, "showColStripes")?
+        {
+            return None;
+        }
         let column_layout = (table.row_fields.len() == 1
             || table.row_fields.len() == 2 && table.row_fields[0] != table.row_fields[1])
             && table.row_fields.iter().all(|field| *field >= 0)
@@ -487,87 +442,7 @@ impl HostState {
             && table.data_fields.len() == 1
             && (1..=2).contains(&table.row_fields.len())
             && table.row_fields.iter().all(|field| *field >= 0);
-        if tables.next().is_some()
-            || (!column_layout && !row_layout && !crossed_layout && !rows_layout)
-            || !(table.page_fields.is_empty() || rows_layout && table.page_fields.len() == 1)
-            || !table.unsupported.is_empty()
-        {
-            return None;
-        }
-        let style = table.style.as_ref()?;
-        let preset = match style.attributes.get("name").map_or("", String::as_str) {
-            "" => Preset::Bare,
-            "PivotStyleLight1" => Preset::Light1,
-            "PivotStyleLight8" => Preset::Light8,
-            "PivotStyleLight12" => Preset::Light12,
-            "PivotStyleLight16" => Preset::Light16,
-            "PivotStyleLight21" => Preset::Light21,
-            "PivotStyleMedium1" => Preset::Medium1,
-            "PivotStyleMedium2" => Preset::Medium2,
-            "PivotStyleMedium9" => Preset::Medium9,
-            "PivotStyleMedium14" => Preset::Medium14,
-            "PivotStyleMedium28" => Preset::Medium28,
-            "PivotStyleDark1" => Preset::Dark1,
-            "PivotStyleDark6" => Preset::Dark6,
-            "PivotStyleDark11" => Preset::Dark11,
-            _ => return None,
-        };
-        if !table.page_fields.is_empty() && preset != Preset::Medium2 {
-            return None;
-        }
-        if !table.area.contains(at) {
-            // The page filter cell (Medium2, measured): a thin accent rule above and below.
-            let rule = || pivot_tint(self, 4, 80).map(|color| edge("thin", color));
-            let mut look = PivotStyleLook::default();
-            look.borders[1] = rule();
-            look.borders[2] = rule();
-            return Some(look);
-        }
-        let light = matches!(
-            preset,
-            Preset::Light1 | Preset::Light8 | Preset::Light12 | Preset::Light16 | Preset::Light21
-        );
-        let dark = matches!(preset, Preset::Dark1 | Preset::Dark6 | Preset::Dark11);
-        let header = flag(style, "showColHeaders")?;
-        let row_headers = flag(style, "showRowHeaders")?;
-        let rows = flag(style, "showRowStripes")?;
-        let columns = flag(style, "showColStripes")?;
-        let _last_column = flag(style, "showLastColumn")?;
-        if rows && columns && preset != Preset::Medium9
-            || (row_layout || crossed_layout || rows_layout)
-                && (rows || columns || !header || !row_headers)
-        {
-            return None;
-        }
-        if !matches!(preset, Preset::Light16 | Preset::Medium9) && (rows || columns) {
-            return None;
-        }
-        if (dark || preset == Preset::Light12) && (!header || !row_headers) {
-            return None;
-        }
-        // The fixed neutral colours below are measured with a white background and black text.
-        let neutral = matches!(
-            preset,
-            Preset::Light1 | Preset::Light8 | Preset::Medium1 | Preset::Dark1 | Preset::Dark11
-        );
-        if (neutral || preset == Preset::Light16 && (rows || columns))
-            && self
-                .resolved_style_color(&StyleColor {
-                    theme: Some("0".into()),
-                    ..Default::default()
-                })
-                .is_none_or(|color| !color.eq_ignore_ascii_case("#ffffff"))
-        {
-            return None;
-        }
-        if neutral
-            && self
-                .resolved_style_color(&StyleColor {
-                    theme: Some("1".into()),
-                    ..Default::default()
-                })
-                .is_none_or(|color| !color.eq_ignore_ascii_case("#000000"))
-        {
+        if !column_layout && !row_layout && !crossed_layout && !rows_layout {
             return None;
         }
         let first = table.area.first();
@@ -641,492 +516,99 @@ impl HostState {
         {
             return None;
         }
-        let styles = self.styles();
-        let xf = styles.cell_formats.get(self.cell_style(at) as usize)?;
-        let parent = xf
-            .xf_id
-            .and_then(|id| styles.cell_style_formats.get(id as usize));
-        let font = xf
-            .font_id
-            .or_else(|| parent.and_then(|p| p.font_id))
-            .unwrap_or(0);
-        let fill = xf
-            .fill_id
-            .or_else(|| parent.and_then(|p| p.fill_id))
-            .unwrap_or(0);
-        let border = xf
-            .border_id
-            .or_else(|| parent.and_then(|p| p.border_id))
-            .unwrap_or(0);
         let mut look = PivotStyleLook::default();
-        let row = at.row();
-        let last = table.area.last();
-        if preset == Preset::Bare {
-            if !header || !row_headers || rows || columns {
-                return None;
+        let (row, last) = (at.row(), table.area.last());
+        let grey = || Some(edge("thin", rgb("FFABABAB")));
+        let white = || Some(edge("thin", rgb("FFFFFFFF")));
+        let wide = column_layout || crossed_layout;
+        let top_of = |row: u32| {
+            if row == first.row() || row <= data_row || row == last.row() {
+                grey()
+            } else {
+                white()
             }
-            let grey = || Some(edge("thin", rgb("FFABABAB")));
-            let white = || Some(edge("thin", rgb("FFFFFFFF")));
-            let wide = column_layout || crossed_layout;
-            let top_of = |row: u32| {
-                if row == first.row() || row <= data_row || row == last.row() {
-                    grey()
-                } else {
-                    white()
-                }
-            };
-            let col = at.column();
-            look.borders[1] = top_of(row);
-            look.borders[2] = if row == last.row() { grey() } else { top_of(row + 1) };
-            if col == first.column() || col == data_col || wide && col == last.column() {
-                look.borders[0] = grey();
-            }
-            if col == last.column() || col + 1 == data_col || wide && col + 1 == last.column() {
-                look.borders[3] = grey();
-            } else if column_layout && row == first.row() && col >= data_col {
-                look.borders[3] = white();
-            }
-            keep_own_edges(&mut look, styles.borders.get(border as usize));
-            return Some(look);
+        };
+        let col = at.column();
+        look.borders[1] = top_of(row);
+        look.borders[2] = if row == last.row() { grey() } else { top_of(row + 1) };
+        if col == first.column() || col == data_col || wide && col == last.column() {
+            look.borders[0] = grey();
         }
-        let is_header = row < data_row && header;
-        let is_total = row == last.row();
-        let subtotal_at = |row| {
-            (row_layout || rows_layout || column_layout)
-                && (data_row..last.row()).contains(&row)
-                && {
-                    let item = &table.row_items[(row - data_row) as usize];
-                    item.kind != "blank"
-                        && (item.repeat as usize)
-                            .checked_add(item.indexes.len())
-                            .is_some_and(|depth| depth < table.row_fields.len())
-                }
-        };
-        let is_subtotal = subtotal_at(row);
-        // Tabular form, two row fields: a "Total" row of a group, and the label cell that starts a group.
-        let item_at = |row: u32| {
-            (rows_layout && (data_row..last.row()).contains(&row))
-                .then(|| &table.row_items[(row - data_row) as usize])
-        };
-        let is_group_total = item_at(row).is_some_and(|item| item.kind == "default");
-        let group_start_at = |row: u32| {
-            table.row_fields.len() == 2
-                && at.column() == first.column()
-                && item_at(row).is_some_and(|item| {
-                    item.kind == "data" && item.repeat == 0 && item.indexes.len() == 2
-                })
-        };
-        let muted = matches!(preset, Preset::Medium1 | Preset::Medium2);
-        // A pivot-area format whose font leaves bold unset: Excel saves the cell with a full font, but the
-        // preset's bold still shows (M2 area-column-range, area-data-body, area-label-range).
-        let row_axis = (row >= data_row).then(|| axis_path(&table.row_items, (row - data_row) as usize)).flatten();
-        let col_axis = (at.column() >= data_col)
-            .then(|| axis_path(&table.col_items, (at.column() - data_col) as usize))
-            .flatten();
+        if col == last.column() || col + 1 == data_col || wide && col + 1 == last.column() {
+            look.borders[3] = grey();
+        } else if column_layout && row == first.row() && col >= data_col {
+            look.borders[3] = white();
+        }
+        Some(look)
+    }
+
+    /// Whether a format that the PivotTable gives an area of its own holds `at` and says nothing of bold: Excel saves
+    /// the cell with a full font, but the style's bold still shows (M2 area-column-range, area-data-body,
+    /// area-label-range).
+    fn area_format_leaves_bold(&self, table: &PivotTable, at: CellKey) -> bool {
+        if table.formats.is_empty() {
+            return false;
+        }
+        let offset = |name: &str| table.location.get(name).and_then(|value| value.parse::<u32>().ok()).unwrap_or(0);
+        let (first, last) = (table.area.first(), table.area.last());
+        let (data_row, data_col) = (first.row() + offset("firstDataRow"), first.column() + offset("firstDataCol"));
+        let row_axis = at.row().checked_sub(data_row).and_then(|row| axis_path(&table.row_items, row as usize));
+        let col_axis = at.column().checked_sub(data_col).and_then(|column| axis_path(&table.col_items, column as usize));
+        let grand = |items: &[calc_doc_model::pivot::PivotAxisItem]| items.last().is_some_and(|item| item.kind == "grand");
         let region = AreaRegion {
-            label: row < data_row || at.column() < data_col,
-            data: row >= data_row && at.column() >= data_col,
-            grand_row: is_total,
-            grand_col: at.column() == table.area.last().column(),
+            label: at.row() < data_row || at.column() < data_col,
+            data: at.row() >= data_row && at.column() >= data_col,
+            grand_row: at.row() == last.row() && grand(&table.row_items),
+            grand_col: at.column() == last.column() && grand(&table.col_items),
             row_fields: &table.row_fields,
             column_fields: &table.column_fields,
-            row_data: row_axis.as_ref().map(|(_, d)| *d),
-            row_path: row_axis.map(|(p, _)| p),
-            col_data: col_axis.as_ref().map(|(_, d)| *d),
-            col_path: col_axis.map(|(p, _)| p),
+            row_data: row_axis.as_ref().map(|(_, data)| *data),
+            row_path: row_axis.map(|(path, _)| path),
+            col_data: col_axis.as_ref().map(|(_, data)| *data),
+            col_path: col_axis.map(|(path, _)| path),
         };
-        let area_font_leaves_bold = table.formats.iter().any(|format| {
+        table.formats.iter().any(|format| {
             format.area.as_ref().is_none_or(|area| area_may_cover(area, &region))
-                && format
-                .attributes
-                .get("dxfId")
-                .and_then(|id| id.parse::<usize>().ok())
-                .and_then(|id| styles.differential_formats.get(id))
-                .and_then(|dxf| dxf.font.as_ref())
-                .is_some_and(|font| !font.bold && !font.bold_off)
-        }) && styles
-            .fonts
-            .get(font as usize)
-            .is_some_and(|f| !f.bold && !f.bold_off);
-        if (font == 0 || area_font_leaves_bold)
-            && (is_total
-                || is_header && (!muted || column_layout && at == first)
-                || is_subtotal && !muted
-                || is_group_total && preset == Preset::Medium2
-                || preset == Preset::Medium28 && at.column() == first.column())
-        {
-            look.bold = Some(true);
+                && format.attributes.get("dxfId").and_then(|id| id.parse::<usize>().ok())
+                    .and_then(|id| self.styles().differential_formats.get(id))
+                    .and_then(|dxf| dxf.font.as_ref())
+                    .is_some_and(|font| !font.bold && !font.bold_off)
+        })
+    }
+}
+
+/// The styles of a sheet's PivotTables, prepared for one revision. In the order of the sheet's PivotTables.
+pub(crate) struct PivotLooks(Vec<(GridArea, Option<PivotDress>)>);
+
+impl PivotLooks {
+    pub(crate) fn new(host: &HostState, sheet: SheetId) -> Self {
+        let tables = host.model().definitions().pivots().sheet(sheet).map(|sheet| sheet.tables.as_slice()).unwrap_or_default();
+        Self(tables.iter().map(|table| (crate::pivot::output_extent(table), PivotDress::new(table, host.styles()))).collect())
+    }
+
+    /// What the style of the PivotTable whose cells or report filters hold `at` gives it.
+    pub(crate) fn look(&self, host: &HostState, at: CellKey) -> Option<PivotStyleLook> {
+        let place = self.0.iter().position(|(area, _)| area.contains(at))?;
+        let table = host.model().definitions().pivots().sheet(at.sheet())?.tables.get(place)?;
+        let mut look = match &self.0[place].1 {
+            Some(dress) => dress.look(at, host.theme_colours())?,
+            None => host.bare_pivot_look(table, at)?,
+        };
+        // A format that the cell has itself stays.
+        let styles = host.styles();
+        let format = styles.cell_formats.get(host.cell_style(at) as usize)?;
+        let parent = format.xf_id.and_then(|id| styles.cell_style_formats.get(id as usize));
+        let part = |own: Option<u32>, parents: Option<u32>| own.or(parents).unwrap_or(0);
+        let font = part(format.font_id, parent.and_then(|parent| parent.font_id));
+        if font != 0 {
+            let plain = styles.fonts.get(font as usize).is_some_and(|font| !font.bold && !font.bold_off);
+            (look.font_color, look.italic) = (None, None);
+            look.bold = look.bold.filter(|_| plain && host.area_format_leaves_bold(table, at));
         }
-        if !light
-            && font == 0
-            && (is_header
-                || muted && is_subtotal
-                || preset == Preset::Medium2 && group_start_at(row)
-                || dark && is_total)
-        {
-            look.font_color = Some(theme(0, "0"));
+        if part(format.fill_id, parent.and_then(|parent| parent.fill_id)) != 0 {
+            look.fill = None;
         }
-        if preset == Preset::Medium28 && font == 0 {
-            // Captured Medium28 (M2 style-rows/style-cols): accent-6 text, black on subtotal rows.
-            look.font_color = Some(if is_subtotal {
-                theme(1, "0")
-            } else {
-                theme(9, "-0.249977111117893")
-            });
-        }
-        if preset == Preset::Light12 && font == 0 && !is_header && !is_total && !is_subtotal {
-            look.font_color = pivot_tint(self, 7, -25);
-        }
-        if fill == 0 {
-            if preset == Preset::Light16 && (is_header || is_total) {
-                look.fill = Some(theme(4, "0.7999816888943144"));
-            } else if preset == Preset::Light21 && (is_header || is_total) {
-                look.fill = Some(theme(9, "0.7999816888943144"));
-            } else if preset == Preset::Light1 && is_total {
-                look.fill = Some(theme(0, "0"));
-            } else if preset == Preset::Light8 && is_subtotal {
-                look.fill = Some(rgb("FFD9D9D9"));
-            } else if preset == Preset::Light12 && is_subtotal {
-                look.fill = pivot_tint(self, 7, 80);
-            } else if preset == Preset::Dark1 {
-                look.fill = Some(rgb(if is_header || is_total {
-                    "FF808080"
-                } else if is_subtotal {
-                    "FFD9D9D9"
-                } else {
-                    "FFBFBFBF"
-                }));
-            } else if preset == Preset::Dark6 {
-                look.fill = Some(theme(
-                    8,
-                    if is_header || is_total {
-                        "-0.499984740745262"
-                    } else if is_subtotal {
-                        "0.7999816888943144"
-                    } else {
-                        "0.5999938962981048"
-                    },
-                ));
-            } else if preset == Preset::Dark11 {
-                look.fill = if is_header || is_total {
-                    Some(rgb("FF404040"))
-                } else if is_subtotal {
-                    pivot_tint(self, 6, 60)
-                } else {
-                    pivot_tint(self, 6, 80)
-                };
-            } else if preset == Preset::Medium28 {
-                look.fill = Some(if at.column() == first.column() {
-                    theme(9, "0.5999938962981048")
-                } else {
-                    theme(9, "0.7999816888943144")
-                });
-            } else if preset == Preset::Medium1 && is_header {
-                look.fill = Some(rgb("FF808080"));
-            } else if preset == Preset::Medium1 && is_subtotal {
-                look.fill = Some(rgb("FFA6A6A6"));
-            } else if preset == Preset::Medium2 && is_header {
-                look.fill = Some(theme(4, "-0.249977111117893"));
-            } else if preset == Preset::Medium2 && (is_subtotal || group_start_at(row)) {
-                look.fill = pivot_tint(self, 4, 40);
-            } else if matches!(preset, Preset::Medium9 | Preset::Medium14) && is_header {
-                look.fill = Some(theme(if preset == Preset::Medium14 { 9 } else { 4 }, "0"));
-            } else if matches!(preset, Preset::Medium9 | Preset::Medium14) && is_subtotal {
-                look.fill = Some(theme(
-                    if preset == Preset::Medium14 { 9 } else { 4 },
-                    "0.7999816888943144",
-                ));
-            } else if preset == Preset::Light16
-                && at.row() >= data_row
-                && at.row() < table.area.last().row()
-            {
-                let row_band = rows && (at.row() - data_row) % 2 == 0;
-                let col_band = columns
-                    && at.column() >= data_col
-                    && at.column() < table.area.last().column()
-                    && (at.column() - data_col) % 2 == 0;
-                if row_band || col_band {
-                    look.fill = Some(rgb("FFD9D9D9"));
-                }
-            }
-        }
-        {
-            match preset {
-                Preset::Bare => unreachable!("handled above"),
-                Preset::Light12 => {
-                    let col = at.column();
-                    let outline = || Some(edge("medium", theme(7, "0")));
-                    let label_divider = || Some(edge("thin", theme(7, "0")));
-                    let header_divider = || Some(edge("thin", theme(0, "0")));
-                    let body_divider = pivot_tint(self, 7, 80).map(|color| edge("thin", color));
-                    let last_header = is_header && row + 1 == data_row;
-                    if col == data_col {
-                        look.borders[0] = label_divider();
-                    } else if col == first.column() && (is_header || is_total) {
-                        look.borders[0] = outline();
-                    }
-                    if col == first.column() {
-                        look.borders[3] = label_divider();
-                    } else if col == last.column() && (last_header || is_total) {
-                        look.borders[3] = outline();
-                    }
-                    look.borders[1] = if row == first.row() || row == data_row || is_total {
-                        outline()
-                    } else if is_header {
-                        header_divider()
-                    } else {
-                        body_divider.clone()
-                    };
-                    look.borders[2] = if last_header || row + 1 >= last.row() {
-                        outline()
-                    } else if is_header {
-                        header_divider()
-                    } else {
-                        body_divider
-                    };
-                }
-                Preset::Light16 => {
-                    let rule_below = |row| {
-                        (header && row + 1 == data_row) || row + 1 == last.row() || subtotal_at(row)
-                    };
-                    for (side, upper_row) in [(1, row - 1), (2, row)] {
-                        if rule_below(upper_row) {
-                            look.borders[side] =
-                                pivot_tint(self, 4, 40).map(|color| edge("thin", color));
-                        }
-                    }
-                    if columns && row >= data_row {
-                        let vertical = edge("thin", rgb("FFBFBFBF"));
-                        if at.column() >= data_col {
-                            look.borders[0] = Some(vertical.clone());
-                        }
-                        if at.column() < last.column() {
-                            look.borders[3] = Some(vertical);
-                        }
-                    }
-                }
-                Preset::Dark6 => {
-                    let rule_below = |upper_row| {
-                        if !(first.row()..last.row()).contains(&upper_row) {
-                            return None;
-                        }
-                        let tint = if upper_row + 1 < data_row {
-                            -50
-                        } else if upper_row + 1 == data_row {
-                            0
-                        } else if subtotal_at(upper_row) || subtotal_at(upper_row + 1) {
-                            40
-                        } else {
-                            80
-                        };
-                        pivot_tint(self, 8, tint).map(|color| edge("thin", color))
-                    };
-                    look.borders[1] = rule_below(row - 1);
-                    look.borders[2] = rule_below(row);
-                }
-                Preset::Dark11 => {
-                    let outer = edge("medium", rgb("FF808080"));
-                    for (side, on_perimeter) in [
-                        at.column() == first.column(),
-                        row == first.row(),
-                        is_total,
-                        at.column() == last.column(),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    {
-                        if on_perimeter {
-                            look.borders[side] = Some(outer.clone());
-                        }
-                    }
-                    if subtotal_at(row - 1) {
-                        look.borders[1] =
-                            pivot_tint(self, 6, 80).map(|color| edge("medium", color));
-                    }
-                    if is_subtotal {
-                        look.borders[2] =
-                            pivot_tint(self, 6, 80).map(|color| edge("medium", color));
-                    }
-                }
-                Preset::Medium9 | Preset::Medium14 => {
-                    // Captured Medium9/Medium14 rules (M2 style-rows/style-cols): the accent's
-                    // darker shade draws a medium rule over the first row (with column headers),
-                    // a thin rule above the grand total row and a medium rule under it.
-                    let color = || {
-                        theme(
-                            if preset == Preset::Medium14 { 9 } else { 4 },
-                            "-0.249977111117893",
-                        )
-                    };
-                    if preset == Preset::Medium9 {
-                        // Stripes (M2 option-medium9-row/column-stripes): thin tint-40 rules between the
-                        // header and the data rows, between data rows, and beside data columns.
-                        let stripe = || pivot_tint(self, 4, 40).map(|color| edge("thin", color));
-                        if rows {
-                            for (side, upper_row) in [(1, row.wrapping_sub(1)), (2, row)] {
-                                if upper_row.wrapping_add(1) >= data_row
-                                    && upper_row + 2 <= last.row()
-                                {
-                                    look.borders[side] = stripe();
-                                }
-                            }
-                        }
-                        if columns && row >= data_row {
-                            if at.column() >= data_col {
-                                look.borders[0] = stripe();
-                            }
-                            if at.column() < last.column() {
-                                look.borders[3] = stripe();
-                            }
-                        }
-                    }
-                    if header && row == first.row() {
-                        look.borders[1] = Some(edge("medium", color()));
-                    }
-                    if row + 1 == last.row() {
-                        look.borders[2] = Some(edge("thin", color()));
-                    }
-                    if is_total {
-                        look.borders[1] = Some(edge("thin", color()));
-                        look.borders[2] = Some(edge("medium", color()));
-                    }
-                }
-                Preset::Medium1 | Preset::Medium2 => {
-                    // Captured Medium1/Medium2 rules (M2 style-rows/style-cols): every horizontal
-                    // boundary inside the table is a thin light rule; the boundary under a
-                    // non-final header row is the dark colour; Medium2 draws the boundary between the
-                    // last header row and the data body in tint-60 over the measured data columns;
-                    // the one above the grand total row is a dark double rule.
-                    let col = at.column();
-                    let medium1 = preset == Preset::Medium1;
-                    let rule_below = |upper_row: u32| {
-                        if !(first.row()..last.row()).contains(&upper_row) {
-                            return None;
-                        }
-                        let dark = if medium1 {
-                            rgb("FF808080")
-                        } else {
-                            theme(4, "-0.249977111117893")
-                        };
-                        if upper_row + 1 == last.row() {
-                            Some(edge("double", dark))
-                        } else if upper_row + 1 < data_row {
-                            Some(edge("thin", dark))
-                        } else if !medium1
-                            && group_start_at(upper_row)
-                            && item_at(upper_row + 1).is_none_or(|item| item.kind != "default")
-                        {
-                            pivot_tint(self, 4, 40).map(|color| edge("thin", color))
-                        } else if medium1 {
-                            Some(edge("thin", rgb("FFD9D9D9")))
-                        } else {
-                            let measured = upper_row + 1 == data_row
-                                && col >= data_col
-                                && (row_layout || col < last.column());
-                            pivot_tint(self, 4, if measured { 60 } else { 80 })
-                                .map(|color| edge("thin", color))
-                        }
-                    };
-                    look.borders[1] = rule_below(row.wrapping_sub(1));
-                    look.borders[2] = rule_below(row);
-                }
-                Preset::Medium28 => {
-                    // White thin rules between the data columns and under the header block.
-                    let white = || Some(edge("thin", rgb("FFFFFFFF")));
-                    if at.column() >= data_col {
-                        look.borders[0] = white();
-                    }
-                    if at.column() < last.column() {
-                        look.borders[3] = white();
-                    }
-                    if row.wrapping_add(1) == data_row {
-                        look.borders[2] = white();
-                    }
-                    if row == data_row {
-                        look.borders[1] = white();
-                    }
-                }
-                Preset::Light8 => {
-                    // Captured Light8 rules (M2 style-rows/style-cols): medium 808080 around the header block
-                    // and the total row, thin white between header rows, thin D9D9D9 between body rows, and a
-                    // thin 808080 divider between the label column and the data.
-                    let dark = || rgb("FF808080");
-                    let rule_below = |upper_row: u32| {
-                        if upper_row.wrapping_add(1) == first.row() || upper_row == last.row() {
-                            Some(edge("medium", dark()))
-                        } else if !(first.row()..last.row()).contains(&upper_row) {
-                            None
-                        } else if upper_row + 1 == data_row || upper_row + 1 == last.row() {
-                            Some(edge("medium", dark()))
-                        } else if upper_row + 1 < data_row {
-                            Some(edge("thin", rgb("FFFFFFFF")))
-                        } else {
-                            Some(edge("thin", rgb("FFD9D9D9")))
-                        }
-                    };
-                    look.borders[1] = rule_below(row.wrapping_sub(1));
-                    look.borders[2] = rule_below(row);
-                    let col = at.column();
-                    if col == data_col {
-                        look.borders[0] = Some(edge("thin", dark()));
-                    } else if col == first.column() && (is_header || is_total) {
-                        look.borders[0] = Some(edge("medium", dark()));
-                    }
-                    if col + 1 == data_col {
-                        look.borders[3] = Some(edge("thin", dark()));
-                    } else if col == last.column() && (is_header || is_total) {
-                        look.borders[3] = Some(edge("medium", dark()));
-                    }
-                }
-                Preset::Light1 | Preset::Light21 | Preset::Dark1 => {
-                    // Captured horizontal rules (M2 style-rows/style-cols). Light1: thin 808080 around
-                    // the table, under the last header row and above the total row, thin D9D9D9
-                    // elsewhere. Light21: thin accent-6 tint-40 under the last header row, under each
-                    // subtotal row and above the total row. Dark1: A6A6A6 next to subtotal rows,
-                    // 808080 under a non-final header row, D9D9D9 elsewhere.
-                    let rule_below = |upper_row: u32| {
-                        let inside = (first.row()..last.row()).contains(&upper_row);
-                        match preset {
-                            Preset::Light1 => {
-                                let dark = rgb("FF808080");
-                                if upper_row.wrapping_add(1) == first.row()
-                                    || upper_row == last.row()
-                                {
-                                    Some(edge("thin", dark))
-                                } else if !inside {
-                                    None
-                                } else if upper_row + 1 == last.row() || upper_row + 1 == data_row {
-                                    Some(edge("thin", dark))
-                                } else {
-                                    Some(edge("thin", rgb("FFD9D9D9")))
-                                }
-                            }
-                            Preset::Light21 => (inside
-                                && (upper_row + 1 == data_row
-                                    || upper_row + 1 == last.row()
-                                    || subtotal_at(upper_row)))
-                            .then(|| pivot_tint(self, 9, 40))
-                            .flatten()
-                            .map(|color| edge("thin", color)),
-                            _ => inside.then(|| {
-                                let color = if subtotal_at(upper_row) || subtotal_at(upper_row + 1)
-                                {
-                                    "FFA6A6A6"
-                                } else if upper_row + 1 < data_row {
-                                    "FF808080"
-                                } else {
-                                    "FFD9D9D9"
-                                };
-                                edge("thin", rgb(color))
-                            }),
-                        }
-                    };
-                    look.borders[1] = rule_below(row.wrapping_sub(1));
-                    look.borders[2] = rule_below(row);
-                }
-            }
-        }
-        keep_own_edges(&mut look, styles.borders.get(border as usize));
+        keep_own_edges(&mut look, styles.borders.get(part(format.border_id, parent.and_then(|parent| parent.border_id)) as usize));
         Some(look)
     }
 }

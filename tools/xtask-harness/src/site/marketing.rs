@@ -124,6 +124,11 @@ const HELP: &[(&str, &str, &str)] = &[
         "Let your own AI agent into an open workbook, where it proposes changes that you accept or dismiss.",
     ),
     (
+        "agents.md",
+        "/help/agents/",
+        "Start here if you are an AI agent: workbooks, macros, debugging, views, function reference and libraries, and which tool does what.",
+    ),
+    (
         "classic-grid.md",
         "/help/classic-grid/",
         "Look up grid controls, keyboard shortcuts, Paste Special and Flash Fill.",
@@ -289,7 +294,7 @@ const PAGES_BY_ROUTE: &[Page] = &[
         "Download",
         Some((
             Section::Products,
-            "See preview package names for Windows and the Linux runner.",
+            "Download DNA Calc for Linux, and see what is planned for Windows.",
         )),
     ),
     ("about/", "about", "About", None),
@@ -479,6 +484,7 @@ pub(super) fn build(
     let small = formula_box(prefix);
     let daily_data = daily_data(root)?;
     let packages = downloads::preview(root, output, &layout, &settings.planned_release, commit)?;
+    let linux_files = downloads::linux_files();
 
     for &(route, filename, title, discovery) in PAGES_BY_ROUTE {
         let mut contents = source(root, &format!("{PAGES}/{filename}.html"))?;
@@ -495,6 +501,7 @@ pub(super) fn build(
             ("builds", &builds),
             ("runner", &runner),
             ("packages", &packages),
+            ("linux_files", &linux_files),
             ("daily_data", &daily_data),
             ("app_address", &app_address),
             ("macro_levels", &macro_levels()),
