@@ -43,6 +43,10 @@ impl BookRunner for OwnedBook {
     fn run(&self, name: &str, request: &str, arguments: &[AutoValue]) -> Reply {
         self.lent(|| Err(calc_host::automation::busy()), || self.events.run_here(name, request, arguments))
     }
+    fn run_on(&self, session: &mut HostSession, name: &str, request: &str, arguments: &[AutoValue]) -> Reply {
+        let events = &self.events;
+        events.automation.with_event_session(session, events.file_project, || events.run_here(name, request, arguments))
+    }
     fn run_registered_macro(&self, procedure: &str) -> Reply {
         if let Ok(mut session) = self.session.try_borrow_mut()
             && let Some(started) = self.events.start_registered(&mut session, procedure)
@@ -137,6 +141,10 @@ impl LentBook {
 impl BookRunner for LentBook {
     fn run(&self, name: &str, request: &str, arguments: &[AutoValue]) -> Reply {
         self.events()?.run_here(name, request, arguments)
+    }
+    fn run_on(&self, session: &mut HostSession, name: &str, request: &str, arguments: &[AutoValue]) -> Reply {
+        let events = self.0.upgrade().ok_or(AutoError::Disconnected)?;
+        events.automation.with_event_session(session, events.file_project, || events.run_here(name, request, arguments))
     }
     fn run_registered_macro(&self, procedure: &str) -> Reply {
         let events = self.0.upgrade().ok_or(AutoError::Disconnected)?;

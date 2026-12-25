@@ -77,11 +77,14 @@ On Windows the registry says which class of which file Excel starts. Here the pe
 2. Our own small Excel-DNA add-in (`crates/calc-addin-host/dotnet/ComAddIn.cs`) is packed with our host and told where the file is. It
    finds the public classes that implement `IDTExtensibility2`, by the interface's GUID, and starts them.
 3. It calls them in Excel's order: `OnConnection`, `GetCustomUI`, the ribbon's `onLoad`, `CTPFactoryAvailable`, `OnStartupComplete`, and at the end
-   `OnBeginShutdown` and `OnDisconnection`. Of several ribbons in one file, the first is shown.
+   `OnBeginShutdown` and `OnDisconnection`, while there is still a workbook. Of several ribbons in one file, the first is shown.
 4. Excel's objects get the add-in's own interfaces (`crates/calc-object-model/dotnet/ComFace.cs`), known by GUID. So it doesn't matter
    whether the compiler embedded them, the add-in brings the libraries, or it counts on Office to have them. For the last case there are
    stand-ins, made from our own description of the object model (`tools/xtask-harness/src/interop_library.rs`). They are not Microsoft's.
 5. `InvokeMember` and `dynamic` work as with COM: any number of arguments, and numbers for enumerations.
+6. `Application.Run` runs a macro of an open workbook or a VBA add-in, at that file's own macro security. The control of a ribbon callback can
+   be passed on to it. A macro that asks the person something fails there, because the add-in's command can't wait.
+7. `System.Configuration` and what log4net and settings classes need from it come from three of Microsoft's packages in the `excel-dna` folder.
 
 Task panes (`crates/calc-addin-host/dotnet/TaskPanes.cs`):
 
@@ -95,7 +98,9 @@ Task panes (`crates/calc-addin-host/dotnet/TaskPanes.cs`):
 
 What isn't there:
 
-- `Marshal.ReleaseComObject` fails, by the owner's choice. NetOffice refuses our objects, because they are not COM objects.
+- `Marshal.ReleaseComObject` fails, by the owner's choice. NetOffice refuses our objects, because they are
+  not COM objects. We could make them look so (`MarshalByRefObject`, a class name, type information), but NetOffice also calls
+  `ReleaseComObject` on every object it makes.
 - `System.Windows.Forms` has message boxes and nothing else. A library of that name beside the add-in comes first.
 - WPF, the registry, `CreateObject` of the add-in's own class.
 - An add-in that fails to start is still listed as loaded. A message says why, and the whole error is in the error output.

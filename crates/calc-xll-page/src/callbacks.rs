@@ -353,7 +353,8 @@ impl<'a> Frame<'a> {
                 }
                 .into())
             }
-            f if is_information(f) => {
+            // GET.BAR is answered with the add-in's own menus, below.
+            f if is_information(f) && !(is_menu_function(f) && (self.workbook.is_some() || self.registration.is_none())) => {
                 let addin = Rc::clone(&self.addin);
                 let context = self.context.as_mut().map(|context| &mut **context as &mut dyn UserFunctionContext);
                 let answer = information(f, values, self.workbook, context, || {

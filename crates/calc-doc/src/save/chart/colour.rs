@@ -1,7 +1,13 @@
 //! Preserve shape/line attributes and unrelated DrawingML while replacing an authored colour.
 use super::*;
 
+/// In the place of a color: a fill that is stated to be none.
+pub(super) const NO_FILL: &str = "none";
+
 pub(super) fn fill(color: Option<&str>) -> Vec<u8> {
+    if color == Some(NO_FILL) {
+        return format!("<a:noFill xmlns:a=\"{A}\"/>").into_bytes();
+    }
     color
         .map(|c| {
             format!("<a:solidFill xmlns:a=\"{A}\"><a:srgbClr val=\"{c}\"/></a:solidFill>")

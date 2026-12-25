@@ -25,6 +25,7 @@ impl Com {
         _: &Rc<HostRuntime>,
         book: u64,
         _: bool,
+        _: usize,
     ) -> Result<Self, String> {
         crate::page_files::install();
         Ok(Self { provisional: Cell::new(Some(book)), macros: Default::default(), sheets: RefCell::default() })
@@ -167,6 +168,12 @@ impl App {
         self.post_primary_packets();
         // No window can show what it does, so it closes without a workbook.
         ended.unwrap_or_else(|| self.addins.try_borrow_mut().map_err(|_| super::files::busy())?.unload(path))
+    }
+
+    /// The program ends.
+    pub(super) fn close_com_addins(&self) {
+        let list = self.addin_list.desk.list();
+        self.with_shown_host(|host| crate::addins::close_com_addins(&self.addins, &self.com.macros, host, &list));
     }
 
     pub(super) fn forget_addin(&self, addin: &str) {

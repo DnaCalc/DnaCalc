@@ -12,7 +12,7 @@ use calc_object_model::profile::ApplicationHost;
 use calc_object_model::{AutoError, AutoValue, ObjectModel};
 use calc_skin::{MacroSecurity, WorkbookId};
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 /// What the commands of a program's add-ins keep between their runs: the objects they hold, of the workbook the
 /// last one ran on.
@@ -175,30 +175,37 @@ impl AddinMacros {
                 on.set(false);
             }
         }
-        let model = Rc::new(WorkbookAutomation::with_caller(Rc::new(Application(events)), runtime, context));
+        let application = Rc::new(Application { events, model: RefCell::default() });
+        let model = Rc::new(WorkbookAutomation::with_caller(application.clone(), runtime, context));
+        application.model.replace(Rc::downgrade(&model));
         *last = Some((workbook, model.clone()));
         model
     }
 }
 
 /// The application's switches belong to the runtime, and the session comes with each run.
-struct Application(Rc<Cell<bool>>);
+struct Application {
+    events: Rc<Cell<bool>>,
+    /// The model that it belongs to, which knows the open workbooks.
+    model: RefCell<Weak<WorkbookAutomation>>,
+}
 
 impl ApplicationHost for Application {
     fn hwnd(&self) -> isize {
         0
     }
 
-    fn run(&self, name: &str, _: &[AutoValue]) -> Result<AutoValue, AutoError> {
-        Err(AutoError::not_modelled(format!("Application.Run of {name} from an add-in"), "dc-4oxcr"))
+    fn run(&self, name: &str, arguments: &[AutoValue]) -> Result<AutoValue, AutoError> {
+        let model = self.model.borrow().upgrade().ok_or(AutoError::Disconnected)?;
+        model.run_macro(name, arguments)
     }
 
     fn events_enabled(&self) -> bool {
-        self.0.get()
+        self.events.get()
     }
 
     fn set_events_enabled(&self, enabled: bool) {
-        self.0.set(enabled);
+        self.events.set(enabled);
     }
 }
 

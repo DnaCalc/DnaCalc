@@ -29,7 +29,9 @@ use windows::{
     core::{BSTR, GUID, HRESULT, Interface, PCWSTR},
 };
 
+mod panes;
 mod ribbon;
+pub use panes::{PanePlace, TaskPanes};
 
 type Result<T> = std::result::Result<T, AutoError>;
 fn failure<T>(code: HRESULT) -> Result<T> {
@@ -60,6 +62,8 @@ enum Role {
     Addin,
     RibbonUi,
     RibbonControl,
+    PaneFactory,
+    Pane,
 }
 impl Role {
     fn interface(self) -> &'static str {
@@ -68,6 +72,8 @@ impl Role {
             Self::Addin => "COMAddIn",
             Self::RibbonUi => "IRibbonUI",
             Self::RibbonControl => "IRibbonControl",
+            Self::PaneFactory => "ICTPFactory",
+            Self::Pane => "_CustomTaskPane",
         }
     }
 }
@@ -79,6 +85,7 @@ struct Node {
     ribbon_tag: RefCell<ExcelText>,
     deleted: Cell<bool>,
     addin: RefCell<Option<Rc<Addin>>>,
+    pane: RefCell<Option<Rc<panes::PaneData>>>,
 }
 struct Addin {
     clsid: GUID,
@@ -177,6 +184,7 @@ pub(crate) struct Office {
     admitted: RefCell<(bool, Vec<String>)>,
     pub ribbon_revision: Cell<u64>,
     bars: CommandBars,
+    panes: RefCell<Option<Rc<dyn TaskPanes>>>,
     closing: Cell<bool>,
     failure: Cell<Option<i32>>,
 }
@@ -257,6 +265,7 @@ impl Office {
             Self::addin_put_object,
         );
         Self::ribbon_handlers(&mut handlers);
+        Self::pane_handlers(&mut handlers);
         Self {
             state,
             handlers,
@@ -267,6 +276,7 @@ impl Office {
             admitted: RefCell::new((true, Vec::new())),
             ribbon_revision: Cell::new(0),
             bars: Default::default(),
+            panes: RefCell::default(),
             closing: Cell::new(false),
             failure: Cell::new(None),
         }
@@ -325,6 +335,7 @@ impl Office {
             ribbon_tag: RefCell::new(text("")),
             deleted: Cell::new(false),
             addin: RefCell::default(),
+            pane: RefCell::default(),
         });
         self.nodes.borrow_mut().insert(key, node.clone());
         Ok(node)
@@ -582,6 +593,7 @@ impl Office {
             data.ui_requested.set(false);
             data.xml.borrow_mut().clear();
             self.forget_ribbon(&data);
+            self.end_panes_of(node);
             self.mark_ribbon_changed();
             let object = data.public.take();
             let owned = data.extension.take();
@@ -641,7 +653,8 @@ impl Office {
         .map_err(status);
         drop(values::ArrayOwner(custom));
         let result = connected
-            .and_then(|_| Self::custom(|array| unsafe { extension.OnAddInsUpdate(array) }));
+            .and_then(|_| Self::custom(|array| unsafe { extension.OnAddInsUpdate(array) }))
+            .and_then(|_| self.offer_panes(node, &extension));
         if let Err(e) = result {
             data.failure.set(Some(e.number()));
             return Err(e);

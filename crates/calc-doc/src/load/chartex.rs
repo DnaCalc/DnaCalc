@@ -391,6 +391,9 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         area_border,
         plot_border: Default::default(),
         element_text_complex: Default::default(),
+        element_paint: Default::default(),
+        element_turn: Default::default(),
+        legend_hidden: Default::default(),
         kept_formulas: Vec::new(),
     })
 }

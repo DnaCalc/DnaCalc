@@ -102,6 +102,13 @@ fn export(session: &HostSession, wanted: &PageExport) -> Result<Vec<u8>, String>
     }
     let total: usize = printed.iter().map(|sheet| sheet.sheet().1).sum();
     let (first, last) = (wanted.first.unwrap_or(1).max(1) as usize, wanted.last.map_or(total, |last| last as usize).min(total));
+    if total == 0 && let Some((sheet, part)) = wanted.sheets.first() {
+        // Excel (16.0.20729) writes a file for sheets with nothing on them: one page without anything.
+        let plan = calc_skin_host::print_pages(session, *sheet, part).map_err(reason_of)?.plan;
+        let device = |pixels: f64| (pixels * PRINTER_DPI / 96.).round() as f32;
+        let page = DrawingList { width: device(plan.paper_width), height: device(plan.paper_height), dpi: PRINTER_DPI as f32, faces: Vec::new(), items: Vec::new() };
+        return pdf::write(&wanted.title, [Ok(page)]);
+    }
     if first > last {
         return Err("There is nothing to print.".into());
     }

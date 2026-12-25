@@ -71,9 +71,9 @@ fn number(session: &HostSession, row: u32, column: u32) -> Option<f64> {
 #[ignore = "needs the Excel-DNA Linux build: set EXCELDNA_LINUX_BUILD (migration/exceldna-linux/README.md)"]
 fn an_exceldna_addin_registers_and_calculates_on_linux() {
     let (host, library) = load();
-    // Excel-DNA registers its own RegistrationInfo_<guid> and SyncMacro_<guid> (the queued-macro entry) helpers beside the add-in's functions, as it does in Excel.
+    // Excel-DNA registers its own RegistrationInfo_<guid> and SyncMacro_<guid> (the queued-macro entry) helpers beside the add-in's functions, as it does in Excel, and off Windows a command for its task panes.
     let mut names: Vec<_> =
-        host.registrations().into_iter().map(|r| r.name).filter(|n| !n.starts_with("RegistrationInfo_") && !n.starts_with("SyncMacro_")).collect();
+        host.registrations().into_iter().map(|r| r.name).filter(|n| !n.starts_with("RegistrationInfo_") && !n.starts_with("SyncMacro_") && n != "_EXCELDNA.PANES").collect();
     names.sort();
     assert_eq!(
         names,

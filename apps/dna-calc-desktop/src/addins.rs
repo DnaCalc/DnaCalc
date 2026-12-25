@@ -8,7 +8,7 @@ use calc_host_vba::macro_files::MacroFiles;
 use calc_host_vba::{MACRO_STEPS, FileOrigin, Placement, ProjectGrant, VbaAddinFile, VbaAddins, is_vba_addin};
 use calc_macro_security::{MacroPolicy, MacroSecurity, VbaPolicy};
 use calc_skin::{
-    AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinRoute, AddinSecurity, AddinState, AddinSummary, AddinWay, WorkbookId,
+    AddinCommand, AddinFeatures, AddinKind, AddinList, AddinOrigin, AddinRoute, AddinSecurity, AddinState, AddinSummary, AddinWay, WorkbookId,
 };
 use calc_skin_host::{
     AddinChoice, AddinDesk, AddinLoad, AddinLoaded, AddinMacros, AddinProvider, AddinUnloaded, OfficeAddins, RibbonPress, SkinHost,
@@ -346,6 +346,17 @@ pub(crate) fn unload_on(native: &RefCell<AddinHost>, macros: &AddinMacros, host:
     match ended {
         Some(ended) => ended,
         None => native.try_borrow_mut().map_err(|_| BUSY.to_owned())?.unload(path),
+    }
+}
+
+/// Close the COM add-ins of `list` while there is still a workbook, when the program ends: their `OnDisconnection` may save
+/// settings or change the workbook.
+#[cfg(not(windows))]
+pub(crate) fn close_com_addins(native: &RefCell<AddinHost>, macros: &AddinMacros, host: &SkinHost, list: &AddinList) {
+    for addin in list.addins.iter().filter(|addin| addin.kind == AddinKind::Com && addin.state == AddinState::Loaded) {
+        if let Err(why) = unload_on(native, macros, host, Path::new(&addin.id)) {
+            eprintln!("dna-calc-desktop: {}: {why}", addin.id);
+        }
     }
 }
 

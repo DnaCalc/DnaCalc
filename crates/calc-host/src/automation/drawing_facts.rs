@@ -1235,6 +1235,11 @@ impl WorkbookAutomation {
             ObjectKey::Report { item: ReportItem::ChartArea(part), .. } => {
                 session.selected_chart().is_some_and(|(at, selected)| at == sheet && selected == *part)
             }
+            // A part of a chart, while the chart is the selected one.
+            ObjectKey::Report { .. } => Self::chart_token(&object).is_ok_and(|part| {
+                session.selected_chart().is_some_and(|(at, selected)| at == sheet && selected == part)
+                    && session.host().charts(sheet).0.iter().any(|chart| chart.part == part)
+            }),
             _ => false,
         };
         (book == workbook && there && Self::session_active_sheet(session) == Some(sheet)).then_some(object)

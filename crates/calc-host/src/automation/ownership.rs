@@ -12,7 +12,7 @@
 use super::formatting::condition_rule_class;
 use super::report::report;
 use super::*;
-use calc_object_model::{BookPart, Handler, Paint, PaintLevel, PivotFieldKey, ReportItem, SortPlace, VisualPart, XmlPlace};
+use calc_object_model::{BookPart, ElementFace, Handler, Paint, PaintLevel, PivotFieldKey, ReportItem, SortPlace, VisualPart, XmlPlace};
 
 const OWNERSHIP: &str = "dc-3zb90";
 
@@ -137,6 +137,7 @@ impl WorkbookAutomation {
                     })
                 });
             }
+            Item::Chart(_) if class == "LegendEntries" => ("Legend", item.clone()),
             Item::Chart(part)
             | Item::ChartTitle(part)
             | Item::ChartArea(part)
@@ -144,9 +145,24 @@ impl WorkbookAutomation {
             | Item::ChartGroups(part, _)
             | Item::SeriesCollection(part)
             | Item::FullSeriesCollection(part) => ("Chart", Item::Chart(part.clone())),
-            Item::Axis(part, _) if class == "Axis" => ("Chart", Item::Chart(part.clone())),
+            Item::Axis(part, _) if matches!(class, "Axis" | "Axes") => ("Chart", Item::Chart(part.clone())),
             Item::Axis(part, kind) | Item::AxisTitle(part, kind) | Item::TickLabels(part, kind) => {
                 ("Axis", Item::Axis(part.clone(), *kind))
+            }
+            Item::LegendEntry(part, _) => ("Legend", Item::Chart(part.clone())),
+            Item::ChartElement(part, element, face) => {
+                let of = |face: ElementFace| Item::ChartElement(part.clone(), *element, face);
+                match class {
+                    "Font" if matches!(face, ElementFace::Part(..)) => ("Characters", of(*face)),
+                    "TextFrame2" => ("ChartFormat", of(ElementFace::Itself)),
+                    "TextRange2" => ("TextFrame2", of(ElementFace::Itself)),
+                    "Font2" => ("TextRange2", of(ElementFace::Itself)),
+                    "FillFormat" if *face == ElementFace::Text => ("Font2", of(ElementFace::Itself)),
+                    "FillFormat" | "LineFormat" => ("ChartFormat", of(ElementFace::Itself)),
+                    "ColorFormat" if *face == ElementFace::Line => ("LineFormat", of(*face)),
+                    "ColorFormat" => ("FillFormat", of(*face)),
+                    _ => Self::element_owner(part, *element, class),
+                }
             }
             Item::SeriesInterior(part, place)
             | Item::SeriesBorder(part, place)

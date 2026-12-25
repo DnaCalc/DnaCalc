@@ -68,6 +68,8 @@ dotnet build "$OUT/com-addin/DnaCalc.ComAddIn.csproj" -c Release -o "$OUT/com-ad
   -p:ExcelDnaIntegration="$OUT/ExcelDna.Integration.dll" -p:DnaCalcExcel="$OUT/objects-com/out/DnaCalc.Excel.dll"
 dotnet build "$OUT/com-addin/forms/System.Windows.Forms.csproj" -c Release -o "$OUT/com-addin/forms/out" -v q
 cp "$OUT"/objects-com/interop/{Microsoft.Office.Interop.Excel,office,Microsoft.Vbe.Interop,stdole,Extensibility}.dll "$OUT/com-addin/out/DnaCalc.ComAddIn.dll" "$OUT/com-addin/forms/out/System.Windows.Forms.dll" "$OUT/excel-dna/"
+# Microsoft's packages for what .NET Framework had built in, with their license.
+cp "$OUT"/com-addin/out/System.{Configuration.ConfigurationManager,Security.Cryptography.ProtectedData,Diagnostics.EventLog}.dll "$HERE/LICENSE-dotnet-packages.txt" "$OUT/excel-dna/"
 cp "$OUT/objects-com/out/DnaCalc.Excel.dll" "$OUT/ExcelDna.Host.Linux.so" "$OUT/ExcelDna.ManagedHost.dll" "$OUT/ExcelDna.Loader.dll" \
   "$OUT/ExcelDna.Integration.dll" "$SRC/LICENSE.txt" "$OUT/excel-dna/"
 # An add-in as Windows has it, for the tests of that: its projects are built elsewhere, so that nothing stays here.
