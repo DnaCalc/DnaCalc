@@ -432,6 +432,47 @@ pub enum RowHidden {
     Filtered,
 }
 
+/// Array formulas by anchor, and for each sheet a height no array formula there is taller than, so that
+/// what holds or meets a cell is looked for only as far above it (dc-h25d7.6). The height may be more than the
+/// tallest's: it stays when an array formula goes or shrinks, and is no part of what they are.
+#[derive(Clone, Debug, Default)]
+struct Arrays {
+    by_anchor: BTreeMap<CellKey, ArrayFormula>,
+    tallest: BTreeMap<SheetId, u32>,
+}
+
+impl Arrays {
+    fn insert(&mut self, array: ArrayFormula) {
+        let tallest = self.tallest.entry(array.area.sheet()).or_insert(0);
+        *tallest = (*tallest).max(array.area.row_count());
+        self.by_anchor.insert(array.anchor(), array);
+    }
+
+    /// The array formulas anchored from the first row one that reaches `row` can be anchored in, to `last`.
+    fn reaching(&self, row: u32, last: CellKey) -> impl DoubleEndedIterator<Item = &ArrayFormula> {
+        let sheet = last.sheet();
+        let above = self.tallest.get(&sheet).map_or(0, |tallest| tallest - 1);
+        let first = CellKey::new(sheet, row.saturating_sub(above).max(1), 1).expect("a row of the grid");
+        self.by_anchor.range(first..=last).map(|(_, array)| array)
+    }
+}
+
+impl PartialEq for Arrays {
+    fn eq(&self, other: &Self) -> bool {
+        self.by_anchor == other.by_anchor
+    }
+}
+
+impl Eq for Arrays {}
+
+impl FromIterator<ArrayFormula> for Arrays {
+    fn from_iter<I: IntoIterator<Item = ArrayFormula>>(arrays: I) -> Self {
+        let mut all = Arrays::default();
+        arrays.into_iter().for_each(|array| all.insert(array));
+        all
+    }
+}
+
 /// A workbook's [`ArrayFormula`]s, [`DefinedName`]s, [`Table`]s and [`UnloadedCell`]s, and its
 /// hidden rows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -461,7 +502,7 @@ pub struct Definitions {
     axis_layouts: crate::AxisLayouts,
     panes: BTreeMap<SheetId, crate::PaneLayout>,
     filters: BTreeMap<SheetId, crate::AutoFilter>,
-    arrays: BTreeMap<CellKey, ArrayFormula>,
+    arrays: Arrays,
     names: crate::NameTable,
     tables: Vec<Table>,
     unloaded: BTreeMap<CellKey, UnloadedCell>,
@@ -969,10 +1010,7 @@ impl Definitions {
             axis_layouts: crate::AxisLayouts::default(),
             panes: BTreeMap::new(),
             filters: BTreeMap::new(),
-            arrays: arrays
-                .into_iter()
-                .map(|array| (array.anchor(), array))
-                .collect(),
+            arrays: arrays.into_iter().collect(),
             names: crate::NameTable::new(names),
             tables,
             unloaded: unloaded.into_iter().collect(),
@@ -1220,7 +1258,7 @@ impl Definitions {
         self.axis_layouts.without_sheet(sheet);
         self.panes.remove(&sheet);
         self.filters.remove(&sheet);
-        self.arrays.retain(|at, _| at.sheet() != sheet);
+        self.arrays.by_anchor.retain(|at, _| at.sheet() != sheet);
         self.tables.retain(|table| table.sheet != sheet);
         self.unloaded.retain(|at, _| at.sheet() != sheet);
         self.hidden_rows.retain(|(held, _), _| *held != sheet);
@@ -1263,7 +1301,7 @@ impl Definitions {
             && self.axis_layouts.sheets().next().is_none()
             && self.panes.is_empty()
             && self.filters.is_empty()
-            && self.arrays.is_empty()
+            && self.arrays.by_anchor.is_empty()
             && self.names.is_empty()
             && self.tables.is_empty()
             && self.unloaded.is_empty()
@@ -1272,39 +1310,35 @@ impl Definitions {
 
     /// Every array formula, by anchor, in cell order.
     pub fn arrays(&self) -> impl Iterator<Item = &ArrayFormula> {
-        self.arrays.values()
+        self.arrays.by_anchor.values()
     }
 
     /// These definitions without their array formulas: what an edit that only adds or removes
     /// array formulas leaves equal (an edited binary save compares them so, dc-snz.14).
     pub fn without_arrays(&self) -> Self {
         let mut out = self.clone();
-        out.arrays.clear();
+        out.arrays = Arrays::default();
         out
     }
 
     /// The array formula anchored at `anchor`.
     pub fn array(&self, anchor: CellKey) -> Option<&ArrayFormula> {
-        self.arrays.get(&anchor)
+        self.arrays.by_anchor.get(&anchor)
     }
 
     /// The array formula whose area holds `at`, its anchor included.
     pub fn array_containing(&self, at: CellKey) -> Option<&ArrayFormula> {
-        let first = CellKey::new(at.sheet(), 1, 1).expect("A1 is in the grid");
         self.arrays
-            .range(first..=at)
+            .reaching(at.row(), at)
             .rev()
-            .map(|(_, array)| array)
             .find(|array| array.area.contains(at))
     }
 
     /// The array formulas whose areas meet `area`.
     pub fn arrays_meeting(&self, area: GridArea) -> impl Iterator<Item = &ArrayFormula> {
         let (first, last) = (area.first(), area.last());
-        let start = CellKey::new(area.sheet(), 1, 1).expect("A1 is in the grid");
         self.arrays
-            .range(start..=last)
-            .map(|(_, array)| array)
+            .reaching(first.row(), last)
             .filter(move |array| {
                 let (a, b) = (array.area.first(), array.area.last());
                 a.row() <= last.row()
@@ -1383,6 +1417,7 @@ impl Definitions {
 
     pub(crate) fn sheets(&self) -> impl Iterator<Item = SheetId> + '_ {
         self.arrays
+            .by_anchor
             .keys()
             .map(|at| at.sheet())
             .chain(self.unloaded.keys().map(|at| at.sheet()))
@@ -1427,14 +1462,14 @@ impl Definitions {
         let touched = |at: CellKey| edited.iter().any(|area| area.contains(at));
         let met = |table: &DataTable| edited.iter().any(|area| area.intersection(table.area).is_some());
         let tables_gone = self.data_tables.iter().any(met);
-        let arrays_gone = self.arrays.keys().any(|at| touched(*at));
+        let arrays_gone = self.arrays.by_anchor.keys().any(|at| touched(*at));
         let unloaded_gone = self.unloaded.keys().any(|at| touched(*at));
         let text_gone = self.text_sources.keys().any(|at| touched(*at));
         if !arrays_gone && !unloaded_gone && !text_gone && !tables_gone && added.is_empty() && made.is_empty() {
             return None;
         }
         let mut next = self.clone();
-        next.arrays.retain(|at, _| !touched(*at));
+        next.arrays.by_anchor.retain(|at, _| !touched(*at));
         next.unloaded.retain(|at, _| !touched(*at));
         next.text_sources.retain(|at, _| !touched(*at));
         if tables_gone {
@@ -1452,12 +1487,62 @@ impl Definitions {
                 .map(ArrayFormula::anchor)
                 .collect();
             for at in filled {
-                if let Some(kept) = next.arrays.get_mut(&at) {
+                if let Some(kept) = next.arrays.by_anchor.get_mut(&at) {
                     kept.area = GridArea::cell(at);
                 }
             }
-            next.arrays.insert(array.anchor(), *array);
+            next.arrays.insert(*array);
         }
         Some(next)
+    }
+}
+
+#[cfg(test)]
+mod array_tests {
+    use super::*;
+    use calc_value::IdAllocator;
+
+    /// Arrays of every height, on two sheets, before and after edits: what holds a cell and what meets an
+    /// area are what a walk over all of them finds.
+    #[test]
+    fn arrays_are_found_as_a_walk_over_all_finds_them() {
+        let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+        let sheets = [ids.issue().unwrap(), ids.issue().unwrap()];
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut below = |n: u32| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 24) as u32 % n
+        };
+        for round in 0..60 {
+            let mut array = |tallest: u32| {
+                let sheet = sheets[below(2) as usize];
+                let (row, column) = (1 + below(40), 1 + below(8));
+                let last = CellKey::new(sheet, row + below(tallest), column + below(3)).unwrap();
+                let area = GridArea::new(CellKey::new(sheet, row, column).unwrap(), last).unwrap();
+                ArrayFormula::new(area, ArrayKind::Legacy)
+            };
+            let first: Vec<_> = (0..12).map(|_| array(1 + round % 9)).collect();
+            let added: Vec<_> = (0..3).map(|_| array(14)).collect();
+            let before = Definitions::new(first, vec![], vec![], []);
+            let edited = [added[0].area(), added[1].area()];
+            let after = before.after_edits(&edited, &added, &[]).unwrap();
+            for definitions in [&before, &after] {
+                let all: Vec<_> = definitions.arrays().copied().collect();
+                assert_eq!(*definitions, Definitions::new(all.clone(), vec![], vec![], []));
+                for sheet in sheets {
+                    for (row, column) in (1..=58).flat_map(|row| (1..=11).map(move |column| (row, column))) {
+                        let at = CellKey::new(sheet, row, column).unwrap();
+                        let held = all.iter().rev().find(|array| array.area().contains(at));
+                        assert_eq!(definitions.array_containing(at), held);
+                        let area = GridArea::new(at, CellKey::new(sheet, row + 3, column + 1).unwrap()).unwrap();
+                        let met: Vec<_> =
+                            all.iter().filter(|array| array.area().intersection(area).is_some()).collect();
+                        assert_eq!(definitions.arrays_meeting(area).collect::<Vec<_>>(), met);
+                    }
+                }
+            }
+        }
     }
 }
