@@ -15,6 +15,8 @@ const BUDGET: Budget = Budget { cells: 65_536, nodes: 65_536, edges: 65_536, byt
 /// Cells in one answer.
 const CELLS: usize = 2_000;
 const CHANGES: usize = 500;
+/// The most VBA code in one answer, in bytes.
+const CODE: usize = 256 * 1024;
 /// Proposals that may wait for the person at once.
 const WAITING: usize = 20;
 /// Agent programs end a tool that takes a minute.
@@ -46,6 +48,17 @@ pub(super) fn list() -> Value {
                 "type": "object",
                 "properties": { "range": { "type": "string", "description": range } },
                 "required": ["range"], "additionalProperties": false,
+            },
+            "annotations": read_only,
+        },
+        {
+            "name": "read_macros",
+            "title": "Read the workbook's macros",
+            "description": "The workbook's VBA. Without module: every module with its line count and procedures, and the macro security level the person chose. With module: that module's code. Nothing runs, and this cannot change code.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "module": { "type": "string", "description": "A module's name, such as Module1, ThisWorkbook or Sheet1." } },
+                "additionalProperties": false,
             },
             "annotations": read_only,
         },
@@ -115,6 +128,7 @@ pub(super) fn call(host: &SkinHost, name: &str, arguments: &Value, last: bool) -
     match name {
         "look_at_workbook" => done(look(host)),
         "read_cells" => done(read(host, arguments)),
+        "read_macros" => done(macros(host, arguments)),
         "propose_changes" => done(propose(host, arguments)),
         "say" => done(host.agent_port("chat").run(Operation::Say { text: arguments["text"].as_str().unwrap_or_default().into() })
             .map(|_| json!({ "said": true })).map_err(refused)),
@@ -247,6 +261,52 @@ fn read(host: &SkinHost, arguments: &Value) -> Result<Value, String> {
         result["note"] = json!("The workbook is still calculating, or the range is too large to show whole. Read it again, or in parts.");
     }
     Ok(result)
+}
+
+/// The project's code as the VBA editor shows it. A project that is locked for viewing is refused, as Excel does.
+fn macros(host: &SkinHost, arguments: &Value) -> Result<Value, String> {
+    let state = host.state.borrow();
+    let modules = {
+        let session = state.session();
+        calc_host_vba::file_module_sources(session.host()).map_err(|error| error.to_string())?
+    };
+    let level = state.macros.mode();
+    let Some(wanted) = arguments["module"].as_str().map(str::trim).filter(|name| !name.is_empty()) else {
+        let modules: Vec<_> = modules.iter().map(|(name, source)| {
+            let code = calc_vba::debug::module_code(source);
+            json!({ "module": name, "lines": code.lines().count(), "procedures": procedures(&code) })
+        }).collect();
+        let note = modules.is_empty().then_some("This workbook has no macros.");
+        return Ok(json!({ "macro_security": format!("{level:?}"), "modules": modules, "note": note }));
+    };
+    let (name, source) = modules.into_iter().find(|(name, _)| name.eq_ignore_ascii_case(wanted))
+        .ok_or_else(|| format!("There is no module {wanted}. read_macros without a module lists them."))?;
+    let code = calc_vba::debug::module_code(&source);
+    if code.len() > CODE {
+        return Err(format!("{name} is too long to show here: {} lines.", code.lines().count()));
+    }
+    Ok(json!({ "module": name, "code": code }))
+}
+
+/// The procedures a module declares, each once, in the order of the code.
+fn procedures(code: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for line in code.lines() {
+        let mut words = line.split_whitespace().skip_while(|word| {
+            ["Public", "Private", "Friend", "Static"].iter().any(|own| word.eq_ignore_ascii_case(own))
+        });
+        let kind = words.next().unwrap_or_default();
+        if kind.eq_ignore_ascii_case("Property") {
+            words.next();
+        } else if !["Sub", "Function"].iter().any(|own| kind.eq_ignore_ascii_case(own)) {
+            continue;
+        }
+        let name: String = words.next().unwrap_or_default().chars().take_while(|letter| letter.is_alphanumeric() || *letter == '_').collect();
+        if !name.is_empty() && !found.contains(&name) {
+            found.push(name);
+        }
+    }
+    found
 }
 
 fn change(host: &SkinHost, asked: &Value, first: bool, added: &mut Option<(Sheet, String)>) -> Result<(ModelChange, Option<SourceRef>), String> {

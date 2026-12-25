@@ -1,0 +1,46 @@
+{
+  "case": "resize-undone-after-a-calculated-column-was-deleted",
+  "description": "a table whose last calculated column was deleted can still be resized back by undo",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "property": "undo"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "table-column-formula",
+      "Stock",
+      "Total",
+      "SUM([Qty])"
+    ],
+    [
+      "delete-cols",
+      "Data",
+      7,
+      1
+    ],
+    [
+      "table-resize",
+      "Stock",
+      "Data!E1:G8"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Data",
+        "cells": {
+          "G1": "Total"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}

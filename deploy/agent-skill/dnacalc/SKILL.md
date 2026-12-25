@@ -46,3 +46,8 @@ Where git still says "Binary files differ", it runs no such programs. Compare th
 git show HEAD:book.xlsx > old.xlsx
 diff <(dnacalc text old.xlsx) <(dnacalc text book.xlsx)
 ```
+
+## More than cells
+
+`dnacalc` runs macros and does not show or change their code. For VBA, for views of a workbook, for how one Excel function behaves, and for
+working in the workbook a person has open, read <https://dnacalc.com/help/agents/index.md>. It says which tool does what.
