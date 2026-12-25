@@ -53,3 +53,18 @@ Next: r = Trim(r) & "/"
 Dim t: For Each t In Array(1, 2, 3): With ActiveSheet.Shapes.AddConnector(t, 10, 10, 90, 50): r = r & "/" & .Type & "," & .AutoShapeType & "," & .Adjustments.Count: End With: Next: r = Mid(r, 2)
 # x_colour_scale | 2
 r = Range("A1:A5").FormatConditions.Add(3).ColorScaleCriteria.Count
+# angle_adjustments | 20=3,180,0,0.25>0.3; 25=2,-90,0>0.3; 60=5,0.125,19.03865,-19.03865,180,0.125>0.3; 142=2,0,-90>0.3; 161=2,45,-90>0.3; 168=3,0.2352,110,0.1176>0.3; 176=5,0.125,-19.03865,19.03865,180,0.125>0.3; 177=5,0.125,19.03865,-19.03865,-160.9613,0.125>0.3; .
+Dim t, s As Shape, i As Long
+For Each t In Array(20, 25, 60, 142, 161, 168, 176, 177)
+Set s = ActiveSheet.Shapes.AddShape(t, 10, 10, 80, 40): r = r & t & "=" & s.Adjustments.Count
+For i = 1 To s.Adjustments.Count: r = r & "," & s.Adjustments.Item(i): Next
+s.Adjustments.Item(1) = 0.3: r = r & ">" & s.Adjustments.Item(1) & "; ": s.Delete
+Next
+r = r & "."
+# adjustment_errors | 0 -2147024809 The index into the specified collection is out of bounds.; 2 5 Invalid procedure call or argument; 7 0 -1 0
+Dim s As Shape, v: On Error Resume Next: Set s = ActiveSheet.Shapes.AddShape(5, 10, 10, 80, 40)
+v = s.Adjustments.Item(0): r = "0 " & Err.Number & " " & Err.Description & "; ": Err.Clear
+v = s.Adjustments.Item(2): r = r & "2 " & Err.Number & " " & Err.Description & "; ": Err.Clear
+s.Adjustments.Item(1) = 7: r = r & s.Adjustments.Item(1) & " " & Err.Number & " ": s.Adjustments.Item(1) = -1: r = r & s.Adjustments.Item(1) & " " & Err.Number
+# action_of_another_book | Book2!AskAll/'Sales 2026.xlsm'!AskAll
+With ActiveSheet.Shapes.AddShape(1, 10, 10, 50, 20): .OnAction = "'Book2'!AskAll": r = .OnAction: .OnAction = "'Sales 2026.xlsm'!AskAll": r = r & "/" & .OnAction: End With

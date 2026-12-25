@@ -336,7 +336,7 @@ impl Factory {
 pub(crate) fn not_found(path: &str) -> AutoError {
     AutoError::excel(
         1004,
-        format!("'{path}' could not be found. Check the spelling of the file name, and verify that the file location is correct."),
+        format!("Sorry, we couldn't find {path}. Is it possible it was moved, renamed or deleted?"),
     )
 }
 
@@ -369,6 +369,10 @@ impl BookFactory for Factory {
     }
     fn add_from(&self, path: &str, read: ReadFile<'_>) -> Result<u64, AutoError> {
         let bytes = self.read(path, read)?;
+        // A text file is no template: Excel opens the file itself.
+        if let Some(format) = TextFormat::of_file(path, &bytes) {
+            return self.create_from_text(path, &bytes, format, &format.into(), false);
+        }
         let stem = template_stem(path);
         // The name is reserved before `create` runs the book's Workbook_Open, which may add another
         // template book itself: the borrow is released first, and a failed create gives the number back.
