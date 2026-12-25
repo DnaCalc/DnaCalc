@@ -96,6 +96,8 @@
 
 mod alternate_styles;
 mod blank;
+mod book_settings;
+pub use book_settings::{BookSettings, names_book};
 mod custom_xml;
 pub use custom_xml::{CustomXmlItem, CustomXmlPart};
 mod edit;

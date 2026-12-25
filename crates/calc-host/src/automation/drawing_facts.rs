@@ -15,7 +15,7 @@ const SHAPES: &str = "dc-zjsg";
 const EMU: f64 = 12_700.0;
 
 /// The old drawing classes a macro gets from `Buttons`, `Selection` and the like. Each has the common members.
-const DRAWING_CLASSES: [&str; 14] = [
+pub(super) const DRAWING_CLASSES: [&str; 14] = [
     "Button", "CheckBox", "OptionButton", "DropDown", "ListBox", "Label", "GroupBox", "ScrollBar", "Spinner", "Rectangle", "TextBox",
     "Picture", "GroupObject", "ChartObject",
 ];
@@ -1245,7 +1245,7 @@ impl WorkbookAutomation {
         (book == workbook && there && Self::session_active_sheet(session) == Some(sheet)).then_some(object)
     }
 
-    fn ranged(&self, target: &ObjectRef) -> Result<Vec<ObjectRef>, AutoError> {
+    pub(super) fn ranged(&self, target: &ObjectRef) -> Result<Vec<ObjectRef>, AutoError> {
         let (workbook, sheet, item) = Self::report_key(target)?;
         let ReportItem::ShapeRange(items) = item else { return Err(gone()) };
         items.into_iter().map(|item| match report(workbook, sheet, "Shape", item) {

@@ -307,6 +307,18 @@ fn chart_elements() {
     all_run(include_str!("fixtures/ordinary-macros/chart_elements.txt"));
 }
 
+/// Custom properties of sheets, settings of the workbook, hyperlinks and Excel 4.0 expressions (dc-3zb90).
+#[test]
+fn workbook_settings() {
+    all_run(include_str!("fixtures/ordinary-macros/workbook_settings.txt"));
+}
+
+/// Sheets copied with their shapes, tables, buttons and links (dc-3zb90).
+#[test]
+fn sheet_objects() {
+    all_run(include_str!("fixtures/ordinary-macros/sheet_objects.txt"));
+}
+
 /// What Excel 16.0.20729 answered on 25 December 2026 to questions about titles, axes and legends (dc-3zb90).
 #[test]
 fn title_answers() {

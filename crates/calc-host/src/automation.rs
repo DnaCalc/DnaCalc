@@ -69,6 +69,9 @@ pub(crate) mod find;
 pub(crate) mod formula;
 pub(crate) mod custom_xml;
 mod more_members;
+mod book_settings;
+pub(crate) mod object_clipboard;
+mod excel4;
 mod mutation;
 mod navigation;
 mod ownership;
@@ -599,6 +602,9 @@ impl WorkbookAutomation {
         Self::register_addin_list(&mut handlers);
         Self::register_app_members(&mut handlers);
         Self::register_more_members(&mut handlers);
+        Self::register_book_settings(&mut handlers);
+        Self::register_object_clipboard(&mut handlers);
+        Self::register_excel4(&mut handlers);
         Self::register_book_facts(&mut handlers);
         Self::register_clipboard(&mut handlers);
         Self::register_application(&mut handlers);
@@ -1721,7 +1727,11 @@ impl WorkbookAutomation {
     }
     /// Excel's xlExcelLinks returns a one-based list of saved workbook sources or Empty.
     fn link_sources(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_target(target, |_, meta| {
+        self.with_target(target, |access, meta| {
+            let broken = match access {
+                Access::Session(session, _) => Self::broken_links(session),
+                Access::Invocation(_) => Vec::new(),
+            };
             if call.args.len() > 1 {
                 return Err(geometry::bad_count());
             }
@@ -1746,7 +1756,10 @@ impl WorkbookAutomation {
 
             let full_name = self.book_full_name(meta);
             let mut paths = Vec::new();
-            for (_, book) in definitions.external_books() {
+            for (number, book) in definitions.external_books() {
+                if broken.contains(&number) {
+                    continue;
+                }
                 // In BIFF, a single space marks an unused supporting link (MS-XLS SupBook).
                 if book.target.as_deref() == Some(" ") && book.absolute_target.is_none() {
                     continue;
