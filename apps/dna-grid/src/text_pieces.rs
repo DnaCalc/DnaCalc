@@ -17,6 +17,11 @@ pub(crate) fn view(pieces: &[TextPiece], normal: Option<&CellFace>, scale: f64, 
     }).collect_view().into_any()
 }
 
+/// The pieces as one text that breaks into lines: wrapped text stands in a flex box, where each would be a line of its own.
+pub(crate) fn flowing(pieces: AnyView) -> AnyView {
+    view! { <span>{pieces}</span> }.into_any()
+}
+
 fn style(piece: &TextPiece, normal: Option<&CellFace>, scale: f64, filled: bool) -> CssText {
     let effects = piece.effects;
     let underline = effects.underline.filter(|line| *line != UnderlineStyle::None);

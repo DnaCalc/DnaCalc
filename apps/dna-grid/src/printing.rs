@@ -1110,7 +1110,7 @@ fn region(
                 crate::fitting::fitted(text,general,horizontal==H::Fill,shrink,false,None)
             } else if cell.is_some_and(|c|c.wrap_text) || matches!(horizontal,H::Justify|H::Distributed) {
                 let height = (row..=piece.map_or(row,|p|p.last.0)).map(|r|layout.height(r)).sum::<f64>();
-                view! {<span class="dna-wrapped-text" style:max-height=px(height-1.)>{pieces.unwrap_or_else(|| text.into_any())}</span>}.into_any()
+                view! {<span class="dna-wrapped-text" style:max-height=px(height-1.)>{pieces.map_or_else(|| text.into_any(), super::text_pieces::flowing)}</span>}.into_any()
             } else if let Some(room) = &overflow {
                 alignment::overflow_text(pieces.unwrap_or_else(|| text.into_any()), room, horizontal, layout.width(col), false, None)
             } else { pieces.unwrap_or_else(|| text.into_any()) };

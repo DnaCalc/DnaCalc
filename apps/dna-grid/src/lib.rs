@@ -3291,7 +3291,7 @@ fn worksheet(
                             view! {
                                 <span class="dna-wrapped-text" class:dna-stale-text=stale_text
                                     style:max-block-size=format!("calc({drawn_height} - 1px)")
-                                    style:text-decoration-line=separate_strike>{pieces.unwrap_or_else(|| text.into_any())}</span>
+                                    style:text-decoration-line=separate_strike>{pieces.map_or_else(|| text.into_any(), text_pieces::flowing)}</span>
                             }.into_any()
                         } else if let Some(room) = &overflow {
                             alignment::overflow_text(pieces.unwrap_or_else(|| text.into_any()), room, horizontal, column_width(column), stale_text, separate_strike)

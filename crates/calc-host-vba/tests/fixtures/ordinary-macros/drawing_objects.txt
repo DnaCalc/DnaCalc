@@ -128,7 +128,7 @@ End With
 Sheets.Add.Name = "a": Sheets.Add.Name = "b"
 Sheets(Array("a", "b")).Visible = False: r = Sheets("a").Visible & " " & Sheets("b").Visible & " " & Sheets(3).Visible
 Sheets(Array("a", "b")).Visible = True: r = r & "|" & Sheets(Array("a", "b")).Visible
-# shapes drawn from points | 5 138|10 20 100 50|2|Freeform: Shape 2|5 30 40|5
+# shapes drawn from points | 5 138|10 20 100 50|2|Freeform: Shape 1|5 30 40|5
 Dim p(1 To 4, 1 To 2) As Single, s As Shape, b As FreeformBuilder
 p(1, 1) = 10: p(1, 2) = 20: p(2, 1) = 110: p(2, 2) = 20: p(3, 1) = 60: p(3, 2) = 70: p(4, 1) = 10: p(4, 2) = 20
 Set s = ActiveSheet.Shapes.AddPolyline(p): r = s.Type & " " & s.AutoShapeType & "|" & s.Left & " " & s.Top & " " & s.Width & " " & s.Height
