@@ -27,7 +27,7 @@ js-sys = { version = "=0.3.94", optional = true }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"], optional = true }
 serde_json = "=1.0.154"
 wasm-bindgen = { version = "=0.2.117", optional = true }
-web-sys = { version = "=0.3.94", features = ["Clipboard", "Navigator", "Window"], optional = true }
+web-sys = { version = "=0.3.94", features = ["Clipboard", "Event", "Navigator", "Window"], optional = true }
 
 [build-dependencies]
 calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "b99f5fac63e8f386efa81ff4d552b0241acab237", default-features = false }

@@ -15,6 +15,8 @@ use super::{Body, Node, Written};
 
 const BEGIN_EXTERNALS: u16 = 353;
 const END_EXTERNALS: u16 = 354;
+const END_SHEETS: u16 = 144;
+const END_FUNCTION_GROUPS: u16 = 666;
 const USER_VIEW: u16 = 397;
 const AC_BEGIN: u16 = 37;
 const AC_END: u16 = 38;
@@ -266,7 +268,10 @@ impl<'a> Workbook<'a> {
         let find = |kind: u16| self.spans.iter().position(|span| span.kind == kind);
         let calculation = find(BRT_CALC_PROP);
         // What leads into the calculation's record: new names go before it.
-        let mut before = calculation.ok_or("no BrtCalcProp")?;
+        // In a part without that record they go after the last of the lists that come before it.
+        let lists = [BRT_NAME, END_EXTERNALS, END_FUNCTION_GROUPS, END_SHEETS];
+        let after_lists = || Some(lists.iter().find_map(|kind| self.spans.iter().rposition(|span| span.kind == *kind))? + 1);
+        let mut before = calculation.or_else(after_lists).ok_or("no list of sheets")?;
         while before > 0 && self.spans[before - 1].kind == AC_END {
             before = self.spans[..before].iter().rposition(|span| span.kind == AC_BEGIN).ok_or("alternate content")?;
         }
@@ -284,6 +289,12 @@ impl<'a> Workbook<'a> {
                 for slot in names.by_ref() {
                     self.name(&mut out, slot, formulas)?;
                 }
+            }
+            if at == before
+                && calculation.is_none()
+                && let Some(properties) = self.new.child("calcPr")
+            {
+                out.extend(calculation_properties(properties, &[])?);
             }
             let held = &self.part[span.start..span.end];
             let body = &self.part[span.body..span.end];
@@ -475,7 +486,7 @@ fn calculation_properties(node: &Node, held: &[u8]) -> Written<Vec<u8>> {
     let was = held.get(20..24).map_or(1, |b| u32::from_le_bytes(b.try_into().expect("four bytes")));
     body.u32(threads.unwrap_or(was));
     let was = held.get(24..26).map_or(0, |b| u16::from_le_bytes(b.try_into().expect("two bytes")));
-    let mut flags = was & !0x1EF | u16::from(threads.is_some()) << 7;
+    let mut flags = was & !0x1FF | u16::from(threads.is_some()) << 7;
     flags |= u16::from(node.get("refMode") != Some("R1C1")) << 1;
     for (name, bit, absent) in [
         ("fullCalcOnLoad", 0, false),
@@ -487,6 +498,7 @@ fn calculation_properties(node: &Node, held: &[u8]) -> Written<Vec<u8>> {
     ] {
         flags |= u16::from(node.flag(name, absent)) << bit;
     }
+    flags |= u16::from(!node.flag("calcCompleted", true)) << 4;
     Ok(body.u16(flags).record(BRT_CALC_PROP))
 }
 
@@ -536,7 +548,7 @@ fn tidy(mut node: Node) -> Node {
         ],
         "calcPr" => &[
             ("calcMode", "auto"), ("fullCalcOnLoad", "0"), ("refMode", "A1"), ("iterate", "0"), ("iterateCount", "100"),
-            ("iterateDelta", "0.001"), ("fullPrecision", "1"), ("calcOnSave", "1"), ("concurrentCalc", "1"),
+            ("iterateDelta", "0.001"), ("fullPrecision", "1"), ("calcCompleted", "1"), ("calcOnSave", "1"), ("concurrentCalc", "1"),
             ("forceFullCalc", "0"),
         ],
         "workbookPr" => &[("date1904", "0")],

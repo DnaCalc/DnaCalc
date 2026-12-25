@@ -335,6 +335,7 @@ fn finish_open(
             true => Err(calc_host_vba::files::FILES_AT_GUARDED.to_owned()),
             false => Ok(()),
         };
+        crate::print::install();
         calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
             max_steps: cli.steps,
             backend: cli.vba_backend,

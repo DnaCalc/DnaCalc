@@ -815,12 +815,24 @@ impl Cells<'_> {
             Some("shared") if f.text.is_empty() => (self.source.formula)(at).ok_or("the formula of a cell that shared one")?,
             _ => f.text.clone(),
         };
-        let was = own.as_ref().filter(|(_, tokens)| !matches!(tokens.0.first(), Some(1 | 2)));
         // The cells of a shared formula had its tokens.
-        let was = was.map(|(from, tokens)| (tokens, origin(*from)));
+        let own = own.and_then(|(from, tokens)| match tokens.0.first() {
+            Some(1) => Some((from, self.shared(&tokens, origin(from))?)),
+            Some(2) => None,
+            _ => Some((from, tokens)),
+        });
+        let was = own.as_ref().map(|(from, tokens)| (tokens, origin(*from)));
         let tokens = self.formulas.tokens(&text, origin(at), was, Place::Cell)?;
         let volatile = tokens.0.starts_with(&[0x19, 0x01]);
         Ok(Some((tokens, flags(volatile), Vec::new())))
+    }
+
+    /// The tokens of the shared formula that `tokens` name, as the cell `origin` would have them.
+    fn shared(&self, tokens: &Tokens, origin: Origin) -> Option<Tokens> {
+        let first = (u32_at(&tokens.0, 1).ok()?, u32_at(&tokens.1, 0).ok()?);
+        let held = self.records.get(&first.0)?.cell(first.1)?;
+        let record = self.after(held, SHARED)?;
+        self.formulas.of_cell(&parsed(self.bytes(record).get(16..)?).ok()?, origin)
     }
 
     /// The formula record of a cell in an array or a data table that starts elsewhere.

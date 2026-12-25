@@ -37,6 +37,9 @@
     });
   }
 
+  // The person turned the system's light or dark setting. A skin or a view with its own look says so itself.
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { window.dispatchEvent(new Event("dnacalc-look")); });
+
   // `quiet`: only a field takes the focus on a click, and the keys at the other controls are the owner's.
   function open(client, canvas, layer, receive, quiet, beside) {
     // After `close` nobody listens, but a timer or the end of a click can still come.

@@ -181,7 +181,7 @@ impl WorkbookAutomation {
                     "Order" => sort.fields[at].order = one_of(value, 1..=2, refused)?,
                     "SortOn" => sort.fields[at].on = one_of(value, 0..=3, refused)?,
                     "DataOption" => sort.fields[at].option = one_of(value, 0..=1, refused)?,
-                    "CustomOrder" => sort.fields[at].custom = custom_order(value)?,
+                    "CustomOrder" => sort.fields[at].custom = custom_order(value, &m.custom_lists())?,
                     _ => {
                         let to = one_of(value, 1..=sort.fields.len() as i64, refused)? as usize - 1;
                         let field = sort.fields.remove(at);
@@ -265,7 +265,7 @@ impl WorkbookAutomation {
             if call.arg(index).is_missing() { Ok(otherwise) } else { one_of(call.arg(index), allowed, refused) }
         };
         let (on, order, option) = (given(1, 0..=3, 0)?, given(2, 1..=2, 1)?, given(4, 0..=1, 0)?);
-        let custom = custom_order(call.arg(3))?;
+        let custom = custom_order(call.arg(3), &self.custom_lists())?;
         let mut sort = self.sort_state(target)?;
         if sort.fields.len() == 64 {
             return Err(refused());
@@ -346,14 +346,14 @@ impl WorkbookAutomation {
 }
 
 /// The items separated by commas, or the number of one of Excel's own lists.
-fn custom_order(value: &AutoValue) -> Result<Option<String>, AutoError> {
+fn custom_order(value: &AutoValue, lists: &[Vec<String>]) -> Result<Option<String>, AutoError> {
     match value {
         AutoValue::Missing | AutoValue::Empty => Ok(None),
         AutoValue::Text(text) => Ok(Some(text.to_string_lossy()).filter(|text| !text.is_empty())),
         value => match geometry::integer(value)? {
             0 => Ok(None),
-            list @ 1..=4 => Ok(Some(BUILT_IN_ORDERS[list as usize - 1].to_owned())),
-            _ => Err(AutoError::not_modelled("SortField.CustomOrder of a list of the person's own", RANGES)),
+            list => usize::try_from(list - 1).ok().and_then(|at| lists.get(at)).map(|list| Some(list.join(",")))
+                .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error")),
         },
     }
 }

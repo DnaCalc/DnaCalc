@@ -54,7 +54,7 @@ fn native_path(path: &str) -> bool {
         .and_then(|name| name.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    name.ends_with(".xll") || name.ends_with(".so") || name.contains(".so.")
+    name.ends_with(".xll") || name.ends_with(".dll") || name.ends_with(".so") || name.contains(".so.")
 }
 
 pub(crate) fn vba_path(path: &str) -> bool {
