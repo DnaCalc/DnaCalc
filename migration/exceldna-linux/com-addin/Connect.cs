@@ -33,6 +33,8 @@ namespace ReportComAddIn
         public void OnDisconnection(ext_DisconnectMode RemoveMode, ref Array custom)
         {
             _excel.WorkbookBeforeClose -= OnBeforeClose;
+            var sheet = (Excel.Worksheet)_excel.ActiveSheet;
+            sheet.Range["H2"].Value2 = "ended at " + sheet.Range["A9"].Value2;
             _excel = null;
             GC.Collect();
             GC.WaitForPendingFinalizers();

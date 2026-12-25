@@ -4,7 +4,6 @@ use calc_addin_host::Document;
 use calc_doc::{SaveFormat, SavePolicy, SourceModule, SourceModuleKind, SpreadsheetFormat};
 use calc_host::value::CellKey;
 use calc_host::{HostSession, MemorySource, ProjectedValue, ProjectionRequest, SkinIntent};
-use calc_skin::AddinList;
 use calc_skin_host::SkinHost;
 use std::sync::Arc;
 
@@ -1302,6 +1301,11 @@ fn a_com_add_in_runs_with_windows_compatibility() {
         assert_eq!(program.shown_at(1, 7), "changed A9", "it no longer listens");
         program.ask(AddinCommand::Load { id, approved: false }, level).unwrap();
         page.until("its tab again", |page| page.find("Report").is_some());
+
+        assert_eq!(program.shown_at(2, 8), "ended at 8");
+        program.enter(9, "9");
+        close_com_addins(&program.native, &program.macros, &program.host, &program.list());
+        assert_eq!(program.shown_at(2, 8), "ended at 9", "{interop}");
     }
 }
 
@@ -1329,6 +1333,7 @@ fn a_com_add_in_passes_its_ribbon_control_to_a_macro() {
     page.press("Ask", calc_skin::Invocation::Click);
     page.until("the macro's answer", |page| page.program.shown_at(1, 6) == "btnAsk/today/Window");
     assert_eq!((program.shown_at(2, 6), program.shown_at(3, 6)), ("0 settings".into(), "the macro".into()));
+    close_com_addins(&program.native, &program.macros, &program.host, &program.list());
 }
 
 /// A COM add-in for today's .NET makes a task pane with Office's calls. Its content is a control of the add-in, by its ProgID. The add-in

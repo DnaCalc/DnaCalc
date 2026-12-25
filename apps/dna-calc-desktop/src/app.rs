@@ -1088,6 +1088,8 @@ Open the download page now?"
     );
     drop(timer);
     let startup_error = app.startup_error.take();
+    #[cfg(not(windows))]
+    app.close_com_addins();
     let shutdown = app.addins.borrow().close_addins();
     drop(app);
     drop(shell);

@@ -77,7 +77,7 @@ On Windows the registry says which class of which file Excel starts. Here the pe
 2. Our own small Excel-DNA add-in (`crates/calc-addin-host/dotnet/ComAddIn.cs`) is packed with our host and told where the file is. It
    finds the public classes that implement `IDTExtensibility2`, by the interface's GUID, and starts them.
 3. It calls them in Excel's order: `OnConnection`, `GetCustomUI`, the ribbon's `onLoad`, `CTPFactoryAvailable`, `OnStartupComplete`, and at the end
-   `OnBeginShutdown` and `OnDisconnection`. Of several ribbons in one file, the first is shown.
+   `OnBeginShutdown` and `OnDisconnection`, while there is still a workbook. Of several ribbons in one file, the first is shown.
 4. Excel's objects get the add-in's own interfaces (`crates/calc-object-model/dotnet/ComFace.cs`), known by GUID. So it doesn't matter
    whether the compiler embedded them, the add-in brings the libraries, or it counts on Office to have them. For the last case there are
    stand-ins, made from our own description of the object model (`tools/xtask-harness/src/interop_library.rs`). They are not Microsoft's.
