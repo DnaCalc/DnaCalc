@@ -21914,11 +21914,12 @@ fn dc_971p_40__invalid_data_audits_count_unknown_rules_and_enforce_the_limit() {
             assert_eq!(report.valid, 9999);
             assert_eq!(report.unavailable, 0);
         } else {
+            // The formula of A1:A3 gives an error, which allows nothing (Excel 16.0.20625); the rule of B1:B3 is unknown.
             assert_eq!(report.checked, 6);
-            assert_eq!(report.invalid.len(), 0);
+            assert_eq!(report.invalid, ["A1", "A2", "A3"].map(|address| at(s, address)));
             assert_eq!(report.valid, 0);
-            assert_eq!(report.unavailable, 6);
-            assert_eq!(report.reasons.iter().map(|r| r.1).sum::<u32>(), 6);
+            assert_eq!(report.unavailable, 3);
+            assert_eq!(report.reasons.iter().map(|r| r.1).sum::<u32>(), 3);
         }
     }
 }
@@ -36772,11 +36773,11 @@ fn dc_p1ef1_7__totals_and_sorts_follow_their_columns() {
     assert!(read.dispatch(SkinIntent::Recalculate).accepted());
     for held in [&book, &read] {
         let table = &held.host().model().definitions().tables()[0];
-        // The name that the table has already stays; the new column with the same text gets a number.
-        assert_eq!(table.columns, ["Qty2", "Item", "Qty"]);
+        // The column on the left keeps its text, and the one that the table had gets a number (Excel 16.0.20625).
+        assert_eq!(table.columns, ["Qty", "Item", "Qty2"]);
         assert_eq!(table.totals_functions, [None, None, Some("sum".to_owned())]);
         assert_eq!(table.totals_labels[0].as_deref(), Some("all"));
         assert_eq!(calculated(held.host(), at(s, "C4")), Some(CalcValue::number(7.)));
-        assert_eq!(calc_host::search::entry_text(held.host().model().cell(at(s, "A1"))), "Qty2");
+        assert_eq!(calc_host::search::entry_text(held.host().model().cell(at(s, "C1"))), "Qty2");
     }
 }

@@ -66,6 +66,9 @@ enum BaseItem {
     Previous,
     Next,
     At(usize),
+    /// The item is not in the table: with `true` because it was unticked, else because a filter leaves it out or no
+    /// record has it any more.
+    Absent(bool),
 }
 impl<'a> ShowAs<'a> {
     fn of(table: &PivotTable, data: &'a PivotDataField, measure: usize, rows: &[Level], columns: &[Level]) -> Result<Option<Self>, PivotIssue> {
@@ -102,7 +105,10 @@ impl<'a> ShowAs<'a> {
                 item => {
                     let shared = table.fields[field].items.get(item).and_then(|item| item.index);
                     let group = shown.iter().copied().find(|&group| Some(level.groups[group].shared) == shared);
-                    BaseItem::At(group.ok_or_else(|| bad("The base item of a value calculation is hidden or missing"))?)
+                    group.map_or_else(
+                        || BaseItem::Absent(level.groups.iter().any(|group| group.hidden && Some(group.shared) == shared)),
+                        BaseItem::At,
+                    )
                 }
             };
         }
@@ -156,6 +162,11 @@ impl<'a> ShowAs<'a> {
         }
         let Some((on_rows, depth, shown)) = &self.base else { return Ok(None) };
         let path = if *on_rows { down } else { across };
+        // Compared with an item that is not in the table every item is #N/A, and so is the total when the item was
+        // unticked (Excel 16.0.20625, pivot-edges.tsv).
+        if let BaseItem::Absent(unticked) = self.item {
+            return Ok((unticked || path.len() > *depth).then(|| CalcValue::error(WorksheetErrorCode::NA)));
+        }
         // Totals over the base field show nothing.
         let Some(&here) = path.get(*depth) else { return Ok(None) };
         let along = |path: &[usize]| if *on_rows { number(path, across) } else { number(down, path) };
@@ -196,6 +207,7 @@ impl<'a> ShowAs<'a> {
                     BaseItem::At(group) => Some(group),
                     BaseItem::Previous => place.checked_sub(1).map(|place| shown[place]),
                     BaseItem::Next => shown.get(place + 1).copied(),
+                    BaseItem::Absent(_) => None,
                 };
                 if self.kind != "percent" && base.is_none_or(|base| base == here) {
                     return Ok(None);
@@ -473,7 +485,7 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
         || on("gridDropZones", false) && (table.data_fields.len() != 1 || table.row_fields.is_empty() || table.column_fields.is_empty())
         || !cache.calculated_items.is_empty()
         || cache.fields.iter().any(|field| field.attributes.contains_key("formula"))
-        || table.fields.iter().any(|field| field.items.iter().any(|item| item.missing || item.calculated))
+        || table.fields.iter().any(|field| field.items.iter().any(|item| item.calculated))
         || table.data_fields.iter().any(|data| {
             data.field as usize >= cache.fields.len()
         })

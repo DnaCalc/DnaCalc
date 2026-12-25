@@ -793,6 +793,18 @@ impl HostState {
         }
     }
 
+    /// Whether a custom rule entered now for the cell at `at` gives an error, with which Excel's `Validation.Add` refuses it
+    /// (Excel 16.0.20625, 25 December 2026).
+    pub(crate) fn custom_rule_gives_an_error(&self, rule: &Validation, at: CellKey) -> bool {
+        let Some(text) = rule.formula1.as_deref().filter(|_| rule.kind == "custom") else { return false };
+        let context = DetachedEvaluationContext::new_with_numeric_mode(
+            &self.engine, &self.model, DetachedReadPolicy::CurrentValues, &self.options.numeric,
+        );
+        let Ok(context) = context else { return false };
+        let formula = context.compile(text.trim_start_matches('='), at, calc_fml::FormulaForm::Legacy);
+        formula.is_ok_and(|formula| formula.evaluate_in(&context, at).is_ok_and(|value| matches!(value.core_ref(), CoreRef::Error(_))))
+    }
+
     fn validation_bound(
         &self,
         text: &Option<String>,
@@ -889,6 +901,8 @@ impl HostState {
             let allowed = match value.core_ref() {
                 CoreRef::Logical(b) => b,
                 CoreRef::Number(n) => n != 0.,
+                // An error allows nothing: Circle Invalid Data circles the cell (Excel 16.0.20625, 25 December 2026).
+                CoreRef::Error(_) => false,
                 _ => return unavailable("The custom validation formula has no truth value"),
             };
             return Some(if allowed {
