@@ -15,6 +15,7 @@
 mod always;
 mod case;
 mod cuts;
+mod displays;
 mod explain;
 mod make;
 mod properties;
@@ -220,12 +221,25 @@ pub fn main(args: &[String]) -> ExitCode {
 
 /// The committed cases (`cases/`). One that failed names the property it broke: it holds now, or `known.tsv`
 /// has the bead of what it still shows. The `holds-` cases keep every property.
+/// The file of the workbook a scenario describes, before its steps.
+pub(crate) fn built_book(scenario: &serde_json::Value) -> Result<Vec<u8>, String> {
+    let mut case = case::Case::read(scenario).ok_or("the scenario describes no workbook")?;
+    case.steps.clear();
+    let mut session = run::start(&case, run::Way::default())?.session;
+    let mut saved = Vec::new();
+    session
+        .save(&calc_doc::SavePolicy::default(), &mut saved)
+        .map_err(|error| error.to_string())?;
+    Ok(saved)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn committed_cases_hold_or_have_a_bead() {
+        quiet_panics();
         let known = search::known();
         let mut trouble = Vec::new();
         let mut seen = std::collections::BTreeSet::new();

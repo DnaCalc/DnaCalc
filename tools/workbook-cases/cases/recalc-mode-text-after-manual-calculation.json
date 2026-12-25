@@ -1,0 +1,35 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "recalc-mode-text-after-manual-calculation",
+  "description": "INFO(\"recalc\") follows the calculation mode back to automatic",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calc-mode",
+      "automatic"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": "=INFO(\"recalc\")",
+          "B1": "=IF(A1=\"Manual\",1,0)"
+        }
+      }
+    ]
+  },
+  "fuzz": {
+    "property": "explained"
+  }
+}

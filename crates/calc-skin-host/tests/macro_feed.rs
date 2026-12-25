@@ -402,6 +402,96 @@ fn desktop_enable_belongs_to_one_file_and_never_uses_another_files_origin() {
     assert!(host.file().unwrap().location.is_none());
 }
 
+/// Native-only: macros of the program on Linux and macOS read and write this computer's files, by its own paths or, where
+/// the person chose Windows compatibility for the workbook, by Windows paths.
+#[cfg(not(windows))]
+#[test]
+fn desktop_macros_name_files_as_the_person_chose_for_the_workbook() {
+    use calc_host_vba::FileOrigin;
+    #[derive(Default)]
+    struct Kept(RefCell<std::collections::BTreeSet<String>>);
+    impl calc_skin_host::CompatibilityRecord for Kept {
+        fn is_on(&self, workbook: Option<&str>) -> bool {
+            workbook.is_some_and(|path| self.0.borrow().contains(path))
+        }
+        fn choose(&self, workbook: &str, on: bool) -> Result<(), String> {
+            let mut kept = self.0.borrow_mut();
+            if on { kept.insert(workbook.into()) } else { kept.remove(workbook) };
+            Ok(())
+        }
+    }
+    let folder = std::env::temp_dir().join(format!("dna-calc-own-files-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(folder).unwrap();
+    let path = |name: &str| folder.join(name).to_string_lossy().into_owned();
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", r#"Public Sub Note()
+    Dim at As String
+    at = ThisWorkbook.Path & Application.PathSeparator & "Note.txt"
+    Open at For Output As #1
+    Print #1, ThisWorkbook.FullName
+    Close #1
+    Application.StatusBar = at
+End Sub
+Public Sub Move()
+    ThisWorkbook.SaveAs ThisWorkbook.Path & Application.PathSeparator & "Moved.xlsm"
+    Application.StatusBar = ThisWorkbook.FullName
+End Sub
+"#),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", ""),
+    ]));
+    let book = path("Book.xlsm");
+    std::fs::write(&book, &bytes).unwrap();
+    let open = |policy: MacroPolicy, kept: &Rc<Kept>| {
+        let mut session = HostSession::open_named(
+            Arc::new(MemorySource::new(bytes.clone())), &OpenPolicy::default(), HostOptions::default(), "Book.xlsm",
+        ).unwrap();
+        session.set_file_location(book.clone());
+        let host = SkinHost::new(session);
+        host.offer_windows_compatibility(kept.clone());
+        host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, FileOrigin::Local).unwrap();
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
+        (host, page)
+    };
+    let note = || std::fs::read_to_string(folder.join("Note.txt")).ok().map(|text| text.trim_end().to_owned());
+    let run = |page: &calc_skin_host::Connection, name: &str| {
+        let procedure = Some(format!("Module1.{name}"));
+        let Message::WorkbookReply(WorkbookReply::MacroReview(review)) = request(page, 2, WorkbookRequest::ReviewMacro { procedure }) else { panic!() };
+        let approval = review.approval.unwrap();
+        page.run(Operation::RunMacro { approval })
+    };
+
+    let kept = Rc::new(Kept::default());
+    let (host, page) = open(MacroPolicy::stored(MacroSecurity::Unguarded), &kept);
+    let (workbook, status, _) = macro_status(&page);
+    assert_eq!((status.enabled, status.windows_compatibility), (true, Some(false)), "{status:?}");
+    run(&page, "Note").unwrap();
+    assert_eq!(note().as_deref(), Some(book.as_str()));
+
+    page.run(Operation::SetWindowsCompatibility { workbook, on: true }).unwrap();
+    let (_, status, _) = macro_status(&page);
+    assert_eq!((status.enabled, status.windows_compatibility, status.error), (true, Some(true), None));
+    assert!(kept.0.borrow().contains(&book));
+    run(&page, "Note").unwrap();
+    let seen = note().unwrap();
+    assert!(seen.as_bytes()[1] == b':' && seen.ends_with("\\Book.xlsm"), "{seen}");
+    // The program keeps the computer's own path when a macro saves the workbook under a Windows one.
+    run(&page, "Move").unwrap();
+    assert_eq!(host.file().unwrap().location, Some(path("Moved.xlsm")));
+    assert!(folder.join("Moved.xlsm").is_file());
+
+    // The choice is kept for the file, and gives no right.
+    std::fs::remove_file(folder.join("Note.txt")).unwrap();
+    let (_, page) = open(MacroPolicy::stored(MacroSecurity::Guarded), &kept);
+    assert_eq!(macro_status(&page).1.windows_compatibility, Some(true));
+    let _ = run(&page, "Note");
+    assert_eq!(note(), None);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// Native-only: the desktop program starts with a stored or command-line policy and a real VBA file.
 #[test]
 fn desktop_levels_run_workbook_open_before_auto_open_and_respect_pins() {

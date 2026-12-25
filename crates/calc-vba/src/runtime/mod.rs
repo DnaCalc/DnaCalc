@@ -11,6 +11,7 @@ use calcvba_symbol::manifest as sym;
 use std::{collections::BTreeMap, sync::Arc};
 mod cache;
 mod outside_rules;
+mod portable_declare;
 pub(crate) use cache::neutral::adapter_error;
 pub(crate) mod spreadsheet;
 mod worksheet;

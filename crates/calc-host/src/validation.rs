@@ -75,7 +75,7 @@ impl fmt::Display for ValidationFailure {
 /// The most items a drop-down lists.
 pub const LIST_LIMIT: usize = 32_767;
 /// The most cells one source of a chart reads: a whole column.
-const CHART_LIMIT: u64 = 1 << 20;
+pub(crate) const CHART_LIMIT: u64 = 1 << 20;
 
 fn style_of(validation: &Validation) -> ErrorStyle {
     match validation.error_style.as_str() {

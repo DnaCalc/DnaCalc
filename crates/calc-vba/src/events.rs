@@ -158,6 +158,22 @@ impl LoadedProject {
     pub fn has_mounted_files(&self) -> bool {
         self.session.has_mounted_files()
     }
+    /// How the project names the workbook file `path` of the program around it, where the two differ.
+    pub fn shown_path(&self, path: &str) -> Option<String> {
+        self.session.shown_path(path)
+    }
+
+    /// The program's path for the workbook file that the project names `path`, where the two differ.
+    pub fn host_path(&self, path: &str) -> Option<String> {
+        self.session.host_path(path)
+    }
+
+    /// Whether the project names files as Windows does: on Windows, in a mounted namespace, with Windows
+    /// compatibility, and where it has no files.
+    pub fn uses_windows_paths(&self) -> bool {
+        self.session.uses_windows_paths()
+    }
+
     /// Express a host-selected path in the VBA file facet's Windows namespace, if mounted (dc-0uw7j).
     pub fn windows_path_for_host(&self, path: &std::path::Path) -> Option<String> {
         self.session.windows_path_for_host(path)

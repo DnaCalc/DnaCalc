@@ -68,6 +68,8 @@ pub(crate) struct Facts {
     pub hidden: Vec<(usize, u32, bool)>,
     /// Array formulas entered over a range and data tables, whose cells do not follow from their own text.
     pub fixed: Vec<Area>,
+    /// Those of them that are array formulas entered over a range.
+    pub arrays: Vec<Area>,
     /// The cells each spilling formula filled when the workbook's file was saved, or its own cell.
     pub filled: Vec<Area>,
 }
@@ -1118,6 +1120,10 @@ impl Eval<'_> {
                 }
             }
             ("IF", [test, rest @ ..]) if rest.len() <= 2 && !rest.is_empty() => {
+                // A test that is an array, of one value too, gives an array as large as the largest of the three.
+                if matches!(self.get(test)?, Got::Many(..)) {
+                    return None;
+                }
                 let test = self.scalar(test)?;
                 return match ok!(logical(&test)?) {
                     true => self.get(&rest[0]),
@@ -1140,6 +1146,14 @@ impl Eval<'_> {
                 }
                 // Which of two references comes back is not told apart here.
                 if caught { self.scalar(other)? } else { value }
+            }
+            ("INFO", [one]) if !self.state.book.manual && !self.state.tables_wait => {
+                match self.scalar(one)? {
+                    Text(what) if what.eq_ignore_ascii_case("recalc") => {
+                        Text("Automatic".to_owned())
+                    }
+                    _ => return None,
+                }
             }
             ("NOT", [one]) => {
                 let value = self.scalar(one)?;
@@ -1449,7 +1463,16 @@ fn same(a: &Val, b: &Val) -> bool {
 
 /// Whether the values of a state can be judged by themselves: nothing waits, turns in a circle, or rounds.
 pub(crate) fn settled(state: &State) -> bool {
-    !state.circular && !state.displayed_precision && state.trouble.is_none()
+    let refused = |cell: &crate::scenario::DnaCell| {
+        matches!(cell.standing, crate::scenario::Standing::Refused(_))
+    };
+    let sheets = &state.book.sheets;
+    // The cells on a circle are left out one by one.
+    (!state.circular
+        || !state.circle.is_empty()
+            && !(sheets.iter().flat_map(|sheet| sheet.cells.values())).any(refused))
+        && !state.displayed_precision
+        && state.trouble.is_none()
 }
 
 /// The first formula of `state` whose value is not what its text says, with both values, and how many were
@@ -1468,7 +1491,7 @@ pub(crate) fn unexplained(
                 .formula
                 .as_deref()
                 .filter(|_| match (&cell.standing, only) {
-                    (Standing::Calculated, None) => true,
+                    (Standing::Calculated, None) => !state.circle.contains(&(index, *at)),
                     (Standing::Calculated | Standing::Held(_), Some(only)) => {
                         (only.iter()).any(|area| area.sheet == index && area.holds(*at))
                     }

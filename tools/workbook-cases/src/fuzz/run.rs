@@ -5,16 +5,17 @@ use super::always::{Found, misread};
 use super::case::Case;
 use super::explain::{Area, Facts, TableFacts};
 use crate::scenario::{
-    CellRef, DEFAULT_CLOCK, DnaBook, DnaCell, Drive, Entry, RangeRef, Standing, Step, apply,
-    area_of, cell_name, parse_entry, parse_range, read_dna, read_step, send,
+    At, CellRef, DEFAULT_CLOCK, DnaBook, DnaCell, Drive, Entry, RangeRef, Standing, Step, apply,
+    area_of, cell_name, parse_cell_ref, parse_entry, parse_range, read_dna, read_step, send,
+    settle,
 };
 use calc_doc::blank_package_for_sheets;
 use calc_doc_model::RowHidden;
 use calc_host::value::{CellKey, GridArea};
 use calc_host::{
     ArrayKind, CalcMode, CellEdit, FormatProfile, HostOptions, HostSession, HostState,
-    MemorySource, OpenPolicy, PackageRead, SavePolicy, SkinIntent, TableChange, WorkBudget,
-    WorkbookCommand,
+    MemorySource, OpenPolicy, PackageRead, SavePolicy, SkinEditUnit, SkinIntent, TableChange,
+    WorkBudget, WorkbookCommand,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -35,6 +36,12 @@ pub(crate) struct Way {
     pub loaded: bool,
     /// After every step each formula's text is read again, as if it were entered.
     pub reread: bool,
+    /// The workbook saved and opened again before this step.
+    pub reopened: Option<usize>,
+    /// Iterative calculation allowed from the start.
+    pub iterates: bool,
+    /// Each step taken while the calculation of the one before it still runs.
+    pub hasty: bool,
 }
 
 /// The workbook after a step.
@@ -50,6 +57,11 @@ pub(crate) struct State {
     /// The workbook holds a circular reference, or an array whose cells feed itself, which is refused when it does
     /// not settle, or its calculation failed: what is then shown depends on the way there.
     pub circular: bool,
+    /// The cells on a circle, and the one the user is told of.
+    pub circle: Vec<(usize, At)>,
+    pub named: Option<(usize, At)>,
+    /// Data tables wait to be calculated, everything else does not.
+    pub tables_wait: bool,
     /// A spill that lies over a cell it cannot fill, one that is merged or holds something: which.
     pub overrun: Option<(&'static str, String)>,
     /// Precision is as displayed. Like the calculation mode it is no part of the history.
@@ -150,6 +162,9 @@ fn overrun(host: &HostState, book: &DnaBook, filled: &[Area]) -> Option<(&'stati
     None
 }
 
+/// The cases stay within these rows.
+const LAST_USED: u32 = 60;
+
 fn facts(host: &HostState) -> Facts {
     let held = host.model().definitions();
     let places: BTreeMap<_, _> = (host.sheets().iter().enumerate())
@@ -160,9 +175,27 @@ fn facts(host: &HostState) -> Facts {
         first: (area.first().row(), area.first().column()),
         last: (area.last().row(), area.last().column()),
     };
-    let arrays = held
-        .arrays()
-        .filter(|array| array.kind() == ArrayKind::Legacy);
+    // Rows hidden down to the end of a sheet are not listed one by one.
+    let mut hidden: Vec<(usize, u32, bool)> = (held.hidden_rows_all())
+        .filter_map(|(sheet, row, why)| {
+            Some((*places.get(&sheet)?, row, why == RowHidden::Filtered))
+        })
+        .collect();
+    for (place, sheet) in host.sheets().iter().enumerate() {
+        let Some(rows) = host.sheet_geometry(sheet.id()) else {
+            continue;
+        };
+        for row in (1..=LAST_USED).filter(|row| rows.row_hidden(*row)) {
+            if !hidden.iter().any(|held| held.0 == place && held.1 == row) {
+                hidden.push((place, row, false));
+            }
+        }
+    }
+    hidden.sort_unstable();
+    let arrays: Vec<Area> = (held.arrays())
+        .filter(|array| array.kind() == ArrayKind::Legacy)
+        .map(|array| area(array.area()))
+        .collect();
     Facts {
         tables: (held.tables().iter())
             .map(|table| TableFacts {
@@ -176,14 +209,11 @@ fn facts(host: &HostState) -> Facts {
         names: (held.name_table().definitions())
             .map(|name| (name.name.clone(), name.formula.clone()))
             .collect(),
-        hidden: (held.hidden_rows_all())
-            .filter_map(|(sheet, row, why)| {
-                Some((*places.get(&sheet)?, row, why == RowHidden::Filtered))
-            })
-            .collect(),
-        fixed: (arrays.map(|array| area(array.area())))
+        hidden,
+        fixed: (arrays.iter().copied())
             .chain(held.data_tables().iter().map(|table| area(table.area())))
             .collect(),
+        arrays,
         filled: (held.arrays())
             .filter(|array| array.kind() != ArrayKind::Legacy)
             .map(|array| area(array.area()))
@@ -243,7 +273,14 @@ pub(crate) fn state_of(
             .flat_map(|s| s.cells.values())
             .any(unsettled)
         || drive.trouble.is_some();
+    let place = |cell: CellKey| {
+        let sheet = (host.sheets().iter()).position(|sheet| sheet.id() == cell.sheet());
+        (sheet.unwrap_or(usize::MAX), (cell.row(), cell.column()))
+    };
     Ok(State {
+        circle: host.circular_cells().into_iter().map(place).collect(),
+        named: host.circular_reported().map(place),
+        tables_wait: host.calc_mode() == CalcMode::AutomaticExceptTables,
         overrun: overrun(host, &book, &facts.filled),
         book,
         definitions,
@@ -278,6 +315,21 @@ pub(crate) fn open(package: Vec<u8>, way: Way) -> Result<HostSession, String> {
     if way.slice > 0 {
         session.set_calculation_budget(WorkBudget::evaluations(way.slice));
     }
+    Ok(session)
+}
+
+/// [`open`], in the calculation mode of the file.
+fn open_as_saved(package: Vec<u8>) -> Result<HostSession, String> {
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(package).named("book.xlsx"));
+    let options = HostOptions {
+        locale: FormatProfile::for_culture("en-US"),
+        ..HostOptions::default()
+    };
+    let host = HostState::open(source, &OpenPolicy::default(), options)
+        .map_err(|failure| failure.to_string())?;
+    let mut session = HostSession::new(host);
+    session.set_file_location("book.xlsx".to_owned());
+    session.set_clock(Some(DEFAULT_CLOCK));
     Ok(session)
 }
 
@@ -438,6 +490,26 @@ fn create_table(
     send(session, SkinIntent::Command(command), drive)
 }
 
+/// An entry of a step as one unit of a group.
+pub(crate) fn unit(session: &HostSession, step: &[Value]) -> Result<SkinEditUnit, String> {
+    let given = |place: usize| step.get(place).ok_or("an entry without its cell or text");
+    let cell = parse_cell_ref(given(1)?.as_str().unwrap_or_default())?;
+    let entry = match step[0].as_str() {
+        Some("formula") => Entry::Formula(given(2)?.as_str().unwrap_or_default().to_owned()),
+        _ => parse_entry(given(2)?)?,
+    };
+    let edits = prepared(session, &cell, &entry)?;
+    if edits.is_empty() {
+        return Err("an entry that empties its cell".to_owned());
+    }
+    Ok(SkinEditUnit {
+        edits,
+        history: crate::scenario::history(session),
+        coordinates: None,
+        selection: None,
+    })
+}
+
 /// Takes one step, written as `scenario.json` writes it.
 pub(crate) fn take(
     session: &mut HostSession,
@@ -493,6 +565,9 @@ pub(crate) fn start(case: &Case, way: Way) -> Result<Run, String> {
     if way.loaded && session.save(&SavePolicy::default(), &mut saved).is_ok() {
         session = open(saved, way)?;
     }
+    if way.iterates {
+        take(&mut session, &[json!("iteration"), json!(true)], &mut drive)?;
+    }
     let mut states = vec![state_of(&session, drive, None)?];
     let any_form = any_form(case);
     if way.reread {
@@ -511,18 +586,65 @@ pub(crate) fn calculates(step: &[Value]) -> bool {
     ["calculate", "calculate-full", "calculate-rebuild"].contains(&op)
 }
 
+/// Whether what a step does depends on the values shown just then, or on the calculation mode it sets.
+fn takes_values(step: &[Value]) -> bool {
+    let op = step.first().and_then(Value::as_str).unwrap_or_default();
+    [
+        "calc-mode",
+        "except",
+        "displayed",
+        "paste",
+        "table",
+        "sort",
+        "filter",
+        "data-table",
+        "name",
+        "delete-name",
+        "copy",
+        "fill",
+    ]
+    .iter()
+    .any(|start| op.starts_with(start))
+}
+
 /// Runs the whole case.
 pub(crate) fn run(case: &Case, way: Way) -> Result<Run, String> {
     let mut run = start(case, way)?;
     let built = run.session.history_depth().0;
-    for step in &case.steps {
+    for (k, step) in case.steps.iter().enumerate() {
         let mut drive = Drive::default();
+        if way.reopened == Some(k) {
+            let session = &mut run.session;
+            if session.host().calc_mode() == CalcMode::Manual {
+                // Otherwise the save calculates first.
+                send(
+                    session,
+                    SkinIntent::SetCalculateBeforeSave(false),
+                    &mut drive,
+                )?;
+            }
+            let mut saved = Vec::new();
+            session
+                .save(&SavePolicy::default(), &mut saved)
+                .map_err(|error| format!("the save failed: {error}"))?;
+            *session = open_as_saved(saved)?;
+        }
+        if way.hasty {
+            drive.hasty = (case.steps.get(k + 1)).is_some_and(|next| !takes_values(next));
+            run.session
+                .set_calculation_budget(WorkBudget::evaluations(1));
+        }
         // The entries that built the workbook are no part of the user's history.
         let refused = if step[0] == "undo" && run.session.history_depth().0 <= built {
             Some("there is nothing to undo".to_owned())
         } else {
             take(&mut run.session, step, &mut drive).err()
         };
+        if way.hasty && k + 1 == case.steps.len() {
+            // A step that is refused leaves the calculation of the one before it running.
+            drive.hasty = false;
+            settle(&mut run.session, None, &mut drive);
+        }
         let manual = run.states.last().is_some_and(|state| state.book.manual);
         if way.rebuild && (!manual || refused.is_none() && calculates(step)) {
             take(&mut run.session, &[json!("calculate-rebuild")], &mut drive)?;

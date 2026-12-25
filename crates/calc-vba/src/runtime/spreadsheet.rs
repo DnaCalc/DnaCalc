@@ -291,6 +291,11 @@ pub(crate) struct SpreadsheetHost {
     audit: calcvba_hal::AuditHandle,
     /// Native Declare is available only while loading a Windows project in Full mode.
     native_dynlink: Option<Arc<dyn HostServices>>,
+    /// `Declare` off Windows without Windows compatibility.
+    portable_declare: Option<super::portable_declare::PortableDeclare>,
+    /// Whether the project runs Guarded and its files are not ones the person named for macros.
+    refuses_files: bool,
+    host_paths: Option<crate::files::HostPaths>,
     /// Saved workbook modules whose default host object cannot be created.
     detached_workbooks: Vec<String>,
     /// CLSID and ProgID to class: what `New` activates (the same table native callers use).
@@ -354,7 +359,7 @@ impl SpreadsheetHost {
 
     /// The mounted files, or Windows' own. `None` where neither is there.
     pub(crate) fn whole_files(&self) -> Option<crate::files::WholeFiles<'_>> {
-        (self.has_mounted_files || cfg!(windows)).then(|| crate::files::WholeFiles(self.base.fs()))
+        (self.has_mounted_files || cfg!(windows)).then(|| crate::files::WholeFiles { files: self.base.fs(), refused: self.refuses_files })
     }
 
     pub(crate) fn has_mounted_files(&self) -> bool {
@@ -366,6 +371,22 @@ impl SpreadsheetHost {
             return None;
         }
         self.base.fs().windows_path_for_host(path)
+    }
+
+    /// How the project names the workbook file `path` of the program around it.
+    pub(crate) fn shown_path(&self, path: &str) -> Option<String> {
+        self.host_paths.as_ref()?;
+        self.base.fs().windows_path_for_host(std::path::Path::new(path))
+    }
+
+    /// The program's path for the workbook file that the project names `path`.
+    pub(crate) fn host_path(&self, path: &str) -> Option<String> {
+        self.host_paths.as_ref()?(path)
+    }
+
+    /// Whether VBA here names files as Windows does. A project without files keeps Excel's answers.
+    pub(crate) fn uses_windows_paths(&self) -> bool {
+        cfg!(windows) || !self.has_mounted_files || crate::files::uses_windows_paths(self.base.policy())
     }
 
     pub(crate) fn new(
@@ -395,7 +416,15 @@ impl SpreadsheetHost {
                 })
                 .build()
         });
+        let declares = native_dynlink.as_ref().unwrap_or(&base);
+        let portable_declare = (cfg!(any(target_os = "linux", target_os = "macos")) && !declares.policy().windows_faithful)
+            .then(|| super::portable_declare::PortableDeclare(declares.clone()));
+        let refuses_files = context.files().is_some_and(crate::files::FileSession::needs_unguarded)
+            && context.policy() == Some(crate::policy::PolicyMode::Safe);
         Self {
+            portable_declare,
+            refuses_files,
+            host_paths: context.files().and_then(crate::files::FileSession::host_paths),
             #[cfg(not(target_arch = "wasm32"))]
             native_local: (external_model && !has_mounted_files)
                 .then(crate::files::native_local_host),
@@ -666,6 +695,9 @@ impl HostServices for SpreadsheetHost {
         self.base.time_locale()
     }
     fn dynlink(&self) -> &dyn DynamicLinkHal {
+        if let Some(portable) = &self.portable_declare {
+            return portable;
+        }
         self.native_dynlink
             .as_deref()
             .unwrap_or(self.base.as_ref())
@@ -755,7 +787,6 @@ fn platform_services(allow_com: bool, allow_dynamic_link: bool) -> Option<Arc<dy
         allow_interaction: false,
         allow_process_spawn: false,
         allow_filesystem_mutation: false,
-        windows_faithful: cfg!(target_os = "linux"),
         allow_dynamic_link,
         allow_com_activation: allow_com,
         deterministic_mode: false,

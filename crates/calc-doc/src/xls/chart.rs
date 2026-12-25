@@ -1166,7 +1166,10 @@ fn value_labels_element(x: &mut Xml, source_linked: bool) {
     if source_linked {
         x.empty("c:numFmt", &[("formatCode", "General".to_owned()), ("sourceLinked", "1".to_owned())]);
     }
-    x.empty("c:showVal", &[("val", "1".to_owned())]);
+    // All parts, since Excel shows those that a file leaves out.
+    for part in ["showLegendKey", "showVal", "showCatName", "showSerName", "showPercent", "showBubbleSize"] {
+        x.empty(&format!("c:{part}"), &[("val", if part == "showVal" { "1" } else { "0" }.to_owned())]);
+    }
     x.close("c:dLbls");
 }
 

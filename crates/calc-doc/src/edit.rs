@@ -78,11 +78,10 @@ pub enum EditError {
         /// The table's first cell.
         anchor: CellKey,
     },
-    /// The operation at this index sets an error constant Excel cannot hold in a cell: one of the
-    /// newer errors (#SPILL!, #CALC!, #FIELD!, #BLOCKED!, #CONNECT!, #BUSY!, #GETTING_DATA).
-    /// Excel stores the newer errors only as formula results (with value metadata); typed as a
-    /// constant it keeps #SPILL! and the others as text and #GETTING_DATA as #N/A (measured,
-    /// tests/fixtures/d1/excel-errors.json), so a save could not write the cell faithfully.
+    /// The operation at this index sets an error constant a save could not write: #BUSY!, whose value metadata
+    /// is not known. A cell holds the other newer errors (#SPILL!, #CALC!, #FIELD!, #BLOCKED!, #CONNECT!,
+    /// #GETTING_DATA) once their value is pasted (Excel 16.0.20625, dc-v3ikr.56); typed, #SPILL! and the others
+    /// stay text and #GETTING_DATA becomes #N/A (measured, tests/fixtures/d1/excel-errors.json).
     ErrorConstant {
         /// Index of the operation in the batch.
         operation: usize,
@@ -110,7 +109,12 @@ pub enum EditError {
     },
 }
 
-/// Whether Excel holds `code` as a constant in a cell: the seven classic errors.
+/// Whether a cell can hold `code` as a constant.
+fn error_constant_held(code: calc_doc_model::value::WorksheetErrorCode) -> bool {
+    error_constant_writable(code) || crate::save::rich_error(code)
+}
+
+/// Whether a file holds `code` by its name, without value metadata: the seven classic errors.
 pub(crate) fn error_constant_writable(code: calc_doc_model::value::WorksheetErrorCode) -> bool {
     use calc_doc_model::value::WorksheetErrorCode::*;
     matches!(code, Null | Div0 | Value | Ref | Name | Num | NA)
@@ -131,7 +135,7 @@ impl fmt::Display for EditError {
             ),
             Self::ErrorConstant { operation, code } => write!(
                 f,
-                "operation {operation} sets the error {code:?} as a constant, which Excel does not hold in a cell"
+                "operation {operation} sets the error {code:?} as a constant, which a file can't hold"
             ),
             Self::ArrayPart { operation, anchor } => write!(
                 f,
@@ -198,7 +202,7 @@ pub fn prepare_edit(model: &ModelRoot, batch: &OpBatch) -> Result<PreparedEdit, 
             input: CellInput::Error(code),
             ..
         } = op
-            && !error_constant_writable(*code)
+            && !error_constant_held(*code)
         {
             return Err(EditError::ErrorConstant {
                 operation,
@@ -382,9 +386,12 @@ fn check_axis_edit(root: &ModelRoot, operation: usize, edit: AxisEdit) -> Result
             });
         }
     }
-    // The row and the column of the values and the formulas count too (Excel 16.0.20625, dc-v3ikr.46).
+    // The row and the column of the values and the formulas count too, but the results can be deleted without them
+    // (Excel 16.0.20625, dc-v3ikr.46).
     for table in definitions.data_tables() {
-        if on_sheet(table.area()) && splits(span(table.whole(), edit.axis())) {
+        let (top, bottom) = span(table.area(), edit.axis());
+        let results = edit.change() == AxisChange::Delete && first <= top && bottom <= last;
+        if on_sheet(table.area()) && !results && splits(span(table.whole(), edit.axis())) {
             return Err(EditError::DataTablePart { operation, anchor: table.area().first() });
         }
     }
@@ -505,7 +512,7 @@ pub fn prepare_sheet_edit(
             }
             WorkbookOp::EditSheet(_) => initializing.is_none() || operation == 0,
             WorkbookOp::SetCell { at, input } if moves_pivot || initializing == Some(at.sheet()) => {
-                if let CellInput::Error(code) = input && !error_constant_writable(*code) {
+                if let CellInput::Error(code) = input && !error_constant_held(*code) {
                     return Err(EditError::ErrorConstant { operation, code: *code });
                 }
                 true

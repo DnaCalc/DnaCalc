@@ -20,7 +20,7 @@ pub trait MacroWorkbook {
     fn set(&self, destination: &ReferenceLike, value: Option<&CalcValue>) -> Result<(), String>;
     /// One of Excel's own commands (`xlc...`). `Err` has the status that the add-in gets.
     fn command(&self, function: i32, operands: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)>;
-    /// `xlfActiveCell`, `xlfSelection` and `xlfGetCell`. `Err` has the status that the add-in gets.
+    /// `xlfActiveCell`, `xlfSelection` and the information functions (`xlfGetCell` and the others). `Err` has the status that the add-in gets.
     fn look(&self, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)>;
     /// `xlDnaObject`: one call on Excel's object model, as `calc_object_model::addin_calls` describes it.
     fn object(&self, operands: &[CalcValue]) -> CalcValue;

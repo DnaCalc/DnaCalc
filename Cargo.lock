@@ -922,7 +922,9 @@ dependencies = [
  "calcvba-ovba",
  "cfb",
  "miniz_oxide 0.8.9",
+ "serde",
  "serde_json",
+ "toml",
  "wasm-bindgen-test",
 ]
 
@@ -3031,10 +3033,10 @@ dependencies = [
  "getrandom 0.4.3",
  "httparse",
  "libc",
+ "miniz_oxide 0.8.9",
  "percent-encoding",
  "serde",
  "serde_json",
- "toml",
  "tungstenite",
 ]
 
