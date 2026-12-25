@@ -198,6 +198,8 @@ pub struct SeriesView {
     pub marker: Option<MarkerView>,
     /// The line is a curve through its points.
     pub smooth: bool,
+    /// The points at #N/A that a line goes straight past, whatever it does at an empty cell.
+    pub passed: Vec<usize>,
     /// The paint of a column or bar of a negative value, where it has one of its own.
     pub negative: Option<PaintView>,
     /// The points painted by themselves, by index.
@@ -589,6 +591,8 @@ impl HostState {
                 .map(|plot| {
                     let lines = matches!(plot.kind.as_str(), "lineChart" | "line3DChart" | "areaChart" | "area3DChart" | "scatterChart" | "radarChart");
                     let blank = (lines && chart.looks.blanks == calc_doc_model::ChartBlanks::Zero).then_some(0.);
+                    // Excel 16.0.20625 draws #N/A as an empty cell where the chart says so, as its new charts do.
+                    let blank = [blank, blank.filter(|_| chart.looks.na_as_blank)];
                     let kind = match plot.kind.as_str() {
                         "barChart" | "bar3DChart"
                             if plot.bar_direction.as_deref() == Some("bar") =>
@@ -668,7 +672,7 @@ impl HostState {
                             .iter()
                             .filter(|series| include_unplotted || !series.filtered)
                             .filter_map(|series| {
-                                let SourceValues { values, stored: cached, saved } = match self.series_values(
+                                let SourceValues { values, stored: cached, saved, missing } = match self.series_values(
                                     series.values.as_ref(), origin, layouts, blank,
                                 ) {
                                     Some(points) => points,
@@ -734,7 +738,7 @@ impl HostState {
                                 let sizes = series
                                     .bubble_sizes
                                     .as_ref()
-                                    .and_then(|data| self.series_values(Some(data), origin, layouts, None))
+                                    .and_then(|data| self.series_values(Some(data), origin, layouts, [None; 2]))
                                     .unwrap_or_default();
                                 saved |= sizes.saved;
                                 let sizes = sizes.values;
@@ -855,6 +859,7 @@ impl HostState {
                                     },
                                     marker,
                                     smooth: series.smooth,
+                                    passed: if chart.looks.na_as_blank { Vec::new() } else { missing },
                                     negative: series.invert.then(|| match resolved(&series.invert_color) {
                                         Some(fill) => PaintView { fill: Some(fill), ..PaintView::default() },
                                         None => PaintView {
@@ -940,13 +945,18 @@ impl HostState {
                     .cloned()
                     .map(|mut axis| {
                         axis.line_color = axis.line_color.take().or_else(|| resolved(&axis.paint.line));
-                        // Names that are numbers show as their cells do, unless the axis has a format of its own.
-                        if matches!(axis.kind.as_str(), "catAx" | "dateAx") && axis.number_format.is_none() {
-                            axis.number_format = chart.plots.iter().filter(|plot| plot.axis_ids.contains(&axis.id))
+                        if matches!(axis.kind.as_str(), "catAx" | "dateAx") && (axis.number_format.is_none() || axis.auto) {
+                            let format = chart.plots.iter().filter(|plot| plot.axis_ids.contains(&axis.id))
                                 .flat_map(|plot| &plot.series)
                                 .find_map(|series| series.categories.as_ref()?.formula.as_deref())
-                                .and_then(|formula| self.number_format(self.chart_areas(formula, origin).first()?.first()))
-                                .map(str::to_owned);
+                                .and_then(|formula| self.number_format(self.chart_areas(formula, origin).first()?.first()));
+                            // An automatic axis of cells without a date format counts them as names (Excel 16.0.20625,
+                            // 25 December 2026).
+                            if axis.auto && axis.kind == "dateAx" && format.is_some_and(|code| !crate::copy::date_format(code)) {
+                                axis.kind = "catAx".into();
+                            }
+                            // Names that are numbers show as their cells do, unless the axis has a format of its own.
+                            axis.number_format = axis.number_format.take().or_else(|| format.map(str::to_owned));
                         }
                         for lines in [&mut axis.major_gridlines, &mut axis.minor_gridlines].into_iter().flatten() {
                             lines.line = resolved(&lines.line);
@@ -1269,7 +1279,7 @@ impl HostState {
 
     fn source_values(&self, data: &ChartData, origin: CellKey, layouts: Option<&AxisLayouts>) -> SourceValues<CalcValue> {
         if let Some((values, saved)) = data.formula.as_deref().and_then(|formula| self.chart_values(formula, origin, layouts)) {
-            return SourceValues { values, stored: false, saved };
+            return SourceValues { values, stored: false, saved, missing: Vec::new() };
         }
         let cached = data
             .cache
@@ -1289,7 +1299,7 @@ impl HostState {
             .collect();
         // Literal points are the chart source itself; only a failed reference uses a cache.
         let stored = data.formula.is_some();
-        SourceValues { values: cached, stored, saved: stored }
+        SourceValues { values: cached, stored, saved: stored, missing: Vec::new() }
     }
 
     /// The names of a hierarchy chart's categories as its cells hold them now, where their reference has several lines:
@@ -1330,7 +1340,7 @@ impl HostState {
             })
             .collect::<Option<Vec<_>>>()?;
         let saved = levels.iter().any(|(_, saved)| *saved);
-        let leaves = SourceValues { values: levels.pop()?.0, stored: false, saved };
+        let leaves = SourceValues { values: levels.pop()?.0, stored: false, saved, missing: Vec::new() };
         let outer = levels
             .into_iter()
             .rev()
@@ -1367,18 +1377,21 @@ impl HostState {
         data: Option<&ChartData>,
         origin: CellKey,
         layouts: Option<&AxisLayouts>,
-        blank: Option<f64>,
+        [blank, na]: [Option<f64>; 2],
     ) -> Option<SourceValues<f64>> {
-        let SourceValues { values, stored, saved } = self.visible_series_points(data, origin, layouts)?;
+        let SourceValues { values, stored, saved, .. } = self.visible_series_points(data, origin, layouts)?;
+        let not_there = |value: &CalcValue| matches!(value.core_ref(), CoreRef::Error(calc_value::WorksheetErrorCode::NA));
+        let missing = (0..values.len()).filter(|at| values[*at].as_ref().is_some_and(not_there)).collect();
         let values = values
             .iter()
             .map(|value| match value.as_ref().map(CalcValue::core_ref) {
                 Some(CoreRef::Number(n)) => Some(n),
                 None | Some(CoreRef::Empty) => blank,
+                Some(CoreRef::Error(calc_value::WorksheetErrorCode::NA)) => na,
                 _ => None,
             })
             .collect();
-        Some(SourceValues { values, stored, saved })
+        Some(SourceValues { values, stored, saved, missing })
     }
 
     /// Label live, directly referenced one-dimensional sources with a supported number format.
@@ -1463,11 +1476,13 @@ struct SourceValues<T> {
     stored: bool,
     /// Some of them come from the file and were not calculated here.
     saved: bool,
+    /// Where numbers are read: the places that hold #N/A.
+    missing: Vec<usize>,
 }
 
 impl<T> Default for SourceValues<T> {
     fn default() -> Self {
-        SourceValues { values: Vec::new(), stored: false, saved: false }
+        SourceValues { values: Vec::new(), stored: false, saved: false, missing: Vec::new() }
     }
 }
 
@@ -1582,7 +1597,7 @@ mod value_label_tests {
             .unwrap()
             .clone();
         let origin = CellKey::new(sheet, 1, 1).unwrap();
-        let SourceValues { values, stored: cached, .. } = host.series_values(Some(&data), origin, None, None).unwrap();
+        let SourceValues { values, stored: cached, .. } = host.series_values(Some(&data), origin, None, [None; 2]).unwrap();
         assert!(!cached);
         let labels = host.simple_value_labels(Some(&data), &values, cached, false, origin, None);
         assert_eq!(
@@ -3382,6 +3397,7 @@ pub(crate) fn make_series(
         series.push(ChartSeries {
             index: i,
             exploded: Vec::new(),
+            moved_points: Vec::new(),
             show_values: None,
             outer_levels: Vec::new(),
             value_labels_source_linked: false,
@@ -3818,6 +3834,7 @@ pub(crate) fn secondary_axes() -> [calc_doc_model::ChartAxis; 2] {
             kind: "catAx".into(),
             position: Some("b".into()),
             deleted: true,
+            auto: true,
             ..Default::default()
         },
     ]
@@ -3907,6 +3924,7 @@ pub(crate) fn assemble(
                 id: 1,
                 cross_axis: Some(2),
                 kind: if kind == "scatter" || bubble { "valAx" } else { "catAx" }.into(),
+                auto: kind != "scatter" && !bubble,
                 position: Some(if kind == "bar" { "l" } else { "b" }.into()),
                 ..Default::default()
             },
@@ -4104,7 +4122,7 @@ pub(crate) fn assemble(
     charts.push(Chart {
         edit_as: None,
         kept_formulas: Vec::new(),
-        looks: calc_doc_model::ChartLooks { titled, ..Default::default() },
+        looks: calc_doc_model::ChartLooks { titled, na_as_blank: true, ..Default::default() },
         part,
         name,
         description: None,

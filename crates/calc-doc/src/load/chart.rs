@@ -643,7 +643,7 @@ fn read_chart_xml_within(
             let series_scope = series_depth == Some(path.len());
             let plot_scope = matches!(names.as_slice(), ["chart", "plotArea", kind] if kind.ends_with("Chart"));
             if series_scope || plot_scope {
-                let (simple, linked, mut shown) = read_simple_value_labels(&mut events)?;
+                let (simple, linked, mut shown) = read_simple_value_labels(&mut events, budget.older)?;
                 if plot_scope {
                     // Labels of single points are a series' own.
                     shown.points.iter_mut().for_each(|(_, point)| point.source = None);
@@ -1236,7 +1236,7 @@ fn data_of(plots: &mut [ChartPlot], slot: Option<Slot>) -> Option<&mut ChartData
 }
 
 /// Only a single showVal flag is safe without modelling per-point and formatting overrides.
-fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc_doc_model::ChartLabels), LoadError> {
+fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(bool, bool, calc_doc_model::ChartLabels), LoadError> {
     #[derive(Default)]
     struct PointOverride {
         idx: u32,
@@ -1251,6 +1251,8 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
         source: Option<ChartData>,
     }
     let mut shown = calc_doc_model::ChartLabels::default();
+    // The parts that the labels state. Excel 16.0.20625 shows those that a file of its own time leaves out.
+    let mut stated = [false; 4];
     let mut in_separator = false;
     let mut depth = 0usize;
     let mut count = 0usize;
@@ -1298,10 +1300,10 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
                 if depth == 1 && element.name.namespace.as_deref() == Some(CHART_NAMESPACE) {
                     let on = matches!(element.attribute("val"), Some("1" | "true") | None);
                     match element.name.local.as_str() {
-                        "showVal" => shown.value = on,
-                        "showCatName" => shown.category = on,
-                        "showSerName" => shown.series = on,
-                        "showPercent" => shown.percent = on,
+                        "showVal" => (shown.value, stated[0]) = (on, true),
+                        "showCatName" => (shown.category, stated[1]) = (on, true),
+                        "showSerName" => (shown.series, stated[2]) = (on, true),
+                        "showPercent" => (shown.percent, stated[3]) = (on, true),
                         "dLblPos" => shown.position = element.attribute("val").map(str::to_owned),
                         "delete" => shown.deleted = on,
                         "numFmt" => shown.number_format = number_format(),
@@ -1317,7 +1319,13 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
                     linked = matches!(element.attribute("sourceLinked"), Some("1" | "true") | None)
                         && element.attribute("formatCode").is_some();
                     valid &= linked && formats == 1;
-                } else { valid = false; }
+                } else {
+                    // A part that is stated as not shown changes nothing.
+                    valid &= depth == 1
+                        && element.name.namespace.as_deref() == Some(CHART_NAMESPACE)
+                        && matches!(element.name.local.as_str(), "showLegendKey" | "showCatName" | "showSerName" | "showPercent" | "showBubbleSize")
+                        && matches!(element.attribute("val"), Some("0" | "false"));
+                }
             }
             Some(XmlEvent::End(_)) if depth == 0 => break,
             Some(XmlEvent::End(_)) => {
@@ -1347,6 +1355,12 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
                 valid &= text.trim().is_empty();
             }
             None => return Err(events.invalid("the part ends inside chart data labels")),
+        }
+    }
+    if !older && !shown.deleted {
+        for (part, stated) in [&mut shown.value, &mut shown.category, &mut shown.series, &mut shown.percent].into_iter().zip(stated) {
+            *part |= !stated;
+            valid &= stated;
         }
     }
     for p in overrides {
@@ -1678,7 +1692,8 @@ mod tests {
             (r#"<c:showVal val="1"/><c:dLbl><c:idx val="0"/></c:dLbl>"#, Some(false), false),
             (r#"<c:showVal val="1"/><c:showVal val="1"/>"#, Some(false), false),
         ] {
-            let text = format!(r#"<c:chartSpace xmlns:c="{CHART_NAMESPACE}"><c:chart><c:plotArea><c:barChart><c:ser><c:idx val="0"/><c:dLbls>{labels}</c:dLbls></c:ser><c:dLbls><c:showVal val="1"/></c:dLbls></c:barChart></c:plotArea></c:chart></c:chartSpace>"#);
+            let rest = r#"<c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/>"#;
+            let text = format!(r#"<c:chartSpace xmlns:c="{CHART_NAMESPACE}"><c:chart><c:plotArea><c:barChart><c:ser><c:idx val="0"/><c:dLbls>{labels}{rest}</c:dLbls></c:ser><c:dLbls><c:showVal val="1"/>{rest}</c:dLbls></c:barChart></c:plotArea></c:chart></c:chartSpace>"#);
             let xml = XmlPart::new("chart.xml".into(), text.into_bytes(), crate::xml::XmlLimits::default());
             let chart = read_chart_xml(&xml, "chart.xml", "Chart".into(), ChartAnchor::Absolute {
                 x: 0, y: 0, width: 100, height: 100,
@@ -1693,7 +1708,7 @@ mod tests {
     #[allow(non_snake_case)]
     fn dw4_dc_zjsg_6__per_point_dlbl_inherits_series_flags_and_overrides_explicit_fields() {
         let text = format!(
-            r#"<c:chartSpace xmlns:c="{CHART_NAMESPACE}"><c:chart><c:plotArea><c:barChart><c:ser><c:idx val="0"/><c:dLbls><c:dLbl><c:idx val="0"/><c:dLblPos val="inBase"/></c:dLbl><c:dLbl><c:idx val="1"/><c:showCatName val="1"/><c:showVal val="0"/></c:dLbl><c:dLblPos val="outEnd"/><c:showVal val="1"/><c:showSerName val="1"/><c:separator>; </c:separator></c:dLbls></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#
+            r#"<c:chartSpace xmlns:c="{CHART_NAMESPACE}"><c:chart><c:plotArea><c:barChart><c:ser><c:idx val="0"/><c:dLbls><c:dLbl><c:idx val="0"/><c:dLblPos val="inBase"/></c:dLbl><c:dLbl><c:idx val="1"/><c:showCatName val="1"/><c:showVal val="0"/></c:dLbl><c:dLblPos val="outEnd"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="1"/><c:showPercent val="0"/><c:separator>; </c:separator></c:dLbls></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#
         );
         let xml = XmlPart::new("chart.xml".into(), text.into_bytes(), crate::xml::XmlLimits::default());
         let chart = read_chart_xml(&xml, "chart.xml", "Chart".into(), ChartAnchor::Absolute {
@@ -1860,13 +1875,15 @@ fn read_paint(
                     _ => calc_doc_model::ChartBlanks::Zero,
                 };
             }
-            (["chart", "plotArea", axis], "majorGridlines" | "minorGridlines" | "minorUnit" | "baseTimeUnit" | "majorTickMark" | "minorTickMark") if axis.ends_with("Ax") => {
+            (["chart", "extLst", "ext", "dataDisplayOptions16"], "dispNaAsBlank") => return chart.looks.na_as_blank = on,
+            (["chart", "plotArea", axis], "majorGridlines" | "minorGridlines" | "minorUnit" | "baseTimeUnit" | "auto" | "majorTickMark" | "minorTickMark") if axis.ends_with("Ax") => {
                 if let Some(axis) = chart.axes.last_mut() {
                     match local {
                         "majorGridlines" => axis.major_gridlines = Some(Default::default()),
                         "minorGridlines" => axis.minor_gridlines = Some(Default::default()),
                         "majorTickMark" => axis.major_tick = Some(val.unwrap_or("cross").to_owned()),
                         "minorTickMark" => axis.minor_tick = Some(val.unwrap_or("cross").to_owned()),
+                        "auto" => axis.auto = on,
                         "baseTimeUnit" => axis.base_unit = val.map(str::to_owned),
                         _ => axis.minor_unit = val.map(str::to_owned),
                     }

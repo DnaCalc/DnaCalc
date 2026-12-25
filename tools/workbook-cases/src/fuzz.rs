@@ -239,6 +239,7 @@ mod tests {
 
     #[test]
     fn committed_cases_hold_or_have_a_bead() {
+        quiet_panics();
         let known = search::known();
         let mut trouble = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
