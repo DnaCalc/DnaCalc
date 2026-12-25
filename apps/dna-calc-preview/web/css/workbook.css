@@ -1287,9 +1287,24 @@
 .dna-office-pane h2 { margin: 0; font-size: 1rem; }
 .dna-office-pane iframe { flex: 1 1 auto; min-height: 0; border: 0; background: #fff; }
 .dna-office-pane.is-sizing iframe { pointer-events: none; }
+.dna-office-pane.is-sizing, .dna-office-pane header { user-select: none; -webkit-user-select: none; }
 .dna-office-pane-edge { position: absolute; z-index: 1; inset-block: 0; inset-inline-start: -3px; width: 6px; cursor: ew-resize; touch-action: none; }
 .dna-office-pane-edge:focus-visible { background: var(--dna-accent-ink); }
 .dna-office-pane-form { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; }
+.dna-office-pane-form[hidden], .dna-office-pane-web[hidden] { display: none; }
+.dna-office-pane-web { position: absolute; display: flex; }
+.dna-office-pane-native { flex: 1 1 auto; min-height: 0; }
+.dna-office-pane[data-floating] {
+    position: fixed;
+    z-index: 30;
+    inset-block-start: 9rem;
+    inset-inline-end: 3rem;
+    max-height: calc(100vh - 10rem);
+    border: 1px solid var(--dna-line);
+    background: var(--dna-paper);
+    box-shadow: 0 6px 24px rgb(0 0 0 / 0.25);
+}
+.dna-office-pane[data-floating] header { cursor: move; touch-action: none; }
 .dna-dock-controls { display: flex; justify-content: flex-end; gap: var(--dna-gap-1); padding: var(--dna-gap-1); }
 .dna-book-dock-right .dna-inspector-dock {
     box-sizing: border-box;

@@ -58,6 +58,15 @@ impl Addin<'_> {
             "SAY" => {
                 show(text("message:\"hello\""));
             }
+            "WIDE" => {
+                show(text("place:{\"width\":300,\"dock\":\"floating\"}"));
+            }
+            "SEEN" => {
+                show(text("place:{\"visible\":true}"));
+            }
+            "WEB" => {
+                show(text("web#view:{\"start\":\"a.html\"}"));
+            }
             "CLOSE" => {
                 show(text(""));
             }
@@ -124,7 +133,8 @@ impl AddinProvider for Addin<'_> {
         Ok(None)
     }
     fn load(&mut self, _: AddinLoad<'_>) -> AddinLoaded {
-        let commands = ["SHOW", "TOLD", "CLOSE", "PAGE", "SAY", "LOOK", "LISTEN", "QUIET", "HEARD", "WRONG", "DIALOG", "ASK", "ANSWERED"].map(str::to_owned).to_vec();
+        let commands = ["SHOW", "TOLD", "CLOSE", "PAGE", "SAY", "WIDE", "SEEN", "WEB", "LOOK", "LISTEN", "QUIET", "HEARD", "WRONG", "DIALOG", "ASK", "ANSWERED"];
+        let commands = commands.map(str::to_owned).to_vec();
         AddinLoaded::Loaded { features: AddinFeatures { commands, ..Default::default() }, notes: Vec::new() }
     }
     fn unload(&mut self, addin: &AddinSummary) -> AddinUnloaded {
@@ -271,6 +281,49 @@ fn a_command_shows_a_form_and_hears_what_the_person_does_in_it() {
     assert_eq!(send(&page, closed), accepted);
     serve(&desk);
     assert_eq!(seen, ["a", "{\"b\":1}", long.as_str(), "6 cells from 2, 2", "{\"event\":\"closed\"}"]);
+}
+
+#[test]
+fn a_pane_has_a_place_and_web_pages_of_its_controls() {
+    let source = Arc::new(MemorySource::new(blank_package()));
+    let session = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let host = SkinHost::new(session);
+    let desk = AddinDesk::new(vec![AddinRoute { kind: AddinKind::Xll, way: AddinWay::Send }]);
+    host.offer_addins(desk.clone());
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.handle(Packet { envelope: Envelope::hello(1), bytes: None });
+    send(&page, WorkbookRequest::Run(Operation::SetMacroSecurity(MacroSecurity::Guarded)));
+    let (macros, mut seen) = (AddinMacros::default(), Vec::new());
+    desk.offer("Orders.wasm".into(), b"\0asm".to_vec(), MacroPolicy::stored(MacroSecurity::Guarded)).unwrap();
+    let mut serve = || desk.serve(&mut Addin { host: &host, macros: &macros, seen: &mut seen });
+    serve();
+    let mut run = |command: &str| {
+        desk.ask_run("page:orders.wasm".into(), command.into(), host.workbook()).unwrap();
+        serve();
+    };
+    run("WIDE");
+    let open = surfaces(&page);
+    let [SurfaceMessage::Open(pane)] = open.as_slice() else { panic!("{open:?}") };
+    assert!(matches!(&pane.body, SurfaceBody::Pane(Pane { visible: false, .. })), "nothing shows before the add-in says so");
+    let post = |text: Value| {
+        let SurfaceRequest { id, incarnation, revision, .. } = *pane;
+        let input = SurfaceInput::Posted(text.to_string());
+        send(&page, WorkbookRequest::SurfaceInput { id, incarnation, revision, input });
+    };
+    post(json!({ "ready": true }));
+    let place = |visible: bool, width: u32| json!({ "place": { "visible": visible, "width": width, "dock": "floating" } });
+    assert_eq!(posted(&page), [place(false, 300)]);
+    run("SEEN");
+    run("WEB");
+    run("SHOW");
+    let web = json!({ "form": "web#view:{\"start\":\"a.html\"}", "seen": 0 });
+    let form = json!({ "form": "{\"first\":true}", "seen": 0 });
+    assert_eq!(posted(&page), [place(true, 300), web.clone(), form.clone()]);
+    // What the person changes is there again when the page starts again, and so are the web page and the form.
+    post(json!({ "number": 1, "event": { "event": "placed", "visible": true, "dock": "floating", "width": 200, "height": 100 } }));
+    post(json!({ "ready": true }));
+    let moved = json!({ "place": { "visible": true, "width": 200, "height": 100, "dock": "floating" } });
+    assert_eq!(posted(&page), [moved, web, form]);
 }
 
 #[test]

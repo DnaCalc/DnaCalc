@@ -210,6 +210,26 @@ typedef struct xloper12 {
  *                                 {"event":"message","text":...}, where the text is the value as JSON.
  *   (name, title, "message:" and JSON, command)
  *                                 Give the page a "message" event of chrome.webview with this value as its data.
+ *   (name, title, "web#id:" and JSON, command)
+ *                                 The web page of the form's control id, whose kind is "web":
+ *                                 {"start":"index.html","files":{"index.html":...},"script":...}. Each file is
+ *                                 in base64, by its path, and the page finds the others by that. The script is
+ *                                 optional and runs before any of the page's own. What such a page posts comes as
+ *                                 {"event":"message","id":...,"text":...}.
+ *                                 A text that begins with "!" goes past the page's own script, to and from the one given here:
+ *                                 chrome.webview.library.post(value) sends "!" and the JSON, and "message#id:!" with JSON
+ *                                 calls chrome.webview.library.heard(value), which that script sets.
+ *   (name, title, "message#id:" and JSON, command)
+ *                                 As "message:", for the page of the control id.
+ *   (name, title, "place:" and JSON, command)
+ *                                 Where the pane is: {"visible":true,"dock":"right","width":220,"height":300,
+ *                                 "restrict":"none"}, in points, each optional. Before the pane has a form it can
+ *                                 be called too, and nothing shows until visible is true. A pane that has had such a
+ *                                 call is hidden and not closed when the person closes it, and the add-in hears
+ *                                 {"event":"placed","visible":...,"dock":...,"width":...,"height":...} when the person
+ *                                 changes any of it. dock is "right" or "floating"; left, top and bottom are shown at
+ *                                 the right for now, and the event says so. restrict is "none" or "noChange":
+ *                                 the person can't make the pane float or dock it.
  *   (name, title, "dialog:" and a form, command)
  *                                 Show the form as a dialog box over the window. Enter gives {"event":"accept"},
  *                                 Escape {"event":"cancel"} and the box's own close button {"event":"closing"}:

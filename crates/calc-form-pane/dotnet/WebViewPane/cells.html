@@ -1,0 +1,52 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Cells in a web page</title>
+<style>
+  body { font: 13px system-ui, sans-serif; margin: 12px; color: #1f1f1f; background: #fff; }
+  table { border-collapse: collapse; margin: 8px 0 16px; }
+  td { padding: 2px; }
+  input { font: inherit; width: 6em; padding: 4px; border: 1px solid #bbb; border-radius: 4px; }
+  input:focus { outline: 2px solid #217346; }
+  button { font: inherit; padding: 4px 10px; }
+  output { font-weight: 600; }
+</style>
+<p>Selected cells: <output id="address">none</output></p>
+<table id="cells"></table>
+<form id="ask">
+  <label>Ask the workbook <input id="formula" value="SUM(A1:A3)" style="width:10em"></label>
+  <button>Ask</button>
+  <p><output id="answer"></output></p>
+</form>
+<script>
+  const host = chrome.webview, table = document.getElementById("cells"), answer = document.getElementById("answer");
+  host.addEventListener("message", ({ data }) => {
+    document.getElementById("address").textContent = data.address;
+    // The box that the person is in keeps its place and what they are typing.
+    const at = document.activeElement.closest("#cells") && document.activeElement.dataset.at;
+    if (at && document.activeElement.dataset.typed) return;
+    table.replaceChildren(...data.rows.map((row, r) => {
+      const line = document.createElement("tr");
+      line.append(...row.map((cell, c) => {
+        const box = Object.assign(document.createElement("input"), { value: cell.text, title: cell.formula });
+        box.dataset.at = `${r + 1} ${c + 1}`;
+        box.addEventListener("focus", () => { box.value = cell.formula; box.select(); });
+        box.addEventListener("input", () => { box.dataset.typed = "yes"; });
+        box.addEventListener("blur", () => { if (!box.dataset.typed) box.value = cell.text; });
+        box.addEventListener("change", () => {
+          delete box.dataset.typed;
+          host.postMessage(`${box.dataset.at} ${box.value}`);
+        });
+        const place = document.createElement("td");
+        place.append(box);
+        return place;
+      }));
+      return line;
+    }));
+    if (at) table.querySelector(`[data-at="${at}"]`)?.focus();
+  });
+  document.getElementById("ask").addEventListener("submit", async event => {
+    event.preventDefault();
+    try { answer.textContent = await host.hostObjects.workbook.Evaluate(document.getElementById("formula").value); }
+    catch (fault) { answer.textContent = fault.message; }
+  });
+</script>

@@ -7,6 +7,8 @@
 //!     { "id": "save", "kind": "button", "place": [6, 48, 60, 20], "caption": "Save", "default": true } ] }
 //! ```
 //!
+//! A control of the kind `web` is a place that a web page fills: [`form`] leaves it out and [`webs`] tells of it.
+//!
 //! Its answers are `{ "event": "changed", "id": "customer", "value": "Fabrikam" }` and
 //! `{ "event": "pressed", "id": "save" }`.
 
@@ -50,6 +52,9 @@ pub fn form(text: &str) -> Result<Form> {
     let mut controls: Vec<Control> = Vec::new();
     for entry in json["controls"].as_array().ok_or("controls is not a list")? {
         let id = name(entry)?;
+        if entry["kind"] == "web" {
+            continue;
+        }
         let made = control(entry, id.clone()).map_err(|why| format!("{id}: {why}"))?;
         if controls.iter().any(|other| other.id == id) {
             return Err(format!("two controls are called {id}"));
@@ -62,6 +67,37 @@ pub fn form(text: &str) -> Result<Form> {
         controls.push(made);
     }
     Ok(Form { title: words(&json, "title")?, width: number(&json, "width")?, height: number(&json, "height")?, controls })
+}
+
+/// The places of a form for web pages, by the ids of their controls, in points from the form's upper left corner.
+/// One that isn't shown now is left out.
+pub fn webs(text: &str) -> Result<Vec<(String, Place)>> {
+    let json: Json = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let controls: Vec<&Json> = json["controls"].as_array().into_iter().flatten().collect();
+    let webs = controls.iter().filter(|entry| entry["kind"] == "web" && entry["shown"] != false).map(|entry| {
+        let id = name(entry)?;
+        let made = known(entry, &["id", "kind", "place", "parent", "shown", "enabled", "tip", "bold"]).and_then(|()| {
+            let mut at = place(entry)?;
+            let mut parent = words(entry, "parent")?;
+            // A group stands before what is in it, so this ends.
+            for group in controls.iter().rev().skip_while(|other| !std::ptr::eq(**other, *entry)) {
+                if !parent.is_empty() && group["id"] == *parent {
+                    let corner = place(group)?;
+                    (at.x, at.y) = (at.x + corner.x, at.y + corner.y);
+                    parent = words(group, "parent")?;
+                }
+            }
+            if parent.is_empty() { Ok(at) } else { Err(format!("no group {parent} stands before it")) }
+        });
+        Ok((id.clone(), made.map_err(|why| format!("{id}: {why}"))?))
+    });
+    webs.collect()
+}
+
+fn place(json: &Json) -> Result<Place> {
+    let place: Vec<f64> = json["place"].as_array().into_iter().flatten().filter_map(Json::as_f64).collect();
+    let [x, y, w, h] = place[..] else { return Err("place is not [left, top, width, height]".into()) };
+    Ok(Place { x, y, w, h })
 }
 
 fn known(json: &Json, names: &[&str]) -> Result<()> {
@@ -115,8 +151,7 @@ fn control(json: &Json, id: String) -> Result<Control> {
         "spin" => Kind::Spin,
         _ => Kind::Group,
     };
-    let place: Vec<f64> = json["place"].as_array().into_iter().flatten().filter_map(Json::as_f64).collect();
-    let [x, y, w, h] = place[..] else { return Err("place is not [left, top, width, height]".into()) };
+    let place = place(json)?;
     let items = json["items"].as_array().into_iter().flatten().map(|row| match row {
         Json::Array(cells) => cells.iter().map(shown).collect(),
         cell => vec![shown(cell)],
@@ -143,7 +178,7 @@ fn control(json: &Json, id: String) -> Result<Control> {
         bold: flag(json, "bold", false)?,
         items: items.collect(),
         value,
-        ..Control::new(id, kind, Place { x, y, w, h })
+        ..Control::new(id, kind, place)
     })
 }
 
@@ -199,6 +234,22 @@ mod tests {
         assert_eq!(form.controls[2].items, [vec!["box".to_owned()], vec!["each".to_owned(), "1".to_owned()]]);
         assert_eq!(form.controls[2].value, Value::Rows(vec![1]));
         assert!(form.controls[2].enabled);
+    }
+
+    #[test]
+    fn a_place_for_a_web_page_is_told_beside_the_form() {
+        let text = r#"{ "width": 90, "height": 90, "controls": [
+            { "id": "go", "kind": "button", "place": [0, 0, 30, 18] },
+            { "id": "view", "kind": "web", "place": [0, 20, 90, 70] },
+            { "id": "other", "kind": "web", "place": [0, 20, 90, 70], "shown": false } ] }"#;
+        assert_eq!(form(text).unwrap().controls.len(), 1);
+        assert_eq!(webs(text).unwrap(), [("view".to_owned(), Place { x: 0., y: 20., w: 90., h: 70. })]);
+        let grouped = r#"{ "controls": [
+            { "id": "box", "kind": "group", "place": [5, 6, 80, 80] },
+            { "id": "view", "kind": "web", "place": [1, 2, 9, 9], "parent": "box" } ] }"#;
+        assert_eq!(webs(grouped).unwrap(), [("view".to_owned(), Place { x: 6., y: 8., w: 9., h: 9. })]);
+        let wrong = r#"{ "controls": [{ "id": "view", "kind": "web", "page": "x" }] }"#;
+        assert_eq!(webs(wrong).unwrap_err(), "view: there is no page");
     }
 
     #[test]

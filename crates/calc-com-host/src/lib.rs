@@ -101,6 +101,11 @@ mod interfaces;
 #[cfg(windows)]
 mod office;
 #[cfg(windows)]
+pub use office::{PanePlace, TaskPanes};
+#[cfg(windows)]
+/// What holds the control that a [`TaskPanes`] made.
+pub use windows::core::IUnknown;
+#[cfg(windows)]
 mod projection;
 #[cfg(windows)]
 mod ribbon;
