@@ -25,7 +25,10 @@ macro caused, so that one that writes cells does not run without end.
 
 After `xlcNew` the same command goes on in the new workbook: `xlSheetId`, `xlSet`, `xlCoerce` and the information functions
 mean that one until it closes. On Windows `xlSet` is refused in the rest of that command, and the next command
-works in the new workbook. `xlcFileClose` without an operand is refused when the workbook has changes, as Excel would ask.
+works in the new workbook. `xlcFileClose` without an operand is refused when the workbook has changes, as Excel would ask. It
+closes the workbook in front, also the one in which the command began, and the command goes on in the workbook that comes
+to the front. The only open workbook stays, with a refusal. In a command, worksheet functions (`xlfSum`, `xlfNow`) read the
+cells that they are given and the clock.
 
 `xlcAlert` works where the program can show a message box, which is the desktop app. It is refused on the command line and in
 a page. `xlcSave`, `xlcRun`, `xlcFormulaFill` and `xlcSetPrintArea` are written and closed
