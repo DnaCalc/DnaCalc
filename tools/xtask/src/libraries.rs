@@ -164,6 +164,12 @@ impl Build<'_> {
         for name in crates {
             command.args(["-p", name]);
         }
+        if verb == "rustc" {
+            // Rust puts all functions of a Windows object file in one section, so the linker cannot leave out the
+            // unused ones: dnacalc_formulas.dll had 59 MB instead of 9. Link-time optimisation leaves them out, and
+            // works only where nothing but the DLL is made.
+            command.args(["--lib", "--crate-type", "cdylib"]).env("CARGO_PROFILE_RELEASE_LTO", "thin");
+        }
         let started = Instant::now();
         println!("LIBRARIES building {:?}", cargo::argv(&command));
         run(&mut command)?;
@@ -208,7 +214,9 @@ impl Build<'_> {
                 self.outcome.missing(&format!("the {platform} libraries (no {target} target or no {linker})"));
                 continue;
             }
-            self.cargo("build", Some("release"), Some(target), &CRATES)?;
+            for name in CRATES {
+                self.cargo("rustc", Some("release"), Some(target), &[name])?;
+            }
             made.push(Native { folder: self.out.join("build").join(target).join("release"), platform, wheel: wheel.into() });
         }
         Ok(made)
