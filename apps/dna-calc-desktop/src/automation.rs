@@ -269,6 +269,11 @@ pub(crate) fn attach_automation(
         }
         ran
     }))?;
+    let workbook = Rc::downgrade(model);
+    addins.native().set_worksheet_handler(Rc::new(move |name, operands| {
+        let model = workbook.upgrade().ok_or("dc-snz.2: the workbook of the add-in's command is closed")?;
+        model.xl_worksheet(name, operands).map_err(|why| why.description())
+    }));
     Ok(())
 }
 

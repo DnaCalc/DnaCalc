@@ -3,7 +3,7 @@
 //! program's ([`App`]), and reach the workbook of the window that [`App::window`] gives.
 use super::{App, HOST, Options};
 use crate::carrier::SkinCarrier;
-use calc_platform_desktop::{Shell, WebView, WebViewOptions};
+use calc_platform_desktop::{Shell, StartLook, StartingWebView, WebView, WebViewOptions};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -30,16 +30,28 @@ pub(super) struct Window {
 }
 
 impl Window {
-    /// The window of `shell`, whose page [`Self::load`] brings in. Its journal is that of window `number`.
-    pub(super) fn new(shell: Rc<Shell>, options: &Options, number: u32) -> Result<Self, String> {
-        let frame = shell.workbook_hwnd();
-        let (web, journal) = match options.headless {
-            true => (None, None),
-            false => {
-                let (web, journal) = page(frame, options, number)?;
-                (Some(web), Some(journal))
+    /// Starts the browser of a new window, which [`Self::new`] waits for: `None` where no page shows.
+    pub(super) fn begin(shell: &Shell, options: &Options) -> Option<StartingWebView> {
+        (!options.headless).then(|| {
+            let user_data = calc_platform_desktop::folders::page_data();
+            let mut browser_args = options.webview_args.clone();
+            if let Some(port) = options.debug_port {
+                browser_args.push_str(&format!(" --remote-debugging-port={port} --remote-allow-origins=*"));
             }
-        };
+            let options = WebViewOptions { user_data: &user_data, browser_args, look: start_look() };
+            WebView::begin(shell.workbook_hwnd(), &options)
+        })
+    }
+
+    /// The window of `shell`, whose page [`Self::load`] brings in. Its journal is that of window `number`.
+    pub(super) fn new(
+        shell: Rc<Shell>,
+        browser: Option<StartingWebView>,
+        options: &Options,
+        number: u32,
+    ) -> Result<Self, String> {
+        let frame = shell.workbook_hwnd();
+        let (web, journal) = browser.map(|browser| page(browser, options, number)).transpose()?.unzip();
         Ok(Self {
             web,
             frame,
@@ -79,20 +91,26 @@ impl Window {
     }
 }
 
-/// The view in `frame` with all that its page has to know before its first script runs.
+/// What a window shows until its page does.
+pub(super) fn start_look() -> StartLook {
+    // Elsewhere the page shows at once, on the color of the desktop's theme (`host_desktop`).
+    #[cfg(windows)]
+    let dark = calc_platform_desktop::dark_system();
+    #[cfg(not(windows))]
+    let dark = false;
+    StartLook::of("DNA Calc", &calc_platform_desktop::folders::page_data(), dark)
+}
+
+/// The view of `browser` with all that its page has to know before its first script runs.
 fn page(
-    frame: *mut std::ffi::c_void,
+    browser: StartingWebView,
     options: &Options,
     number: u32,
 ) -> Result<(WebView, crate::journal::DesktopSession), String> {
     let user_data = calc_platform_desktop::folders::page_data();
-    let mut browser_args = options.webview_args.clone();
-    if let Some(port) = options.debug_port {
-        browser_args.push_str(&format!(" --remote-debugging-port={port} --remote-allow-origins=*"));
-    }
     let deployment = calc_platform_desktop::deployment::read(options.deployment.as_deref())?;
     let journal = crate::journal::DesktopSession::new(&user_data, number);
-    let web = WebView::create(frame, &WebViewOptions { user_data: &user_data, browser_args })?;
+    let web = browser.finish()?;
     // F5, Ctrl+R, Ctrl+P, Ctrl+F and F12 are the workbook's (Go To, Fill Right, Print, Find,
     // Save As), never the browser's: a reload would lose unsaved work (dc-7e5b6).
     if let Err(why) = web.disable_browser_keys() {

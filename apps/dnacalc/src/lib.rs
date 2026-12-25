@@ -119,7 +119,8 @@ workbook options: --json  one JSON document on stdout;  --macro-level off|guarde
                           Each [[mount]] has windows, host and optional mode (read or read-write).
          NOW and TODAY read this machine's clock (UTC)
 A cell is A1 or Sheet1!A1 (the first sheet when unqualified).
-exit: 0 done (diff: all cells matched), 1 done with differing or refused cells, 2 usage or refusal";
+exit: 0 done (diff: all cells matched), 1 done with differing or refused cells, 2 usage or refusal
+for an AI agent: https://dnacalc.com/SKILL.md";
 
 /// A refusal or usage error: the message and the exit code.
 pub(crate) struct Failure {

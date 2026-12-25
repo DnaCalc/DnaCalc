@@ -89,9 +89,8 @@ fn handle_element(event: &PointerEvent) -> Option<Element> {
     event.current_target()?.dyn_into().ok()
 }
 
-fn destination(event: &PointerEvent, Area(first, last): Area) -> Option<FillTarget> {
-    let viewport = handle_element(event)?.closest("[data-dnacalc=grid]").ok()??;
-    let Key(_, _, row, column) = super::pointer_cell(&viewport, event, Sheet(first.0, first.1))?;
+fn destination(session: Session, event: &PointerEvent, Area(first, last): Area) -> Option<FillTarget> {
+    let Key(_, _, row, column) = super::pointer_cell(session, event, Sheet(first.0, first.1))?;
     let distance = |index: u32, first: u32, last: u32| first.saturating_sub(index).max(index.saturating_sub(last));
     let rows = distance(row, first.2, last.2);
     let columns = distance(column, first.3, last.3);
@@ -145,19 +144,27 @@ fn begin(session: Session, event: PointerEvent) {
     session.mounted::<FillDrag>().0.set(Some(Drag { pointer, button, stamp, from, target: None }));
 }
 
-fn update(session: Session, event: PointerEvent) {
+/// Whether the handle is dragged with this pointer, its button still down.
+pub(super) fn held(session: Session, event: &PointerEvent) -> bool {
+    session.mounted::<FillDrag>().0.get_untracked().is_some_and(|drag| {
+        drag.pointer == event.pointer_id() && event.buttons() & if drag.button == 2 { 2 } else { 1 } != 0
+    })
+}
+
+/// The pointer moved, wherever on the page: the handle leaves it with its row when the sheet scrolls far.
+pub(super) fn update(session: Session, event: &PointerEvent) {
     let state = session.mounted::<FillDrag>().0;
     let Some(mut drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else {
         return;
     };
-    let next = destination(&event, drag.from);
+    let next = destination(session, event, drag.from);
     if next != drag.target {
         drag.target = next;
         state.set(Some(drag));
     }
 }
 
-fn finish(session: Session, event: PointerEvent) {
+pub(super) fn finish(session: Session, event: &PointerEvent) {
     let state = session.mounted::<FillDrag>().0;
     let Some(drag) = state.get_untracked().filter(|drag| drag.pointer == event.pointer_id()) else {
         return;
@@ -166,7 +173,7 @@ fn finish(session: Session, event: PointerEvent) {
     if session.stamp() != Some(drag.stamp) || source(session) != Some(drag.from) {
         return;
     }
-    let Some(target) = destination(&event, drag.from) else {
+    let Some(target) = destination(session, event, drag.from) else {
         return;
     };
     if drag.button == 2 {
@@ -245,6 +252,9 @@ fn double_click(session: Session, event: MouseEvent) {
 }
 
 fn cancel(session: Session, event: PointerEvent) {
+    if event.type_() == "lostpointercapture" && held(session, &event) {
+        return;
+    }
     let state = session.mounted::<FillDrag>().0;
     if state.get_untracked().is_some_and(|drag| drag.pointer == event.pointer_id()) {
         state.set(None);
@@ -455,8 +465,6 @@ pub(super) fn handle(session: Session) -> impl IntoView {
         <button type="button" tabindex="-1" aria-hidden="true" class="dna-fill-handle"
             data-dnacalc="fill-handle" title="Drag outward to fill cells or inward to clear them"
             on:pointerdown=move |event| begin(session, event)
-            on:pointermove=move |event| update(session, event)
-            on:pointerup=move |event| finish(session, event)
             on:pointercancel=move |event| cancel(session, event)
             on:lostpointercapture=move |event| cancel(session, event)
             on:click=|event| event.stop_propagation()

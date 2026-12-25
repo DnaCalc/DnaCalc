@@ -4,6 +4,7 @@
   <p class="site-lede">An agent that edits a spreadsheet needs three things: a way to read the model, a way to run it, and an honest answer when something is not supported. DNA Calc gives the same answers to an agent as to a person.</p>
   <h2>What an agent can use today</h2>
   <ul>
+    <li><b>One file to start with.</b> Tell your agent to read <a href="/SKILL.md"><code>dnacalc.com/SKILL.md</code></a>. It is a skill, a page of instructions in the form that agent programs read.</li>
     <li><b>Run a workbook.</b> <code>dnacalc recalc</code>, <code>get</code>, <code>set</code> and <code>diff</code> write one JSON object with <code>--json</code>, and the exit status says whether every formula cell matched. See the <a href="/engine/">engine</a>.</li>
     <li><b>Refusals.</b> When DNA Calc cannot calculate a formula, it refuses the formula and names what is missing. The answer has a kind of its own in the JSON, so that a program cannot take it for a number, and it is counted as a failure.</li>
     <li><b>Where a value came from.</b> A cell read back says whether DNA Calc calculated its value or read it from the file (<code>provenance</code> in the JSON).</li>

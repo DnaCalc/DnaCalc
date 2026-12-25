@@ -118,34 +118,45 @@ pub struct AddinWorkbook {
     objects: Rc<AddinObjects>,
     /// `None` where the commands of several add-ins run at once.
     panes: Option<Rc<AddinPanes>>,
+    /// The command closed `model`'s workbook. Whoever lent it keeps the session to the end of the command.
+    closed: std::cell::Cell<bool>,
+    /// The other workbooks that the command has reached.
+    others: std::cell::RefCell<Vec<(u64, Rc<WorkbookAutomation>)>>,
 }
 
 /// The sheets of each workbook have the same numbers. For an add-in, those of the workbooks that its command did not
 /// begin with have the workbook's identity above this bit of the generation.
 const BOOK_BIT: u32 = 12;
+const CLOSED: &str = "dc-17spk.17: the workbook is closed";
 
 impl AddinWorkbook {
     /// `objects` are the program's own, since an add-in can keep an object from one command to the next.
     pub fn new(model: Rc<WorkbookAutomation>, objects: Rc<AddinObjects>, panes: Option<Rc<AddinPanes>>) -> Self {
         let began = model.runtime().active_workbook();
-        Self { model, began, objects, panes }
+        Self { model, began, objects, panes, closed: false.into(), others: Default::default() }
     }
 
     /// The workbook in front, and the mark of its sheets.
     fn front(&self) -> Result<(Rc<WorkbookAutomation>, u32), String> {
         match self.model.runtime().active_workbook() {
             Some(active) if Some(active) != self.began => self.other(active),
+            _ if self.closed.get() => Err(CLOSED.into()),
             _ => Ok((self.model.clone(), 0)),
         }
     }
 
     fn other(&self, workbook: u64) -> Result<(Rc<WorkbookAutomation>, u32), String> {
-        if self.model.workbook_identity().is_ok_and(|own| own == workbook) {
+        if self.model.workbook_identity().is_ok_and(|own| own == workbook) && !self.closed.get() {
             return Ok((self.model.clone(), 0));
         }
         let mark = u32::try_from(workbook).ok().filter(|mark| *mark < 1 << (32 - BOOK_BIT));
-        let model = self.model.runtime().automation_of(workbook);
-        model.zip(mark).ok_or_else(|| "dc-17spk.17: the workbook is closed".into())
+        let mut others = self.others.borrow_mut();
+        let model = others.iter().find(|(own, _)| *own == workbook).map(|(_, model)| model.clone()).or_else(|| {
+            let model = self.model.model_beside(workbook)?;
+            others.push((workbook, model.clone()));
+            Some(model)
+        });
+        model.filter(|_| self.model.runtime().session_of(workbook).is_some()).zip(mark).ok_or_else(|| CLOSED.into())
     }
 
     /// Lend `model` its session, which only the workbook that the command began with has already.
@@ -154,16 +165,55 @@ impl AddinWorkbook {
             return Ok(call());
         }
         let session = model.workbook_identity().ok().and_then(|own| self.model.runtime().session_of(own));
-        let session = session.ok_or("dc-17spk.17: the workbook is closed")?;
+        let session = session.ok_or(CLOSED)?;
         let mut session = session.try_borrow_mut().map_err(|_| "dc-17spk.17: the workbook is busy")?;
         Ok(model.with_event_session(&mut session, false, call))
+    }
+
+    /// `FILE.CLOSE` (save_logical, route_logical) of the workbook that the command began with. The one before it comes to
+    /// the front, and the command goes on there.
+    fn close_own(&self, operands: &[CalcValue]) -> Result<(), (i32, String)> {
+        use calc_object_model::{AutoValue, InvokeKind};
+        use calc_xll_values::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER};
+        let failed = |why: calc_object_model::AutoError| (FAILED, why.description());
+        let refused = |what: &str| (INVALID_FUNCTION, format!("dc-17spk.17: {what} is not modelled"));
+        if operands.len() > 2 {
+            return Err((INVALID_COUNT, "FILE.CLOSE takes at most two operands".into()));
+        }
+        if operands.get(1).is_some_and(|route| !route.is_missing()) {
+            return Err(refused("FILE.CLOSE with a routing slip"));
+        }
+        let book = self.model.workbook_object().map_err(failed)?;
+        let save = match operands.first().filter(|save| !save.is_missing()) {
+            Some(save) => save.as_logical().or_else(|| save.as_number().map(|number| number != 0.0))
+                .ok_or_else(|| (INVALID_OPER, "save_logical is TRUE or FALSE".to_owned()))?,
+            None => match self.model.invoke_named(&book, "Saved", InvokeKind::Get, &[]).map_err(failed)? {
+                AutoValue::Bool(true) => false,
+                _ => return Err(refused("FILE.CLOSE that asks whether to save")),
+            },
+        };
+        let runtime = self.model.runtime();
+        let own = self.model.workbook_identity().map_err(failed)?;
+        let open = |id: u64| runtime.session_of(id).is_some() && !runtime.is_addin(id);
+        let next = runtime.workbook_before(own, open).or_else(|| runtime.held_workbook_ids().into_iter().rev().find(|id| *id != own && open(*id)));
+        let next = next.ok_or_else(|| refused("FILE.CLOSE of the only open workbook"))?;
+        if self.model.with_lent_session(|session| session.notify_before_close()).ok_or_else(|| (FAILED, "the workbook is busy".to_owned()))? {
+            return Err((FAILED, "a macro of the workbook stopped its closing".into()));
+        }
+        if save {
+            self.model.invoke_named(&book, "Save", InvokeKind::Method, &[]).map_err(failed)?;
+        }
+        runtime.switch_workbook(next);
+        runtime.detach_workbook(own);
+        self.closed.set(true);
+        Ok(())
     }
 
     /// The workbook of a sheet, as an add-in has it, and the sheet as the workbook has it.
     fn home_of(&self, sheet: SheetId) -> Result<(Rc<WorkbookAutomation>, SheetId), String> {
         let mark = sheet.generation() >> BOOK_BIT;
         if mark == 0 {
-            return Ok((self.model.clone(), sheet));
+            return if self.closed.get() { Err(CLOSED.into()) } else { Ok((self.model.clone(), sheet)) };
         }
         let own = SheetId::from_parts(sheet.slot(), sheet.generation() & ((1 << BOOK_BIT) - 1));
         self.other(mark.into()).map(|(model, _)| (model, own))
@@ -199,6 +249,14 @@ impl AddinWorkbook {
 
 fn marked(sheet: SheetId, mark: u32) -> SheetId {
     SheetId::from_parts(sheet.slot(), sheet.generation() | mark << BOOK_BIT)
+}
+
+/// An answer of a workbook as an add-in gets it.
+fn outward(answer: CalcValue, mark: u32) -> CalcValue {
+    match answer.as_reference().filter(|_| mark != 0) {
+        Some(own) => CalcValue::reference(on_sheet(own, marked(own.areas()[0].sheet(), mark))),
+        None => answer,
+    }
 }
 
 fn on_sheet(reference: &ReferenceLike, sheet: SheetId) -> ReferenceLike {
@@ -246,19 +304,24 @@ impl MacroWorkbook for AddinWorkbook {
             return Err((calc_xll_values::FAILED, why.into()));
         }
         if function & 0x3FFF == FILE_CLOSE {
+            if Rc::ptr_eq(&front, &self.model) {
+                return self.close_own(&operands).map(|()| Some(CalcValue::logical(true)));
+            }
             // It closes the workbook in front, which can't close while it is lent.
             return workbook_xlc(self.model.as_ref(), function, &operands);
         }
         self.lent(&front, || workbook_xlc(front.as_ref(), function, &operands)).map_err(|why| (calc_xll_values::FAILED, why))?
     }
+    fn worksheet(&self, name: &str, operands: &[CalcValue]) -> Result<CalcValue, String> {
+        let (model, mark, operands) = self.addressed(operands)?;
+        let answer = self.lent(&model, || model.xl_worksheet(name, &operands))?.map_err(|why| why.description())?;
+        Ok(outward(answer, mark))
+    }
     fn look(&self, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
         use calc_xll_values::{FAILED, INVALID_COUNT, XLF_SELECTION, is_information};
         let failed = |why: calc_object_model::AutoError| (FAILED, why.description());
         let (model, mark, operands) = self.addressed(operands).map_err(|why| (FAILED, why))?;
-        let outward = |answer: CalcValue| match answer.as_reference().filter(|_| mark != 0) {
-            Some(own) => CalcValue::reference(on_sheet(own, marked(own.areas()[0].sheet(), mark))),
-            None => answer,
-        };
+        let outward = |answer| outward(answer, mark);
         let ask = || {
             if is_information(function) {
                 return model.xl_information(function, &operands).map_err(failed)?.map(outward);
