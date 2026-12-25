@@ -13946,6 +13946,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
         session_calculated(&twin, at(sheet, "F7")),
         Some(CalcValue::number(67.))
     );
+    // Excel 16.0.20625 refuses cells pasted transposed over themselves (engine case paste-transposed-over-itself).
     let overlap = prepare_paste_oriented(
         book.host(),
         PasteSource::Snapshot {
@@ -13955,32 +13956,8 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
         GridArea::cell(at(sheet, "B1")),
         PasteMode::All,
         true,
-    )
-    .unwrap();
-    assert!(
-        book.dispatch(SkinIntent::Command(C::Paste(overlap)))
-            .accepted()
     );
-    for (address, value) in [("B1", 1.), ("C1", 4.), ("B2", 2.), ("C2", 5.), ("B3", 3.)] {
-        assert_eq!(
-            book.host().model().cell(at(sheet, address)),
-            Some(&number(value)),
-            "{address}"
-        );
-    }
-    assert_eq!(
-        calc_host::search::entry_text(book.host().model().cell(at(sheet, "C3"))),
-        "=A2+$B2+C$1+$D$1"
-    );
-    assert_eq!(
-        session_calculated(&book, at(sheet, "C3")),
-        Some(CalcValue::number(17.))
-    );
-    assert!(book.dispatch(SkinIntent::Undo).accepted());
-    assert_eq!(
-        session_calculated(&book, at(sheet, "C2")),
-        Some(CalcValue::number(13.))
-    );
+    assert!(overlap.unwrap_err().contains("don't overlap"));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

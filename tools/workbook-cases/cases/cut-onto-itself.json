@@ -1,0 +1,1 @@
+{"format":"dnacalc-engine-scenario/1","case":"cut-onto-itself","description":"Cells cut and pasted where they are: nothing changes","shape":["fuzz"],"steps":[["cut","Data!B3:D8","Data!B3"]],"workbook":{"sheets":[{"name":"T-2","cells":{"B9":"=MIN(Data!B5:B10)"}},{"name":"Data","cells":{"B6":1}}]}}

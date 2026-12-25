@@ -196,7 +196,9 @@ pub(crate) fn areas_read(formula: &str) -> Option<Vec<(Option<String>, At, At)>>
             Part::Word(word) => {
                 let called =
                     matches!(read.get(place + 1), Some(Part::Other(text)) if text.starts_with('('));
-                let known = called && !matches!(word.as_str(), "OFFSET" | "INDIRECT")
+                // The range that SUMIF adds up is as large as the one it looks in, whatever its text says.
+                let known = called
+                    && !matches!(word.as_str(), "OFFSET" | "INDIRECT" | "SUMIF" | "AVERAGEIF")
                     || matches!(word.as_str(), "TRUE" | "FALSE")
                     || word.starts_with(|c: char| c.is_ascii_digit());
                 if !known {
