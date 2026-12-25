@@ -67,6 +67,9 @@ $env:VSTO_ADDIN = "ExcelVstoAddIn1"     # its key under Software\Microsoft\Offic
 cargo test -p calc-com-host --test addins vsto -- --ignored --nocapture
 ```
 
+On 25 December 2026 all seven samples passed on Windows, and two VSTO add-ins started there, with their buttons and labels. Not yet seen: a VSTO
+button that does something, and any of this in the app's own window. A menu that an add-in fills while it is open (`dynamicMenu`) doesn't show.
+
 Off Windows neither runs: [why, and what it would take](../../docs/architecture/WINDOWS_COMPATIBILITY.md#netoffice-and-vsto-on-windows-only-until-someone-asks).
 
 ## In the client's own process
