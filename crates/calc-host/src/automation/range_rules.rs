@@ -318,6 +318,10 @@ impl WorkbookAutomation {
         if (rule.kind != "none" && rule.formula1.is_none()) || (two && rule.formula2.is_none()) {
             return Err(refused());
         }
+        let bounds = !matches!(rule.kind.as_str(), "none" | "list" | "custom");
+        if bounds && [&rule.formula1, &rule.formula2].into_iter().flatten().any(|formula| session.host().names_several_cells(formula)) {
+            return Err(refused());
+        }
         Ok(())
     }
 

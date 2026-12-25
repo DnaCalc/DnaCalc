@@ -398,7 +398,7 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
     let id = remap.get(&shape.id).copied().unwrap_or(shape.id);
     let geometry = shape.geometry.as_deref().unwrap_or("rect");
     let mut macro_name = Vec::new();
-    attribute_value(shape.macro_name.as_deref().unwrap_or_default(), &mut macro_name);
+    attribute_value(&calc_doc_model::file_macro(shape.macro_name.as_deref().unwrap_or_default()), &mut macro_name);
     let macro_name = String::from_utf8(macro_name).expect("attributes are UTF-8");
     let mut xfrm = String::from("<a:xfrm");
     if shape.rotation != 0 {

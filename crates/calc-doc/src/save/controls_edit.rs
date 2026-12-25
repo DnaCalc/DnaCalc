@@ -20,7 +20,7 @@ use crate::{
     opc::Package,
     xml::{XmlEvent, XmlPart},
 };
-use calc_doc_model::{ChartAnchor, DrawingPoint, FormControl};
+use calc_doc_model::{ChartAnchor, DrawingPoint, FormControl, file_macro};
 use std::collections::BTreeSet;
 
 const OWNER: &str = "dc-wgh7b";
@@ -140,7 +140,7 @@ fn vml_changes(before: &FormControl, after: &FormControl) -> Vec<(&'static str, 
     put(before.anchor != after.anchor, "Anchor", Some(vml_anchor(after)));
     put(before.link != after.link, "FmlaLink", after.link.as_deref().map(escape));
     put(before.range != after.range, "FmlaRange", after.range.as_deref().map(escape));
-    put(before.macro_name != after.macro_name, "FmlaMacro", after.macro_name.as_deref().map(escape));
+    put(before.macro_name != after.macro_name, "FmlaMacro", after.macro_name.as_deref().map(|name| escape(&file_macro(name))));
     put(before.value != after.value, "Val", number(after.value));
     put(before.min != after.min, "Min", number(after.min));
     put(before.max != after.max, "Max", number(after.max));
@@ -353,9 +353,10 @@ pub(super) fn edit(
                 edits.push(retag(source, cell, &[("name", Some(&new.name))]));
             }
             for properties in all(cell, "controlPr") {
+                let stated = new.macro_name.as_deref().map(file_macro);
                 let mut changes: Vec<(&str, Option<&str>)> = Vec::new();
                 if old.macro_name != new.macro_name {
-                    changes.push(("macro", new.macro_name.as_deref()));
+                    changes.push(("macro", stated.as_deref()));
                 }
                 if old.prints != new.prints {
                     changes.push(("print", (!new.prints).then_some("0")));

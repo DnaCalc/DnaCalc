@@ -39,7 +39,7 @@ pub(crate) fn prepare(session: &HostSession, host: &HostState, at: CellKey, chan
             }
             TableChange::Resize { part, area }
         }
-        TableEdit::ConvertToRange => TableChange::Unlist { part },
+        TableEdit::ConvertToRange => TableChange::Convert { part },
         TableEdit::Set { option: TableOption::FilterButton, on } => {
             if table.filter.is_some() == *on {
                 return Ok(Vec::new());

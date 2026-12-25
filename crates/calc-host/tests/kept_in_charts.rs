@@ -45,6 +45,18 @@ fn with_in_series(package: &[u8], added: &str) -> Vec<u8> {
     with(package, CHART, CATEGORIES, &format!("{added}{CATEGORIES}"))
 }
 
+/// The file of the charts with `value` for the cell `cell` at `at`, under a built-in number format.
+fn with_number(at: &str, cell: &str, format: u32, value: &str) -> Vec<u8> {
+    let file = with(CHARTS, SHEET, at, &format!(r#"<c r="{cell}" s="1"><v>{value}</v>"#));
+    package_with_part_from(&file, "xl/styles.xml", |xml| {
+        xml.replacen("<cellXfs count=\"1\">", "<cellXfs count=\"2\">", 1).replacen(
+            "</cellXfs>",
+            &format!("<xf numFmtId=\"{format}\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/></cellXfs>"),
+            1,
+        )
+    })
+}
+
 /// `xml` with every element from `start` to `end` replaced by `to`.
 fn replaced(xml: &str, start: &str, end: &str, to: &str) -> String {
     let mut out = String::new();
@@ -494,14 +506,7 @@ fn a_linked_title_shows_its_cell() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_series_named_by_a_date_shows_the_date() {
-    let file = with(CHARTS, SHEET, r#"<c r="B1" t="s"><v>1</v>"#, r#"<c r="B1" s="1"><v>45000</v>"#);
-    let file = package_with_part_from(&file, "xl/styles.xml", |xml| {
-        xml.replacen("<cellXfs count=\"1\">", "<cellXfs count=\"2\">", 1).replacen(
-            "</cellXfs>",
-            "<xf numFmtId=\"14\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/></cellXfs>",
-            1,
-        )
-    });
+    let file = with_number(r#"<c r="B1" t="s"><v>1</v>"#, "B1", 14, "45000");
     assert_eq!(chart(&open(&file), "chart1.xml").plots[0].series[0].name, "3/15/2023");
 }
 
@@ -643,4 +648,25 @@ fn a_saved_chart_holds_the_points_that_show() {
     enter(&mut book, 4, 2, "=40+2");
     insert_row(&mut book, 2);
     assert_eq!(points(&saved(&mut book)), ["6: 0=Jan 1=Feb 2=Mar 3=Apr 4=May 5=Jun", "6: 0=12 1=#N/A 2=42 3=22 4=15 5=27"]);
+}
+
+/// Among a chart's values a text and an error count as zero and TRUE as one; among its names a number is the text that its
+/// cell shows. So Excel 16.0.20625 draws them and saves them (25 December 2026).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_chart_counts_text_among_its_values() {
+    let mut book = open(&with_number(r#"<c r="A3" t="s"><v>5</v>"#, "A3", 10, "1.5"));
+    for (row, text) in [(2, "some text"), (3, "=\"\""), (4, "TRUE"), (5, "=1/0"), (6, "")] {
+        enter(&mut book, row, 2, text);
+    }
+    let bytes = saved(&mut book);
+    for book in [&book, &open(&bytes)] {
+        let series = chart(book, "chart1.xml").plots[0].series[0].clone();
+        assert_eq!(series.values, [Some(0.), Some(0.), Some(1.), Some(0.), None, Some(27.)]);
+        assert_eq!(calc_host::chart::text_of(series.categories[1].as_ref().unwrap()), "150.00%");
+    }
+    let text = part_text(&bytes, CHART);
+    let points = r#"<c:pt idx="0"><c:v>0</c:v></c:pt><c:pt idx="1"><c:v>0</c:v></c:pt><c:pt idx="2"><c:v>1</c:v></c:pt><c:pt idx="3"><c:v>0</c:v></c:pt><c:pt idx="5"><c:v>27</c:v></c:pt>"#;
+    assert!(text.contains(points), "{text}");
+    assert!(text.contains(r#"<c:pt idx="1"><c:v>150.00%</c:v></c:pt>"#), "{text}");
 }

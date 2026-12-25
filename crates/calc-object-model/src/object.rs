@@ -457,6 +457,8 @@ pub enum ReportItem {
     LineFormat(u32),
     /// The connector settings of the shape identified by its drawing ID.
     ConnectorFormat(u32),
+    /// The adjust values of the shape identified by its drawing ID.
+    Adjustments(u32),
     /// A `ColorFormat` of a shape's fill (`false`) or line (`true`).
     ColorFormat(u32, bool),
     /// The worksheet's `PageSetup` (dc-oxh8w.8).

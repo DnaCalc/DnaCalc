@@ -140,7 +140,7 @@ impl Asking<'_> {
             }
             10 => {
                 let own = match &object.kind { Kind::Shape(own) => own.macro_name.as_deref(), Kind::Control(own) => own.macro_name.as_deref(), Kind::Chart { .. } => None };
-                match own.filter(|own| !own.is_empty()).map(|own| shown_macro(Some(own), &self.book_text())) {
+                match own.filter(|own| !own.is_empty()).map(|own| shown_macro(Some(&calc_doc_model::file_macro(own)), &self.book_text())) {
                     // An add-in's command is no macro of a workbook.
                     Some(own) if !own.starts_with("_xll.") => Ok(text(&own)),
                     _ => logical(false),

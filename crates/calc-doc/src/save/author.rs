@@ -50,6 +50,13 @@ pub(super) struct Changes {
     pub(super) values_left_to_excel: usize,
 }
 
+impl Changes {
+    /// Whether any part is rewritten, added or left out.
+    pub(super) fn touches_parts(&self) -> bool {
+        !self.rewritten.is_empty() || self.content_types.is_some() || !self.removed.is_empty() || !self.added.is_empty()
+    }
+}
+
 fn load_refusal(part: &str, error: LoadError) -> SaveRefusal {
     SaveRefusal::InvalidPart {
         part: part.to_owned(),
@@ -380,6 +387,7 @@ pub(super) fn plan(
         sheet_rewriter,
         cache_state,
         again,
+        shown_names,
         calc_overrides,
         repairs,
         ..
@@ -1972,6 +1980,7 @@ pub(super) fn plan(
         let caches = super::chart::cache::CacheSource {
             model,
             values: values.as_deref(),
+            shown_names,
         };
         let names = match sheet_rewriter.as_ref().filter(|_| sheet_names_changed) {
             Some(rewriter) => Some(structural::SheetNames::new(base, model, rewriter.as_ref())?),
@@ -2001,7 +2010,7 @@ pub(super) fn plan(
             &mut out,
         )?;
     }
-    let caches = super::chart::cache::CacheSource { model, values: values.as_deref() };
+    let caches = super::chart::cache::CacheSource { model, values: values.as_deref(), shown_names };
     let filled = |at: CellKey| {
         spills.values().any(|area| area.contains(at))
             || model.definitions().arrays().any(|array| array.area().contains(at))

@@ -311,6 +311,16 @@ impl HostState {
         )
     }
 
+    /// Whether `formula`, a bound of a rule about numbers, dates, times or lengths, names several cells, which Excel
+    /// refuses; it takes a function that gives them (16.0.20625, 25 December 2026, dc-971p.40).
+    pub fn names_several_cells(&self, formula: &str) -> bool {
+        let whole = format!("={}", formula.trim().trim_start_matches('='));
+        let sheet = self.model.sheets().first().map(|sheet| sheet.id());
+        let Some(at) = sheet.and_then(|sheet| CellKey::new(sheet, 1, 1).ok()) else { return false };
+        let sites = calc_engine::reference_sites(&self.model, &whole, at);
+        matches!(&sites[..], [(1, end, area)] if *end == whole.encode_utf16().count() && area.cell_count() > 1)
+    }
+
     /// The cells a chart's formula reads, area by area; none for one that is not a reference.
     pub(crate) fn chart_areas(&self, formula: &str, origin: CellKey) -> Vec<calc_value::GridArea> {
         match self.chart_formula(formula, origin) {

@@ -3,7 +3,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 use calcvba_hal::{HalProfileId, adapters::builder::HostBuilder};
-use calcvba_hal::{HostServices, traits::FileSystemHal};
+use calcvba_hal::{Capability, HostServices, traits::FileSystemHal};
 use calcvba_runtime::{VarType, Variant, safe_array::SafeArray};
 use std::{cell::Cell, path::Path, sync::Arc};
 
@@ -81,6 +81,9 @@ impl calcvba_hal::traits::TimeLocaleHal for LocalClock {
     }
 }
 
+/// Why a macro may not read or write a file.
+pub const FILES_AT_GUARDED: &str = "macros cannot reach files at the macro level Guarded";
+
 /// Whole files, read and written through the facet that VBA's own file statements use, so its mounts and its
 /// policy hold here too.
 pub(crate) struct WholeFiles<'a> {
@@ -125,7 +128,7 @@ impl WholeFiles<'_> {
     }
 
     pub(crate) fn exists(&self, path: &str) -> bool {
-        !self.refused && self.files.file_len_variant(Variant::from_string(path)).is_ok()
+        self.may(Capability::FsRead, "exists", path).is_ok() && self.files.file_len_variant(Variant::from_string(path)).is_ok()
     }
 
     pub(crate) fn read(&self, path: &str) -> Result<Vec<u8>, String> {
@@ -170,10 +173,21 @@ impl WholeFiles<'_> {
         written.and(closed).map(|_| ())
     }
 
-    fn open(&self, path: &str, mode: i32) -> Result<Variant, String> {
-        if self.refused {
-            return Err("macros cannot reach files at the macro level Guarded".into());
+    /// The rights are those of the macro that runs, whose workbook may be another than the project of these files:
+    /// a macro saves the workbooks that it makes.
+    fn may(&self, capability: Capability, op: &'static str, path: &str) -> Result<(), String> {
+        match self.refused || calcvba_hal::authorize_host_operation(capability, op, path).is_err() {
+            true => Err(FILES_AT_GUARDED.into()),
+            false => Ok(()),
         }
+    }
+
+    fn open(&self, path: &str, mode: i32) -> Result<Variant, String> {
+        let (capability, op) = match mode & OPEN_READ {
+            0 => (Capability::FsWrite, "write"),
+            _ => (Capability::FsRead, "read"),
+        };
+        self.may(capability, op, path)?;
         let number = self.files.free_file_variant(Variant::from_i32(0)).map_err(|error| error.to_string())?;
         let number = number.as_i32().or_else(|| number.as_i16().map(i32::from)).ok_or("no file number is free")?;
         self.files.open_variant(Variant::from_string(path), Variant::from_i32(number << 16 | mode)).map_err(|error| error.to_string())

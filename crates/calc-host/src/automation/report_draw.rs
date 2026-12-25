@@ -1356,6 +1356,7 @@ impl WorkbookAutomation {
                     | ReportItem::FillFormat(id)
                     | ReportItem::LineFormat(id)
                     | ReportItem::ConnectorFormat(id)
+                    | ReportItem::Adjustments(id)
                     | ReportItem::ColorFormat(id, _),
                 ..
             } => Ok(*id),
@@ -1608,13 +1609,12 @@ impl WorkbookAutomation {
         }
         Ok(rect)
     }
-    /// `Shapes.AddShape(Type, Left, Top, Width, Height)`: rectangle, rounded rectangle and oval
-    /// (the presets whose connection sites are modelled); other `MsoAutoShapeType`s refuse.
+    /// `Shapes.AddShape(Type, Left, Top, Width, Height)`.
     pub(super) fn shapes_add_shape(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let rect = Self::rect_args(call, 1)?;
         let asked = geometry::integer(call.arg(0))?;
-        let Some((_, geometry_name, _)) = super::drawing_facts::AUTO_SHAPES.iter().find(|(number, _, _)| *number == asked) else {
-            return Err(AutoError::not_modelled(format!("Shapes.AddShape MsoAutoShapeType {asked}"), SHAPES));
+        let Some((_, geometry_name, name)) = super::drawing_facts::AUTO_SHAPES.iter().find(|(number, _, _)| *number == asked) else {
+            return Err(AutoError::excel(1004, "The specified value is out of range."));
         };
         self.add_shape(
             target,
@@ -1623,7 +1623,7 @@ impl WorkbookAutomation {
             geometry_name,
             rect,
             (false, false),
-            super::drawing_facts::macro_shape_name(asked),
+            Some(name),
         )
     }
     /// `Shapes.AddTextbox(Orientation, Left, Top, Width, Height)`: horizontal text boxes.
@@ -1914,6 +1914,59 @@ impl WorkbookAutomation {
         })?;
         Ok(report(workbook, sheet, interface, make(id)))
     }
+    pub(super) fn shape_adjustments(&self, t: &ObjectRef, c: &Call<'_>) -> Reply {
+        self.shape_child(t, c, "Adjustments", ReportItem::Adjustments)
+    }
+    /// The shape's adjust values by name, those it doesn't state as its preset has them.
+    fn adjustments(&self, target: &ObjectRef) -> Result<(String, Vec<(String, i64)>), AutoError> {
+        let id = Self::shape_id_of(target)?;
+        self.read_host(target, |s, sheet, _| {
+            let shape = Self::shape_of(s, sheet, id)?;
+            // The standard's file has no upArrow; it is a downArrow upside down.
+            let geometry = shape.geometry.map(|own| if own == "upArrow" { "downArrow".to_owned() } else { own });
+            let geometry = geometry.ok_or_else(|| AutoError::not_modelled("Adjustments of a freeform", SHAPES))?;
+            let preset = calc_doc_model::preset_geometry::preset(&geometry, &shape.adjust)
+                .ok_or_else(|| AutoError::not_modelled(format!("Adjustments of the preset {geometry}"), SHAPES))?;
+            let values = preset.adjust.into_iter()
+                .map(|(name, formula)| (name, formula.strip_prefix("val ").and_then(|value| value.parse().ok()).unwrap_or(0)));
+            Ok((geometry, values.collect()))
+        })
+    }
+    pub(super) fn adjustments_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        Ok(AutoValue::I4(self.adjustments(target)?.1.len() as i32))
+    }
+    /// The place of the asked adjust value among all of the shape. One share is 100000 in the file; an angle has
+    /// another unit.
+    fn adjustment(&self, target: &ObjectRef, call: &Call<'_>) -> Result<(usize, Vec<(String, i64)>), AutoError> {
+        const WITH_ANGLES: [&str; 8] = [
+            "arc", "blockArc", "pie", "chord", "circularArrow", "leftCircularArrow", "leftRightCircularArrow", "mathNotEqual",
+        ];
+        let (geometry, values) = self.adjustments(target)?;
+        let index = geometry::integer(call.arg(0))?;
+        let at = usize::try_from(index).ok().and_then(|index| index.checked_sub(1)).filter(|at| *at < values.len())
+            .ok_or_else(|| AutoError::excel(-2_147_024_809, "The specified value is out of range."))?;
+        if WITH_ANGLES.contains(&geometry.as_str()) {
+            return Err(AutoError::not_modelled(format!("Adjustments.Item of the preset {geometry}"), SHAPES));
+        }
+        Ok((at, values))
+    }
+    pub(super) fn adjustment_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        let (at, values) = self.adjustment(target, call)?;
+        Ok(AutoValue::R4((values[at].1 as f64 / 100_000.0) as f32))
+    }
+    pub(super) fn adjustment_put_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 2 {
+            return Err(geometry::bad_count());
+        }
+        let (at, mut adjust) = self.adjustment(target, call)?;
+        adjust[at].1 = (number(call.arg(1))? * 100_000.0).round() as i64;
+        let id = Self::shape_id_of(target)?;
+        self.shape_command(target, call, ShapeChange::Adjust { id, adjust })
+    }
     pub(super) fn shape_text_frame(&self, t: &ObjectRef, c: &Call<'_>) -> Reply {
         self.shape_child(t, c, "TextFrame2", ReportItem::TextFrame2)
     }
@@ -2153,6 +2206,8 @@ impl WorkbookAutomation {
                     (ShapeKind::Picture, _) => 13,
                     (ShapeKind::Group, _) => 6,
                     (ShapeKind::Connector, Some("line")) => 9,
+                    // msoCallout: the callouts with a line, not the speech bubbles.
+                    (_, Some(preset)) if ["allout1", "allout2", "allout3"].iter().any(|end| preset.ends_with(end)) => 2,
                     _ => 1,
                 },
             ))

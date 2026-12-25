@@ -3,10 +3,10 @@
 #![allow(non_snake_case)]
 
 use super::round_trip::{package_with_part_from, package_with_parts_from, part_text};
-use calc_host::value::{CellKey, SheetId};
+use calc_host::value::{CellKey, GridArea, SheetId};
 use calc_host::{
-    Axis, AxisChange, AxisEdit, CellEdit, CellInput, FiniteNumber, HostOptions, HostSession, MemorySource, OpenPolicy, ProtectSheet,
-    SaveFormat, SavePolicy, SheetChange, SkinIntent, WorkbookCommand,
+    Axis, AxisChange, AxisEdit, CellEdit, CellInput, CustomProperty, EditRangeTo, FiniteNumber, HostOptions, HostSession, MemorySource, OpenPolicy, PropertyKind, ProtectSheet,
+    RangePassword, SaveFormat, SavePolicy, SheetChange, SkinIntent, WorkbookCommand,
 };
 use std::sync::Arc;
 
@@ -122,33 +122,82 @@ fn a_new_value_beside_a_formula_with_a_prefix_of_its_own_can_be_read() {
     assert!(part_text(&bytes, SHEET).contains("A1+1</ss:f><v>26</v></c>"), "{}", part_text(&bytes, SHEET));
 }
 
-/// The binary writer has no protection and no properties. A changed cell beside them doesn't make their loss silent.
+/// Protection of a sheet, of ranges and of the workbook, and the document properties, beside a changed cell and without
+/// one. A password's hash passes unchanged, also when the file is then saved as an XML one.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn a_binary_save_refuses_what_it_cannot_write_also_beside_a_changed_cell() {
+fn a_binary_save_keeps_protection_and_properties() {
     let binary = SavePolicy { format: SaveFormat::Xlsb, ..SavePolicy::default() };
-    for change in ["none", "sheet", "book", "title"] {
+    for with_cell in [false, true] {
         let mut book = open(BINARY);
-        enter(&mut book, 50, 4, "7");
         let first = sheet(&book, 0);
-        match change {
-            "sheet" => book.protect_sheet(first, &ProtectSheet { contents: true, ..ProtectSheet::default() }).unwrap(),
-            "book" => book.protect_workbook(None, Some(true)).unwrap(),
-            "title" => {
-                let mut properties = book.host().document_properties().unwrap();
-                properties.title = Some("Quarterly results".into());
-                book.set_document_properties(properties);
-            }
-            _ => {}
+        if with_cell {
+            enter(&mut book, 50, 4, "7");
         }
-        match saved_as(&mut book, &binary) {
-            Ok(bytes) => {
-                assert_eq!(change, "none");
-                assert_eq!(cell(&open(&bytes), 0, 50, 4), "7");
-            }
-            Err(why) => assert!(change != "none" && why.contains("BinaryChangesNotModelled"), "{change}: {why}"),
+        for (name, password) in [("Open", None), ("Locked range", Some("two".to_owned()))] {
+            let area = |row, column| GridArea::cell(CellKey::new(first, row, column).unwrap());
+            let to = EditRangeTo { name: name.into(), areas: vec![area(3, 2), area(5, 1)], password: RangePassword::Set(password) };
+            book.change_edit_range(first, None, Some(to)).unwrap();
         }
+        let mut protect = ProtectSheet { password: Some("one".into()), contents: true, objects: true, ..ProtectSheet::default() };
+        (protect.allow[0], protect.allow[5], protect.allow[9], protect.no_select[0]) = (true, true, true, true);
+        book.protect_sheet(first, &protect).unwrap();
+        book.protect_workbook(Some("three"), Some(true)).unwrap();
+        let mut properties = book.host().document_properties().unwrap();
+        properties.title = Some("Quarterly results".into());
+        properties.company = Some("A company".into());
+        properties.custom.push(CustomProperty { name: "Region".into(), kind: PropertyKind::Text, value: "North".into() });
+        book.set_document_properties(properties.clone());
+
+        let saved = saved_as(&mut book, &binary).unwrap();
+        let mut again = open(&saved);
+        // The same once more as XML, and from a binary save of the opened file, which changes no protection.
+        let xml = open(&saved_as(&mut again, &SavePolicy::default()).unwrap());
+        enter(&mut again, 51, 4, "8");
+        let twice = open(&saved_as(&mut again, &binary).unwrap_or_else(|why| panic!("{with_cell}: {why}")));
+        for kept in [&again, &xml, &twice] {
+            let id = sheet(kept, 0);
+            assert_eq!(kept.host().book_protection(), book.host().book_protection());
+            let loaded = kept.host().loaded().sheet(id).unwrap();
+            let own = loaded.protection().unwrap();
+            assert_eq!((own.allow, own.no_select), (protect.allow, protect.no_select));
+            assert_eq!((own.objects, own.scenarios), (true, false));
+            assert!(own.password.matches("one").unwrap() && !own.password.matches("two").unwrap());
+            assert_eq!(kept.host().edit_ranges(id), book.host().edit_ranges(first));
+            assert_eq!(kept.host().document_properties().unwrap(), properties);
+            assert_eq!(cell(kept, 0, 50, 4) == "7", with_cell);
+        }
+        again.unprotect_sheet(first, Some("one")).unwrap();
+        again.unprotect_workbook(Some("three")).unwrap();
+        let open_again = open(&saved_as(&mut again, &binary).unwrap());
+        assert!(open_again.host().loaded().sheet(sheet(&open_again, 0)).unwrap().protection().is_none());
+        assert_eq!(open_again.host().book_protection(), None);
     }
+}
+
+/// Protected objects on a sheet whose cells are not protected come back.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_keeps_the_protection_of_objects_alone() {
+    let mut book = open(BINARY);
+    let first = sheet(&book, 0);
+    book.protect_sheet(first, &ProtectSheet { objects: true, ..ProtectSheet::default() }).unwrap();
+    let again = open(&saved_as(&mut book, &SavePolicy { format: SaveFormat::Xlsb, ..SavePolicy::default() }).unwrap());
+    let loaded = again.host().loaded().sheet(sheet(&again, 0)).unwrap();
+    assert!(loaded.protection().is_some_and(|own| own.objects && !own.scenarios));
+    assert!(!again.host().sheet_contents_protected(sheet(&again, 0)));
+}
+
+/// What a binary save cannot write refuses it, also beside protection that it can write.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_refuses_a_new_name_beside_protection() {
+    let mut book = open(BINARY);
+    change_sheet(&mut book, 0, SheetChange::Rename { name: "Renamed".into() });
+    let first = sheet(&book, 0);
+    book.protect_sheet(first, &ProtectSheet { contents: true, ..ProtectSheet::default() }).unwrap();
+    let why = saved_as(&mut book, &SavePolicy { format: SaveFormat::Xlsb, ..SavePolicy::default() }).unwrap_err();
+    assert!(why.contains("BinaryChangesNotModelled"), "{why}");
 }
 
 /// Excel's binary files hold no subnormal result: it is zero there.

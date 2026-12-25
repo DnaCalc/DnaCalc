@@ -130,6 +130,8 @@ pub(crate) struct Edited {
     /// The formula cells the next calculation takes ([`DocumentSnapshot::with_calculated_again`]); `None` keeps the
     /// marks the file has.
     again: Option<BTreeSet<CellKey>>,
+    /// The numbers among the names of charts, as their cells show them ([`DocumentSnapshot::with_shown_chart_names`]).
+    shown_names: BTreeMap<CellKey, String>,
     /// `calcPr` settings an edit changed: (calcOnSave, fullPrecision), each `None` where the file's stands.
     calc_overrides: (Option<bool>, Option<bool>),
     pivot_outputs: Arc<BTreeMap<CellKey, calc_doc_model::value::CalcValue>>,
@@ -197,6 +199,7 @@ impl DocumentSnapshot {
                 sheet_rewriter: None,
                 cache_state: None,
                 again: None,
+                shown_names: BTreeMap::new(),
                 calc_overrides: (None, None),
                 pivot_outputs: Default::default(),
                 custom_xml: Vec::new(),
@@ -273,6 +276,15 @@ impl DocumentSnapshot {
     pub fn with_calculated_again(mut self, cells: BTreeSet<CellKey>) -> Self {
         if let Some(edit) = self.edit.as_mut() {
             edit.again = Some(cells);
+        }
+        self
+    }
+
+    /// The numbers that stand among the texts that name a chart's points, as their cells show them: the chart's part holds
+    /// those texts. Without one the names in the part stay as the file has them.
+    pub fn with_shown_chart_names(mut self, names: BTreeMap<CellKey, String>) -> Self {
+        if let Some(edit) = self.edit.as_mut() {
+            edit.shown_names = names;
         }
         self
     }
@@ -1177,10 +1189,11 @@ impl From<SourceError> for WriteError {
 /// form and DNA Calc's result as its cached value, when the encoder writes it and the caller has
 /// its value; a dynamic-array formula is not. `None` for an edit beyond that (a formula the
 /// encoder does not write, a definition, a structural or sheet change, a spill) and for a save
-/// without the caller's values.
+/// without the caller's values, or, without `results_only`, for one that changes no cell's content.
 fn binary_changes(
     original: &Package,
     edit: &Edited,
+    results_only: bool,
 ) -> Option<(BTreeMap<String, Vec<u8>>, usize, usize, bool)> {
     use crate::xlsb::write::{
         CellValue, Content, cell_keys, error_code, full_calc_on_load, insert_cells, rewrite_cells,
@@ -1307,7 +1320,9 @@ fn binary_changes(
         }
         sheets.push((sheet, constants));
     }
-    if sheets.iter().all(|(_, constants)| constants.is_empty()) {
+    if sheets.iter().all(|(_, constants)| constants.is_empty())
+        && (!results_only || base.layout() != model.layout() || base.view_part() != model.view_part())
+    {
         return None;
     }
     // An array formula the edit removed is a single cell the save writes other content in (its
@@ -1427,6 +1442,73 @@ fn binary_changes(
 /// reads none of it).
 const XL_BINARY_INDEX: &str = "http://schemas.microsoft.com/office/2006/relationships/xlBinaryIndex";
 
+/// Whether a save asks for protection or the display of objects, which a binary save writes in records of their own.
+fn protects(views: &SaveViews) -> bool {
+    !views.protections.is_empty()
+        || !views.edit_ranges.is_empty()
+        || views.book_protection.is_some()
+        || views.display_objects.is_some()
+}
+
+/// Writes the document properties and custom XML of a save, which are the same XML parts in both kinds of file.
+fn describe(
+    package: &Package,
+    workbook: &str,
+    policy: &SavePolicy,
+    changes: &mut author::Changes,
+) -> Result<(), SaveRefusal> {
+    if let Some(properties) = &policy.properties {
+        let held = crate::load::document_properties(package).map_err(|error| SaveRefusal::InvalidPart {
+            part: "docProps".into(),
+            detail: error.to_string(),
+        })?;
+        document_properties::write(package, &held, properties, changes)?;
+    }
+    if let Some(items) = &policy.custom_xml_parts {
+        custom_xml_parts::write(package, workbook, items, changes)?;
+    }
+    Ok(())
+}
+
+/// Writes the protection and the display of objects that `views` ask for in a binary save's parts.
+fn protect_binary(
+    original: &Package,
+    workbook: &str,
+    edit: &Edited,
+    views: &SaveViews,
+    changes: &mut author::Changes,
+) -> Result<(), SaveRefusal> {
+    use crate::xlsb::protection;
+    panes::validate(views, &edit.model)?;
+    let mut rewrite = |part: String, new: &dyn Fn(&[u8]) -> Result<Vec<u8>, String>| {
+        let held = match changes.rewritten.remove(&part) {
+            Some(bytes) => bytes,
+            None => original.read_part(&part).map_err(|error| SaveRefusal::Part { part: part.clone(), error })?,
+        };
+        let bytes = new(&held).map_err(|detail| SaveRefusal::InvalidPart { part: part.clone(), detail })?;
+        changes.rewritten.insert(part, bytes);
+        Ok(())
+    };
+    let sheets: BTreeSet<_> = views.protections.keys().chain(views.edit_ranges.keys()).copied().collect();
+    for id in sheets {
+        let sheet = edit.sheets.iter().find(|sheet| sheet.id() == id);
+        let name = sheet
+            .filter(|sheet| sheet.preserved_kind().is_none() && !sheet.is_macro_sheet())
+            .and_then(|sheet| sheet.part().name().strip_suffix(".xml"))
+            .ok_or(SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" })?;
+        let own = views.protections.get(&id).map(Option::as_ref);
+        let ranges = views.edit_ranges.get(&id).map(Vec::as_slice);
+        rewrite(format!("{name}.bin"), &|part| protection::rewrite_sheet(part, own, ranges))?;
+    }
+    if let Some(own) = &views.book_protection {
+        rewrite(workbook.to_owned(), &|part| protection::rewrite_book(part, own.as_ref()))?;
+    }
+    if let Some(display) = views.display_objects {
+        rewrite(workbook.to_owned(), &|part| protection::rewrite_display_objects(part, display))?;
+    }
+    Ok(())
+}
+
 /// Leaves out the part `source` relates to by `kind` (a rewritten sheet's binary index, the
 /// calculation chain), with that relationship and the part's content type; nothing when there is
 /// none.
@@ -1497,13 +1579,21 @@ pub fn prepare_save(
     policy: &SavePolicy,
 ) -> Result<SavePlan, SaveRefusal> {
     let converted = &snapshot.package;
+    // What a binary save writes beside the cells. The window's position is not written with it, as with changed cells.
+    let mut beside = author::Changes::default();
+    let binary = converted.original_binary().filter(|_| policy.format == SaveFormat::Xlsb);
+    if let Some(original) = binary {
+        describe(original, workbook_part_named(original)?, policy, &mut beside)?;
+    }
+    let protected = policy.views.as_deref().filter(|views| protects(views));
+    let alone = binary.is_none() || protected.is_none() && !beside.touches_parts();
     let mut changes = match &snapshot.edit {
         // A binary save keeps the source's records; only an XML one writes held literal-name
         // calls as Excel's XML save does (dc-snz.10).
         Some(edit) => author::plan(
             converted,
             edit,
-            policy.views.as_deref(),
+            policy.views.as_deref().filter(|_| alone),
             policy.format != SaveFormat::Xlsb,
         )?,
         None if policy.views.is_some() => {
@@ -1514,15 +1604,8 @@ pub fn prepare_save(
         }
         None => author::Changes::default(),
     };
-    if let Some(properties) = &policy.properties {
-        let held = crate::load::document_properties(converted).map_err(|error| SaveRefusal::InvalidPart {
-            part: "docProps".into(),
-            detail: error.to_string(),
-        })?;
-        document_properties::write(converted, &held, properties, &mut changes)?;
-    }
-    if let Some(items) = &policy.custom_xml_parts {
-        custom_xml_parts::write(converted, workbook_part_named(converted)?, items, &mut changes)?;
+    if policy.format != SaveFormat::Xlsb {
+        describe(converted, workbook_part_named(converted)?, policy, &mut changes)?;
     }
     if policy.format != SaveFormat::Xlsb
         && let Some(relocation) = &policy.relocation
@@ -1570,55 +1653,31 @@ pub fn prepare_save(
             let original = converted
                 .original_binary()
                 .ok_or(SaveRefusal::BinarySourceRequired)?;
-            if !changes.rewritten.is_empty()
-                || changes.content_types.is_some()
-                || !changes.removed.is_empty()
-                || !changes.added.is_empty()
-            {
-                // Protection and properties have no binary writer: their loss is a refusal, whatever else changed.
-                let held = policy.views.as_ref().is_some_and(|views| {
-                    !views.protections.is_empty() || !views.edit_ranges.is_empty() || views.book_protection.is_some()
-                });
-                let described = match &policy.properties {
-                    Some(properties) => crate::load::document_properties(converted).ok().as_ref() != Some(&**properties),
-                    None => false,
-                };
-                let placed = snapshot.edit.as_ref().is_some_and(|edit| !edit.active_x.places.is_empty());
-                if held || described || placed {
-                    return Err(SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" });
-                }
-                let (rewritten, values_written, values_left_to_excel, formulas_removed) = snapshot
-                    .edit
-                    .as_ref()
-                    .and_then(|edit| binary_changes(original, edit))
-                    .ok_or(SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" })?;
-                let sheets: Vec<String> = rewritten
-                    .keys()
-                    .filter(|name| name.starts_with("xl/worksheets/"))
-                    .cloned()
-                    .collect();
-                changes = author::Changes {
-                    rewritten,
-                    values_written,
-                    values_left_to_excel,
-                    ..Default::default()
-                };
-                let workbook = crate::xlsb::binary_workbook(original);
-                sheets
-                    .iter()
-                    .map(|sheet| (sheet.as_str(), XL_BINARY_INDEX))
-                    // A formula cell gone, the calculation chain goes, as an XML save drops it.
-                    .chain(
-                        workbook
-                            .as_deref()
-                            .filter(|_| formulas_removed)
-                            .map(|workbook| (workbook, author::CALC_CHAIN)),
-                    )
-                    .try_for_each(|(source, kind)| {
-                        drop_related_part(original, source, kind, &mut changes)
-                    })
-                    .ok_or(SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" })?;
+            let refusal = || SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" };
+            if snapshot.edit.as_ref().is_some_and(|edit| !edit.active_x.places.is_empty()) {
+                return Err(refusal());
             }
+            let mut formulas_removed = false;
+            if changes.touches_parts() {
+                let (parts, written, left, removed) =
+                    snapshot.edit.as_ref().and_then(|edit| binary_changes(original, edit, !alone)).ok_or_else(refusal)?;
+                beside.rewritten.extend(parts);
+                (beside.values_written, beside.values_left_to_excel, formulas_removed) = (written, left, removed);
+            }
+            changes = beside;
+            let workbook = workbook_part_named(original)?;
+            if let (Some(views), Some(edit)) = (protected, &snapshot.edit) {
+                protect_binary(original, workbook, edit, views, &mut changes)?;
+            }
+            let sheets: Vec<String> =
+                changes.rewritten.keys().filter(|name| name.starts_with("xl/worksheets/") && name.ends_with(".bin")).cloned().collect();
+            sheets
+                .iter()
+                .map(|sheet| (sheet.as_str(), XL_BINARY_INDEX))
+                // A formula cell gone, the calculation chain goes, as an XML save drops it.
+                .chain(formulas_removed.then_some((workbook, author::CALC_CHAIN)))
+                .try_for_each(|(source, kind)| drop_related_part(original, source, kind, &mut changes))
+                .ok_or_else(refusal)?;
             original
         }
     };

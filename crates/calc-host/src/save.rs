@@ -363,6 +363,7 @@ pub(crate) fn prepare_save_operation(
         calculation,
         (host.calculate_before_save(), host.precision_as_displayed()),
         (host.vba_project.clone(), host.active_x.clone()),
+        host.shown_chart_names(),
     )
 }
 
@@ -381,6 +382,7 @@ pub(crate) fn prepare_image(
     (calculate_before_save, precision_as_displayed): (bool, bool),
     // The VBA project and the ActiveX controls as they changed since the load (`HostState::vba_project`, `active_x`).
     (vba_project, active_x): ChangedParts,
+    shown_chart_names: BTreeMap<CellKey, String>,
 ) -> Result<PreparedSave, SaveFailed> {
     // The package writer preserves the embedded model bytes. Refuse to save a changed
     // snapshot until those bytes can be updated to agree with the calculated cells.
@@ -598,6 +600,7 @@ pub(crate) fn prepare_image(
         .with_vba_project(vba_project)
         .with_active_x(active_x)
         .with_calculated_again(calculated_again)
+        .with_shown_chart_names(shown_chart_names)
         .with_structural_edits(StructuralEdits::new(
             axis_edits.to_vec(),
             Arc::new(calc_engine::ReferenceRewriter),

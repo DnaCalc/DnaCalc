@@ -18,7 +18,7 @@ use std::{
 
 mod addin;
 mod addins;
-#[cfg(not(any(windows, target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod macro_files;
 mod application_events;
 use calc_host::automation::ApplicationEvent;
@@ -156,6 +156,13 @@ impl calc_host::automation::WorkbookFiles for VbaAutomationHost {
     }
     fn exists(&self, path: &str) -> bool {
         self.owner.borrow().upgrade().is_some_and(|owner| owner.project.file_exists(path))
+    }
+    fn read(&self, path: &str) -> Option<Result<Vec<u8>, AutoError>> {
+        let owner = self.owner.borrow().upgrade()?;
+        Some(owner.project.read_file(path)?.map_err(|why| match why == calc_vba::files::FILES_AT_GUARDED {
+            true => AutoError::excel(1004, format!("'{path}' could not be opened: {why}")),
+            false => book::not_found(path),
+        }))
     }
     fn write(&self, path: &str, bytes: &[u8]) -> Result<(), AutoError> {
         match self.owner.borrow().upgrade().and_then(|owner| owner.project.write_file(path, bytes)) {
