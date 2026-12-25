@@ -84,6 +84,7 @@ pub(crate) unsafe extern "system" fn names(
             .iter()
             .find(|member| member.name.eq_ignore_ascii_case(&first))
         else {
+            calc_xll_abi::log(|| format!("{}.{first}: no such member", type_name(&wrapper.target)));
             return DISP_E_UNKNOWNNAME;
         };
         ids[0] = member.dispid;
@@ -105,11 +106,23 @@ pub(crate) unsafe extern "system" fn names(
             if let Some(position) = found {
                 *out = position as i32;
             } else {
+                calc_xll_abi::log(|| format!("{}.{first}: no argument {text}", type_name(&wrapper.target)));
                 result = DISP_E_UNKNOWNNAME;
             }
         }
         result
     })
+}
+
+fn type_name(target: &calc_object_model::ObjectRef) -> &'static str {
+    let mut types = Descriptor::get().types();
+    types.find(|(id, _)| *id == target.interface).map_or("?", |(_, own)| own.name.as_str())
+}
+fn log_call(target: &calc_object_model::ObjectRef, member: &Member, result: &Result<(), AutoError>) {
+    calc_xll_abi::log(|| {
+        let failed = result.as_ref().err().map(|why| format!("-> {why:?}")).unwrap_or_default();
+        format!("{}.{} {:?} {failed}", type_name(target), member.name, member.invoke)
+    });
 }
 
 pub(crate) unsafe extern "system" fn invoke(
@@ -150,12 +163,30 @@ pub(crate) unsafe extern "system" fn invoke(
             {
                 return DISP_E_BADPARAMCOUNT;
             }
+            calc_xll_abi::log(|| format!("{}: no member {dispid} for {flags:#x}", type_name(&wrapper.target)));
             return DISP_E_MEMBERNOTFOUND;
         };
         let result = (|| {
             let _lease = state.office.prepare(&wrapper.target, member)?;
             let _arguments = state.argument_scope();
             let params = unsafe { &*params };
+            // `Workbooks("Book1")` in one call: a property without arguments of its own hands them
+            // to the default member of the object it returns, as a type library's Invoke does.
+            let mut target = wrapper.target.clone();
+            let mut member = member;
+            let between;
+            let mut _held = None;
+            if params.cArgs > 0 && member.invoke == InvokeKind::Get && member.arguments().next().is_none() {
+                let call = Call { interface: target.interface, member, args: Vec::new(), lcid };
+                between = state.call(&target, &call)?;
+                _held = Some(state.result_values(std::slice::from_ref(&between)));
+                let AutoValue::Object(object) = &between else {
+                    return Err(AutoError::Status(DISP_E_BADPARAMCOUNT.0));
+                };
+                member = pick(object.interface, 0, DISPATCH_PROPERTYGET.0)
+                    .ok_or(AutoError::Status(DISP_E_BADPARAMCOUNT.0))?;
+                target = object.clone();
+            }
             if params.cNamedArgs > params.cArgs
                 || params.cArgs as usize > member.arguments().count()
             {
@@ -192,21 +223,14 @@ pub(crate) unsafe extern "system" fn invoke(
                 }
                 args[slot] = values::from_variant(&state, raw_value)?;
             }
-            let value = state.call(
-                &wrapper.target,
-                &Call {
-                    interface: wrapper.target.interface,
-                    member,
-                    args,
-                    lcid,
-                },
-            )?;
+            let value = state.call(&target, &Call { interface: target.interface, member, args, lcid })?;
             let objects = state.result_values(std::slice::from_ref(&value));
             if !output.is_null() {
                 unsafe { output.write(values::result_variant(&objects, &value, member)?) };
             }
             Ok(())
         })();
+        log_call(&wrapper.target, member, &result);
         match result {
             Ok(()) => S_OK,
             Err(e) => {
@@ -277,6 +301,7 @@ pub(crate) unsafe fn decode_slot(
         }
         Ok(())
     })();
+    log_call(&wrapper.target, member, &result);
     match result {
         Ok(()) => S_OK,
         Err(e) => {

@@ -907,8 +907,23 @@ unsafe fn invoke_inner(
         return DISP_E_MEMBERNOTFOUND;
     };
     let _scope = projection.arg_scope();
+    let mut between = None;
     let result = (|| {
         let params = unsafe { &*params };
+        // `Workbooks("Book1")` in one call: a property without arguments of its own hands them
+        // to the default member of the object it returns, as a type library's Invoke does.
+        let mut target = &wrapper.target;
+        let mut member = member;
+        if params.c_args > 0 && member.invoke == InvokeKind::Get && member.arguments().next().is_none() {
+            let call = Call { interface, member, args: Vec::new(), lcid };
+            let AutoValue::Object(object) = projection.model.invoke(target, &call)? else {
+                return Err(AutoError::Status(DISP_E_BADPARAMCOUNT));
+            };
+            target = between.insert(object);
+            member = pick(target.interface, 0, DISPATCH_PROPERTYGET)
+                .ok_or(AutoError::Status(DISP_E_BADPARAMCOUNT))?;
+        }
+        let interface = target.interface;
         if params.c_named_args > params.c_args || params.c_args as usize > member.arguments().count() {
             return Err(AutoError::Status(DISP_E_BADPARAMCOUNT));
         }
@@ -941,7 +956,7 @@ unsafe fn invoke_inner(
             }
             args[slot] = from_variant(projection, value)?;
         }
-        let value = projection.model.invoke(&wrapper.target, &Call { interface, member, args, lcid })?;
+        let value = projection.model.invoke(target, &Call { interface, member, args, lcid })?;
         // An object result is one acquisition: release it when it cannot reach the caller.
         if output.is_null() {
             if let AutoValue::Object(object) = &value {
@@ -961,6 +976,9 @@ unsafe fn invoke_inner(
         unsafe { output.write(variant) };
         Ok(())
     })();
+    if let Some(object) = &between {
+        projection.model.released(object);
+    }
     match result {
         Ok(()) => S_OK,
         Err(e) => {

@@ -443,6 +443,7 @@ impl XllHost {
         name: &str,
         arguments: &[CalcValue],
     ) -> Result<(CalcValue, bool), String> {
+        calc_xll_abi::log(|| format!("run {name}"));
         let registration = {
             let state = self.state.borrow();
             let id = state
@@ -710,6 +711,10 @@ impl XllHost {
         let modules = self.state.borrow().modules.clone();
         let mut failures = Vec::new();
         for module in modules.iter().rev() {
+            // The program ends: threads that fed an add-in's RTD topics may still run its code.
+            if !module.rtd_providers.borrow().is_empty() {
+                module.async_issued.set(true);
+            }
             if let Err(why) = self.unload_module(module, false) {
                 failures.push(why);
             }

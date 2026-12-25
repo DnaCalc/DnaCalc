@@ -684,7 +684,7 @@ impl ObjectModel for WorkbookFixture {
     }
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue, AutoError> {
         match (&target.key, call.member.name.as_str(), call.member.invoke) {
-            (ObjectKey::Application, "Range" | "Caller" | "ThisCell", _) => {
+            (ObjectKey::Application, "Range" | "Caller" | "ThisCell" | "ActiveCell", _) => {
                 Ok(AutoValue::Object(Self::range()))
             }
             (ObjectKey::Application, "EnableEvents", InvokeKind::Get) => {
@@ -719,6 +719,10 @@ impl ObjectModel for WorkbookFixture {
             }
             (ObjectKey::Range(_), "Row", _) => Ok(AutoValue::I4(1)),
             (ObjectKey::Range(_), "Count", _) => Ok(AutoValue::I4(4)),
+            (ObjectKey::Range(_), "_Default", InvokeKind::Get) => match (call.arg(0), call.arg(1)) {
+                (AutoValue::I4(row), AutoValue::I4(column)) => Ok(AutoValue::I4(row * 10 + column)),
+                _ => Err(calc_object_model::geometry::bad_count()),
+            },
             (ObjectKey::Range(_), "Value" | "Value2", _) => {
                 Ok(AutoValue::Array(Box::new(AutoArray::matrix(
                     2,
@@ -806,6 +810,22 @@ fn workbook_ranges_project_metadata_values_and_type_information() {
     );
     drop(range);
     assert_eq!(model.released.get(), 1);
+}
+
+/// Native-only: arguments for a property that has none go to the default member of its object, in
+/// order (`Application.Workbooks("Book1")` as one IDispatch::Invoke), and the object is released.
+#[test]
+fn arguments_of_a_property_without_any_go_to_its_objects_default_member() {
+    let _apartment = Apartment::new();
+    let projection = projection();
+    let model = workbook(&projection);
+    let app = projection.application().unwrap();
+    let cell = call(&app, "ActiveCell", DISPATCH_PROPERTYGET, vec![VARIANT::from(2i32), VARIANT::from(3i32)]).unwrap();
+    assert_eq!(unsafe { cell.Anonymous.Anonymous.Anonymous.lVal }, 23);
+    assert_eq!(model.released.get(), 1);
+    // `EnableEvents(1)` has no object to hand it to.
+    let refused = call(&app, "EnableEvents", DISPATCH_PROPERTYGET, vec![VARIANT::from(1i32)]).unwrap_err();
+    assert_eq!(refused.code(), DISP_E_BADPARAMCOUNT);
 }
 
 /// Native-only: a property PUT on a member that has only a getter is DISP_E_BADPARAMCOUNT (VBA error

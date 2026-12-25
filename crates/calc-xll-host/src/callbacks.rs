@@ -328,6 +328,12 @@ pub unsafe fn dispatch(
             let _restore = FrameGuard(ptr);
             let frame = &mut *ptr;
             let status = serve(frame, function, args, result);
+            calc_xll_abi::log(|| {
+                // xlFree has emptied its operands.
+                let args: Vec<_> = if function == XL_FREE_FN { Vec::new() } else { args.iter().map(|own| calc_xll_abi::brief(*own)).collect() };
+                let result = if status == SUCCESS { calc_xll_abi::brief(result) } else { String::new() };
+                format!("{}({}) in {:?} -> {status} {result}", crate::stage::callback_name(function), args.join(", "), frame.kind)
+            });
             if let Some((calls, dropped)) = &mut frame.stage {
                 if calls.len() < crate::stage::CALLBACK_LIMIT {
                     calls.push(crate::stage::CallbackCrossing {
@@ -434,6 +440,7 @@ pub(crate) fn refuse_frame(frame: &mut Frame<'_>, why: &str) {
 /// What a values-only host answers an add-in's xlfCaller inside a formula.
 const VALUES_ONLY_CALLER: &str = "dc-iopjy: xlfCaller needs a workbook: open in DNA Calc";
 fn refuse(frame: &mut Frame<'_>, why: &str) {
+    calc_xll_abi::log(|| format!("refused: {why}"));
     if let Some(context) = &mut frame.context {
         if why == VALUES_ONLY_CALLER {
             // The fault calc-fml records when a values-only formula asks for its caller.
@@ -1056,14 +1063,21 @@ fn run(
                     "SET.NAME expects one or two arguments".into(),
                 ));
             }
-            if args.len() == 2 && !values[1].is_missing() {
-                return Err((INVALID_FUNCTION, "dc-snz.2: SET.NAME assignment".into()));
+            let name = calc_value::fold_workbook_name(&text(&values[0])?);
+            let mut state = frame.state.borrow_mut();
+            match values.get(1).filter(|value| !value.is_missing()) {
+                None => {
+                    state.names.remove(&name);
+                }
+                // A name for a register ID is another name of that function or command.
+                Some(value) => {
+                    let id = value.as_number().filter(|id| id.fract() == 0. && *id > 0.).map(|id| id as u64);
+                    let Some(id) = id.filter(|id| state.registrations.contains_key(id)) else {
+                        return Err((INVALID_FUNCTION, "dc-snz.2: SET.NAME with a value that is no register ID".into()));
+                    };
+                    state.names.insert(name, id);
+                }
             }
-            frame
-                .state
-                .borrow_mut()
-                .names
-                .remove(&calc_value::fold_workbook_name(&text(&values[0])?));
             CalcValue::logical(true)
         }
         XLF_REFTEXT => {
