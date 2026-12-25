@@ -1986,6 +1986,14 @@ fn prepare_one(
                     edits.extend(state.session().prepare_objects(id, &change)
                         .map_err(|reason| Refusal::Excel { reason })?);
                 }
+                ModelChange::InsertSlicers { at, columns, corner } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Insert slicers as one workbook change"));
+                    }
+                    edits.extend(state.session().prepare_new_slicers(cell(*at)?, columns, cell(*corner)?)
+                        .map_err(|reason| Refusal::Excel { reason })?);
+                }
                 ModelChange::InsertDrawing { sheet, drawing, frame } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

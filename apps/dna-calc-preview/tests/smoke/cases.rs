@@ -26900,6 +26900,85 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-p1ef1.11: Insert Slicer, a click, Ctrl+click and Clear Filter, and a drag of the slicer.
+    Case {
+        name: "A slicer filters its table",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Quantity\u{e007}East\u{e004}4\u{e007}West\u{e004}9\u{e007}North\u{e004}4\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "4")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e009}t\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=table]", true)),
+            Action::Ribbon("n", &["TabInsert.GroupSlicerInsert.SlicerInsert"]),
+            Action::Wait(Check::Rendered("[data-dialog='insert-slicer'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dnacalc='insert-slicer-column']:nth-of-type(1)"),
+            Action::Click("[data-dnacalc='insert-slicer-column']:nth-of-type(2)"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Count("[data-slicer]", 2)),
+            Action::Wait(Check::Js("the items are in order", "[...document.querySelectorAll('[data-slicer=Area] [data-slicer-item]')].map(item => item.textContent).join() === 'East,North,West'")),
+            Action::Wait(Check::Js("a slicer moves with the mouse", r#"(() => {
+                const slicer = document.querySelector('[data-slicer=Quantity]');
+                if (window.slicerFrom !== undefined) return slicer.getBoundingClientRect().left > window.slicerFrom + 150;
+                const box = slicer.getBoundingClientRect();
+                window.slicerFrom = box.left;
+                const frame = [...document.querySelectorAll('.dna-sheet-slicer')].find(frame => Math.abs(frame.getBoundingClientRect().left - box.left) < 2);
+                const at = { bubbles: true, button: 0, pointerId: 1, clientX: box.left + 20, clientY: box.top + 12 };
+                frame.setPointerCapture = () => {};
+                frame.dispatchEvent(new PointerEvent('pointerdown', at));
+                frame.dispatchEvent(new PointerEvent('pointermove', { ...at, clientX: at.clientX + 200 }));
+                frame.dispatchEvent(new PointerEvent('pointerup', { ...at, clientX: at.clientX + 200 }));
+                return false;
+            })()"#)),
+            Action::Click("[data-slicer=Quantity] [data-slicer-item='4']"),
+            Action::Wait(Check::Absent("[data-cell=A3]")),
+            Action::Wait(Check::Attr("[data-slicer=Area] [data-slicer-item=West]", "data-has-data", "false")),
+            Action::Click("[data-slicer=Area] [data-slicer-item=East]"),
+            Action::Wait(Check::Absent("[data-cell=A4]")),
+            Action::Click("[data-slicer=Area] [data-slicer-clear]"),
+            Action::Wait(Check::Text("[data-cell=A4]", "North")),
+            Action::Click("[data-slicer=Quantity] [data-slicer-several]"),
+            Action::Click("[data-slicer=Quantity] [data-slicer-item='9']"),
+            Action::Wait(Check::Text("[data-cell=A3]", "West")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Attr("[data-slicer=Quantity] [data-slicer-several]", "aria-pressed", "true")],
+    },
+    // dc-o1yy3: Module1.Books makes two workbooks and writes "second" and "third" to their A1.
+    Case {
+        name: "View, Switch Windows shows the workbooks that a macro made, and closing the page asks about them",
+        actions: &[
+            Action::Window(1600, 1000),
+            Action::WriteDownload("MacroBooks.xlsm", include_bytes!("../fixtures/macro-books.xlsm")),
+            Action::UploadDownloadTo("MacroBooks.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroBooks.xlsm")),
+            Action::Wait(Check::Js("one workbook closes without a question", "dispatchEvent(new Event('beforeunload', { cancelable: true }))")),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Books"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Books()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Book2")),
+            Action::Wait(Check::Text("[data-cell=A1]", "third")),
+            Action::Wait(Check::Js("closing the page asks", "!dispatchEvent(new Event('beforeunload', { cancelable: true }))")),
+            Action::Ribbon("w", &["TabView.GroupWindow.WindowSwitchWindowsMenuExcel"]),
+            Action::Wait(Check::Js("the three workbooks are listed and the one on show is marked", "(() => { \
+                const entries = [...document.querySelectorAll('.dna-bar-menu[data-gallery=windows] [data-node]')]; \
+                if (entries.map(entry => entry.innerText.trim()).join() !== '1 MacroBooks.xlsm,2 Book1,3 Book2') return false; \
+                entries[1].id = 'the-second'; \
+                return entries.map(entry => entry.hasAttribute('data-chosen')).join() === 'false,false,true'; })()")),
+            Action::Click("#the-second"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Book1")),
+            Action::Wait(Check::Text("[data-cell=A1]", "second")),
+        ],
+        checks: &[Check::Text("[data-cell=A1]", "second")],
+    },
     // Forms are drawn on canvases, which don't follow the stylesheet: a skin has them drawn again.
     Case {
         name: "A skin recolors the ribbon, Quick Access Toolbar, sheet tabs and status bar, and cancelling brings all back",
@@ -26982,7 +27061,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 699;
+const DIALOG_CASES: usize = 701;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -31612,5 +31691,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("autocorrect-options", 695),
     dialog_single_case("table-headings", 696),
     dialog_single_case("report-box", 697),
-    dialog_single_case("skin-on-canvases", 698),
+    dialog_single_case("slicers", 698),
+    dialog_single_case("switch-windows", 699),
+    dialog_single_case("skin-on-canvases", 700),
 ];

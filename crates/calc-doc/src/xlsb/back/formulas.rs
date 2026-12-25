@@ -24,6 +24,8 @@ pub(super) enum Place {
     Rule,
     /// The list of a validation: as a rule, and the formula gives cells.
     List,
+    /// A defined name.
+    Name,
 }
 
 const WHOLE: (u32, u32) = (1_048_575, 16_383);
@@ -41,7 +43,8 @@ impl Formulas<'_> {
         held: Option<(&Tokens, Origin)>,
         place: Place,
     ) -> Written<Tokens> {
-        let says = |tokens: &Tokens| self.text(tokens, origin).as_deref() == Some(text);
+        let text = &deleted_alone(text.to_owned());
+        let says = |tokens: &Tokens| self.text(tokens, origin).as_deref() == Some(text.as_str());
         if let Some((tokens, from)) = held {
             if says(tokens) {
                 return Ok(tokens.clone());
@@ -52,11 +55,11 @@ impl Formulas<'_> {
         }
         let context = self.shared.context(self.sheet);
         let encoded = match place {
-            Place::List => encode::encode_reference(text, &context),
+            Place::List | Place::Name => encode::encode_reference(text, &context),
             _ => encode::encode(text, &context),
         };
         let mut tokens = (encoded.ok_or_else(|| format!("the formula {text}"))?, Vec::new());
-        if place != Place::Cell {
+        if matches!(place, Place::Rule | Place::List) {
             self.make_relative(&mut tokens, origin).ok_or_else(|| format!("the formula {text}"))?;
         }
         if says(&tokens) { Ok(tokens) } else { Err(format!("the formula {text}, which reads {:?}", self.text(&tokens, origin))) }
@@ -91,6 +94,35 @@ impl Formulas<'_> {
         (template == text).then_some(out)
     }
 
+    /// The tokens of a shared formula as the cell `origin` would have them: no reference is an offset.
+    pub(super) fn of_cell(&self, tokens: &Tokens, origin: Origin) -> Option<Tokens> {
+        let mut marks = Vec::new();
+        print_marked(&tokens.0, &tokens.1, &self.shared.context(self.sheet), origin, Some(&mut marks)).ok()?.ok()?;
+        let mut out = tokens.clone();
+        for at in marks {
+            let kind = out.0[at];
+            let corners: &[(usize, usize)] = match kind & 0x1F | 0x20 {
+                0x2C => &[(1, 5)],
+                0x2D => &[(1, 9), (5, 11)],
+                _ => continue,
+            };
+            out.0[at] = kind - 8;
+            for (row, column) in corners {
+                let (row, column) = (at + row, at + column);
+                let word = u16::from_le_bytes(out.0[column..column + 2].try_into().ok()?);
+                if word & 0x8000 != 0 {
+                    let away = u32::from_le_bytes(out.0[row..row + 4].try_into().ok()?);
+                    out.0[row..row + 4].copy_from_slice(&(origin.row.wrapping_add(away) & WHOLE.0).to_le_bytes());
+                }
+                if word & 0x4000 != 0 {
+                    let to = u32::from(word & 0x3FFF).wrapping_add(origin.column) & WHOLE.1;
+                    out.0[column..column + 2].copy_from_slice(&(word & 0xC000 | to as u16).to_le_bytes());
+                }
+            }
+        }
+        Some(out)
+    }
+
     /// Makes the relative references offsets from `origin` (PtgRefN, PtgAreaN).
     fn make_relative(&self, tokens: &mut Tokens, origin: Origin) -> Option<()> {
         let mut marks = Vec::new();
@@ -115,6 +147,41 @@ impl Formulas<'_> {
     }
 }
 
+/// A formula as an element holds it, without the escapes of its characters.
+pub(super) fn written_in(text: &str) -> String {
+    deleted_alone(String::from_utf16_lossy(&super::units(text)))
+}
+
+/// `text` with a reference to a deleted sheet as `#REF!` alone: SpreadsheetML keeps the address after it (`#REF!A1`).
+pub(super) fn deleted_alone(text: String) -> String {
+    const ERROR: &str = "#REF!";
+    if !text.contains(ERROR) {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len());
+    let (mut rest, mut quote) = (text.as_str(), None);
+    while let Some(c) = rest.chars().next() {
+        if quote.is_none() && rest.starts_with(ERROR) {
+            out.push_str(ERROR);
+            rest = &rest[ERROR.len()..];
+            let end = address_end(rest, true).or_else(|| address_end(rest, false)).unwrap_or(0);
+            let corner = |text: &str| corner(text).is_some_and(|corner| corner.row.is_some() || corner.column.is_some());
+            if end > 0 && rest[..end].split(':').all(corner) {
+                rest = &rest[end..];
+            }
+            continue;
+        }
+        match quote {
+            Some(open) if open == c => quote = None,
+            None if matches!(c, '"' | '\'') => quote = Some(c),
+            _ => {}
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    out
+}
+
 /// Where the address at the start of `text` ends: one corner, or two with a colon.
 fn address_end(text: &str, area: bool) -> Option<usize> {
     let corner = |text: &str| text.find(|c: char| !(c == '$' || c.is_ascii_alphanumeric())).unwrap_or(text.len());
@@ -127,7 +194,7 @@ fn address_end(text: &str, area: bool) -> Option<usize> {
 }
 
 /// Makes the reference at `at` one to deleted cells.
-fn clear(tokens: &mut [u8], at: usize, area: bool) {
+pub(super) fn clear(tokens: &mut [u8], at: usize, area: bool) {
     let kind = tokens[at];
     let (error, skip) = match kind & 0x1F | 0x20 {
         0x24 | 0x2C => (0x2A, 1),
@@ -174,7 +241,7 @@ fn put(tokens: &mut [u8], row: usize, column: usize, to: Corner, whole: (u32, u3
 }
 
 /// Turns the relative coordinates at `row` and `column` into offsets from `origin`.
-fn offset(tokens: &mut [u8], row: usize, column: usize, origin: Origin) -> Option<()> {
+pub(super) fn offset(tokens: &mut [u8], row: usize, column: usize, origin: Origin) -> Option<()> {
     let word = u16::from_le_bytes([*tokens.get(column)?, *tokens.get(column + 1)?]);
     if word & 0x8000 != 0 {
         let at = u32::from_le_bytes(tokens[row..row + 4].try_into().ok()?);

@@ -209,6 +209,7 @@ fn read_table(
             axis_opaque,
             column_formulas,
             column_formats,
+            last_column_id: column_ids.iter().copied().max().unwrap_or(0),
             column_ids,
             source,
             totals_formulas,

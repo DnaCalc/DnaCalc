@@ -171,10 +171,11 @@ describes `xlDnaRibbon`, and [ribbon_addin.c](../../crates/calc-xll-host/tests/f
 
 ### The information functions (`GET.CELL`, `GET.WORKBOOK`, `GET.DOCUMENT` and the others)
 
-All of them answer, by their C API numbers (`xlfGetCell` and so on): `GET.CELL`, `GET.WORKBOOK`, `GET.DOCUMENT`, `GET.WORKSPACE`,
-`GET.WINDOW`, `GET.OBJECT`, `GET.NAME`, `GET.DEF`, `GET.FORMULA`, `GET.NOTE`, `GET.LINK.INFO`, `GET.CHART.ITEM`, `GET.PIVOT.TABLE`,
-`GET.PIVOT.FIELD`, `GET.PIVOT.ITEM`, `GET.BAR`, `GET.TOOLBAR`, `GET.TOOL`, `GET.MOVIE`, and `DOCUMENTS`, `WINDOWS`, `NAMES`, `LINKS` and
-`TEXTREF`. A command may ask them, and a worksheet function that is a macro type (`#` in its type text, `IsMacroType = true` in
+All 19 can be called by their C API numbers (`xlfGetCell` and so on). 13 give real answers: `GET.CELL`, `GET.WORKBOOK`, `GET.DOCUMENT`,
+`GET.WORKSPACE`, `GET.WINDOW`, `GET.OBJECT`, `GET.NAME`, `GET.DEF`, `GET.FORMULA`, `GET.NOTE`, `GET.PIVOT.TABLE`, `GET.PIVOT.FIELD` and
+`GET.PIVOT.ITEM`. `GET.BAR` gives only the number of the active menu bar, and `GET.LINK.INFO` is `#VALUE!`, as in Excel for a workbook
+without DDE links. `GET.CHART.ITEM`, `GET.TOOL`, `GET.TOOLBAR` and `GET.MOVIE` are always refused. `DOCUMENTS`, `WINDOWS`, `NAMES`,
+`LINKS` and `TEXTREF` answer too. A command may ask them, and a worksheet function that is a macro type (`#` in its type text, `IsMacroType = true` in
 Excel-DNA). Any other worksheet function gets `xlretInvXlfn`, as in Excel. A formula in a defined name may use them too.
 
 - Excel recalculates a macro-type function with a reference argument each time, and a change of a format alone doesn't start that.
@@ -185,12 +186,15 @@ Excel-DNA). Any other worksheet function gets `xlretInvXlfn`, as in Excel. A for
 - Folders are those the workbook's macros see (`Workbook.Path`), with a drive letter and backslashes: `GET.DOCUMENT(2)` of `plan.xlsx`
   opened by `dnacalc` is `C:\Users\ada\Workbooks\plan`. A macro can open files by such a path. .NET, C and Python on Linux can't, so
   take the add-in's own folder from `xlGetName`. Without a folder, in the browser for example, the answer is `#N/A`.
+- `GET.FORMULA("S1")` is the formula of the first series while a chart sheet is active. The answer follows Microsoft's macro
+  reference and wasn't compared with Excel's.
 - Refused, with the status `xlretFailed`: folders of Excel's own files, the place of a chart's parts inside the chart, the toolbars
-  of Excel 95 and their tools, how much of a window shows, and the linked cell's place of a control. `GET.WORKSPACE(26)` is the name
+  of Excel 95 and their tools, how much of a window shows, and the linked cell's place of a control, the areas of a
+  sheet's stored consolidation, and `GET.DOCUMENT(84)` of a sheet with a circular reference. `GET.WORKSPACE(26)` is the name
   set in DNA Calc.
 
-Our answers were compared with Excel's on one workbook with 6,442 questions: about 93% are equal, and most of the others belong to the
-computer or to what is refused. The questions and answers are in
+Our answers were compared with Excel's on one workbook with 6,442 questions: 5,844 (91%) are equal, and most of the others belong
+to the computer or to what is refused. Not counted as equal are 152 questions to `GET.CHART.ITEM` that Excel fails and DNA Calc refuses. The questions and answers are in
 [tests/fixtures/information](../../crates/calc-host/tests/fixtures/information/README.md), and the add-in that asks them is
 [information_addin.c](../../crates/calc-xll-host/tests/fixtures/information_addin.c).
 

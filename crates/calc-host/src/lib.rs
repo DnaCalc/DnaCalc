@@ -123,6 +123,7 @@ pub mod c_api_macros;
 mod formula_policy;
 mod navigation;
 mod page_setup;
+pub mod page_export;
 pub mod portability;
 pub mod print_members;
 pub mod print_plan;
@@ -146,6 +147,8 @@ pub use filter::{
 };
 mod clear;
 mod duplicates;
+mod slicers;
+pub use slicers::{SlicerItem, SlicerItems, slicer_items};
 mod special_cells;
 pub mod text_file;
 pub use special_cells::{SpecialKind, SpecialLimits, SpecialRefusal, ValueKinds, current_array, rectangles, special_cells};

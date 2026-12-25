@@ -26,7 +26,7 @@ impl Com {
         book: u64,
         _: bool,
     ) -> Result<Self, String> {
-        calc_chart_render::install();
+        crate::page_files::install();
         Ok(Self { provisional: Cell::new(Some(book)), macros: Default::default(), sheets: RefCell::default() })
     }
 

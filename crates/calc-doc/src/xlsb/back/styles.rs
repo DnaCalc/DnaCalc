@@ -116,6 +116,12 @@ fn tidy(mut node: Node) -> Node {
                 xf.attributes.retain(|name, value| !(name.starts_with("apply") && value == absent));
             }
         }
+        // A cell's border has every side; one of a differential format says only what it changes.
+        "borders" => {
+            for border in &mut node.children {
+                border.children.retain(|side| !(side.children.is_empty() && side.get("style").is_none_or(|style| style == "none")));
+            }
+        }
         _ => {}
     }
     super::tidy_look(&mut node);

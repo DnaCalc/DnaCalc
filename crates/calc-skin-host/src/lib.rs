@@ -14,6 +14,7 @@ mod drawing_edit;
 mod column_filter;
 mod conditional;
 mod find;
+mod slicers;
 mod special_cells;
 mod comparison;
 mod contributions;
@@ -75,7 +76,7 @@ pub use addins::{
 pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
 pub use pace::Pace;
-pub use query::autofit_contents;
+pub use query::{autofit_contents, print_pages};
 pub use macros::{MacroCarrier, RunningProject};
 pub use office_addins::{LoadedOfficeAddin, OfficeAddins, OfficeEngine, OfficeGives, join_functions};
 pub use office_connection::OfficeConnection;

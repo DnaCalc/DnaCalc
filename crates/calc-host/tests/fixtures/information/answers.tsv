@@ -8,6 +8,7 @@ Cells:workspace 7	186	7					TRUE
 Cells:workspace 8	186	8					TRUE
 Cells:workspace 9	186	9					"/"
 Cells:workspace 10	186	10					0
+Cells:workspace 15	186	15					1
 Cells:workspace 16	186	16					#N/A
 Cells:workspace 17	186	17					#N/A
 Cells:workspace 18	186	18					TRUE
@@ -225,6 +226,7 @@ Settings:workspace 7	186	7					TRUE
 Settings:workspace 8	186	8					TRUE
 Settings:workspace 9	186	9					"/"
 Settings:workspace 10	186	10					0
+Settings:workspace 15	186	15					1
 Settings:workspace 16	186	16					#N/A
 Settings:workspace 17	186	17					#N/A
 Settings:workspace 18	186	18					TRUE
@@ -442,6 +444,7 @@ Chart1:workspace 7	186	7					TRUE
 Chart1:workspace 8	186	8					TRUE
 Chart1:workspace 9	186	9					"/"
 Chart1:workspace 10	186	10					0
+Chart1:workspace 15	186	15					1
 Chart1:workspace 16	186	16					#N/A
 Chart1:workspace 17	186	17					#N/A
 Chart1:workspace 18	186	18					TRUE
@@ -656,6 +659,7 @@ Pivot:workspace 7	186	7					TRUE
 Pivot:workspace 8	186	8					TRUE
 Pivot:workspace 9	186	9					"/"
 Pivot:workspace 10	186	10					0
+Pivot:workspace 15	186	15					1
 Pivot:workspace 16	186	16					#N/A
 Pivot:workspace 17	186	17					#N/A
 Pivot:workspace 18	186	18					TRUE

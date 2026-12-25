@@ -368,6 +368,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             ));
         }
         let has_filters = has_filtered_series(p);
+        let reordered = p.series.iter().any(|series| series.order.is_some());
         let mut filter_extensions = Vec::new();
         for (position, s) in p.series.iter().enumerate() {
             let (series, wrapper) = if s.filtered {
@@ -386,7 +387,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
                 (&mut bytes, None)
             };
             series.extend(fresh_number("idx", &s.index.to_string()));
-            let order = if has_filters { position } else { s.index as usize };
+            let order = if has_filters && !reordered { position } else { s.order.unwrap_or(s.index) as usize };
             series.extend(fresh_number("order", &order.to_string()));
             series.extend(data_xml_with("tx", s.name.as_ref(), excel));
             let mut line = s.line.clone();
@@ -1217,7 +1218,8 @@ pub(crate) fn add_with(
     }
     // A new object that is (or holds) a stored one writes the stored element in its new place.
     let stored_element = |shape: &calc_doc_model::Shape| -> Option<Result<Vec<u8>, SaveRefusal>> {
-        let plan = plan?;
+        // A copied slicer has a name of its own in its frame, which is written anew.
+        let plan = plan.filter(|_| shape.kind != calc_doc_model::ShapeKind::Slicer)?;
         // A copy of a stored object is written from that object's element; a stored group's copy rewrites each child's
         // identity (and glue) in it too.
         if let Some(source) = shape.copy_of.and_then(|id| plan.sources.get(&id)) {
