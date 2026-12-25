@@ -11,6 +11,8 @@ changes, and which of Office's faults we copy. Other ways to make a pane: [ADDIN
 | Windows app, the add-in as built for Excel | any ActiveX, WinForms or WPF control, the real WebView2 | the control itself, in a window over DNA Calc's page |
 | Linux app and browser, the add-in built again | the controls of DnaCalc.Forms, which have the names of Windows Forms, and `WebView2` | DNA Calc's page |
 
+What such controls can do: [PORTING_FORMS.md](PORTING_FORMS.md).
+
 In both the page draws the frame: the title, the cross, the edge that sizes it. There is one kind of pane: what an add-in says by
 `xlDnaPane` (`crates/calc-xll-abi/include/xlcall.h`), and what CreateCTP asks for, come to the same place
 (`crates/calc-skin-host/src/form_panes.rs`, `apps/dna-kit/src/form_panes.rs`).
@@ -44,6 +46,7 @@ Differs:
 - **No network.** The page is in a sandboxed frame that reaches the add-in alone. An address of the web shows a line that says so, and
   `NavigationCompleted` has `IsSuccess` False. An add-in that wants data from the web fetches it in C# and posts it.
   A site such as Bing can't be shown so in any case: most sites refuse to be in a frame.
+- It shows in a pane, not yet in a dialog box (`Form.ShowDialog`).
 - `hostObjects.sync` throws: nothing in a page may wait for the add-in here.
 - No `WebResourceRequested`, downloads, printing, cookies, DevTools or new windows. They are not in the assembly, so the compiler
   tells you.
