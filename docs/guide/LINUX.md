@@ -101,7 +101,8 @@ For one run, or from a script: `dna-calc --addin Tools.xlam --macros guarded`.
 
 ### Your first add-in, in JavaScript
 
-An Office Add-in needs no compiler. Make a folder with these four files; they are also in [linux/first-addin](linux/first-addin).
+An Office Add-in needs no compiler. Make a folder with these four files; they are also in [linux/first-addin](linux/first-addin), and the app's package puts them in
+`/usr/share/dna-calc/first-addin`.
 
 | File | What it holds |
 |---|---|
