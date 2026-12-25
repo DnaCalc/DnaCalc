@@ -498,6 +498,7 @@ impl WorkbookAutomation {
         handlers.on("PivotTable", "AddFields", Method, Self::add_fields);
         Self::register_pivot_field(handlers);
         Self::register_pivot_members(handlers);
+        Self::register_pivot_groups(handlers);
         Self::register_pivot_select(handlers);
         Self::register_pivot_items(handlers);
     }
@@ -907,7 +908,9 @@ impl WorkbookAutomation {
             };
         };
         self.read_pivot_host(target, |host, table| {
-            read((host, table), items_of(host, table, field)?.iter().find(|held| number_of(table, field, held.0) == Some(item)).ok_or_else(gone)?)
+            let named = matches!(call.member.name.as_str(), "Name" | "Caption" | "Value" | "_Default");
+            let items = if named { items_of(host, table, field)? } else { unnamed_items(host, table, field)? };
+            read((host, table), items.iter().find(|held| number_of(table, field, held.0) == Some(item)).ok_or_else(gone)?)
         })
     }
 
@@ -1124,10 +1127,19 @@ impl WorkbookAutomation {
         if call.args.is_empty() || call.args.len() > 4 {
             return Err(geometry::bad_count());
         }
-        let ObjectKey::BookPart { workbook, part: BookPart::PivotRecords(text, active, number) } = &target.key else {
-            return Err(AutoError::not_modelled("PivotCache.CreatePivotTable on the cache of another PivotTable", OWNER));
-        };
         let failed = || AutoError::excel(1004, "Application-defined or object-defined error");
+        let (workbook, text, active, number) = &match &target.key {
+            ObjectKey::BookPart { workbook, part: BookPart::PivotRecords(text, active, number) } => (*workbook, text.to_string(), *active, Some(*number)),
+            // The cache that another PivotTable reads: the new one shares it.
+            ObjectKey::PivotCache { workbook, cache } => {
+                let meta = self.metadata()?;
+                self.validate(target, &meta)?;
+                let active = self.book_active(&meta).ok_or_else(failed)?;
+                let cache = meta.model.definitions().pivots().caches.caches.get(cache).ok_or_else(gone)?;
+                (*workbook, a1_text(&meta, &source_words(&meta.model, cache)?, active), active.sheet(), None)
+            }
+            _ => return Err(geometry::type_mismatch()),
+        };
         let name = match call.arg(1) {
             AutoValue::Missing | AutoValue::Empty => None,
             name => Some(report::text_arg(name)?).filter(|name| !name.is_empty()),
@@ -1191,14 +1203,16 @@ impl WorkbookAutomation {
             Ok(edits)
         })?;
         let (sheet, part, cache) = made.ok_or_else(gone)?;
-        self.with_book_state(|state| state.pivot_caches.insert(*number, cache));
+        if let Some(number) = number {
+            self.with_book_state(|state| state.pivot_caches.insert(*number, cache));
+        }
         Ok(report::report(*workbook, sheet, "PivotTable", ReportItem::PivotTable(part)))
     }
 
     // --- fields ------------------------------------------------------------------------------
 
     /// The field that `find` names, as an object of the table that `target` is or belongs to.
-    fn field_reply(&self, target: &ObjectRef, mut find: impl FnMut(&PivotTable, &PivotCache) -> Result<PivotFieldKey, AutoError>) -> Reply {
+    pub(super) fn field_reply(&self, target: &ObjectRef, mut find: impl FnMut(&PivotTable, &PivotCache) -> Result<PivotFieldKey, AutoError>) -> Reply {
         let part = Self::pivot_part(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
         self.read_table_any(target, |meta, table| {
@@ -1499,8 +1513,9 @@ impl WorkbookAutomation {
         let part = Self::pivot_part(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
         self.read_pivot_host(target, |host, table| {
-            let items = items_of(host, table, field)?;
-            let item = match index.as_text() {
+            let name = index.as_text();
+            let items = if name.is_some() { items_of(host, table, field)? } else { unnamed_items(host, table, field)? };
+            let item = match name {
                 Some(name) => items.iter().find(|item| calc_value::workbook_names_equal(&item.1, &name)),
                 None => usize::try_from(geometry::integer(index)? - 1).ok().and_then(|index| items.get(index)),
             }.ok_or_else(|| AutoError::excel(1004, "Unable to get the PivotItems property of the PivotField class"))?;
@@ -1621,10 +1636,19 @@ fn free_caption(table: &PivotTable, cache: &PivotCache, own: Option<PivotFieldKe
 }
 
 fn choices_of(host: &HostState, table: &PivotTable, field: u32) -> Result<crate::PivotFieldChoices, AutoError> {
-    let choices = crate::pivot_filter::field_choices(host, table, field as usize, &[field as usize])
+    let mut choices = crate::pivot_filter::field_choices(host, table, field as usize, &[field as usize])
         .map_err(|reason| AutoError::not_modelled(format!("PivotItems: {reason}"), OWNER))?;
     if choices.items.is_empty() {
         return Err(AutoError::not_modelled("PivotItems of a field that is not in the PivotTable", OWNER));
+    }
+    // A macro names dates in the English form, whatever the labels show.
+    let cache = cache_of(host, table)?;
+    let Some(names) = crate::pivot_groups::macro_names(cache, field as usize) else { return Ok(choices) };
+    for item in &mut choices.items {
+        let Some(held) = table.fields.get(field as usize).and_then(|own| own.items.get(item.0)).filter(|held| held.caption.is_none()) else { continue };
+        if let Some(name) = held.index.and_then(|index| names.get(index as usize)).filter(|name| !name.is_empty()) {
+            item.1 = name.clone();
+        }
     }
     Ok(choices)
 }
@@ -1641,6 +1665,17 @@ pub(super) fn place_of(table: &PivotTable, field: u32, number: u32) -> Option<us
 /// The items of a field: place in its list, label, and whether it shows.
 pub(super) fn items_of(host: &HostState, table: &PivotTable, field: u32) -> Result<Vec<(usize, String, bool)>, AutoError> {
     choices_of(host, table, field).map(|choices| choices.items)
+}
+
+/// The same without the labels, which take long to write for a field of many dates.
+fn unnamed_items(host: &HostState, table: &PivotTable, field: u32) -> Result<Vec<(usize, String, bool)>, AutoError> {
+    let Some(own) = table.fields.get(field as usize).filter(|own| own.items.iter().any(|item| item.kind == "data")) else {
+        return items_of(host, table, field);
+    };
+    let only = table.page_fields.iter().find(|page| page.field == field).and_then(|page| page.selected_item);
+    Ok(own.items.iter().enumerate().filter(|(_, item)| item.kind == "data")
+        .map(|(place, item)| (place, String::new(), !item.hidden && only.is_none_or(|only| only as usize == place)))
+        .collect())
 }
 
 /// The values that a field has in the records, or in the list of its items.

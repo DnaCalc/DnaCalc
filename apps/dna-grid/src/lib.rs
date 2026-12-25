@@ -912,6 +912,13 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
             .when("mode:ready && writable")
     };
     let edit = |id, label, chords: &[&'static str]| edits::command(view, session, id, label, chords);
+    // Within a PivotTable they are its own Group and Ungroup.
+    let outline = |id: &'static str, label: &'static str, chord, pivot: fn(Session) -> Result<(), String>| {
+        ViewCommand::new(view, id, label, &[chord], move |invocation| {
+            if pivot_menu::table(session).is_some() { pivot(session) } else { edits::run(session, id, label, &invocation.args) }
+        })
+        .when("mode:ready && writable")
+    };
     let freeze = |id, label| {
         ViewCommand::new(view, id, label, &[], move |invocation| {
             let off_origin = session.active().map(|at| {
@@ -1190,8 +1197,8 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         })
             .args(dna_kit::commands::Args::Any).when("mode:ready"),
         edit("grid.clear-contents", "Clear Contents", &["Delete"]),
-        edit("grid.group", "Group", &["Alt+Shift+ArrowRight"]),
-        edit("grid.ungroup", "Ungroup", &["Alt+Shift+ArrowLeft"]),
+        outline("grid.group", "Group", "Alt+Shift+ArrowRight", pivot_item_menu::group),
+        outline("grid.ungroup", "Ungroup", "Alt+Shift+ArrowLeft", pivot_item_menu::ungroup),
         edit("grid.show-detail", "Show Detail", &[]),
         edit("grid.hide-detail", "Hide Detail", &[]),
         edit("grid.hide-columns", "Hide Columns", &["Ctrl+0"]),

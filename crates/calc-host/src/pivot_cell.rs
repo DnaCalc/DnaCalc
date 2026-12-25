@@ -21,7 +21,8 @@ pub struct PivotCell {
 /// What Sort orders from a cell of a PivotTable.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PivotCellSort {
-    /// The field whose items take another order.
+    /// The field whose items take another order, or from the name of one of several value fields the one it sums up: then
+    /// the value fields take another order.
     pub field: usize,
     /// What decides the order: a value field's numbers, or the kind of the field's labels.
     pub content: ColumnContent,
@@ -85,10 +86,17 @@ fn read(table: &PivotTable, at: CellKey) -> Option<(Option<u32>, Option<Order>)>
     let labels = |line: &PivotAxisItem| line.kind == "data";
     match (row.checked_sub(data_row), column.checked_sub(data_column)) {
         (Some(row), Some(column)) if !table.data_fields.is_empty() => {
-            let line = |items: &[PivotAxisItem], at: u32| items.get(at as usize).map(|item| item.data_index);
-            let measure = if table.row_fields.contains(&-2) { line(&table.row_items, row)? } else { line(&table.col_items, column)? };
-            let down = named(table, &table.row_fields, &path(&table.row_items, row as usize)?)?;
-            let across = named(table, &table.column_fields, &path(&table.col_items, column as usize)?)?;
+            // A table made here without fields on an axis keeps no line for its only row or column.
+            let only = |fields: &[i32], items: &[PivotAxisItem], at: u32| fields.is_empty() && items.is_empty() && at == 0;
+            let line = |fields: &[i32], items: &[PivotAxisItem], at: u32| {
+                if only(fields, items, at) { Some(0) } else { items.get(at as usize).map(|item| item.data_index) }
+            };
+            let path = |fields: &[i32], items: &[PivotAxisItem], at: u32| {
+                if only(fields, items, at) { Some(Vec::new()) } else { path(items, at as usize) }
+            };
+            let measure = if table.row_fields.contains(&-2) { line(&table.row_fields, &table.row_items, row)? } else { line(&table.column_fields, &table.col_items, column)? };
+            let down = named(table, &table.row_fields, &path(&table.row_fields, &table.row_items, row)?)?;
+            let across = named(table, &table.column_fields, &path(&table.column_fields, &table.col_items, column)?)?;
             // A row's innermost item is ordered with those beside it. The grand total row orders the columns.
             let order = match (down.last(), across.last()) {
                 (Some(&(field, _)), _) => Some(Order { field: field as usize, measure: Some(measure), at: across }),
@@ -127,13 +135,31 @@ fn shown(host: &HostState, table: &PivotTable, at: CellKey) -> (Option<u32>, boo
     let named = crate::tables::cell_text(host, at).ok()
         .and_then(|text| table.data_fields.iter().position(|data| data.name.as_ref() == Some(&text)))
         .and_then(|value| u32::try_from(value).ok());
-    // Excel 16.0.20625 sorts the items of one row field by the values under the name. With several fields it is not
-    // known which of them (dc-2y7n7).
+    // One value field's name sorts the items of one row field by its values, and with several row fields nothing (Excel
+    // 16.0.20625 and 16.0.20729, dc-2y7n7). `sorts_values` has the case of several value fields.
     let order = match table.row_fields[..] {
-        [field] if field >= 0 && table.column_fields.iter().all(|&field| field == -2) => named.map(|value| Order { field: field as usize, measure: Some(value), at: Vec::new() }),
+        [field] if field >= 0 && table.data_fields.len() == 1 && table.column_fields.iter().all(|&field| field == -2) => named.map(|value| Order { field: field as usize, measure: Some(value), at: Vec::new() }),
         _ => None,
     };
     (named, named.is_some(), order)
+}
+
+/// From the name of one of several value fields, Sort puts the value fields themselves in the order of their names, and
+/// sorts no other field (Excel 16.0.20729, dc-2y7n7).
+fn sorts_values(table: &PivotTable, heading: bool) -> bool {
+    heading && table.data_fields.len() > 1
+}
+
+/// The places of the value fields in the order of their names.
+fn values_by_name(table: &PivotTable, descending: bool) -> Vec<usize> {
+    let name = |at: usize| table.data_fields[at].name.as_deref().unwrap_or_default().encode_utf16().collect::<Vec<_>>();
+    let mut order: Vec<usize> = (0..table.data_fields.len()).collect();
+    order.sort_by(|&one, &other| {
+        let (one, other) = (name(one), name(other));
+        let order = calc_fml::text_order(&one, &other).unwrap_or_else(|| one.cmp(&other));
+        if descending { order.reverse() } else { order }
+    });
+    order
 }
 
 /// What the cell `at` of a PivotTable shows and sorts.
@@ -150,6 +176,11 @@ pub fn pivot_cell(host: &HostState, at: CellKey) -> Option<PivotCell> {
         let content = if order.measure.is_some() { ColumnContent::Number } else { field_content(host, table, order.field)? };
         Some(PivotCellSort { field: order.field, content, sorted })
     });
+    let sort = sort.or_else(|| {
+        let field = table.data_fields.get(value? as usize).filter(|_| sorts_values(table, heading))?.field as usize;
+        let sorted = [false, true].into_iter().find(|&descending| values_by_name(table, descending).is_sorted());
+        Some(PivotCellSort { field, content: ColumnContent::Number, sorted })
+    });
     Some(PivotCell { value, heading, label, sort })
 }
 
@@ -157,7 +188,24 @@ pub fn pivot_cell(host: &HostState, at: CellKey) -> Option<PivotCell> {
 /// label, the items of its field by their labels. `None` when nothing changes.
 pub fn prepare_pivot_sort_from(host: &HostState, at: CellKey, descending: bool) -> Result<Option<Vec<CellEdit>>, String> {
     let table = table_at(host, at).ok_or("Select a cell of a PivotTable first")?;
-    let (.., order) = shown(host, table, at);
+    let (_, heading, order) = shown(host, table, at);
+    if sorts_values(table, heading) {
+        if host.protection_refuses(table.area.sheet(), crate::ProtectedEdit::PivotFilter)? {
+            return Err("The worksheet is protected without Use PivotTable reports".into());
+        }
+        let order = values_by_name(table, descending);
+        if order.is_sorted() {
+            return Ok(None);
+        }
+        let values = order.into_iter().map(|at| {
+            let data = &table.data_fields[at];
+            crate::PivotValueField { existing: u32::try_from(at).ok(), field: data.field, subtotal: data.subtotal.clone(), caption: data.name.clone().unwrap_or_default() }
+        }).collect();
+        let pages = table.page_fields.iter().map(|page| page.field).collect();
+        return crate::pivot::prepare_set_layout(
+            host, table.area.sheet(), host.revision().get(), &table.part, table.row_fields.clone(), table.column_fields.clone(), pages, Some(values),
+        ).map(Some);
+    }
     let order = order.ok_or("Select a value or a label of the PivotTable to sort")?;
     set_sort(host, table, order.field, PivotSort::Sorted { descending, by: order.measure }, order.at)
 }

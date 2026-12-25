@@ -1,10 +1,10 @@
 //! The submenus that only the label of a PivotTable's item has: Filter, Expand/Collapse and Move, with their commands
 //! (Excel 16.0.20625, dc-2y7n7).
 
-use calc_skin::{ModelChange, PivotCell, PivotCellItem, PivotFacts, PivotItemEdit, PivotItemMove, PivotPlace, PivotRule, PivotTest, PivotTop, query};
+use calc_skin::{ModelChange, PivotCell, PivotCellItem, PivotFacts, PivotGroupEdit, PivotItemEdit, PivotItemMove, PivotPlace, PivotRule, PivotTest, PivotTop, query};
 use dna_kit::commands::{PivotState, StateBinding};
 use dna_kit::dialog::Target;
-use dna_kit::dialogs::{pivot_filter, pivot_sort};
+use dna_kit::dialogs::{pivot_filter, pivot_group, pivot_sort};
 use dna_kit::pivots::{FieldArea, Moved, Slot, count, moved};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
@@ -24,6 +24,9 @@ const EXPAND: &str = "grid.pivot-expand-item";
 const COLLAPSE: &str = "grid.pivot-collapse-item";
 const EXPAND_FIELD: &str = "grid.pivot-expand-field";
 const COLLAPSE_FIELD: &str = "grid.pivot-collapse-field";
+const GROUP: &str = "grid.pivot-group";
+const GROUP_FIELD: &str = "grid.pivot-group-field";
+const UNGROUP: &str = "grid.pivot-ungroup";
 const OTHER_AXIS: &str = "grid.pivot-move-field-across";
 
 /// The ways an item moves, and those of its field. `true` for a way back.
@@ -66,6 +69,40 @@ pub(super) fn filters(session: Session, cell: &PivotCell) -> Vec<Entry> {
 pub(super) fn details() -> Vec<Entry> {
     [(EXPAND, "Expand"), (COLLAPSE, "Collapse"), (EXPAND_FIELD, "Expand Entire Field"), (COLLAPSE_FIELD, "Collapse Entire Field")]
         .map(|(id, label)| (id, label.into())).to_vec()
+}
+
+pub(super) fn groups() -> [Entry; 2] {
+    [(GROUP, "Group…".into()), (UNGROUP, "Ungroup…".into())]
+}
+
+/// Group, for the PivotTable at the active cell: several labels get one item over them, and one label opens the Grouping
+/// window for its field.
+pub(super) fn group(session: Session) -> Result<(), String> {
+    let several = Target::selection(session)?.areas.iter().map(|area| (u64::from(area.1.2 - area.0.2) + 1) * (u64::from(area.1.3 - area.0.3) + 1)).sum::<u64>() > 1;
+    if several { regroup(session, pivot_group::GROUP, PivotGroupEdit::Items) } else { group_field(session) }
+}
+
+pub(super) fn ungroup(session: Session) -> Result<(), String> {
+    regroup(session, pivot_group::UNGROUP, PivotGroupEdit::Ungroup)
+}
+
+fn regroup(session: Session, undo: &'static str, edit: PivotGroupEdit) -> Result<(), String> {
+    with_label(session, move |at, _, stamp| {
+        let Ok(Target { areas, .. }) = Target::selection(session) else { return };
+        session.submit(model_batch(stamp, undo, ModelChange::GroupPivotItems { at, areas, edit }));
+    })
+}
+
+fn group_field(session: Session) -> Result<(), String> {
+    with_cell(session, move |cell| {
+        let Some(grouping) = cell.item.and_then(|item| item.ranges) else {
+            // Excel's own words, also for a single text.
+            return refuse(session, "Cannot group that selection.");
+        };
+        let Ok(target) = Target::selection(session) else { return };
+        session.local::<pivot_group::OpenGrouping>().0.set(Some(pivot_group::Label { target, grouping }));
+        let _ = session.command(pivot_group::GROUPING);
+    })
 }
 
 /// How a way of moving is called on the columns, where Up and Down are Left and Right.
@@ -229,6 +266,9 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         command(COLLAPSE, "Collapse Item", |session| turn(session, false)),
         edit(EXPAND_FIELD, "Expand Field", dna_kit::dialogs::pivot_detail::LABEL, PivotItemEdit::ExpandField(true)),
         edit(COLLAPSE_FIELD, "Collapse Field", dna_kit::dialogs::pivot_detail::LABEL, PivotItemEdit::ExpandField(false)),
+        command(GROUP, "Group PivotTable Items", group),
+        command(GROUP_FIELD, "Group PivotTable Field", group_field),
+        command(UNGROUP, "Ungroup PivotTable Items", ungroup),
         across(OTHER_AXIS, "Move Field to the Other Axis"),
     ];
     commands.extend(ITEM_MOVES.map(|(id, _, label, to, _)| edit(id, label, "Move Item", PivotItemEdit::Move(to))));
