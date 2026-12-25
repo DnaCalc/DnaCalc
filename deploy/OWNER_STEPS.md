@@ -169,3 +169,12 @@ First time, and again when `deploy/feedback` changes, in a fresh clone on dna-ko
 
 Some reports hold an email address, so the folder is readable by root only; do not copy it into a repository. To delete a report,
 remove its line. To stop taking reports: `sudo systemctl disable --now dnacalc-feedback`.
+
+**Before dnacalc.com goes behind Cloudflare's proxy** (needs the owner's yes, together with switching the proxy on): install the
+`sites.caddy` that has the `@cloudflare` lines, as in section 1. Without them the receiver takes everybody who comes through one
+Cloudflare address for one sender, and stops them all after 10 reports in an hour. It does no harm while the proxy is off, and the
+receiver itself does not change.
+
+- First compare the addresses in `sites.caddy` with https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6. If
+  Cloudflare has added some, add them, or its visitors from there count as one again.
+- After switching, send one test report as above. It should say `received`.
