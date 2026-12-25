@@ -2072,8 +2072,14 @@ pub enum ModelChange {
     /// Order the items of `field` on its axis, from the PivotTable arrow at `at`. New in 1.43.
     SortPivot { at: Key, field: u32, sort: crate::PivotSort },
     /// Sort from a cell of a PivotTable: from a value, the items of its row by the values of its column; from a label,
-    /// the items of its field by their labels. New in 1.64.
-    SortPivotFrom { at: Key, descending: bool },
+    /// the items of its field by their labels. New in 1.64. With `across`, from a value the items of its column by the
+    /// values of its row, which is new in 1.86.
+    SortPivotFrom {
+        at: Key,
+        descending: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        across: bool,
+    },
     /// Filter `field` by its labels or a value field, from the PivotTable arrow at `at`. The rule takes the place of
     /// the field's other filters, unless the table allows several for a field. None clears all the field's filters.
     /// New in 1.47.

@@ -1,7 +1,7 @@
 //! What a cell of a PivotTable says for the right-click menu: the value field it shows, and what Sort orders from
 //! there. Microsoft's page "Sort data in a PivotTable or PivotChart" describes it: from a value, the items of its row by
 //! the values of its column.
-use crate::pivot_filter::{field_content, set_sort, sorted_by};
+use crate::pivot_filter::{field_choices, field_content, set_sort, sorted_by};
 use crate::{CellEdit, ColumnContent, HostState, PivotSort};
 use calc_doc_model::pivot::{PivotAxisItem, PivotTable};
 use calc_value::CellKey;
@@ -28,6 +28,19 @@ pub struct PivotCellSort {
     pub content: ColumnContent,
     /// Whether the field is sorted this way now, and then whether from the largest down.
     pub sorted: Option<bool>,
+}
+
+/// One direction of Excel's window Sort By Value, for a cell with a value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PivotValueSort {
+    /// Left to Right: the items of the columns by the values of this row, and not those of the rows by this column.
+    pub across: bool,
+    /// The field whose items take another order.
+    pub field: usize,
+    /// Whether it is sorted this way now, and then whether from the largest down.
+    pub sorted: Option<bool>,
+    /// The items of the column or row whose values decide, from the outermost; none for the totals.
+    pub items: Vec<String>,
 }
 
 /// The order that Sort from a cell sets.
@@ -76,6 +89,17 @@ pub(crate) fn row_label_columns(table: &PivotTable) -> Vec<u32> {
 pub(crate) fn row_label_level(table: &PivotTable, line: &PivotAxisItem, column: u32) -> Option<usize> {
     let shown = line.repeat as usize..line.repeat as usize + line.indexes.len();
     row_label_columns(table).iter().enumerate().rev().find(|&(level, &place)| place == column && shown.contains(&level)).map(|(level, _)| level)
+}
+
+/// What Left to Right orders from the total at `at`: the innermost items of its column by the values of its row.
+fn across(table: &PivotTable, at: CellKey) -> Option<Order> {
+    let number = |name: &str| table.location.get(name).and_then(|value| value.parse::<u32>().ok());
+    let row = (at.row() - table.area.first().row()).checked_sub(number("firstDataRow")?)?;
+    let column = (at.column() - table.area.first().column()).checked_sub(number("firstDataCol")?)?;
+    let measure = read(table, at)?.0?;
+    let at = if table.row_fields.is_empty() { Vec::new() } else { named(table, &table.row_fields, &path(&table.row_items, row as usize)?)? };
+    let &(field, _) = named(table, &table.column_fields, &path(&table.col_items, column as usize)?)?.last()?;
+    Some(Order { field: field as usize, measure: Some(measure), at })
 }
 
 fn read(table: &PivotTable, at: CellKey) -> Option<(Option<u32>, Option<Order>)> {
@@ -182,6 +206,36 @@ pub fn pivot_cell(host: &HostState, at: CellKey) -> Option<PivotCell> {
         Some(PivotCellSort { field, content: ColumnContent::Number, sorted })
     });
     Some(PivotCell { value, heading, label, sort })
+}
+
+/// The ways to sort from the total that the cell `at` shows, Top to Bottom first. Empty for another cell.
+pub fn pivot_value_sorts(host: &HostState, at: CellKey) -> Vec<PivotValueSort> {
+    let Some(table) = table_at(host, at) else { return Vec::new() };
+    let (Some(_), false, down) = shown(host, table, at) else { return Vec::new() };
+    let column = at.column() - table.area.first().column();
+    let first = table.location.get("firstDataCol").and_then(|value| value.parse::<u32>().ok()).unwrap_or(0);
+    // From the row of grand totals, Sort orders the columns.
+    let down = down.filter(|down| table.row_fields.contains(&(down.field as i32)) && column >= first);
+    [(false, down), (true, across(table, at))].into_iter().filter_map(|(across, order)| {
+        let order = order?;
+        let sorted = match sorted_by(table.fields.get(order.field)?) {
+            PivotSort::Sorted { descending, by } if by == order.measure && table.fields[order.field].sort_at == order.at => Some(descending),
+            _ => None,
+        };
+        let items = order.at.iter().map(|&(field, item)| {
+            let field = field as usize;
+            let place = table.fields.get(field)?.items.iter().position(|own| own.kind == "data" && own.index == Some(item))?;
+            field_choices(host, table, field, &[field]).ok()?.items.into_iter().find(|own| own.0 == place).map(|own| own.1)
+        }).collect::<Option<_>>()?;
+        Some(PivotValueSort { across, field: order.field, sorted, items })
+    }).collect()
+}
+
+/// Left to Right of Sort By Value: the items of the column of the total at `at` by the values of its row.
+pub fn prepare_pivot_sort_across(host: &HostState, at: CellKey, descending: bool) -> Result<Option<Vec<CellEdit>>, String> {
+    let table = table_at(host, at).ok_or("Select a cell of a PivotTable first")?;
+    let order = across(table, at).ok_or("Select a value under a label of the columns")?;
+    set_sort(host, table, order.field, PivotSort::Sorted { descending, by: order.measure }, order.at)
 }
 
 /// Sort from the cell `at` of a PivotTable: from a value, the items of its row by the values of its column; from a
