@@ -169,6 +169,7 @@ impl<'a> Explorer<'a> {
         let spec = &self.maker.spec.merged;
         // A call that is never sent is not looked at either: VDB over 1E+16 periods keeps our own code busy too.
         !crate::fuzz::known::excel_hang_risk(&case.function, &case.args)
+            && !crate::fuzz::known::asked_as_sets(&case.function, &case.args)
             && validate_generated_args(&case.args, spec.min_arity, spec.max_arity, spec.groups).is_ok()
             && case.args.iter().zip(&spec.args).enumerate().all(|(i, (value, arg))| {
                 let left_out = value.is_null() && case.typed >> i & 1 == 1;

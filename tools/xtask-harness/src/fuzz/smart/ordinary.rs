@@ -49,6 +49,50 @@ fn date(rng: &mut Rng) -> f64 {
     }
 }
 
+/// A number or date format put together from the parts people use, with one to four sections.
+fn format(rng: &mut Rng) -> String {
+    let dates = rng.chance(0.5);
+    let section = |rng: &mut Rng| if dates { date_format(rng) } else { number_format(rng) };
+    let mut out = section(rng);
+    for _ in 1..*rng.pick(&[1, 1, 1, 2, 3, 4]) {
+        out.push(';');
+        if !rng.chance(0.15) {
+            out += &section(rng);
+        }
+    }
+    if rng.chance(0.1) { out + ";@" } else { out }
+}
+
+fn number_format(rng: &mut Rng) -> String {
+    let digits = ["0", "#", "?", "00", "#,##0", "# ##0", "#,###", "0000", "???0", "000-00-0000", "(000) 000-0000"];
+    let mut body = (*rng.pick(&digits[..])).to_owned();
+    match rng.gen_range(8) {
+        0..=2 => body += *rng.pick(&[".0", ".00", ".##", ".0#", ".??", ".", ".000", ".0,0"]),
+        3 => body += *rng.pick(&["E+00", ".0E+0", ".00E-00", ".##E+0", "e+0"]),
+        4 => body += *rng.pick(&[" ?/?", " ?/8", " #/100", " ??/??", " 0/0", "/4", " ???/???"]),
+        _ => {}
+    }
+    body += *rng.pick(&["", "", "", "", "%", "%%", ",", ",,", " %"]);
+    let before = ["", "", "", "", "$", "R ", "-", "(", "+", "[Red]", "[Color 5]", "[>=100]", "[<1]", "[=0]", "[$€-407]", "[$R-1C09] ", "\"No. \"", "\\x", "* ", "_-"];
+    let after = ["", "", "", "", ")", "_)", " \"kg\"", "\\m", "* ", "-", " €", "\"\"", "!", " General"];
+    format!("{}{body}{}", *rng.pick(&before[..]), *rng.pick(&after[..]))
+}
+
+fn date_format(rng: &mut Rng) -> String {
+    let parts = [
+        "d", "dd", "ddd", "dddd", "m", "mm", "mmm", "mmmm", "mmmmm", "yy", "yyyy", "y", "h", "hh", "m", "mm", "s", "ss", "ss.0", "ss.00",
+        "ss.000", "[h]", "[mm]", "[s]", "AM/PM", "A/P", "am/pm", "D", "MMM", "YYYY", "e",
+    ];
+    let mut out = (*rng.pick(&["", "", "", "", "[$-409]", "[$-407]", "[$-40C]", "[$-1C09]", "[$-F800]", "[$-F400]", "[Blue]", "[>40000]"])).to_owned();
+    for i in 0..rng.gen_i64_inclusive(1, 5) {
+        if i > 0 {
+            out += *rng.pick(&["/", "-", " ", ":", ":", ".", ", ", "", "\\-", " \"of\" ", "T", "\"h\""]);
+        }
+        out += *rng.pick(&parts[..]);
+    }
+    out
+}
+
 /// A figure for each of `n` months, days or quarters, most often with a trend, a season and some noise.
 fn series(rng: &mut Rng, n: usize) -> Vec<f64> {
     let (level, trend) = (figure(rng).abs() + 10.0, rng.uniform(-0.03, 0.06));
@@ -181,7 +225,7 @@ fn single(arg: &GenericArgSpec, rng: &mut Rng) -> Value {
     }
     match arg.semantic_tag {
         "criteria" => criterion(rng),
-        "format-text" => json!(*rng.pick(FORMATS)),
+        "format-text" => if rng.chance(0.4) { json!(*rng.pick(FORMATS)) } else { json!(format(rng)) },
         "unit-text" => json!(*rng.pick(UNITS)),
         "regex-pattern" => json!(*rng.pick(PATTERNS)),
         "delimiter" => json!(*rng.pick(&[",", " ", ";", "-", ", ", "o", "=", ""])),
@@ -215,7 +259,7 @@ fn single(arg: &GenericArgSpec, rng: &mut Rng) -> Value {
         "any" => match rng.gen_range(5) {
             0 => text(rng),
             1 => json!(rng.chance(0.5)),
-            2 => hex_f64(date(rng)),
+            2 => hex_f64(date(rng) + if rng.chance(0.4) { *rng.pick(&[0.25, 0.5, 0.75, 0.375, 0.6, 0.999]) } else { 0.0 }),
             _ => hex_f64(figure(rng)),
         },
         _ => match arg.kind {
