@@ -343,6 +343,44 @@ fn dialog_workbook(file: &str, source: &str) -> String {
     path
 }
 
+/// The PDFs that a macro writes with `ExportAsFixedFormat` (dc-3zb90): a sheet, a range and the workbook, of 3, 1 and 4
+/// pages, and two pages of the sheet.
+#[test]
+fn a_macro_writes_sheets_as_pdf_files() {
+    let folder = PathBuf::from(temp("macro-pdf"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let book = dialog_workbook(
+        "macro-pdf.xlsm",
+        r#"Public Function WritePdfs(ByVal folder As String) As String
+ Dim other As Worksheet, own As Worksheet
+ Set own = ActiveSheet
+ own.Range("A1").Value = "First page"
+ own.Range("A120").Value = "Last page"
+ own.ExportAsFixedFormat Type:=xlTypePDF, Filename:=folder & "sheet"
+ own.Range("A1:B4").ExportAsFixedFormat xlTypePDF, folder & "range.pdf"
+ own.ExportAsFixedFormat Type:=xlTypePDF, Filename:=folder & "two.pdf", From:=2, To:=3
+ Set other = Worksheets.Add
+ other.Range("A1").Value = "Another sheet"
+ ActiveWorkbook.ExportAsFixedFormat Type:=xlTypePDF, Filename:=folder & "book.pdf", OpenAfterPublish:=False
+ other.Delete
+ On Error Resume Next
+ Worksheets.Add.ExportAsFixedFormat xlTypePDF, folder & "nothing.pdf"
+ WritePdfs = Err.Number
+End Function"#,
+    );
+    let (report, code, _) = dnacalc(&[
+        "run", &book, "--macro", "WritePdfs", "--arg", &format!("{}/", folder.display()), "--macro-level", "unguarded", "--json",
+    ]);
+    assert_eq!((code, &report["result"]["value"]), (0, &serde_json::json!("1004")), "{report}");
+    let pages = |name: &str| {
+        let bytes = std::fs::read(folder.join(name)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert!(bytes.starts_with(b"%PDF-"), "{name}");
+        String::from_utf8_lossy(&bytes).split("/Type/Pages/Count ").nth(1).and_then(|rest| rest.split('/').next()?.parse::<u32>().ok())
+    };
+    assert_eq!((pages("sheet.pdf"), pages("range.pdf"), pages("two.pdf"), pages("book.pdf")), (Some(3), Some(1), Some(2), Some(4)));
+    assert!(!folder.join("nothing.pdf").exists());
+}
+
 /// Native-only: runs a Linux serve process with a disposable settings directory.
 #[cfg(target_os = "linux")]
 #[test]

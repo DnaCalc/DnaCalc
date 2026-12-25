@@ -259,6 +259,12 @@ fn member_answers() {
     all_run(include_str!("fixtures/ordinary-macros/member_answers.txt"));
 }
 
+/// Members that add-ins and macros use now and then (dc-3zb90).
+#[test]
+fn more_members() {
+    all_run(include_str!("fixtures/ordinary-macros/more_members.txt"));
+}
+
 /// An object on the right of an assignment without Set: its value where a value is wanted (dc-3zb90).
 #[test]
 fn put_objects() {
@@ -277,10 +283,22 @@ fn books() {
     all_run(include_str!("fixtures/ordinary-macros/books.txt"));
 }
 
-/// The order of the application's events (dc-p89s2). Excel answered the cases `ev_*` on 25 December 2026 (OBJECT_MODEL.md 10e).
+/// The order of the application's events (dc-p89s2). Excel answered all but `ours_*` on 25 December 2026 (OBJECT_MODEL.md 10e).
 #[test]
 fn application_events() {
     all_run(include_str!("fixtures/ordinary-macros/application_events.txt"));
+}
+
+/// `Series.PlotOrder` and the number in `Series.Formula`, as Excel 16.0.20729 answered on 25 December 2026 (dc-3zb90).
+#[test]
+fn plot_orders() {
+    all_run(include_str!("fixtures/ordinary-macros/plot_orders.txt"));
+}
+
+/// The lists of add-ins (dc-m990x). Excel answered the cases `ai_*` on 25 December 2026.
+#[test]
+fn addins() {
+    all_run(include_str!("fixtures/ordinary-macros/addins.txt"));
 }
 
 /// A recordset made in memory with ADO, which comes with Windows.

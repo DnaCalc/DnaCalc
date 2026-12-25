@@ -211,7 +211,7 @@ pub(crate) fn bind_automation(
     let events = session
         .with(calc_host::HostSession::workbook_events_switch)
         .map_err(|error| error.description())?;
-    calc_chart_render::install();
+    crate::page_files::install();
     let session_host = session.clone();
     let host = Rc::new(DesktopAutomationHost {
         application: projection.application_host(),
