@@ -132,7 +132,7 @@ impl State {
     /// The level of a file that is about to be the open workbook. `file` is its fingerprint, when the file is known.
     pub(crate) fn choice_for(&self, place: Option<&str>, origin: FileOrigin, has_project: bool, file: Option<String>) -> ChoiceForFile {
         let default = self.macros.policy().for_any_file();
-        let desktop = self.macros.carrier() == Some(MacroCarrier::Desktop);
+        let desktop = self.macros.desktop();
         let record = self.macros.choices.kept.borrow().record.clone();
         let mut choice = record.as_ref().zip(place).map(|(record, place)| record.read(place)).unwrap_or_default();
         let windows = match record.as_ref().map(|record| record.windows_compatibility()) {
@@ -188,8 +188,8 @@ impl State {
 
     /// The files of the workbook's macros in a program on this computer, as the person's choice names them.
     pub(crate) fn prepare_own_files(&mut self) {
-        #[cfg(not(any(windows, target_arch = "wasm32")))]
-        if self.macros.carrier() == Some(MacroCarrier::Desktop) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.macros.desktop() {
             let location = self.session().file_location().map(str::to_owned);
             let workbook = location.as_deref().map(std::path::Path::new).filter(|path| path.is_absolute());
             let files = calc_host_vba::macro_files::MacroFiles {
@@ -202,6 +202,16 @@ impl State {
                 let folder = files.default_directory();
                 self.session_mut().set_default_file_path(folder);
             }
+            // Macros make and open further workbooks. The files of these are read and written with the rights of the
+            // macro that names them; an add-in's own code gets no files here, and an opened file runs no macros.
+            calc_host_vba::install_application_in(&self.runtime, calc_host_vba::ApplicationOptions {
+                max_steps: calc_host_vba::MACRO_STEPS,
+                backend: None,
+                loader: None,
+                saver: None,
+                grant: None,
+                context: self.placement().context().clone(),
+            });
         }
     }
 }

@@ -8,19 +8,21 @@ use crate::RawValue;
 use crate::grid::Key;
 use serde::{Deserialize, Serialize};
 
-/// Whole-pixel advances for short Normal labels at a seven-pixel digit pitch.
-/// Fitted to Aptos Narrow 11 at 96 DPI (ww19 and wck1 bands.xlsx).
+/// The pixels a printable ASCII character takes in Aptos Narrow 11 on Excel's screen at 96 DPI, where a digit takes
+/// seven. Read from the columns that Excel 16.0.20625 fits to ten of each character; the space is from its labels.
 pub fn normal_label_advance(ch: u8) -> Option<i32> {
     Some(match ch {
-        b' ' => 3,
-        b'i' | b'l' | b'j' | b'I' => 4,
-        b'f' | b'r' | b't' => 5,
-        b'c' | b's' | b'x' | b'z' => 6,
-        b'W' | b'M' => 12,
-        b'H' | b'm' | b'w' => 10,
-        b'T' => 7,
-        b'A'..=b'Z' | b'o' => 8,
-        b'a'..=b'z' => 7,
+        b' ' | b'\'' => 3,
+        b',' | b'.' | b':' | b';' | b'I' | b'[' | b']' | b'f' | b'i' | b'j' | b'l' | b't' | b'{' | b'}' => 4,
+        b'!' | b'"' | b'(' | b')' | b'-' | b'/' | b'J' | b'\\' | b'r' => 5,
+        b'L' | b'_' | b'v' | b'x' | b'y' | b'z' => 6,
+        b'#' | b'$' | b'*' | b'+' | b'0'..=b'9' | b'<' | b'=' | b'>' | b'?' | b'E' | b'F' | b'S' | b'T' | b'Y' | b'Z'
+        | b'`' | b'c' | b'e' | b'g' | b'k' | b's' | b'|' | b'~' => 7,
+        b'A' | b'B' | b'C' | b'K' | b'P' | b'R' | b'V' | b'X' | b'^' | b'a' | b'b' | b'd' | b'h' | b'n'..=b'q' | b'u' => 8,
+        b'&' | b'D' | b'G' | b'H' | b'U' => 9,
+        b'N' | b'O' | b'Q' | b'w' => 10,
+        b'%' | b'M' => 11,
+        b'@' | b'W' | b'm' => 12,
         _ => return None,
     })
 }

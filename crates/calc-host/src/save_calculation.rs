@@ -377,6 +377,8 @@ impl CalculatingSave {
             Some(receipt.clone()),
             self.calc_settings,
             self.changed_parts.clone(),
+            // What the cells show after this calculation is not known here: such names stay as the file has them.
+            Default::default(),
         )
         .map_err(CalculatedSaveError::Save)
     }

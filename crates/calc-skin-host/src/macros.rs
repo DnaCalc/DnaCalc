@@ -92,13 +92,13 @@ impl MacroSession {
             .map(|file| (file.path, file.origin))
     }
 
+    pub(super) fn desktop(&self) -> bool {
+        self.carrier == Some(MacroCarrier::Desktop)
+    }
+
     /// The levels the person can choose for the open workbook alone.
     fn own_levels(&self) -> Vec<MacroSecurity> {
-        if self.carrier == Some(MacroCarrier::Desktop) && self.policy.pinned().is_none() {
-            MacroSecurity::ALL.to_vec()
-        } else {
-            Vec::new()
-        }
+        if self.desktop() && self.policy.pinned().is_none() { MacroSecurity::ALL.to_vec() } else { Vec::new() }
     }
 
     fn page(&self) -> bool {

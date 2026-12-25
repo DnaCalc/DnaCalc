@@ -1,5 +1,5 @@
-//! The files that a project's macros reach in a program off Windows (dc-hsa5.12). Without Windows compatibility they
-//! are the computer's own files under their own names. With it, or with folders a person mounts, macros see drives and
+//! The files that a project's macros reach in a program (dc-hsa5.12). They are the computer's own files under their own
+//! names, on every system. Off Windows a person may choose Windows compatibility for a workbook: with it, or with folders a person mounts, macros see drives and
 //! Windows paths: `C:` is a folder of DNA Calc's, the home folder is `C:\Users\<name>`, and any other file is on `Z:`.
 //!
 //! None of this gives a right: a Guarded project reaches a file only in the folders of a mount configuration.
@@ -116,7 +116,7 @@ impl From<Mode> for WindowsMountAccess {
 }
 
 fn home_path() -> Option<PathBuf> {
-    std::env::var_os("HOME")
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
 }
@@ -339,12 +339,13 @@ fn macro_policy() -> HostPolicy {
     }
 }
 
-/// The workbook's path with the links of its folder resolved, where the folder still exists.
+/// The workbook's full path, off Windows with the links of its folder resolved where the folder still exists.
 fn resolved_workbook(book: &Path) -> Result<PathBuf, String> {
     let absolute = std::path::absolute(book)
         .map_err(|error| fail(format!("cannot resolve {}: {error}", book.display())))?;
     let folder = absolute.parent().ok_or_else(|| fail("the workbook has no parent directory"))?;
-    let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
+    // Excel shows the drive letter a person opened the file by, also where that is a folder of another computer.
+    let folder = if cfg!(windows) { None } else { std::fs::canonicalize(folder).ok() }.unwrap_or_else(|| folder.to_owned());
     let name = absolute.file_name().ok_or_else(|| fail("the workbook has no file name"))?;
     Ok(folder.join(name))
 }
@@ -352,20 +353,27 @@ fn resolved_workbook(book: &Path) -> Result<PathBuf, String> {
 impl MacroFiles<'_> {
     pub fn plan(&self) -> Result<MacroFilePlan, String> {
         let windows = self.windows_compatibility || self.mounts.is_some();
+        if cfg!(windows) && (windows || self.confined) {
+            return Err(fail("mounted folders and Windows compatibility are for macOS and Linux"));
+        }
         if windows {
             return self.windows_plan();
         }
         // The folders of the Windows view are also what a confined run may reach.
         let directories = if self.confined { self.windows_plan()?.directories } else { MountDirectories::new() };
         let workbook = self.workbook.map(resolved_workbook).transpose()?;
+        let shown = |path: PathBuf| match cfg!(windows) {
+            true => crate::excel_path(&path),
+            false => path.to_string_lossy().into_owned(),
+        };
         let mut policy = HostPolicy { windows_faithful: false, ..macro_policy() };
         policy.native_library_dirs.extend(workbook.as_deref().and_then(Path::parent).map(Path::to_owned));
         let home = home_path();
         let documents = home.as_ref().map(|home| home.join("Documents")).filter(|folder| folder.is_dir());
         Ok(MacroFilePlan {
             policy,
-            full_name: workbook.map(|path| path.to_string_lossy().into_owned()),
-            starting_directory: documents.or(home).map(|folder| folder.to_string_lossy().into_owned()),
+            full_name: workbook.map(shown),
+            starting_directory: documents.or(home).map(shown),
             needs_unguarded: true,
             directories,
         })
