@@ -280,9 +280,14 @@ pub(crate) fn rewrite(
     let held_workbook = read(&workbook).map_err(|error| error.to_string())?;
     let (old_workbook, new_workbook) = planned(converted, plan, &converted_workbook)?;
     let mut lists = workbook::Workbook::new(&held_workbook, &book, &old_workbook, &new_workbook)?;
-    let shared = share(original, converted, plan, &names, &workbook, &mut lists)?;
+    let mut shared = share(original, converted, plan, &names, &workbook, &mut lists)?;
     let mut out = Parts::default();
     let mut uncalculated = false;
+    // Texts in cells name fonts of the styles: those that the styles lack come first.
+    let texts = TextFonts::new(original, converted, plan, &names, &mut out)?;
+    if let Some(fonts) = texts.read {
+        shared.fonts = fonts;
+    }
     let every = plan.rewritten.iter().chain(plan.added.iter().map(|(name, new)| (name, new)));
     for (name, new) in every {
         let within = |detail: String| format!("{name}: {detail}");
@@ -303,7 +308,8 @@ pub(crate) fn rewrite(
         };
         let written = match place.kind {
             Kind::Kept => new.clone(),
-            Kind::Styles => styles::rewrite(&held, old, new).map_err(within)?,
+            Kind::Styles if out.rewritten.contains_key(&place.name) => continue,
+            Kind::Styles => styles::rewrite(&held, old, Node::document(new)?).map_err(within)?,
             Kind::SharedStrings => strings(&held, old, new).map_err(within)?,
             // Written last: the formulas of the other parts may add to its lists.
             Kind::Workbook => continue,
@@ -313,7 +319,7 @@ pub(crate) fn rewrite(
                 let tab = names.tab(name, original, plan, &lists);
                 let mut written = Err("no such sheet".to_owned());
                 source(name, &mut |source| {
-                    written = sheet::rewrite(&held, old, new, &shared, tab, plan.moves, source);
+                    written = sheet::rewrite(&held, old, new, &shared, tab, plan.moves, source, &texts.nodes);
                 });
                 let (written, asks) = written.map_err(within)?;
                 uncalculated |= asks;
@@ -370,6 +376,39 @@ pub(crate) fn rewrite(
     }
     names.finish(&mut out, original, plan)?;
     Ok(out)
+}
+
+/// The fonts that the texts of changed cells name.
+#[derive(Default)]
+struct TextFonts {
+    /// The fonts of the styles that are saved, when a changed sheet has such texts.
+    nodes: Vec<Node>,
+    read: Option<Vec<super::styles::Font>>,
+}
+
+impl TextFonts {
+    fn new(original: &Package, converted: &Package, plan: &Plan<'_>, names: &package::Names, out: &mut Parts) -> Written<Self> {
+        let every = || plan.rewritten.iter().chain(plan.added.iter().map(|(name, new)| (name, new)));
+        let sheets = every().filter(|(name, _)| names.of(name).is_some_and(|place| place.kind == Kind::Worksheet)).map(|(_, new)| &**new);
+        let mut sheets = sheets.filter(|sheet| sheet.windows(4).any(|part| part == b"rPr>")).peekable();
+        if sheets.peek().is_none() {
+            return Ok(Self::default());
+        }
+        let styles = original.parts().iter().find(|part| part.content_type().is_some_and(|of| kind_of(of) == Kind::Styles)).ok_or("the styles part")?;
+        let name = names.converted(styles.name()).ok_or("the styles part")?;
+        let old = converted.read_part(name).map_err(|error| error.to_string())?;
+        let new = plan.rewritten.get(name).unwrap_or(&old);
+        let added = styles::fonts_of_texts(new, sheets)?;
+        let planned = styles::with_fonts(new, &added)?;
+        let nodes = styles::font_nodes(&planned);
+        let held = original.read_part(styles.name()).map_err(|error| error.to_string())?;
+        let written = styles::rewrite(&held, &old, planned).map_err(|detail| format!("{name}: {detail}"))?;
+        let read = Some(super::styles::fonts(&written).map_err(|error| error.0)?);
+        if written != held {
+            out.rewritten.insert(styles.name().to_owned(), written);
+        }
+        Ok(Self { nodes, read })
+    }
 }
 
 impl Kind {

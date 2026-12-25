@@ -58,8 +58,12 @@ pub(crate) fn fonts(host: &HostState, at: CellKey, from: u32, to: u32) -> Vec<Fo
     if found.is_empty() { vec![cell] } else { found }
 }
 
-fn record(text: &[u16], mut runs: Vec<TextRun>) -> Arc<[u8]> {
+/// The record of a text. Only its first stretch may follow the cell: Excel's own files state the font of the others.
+fn record(text: &[u16], mut runs: Vec<TextRun>, cell: Option<&Font>) -> Arc<[u8]> {
     runs.dedup_by(|next, before| next.font == before.font);
+    for run in runs.iter_mut().skip(1).filter(|run| run.font.is_none()) {
+        run.font = cell.cloned();
+    }
     calc_doc::rich_record(text, &runs).into()
 }
 
@@ -89,7 +93,7 @@ pub(crate) fn format_part(host: &HostState, at: CellKey, from: u32, to: u32, pat
     for run in runs.iter_mut().filter(|run| (from..to).contains(&run.start)) {
         run.font = Some(crate::format::apply_font_patch(run.font.as_ref().unwrap_or(&cell), patch)?);
     }
-    Ok(vec![CellEdit::TextSources(BTreeMap::from([(at, record(&text, runs))]))])
+    Ok(vec![CellEdit::TextSources(BTreeMap::from([(at, record(&text, runs, Some(&cell)))]))])
 }
 
 /// Makes a stretch start at `at`.
@@ -129,7 +133,7 @@ pub(crate) fn replace_part(host: &HostState, at: CellKey, from: u32, to: u32, ne
         .ok_or("The text is too long")?;
     Ok(vec![
         CellEdit::Set { at, input: CellInput::Text(whole) },
-        CellEdit::TextSources(BTreeMap::from([(at, record(&text, runs))])),
+        CellEdit::TextSources(BTreeMap::from([(at, record(&text, runs, host.style_font(host.cell_style(at))))])),
     ])
 }
 
@@ -142,6 +146,10 @@ pub(crate) fn format_whole(host: &HostState, areas: &[GridArea], patch: &FormatP
     for &at in host.model().definitions().text_sources().keys().filter(|at| areas.iter().any(|area| area.contains(**at))) {
         let (Some(rich), Some(text)) = (rich(host, at), text(host, at)) else { continue };
         let mut runs = rich.runs.clone();
+        if patch.style.is_some() && !runs.is_empty() {
+            // A cell style gives the whole text its font.
+            runs = vec![TextRun { start: 0, font: None }];
+        }
         for font in runs.iter_mut().filter_map(|run| run.font.as_mut()) {
             *font = crate::format::apply_font_patch(font, patch)?;
         }
@@ -151,7 +159,7 @@ pub(crate) fn format_whole(host: &HostState, areas: &[GridArea], patch: &FormatP
         if rich.phonetic {
             return Err(phonetic());
         }
-        changed.insert(at, record(&text, runs));
+        changed.insert(at, record(&text, runs, host.style_font(host.cell_style(at))));
     }
     Ok((!changed.is_empty()).then_some(CellEdit::TextSources(changed)))
 }
@@ -174,5 +182,5 @@ pub(crate) fn copied(model: &calc_doc_model::ModelRoot, source: CellKey, foreign
     }
     let rich = calc_doc::rich_text(definitions, source)?;
     let CellInput::Text(text) = model.cell(source)? else { return None };
-    (!rich.runs.is_empty()).then(|| record(text.text().utf16_code_units(), rich.runs))
+    (!rich.runs.is_empty()).then(|| record(text.text().utf16_code_units(), rich.runs, None))
 }

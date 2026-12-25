@@ -192,7 +192,7 @@ mod tests {
     use calc_doc_model::value::SheetId;
 
     fn read(record: Vec<u8>, shared: BTreeMap<u32, RichText>) -> Option<RichText> {
-        let at = CellKey::new(SheetId::new(1).unwrap(), 1, 1).unwrap();
+        let at = CellKey::new(SheetId::from_parts(1, 1), 1, 1).unwrap();
         let definitions = Definitions::default()
             .with_text_sources(BTreeMap::from([(at, record.into())]))
             .with_rich_strings(shared);

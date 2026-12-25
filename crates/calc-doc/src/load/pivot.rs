@@ -13,6 +13,7 @@ use std::{
 const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 pub use calc_doc_model::pivot::*;
+use calc_doc_model::pivot_groups::GroupUnit;
 fn decoded(value: &str, events: &Events<'_>) -> Result<String, LoadError> {
     String::from_utf16(&super::strings::decode(value))
         .map_err(|_| events.invalid("A pivot string has an unpaired UTF-16 code unit"))
@@ -312,6 +313,7 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
                                     range: None,
                                     discrete: None,
                                     numeric_items: None,
+                                    places: Vec::new(),
                                 });
                             }
                         }
@@ -540,6 +542,7 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
     {
         cache.unsupported.push("unmapped calculated item".into());
     }
+    let mut ranged = Vec::new();
     for (field_index, field) in cache.fields.iter().enumerate() {
         let virtual_field = matches!(
             field.attributes.get("databaseField").map(String::as_str),
@@ -560,203 +563,12 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
                     .unsupported
                     .push("unsupported field-group attributes".into());
             }
-            if virtual_field {
-                let supported = !group.attributes.contains_key("par")
-                    && group.discrete.is_none()
-                    && group.numeric_items.is_none()
-                    && group
-                        .attributes
-                        .get("base")
-                        .and_then(|v| v.parse::<usize>().ok())
-                        .is_some()
-                    && group.range.as_ref().is_some_and(|range| {
-                        matches!(
-                            range.get("groupBy").map(String::as_str),
-                            Some("days" | "months" | "quarters" | "years")
-                        ) && range.contains_key("startDate")
-                            && range.contains_key("endDate")
-                            && ["autoStart", "autoEnd"].iter().all(|key| {
-                                range.get(*key).is_none_or(|v| {
-                                    matches!(v.as_str(), "0" | "1" | "false" | "true")
-                                })
-                            })
-                            && range.keys().all(|k| {
-                                matches!(
-                                    k.as_str(),
-                                    "groupBy"
-                                        | "startDate"
-                                        | "endDate"
-                                        | "autoStart"
-                                        | "autoEnd"
-                                        | "groupInterval"
-                                )
-                            })
-                    })
-                    && field
-                        .items
-                        .iter()
-                        .all(|item| matches!(item, PivotItem::Text(_)))
-                    && group.range.as_ref().is_some_and(|range| {
-                        match range.get("groupBy").map(String::as_str) {
-                            Some("days") if !range.contains_key("groupInterval") => {
-                                field.items.len() == 368
-                            }
-                            Some("days") => {
-                                let fixed = |key: &str| {
-                                    matches!(
-                                        range.get(key).map(String::as_str),
-                                        Some("0" | "false")
-                                    )
-                                };
-                                let bound = |key: &str| {
-                                    range.get(key).and_then(|value| {
-                                        PivotItem::Date(value.clone()).date_serial()
-                                    })
-                                };
-                                match (bound("startDate"), bound("endDate")) {
-                                    (Some(start), Some(end))
-                                        if range.get("groupInterval").is_some_and(|v| v == "7")
-                                            && fixed("autoStart")
-                                            && fixed("autoEnd")
-                                            && start.fract() == 0.0
-                                            && end.fract() == 0.0
-                                            && end >= start =>
-                                    {
-                                        (((end - start) / 7.0).floor() as usize).checked_add(3)
-                                            == Some(field.items.len())
-                                    }
-                                    _ => false,
-                                }
-                            }
-                            Some("months") => {
-                                !range.contains_key("groupInterval") && field.items.len() == 14
-                            }
-                            Some("quarters") => {
-                                !range.contains_key("groupInterval") && field.items.len() == 6
-                            }
-                            Some("years") if !range.contains_key("groupInterval") => {
-                                let year = |key: &str| {
-                                    range
-                                        .get(key)
-                                        .and_then(|s| s.split('-').next())
-                                        .and_then(|s| s.parse::<i64>().ok())
-                                };
-                                match (year("startDate"), year("endDate")) {
-                                    (Some(first), Some(last))
-                                        if (1900..=9999).contains(&first)
-                                            && (first..=9999).contains(&last) =>
-                                    {
-                                        usize::try_from(last - first + 3).ok()
-                                            == Some(field.items.len())
-                                    }
-                                    _ => false,
-                                }
-                            }
-                            _ => false,
-                        }
-                    });
-                let discrete_supported = !group.attributes.contains_key("par")
-                    && group.range.is_none()
-                    && group.numeric_items.is_none()
-                    && group
-                        .attributes
-                        .get("base")
-                        .and_then(|value| value.parse::<usize>().ok())
-                        .and_then(|base| cache.fields.get(base))
-                        .is_some_and(|base| {
-                            base.group
-                                .as_ref()
-                                .and_then(|parent| parent.attributes.get("par"))
-                                .and_then(|value| value.parse::<usize>().ok())
-                                == Some(field_index)
-                                && base.items.iter().all(|item| {
-                                    matches!(item, PivotItem::Text(_) | PivotItem::Missing)
-                                })
-                                && group.discrete.as_ref().is_some_and(|mapping| {
-                                    mapping.len() == base.items.len()
-                                        && mapping
-                                            .iter()
-                                            .all(|&index| (index as usize) < field.items.len())
-                                })
-                        })
-                    && field
-                        .items
-                        .iter()
-                        .all(|item| matches!(item, PivotItem::Text(_) | PivotItem::Missing));
-                if !supported && !discrete_supported {
-                    cache.unsupported.push("unsupported grouping".into());
-                }
-            } else {
-                let numeric = group.discrete.is_none()
-                    && !group.attributes.contains_key("par")
-                    && group
-                        .attributes
-                        .get("base")
-                        .and_then(|v| v.parse::<usize>().ok())
-                        == Some(field_index)
-                    && group.range.as_ref().is_some_and(|range| {
-                        let fixed = |key: &str| {
-                            matches!(range.get(key).map(String::as_str), Some("0" | "false"))
-                        };
-                        let number = |key: &str| {
-                            range
-                                .get(key)
-                                .and_then(|v| v.parse::<f64>().ok())
-                                .filter(|n| {
-                                    n.is_finite()
-                                        && n.fract() == 0.0
-                                        && n.abs() <= 4_503_599_627_370_496.0
-                                })
-                        };
-                        match (
-                            number("startNum"),
-                            number("endNum"),
-                            number("groupInterval"),
-                        ) {
-                            (Some(start), Some(end), Some(step))
-                                if fixed("autoStart")
-                                    && fixed("autoEnd")
-                                    && end > start
-                                    && step > 0.0
-                                    && ((end - start) / step).fract() == 0.0
-                                    && range.keys().all(|key| {
-                                        matches!(
-                                            key.as_str(),
-                                            "autoStart"
-                                                | "autoEnd"
-                                                | "startNum"
-                                                | "endNum"
-                                                | "groupInterval"
-                                        )
-                                    }) =>
-                            {
-                                let count = ((end - start) / step) as usize;
-                                count <= 100_000
-                                    && group.numeric_items.as_ref().is_some_and(|items| {
-                                        items.len() == count + 2
-                                            && items
-                                                .iter()
-                                                .all(|item| matches!(item, PivotItem::Text(_)))
-                                    })
-                            }
-                            _ => false,
-                        }
-                    });
-                let parent = group.range.is_none()
-                    && group.discrete.is_none()
-                    && group.numeric_items.is_none()
-                    && !group.attributes.contains_key("base")
-                    && group
-                        .attributes
-                        .get("par")
-                        .and_then(|v| v.parse::<usize>().ok())
-                        .is_some_and(|i| i < cache.fields.len());
-                if !numeric && !parent {
-                    cache
-                        .unsupported
-                        .push("unsupported source-field grouping".into());
-                }
-            }
+            let Some(places) = group_places(&cache, field_index) else {
+                let grouping = if virtual_field { "unsupported grouping" } else { "unsupported source-field grouping" };
+                cache.unsupported.push(grouping.into());
+                continue;
+            };
+            ranged.push((field_index, places));
         } else if virtual_field
             && field
                 .attributes
@@ -768,7 +580,44 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
                 .push("unsupported virtual cache field".into());
         }
     }
+    for (field, places) in ranged {
+        if let Some(group) = &mut cache.fields[field].group {
+            group.places = places;
+        }
+    }
     Ok(cache)
+}
+
+/// The group item of each item of the base of the grouped field `at`, for a field grouped by ranges; empty for one that is
+/// grouped by hand, or whose groups are another field's. `None` when the grouping does not hold together.
+fn group_places(cache: &PivotCache, at: usize) -> Option<Vec<u32>> {
+    let field = cache.fields.get(at)?;
+    let group = field.group.as_ref()?;
+    let on_source = !matches!(field.attributes.get("databaseField").map(String::as_str), Some("0" | "false"));
+    let parent = group.attributes.contains_key("par");
+    if parent && group.parent().is_none_or(|parent| parent == at || parent >= cache.fields.len()) {
+        return None;
+    }
+    if on_source && group.range.is_none() && group.discrete.is_none() && group.numeric_items.is_none() {
+        return (parent && group.base().is_none_or(|base| base == at)).then(Vec::new);
+    }
+    let base = group.base().filter(|&base| on_source == (base == at))?;
+    let items = group.numeric_items.as_ref().unwrap_or(&field.items);
+    let source = &cache.fields.get(base)?.items;
+    match (&group.range, &group.discrete) {
+        (Some(_), None) => {
+            let range = group.range()?;
+            let count = range.count();
+            // Older files have one more range of days where the last one would be empty.
+            let fits = items.len() == count || range.unit == GroupUnit::Days && items.len() == count + 1;
+            (fits && items.iter().all(|item| matches!(item, PivotItem::Text(_)))).then(|| range.places(source, items.len(), 0.)).flatten()
+        }
+        (None, Some(members)) if !on_source => {
+            let known = |item: &PivotItem| matches!(item, PivotItem::Text(_) | PivotItem::Number(_) | PivotItem::Date(_) | PivotItem::Boolean(_) | PivotItem::Missing);
+            (members.len() == source.len() && members.iter().all(|&index| (index as usize) < items.len()) && items.iter().chain(source).all(known)).then(Vec::new)
+        }
+        _ => None,
+    }
 }
 
 /// Read the pivotParts collection in the worksheet's existing event stream.

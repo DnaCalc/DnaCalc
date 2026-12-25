@@ -268,7 +268,28 @@ impl Code {
     fn number_sections(&self) -> usize {
         let count = self.sections.len();
         let text_last = count <= 3 && count > 1 && self.sections[count - 1].kind == Some(Kind::Text);
-        (if text_last { count - 1 } else { count }).min(3)
+        let count = (if text_last { count - 1 } else { count }).min(3);
+        if count == 3 && self.passes_over_a_dated_third() { 2 } else { count }
+    }
+
+    /// Whether a third section takes no number, so that the second takes every number the first leaves: a section of
+    /// date fields alone with a language tag that names no currency symbol, after a first section with a condition
+    /// that is not itself of date fields alone, and a second without one (Excel 16.0.20729, 2026-12-25,
+    /// functions-text-round-3: of 7295.92, "[>40000]0;""n"";[$-409]mm" writes n and of -5 it writes -n, while
+    /// "[>40000]yy;;[$-409]mm", "[>40000]0;;mm", "[>40000]0;;[$-409]mm:ss" and "[>40000]0;;[$R-1C09]mm" write the
+    /// third section).
+    fn passes_over_a_dated_third(&self) -> bool {
+        let [first, second, third, ..] = self.sections.as_slice() else { return false };
+        let dates_alone = |section: &Section| {
+            section.kind == Some(Kind::Date) && super::datetime::shown_parts(&section.body) == (true, false)
+        };
+        first.condition.is_some()
+            && second.condition.is_none()
+            && third.locale_position.is_some()
+            && third.text.contains("[$-")
+            && first.kind.is_some()
+            && !dates_alone(first)
+            && dates_alone(third)
     }
 
     /// The section a number is written with. Without conditions: one section for every number;

@@ -154,3 +154,4 @@ mod page_setup;
 pub use page_setup::{HEADER_FIELDS, PAGE_SECTIONS, PageBreak, PageSetup};
 
 pub mod pivot;
+pub mod pivot_groups;

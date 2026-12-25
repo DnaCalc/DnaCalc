@@ -3320,6 +3320,10 @@ mod tests {
         assert_eq!(t(2128.94, "[Red]???0.\"\";R 0 ???/???"), Err(Failure::Value));
         assert_eq!(t(40952.0, "0;0;0 ?/8"), Err(Failure::Value));
         assert_eq!(t(9.0, "0;?/8"), Ok("9".to_owned()));
+        // A dated third section with a language tag takes no number after a condition (Excel 16.0.20729, 2026-12-25).
+        assert_eq!(t(7295.92, "[>40000]0;\"n\";[$-409]mm"), Ok("n".to_owned()));
+        assert_eq!(t(-5.0, "[>40000]0;0;[$-409]mm"), Ok("-5".to_owned()));
+        assert_eq!(t(7295.92, "[>40000]yy;;[$-409]mm"), Ok("12".to_owned()));
         // Two fields of fractional seconds (Excel 16.0.20729, 2026-12-25).
         assert_eq!(t(0.123456789, "ss.000 ss.00 ss.0"), Ok("46.667 46.66 46.6".to_owned()));
         assert_eq!(t(0.99999999, "ss.0 ss.000"), Ok("59.9 59.999".to_owned()));

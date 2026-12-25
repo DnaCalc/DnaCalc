@@ -1070,6 +1070,7 @@ fn stock() -> BuildResult {
             kind: "Scroll".into(),
             caption: None,
             hidden: false,
+            locked: true,
             checked: None,
             link: Some("$B$4".into()),
             range: None,
