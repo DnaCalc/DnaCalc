@@ -60,6 +60,14 @@ cp "$HERE/addin/ExcelDnaTest.dna" "$OUT/"
 mkdir -p "$OUT/objects-com" "$OUT/excel-dna"
 cp "$OBJECTS"/*.cs "$OBJECTS"/*.csproj "$OUT/objects-com/"
 dotnet build "$OUT/objects-com/DnaCalc.Excel.csproj" -c Release -p:DefineConstants=WINDOWS_COMPATIBILITY -o "$OUT/objects-com/out" -v q
+# Stand-ins for the libraries that a Windows add-in may count on Office to have, and what starts a .NET COM add-in.
+dotnet build "$OBJECTS/interop/Microsoft.Office.Interop.Excel/Microsoft.Office.Interop.Excel.csproj" -c Release -o "$OUT/objects-com/interop" -v q
+dotnet build "$OBJECTS/interop/Extensibility/Extensibility.csproj" -c Release -o "$OUT/objects-com/interop" -v q
+rm -rf "$OUT/com-addin"; cp -r "$REPO/crates/calc-addin-host/dotnet" "$OUT/com-addin"
+dotnet build "$OUT/com-addin/DnaCalc.ComAddIn.csproj" -c Release -o "$OUT/com-addin/out" -v q \
+  -p:ExcelDnaIntegration="$OUT/ExcelDna.Integration.dll" -p:DnaCalcExcel="$OUT/objects-com/out/DnaCalc.Excel.dll"
+dotnet build "$OUT/com-addin/forms/System.Windows.Forms.csproj" -c Release -o "$OUT/com-addin/forms/out" -v q
+cp "$OUT"/objects-com/interop/{Microsoft.Office.Interop.Excel,office,Microsoft.Vbe.Interop,stdole,Extensibility}.dll "$OUT/com-addin/out/DnaCalc.ComAddIn.dll" "$OUT/com-addin/forms/out/System.Windows.Forms.dll" "$OUT/excel-dna/"
 cp "$OUT/objects-com/out/DnaCalc.Excel.dll" "$OUT/ExcelDna.Host.Linux.so" "$OUT/ExcelDna.ManagedHost.dll" "$OUT/ExcelDna.Loader.dll" \
   "$OUT/ExcelDna.Integration.dll" "$SRC/LICENSE.txt" "$OUT/excel-dna/"
 # An add-in as Windows has it, for the tests of that: its projects are built elsewhere, so that nothing stays here.
@@ -68,4 +76,14 @@ for embed in true false; do
   mkdir -p "$at"; cp "$HERE"/windows-addin/* "$at/"
   dotnet build "$at/WindowsAddIn.csproj" -c Release -v q -p:Embed=$embed
 done
+# And a COM add-in, with Excel's types from each place where such an add-in may have them.
+for interop in embed beside office; do
+  at=$OUT/com-addins/$interop
+  mkdir -p "$at"; cp "$HERE"/com-addin/* "$at/"
+  dotnet build "$at/ReportComAddIn.csproj" -c Release -v q -p:Interop=$interop -p:Extensibility="$OUT/excel-dna/Extensibility.dll"
+done
+# And one for today's .NET, with a task pane.
+at=$OUT/com-addins/pane
+mkdir -p "$at"; cp "$HERE"/pane-com-addin/* "$at/"
+dotnet build "$at/PaneComAddIn.csproj" -c Release -v q -p:Libraries="$OUT/excel-dna"
 echo "built: $OUT"

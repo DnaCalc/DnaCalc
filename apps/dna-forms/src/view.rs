@@ -100,6 +100,16 @@ pub(crate) fn tell_letters() -> Result<(), String> {
     calc_form_drawing::PageLetters::tell(&String::from(widths))
 }
 
+/// The page's event that its colors are others now. What is drawn on a canvas doesn't follow the stylesheet by itself.
+pub const LOOK_CHANGED: &str = "dnacalc-look";
+
+/// Has everything that is drawn with the page's colors drawn again. Who changes the colors calls this afterwards.
+pub fn look_changed() {
+    if let (Some(window), Ok(event)) = (web_sys::window(), web_sys::Event::new(LOOK_CHANGED)) {
+        let _ = window.dispatch_event(&event);
+    }
+}
+
 /// The page's colors where it has them.
 fn page_look(client: &JsValue) -> Look {
     let read = || {
@@ -343,9 +353,9 @@ pub fn FormView(
         Ok(())
     };
 
-    // The page's colors changed (web/desktop-bridge.js), and nothing in the form did.
+    // The page's colors changed (a skin, a view's own look, the desktop's theme), and nothing in the form did.
     let looks = RwSignal::new(0_u32);
-    let listener = window_event_listener_untyped("dnacalc-look", move |_| looks.update(|looks| *looks += 1));
+    let listener = window_event_listener_untyped(LOOK_CHANGED, move |_| looks.update(|looks| *looks += 1));
     on_cleanup(move || listener.remove());
     Effect::new(move |_| {
         looks.track();

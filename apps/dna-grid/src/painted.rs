@@ -24,7 +24,7 @@ use cells::Theme;
 use characters::Characters;
 use leptos::prelude::*;
 use leptos::wasm_bindgen::{JsCast, closure::Closure};
-use leptos::web_sys::{self, HtmlCanvasElement, HtmlElement, MutationObserver, MutationObserverInit};
+use leptos::web_sys::{self, HtmlCanvasElement, HtmlElement};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -155,25 +155,20 @@ impl Desk {
         self.held.with_value(|held| *held.painter.borrow_mut() = Some(painter));
         let look = self.look;
         let changed = Closure::<dyn Fn()>::new(move || { look.try_update(|look| *look += 1); });
-        let observer = MutationObserver::new(changed.as_ref().unchecked_ref()).ok();
-        if let (Some(observer), Some(root)) = (&observer, document().document_element()) {
-            let watch = MutationObserverInit::new();
-            watch.set_attributes(true);
-            watch.set_subtree(true);
-            watch.set_attribute_filter(&js_sys::Array::of1(&"data-dna-theme".into()));
-            let _ = observer.observe_with_options(&root, &watch);
-        }
+        // The page's scale, and its colors.
+        const EVENTS: [&str; 2] = ["resize", dna_forms::LOOK_CHANGED];
         if let Some(window) = web_sys::window() {
-            let _ = window.add_event_listener_with_callback("resize", changed.as_ref().unchecked_ref());
+            for event in EVENTS {
+                let _ = window.add_event_listener_with_callback(event, changed.as_ref().unchecked_ref());
+            }
         }
-        let parts = StoredValue::new_local((observer, changed));
+        let changed = StoredValue::new_local(changed);
         on_cleanup(move || {
-            let _ = parts.try_with_value(|(observer, changed)| {
-                if let Some(observer) = observer {
-                    observer.disconnect();
-                }
+            let _ = changed.try_with_value(|changed| {
                 if let Some(window) = web_sys::window() {
-                    let _ = window.remove_event_listener_with_callback("resize", changed.as_ref().unchecked_ref());
+                    for event in EVENTS {
+                        let _ = window.remove_event_listener_with_callback(event, changed.as_ref().unchecked_ref());
+                    }
                 }
             });
         });

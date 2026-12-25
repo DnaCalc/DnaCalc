@@ -11,6 +11,7 @@ pub struct FileFilter<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Buttons {
     Ok,
+    OkCancel,
     YesNo,
     YesNoCancel,
     /// Yes, No and Cancel, labelled Save, Don't Save and Cancel, as Excel asks before closing a

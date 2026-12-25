@@ -26,7 +26,31 @@ namespace Microsoft.Office.Interop.Excel
         // 0 is the Application.
         readonly double _number;
 
-        internal ExcelObject(double number) => _number = number;
+        // The class of an object that this library has none for, as Office's have here.
+        readonly string _kind;
+
+        internal ExcelObject(double number, string kind = null)
+        {
+            _number = number;
+            _kind = kind;
+        }
+
+        /// <summary>The name of the object's class in its library: `Range`.</summary>
+        internal string Kind => _kind ?? GetType().Name;
+
+#if WINDOWS_COMPATIBILITY
+        // Keeps the number while the face of the object is in use.
+        readonly ExcelObject _held;
+
+        protected private ExcelObject(ExcelObject held)
+        {
+            _held = held;
+            _number = held._number;
+            _kind = held.Kind;
+            GC.SuppressFinalize(this);
+        }
+
+#endif
 
         // The number is given back by the next call, because only a macro's own thread can call.
         ~ExcelObject()
@@ -94,6 +118,9 @@ namespace Microsoft.Office.Interop.Excel
         internal static void Attach(Func<int, object[], object> excel) =>
             s_excel = excel ?? throw new ArgumentNullException(nameof(excel));
 
+#if WINDOWS_COMPATIBILITY
+        internal static object Tell(string text, string title, int buttons) => Send(0, "", "message", new object[] { text, title, buttons });
+#endif
         internal object Get(string member, params object[] arguments) => Send(_number, member, "get", arguments);
         internal object Call(string member, params object[] arguments) => Send(_number, member, "call", arguments);
         /// <summary>The last argument is the value.</summary>
@@ -316,7 +343,7 @@ namespace Microsoft.Office.Interop.Excel
         // The members a `foreach` visits: a collection's items, or a range's cells, area by area.
         internal IEnumerator<object> Items()
         {
-            if (this is Range)
+            if (Kind == "Range")
             {
                 ExcelObject areas = (ExcelObject)Get("Areas");
                 for (int area = 1, areaCount = To<int>(areas.Get("Count")); area <= areaCount; area++)
