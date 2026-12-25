@@ -1,0 +1,65 @@
+# ai_kinds | AddIns/AddIns2/Application/Long/1480803660
+r = TypeName(Application.AddIns) & "/" & TypeName(Application.AddIns2) & "/" & TypeName(AddIns.Parent) & "/" & TypeName(AddIns.Count) & "/" & AddIns.Creator
+r = Trim(r)
+# ai_opened | 0/1/dna_addin.xlam/My tools/False/True/0
+Dim b As Workbook, p, n, m, a: p = ThisWorkbook.Path & "\dna_addin.xlam": n = AddIns.Count: m = Application.AddIns2.Count: Set b = Workbooks.Add: b.BuiltinDocumentProperties("Title") = "My tools": Application.DisplayAlerts = False: b.SaveAs p, 55: b.Close False: Application.DisplayAlerts = True: Set b = Workbooks.Open(p): r = (AddIns.Count - n) & "/" & (Application.AddIns2.Count - m) & "/": Set a = Application.AddIns2("My tools"): r = r & a.Name & "/" & a.Title & "/" & a.Installed & "/" & a.IsOpen: b.Close False: r = r & "/" & (Application.AddIns2.Count - m)
+r = Trim(r)
+# ai_opened_by_name | dna_addin2.xlam
+Dim b As Workbook, p: p = ThisWorkbook.Path & "\dna_addin2.xlam": Set b = Workbooks.Add: Application.DisplayAlerts = False: b.SaveAs p, 55: b.Close False: Application.DisplayAlerts = True: Set b = Workbooks.Open(p): r = Application.AddIns2("dna_addin2").Name: b.Close False
+r = Trim(r)
+# ai_book_flag | 0
+Dim b As Workbook, n: n = Application.AddIns2.Count: Set b = Workbooks.Add: b.IsAddin = True: r = Application.AddIns2.Count - n: b.IsAddin = False: b.Close False
+r = Trim(r)
+# ai_add_missing | error 1004 Unable to get the Add property of the AddIns class
+On Error GoTo E
+Dim a: Set a = AddIns.Add("C:\no such folder\nothing.xlam", False): r = a.Name
+Exit Function
+E: r = "error " & Err.Number & " " & Err.Description
+# ai_unknown | error 9 Subscript out of range
+On Error GoTo E
+r = AddIns("no such add-in").Name
+Exit Function
+E: r = "error " & Err.Number & " " & Err.Description
+# ai_zero | error 9 Subscript out of range
+On Error GoTo E
+r = AddIns(0).Name
+Exit Function
+E: r = "error " & Err.Number & " " & Err.Description
+# ai_past | error 9 Subscript out of range
+On Error GoTo E
+r = AddIns(AddIns.Count + 1).Name
+Exit Function
+E: r = "error " & Err.Number & " " & Err.Description
+# added | dna_addin.xlam/My tools/False/False/1/1/True
+Dim b As Workbook, p, a, n: n = AddIns.Count: p = ThisWorkbook.Path & "\dna_addin.xlam": Set b = Workbooks.Add: b.BuiltinDocumentProperties("Title") = "My tools": Application.DisplayAlerts = False: b.SaveAs p, 55: b.Close False
+Set a = AddIns.Add(p): AddIns.Add p
+r = a.Name & "/" & a.Title & "/" & a.Installed & "/" & a.IsOpen & "/" & (AddIns.Count - n) & "/" & (Application.AddIns2.Count - n) & "/" & (a.FullName = a.Path & "\" & a.Name)
+# installed | True/True/True False/False/False
+Dim b As Workbook, p, a: p = ThisWorkbook.Path & "\dna_tool.xlam": Set b = Workbooks.Add: Application.DisplayAlerts = False: b.SaveAs p, 55: b.Close False
+AddIns.Add p
+AddIns("dna_tool").Installed = True
+For Each a In AddIns: r = r & a.Installed & "/" & a.IsOpen: Next
+r = r & "/" & Workbooks("dna_tool.xlam").IsAddin
+AddIns("dna_tool").Installed = False
+r = r & " " & AddIns("dna_tool").Installed & "/" & AddIns("dna_tool").IsOpen
+On Error Resume Next
+p = Workbooks("dna_tool.xlam").Name
+r = r & "/" & (Err.Number = 0)
+# item_types | AddIn/Application/1480803660/String
+Dim b As Workbook, p, a: p = ThisWorkbook.Path & "\dna_kind.xlam": Set b = Workbooks.Add: Application.DisplayAlerts = False: b.SaveAs p, 55: b.Close False
+Set a = AddIns.Add(p)
+r = TypeName(a) & "/" & TypeName(a.Parent) & "/" & a.Creator & "/" & TypeName(a.progID)
+# item_by_name | error 9 Subscript out of range
+Dim b As Workbook, p: p = ThisWorkbook.Path & "\dna_named.xlam": Set b = Workbooks.Add: Application.DisplayAlerts = False: b.SaveAs p, 55: b.Close False
+AddIns.Add p
+On Error GoTo E
+r = AddIns("dna_named.xlam").Name
+Exit Function
+E: r = "error " & Err.Number & " " & Err.Description
+# item_words | error 1004 Unable to get the Author property of the AddIn class
+Dim b As Workbook, p: p = ThisWorkbook.Path & "\dna_words.xlam": Set b = Workbooks.Add: Application.DisplayAlerts = False: b.SaveAs p, 55: b.Close False
+AddIns.Add p
+On Error GoTo E
+r = AddIns(1).Author
+Exit Function
+E: r = "error " & Err.Number & " " & Err.Description

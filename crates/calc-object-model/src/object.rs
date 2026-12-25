@@ -25,6 +25,8 @@ pub enum ObjectKey {
     Window,
     /// The application's Workbooks collection.
     Workbooks,
+    /// An add-in of `AddIns` or `AddIns2`, by its file in full (dc-m990x).
+    AddIn(String),
     /// A workbook of the session, by the host's workbook identity.
     Workbook(u64),
     /// A workbook pivot cache, shared by every report that uses it.

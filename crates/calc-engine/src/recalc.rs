@@ -1814,11 +1814,10 @@ fn begin_with_scope(
                     !volatile_cone.contains(&node)
                         || !reads_unread_only(state, inputs, node, reader)
                 };
-                let reached: Vec<NodeId> = closure_with(
+                let reached: Vec<NodeId> = reached(
                     state,
                     inputs,
                     &roots,
-                    None,
                     &|node| published_areas(state, inputs, node),
                     (!volatile_cone.is_empty())
                         .then_some(&cone_reach as &dyn Fn(NodeId, NodeId) -> bool),
@@ -1857,15 +1856,14 @@ fn begin_with_scope(
     let reach: ReachFilter<'_> =
         (!volatile_cone.is_empty()).then_some(&cone_reach as &dyn Fn(NodeId, NodeId) -> bool);
     if roots.len() != state.node_count() || roots.iter().any(|node| state.node(*node).is_none()) {
-        roots = bounded_closure(
-            state,
-            inputs,
-            &roots,
-            None,
-            &|node| invalidation_areas(state, inputs, node),
-            reach,
-            Some(state.closure_edge_limit),
-        )?
+        let areas = |node| invalidation_areas(state, inputs, node);
+        roots = match reach {
+            None => reached(state, inputs, &roots, &areas, None),
+            Some(_) => {
+                let limit = Some(state.closure_edge_limit);
+                Reached(bounded_closure(state, inputs, &roots, None, &areas, reach, limit)?.members)
+            }
+        }
         .members()
         .iter()
         .copied()
@@ -4687,8 +4685,122 @@ pub(crate) fn dirty_closure(
     inputs: &ModelRoot,
     roots: BTreeSet<NodeId>,
     areas: &dyn Fn(NodeId) -> Vec<GridArea>,
-) -> Closure {
-    closure_with(state, inputs, &roots, None, areas, None)
+) -> Reached {
+    reached(state, inputs, &roots, areas, None)
+}
+
+/// The members of a dirty closure, in ID order, without the edges between them ([`Closure`]).
+pub(crate) struct Reached(Vec<NodeId>);
+
+impl Reached {
+    pub(crate) fn members(&self) -> &[NodeId] {
+        &self.0
+    }
+}
+
+/// The members of the closure [`closure_with`] gives for the same arguments.
+///
+/// Without a filter it follows no edge to a member already found, and what dynamic arrays may
+/// spill into waits until nothing else is left (dc-h25d7.8): of the areas southeast of their
+/// anchors only those inside no other are looked through, where a closure with its edges looks
+/// through the readers below and beside every one of them.
+fn reached(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    roots: &BTreeSet<NodeId>,
+    areas: &dyn Fn(NodeId) -> Vec<GridArea>,
+    reach: ReachFilter<'_>,
+) -> Reached {
+    if reach.is_some() {
+        return Reached(closure_with(state, inputs, roots, None, areas, reach).members);
+    }
+    let mut member = crate::slots::Slots::new(state.nodes.len(), roots.len());
+    let mut members: Vec<NodeId> = roots.iter().copied().collect();
+    for node in roots {
+        member.insert(node.slot(), ());
+    }
+    let mut stack = members.clone();
+    let mut groups_met: HashSet<ReadGroup, BuildHasherDefault<crate::graph::BlockHasher>> =
+        HashSet::default();
+    let mut blankless = Blankless::default();
+    // The anchors of the arrays whose reach waits, and those whose reach was looked through.
+    let mut waiting: Vec<CellKey> = Vec::new();
+    let mut looked: Vec<CellKey> = Vec::new();
+    let (mut found, mut keys) = (Vec::new(), Vec::new());
+    let table_cell = |reader: NodeId| {
+        state.tables_deferred
+            && crate::data_table::is_table_cell(inputs, live_anchor(state, reader))
+    };
+    loop {
+        found.clear();
+        if let Some(node) = stack.pop() {
+            #[cfg(feature = "growth-counts")]
+            crate::work_count::visit(1);
+            let anchor = live_anchor(state, node);
+            for area in areas(node) {
+                if area == unknown_shape_reach(anchor) {
+                    waiting.push(anchor);
+                } else {
+                    state.index.dependents_of_area(inputs, area, &mut found);
+                }
+            }
+            state.index.cell_dependents(anchor, &mut found);
+            keys.clear();
+            state.index.groups_of_cell(inputs, anchor, &mut keys);
+            for key in &keys {
+                let mut next = Some(*key);
+                while let Some(key) = next.filter(|key| groups_met.insert(*key)) {
+                    state.index.group_readers(key, &mut found);
+                    next = state.index.larger_group(key);
+                }
+            }
+        } else if !waiting.is_empty() {
+            // In cell order, so an anchor comes after every one whose reach holds its own.
+            waiting.sort_unstable();
+            for anchor in waiting.drain(..) {
+                let inside = |other: &CellKey| {
+                    other.sheet() == anchor.sheet()
+                        && other.row() <= anchor.row()
+                        && other.column() <= anchor.column()
+                };
+                if looked.iter().any(inside) {
+                    continue;
+                }
+                looked.push(anchor);
+                let area = unknown_shape_reach(anchor);
+                let mut readers: Vec<NodeId> = state
+                    .index
+                    .readers_of_area(inputs, area)
+                    .filter(|reader| member.get(reader.slot()).is_none())
+                    .collect();
+                readers.sort_unstable();
+                readers.dedup();
+                found.extend(readers.into_iter().filter(|reader| {
+                    !*blankless
+                        .entry(*reader)
+                        .or_insert_with(|| reads_no_blank(state, inputs, *reader))
+                        && may_read_blank_in(state, inputs, *reader, area)
+                }));
+            }
+        } else {
+            break;
+        }
+        for &reader in &found {
+            if member.get(reader.slot()).is_none() && !table_cell(reader) {
+                member.insert(reader.slot(), ());
+                members.push(reader);
+                stack.push(reader);
+            }
+        }
+    }
+    members.sort_unstable();
+    #[cfg(debug_assertions)]
+    if let Ok(closure) =
+        bounded_closure(state, inputs, roots, None, areas, None, Some(state.closure_edge_limit))
+    {
+        debug_assert_eq!(closure.members(), members, "the members without their edges");
+    }
+    Reached(members)
 }
 
 /// An edge filter of a closure: whether the dirtiness of `node` reaches its reader `reader`.
@@ -4696,14 +4808,13 @@ type ReachFilter<'a> = Option<&'a dyn Fn(NodeId, NodeId) -> bool>;
 
 /// The volatile cone of `roots`: they and what their recalculation reaches, which is not a reader
 /// that receives a member unread ([`reads_unread_only`]).
-pub(crate) fn cone_closure(state: &EngineState, inputs: &ModelRoot, roots: &BTreeSet<NodeId>) -> Closure {
+pub(crate) fn cone_closure(state: &EngineState, inputs: &ModelRoot, roots: &BTreeSet<NodeId>) -> Reached {
     let unread_only =
         |node: NodeId, reader: NodeId| !reads_unread_only(state, inputs, node, reader);
-    closure_with(
+    reached(
         state,
         inputs,
         roots,
-        None,
         &|node| invalidation_areas(state, inputs, node),
         state
             .callables
@@ -4721,7 +4832,7 @@ pub(crate) fn edit_closure(
     state: &EngineState,
     inputs: &ModelRoot,
     roots: BTreeSet<NodeId>,
-) -> Closure {
+) -> Reached {
     let areas = |node| invalidation_areas(state, inputs, node);
     if !state.callables.any_unread_references() || state.volatile.is_empty() {
         return dirty_closure(state, inputs, roots, &areas);
@@ -4740,7 +4851,7 @@ pub(crate) fn edit_closure(
     let reach = |node: NodeId, reader: NodeId| {
         !cone.contains(&node) || !reads_unread_only(state, inputs, node, reader)
     };
-    closure_with(state, inputs, &roots, None, &areas, Some(&reach))
+    reached(state, inputs, &roots, &areas, Some(&reach))
 }
 
 /// Whether `reader` reads `producer` only through single-cell references written alone as
@@ -5318,7 +5429,7 @@ fn schedule(
             if every && let Some(kept) = &cache.full_order {
                 #[cfg(debug_assertions)]
                 {
-                    let closure = dirty_closure(state, inputs, roots, areas);
+                    let closure = closure_with(state, inputs, &roots, None, areas, None);
                     let fresh = order(
                         &closure,
                         |node| live_anchor(state, node),
@@ -5907,9 +6018,9 @@ fn full_observation_order(
     if !observers {
         return previous;
     }
-    let closure = dirty_closure(state, inputs, previous.iter().copied().collect(), &|node| {
-        published_areas(state, inputs, node)
-    });
+    let roots = previous.iter().copied().collect();
+    let areas = |node| published_areas(state, inputs, node);
+    let closure = closure_with(state, inputs, &roots, None, &areas, None);
     order(
         &closure,
         |node| keys[&node],
@@ -7324,9 +7435,8 @@ fn defer(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: N
         // reverse dynamic edge exposes their larger SCC (P14 B7). Find that SCC
         // using the same graph and Tarjan as ordinary ordering, with this pending
         // edge included. Do not admit participants outside the current scope.
-        let closure = dirty_closure(state, inputs, BTreeSet::from([node]), &|member| {
-            published_areas(state, inputs, member)
-        });
+        let areas = |member| published_areas(state, inputs, member);
+        let closure = closure_with(state, inputs, &BTreeSet::from([node]), None, &areas, None);
         if closure.members().binary_search(&on).is_ok() {
             let nodes = closure.members();
             let components = tarjan(&Vertices::of(&closure, Some((on, node))));

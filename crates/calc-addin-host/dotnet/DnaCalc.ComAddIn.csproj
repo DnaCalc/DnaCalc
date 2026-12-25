@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- `migration/exceldna-linux/build.sh` builds it: ExcelDnaIntegration and DnaCalcExcel name the two libraries. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>DnaCalc.ComAddIn</AssemblyName>
+    <RootNamespace>DnaCalc.ComAddIns</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="forms/**" />
+    <Reference Include="ExcelDna.Integration" HintPath="$(ExcelDnaIntegration)" Private="false" />
+    <Reference Include="DnaCalc.Excel" HintPath="$(DnaCalcExcel)" Private="false" />
+  </ItemGroup>
+</Project>

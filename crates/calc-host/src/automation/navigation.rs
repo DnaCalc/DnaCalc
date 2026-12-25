@@ -622,7 +622,7 @@ impl WorkbookAutomation {
             self.fallback.application_member(target, call)
         })
     }
-    fn with_name(
+    pub(super) fn with_name(
         &self,
         target: &ObjectRef,
         call: &Call<'_>,

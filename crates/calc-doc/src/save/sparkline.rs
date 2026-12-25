@@ -102,9 +102,17 @@ pub(crate) fn rewrite(xml: &XmlPart, groups: &[SparklineGroup]) -> Result<Vec<u8
 /// The worksheet `xml` with its sparkline extension holding the `x14:sparklineGroups` element `groups`, or without
 /// one when `None`.
 pub(crate) fn rewrite_with(xml: &XmlPart, groups: Option<Vec<u8>>) -> Result<Vec<u8>, SaveRefusal> {
+    extension(xml, "worksheet", SPARKLINE_EXT, &format!("xmlns:x14=\"{X14}\""), groups)
+}
+
+/// The part `xml` with `body` in the extension `uri` of its document element `root`, or without that extension when
+/// `None`. The extension states the `namespaces` that the body uses.
+pub(super) fn extension(
+    xml: &XmlPart, root_name: &str, uri: &str, namespaces: &str, body: Option<Vec<u8>>,
+) -> Result<Vec<u8>, SaveRefusal> {
     let source = xml.bytes();
     let mut reader = Reader::new(xml);
-    let (root, root_span) = reader.root("worksheet")?;
+    let (root, root_span) = reader.root(root_name)?;
     let prefix = {
         let tag = &source[root_span.0 + 1..];
         let end = tag.iter().position(|b| matches!(b, b' ' | b'>' | b'/' | b'\t' | b'\r' | b'\n')).unwrap_or(0);
@@ -123,7 +131,7 @@ pub(crate) fn rewrite_with(xml: &XmlPart, groups: Option<Vec<u8>>) -> Result<Vec
                         match reader.expect()? {
                             (XmlEvent::Start(child), child_span) => {
                                 let end = reader.element_end()?;
-                                if child.name.local == "ext" && child.attribute("uri") == Some(SPARKLINE_EXT) {
+                                if child.name.local == "ext" && child.attribute("uri").is_some_and(|held| held.eq_ignore_ascii_case(uri)) {
                                     ext = Some((child_span.0, end));
                                 } else {
                                     others += 1;
@@ -147,9 +155,9 @@ pub(crate) fn rewrite_with(xml: &XmlPart, groups: Option<Vec<u8>>) -> Result<Vec
             (XmlEvent::Text(_), _) => {}
         }
     };
-    let new_ext = groups.map(|groups| {
-        let mut out = format!("<{prefix}ext uri=\"{SPARKLINE_EXT}\" xmlns:x14=\"{X14}\">").into_bytes();
-        out.extend(groups);
+    let new_ext = body.map(|body| {
+        let mut out = format!("<{prefix}ext uri=\"{uri}\" {namespaces}>").into_bytes();
+        out.extend(body);
         out.extend(format!("</{prefix}ext>").as_bytes());
         out
     });

@@ -38,6 +38,8 @@ mod desktop_look;
 mod journal;
 mod file_import;
 mod origin;
+#[cfg(any(windows, feature = "window"))]
+mod page_files;
 mod vba_debug;
 #[cfg(any(windows, test))]
 // Debug VBA's test (vba_debug.rs): the IDE's side of the real adapter, and calc-doc's helper that

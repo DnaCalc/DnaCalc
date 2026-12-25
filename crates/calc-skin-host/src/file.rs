@@ -81,20 +81,19 @@ impl SkinHost {
     /// hidden ones too. Add-ins are none of the person's workbooks, and one that a running macro holds is left out.
     pub fn other_files(&self) -> Vec<(u64, WorkbookFile)> {
         let Ok(state) = self.state.try_borrow() else { return Vec::new() };
-        let runtime = state.runtime.clone();
-        let own = state.workbook;
-        drop(state);
-        let others = runtime.open_workbook_ids().into_iter().filter(|id| *id != own && !runtime.is_addin(*id));
+        let others = state.open_workbooks().into_iter().filter(|id| *id != state.workbook);
         others.filter_map(|id| {
-            let session = runtime.session_of(id)?;
+            let session = state.runtime.session_of(id)?;
             let session = session.try_borrow().ok()?;
             let location = session.file_location().map(str::to_owned);
+            let held = state.shelf.of(id);
+            let format = held.and_then(|held| held.save_format).or_else(|| location.as_deref().and_then(format_of));
             Some((id, WorkbookFile {
                 workbook: session.host().skin_stamp().workbook,
                 name: session.host().model().definitions().workbook_name().unwrap_or("Book1").to_owned(),
-                format: location.as_deref().and_then(format_of).unwrap_or_else(|| session.host().loaded().spreadsheet_format()),
+                format: format.unwrap_or_else(|| session.host().loaded().spreadsheet_format()),
                 location,
-                unsaved: !session.is_saved(),
+                unsaved: !session.is_saved() || held.is_some_and(|held| held.changed(&session)),
             }))
         }).collect()
     }
@@ -116,7 +115,11 @@ impl SkinHost {
     ) -> Result<bool, String> {
         let session = self.other_session(id).ok_or("The workbook has closed.")?;
         let mut session = session.try_borrow_mut().map_err(|_| "A macro is using the workbook.")?;
-        save_session(&self.runtime(), id, &mut session, full_name, format, write)
+        let saved = save_session(&self.runtime(), id, &mut session, full_name, format, write);
+        if saved == Ok(true) {
+            self.state.borrow_mut().shelf.saved(id, &session, format);
+        }
+        saved
     }
 
     fn other_session(&self, id: u64) -> Option<std::rc::Rc<std::cell::RefCell<HostSession>>> {

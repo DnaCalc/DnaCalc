@@ -26,7 +26,7 @@ impl Com {
         book: u64,
         _: bool,
     ) -> Result<Self, String> {
-        calc_chart_render::install();
+        crate::page_files::install();
         Ok(Self { provisional: Cell::new(Some(book)), macros: Default::default(), sheets: RefCell::default() })
     }
 
@@ -60,6 +60,11 @@ impl App {
         if let Some(book) = self.com.provisional.take() {
             HostRuntime::thread_default().release_session(book);
         }
+    }
+
+    /// Another of the open workbooks came on show.
+    pub(super) fn switch_classic_automation(&self) {
+        self.sync_classic_automation();
     }
 
     /// Tell the add-ins' C API the sheets of the workbook on show, when they have changed.
@@ -129,6 +134,15 @@ impl App {
             let app = app.upgrade().ok_or("DNA Calc is closing.")?;
             crate::addins::run_now(&app.addins, command, workbook)
         }));
+        let app = std::rc::Rc::downgrade(self);
+        self.com.macros.shows_messages(std::rc::Rc::new(move |text, title, buttons| {
+            let app = app.upgrade()?;
+            let (held, asked) = (super::HOLDING.replace(true), super::ASKING.replace(true));
+            let answer = message_box(app.frame, text, title, buttons);
+            super::HOLDING.set(held);
+            super::ASKING.set(asked);
+            answer
+        }));
     }
 
     pub(super) fn run_addin_command(
@@ -147,16 +161,45 @@ impl App {
         ran
     }
 
+    pub(super) fn unload_addin(&self, path: &std::path::Path) -> Result<(), String> {
+        self.sync_classic_automation();
+        let ended = self.with_shown_host(|host| crate::addins::unload_on(&self.addins, &self.com.macros, host, path));
+        self.post_primary_packets();
+        // No window can show what it does, so it closes without a workbook.
+        ended.unwrap_or_else(|| self.addins.try_borrow_mut().map_err(|_| super::files::busy())?.unload(path))
+    }
+
     pub(super) fn forget_addin(&self, addin: &str) {
         self.com.macros.forget(addin);
     }
 
     pub(super) fn connect_com_addin(&self, _: &str, _: bool) -> Result<(), String> {
-        Err("COM add-ins need Windows.".into())
+        Err("Registered COM add-ins need Windows.".into())
     }
 
     /// Only a program that a COM client started ends with its clients.
     pub(super) fn nobody_left(&self) -> bool {
         false
     }
+}
+
+/// A message box with the buttons that `MsgBox` has for `buttons`, and its answer.
+fn message_box(frame: *mut std::ffi::c_void, text: &str, title: &str, buttons: i32) -> Option<i32> {
+    use calc_platform_desktop::dialogs::{self, Buttons, Pressed};
+    let (choices, ok) = match buttons & 7 {
+        0 => (Buttons::Ok, 1),
+        1 => (Buttons::OkCancel, 1),
+        3 => (Buttons::YesNoCancel, 1),
+        4 => (Buttons::YesNo, 1),
+        // Retry and Cancel. The box says OK for Retry.
+        5 => (Buttons::OkCancel, 4),
+        _ => return None,
+    };
+    let stop = buttons & 0x70 == 0x10;
+    Some(match dialogs::message(frame, title, text, choices, stop) {
+        Pressed::Ok => ok,
+        Pressed::Cancel => 2,
+        Pressed::Yes => 6,
+        Pressed::No => 7,
+    })
 }
