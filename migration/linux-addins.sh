@@ -106,7 +106,10 @@ test_exceldna() {
 test_xloil() {
   run -p calc-xll-host --test xloil_linux
   tests -p dnacalc --test cli -- --ignored python_file
-  tests -p dna-calc-desktop -- --ignored python
+  # Python starts once in a process.
+  for name in follows_the_sheet_and_writes_it has_its_ribbon stops_a_save; do
+    tests -p dna-calc-desktop --bin dna-calc-desktop -- --ignored --exact addins::tests::a_python_add_in_$name
+  done
   run -p calc-addin-host --test xloil_plugins_linux --test xloil_python_linux --test xloil_python_ini_linux --test xloil_ini_search_linux
 }
 
