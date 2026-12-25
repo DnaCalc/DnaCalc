@@ -449,7 +449,7 @@ pub struct EngineState {
     /// for the callers that walk or range over them. Both change together, in
     /// [`EngineState::add_node`], [`EngineState::remove_node`] and [`EngineState::apply_moves`]
     /// alone.
-    anchor_index: AnchorIndex,
+    pub(crate) anchor_index: AnchorIndex,
     /// Node records by ID slot.
     pub(crate) nodes: Vec<Option<FormulaNode>>,
     pub(crate) index: ReverseIndex,

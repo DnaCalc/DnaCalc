@@ -483,7 +483,7 @@ const CHOOSE: u16 = 100;
 const IFERROR: u16 = 480;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Class {
+pub(super) enum Class {
     Reference,
     Value,
     Array,
@@ -511,7 +511,34 @@ pub(super) fn encode_reference(text: &str, context: &Context<'_>) -> Option<Vec<
     encode_as(text, context, Class::Reference)
 }
 
+/// What the workbook part has to list before a formula can name it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Missing {
+    /// A function or an undefined name.
+    Name(String),
+    /// A sheet of this workbook that no formula names yet, by its tab.
+    Sheet(u32),
+}
+
+/// What the first part of `text` that can't be written lacks in the workbook part.
+pub(super) fn missing(text: &str, context: &Context<'_>, class: Class) -> Option<Missing> {
+    let lacks = std::cell::RefCell::default();
+    match encode_noting(text, context, class, &lacks) {
+        Some(_) => None,
+        None => lacks.into_inner(),
+    }
+}
+
 fn encode_as(text: &str, context: &Context<'_>, class: Class) -> Option<Vec<u8>> {
+    encode_noting(text, context, class, &std::cell::RefCell::default())
+}
+
+fn encode_noting(
+    text: &str,
+    context: &Context<'_>,
+    class: Class,
+    missing: &std::cell::RefCell<Option<Missing>>,
+) -> Option<Vec<u8>> {
     if context.layout != Layout::Xlsb {
         return None;
     }
@@ -524,6 +551,7 @@ fn encode_as(text: &str, context: &Context<'_>, class: Class) -> Option<Vec<u8>>
         volatile: false,
         classed: 0,
         spaced: Vec::new(),
+        missing,
     };
     let body = encoder.lower(parsed.expression()?, class)?;
     if !encoder.spaces_written(&parsed) {
@@ -563,11 +591,13 @@ pub(crate) fn encode_user_call(text: &str, context: &Context<'_>) -> Option<Vec<
     {
         return None;
     }
+    let missing = std::cell::RefCell::default();
     let mut encoder = Encoder {
         context,
         volatile: false,
         classed: 0,
         spaced: Vec::new(),
+        missing: &missing,
     };
     let index = encoder.name_index(name.text())?;
     let arguments: Vec<&SyntaxNode> = call.child_nodes().next()?.child_nodes().collect();
@@ -595,6 +625,8 @@ struct Encoder<'a> {
     classed: usize,
     /// Where the tokens start whose leading spaces were written (PtgAttrSpace).
     spaced: Vec<usize>,
+    /// What a formula that can't be written lacks.
+    missing: &'a std::cell::RefCell<Option<Missing>>,
 }
 
 /// Whether the formula's whitespace is only spaces the encoder may place: none at its start or
@@ -766,6 +798,10 @@ impl Encoder<'_> {
                     && xti.first == tab
                     && xti.last == tab
             })
+            .or_else(|| {
+                self.missing.replace(u32::try_from(tab).ok().map(Missing::Sheet));
+                None
+            })
             .and_then(|at| u16::try_from(at).ok())
     }
 
@@ -822,7 +858,11 @@ impl Encoder<'_> {
             names
                 .iter()
                 .position(|n| n.sheet.is_none() && n.name.eq_ignore_ascii_case(name))
-        })?;
+        });
+        if at.is_none() {
+            self.missing.replace(Some(Missing::Name(name.to_owned())));
+        }
+        let at = at?;
         u32::try_from(at + 1).ok()
     }
 
@@ -877,7 +917,14 @@ impl Encoder<'_> {
                     out.extend_from_slice(&column_bytes(column, column_relative, row_relative));
                     return Some(out);
                 }
-                if text.contains(['.', '[', ']', '\\']) {
+                if text.contains('[') {
+                    let list = self.list(text, want)?;
+                    self.classed += 1;
+                    let mut out = self.spaces(token);
+                    out.extend(list);
+                    return Some(out);
+                }
+                if text.contains(['.', ']', '\\']) {
                     return None;
                 }
                 let index = self.name_index(text)?;
@@ -1008,6 +1055,77 @@ impl Encoder<'_> {
         out.extend_from_slice(&rows.1.0.to_le_bytes());
         out.extend_from_slice(&column_bytes(columns.0.0, columns.0.1, rows.0.1));
         out.extend_from_slice(&column_bytes(columns.1.0, columns.1.1, rows.1.1));
+        Some(out)
+    }
+
+    /// A structured reference (`Sales[Units]`, `Sales[[#This Row],[Units]]`) as Excel writes one (PtgList, features.xlsb):
+    /// a value of the formula's own row, a reference to any other cells.
+    fn list(&self, text: &str, want: Class) -> Option<Vec<u8>> {
+        const THIS_ROW: u16 = 0x10;
+        const ROWS: [(u16, &str); 8] = [
+            (0x00, ""),
+            (0x01, "[#All]"),
+            (0x02, "[#Headers]"),
+            (0x04, "[#Data]"),
+            (0x06, "[#Headers],[#Data]"),
+            (0x08, "[#Totals]"),
+            (0x0C, "[#Data],[#Totals]"),
+            (THIS_ROW, "[#This Row]"),
+        ];
+        let (name, inner) = text.split_once('[')?;
+        let (id, table) = self.context.tables.iter().find(|(_, table)| table.name.eq_ignore_ascii_case(name))?;
+        let inner = inner.strip_suffix(']')?;
+        // One item alone is in the table's own brackets.
+        let single = !inner.starts_with('[') && !inner.is_empty();
+        let bracket_space = inner.starts_with(' ') && inner.ends_with(' ') && inner.trim_matches(' ').starts_with('[');
+        let whole = if single && !bracket_space { format!("[{inner}]") } else { inner.trim_matches(' ').to_owned() };
+        let comma_space = whole.contains("], [");
+        let columns: Vec<String> =
+            table.columns.iter().map(|column| format!("[{}]", super::formula::column_escaped(column))).collect();
+        // The first and the last column that `text` names.
+        let named = |text: &str| -> Option<(u16, u16)> {
+            for (first, column) in columns.iter().enumerate() {
+                let Some(rest) = text.strip_prefix(column.as_str()) else { continue };
+                if rest.is_empty() {
+                    return Some((first as u16, first as u16));
+                }
+                let last = rest.strip_prefix(':').and_then(|rest| columns.iter().position(|column| column == rest));
+                if let Some(last) = last {
+                    return Some((first as u16, last as u16));
+                }
+            }
+            None
+        };
+        let (rows, kind, (first, last)) = ROWS.iter().find_map(|(rows, spelled)| {
+            let spelled = if comma_space { spelled.replace(',', ", ") } else { (*spelled).to_owned() };
+            if whole == spelled {
+                return Some((*rows, 0, (0, 0)));
+            }
+            let rest = match spelled.is_empty() {
+                true => whole.as_str(),
+                false => whole.strip_prefix(&spelled)?.strip_prefix(if comma_space { ", " } else { "," })?,
+            };
+            let columns = named(rest)?;
+            Some((*rows, if columns.0 == columns.1 { 1 } else { 2 }, columns))
+        })?;
+        // As with an area, only what is one cell is a value.
+        let value = match want {
+            Class::Value if rows == THIS_ROW && kind == 1 => true,
+            Class::Reference => false,
+            _ => return None,
+        };
+        let xti = self.own_xti(table.tab?)?;
+        let mut flags = kind | rows << 2 | u16::from(bracket_space) << 7 | u16::from(comma_space) << 8;
+        if value {
+            flags |= 0x0600;
+        }
+        let mut out = vec![0x18, 0x19];
+        for word in [xti, flags] {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+        out.extend_from_slice(&id.to_le_bytes());
+        out.extend_from_slice(&first.to_le_bytes());
+        out.extend_from_slice(&last.to_le_bytes());
         Some(out)
     }
 
@@ -1295,8 +1413,48 @@ pub(crate) mod tests {
         for (text, excel, plain, mine) in &written {
             assert!(*plain && mine.as_deref() == Some(excel.as_slice()), "{text}");
         }
-        // Measured 2026-12-07 (0022c4c76 .. ee0a4feb4): 98 cell formulas decoded, 86 written.
-        assert_eq!((observed.len(), written.len()), (98, 86));
+        // Measured 2026-12-25: 98 cell formulas decoded, 90 written.
+        assert_eq!((observed.len(), written.len()), (98, 90));
+    }
+
+    /// The same for the .xlsb files in the folder `XLSB_FILES`, printed: what differs from Excel's tokens (`DIFF`) and
+    /// what the encoder doesn't write (`NONE`), once for each shape of formula in a file.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn formulas_of_other_files_compared_with_excels() {
+        let Ok(folder) = std::env::var("XLSB_FILES") else { return };
+        let (mut same, mut other) = (0, 0);
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let bytes = std::fs::read(&path).unwrap();
+            OBSERVED.with(|held| *held.borrow_mut() = Some(Vec::new()));
+            let opened = std::panic::catch_unwind(|| {
+                crate::open(Arc::new(crate::MemorySource::new(bytes)), &crate::OpenPolicy::default()).map(|_| ()).map_err(|error| error.to_string())
+            });
+            let observed = OBSERVED.with(|held| held.borrow_mut().take()).unwrap();
+            let name = path.file_name().unwrap().to_string_lossy().chars().take(6).collect::<String>();
+            if let Ok(Err(error)) = &opened {
+                println!("FAIL {name} {error}");
+            }
+            let mut told = std::collections::BTreeSet::new();
+            for (text, excel, plain, mine) in &observed {
+                if *plain && mine.as_deref() == Some(excel.as_slice()) {
+                    same += 1;
+                    continue;
+                }
+                other += 1;
+                let shape: String = text.chars().filter(|c| !c.is_ascii_digit()).collect();
+                if told.insert(shape) {
+                    let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+                    let text: String = text.chars().take(300).collect();
+                    match mine {
+                        Some(mine) => println!("DIFF {name} {text}\t{}\t{}", hex(excel), hex(mine)),
+                        None => println!("NONE {name} {text}\t{}", hex(excel)),
+                    }
+                }
+            }
+        }
+        println!("SAME {same} OTHER {other}");
     }
 
     fn writer(bytes: &[u8]) -> FormulaWriter {

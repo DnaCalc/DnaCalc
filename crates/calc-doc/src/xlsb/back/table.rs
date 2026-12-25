@@ -1,7 +1,7 @@
 //! A table's part: the inverse of [`parts::table`]. What the conversion does not carry (a filter's criteria, a column's
 //! link to a query or an XML map, the alternative text) keeps its records.
 
-use super::super::formula::Origin;
+use super::super::formula::{Origin, TableRef};
 use super::super::parts::{self, Shared, TOTAL_FUNCTIONS};
 use super::super::write::{Span, spans};
 use super::filter;
@@ -61,6 +61,15 @@ impl<'a> Part<'a> {
             }
         }
     }
+}
+
+/// What formulas name of a table: its id, its name and its columns.
+pub(super) fn named(table: &Node) -> Written<(u32, TableRef)> {
+    let text = |text: Option<&str>| String::from_utf16_lossy(&super::units(text.unwrap_or_default()));
+    let columns = table.child("tableColumns").map_or(&[][..], |list| &list.children);
+    let columns = columns.iter().map(|column| text(column.get("name"))).collect();
+    let id = table.number("id")?.ok_or("a table without its id")?;
+    Ok((id, TableRef { name: text(table.get("displayName")), columns, tab: None }))
 }
 
 pub(super) fn rewrite(part: &[u8], old: &[u8], new: &[u8], shared: &Shared) -> Written<Vec<u8>> {

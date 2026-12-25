@@ -51,6 +51,8 @@ pub(crate) struct NameRef {
 pub(crate) struct TableRef {
     pub(crate) name: String,
     pub(crate) columns: Vec<String>,
+    /// The tab of the sheet it is on, where that is known: only a new formula needs it.
+    pub(crate) tab: Option<u32>,
 }
 
 /// Which file form's tokens are read: the widths of references, strings and array data differ
@@ -1205,7 +1207,7 @@ fn biff5_array_constant(extra: &mut Cursor<'_>, code_page: u16) -> Read<String> 
 }
 
 /// A column name in a structured reference: `'` before each `[`, `]`, `#` and `'`.
-fn column_escaped(name: &str) -> String {
+pub(super) fn column_escaped(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for c in name.chars() {
         if matches!(c, '[' | ']' | '#' | '\'') {
