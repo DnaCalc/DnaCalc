@@ -1,0 +1,13 @@
+# whole | 3/007//True/2.5/=x/0/True
+Dim rs As Object: Set rs = CreateObject("ADODB.Recordset")
+rs.Fields.Append "Code", 200, 10, 32: rs.Fields.Append "Rate", 5, , 32: rs.Open
+rs.AddNew: rs!Code = "007": rs.Update: rs.AddNew: rs!Rate = 2.5: rs.Update: rs.AddNew: rs!Code = "=x": rs.Update: rs.MoveFirst
+Worksheets("Spare").Activate: Range("C4").Value = "old"
+r = Range("B3").CopyFromRecordset(rs) & "/" & Range("B3").Value & "/" & Range("B4").Value & "/" & rs.EOF & "/" & Range("C4").Value & "/" & Range("B5").Formula
+r = r & "/" & Range("B3").CopyFromRecordset(rs) & "/" & IsEmpty(Range("C3").Value)
+# part | 2/1,2//30
+Dim rs As Object, i As Long: Set rs = CreateObject("ADODB.Recordset")
+rs.Fields.Append "N", 3: rs.Fields.Append "M", 3: rs.Open
+For i = 1 To 3: rs.AddNew: rs!N = i: rs!M = i * 10: rs.Update: Next: rs.MoveFirst
+Worksheets("Spare").Activate
+r = Range("A1").CopyFromRecordset(rs, 2, 1) & "/" & Range("A1").Value & "," & Range("A2").Value & "/" & Range("B1").Value & "/" & rs!M.Value

@@ -741,6 +741,14 @@ impl ModelObject {
         if let Some(answer) = crate::calcforms::ole_member(self.model.identity_space(), &self.object.key, member, values) {
             return answer.map_err(|(number, description)| fault(number, description));
         }
+        let with_records;
+        let values = if crate::recordset::is_copy(member) {
+            with_records = crate::recordset::with_records(values, names)
+                .map_err(|(number, description)| fault(number, description))?;
+            &with_records
+        } else {
+            values
+        };
         let args = bind_arguments(member, values, names)
             .map_err(|err| map_auto_error(&*self.model, err))?;
         let call = Call {

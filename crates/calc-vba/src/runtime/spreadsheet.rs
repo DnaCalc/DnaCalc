@@ -770,6 +770,11 @@ fn platform_services(allow_com: bool, allow_dynamic_link: bool) -> Option<Arc<dy
     )
 }
 
+/// The host that calls objects outside DNA Calc, where the platform has them.
+pub(crate) fn outside_objects() -> Option<Arc<dyn HostServices>> {
+    platform_services(true, false)
+}
+
 /// `DoEvents` hands control to the modeless forms waiting for activation and returns 0.
 impl EventPumpHal for SpreadsheetHost {
     fn do_events_variant(&self) -> HalResult<Variant> {

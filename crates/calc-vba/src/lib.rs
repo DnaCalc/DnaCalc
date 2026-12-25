@@ -24,6 +24,7 @@ pub mod office;
 pub mod policy;
 pub mod portability;
 mod projection;
+mod recordset;
 mod runtime;
 pub mod typelib_table;
 mod virtual_fs;

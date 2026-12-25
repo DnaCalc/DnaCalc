@@ -34,3 +34,7 @@ Call Seed: Range("A2:B3").Copy Range("H2")
 Range("L1").Consolidate Array("Data!R2C1:R6C2"), xlSum, False, True: r = IIf(Range("L1").Value = "Small bolt", "West", Range("L1").Value) & "/" & Range("M1").Value + 7.75
 # pivot_of_cell | P/1004
 Call Seed: Dim t: Set t = P("Region", "Qty"): r = Sheets("Spare").Range("A4").PivotTable.Name: On Error Resume Next: Set t = Range("A1").PivotTable: r = r & "/" & Err.Number
+# not_a_recordset | 430/13
+On Error Resume Next
+Range("H1").CopyFromRecordset Range("A1"): r = Err.Number: Err.Clear
+Range("H1").CopyFromRecordset Array(1, 2): r = r & "/" & Err.Number

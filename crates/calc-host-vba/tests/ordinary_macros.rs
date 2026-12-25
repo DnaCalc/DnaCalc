@@ -188,3 +188,10 @@ fn custom_xml() {
 fn books() {
     all_run(include_str!("fixtures/ordinary-macros/books.txt"));
 }
+
+/// A recordset made in memory with ADO, which comes with Windows.
+#[cfg(windows)]
+#[test]
+fn copy_from_recordset() {
+    all_run(include_str!("fixtures/ordinary-macros/recordsets.txt"));
+}

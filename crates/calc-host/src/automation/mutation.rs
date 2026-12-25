@@ -20,9 +20,12 @@ pub(super) enum PreWrite {
     Done,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum RangeValueMode {
     Value,
     Value2,
+    /// Records of a database: a text stays the text it is, a date gets a date format.
+    Records,
 }
 
 impl WorkbookAutomation {
@@ -170,6 +173,7 @@ impl WorkbookAutomation {
         handlers.on("Application", "Undo", InvokeKind::Method, Self::undo_worksheet_entry);
         handlers.on("Range", "Value", InvokeKind::Put, Self::put_value);
         handlers.on("Range", "Value2", InvokeKind::Put, Self::put_value2);
+        handlers.on("Range", "CopyFromRecordset", InvokeKind::Method, Self::copy_from_recordset);
         handlers.on("Range", "_Default", InvokeKind::Put, Self::put_default);
         handlers.on("Range", "Item", InvokeKind::Put, Self::put_item);
         handlers.on("Range", "Clear", InvokeKind::Method, Self::clear_range);
@@ -325,6 +329,67 @@ impl WorkbookAutomation {
             }
             self.write_range(session, range, call.args.last(), RangeValueMode::Value2)
         })
+    }
+    /// `Range.CopyFromRecordset(Data, MaxRows, MaxColumns)`. The caller that knows the recordset reads it and passes
+    /// what its `GetRows` answers: an array whose first dimension is the fields and whose second is the records. They
+    /// go to the sheet from the range's first cell, a record in each row, and a Null leaves its cell empty.
+    fn copy_from_recordset(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let most = |index| match super::range_edits::optional_number(call.arg(index), i64::from(u32::MAX)) {
+            Ok(most) if most >= 0 => Ok(u32::try_from(most).unwrap_or(u32::MAX)),
+            Ok(_) => Err(AutoError::excel(1004, "Application-defined or object-defined error")),
+            Err(error) => Err(error),
+        };
+        let (most_rows, most_columns) = (most(1)?, most(2)?);
+        let data = match call.arg(0) {
+            AutoValue::Array(data) => data,
+            // No record is left to copy.
+            AutoValue::Empty => return Ok(AutoValue::I4(0)),
+            _ => return Err(AutoError::not_modelled("Range.CopyFromRecordset of this object", OWNER)),
+        };
+        let (fields, records) = data.grid_size();
+        let copied = std::cell::Cell::new(0);
+        let block = |reference: &ReferenceLike| -> Result<Option<(ReferenceLike, AutoValue)>, AutoError> {
+            let first = reference.areas()[0].first();
+            let rows = records.min(most_rows).min(calc_value::MAX_ROWS - first.row() + 1);
+            let columns = fields.min(most_columns).min(calc_value::MAX_COLUMNS - first.column() + 1);
+            copied.set(rows);
+            if rows == 0 || columns == 0 {
+                return Ok(None);
+            }
+            let last = CellKey::new(first.sheet(), first.row() + rows - 1, first.column() + columns - 1).expect("on the sheet");
+            let mut values = Vec::with_capacity(rows as usize * columns as usize);
+            for record in 0..rows as usize {
+                for field in 0..columns as usize {
+                    values.push(match &data.values[field * records as usize + record] {
+                        AutoValue::Null => AutoValue::Empty,
+                        value => value.clone(),
+                    });
+                }
+            }
+            let area = GridArea::new(first, last).expect("one sheet");
+            let array = calc_object_model::AutoArray::matrix(rows, columns, (1, 1), values);
+            let to = ReferenceLike::from_areas(vec![area]).expect("one area");
+            Ok(Some((to, AutoValue::Array(Box::new(array)))))
+        };
+        self.mutate_pre(
+            target,
+            call,
+            OWNER,
+            |session, reference| {
+                let Some((to, values)) = block(reference.ok_or_else(geometry::type_mismatch)?)? else {
+                    return Ok(PreWrite::Done);
+                };
+                match self.prepare_value_write(session, target, &to, Some(&values))? {
+                    PreWrite::Same => Ok(PreWrite::Replace(to)),
+                    other => Ok(other),
+                }
+            },
+            |session, reference| {
+                let (_, values) = block(&reference.clone().ok_or_else(geometry::type_mismatch)?)?.ok_or_else(geometry::type_mismatch)?;
+                self.write_range(session, reference.ok_or_else(geometry::type_mismatch)?, Some(&values), RangeValueMode::Records)
+            },
+        )?;
+        Ok(AutoValue::I4(copied.get() as i32))
     }
     fn put_default(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.put_indexed(target, call, true)
@@ -823,7 +888,7 @@ impl WorkbookAutomation {
         // cannot leave a partially written rectangle or emit an event.
         let environment = session.host().entry_environment();
         let date_system = match mode {
-            RangeValueMode::Value => Some(environment.date_system),
+            RangeValueMode::Value | RangeValueMode::Records => Some(environment.date_system),
             RangeValueMode::Value2 => None,
         };
         let convert = |value| put_value(value, date_system);
@@ -856,6 +921,10 @@ impl WorkbookAutomation {
                     };
                     let (input, format) = match value {
                         Put::Input(input) => (input.clone(), None),
+                        Put::Text(text) if mode == RangeValueMode::Records => {
+                            let text = calc_doc_model::CellText::new(text.clone()).ok_or_else(geometry::type_mismatch)?;
+                            (Some(CellInput::Text(text)), None)
+                        }
                         Put::Text(text) => {
                             let (input, format) =
                                 text_put(text, session.host().number_format(at), &environment)?;
@@ -878,7 +947,9 @@ impl WorkbookAutomation {
                     formatted.remove(&at);
                     // An apostrophe is remembered, and forgotten when another entry replaces the text.
                     let format = format.or_else(|| match value {
-                        Put::Text(text) => Some((text.to_string_lossy(), calc_fml::EntryFormat::General)),
+                        Put::Text(text) if mode != RangeValueMode::Records => {
+                            Some((text.to_string_lossy(), calc_fml::EntryFormat::General))
+                        }
                         _ => session.host().quote_prefix(at).then(|| (String::new(), calc_fml::EntryFormat::General)),
                     });
                     if let (Some(input), Some((text, format))) = (&input, format) {
