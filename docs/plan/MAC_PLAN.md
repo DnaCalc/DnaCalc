@@ -9,8 +9,39 @@ The work has two halves that do not wait for each other:
 - **The numbers** (section 4): show that an M processor gives the same bits as Intel and AMD do elsewhere, see what Excel for Mac
   gives, and run the smart fuzzer there. A terminal is enough for most of it, and its first day has a plan of its own.
 
+**We welcome help from anyone with a Mac**, both code and test results. You need no permission to start. Send code as a pull request,
+and results as a pull request or an issue: [How to send us what you find](#how-to-send-us-what-you-find). A result is useful
+also when it is a failure, or only the first step.
+
 If you have a day and a Mac with Excel, do section 2, step 1 of section 3, and then "The first day" in section 4. Write what
 you find under "Results" at the end.
+
+## How to send us what you find
+
+**Test results.** Nobody here has a Mac, so one step tried on one Mac tells us something new. Do any step of section 3 or 4, and
+send:
+
+- the step, and the exact commands you ran;
+- the Mac's model and processor (`sysctl -n machdep.cpu.brand_string`), the macOS version (`sw_vers`) and the commit (`git rev-parse HEAD`);
+- for a run with Excel, its version from **Excel**, **About Microsoft Excel**, and whether it ran under Rosetta;
+- what you saw: the last lines of the output, a screenshot, or the answers file, such as `answers-mac.tsv`.
+
+Open an [issue](https://github.com/DnaCalc/DnaCalc/issues/new?title=Mac%20result%3A%20) whose title begins with `Mac result:`, or add a line to
+the table in [section 7](#7-results) in a pull request. Please send no workbook that holds somebody's private data.
+
+**Code.** Fork the repository, make a branch, and open a pull request against `master`. AGENTS.md describes how the project's own
+people work: they push to `master` and keep a tracker. As a contributor from outside you need neither. What counts is this:
+
+- One step or one repair in each pull request. It need not finish a step: a build that gets further than before is progress.
+- Say what you ran on the Mac and what you saw. We cannot try it here.
+- `cargo xtask check` should pass. Where it fails on a Mac for a reason of its own, say which part and send the pull request all the
+  same. GitHub runs no tests on it; we run them on Linux and Windows before we merge.
+- Windows and Linux must work as before. Put what only a Mac needs behind `#[cfg(target_os = "macos")]`.
+- Use only public documentation and what you can observe from outside. Never take anything from a disassembled or debugged
+  Excel, or from inside its installation ([the rule](CLEAN_ROOM.md)).
+- The code comes under the project's [MIT licence](../../LICENSE). You may use an AI agent; you answer for what it wrote.
+
+A large change, such as step 6 or 7, or a new way to do a thing: open an issue first, so that two people don't do the same work.
 
 ## 1. In short
 
@@ -65,21 +96,20 @@ grep -A1 'name = "wasm-bindgen"' Cargo.lock              # 0.2.117 when this was
 cargo install wasm-bindgen-cli --version 0.2.117 --locked
 ```
 
-Get the source. DNA Calc is public; it also builds from the repositories `DnaCalc/CalcVBA` and `DnaCalc/CalcForms`
-(cargo fetches them). If cargo cannot fetch those two, you need a GitHub account that may read them; set
-`CARGO_NET_GIT_FETCH_WITH_CLI=true` so that cargo uses your own git sign-in.
+Get the source. Everything it needs is public: cargo fetches `DnaCalc/CalcVBA` and `DnaCalc/CalcForms` by itself, without a GitHub
+account. To send a change later, fork the repository on GitHub and clone your fork instead.
 
 ```sh
 git clone https://github.com/DnaCalc/dnacalc.git && cd dnacalc
 ```
 
-[AGENTS.md](../../AGENTS.md) has the rules for working here. The ones you meet first: work on `master`, run
-`cargo xtask check` before each push, never run two cargo commands at once in the same clone, product code is in
+[AGENTS.md](../../AGENTS.md) has the rules for working here. The ones you meet first: run `cargo xtask check` before you send
+a change, never run two cargo commands at once in the same clone, product code is in
 Rust, and a missing feature gives an honest error and never a pretended result.
 
 ## 3. The steps
 
-Each step ends with something you can see. Commit after each one. A first build takes 10 to 20 minutes.
+Each step ends with something you can see, and each is worth sending by itself. A first build takes 10 to 20 minutes.
 
 ### Step 1: the command line program
 
@@ -482,4 +512,4 @@ Add a line for each step you did: date, macOS version, Mac model, commit, what y
 | 2026-12-24 | section 4, steps 1 and 2 | Linux, emulated ARM | see history | all tests pass; 52,409 questions, no bit differs |
 | 2026-12-24 | type check (section 6) | Linux | see history | `dna-calc-desktop` with its window and `dnacalc` with its tests pass |
 
-The tracker's work item is dc-17spk.23; begin commit messages with it.
+The project's own work item is dc-17spk.23. Commit messages of its own people begin with it; yours need not.
