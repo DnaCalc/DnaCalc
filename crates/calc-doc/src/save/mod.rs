@@ -35,6 +35,7 @@ pub use validation::copied_validation_source;
 mod diff;
 mod book_settings;
 mod custom_xml_parts;
+mod queries;
 mod document_properties;
 pub(crate) mod file_form;
 mod filter;

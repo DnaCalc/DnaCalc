@@ -497,8 +497,9 @@ impl WorkbookAutomation {
         Ok(AutoValue::Empty)
     }
 
-    /// Lets the title show the cell of `=Sheet!A1`, or of the same in R1C1 notation, which Excel's own macros write.
-    pub(super) fn link_title(&self, target: &ObjectRef, call: &Call<'_>, formula: &str) -> Result<(), AutoError> {
+    /// The cell of `=Sheet!A1`, or of the same in R1C1 notation, which Excel's own macros write: as `Sheet!$A$1`, and the
+    /// text it shows.
+    pub(super) fn linked_cell(&self, formula: &str) -> Result<(String, String), AutoError> {
         let bad = || AutoError::excel(1004, "Application-defined or object-defined error");
         let read = |formula: &str| self.invoke_named(&self.application(), "Range", Get, &[AutoValue::text(formula.trim_start_matches('='))]);
         let cell = match read(formula) {
@@ -520,6 +521,13 @@ impl WorkbookAutomation {
         let shown = text_arg(&self.invoke_named(&cell, "Text", Get, &[])?)?;
         let plain = name.chars().enumerate().all(|(at, c)| c.is_alphanumeric() && !(at == 0 && c.is_ascii_digit()) || c == '_');
         let formula = if plain { format!("{name}!{address}") } else { format!("'{}'!{address}", name.replace('\'', "''")) };
+        Ok((formula, shown))
+    }
+
+    /// Lets the title show the cell of `formula`.
+    pub(super) fn link_title(&self, target: &ObjectRef, call: &Call<'_>, formula: &str) -> Result<(), AutoError> {
+        let bad = || AutoError::excel(1004, "Application-defined or object-defined error");
+        let (formula, shown) = self.linked_cell(formula)?;
         let element = Self::element_of(target);
         self.change_chart(target, call, |chart| {
             if let Some(ChartElement::AxisTitle(kind)) = element {

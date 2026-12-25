@@ -4,7 +4,7 @@
 
 use crate::descriptor::InterfaceId;
 use calc_func::StoredReference;
-use calc_value::{NameId, SheetId};
+use calc_value::{CellKey, NameId, SheetId};
 
 /// An object of the model: the interface it answers as, and what it denotes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -13,6 +13,50 @@ pub struct ObjectRef {
     pub interface: InterfaceId,
     /// Session identity or projection handle that the interface addresses.
     pub key: ObjectKey,
+}
+
+/// A part of a sparkline group that has a color.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SparkPart {
+    Series,
+    Axis,
+    Negative,
+    Markers,
+    High,
+    Low,
+    First,
+    Last,
+}
+
+/// A sparkline group and what is in it, by the cell of one of its sparklines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SparkPlace {
+    /// `SparklineGroup`.
+    Group(CellKey),
+    /// The `Sparkline` in the cell.
+    One(CellKey),
+    /// `SparkPoints`.
+    Points(CellKey),
+    /// `SparkAxes`.
+    Axes(CellKey),
+    /// `SparkHorizontalAxis`.
+    Horizontal(CellKey),
+    /// `SparkVerticalAxis`.
+    Vertical(CellKey),
+    /// `SparkColor`: whether the part is shown, and its color.
+    Color(CellKey, SparkPart),
+    /// The `FormatColor` of the part.
+    Paint(CellKey, SparkPart),
+}
+
+impl SparkPlace {
+    /// The cell that holds the group.
+    pub fn cell(self) -> CellKey {
+        match self {
+            Self::Group(cell) | Self::One(cell) | Self::Points(cell) | Self::Axes(cell) | Self::Horizontal(cell)
+            | Self::Vertical(cell) | Self::Color(cell, _) | Self::Paint(cell, _) => cell,
+        }
+    }
 }
 
 /// What an object denotes. Workbook objects name session identities; they are resolved again on
@@ -288,6 +332,8 @@ pub enum BookPart {
     PivotRecords(String, SheetId, u32),
     /// `Workbook.Connections`.
     Connections,
+    /// One of them, by its number in the file: `WorkbookConnection`, `TextConnection`.
+    Connection(u32),
     /// `Workbook.CustomViews`.
     CustomViews,
     /// `Workbook.TableStyles`.
@@ -398,6 +444,10 @@ pub enum ReportItem {
     CustomProperties,
     /// One of them, from zero.
     CustomProperty(u32),
+    /// One of `QueryTables`, by its number while the workbook is open.
+    QueryTable(u32),
+    /// A sparkline group, held by the cell of one of its sparklines, or a part of it. (dc-3zb90)
+    Sparklines(SparkPlace),
     /// The worksheet’s pivot table collection.
     PivotTables,
     /// A pivot table, identified by its part.

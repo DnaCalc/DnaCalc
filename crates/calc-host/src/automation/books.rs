@@ -1812,6 +1812,9 @@ fn text_layout(call: &Call<'_>) -> Result<crate::text_file::TextLayout, AutoErro
         text_columns,
         date_columns,
         skipped_columns,
+        starts: Vec::new(),
+        trailing_minus: false,
+        separators: None,
     })
 }
 

@@ -400,6 +400,22 @@ impl WorkbookAutomation {
                 on(class, member, Put, Self::drawing_put_text);
             }
             on(class, "Characters", Get, Self::drawing_characters);
+            if matches!(class, "Rectangle" | "TextBox") {
+                on(class, "Formula", Get, |m, t, c| {
+                    no_args(c)?;
+                    let id = Self::shape_only(t)?;
+                    m.read_host(t, |session, sheet, _| {
+                        let link = session.host().shape_text_link(sheet, &Self::shape_of(session, sheet, id)?);
+                        Ok(AutoValue::text(&link.map(|link| format!("={link}")).unwrap_or_default()))
+                    })
+                });
+                on(class, "Formula", Put, |m, t, c| {
+                    let id = Self::shape_only(t)?;
+                    let text = text_arg(one(c)?)?;
+                    let link = if text.is_empty() { None } else { Some(m.linked_cell(&text)?.0) };
+                    m.shape_command(t, c, ShapeChange::TextLink { id, link })
+                });
+            }
             on(class, "Font", Get, |m, t, c| m.drawing_part(t, c, "Font"));
             on(class, "Index", Get, |m, t, c| {
                 no_args(c)?;
@@ -1291,7 +1307,11 @@ impl WorkbookAutomation {
     }
 
     fn shape_text(&self, target: &ObjectRef) -> Result<String, AutoError> {
-        self.shape_body(target, |shape, _| Ok(shape.text.clone().unwrap_or_default().join("\n")))
+        let id = Self::shape_only(target)?;
+        self.read_host(target, |session, sheet, _| {
+            let shape = Self::shape_of(session, sheet, id)?;
+            Ok(session.host().shown_shape(sheet, &shape).text.clone().unwrap_or_default().join("\n"))
+        })
     }
 
     fn drawing_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
