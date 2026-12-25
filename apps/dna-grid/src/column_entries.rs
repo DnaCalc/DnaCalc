@@ -27,13 +27,16 @@ pub(super) const PICKER_ID: &str = "dna-column-entry-list";
 pub(super) struct Request {
     sequence: u64,
     stamp: Stamp,
+    /// The cell whose list it is.
     pub(super) at: Key,
+    /// The active cell when it was asked for: a table's header can be scrolled away while a cell below it is active.
+    from: Key,
 }
 
 impl Request {
     pub(super) fn current(self, session: Session) -> bool {
         session.stamp() == Some(self.stamp)
-            && session.active() == Some(self.at)
+            && session.active() == Some(self.from)
             && session.mode() == InputMode::Ready
             && matches!(session.seam(), Seam::Idle)
     }
@@ -89,7 +92,7 @@ pub(super) fn outside(session: Session, event: &PointerEvent) {
         .and_then(|target| target.dyn_into::<Element>().ok())
         .and_then(|element| {
             element
-                .closest("[data-dnacalc=column-entry-list], [data-dnacalc=entry-arrow]")
+                .closest("[data-dnacalc=column-entry-list], [data-dnacalc=entry-arrow], [data-dnacalc=table-heading-filter]")
                 .ok()
                 .flatten()
         })
@@ -158,6 +161,23 @@ fn open(session: Session) -> Result<(), String> {
     let bounds = cell.get_bounding_client_rect();
     let (x, y) = (bounds.left().round() as i32, bounds.bottom().round() as i32);
     let pivot = cell.get_attribute("data-filter-header").as_deref() == Some("pivot");
+    open_for(session, stamp, (at, at), (x, y), pivot)
+}
+
+/// Open the filter list of the header `at` under `heading`, the column heading that shows its name; or close it.
+pub(super) fn open_under_heading(session: Session, at: Key, heading: &Element) {
+    if cancel(session) {
+        return;
+    }
+    let (Some(from), Some(stamp)) = (session.active(), session.stamp()) else { return };
+    let bounds = heading.get_bounding_client_rect();
+    if let Err(reason) = open_for(session, stamp, (at, from), (bounds.left().round() as i32, bounds.bottom().round() as i32), false) {
+        session.refuse(Refusal::Invalid { reason });
+    }
+}
+
+/// Ask for the list of the cell `at`, while `from` is the active cell, and show it at `x` and `y`.
+fn open_for(session: Session, stamp: Stamp, (at, from): (Key, Key), (x, y): (i32, i32), pivot: bool) -> Result<(), String> {
     let picker = session.mounted::<Picker>();
     picker.discard();
     let sequence = picker
@@ -171,6 +191,7 @@ fn open(session: Session) -> Result<(), String> {
         sequence,
         stamp,
         at,
+        from,
     };
     picker.pending.set(Some(request));
     if pivot {
