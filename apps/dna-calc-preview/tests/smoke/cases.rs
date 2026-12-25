@@ -27170,6 +27170,36 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=A3]", "first"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-jiaqa: ParityCases.Pressed writes Application.Caller into A1. Mail and Send are grouped, and only Send has the macro.
+    Case {
+        name: "Classic runs the macro of the object that a click meets inside a group",
+        actions: &[
+            Action::WriteDownload("GroupedButtons.xlsm", include_bytes!("../fixtures/grouped-buttons.xlsm")),
+            Action::UploadDownloadTo("GroupedButtons.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "GroupedButtons.xlsm")),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            // A page's buttons work once the person has read and run a macro of the file.
+            Action::Into("[data-dnacalc=macro-card] input", "ParityCases.Pressed"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Sub Pressed()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Js(
+                "one object of the group runs a macro",
+                "document.querySelectorAll('[data-worksheet-shape=Both] [data-runs]').length === 1",
+            )),
+            Action::Click("[data-worksheet-shape=Both] [data-runs] path"),
+            Action::Wait(Check::Text("[data-cell=A1]", "Send")),
+            Action::Click("[data-worksheet-shape=Both] div:not([data-runs]) path"),
+            Action::Wait(Check::Attr("[data-worksheet-shape=Both]", "aria-pressed", "true")),
+        ],
+        checks: &[Check::Text("[data-cell=A1]", "Send"), Check::Absent("[data-dnacalc=refusal]")],
+    },
     // dc-2y7n7: labels under B5 are items in column A from A6 down; the cells are Excel's for the same groups.
     Case {
         name: "A PivotTable's items are grouped by hand, by a step and by months and years, and ungrouped",
@@ -27302,7 +27332,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 705;
+const DIALOG_CASES: usize = 706;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -31936,7 +31966,8 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("switch-windows", 699),
     dialog_single_case("skin-on-canvases", 700),
     dialog_single_case("workbooks-beside", 701),
-    dialog_single_case("pivot-group", 702),
-    dialog_single_case("drag-past-the-edge", 703),
-    dialog_single_case("ribbon-tell-us", 704),
+    dialog_single_case("grouped-buttons", 702),
+    dialog_single_case("pivot-group", 703),
+    dialog_single_case("drag-past-the-edge", 704),
+    dialog_single_case("ribbon-tell-us", 705),
 ];

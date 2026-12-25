@@ -457,9 +457,7 @@ fn validate_area(
     edit: crate::ProtectedEdit<'_>,
 ) -> Result<(), String> {
     validate_editable_sheet(host, area.sheet(), edit)?;
-    if area.row_count() < 2 {
-        return Err(refusal("needs a header and at least one row under it"));
-    }
+    // A header row alone gets its buttons too (Excel 16.0.20729, ExcelQuestions4).
     if host.model().definitions().tables().iter().any(|t| {
         table.is_none()
             && t.sheet == area.sheet()
