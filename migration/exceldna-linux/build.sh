@@ -82,4 +82,8 @@ for interop in embed beside office; do
   mkdir -p "$at"; cp "$HERE"/com-addin/* "$at/"
   dotnet build "$at/ReportComAddIn.csproj" -c Release -v q -p:Interop=$interop -p:Extensibility="$OUT/excel-dna/Extensibility.dll"
 done
+# And one for today's .NET, with a task pane.
+at=$OUT/com-addins/pane
+mkdir -p "$at"; cp "$HERE"/pane-com-addin/* "$at/"
+dotnet build "$at/PaneComAddIn.csproj" -c Release -v q -p:Libraries="$OUT/excel-dna"
 echo "built: $OUT"

@@ -828,6 +828,10 @@ impl Provider<'_> {
         let gone = self.program.native().try_borrow().is_ok_and(|set| !set.xlls().iter().any(|held| held == path));
         if gone {
             self.program.forget(&addin.id);
+            // Its panes go with it, also those that its closing code left open.
+            self.program.with_page(&mut |page| {
+                page.unload_provider(&addin.id);
+            });
         }
         self.addins.leaving.borrow_mut().remove(&addin.id);
         match ended {

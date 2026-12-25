@@ -88,6 +88,6 @@ What isn't there:
 - `Marshal.ReleaseComObject` fails, by the owner's choice. NetOffice refuses our objects, because they are not COM objects.
 - `System.Windows.Forms` has message boxes and nothing else. A library of that name beside the add-in comes first.
 - WPF, the registry, task panes, `CreateObject` of the add-in's own class.
-- An add-in that fails to start is still listed as loaded. The reason is in the error output.
+- An add-in that fails to start is still listed as loaded. A message says why, and the whole error is in the error output.
 
 `migration/exceldna-linux/com-addin` is the example that the tests run, compiled in three ways.

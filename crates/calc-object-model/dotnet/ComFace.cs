@@ -145,7 +145,14 @@ namespace Microsoft.Office.Interop.Excel
         }
     }
 
-    /// <summary>An object of ours, not the workbook's, for an add-in: a ribbon's control, or the add-in's own entry in the list of
+    /// <summary>An object of ours that has events for the add-in.</summary>
+    public interface IHeard
+    {
+        void Listen(string name, Delegate handler);
+        void Ignore(string name, Delegate handler);
+    }
+
+    /// <summary>An object of ours, not the workbook's, for an add-in: a ribbon's control, a task pane, or the add-in's own entry in the list of
     /// COM add-ins. Its members are found by name.</summary>
     public abstract class OwnFace : IComFace
     {
@@ -154,6 +161,12 @@ namespace Microsoft.Office.Interop.Excel
 
         public object Invoke(string name, ComCall how, object[] arguments)
         {
+            if (how == ComCall.Listen || how == ComCall.Ignore)
+            {
+                if (how == ComCall.Listen) ((IHeard)Held).Listen(name, (Delegate)arguments[0]);
+                else ((IHeard)Held).Ignore(name, (Delegate)arguments[0]);
+                return null;
+            }
             BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase |
                 (how == ComCall.Get ? BindingFlags.GetProperty : how == ComCall.Put ? BindingFlags.SetProperty : BindingFlags.InvokeMethod);
             try { return Held.GetType().InvokeMember(name, flags, null, Held, arguments, CultureInfo.InvariantCulture); }
@@ -526,7 +539,7 @@ namespace Microsoft.Office.Interop.Excel
         }
 
         /// <summary>Calls a handler of the add-in, whose own interfaces its arguments have. What it leaves in a `ref` argument comes back.</summary>
-        internal static void Tell(Delegate handler, object[] arguments)
+        public static void Tell(Delegate handler, object[] arguments)
         {
             ParameterInfo[] wanted = handler.Method.GetParameters();
             // A static method behind a delegate can have a first parameter that the delegate fills in itself.

@@ -892,7 +892,7 @@ fn run(
             answer
         }
         XL_DNA_PANE => {
-            let workbook = frame.state.borrow().workbook.clone().filter(|_| frame.kind == FrameKind::Macro);
+            let workbook = frame.state.borrow().workbook.clone().filter(|_| matches!(frame.kind, FrameKind::Macro | FrameKind::Lifecycle));
             workbook.ok_or_else(no_panes)?.pane(&values)?
         }
         command if command & XL_COMMAND != 0 && frame.kind == FrameKind::Macro => {

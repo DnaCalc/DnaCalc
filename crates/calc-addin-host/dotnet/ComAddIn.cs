@@ -21,6 +21,7 @@ namespace DnaCalc.ComAddIns
     public sealed class ComAddIn : ExcelRibbon, IReflect
     {
         static readonly Guid s_extensibility = new Guid("B65AD801-ABAF-11D0-BB8B-00A0C90F2744");
+        static readonly Guid s_paneConsumer = new Guid("000C033E-0000-0000-C000-000000000046");
         static readonly Guid s_ribbonExtensibility = new Guid("000C0396-0000-0000-C000-000000000046");
 
         readonly List<Connected> _connected = new List<Connected>();
@@ -42,6 +43,7 @@ namespace DnaCalc.ComAddIns
 
         void Start(string file, object application, ext_ConnectMode mode)
         {
+            PaneFactory.Connect();
             foreach (Type type in Classes(Open(file)))
             {
                 application = ComFace.Anew(application);
@@ -74,7 +76,7 @@ namespace DnaCalc.ComAddIns
         }
 
         // Why some of its classes could not be loaded, which the add-in's own may be among.
-        static string Missing(Assembly library)
+        internal static string Missing(Assembly library)
         {
             try { library.GetTypes(); }
             catch (ReflectionTypeLoadException some)
@@ -105,12 +107,29 @@ namespace DnaCalc.ComAddIns
             return shown;
         }
 
-        public override void OnStartupComplete(ref Array custom) => All("OnStartupComplete");
+        public override void OnStartupComplete(ref Array custom)
+        {
+            // Microsoft doesn't say where in this order Excel calls it. Here it comes after the ribbon, as the last thing before the start is complete.
+            foreach (Connected one in _connected)
+            {
+                if (Interface(one.Type, s_paneConsumer) is not Type asks) continue;
+                try { one.Call(asks.GetMethod("CTPFactoryAvailable"), new PaneFactory(one.Type.Assembly, one.Entry.Application)); }
+                catch (Exception why)
+                {
+                    // Its ribbon and its commands work without the pane.
+                    Console.Error.WriteLine(why);
+                    ComFace.Message(one.Entry.ProgId + " could not make its task pane.\n\n" + why.Message, "COM add-in", 0x30);
+                }
+            }
+            All("OnStartupComplete");
+        }
+
         public override void OnBeginShutdown(ref Array custom) => All("OnBeginShutdown");
 
         public override void OnDisconnection(ext_DisconnectMode mode, ref Array custom)
         {
             All("OnDisconnection", (int)mode);
+            PaneFactory.CloseAll();
             _connected.Clear();
         }
 
@@ -188,6 +207,7 @@ namespace DnaCalc.ComAddIns
                 IRibbonControl => ComFace.Own(value, "IRibbonControl"),
                 IRibbonUI => ComFace.Own(value, "IRibbonUI"),
                 Entry entry => entry.Face,
+                PaneFactory panes => panes.Face,
                 _ => value,
             };
             return value is Array ? value : ComFace.As(value, wanted);

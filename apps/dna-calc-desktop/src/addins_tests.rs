@@ -659,6 +659,8 @@ struct RibbonPage<'a> {
     shown: RefCell<BTreeMap<calc_skin::SurfaceId, (u64, u64, Vec<calc_skin::ContributedControl>)>>,
     /// How many task panes were opened, those that aren't shown included.
     pages: std::cell::Cell<usize>,
+    /// Those that are open, with their titles.
+    panes: RefCell<BTreeMap<calc_skin::SurfaceId, (u64, u64, String)>>,
 }
 
 #[cfg(unix)]
@@ -670,7 +672,7 @@ impl<'a> RibbonPage<'a> {
         program.host.offer_addins(program.addins().desk.clone());
         let page = program.host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
         page.handle(Packet { envelope: Envelope::hello(1), bytes: None });
-        Self { program, page, shown: RefCell::default(), pages: std::cell::Cell::new(0) }
+        Self { program, page, shown: RefCell::default(), pages: std::cell::Cell::new(0), panes: RefCell::default() }
     }
 
     /// Let the program go on for a turn of the window's timer.
@@ -685,11 +687,17 @@ impl<'a> RibbonPage<'a> {
                 Message::Surface(SurfaceMessage::Open(SurfaceRequest { id, incarnation, revision, body: SurfaceBody::Contribution(own), .. })) => {
                     shown.insert(id, (incarnation, revision, own.controls));
                 }
-                Message::Surface(SurfaceMessage::Open(SurfaceRequest { body: SurfaceBody::Pane(_), .. })) => self.pages.set(self.pages.get() + 1),
+                Message::Surface(SurfaceMessage::Open(SurfaceRequest { id, incarnation, revision, body: SurfaceBody::Pane(pane), .. })) => {
+                    self.pages.set(self.pages.get() + 1);
+                    self.panes.borrow_mut().insert(id, (incarnation, revision, pane.title));
+                }
                 Message::Surface(SurfaceMessage::Update { id, incarnation, revision, patch: SurfacePatch::Contribution(own) }) => {
                     shown.insert(id, (incarnation, revision, own.controls));
                 }
-                Message::Surface(SurfaceMessage::Cancel { id, .. }) => drop(shown.remove(&id)),
+                Message::Surface(SurfaceMessage::Cancel { id, .. }) => {
+                    shown.remove(&id);
+                    self.panes.borrow_mut().remove(&id);
+                }
                 _ => {}
             }
         }
@@ -1232,4 +1240,56 @@ fn a_com_add_in_runs_with_windows_compatibility() {
         program.ask(AddinCommand::Load { id, approved: false }, level).unwrap();
         page.until("its tab again", |page| page.find("Report").is_some());
     }
+}
+
+/// A COM add-in for today's .NET makes a task pane with Office's calls. Its content is a control of the add-in, by its ProgID. The add-in
+/// hears when the pane is shown or hidden, by itself or by the person.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs .NET and migration/linux-addins.sh build exceldna"]
+fn a_com_add_in_has_a_task_pane() {
+    use calc_skin::*;
+    use serde_json::{Value, json};
+    let build = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD"));
+    // SAFETY: the tests that load .NET run one at a time.
+    unsafe { std::env::set_var("DNACALC_EXCEL_DNA", build.join("excel-dna")) };
+    let level = MacroSecurity::Unguarded;
+    let program = Program::start(&folder("com-pane"), level);
+    let page = RibbonPage::open(&program);
+    program.browse(&build.join("com-addins/pane/bin/Release/net10.0-windows/PaneComAddIn.dll"), level);
+    let id = program.only().id;
+    program.ask(AddinCommand::WindowsCompatibility { id: id.clone(), on: true }, level).unwrap();
+    program.ask(AddinCommand::Load { id: id.clone(), approved: false }, level).unwrap();
+    page.until("its pane", |page| page.panes.borrow().len() == 1);
+    // Its properties, then what each event found.
+    page.until("its start", |page| page.program.shown_at(1, 1) == "Prices 0 300 0 False PriceControl");
+    assert_eq!(program.shown_at(2, 1), "shown True");
+    assert_eq!(program.shown_at(4, 1), "The ActiveX control Shell.Explorer.2 is refused.");
+
+    let (pane, incarnation, revision, title) = page.panes.borrow().iter().map(|(id, (at, revision, title))| (*id, *at, *revision, title.clone())).next().unwrap();
+    assert_eq!(title, "Prices");
+    let post = |text: Value| {
+        let request = WorkbookRequest::SurfaceInput { id: pane, incarnation, revision, input: SurfaceInput::Posted(text.to_string()) };
+        let answer = page.page.handle(Packet { envelope: Envelope::new(7, Message::WorkbookRequest(request)), bytes: None });
+        assert!(!matches!(answer.envelope.message, Message::Failure(_)), "{answer:?}");
+    };
+    post(json!({ "ready": true }));
+    post(json!({ "number": 1, "event": { "event": "pressed", "id": "tea" } }));
+    page.until("what the button writes", |page| page.program.shown_at(3, 1) == "tea");
+
+    page.press("Pane", Invocation::Click);
+    page.until("hidden", |page| page.panes.borrow().is_empty() && page.program.shown_at(2, 1) == "shown False");
+    page.press("Pane", Invocation::Click);
+    page.until("shown again", |page| page.panes.borrow().len() == 1 && page.program.shown_at(2, 1) == "shown True");
+    let (again, incarnation, revision) = page.panes.borrow().iter().map(|(id, (at, revision, _))| (*id, *at, *revision)).next().unwrap();
+    let request = WorkbookRequest::SurfaceInput { id: again, incarnation, revision, input: SurfaceInput::Closed };
+    page.page.handle(Packet { envelope: Envelope::new(8, Message::WorkbookRequest(request)), bytes: None });
+    page.panes.borrow_mut().clear();
+    page.until("closed by the person", |page| page.program.shown_at(2, 1) == "shown False");
+
+    page.press("Pane", Invocation::Click);
+    page.until("shown once more", |page| page.panes.borrow().len() == 1);
+    program.ask(AddinCommand::Unload { id }, level).unwrap();
+    page.tick();
+    assert_eq!((program.only().state, page.panes.borrow().len()), (AddinState::NotLoaded, 0));
 }
