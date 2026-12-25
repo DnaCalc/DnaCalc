@@ -36519,3 +36519,27 @@ fn dc_p1ef1_16__objects_that_all_have_the_identity_0_are_moved_and_deleted_alone
     book.save(&SavePolicy::default(), &mut fewer).unwrap();
     assert_eq!(places(&fewer), [("Under".into(), 7), ("Low".into(), 21)]);
 }
+
+/// Rows of the sheet that hold all data rows of a table are deleted.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_6__deleting_the_sheet_rows_under_a_header_leaves_an_empty_row() {
+    let mut book = session(&calc_host::blank_package());
+    let (s, _) = create_test_table(&mut book);
+    enter(&mut book, at(s, "A6"), "under");
+    for (first, count, under) in [(2, 3, "A4"), (2, 4, "A3")] {
+        assert!(book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Rows, AxisChange::Delete, first, count).unwrap())).accepted());
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        for held in [&book, &session(&saved)] {
+            let model = held.host().model();
+            let table = &model.definitions().tables()[0];
+            assert_eq!(table.area, GridArea::new(at(s, "A1"), at(s, "B2")).unwrap());
+            assert!(model.table_is_empty(table));
+            assert_eq!(calc_host::search::entry_text(model.cell(at(s, under))), "under");
+        }
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert_eq!(book.host().model().definitions().tables()[0].area, GridArea::new(at(s, "A1"), at(s, "B3")).unwrap());
+        assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, "A6"))), "under");
+    }
+}

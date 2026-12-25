@@ -3852,6 +3852,15 @@ impl HostSession {
     ) -> Result<(), IntentError> {
         let before = self.shown();
         edits.extend(crate::pivot::returning(&self.host, &edits));
+        if let Some((kept, parts)) = crate::tables::keep_empty_rows(&self.host, &edits) {
+            edits = kept;
+            let after = crate::command::preview_slice(&mut self.host, &edits).map_err(IntentError::Command)?;
+            let mut tables = after.definitions().tables().to_vec();
+            for table in tables.iter_mut().filter(|table| parts.contains(&table.part)) {
+                table.insert_row = true;
+            }
+            edits.push(CellEdit::Tables(tables));
+        }
         crate::table_formats::follow_formats(&self.host, &mut edits).map_err(IntentError::Workbook)?;
         if coordinates.is_empty() {
             crate::tables::follow_first_rows(&self.host, &mut edits).map_err(IntentError::Workbook)?;

@@ -294,6 +294,43 @@ pub(crate) fn shifted_rows(table: &Table, cells: GridArea, insert: bool) -> Opti
     (top < cells.last().row()).then(|| GridArea::new(second, cells.last()).unwrap())
 }
 
+/// The first data row of `table` where `edit` deletes all its data rows, but not its header or total row.
+fn lost_row(table: &Table, edit: calc_doc_model::AxisEdit) -> Option<u32> {
+    let (top, bottom) = (table.area.first().row() + table.header_rows, table.area.last().row() - table.totals_rows);
+    let deletes = edit.sheet() == table.sheet && edit.axis() == calc_doc_model::Axis::Rows && edit.change() == calc_doc_model::AxisChange::Delete;
+    (deletes
+        && table.header_rows + table.totals_rows > 0
+        && edit.first() <= top
+        && bottom <= edit.last()
+        && (table.header_rows == 0 || edit.first() == top)
+        && (table.totals_rows == 0 || edit.last() == bottom)).then_some(top)
+}
+
+/// `edits` that delete rows of a sheet and with them all data rows of tables: for each table one row stays, emptied.
+/// With the tables' parts. `None` where no table loses its rows.
+pub(crate) fn keep_empty_rows(host: &HostState, edits: &[CellEdit]) -> Option<(Vec<CellEdit>, Vec<String>)> {
+    let [CellEdit::Axis(edit)] = edits else { return None };
+    let (stay, parts): (std::collections::BTreeSet<u32>, Vec<String>) = host.model().definitions().tables().iter()
+        .filter_map(|table| Some((lost_row(table, *edit)?, table.part.clone()))).unzip();
+    if stay.is_empty() {
+        return None;
+    }
+    let mut kept = Vec::new();
+    let mut last = edit.last();
+    // From below, so that the rows above keep their numbers.
+    for row in stay.iter().rev().copied().chain([edit.first() - 1]) {
+        if row < last {
+            kept.push(CellEdit::Axis(calc_doc_model::AxisEdit::new(edit.sheet(), edit.axis(), edit.change(), row + 1, last - row).ok()?));
+        }
+        if row >= edit.first() {
+            let end = |column| CellKey::new(edit.sheet(), row, column).ok();
+            kept.push(CellEdit::Clear { area: GridArea::new(end(1)?, end(calc_value::MAX_COLUMNS)?).ok()? });
+            last = row - 1;
+        }
+    }
+    Some((kept, parts))
+}
+
 /// The formulas that the calculated columns put into the row of a table without data rows once it is filled, except
 /// where `entered` has something.
 fn empty_row_filled(host: &HostState, table: &Table, entered: impl Fn(CellKey) -> bool) -> Result<Vec<CellEdit>, String> {
