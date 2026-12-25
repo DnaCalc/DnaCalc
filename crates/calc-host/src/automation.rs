@@ -735,19 +735,7 @@ impl WorkbookAutomation {
                                 Ok(v.clone())
                             })
                             .collect::<Result<Vec<_>, _>>()?;
-                        let environment = session.host().entry_environment();
-                        let numeric = session.host().recalc_context().numeric;
-                        let mut random = target
-                            .uses_context(calc_catalogue::ContextFacility::Random)
-                            .then(|| session.host().engine.direct_function_random());
-                        let mut reader = SessionCells(session, *strict);
-                        let mut services =
-                            calc_func::EvalServices::with_cells(&numeric, &mut reader)
-                                .with_environment(&environment);
-                        if let Some(random) = &mut random {
-                            services = services.with_random(random);
-                        }
-                        worksheet_function::catalogue_call(name, &args, &mut services)
+                        function_on(session, *strict, target, name, &args, None)
                     }
                 }),
             );
@@ -2970,6 +2958,28 @@ fn read_session(
     .ok_or_else(|| AutoError::not_modelled("Range.Value array shape", OWNER))
 }
 
+/// One worksheet function on the cells of `session`. `now` is the time it reads, or else that of the last calculation.
+fn function_on(
+    session: &HostSession,
+    strict: bool,
+    target: calc_func::FunctionCallTarget<'_>,
+    name: &str,
+    args: &[CalcValue],
+    now: Option<f64>,
+) -> Result<CalcValue, AutoError> {
+    let mut environment = session.host().entry_environment();
+    environment.now = now.or(environment.now);
+    let numeric = session.host().recalc_context().numeric;
+    let mut random = target
+        .uses_context(calc_catalogue::ContextFacility::Random)
+        .then(|| session.host().engine.direct_function_random());
+    let mut reader = SessionCells(session, strict);
+    let mut services = calc_func::EvalServices::with_cells(&numeric, &mut reader).with_environment(&environment);
+    if let Some(random) = &mut random {
+        services = services.with_random(random);
+    }
+    worksheet_function::catalogue_call(name, args, &mut services)
+}
 struct SessionCells<'a>(&'a HostSession, bool);
 impl calc_func::CellReader for SessionCells<'_> {
     fn read_area(
