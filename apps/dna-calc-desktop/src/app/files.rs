@@ -22,6 +22,17 @@ pub(super) struct ShownFile {
     pub(super) unsaved: bool,
 }
 
+impl From<calc_skin_host::WorkbookFile> for ShownFile {
+    fn from(file: calc_skin_host::WorkbookFile) -> Self {
+        Self {
+            title: file.name,
+            location: file.location.map(PathBuf::from),
+            format: file.format,
+            unsaved: file.unsaved,
+        }
+    }
+}
+
 impl ShownFile {
     /// The file Save writes without asking: the one the workbook came from, when Save writes that
     /// file's format (an `.xls` or `.xlsb` is saved as a new file instead).
@@ -70,13 +81,7 @@ impl App {
     /// The workbook on show: Classic's when its page is connected, else the provisional workbook a
     /// COM client works on. `None` while it is busy.
     pub(super) fn shown_file(&self) -> Option<ShownFile> {
-        let file = self.with_shown_host(|host| host.file()).flatten()?;
-        Some(ShownFile {
-            title: file.name,
-            location: file.location.map(PathBuf::from),
-            format: file.format,
-            unsaved: file.unsaved,
-        })
+        self.with_shown_host(|host| host.file()).flatten().map(ShownFile::from)
     }
 
     /// Save (`save_as` false: to the file the workbook came from, asking where only when it has
@@ -84,30 +89,37 @@ impl App {
     /// cancelled the save.
     pub(super) fn save_shown(&self, save_as: bool) -> Result<bool, String> {
         let file = self.shown_file().ok_or_else(busy)?;
-        let path = match (!save_as).then(|| file.saved_in_place()).flatten() {
-            Some(path) => path,
-            None => {
-                // The workbook's own format first; either workbook format may be chosen.
-                let mut filters = vec![save_filter(file.format)];
-                for other in [SpreadsheetFormat::Xlsx, SpreadsheetFormat::Xlsm] {
-                    if other != file.format {
-                        filters.push(save_filter(other));
-                    }
-                }
-                match dialogs::save_file_named(
-                    self.frame,
-                    "Save As",
-                    &filters,
-                    &file.offered_name(),
-                    file.format.extension(),
-                )? {
-                    Some(path) => path,
-                    None => return Ok(false),
-                }
+        match self.ask_where(&file, save_as)? {
+            Some(path) => self.write_shown(&path, format_of(&path).unwrap_or(file.format)),
+            None => Ok(false),
+        }
+    }
+
+    /// The file to save to: the workbook's own, or (`save_as`, or when it has none of its format) the one the person
+    /// names. `None` when they cancelled the dialog.
+    fn ask_where(&self, file: &ShownFile, save_as: bool) -> Result<Option<PathBuf>, String> {
+        if let Some(path) = (!save_as).then(|| file.saved_in_place()).flatten() {
+            return Ok(Some(path));
+        }
+        // The workbook's own format first; either workbook format may be chosen.
+        let mut filters = vec![save_filter(file.format)];
+        for other in [SpreadsheetFormat::Xlsx, SpreadsheetFormat::Xlsm] {
+            if other != file.format {
+                filters.push(save_filter(other));
             }
-        };
+        }
+        dialogs::save_file_named(self.frame, "Save As", &filters, &file.offered_name(), file.format.extension())
+    }
+
+    /// Save of a workbook that is open beside the one on show, for the person who closes the program. `Ok(false)` when
+    /// they or a `BeforeSave` handler cancelled.
+    pub(super) fn save_other(&self, id: u64, file: &ShownFile) -> Result<bool, String> {
+        let Some(path) = self.ask_where(file, false)? else { return Ok(false) };
         let format = format_of(&path).unwrap_or(file.format);
-        self.write_shown(&path, format)
+        self.with_shown_host(|host| {
+            host.save_other_as(id, &path.to_string_lossy(), format, |bytes| write_replacing(&path, bytes))
+        })
+        .ok_or_else(busy)?
     }
 
     /// Writes the workbook on show to `path` in `format`; it then has that name and place.

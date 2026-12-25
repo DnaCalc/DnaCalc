@@ -4059,7 +4059,7 @@ fn dc_piw0__a_macro_builds_a_report_through_object_model_members() {
     assert!(
         matches!(invoke(&model, &colour, "RGB", vec![]).unwrap(), AutoValue::I4(v) if v == 255 + 128 * 256)
     );
-    // An unsupported shape type refuses by the one rule.
+    // A number that is no shape type is Excel's error.
     let refused = invoke_kind(
         &model,
         &shapes,
@@ -4075,10 +4075,7 @@ fn dc_piw0__a_macro_builds_a_report_through_object_model_members() {
     );
     assert!(matches!(
         refused,
-        Err(AutoError::NotModelled {
-            owner: "dc-zjsg",
-            ..
-        })
+        Err(AutoError::Excel { number: 1004, .. })
     ));
     // The chart counts as a shape of the sheet, as in Excel.
     assert!(matches!(
@@ -23613,26 +23610,6 @@ fn dc_p7gpy_remaining_host_and_automation_refusals_cite_open_beads() {
     assert!(
         matches!(&bad_list, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-piw0"),
         "ListObjects.Add unsupported SourceType must cite open dc-piw0: {bad_list:?}"
-    );
-
-    // 4. report_draw.rs AddShape unsupported type -> dc-zjsg (was closed dc-piw0.3)
-    let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
-    let bad_shape = invoke_kind(
-        &model,
-        &shapes,
-        "AddShape",
-        InvokeKind::Method,
-        vec![
-            AutoValue::I4(999),
-            AutoValue::R8(0.0),
-            AutoValue::R8(0.0),
-            AutoValue::R8(50.0),
-            AutoValue::R8(50.0),
-        ],
-    );
-    assert!(
-        matches!(&bad_shape, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-zjsg"),
-        "Shapes.AddShape unsupported kind must cite open dc-zjsg: {bad_shape:?}"
     );
 }
 

@@ -4,7 +4,7 @@
 //! closes at once. The question is the program's, never the page's: a page that has stopped
 //! answering cannot keep the window open.
 use super::App;
-use super::files::TITLE;
+use super::files::{ShownFile, TITLE};
 use crate::carrier::CloseStep;
 use calc_platform_desktop::dialogs::{self, Buttons, Pressed};
 
@@ -72,7 +72,7 @@ impl App {
             return false;
         }
         if !ask {
-            return true;
+            return self.others_close(false);
         }
         let Some(file) = self.shown_file() else {
             return dialogs::message(
@@ -83,6 +83,29 @@ impl App {
                 true,
             ) == Pressed::Yes;
         };
+        self.keeps_or_drops(&file, || self.save_shown(false)) && self.others_close(true)
+    }
+
+    /// Closes the workbooks that macros left open beside the one on show, which nobody sees in this window: each has its
+    /// `Workbook_BeforeClose`, and then (when `ask`) the question about its changes.
+    fn others_close(&self, ask: bool) -> bool {
+        let others = self.with_shown_host(|host| host.other_files()).unwrap_or_default();
+        others.into_iter().all(|(id, file)| {
+            if self.with_shown_host(|host| host.before_other_closes(id)) == Some(true) {
+                return false;
+            }
+            if !ask {
+                return true;
+            }
+            // A BeforeClose handler may have saved it, or changed it.
+            let now = self.with_shown_host(|host| host.other_files()).unwrap_or_default();
+            let file = ShownFile::from(now.into_iter().find(|(other, _)| *other == id).map_or(file, |(_, file)| file));
+            self.keeps_or_drops(&file, || self.save_other(id, &file))
+        })
+    }
+
+    /// Save, Don't Save or Cancel, for a workbook that has changed: whether it may close.
+    fn keeps_or_drops(&self, file: &ShownFile, save: impl FnOnce() -> Result<bool, String>) -> bool {
         if !file.unsaved {
             return true;
         }
@@ -94,7 +117,7 @@ impl App {
             false,
         ) {
             // A cancelled Save As, a save a BeforeSave handler cancelled and a failed write keep it open.
-            Pressed::Yes => match self.save_shown(false) {
+            Pressed::Yes => match save() {
                 Ok(saved) => saved,
                 Err(why) => {
                     self.tell(&format!("The workbook was not saved: {why}"));

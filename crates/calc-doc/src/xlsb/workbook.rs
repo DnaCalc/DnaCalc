@@ -5,6 +5,7 @@
 
 use super::formula::{self, Context, NameRef, Origin, Xti};
 use super::parts::Shared;
+use super::protection;
 use super::records::{Cursor, Malformed, Read, records, text};
 use super::{MAIN_NAMESPACE, RELATIONSHIPS_NAMESPACE, Xml, refusal};
 use crate::OpenError;
@@ -13,6 +14,7 @@ use crate::opc::Package;
 pub(crate) const BRT_NAME: u16 = 39;
 const BRT_FILE_VERSION: u16 = 128;
 const BRT_FILE_SHARING: u16 = 548;
+const BRT_FILE_SHARING_ISO: u16 = 676;
 const BRT_WB_PROP: u16 = 153;
 const BRT_BUNDLE_SH: u16 = 156;
 const BRT_CALC_PROP: u16 = 157;
@@ -102,8 +104,10 @@ pub(crate) struct Book {
     /// BrtFileVersion: the code name GUID, the application, last and lowest editing versions
     /// and build.
     pub(crate) version: Option<(Option<String>, [String; 4])>,
-    /// BrtFileSharing: read-only recommended, the reservation password hash and the user name.
-    pub(crate) sharing: Option<(bool, u16, String)>,
+    /// BrtFileSharing: read-only recommended, the reservation password's hash and the user name.
+    pub(crate) sharing: Option<(bool, crate::PasswordHash, String)>,
+    /// The attributes of `workbookProtection`; empty without any.
+    pub(crate) protection: Vec<(&'static str, String)>,
     /// The original workbook folder, used by Excel to rebase relative external links.
     pub(crate) absolute_path: Option<String>,
     /// Built-in category count and custom labels, in their saved order.
@@ -142,10 +146,13 @@ pub(crate) fn read(
         calculation: None,
         version: None,
         sharing: None,
+        protection: Vec::new(),
         absolute_path: None,
         function_groups: None,
         name_extensions: Vec::new(),
     };
+    // The hashes of an "Iso" record, for the plain record after it.
+    let (mut reservation, mut passwords) = (None, None);
     let result: Read<()> = (|| {
         for record in &records {
             let mut c = Cursor::new(record.body);
@@ -269,15 +276,24 @@ pub(crate) fn read(
                     }
                     book.version = Some((code, version));
                 }
+                BRT_FILE_SHARING_ISO => {
+                    let spin_count = c.u32("BrtFileSharingIso")?;
+                    c.skip(2, "BrtFileSharingIso")?;
+                    c.nullable_wide("BrtFileSharingIso")?;
+                    reservation = Some(protection::password(&mut c, spin_count)?);
+                }
                 BRT_FILE_SHARING => {
                     let read_only = c.u16("BrtFileSharing")? != 0;
-                    let password = c.u16("BrtFileSharing")?;
+                    let legacy = protection::legacy(c.u16("BrtFileSharing")?);
+                    let password = reservation.take().unwrap_or(crate::PasswordHash { legacy, ..Default::default() });
                     let user = c
                         .nullable_wide("BrtFileSharing")?
                         .map(|u| text(&u))
                         .unwrap_or_default();
                     book.sharing = Some((read_only, password, user));
                 }
+                protection::BOOK_ISO => passwords = Some(protection::book_passwords(&mut c)?),
+                protection::BOOK => book.protection = protection::book_attributes(&mut c, passwords.take())?,
                 BRT_SUP_SELF => book.links.push(Link::This),
                 BRT_SUP_SAME => book.links.push(Link::Same),
                 BRT_SUP_BOOK_SRC => {
@@ -402,9 +418,7 @@ pub(crate) fn write(book: &Book, shared: &Shared) -> Result<Vec<u8>, OpenError> 
         if !user.is_empty() {
             attributes.push(("userName", user.clone()));
         }
-        if *password != 0 {
-            attributes.push(("reservationPassword", format!("{password:04X}")));
-        }
+        attributes.extend(protection::password_attributes(password, "reservationPassword"));
         x.empty("fileSharing", &attributes);
     }
     if let Some((flags, theme, code)) = &book.properties {
@@ -477,6 +491,9 @@ pub(crate) fn write(book: &Book, shared: &Shared) -> Result<Vec<u8>, OpenError> 
         );
         x.close("mc:Choice");
         x.close("mc:AlternateContent");
+    }
+    if !book.protection.is_empty() {
+        x.empty("workbookProtection", &book.protection);
     }
     if !book.views.is_empty() {
         x.open("bookViews", &[]);

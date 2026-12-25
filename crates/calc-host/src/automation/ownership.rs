@@ -176,7 +176,7 @@ impl WorkbookAutomation {
                 "Font2" | "ParagraphFormat2" => ("TextRange2", Item::TextRange2(*id)),
                 _ => return self.sheet_parent(target, sheet),
             },
-            Item::TextFrame2(id) | Item::FillFormat(id) | Item::LineFormat(id) | Item::ConnectorFormat(id) => {
+            Item::TextFrame2(id) | Item::FillFormat(id) | Item::LineFormat(id) | Item::ConnectorFormat(id) | Item::Adjustments(id) => {
                 ("Shape", Item::Shape(*id))
             }
             Item::TextRange2(id) => ("TextFrame2", Item::TextFrame2(*id)),
