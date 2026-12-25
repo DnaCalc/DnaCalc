@@ -114,7 +114,7 @@ pub enum Capability {
     ExcelClipboardFormats,
     Printing,
     /// A workbook opens beside the others that are open, and [`Operation::CloseWorkbook`] closes one. Without it the
-    /// workbook that opens takes the place of the one on show. New in 1.83.
+    /// workbook that opens takes the place of the one on show. New in 1.84.
     WorkbooksBeside,
 }
 
@@ -3118,7 +3118,7 @@ pub enum Operation {
     /// Show another of the open workbooks ([`WorkbookQuery::OpenWorkbooks`]) in this window. New in 1.80.
     SwitchWorkbook { to: WorkbookId },
     /// Close an open workbook without saving it. When it is the one on show, the one that was active before it comes on
-    /// show, or an empty new one when no other is open. The page has asked about its changes. New in 1.83.
+    /// show, or an empty new one when no other is open. The page has asked about its changes. New in 1.84.
     CloseWorkbook { workbook: WorkbookId },
     /// Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. New in 1.61.
     ControlInput { workbook: WorkbookId, sheet: Sheet, control: String, input: crate::ControlInput },
