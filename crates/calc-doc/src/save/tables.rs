@@ -139,22 +139,21 @@ fn columns(xml: &XmlPart, table: &Table, model: &ModelRoot) -> Result<Vec<u8>, S
     // Each column keeps the record of its own name (columns went or came in); when the count is unchanged a
     // column that was only renamed keeps the record in its place; a column the part never had gets a new one.
     let mut taken = vec![false; records.len()];
-    let record_for: Vec<Option<usize>> = table
+    let mut record_for: Vec<Option<usize>> = table
         .columns
         .iter()
-        .enumerate()
-        .map(|(index, name)| {
+        .map(|name| {
             let by_name = (0..records.len())
-                .find(|&r| !taken[r] && record_names[r].as_deref() == Some(name.as_str()));
-            let chosen = by_name.or_else(|| {
-                (records.len() == table.columns.len() && !taken[index]).then_some(index)
-            });
-            if let Some(r) = chosen {
-                taken[r] = true;
-            }
-            chosen
+                .find(|&r| !taken[r] && record_names[r].as_deref() == Some(name.as_str()))?;
+            taken[by_name] = true;
+            Some(by_name)
         })
         .collect();
+    if records.len() == table.columns.len() {
+        for (index, record) in record_for.iter_mut().enumerate().filter(|(index, _)| !taken[*index]) {
+            record.get_or_insert(index);
+        }
+    }
     let totals = totals_formulas(table, model);
     let mut out = Vec::new();
     for (index, name) in table.columns.iter().enumerate() {
