@@ -30,7 +30,7 @@ usage: cargo xtask excel-hangs status
        cargo xtask excel-hangs questions --not-on <Excel version> --out <set.json> [--withheld <private cases.json>]
        cargo xtask excel-hangs record --how <how it was asked> <answered set.json>";
 
-const OUTCOMES: [&str; 4] = ["no-answer", "excel-ended", "slow", "not-a-hang"];
+const OUTCOMES: [&str; 5] = ["no-answer", "excel-ended", "slow", "quick-when-repeated", "not-a-hang"];
 
 fn read(path: &Path) -> Result<Value, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
