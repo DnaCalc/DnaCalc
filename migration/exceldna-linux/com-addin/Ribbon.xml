@@ -5,6 +5,7 @@
         <group id="grpReports" label="Price list">
           <button id="btnReport" getLabel="GetLabel" imageMso="ChartInsert" size="large" onAction="OnReport" />
           <toggleButton id="tglWatch" label="Watch changes" getPressed="GetWatching" onAction="OnWatch" />
+          <button id="btnAsk" tag="today" label="Ask" onAction="OnAsk" />
           <editBox id="edtTitle" label="Title" getText="GetTitle" onChange="OnTitle" />
         </group>
       </tab>

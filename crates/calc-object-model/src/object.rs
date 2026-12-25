@@ -27,6 +27,8 @@ pub enum ObjectKey {
     Workbooks,
     /// An add-in of `AddIns` or `AddIns2`, by its file in full (dc-m990x).
     AddIn(String),
+    /// The ribbon control that an add-in of its own program passes on to a macro, as its callback got it.
+    RibbonControl { id: String, tag: String },
     /// A workbook of the session, by the host's workbook identity.
     Workbook(u64),
     /// A workbook pivot cache, shared by every report that uses it.

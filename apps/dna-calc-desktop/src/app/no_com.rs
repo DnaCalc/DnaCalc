@@ -170,6 +170,12 @@ impl App {
         ended.unwrap_or_else(|| self.addins.try_borrow_mut().map_err(|_| super::files::busy())?.unload(path))
     }
 
+    /// The program ends.
+    pub(super) fn close_com_addins(&self) {
+        let list = self.addin_list.desk.list();
+        self.with_shown_host(|host| crate::addins::close_com_addins(&self.addins, &self.com.macros, host, &list));
+    }
+
     pub(super) fn forget_addin(&self, addin: &str) {
         self.com.macros.forget(addin);
     }
