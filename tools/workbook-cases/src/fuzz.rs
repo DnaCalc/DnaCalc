@@ -12,6 +12,7 @@
 //! | `findings/*.json` | one shrunk case for each finding, a scenario with a `fuzz` member that says what fails |
 //! | `status-<worker>.json` | counts, written every few seconds |
 
+mod always;
 mod case;
 mod cuts;
 mod explain;
@@ -19,6 +20,7 @@ mod make;
 mod properties;
 mod run;
 mod search;
+mod texts;
 mod waves;
 
 use case::Case;
