@@ -559,6 +559,18 @@ pub(crate) fn write(book: &Book, shared: &Shared) -> Result<Vec<u8>, OpenError> 
         x.empty("sheet", &attributes);
     }
     x.close("sheets");
+    if let Some((built_in, groups)) = &book.function_groups {
+        let attributes = [("builtInGroupCount", built_in.to_string())];
+        if groups.is_empty() {
+            x.empty("functionGroups", &attributes);
+        } else {
+            x.open("functionGroups", &attributes);
+            for name in groups {
+                x.empty("functionGroup", &[("name", name.clone())]);
+            }
+            x.close("functionGroups");
+        }
+    }
     let externals: Vec<&String> = book
         .links
         .iter()
@@ -660,18 +672,6 @@ pub(crate) fn write(book: &Book, shared: &Shared) -> Result<Vec<u8>, OpenError> 
         }
         x.close("definedNames");
     }
-    if let Some((built_in, groups)) = &book.function_groups {
-        let attributes = [("builtInGroupCount", built_in.to_string())];
-        if groups.is_empty() {
-            x.empty("functionGroups", &attributes);
-        } else {
-            x.open("functionGroups", &attributes);
-            for name in groups {
-                x.empty("functionGroup", &[("name", name.clone())]);
-            }
-            x.close("functionGroups");
-        }
-    }
     if let Some((id, mode, count, delta, threads, flags)) = book.calculation {
         let mut attributes = vec![("calcId", id.to_string())];
         match mode {
@@ -696,6 +696,9 @@ pub(crate) fn write(book: &Book, shared: &Shared) -> Result<Vec<u8>, OpenError> 
         }
         if flags & 0x08 == 0 {
             attributes.push(("fullPrecision", "0".to_owned()));
+        }
+        if flags & 0x10 != 0 {
+            attributes.push(("calcCompleted", "0".to_owned()));
         }
         if flags & 0x20 == 0 {
             attributes.push(("calcOnSave", "0".to_owned()));
