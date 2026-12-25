@@ -2413,11 +2413,16 @@ fn prepare_one(
                         .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
                 }
-                ModelChange::FitAxisSizes { sheet, rows, sizes } => {
+                ModelChange::FitAxisSizes { .. } | ModelChange::FitPivotColumns { .. } => {
+                    let (sheet, rows, sizes) = match change {
+                        ModelChange::FitAxisSizes { sheet, rows, sizes } => (sheet, *rows, sizes),
+                        ModelChange::FitPivotColumns { sheet, sizes } => (sheet, false, sizes),
+                        _ => unreachable!("only fitted sizes enter this arm"),
+                    };
                     require_current_model(request, base.model)?;
                     let command = calc_host::WorkbookCommand::FitContents {
                         sheet: sheet.id(),
-                        rows: *rows,
+                        rows,
                         revision: base.model.0,
                         sizes: sizes.iter().map(|&(band, size)| (band, size.to_bits())).collect(),
                     };

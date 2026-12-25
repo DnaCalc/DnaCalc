@@ -230,7 +230,7 @@ fn not_here() -> String {
     "Select a cell of a PivotTable first".into()
 }
 
-fn on(values: &BTreeMap<String, String>, name: &str, default: bool) -> bool {
+pub(crate) fn on(values: &BTreeMap<String, String>, name: &str, default: bool) -> bool {
     values.get(name).map_or(default, |value| value != "0" && value != "false")
 }
 
@@ -310,6 +310,8 @@ pub struct PivotSettings {
     pub field_headers: bool,
     /// Show Details lists the records behind a value.
     pub show_details: bool,
+    /// Every update gives the table's columns the width of their texts.
+    pub autofit: bool,
 }
 
 /// The state behind PivotTable Options.
@@ -331,6 +333,7 @@ pub fn pivot_settings(table: &PivotTable) -> PivotSettings {
         custom_lists: on("customListSort", true),
         field_headers: on("showHeaders", true),
         show_details: on("enableDrill", true),
+        autofit: on("useAutoFormatting", false),
     }
 }
 
@@ -362,6 +365,7 @@ pub fn prepare_pivot_settings(host: &HostState, at: CellKey, wanted: &PivotSetti
             ("customListSort", wanted.custom_lists, held.custom_lists, true),
             ("showHeaders", wanted.field_headers, held.field_headers, true),
             ("enableDrill", wanted.show_details, held.show_details, true),
+            ("useAutoFormatting", wanted.autofit, held.autofit, false),
         ] {
             if now != was {
                 set(values, name, now, default);

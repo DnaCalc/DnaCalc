@@ -901,10 +901,34 @@ fn dc_2y7n7__a_deleted_pivot_table_leaves_the_cells_beside_its_filters() {
     assert!(book.dispatch(SkinIntent::Redo).accepted());
     assert_eq!(cell(&book, beside), "mine");
     let place = book.host().sheets().iter().position(|sheet| sheet.id() == first.sheet()).unwrap();
-    let book = open(&saved(&mut book));
-    let sheet = book.host().sheets()[place].id();
-    let again = |at: CellKey| cell(&book, CellKey::new(sheet, at.row(), at.column()).unwrap());
-    assert_eq!((tables(&book), again(first), again(beside)), (0, String::new(), "mine".into()));
+    {
+        let book = open(&saved(&mut book));
+        let sheet = book.host().sheets()[place].id();
+        let again = |at: CellKey| cell(&book, CellKey::new(sheet, at.row(), at.column()).unwrap());
+        assert_eq!((tables(&book), again(first), again(beside)), (0, String::new(), "mine".into()));
+    }
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(tables(&open(&saved(&mut book))), 1);
+}
+
+#[test]
+/// Native-only: opens a workbook file of the fixture set.
+fn dc_2y7n7__the_data_of_a_pivot_table_leaves_the_file_with_the_last_table_that_reads_it() {
+    let fixture = open(&saved(&mut started(&PivotFields { rows: vec![0], values: vec![(3, "sum".into())], ..Default::default() })));
+    let mut book = fixture;
+    let caches = |book: &HostSession| book.host().model().definitions().pivots().caches.caches.len();
+    let held = caches(&book);
+    assert!(held > 0);
+    let first = book.host().model().definitions().pivots().tables().next().unwrap().area.first();
+    let edits = calc_host::prepare_pivot_delete(book.host(), first).unwrap();
+    commit(&mut book, edits);
+    let mut without = open(&saved(&mut book));
+    assert_eq!(caches(&without), held - 1);
+    assert!(!String::from_utf8_lossy(&saved(&mut without)).contains("pivotCacheRecords"));
+    // Undo after the save brings back the table with its data.
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    let back = open(&saved(&mut book));
+    assert_eq!((caches(&back), back.host().model().definitions().pivots().tables().count()), (held, 1));
 }
 
 #[test]
