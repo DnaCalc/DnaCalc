@@ -217,6 +217,25 @@ pub struct PivotCell {
     /// The item whose row or column label it shows. New in 1.83.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<PivotCellItem>,
+    /// The directions of the window Sort By Value from a total, Top to Bottom first. New in 1.86.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub value_sorts: Vec<PivotValueSort>,
+}
+
+/// One direction of the window Sort By Value. New in 1.86.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotValueSort {
+    /// Left to Right: the items of the columns by the values of this row, and not those of the rows by this column.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub across: bool,
+    /// The field whose items take another order, by its place in [`PivotFacts::fields`].
+    pub field: u32,
+    /// Whether it is sorted this way now, and then whether from the largest down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sorted: Option<bool>,
+    /// The items of the column or row whose values decide, from the outermost; none for the totals.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<String>,
 }
 
 /// An item of a row or column field, for the right-click menu of its label. New in 1.83.
