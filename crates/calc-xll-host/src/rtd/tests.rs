@@ -576,7 +576,7 @@ fn values_crossing_the_addin_abi_keep_the_automation_kind_rules() {
         reserved2: 0,
     };
     use calc_value::WorksheetErrorCode as E;
-    let cases: [(i32, f64, Result<CalcValue, i32>); 13] = [
+    let cases: [(i32, f64, Result<CalcValue, i32>); 14] = [
         (0, 0., Ok(CalcValue::empty())),
         (1, 0., Ok(CalcValue::empty())),
         (3, 7., Ok(CalcValue::number(7.))),
@@ -601,7 +601,8 @@ fn values_crossing_the_addin_abi_keep_the_automation_kind_rules() {
             Err(DISP_E_TYPEMISMATCH),
         ),
         (7, 46_381., Ok(CalcValue::number(46_381.))),
-        (6, 1.25, Err(DISP_E_TYPEMISMATCH)),
+        (6, 1.25, Ok(CalcValue::number(1.25))),
+        (14, 1.5, Ok(CalcValue::number(1.5))),
         (20, 1., Err(DISP_E_TYPEMISMATCH)),
         (0x200C, 0., Ok(CalcValue::error(E::NA))),
     ];

@@ -39,3 +39,6 @@ explained | wrong value of =INFO(T) | calc-mode*	dc-r6wjb
 hasty | value Some("n for Some("n | calc-mode calculate-range set*	dc-r6wjb
 hasty | value Some("e for Some("n | calc-mode calculate-range set*	dc-r6wjb
 explained | wrong value of =R*N | *	dc-r6wjb
+sound | panic at crates/calc-engine/src/recalc.rs*	dc-v3ikr.61
+settled | out of date | calculate-due*	dc-v3ikr.61
+settled | out of date | array calculate-due*	dc-v3ikr.61
