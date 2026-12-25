@@ -14,7 +14,7 @@ use std::rc::Rc;
 pub struct PaneRequest {
     pub name: String,
     pub title: String,
-    /// The form as JSON text. Without one the pane closes.
+    /// The form as JSON text, or what xlcall.h names beside it. Without one the pane closes.
     pub form: Option<String>,
     /// The command to run after each thing the person does.
     pub command: String,
