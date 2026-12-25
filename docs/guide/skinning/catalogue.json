@@ -90,6 +90,7 @@
     {"args":null,"does":"Opens Advanced Filter, which shows only the rows of a list that meet a range of criteria, or copies them to another place.","enabled_when":"block:grid && mode:ready && writable","id":"classic.advanced-filter","idMso":["AdvancedFilterDialog"],"label":"Advanced Filter"},
     {"args":null,"does":"Describes the selected shape, picture or chart for someone who cannot see it.","enabled_when":"block:grid && mode:object && writable","id":"classic.alt-text","idMso":["AltTextPaneRibbon"],"label":"Alt Text"},
     {"args":null,"does":"Opens Apply Names: references in the selected formulas, or in all of the worksheet when one cell is selected, become the chosen names.","enabled_when":"block:grid && mode:ready && writable","id":"classic.apply-names","idMso":["NamesApply"],"label":"Apply Names"},
+    {"args":null,"does":"Opens AutoCorrect Options: whether a table takes in the rows and columns typed or pasted beside it, and whether a formula in one cell of a table fills its column. The choice counts for all workbooks and is kept in no file.","enabled_when":"block:grid && mode:ready && writable","id":"classic.autocorrect-options","label":"AutoCorrect Options"},
     {"args":null,"does":"Opens the full palette for the color of the borders drawn with the pointer.","enabled_when":"block:grid && mode:ready && writable","id":"classic.border-colors","idMso":["BorderMoreColorsDialog"],"label":"More Border Colors"},
     {"args":null,"chords":[{"chord":"Ctrl+Shift+F2","layer":"view","when":"block:grid && mode:ready && writable"},{"chord":"Ctrl+Shift+F2","layer":"editor","when":"block:grid && mode:ready && writable && editing"}],"does":"Opens a dialog to add a comment to the active cell, or a reply to its comment.","enabled_when":"block:grid && mode:ready && writable","id":"classic.cell-comment","idMso":["InsertNewComment","NewThreadedComment"],"label":"New Comment or Reply"},
     {"args":null,"chords":[{"chord":"Shift+F2","layer":"view","when":"block:grid && mode:ready && writable"},{"chord":"Shift+F2","layer":"editor","when":"block:grid && mode:ready && writable && editing"}],"does":"Opens a dialog to write or edit the note of the active cell.","enabled_when":"block:grid && mode:ready && writable","id":"classic.cell-note","idMso":["NewCommentLegacy"],"label":"New or Edit Note"},
@@ -988,7 +989,7 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.74",
+  "contract": "1.75",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},

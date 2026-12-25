@@ -23,6 +23,7 @@ mod extension;
 pub mod files;
 pub mod fill_lists;
 pub mod processor;
+pub mod table_typing;
 pub mod workbook_open;
 pub mod worksheet_menu;
 pub mod focus_cell;

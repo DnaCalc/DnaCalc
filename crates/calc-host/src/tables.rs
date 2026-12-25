@@ -228,6 +228,21 @@ fn header_names(
     }
     Ok(out)
 }
+/// What tables do by themselves after an entry: Excel's AutoCorrect Options, AutoFormat As You Type. Both are on until
+/// the person or a program turns them off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TableTyping {
+    /// Take in the rows and columns that are typed or pasted beside a table (`AutoCorrect.AutoExpandListRange`).
+    pub grow: bool,
+    /// Give a whole column the formula entered in one of its cells (`AutoCorrect.AutoFillFormulasInLists`).
+    pub fill: bool,
+}
+impl Default for TableTyping {
+    fn default() -> Self {
+        Self { grow: true, fill: true }
+    }
+}
+
 /// What `held`, one entry for each column of a table, gives the columns that stood at `places` in it; nothing for a
 /// new column.
 fn replaced<T, U>(places: &[Option<usize>], held: &[T], entry: impl Fn(&T) -> Option<U>) -> Vec<Option<U>> {

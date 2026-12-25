@@ -1929,6 +1929,11 @@ impl WorkbookPort for Connection {
                 state.runtime.set_processor(chosen).map_err(refused)?;
                 return Ok(stamp);
             }
+            Operation::SetTableTyping(typing) => {
+                self.check_write(&state)?;
+                state.session().set_table_typing(calc_host::TableTyping { grow: typing.grow, fill: typing.fill });
+                return Ok(before);
+            }
             Operation::RefreshAll { workbook } => {
                 self.check_write(&state)?;
                 if workbook != before.workbook {
