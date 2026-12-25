@@ -12,7 +12,7 @@
   </PropertyGroup>
   <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.props" Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''" />
   <ItemGroup>
-    <Compile Include="../DnaPane.cs;../FormPane.cs;../HtmlPane.cs" />
+    <Compile Include="../DnaPane.cs;../FormPane.cs;../FormText.cs;../HtmlPane.cs" />
     <EmbeddedResource Include="chart.html" LogicalName="chart.html" />
     <Reference Include="ExcelDna.Integration" HintPath="$(ExcelDnaBrowserManaged)/ExcelDna.Integration.dll" Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''" />
     <ProjectReference Include="$(ExcelObjects)/DnaCalc.Excel.csproj" Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''" />

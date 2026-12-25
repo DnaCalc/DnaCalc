@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- A COM add-in for today's .NET with a task pane, for DNA Calc's tests. Libraries is the folder with our Extensibility.dll. -->
+  <!-- A COM add-in for today's .NET with a task pane, for DNA Calc's tests. Libraries is the folder with our Extensibility.dll,
+       Forms our controls (crates/calc-form-pane/dotnet/Forms/DnaCalc.Forms.targets). -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
@@ -8,5 +9,8 @@
   <ItemGroup>
     <Reference Include="Extensibility" HintPath="$(Libraries)/Extensibility.dll" Private="false" />
     <PackageReference Include="ExcelDna.Interop" Version="15.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="DnaCalc.Forms" HintPath="$(Forms)" />
   </ItemGroup>
 </Project>
