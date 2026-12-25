@@ -8,7 +8,7 @@
 
 use super::{SaveRefusal, author::Changes, parts, text::attribute_value};
 use crate::{load::MAIN_NAMESPACE, opc::Package};
-use calc_doc_model::{ChartAnchor, FormControl};
+use calc_doc_model::{ChartAnchor, FormControl, file_macro};
 
 const REL_ATTR: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const VML_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing";
@@ -225,7 +225,7 @@ pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
     let mut data = String::from("<x:MoveWithCells/><x:SizeWithCells/>");
     data.push_str(&format!("<x:Anchor>{vml_anchor}</x:Anchor><x:Locked>False</x:Locked>"));
     if let Some(macro_name) = &control.macro_name {
-        data.push_str(&format!("<x:FmlaMacro>{}</x:FmlaMacro>", escape(macro_name)));
+        data.push_str(&format!("<x:FmlaMacro>{}</x:FmlaMacro>", escape(&file_macro(macro_name))));
     }
     if let Some(link) = &control.link {
         data.push_str(&format!("<x:FmlaLink>{}</x:FmlaLink>", escape(link)));
@@ -422,7 +422,7 @@ pub(super) fn control_unit(
 pub(crate) fn control_markup(control: &FormControl, id: &str) -> String {
     let (cell_anchor, _) = anchor(control);
     let print = if control.prints { "" } else { " print=\"0\"" };
-    let macro_attribute = control.macro_name.as_ref().map(|m| format!(" macro={}", quoted(m))).unwrap_or_default();
+    let macro_attribute = control.macro_name.as_ref().map(|m| format!(" macro={}", quoted(&file_macro(m)))).unwrap_or_default();
     format!(
         "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control xmlns:r=\"{REL_ATTR}\" shapeId=\"{sid}\" r:id=\"{id}\" name={n}><controlPr defaultSize=\"0\" autoPict=\"0\"{macro_attribute}{print}>{cell_anchor}</controlPr></control></mc:Choice></mc:AlternateContent>",
         sid = control.id,

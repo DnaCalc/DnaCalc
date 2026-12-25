@@ -410,6 +410,10 @@ impl WorkbookAutomation {
         on("TextFrame2", "TextRange", Get, Self::frame_text_range);
         on("TextRange2", "Text", Get, Self::range_text);
         on("TextRange2", "Text", Put, Self::range_put_text);
+        on("Shape", "Adjustments", Get, Self::shape_adjustments);
+        on("Adjustments", "Count", Get, Self::adjustments_count);
+        on("Adjustments", "Item", Get, Self::adjustment_item);
+        on("Adjustments", "Item", Put, Self::adjustment_put_item);
         on("FillFormat", "ForeColor", Get, Self::fill_colour);
         on("LineFormat", "ForeColor", Get, Self::line_colour);
         on("LineFormat", "Visible", Get, Self::line_visible);
