@@ -42,7 +42,11 @@ impl WorkbookAutomation {
             m.table_area_reply(t, |table| totals_row(table).and_then(|row| cells(table, (row, row), columns(table))))
         });
         // The empty row a table without data shows; Nothing for one with data.
-        handlers.on("ListObject", "InsertRowRange", Get, |_, _, c| no_args(c).map(|()| AutoValue::Empty));
+        // The empty row that a table without data rows shows.
+        handlers.on("ListObject", "InsertRowRange", Get, |s, t, c| {
+            no_args(c)?;
+            s.table_area_reply(t, |table| table.insert_row.then(|| Self::table_row_cells(table, 0)).flatten())
+        });
         handlers.on("ListObject", "Resize", Method, Self::table_resize);
         for (member, read, set) in SWITCHES {
             let _ = (read, set);

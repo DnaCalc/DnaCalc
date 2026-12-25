@@ -50,6 +50,7 @@ fn read_table(
     let display_name = root
         .attribute("displayName")
         .map_or_else(|| name.clone(), decode);
+    let insert_row = matches!(root.attribute("insertRow"), Some("1" | "true"));
     let mut column_formulas = Vec::new();
     let mut column_formats = Vec::new();
     let mut totals_formulas = Vec::new();
@@ -199,6 +200,7 @@ fn read_table(
             column_formats,
             totals_formulas,
             sorted,
+            insert_row,
             name,
             display_name,
             part: part.to_owned(),

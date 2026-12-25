@@ -157,7 +157,7 @@ impl WorkbookAutomation {
             None => Ok(area),
         };
         let guard = |session: &HostSession, area: GridArea| self.guard_shift(session, widened(area)?, insert);
-        self.mutate_range_guarded(target, call, super::OWNER, guard, |_, range| {
+        self.mutate_range_guarded(target, call, super::OWNER, guard, |session, range| {
             let area = widened(range.areas()[0])?;
             room.set(Some(area));
             let sheet = area.sheet();
@@ -208,6 +208,9 @@ impl WorkbookAutomation {
                         || area.column_count() == 1 && area.row_count() == 1
                 }
             };
+            if !from_after && let Some(change) = Self::table_shift(session, area, shift, insert) {
+                return Ok(SessionCommand::Command(WorkbookCommand::Table { revision: session.host().revision().get(), change }));
+            }
             Ok(SessionCommand::Command(WorkbookCommand::ShiftCells {
                 area,
                 down,
@@ -219,6 +222,27 @@ impl WorkbookAutomation {
             self.fill_room(target, call, clip, room)?;
         }
         Ok(AutoValue::Bool(true))
+    }
+
+    /// Inserting or deleting cells over the whole width of a table's data rows is a change of its rows, and over its
+    /// whole height one of its columns, whichever way the shape of the cells points.
+    fn table_shift(session: &HostSession, area: GridArea, shift: Option<i64>, insert: bool) -> Option<crate::TableChange> {
+        let (first, last) = (area.first(), area.last());
+        let definitions = session.host().model().definitions();
+        let table = definitions.tables().iter().find(|table| table.area.contains(first) && table.area.contains(last))?;
+        let (top, bottom) = (table.area.first(), table.area.last());
+        let across = shift.is_some_and(|shift| shift == if insert { XL_SHIFT_TO_RIGHT } else { XL_SHIFT_TO_LEFT });
+        let data = top.row() + table.header_rows..=bottom.row() - table.totals_rows;
+        let (part, cells) = (table.part.clone(), area);
+        if !across && (first.column(), last.column()) == (top.column(), bottom.column()) && data.contains(&first.row()) && data.contains(&last.row()) {
+            return Some(crate::TableChange::ShiftRow { part, cells, insert });
+        }
+        let down = shift.is_some() && !across;
+        let height = (first.row(), last.row()) == (top.row(), bottom.row());
+        (!down && height && (first.column(), last.column()) != (top.column(), bottom.column())).then_some(match insert {
+            true => crate::TableChange::InsertColumn { part, cells },
+            false => crate::TableChange::DeleteColumn { part, cells },
+        })
     }
 
     /// The marked cells that `Range.Insert` puts in: those of the last Copy or Cut, while they are marked.

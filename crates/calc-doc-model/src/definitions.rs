@@ -204,6 +204,9 @@ pub struct Table {
     /// The table's last sort: its columns by their place in the table, first key first, and whether each is from the
     /// largest down. Empty also where the file tells of a sort by more than the values.
     pub sorted: Vec<(u32, bool)>,
+    /// The table has no data rows: the one it shows is empty and stands ready for the first entry (`insertRow`). Ask
+    /// [`crate::ModelRoot::table_is_empty`], which also looks at the cells.
+    pub insert_row: bool,
     /// Calculated columns and other unmodelled table children retain their source.
     pub opaque: bool,
     /// Imported metadata whose axis references cannot be kept consistent.
