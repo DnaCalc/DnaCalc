@@ -329,7 +329,8 @@ impl Package {
 fn ribbon(commands: &[Command], files: &BTreeMap<String, Vec<u8>>, folder: &str) -> Vec<ContributedControl> {
     fn held<'a>(within: &'a mut Vec<ContributedControl>, kind: &str, place: &Place) -> &'a mut ContributedControl {
         let at = within.iter().position(|one| one.kind == kind && one.id == place.id).unwrap_or_else(|| {
-            let name = if place.label.is_empty() { ("idMso", &place.id) } else { ("label", &place.label) };
+            // A tab without a label is the program's own, and a group is always the add-in's.
+            let name = if kind == "tab" && place.label.is_empty() { ("idMso", &place.id) } else { ("label", &place.label) };
             within.push(ContributedControl {
                 id: place.id.clone(),
                 kind: kind.into(),

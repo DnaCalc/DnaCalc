@@ -164,18 +164,19 @@ pub(crate) fn text(text: &str) -> CellInput {
 fn header_names(
     host: &HostState,
     area: GridArea,
-    existing: &[String],
+    existing: &[Option<String>],
 ) -> Result<Vec<String>, String> {
     // Names are made in two passes, as Excel makes them (m7-names): headers with text first, a repeated
     // name taking the smallest number from 2 that is free; then each blank header, which is `Column` and
     // the smallest number from 1 that no other header has, in column order.
+    // A column that has a name already, by its place in `area`, keeps it.
     let mut used = BTreeSet::new();
     let mut names: Vec<Option<String>> = Vec::new();
+    if !existing.iter().flatten().all(|name| used.insert(fold_workbook_name(name))) {
+        return Err(refusal("Existing table column names must be unique"));
+    }
     for i in 0..area.column_count() {
-        let name = if let Some(name) = existing.get(i as usize) {
-            if !used.insert(fold_workbook_name(name)) {
-                return Err(refusal("Existing table column names must be unique"));
-            }
+        let name = if let Some(Some(name)) = existing.get(i as usize) {
             names.push(Some(name.clone()));
             continue;
         } else {
@@ -226,6 +227,11 @@ fn header_names(
         });
     }
     Ok(out)
+}
+/// What `held`, one entry for each column of a table, gives the columns that stood at `places` in it; nothing for a
+/// new column.
+fn replaced<T, U>(places: &[Option<usize>], held: &[T], entry: impl Fn(&T) -> Option<U>) -> Vec<Option<U>> {
+    places.iter().map(|place| held.get((*place)?).and_then(&entry)).collect()
 }
 fn quoted_column(name: &str) -> String {
     calc_fml::reference::quote_table_column(name)
@@ -738,10 +744,32 @@ fn table_has_name(table: &Table, name: &str) -> bool {
     fold_workbook_name(&table.name) == fold_workbook_name(name)
         || fold_workbook_name(&table.display_name) == fold_workbook_name(name)
 }
-/// Whether a PivotTable of the workbook names `table` as its data.
-fn feeds_a_pivot(host: &HostState, table: &Table) -> bool {
-    let caches = &host.model().definitions().pivots().caches.caches;
-    caches.values().filter_map(|cache| cache.source_name.as_deref()).any(|source| table_has_name(table, source))
+/// The PivotTables that name `table` as their data, when it is called `name` from now on, or with `None` when it is a
+/// table no more: they read its cells then. `None` where there are none.
+fn pivots_follow(host: &HostState, table: &Table, name: Option<&str>) -> Result<Option<CellEdit>, String> {
+    let mut pivots = (**host.model().definitions().pivots()).clone();
+    let mut changed = false;
+    for cache in pivots.caches.caches.values_mut() {
+        if cache.source_type != "worksheet"
+            || cache.source_part.is_some()
+            || !cache.source_name.as_deref().is_some_and(|source| table_has_name(table, source))
+        {
+            continue;
+        }
+        let cache = std::sync::Arc::make_mut(cache);
+        match name {
+            Some(name) => cache.source_name = Some(name.to_owned()),
+            None => {
+                let sheet = host.model().sheet_by_id(table.sheet).ok_or_else(|| refusal("The worksheet is unavailable"))?;
+                let records = crate::pivot::table_records(table)?;
+                cache.source_name = None;
+                cache.source_sheet = Some(sheet.name().text().to_string_lossy());
+                cache.source_range = Some(format!("{}:{}", crate::chart::cell_a1(records.first()), crate::chart::cell_a1(records.last())));
+            }
+        }
+        changed = true;
+    }
+    Ok(changed.then(|| CellEdit::Pivots(std::sync::Arc::new(pivots))))
 }
 /// A new table over `area` in the style Excel gives one, with a header row and filter buttons.
 pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: String, columns: Vec<String>) -> Table {
@@ -863,9 +891,7 @@ pub(crate) fn prepare(
                     "This imported table's metadata is preserved; removing it is unavailable",
                 ));
             }
-            if feeds_a_pivot(host, &old) {
-                return Err(refusal("A PivotTable takes its data from this table; converting it is unavailable"));
-            }
+            edits.extend(pivots_follow(host, &old, None)?);
             let info = calc_fml::reference::TableInfo {
                 name: old.display_name.clone(),
                 sheet: old.sheet,
@@ -1107,9 +1133,14 @@ pub(crate) fn prepare(
                         ));
                     }
                     bounds(host, area, Some(&old.part))?;
-                    if area.first() != old.area.first() {
-                        return Err(refusal("Keep the table's first cell when resizing"));
+                    // Excel's rule: the header stays in its row, and the new area overlaps the old one.
+                    if area.first().row() != old.area.first().row() || area.intersection(old.area).is_none() {
+                        return Err(refusal("Keep the table's first row, and some of its columns, when resizing"));
                     }
+                    // For each column of the new area, its place in the table as it was.
+                    let places: Vec<Option<usize>> = (area.first().column()..=area.last().column())
+                        .map(|column| column_index(&old, column).ok())
+                        .collect();
                     table.insert_row &= area.row_count() == old.area.row_count();
                     if area.row_count() <= old.header_rows + old.totals_rows {
                         return Err(refusal("Keep at least one data row"));
@@ -1117,25 +1148,26 @@ pub(crate) fn prepare(
                     rewrite_totals = old.totals_rows > 0 && old.area.last().row() != area.last().row();
                     table.area = area;
                     table.columns = if table.header_rows > 0 {
-                        header_names(host, area, &old.columns)?
+                        header_names(host, area, &replaced(&places, &old.columns, |name| Some(name.clone())))?
                     } else {
-                        (0..area.column_count())
-                            .map(|i| {
-                                old.columns
-                                    .get(i as usize)
-                                    .cloned()
-                                    .unwrap_or_else(|| format!("Column{}", i + 1))
-                            })
-                            .collect()
+                        let mut taken = replaced(&places, &old.columns, |name| Some(name.clone())).into_iter().flatten().collect::<Vec<_>>();
+                        places.iter().map(|place| place.map_or_else(|| {
+                            let name = calc_doc_model::free_column_name(&taken);
+                            taken.push(name.clone());
+                            name
+                        }, |place| old.columns[place].clone())).collect()
                     };
-                    table.column_formulas.resize(table.columns.len(), None);
-                    table.column_formats.resize(table.columns.len(), None);
-                    table.totals_formulas.resize(table.columns.len(), None);
-                    table.totals_functions.resize(table.columns.len(), None);
-                    table.totals_labels.resize(table.columns.len(), None);
+                    table.column_formulas = replaced(&places, &old.column_formulas, Clone::clone);
+                    table.column_formats = replaced(&places, &old.column_formats, Clone::clone);
+                    table.totals_formulas = replaced(&places, &old.totals_formulas, Clone::clone);
+                    table.totals_functions = replaced(&places, &old.totals_functions, Clone::clone);
+                    table.totals_labels = replaced(&places, &old.totals_labels, Clone::clone);
+                    table.sorted = old.sorted.iter().filter_map(|(column, down)| {
+                        Some((places.iter().position(|place| *place == Some(*column as usize))? as u32, *down))
+                    }).collect();
                     table.opaque = table.column_formulas.iter().any(Option::is_some);
                     // What stands beside the total row is the total of a new column.
-                    for index in (old.columns.len()..table.columns.len()).filter(|_| old.totals_rows > 0 && !rewrite_totals) {
+                    for index in (0..table.columns.len()).filter(|index| places[*index].is_none() && old.totals_rows > 0 && !rewrite_totals) {
                         let at = CellKey::new(table.sheet, area.last().row(), area.first().column() + index as u32).unwrap();
                         if let Some(input) = host.model().cell(at) {
                             keep_total(host, &mut edits, &mut table, index, at, Some(input.clone()));
@@ -1143,7 +1175,7 @@ pub(crate) fn prepare(
                     }
                     if table.header_rows > 0 {
                         for (i, name) in table.columns.iter().enumerate() {
-                            if i >= old.columns.len() {
+                            if places[i].is_none() {
                                 edits.push(CellEdit::Set {
                                     at: CellKey::new(
                                         table.sheet,
@@ -1172,7 +1204,9 @@ pub(crate) fn prepare(
                         }
                     }
                     let bottom = table.area.last().row() - table.totals_rows;
-                    edits.extend(column_rules(host, &old, bottom)?);
+                    // The rules of a column that leaves the table stay as they are.
+                    let kept = old.area.intersection(GridArea::new(area.first(), CellKey::new(old.sheet, area.last().row().max(old.area.last().row()), area.last().column()).unwrap()).unwrap());
+                    edits.extend(column_rules(host, &Table { area: kept.unwrap_or(old.area), ..old.clone() }, bottom)?);
                     if bottom >= first_new_row {
                         edits.extend(crate::table_formats::new_rows(host, &table, first_new_row, bottom)?);
                     }
@@ -1328,9 +1362,6 @@ pub(crate) fn prepare(
                     }
                     let display_name = derived_display_name(host, &tables, Some(&old.part), &name);
                     if display_name != old.display_name {
-                        if feeds_a_pivot(host, &old) {
-                            return Err(refusal("A PivotTable takes its data from this table; renaming it is unavailable"));
-                        }
                         rename_references(
                             host,
                             &mut tables,
@@ -1342,6 +1373,7 @@ pub(crate) fn prepare(
                         )?;
                         table = tables[index].clone();
                     }
+                    edits.extend(pivots_follow(host, &old, Some(&display_name))?);
                     table.name = name;
                     table.display_name = display_name;
                 }

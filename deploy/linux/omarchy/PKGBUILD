@@ -2,7 +2,7 @@
 # DNA Calc for Omarchy: DNA Calc for Linux as built by deploy/linux/omarchy/package.sh, for Arch and Omarchy.
 # Independent software. It is not made, endorsed or supported by Omarchy or its foundation.
 pkgname=dna-calc-omarchy-bin
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Spreadsheet program for Excel workbooks that follows the Omarchy theme and fits its tiles"
 arch=('x86_64')
