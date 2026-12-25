@@ -488,6 +488,13 @@ pub struct SkinMove {
     pub selection: Option<Selection>,
 }
 
+/// PivotTables whose columns are to be fitted, by the names of their package parts, as part of the step with this number.
+struct PivotFit {
+    step: u64,
+    parts: Vec<String>,
+    before: BeforePaste,
+}
+
 /// The workbook before a paste, which Undo brings back when a table took in rows of it in the same step.
 pub struct BeforePaste {
     model: Arc<calc_doc_model::ModelRoot>,
@@ -544,6 +551,9 @@ pub struct HostSession {
     sheet_keys: BTreeSet<crate::SheetKey>,
     /// Formulas that the running command entered under Manual calculation ([`Self::show_entered`]).
     unshown: Vec<CellKey>,
+    /// The PivotTables that the last step laid out and whose columns take the width of their texts: the page that shows
+    /// them measures these.
+    pivot_fit: Option<PivotFit>,
     /// The arrays among them that took the place of another formula, whose value their cell may still show.
     replacing: BTreeSet<CellKey>,
     history: History,
@@ -872,6 +882,7 @@ impl HostSession {
             recalc_budget: WorkBudget::UNLIMITED,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             unshown: Vec::new(),
+            pivot_fit: None,
             replacing: BTreeSet::new(),
             host,
             history: History::new(UNDO_LIMIT),
@@ -1864,11 +1875,34 @@ impl HostSession {
         self.grow_table(entered, Some(entry), typed)
     }
 
-    /// The cells of `entered` outside the table it starts in, when they hold nothing: only then can the table take in
-    /// what is typed or pasted there.
-    pub fn blank_outside_table(&self, entered: GridArea) -> Option<Vec<GridArea>> {
+    /// The cells of `entered` outside the table it starts in, which a table may take in once something stands there. A
+    /// cell typed over is none of them; a paste over filled cells is (Excel 16.0.20625, 25 December 2026).
+    pub fn joins_table(&self, entered: GridArea, typed: bool) -> Option<Vec<GridArea>> {
         let outside = crate::tables::outside(&self.host, entered);
-        (!outside.is_empty() && !self.any_filled(&outside)).then_some(outside)
+        (!outside.is_empty() && !(typed && self.any_filled(&outside))).then_some(outside)
+    }
+
+    /// Make room under the table that a paste or fill into `entered` starts in, when cells there are in its way. What was
+    /// done is part of that paste's step in the history: [`Self::join_room`] once it is made. Returns how many steps
+    /// that takes.
+    pub fn make_room_under_table(&mut self, entered: GridArea, entry: &calc_session_types::HistoryEntry) -> usize {
+        let mut made = 0;
+        for change in crate::tables::room_under(&self.host, entered).into_iter().flatten() {
+            let command = crate::WorkbookCommand::Table { revision: self.host.revision().get(), change };
+            let Ok(edits) = self.prepare_workbook_command(command) else { break };
+            if !self.dispatch_skin_edit(edits, entry.clone()).accepted() {
+                break;
+            }
+            made += 1;
+        }
+        made
+    }
+
+    /// Join the last `steps` steps, made for one paste, and the paste into one that goes back to `before`.
+    pub fn join_room(&mut self, steps: usize, before: &BeforePaste) {
+        for _ in 0..steps {
+            self.history.join_last(before.model.clone(), before.axis_edits.clone());
+        }
     }
 
     /// Whether one of the cells of `areas` holds something.
@@ -1891,6 +1925,20 @@ impl HostSession {
             self.history.join_last(before.model, before.axis_edits);
         }
         Some(done)
+    }
+
+    /// The cells that decide the column widths of the PivotTables laid out by the last step, by sheet
+    /// (Autofit column widths on update).
+    pub fn pivot_cells_to_fit(&self) -> std::collections::BTreeMap<SheetId, Vec<CellKey>> {
+        let fit = self.pivot_fit.as_ref().filter(|fit| fit.step == self.history.step() && !self.history.macro_running());
+        fit.map(|fit| crate::pivot::fitted_cells(&self.host, &fit.parts)).unwrap_or_default()
+    }
+
+    /// Make the widths just set for [`Self::pivot_cells_to_fit`] part of the step that laid out the PivotTables.
+    pub fn join_pivot_fit(&mut self) {
+        if let Some(fit) = self.pivot_fit.take() && fit.step + 1 == self.history.step() {
+            self.history.join_last(fit.before.model, fit.before.axis_edits);
+        }
     }
 
     /// The workbook as it is now, for [`Self::join_pasted_rows`].
@@ -3796,6 +3844,8 @@ impl HostSession {
             }));
         }
         let taken = crate::history::shown_where(&self.host.engine, &edits);
+        let laid_out = if coordinates.is_empty() { crate::pivot::laid_out(&self.host, &edits) } else { Vec::new() };
+        let earlier = (!laid_out.is_empty()).then(|| self.before_paste());
         self.commit_moves(&edits, &coordinates, None, receipt)?;
         if self.host.calc_mode() == CalcMode::Manual {
             // Without a move, a formula in a cell that had one is another formula.
@@ -3844,6 +3894,13 @@ impl HostSession {
             after: self.shown(),
             taken,
         });
+        if let Some(before) = earlier {
+            let step = self.history.step();
+            match &mut self.pivot_fit {
+                Some(fit) if fit.step == step => fit.parts.extend(laid_out),
+                fit => *fit = Some(PivotFit { step, parts: laid_out, before }),
+            }
+        }
         self.after_commit(receipt, undo_entry);
         Ok(())
     }
@@ -4086,6 +4143,7 @@ impl HostSession {
             ));
         }
         let mut step = self.history.pop_undo().ok_or(IntentError::NothingToUndo)?;
+        self.pivot_fit = None;
         let taken = crate::history::shown_where(&self.host.engine, &step.forward);
         let inverse = match &step.inverse {
             Ok(inverse) => inverse.clone(),

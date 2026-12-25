@@ -26,6 +26,7 @@ const LISTS: FieldId = "pivot-options.custom-lists";
 const HEADERS: FieldId = "pivot-options.field-headers";
 const DETAILS: FieldId = "pivot-options.show-details";
 /// Never drawn: the PivotTable as it was when the window opened.
+const AUTOFIT: FieldId = "pivot-options.autofit";
 const HELD: FieldId = "pivot-options.held";
 
 pub static FAMILY: Family = Family {
@@ -57,6 +58,7 @@ pub static FAMILY: Family = Family {
                 Field::new(ERROR, "Text for errors", Kind::Edit { max_length: 255 }).in_group("Format"),
                 Field::new(EMPTIES, "For empty cells &show:", Kind::Check).in_group("Format"),
                 Field::new(EMPTY, "Text for empty cells", Kind::Edit { max_length: 255 }).in_group("Format"),
+                Field::new(AUTOFIT, "&Autofit column widths on update", Kind::Check).in_group("Format"),
                 Field::new(HELD, "", Kind::Edit { max_length: 0 }),
             ],
         }, Tab {
@@ -123,7 +125,7 @@ fn fill(state: &mut State, facts: &PivotFacts) {
     }
     for (id, value) in [
         (MERGE, held.merge_labels), (ROWS, held.row_totals), (COLUMNS, held.column_totals), (SEVERAL, held.several_filters), (LISTS, held.custom_lists),
-        (HEADERS, held.field_headers), (DETAILS, held.show_details),
+        (HEADERS, held.field_headers), (DETAILS, held.show_details), (AUTOFIT, held.autofit),
     ] {
         state.set_flag(id, value);
     }
@@ -153,6 +155,7 @@ fn asked(state: &State) -> Result<(String, PivotSettings), String> {
         custom_lists: on(LISTS),
         field_headers: on(HEADERS),
         show_details: on(DETAILS),
+        autofit: on(AUTOFIT),
     }))
 }
 

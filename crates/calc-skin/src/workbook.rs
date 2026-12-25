@@ -247,6 +247,9 @@ pub enum WorkbookQuery {
     PivotItems { at: Key, #[serde(default)] field: Option<u32> },
     /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.40.
     PivotDetail { at: Key },
+    /// The texts whose widths decide the columns of the PivotTables that the last change laid out; nothing once
+    /// `ModelChange::FitPivotColumns` set them. New in 1.72.
+    PivotColumns,
     /// The PivotTable that has the cell `at`, or a report filter there: its fields and where they stand. New in 1.60.
     Pivot { at: Key },
     /// What the PivotTable cell `at` shows and what Sort orders from there. New in 1.64.
@@ -879,6 +882,13 @@ pub struct PivotDetailColumns {
     pub rows: AutoFitContents,
     /// No source row is behind the value, so the table gets one empty row.
     pub empty: bool,
+}
+
+/// What the columns of the PivotTables on one worksheet are fitted to. New in 1.72.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PivotColumns {
+    pub sheet: Sheet,
+    pub contents: AutoFitContents,
 }
 
 /// A displayed cell whose contents contribute to the size of a row or column.
@@ -2056,6 +2066,9 @@ pub enum ModelChange {
         /// One-based row or column paired with its height in points or width in characters.
         sizes: Vec<(u32, f64)>,
     },
+    /// The widths of a PivotTable's columns after a change, measured from [`WorkbookQuery::PivotColumns`]: each column
+    /// with its width in characters. They join the step of that change, so one Undo takes back both. New in 1.72.
+    FitPivotColumns { sheet: Sheet, sizes: Vec<(u32, f64)> },
     /// Insert: blank cells at the selected rectangle, or whole rows or columns through it.
     InsertCells {
         selected: Area,

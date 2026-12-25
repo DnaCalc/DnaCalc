@@ -213,12 +213,9 @@ pub fn to_calc(value: &AutoValue) -> Result<CalcValue, AutoError> {
         AutoValue::Object(_) => {
             return Err(AutoError::excel(1004, "needs a workbook: open in DNA Calc"));
         }
-        AutoValue::Date(_) | AutoValue::Currency(_) => {
-            return Err(AutoError::not_modelled(
-                "Automation Date/Currency input conversion",
-                "dc-1nbp.6",
-            ));
-        }
+        // A worksheet function has no dates or amounts of its own: it takes the date's serial and the amount.
+        AutoValue::Date(v) if v.is_finite() => CalcValue::number(*v),
+        AutoValue::Currency(units) => CalcValue::number(*units as f64 / 10_000.0),
         _ => return Err(crate::geometry::type_mismatch()),
     })
 }

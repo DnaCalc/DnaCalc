@@ -9259,6 +9259,35 @@ mod xlc {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn xl_set_writes_over_whole_arrays_and_into_the_rows_of_a_table() {
+        let (host, model, _) = blank_report();
+        let put = |address: &str, member: &str, value: AutoValue| {
+            invoke_kind(&model, &range(&model, address), member, InvokeKind::Put, vec![value]).unwrap();
+        };
+        put("G1:G3", "FormulaArray", AutoValue::text("=ROW(A1:A3)"));
+        put("I1", "Formula2", AutoValue::text("=SEQUENCE(3)"));
+        let set = |first, last, value: f64| {
+            model.xl_set(&xl_set_target(&host, first, last), Some(&CalcValue::number(value)))
+        };
+        set((1, 7), (3, 7), 5.0).unwrap();
+        set((1, 9), (1, 9), 6.0).unwrap();
+        let shown = |address: &str| invoke(&model, &range(&model, address), "Value2", vec![]).unwrap();
+        assert!(matches!(shown("G2"), AutoValue::R8(5.0)));
+        assert!(matches!((shown("I1"), shown("I2")), (AutoValue::R8(6.0), AutoValue::Empty)));
+        put("K1", "Value2", AutoValue::text("Item"));
+        put("K2:K3", "Value2", AutoValue::R8(1.0));
+        let area = GridArea::new(at(&host, 1, 11), at(&host, 3, 11)).unwrap();
+        let revision = host.session.borrow().host().revision().get();
+        let change = TableChange::Create { area, name: "Prices".into() };
+        let made = host.session.borrow_mut().dispatch(SkinIntent::Command(WorkbookCommand::Table { revision, change }));
+        assert!(made.accepted());
+        set((3, 11), (3, 11), 8.0).unwrap();
+        assert!(matches!(shown("K3"), AutoValue::R8(8.0)));
+        assert!(matches!(set((1, 11), (1, 11), 8.0), Err(AutoError::NotModelled { .. })));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn xl_set_rejects_disjoint_and_array_child_targets_and_protection() {
         let (host, model, sheet) = blank_report();
         for (address, member, formula) in [

@@ -10,8 +10,9 @@
 //! ~/nightly-build/CalcVBA      the clone for step 5
 //! ~/nightly-build/nights.tsv   one line a night
 //! ~/nightly-build/logs/        <date>.check.log, .repair.md, .repair.patch, .publish.log,
-//!                              .calcvba.log
+//!                              .calcvba.log, .addins.log
 //! ~/nightly-build/libraries/   the packages of the libraries for other languages, from the last night
+//! ~/nightly-build/linux-addins/  sources and builds of step 7; packages/ holds what add-in authors need
 //! ```
 //!
 //! 1. Pull master, build the workspace and run every test (`check --all`).
@@ -32,6 +33,11 @@
 //! 6. Then the C libraries and their packages for Python, .NET, PowerShell and JavaScript are built, installed and
 //!    tried with every sample (libraries.rs). That has a column of its own too, and publishes nothing.
 //!
+//! 7. Then Excel-DNA and xlOil are built for Linux from their public sources with their samples, and the
+//!    tests of recompiled add-ins run, which a plain `cargo test` leaves out (migration/linux-addins.sh).
+//!    That has a column of its own and publishes nothing. It downloads .NET and the sources, so a file
+//!    ~/nightly-build/addins.hold, whose first line says why, keeps it off.
+//!
 //! A red night files nothing here: the morning loose-ends run reads the line (AGENTS.md, "Red
 //! master").
 use crate::cargo::{self, Workspace};
@@ -44,12 +50,14 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
 pub const USAGE: &str = "usage: cargo xtask nightly [--no-repair] [--no-publish] | --commit <commit> [--hold] | --publish | --calcvba\n       (--commit takes that commit of master instead of its tip and repairs nothing; --hold packs and\n       tries the site but leaves the publish to --publish; --calcvba only tests CalcVBA; both of these\n       put their result in the newest night)";
-const HEADER: &str = "date\tcommit\tresult\tpassed\tfailed\tminutes\tnote\trepaired\tpublished\tcalcvba\tlibraries";
+const HEADER: &str = "date\tcommit\tresult\tpassed\tfailed\tminutes\tnote\trepaired\tpublished\tcalcvba\tlibraries\taddins";
 const FREE_GB: u64 = 30;
 /// CalcVBA's build output was 18 GB with debug information, which this build leaves out.
 const CALCVBA_FREE_GB: u64 = 25;
 /// Release builds for Linux, two Windows targets and WebAssembly.
 const LIBRARIES_FREE_GB: u64 = 20;
+/// .NET, both libraries, the samples and the test programs of four packages.
+const ADDINS_FREE_GB: u64 = 25;
 /// The tests that cannot pass as WebAssembly in Node, one name a line, in CalcVBA's repository.
 const CALCVBA_KNOWN: &str = "scripts/run-wasm-known-failures.txt";
 /// More failures than this is not small breakage.
@@ -73,6 +81,8 @@ pub struct Night {
     pub calcvba: String,
     /// The libraries' packages and samples: `passed: ...`, `failed: ...` or `-`.
     pub libraries: String,
+    /// Excel-DNA and xlOil on Linux: `passed: ...`, `failed: ...` or `-`.
+    pub addins: String,
 }
 
 impl Night {
@@ -93,11 +103,13 @@ impl Night {
             clean(&self.published),
             clean(&self.calcvba),
             clean(&self.libraries),
+            clean(&self.addins),
         ]
         .join("\t")
     }
 
-    /// Lines written before 22 December 2026 have seven columns, before the 24th nine, before the 25th ten.
+    /// Lines written before 22 December 2026 have seven columns, before the 24th nine, before the 25th ten,
+    /// before the 26th eleven.
     fn parse(line: &str) -> Option<Self> {
         let f: Vec<&str> = line.split('\t').collect();
         if f.len() < 7 || !f[0].starts_with("20") {
@@ -116,6 +128,7 @@ impl Night {
             published: rest(8),
             calcvba: rest(9),
             libraries: rest(10),
+            addins: rest(11),
         })
     }
 }
@@ -470,7 +483,89 @@ fn libraries(root: &Path, dir: &Path) -> Result<String, String> {
     Ok(outcome.line())
 }
 
+/// Builds the add-in libraries for Linux with their samples, and runs the tests that need them.
+fn addins(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
+    if let Ok(why) = fs::read_to_string(dir.join("addins.hold")) {
+        return Ok(format!("did not run: held: {}", why.lines().next().unwrap_or_default()));
+    }
+    let free = free_gb()?;
+    if free < ADDINS_FREE_GB {
+        return Ok(format!(
+            "did not run: only {free} GB free, {ADDINS_FREE_GB} needed"
+        ));
+    }
+    let run = |step: &str| {
+        let mut command = Command::new("timeout");
+        command
+            .args(["1h", "bash", "migration/linux-addins.sh", step])
+            .env("LINUX_ADDINS", dir.join("linux-addins"))
+            .env("CARGO_PROFILE_DEV_DEBUG", "0")
+            .env("CARGO_PROFILE_TEST_DEBUG", "0");
+        check::run_logged(root, &mut command, log)
+    };
+    let built = run("build")?;
+    if built.0 != Some(0) {
+        return Ok(addins_result(&built, None));
+    }
+    Ok(addins_result(&built, Some(&run("test")?)))
+}
+
 type Ran = (Option<i32>, String);
+
+fn addins_result(built: &Ran, tested: Option<&Ran>) -> String {
+    let Some((code, text)) = tested else {
+        let last = built
+            .1
+            .lines()
+            .rfind(|l| !l.trim().is_empty() && !l.starts_with("END "))
+            .unwrap_or_default();
+        return format!("failed: did not build: {last}");
+    };
+    // `samples.py` writes a line for each sample.
+    let samples = |state: &str| -> Vec<&str> {
+        let state = format!("\t{state}\t");
+        built
+            .1
+            .lines()
+            .filter_map(|l| Some(l.split_once(&state)?.0))
+            .collect()
+    };
+    let mut wrong: Vec<String> = samples("failed")
+        .iter()
+        .map(|name| format!("sample {name} does not build"))
+        .collect();
+    // Add-ins write into the middle of a line, so only the list of failures at the end gives whole names.
+    let mut names: Vec<&str> = text
+        .lines()
+        .skip_while(|l| *l != "failures:")
+        .filter_map(|l| l.strip_prefix("    "))
+        .filter(|l| !l.contains(' '))
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    if *code != Some(0) && names.is_empty() {
+        wrong.push("the tests did not build or stopped".to_owned());
+    }
+    wrong.extend(names.iter().map(|name| (*name).to_owned()));
+    if wrong.is_empty() {
+        let passed: u64 = text
+            .lines()
+            .filter_map(|l| {
+                l.strip_prefix("test result: ok. ")?
+                    .split_once(" passed")?
+                    .0
+                    .parse::<u64>()
+                    .ok()
+            })
+            .sum();
+        format!(
+            "passed: {passed} tests, {} samples built",
+            samples("built").len()
+        )
+    } else {
+        format!("failed: {}", wrong.join(", "))
+    }
+}
 
 fn calcvba_result(commit: &str, native: &Ran, wasm: &[Ran], known: &str) -> String {
     let known: Vec<&str> = known
@@ -594,6 +689,7 @@ fn start(raw: &[String]) -> Result<(), String> {
             published: "-".into(),
             calcvba: "-".into(),
             libraries: "-".into(),
+            addins: "-".into(),
             ..Default::default()
         },
         root,
@@ -619,6 +715,10 @@ fn start(raw: &[String]) -> Result<(), String> {
         .unwrap_or_else(|e| format!("did not run: {e}"));
     record(&nights, &run.night, false)?;
     run.night.libraries = libraries(&run.root, &run.dir).unwrap_or_else(|e| format!("failed: {e}"));
+    record(&nights, &run.night, false)?;
+    let _ = fs::remove_dir_all(run.root.join("target"));
+    run.night.addins = addins(&run.root, &run.dir, &run.log("addins.log"))
+        .unwrap_or_else(|e| format!("did not run: {e}"));
     record(&nights, &run.night, false)?;
     let _ = fs::remove_dir_all(run.root.join("target"));
     result
@@ -664,15 +764,40 @@ mod tests {
             published: "20261222T210000Z-6972ab670000".into(),
             calcvba: "passed 47d356512: 5444 native and 1324 WebAssembly tests".into(),
             libraries: "failed: C# guide; not run: PowerShell (no pwsh)".into(),
+            addins: "passed: 25 tests, 22 samples built".into(),
         };
         let read = Night::parse(&night.line()).unwrap();
         assert_eq!(read.note, "a tab and a newline");
         assert_eq!(read.published, night.published);
         assert_eq!(read.calcvba, night.calcvba);
         assert_eq!(read.libraries, night.libraries);
+        assert_eq!(read.addins, night.addins);
         let old = Night::parse("2026-12-20\td1a8e99ee\tred\t1\t0\t14\t-").unwrap();
         assert_eq!((old.repaired.as_str(), old.published.as_str()), ("-", "-"));
         assert!(Night::parse(HEADER).is_none());
+    }
+
+    #[test]
+    fn the_addins_line_names_what_failed() {
+        let built = (
+            Some(0),
+            "Async\tbuilt\t/x/Async.xll\nRtd\tbuilt\t/x/Rtd.xll\nEND exit Some(0)\n".to_owned(),
+        );
+        let green = (Some(0), "test a ... said by an add-in\nok\ntest result: ok. 2 passed; 0 failed\ntest result: ok. 3 passed; 0 failed\n".to_owned());
+        assert_eq!(
+            addins_result(&built, Some(&green)),
+            "passed: 5 tests, 2 samples built"
+        );
+        let red = (Some(1), "failures:\n\n---- a::b stdout ----\n    left: 1\n\nfailures:\n    a::b\n\ntest result: FAILED. 0 passed; 1 failed\n".to_owned());
+        assert_eq!(addins_result(&built, Some(&red)), "failed: a::b");
+        let broken = (
+            Some(1),
+            "xlOil needs numpy for /usr/bin/python3\nEND exit Some(1)\n".to_owned(),
+        );
+        assert_eq!(
+            addins_result(&broken, None),
+            "failed: did not build: xlOil needs numpy for /usr/bin/python3"
+        );
     }
 
     #[test]

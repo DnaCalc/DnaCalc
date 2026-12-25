@@ -743,11 +743,11 @@ impl CopySnapshot {
 }
 
 /// The cells that a copy of `height` rows and `width` columns takes when it is pasted on `to`: a side of one cell gets
-/// the copy's length, so one row pasted on three cells of a column fills three rows (Excel 16.0.20625, 25 December
-/// 2026, dc-p1ef1.5).
+/// the copy's length, so one row pasted on three cells of a column fills three rows. When a side is no whole multiple of
+/// the copy's, the copy is pasted once, from the first cell on (Excel 16.0.20625, 25 December 2026, dc-p1ef1.5).
 fn expanded(to: GridArea, height: u32, width: u32) -> Result<GridArea, CopyRefusal> {
-    let side = |length: u32, copied: u32| if length == 1 { copied } else { length };
-    let (rows, columns) = (side(to.row_count(), height), side(to.column_count(), width));
+    let side = |length: u32, copied: u32| if length == 1 { Some(copied) } else { (length % copied == 0).then_some(length) };
+    let (rows, columns) = side(to.row_count(), height).zip(side(to.column_count(), width)).unwrap_or((height, width));
     CellKey::new(to.sheet(), to.first().row() + rows - 1, to.first().column() + columns - 1)
         .and_then(|last| GridArea::new(to.first(), last))
         .map_err(|_| CopyRefusal::PastTheGrid)

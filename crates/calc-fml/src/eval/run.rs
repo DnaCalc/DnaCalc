@@ -3074,8 +3074,18 @@ impl Run<'_, '_> {
                     }
                     continue;
                 };
-                self.reader.value_of(&ReferenceLike::cell(cell))?;
-                let value = self.worked(element)?;
+                // Worked out before this evaluation last waited: its cells are read and noted already.
+                let before = element
+                    .unread_work()
+                    .and_then(|work| work.downcast_ref::<Deferred>())
+                    .and_then(|work| work.result.get().cloned());
+                let value = match before {
+                    Some(value) => value,
+                    None => {
+                        self.reader.value_of(&ReferenceLike::cell(cell))?;
+                        self.worked(element)?
+                    }
+                };
                 let last = value.unread_cell().is_some() || to_first_error && is_error_element(&value);
                 worked[index].push((at, value));
                 if last {
@@ -4800,11 +4810,7 @@ fn reference_array(value: &CalcValue) -> bool {
     // A reference a group's cell holds is that cell's value, not one of an array of references
     // ([`CalcValue::group_cell_reference`]): `=ROWS(GROUPBY({"a";"b"},{1;3},LAMBDA(x,B1:C1),0,0))`
     // is 2 (Excel 16.0.20625, sweep280 money r11 GR1).
-    lifted_array(value).is_some_and(|array| {
-        array.iter_row_major().any(|element| {
-            matches!(element.core_ref(), CoreRef::Reference(_)) && !element.is_group_cell_reference()
-        })
-    })
+    lifted_array(value).is_some_and(CalcArray::holds_references)
 }
 
 /// The functions that run once per reference of an array of references given where they take a

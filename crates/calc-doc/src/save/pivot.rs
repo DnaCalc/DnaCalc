@@ -1338,11 +1338,82 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         out.rewritten.insert(part.into(), records(&xml, cache)?);
     }
     add_new(package, before, after, out, workbook, sheets)?;
+    drop_unused_caches(package, before, after, out, workbook)
+}
+
+/// The shared data of PivotTables goes from the file with the last table that reads it, as Excel leaves it out (Excel
+/// 16.0.20625, dc-2y7n7). Data that no table read when the file was opened stays, and so does all of it in a workbook
+/// with slicers or timelines, which read it too.
+fn drop_unused_caches(
+    package: &Package,
+    before: &PivotState,
+    after: &PivotState,
+    out: &mut Changes,
+    workbook: &str,
+) -> Result<(), SaveRefusal> {
+    use super::controls_edit::remove_part;
+    use super::parts;
+    let read_by = |state: &PivotState, id: &u32| state.tables().any(|table| table.cache_id == *id);
+    let unused: Vec<_> = before.caches.caches.iter().filter(|(id, _)| read_by(before, id) && !read_by(after, id)).collect();
+    let filtered = |name: &str| ["/slicercaches/", "/timelinecaches/"].iter().any(|folder| name.to_ascii_lowercase().contains(folder));
+    if unused.is_empty() || package.parts().iter().any(|part| filtered(part.name())) {
+        return Ok(());
+    }
+    for (id, cache) in unused {
+        let shares = |other: &PivotCache| other.part == cache.part || cache.records_part.is_some() && other.records_part == cache.records_part;
+        if before.caches.caches.iter().any(|(other, held)| other != id && shares(held)) {
+            continue;
+        }
+        let links: std::collections::BTreeSet<String> = package.relationships_of(Some(workbook)).into_iter().flat_map(|links| links.items())
+            .filter(|link| link.resolved.as_deref() == Some(cache.part.as_str())).map(|link| link.id.clone()).collect();
+        let xml = parts::current_part(package, out, workbook, b"")?;
+        let mut reader = Reader::new(&xml);
+        let mut splice = Splice::new(xml.bytes());
+        let (mut list, mut entries, mut gone) = (None, 0, Vec::new());
+        while let Some((event, span)) = reader.next()? {
+            let XmlEvent::Start(e) = event else { continue };
+            if e.name.is(M, "pivotCaches") {
+                list = Some(span.0);
+            } else if e.name.is(M, "pivotCache") {
+                let ours = e.attributes.iter().any(|a| a.name.is(REL, "id") && links.contains(&a.value));
+                let end = reader.element_end()?;
+                entries += 1;
+                if ours {
+                    gone.push((span.0, end));
+                }
+            }
+        }
+        let (Some(start), false) = (list, gone.is_empty()) else { continue };
+        if entries == gone.len() {
+            // The list may not be empty.
+            let mut reader = Reader::new(&xml);
+            while let Some((event, span)) = reader.next()? {
+                // The end of an empty element before the list has the same place.
+                if span.0 == start && matches!(event, XmlEvent::Start(_)) {
+                    splice.replace((start, reader.element_end()?), &[]);
+                    break;
+                }
+            }
+        } else {
+            for span in gone {
+                splice.replace(span, &[]);
+            }
+        }
+        parts::put_part(package, out, workbook, splice.finish());
+        parts::remove_relationship_ids(package, out, workbook, &links)?;
+        for part in [Some(&cache.part), cache.records_part.as_ref()].into_iter().flatten() {
+            if let Some(own) = package.relationships_of(Some(part)) {
+                out.removed.push(own.part().to_owned());
+                out.rewritten.remove(own.part());
+            }
+            remove_part(package, out, part)?;
+        }
+    }
     Ok(())
 }
 
 /// A pivot table the model no longer holds (all of its output was deleted, as Excel removes it): its part, its
-/// own relationships, the worksheet's relationship to it and its content type go. Its cache stays in the workbook.
+/// own relationships, the worksheet's relationship to it and its content type go.
 fn remove_tables<S: Borrow<crate::load::LoadedSheet>>(
     package: &Package,
     before: &PivotState,
@@ -1609,7 +1680,7 @@ fn add_new<S: Borrow<crate::load::LoadedSheet>>(
         .caches
         .caches
         .iter()
-        .filter(|(id, _)| !before.caches.caches.contains_key(id))
+        .filter(|(id, _)| !before.caches.caches.contains_key(id) && after.tables().any(|table| table.cache_id == **id))
     {
         if package.part(&cache.part).is_some() {
             return Err(bad(&cache.part, "The new cache part name is already used"));

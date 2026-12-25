@@ -4413,6 +4413,23 @@ End Sub
     }
 }
 
+/// A handler is compiled when its event first comes: what the compiler says is the reported reason (dc-jiaqa).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_handler_that_does_not_compile_reports_the_compilers_message() {
+    for backend in backends() {
+        let mut session = opened(&calc_host::blank_package(), "owner.xlsm");
+        let source = "Private Sub Worksheet_Change(ByVal Target As Excel.Range)\n \
+                      History = Excel.XlSheetVisibility.xlNoSuchState\nEnd Sub\n";
+        let _project = mutable_owner(&mut session, source, OWNER_STATE, 10_000, backend);
+        enter(&mut session, 1, 1, "7");
+        let failures = session.take_workbook_event_failures().failures;
+        assert_eq!(failures.len(), 1, "{backend:?}: {failures:?}");
+        let reason = &failures[0].reason;
+        assert!(reason.contains("does not compile") && reason.contains("xlNoSuchState"), "{backend:?}: {reason}");
+    }
+}
+
 /// dc-1nbp.7: multi-area writes through Worksheet/Workbook objects keep the same typed
 /// refusals (unmaskable by `On Error Resume Next`, atomic on the sheet) as Application.Range.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

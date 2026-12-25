@@ -3595,6 +3595,7 @@ pub(crate) fn prepare_create_layout(
             ("createdVersion".into(), "6".into()),
             // Excel writes this for every new table: a second filter of a field takes the place of the first.
             ("multipleFieldFilters".into(), "0".into()),
+            ("useAutoFormatting".into(), "1".into()),
             ("compact".into(), "1".into()),
             ("outline".into(), "0".into()),
             ("rowGrandTotals".into(), "1".into()),
@@ -3700,6 +3701,50 @@ pub(crate) fn prepare_create_layout(
     append_layout_formats(host, before, &after, cache_id, number_formats, &BTreeSet::new(), None, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
+}
+
+/// The PivotTables that `edits` lay out and whose columns then take the width of their texts, by the names of their
+/// parts: every update does so, one that changes only the style or refreshes the same records too (Excel
+/// 16.0.20625, 25 December 2026, dc-2y7n7). A table without fields keeps the widths, and so does one that only moves.
+pub(crate) fn laid_out(host: &HostState, edits: &[CellEdit]) -> Vec<String> {
+    let next = edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::Pivots(next) => Some(next),
+        _ => None,
+    });
+    let Some(next) = next.filter(|_| !edits.iter().any(|edit| matches!(edit, CellEdit::Axis(_)))) else { return Vec::new() };
+    let held = host.model().definitions().pivots();
+    let written = |area: GridArea| edits.iter().any(|edit| match edit {
+        CellEdit::Set { at, .. } => area.contains(*at),
+        CellEdit::Clear { area: cleared } => cleared.intersection(area).is_some(),
+        _ => false,
+    });
+    next.tables()
+        .filter(|table| crate::pivot_design::on(&table.attributes, "useAutoFormatting", false) && !table.collapsed)
+        .filter(|table| !(table.row_fields.is_empty() && table.column_fields.is_empty() && table.data_fields.is_empty()))
+        .filter(|table| written(table.area) || held.tables().find(|old| old.part == table.part) != Some(*table))
+        .map(|table| table.part.clone())
+        .collect()
+}
+
+/// The cells of the PivotTables `parts` and of their report filters, whose texts decide the widths of the tables'
+/// columns. Other cells of these columns don't count.
+pub(crate) fn fitted_cells(host: &HostState, parts: &[String]) -> BTreeMap<SheetId, Vec<CellKey>> {
+    let mut cells: BTreeMap<SheetId, Vec<CellKey>> = BTreeMap::new();
+    for table in host.model().definitions().pivots().tables().filter(|table| parts.contains(&table.part)) {
+        let columns = table.area.first().column()..=table.area.last().column();
+        let sheet = table.area.first().sheet();
+        if host.sheet_edit_refused(sheet) {
+            continue;
+        }
+        let first = table.area.first();
+        let (places, (rows, _)) = table.page_places(table.page_fields.len() as u32);
+        let filters = places.into_iter().flat_map(|(row, column)| [0, 1].map(|value| (row, column * 3 + value)))
+            .filter_map(|(row, column)| CellKey::new(sheet, (first.row() + row).checked_sub(rows + 1)?, first.column() + column).ok());
+        let own = (first.row()..=table.area.last().row())
+            .flat_map(|row| columns.clone().map(move |column| CellKey::new(sheet, row, column).expect("in the table's area")));
+        cells.entry(sheet).or_default().extend(filters.filter(|at| columns.contains(&at.column())).chain(own));
+    }
+    cells
 }
 
 #[cfg(test)]
