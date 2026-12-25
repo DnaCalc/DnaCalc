@@ -261,21 +261,12 @@ pub(crate) fn prepare_with_comment(
             );
         }
         // These retained codec sources have no authored rewrite operation yet. Do not
-        // leave a dangling validation/chart name behind a successful Name Manager edit.
+        // leave a dangling chart name behind a successful Name Manager edit.
         let mentions = |text: &str| {
             calc_engine::mentions_name(text, &node.definition().name)
                 || calc_engine::mentions_name(text, &edit.name)
         };
         for sheet in host.loaded().sheets() {
-            if sheet
-                .validations()
-                .iter()
-                .flat_map(|v| [v.formula1.as_deref(), v.formula2.as_deref()])
-                .flatten()
-                .any(mentions)
-            {
-                return Err("A data-validation formula uses this name; its name rewrite is not modelled (dc-hsa5.6)".into());
-            }
             let charts = sheet.charts();
             if charts.unread > 0
                 || charts.charts.iter().any(|chart| {
@@ -327,6 +318,9 @@ pub(crate) fn prepare_with_comment(
                 } => Ok(CellEdit::SetArray { array, formula }),
                 calc_doc_model::WorkbookOp::SetConditionalRules { sheet, rules } => {
                     Ok(CellEdit::ConditionalRules { sheet, rules })
+                }
+                calc_doc_model::WorkbookOp::SetValidations { sheet, rules } => {
+                    Ok(CellEdit::Validations { sheet, rules })
                 }
                 _ => Err(
                     "The name change returned an unsupported authored operation (dc-hsa5.6)".into(),

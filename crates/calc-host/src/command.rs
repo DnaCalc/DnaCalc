@@ -1305,18 +1305,17 @@ fn stage_slice<T>(
             }
         }
     }
-    if batch.operations.iter().any(|op| {
-        matches!(
-            op,
-            WorkbookOp::EditAxis(edit)
-                if host
-                    .model
-                    .definitions()
-                    .all_conditional_rules()
-                    .flat_map(|(_, r)| r)
-                    .any(|r| r.origin().is_some_and(|at| calc_doc_model::moved_cell(*edit, at).is_none()))
-        )
-    }) {
+    // Each edit meets the rules where the edits before it left them.
+    let loses_origin = host.model.definitions().all_conditional_rules().flat_map(|(_, rules)| rules).any(|rule| {
+        let mut areas = rule.areas.clone();
+        batch.operations.iter().any(|op| {
+            let WorkbookOp::EditAxis(edit) = op else { return false };
+            let lost = areas.first().is_some_and(|area| calc_doc_model::moved_cell(*edit, area.first()).is_none());
+            areas = areas.iter().filter_map(|area| calc_doc_model::moved_area(*edit, *area)).collect();
+            lost
+        })
+    });
+    if loses_origin {
         return Err(CommandError::Document(EditError::SheetOperation(
             "Deleting a conditional rule's formula origin is unavailable (dc-971p); edit its range first"
                 .into(),

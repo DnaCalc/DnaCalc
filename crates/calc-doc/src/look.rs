@@ -289,7 +289,7 @@ pub fn apply_aggregate(
                 .collect();
             let colors: Vec<Option<(u8, u8, u8)>> =
                 scale.colors.iter().map(|c| rgb_triple(c, theme)).collect();
-            if points.len() != scale.thresholds.len() || colors.len() < points.len() {
+            if points.is_empty() || points.len() != scale.thresholds.len() || colors.len() < points.len() {
                 return Some(Applied::NotHeld);
             }
             let Some(color) = interpolate(&points, &colors, n) else {
@@ -519,7 +519,7 @@ pub fn interpolate(
     colors: &[Option<(u8, u8, u8)>],
     n: f64,
 ) -> Option<(u8, u8, u8)> {
-    let last = points.len() - 1;
+    let last = points.len().checked_sub(1)?;
     let (lo, hi) = (points[0], points[last]);
     if n <= lo {
         return colors[0];
