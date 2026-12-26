@@ -238,9 +238,8 @@ impl Drop for Board {
             return;
         }
         let _ = self.runtime.call("Forget", &[whole(self.id)]);
-        if self.runtime.current.get() == self.id {
-            self.runtime.current.set(-1);
-        }
+        // `Forget` leaves no form current, also when that was another one.
+        self.runtime.current.set(-1);
     }
 }
 
@@ -1896,6 +1895,15 @@ mod tests {
         let (_, first) = place(&board);
         assert!(first > 0);
         assert_eq!(press(&mut board, 4.0), serde_json::json!([first + 4]));
+    }
+
+    #[test]
+    fn dc_2y7n7__a_form_works_on_after_another_one_closes() {
+        let mut ribbon = Board::open(&sample(), Look::default()).unwrap();
+        let menu = Board::open(&sample(), Look::default()).unwrap();
+        assert_eq!(click(&mut ribbon, "ok"), [Event::Pressed { id: "ok".into() }]);
+        drop(menu);
+        assert_eq!(click(&mut ribbon, "ok"), [Event::Pressed { id: "ok".into() }]);
     }
 
     #[test]
