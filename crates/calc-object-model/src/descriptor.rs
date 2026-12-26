@@ -484,20 +484,17 @@ pub struct Guid {
 impl Guid {
     /// Parse the GUID's hexadecimal fields, with optional braces and hyphens.
     pub fn parse(text: &str) -> Option<Guid> {
-        let hex: String = text.chars().filter(|c| c.is_ascii_hexdigit()).collect();
-        if hex.len() != 32 {
-            return None;
+        let mut value = 0u128;
+        let mut digits = 0;
+        for digit in text.chars().filter_map(|c| c.to_digit(16)) {
+            value = value << 4 | u128::from(digit);
+            digits += 1;
         }
-        let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
-        let mut data4 = [0u8; 8];
-        for (k, slot) in data4.iter_mut().enumerate() {
-            *slot = byte(16 + 2 * k)?;
-        }
-        Some(Guid {
-            data1: u32::from_str_radix(&hex[0..8], 16).ok()?,
-            data2: u16::from_str_radix(&hex[8..12], 16).ok()?,
-            data3: u16::from_str_radix(&hex[12..16], 16).ok()?,
-            data4,
+        (digits == 32).then_some(Guid {
+            data1: (value >> 96) as u32,
+            data2: (value >> 80) as u16,
+            data3: (value >> 64) as u16,
+            data4: (value as u64).to_be_bytes(),
         })
     }
 }

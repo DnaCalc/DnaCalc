@@ -405,6 +405,7 @@ fn read_chart_xml_within(
         element_place: Default::default(),
         legend_hidden: Default::default(),
         kept_formulas: Vec::new(),
+        settings: Default::default(),
     };
     // The path of local names below chartSpace, and where in a series the reading is.
     let mut path: Vec<String> = Vec::new();
@@ -1106,6 +1107,11 @@ fn read_chart_xml_within(
                     plot.style = val;
                 }
             }
+            (Some(p), "splitType" | "splitPos" | "secondPieSize" | "serLines" | "showNegBubbles" | "gapDepth" | "shape") if p.ends_with("Chart") => {
+                if let Some(plot) = plot {
+                    plot.settings.insert(local.to_string(), val.unwrap_or_else(|| "1".into()));
+                }
+            }
             (Some(p), "bubbleScale") if p.ends_with("Chart") => {
                 if let Some(plot) = plot {
                     plot.bubble_scale = val.and_then(|v| v.trim().parse().ok());
@@ -1340,6 +1346,7 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
         source: Option<ChartData>,
         moved: Option<(String, String)>,
         text: calc_doc_model::ChartTextStyle,
+        turn: Option<i32>,
         paint: Option<calc_doc_model::ChartPaint>,
     }
     let mut in_layout = false;
@@ -1362,7 +1369,8 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
     loop {
         match events.next()? {
             Some(XmlEvent::Start(element)) if depth == 0 && element.name.is(CHART_NAMESPACE, "txPr") => {
-                shown.text = read_text_style(events)?;
+                shown.text = read_text_style_shape(events, &mut shown.turn, &mut None)?.0;
+                shown.turn = shown.turn.filter(|turn| turn.abs() <= 5_400_000);
                 valid = false;
             }
             Some(XmlEvent::Start(element)) if depth == 0 && element.name.is(CHART_NAMESPACE, "spPr") => {
@@ -1378,9 +1386,11 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
             }
             // How a point's own label is written, and its own words.
             Some(XmlEvent::Start(element)) if depth == 1 && point.is_some() && element.name.is(CHART_NAMESPACE, "txPr") => {
-                let own = read_text_style(events)?;
+                let mut turn = None;
+                let (own, ..) = read_text_style_shape(events, &mut turn, &mut None)?;
                 if let Some(point) = &mut point {
                     merge_font(&mut point.text, own);
+                    point.turn = turn.filter(|turn| turn.abs() <= 5_400_000);
                 }
                 valid = false;
             }
@@ -1517,6 +1527,7 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
             source: p.source,
             moved: p.moved,
             leaders: false,
+            turn: p.turn,
         };
         shown.points.push((p.idx, resolved));
     }
@@ -2020,6 +2031,15 @@ fn read_paint(
     } else {
         match (names, local) {
             ([], "roundedCorners") => return chart.looks.rounded = on,
+            (["chart", "view3D"] | ["protection"], _) => {
+                let place = names.last().expect("one of the two");
+                chart.settings.insert(format!("{place}/{local}"), val.unwrap_or("1").to_owned());
+                return;
+            }
+            (["chart"], "showDLblsOverMax") => {
+                chart.settings.insert(local.to_owned(), val.unwrap_or("1").to_owned());
+                return;
+            }
             // Excel 2010 and later count from 101 in a choice of their own, beside the number for older readers.
             ([] | ["AlternateContent", "Choice" | "Fallback"], "style") => {
                 let number = val.and_then(|value| value.trim().parse::<u16>().ok()).unwrap_or_default();

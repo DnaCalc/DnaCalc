@@ -46,7 +46,7 @@ impl Window {
             if let Some(port) = options.debug_port {
                 browser_args.push_str(&format!(" --remote-debugging-port={port} --remote-allow-origins=*"));
             }
-            let options = WebViewOptions { user_data: &user_data, browser_args, look: start_look() };
+            let options = WebViewOptions { user_data: &user_data, browser_args, look: start_look(), host: HOST };
             WebView::begin(shell.workbook_hwnd(), &options)
         })
     }
@@ -144,7 +144,6 @@ fn page(
     #[cfg(target_os = "linux")]
     super::host_desktop::before_the_page(&web)?;
     web.add_script(include_str!("../../../dna-calc-preview/web/desktop-bridge.js"))?;
-    #[cfg(windows)]
     #[cfg(not(windows))]
     web.draw_characters(super::characters::draw);
     if let Some(folder) = &options.save_dir {

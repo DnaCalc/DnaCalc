@@ -30,6 +30,18 @@ whatever `python3-config` belongs to; `kit/` works with that version only.
 `xlOil.ini` names others. Under another name it is a Python add-in that loads the .py of that name. With `WorkbookModule="*.py"` in the ini
 file, a workbook brings the Python file of its own name, as on Windows.
 
+## The licence
+
+xlOil is under the Apache License 2.0, and so is what we changed or reworked from it: the patches here, `host/`, `python/host/` and `shim/`. Our own
+samples are MIT, like the rest of this repository. What the licence asks, and who does it:
+
+- its text and Steven Cunnane's copyright notice: `LICENCES.txt` in each package, written by `migration/linux-licences.py`. xlOil has no NOTICE file.
+- a note in each changed file: the same script writes it into the headers and Python files of the packages. Changes to files that are only
+  compiled are the patches.
+- the name: the packages say that they are not a release of xlOil.
+
+xlOil's sources hold code of NumPy (`NumpyDatetime.cpp`) and IPython (`_superreload.py`), both under the BSD licence. Their texts are in `LICENCES.txt` too.
+
 ## 16-bit characters
 
 `-fshort-wchar` keeps `wchar_t` at 16 bits like `XCHAR`, so xlOil's wide strings need no port. glibc, libstdc++ and
@@ -49,6 +61,8 @@ doesn't find its symbols.
 
 ## What stands in for Windows
 
+Every use of COM in xlOil and what stands in for it: [COM.md](COM.md).
+
 | xlOil | On Linux |
 |---|---|
 | xlOil-Dynamic: machine code for each registered function | `linux_dynamic.cpp`, `gen_stubs.py`: exported functions made beforehand, 256 for each number of arguments up to 8, 32 for each up to 32 |
@@ -58,7 +72,7 @@ doesn't find its symbols.
 | `Application.Run` | the same call: macros, commands and functions of any add-in |
 | Functions of one workbook, written into its VBA project | functions of the add-in while that workbook is open. All workbooks see them |
 | Status bar | `Application.StatusBar` |
-| Events over COM | `linux_app.cpp`, from `xlDnaObject`; `AfterCalculate` from the C API. `SheetBeforeRightClick`, `WorkbookAfterClose`, `WorkbookRename`, `WorkbookActivate`, `WorkbookDeactivate` and those of add-ins being installed never fire |
+| Events over COM | `linux_app.cpp`, from `xlDnaObject`; `AfterCalculate` from the C API. `WorkbookAfterClose`, `WorkbookRename` and those of add-ins being installed never fire |
 | Excel's main thread through a hidden window | `linux_thread.cpp`: a queue, and the host's doorbell `DnaCalcPostMacro`. Each add-in has its own hidden commands, so that the host knows who works |
 | Directory watching | `linux_files.cpp`: inotify. It loads a saved Python file again |
 | Plugins and settings files | `linux_plugins.cpp`: `<add-in>.ini` from `XLOIL_SETTINGS_DIR`, `$XDG_CONFIG_HOME/xlOil` (or `~/.config/xlOil`), or beside the .xll. `Plugins`, `LogLevel`, `LogFile`, `LogMaxSize`, `LogNumberOfFiles` and `DateFormats` hold |

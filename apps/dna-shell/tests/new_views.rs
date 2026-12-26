@@ -467,12 +467,13 @@ fn dc_gm23w__an_add_ins_buttons_are_on_the_ribbon_while_it_is_loaded() {
         entry("own-19", &[("officeId", text("19")), ("enabled", off.clone())]),
         entry("5", &[("label", text("Stamp")), ("insertBeforeIds", text("21 999999 19")), ("faceId", text("19"))]),
         entry("6", &[("label", text("Row Height...")), ("officeId", text("541"))]),
+        ContributedControl { kind: "separator".into(), ..entry("line-own-19", &[("insertBeforeIds", text("19"))]) },
         entry("7", &[("label", text("Chat")), ("officeId", text("44471"))]),
     ], ..entry("ContextMenuCell", &[]) }, ContributedControl { kind: "contextMenu".into(), children: Vec::new(), ..entry("ContextMenuRow", &[("enabled", off)]) }]);
     page.settle();
     let cell = addin_menus::with_addins(session, &["ContextMenuCell"], own());
-    assert_eq!(cell.iter().map(|row| (row.label.as_ref(), row.off.is_some())).collect::<Vec<_>>(), [("Stamp", false), ("Copy", true), ("Insert…", false), ("Delete…", false), ("Row Height...", false), ("Chat", true)]);
-    assert_eq!(cell[4].added.as_ref().unwrap().command.as_deref(), Some("classic.row-height"));
+    assert_eq!(cell.iter().map(|row| (row.label.as_ref(), row.off.is_some())).collect::<Vec<_>>(), [("Stamp", false), ("", false), ("Copy", true), ("Insert…", false), ("Delete…", false), ("Row Height...", false), ("Chat", true)]);
+    assert_eq!(cell[5].added.as_ref().unwrap().command.as_deref(), Some("classic.row-height"));
     assert!(cell[0].added.as_ref().unwrap().icon.is_some(), "Office's picture with this number");
     assert!(addin_menus::opens(session, &["ContextMenuCell"]));
     assert!(!addin_menus::opens(session, &["ContextMenuRow"]));

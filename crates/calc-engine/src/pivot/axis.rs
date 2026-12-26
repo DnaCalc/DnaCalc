@@ -874,43 +874,6 @@ pub(super) fn render_axes(
         .fields
         .iter()
         .any(|field| field.attributes.contains_key("formula"));
-    let calculated_item = cache.calculated_items.first();
-    if calculated_item.is_some_and(|item| {
-        cache.calculated_items.len() != 1
-            || calculated_fields
-            || row_fields.len() != 1
-            || item.field as usize != row
-            || table.column_fields.len() > 1
-            || !table.page_fields.is_empty()
-            || !table.filters.is_empty()
-            || show != "normal"
-            || cache.fields.iter().any(|field| field.group.is_some())
-            || table.data_fields.iter().any(|data| data.subtotal != "sum")
-            || table.fields.iter().enumerate().any(|(index, field)| {
-                field.sort_measure.is_some()
-                    || field.items.iter().any(|field_item| {
-                        field_item.hidden
-                            || (field_item.calculated
-                                && (index != row || field_item.index != Some(item.item)))
-                    })
-            })
-            || table.fields[row]
-                .items
-                .iter()
-                .filter(|field_item| field_item.calculated)
-                .count()
-                != 1
-    }) {
-        return Err(bad("This calculated-item layout is not modelled"));
-    }
-    if calculated_item.is_none()
-        && table
-            .fields
-            .iter()
-            .any(|field| field.items.iter().any(|item| item.calculated))
-    {
-        return Err(bad("The calculated item definition is unavailable"));
-    }
     let numeric_groups: Vec<_> = cache
         .fields
         .iter()
@@ -2084,87 +2047,6 @@ pub(super) fn render_axes(
         .enumerate()
         .map(|(n, &i)| (i, n))
         .collect();
-    let mut calculated = BTreeMap::<(usize, Vec<usize>, usize), CalcValue>::new();
-    if let Some(item) = calculated_item {
-        if rows
-            .len()
-            .checked_mul(columns.len())
-            .is_none_or(|count| count > 1_000)
-            || totals
-                .values()
-                .any(|total| total.source_error().is_some() || !total.supports_calculated_inputs())
-        {
-            return Err(bad("This calculated-item input is not modelled"));
-        }
-        if table.fields[row]
-            .items
-            .iter()
-            .filter(|field_item| field_item.kind == "data" && !field_item.calculated)
-            .any(|field_item| {
-                field_item
-                    .index
-                    .is_none_or(|index| !rows.iter().any(|group| group.shared == index))
-            })
-        {
-            return Err(bad(
-                "A removed calculated-item source member is not modelled",
-            ));
-        }
-        let calculated_row = rows
-            .iter()
-            .position(|group| group.shared == item.item)
-            .ok_or_else(|| bad("The calculated item is absent from its axis"))?;
-        let exact = |value: &CalcValue| match value.core_ref() {
-            calc_value::CoreRef::Number(n)
-                if n.is_finite()
-                    && (n * 8.0).fract() == 0.0
-                    && n.abs() * 8.0 <= 9_007_199_254_740_992.0 =>
-            {
-                Some(n)
-            }
-            calc_value::CoreRef::Empty => Some(0.0),
-            _ => None,
-        };
-        for entry in &columns {
-            let values = cache.fields[row]
-                .items
-                .iter()
-                .enumerate()
-                .map(|(shared, _)| {
-                    let value = rows
-                        .iter()
-                        .position(|group| group.shared as usize == shared)
-                        .and_then(|index| totals.get(&(index, entry.path.clone(), entry.measure)))
-                        .map(|total| total.result("sum"))
-                        .unwrap_or_else(CalcValue::empty);
-                    exact(&value)
-                        .map(CalcValue::number)
-                        .ok_or_else(|| bad("This calculated-item numeric input is not modelled"))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let value = super::formula::evaluate_item(
-                cache,
-                item,
-                &values,
-                table.area.first(),
-                &snapshot.numeric,
-            )?;
-            let number =
-                exact(&value).ok_or_else(|| bad("This calculated-item result is not modelled"))?;
-            let grand = totals
-                .get(&(usize::MAX, entry.path.clone(), entry.measure))
-                .map(|total| total.result("sum"))
-                .ok_or_else(|| bad("A calculated-item grand total is unavailable"))?;
-            let original = exact(&grand)
-                .ok_or_else(|| bad("This calculated-item grand total is not modelled"))?;
-            let sum = CalcValue::number(original + number);
-            if exact(&sum).is_none() {
-                return Err(bad("This calculated-item grand total is not modelled"));
-            }
-            calculated.insert((calculated_row, entry.path.clone(), entry.measure), value);
-            calculated.insert((usize::MAX, entry.path.clone(), entry.measure), sum);
-        }
-    }
     let mut multiple_running = BTreeMap::<usize, CalcValue>::new();
     if multiple_displays {
         let denominator = totals
@@ -2659,7 +2541,6 @@ pub(super) fn render_axes(
             if !totals.contains_key(&(i, Vec::new(), 0))
                 && !show_all
                 && !label_rows.contains(&i)
-                && calculated_item.is_none_or(|item| group.shared != item.item)
             {
                 continue;
             }
@@ -2669,9 +2550,7 @@ pub(super) fn render_axes(
                 cells.insert((r, 0), plain_text(&caption(0)));
             }
             for (col, entry) in columns.iter().enumerate() {
-                if let Some(value) = calculated.get(&(i, entry.path.clone(), entry.measure)) {
-                    cells.insert((r, col as u32 + label_width), value.clone());
-                } else if let Some(total) = totals.get(&(i, entry.path.clone(), entry.measure)) {
+                if let Some(total) = totals.get(&(i, entry.path.clone(), entry.measure)) {
                     cells.insert((r, col as u32 + label_width), displayed(total, i, entry));
                 } else if relative {
                     cells.insert(
@@ -2731,9 +2610,7 @@ pub(super) fn render_axes(
                 } else {
                     entry.measure
                 };
-                if let Some(value) = calculated.get(&(usize::MAX, entry.path.clone(), m)) {
-                    cells.insert((r, col as u32 + label_width), value.clone());
-                } else if let Some(total) = totals.get(&(usize::MAX, entry.path.clone(), m)) {
+                if let Some(total) = totals.get(&(usize::MAX, entry.path.clone(), m)) {
                     let error = common_error.or_else(|| {
                         if crossed_row_values {
                             total.source_error()
