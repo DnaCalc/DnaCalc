@@ -54,7 +54,7 @@ pub fn ours(cases: &[Case], settings: &Value) -> Vec<Value> {
             .map(|(at, formula)| json!({"at": format!("{PROBES}!{at}"), "formula": formula}))
             .collect();
         json!({"sheets": [{"name": "D", "cells": cells}, {"name": PROBES, "cells": {}}], "names": {}, "probes": probes,
-            "processor": settings["processor"]})
+            "processor": settings["processor"], "excel_build": settings["excel_build"]})
     };
     match guarded(|| evaluate_probes(&book(cases), locale.clone(), clock)) {
         Ok(answers) => answers,
@@ -67,7 +67,8 @@ pub fn ours(cases: &[Case], settings: &Value) -> Vec<Value> {
 pub fn ours_alone(cells: &Map<String, Value>, formula: &str, settings: &Value) -> Value {
     let set = json!({ "capture_provenance": settings });
     let (locale, clock) = (recorded_locale(&set), recorded_clock(&set));
-    let case = single_case(cells, formula);
+    let mut case = single_case(cells, formula);
+    case["excel_build"] = settings["excel_build"].clone();
     let answer = guarded(|| crate::cell_context::evaluate(&case, locale, clock).map(|answer| vec![answer]));
     answer.map_or_else(fault, |mut answers| answers.remove(0))
 }
