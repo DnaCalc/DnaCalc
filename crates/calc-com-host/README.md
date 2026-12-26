@@ -71,7 +71,8 @@ cargo test -p calc-com-host --test addins vsto -- --ignored --nocapture
 
 On 26 December 2026 all seven samples passed on Windows, and three VSTO add-ins started there, with their buttons and labels. Our
 own sample was also tried in the app's window: it loads from the Add-ins window, its tab shows, its buttons write to cells and show a message, and its
-task pane shows its Windows Forms controls, which read a cell and hear each change of the sheet. Microsoft's Data Streamer loads there too. An exception that an add-in leaves
+task pane shows its Windows Forms controls, which read a cell and hear each change of the sheet. Microsoft's Data Streamer loads there too, its
+buttons are on, and Connect a Device lists the computer's serial ports; connecting one was not tried. An exception that an add-in leaves
 uncaught on a thread of its own ends the program, as .NET always does, so a member that such a thread may call should not be missing.
 
 With `DNACALC_ADDIN_LOG` naming a file, DNA Calc writes there what the add-ins ask and are told: calls, refusals, events, and the ribbon's
