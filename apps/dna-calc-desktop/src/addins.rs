@@ -187,12 +187,13 @@ fn levels(kind: AddinKind) -> Vec<MacroSecurity> {
     }
 }
 
-/// What tells one version of an add-in from another: of an Office Add-in all its files, of another its one file. A COM
-/// add-in is known by its registration.
-fn fingerprint(kind: AddinKind, place: &str) -> Result<Option<String>, String> {
+/// What tells one version of an add-in from another: of an Office Add-in all its files, of another its one file. A
+/// registered COM add-in has no file here: it is known by its registration.
+fn fingerprint(addin: &AddinSummary) -> Result<Option<String>, String> {
+    let AddinSummary { id, kind, place, .. } = addin;
     let path = Path::new(place);
     Ok(match kind {
-        AddinKind::Com if place.starts_with(COM) => None,
+        AddinKind::Com if id.starts_with(COM) => None,
         AddinKind::Office => {
             let files = crate::office::files(path)?;
             let all: Vec<_> = files.iter().map(|(name, file)| format!("{name} {}", file_fingerprint(file))).collect();
@@ -893,7 +894,7 @@ impl AddinProvider for Provider<'_> {
             Some(_) => FileOrigin::Local,
             None => calc_platform_desktop::origin::file_origin(Path::new(&addin.place)),
         };
-        let now = match fingerprint(addin.kind, &addin.place) {
+        let now = match fingerprint(addin) {
             Ok(now) => now,
             Err(why) => return AddinLoaded::Failed(why),
         };
@@ -1006,7 +1007,7 @@ impl AddinProvider for Provider<'_> {
             }
             AddinChoice::MacroSecurity => {
                 let own = addin.security.as_ref().and_then(|security| security.own);
-                match fingerprint(addin.kind, &addin.place) {
+                match fingerprint(addin) {
                     Ok(now) => self.addins.choose_level(&addin.id, own, now),
                     Err(why) => self.addins.desk.report(&addin.id, why),
                 }
