@@ -95,7 +95,14 @@ impl AddinMacros {
         let model = self.model(runtime, session.workbook_events_switch(), session.host().skin_stamp().workbook, level);
         let workbook = Rc::new(AddinWorkbook::new(model.clone(), self.objects.clone(), None));
         self.objects.runs("");
-        session.with_addin_history(name, |session| model.with_event_session(session, false, || run(workbook)))
+        session.with_addin_history(name, |session| {
+            model.with_event_session(session, false, || {
+                let ran = run(workbook);
+                // Cells call the functions that it wrote into the workbook's macros.
+                model.run_changed_code();
+                ran
+            })
+        })
     }
 
     /// Ask `desk` to run the commands that wait to hear of an event in the workbook of `host`. The program calls
