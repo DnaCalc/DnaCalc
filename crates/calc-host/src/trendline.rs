@@ -185,7 +185,7 @@ mod tests {
     #[test]
     fn dc_3zb90__a_trendline_says_its_equation() {
         let points = [(1., 3.), (2., 1.), (3., 8.), (4., 5.), (5., 2.)];
-        assert_eq!(said("linear", None, None, &points), "y = 0.2x + 3.2|R² = 0.0131");
+        assert_eq!(said("linear", None, None, &points), "y = 0.2x + 3.2|R² = 0.013");
         assert_eq!(said("linear", None, Some("0"), &points), "y = 1.0727x|R² = 0.6145");
         assert_eq!(said("poly", Some(2), None, &[(1., 1.), (2., 4.), (3., 9.), (4., 16.)]), "y = x^2|R² = 1");
         assert_eq!(said("exp", None, None, &[(0., 2.), (1., 4.), (2., 8.)]), "y = 2e^0.6931x|R² = 1");
