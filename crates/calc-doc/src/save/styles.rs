@@ -511,6 +511,19 @@ fn cell_xf(node: Node, before: &CellFormat, after: &CellFormat, complement: Opti
     node
 }
 
+/// [`append`] where [`amend`] has written what changed in the records of the file.
+fn append_after(
+    root: &mut Node,
+    local: &str,
+    item: &str,
+    before: &[CellFormat],
+    after: &[CellFormat],
+    sources: &std::collections::BTreeMap<u32, u32>,
+    write: impl Fn(Node, &CellFormat, &CellFormat) -> Node,
+) -> Result<(), String> {
+    append(root, local, item, after.get(..before.len()).ok_or("Cell formats of the file are gone")?, after, sources, write)
+}
+
 fn append<T: Default + PartialEq>(
     root: &mut Node,
     local: &str,
@@ -554,6 +567,23 @@ fn append<T: Default + PartialEq>(
     collection.attr("count", Some(after.len().to_string()));
     root.set_child(local, Some(collection));
     Ok(())
+}
+
+/// Writes the formats of the file that have changed, in their own places: a style that was changed, and the cells that
+/// follow it (dc-lj4j5). What the model does not read stays in each.
+fn amend(root: &mut Node, local: &str, before: &[CellFormat], after: &[CellFormat], write: impl Fn(Node, &CellFormat, &CellFormat) -> Node) {
+    let held = before.len().min(after.len());
+    if before[..held] == after[..held] {
+        return;
+    }
+    let Some(mut collection) = root.child(local).cloned() else { return };
+    let nodes = collection.children.iter_mut().filter_map(|child| child.2.as_mut()).filter(|node| node.main && node.local == "xf");
+    for (node, (before, after)) in nodes.zip(before.iter().zip(after)) {
+        if before != after {
+            *node = write(node.clone(), before, after);
+        }
+    }
+    root.set_child(local, Some(collection));
 }
 
 /// The complements of the workbook's feature property bags that new checkboxes name.
@@ -696,7 +726,9 @@ pub(super) fn rewrite(
         },
     )
     .map_err(error)?;
-    append(
+    amend(&mut root, "cellStyleXfs", &before.cell_style_formats, &after.cell_style_formats, style_xf);
+    amend(&mut root, "cellXfs", &before.cell_formats, &after.cell_formats, |node, before, after| cell_xf(node, before, after, checkboxes.cells));
+    append_after(
         &mut root,
         "cellStyleXfs",
         "xf",
@@ -735,7 +767,7 @@ pub(super) fn rewrite(
         .child("cellStyleXfs")
         .map(|c| c.records("xf"))
         .unwrap_or_default();
-    append(
+    append_after(
         &mut root,
         "cellXfs",
         "xf",
