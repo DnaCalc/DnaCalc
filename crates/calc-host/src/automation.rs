@@ -2703,8 +2703,8 @@ impl WorkbookEventObserver for ApplicationEventSource {
                 ApplicationEvent::SheetBeforeDoubleClick { target: &at }
             }
             E::BeforeRightClick { ref areas } => ApplicationEvent::SheetBeforeRightClick { target: areas },
-            // The application has no event of a chart.
-            E::Chart { .. } => return Ok(()),
+            // The application has no event of a chart or a query table.
+            E::Chart { .. } | E::QueryTable { .. } => return Ok(()),
             E::FollowHyperlink { at } => ApplicationEvent::SheetFollowHyperlink { at },
             E::NewSheet { sheet } => ApplicationEvent::WorkbookNewSheet { sheet },
             E::SheetActivate { sheet } => ApplicationEvent::SheetActivation { sheet, active: true },
@@ -2974,6 +2974,15 @@ impl WorkbookEventObserver for AutomationObserver {
                     let (name, args) = event.parts();
                     let args: Vec<_> = args.iter().map(|value| AutoValue::I4(*value)).collect();
                     self.events.raise(&self.model.event_chart(sheet, part)?, "ChartEvents", name, &args)
+                }).map_err(|error: AutoError| error.description());
+            }
+            crate::DocumentEvent::QueryTable { sheet, key, success } => {
+                return self.model.with_event_session(session, false, || {
+                    let query = self.model.event_query(sheet, key)?;
+                    match success {
+                        None => self.events.raise_with_cancel(&query, "RefreshEvents", "BeforeRefresh", &[], cancel),
+                        Some(success) => self.events.raise(&query, "RefreshEvents", "AfterRefresh", &[AutoValue::Bool(success)]),
+                    }
                 }).map_err(|error: AutoError| error.description());
             }
             crate::DocumentEvent::FollowHyperlink { at } => {

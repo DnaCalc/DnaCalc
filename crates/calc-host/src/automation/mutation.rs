@@ -292,7 +292,21 @@ impl WorkbookAutomation {
         );
     }
 
+    /// The queries first, then the PivotTables that may stand on them.
     fn refresh_all(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        if self.refresh_text_queries(target)? {
+            let AutoValue::Object(caches) = self.invoke_named(target, "PivotCaches", InvokeKind::Method, &[])? else {
+                return Err(AutoError::excel(1004, "Method 'RefreshAll' of object '_Workbook' failed"));
+            };
+            let count = geometry::integer(&self.invoke_named(&caches, "Count", InvokeKind::Get, &[])?)?;
+            for at in 1..=count {
+                if let AutoValue::Object(cache) = self.invoke_named(&caches, "Item", InvokeKind::Method, &[AutoValue::I4(at as i32)])? {
+                    self.invoke_named(&cache, "Refresh", InvokeKind::Method, &[])?;
+                }
+            }
+            return Ok(AutoValue::Empty);
+        }
         let nothing = |meta: &BookView| {
             let definitions = meta.model.definitions();
             definitions.data_model().is_none() && definitions.pivots().tables().next().is_none()

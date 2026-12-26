@@ -131,6 +131,8 @@ pub(crate) fn event_for_object<'a>(
         "AppEvents"
     } else if bare.eq_ignore_ascii_case("Chart") && CHART_EVENTS.iter().any(|event| event.eq_ignore_ascii_case(event_name)) {
         "ChartEvents"
+    } else if bare.eq_ignore_ascii_case("QueryTable") {
+        "RefreshEvents"
     } else {
         return None;
     };

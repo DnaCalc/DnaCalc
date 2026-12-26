@@ -20,7 +20,7 @@ use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
 /// The events that can be listened to, by the interface that an object's events have.
-pub const EVENTS: [(&str, &str, &[&str]); 4] = [
+pub const EVENTS: [(&str, &str, &[&str]); 5] = [
     (
         "_Application",
         "AppEvents",
@@ -41,6 +41,7 @@ pub const EVENTS: [(&str, &str, &[&str]); 4] = [
         ],
     ),
     ("_Chart", "ChartEvents", &["Activate", "Deactivate", "Select", "Resize"]),
+    ("_QueryTable", "RefreshEvents", &["BeforeRefresh", "AfterRefresh"]),
     ("_Worksheet", "DocEvents", &["Change", "Calculate", "SelectionChange", "Activate", "Deactivate", "BeforeDoubleClick", "BeforeRightClick", "FollowHyperlink"]),
 ];
 

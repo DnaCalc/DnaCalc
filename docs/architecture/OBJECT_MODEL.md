@@ -583,7 +583,11 @@ puts an object without a destination, and how far `Duplicate` moves a chart.
   and fixed widths, waits for it also with `BackgroundQuery:=True`, and moves the cells beside or below as `RefreshStyle`
   says. The cells filled are those of the sheet's defined name with the query's name. `TextFileTrailingMinusNumbers`,
   `TextFileVisualLayout`, `CommandType` and `RefreshWithRefreshAll` have no place in the file and are forgotten with it.
-  `Workbook.RefreshAll` still reads the file's own comma queries only.
+  `Workbook.RefreshAll` refreshes them one after another and then the PivotTables, when all connections are to text files.
+- `BeforeRefresh` and `AfterRefresh` reach a `WithEvents` variable of the workbook's own project and an add-in's listener
+  (`RefreshEvents`), for `QueryTable.Refresh` and `RefreshAll`, not for
+  `WorkbookConnection.Refresh`. The listener set last is asked first, and the next one sees the `Cancel` it left. 20 answers of
+  Excel 16.0.20729 are in tests/fixtures/query-events of calc-host-vba.
 - A shape or text box shows the text of a cell (`Shape::text_link`, the file's `textlink`), on the page and in macros
   (`Rectangle.Formula`, `TextBox.Formula`, reached through `Selection`). The reference follows inserted rows, moved cells,
   renamed and copied sheets. A text given to the shape ends it.
