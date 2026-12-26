@@ -34,6 +34,8 @@ use std::{
     sync::{Arc, atomic::{AtomicU64, Ordering}},
 };
 
+const E_INVALIDARG: i32 = 0x8007_0057u32 as i32;
+const E_FAIL: i32 = 0x8000_4005u32 as i32;
 const DISP_E_PARAMNOTFOUND: i32 = 0x8002_0004u32 as i32;
 const DISP_E_TYPEMISMATCH: i32 = 0x8002_0005u32 as i32;
 const DISP_E_UNKNOWNNAME: i32 = 0x8002_0006u32 as i32;
@@ -64,6 +66,7 @@ struct Session {
 const APPLICATION_EVENTS: &[&str] = &[
     "NewWorkbook", "WorkbookOpen", "WorkbookActivate", "WorkbookDeactivate", "WindowActivate", "WindowDeactivate",
     "SheetActivate", "SheetDeactivate", "SheetSelectionChange", "SheetChange", "SheetCalculate", "SheetBeforeDoubleClick",
+    "SheetBeforeRightClick",
     "WorkbookNewSheet", "WorkbookBeforeSave", "WorkbookAfterSave", "WorkbookBeforePrint", "WorkbookBeforeClose",
     "AfterCalculate",
 ];
@@ -339,6 +342,14 @@ fn worded(mut fault: api::TypedFault, early: Option<&EarlyMemberCall<'_>>) -> ap
     fault
 }
 
+/// A method that failed without a reason, in Excel's words.
+fn failed(mut fault: api::TypedFault, interface: InterfaceId, member: Option<&str>, kind: InvokeKind) -> api::TypedFault {
+    if let Some(member) = member.filter(|_| fault.number == E_FAIL && kind == InvokeKind::Method) {
+        fault.description = format!("Method '{member}' of object '{}' failed", Descriptor::get().ty(interface).name);
+    }
+    fault
+}
+
 fn map_auto_error(model: &dyn ObjectModel, error: AutoError) -> api::TypedFault {
     match &error {
         AutoError::NotModelled { owner, .. } => {
@@ -369,6 +380,9 @@ fn map_auto_error(model: &dyn ObjectModel, error: AutoError) -> api::TypedFault 
                 DISP_E_UNKNOWNNAME => 438,
                 DISP_E_OVERFLOW => 6,
                 DISP_E_PARAMNOTFOUND => 448,
+                // Excel 16.0.20729, for command bars (dc-1r82v).
+                E_INVALIDARG => return fault(5, "Invalid procedure call or argument"),
+                E_FAIL => return fault(E_FAIL, calcvba_runtime::vba_error::default_error_message(E_FAIL)),
                 other if (other as u32 & 0xFFFF_0000) == 0x800A_0000 => other & 0xFFFF,
                 _ => 1004,
             };
@@ -1202,7 +1216,7 @@ impl HostObjectServices for ModelObject {
         let kind = to_invoke_kind(call.kind);
         let names = names_from_specs(call.arguments);
         self.host_call(context, || {
-            self.early_member(call.member_id, kind, arguments, &names).map_err(|fault| worded(fault, Some(call)))
+            self.early_member(call.member_id, kind, arguments, &names).map_err(|fault| failed(worded(fault, Some(call)), self.object.interface, Some(call.name), kind))
         })
         .inspect_err(|fault| {
             let member = lookup_member_by_dispid(self.object.interface, call.member_id, kind).map_or("a member", |member| &member.name);
@@ -1218,7 +1232,8 @@ impl HostObjectServices for ModelObject {
     ) -> Result<Variant, api::TypedFault> {
         let kind = to_invoke_kind(call.kind);
         let names = names_from_specs(&call.arguments);
-        self.host_call(context, || self.invoke_late(call.name.as_deref(), kind, arguments, &names).map_err(|fault| worded(fault, None)))
+        self.host_call(context, || self.invoke_late(call.name.as_deref(), kind, arguments, &names)
+            .map_err(|fault| failed(worded(fault, None), self.object.interface, call.name.as_deref(), kind)))
             .inspect_err(|fault| self.note_failure(call.name.as_deref().unwrap_or("the default member"), arguments, fault))
     }
 

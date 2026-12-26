@@ -1359,7 +1359,7 @@ fn stage_slice<T>(
                 .all_conditional_rules()
                 .flat_map(|(_, r)| r)
                 .any(|source| {
-                    calc_doc::conditional_rule(source).is_ok_and(|r| r.extension_id.is_some())
+                    calc_doc::conditional_rule(source).is_ok_and(|r| r.has_unheld_extension())
                 }))
     {
         return Err(CommandError::Document(EditError::SheetOperation(
@@ -1857,7 +1857,7 @@ fn keeps_the_sheet_name(host: &HostState, sheet: calc_value::SheetId, removes: b
             return Some(format!("The sheet can't be {edit}: the formulas of a macro sheet may name it"));
         }
         let rules = model.definitions().conditional_rules(id).iter().any(|source| {
-            calc_doc::conditional_rule(source).is_ok_and(|rule| rule.extension_id.is_some())
+            calc_doc::conditional_rule(source).is_ok_and(|rule| rule.has_unheld_extension())
                 && source
                     .formulas
                     .iter()

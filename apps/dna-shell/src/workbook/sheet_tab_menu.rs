@@ -2,7 +2,7 @@
 
 use super::sheet_rename::{COMMAND, SheetRename};
 use calc_skin::{Refusal, WorkbookId, grid::Sheet};
-use dna_kit::{InputMode, Seam, Session, dialogs::{protection, sheet_tabs}, worksheet_menu};
+use dna_kit::{addin_menus::{self, Menus}, InputMode, Seam, Session, dialogs::{protection, sheet_tabs}, worksheet_menu};
 
 /// Excel's tab menu Insert: a new worksheet before the tab, as Shift+F11 makes.
 const INSERT: &str = "grid.insert-worksheet";
@@ -15,6 +15,8 @@ use leptos::{
 };
 
 const MENU: &str = "worksheet-tab-menu";
+/// The entries of add-ins come under this name.
+const OFFICE: Menus = &["ContextMenuWorkbookPly"];
 const SELECTOR: &str = "[data-dnacalc='worksheet-tab-menu']";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -44,6 +46,9 @@ impl SheetTabMenu {
         // A view that declares a menu for a sheet tab shows its own.
         if dna_kit::command_bar::open_view_menu(session, "sheet-tab", (x, y)) {
             self.0.set(None);
+            return true;
+        }
+        if !addin_menus::opens(session, OFFICE) {
             return true;
         }
         self.0.set(Some(Target {
@@ -104,9 +109,14 @@ impl SheetTabMenu {
         }
     }
 
-    pub(super) fn escape(self, event: &KeyboardEvent) -> bool {
+    pub(super) fn escape(self, session: Session, event: &KeyboardEvent) -> bool {
         if event.key() != "Escape" || !inside(event.target()) {
             return false;
+        }
+        if addin_menus::close(session, MENU) {
+            event.prevent_default();
+            event.stop_propagation();
+            return true;
         }
         let Some(target) = self.0.try_update(Option::take).flatten() else {
             return false;
@@ -163,7 +173,9 @@ impl SheetTabMenu {
                         (choice, protection::limit(session, choice.0).or(none))
                     })
                 };
-                let panel = worksheet_menu::panel_with_submenus(
+                let panel = addin_menus::panel(
+                    session,
+                    OFFICE,
                     MENU,
                     "Worksheet tab commands",
                     (target.x, target.y),
@@ -172,6 +184,9 @@ impl SheetTabMenu {
                         if self.0.try_update(Option::take).flatten() != Some(target)
                             || session.stamp().is_none_or(|stamp| stamp.workbook != target.workbook)
                         {
+                            return;
+                        }
+                        if addin_menus::run(session, OFFICE, command) {
                             return;
                         }
                         let result = if command == COMMAND {

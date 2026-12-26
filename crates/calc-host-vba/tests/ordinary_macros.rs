@@ -328,6 +328,30 @@ fn chart_review() {
     all_run(include_str!("fixtures/ordinary-macros/chart_review.txt"));
 }
 
+/// Excel 16.0.20729's answers on command bars, their controls and Excel's own menus (dc-1r82v). An OnAction reads back
+/// here as it was written, where Excel puts the workbook's path before it.
+fn command_bars(backend: calc_vba::Backend) {
+    let mut wrong = Vec::new();
+    for line in include_str!("fixtures/ordinary-macros/command_bars_answers.tsv").lines() {
+        let (name, expected) = line.split_once('\t').expect("a question and its answer");
+        let answer = run_book(None, &["Data"], include_str!("fixtures/ordinary-macros/command_bars.bas"), &format!("r = {name}()"), backend);
+        if answer.trim_end() != expected.trim_end() {
+            wrong.push(format!("{name} in {backend:?}:\n{answer}\nexpected\n{expected}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn command_bars_interpreted() {
+    command_bars(calc_vba::Backend::Interpreter);
+}
+
+#[test]
+fn command_bars_compiled() {
+    command_bars(calc_vba::Backend::Jit);
+}
+
 #[test]
 fn header_pictures() {
     all_run(include_str!("fixtures/ordinary-macros/header_pictures.txt"));
@@ -428,6 +452,24 @@ fn books() {
 #[test]
 fn application_events() {
     all_run(include_str!("fixtures/ordinary-macros/application_events.txt"));
+}
+
+/// Cell styles that are changed while cells have them (dc-lj4j5), also in a file that is saved and opened again.
+#[test]
+fn style_changes() {
+    all_run(include_str!("fixtures/ordinary-macros/style_changes.txt"));
+}
+
+/// Conditional formats as the macro recorder writes them (dc-3zb90), and changes to rules already made.
+#[test]
+fn conditional_rules() {
+    all_run(include_str!("fixtures/ordinary-macros/conditional_rules.txt"));
+}
+
+/// What is behind and around data labels, and the looks of a data table, also saved and opened again (dc-3zb90).
+#[test]
+fn chart_label_boxes() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_label_boxes.txt"));
 }
 
 /// Titles, axes, legends and their looks (dc-3zb90), also in a workbook that was saved and opened again.

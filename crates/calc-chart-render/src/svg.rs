@@ -1083,6 +1083,55 @@ fn moved_labels(svg: String, chart: &ChartView, width: f64, height: f64) -> Stri
     result
 }
 
+/// What is behind and around the labels that say so: a box with a little room on each side of the text.
+fn behind_labels(svg: String, chart: &ChartView) -> String {
+    let all: Vec<_> = chart.plots.iter().flat_map(|plot| &plot.series).map(|series| series.labels.as_ref()).collect();
+    if all.iter().flatten().all(|labels| labels.paint == Default::default() && labels.points.iter().all(|(_, point)| point.paint == Default::default())) {
+        return svg;
+    }
+    let mut result = String::with_capacity(svg.len() * 2);
+    let mut rest = svg.as_str();
+    while let Some(start) = rest.find("<text data-dnacalc=\"chart-") {
+        let Some((open, end)) = rest[start..].find('>').zip(rest[start..].find("</text>")).map(|(open, end)| (start + open, start + end)) else { break };
+        result.push_str(&rest[..start]);
+        let tag = &rest[start..open];
+        if (tag.contains("chart-value-label") || tag.contains("chart-data-label"))
+            && let Some((series, point)) = point_of(tag)
+            && let Some(labels) = all.get(series).copied().flatten()
+            && let (Some(x), Some(y)) = (number_in(tag, "x"), number_in(tag, "y"))
+        {
+            let own = labels.points.iter().find(|(at, _)| *at as usize == point).map_or(labels, |(_, own)| own);
+            let fill = own.paint.fill.as_ref().filter(|_| !own.paint.no_fill);
+            let line = own.paint.line.as_ref().filter(|_| !own.paint.no_line);
+            if fill.is_some() || line.is_some() {
+                let size = own.text.size.or(labels.text.size).map_or(12., |size| f64::from(size) / 75.);
+                let lines: Vec<&str> = rest[open + 1..end].split('\n').collect();
+                let width = lines.iter().map(|line| text_width(line, size)).fold(0., f64::max) + size * 0.7;
+                let height = size * (1.2 * lines.len() as f64 + 0.35);
+                let left = match (tag.contains("text-anchor=\"middle\""), tag.contains("text-anchor=\"end\"")) {
+                    (true, _) => x - width / 2.,
+                    (_, true) => x - width + size * 0.35,
+                    _ => x - size * 0.35,
+                };
+                let stroke = own.paint.width.map_or(1., |emu| f64::from(emu) / 9525.);
+                let clear = own.paint.alpha.map(|alpha| format!(" fill-opacity=\"{:.2}\"", f64::from(alpha) / 100_000.)).unwrap_or_default();
+                let _ = write!(
+                    result,
+                    "<rect data-dnacalc=\"chart-label-paint\" x=\"{left:.1}\" y=\"{:.1}\" width=\"{width:.1}\" height=\"{height:.1}\" fill=\"{}\"{clear} stroke=\"{}\" stroke-width=\"{stroke:.2}\"{}/>",
+                    y - size * 0.36 - height / 2.,
+                    fill.map_or_else(|| "none".to_owned(), |color| format!("#{color}")),
+                    line.map_or_else(|| "none".to_owned(), |color| format!("#{color}")),
+                    dashes(own.paint.dash.as_deref(), stroke),
+                );
+            }
+        }
+        result.push_str(&rest[start..end]);
+        rest = &rest[end..];
+    }
+    result.push_str(rest);
+    result
+}
+
 /// Where the marks and the labels of the points stand, by `mark:SERIES:POINT` and `label:SERIES:POINT`: the boxes of what
 /// is drawn, texts in the bundled font.
 fn marks(chart: &ChartView, width: f64, height: f64) -> Places {
@@ -1112,7 +1161,7 @@ fn marks(chart: &ChartView, width: f64, height: f64) -> Places {
 
 /// The chart's markup, `width` by `height` pixels.
 pub fn chart_svg(chart: &ChartView, width: f64, height: f64) -> String {
-    let mut svg = lines_of_labels(moved_labels(with_gradients(render_chart(chart, width, height, None)), chart, width, height));
+    let mut svg = lines_of_labels(behind_labels(moved_labels(with_gradients(render_chart(chart, width, height, None)), chart, width, height), chart));
     if !chart.shapes.is_empty()
         && let Some(end) = svg.rfind("</svg>")
     {

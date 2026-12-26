@@ -696,6 +696,7 @@ dependencies = [
 name = "calc-com-host"
 version = "0.3.0"
 dependencies = [
+ "base64 0.22.1",
  "calc-func",
  "calc-host",
  "calc-object-model",

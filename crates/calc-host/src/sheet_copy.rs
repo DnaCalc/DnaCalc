@@ -173,7 +173,7 @@ pub(crate) fn check_copyable(
         return refuse("a table with records the host does not model");
     }
     if defs.conditional_rules(source).iter().any(|rule| {
-        calc_doc::conditional_rule(rule).map_or(true, |read| read.extension_id.is_some())
+        calc_doc::conditional_rule(rule).map_or(true, |read| read.has_unheld_extension())
     }) {
         return refuse("conditional formats the host does not model");
     }

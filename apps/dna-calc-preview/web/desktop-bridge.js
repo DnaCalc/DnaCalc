@@ -120,7 +120,7 @@
     this._listeners = [];
     this._receive = function (event) {
       var data = event.data;
-      if (typeof data !== "string" || (!socketCarrier && data.startsWith("ribbon:"))) { return; }
+      if (typeof data !== "string") { return; }
       if (!socketCarrier && data.startsWith(DESKTOP_MARK)) { return; }
       if (channelOf(data) !== channel) { return; }
       if (channel !== 0) { data = data.slice(data.indexOf(CHANNEL_MARK) + 1); }

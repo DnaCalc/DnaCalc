@@ -2,9 +2,10 @@
 //! page gets it as one [`Contribution`] an add-in, and a press waits on the desk like the commands of the Add-ins
 //! window.
 
+use crate::command_bars;
 use crate::surfaces::SurfaceSpec;
 use crate::{Connection, State};
-use calc_doc::{RibbonDocument, RibbonElement, RibbonKind, XmlPart};
+use calc_doc::{RibbonDocument, RibbonElement, RibbonInput, RibbonKind, XmlPart};
 use calc_host::c_api_macros::RibbonText;
 use calc_skin::{
     ActionToken, ContributedControl, Contribution, ContributionPlacement, Invocation, SurfaceBody, SurfaceId, SurfaceInput,
@@ -21,13 +22,65 @@ const SHOWN: &[&str] = &[
 ];
 const FLAGS: &[&str] = &["enabled", "pressed", "showLabel", "showImage"];
 
-/// The tabs of a ribbon as a page gets them. What presses a control is `token` of its id. Hidden controls are left out,
-/// and so is what a page cannot show: the File page, context menus and the tabs of a selection.
+/// The tabs and context menus of a ribbon as a page gets them. What presses a control is `token` of its id. Hidden
+/// controls are left out, and so is what a page cannot show: the File page and the tabs of a selection. A context menu
+/// has a token too where something in it is asked for each time it opens: the page then presses that before.
 pub fn ribbon_controls(document: &RibbonDocument, token: &dyn Fn(&str) -> String) -> Vec<ContributedControl> {
     let ribbons = document.root.children_of(RibbonKind::Ribbon);
     let tabs = ribbons.flat_map(|ribbon| ribbon.children_of(RibbonKind::Tabs)).flat_map(|tabs| tabs.children_of(RibbonKind::Tab));
+    let menus = document.root.children_of(RibbonKind::ContextMenus).flat_map(|menus| menus.children_of(RibbonKind::ContextMenu));
     let mut unnamed = 0;
-    tabs.flat_map(|tab| control(tab, token, &mut unnamed)).collect()
+    let mut controls: Vec<_> = tabs.flat_map(|tab| control(tab, token, &mut unnamed)).collect();
+    for menu in menus {
+        let Some(id) = menu.attribute("idMso") else { continue };
+        let children: Vec<_> = menu.children.iter().flat_map(|child| {
+            // One of Excel's own entries that the add-in hides.
+            match child.attribute("idMso").filter(|_| is(child, "visible") == Some(false)) {
+                Some(id) => vec![hidden(id)],
+                None => control(child, token, &mut unnamed),
+            }
+        }).collect();
+        if !children.is_empty() {
+            let action = asks_each_time(menu).then(|| ActionToken(token(id)));
+            controls.push(ContributedControl { id: id.into(), kind: CONTEXT_MENU.into(), props: BTreeMap::new(), action, children });
+        }
+    }
+    controls
+}
+
+/// The kind of a control that stands for a context menu of the program, by its Office name.
+pub(crate) const CONTEXT_MENU: &str = "contextMenu";
+
+fn hidden(id: &str) -> ContributedControl {
+    let props = BTreeMap::from([("idMso".to_owned(), SurfaceValue::Text(id.into())), ("visible".to_owned(), SurfaceValue::Boolean(false))]);
+    ContributedControl { id: id.into(), kind: "button".into(), props, action: None, children: Vec::new() }
+}
+
+fn asks_each_time(element: &RibbonElement) -> bool {
+    is(element, "invalidateContentOnDrop") == Some(true) || element.children.iter().any(asks_each_time)
+}
+
+/// What a press of a page does to a ribbon that its add-in answers for ([`calc_doc::LiveRibbon`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum LivePress {
+    /// The menu of this id is about to open.
+    Opens(String),
+    Used(String, RibbonInput),
+}
+
+/// Reads `press`, whose token is a control's id, on what is shown now.
+pub fn live_press(shown: &RibbonDocument, press: &RibbonPress) -> Result<LivePress, String> {
+    let gone = || "The add-in has changed its ribbon.".to_owned();
+    let element = pressed_control(shown, &press.control).ok_or_else(gone)?;
+    Ok(LivePress::Used(press.control.clone(), match &press.how {
+        Invocation::Click if matches!(element.kind, RibbonKind::ContextMenu | RibbonKind::DynamicMenu) => return Ok(LivePress::Opens(press.control.clone())),
+        Invocation::Click => RibbonInput::Click,
+        Invocation::Toggle(on) => RibbonInput::Toggle(*on),
+        Invocation::Text(text) => RibbonInput::Text(text.clone()),
+        Invocation::Select(item) => {
+            RibbonInput::Select(element.children_of(RibbonKind::Item).position(|known| known.id() == Some(item)).ok_or_else(gone)?)
+        }
+    }))
 }
 
 fn is(element: &RibbonElement, name: &str) -> Option<bool> {
@@ -42,7 +95,7 @@ fn kind(kind: RibbonKind) -> Option<&'static str> {
         Button => "button",
         ToggleButton => "toggleButton",
         CheckBox => "checkBox",
-        Menu => "menu",
+        Menu | DynamicMenu => "menu",
         SplitButton => "splitButton",
         ComboBox => "comboBox",
         DropDown => "dropDown",
@@ -90,7 +143,7 @@ fn control(element: &RibbonElement, token: &dyn Fn(&str) -> String, unnamed: &mu
         },
         str::to_owned,
     );
-    let acts = !matches!(element.kind, RibbonKind::Tab | RibbonKind::Group | RibbonKind::Menu | RibbonKind::SplitButton | RibbonKind::Item | RibbonKind::Separator);
+    let acts = !matches!(element.kind, RibbonKind::Tab | RibbonKind::Group | RibbonKind::Menu | RibbonKind::DynamicMenu | RibbonKind::SplitButton | RibbonKind::Item | RibbonKind::Separator);
     let action = own.filter(|_| acts).map(|id| ActionToken(token(id)));
     vec![ContributedControl { id, kind: kind.into(), props, action, children }]
 }
@@ -101,7 +154,8 @@ pub fn pressed_control<'a>(document: &'a RibbonDocument, id: &str) -> Option<&'a
         if is(element, "visible") == Some(false) || is(element, "enabled") == Some(false) {
             return None;
         }
-        if element.attribute("id") == Some(id) || element.attribute("idQ") == Some(id) {
+        let menu = element.kind == RibbonKind::ContextMenu && element.attribute("idMso") == Some(id);
+        if menu || element.attribute("id") == Some(id) || element.attribute("idQ") == Some(id) {
             return Some(element);
         }
         element.children.iter().find_map(|child| within(child, id))
@@ -161,7 +215,10 @@ impl XllRibbon {
 
     /// For [`crate::AddinDesk::set_ribbon`].
     pub fn controls(&self) -> Vec<ContributedControl> {
-        self.parts().flat_map(|(part, document, _)| ribbon_controls(&document, &|id| part_token(part, id))).collect()
+        let mut controls: Vec<_> = self.parts().flat_map(|(part, document, _)| ribbon_controls(&document, &|id| part_token(part, id))).collect();
+        // Such an add-in gives its menus filled, and hears nothing of their opening.
+        controls.iter_mut().filter(|control| control.kind == CONTEXT_MENU).for_each(|menu| menu.action = None);
+        controls
     }
 
     pub fn press(&mut self, press: &RibbonPress) -> Result<RibbonRun, String> {
@@ -213,19 +270,27 @@ impl XllRibbon {
 /// What one page shows of the add-ins' ribbons.
 #[derive(Default)]
 pub(crate) struct ShownRibbons {
-    /// The desk's revision that is shown.
-    revision: u64,
-    open: BTreeMap<String, SurfaceId>,
+    /// The desk's revision that is shown, and that of the command bars.
+    revision: (u64, u64),
+    /// By add-in, and by the name of a context menu for what stands there.
+    open: BTreeMap<(String, Option<String>), SurfaceId>,
 }
 
-fn contribution(addin: &str, generation: u64, controls: Vec<ContributedControl>) -> Contribution {
-    Contribution { provider: addin.into(), generation, placement: ContributionPlacement::Ribbon, controls }
+/// What an add-in has on the ribbon, and in each context menu.
+fn places(controls: Vec<ContributedControl>) -> Vec<(Option<String>, Vec<ContributedControl>)> {
+    let (menus, tabs): (Vec<_>, Vec<_>) = controls.into_iter().partition(|control| control.kind == CONTEXT_MENU);
+    let mut places = if tabs.is_empty() { Vec::new() } else { vec![(None, tabs)] };
+    places.extend(menus.into_iter().map(|menu| (Some(menu.id.clone()), vec![menu])));
+    places
 }
 
 fn press(state: &Weak<RefCell<State>>, addin: &str, input: SurfaceInput) {
     let SurfaceInput::Invoke { action, how } = input else { return };
     let Some(state) = state.upgrade() else { return };
     let state = state.borrow();
+    if addin == command_bars::PROVIDER {
+        return command_bars::press(&state.runtime, &action.0, &how);
+    }
     let Some(desk) = &state.addins else { return };
     if let Err(why) = desk.ask_press(addin.to_owned(), RibbonPress { control: action.0, how }, state.stamp().workbook) {
         desk.report(addin, why);
@@ -245,26 +310,35 @@ impl Connection {
     pub(crate) fn show_addin_ribbons(&self) {
         let Ok(mut state) = self.host.try_borrow_mut() else { return };
         let state = &mut *state;
-        let Some(desk) = state.addins.clone() else { return };
         // A page that has said nothing yet, or that shows no surfaces, gets them when it can.
         if !state.surfaces.listens(self.id) {
             return;
         }
-        let revision = desk.ribbon_revision();
+        let desk = state.addins.clone();
+        let revision = (desk.as_ref().map_or(0, |desk| desk.ribbon_revision()), state.runtime.command_bars_revision());
         let gone = state.ribbons.open.values().any(|id| !state.surfaces.is_open(*id));
         if state.ribbons.revision == revision && !gone {
             return;
         }
         let mut shown = std::mem::take(&mut state.ribbons.open);
         shown.retain(|_, id| state.surfaces.is_open(*id));
-        for (addin, controls) in desk.ribbons() {
-            let next = contribution(&addin, revision, controls);
-            if let Some(id) = shown.remove(&addin) {
+        let mut ribbons = desk.map_or_else(Vec::new, |desk| desk.ribbons());
+        // A shortcut menu that a macro opens stands in the window of the active workbook.
+        let active = state.runtime.active_workbook() == Some(state.workbook);
+        ribbons.push((command_bars::PROVIDER.to_owned(), command_bars::controls(&state.runtime, active)));
+        let ribbons = ribbons.into_iter().flat_map(|(addin, controls)| {
+            places(controls).into_iter().map(move |(menu, controls)| ((addin.clone(), menu), controls))
+        });
+        for (place, controls) in ribbons {
+            let (addin, menu) = place.clone();
+            let placement = menu.map_or(ContributionPlacement::Ribbon, |menu| ContributionPlacement::Context { menu });
+            let next = Contribution { provider: addin.clone(), generation: revision.0 + revision.1, placement, controls };
+            if let Some(id) = shown.remove(&place) {
                 let same = state.surfaces.contribution(id).is_some_and(|before| before.controls == next.controls);
                 if !same {
                     let _ = state.surfaces.update(id, SurfacePatch::Contribution(next));
                 }
-                state.ribbons.open.insert(addin, id);
+                state.ribbons.open.insert(place, id);
                 continue;
             }
             let spec = SurfaceSpec {
@@ -275,9 +349,9 @@ impl Connection {
                 body: SurfaceBody::Contribution(next),
             };
             let Ok(id) = state.open_surface(spec, Box::new(|_| ())) else { continue };
-            let (host, of) = (Rc::downgrade(&self.host), addin.clone());
+            let (host, of) = (Rc::downgrade(&self.host), addin);
             state.surfaces.on_input(id, Rc::new(move |input| press(&host, &of, input)));
-            state.ribbons.open.insert(addin, id);
+            state.ribbons.open.insert(place, id);
         }
         for id in shown.into_values() {
             state.surfaces.withdraw(id);

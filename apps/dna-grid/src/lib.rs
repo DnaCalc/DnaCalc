@@ -17,7 +17,7 @@ use calc_skin::{
 use dna_formula_ui::formula_field::{
     FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding,
 };
-use dna_kit::edits::{self, Rule, batch as model_batch, format_batch, selection_unchanged};
+use dna_kit::{addin_menus, edits::{self, Rule, batch as model_batch, format_batch, selection_unchanged}};
 use dna_kit::totals;
 use dna_skin_runtime::movement::{
     LAST_COLUMN, LAST_ROW, Walk, column_selection_rows, containing_table, contains_cell, merge_at, next_cell, rectangle,
@@ -253,6 +253,26 @@ fn select_cell_or_merge(session: Session, at: Key, merges: &[Area]) -> Key {
     } else {
         session.select_cell(at);
         at
+    }
+}
+
+/// What a double click on a cell does when no macro has done something else: the details of a PivotTable, the cells its
+/// formula reads, or editing at `caret`.
+fn double_clicked(session: Session, key: Key, caret: Option<(String, u32)>) {
+    if session.mode() != InputMode::Ready {
+        return;
+    }
+    if matches!(session.worksheet_geometry(), Live::Ready(geometry) if pivot_detail::covers(&geometry.body.pivot_tables, key)) {
+        pivot_detail::show(session, key);
+    } else if !preferences::direct_editing(session).enabled() {
+        let _ = session.run(&Invocation {
+            command: CommandId::new("grid.select-direct-precedents"),
+            args: serde_json::json!(key),
+        });
+    } else if let Some((displayed, offset)) = caret {
+        session.begin_edit_at_caret(key, displayed, offset);
+    } else {
+        session.begin_edit(key, None);
     }
 }
 
@@ -3802,19 +3822,9 @@ fn worksheet(
                                         command: CommandId::new(data_edge_command(direction, event.shift_key())),
                                         args: serde_json::Value::Null,
                                     });
-                                } else if matches!(session.worksheet_geometry(), Live::Ready(geometry)
-                                    if pivot_detail::covers(&geometry.body.pivot_tables, key))
-                                {
-                                    pivot_detail::show(session, key);
-                                } else if !preferences::direct_editing(session).enabled() {
-                                    let _ = session.run(&Invocation {
-                                        command: CommandId::new("grid.select-direct-precedents"),
-                                        args: serde_json::json!(key),
-                                    });
-                                } else if let Some((displayed, offset)) = alignment::caret(&event) {
-                                    session.begin_edit_at_caret(key, displayed, offset);
                                 } else {
-                                    session.begin_edit(key, None);
+                                    let caret = alignment::caret(&event);
+                                    session.click(vec![Area(key, key)], false, move || double_clicked(session, key, caret));
                                 }
                             }
                         }
@@ -3901,6 +3911,7 @@ fn worksheet(
             {editable.then(|| form_controls::follow(session))}
             {editable.then(|| object_draw::chooser(session))}
             {editable.then(|| cell_menu::view(session, worksheet_window))}
+            {editable.then(|| addin_menus::popup(session, move || worksheet_menu::focus_grid(session)))}
             {move || move_preview.get().map(|preview| view! {
                 <output class="dna-move-address" aria-label={match (preview.insert, preview.copy) {
                     (Some(_), _) => "Insert before",

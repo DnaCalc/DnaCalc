@@ -1213,7 +1213,7 @@ pub fn workbook(
         (editing, trying)
     });
     let workbook_key = move |event: leptos::ev::KeyboardEvent| {
-        if untrack(|| arrangement::closed(session)) || sheet_tab_menu.escape(&event) {
+        if untrack(|| arrangement::closed(session)) || sheet_tab_menu.escape(session, &event) {
             return;
         }
         let focus = focus_of(&event);

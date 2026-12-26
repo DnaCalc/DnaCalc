@@ -20,6 +20,8 @@ use calc_object_model::{Descriptor, Handler, ReportItem};
 pub struct WorksheetPrint {
     /// The worksheet this call names, even when it is inactive.
     pub sheet: SheetId,
+    /// The cells to print, of a range; nothing for the whole worksheet.
+    pub areas: Vec<calc_doc_model::value::GridArea>,
     /// Workbook name for headers and footers.
     pub book_name: String,
     /// Open a preview first.
@@ -124,6 +126,8 @@ impl WorkbookAutomation {
         on("Worksheet", "PageSetup", Get, Self::sheet_page_setup);
         on("Worksheet", "PrintPreview", Method, Self::worksheet_print);
         on("Worksheet", "PrintOut", Method, Self::worksheet_print);
+        on("Range", "PrintPreview", Method, Self::range_print);
+        on("Range", "PrintOut", Method, Self::range_print);
         on("Worksheet", "HPageBreaks", Get, Self::sheet_h_breaks);
         on("Worksheet", "VPageBreaks", Get, Self::sheet_v_breaks);
         on(
@@ -249,10 +253,26 @@ impl WorkbookAutomation {
     }
 
     fn worksheet_print(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let ObjectKey::Worksheet { sheet, .. } = target.key else {
+            return Err(geometry::type_mismatch());
+        };
+        self.print_cells(target, call, sheet, Vec::new())
+    }
+
+    /// `Range.PrintOut`: the cells of the range, each of its areas from a page of its own, whatever the print area is.
+    fn range_print(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let mut areas = Vec::new();
+        self.with_range(target, |_, _, range, _| {
+            areas = range.areas().to_vec();
+            Ok(AutoValue::Empty)
+        })?;
+        let sheet = areas.first().ok_or_else(geometry::type_mismatch)?.sheet();
+        self.print_cells(target, call, sheet, areas)
+    }
+
+    /// Prints `areas` of the worksheet, or the whole of it without any.
+    fn print_cells(&self, target: &ObjectRef, call: &Call<'_>, sheet: SheetId, areas: Vec<calc_doc_model::value::GridArea>) -> Reply {
         self.with_write(|session| {
-            let ObjectKey::Worksheet { sheet, .. } = target.key else {
-                return Err(geometry::type_mismatch());
-            };
             let metadata = self.metadata()?;
             self.validate(target, &metadata)?;
             if session.automation_print_active() {
@@ -264,7 +284,7 @@ impl WorkbookAutomation {
                     self.context_changed(session);
                     cancelled == Some(false)
                 };
-                if let Some(printed) = self.host.print_worksheet(sheet, preview, &mut begin) {
+                if let Some(printed) = self.host.print_worksheet(sheet, &areas, preview, &mut begin) {
                     return printed.map(|()| AutoValue::Empty);
                 }
             }
@@ -282,6 +302,7 @@ impl WorkbookAutomation {
             }
             let job = WorksheetPrint {
                 sheet,
+                areas: areas.clone(),
                 book_name: book_name(&self.book_full_name(&metadata)).into(),
                 preview: output_mode(call)?,
             };

@@ -1779,6 +1779,11 @@ impl HostState {
         self.styles().cell_formats.get(style as usize).is_some_and(|format| format.checkbox)
     }
 
+    /// The code of a number format that no file needs to declare, as the region has it.
+    pub(crate) fn builtin_format(&self, id: u32) -> Option<&str> {
+        self.builtin_formats.get(&id).map(String::as_str).or_else(|| calc_doc_model::builtin_number_format(id))
+    }
+
     /// The same format resolution for an uncommitted Format Cells preview table.
     pub fn style_number_format<'a>(
         &'a self,

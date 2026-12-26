@@ -30,6 +30,96 @@ pub fn shown(session: Session) -> Vec<AddinRibbon> {
     }).collect()
 }
 
+/// One entry that an add-in adds to a right-click menu, and where: by an Office name, or last.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Added {
+    pub node: CommandNode,
+    /// The entries it can stand before, the nearest first: an Office name, or `#` and the number of Excel's entry.
+    pub before: Vec<String>,
+    pub after: Option<String>,
+    /// It only hides the program's own entry of this Office name.
+    pub hides: Option<String>,
+    /// It only turns that entry off.
+    pub greys: Option<String>,
+}
+
+fn contributed(session: Session, menus: &[&str]) -> Vec<(SurfaceId, String, ContributedControl)> {
+    session.surfaces().into_iter().filter_map(|surface| match surface.body {
+        SurfaceBody::Contribution(held) if matches!(&held.placement, ContributionPlacement::Context { menu } if menus.contains(&menu.as_str())) => {
+            Some((surface.id, held.provider, held.controls.into_iter().next()?))
+        }
+        _ => None,
+    }).collect()
+}
+
+/// What the add-ins add to the menus with these Office names, such as `ContextMenuCell`.
+pub(crate) fn in_menus(session: Session, menus: &[&str]) -> Vec<Added> {
+    let mut entries = Vec::new();
+    for (surface, provider, menu) in contributed(session, menus) {
+        let of = AddinRibbon { surface, provider, tabs: Vec::new() };
+        let prefix = format!("addin-{}-{}", plain(&of.provider), plain(&menu.id));
+        let making = Making { of: &of, prefix, profile: RibbonProfile::excel_resolved() };
+        for control in &menu.children {
+            let named = |name| text(control, name).map(str::to_owned);
+            // A command bar knows the program's own entry by its number. One with a label is another that a macro put here.
+            let turned = text(control, "officeId").filter(|_| !control.props.contains_key("label")).map(|number| format!("#{number}"));
+            let hides = named("idMso").or(turned.clone()).filter(|_| flag(control, "visible") == Some(false));
+            let greys = turned.filter(|_| hides.is_none());
+            let node = match hides.as_ref().or(greys.as_ref()) {
+                Some(id) => CommandNode::of(id, NodeKind::Separator, ""),
+                None => match making.entry(control) {
+                    Some(node) => node,
+                    None => continue,
+                },
+            };
+            let mut before: Vec<_> = named("insertBeforeMso").into_iter().collect();
+            before.extend(text(control, "insertBeforeIds").into_iter().flat_map(str::split_whitespace).map(|number| format!("#{number}")));
+            entries.push(Added { node, before, after: named("insertAfterMso"), hides, greys });
+        }
+    }
+    entries
+}
+
+/// Tells the add-ins that ask for it that one of these menus is about to open.
+pub(crate) fn menus_open(session: Session, menus: &[&str]) {
+    for (surface, _, menu) in leptos::prelude::untrack(|| contributed(session, menus)) {
+        if let Some(action) = menu.action {
+            session.surface_input(surface, SurfaceInput::Invoke { action, how: How::Click }, |_| ());
+        }
+    }
+}
+
+/// Whether a macro keeps these menus from opening.
+pub(crate) fn menus_off(session: Session, menus: &[&str]) -> bool {
+    leptos::prelude::untrack(|| contributed(session, menus)).iter().any(|(_, _, menu)| flag(menu, "enabled") == Some(false))
+}
+
+/// The menu that a macro opened with `ShowPopup`: its opening's number, and where on the screen.
+pub(crate) fn popup(session: Session) -> Option<(u64, (Option<f64>, Option<f64>))> {
+    let (_, _, menu) = contributed(session, &[POPUP]).pop()?;
+    let number = |name| match menu.props.get(name) {
+        Some(SurfaceValue::Number(number)) => Some(*number),
+        _ => None,
+    };
+    Some((number("opening")? as u64, (number("x"), number("y"))))
+}
+
+/// The place of the menu that a macro opens.
+pub(crate) const POPUP: &str = "ShowPopup";
+
+/// Office's name for the control with this number, which is also that of its picture.
+pub(crate) fn office_name(number: u32) -> Option<String> {
+    static NAMES: std::sync::LazyLock<std::collections::BTreeMap<u32, String>> = std::sync::LazyLock::new(|| {
+        RibbonProfile::excel().nodes.iter().filter_map(|(id, control)| Some((control.number?, id.clone()))).collect()
+    });
+    NAMES.get(&number).cloned()
+}
+
+/// The commands behind the program's own control that Office calls `id`.
+pub(crate) fn office_commands(id: &str) -> BTreeSet<String> {
+    RibbonProfile::excel_resolved().controls.iter().filter(|control| control.def == id).filter_map(|control| control.command.clone()).collect()
+}
+
 fn text<'a>(control: &'a ContributedControl, name: &str) -> Option<&'a str> {
     match control.props.get(name) {
         Some(SurfaceValue::Text(text)) => Some(text),
@@ -65,6 +155,9 @@ impl Making<'_> {
         if let Some(built_in) = text(control, "idMso") {
             return self.built_in(built_in, control);
         }
+        if let Some(number) = text(control, "officeId") {
+            return Some(self.numbered(number.parse().ok()?, control));
+        }
         let kind = match control.kind.as_str() {
             "button" => NodeKind::Button,
             "toggleButton" | "checkBox" => NodeKind::Toggle,
@@ -81,10 +174,7 @@ impl Making<'_> {
         let label = text(face, "label").or(text(face, "title")).or(text(control, "label")).unwrap_or(if kind == NodeKind::Separator { "" } else { &face.id });
         let mut node = CommandNode::of(&id, kind, label.trim_end_matches('\u{200b}'));
         node.captioned = flag(face, "showLabel") != Some(false);
-        if flag(face, "showImage") != Some(false) {
-            node.icon = text(face, "image").filter(|image| image.starts_with("data:image/")).map(str::to_owned)
-                .or_else(|| text(face, "imageMso").and_then(office_picture));
-        }
+        node.icon = self.icon(face);
         if control.kind == "checkBox" {
             (node.icon, node.captioned) = (Some("check-box".into()), true);
         }
@@ -131,12 +221,74 @@ impl Making<'_> {
         Some(node)
     }
 
+    /// A control as an entry of a menu: what holds others opens them beside it.
+    fn entry(&self, control: &ContributedControl) -> Option<CommandNode> {
+        let id = || format!("{}-{}", self.prefix, plain(&control.id));
+        let menu = |label: &str| CommandNode { args: json!({ "enabled": flag(control, "enabled") != Some(false) }), ..CommandNode::of(&id(), NodeKind::Menu, label) };
+        if text(control, "idMso").or(text(control, "officeId")).is_some() {
+            return self.node(control);
+        }
+        match control.kind.as_str() {
+            "menu" => {
+                let mut node = menu(text(control, "label").unwrap_or(&control.id));
+                node.icon = self.icon(control);
+                node.children = control.children.iter().filter_map(|child| self.entry(child)).collect();
+                Some(node)
+            }
+            "splitButton" => {
+                let face = self.entry(control.children.iter().find(|child| child.kind != "menu")?)?;
+                let listed = control.children.iter().filter(|child| child.kind == "menu").flat_map(|menu| &menu.children);
+                let mut children: Vec<_> = listed.filter_map(|child| self.entry(child)).collect();
+                if !children.iter().any(|child| child.label == face.label) {
+                    children.insert(0, face.clone());
+                }
+                Some(CommandNode { icon: face.icon.clone(), children, ..menu(&face.label) })
+            }
+            // The choices of a list are a menu here.
+            "dropDown" | "comboBox" => {
+                let node = self.node(control)?;
+                let chosen = |choice: &Choice| node.args["text"] == json!(choice.label);
+                let children = node.choices.iter().enumerate().map(|(at, choice)| {
+                    let mut entry = CommandNode::of(&format!("{}-{at}", node.id), NodeKind::Toggle, &choice.label);
+                    (entry.command, entry.args) = (node.command.clone(), self::chosen(&node, choice.value.clone()));
+                    entry.args["pressed"] = chosen(choice).into();
+                    entry
+                }).collect();
+                Some(CommandNode { icon: node.icon.clone(), children, ..menu(&node.label) })
+            }
+            "editBox" => None,
+            _ => self.node(control),
+        }
+    }
+
+    fn icon(&self, control: &ContributedControl) -> Option<String> {
+        (flag(control, "showImage") != Some(false)).then(|| {
+            text(control, "image").filter(|image| image.starts_with("data:image/")).map(str::to_owned)
+                .or_else(|| text(control, "imageMso").and_then(office_picture))
+                .or_else(|| text(control, "faceId").and_then(|face| office_name(face.parse().ok()?)).and_then(|name| office_picture(&name)))
+        }).flatten()
+    }
+
     /// One of the ribbon's own controls in an add-in's group.
     fn built_in(&self, id: &str, control: &ContributedControl) -> Option<CommandNode> {
         let known = self.profile.controls.iter().find(|known| known.def == id && known.command.is_some())?;
         let mut node = CommandNode::of(&format!("{}-{}", self.prefix, plain(id)), NodeKind::Button, text(control, "label").unwrap_or(&known.label));
         (node.command, node.args, node.icon, node.captioned) = (known.command.clone(), known.args.clone(), known.image.clone(), true);
         Some(node)
+    }
+
+    /// One of Excel's own commands that a macro put in a menu or on a toolbar by its number. It is off where DNA Calc
+    /// has no such command.
+    fn numbered(&self, number: u32, control: &ContributedControl) -> CommandNode {
+        let mut node = CommandNode::of(&format!("{}-{}", self.prefix, plain(&control.id)), NodeKind::Button, text(control, "label").unwrap_or_default());
+        node.command = crate::addin_menus::numbered(number).pop_first();
+        let known = self.profile.controls.iter().find(|known| known.command.is_some() && known.command == node.command);
+        (node.args, node.icon) = known.map(|known| (known.args.clone(), known.image.clone())).unwrap_or_default();
+        if node.command.is_none() || flag(control, "enabled") == Some(false) {
+            node.args = json!({ "enabled": false });
+        }
+        node.captioned = true;
+        node
     }
 
     /// The controls of a group with their lines: a large one is as tall as the group, the others stand three to a column.
