@@ -74,7 +74,7 @@ pub struct DefinedName {
 
 /// A book the workbook's external references name, as its externalLink part caches it (dc-ylr): a
 /// file's formula writes `[1]Sheet1!A1` for cell A1 of sheet Sheet1 of the first such book.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExternalBook {
     /// The main external-link relationship target, without reducing it to a file name.
     pub target: Option<String>,
@@ -88,6 +88,11 @@ pub struct ExternalBook {
     pub sheets: Vec<ExternalSheet>,
     /// The defined names the link lists (`[1]!Rate`, `'[1]Sheet'!Rate`), with what each refers to.
     pub defined_names: Vec<ExternalName>,
+    /// The folder of the book as this program knows it, with its last separator, while the book is closed: a formula
+    /// then shows it (`='C:\Data\[Book2.xlsx]Sheet1'!A1`).
+    pub folder: Option<String>,
+    /// The link holds all cells of its sheets, not only the ones that formulas read: a save leaves out the others.
+    pub whole: bool,
 }
 
 impl ExternalBook {
@@ -1184,6 +1189,11 @@ impl Definitions {
         self.external_books()
             .filter_map(|(number, book)| Some((number, book.file_name.clone()?)))
             .collect()
+    }
+
+    /// Every link, also the ones whose part was not read.
+    pub fn all_external_books(&self) -> &[Option<ExternalBook>] {
+        &self.external_books
     }
 
     /// The books, mutably, for the load to issue their sheets' IDs.

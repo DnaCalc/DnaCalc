@@ -161,6 +161,7 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
     let current = format_of(session);
     let read_only = runtime.is_read_only(id);
     let mut text = runtime.text_file(id);
+    let mut password = None;
     let (path, format) = match how {
         "Save" => {
             no_args(call)?;
@@ -190,8 +191,11 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
             if how == "SaveCopyAs" && call.args.len() > 1 || call.args.len() > 13 {
                 return Err(geometry::bad_count());
             }
-            if !(2..7).all(plain) {
-                return Err(AutoError::not_modelled("Workbook.SaveAs with a password, a backup or sharing", "dc-oxh8w.75"));
+            if !(3..7).all(plain) {
+                return Err(AutoError::not_modelled("Workbook.SaveAs with a password to write, a backup or sharing", "dc-oxh8w.75"));
+            }
+            if !plain(2) {
+                password = Some(call.arg(2).as_text().ok_or_else(geometry::type_mismatch)?);
             }
             let format = match asked {
                 AutoValue::Missing | AutoValue::Empty => current,
@@ -232,6 +236,9 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
             1004,
             format!("'{path}' exists. Set Application.DisplayAlerts to False to replace it"),
         ));
+    }
+    if let Some(password) = password {
+        session.change_book_settings(|settings| settings.password = Some(calc_doc::BookPassword(password)));
     }
     let policy = SavePolicy {
         format,

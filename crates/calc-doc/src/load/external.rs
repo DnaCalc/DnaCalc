@@ -190,6 +190,8 @@ fn read_dde_items(events: &mut Events<'_>) -> Option<ExternalBook> {
             blanks: BTreeSet::new(),
         }],
         defined_names: names,
+        folder: None,
+        whole: false,
     })
 }
 
@@ -317,6 +319,8 @@ fn read_external_book(events: &mut Events<'_>) -> Option<(ExternalBook, Option<S
             file_name: None,
             sheets,
             defined_names: defined,
+            folder: None,
+            whole: false,
         },
         absolute_id,
     ))

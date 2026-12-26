@@ -102,6 +102,10 @@ const APPLICATION: &[(&str, Initial)] = &[
     ("ShowWindowsInTaskbar", Flag(true)),
     ("UserControl", Flag(true)),
     ("WarnOnFunctionNameConflict", Flag(true)),
+    ("EnableCheckFileExtensions", Flag(true)),
+    ("FileValidation", Number(0)),
+    ("FileValidationPivot", Number(0)),
+    ("FormatStaleValues", Flag(false)),
     ("Left", Points(0.0)),
     ("Top", Points(0.0)),
     ("Width", Points(960.0)),
@@ -119,6 +123,17 @@ const WORKSHEET: &[(&str, Initial)] = &[
     ("EnableSelection", Number(0)),
     ("EnableFormatConditionsCalculation", Flag(true)),
     ("ScrollArea", Text("")),
+];
+
+/// Settings of a workbook for shared editing, recovery and questions to the person, which nothing here asks for.
+const WORKBOOK: &[(&str, Initial)] = &[
+    ("ChartDataPointTrack", Flag(true)),
+    ("ConflictResolution", Number(1)),
+    ("DoNotPromptForConvert", Flag(false)),
+    ("EnableAutoRecover", Flag(true)),
+    ("KeepChangeHistory", Flag(true)),
+    ("PersonalViewListSettings", Flag(true)),
+    ("PersonalViewPrintSettings", Flag(true)),
 ];
 
 /// The Window properties a file does not need either: where the window stands and how wide its tab bar is.
@@ -172,8 +187,8 @@ const AUTO_RECOVER: &[(&str, Initial)] = &[("Enabled", Flag(true)), ("Time", Num
 /// How long Excel waits between two updates of real-time data, in milliseconds. Here they are shown as they come.
 const RTD: &[(&str, Initial)] = &[("ThrottleInterval", Number(2000))];
 
-const KEPT: [(&str, &[(&str, Initial)]); 7] = [
-    ("Application", APPLICATION), ("Worksheet", WORKSHEET), ("Window", WINDOW), ("AutoCorrect", AUTO_CORRECT),
+const KEPT: [(&str, &[(&str, Initial)]); 8] = [
+    ("Application", APPLICATION), ("Workbook", WORKBOOK), ("Worksheet", WORKSHEET), ("Window", WINDOW), ("AutoCorrect", AUTO_CORRECT),
     ("ErrorCheckingOptions", ERROR_CHECKING), ("AutoRecover", AUTO_RECOVER), ("RTD", RTD),
 ];
 
@@ -184,6 +199,7 @@ fn initial(target: &ObjectRef, call: &Call<'_>) -> Option<(KeptKey, Initial)> {
     let member = call.member.name.as_str();
     let (interface, key) = match target.key {
         ObjectKey::Worksheet { workbook, sheet } => ("Worksheet", (workbook, Some(sheet), member.to_owned())),
+        ObjectKey::Workbook(workbook) => ("Workbook", (workbook, None, member.to_owned())),
         ObjectKey::BookWindow { workbook, number } => ("Window", (workbook, None, format!("Window {number} {member}"))),
         _ => match Descriptor::get().ty(call.interface).name.as_str() {
             class @ ("AutoCorrect" | "ErrorCheckingOptions" | "AutoRecover" | "RTD") => (class, (0, None, format!("{class} {member}"))),
