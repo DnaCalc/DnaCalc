@@ -462,6 +462,7 @@ pub(super) fn element_span(xml: &XmlPart, target: &str) -> Result<Option<(usize,
     let mut reader = Reader::new(xml);
     let mut frames = Vec::<(String, usize, Option<String>, Option<u32>)>::new();
     let mut found = None;
+    let mut groups = 0;
     while let Some((event, span)) = reader.next()? {
         match event {
             XmlEvent::Start(e) => {
@@ -478,6 +479,9 @@ pub(super) fn element_span(xml: &XmlPart, target: &str) -> Result<Option<(usize,
                     Some("chart".to_owned())
                 } else if chart && path == ["chartSpace", "chart"] && e.name.local == "plotArea" {
                     Some("plot".to_owned())
+                } else if chart && path == ["chartSpace", "chart", "plotArea"] && e.name.local.ends_with("Chart") {
+                    groups += 1;
+                    Some(format!("group:{}", groups - 1))
                 } else if chart
                     && path == ["chartSpace", "chart", "plotArea"]
                     && matches!(
@@ -492,9 +496,19 @@ pub(super) fn element_span(xml: &XmlPart, target: &str) -> Result<Option<(usize,
                 {
                     // An axis states its number before its title.
                     frames.last().and_then(|axis| axis.3).map(|id| format!("axis-title:{id}"))
+                } else if chart && e.name.local == "ser" {
+                    Some("series:".into())
+                } else if chart && e.name.local == "dLbls" && path.last() == Some(&"ser") {
+                    // A series states its number before its labels, as each label does before what it says.
+                    frames.last().and_then(|series| series.3).map(|id| format!("labels:{id}"))
+                } else if chart && e.name.local == "dLbl" && matches!(path.as_slice(), [.., "ser", "dLbls"]) {
+                    frames[frames.len() - 2].3.map(|id| format!("label:{id}:"))
                 } else {
                     None
                 };
+                if chart && e.name.local == "idx" && let Some(frame) = frames.last_mut().filter(|frame| matches!(frame.0.as_str(), "ser" | "dLbl")) {
+                    frame.3 = e.attribute("val").and_then(|s| s.parse().ok());
+                }
                 if chart && e.name.local == "axId" {
                     if let Some(frame) = frames
                         .last_mut()
@@ -519,7 +533,7 @@ pub(super) fn element_span(xml: &XmlPart, target: &str) -> Result<Option<(usize,
                     return Err(reader.invalid("Unbalanced chart text container"));
                 };
                 if let Some(mut key) = key {
-                    if key == "axis:" {
+                    if key.ends_with(':') {
                         let Some(id) = id else {
                             continue;
                         };

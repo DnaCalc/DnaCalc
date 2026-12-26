@@ -630,7 +630,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     bytes.extend(b"</c:chartSpace>");
     let part = crate::xml::XmlPart::new(chart.part.clone(), bytes, crate::xml::XmlLimits::default());
     let bytes = font::apply_elements(&part, &Default::default(), &chart.element_text)?;
-    let (written, whole) = super::details::created(chart, if excel { "out" } else { "none" }, |axis| {
+    let (written, whole) = super::details::created(chart, excel, if excel { "out" } else { "none" }, |axis| {
         let secondary = is_secondary(axis);
         (!(secondary && axis.kind == "catAx")).then(|| if secondary { "max" } else { "autoZero" }.to_owned())
     });
@@ -812,6 +812,7 @@ fn empty(part: String) -> Chart {
         element_place: Default::default(),
         legend_hidden: Default::default(),
         kept_formulas: Vec::new(),
+        settings: Default::default(),
         element_text: Default::default(),
     }
 }

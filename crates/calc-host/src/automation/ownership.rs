@@ -203,6 +203,7 @@ impl WorkbookAutomation {
             Item::ChartBorder(part, plot) => painted(part, if *plot { &Paint::Plot } else { &Paint::Area }),
             Item::ChartPaint(part, paint, level) => match level {
                 PaintLevel::Interior | PaintLevel::Format => painted(part, paint),
+                PaintLevel::Line if class == "Border" => painted(part, paint),
                 PaintLevel::Fill | PaintLevel::Line | PaintLevel::Shadow => ("ChartFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Format)),
                 PaintLevel::ForeColor | PaintLevel::Stops => ("FillFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Fill)),
                 PaintLevel::LineColor => ("LineFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Line)),
@@ -229,8 +230,9 @@ impl WorkbookAutomation {
             Item::ColorFormat(id, false) => ("FillFormat", Item::FillFormat(*id)),
             Item::ColorFormat(id, true) => ("LineFormat", Item::LineFormat(*id)),
             Item::ShapeLook(id, part) => match part {
-                ShapeLook::Shadow | ShapeLook::Picture | ShapeLook::Group | ShapeLook::Nodes => ("Shape", Item::Shape(*id)),
+                ShapeLook::Shadow | ShapeLook::Glow | ShapeLook::SoftEdge | ShapeLook::Reflection | ShapeLook::Picture | ShapeLook::Group | ShapeLook::Nodes => ("Shape", Item::Shape(*id)),
                 ShapeLook::ShadowColour => ("ShadowFormat", Item::ShapeLook(*id, ShapeLook::Shadow)),
+                ShapeLook::GlowColour => ("GlowFormat", Item::ShapeLook(*id, ShapeLook::Glow)),
                 ShapeLook::BackColour | ShapeLook::Stops => ("FillFormat", Item::FillFormat(*id)),
                 ShapeLook::Node(_) => ("ShapeNodes", Item::ShapeLook(*id, ShapeLook::Nodes)),
                 ShapeLook::Stop(_) => ("GradientStops", Item::ShapeLook(*id, ShapeLook::Stops)),

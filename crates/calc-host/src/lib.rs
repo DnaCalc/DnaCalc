@@ -381,7 +381,7 @@ mod sparklines;
 pub use calc_doc_model::{
     ChartAnchor, ChartErrorBars, ChartLabels, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
     GeometryCommand, GeometryPath, LineEnd, PictureMedia, Shape, ShapeBody, ShapeColour, ShapeFill,
-    ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeShadow, ShapeStyle,
+    ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeEffects, ShapeShadow, ShapeStyle,
     ShapeStyleRef, ShapeTextRun, Sparkline, SparklineGroup,
 };
 pub use shapes::{DrawingItem, Points, ShapeChange, ShapeOrder, shape_layers};

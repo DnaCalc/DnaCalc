@@ -895,6 +895,31 @@ them. Text with a line feed that a macro enters turns `WrapText` on.
 - `ListObjects.Add` without a range takes the selection, or the region around the active cell when only one cell is selected.
 - Questions for Excel about these are written (FitClearQuestions) and not answered yet.
 
+## 10zg. Shape styles and effects (dc-3zb90)
+
+- A style preset (`ShapeStyle` 1 to 77, 10001 to 10042 for lines) is a reference to the fills, lines and effects of the
+  workbook's theme with a color. `calc_doc_model::ThemeFormats::dress` gives a shape what its style says and the shape does
+  not, for drawing and for what the members answer; the file keeps the reference. A workbook without a theme part uses
+  `load/office_formats.xml`.
+- Glow, soft edges and reflections are `Shape.effects`, with their XML in calc-doc `save/shapes.rs`. The page draws them as
+  SVG filters (`DrawnEffects`).
+- `PickUp` keeps the look of a shape for `Apply`, without the text; it lasts for the session.
+- A shadow's offset is held as distance and direction, so Excel answers 2.079952 where a macro may expect 2.08.
+- Not there: 3-D settings (`ThreeD`), the effects of text, `SetShapesDefaultProperties`.
+
+## 10zh. The parts of charts against Excel's answers (dc-3zb90)
+
+- Excel answered 6,889 questions about 22 kinds of charts on 26 December. Most members answer for every kind, also where the
+  kind has no use for them (a column chart has a `SplitType`). `automation/chart_settings.rs` holds those.
+- What the file has an element for but nothing is drawn by is text in `Chart.settings` and `ChartPlot.settings`, by the
+  element's name; `save/chart/details.rs` writes it. A setting that the kind of plot has no element for lasts until the
+  workbook is closed, as in Excel.
+- `Select` works for series, points, labels, legend entries and keys, trendlines and error bars; `Selection` is that object.
+- A `LegendKey` is the series, point or trendline it stands for.
+- Labels turn (`Orientation`), also a single one. `xlVertical` (letters below each other) is refused.
+- 5,259 answers are equal. Refused: a shadow of a series, a point or labels; fonts, size and place of legend entries and keys;
+  `PictureType` and the pictures of columns. Series lines are saved, not drawn. `Rotation` and the like of a flat chart are not saved.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

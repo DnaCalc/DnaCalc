@@ -8,7 +8,7 @@
 use super::{A, C, Patch, RawTag, Reader, SaveRefusal, Splice, font, fresh_number, looks};
 use crate::xml::{XmlEvent, XmlPart};
 use calc_doc_model::{Chart, ChartAxis, ChartBlanks, ChartPaint, ChartPlace};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 type Span = (usize, usize);
 
@@ -20,8 +20,8 @@ const AXIS: &[&str] = &[
 ];
 const TITLE: &[&str] = &["tx", "layout", "overlay", "spPr", "txPr", "extLst"];
 const LEGEND: &[&str] = &["legendPos", "legendEntry", "layout", "overlay", "spPr", "txPr", "extLst"];
-/// The records of `c:chart` that come after the plot area.
-const CHART: &[&str] = &["plotArea", "legend", "plotVisOnly", "dispBlanksAs", "showDLblsOverMax", "extLst"];
+/// The records of `c:chart`.
+const CHART: &[&str] = &["title", "autoTitleDeleted", "pivotFmts", "view3D", "floor", "sideWall", "backWall", "plotArea", "legend", "plotVisOnly", "dispBlanksAs", "showDLblsOverMax", "extLst"];
 /// The records of `c:chartSpace` after its languages.
 const SPACE: &[&str] = &[
     "roundedCorners", "AlternateContent", "style", "clrMapOvr", "pivotSource", "protection", "chart", "spPr", "txPr", "externalData",
@@ -33,7 +33,37 @@ const PLOT: &[&str] = &[
     "doughnutChart", "barChart", "bar3DChart", "ofPieChart", "surfaceChart", "surface3DChart", "bubbleChart", "valAx", "catAx", "dateAx",
     "serAx", "dTable", "spPr", "extLst",
 ];
+/// The extension of a series with the color of what is below zero.
+const INVERTED: &str = "{6F2FDCE9-48DA-4B69-8628-5D25D57E5C99}";
 const LINES: &[&str] = &["spPr"];
+/// The records of the labels of a series, and of one of them.
+const LABELS: &[&str] = &[
+    "dLbl", "idx", "delete", "layout", "tx", "numFmt", "spPr", "txPr", "dLblPos", "showLegendKey", "showVal", "showCatName", "showSerName",
+    "showPercent", "showBubbleSize", "separator", "showLeaderLines", "leaderLines", "extLst",
+];
+/// The records of a plot, whichever kind it is.
+const GROUP: &[&str] = &[
+    "barDir", "grouping", "ofPieType", "varyColors", "ser", "dLbls", "dropLines", "gapWidth", "gapDepth", "shape", "overlap",
+    "splitType", "splitPos", "custSplit", "secondPieSize", "serLines", "bubble3D", "bubbleScale", "showNegBubbles", "sizeRepresents",
+    "marker", "axId", "extLst",
+];
+/// The records of `c:view3D` and of `c:protection`.
+const GROUPED: [(&str, &[&str]); 2] = [
+    ("view3D", &["rotX", "hPercent", "rotY", "depthPercent", "rAngAx", "perspective"]),
+    ("protection", &["chartObject", "data", "formatting", "selection", "userInterface"]),
+];
+
+/// Whether a plot of this kind has an element for the setting.
+fn holds(kind: &str, setting: &str) -> bool {
+    match setting {
+        "splitType" | "splitPos" | "secondPieSize" => kind == "ofPieChart",
+        "serLines" => matches!(kind, "ofPieChart" | "barChart"),
+        "showNegBubbles" => kind == "bubbleChart",
+        "gapDepth" => matches!(kind, "bar3DChart" | "line3DChart" | "area3DChart"),
+        "shape" => kind == "bar3DChart",
+        _ => false,
+    }
+}
 
 /// The names of `c:builtInUnit`.
 const UNITS: [&str; 9] = [
@@ -50,6 +80,8 @@ pub(super) fn retain(before: &Chart, retained: &mut Chart) {
     retained.element_turn.clone_from(&before.element_turn);
     retained.element_place.clone_from(&before.element_place);
     retained.legend_hidden.clone_from(&before.legend_hidden);
+    retained.looks.na_as_blank = before.looks.na_as_blank;
+    retained.settings.clone_from(&before.settings);
 }
 
 /// The chart's part with the number of an older style. A newer one is in a part of its own, and leaves the number 2 here.
@@ -126,7 +158,7 @@ pub(super) fn retain_axis(before: &ChartAxis, retained: &mut ChartAxis) -> Resul
 }
 
 /// What [`super::create::render`] wrote of `chart` by itself, and the chart with that in the place of what it leaves open.
-pub(super) fn created(chart: &Chart, major_tick: &str, crosses: impl Fn(&ChartAxis) -> Option<String>) -> (Chart, Chart) {
+pub(super) fn created(chart: &Chart, excel: bool, major_tick: &str, crosses: impl Fn(&ChartAxis) -> Option<String>) -> (Chart, Chart) {
     let (mut written, mut whole) = (chart.clone(), chart.clone());
     written.title_formula = None;
     (written.looks.title_over, written.looks.legend_over) = (false, false);
@@ -137,6 +169,26 @@ pub(super) fn created(chart: &Chart, major_tick: &str, crosses: impl Fn(&ChartAx
     written.element_turn.clear();
     written.element_place.clear();
     written.legend_hidden.clear();
+    // Only a chart written as Excel writes one has these.
+    let stated = |name: &str| if excel { [(name.to_owned(), "0".to_owned())].into() } else { BTreeMap::new() };
+    written.looks.na_as_blank |= excel;
+    written.settings = stated("showDLblsOverMax");
+    if excel {
+        whole.settings.entry("showDLblsOverMax".into()).or_insert_with(|| "0".into());
+    }
+    for plot in &mut whole.plots {
+        plot.settings.entry("showNegBubbles".into()).or_insert_with(|| "0".into());
+    }
+    for plot in &mut written.plots {
+        plot.settings = [("showNegBubbles".to_owned(), "0".to_owned())].into();
+        for series in &mut plot.series {
+            series.invert_color = None;
+            for labels in &mut series.labels {
+                labels.turn = None;
+                labels.points.iter_mut().for_each(|(_, own)| own.turn = None);
+            }
+        }
+    }
     let plain = |paint: &mut ChartPaint| *paint = ChartPaint { line: paint.line.clone(), no_line: paint.no_line, width: paint.width, ..ChartPaint::default() };
     for (written, whole) in written.axes.iter_mut().zip(&mut whole.axes) {
         whole.major_tick.get_or_insert_with(|| major_tick.to_owned());
@@ -218,6 +270,35 @@ impl Element<'_> {
 
     fn number(&mut self, name: &str, value: Option<&str>) -> Result<(), SaveRefusal> {
         self.put(name, value.map(|value| fresh_number(name, value)).unwrap_or_default())
+    }
+
+    /// Puts this `c:ext` among the element's extensions, in the place of one with the same `uri`; an empty text takes that away.
+    fn extend(&mut self, uri: &str, extension: String) -> Result<(), SaveRefusal> {
+        self.change(None, |xml, reader, _, patches| {
+            let (mut within, mut held) = (None, None);
+            let (_, (close, _)) = looks::children(reader, |reader, e, at| {
+                if !e.name.is(C, "extLst") || looks::empty(xml, at) {
+                    return Ok(None);
+                }
+                let (_, (close, end)) = looks::children(reader, |reader, e, at| {
+                    if e.name.is(C, "ext") && e.attribute("uri") == Some(uri) {
+                        let end = reader.element_end()?;
+                        held = Some((at.0, end));
+                        return Ok(Some(end));
+                    }
+                    Ok(None)
+                })?;
+                within = Some(close);
+                Ok(Some(end))
+            })?;
+            let span = held.unwrap_or_else(|| {
+                let at = within.unwrap_or(close);
+                (at, at)
+            });
+            let bytes = if within.is_some() || extension.is_empty() { extension } else { format!("<c:extLst xmlns:c=\"{C}\">{extension}</c:extLst>") };
+            patches.push((span, bytes.into_bytes()));
+            Ok(())
+        })
     }
 
     /// Gives the element, or the gridlines `within` it, this fill and outline.
@@ -345,6 +426,31 @@ fn placed(target: &str, place: &ChartPlace) -> Vec<u8> {
     xml.into_bytes()
 }
 
+/// The part with `c16r3:dispNaAsBlank` at this value.
+fn na_as_blank(xml: &XmlPart, bytes: Vec<u8>, on: bool) -> Result<Vec<u8>, SaveRefusal> {
+    const OPTIONS: &str = "http://schemas.microsoft.com/office/drawing/2017/03/chart";
+    let number = if on { "1" } else { "0" };
+    let mut text = String::from_utf8(bytes).map_err(|_| SaveRefusal::ChartNotModelled {
+        part: xml.name().into(), detail: "The chart's part is not UTF-8".into(), owner: "dc-3zb90",
+    })?;
+    if let Some(from) = text.find(":dispNaAsBlank") {
+        let end = text[from..].find('>').map_or(text.len(), |end| from + end);
+        if let Some(value) = text[from..end].find("val=\"").map(|at| from + at + 5) {
+            let stop = text[value..].find('"').map_or(end, |stop| value + stop);
+            text.replace_range(value..stop, number);
+        } else {
+            text.insert_str(from + ":dispNaAsBlank".len(), &format!(" val=\"{number}\""));
+        }
+        return Ok(text.into_bytes());
+    }
+    let option = format!(
+        "<c:ext xmlns:c=\"{C}\" uri=\"{{56B9EC1D-385E-4148-901F-78D8002777C0}}\" xmlns:c16r3=\"{OPTIONS}\"><c16r3:dataDisplayOptions16><c16r3:dispNaAsBlank val=\"{number}\"/></c16r3:dataDisplayOptions16></c:ext>"
+    );
+    let mut element = Element { part: xml, bytes: text.into_bytes(), target: "chart".into(), order: CHART };
+    element.extend("{56B9EC1D-385E-4148-901F-78D8002777C0}", option)?;
+    Ok(element.bytes)
+}
+
 /// The records that stand after `name`.
 fn following(order: &'static [&'static str], name: &str) -> &'static [&'static str] {
     &order[order.iter().position(|known| *known == name).map_or(order.len(), |at| at + 1)..]
@@ -466,6 +572,93 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
             ChartBlanks::Span => "span",
         }))?;
         bytes = element.bytes;
+    }
+    if before.settings != after.settings {
+        let flat = !after.plots.iter().any(|plot| plot.kind.contains("3D"));
+        for (name, members) in GROUPED {
+            let of = |chart: &Chart| members.iter().filter_map(|member| {
+                chart.settings.get(&format!("{name}/{member}")).map(|value| (*member, value.clone()))
+            }).collect::<Vec<_>>();
+            let settings = of(after);
+            // A flat chart has no view in space, though a macro may give it one until the workbook is closed.
+            if of(before) == settings || name == "view3D" && flat {
+                continue;
+            }
+            let (target, order) = if name == "view3D" { ("chart", CHART) } else { ("space", SPACE) };
+            let mut element = Element { part: xml, bytes, target: target.into(), order };
+            let inner: String = settings.iter().map(|(member, value)| format!("<c:{member} val=\"{}\"/>", super::plain_text(value))).collect();
+            element.put(name, if settings.is_empty() { Vec::new() } else { format!("<c:{name} xmlns:c=\"{C}\">{inner}</c:{name}>").into_bytes() })?;
+            bytes = element.bytes;
+        }
+        let over = |chart: &Chart| chart.settings.get("showDLblsOverMax").cloned();
+        if over(before) != over(after) {
+            let mut element = Element { part: xml, bytes, target: "chart".into(), order: CHART };
+            element.number("showDLblsOverMax", over(after).as_deref())?;
+            bytes = element.bytes;
+        }
+    }
+    if before.looks.na_as_blank != after.looks.na_as_blank {
+        bytes = na_as_blank(xml, bytes, after.looks.na_as_blank)?;
+    }
+    for (place, plot) in after.plots.iter().enumerate() {
+        let Some(held) = before.plots.get(place) else { continue };
+        for name in GROUP.iter().filter(|name| holds(&plot.kind, name)) {
+            let value = plot.settings.get(*name);
+            if held.settings.get(*name) == value && (held.kind == plot.kind || value.is_none()) {
+                continue;
+            }
+            let mut element = Element { part: xml, bytes, target: format!("group:{place}"), order: GROUP };
+            match (*name, value) {
+                ("serLines", Some(_)) => element.put(name, format!("<c:serLines xmlns:c=\"{C}\"/>").into_bytes())?,
+                (_, value) => element.number(name, value.map(String::as_str))?,
+            }
+            bytes = element.bytes;
+        }
+        if plot.kind == "bubbleChart" && held.kind == plot.kind {
+            let mut element = Element { part: xml, bytes, target: format!("group:{place}"), order: GROUP };
+            if held.bubble_scale != plot.bubble_scale {
+                element.number("bubbleScale", plot.bubble_scale.map(|scale| scale.to_string()).as_deref())?;
+            }
+            if held.bubble_width != plot.bubble_width {
+                element.number("sizeRepresents", Some(if plot.bubble_width { "w" } else { "area" }))?;
+            }
+            bytes = element.bytes;
+        }
+    }
+    // The color of what is below zero.
+    let inverted = |chart: &Chart| chart.plots.iter().filter(|plot| plot.kind == "barChart").flat_map(|plot| &plot.series)
+        .map(|series| (series.index, series.invert_color.clone())).collect::<BTreeMap<_, _>>();
+    let held = inverted(before);
+    for (index, color) in inverted(after) {
+        if held.get(&index).cloned().flatten() == color {
+            continue;
+        }
+        let extension = color.map(|color| {
+            let fill = String::from_utf8(super::colour::fill(Some(&color))).unwrap_or_default();
+            format!(
+                "<c:ext xmlns:c=\"{C}\" uri=\"{INVERTED}\" xmlns:c14=\"http://schemas.microsoft.com/office/drawing/2007/8/2/chart\"><c14:invertSolidFillFmt><c14:spPr xmlns:a=\"{A}\">{fill}</c14:spPr></c14:invertSolidFillFmt></c:ext>"
+            )
+        });
+        let mut element = Element { part: xml, bytes, target: format!("series:{index}"), order: GROUP };
+        element.extend(INVERTED, extension.unwrap_or_default())?;
+        bytes = element.bytes;
+    }
+    // How the labels are turned: the rest of them is written with their series.
+    let turns = |chart: &Chart| {
+        let labels = chart.plots.iter().flat_map(|plot| &plot.series).filter_map(|series| Some((series.index, series.labels.as_ref()?)));
+        labels.filter(|(_, labels)| !labels.deleted || !labels.points.is_empty()).flat_map(|(index, labels)| {
+            std::iter::once((format!("labels:{index}"), labels.turn))
+                .chain(labels.points.iter().filter(|(_, own)| !own.deleted).map(move |(point, own)| (format!("label:{index}:{point}"), own.turn)))
+                .collect::<Vec<_>>()
+        }).collect::<BTreeMap<_, _>>()
+    };
+    let held = turns(before);
+    for (target, turn) in turns(after) {
+        if held.get(&target).copied().flatten() != turn {
+            let mut element = Element { part: xml, bytes, target, order: LABELS };
+            element.turn(turn)?;
+            bytes = element.bytes;
+        }
     }
     // A title or legend that goes takes along what it said.
     let stays = |target: &str| match target {
