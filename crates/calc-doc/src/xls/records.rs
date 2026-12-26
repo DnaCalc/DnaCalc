@@ -64,6 +64,10 @@ pub(crate) fn read_all(data: &[u8]) -> Result<Vec<Record<'_>>, Malformed> {
             });
         }
         at = start + size;
+        // A record takes more room here than in the file, so a stream of empty ones is not read to its end.
+        if out.len() > 1 << 20 && at / out.len() < 6 {
+            return Err(Malformed("a stream of more than a million records that are nearly all empty".into()));
+        }
     }
     Ok(out)
 }

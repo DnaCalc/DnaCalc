@@ -47,10 +47,15 @@ thread_local! {
 /// Excel returns the worksheet error value there where `WorksheetFunction.<name>` raises 1004.
 /// The flag is consumed by [`take_application_call`] at the start of the call.
 pub fn call_as_application<T>(call: impl FnOnce() -> T) -> T {
+    struct Marked;
+    impl Drop for Marked {
+        fn drop(&mut self) {
+            AS_APPLICATION.with(|flag| flag.set(false));
+        }
+    }
     AS_APPLICATION.with(|flag| flag.set(true));
-    let result = call();
-    AS_APPLICATION.with(|flag| flag.set(false));
-    result
+    let _marked = Marked;
+    call()
 }
 
 /// Whether the call now starting was made through `Application.<name>`; clears the mark.

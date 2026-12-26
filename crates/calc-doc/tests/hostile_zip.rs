@@ -112,6 +112,37 @@ fn many_parts_that_each_fit_but_together_exceed_the_expansion_limit_are_refused(
     }
 }
 
+/// Each entry stays under the size below which its own ratio is not looked at.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn many_parts_that_together_expand_beyond_the_ratio_are_refused() {
+    let entries: Vec<RawEntry> = (0..40)
+        .map(|n| RawEntry::deflated(&format!("p{n}.bin"), &[0x03, 0x00], 60 << 20, 0))
+        .collect();
+    match open_bytes(build_zip(&entries)) {
+        Err(OpenError::PackageExpansionTooLarge { limit, .. }) => assert!((64 << 20..65 << 20).contains(&limit), "{limit}"),
+        other => panic!("{:?}", other.err()),
+    }
+}
+
+/// A ZIP64 end record says how long it is, as a number that can be the largest there is.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_zip64_end_record_of_an_impossible_length_is_refused() {
+    let end = VALID.len() - 22;
+    for length in [u64::MAX, u64::MAX - 11, 43] {
+        let mut bytes = VALID[..end].to_vec();
+        bytes.extend(b"PK\x06\x06");
+        bytes.extend(length.to_le_bytes());
+        bytes.extend([0; 44]);
+        bytes.extend(b"PK\x06\x07\0\0\0\0");
+        bytes.extend((end as u64).to_le_bytes());
+        bytes.extend(1_u32.to_le_bytes());
+        bytes.extend(&VALID[end..]);
+        assert!(matches!(open_bytes(bytes), Err(OpenError::Zip64Archive)), "{length}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn names_that_escape_the_package_are_refused() {

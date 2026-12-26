@@ -713,7 +713,7 @@ pub struct CubeValue {
 }
 
 /// A picture in a cell, with what IMAGE was given for it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct ImageValue {
     /// The URL the formula named.
     pub source: String,
@@ -731,6 +731,25 @@ pub struct ImageValue {
     pub bytes: Arc<[u8]>,
 }
 
+impl ImageValue {
+    /// A size as equality and the hash take it: 0 and -0 are one size, and so is every NaN.
+    fn size_bits(size: Option<f64>) -> Option<u64> {
+        size.map(|size| if size == 0.0 { 0 } else if size.is_nan() { f64::NAN.to_bits() } else { size.to_bits() })
+    }
+}
+
+impl PartialEq for ImageValue {
+    fn eq(&self, other: &Self) -> bool {
+        self.source == other.source
+            && self.alt_text == other.alt_text
+            && self.sizing == other.sizing
+            && Self::size_bits(self.height) == Self::size_bits(other.height)
+            && Self::size_bits(self.width) == Self::size_bits(other.width)
+            && self.format == other.format
+            && self.bytes == other.bytes
+    }
+}
+
 impl Eq for ImageValue {}
 
 impl std::hash::Hash for ImageValue {
@@ -738,8 +757,8 @@ impl std::hash::Hash for ImageValue {
         self.source.hash(state);
         self.alt_text.hash(state);
         self.sizing.hash(state);
-        self.height.map(f64::to_bits).hash(state);
-        self.width.map(f64::to_bits).hash(state);
+        Self::size_bits(self.height).hash(state);
+        Self::size_bits(self.width).hash(state);
         self.format.hash(state);
         self.bytes.hash(state);
     }
@@ -860,7 +879,8 @@ impl fmt::Debug for CalcValue {
 // `PartialEq for CalcValue` is structural equality over every qualification the value carries,
 // with plain numbers compared as IEEE numbers (`0.0 == -0.0`, `NaN != NaN`): what a test or a
 // derived `PartialEq` of a type that holds values needs. A qualification it left out would make
-// two different values equal, so it covers callable identity, image and cube members alike.
+// two different values equal, so it covers callable identity, image and cube members, and a cell
+// not read yet, alike.
 impl PartialEq for CalcValue {
     fn eq(&self, other: &Self) -> bool {
         if self.is_excel_overflow() || other.is_excel_overflow() {
@@ -872,6 +892,8 @@ impl PartialEq for CalcValue {
                 && self.image_value() == other.image_value()
                 && self.cube_value() == other.cube_value()
                 && self.is_sheet_named_reference() == other.is_sheet_named_reference()
+                && self.is_group_cell_reference() == other.is_group_cell_reference()
+                && self.same_unread(other)
         }
     }
 }
@@ -1232,6 +1254,22 @@ impl CalcValue {
         )
     }
 
+    /// Whether both values stand for the same cell not read yet, or neither does.
+    fn same_unread(&self, other: &Self) -> bool {
+        match (self.metadata.as_deref(), other.metadata.as_deref()) {
+            (Some(ValueMetadata::Unread(left, work)), Some(ValueMetadata::Unread(right, other))) => {
+                left == right
+                    && match (work, other) {
+                        (None, None) => true,
+                        (Some(work), Some(other)) => Arc::ptr_eq(work, other),
+                        _ => false,
+                    }
+            }
+            (Some(ValueMetadata::Unread(..)), _) | (_, Some(ValueMetadata::Unread(..))) => false,
+            _ => true,
+        }
+    }
+
     /// Representation equality, the third of the relations described above [`CalcValue`]'s
     /// `PartialEq`: the same worksheet-visible core with numbers equal by bit pattern, the same
     /// callable identity, image, cube members and overflow qualification, and arrays of the same
@@ -1257,14 +1295,7 @@ impl CalcValue {
             }
             (Some(ValueMetadata::Image(left)), Some(ValueMetadata::Image(right))) => left == right,
             (Some(ValueMetadata::Cube(left)), Some(ValueMetadata::Cube(right))) => left == right,
-            (Some(ValueMetadata::Unread(left, work)), Some(ValueMetadata::Unread(right, other))) => {
-                left == right
-                    && match (work, other) {
-                        (None, None) => true,
-                        (Some(work), Some(other)) => Arc::ptr_eq(work, other),
-                        _ => false,
-                    }
-            }
+            (Some(ValueMetadata::Unread(..)), Some(ValueMetadata::Unread(..))) => self.same_unread(other),
             _ => false,
         };
         same_qualification

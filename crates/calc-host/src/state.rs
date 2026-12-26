@@ -254,8 +254,9 @@ pub struct HostState {
     pub(crate) mode_followed: Option<CalcMode>,
     /// The workbook left Manual calculation since it was last calculated.
     pub(crate) resume_requested: bool,
-    /// Every RTD value admitted since the owner last asked, in admission order.
-    pub(crate) rtd_admissions: Vec<crate::RtdAdmission>,
+    /// The RTD values admitted since the owner last asked, in admission order: the latest
+    /// [`crate::recalc::MOST_ADMISSIONS`] of them.
+    pub(crate) rtd_admissions: std::collections::VecDeque<crate::RtdAdmission>,
     pub(crate) rtd_receipts:
         std::collections::BTreeMap<calc_fml::TopicKey, (calc_fml::RtdLease, crate::RtdReceipt)>,
     pub(crate) observation_clock: Option<fn() -> Option<u64>>,
@@ -857,7 +858,7 @@ impl HostState {
             rtd_connector: None,
             user_view: None,
             rtd_connected: Default::default(),
-            rtd_admissions: Vec::new(),
+            rtd_admissions: std::collections::VecDeque::new(),
             rtd_receipts: Default::default(),
             observation_clock: None,
             pivot_refresh_times: Default::default(),

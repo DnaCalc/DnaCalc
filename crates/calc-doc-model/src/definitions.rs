@@ -401,10 +401,16 @@ pub struct DataTable {
 }
 
 impl DataTable {
+    /// The most cells the tables of a workbook hold together: a limit of this engine, which works
+    /// out each cell on its own.
+    pub const CELL_LIMIT: u64 = 1 << 20;
+
     /// A data table over `area`, whose top-left cell is not in the first row or column (the
-    /// values and the formulas stand above and left of it). `None` otherwise.
+    /// values and the formulas stand above and left of it) and which has at most
+    /// [`Self::CELL_LIMIT`] cells. `None` otherwise.
     pub fn new(area: GridArea, inputs: DataTableInputs) -> Option<DataTable> {
-        (area.first().row() > 1 && area.first().column() > 1).then_some(DataTable { area, inputs })
+        (area.first().row() > 1 && area.first().column() > 1 && area.cell_count() <= Self::CELL_LIMIT)
+            .then_some(DataTable { area, inputs })
     }
 
     /// The cells the table's results fill.

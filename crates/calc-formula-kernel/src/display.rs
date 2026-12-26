@@ -38,6 +38,9 @@ pub fn value(value: &CalcValue) -> String {
     }
 }
 
+/// The largest array written as a constant. A formula of 8,192 characters holds far fewer.
+const LITERAL_CELLS: usize = 1 << 16;
+
 /// A value as formula text that gives it back: `7`, `"ax"` (quotes doubled), `TRUE`, `#N/A`, and an
 /// array as an array constant, `{1,2;3,4}`. A number is the shortest decimal that round-trips its
 /// binary64. A blank inside an array is `0`, as Excel's F9 shows it. A reference, an omitted
@@ -69,6 +72,9 @@ pub fn formula_literal(value: &CalcValue) -> Result<String, String> {
         }
     }
     match value.core() {
+        CoreValue::Array(array) if array.cell_count() > LITERAL_CELLS => {
+            Err(format!("an array of more than {LITERAL_CELLS} values is too large to write in a formula"))
+        }
         CoreValue::Array(array) => {
             let shape = array.shape();
             let mut out = String::from("{");

@@ -21,6 +21,9 @@ fn resolve_main_callback() -> usize {
         fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
     }
     let main = unsafe { GetModuleHandleW(std::ptr::null()) };
+    if main.is_null() {
+        return 0;
+    }
     let address = unsafe { GetProcAddress(main, c"MdCallBack12".as_ptr().cast()) } as usize;
     if address != 0 {
         CALLBACK.store(address, Ordering::Release);

@@ -12,6 +12,8 @@
 use crate::password::{decode, encode, sha512 as spun_sha512};
 use crate::policy::PackageLimits;
 use crate::xls::{CompoundFile, Node, write_compound};
+use crate::OpenPolicy;
+use crate::password::MAX_SPIN;
 use crate::xml::{XmlEvent, XmlPart};
 use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit, generic_array::GenericArray};
 use sha2::{Digest, Sha256, Sha384, Sha512};
@@ -21,8 +23,6 @@ const DEFAULT_PASSWORD: &str = "VelvetSweatshop";
 const INFO: &str = "EncryptionInfo";
 const PACKAGE: &str = "EncryptedPackage";
 const SEGMENT: usize = 4096;
-/// The most rounds the format allows.
-const MAX_SPIN: u32 = 10_000_000;
 
 const VERIFIER_INPUT: [u8; 8] = [0xfe, 0xa7, 0xd2, 0x76, 0x3b, 0x4b, 0x9e, 0x79];
 const VERIFIER_VALUE: [u8; 8] = [0xd7, 0xaa, 0x0f, 0x6d, 0x30, 0x61, 0x34, 0x4e];
@@ -188,8 +188,9 @@ impl Aes {
 pub(crate) fn decrypt(
     bytes: &[u8],
     password: Option<&str>,
-    limits: &PackageLimits,
+    policy: &OpenPolicy,
 ) -> Result<Option<(Vec<u8>, Encryption)>, DecryptError> {
+    let limits = &policy.package;
     let Ok(compound) = CompoundFile::open(bytes) else {
         return Ok(None);
     };
@@ -206,7 +207,7 @@ pub(crate) fn decrypt(
     let password = password.unwrap_or(DEFAULT_PASSWORD);
     let version = (u16_at(&info, 0)?, u16_at(&info, 2)?);
     let (plain, secret) = match version {
-        (4, 4) => agile(info.get(8..).ok_or_else(malformed)?, &sealed, password, limits)?,
+        (4, 4) => agile(info.get(8..).ok_or_else(malformed)?, &sealed, password, policy)?,
         (2..=4, 2) => standard(&info, &sealed, password, limits)?,
         (major, minor) => return unsupported(format!("encryption version {major}.{minor}")),
     };
@@ -325,9 +326,9 @@ fn agile(
     xml: &[u8],
     sealed: &[u8],
     password: &str,
-    limits: &PackageLimits,
+    policy: &OpenPolicy,
 ) -> Result<(Vec<u8>, Vec<u8>), DecryptError> {
-    let part = XmlPart::from_bytes(INFO, xml.to_vec());
+    let part = XmlPart::new(INFO.into(), xml.to_vec(), policy.xml);
     let mut reader = part.reader();
     let (mut data, mut key) = (None, None);
     while let Some(event) = reader.next_event().map_err(|_| malformed())? {
@@ -377,7 +378,7 @@ fn agile(
     }
     secret.truncate(data.key_length);
     let aes = Aes::new(&secret).expect("an AES key length");
-    let (length, blocks) = payload(sealed, limits)?;
+    let (length, blocks) = payload(sealed, &policy.package)?;
     let mut plain = blocks.to_vec();
     for (index, segment) in plain.chunks_mut(SEGMENT).enumerate() {
         aes.cbc_decrypt(&data.iv(&(index as u32).to_le_bytes()), segment);

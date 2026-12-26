@@ -151,6 +151,8 @@ impl Fonts {
                 }),
                 select_fallback: usvg::FontResolver::default_fallback_selector(),
             },
+            // A picture in a workbook names no files of this computer.
+            image_href_resolver: usvg::ImageHrefResolver { resolve_string: Box::new(|_, _| None), ..Default::default() },
             ..usvg::Options::default()
         }
     }

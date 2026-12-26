@@ -108,6 +108,8 @@ pub struct SkinCarrier {
     agents: AgentDoors,
 }
 
+/// The most auxiliary workbooks a page has open at one time.
+const MOST_EXTRAS: usize = 64;
 /// The longest a tick calculates before the window handles its messages again.
 const LONGEST_SLICE: Duration = Duration::from_millis(150);
 
@@ -180,6 +182,9 @@ impl SkinCarrier {
 
     /// Opens an auxiliary level-1 channel with a fresh blank workbook.
     pub fn open_extra(&mut self, channel: u32) -> Result<(), String> {
+        if self.extras.len() >= MOST_EXTRAS && !self.extras.contains_key(&channel) {
+            return Err("the page has too many workbooks".into());
+        }
         let session = WireSession::open_blank(regional_options()).map_err(|err| format!("{err:?}"))?;
         self.extras.insert(channel, session);
         Ok(())
@@ -223,8 +228,8 @@ impl SkinCarrier {
                 .map(|skin| self.answer(skin, control, bytes));
         }
         if !self.extras.contains_key(&channel) && is_skin_control(control) {
-            if let Ok(session) = WireSession::open_blank(regional_options()) {
-                self.extras.insert(channel, session);
+            if let Err(why) = self.open_extra(channel) {
+                eprintln!("dna-calc-desktop: {why}");
             }
         }
         self.extras

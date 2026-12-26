@@ -628,6 +628,7 @@ mod windows {
                     &mut status,
                 )
             };
+            assert!(status <= 0, "u_charName({code:#x}) ends with ICU error {status}");
             String::from_utf8_lossy(&buffer[..n.max(0) as usize]).into_owned()
         }
 
@@ -653,6 +654,7 @@ mod windows {
                     &mut status,
                 )
             };
+            assert!(status <= 0, "unorm2_normalize({code:#x}) ends with ICU error {status}");
             out[..n.max(0) as usize].to_vec()
         }
 

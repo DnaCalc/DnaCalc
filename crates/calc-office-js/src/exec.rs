@@ -7,8 +7,8 @@ use crate::wire::*;
 use calc_object_model::{
     AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectKey, ObjectModel, ObjectRef,
 };
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 const OWNER: &str = "dc-17spk.5";
@@ -16,10 +16,17 @@ const OWNER: &str = "dc-17spk.5";
 pub struct Executor<M: ObjectModel> {
     model: M,
     handles: RefCell<HashMap<(u64, u64), Handle>>,
-    /// Batch ids already answered: a repeated id is refused, never re-run.
-    seen: RefCell<HashSet<u64>>,
+    /// Batch ids already answered, the latest [`REMEMBERED`] of them: a repeated id is refused, never re-run. An
+    /// add-in counts its batches, so an id before all of these was answered too.
+    seen: RefCell<BTreeSet<u64>>,
+    /// The next handle that this side gives, from the upper end of JavaScript's safe integers down.
+    next: Cell<u64>,
     events: Option<Rc<OfficeEventBuffer>>,
 }
+
+const REMEMBERED: usize = 4096;
+/// The most objects one add-in holds at a time.
+const MOST_HANDLES: usize = 1_000_000;
 
 struct Handle {
     object: Option<ObjectRef>,
@@ -32,6 +39,7 @@ impl<M: ObjectModel> Executor<M> {
             model,
             handles: Default::default(),
             seen: Default::default(),
+            next: Cell::new((1 << 53) - 1),
             events: None,
         }
     }
@@ -74,7 +82,16 @@ impl<M: ObjectModel> Executor<M> {
             results: Vec::new(),
             error: None,
         };
-        if !self.seen.borrow_mut().insert(request.batch_id) {
+        let new = {
+            let mut seen = self.seen.borrow_mut();
+            let forgotten = seen.len() >= REMEMBERED && seen.first().is_some_and(|first| request.batch_id < *first);
+            let new = !forgotten && seen.insert(request.batch_id);
+            if seen.len() > REMEMBERED {
+                seen.pop_first();
+            }
+            new
+        };
+        if !new {
             reply.error = Some(error(
                 "GeneralException",
                 "batch id already used; batches are never replayed",
@@ -111,13 +128,15 @@ impl<M: ObjectModel> Executor<M> {
 
     /// Release every untracked handle of `context` (end of `Excel.run`).
     pub fn release(&self, context: u64) {
+        let mut gone = Vec::new();
         self.handles.borrow_mut().retain(|&(owner, _), handle| {
             let keep = owner != context || handle.tracked;
-            if !keep && let Some(object) = &handle.object {
-                self.model.released(object);
+            if !keep {
+                gone.extend(handle.object.take());
             }
             keep
         });
+        gone.iter().for_each(|object| self.model.released(object));
     }
 
     fn object(&self, context: u64, handle: u64) -> Result<ObjectRef, BatchError> {
@@ -138,26 +157,19 @@ impl<M: ObjectModel> Executor<M> {
     }
 
     fn bind(&self, context: u64, handle: u64, object: Option<ObjectRef>) -> Result<(), BatchError> {
-        use std::collections::hash_map::Entry;
-        match self.handles.borrow_mut().entry((context, handle)) {
-            Entry::Vacant(entry) => {
-                entry.insert(Handle {
-                    object,
-                    tracked: false,
-                });
+        let bound = self.handles.borrow().contains_key(&(context, handle));
+        let full = self.handles.borrow().len() >= MOST_HANDLES;
+        if bound || full {
+            if let Some(object) = object {
+                self.model.released(&object);
             }
-            Entry::Occupied(_) => {
-                if let Some(object) = object {
-                    self.model.released(&object);
-                }
-                return Err(error(
-                    "InvalidObjectPath",
-                    "the output handle is already bound",
-                    None,
-                    0,
-                ));
-            }
+            return Err(if bound {
+                error("InvalidObjectPath", "the output handle is already bound", None, 0)
+            } else {
+                error("GeneralException", "the add-in holds too many objects", None, 0)
+            });
         }
+        self.handles.borrow_mut().insert((context, handle), Handle { object, tracked: false });
         Ok(())
     }
 
@@ -339,7 +351,7 @@ impl<M: ObjectModel> Executor<M> {
         };
         let offset = mapped.map(|m| m.offset).unwrap_or(0);
         let value = match (&value, offset) {
-            (AutoValue::I4(n), o) if o != 0 => AutoValue::I4(n + o),
+            (AutoValue::I4(n), o) if o != 0 => AutoValue::I4(n.saturating_add(o)),
             (AutoValue::R8(n), o) if o != 0 => AutoValue::R8(n + f64::from(o)),
             _ => value,
         };
@@ -441,13 +453,13 @@ impl<M: ObjectModel> Executor<M> {
     }
 
     fn to_wire(&self, context: u64, value: &AutoValue) -> WireValue {
-        // Allocate returned object handles from the upper end of JS's safe integer range.
         let mut handles = self.handles.borrow_mut();
-        let mut next = (1 << 53) - 1;
         to_wire(value, &mut |object| {
+            let mut next = self.next.get();
             while handles.contains_key(&(context, next)) {
                 next -= 1;
             }
+            self.next.set(next - 1);
             handles.insert(
                 (context, next),
                 Handle {

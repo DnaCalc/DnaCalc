@@ -172,6 +172,8 @@
   DesktopWorker.prototype.terminate = function () {
     receivers.delete(this._channel);
     host.removeEventListener("message", this._receive);
+    // The window keeps its first workbook until it closes.
+    if (!socketCarrier && this._channel !== 0) { host.postMessage(this._prefix + "bye"); }
     if (socketCarrier) {
       if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) {
         host.postMessage(this._prefix + "bye");

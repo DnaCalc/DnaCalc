@@ -1,4 +1,5 @@
-//! `XLOPER`, the operand of Excel 2003 and before, for functions registered with the types `P` and `R` (dc-injyo). It
+//! `XLOPER`, the operand of Excel 2003 and before, for functions registered with the types `P` and `R` (dc-injyo) and for
+//! the calls `Excel4` and `Excel4v` (dc-17spk.18). It
 //! holds a text of 255 bytes in the code page of the system, 65,535 rows, and references to IV65536 at most. What
 //! happens beyond that is as measured in Excel 16.0.20729.
 
@@ -161,7 +162,7 @@ impl Operands {
                 if areas.len() == 1 && here == Some(sheet) {
                     let mut value = Value { all: [0; 2] };
                     // Excel leaves the count at 0 here.
-                    value.single = Single { count: 0, rectangle: rects.last().unwrap_or_default() };
+                    value.single = Single { count: 0, rectangle: rects.into_iter().next().unwrap_or_default() };
                     return Ok(Some(OldOper::new(XL_SREF, value)));
                 }
                 let mut table = vec![u16::try_from(areas.len()).map_err(|_| "too many reference areas")?];
@@ -253,6 +254,256 @@ unsafe fn copy(at: *const OldOper, sheets: &SheetMap, here: Option<SheetId>, ins
         // Excel gives #NUM! for a type that it doesn't take.
         _ => num(),
     })
+}
+
+/// Added to the function number of a call that passes `XLOPER`s instead of `XLOPER12`s: `Excel4` and `Excel4v` of our
+/// `xlcall.c` and `XLCALL32.DLL` reach the host through the callback that `Excel12v` has.
+pub(crate) const OLD_CALL: i32 = 0x4000_0000;
+
+impl Operands {
+    /// `text` in the code page, with its length before it or a zero behind it, and room to change it into any text of
+    /// 255 bytes. `None` when it is longer than that: Excel doesn't call the function then.
+    pub(crate) fn text(&mut self, text: &[u16], counted: bool) -> Option<usize> {
+        let bytes = to_ansi(text);
+        if bytes.len() > TEXT {
+            return None;
+        }
+        let mut held = vec![0u8; TEXT + 2].into_boxed_slice();
+        let start = usize::from(counted);
+        held[start..start + bytes.len()].copy_from_slice(&bytes);
+        if counted {
+            held[0] = bytes.len() as u8;
+        }
+        let at = held.as_mut_ptr() as usize;
+        self.texts.push(held);
+        Some(at)
+    }
+
+    /// `oper`, a result of the host, as an `XLOPER` for `Excel4`. `None` when it is too large for one: the call fails.
+    unsafe fn narrow(&mut self, oper: &XlOper12, function: i32) -> Option<OldOper> {
+        let word = unsafe { oper.value.integer };
+        Some(match oper.xltype & TYPE_MASK {
+            XL_NUM => OldOper::new(XL_NUM, Value { number: unsafe { oper.value.number } }),
+            XL_INT => match i16::try_from(word) {
+                Ok(word) => OldOper::word(XL_INT, word as u16),
+                // The low half of the window's handle; Excel 2003's add-ins look for the window that has it.
+                Err(_) if function == XL_GET_HWND => OldOper::word(XL_INT, word as u16),
+                Err(_) if function == XL_STACK => OldOper::word(XL_INT, u16::MAX),
+                Err(_) => OldOper::new(XL_NUM, Value { number: word.into() }),
+            },
+            XL_STR => {
+                let text = unsafe { oper.value.string };
+                let bytes = to_ansi(unsafe { std::slice::from_raw_parts(text.add(1), usize::from(text.read_unaligned())) });
+                if bytes.len() > TEXT {
+                    return None;
+                }
+                let mut held = vec![0u8; bytes.len() + 2].into_boxed_slice();
+                held[0] = bytes.len() as u8;
+                held[1..=bytes.len()].copy_from_slice(&bytes);
+                let string = held.as_mut_ptr();
+                self.texts.push(held);
+                OldOper::new(XL_STR, Value { string })
+            }
+            XL_MULTI => {
+                let XlArray12 { values, rows, columns } = unsafe { oper.value.array };
+                if rows > ROWS as i32 || columns > i32::from(u16::MAX) {
+                    return None;
+                }
+                let cells = (0..rows as usize * columns as usize)
+                    .map(|index| unsafe { self.narrow(&values.add(index).read_unaligned(), function) });
+                let mut cells = cells.collect::<Option<Vec<_>>>()?.into_boxed_slice();
+                let values = cells.as_mut_ptr();
+                self.opers.push(cells);
+                OldOper::new(XL_MULTI, Value { array: Array { values, rows: rows as u16, columns: columns as u16 } })
+            }
+            XL_SREF => {
+                let mut value = Value { all: [0; 2] };
+                let Some(rectangle) = Rect::of(unsafe { oper.value.single_reference }.rectangle) else {
+                    return OldOper::error(WorksheetErrorCode::Ref);
+                };
+                value.single = Single { count: 1, rectangle };
+                OldOper::new(XL_SREF, value)
+            }
+            XL_REF => {
+                let XlReference12 { table, sheet } = unsafe { oper.value.reference };
+                if table.is_null() {
+                    return Some(OldOper::new(XL_REF, Value { reference: Reference { table: std::ptr::null_mut(), sheet } }));
+                }
+                let count = unsafe { std::ptr::addr_of!((*table).count).read_unaligned() };
+                let first = unsafe { std::ptr::addr_of!((*table).rectangles) }.cast::<XlRef12>();
+                let mut held = vec![count];
+                for index in 0..usize::from(count) {
+                    let Some(rect) = Rect::of(unsafe { first.add(index).read_unaligned() }) else {
+                        return OldOper::error(WorksheetErrorCode::Ref);
+                    };
+                    held.extend([rect.row_first, rect.row_last, u16::from_ne_bytes([rect.col_first, rect.col_last])]);
+                }
+                let mut held = held.into_boxed_slice();
+                let table = held.as_mut_ptr();
+                self.tables.push(held);
+                OldOper::new(XL_REF, Value { reference: Reference { table, sheet } })
+            }
+            XL_BIG_DATA => {
+                let XlBigData { data, byte_count } = unsafe { oper.value.big_data };
+                OldOper::new(XL_BIG_DATA, Value { all: [data as u64, u64::from(byte_count as u32)] })
+            }
+            kind => OldOper::word(kind, word as u16),
+        })
+    }
+
+    /// Write the host's answer to `Excel4` into the add-in's `XLOPER`. True when it fits.
+    /// # Safety
+    /// `oper` is a result of the host, and `at` points to an `XLOPER`.
+    pub(crate) unsafe fn answer(&mut self, oper: &XlOper12, function: i32, at: usize) -> bool {
+        let own = unsafe { self.narrow(oper, function) };
+        let fits = own.is_some();
+        let own = own.or_else(|| OldOper::error(WorksheetErrorCode::NA)).expect("#N/A has a number");
+        unsafe { (at as *mut OldOper).write_unaligned(own) };
+        fits
+    }
+}
+
+impl Rect {
+    fn of(wide: XlRef12) -> Option<Self> {
+        Some(Self {
+            row_first: wide.row_first.try_into().ok()?,
+            row_last: wide.row_last.try_into().ok()?,
+            col_first: wide.col_first.try_into().ok()?,
+            col_last: wide.col_last.try_into().ok()?,
+        })
+    }
+    fn wide(self) -> XlRef12 {
+        XlRef12 {
+            row_first: self.row_first.into(),
+            row_last: self.row_last.into(),
+            col_first: self.col_first.into(),
+            col_last: self.col_last.into(),
+        }
+    }
+}
+
+/// The address by which the host knows the memory of an `XLOPER` that it gave out.
+/// # Safety
+/// `at` must point to an `XLOPER`.
+pub(crate) unsafe fn key(at: usize) -> Option<usize> {
+    let oper = unsafe { (at as *const OldOper).read_unaligned() };
+    match u32::from(oper.xltype) & TYPE_MASK {
+        XL_STR => Some(unsafe { oper.value.string } as usize),
+        XL_MULTI => Some(unsafe { oper.value.array }.values as usize),
+        XL_REF => Some(unsafe { oper.value.reference }.table as usize),
+        _ => None,
+    }
+}
+/// What `xlFree` leaves of an `XLOPER`.
+/// # Safety
+/// `at` must point to a writable `XLOPER`.
+pub(crate) unsafe fn freed(at: usize) {
+    unsafe {
+        if key(at).is_some() {
+            (at as *mut usize).write_unaligned(0);
+        }
+        std::ptr::addr_of_mut!((*(at as *mut OldOper)).xltype).write_unaligned(XL_MISSING as u16);
+    }
+}
+/// Write an error into an `XLOPER`.
+/// # Safety
+/// `at` must point to a writable `XLOPER`.
+pub(crate) unsafe fn fail(at: usize) {
+    let own = OldOper::error(WorksheetErrorCode::Value).expect("#VALUE! has a number");
+    unsafe { (at as *mut OldOper).write_unaligned(own) };
+}
+
+/// The operands of one `Excel4` call as `XLOPER12`s, and their memory.
+#[derive(Default)]
+pub(crate) struct Wide {
+    opers: Vec<Box<[XlOper12]>>,
+    texts: Vec<Box<[u16]>>,
+    tables: Vec<Box<[i32]>>,
+}
+impl Wide {
+    /// The `XLOPER` at `at` as an `XLOPER12`. A null pointer is an omitted argument, as in Excel.
+    /// # Safety
+    /// `at` is null or points to an `XLOPER` whose pointers and lengths are valid for reading.
+    pub(crate) unsafe fn pass(&mut self, at: usize) -> *mut XlOper12 {
+        let own = unsafe { self.widen(at as *const OldOper) };
+        let mut held = vec![own].into_boxed_slice();
+        let at = held.as_mut_ptr();
+        self.opers.push(held);
+        at
+    }
+    unsafe fn widen(&mut self, at: *const OldOper) -> XlOper12 {
+        let none = |xltype| XlOper12 { xltype, ..XlOper12::default() };
+        if at.is_null() {
+            return none(XL_MISSING);
+        }
+        let OldOper { value, xltype } = unsafe { at.read_unaligned() };
+        let xltype = u32::from(xltype);
+        let value = match xltype & TYPE_MASK {
+            XL_NUM => XlValue12 { number: unsafe { value.number } },
+            XL_INT => XlValue12 { integer: i32::from(unsafe { value.word } as i16) },
+            XL_BOOL | XL_ERR => XlValue12 { integer: i32::from(unsafe { value.word }) },
+            XL_STR => {
+                let text = unsafe { value.string };
+                if text.is_null() {
+                    return none(xltype);
+                }
+                let units = from_ansi(unsafe { std::slice::from_raw_parts(text.add(1), usize::from(text.read())) });
+                let mut held = std::iter::once(units.len() as u16).chain(units).chain([0]).collect::<Box<[u16]>>();
+                let string = held.as_mut_ptr();
+                self.texts.push(held);
+                XlValue12 { string }
+            }
+            XL_MULTI => {
+                let Array { values, rows, columns } = unsafe { value.array };
+                let count = if values.is_null() { 0 } else { usize::from(rows) * usize::from(columns) };
+                let mut held = (0..count).map(|index| unsafe { self.widen(values.add(index)) }).collect::<Box<[_]>>();
+                let values = if count == 0 { std::ptr::null_mut() } else { held.as_mut_ptr() };
+                self.opers.push(held);
+                XlValue12 { array: XlArray12 { values, rows: rows.into(), columns: columns.into() } }
+            }
+            XL_SREF => {
+                let rectangle = unsafe { value.single }.rectangle.wide();
+                XlValue12 { single_reference: XlSRef12 { count: 1, rectangle } }
+            }
+            XL_REF => {
+                let Reference { table, sheet } = unsafe { value.reference };
+                if table.is_null() {
+                    let reference = XlReference12 { table: std::ptr::null_mut(), sheet };
+                    return XlOper12 { value: XlValue12 { reference }, xltype };
+                }
+                let count = unsafe { table.read_unaligned() };
+                let first = table.wrapping_add(1).cast::<Rect>();
+                let mut held = vec![i32::from(count)];
+                for index in 0..usize::from(count) {
+                    let XlRef12 { row_first, row_last, col_first, col_last } = unsafe { first.add(index).read_unaligned() }.wide();
+                    held.extend([row_first, row_last, col_first, col_last]);
+                }
+                let mut held = held.into_boxed_slice();
+                let table = held.as_mut_ptr().cast();
+                self.tables.push(held);
+                XlValue12 { reference: XlReference12 { table, sheet } }
+            }
+            XL_BIG_DATA => {
+                let [data, byte_count] = unsafe { value.all };
+                XlValue12 { big_data: XlBigData { data: data as *mut u8, byte_count: byte_count as i32 } }
+            }
+            _ => return none(xltype),
+        };
+        XlOper12 { value, xltype }
+    }
+}
+
+/// A text that a function of type `C`, `D`, `F` or `G` returned or changed. Excel reads 255 bytes of it at most.
+/// # Safety
+/// `at` must point to such a text.
+pub(crate) unsafe fn text(at: usize, counted: bool) -> CalcValue {
+    let at = at as *const u8;
+    let bytes = if counted {
+        unsafe { std::slice::from_raw_parts(at.add(1), usize::from(at.read())) }.to_vec()
+    } else {
+        (0..TEXT).map(|index| unsafe { at.add(index).read() }).take_while(|byte| *byte != 0).collect()
+    };
+    CalcValue::text(ExcelText::from_utf16_code_units(from_ansi(&bytes)))
 }
 
 #[cfg(test)]

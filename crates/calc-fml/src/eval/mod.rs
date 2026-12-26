@@ -315,6 +315,11 @@ impl CompiledPlan {
         })
     }
 
+    /// Whether the plan may call a D function, whose criteria are formulas compiled as it runs.
+    pub fn runs_criteria(&self) -> bool {
+        self.calls().chain(self.function_values()).any(FunctionCallTarget::runs_criteria)
+    }
+
     /// A conservative permission for independent scalar cells. Every user call,
     /// including calls in unselected branches, must have a checked binding.
     pub fn parallel_call_limit(&self, functions: &crate::CallableBindings) -> Option<usize> {

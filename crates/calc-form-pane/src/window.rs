@@ -98,7 +98,7 @@ impl Pane {
             site: Site::default(),
             window: Cell::default(),
             open: RefCell::default(),
-            letters: Letters::default(),
+            letters: Letters,
             last_focus: RefCell::default(),
             room: Cell::default(),
             repeats: Cell::default(),
@@ -182,7 +182,7 @@ impl Pane {
         match open.as_mut() {
             Some(open) => open.board.update(&form, Look::default())?,
             None => {
-                runtime::use_shaper(Arc::new(self.letters.clone()));
+                runtime::use_shaper(Arc::new(self.letters));
                 let mut board = runtime::Board::open(&form, Look::default())?;
                 // The pane opens beside the sheet, which keeps the keys.
                 *self.last_focus.borrow_mut() = board.focused()?;
@@ -242,7 +242,7 @@ impl Pane {
         if let Some((delay, window)) = again.zip(self.window()) {
             // The first repeat comes later than the others.
             self.repeats.set(delay as u32);
-            unsafe { SetTimer(Some(window), REPEAT, delay as u32 * 5, None) };
+            unsafe { SetTimer(Some(window), REPEAT, (delay as u32).saturating_mul(5), None) };
         }
     }
 
@@ -332,7 +332,7 @@ impl Pane {
             }
             if open.picture.as_ref().is_none_or(|(of, _)| *of != dpi) {
                 open.picture = open.scene.as_ref().and_then(|scene| {
-                    let pixels = |points: u32| (points * dpi).div_ceil(72);
+                    let pixels = |points: u32| points.saturating_mul(dpi).div_ceil(72);
                     let mut picture = tiny_skia::Pixmap::new(pixels(scene.surface.width), pixels(scene.surface.height))?;
                     calcforms_pal_win::render_scene_to_pixmap(scene, &mut picture, &self.letters.table(scene));
                     // Windows wants blue first.
@@ -494,9 +494,11 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, s
     }
     if message == WM_NCDESTROY {
         unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, 0) };
-        // The window held one reference.
-        let pane = unsafe { Rc::from_raw(own) };
-        pane.window.set(HWND::default());
+        // The window held one reference. When it was the last, the form's own code runs as it goes.
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let pane = unsafe { Rc::from_raw(own) };
+            pane.window.set(HWND::default());
+        }));
         return unsafe { DefWindowProcW(window, message, first, second) };
     }
     // The owner can close the pane in an answer, so it is held for the message.

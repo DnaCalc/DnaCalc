@@ -5,19 +5,43 @@ use super::{Policy, ToOwner};
 use calc_platform_desktop::loopback::{Asked, Posted, answer_post};
 use calc_skin_host::{AgentMessage, AgentReply};
 use std::net::TcpStream;
-use std::sync::mpsc;
+use std::{sync::mpsc, time::Duration};
 
 pub(super) const PATH: &str = "/agent/";
 
+/// How long one look at the owner's answer takes. Between two looks the agent's connection is seen to be there still.
+const LOOK: Duration = Duration::from_millis(250);
+/// How long an agent waits, in seconds, while a macro or a form of a page holds the owner.
+const OWNER_HELD: u64 = 300;
+
 pub(super) fn connection(stream: TcpStream, request: &httparse::Request<'_, '_>, complete: bool, policy: &Policy) -> Result<(), String> {
     let owner = policy.owner.lock().map_err(|_| "owner unavailable")?.clone();
+    let mut waited: Option<mpsc::Receiver<AgentReply>> = None;
     answer_post(stream, request, complete, &policy.authority, |post, asked| {
+        if asked == Asked::Gone {
+            waited = None;
+        }
+        let answer = if let Some(answer) = waited.take() { answer } else {
         let message = (asked != Asked::Gone)
             .then(|| AgentMessage::new(post.body.clone(), |name| post.header(name).map(str::to_owned)));
         let (send, answer) = mpsc::channel();
         owner.send(ToOwner::Agent(format!("{}{}", policy.origin, post.path), message, asked == Asked::Last, send))
             .map_err(|_| "owner unavailable")?;
-        Ok(match answer.recv().map_err(|_| "owner unavailable")? {
+        answer
+        };
+        // Nobody reads the answer to one who has gone.
+        if asked == Asked::Gone {
+            return Ok(Posted::Accepted);
+        }
+        let reply = match answer.recv_timeout(LOOK) {
+            Ok(reply) => reply,
+            Err(mpsc::RecvTimeoutError::Timeout) if asked == Asked::Now => {
+                waited = Some(answer);
+                return Ok(Posted::Later { seconds: OWNER_HELD });
+            }
+            Err(_) => return Err("owner unavailable".into()),
+        };
+        Ok(match reply {
             AgentReply::Answer(status, body) => Posted::Answer(status, body),
             AgentReply::Accepted => Posted::Accepted,
             AgentReply::Later { seconds } => Posted::Later { seconds },

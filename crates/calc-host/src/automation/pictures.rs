@@ -93,17 +93,8 @@ impl WorkbookAutomation {
         Ok(report(workbook, sheet, "Picture", ReportItem::Shape(*id)))
     }
 
-    /// The picture file that the first argument names, at `corner` in points. A size of -1 is the file's own.
-    fn insert_picture(
-        &self,
-        target: &ObjectRef,
-        call: &Call<'_>,
-        (left, top): (f64, f64),
-        size: (f64, f64),
-        linked: bool,
-        interface: &str,
-    ) -> Reply {
-        let (workbook, sheet, _) = Self::report_key(target)?;
+    /// The picture file that the first argument names: its path, bytes and what they say of the picture.
+    pub(super) fn picture_file(&self, target: &ObjectRef, call: &Call<'_>) -> Result<(String, Arc<[u8]>, crate::picture_size::PictureFacts), AutoError> {
         let path = text_arg(call.arg(0))?;
         self.read_host(target, |_, _, _| Ok(()))?;
         let bytes = self
@@ -119,6 +110,21 @@ impl WorkbookAutomation {
         let facts = crate::picture_size::picture_facts(&bytes)
             // Excel shows a placeholder for it.
             .ok_or_else(|| AutoError::not_modelled(format!("{} of a file that is no picture", call.label()), PICTURES))?;
+        Ok((path, bytes.into(), facts))
+    }
+
+    /// The picture file that the first argument names, at `corner` in points. A size of -1 is the file's own.
+    fn insert_picture(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        (left, top): (f64, f64),
+        size: (f64, f64),
+        linked: bool,
+        interface: &str,
+    ) -> Reply {
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        let (path, bytes, facts) = self.picture_file(target, call)?;
         let own = |stated: f64, side: fn((f64, f64)) -> f64| match stated {
             -1.0 => facts.size.map(side).ok_or_else(|| {
                 AutoError::not_modelled(format!("{} in the own size of a file of type {}", call.label(), facts.content_type), PICTURES)
@@ -130,7 +136,6 @@ impl WorkbookAutomation {
         if [left, top].iter().any(|side| *side < 0.0) || width <= 0.0 || height <= 0.0 {
             return Err(out_of_range());
         }
-        let bytes: Arc<[u8]> = bytes.into();
         let link = linked.then(|| file_url(&self.full_path(&path)));
         let id = self.put_picture(target, call, (left, top), (width, height), facts.content_type, bytes, link, false)?;
         Ok(report(workbook, sheet, interface, ReportItem::Shape(id)))

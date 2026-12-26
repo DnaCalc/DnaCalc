@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 /// The page in the size the list was made for, on white paper.
 pub fn draw(list: &DrawingList) -> Result<Pixmap, String> {
-    let mut pixmap = Pixmap::new(list.width.round() as u32, list.height.round() as u32)
+    let mut pixmap = pixels(list.width.round(), list.height.round())
         .ok_or_else(|| format!("A page of {} by {} pixels cannot be drawn.", list.width, list.height))?;
     pixmap.fill(tiny_skia::Color::WHITE);
     let mut outlines = HashMap::new();
@@ -43,6 +43,13 @@ pub fn draw(list: &DrawingList) -> Result<Pixmap, String> {
     Ok(pixmap)
 }
 
+/// The most pixels one picture here holds, 256 MiB of them: more than four sheets of A0 at 96 dots an inch.
+pub(crate) const MOST_PIXELS: f32 = (1 << 26) as f32;
+
+fn pixels(width: f32, height: f32) -> Option<Pixmap> {
+    (width * height <= MOST_PIXELS).then(|| Pixmap::new(width as u32, height as u32))?
+}
+
 /// The page as a PNG file.
 pub fn png(list: &DrawingList) -> Result<Vec<u8>, String> {
     draw(list)?.encode_png().map_err(|error| error.to_string())
@@ -64,11 +71,14 @@ fn fill(pixmap: &mut Pixmap, rect: Rect, color: Color, place: Transform) {
 fn dash(rect: Rect, down: bool, dashes: &[f32], phase: f32) -> Vec<Rect> {
     let (start, end) = if down { (rect.y, rect.bottom()) } else { (rect.x, rect.right()) };
     let mut out = Vec::new();
-    if dashes.iter().sum::<f32>() <= 0. {
+    let period = dashes.iter().sum::<f32>();
+    if !(period > 0. && dashes.iter().all(|length| *length >= 0.) && start.is_finite() && end.is_finite() && phase.is_finite()) {
         return out;
     }
-    let mut at = start - phase;
-    for (index, length) in dashes.iter().cycle().enumerate() {
+    // Twice, for an odd number of lengths.
+    let mut at = start - phase % (2. * period);
+    // No page has room for more dashes than this.
+    for (index, length) in dashes.iter().cycle().enumerate().take(1 << 20) {
         if at >= end {
             break;
         }
@@ -178,7 +188,7 @@ fn write(pixmap: &mut Pixmap, text: &Text, face: &Face, outlines: &mut HashMap<(
 fn sheet(rect: Rect, scale: f32) -> Option<(Pixmap, i32, i32)> {
     let (x0, y0) = ((rect.x * scale).round(), (rect.y * scale).round());
     let (x1, y1) = ((rect.right() * scale).round(), (rect.bottom() * scale).round());
-    Some((Pixmap::new((x1 - x0) as u32, (y1 - y0) as u32)?, x0 as i32, y0 as i32))
+    Some((pixels(x1 - x0, y1 - y0)?, x0 as i32, y0 as i32))
 }
 
 /// The part of a drawing in `rect` at `scale`, and where its corner goes.
