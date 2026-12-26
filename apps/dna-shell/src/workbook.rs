@@ -1078,7 +1078,9 @@ pub fn workbook(
     // The ribbon's own tabs, and with them what the loaded add-ins have on it.
     let shown_tabs = Memo::new(move |_| {
         let profile = ribbon_profile()?;
-        Some((profile.clone(), dna_kit::command_bar::profile_tabs(&profile)?))
+        let mut tabs = dna_kit::command_bar::profile_tabs(&profile)?;
+        tabs.iter_mut().for_each(toolbar_menu::offer);
+        Some((profile, tabs))
     });
     let addins = Memo::new(move |_| dna_kit::addin_ribbon::shown(session));
     let all_tabs = Memo::new(move |_| shown_tabs.with(|shown| shown.as_ref()
@@ -1305,11 +1307,13 @@ pub fn workbook(
                     // With what the person changed of it, and its key tips with it.
                     let profile = ribbon_profile()?;
                     let of = profile.clone();
+                    let mut sets = dna_kit::command_bar::profile_contextual(&profile);
+                    sets.iter_mut().flat_map(|set| &mut set.tabs).for_each(toolbar_menu::offer);
                     Some(view! {
                         <div class="dna-book-bars dna-deck-ribbon"
                             on:contextmenu=move |event| toolbar_menu::open(session, false, &of, Some(chrome.deck_folded.get_untracked()), &event)>
                             {dna_kit::command_bar::ribbon_with(session, format!("{}/ribbon", session.view().0), all_tabs.into(),
-                                dna_kit::command_bar::profile_contextual(&profile),
+                                sets,
                                 dna_kit::command_bar::profile_steps(&profile),
                                 chrome.deck_folded.into(), Callback::new(move |()| chrome.deck_folded.set(false)))}
                         </div>
