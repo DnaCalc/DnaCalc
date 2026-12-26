@@ -201,11 +201,28 @@ impl JournalStore for BrowserStore {
         window.location().reload().is_ok()
     }
 
+    fn settled(&self) {
+        tell_program("recovery.settled");
+    }
+
+    fn restored(&self) {
+        tell_program("recovery.restored");
+    }
+
     fn take_restart(&self) -> bool {
         let asked = self.storage.get_item(&self.key(RESTART)).ok().flatten().is_some();
         let _ = self.storage.remove_item(&self.key(RESTART));
         asked
     }
+}
+
+/// Where the page runs in the program's window, the program keeps which windows have something to recover.
+fn tell_program(what: &str) {
+    let _ = web_sys::window().and_then(|window| {
+        let desktop = Reflect::get(&window, &"__dnacalcDesktop".into()).ok()?;
+        let command: Function = Reflect::get(&desktop, &"command".into()).ok()?.dyn_into().ok()?;
+        command.call1(&JsValue::NULL, &what.into()).ok()
+    });
 }
 
 /// The page's journal store, or `None` where the browser gives the page no local storage.

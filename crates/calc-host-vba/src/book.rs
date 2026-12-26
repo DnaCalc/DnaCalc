@@ -310,6 +310,7 @@ impl Factory {
         events.adopt_shared_with_saver(session.clone(), true, self.options.saver.clone());
         // VBA opened this book: Excel runs no Auto_Open (Workbook.RunAutoMacros).
         events.opened_by_program.set(true);
+        runtime.tell_workbook_made(id);
         // The application announces the workbook even when it has no VBA project.
         if runtime.opener_events_enabled() {
             let mut session = session.borrow_mut();

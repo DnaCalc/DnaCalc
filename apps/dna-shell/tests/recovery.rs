@@ -217,6 +217,53 @@ fn a_workbook_file_is_reopened_from_the_kept_bytes_before_its_steps_replay() {
     assert_eq!(second.session.summary().map(|book| book.name), Some("Budget.xlsx".into()));
 }
 
+/// Native-only: the program keeps a copy of what macros changed. No step of the journal makes those changes.
+#[test]
+fn dc_o1yy3__what_a_macro_changed_comes_back_from_the_kept_copy() {
+    let store = Rc::new(MemoryStore::default());
+    let author = Page::open();
+    enter(&author, 1, 1, "40");
+    let file = saved(&author);
+    drop(author);
+
+    let first = started(&store);
+    first.session.open("Budget.xlsx".into(), file);
+    first.settle();
+    enter(&first, 1, 2, "typed");
+    assert_eq!(first.host.unjournaled(), None, "the journal has it");
+    first.host.with_session(calc_skin::SelectionCause::History, |session| {
+        let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), 2, 1).unwrap();
+        let input = calc_host::interpret_entry("by a macro").unwrap().unwrap();
+        session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Set { at, input }] });
+    });
+    assert!(first.host.unjournaled().is_some());
+    let (name, at, bytes) = first.host.copy_for_recovery().unwrap();
+    recovery::kept(first.session, &name, &bytes, at);
+    assert_eq!(first.host.unjournaled(), None);
+    assert_eq!(store.bases().len(), 1, "the file as it was opened is not needed any more");
+
+    let offered = |edits: &str| Some(format!("Unsaved edits recovered in Budget.xlsx (a copy with the changes until then, {edits}, 0 held drafts)"));
+    let lost = Recovery::read(&store.text(Slot::Current).unwrap()).unwrap();
+    assert_eq!(Some(lost.summary()), offered("0 committed changes"));
+    first.settle();
+    enter(&first, 3, 1, "typed after it");
+    drop(first);
+
+    let second = started(&store);
+    assert_eq!(recovery::offer(second.session), offered("1 committed change"));
+    second.session.command(recovery::RESTORE).unwrap();
+    second.settle();
+    assert_eq!(
+        dna_shell::workbook::probe(second.session)["recovery"]["outcome"],
+        "Restored 1 kept copy, 1 committed change and 0 held drafts."
+    );
+    assert_eq!(second.shown(second.at(1, 2)), "typed");
+    assert_eq!(second.shown(second.at(2, 1)), "by a macro");
+    assert_eq!(second.shown(second.at(3, 1)), "typed after it");
+    drop(second);
+    assert_eq!(recovery::offer(started(&store).session), offered("1 committed change"), "until it is saved");
+}
+
 /// Native-only: links the workbook service to replay a journal over the shell's packet carrier.
 #[test]
 fn a_session_with_work_of_its_own_or_a_stopped_engine_restarts_and_then_restores() {

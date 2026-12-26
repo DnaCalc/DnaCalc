@@ -73,8 +73,15 @@ pub struct Draft {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 enum Record {
-    /// A workbook opened. The records after it are its own.
-    Opened { schema: u32, base: Base, at: Stamp },
+    /// A workbook opened, or a copy of it was kept. The records after it are its own.
+    Opened {
+        schema: u32,
+        base: Base,
+        at: Stamp,
+        /// The base is a copy that holds changes the file has not.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        changed: bool,
+    },
     /// The records after it belong to this workbook, which opened before.
     On(WorkbookId),
     /// This workbook closed: nothing of it is to be recovered.
@@ -112,6 +119,10 @@ pub trait JournalStore {
     fn restart(&self) -> bool {
         false
     }
+    /// There is nothing to restore, or the person discarded it.
+    fn settled(&self) {}
+    /// The workbook on show came back from a copy with changes that its file has not.
+    fn restored(&self) {}
     /// Whether this start is the one [`JournalStore::restart`] asked for. Read once.
     fn take_restart(&self) -> bool {
         false
@@ -167,52 +178,6 @@ pub fn discard(store: &dyn JournalStore) {
     let used = keys(store.text(Slot::Current).as_deref());
     keys(store.text(Slot::Recovered).as_deref()).difference(&used).for_each(|key| store.drop_base(key));
     let _ = store.set_text(Slot::Recovered, None);
-}
-
-/// Which accepted operations a recovery sends again.
-fn replays(operation: &Operation) -> Option<bool> {
-    Some(match operation {
-        Operation::Undo
-        | Operation::Redo
-        | Operation::Revert(_)
-        | Operation::Calculate { .. }
-        | Operation::CalculateFull
-        | Operation::CalculateRebuild
-        | Operation::CalculateObserved
-        | Operation::SetCalculation(_)
-        | Operation::RefreshAll { .. }
-        | Operation::ToggleGridlines { .. }
-        | Operation::ToggleHeadings { .. }
-        | Operation::ToggleFormulas { .. }
-        | Operation::ToggleOutlineSymbols { .. }
-        | Operation::SetSheetView { .. }
-        | Operation::StepWorksheetZoom { .. }
-        | Operation::SetWorksheetZoom { .. }
-        | Operation::ToggleFreezePanes { .. }
-        | Operation::FreezeLeadingBand { .. }
-        | Operation::CopyCells { .. }
-        | Operation::CopyAreas { .. }
-        | Operation::CopyObjects { .. }
-        | Operation::TakeMarkedCopy { .. } => true,
-        // These change the workbook in ways a second run would not repeat exactly.
-        Operation::EnableFileMacros { .. } | Operation::SetWorkbookMacros { .. } | Operation::RunMacro { .. } | Operation::PressMacroKey { .. } | Operation::ControlInput { .. } | Operation::UseObject { .. } | Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::ChangeEditRange { .. } | Operation::UnlockRange { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
-        // These leave the workbook as it is.
-        Operation::SetMacroSecurity(_)
-        | Operation::SetWindowsCompatibility { .. }
-        | Operation::SwitchWorkbook { .. }
-        | Operation::CloseWorkbook { .. }
-        | Operation::SetProcessor(_)
-        | Operation::SetTableTyping(_)
-        | Operation::Propose(_)
-        | Operation::Say { .. }
-        | Operation::AdmitAgent { .. }
-        | Operation::TryOn { .. }
-        | Operation::CancelCalculation
-        | Operation::CutCells { .. }
-        | Operation::ClearCopyMark { .. }
-        | Operation::Addin(_)
-        | Operation::PinBaseline { .. } => return None,
-    })
 }
 
 /// Writes the journal of the running session.
@@ -306,12 +271,12 @@ impl Writer {
         self.failed.is_none()
     }
 
-    fn begin(&mut self, base: Base, at: Stamp) {
+    fn begin(&mut self, base: Base, at: Stamp, changed: bool) {
         let file = match &base {
             Base::Blank => None,
             Base::File { name, key, .. } => Some((name.clone(), key.clone())),
         };
-        let Some(line) = Self::line(&Record::Opened { schema: SCHEMA, base, at }) else { return };
+        let Some(line) = Self::line(&Record::Opened { schema: SCHEMA, base, at, changed }) else { return };
         if self.write(&format!("{line}\n")) {
             self.books.insert(at.workbook, Book { file, ..Book::default() });
             self.on = Some(at.workbook);
@@ -344,7 +309,41 @@ impl Writer {
             self.fail(reason);
             return;
         }
-        self.begin(Base::File { name: name.into(), bytes: bytes.len() as u64, key }, at);
+        self.begin(Base::File { name: name.into(), bytes: bytes.len() as u64, key }, at, false);
+    }
+
+    /// The program kept a copy of the workbook as it was at `at`, with changes that no recorded step makes: a macro's or
+    /// an add-in's. Its recovery starts there.
+    pub fn kept(&mut self, name: &str, bytes: &[u8], at: Stamp) {
+        if self.failed.is_some() {
+            return;
+        }
+        self.start.get_or_insert(at.workbook);
+        let key = base_key(bytes);
+        if let Err(reason) = self.store.keep_base(&key, bytes) {
+            return self.fail(reason);
+        }
+        let before = self.books.remove(&at.workbook);
+        self.begin(Base::File { name: name.into(), bytes: bytes.len() as u64, key: key.clone() }, at, true);
+        let Some(book) = self.books.get_mut(&at.workbook) else { return };
+        book.steps = true;
+        let Some(before) = before else { return };
+        if !before.drafts.is_empty() {
+            self.drafts(before.drafts, at);
+        }
+        if let Some((_, old)) = before.file.filter(|(_, old)| *old != key) {
+            self.drop_unused_base(&old);
+        }
+        // Without the steps that the copy holds.
+        self.compact();
+    }
+
+    fn drop_unused_base(&self, key: &str) {
+        if !self.books.values().any(|book| book.file.as_ref().is_some_and(|(_, used)| used == key))
+            && !keys(self.store.text(Slot::Recovered).as_deref()).contains(key)
+        {
+            self.store.drop_base(key);
+        }
     }
 
     /// The workbook closed: nothing of it is recovered from here on.
@@ -354,11 +353,8 @@ impl Writer {
         if self.failed.is_none() && let Some(line) = Self::line(&Record::Closed(id)) {
             self.write(&format!("{line}\n"));
         }
-        if let Some((_, key)) = book.file
-            && !self.books.values().any(|book| book.file.as_ref().is_some_and(|(_, used)| *used == key))
-            && !keys(self.store.text(Slot::Recovered).as_deref()).contains(&key)
-        {
-            self.store.drop_base(&key);
+        if let Some((_, key)) = book.file {
+            self.drop_unused_base(&key);
         }
     }
 
@@ -384,7 +380,7 @@ impl Writer {
                 Base::Blank => None,
                 Base::File { name, key, .. } => Some((name, key)),
             };
-            (section.opened.workbook, Book { file, drafts: section.drafts, steps: !section.entries.is_empty() })
+            (section.opened.workbook, Book { file, drafts: section.drafts, steps: section.changed || !section.entries.is_empty() })
         }).collect();
     }
 
@@ -418,7 +414,7 @@ impl Writer {
                 return;
             }
             let blank = Stamp { model: calc_skin::Revision(0), view: calc_skin::Revision(0), calc: calc_skin::CalcGeneration(0), ..at };
-            self.begin(Base::Blank, blank);
+            self.begin(Base::Blank, blank, false);
             if self.failed.is_some() {
                 return;
             }
@@ -456,7 +452,7 @@ impl Writer {
             }
             return self.closed(*workbook);
         }
-        let step = match replays(operation) {
+        let step = match operation.replays() {
             Some(true) => Step::Run(operation.clone()),
             Some(false) => Step::Unreplayable { what: operation_label(operation).into() },
             None => return,
@@ -486,12 +482,12 @@ fn sections(text: &str) -> Vec<Recovered> {
     for line in text.lines() {
         // A line torn by the exit ends the journal: what follows it was never durable.
         let Ok(record) = serde_json::from_str::<Record>(line) else { break };
-        if let Record::Opened { schema, base, at } = record {
+        if let Record::Opened { schema, base, at, changed } = record {
             if schema != SCHEMA {
                 break;
             }
             open.retain(|book| book.opened.workbook != at.workbook);
-            open.push(Recovered { base, opened: at, entries: Vec::new(), drafts: Vec::new(), selection: None });
+            open.push(Recovered { base, opened: at, changed, entries: Vec::new(), drafts: Vec::new(), selection: None });
             continue;
         }
         if let Record::On(id) | Record::Closed(id) = record {
@@ -578,7 +574,7 @@ impl Recovery {
         let mut books = sections(text);
         books.iter_mut().for_each(|book| book.drafts.retain(|draft| !draft.text.is_empty()));
         // A calculation or a copy alone leaves nothing to restore.
-        books.retain(|book| book.committed() > 0 || !book.drafts.is_empty());
+        books.retain(|book| book.changed || book.committed() > 0 || !book.drafts.is_empty());
         (!books.is_empty()).then_some(Self { books })
     }
 
@@ -601,13 +597,21 @@ impl Recovery {
     /// The recovery bar's text, as the design book words it.
     pub fn summary(&self) -> String {
         let plural = |count: usize, one: &str, many: &str| format!("{count} {}", if count == 1 { one } else { many });
+        let kept = match self.books.iter().filter(|book| book.changed).count() {
+            0 => String::new(),
+            _ if self.books.len() == 1 => "a copy with the changes until then, ".into(),
+            copies => plural(copies, "copy with the changes until then, ", "copies with the changes until then, "),
+        };
         let counts = format!(
-            "{}, {}",
+            "{kept}{}, {}",
             plural(self.committed(), "committed change", "committed changes"),
             plural(self.drafts(), "held draft", "held drafts"),
         );
         match self.books.len() {
-            1 => format!("Unsaved edits recovered ({counts})"),
+            1 => match &self.books[0].base {
+                Base::Blank => format!("Unsaved edits recovered ({counts})"),
+                Base::File { name, .. } => format!("Unsaved edits recovered in {name} ({counts})"),
+            },
             several => format!("Unsaved edits recovered in {several} workbooks ({counts})"),
         }
     }
@@ -633,6 +637,8 @@ pub struct Recovered {
     pub base: Base,
     /// The stamp of the workbook when the journal began.
     pub opened: Stamp,
+    /// The base is a copy with changes of its own; see [`Writer::kept`].
+    pub changed: bool,
     pub entries: Vec<Entry>,
     pub drafts: Vec<Draft>,
     pub selection: Option<Selection>,
@@ -648,7 +654,7 @@ impl Recovered {
 
     /// Its journal records, one on each line.
     fn records(&self) -> String {
-        let records = [Record::Opened { schema: SCHEMA, base: self.base.clone(), at: self.opened }].into_iter()
+        let records = [Record::Opened { schema: SCHEMA, base: self.base.clone(), at: self.opened, changed: self.changed }].into_iter()
             .chain(self.entries.iter().cloned().map(Record::Entry))
             .chain(self.selection.clone().map(|selection| Record::Selection(Box::new(selection))))
             .chain((!self.drafts.is_empty()).then(|| Record::Drafts(self.drafts.clone())));
@@ -666,7 +672,8 @@ impl Recovered {
 
     /// One line per entry and draft, for Inspect diff.
     pub fn lines(&self) -> Vec<String> {
-        let mut lines: Vec<String> = self.entries.iter().map(|entry| match &entry.step {
+        let copy = self.changed.then(|| "The changes until DNA Calc kept a copy, those of macros among them".to_owned());
+        let mut lines: Vec<String> = copy.into_iter().chain(self.entries.iter().map(|entry| match &entry.step {
             Step::Commit(batch) => batch.label.clone().unwrap_or_else(|| match batch.changes.as_slice() {
                 [Change::Model(ModelChange::Enter { at, text, .. })] => {
                     format!("Enter {} at {}", text, a1(*at))
@@ -675,7 +682,7 @@ impl Recovered {
             }),
             Step::Run(operation) => operation_label(operation).into(),
             Step::Unreplayable { what } => format!("{what} (cannot be replayed)"),
-        }).collect();
+        })).collect();
         lines.extend(self.drafts.iter().map(|draft| {
             format!("Draft at {}: {}", a1(draft.at), draft.text)
         }));
@@ -753,7 +760,7 @@ impl Recovered {
         let steps = self.plan(now).into_iter().take(replayed);
         let entries = steps.map(|planned| Entry { step: planned.step, after: planned.after }).collect();
         let selection = None;
-        Self { base: self.base.clone(), opened: now, entries, drafts: self.drafts.clone(), selection }.records()
+        Self { base: self.base.clone(), opened: now, changed: self.changed, entries, drafts: self.drafts.clone(), selection }.records()
     }
 
     /// Its journal as it was, for a workbook that could not be restored.
@@ -785,7 +792,7 @@ pub struct Planned {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// Every step was replayed and every reply matched.
-    Exact { committed: usize, drafts: usize },
+    Exact { copies: usize, committed: usize, drafts: usize },
     /// The replay stopped: the workbook holds the first `replayed` steps and no more.
     Stopped { replayed: usize, of: usize, why: String },
 }
@@ -794,8 +801,9 @@ impl Outcome {
     pub fn text(&self) -> String {
         let count = |count: usize, one: &str, many: &str| format!("{count} {}", if count == 1 { one } else { many });
         match self {
-            Outcome::Exact { committed, drafts } => format!(
-                "Restored {} and {}.",
+            Outcome::Exact { copies, committed, drafts } => format!(
+                "Restored {}{} and {}.",
+                if *copies == 0 { String::new() } else { count(*copies, "kept copy, ", "kept copies, ") },
                 count(*committed, "committed change", "committed changes"),
                 count(*drafts, "held draft", "held drafts"),
             ),
@@ -1064,7 +1072,7 @@ mod tests {
         writer.committed(&enter(4, 1, 3, at, "8"), stamp(1, 4));
         assert_eq!(writer.failure(), Some("The store is full"));
         assert_eq!(only(&current(&store)).unwrap().entries.len(), 2);
-        assert_eq!(Outcome::Exact { committed: 2, drafts: 1 }.text(), "Restored 2 committed changes and 1 held draft.");
+        assert_eq!(Outcome::Exact { copies: 0, committed: 2, drafts: 1 }.text(), "Restored 2 committed changes and 1 held draft.");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

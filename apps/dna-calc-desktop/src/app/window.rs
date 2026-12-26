@@ -27,6 +27,10 @@ pub(super) struct Window {
     pub(super) given: RefCell<Option<calc_skin_host::WireSession>>,
     /// The name and content of the file, or the copy, that the workbook began as: the page's journal starts there.
     pub(super) opened: RefCell<Option<(String, Vec<u8>)>>,
+    /// The change that the page's journal has not, and when it was first seen.
+    pub(super) unjournaled: Cell<Option<(calc_skin::Revision, Instant)>>,
+    /// No copy for recovery is made before this.
+    pub(super) next_copy: Cell<Instant>,
     pub(super) title: RefCell<String>,
     /// What the page was last told of updates.
     pub(super) update_told: RefCell<String>,
@@ -66,6 +70,8 @@ impl Window {
             workbook: Cell::new(None),
             given: RefCell::default(),
             opened: RefCell::default(),
+            unjournaled: Cell::default(),
+            next_copy: Cell::new(Instant::now()),
             title: RefCell::default(),
             update_told: RefCell::default(),
             macros: super::macro_tools::WindowMacros::new(options.edit_macros),

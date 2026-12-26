@@ -418,14 +418,23 @@ impl Shell {
         }
     }
 
-    /// Puts this window a little below and beside `other`, as the next window of a program goes.
+    /// Puts this window a little below and beside `other`, as the next window of a program goes: at the top left of the
+    /// screen again where little of it would show.
     pub fn step_from(&self, other: usize) {
         let mut place: RECT = unsafe { std::mem::zeroed() };
         unsafe {
             if GetWindowRect(other as HWND, &mut place) != 0 {
                 let step = 26 * GetDpiForWindow(self.root) as i32 / 96;
+                let (mut left, mut top) = (place.left + step, place.top + step);
+                let mut screen = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..std::mem::zeroed() };
+                if GetMonitorInfoW(MonitorFromWindow(other as HWND, MONITOR_DEFAULTTONEAREST), &mut screen) != 0 {
+                    let room = screen.rcWork;
+                    if left + 10 * step > room.right || top + 10 * step > room.bottom {
+                        (left, top) = (room.left, room.top);
+                    }
+                }
                 let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
-                SetWindowPos(self.root, std::ptr::null_mut(), place.left + step, place.top + step, 0, 0, flags);
+                SetWindowPos(self.root, std::ptr::null_mut(), left, top, 0, 0, flags);
             }
         }
     }

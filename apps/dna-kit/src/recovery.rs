@@ -39,6 +39,11 @@ pub fn attach(session: Session, store: Rc<dyn JournalStore>) {
     let state = session.local::<State>();
     let asked = store.take_restart();
     let recovered = session.attach_journal(store);
+    if recovered.is_none()
+        && let Some(store) = session.journal_store()
+    {
+        store.settled();
+    }
     state.auto.set(asked && recovered.is_some());
     state.recovered.set(recovered);
 }
@@ -61,6 +66,11 @@ pub fn engine_stopped(session: Session) {
 pub fn opened(session: Session, name: String, bytes: Vec<u8>) {
     session.local::<State>().opened.set_value(Some((name, bytes)));
     poll(session);
+}
+
+/// The program kept a copy of the workbook, as it was at `at`, with what macros or add-ins changed in it.
+pub fn kept(session: Session, name: &str, bytes: &[u8], at: Stamp) {
+    session.journal_kept(name, bytes, at);
 }
 
 /// Starts the replay a restart was made for, once the workbook is there.
@@ -218,6 +228,7 @@ impl Restore {
         let several = done.len() > 1;
         let outcome = match done.iter().find_map(|one| Some((one, one.stopped.clone()?))) {
             None => Outcome::Exact {
+                copies: done.iter().filter(|one| one.book.changed).count(),
                 committed: done.iter().map(|one| one.book.committed()).sum(),
                 drafts: done.iter().map(|one| one.book.drafts.len()).sum(),
             },
@@ -241,6 +252,9 @@ impl Restore {
         }
         let (restored, lost): (Vec<_>, Vec<_>) = done.into_iter().partition(|one| one.now.is_some());
         if !restored.is_empty() {
+            if restored.iter().any(|one| one.book.changed) {
+                store.restored();
+            }
             // The restored session's journal is the steps as they were replayed, so that it can be recovered in its
             // turn. The set-aside copy has done its work, but for a workbook that did not open.
             let text: String =
@@ -265,6 +279,7 @@ pub fn discard(session: Session) {
     }
     if let Some(store) = session.journal_store() {
         journal::discard(store.as_ref());
+        store.settled();
     }
     state.recovered.set(None);
     state.inspecting.set(false);

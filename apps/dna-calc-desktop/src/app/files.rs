@@ -87,6 +87,16 @@ impl App {
                 }
                 Ok(())
             }
+            "recovery.settled" => {
+                if let Some(Err(why)) = self.window().journal.as_ref().map(|journal| journal.settled()) {
+                    eprintln!("dna-calc-desktop: this window comes back once more after a failure: {why}");
+                }
+                Ok(())
+            }
+            "recovery.restored" => {
+                self.with_shown_host(|host| host.recovered_unsaved());
+                Ok(())
+            }
             "macros.edit" => self.edit_macros_command(),
             "macros.choose-editor" => self.choose_editor_command(),
             "macros.debug" => self.debug_macros_command(),
