@@ -137,7 +137,9 @@ pub(crate) fn follow_native(room: NodeRef<leptos::html::Div>, native: RwSignal<b
         let now = seen.then(|| [left, top, width, height].map(|side| (side * scale).round()));
         if known.get_value() != Some(now) {
             known.set_value(Some(now));
-            tell(json!({ "event": "native", "rect": now }));
+            // The whole pane, which the add-in can ask the height of.
+            let whole = element.closest("aside").ok().flatten().map(|pane| pane.get_bounding_client_rect().height());
+            tell(json!({ "event": "native", "rect": now, "pane": whole.filter(|_| now.is_some()) }));
         }
     });
     let look = StoredValue::new_local(look);

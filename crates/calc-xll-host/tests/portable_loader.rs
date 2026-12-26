@@ -476,3 +476,55 @@ fn an_addin_hears_that_a_calculation_ended_or_was_cancelled() {
     assert!(!host.hears_calculations());
     host.close().unwrap();
 }
+
+/// Native-only: runs the system C compiler and dlopens the result.
+/// The types P and R, the XLOPER of Excel 2003, with Excel 16.0.20729's answers to the same calls (dc-injyo).
+#[test]
+fn functions_with_the_old_operand_types_answer_as_in_excel() {
+    let library = build_fixture("old_addin");
+    let host = XllHost::new(0);
+    host.load(&library).unwrap();
+    let mut session = book();
+    session.set_user_functions(host.functions().unwrap());
+    host.set_sheet(session.host().sheets()[0].id(), "[Book1]Sheet1".into(), true);
+    for (row, value) in [(1, "1"), (2, "2"), (4, "text"), (70000, "6")] {
+        enter(&mut session, row, 1, value);
+    }
+    let cases = [
+        ("Seen(1.5)", "num 1.5"),
+        ("Seen(\"\u{e9}t\u{e9}\")", "str 3 e9"),
+        ("Seen(\"\u{65e5}\")", "str 1 3f"),
+        ("Seen(REPT(\"k\",255))", "str 255 6b"),
+        ("Seen(REPT(\"k\",256))", "err 42"),
+        ("Seen(A5)", "type 256"),
+        ("Seen()", "type 128"),
+        ("Seen(A70000)", "num 6"),
+        ("Seen(A1:A4)", "multi 4x1, last 2"),
+        ("Seen(A1:A65537)", "err 42"),
+        ("Seen(#REF!)", "err 23"),
+        ("SeenRef(A1)", "sref 0-0 0-0"),
+        ("SeenRef(IV65536)", "sref 65535-65535 255-255"),
+        ("SeenRef((A1,B2:C3))", "ref 2, second 1-2 1-2"),
+        ("SeenRef(A65537)", "err 23"),
+        ("SeenRef(IW1)", "err 23"),
+        ("SeenRef(7)", "num 7"),
+        ("Back(1)", "8"),
+        ("Freed(1)", "1"),
+        ("Back(2)", "\u{e9}\u{20ac}\u{201c}\u{ff}"),
+        ("ERROR.TYPE(Back(3))", "6"),
+        ("Back(4)", "-7"),
+        ("SUM(Back(5))", "10"),
+        ("INDEX(Back(5),2,1)", "3"),
+        ("Back(6)+0", "1"),
+        ("ERROR.TYPE(Back(7))", "6"),
+        ("ERROR.TYPE(Back(9))", "6"),
+        ("Change(5)", "77"),
+    ];
+    for (row, (formula, _)) in (1..).zip(cases) {
+        enter(&mut session, row, 5, &format!("=\"\"&{formula}"));
+    }
+    let got: Vec<_> = (1..).zip(cases).map(|(row, (formula, _))| (formula, text(&session, row, 5))).collect();
+    let want: Vec<_> = cases.iter().map(|(formula, said)| (*formula, Some((*said).to_owned()))).collect();
+    assert_eq!(got, want);
+    host.close().unwrap();
+}

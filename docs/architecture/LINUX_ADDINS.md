@@ -73,7 +73,9 @@ cc -shared -fPIC -fshort-wchar -I../../../../../crates/calc-xll-abi/include \
 - Two habits work only with Microsoft's compiler for Windows, and compile here without a word. A `va_list` is not an array of pointers, and the
   arguments of a function don't lie behind one another in memory (`&px1 + i`). Both crash or give wrong answers on Linux. Copy the arguments into
   an array first: `rgpx[i] = va_arg(list, LPXLOPER12)`, or `LPXLOPER12 rgpx[] = {px1, px2, px3}`.
-- `Excel4` and the old `XLOPER` compile, and every call answers `xlretFailed`, on Windows as well. Use `Excel12`.
+- `Excel4` compiles, and every call answers `xlretFailed`, on Windows as well. Use `Excel12`.
+- Functions may take and return the old `XLOPER` (types `P` and `R`). It holds what it holds in Excel: a text of more than 255 characters
+  becomes `#N/A`, and a reference beyond `IV65536` `#REF!`. Its texts are in code page 1252, not in UTF-8. Not in the browser.
 - Leave out `-fshort-wchar` and `XLOPER12` strings are wrong without a message from the compiler. That is the first thing to check when text looks broken.
 
 **Excel's objects in C++.** Code that writes `sheet->Range[L"A1"]->NumberFormat = L"0.00"`, with the classes that Visual C++ makes by `#import`, keeps that
@@ -98,7 +100,7 @@ clang++ -std=c++17 -shared -fPIC -fshort-wchar -fdeclspec -I$abi -Iexcel-cpp \
 The samples of Microsoft's Excel 2013 SDK were built this way in December 2026. `EXAMPLE.C` needs no change. `FRAMEWRK.C`, with its handy `Excel12f` and
 `TempStr12`, needs an array in place of its two `va_list` casts. `GENERIC.C` needs an array in `FuncSum`, and its native dialog box left out.
 File names are the other thing: Linux tells `FRAMEWRK.H` from `framewrk.h`. What they do that DNA Calc doesn't have: toolbars
-(`xlfAddToolbar`), `xlfDialogBox`, and functions that take or return the old `XLOPER` (types `P` and `R`). For the rest, their functions and commands answer as in Excel 16.0.20729, compared there.
+(`xlfAddToolbar`) and `xlfDialogBox`. For the rest, their functions and commands answer as in Excel 16.0.20729, compared there.
 
 ### C# with Excel-DNA
 
