@@ -29,7 +29,7 @@ pub use conditional_bars::BarFill;
 pub use controls_edit::ActiveXPlace;
 pub use conditional::{
     conditional_rule, conditional_with_dxf, copied_conditional_source, new_condition_rule,
-    VisualRule, VisualThreshold, icon_count, new_conditional_rule, new_visual_rule,
+    BarRule, VisualRule, VisualThreshold, icon_count, new_conditional_rule, new_visual_rule, period_formula,
 };
 pub use validation::copied_validation_source;
 mod deleted_sheets;

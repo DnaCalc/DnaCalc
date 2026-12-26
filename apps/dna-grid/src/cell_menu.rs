@@ -416,11 +416,13 @@ fn open(session: Session, part: Part, x: i32, y: i32) -> Result<(), String> {
             }
         });
     }
+    if !addin_menus::opens(session, office) {
+        return Ok(());
+    }
     // Keys that come before the menu has the keyboard are the menu's.
     let menu_keys = move || session.menu_opens("[data-dnacalc=worksheet-cell-menu]", move || {
         session.mounted::<CellMenu>().0.try_with_untracked(Option::is_some) == Some(true)
     });
-    addin_menus::opens(session, office);
     let menu = Menu { part, threaded, link, clear, reapply, locked: false, pivot: None, office, target, x, y };
     if in_pivot {
         session.ask_in_turn(query::PivotCellAt { at: menu.target.active }, move |answer| {

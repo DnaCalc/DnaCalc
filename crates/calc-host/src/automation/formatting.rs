@@ -10,6 +10,7 @@ mod condition_rules;
 mod conditions;
 pub(super) mod font;
 pub(super) mod interior;
+mod shown;
 mod merge;
 pub(super) use conditions::is_condition_part;
 pub(super) use interior::{color_bgr, color_index};

@@ -2,6 +2,7 @@
 //! page gets it as one [`Contribution`] an add-in, and a press waits on the desk like the commands of the Add-ins
 //! window.
 
+use crate::command_bars;
 use crate::surfaces::SurfaceSpec;
 use crate::{Connection, State};
 use calc_doc::{RibbonDocument, RibbonElement, RibbonInput, RibbonKind, XmlPart};
@@ -48,7 +49,7 @@ pub fn ribbon_controls(document: &RibbonDocument, token: &dyn Fn(&str) -> String
 }
 
 /// The kind of a control that stands for a context menu of the program, by its Office name.
-const CONTEXT_MENU: &str = "contextMenu";
+pub(crate) const CONTEXT_MENU: &str = "contextMenu";
 
 fn hidden(id: &str) -> ContributedControl {
     let props = BTreeMap::from([("idMso".to_owned(), SurfaceValue::Text(id.into())), ("visible".to_owned(), SurfaceValue::Boolean(false))]);
@@ -269,8 +270,8 @@ impl XllRibbon {
 /// What one page shows of the add-ins' ribbons.
 #[derive(Default)]
 pub(crate) struct ShownRibbons {
-    /// The desk's revision that is shown.
-    revision: u64,
+    /// The desk's revision that is shown, and that of the command bars.
+    revision: (u64, u64),
     /// By add-in, and by the name of a context menu for what stands there.
     open: BTreeMap<(String, Option<String>), SurfaceId>,
 }
@@ -287,6 +288,9 @@ fn press(state: &Weak<RefCell<State>>, addin: &str, input: SurfaceInput) {
     let SurfaceInput::Invoke { action, how } = input else { return };
     let Some(state) = state.upgrade() else { return };
     let state = state.borrow();
+    if addin == command_bars::PROVIDER {
+        return command_bars::press(&state.runtime, &action.0, &how);
+    }
     let Some(desk) = &state.addins else { return };
     if let Err(why) = desk.ask_press(addin.to_owned(), RibbonPress { control: action.0, how }, state.stamp().workbook) {
         desk.report(addin, why);
@@ -306,25 +310,29 @@ impl Connection {
     pub(crate) fn show_addin_ribbons(&self) {
         let Ok(mut state) = self.host.try_borrow_mut() else { return };
         let state = &mut *state;
-        let Some(desk) = state.addins.clone() else { return };
         // A page that has said nothing yet, or that shows no surfaces, gets them when it can.
         if !state.surfaces.listens(self.id) {
             return;
         }
-        let revision = desk.ribbon_revision();
+        let desk = state.addins.clone();
+        let revision = (desk.as_ref().map_or(0, |desk| desk.ribbon_revision()), state.runtime.command_bars_revision());
         let gone = state.ribbons.open.values().any(|id| !state.surfaces.is_open(*id));
         if state.ribbons.revision == revision && !gone {
             return;
         }
         let mut shown = std::mem::take(&mut state.ribbons.open);
         shown.retain(|_, id| state.surfaces.is_open(*id));
-        let ribbons = desk.ribbons().into_iter().flat_map(|(addin, controls)| {
+        let mut ribbons = desk.map_or_else(Vec::new, |desk| desk.ribbons());
+        // A shortcut menu that a macro opens stands in the window of the active workbook.
+        let active = state.runtime.active_workbook() == Some(state.workbook);
+        ribbons.push((command_bars::PROVIDER.to_owned(), command_bars::controls(&state.runtime, active)));
+        let ribbons = ribbons.into_iter().flat_map(|(addin, controls)| {
             places(controls).into_iter().map(move |(menu, controls)| ((addin.clone(), menu), controls))
         });
         for (place, controls) in ribbons {
             let (addin, menu) = place.clone();
             let placement = menu.map_or(ContributionPlacement::Ribbon, |menu| ContributionPlacement::Context { menu });
-            let next = Contribution { provider: addin.clone(), generation: revision, placement, controls };
+            let next = Contribution { provider: addin.clone(), generation: revision.0 + revision.1, placement, controls };
             if let Some(id) = shown.remove(&place) {
                 let same = state.surfaces.contribution(id).is_some_and(|before| before.controls == next.controls);
                 if !same {

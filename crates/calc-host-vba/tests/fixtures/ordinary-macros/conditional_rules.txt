@@ -1,0 +1,68 @@
+# bar_recorded | 1/0/2/5920255/0/255/0/1/0/0/255/255/True
+Dim d: Range("A1:A5").FormatConditions.AddDatabar: Set d = Range("A1:A5").FormatConditions(1)
+d.ShowValue = True: d.SetFirstPriority
+d.MinPoint.Modify newtype:=xlConditionValueAutomaticMin: d.MaxPoint.Modify newtype:=xlConditionValueAutomaticMax
+With d.BarColor
+.Color = 5920255: .TintAndShade = 0
+End With
+d.BarFillType = xlDataBarFillGradient: d.Direction = xlContext: d.NegativeBarFormat.ColorType = xlDataBarColor
+d.BarBorder.Type = xlDataBarBorderSolid: d.NegativeBarFormat.BorderColorType = xlDataBarColor
+d.BarBorder.Color.Color = 5920255: d.BarBorder.Color.TintAndShade = 0
+d.AxisPosition = xlDataBarAxisAutomatic: d.AxisColor.Color = 0: d.AxisColor.TintAndShade = 0
+d.NegativeBarFormat.Color.Color = 255: d.NegativeBarFormat.Color.TintAndShade = 0
+d.NegativeBarFormat.BorderColor.Color = 255: d.NegativeBarFormat.BorderColor.TintAndShade = 0
+r = d.BarFillType & "/" & d.AxisPosition & "/" & Abs(d.MinPoint.Type - 4) & "/" & d.BarColor.Color & "/" & d.AxisColor.Color & "/" & d.NegativeBarFormat.Color.Color
+r = r & "/" & d.NegativeBarFormat.ColorType & "/" & d.BarBorder.Type & "/" & d.NegativeBarFormat.BorderColorType & "/" & d.AxisColor.TintAndShade & "/" & d.NegativeBarFormat.BorderColor.Color & "/255/" & (d.MaxPoint.Type = xlConditionValueAutomaticMax)
+# bar_solid_keeps_the_rest | 0/-5004/20/80/False/255
+Dim d: Set d = Range("A1:A5").FormatConditions.AddDatabar: d.BarFillType = xlDataBarFillSolid: d.Direction = xlRTL: d.PercentMin = 20: d.PercentMax = 80: d.BarColor.Color = 255: d.ShowValue = False
+r = d.BarFillType & "/" & d.Direction & "/" & d.PercentMin & "/" & d.PercentMax & "/" & d.ShowValue & "/" & d.BarColor.Color
+# bar_theme_color | 5/0.4
+Dim d: Set d = Range("A1:A5").FormatConditions.AddDatabar: d.BarColor.ThemeColor = xlThemeColorAccent1: d.BarColor.TintAndShade = 0.4: r = d.BarColor.ThemeColor & "/" & d.BarColor.TintAndShade
+# bar_ends_by_formula | 4/=$F$1/0/=$F$2
+Dim d: Range("F1").Value = 2: Range("F2").Value = 9: Set d = Range("A1:A5").FormatConditions.AddDatabar: d.MinPoint.Modify xlConditionValueFormula, "=$F$1": d.MaxPoint.Modify xlConditionValueNumber, "=$F$2"
+r = d.MinPoint.Type & "/" & d.MinPoint.Value & "/" & d.MaxPoint.Type & "/" & d.MaxPoint.Value
+# scale_ends_by_formula_follow_rows | =$F$3
+Dim d: Set d = Range("A1:A5").FormatConditions.AddColorScale(3): d.ColorScaleCriteria(2).Type = xlConditionValueFormula: d.ColorScaleCriteria(2).Value = "=$F$1": Rows("1:2").Insert: r = Range("A3").FormatConditions(1).ColorScaleCriteria(2).Value
+# parts_belong_to_the_rule | DataBarBorder/NegativeBarFormat/Databar/Databar
+Dim d: Set d = Range("A1:A5").FormatConditions.AddDatabar: d.BarBorder.Type = 1: r = TypeName(d.BarBorder.Color.Parent) & "/" & TypeName(d.NegativeBarFormat.Color.Parent) & "/" & TypeName(d.NegativeBarFormat.Parent) & "/" & TypeName(d.AxisColor.Parent)
+# dates_occurring | 11/2/1/3/255
+With Range("A1:A3").FormatConditions.Add(Type:=xlTimePeriod, DateOperator:=xlLast7Days)
+.Interior.Color = 255: r = .Type & "/" & .DateOperator: .DateOperator = xlYesterday: r = r & "/" & .DateOperator: .DateOperator = xlThisWeek: r = r & "/" & .DateOperator: r = r & "/" & .Interior.Color
+End With
+# modify_keeps_format | 1/5/=3/255/1/16777215
+With Range("A1:A5").FormatConditions.Add(xlExpression, , "=TRUE")
+.Interior.Color = 255: .Modify xlCellValue, xlGreater, "=3"
+End With
+Range("A1").Value = 5: Range("A2").Value = 1
+With Range("A1").FormatConditions(1)
+r = .Type & "/" & .Operator & "/" & .Formula1 & "/" & Range("A1").DisplayFormat.Interior.Color & "/" & .Priority & "/" & Range("A2").DisplayFormat.Interior.Color
+End With
+# text_changed | b/2/255
+Range("A1").Value = "bird": With Range("A1:A5").FormatConditions.Add(xlTextString, String:="x", TextOperator:=xlContains)
+.Interior.Color = 255: .Text = "b": .TextOperator = xlBeginsWith: r = .Text & "/" & .TextOperator & "/" & Range("A1").DisplayFormat.Interior.Color
+End With
+# scope | False/0
+With Range("A1:A5").FormatConditions.AddTop10
+.ScopeType = xlSelectionScope: r = .PTCondition & "/" & .ScopeType
+End With
+# bar_saved_and_opened | 0/1/20/$F$1/4/255/1/1/1
+Dim d, p, w: p = Environ("TEMP") & "\bars.xlsx": Application.DisplayAlerts = False: ActiveSheet.Copy: Set w = ActiveWorkbook: Set d = w.Sheets(1).Range("A1:A5").FormatConditions.AddDatabar
+d.BarFillType = 0: d.AxisPosition = 1: d.PercentMin = 20: d.MinPoint.Modify 6: d.MaxPoint.Modify xlConditionValueFormula, "=$F$1": d.BarBorder.Type = 1: d.BarBorder.Color.Color = 255: w.SaveAs p, 51: w.Close False: Set w = Workbooks.Open(p): Set d = w.Sheets(1).Range("A1").FormatConditions(1)
+r = d.BarFillType & "/" & d.AxisPosition & "/" & d.PercentMin & "/" & Mid(d.MaxPoint.Value, 2) & "/" & d.MaxPoint.Type & "/" & d.BarBorder.Color.Color & "/" & d.BarBorder.Type
+d.BarFillType = 1: w.Save: w.Close False: Set w = Workbooks.Open(p): r = r & "/" & w.Sheets(1).Range("A1:A5").FormatConditions.Count & "/" & w.Sheets(1).Range("A1").FormatConditions(1).BarFillType: w.Close False
+# shown_colors | 255/3/True/16777215/Null/0.0/General
+Range("A1").Value = 5: Range("A2").Value = 1: Range("A2").Font.Bold = True
+With Range("A1:A5").FormatConditions.Add(xlCellValue, xlGreater, "=3")
+.Interior.Color = 255: .Font.Bold = True: .NumberFormat = "0.0"
+End With
+r = Range("A1").DisplayFormat.Interior.Color & "/" & Range("A1").DisplayFormat.Interior.ColorIndex & "/" & Range("A1:A2").DisplayFormat.Font.Bold & "/" & Range("A2").DisplayFormat.Interior.Color
+r = r & "/" & IIf(IsNull(Range("A1:A2").DisplayFormat.Interior.Color), "Null", "same") & "/" & Range("A1").DisplayFormat.NumberFormat & "/" & Range("A2").DisplayFormat.NumberFormat
+# counted_by_shown_color | 2
+Dim c, n: Range("A1").Value = 5: Range("A2").Value = 1: Range("A3").Value = 7: Range("A4:A5").Value = 0: Range("A1:A5").FormatConditions.Add(xlCellValue, xlGreater, "=3").Interior.Color = 255
+For Each c In Range("A1:B5"): If c.DisplayFormat.Interior.Color = 255 Then n = n + 1
+Next: r = n
+# rows_cells_and_sheets_with_bars | $A$3:$A$7/1/0/A3/1/1
+Dim d, w: Set d = Range("A1:A5").FormatConditions.AddDatabar: d.BarFillType = 0: Rows("1:2").Insert: r = Range("A3").FormatConditions(1).AppliesTo.Address
+Range("A3:A7").Copy Range("C3"): r = r & "/" & Range("C3").FormatConditions.Count: Range("C3:C7").Clear: r = r & "/" & Range("C3").FormatConditions.Count: Range("A3:A7").Cut Range("E3"): Range("E3:E7").Cut Range("A3")
+r = r & "/" & Range("A3").FormatConditions(1).AppliesTo.Cells(1).Address(0, 0): ActiveSheet.Copy After:=ActiveSheet: Set w = ActiveSheet: r = r & "/" & w.Range("A3").FormatConditions.Count
+w.Range("A3").FormatConditions(1).BarFillType = 1: w.Range("A3:A7").FormatConditions(1).Delete: r = r & "/" & (w.Range("A3").FormatConditions.Count + 1)

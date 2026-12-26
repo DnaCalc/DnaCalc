@@ -149,7 +149,8 @@ Agents (dna-firehorse for Windows and Linux binaries, dna-koderbot for the web p
 
 The owner:
 3. Reads the notes and says yes or no.
-4. Signs the Windows executables and MSIs (WINDOWS_INSTALLERS.md section 6) and checks the signatures.
+4. Signs the Windows executables and MSIs (INSTALLATION.md, section 7) and checks the signatures. The executables come first: the
+   MSIs and the updates are made from the signed files (APP_UPDATES.md, "Signatures: which one says what").
 5. Makes the signed tag: `git tag -s v0.N.0 <commit> -m "DNA Calc 0.N.0"` and `git push origin v0.N.0`.
 6. Publishes the web apps (`site publish --local`, OWNER_STEPS.md section 2) and copies the signed
    downloads to their place.

@@ -100,12 +100,36 @@ Windows does not let go of a program that runs, and several DNA Calcs can run fr
 
 The path of the program never changes, so shortcuts, "Open with" and the COM registration stay right.
 
+## Signatures: which one says what
+
+There are two, made by the owner at different moments, and neither replaces the other.
+
+| | The programs' signature (Authenticode) | The list's signature (minisign) |
+|---|---|---|
+| Made with | the owner's code signing certificate, `tools/release/sign.ps1` | `dnacalc-update.key` |
+| Read by | Windows, SmartScreen, virus scanners, a company's rules | an installed DNA Calc, before it takes an update |
+| Without it | Windows warns about the installer, and a scanner is more suspicious of new files | no installed DNA Calc updates itself |
+
+An update needs only the second. Version 0.3.0 goes out without the first (Govert, 26 December 2026); the certificate comes with
+a more careful release process. Then the order is what matters, because a program's signature changes its file:
+
+1. Package the release (`cargo xtask package onecalc`).
+2. The owner signs `dna-calc-desktop.exe` and `XLCALL32.DLL` (`sign.ps1 -Phase Payload`).
+3. From these signed files, and from nothing older: the MSI, **and** the update (`cargo xtask package update`). A person who
+   installs and a person who updates then have the same files, byte for byte, and the next patch fits both.
+4. The owner signs the MSI (`sign.ps1 -Phase Msi`) and the update's list (`minisign`).
+5. `update-check`, then publish.
+
+Whatever was published is what `--old` names: for 0.3.0 the folder with unsigned files that went into its MSI, for later ones the
+signed folder. A program signed again is another file and fits no patch, so each release's folder is kept as it was published. The
+step from an unsigned to a signed program needs nothing special: the signature is a part of the patch.
+
 ## Making and publishing a release's updates
 
 ```text
 # 1. As ever: the packages of the release's commit, from a clone with the whole history (the build number counts commits).
 cargo xtask package onecalc --out <package>
-# 2. The owner signs the programs (INSTALLATION.md, section 7). A patch made before that would be for another file.
+# 2. Once there is a certificate, the owner signs the programs here (INSTALLATION.md, section 7), before the MSI and the update.
 # 3. The update, against the folders of the releases that people have. Keep each release's folder for this.
 cargo xtask package update --product dna-calc-windows-x64 --new <package>/DNA-Calc --old <0.2.0 folder> --note "What is new" --out <updates>
 # 4. The owner signs the list. It asks for the key's password.
@@ -121,7 +145,22 @@ A bad release is not taken back: the next one, with a higher build number, repai
 list and signature of the release before it back; those who do not have the bad one yet stay where they are.
 
 **Fast fixes.** From a repair on master to a person's *Update ready* the machine's part is the build and the checks, some
-26 seconds per patch, and the upload. The owner's part is two signatures: the programs', and the list's.
+26 seconds per patch, and the upload. The owner's part is the list's signature, and the programs' and the MSI's once there is a certificate.
+
+## A trial on Windows
+
+`tools/release/update-trial.sh <calc-page.block> <kit>` builds, on Linux, two versions for people's Windows with a throwaway key
+and a site on the computer itself. On the Windows computer `Try-Update.ps1` in the kit does the rest, in a folder of its own under
+`%TEMP%`, with its own settings and page data; an installed DNA Calc is not touched.
+
+| Step | What has to happen |
+|---|---|
+| `Try-Update.ps1 Start`, change a cell in Two | "Update ready" in both title bars after about half a minute; the log of `Status` shows the patch of the program, not the whole |
+| Restart now, then Cancel at the question about saving | nothing is installed (`Status`: old), One is open again |
+| Restart now, then Don't Save | both workbooks open again; `Status`: new for all files, and no `.old` or `.new` stays after a minute |
+| `Stop`, `Start`, "When I close DNA Calc", close One, then Two | nothing while Two is open; then `Status`: new |
+| `Stop`, `Start`, `Damage` at once | no button; "Look now" says that it could not look; `Status`: old |
+| At each step | what the virus scanner says, and how long the exchange takes |
 
 ## How it was tried
 
@@ -141,8 +180,7 @@ list and signature of the release before it back; those who do not have the bad 
 1. Done on 26 December 2026: the owner made the two keys, and the public halves are in the program (`deploy/OWNER_STEPS.md`,
    section 4a).
 2. The owner agrees to the folder `/updates/` on dnacalc.com, which the receiver of site releases does not touch.
-3. One round on a Windows computer: install a build, publish a second one to a trial's address, and update with two windows
-   open. A trial's programs are built with `DNACALC_TRIAL_UPDATE_KEY` and `DNACALC_TRIAL_UPDATE_SITE`.
+3. One round on a Windows computer: "A trial on Windows" above.
 4. The first public release for Windows has to have the updater inside. A DNA Calc without it (Linux 0.1.0 and 0.2.0) is
    installed anew once.
 

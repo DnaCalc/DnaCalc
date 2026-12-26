@@ -133,6 +133,17 @@ impl WorkbookAutomation {
         });
 
         handlers.on("Workbook", "BreakLink", Method, Self::break_link);
+        // Excel's older names for five of the file's properties.
+        for member in ["Title", "Subject", "Author", "Keywords", "Comments"] {
+            for kind in [InvokeKind::Get, InvokeKind::Put] {
+                handlers.on("Workbook", member, kind, |m, t, c| {
+                    let AutoValue::Object(property) = m.invoke_named(t, "BuiltinDocumentProperties", InvokeKind::Get, &[AutoValue::text(&c.member.name)])? else {
+                        return Err(geometry::type_mismatch());
+                    };
+                    m.invoke_named(&property, "Value", c.member.invoke, &c.args)
+                });
+            }
+        }
         handlers.on("Workbook", "OpenLinks", Method, |m, t, c| {
             if !(1..=3).contains(&c.args.len()) {
                 return Err(geometry::bad_count());

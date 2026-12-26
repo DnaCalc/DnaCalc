@@ -571,12 +571,23 @@ impl WorkbookAutomation {
             handlers.on("DisplayFormat", member, Get, |m, t, c| {
                 let ObjectKey::RangeFormat(reference) = &t.key else { return Err(geometry::type_mismatch()) };
                 let range = object("Range", ObjectKey::Range(reference.clone()));
+                let mut ruled = None;
                 m.with_range(&range, |access, _, cells, _| {
                     let rules = Self::session_of(access, c)?.host().model().definitions().conditional_rules(cells.areas()[0].sheet());
-                    let ruled = rules.iter().flat_map(|rule| &rule.areas).any(|area| cells.areas().iter().any(|cells| cells.intersection(*area).is_some()));
-                    if ruled { Err(AutoError::not_modelled("Range.DisplayFormat of cells with conditional formats", RANGES)) } else { Ok(AutoValue::Empty) }
+                    if rules.iter().flat_map(|rule| &rule.areas).any(|area| cells.areas().iter().any(|cells| cells.intersection(*area).is_some())) {
+                        ruled = Some(m.retain_range(access, cells)?);
+                    }
+                    Ok(AutoValue::Empty)
                 })?;
-                m.invoke_named(&range, &c.member.name, Get, &c.args)
+                match (ruled, c.member.name.as_str()) {
+                    (Some(shown), "Interior" | "Font") => {
+                        no_args(c)?;
+                        Ok(AutoValue::Object(object(&c.member.name, ObjectKey::ShownFormat(shown))))
+                    }
+                    (Some(shown), "NumberFormat") => m.shown_format(&object("DisplayFormat", ObjectKey::ShownFormat(shown)), c),
+                    (Some(_), "Borders") => Err(AutoError::not_modelled("DisplayFormat.Borders of cells with conditional formats", RANGES)),
+                    _ => m.invoke_named(&range, &c.member.name, Get, &c.args),
+                }
             });
         }
         // Characters(Start, Length) of a cell's text.

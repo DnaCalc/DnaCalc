@@ -121,13 +121,20 @@ impl Preview {
 fn serve_macros(session: Session, preview: Preview) {
     services::offer(session, ServiceKind::Print, move |id, service| {
         let refuse = move |reason| services::answer(session, id, SurfaceAnswer::Refused(reason));
-        let Service::PrintSheet { sheet, preview: only_preview, .. } = service else {
-            return refuse(Refusal::NotModelled { owner: "dc-rti9g".into(), what: "Printing separate areas".into() });
+        let (sheet, areas, only_preview) = match service {
+            Service::PrintSheet { sheet, preview, .. } => (Some(sheet), Vec::new(), preview),
+            Service::Print { areas, copies: 1, .. } => (areas.first().map(|area| Sheet(area.0.0, area.0.1)), areas, false),
+            Service::Preview { areas, .. } => (areas.first().map(|area| Sheet(area.0.0, area.0.1)), areas, true),
+            _ => return refuse(Refusal::NotModelled { owner: "dc-rti9g".into(), what: "Printing several copies".into() }),
+        };
+        let Some(sheet) = sheet else {
+            return refuse(Refusal::Invalid { reason: "There is nothing to print.".into() });
         };
         preview.begin();
         preview.document.set(None);
         preview.generation.update(|value| *value = value.wrapping_add(1));
-        session.ask_once_with_budget(query::PrintPreviewOf { sheet }, BUDGET, move |result| {
+        let cells = areas.clone();
+        let complete = move |result: Result<calc_skin::Answer<WorksheetPrint>, Refusal>| {
             let checked = result.and_then(|answer| {
                 if answer.coverage != Coverage::Complete {
                     return Err(Refusal::Invalid { reason: "The print preview is incomplete.".into() });
@@ -137,13 +144,19 @@ fn serve_macros(session: Session, preview: Preview) {
             });
             match checked {
                 Ok(answer) => {
-                    preview.selection.set(Vec::new());
+                    let scope = if cells.is_empty() { Scope::Sheet } else { Scope::Selection };
+                    preview.selection.set(cells);
                     preview.job.set(Some(Job { id, preview: only_preview }));
-                    preview.document.set(Some((answer.stamp, Arc::new(answer.body), Scope::Sheet)));
+                    preview.document.set(Some((answer.stamp, Arc::new(answer.body), scope)));
                 }
                 Err(reason) => refuse(reason),
             }
-        });
+        };
+        if areas.is_empty() {
+            session.ask_once_with_budget(query::PrintPreviewOf { sheet }, BUDGET, complete);
+        } else {
+            session.ask_once_with_budget(query::PrintSelectionOf { sheet, areas }, BUDGET, complete);
+        }
     });
 }
 

@@ -156,6 +156,7 @@ All behaviour described here is verified from the application code (`apps/dna-ca
 - **Selection rule:** Right-clicking inside an existing selection keeps the selection; right-clicking outside selects the clicked cell (or header band). `Shift+Right-click` opens the browser's own context menu instead.
 - **Commands:** Excel's, in Excel's order, for a cell or for a row or column heading. One that DNA Calc lacks, or that a protected sheet refuses, is greyed out and says why.
 - **Add-ins:** What an add-in puts in this menu, a table's, a PivotTable's, a sheet tab's or an object's shows there while the add-in is loaded.
+- **Macros:** Entries that a macro adds with `Application.CommandBars`, such as `CommandBars("Cell").Controls.Add`, show there too, and Excel's own entries that it hides or switches off follow. What a macro adds to `CommandBars("Worksheet Menu Bar")`, and the toolbars it makes, are on the **Add-ins** tab. DNA Calc forgets them when it closes, also those made without `Temporary:=True`.
 - **Keyboard:** `ArrowUp`/`ArrowDown`/`Home`/`End` move focus among enabled items; `Escape` or `Tab` closes the menu and returns focus to the grid.
 
 ### Differences from Excel today

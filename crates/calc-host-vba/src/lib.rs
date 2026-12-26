@@ -316,8 +316,8 @@ impl AutomationHost for VbaAutomationHost {
         })
     }
 
-    fn print_worksheet(&self, sheet: SheetId, preview: bool, begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
-        let served = calc_vba::dialog::serve(|| begin().then_some(DialogQuestion::PrintWorksheet { sheet, preview }))?;
+    fn print_worksheet(&self, sheet: SheetId, areas: &[GridArea], preview: bool, begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
+        let served = calc_vba::dialog::serve(|| begin().then_some(DialogQuestion::PrintWorksheet { sheet, areas: areas.to_vec(), preview }))?;
         Some(match served {
             Served::Withdrawn | Served::Reply(DialogReply::Printed | DialogReply::Cancelled) => Ok(()),
             Served::Later => Err(later()),

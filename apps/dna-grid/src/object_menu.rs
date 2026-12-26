@@ -151,7 +151,9 @@ fn open(session: Session, target: SourceRef, x: i32, y: i32) -> Result<(), Strin
             return Ok(());
         }
     }
-    addin_menus::opens(session, untrack(|| office(session)));
+    if !addin_menus::opens(session, untrack(|| office(session))) {
+        return Ok(());
+    }
     session.mounted::<ObjectMenu>().0.set(Some(Menu {
         workbook,
         target,

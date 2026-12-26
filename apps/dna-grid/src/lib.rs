@@ -17,7 +17,7 @@ use calc_skin::{
 use dna_formula_ui::formula_field::{
     FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding,
 };
-use dna_kit::edits::{self, Rule, batch as model_batch, format_batch, selection_unchanged};
+use dna_kit::{addin_menus, edits::{self, Rule, batch as model_batch, format_batch, selection_unchanged}};
 use dna_kit::totals;
 use dna_skin_runtime::movement::{
     LAST_COLUMN, LAST_ROW, Walk, column_selection_rows, containing_table, contains_cell, merge_at, next_cell, rectangle,
@@ -3911,6 +3911,7 @@ fn worksheet(
             {editable.then(|| form_controls::follow(session))}
             {editable.then(|| object_draw::chooser(session))}
             {editable.then(|| cell_menu::view(session, worksheet_window))}
+            {editable.then(|| addin_menus::popup(session, move || worksheet_menu::focus_grid(session)))}
             {move || move_preview.get().map(|preview| view! {
                 <output class="dna-move-address" aria-label={match (preview.insert, preview.copy) {
                     (Some(_), _) => "Insert before",

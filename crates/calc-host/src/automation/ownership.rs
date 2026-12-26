@@ -102,7 +102,7 @@ impl WorkbookAutomation {
             // The panes and the view of a window.
             ObjectKey::BookWindow { .. } => self.with_target(target, |_, _| Ok(AutoValue::Object(object("Window", target.key.clone())))),
             // Formats, characters, validation and errors of cells.
-            ObjectKey::RangeFormat(_) | ObjectKey::RangeEdge { .. } | ObjectKey::Characters { .. } => {
+            ObjectKey::RangeFormat(_) | ObjectKey::ShownFormat(_) | ObjectKey::RangeEdge { .. } | ObjectKey::Characters { .. } => {
                 self.with_range(target, |access, _, range, _| self.acquire(access, range, RangeAxis::Cells))
             }
             ObjectKey::Host(_) if class_name(target).starts_with("FileDialog") && class_name(target) != "FileDialog" => {
@@ -289,6 +289,10 @@ impl WorkbookAutomation {
             // Conditional formats: the parts of a rule belong to the rule.
             Item::ConditionVisual(rule, VisualPart::Color(at)) => {
                 ("ColorScaleCriterion", Item::ConditionVisual(*rule, VisualPart::Criterion(*at)))
+            }
+            Item::ConditionVisual(rule, VisualPart::BorderColor) => ("DataBarBorder", Item::ConditionVisual(*rule, VisualPart::BarBorder)),
+            Item::ConditionVisual(rule, VisualPart::NegativeColor | VisualPart::NegativeBorder) => {
+                ("NegativeBarFormat", Item::ConditionVisual(*rule, VisualPart::Negative))
             }
             Item::ConditionInterior(rule) | Item::ConditionFont(rule) | Item::ConditionBorders(rule)
             | Item::ConditionBorder(rule, _) | Item::ConditionVisual(rule, _) => {

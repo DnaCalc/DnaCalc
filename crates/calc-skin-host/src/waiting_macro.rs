@@ -179,8 +179,13 @@ fn body(question: DialogQuestion, stamp: Stamp) -> SurfaceBody {
         DialogQuestion::FitContents { area, rows } => {
             return SurfaceBody::Service(Service::FitContents { job, area: Area::of(area), rows });
         }
-        DialogQuestion::PrintWorksheet { sheet, preview } => {
-            return SurfaceBody::Service(Service::PrintSheet { job, sheet: Sheet::of(sheet), preview });
+        DialogQuestion::PrintWorksheet { sheet, areas, preview } => {
+            let areas: Vec<Area> = areas.into_iter().map(Area::of).collect();
+            return SurfaceBody::Service(match (areas.is_empty(), preview) {
+                (true, _) => Service::PrintSheet { job, sheet: Sheet::of(sheet), preview },
+                (false, true) => Service::Preview { job, areas },
+                (false, false) => Service::Print { job, areas, copies: 1 },
+            });
         }
         DialogQuestion::Files(FileDialog { save, folder, title, types, type_index, suggested, multi_select }) => {
             return SurfaceBody::FilePrompt(FilePrompt {

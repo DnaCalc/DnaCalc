@@ -1,0 +1,3354 @@
+# Excel's command bars and their controls as a macro reads them (16.0.20729, an empty workbook, ExcelQuestions5.bas, dc-1r82v).
+# bar: name, type, position, what is on. Below it its controls: depth, number, type, what is on, caption.
+# What is on: v visible, e enabled, g begins a group. After `other` stand controls of the bars and menus that are left out here.
+bar	Worksheet Menu Bar	1	1	ve
+1	30002	10	ve	&File
+2	18	1	ve	&New...
+2	23	1	ve	&Open...
+2	106	1	ve	&Close
+2	3	1	veg	&Save
+2	748	1	ve	Save &As...
+2	3823	1	ve	Single Web Page (*.mht)
+2	846	1	ve	Save &Workspace...
+2	5905	1	ve	File Searc&h...
+2	7994	1	g	Per&mission...
+2	31308	10	e	Per&mission
+2	6127	1	-	Ch&eck Out
+2	6128	1	-	Ch&eck In...
+2	7799	1	-	Ve&rsion History...
+2	3655	1	veg	We&b Page Preview
+2	247	1	veg	Page Set&up...
+2	30255	10	ve	Prin&t Area
+2	109	1	ve	Print Pre&view
+2	4	1	ve	&Print...
+2	30095	10	veg	Sen&d To
+2	750	1	ve	Propert&ies
+2	12547	1	veg	&Recent File Name Goes Here
+2	831	1	ve	&Recent File Name Goes Here
+2	5950	1	veg	Sign ou&t
+2	752	1	ve	E&xit Excel
+1	30003	10	ve	&Edit
+2	128	1	v	Can't &Undo
+2	37	1	ve	&Repeat Close
+2	21	1	veg	Cu&t
+2	19	1	ve	&Copy
+2	809	1	ve	Office Clip&board...
+2	22	1	v	&Paste
+2	755	1	v	Paste &Special...
+2	2787	1	v	Paste as &Hyperlink
+2	30020	10	veg	F&ill
+2	30021	10	ve	Cle&ar
+2	478	1	ve	&Delete...
+2	847	1	ve	De&lete Sheet
+2	848	1	ve	&Move or Copy Sheet...
+2	1849	1	veg	&Find...
+2	313	1	ve	R&eplace...
+2	757	1	ve	&Go To...
+2	759	1	veg	Lin&ks...
+2	961	1	v	&Object
+2	30019	10	e	&Object
+1	30004	10	ve	&View
+2	723	1	ve	&Normal
+2	724	1	ve	&Page Break Preview
+2	5746	1	vg	Tas&k Pane
+2	30045	10	ve	&Toolbars
+2	849	1	ve	&Formula Bar
+2	850	1	ve	&Status Bar
+2	762	1	veg	&Header and Footer...
+2	1594	1	ve	&Comments
+2	950	1	veg	Custom &Views...
+2	178	1	ve	F&ull Screen
+2	925	1	ve	&Zoom...
+1	30005	10	ve	&Insert
+2	295	1	ve	Insert C&ells...
+2	296	1	ve	&Rows
+2	297	1	ve	&Columns
+2	852	1	ve	&Worksheet
+2	1957	1	ve	C&hart...
+2	308	1	ve	&Symbol...
+2	509	1	vg	Page &Break
+2	1585	1	v	Reset &All Page Breaks
+2	385	1	ve	&Function...
+2	30023	10	ve	&Name
+2	1589	1	ve	New Co&mment
+2	9071	1	-	Ink &Annotations
+2	30180	10	veg	&Picture
+2	1032	1	ve	Dia&gram...
+2	546	1	ve	&Object...
+2	1576	1	e	Hyperl&ink...
+1	30006	10	ve	F&ormat
+2	855	1	ve	C&ells...
+2	30024	10	ve	&Row
+2	30025	10	ve	&Column
+2	30026	10	ve	S&heet
+2	786	1	veg	&AutoFormat...
+2	3058	1	ve	Con&ditional Formatting...
+2	254	1	ve	&Style...
+2	30136	10	e	Phone&tic Guide
+1	30007	10	ve	&Tools
+2	2	1	ve	&Spelling...
+2	33780	1	ve	Work&book Statistics
+2	7343	1	ve	&Research...
+2	6122	1	ve	Error Chec&king...
+2	7011	1	ve	Show Text To Speec&h Toolbar
+2	7710	1	veg	Share&d Workspace...
+2	2040	1	ve	Share Work&book...
+2	30138	10	ve	&Track Changes
+2	2044	1	v	Compare and Merge &Workbooks...
+2	30029	10	ve	&Protection
+2	30468	10	ve	O&nline Collaboration
+2	856	1	veg	&Goal Seek...
+2	857	1	ve	Sc&enarios...
+2	30028	10	ve	Formula A&uditing
+2	30017	10	veg	&Macro
+2	943	1	ve	Add-&ins...
+2	793	1	ve	&AutoCorrect Options...
+2	797	1	ve	&Customize...
+2	522	1	ve	&Options...
+2	818	1	ve	Customize &Keyboard...
+1	30011	10	ve	Data
+2	928	1	ve	&Sort...
+2	30031	10	ve	&Filter
+2	860	1	ve	F&orm...
+2	861	1	ve	Su&btotals...
+2	2034	1	ve	Va&lidation...
+2	862	1	veg	&Table...
+2	806	1	ve	T&ext to Columns...
+2	863	1	ve	Co&nsolidate...
+2	30032	10	ve	&Group and Outline
+2	2915	1	veg	&PivotTable and PivotChart Wizard
+2	30101	10	ve	Import External &Data
+2	33995	10	ve	&From Picture
+2	31276	10	ve	L&ist
+2	31268	10	ve	&XML
+2	459	1	vg	&Refresh
+1	30009	10	ve	&Window
+2	303	1	ve	&New Window
+2	298	1	ve	&Arrange...
+2	7698	1	v	Compare Side &by Side with...
+2	865	1	ve	&Hide
+2	866	1	ve	&Unhide...
+2	302	1	veg	&Split
+2	443	1	ve	&Freeze Panes
+2	830	1	veg	
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+1	30010	10	ve	&Help
+2	984	1	ve	&Help
+2	1004	1	-	&Hide Assistant
+2	3775	1	veg	&Office.com
+2	7903	1	ve	&Contact Us
+2	27442	1	ve	&Show Training
+2	32694	1	ve	&Community
+2	32695	1	ve	&Excel Blog
+2	936	1	eg	&Lotus 1-2-3 Help...
+2	9340	1	veg	Chec&k for Updates
+2	3774	1	ve	Detect and &Repair...
+2	5933	1	ve	Acti&vate Product...
+2	7714	1	v	&Privacy Options...
+2	927	1	veg	&About Microsoft Excel
+bar	Chart Menu Bar	1	1	e
+1	30002	10	ve	&File
+2	18	1	ve	&New...
+2	23	1	ve	&Open...
+2	106	1	ve	&Close
+2	3	1	veg	&Save
+2	748	1	ve	Save &As...
+2	3823	1	ve	Single Web Page (*.mht)
+2	846	1	ve	Save &Workspace...
+2	5905	1	ve	File Searc&h...
+2	6127	1	g	Ch&eck Out
+2	6128	1	-	Ch&eck In...
+2	7799	1	-	Ve&rsion History...
+2	7994	1	g	Per&mission...
+2	31308	10	e	Per&mission
+2	3655	1	veg	We&b Page Preview
+2	247	1	veg	Page Set&up...
+2	109	1	ve	Print Pre&view
+2	4	1	ve	&Print...
+2	30095	10	veg	Sen&d To
+2	750	1	ve	Propert&ies
+2	12547	1	veg	&Recent File Name Goes Here
+2	831	1	ve	&Recent File Name Goes Here
+2	752	1	veg	E&xit Excel
+1	30003	10	ve	&Edit
+2	128	1	v	Can't &Undo
+2	37	1	ve	&Repeat Close
+2	21	1	veg	Cu&t
+2	19	1	ve	&Copy
+2	809	1	ve	Office Clip&board...
+2	22	1	v	&Paste
+2	755	1	v	Paste &Special...
+2	30021	10	veg	Cle&ar
+2	847	1	ve	De&lete Sheet
+2	848	1	ve	&Move or Copy Sheet...
+2	759	1	vg	Lin&ks...
+1	30004	10	ve	&View
+2	30045	10	ve	&Toolbars
+2	849	1	ve	&Formula Bar
+2	850	1	ve	&Status Bar
+2	762	1	veg	&Header and Footer...
+2	1594	1	ve	&Comments
+2	950	1	veg	Custom &Views...
+2	178	1	ve	F&ull Screen
+2	925	1	ve	&Zoom...
+2	908	1	vg	Sized with &Window
+2	2571	1	v	Chart &Window
+1	30005	10	ve	&Insert
+2	9071	1	-	Ink &Annotations
+2	30180	10	ve	&Picture
+2	852	1	veg	&Worksheet
+2	1957	1	ve	C&hart...
+2	1576	1	e	Hyperl&ink...
+2	308	1	ve	&Symbol...
+1	30006	10	ve	F&ormat
+2	917	1	ve	C&ells...
+2	30026	10	veg	S&heet
+1	30007	10	ve	&Tools
+2	2	1	ve	&Spelling...
+2	793	1	ve	&AutoCorrect Options...
+2	7011	1	ve	Show Text To Speec&h Toolbar
+2	2040	1	veg	Share Work&book...
+2	30138	10	ve	&Track Changes
+2	2044	1	v	Compare and Merge &Workbooks...
+2	30029	10	ve	&Protection
+2	30468	10	ve	O&nline Collaboration
+2	30017	10	veg	&Macro
+2	943	1	ve	Add-&ins...
+2	797	1	ve	&Customize...
+2	522	1	ve	&Options...
+1	30022	10	ve	&Chart
+2	918	1	v	Chart T&ype...
+2	954	1	v	S&elect Data...
+2	956	1	v	Chart Opt&ions...
+2	955	1	v	Mo&ve Chart...
+2	1963	1	vg	&Add Data...
+2	914	1	v	Add T&rendline...
+2	919	1	v	3-D &View...
+1	30009	10	ve	&Window
+2	303	1	ve	&New Window
+2	298	1	ve	&Arrange...
+2	7698	1	v	Compare Side &by Side with...
+2	865	1	ve	&Hide
+2	866	1	ve	&Unhide...
+2	830	1	veg	
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+2	830	1	e	&Window Name Goes Here
+1	30010	10	ve	&Help
+2	984	1	ve	&Help
+2	1004	1	-	&Hide Assistant
+2	936	1	eg	&Lotus 1-2-3 Help...
+2	3774	1	ve	Detect and &Repair...
+2	7714	1	v	&Privacy Options...
+2	3775	1	ve	&Office.com
+2	927	1	veg	&About Microsoft Excel
+bar	WordArt	0	4	e
+1	1031	1	ve	&WordArt...
+1	2094	1	vg	Edit Te&xt...
+1	1606	1	vg	&WordArt Gallery
+1	962	1	v	Format &Object...
+1	1058	12	ve	&WordArt Shape
+1	1063	1	vg	&WordArt Same Letter Heights
+1	1061	1	v	&WordArt Vertical Text
+1	1059	12	ve	&WordArt Alignment
+1	1060	12	ve	&WordArt Character Spacing
+bar	Picture	0	4	e
+1	2619	1	ve	&From File...
+1	1403	12	veg	&Color
+1	1064	1	v	&More Contrast
+1	1065	1	v	&Less Contrast
+1	1066	1	v	&More Brightness
+1	1067	1	v	&Less Brightness
+1	732	1	vg	&Crop
+1	199	1	v	Rotate &Left 90°
+1	692	12	ve	&Line Style
+1	6382	1	ve	&Compress Pictures...
+1	962	1	v	Format &Object...
+1	2827	1	v	&Set Transparent Color
+1	1362	1	vg	&Reset Picture
+bar	Drawing Canvas	0	4	e
+1	5866	1	v	Fi&t
+1	5916	1	v	Ex&pand
+1	7067	1	v	S&cale Drawing
+bar	Diagram	0	4	e
+1	6933	1	v	I&nsert Shape
+1	6010	1	vg	Move Shape &Backward
+1	6011	1	v	Move Shape &Forward
+1	6099	1	v	&Reverse Diagram
+1	31179	10	veg	&Layout
+1	6068	1	vg	&AutoFormat
+1	31180	10	veg	&Change to
+bar	Ink Drawing and Writing	0	4	-
+1	7880	13	-	&Drawing and Writing Pen
+1	7502	1	-	&Eraser
+1	182	1	ve	&Select Objects
+1	1692	13	veg	&Line Color
+1	692	12	ve	&Line Style
+1	9438	1	g	&Stop Erasing
+bar	Ink Annotations	0	4	-
+1	9122	13	-	&Annotation Pen
+1	9523	1	-	Stroke &Eraser
+1	182	1	ve	&Select Objects
+1	1692	13	veg	&Line Color
+1	692	12	ve	&Line Style
+1	32684	1	ve	Hide &Ink Annotations
+1	7500	1	ve	Hide &Ink Annotations
+1	9524	1	g	&Stop Inking
+bar	Circular Reference	0	4	e
+1	1623	4	v	&Navigate Circular Reference:
+1	451	1	veg	Trace &Dependents
+1	486	1	ve	&Trace Precedents
+1	453	1	ve	Remove &All Arrows
+bar	Cell	2	5	e
+1	13640	1	-	Verify
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	37952	1	-	Paste as Table with &Copilot
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	32714	1	g	&Show Data Type Card
+1	32713	10	e	Data T&ype
+2	34171	1	e	&Refresh Settings...
+2	33296	1	v	&Refresh
+2	32715	1	v	&Change...
+2	32716	1	v	Convert to &Text
+1	25536	1	g	Smart &Lookup
+1	34738	10	eg	&Picture in Cell
+2	34739	1	ve	&Place over Cells
+2	34759	1	ve	&Create Reference
+2	32714	1	-	&Show Data Type Card
+1	34737	1	e	View &Alt Text...
+1	44585	1	g	&Explain this formula
+1	47805	1	g	&Explain this Formula
+1	34820	1	e	&Copilot
+1	44471	1	e	&Chat with Copilot
+1	34807	10	-	Copilot
+2	42662	1	-	&Create a Customized Table
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	44471	1	eg	&Chat with Copilot
+1	295	1	ve	Insert C&ells...
+1	292	1	ve	&Delete...
+1	3125	1	ve	Clear Co&ntents
+1	33409	1	eg	Translate
+1	34750	10	eg	P&ython Output
+2	34764	1	ve	&Python Object
+2	34765	1	ve	&Excel Value
+1	45242	1	e	Display &Plot over Cells
+1	37910	1	e	Show &Editor
+1	37869	1	e	&Formula Editor
+1	24508	1	vg	&Quick Analysis
+1	31623	10	e	Sp&arklines
+2	19222	1	v	&Edit Group Location && Data...
+2	19223	1	v	Edit &Single Sparkline's Data...
+2	19226	1	vg	&Group
+2	19227	1	v	&Ungroup
+2	19229	1	vg	&Clear Selected Sparklines
+2	19230	1	v	C&lear Selected Sparkline Groups
+1	31402	10	ve	Filt&er
+2	900	1	v	Cl&ear Filter
+2	12231	1	v	&Reapply
+2	12232	1	veg	Filter by Selected Cell's &Value
+2	12233	1	ve	Filter by Selected Cell's &Color
+2	12234	1	ve	Filter by Selected Cell's &Font Color
+2	12235	1	ve	Filter by Selected Cell's &Icon
+1	31435	10	ve	S&ort
+2	12947	1	ve	&Sort A to Z
+2	12948	1	ve	S&ort Z to A
+2	12943	1	ve	Put Selected &Cell Color On Top
+2	12944	1	ve	Put Selected &Font Color On Top
+2	12945	1	ve	Put Selected &Formatting Icon On Top
+2	12949	1	ve	C&ustom Sort...
+1	34003	1	veg	&Get Data from Table/Range...
+1	2031	1	eg	Insert Co&mment
+1	1592	1	-	Delete Co&mment
+1	1593	1	-	Sh&ow/Hide Comments
+1	855	1	veg	&Format Cells...
+1	45424	12	e	&Format Cells
+2	47508	1	-	&Make formatting consistent...
+2	43185	1	-	Format &numbers and dates...
+2	46668	1	-	Adjust text &alignment and wrapping...
+2	46428	1	-	&Style fonts, fills, and borders...
+2	47619	1	-	Apply &conditional formatting...
+2	855	1	eg	&Format Cells...
+1	1966	1	ve	Pic&k From Drop-down List...
+1	1614	1	e	&Show Phonetic Field
+1	13380	1	ve	Define N&ame...
+1	34600	10	eg	&Open with
+2	34602	1	e	&Desktop
+2	34601	1	ve	&Browser
+1	34680	10	eg	Set o&pen default
+2	34682	1	e	&Desktop
+2	34681	1	ve	&Browser
+1	49649	1	eg	Set o&pen default
+1	1576	1	eg	&Hyperlink...
+1	1577	1	-	Edit &Hyperlink...
+1	1015	1	v	&Open Hyperlink
+1	3626	1	-	&Remove Hyperlink
+1	34646	1	veg	&Link to this Range
+1	34405	1	eg	Show Chan&ges
+1	11299	1	g	E&xpand to detail
+1	31595	10	-	Additional Act&ions
+2	11298	1	v	(No Actions Defined)
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+1	178	1	eg	F&ull Screen
+1	34125	1	g	Hide Ot&hers
+1	22577	1	veg	&Additional Actions
+1	34042	10	eg	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+bar	&Legacy Keyboard Support	1	1	e
+1	30003	10	ve	&Edit
+2	128	1	v	Can't &Undo
+2	37	1	ve	&Repeat Close
+2	21	1	veg	Cu&t
+2	19	1	ve	&Copy
+2	809	1	ve	Office Clip&board...
+2	22	1	v	&Paste
+2	755	1	v	Paste &Special...
+2	2787	1	v	Paste as &Hyperlink
+2	30020	10	veg	F&ill
+2	30021	10	ve	Cle&ar
+2	478	1	ve	&Delete...
+2	847	1	ve	De&lete Sheet
+2	848	1	ve	&Move or Copy Sheet...
+2	1849	1	veg	&Find...
+2	313	1	ve	R&eplace...
+2	757	1	ve	&Go To...
+2	759	1	veg	Lin&ks...
+2	961	1	v	&Object
+2	30019	10	e	&Object
+1	30004	10	ve	&View
+2	723	1	ve	&Normal
+2	724	1	ve	&Page Break Preview
+2	5746	1	vg	Tas&k Pane
+2	30045	10	ve	&Toolbars
+2	849	1	ve	&Formula Bar
+2	850	1	ve	&Status Bar
+2	762	1	veg	&Header and Footer...
+2	1594	1	ve	&Comments
+2	950	1	veg	Custom &Views...
+2	178	1	ve	F&ull Screen
+2	925	1	ve	&Zoom...
+1	30005	10	ve	&Insert
+2	295	1	ve	Insert C&ells...
+2	296	1	ve	&Rows
+2	297	1	ve	&Columns
+2	852	1	ve	&Worksheet
+2	1957	1	ve	C&hart...
+2	308	1	ve	&Symbol...
+2	509	1	vg	Page &Break
+2	1585	1	v	Reset &All Page Breaks
+2	385	1	ve	&Function...
+2	30023	10	ve	&Name
+2	1589	1	ve	New Co&mment
+2	9071	1	-	Ink &Annotations
+2	30180	10	veg	&Picture
+2	1032	1	ve	Dia&gram...
+2	546	1	ve	&Object...
+2	1576	1	e	Hyperl&ink...
+1	30006	10	ve	F&ormat
+2	855	1	ve	C&ells...
+2	30024	10	ve	&Row
+2	30025	10	ve	&Column
+2	30026	10	ve	S&heet
+2	786	1	veg	&AutoFormat...
+2	3058	1	ve	Con&ditional Formatting...
+2	254	1	ve	&Style...
+2	30136	10	e	Phone&tic Guide
+1	30007	10	ve	&Tools
+2	2	1	ve	&Spelling...
+2	33780	1	ve	Work&book Statistics
+2	7343	1	ve	&Research...
+2	6122	1	ve	Error Chec&king...
+2	7011	1	ve	Show Text To Speec&h Toolbar
+2	7710	1	veg	Share&d Workspace...
+2	2040	1	ve	Share Work&book...
+2	30138	10	ve	&Track Changes
+2	2044	1	v	Compare and Merge &Workbooks...
+2	30029	10	ve	&Protection
+2	30468	10	ve	O&nline Collaboration
+2	856	1	veg	&Goal Seek...
+2	857	1	ve	Sc&enarios...
+2	30028	10	ve	Formula A&uditing
+2	30017	10	veg	&Macro
+2	943	1	ve	Add-&ins...
+2	793	1	ve	&AutoCorrect Options...
+2	797	1	ve	&Customize...
+2	522	1	ve	&Options...
+2	818	1	ve	Customize &Keyboard...
+1	30011	10	ve	&Data
+2	928	1	ve	&Sort...
+2	30031	10	ve	&Filter
+2	860	1	ve	F&orm...
+2	861	1	ve	Su&btotals...
+2	2034	1	ve	Va&lidation...
+2	862	1	veg	&Table...
+2	806	1	ve	T&ext to Columns...
+2	863	1	ve	Co&nsolidate...
+2	30032	10	ve	&Group and Outline
+2	2915	1	veg	&PivotTable and PivotChart Wizard
+2	30101	10	ve	Import External &Data
+2	33995	10	ve	&From Picture
+2	31276	10	ve	L&ist
+2	31268	10	ve	&XML
+2	459	1	vg	&Refresh
+bar	AutoFill	2	5	e
+1	2019	1	ve	&Copy Cells
+1	2020	1	ve	Fill &Series
+1	2021	1	ve	Fill &Formatting Only
+1	2022	1	ve	Fill With&out Formatting
+1	2023	1	veg	Fill &Days
+1	2024	1	ve	Fill &Weekdays
+1	2025	1	ve	Fill &Months
+1	2026	1	ve	Fill &Years
+1	2027	1	veg	&Linear Trend
+1	2028	1	ve	&Growth Trend
+1	24079	1	ve	&Flash Fill
+1	2029	1	ve	S&eries...
+bar	Column	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	32713	10	eg	Data T&ype
+2	34171	1	e	&Refresh Settings...
+2	33296	1	v	&Refresh
+2	32715	1	v	&Change...
+2	32716	1	v	Convert to &Text
+1	47805	1	g	&Explain this Formula
+1	34820	1	e	&Copilot
+1	44471	1	e	&Chat with Copilot
+1	34807	10	-	Copilot
+2	42662	1	-	&Create a Customized Table
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	44471	1	eg	&Chat with Copilot
+1	297	1	ve	&Columns
+1	294	1	ve	&Delete...
+1	3125	1	ve	Clear Co&ntents
+1	34750	10	eg	P&ython Output
+2	34764	1	ve	&Python Object
+2	34765	1	ve	&Excel Value
+1	37910	1	e	Show &Editor
+1	37869	1	e	&Formula Editor
+1	855	1	veg	&Format Cells...
+1	542	1	ve	Column &Width...
+1	886	1	ve	&Hide
+1	887	1	ve	&Unhide
+1	3626	1	-	&Remove Hyperlink
+1	34646	1	veg	&Link to this Range
+1	34405	1	eg	Show Chan&ges
+bar	Standard	0	1	ve
+1	2520	1	ve	&New
+1	23	1	ve	Open
+1	3	1	ve	&Save
+1	9004	1	e	Permission (Unrestricted Access)
+1	3738	1	ve	&Mail Recipient
+1	2521	1	veg	&Quick Print
+1	109	1	ve	Print Pre&view
+1	2	1	veg	&Spelling...
+1	7343	1	ve	&Research...
+1	21	1	veg	Cu&t
+1	19	1	ve	&Copy
+1	6002	13	v	&Paste
+1	108	1	ve	&Format Painter
+1	128	6	vg	&Undo
+1	129	6	v	&Redo
+1	9071	1	g	Ink &Annotations
+1	1576	1	ve	Hyperl&ink...
+1	226	13	ve	&AutoSum
+1	210	1	ve	Sort &Ascending
+1	211	1	ve	Sort Des&cending
+1	436	1	veg	&Chart Wizard
+1	204	1	ve	&Drawing
+1	1733	4	ve	&Zoom:
+bar	Formatting	0	1	ve
+1	1728	4	ve	&Font:
+1	1731	4	ve	&Font Size:
+1	113	1	veg	&Bold
+1	114	1	ve	&Italic
+1	115	1	ve	&Underline
+1	120	1	veg	Align &Left
+1	122	1	ve	&Center
+1	121	1	ve	Align &Right
+1	402	1	ve	&Merge and Center
+1	1643	1	veg	&Accounting Number Format
+1	396	1	ve	&Percent Style
+1	397	1	ve	&Comma Style
+1	398	1	ve	&Increase Decimal
+1	399	1	ve	&Decrease Decimal
+1	3162	1	veg	&Decrease Indent
+1	3161	1	ve	&Increase Indent
+1	203	13	veg	&Borders
+1	1691	13	ve	&Fill Color
+1	401	13	ve	&Font Color
+bar	PivotTable	0	4	e
+1	30253	10	ve	&PivotTable
+1	30469	10	e	&PivotChart
+1	5473	1	vg	Forma&t Report
+1	436	1	v	&Chart Wizard
+1	464	1	vg	&Hide Detail
+1	462	1	v	&Show Detail
+1	459	1	veg	&Refresh Data
+1	20857	1	vg	&Include Filtered Items in Totals
+1	5920	1	v	&Always Display Items
+1	460	1	veg	Field Setti&ngs
+1	3790	1	v	&Show Field List
+bar	Chart	0	4	e
+1	1622	4	v	&Chart Objects:
+1	917	1	v	&Selected Object
+1	918	13	veg	Chart T&ype...
+1	439	1	veg	&Legend
+1	987	1	v	&Data Table
+1	989	1	vg	Series in &Rows
+1	988	1	v	Series in &Columns
+1	1014	1	veg	&Angle Clockwise
+1	1013	1	ve	&Angle Counterclockwise
+bar	Reviewing	0	1	ve
+1	1589	1	ve	New Co&mment
+1	1590	1	v	&Previous Comment
+1	1591	1	v	&Next Comment
+1	1593	1	v	Sh&ow/Hide Comments
+1	1594	1	ve	&Comments
+1	1592	1	v	Delete Co&mment
+1	9071	1	g	Ink &Annotations
+1	7500	1	ve	Hide &Ink Annotations
+1	7674	1	v	&Delete All Ink Annotations
+1	837	1	veg	&Create Microsoft Outlook Task
+1	455	1	v	&Update File
+1	2188	1	ve	M&ail Recipient (as Attachment)...
+1	6139	1	vg	Reply with &Changes...
+1	6141	1	v	E&nd Review...
+bar	Forms	0	4	e
+1	476	1	ve	&Label
+1	219	1	v	&Edit Box
+1	467	1	veg	&Group Box
+1	282	1	ve	&Button
+1	220	1	veg	C&heck Box
+1	446	1	ve	O&ption Button
+1	448	1	veg	L&ist Box
+1	221	1	ve	&Combo Box
+1	471	1	vg	Combination List-E&dit
+1	475	1	v	Combination Drop-Do&wn Edit
+1	447	1	veg	&Scroll Bar
+1	468	1	ve	&Spinner
+1	222	1	vg	Control Properties
+1	488	1	v	&Code
+1	485	1	veg	Toggle Grid
+1	470	1	v	&Run Dialog
+bar	Stop Recording	0	4	e
+1	2186	1	v	Stop &Recording
+1	896	1	veg	Relative Reference
+bar	External Data	0	4	e
+1	1950	1	v	&Edit Query...
+1	1951	1	v	D&ata Range Properties...
+1	537	1	v	Para&meters...
+1	459	1	vg	&Refresh Data
+1	1953	1	v	&Cancel Refresh
+1	1952	1	ve	Refresh &All
+1	1954	1	v	&Refresh Status
+bar	Formula Auditing	0	4	e
+1	6122	1	ve	Error Chec&king...
+1	486	1	veg	&Trace Precedents
+1	452	1	ve	&Remove Precedent Arrows
+1	451	1	veg	Trace &Dependents
+1	450	1	ve	&Remove Dependent Arrows
+1	453	1	veg	Remove &All Arrows
+1	463	1	veg	Trace &Error
+1	1589	1	veg	New Co&mment
+1	2035	1	veg	Circle Invalid Data
+1	2055	1	ve	&Clear Validation Circles
+1	5686	1	veg	Show &Watch Window
+1	5687	1	ve	Evaluate &Formula
+bar	Full Screen	0	4	e
+1	178	1	ve	F&ull Screen
+bar	PivotChart Menu	2	5	e
+1	460	1	ve	Field Setti&ngs
+1	1604	1	v	&Options...
+1	459	1	veg	&Refresh Data
+1	3956	1	v	&Hide PivotChart Field Buttons
+1	30254	10	veg	For&mulas
+2	1597	1	v	Calculated &Field...
+2	1598	1	v	Calculated &Item...
+2	2914	1	vg	&Solve Order...
+2	992	1	v	&List Formulas
+1	5416	1	vg	Remo&ve Field
+bar	Visual Basic	0	4	e
+1	186	1	ve	&Macros...
+1	184	1	ve	&Record New Macro...
+1	3627	1	ve	Security...
+1	1695	1	veg	&Visual Basic Editor
+1	548	1	ve	Control T&oolbox
+1	1605	1	ve	&Design Mode
+1	3631	1	veg	Microsoft Script Editor
+bar	Web	0	1	e
+1	1017	1	v	&Back
+1	1018	1	v	&Forward
+1	1019	1	vg	&Stop
+1	1020	1	ve	&Refresh
+1	1016	1	veg	&Start Page
+1	1922	1	ve	Search the &Web
+1	30176	10	ve	Favorite&s
+1	30328	10	veg	&Go
+1	1023	1	veg	&Show Only Web Toolbar
+1	1740	4	veg	&Address:
+bar	Control Toolbox	0	4	e
+1	1605	1	ve	&Design Mode
+1	222	1	ve	Propert&ies
+1	1561	1	ve	&View Code
+1	1848	1	veg	Chec&k Box
+1	1850	1	ve	&Text Box
+1	1851	1	ve	Command B&utton
+1	1852	1	ve	&Option Button
+1	1853	1	ve	&List Box
+1	1854	1	ve	Combo Bo&x
+1	1855	1	ve	To&ggle Button
+1	1856	1	ve	Spi&n Button
+1	1857	1	ve	&Scroll Bar
+1	1858	1	ve	L&abel
+1	2089	1	ve	&Image
+1	642	7	veg	&More Controls...
+bar	Exit Design Mode	0	4	e
+1	1605	1	ve	&Design Mode
+bar	Refresh	0	4	e
+1	3817	1	ve	Refre&sh
+1	3819	1	ve	Do &Not Refresh
+bar	Watch Window	0	4	e
+1	5684	21	ve	&Watch Window
+bar	PivotTable Field List	0	2	-
+1	5746	25	ve	PivotTable Fields
+bar	Workbook Queries	0	2	e
+bar	Data Catalog Search	0	2	e
+bar	Shared Queries	0	2	e
+bar	Queries and Connections	0	2	e
+bar	Borders	0	4	e
+1	6048	13	ve	&Draw Border
+1	6049	1	ve	&Erase Border
+1	6050	9	veg	&Line Style
+1	6051	12	ve	&Line Color
+bar	Protection	0	4	e
+1	225	1	ve	Lock Cell
+1	6997	1	veg	&Allow Users to Edit Ranges...
+1	893	1	veg	&Protect Sheet...
+1	894	1	ve	Protect &Workbook...
+1	3059	1	ve	Protect and &Share Workbook (Legacy)
+bar	Text To Speech	0	4	e
+1	7006	1	ve	S&peak Cells
+1	7007	1	ve	&Stop Speaking
+1	7008	1	veg	By &Rows
+1	7009	1	ve	By &Columns
+1	7010	1	veg	Speak On &Enter
+bar	List	0	4	e
+1	31262	10	ve	&List
+1	7372	1	vg	&Totals Row
+1	7761	1	vg	S&ynchronize List
+1	7762	1	v	&Discard Changes and Refresh
+1	7812	1	vg	&Refresh XML Data
+1	7433	1	ve	&Import...
+1	7432	1	v	&Export...
+1	7813	1	v	XML Map &Properties...
+1	7764	1	veg	&Chart Wizard
+1	7380	1	v	Print Table
+1	12394	1	v	Toggle &Header Row
+bar	Compare Side by Side	0	4	e
+1	7873	1	v	&Synchronous Scrolling
+1	7874	1	v	&Reset Window Position
+1	7698	1	vg	Compare Side &by Side with...
+bar	Workbook tabs	2	5	e
+1	957	1	ve	Sheet1
+1	957	1	e	&Sheet List
+1	957	1	e	&Sheet List
+1	957	1	e	&Sheet List
+1	957	1	e	&Sheet List
+1	957	1	e	&Sheet List
+1	957	1	e	&Sheet List
+1	957	1	e	&Sheet List
+1	957	1	e	&Sheet List
+1	957	1	e	&Sheet List
+1	957	1	e	&Sheet List
+1	957	1	e	&Sheet List
+1	957	1	e	&Sheet List
+1	957	1	e	&Sheet List
+1	957	1	e	&Sheet List
+1	957	1	e	&Sheet List
+bar	Row	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	32713	10	eg	Data T&ype
+2	34171	1	e	&Refresh Settings...
+2	33296	1	v	&Refresh
+2	32715	1	v	&Change...
+2	32716	1	v	Convert to &Text
+1	47805	1	g	&Explain this Formula
+1	34820	1	e	&Copilot
+1	44471	1	e	&Chat with Copilot
+1	34807	10	-	Copilot
+2	42662	1	-	&Create a Customized Table
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	44471	1	eg	&Chat with Copilot
+1	296	1	ve	&Rows
+1	293	1	ve	&Delete...
+1	3125	1	ve	Clear Co&ntents
+1	34750	10	eg	P&ython Output
+2	34764	1	ve	&Python Object
+2	34765	1	ve	&Excel Value
+1	37910	1	e	Show &Editor
+1	37869	1	e	&Formula Editor
+1	855	1	veg	&Format Cells...
+1	541	1	ve	&Row Height...
+1	883	1	ve	&Hide
+1	884	1	ve	&Unhide
+1	3626	1	-	&Remove Hyperlink
+1	34646	1	veg	&Link to this Range
+1	34405	1	eg	Show Chan&ges
+bar	Cell	2	5	e
+1	13640	1	-	Verify
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	32714	1	g	&Show Data Type Card
+1	32713	10	e	Data T&ype
+2	34171	1	e	&Refresh Settings...
+2	33296	1	v	&Refresh
+2	32715	1	v	&Change...
+2	32716	1	v	Convert to &Text
+1	25536	1	g	Smart &Lookup
+1	34738	10	eg	&Picture in Cell
+2	34739	1	ve	&Place over Cells
+2	34759	1	ve	&Create Reference
+2	32714	1	-	&Show Data Type Card
+1	34737	1	e	View &Alt Text...
+1	44585	1	g	&Explain this formula
+1	47805	1	g	&Explain this Formula
+1	34820	1	e	&Copilot
+1	44471	1	e	&Chat with Copilot
+1	34807	10	-	Copilot
+2	42662	1	-	&Create a Customized Table
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	44471	1	eg	&Chat with Copilot
+1	295	1	ve	Insert C&ells...
+1	292	1	ve	&Delete...
+1	3125	1	ve	Clear Co&ntents
+1	34750	10	eg	P&ython Output
+2	34764	1	ve	&Python Object
+2	34765	1	ve	&Excel Value
+1	45242	1	e	Display &Plot over Cells
+1	37910	1	e	Show &Editor
+1	37869	1	e	&Formula Editor
+1	24508	1	vg	&Quick Analysis
+1	2031	1	eg	Insert Co&mment
+1	1592	1	-	Delete Co&mment
+1	1593	1	-	Sh&ow/Hide Comments
+1	855	1	veg	&Format Cells...
+1	45424	12	e	&Format Cells
+2	47508	1	-	&Make formatting consistent...
+2	43185	1	-	Format &numbers and dates...
+2	46668	1	-	Adjust text &alignment and wrapping...
+2	46428	1	-	&Style fonts, fills, and borders...
+2	47619	1	-	Apply &conditional formatting...
+2	855	1	eg	&Format Cells...
+1	1588	1	vg	Insert Page &Break
+1	1585	1	v	Reset &All Page Breaks
+1	364	1	ve	&Set Print Area
+1	1583	1	-	&Add to Print Area
+1	1586	1	e	&Exclude From Print Area
+1	2038	1	ve	&Reset Print Area
+1	247	1	ve	Page Set&up...
+1	178	1	eg	F&ull Screen
+bar	Column	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	32713	10	eg	Data T&ype
+2	34171	1	e	&Refresh Settings...
+2	33296	1	v	&Refresh
+2	32715	1	v	&Change...
+2	32716	1	v	Convert to &Text
+1	47805	1	g	&Explain this Formula
+1	34820	1	e	&Copilot
+1	44471	1	e	&Chat with Copilot
+1	34807	10	-	Copilot
+2	42662	1	-	&Create a Customized Table
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	44471	1	eg	&Chat with Copilot
+1	297	1	ve	&Columns
+1	294	1	ve	&Delete...
+1	3125	1	ve	Clear Co&ntents
+1	34750	10	eg	P&ython Output
+2	34764	1	ve	&Python Object
+2	34765	1	ve	&Excel Value
+1	37910	1	e	Show &Editor
+1	37869	1	e	&Formula Editor
+1	855	1	veg	&Format Cells...
+1	542	1	ve	Column &Width...
+1	886	1	ve	&Hide
+1	887	1	ve	&Unhide
+1	1588	1	vg	Insert Page &Break
+1	1585	1	v	Reset &All Page Breaks
+1	364	1	ve	&Set Print Area
+1	1583	1	-	&Add to Print Area
+1	1586	1	e	&Exclude From Print Area
+1	2038	1	ve	&Reset Print Area
+1	247	1	ve	Page Set&up...
+bar	Row	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	32713	10	eg	Data T&ype
+2	34171	1	e	&Refresh Settings...
+2	33296	1	v	&Refresh
+2	32715	1	v	&Change...
+2	32716	1	v	Convert to &Text
+1	47805	1	g	&Explain this Formula
+1	34820	1	e	&Copilot
+1	44471	1	e	&Chat with Copilot
+1	34807	10	-	Copilot
+2	42662	1	-	&Create a Customized Table
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	44471	1	eg	&Chat with Copilot
+1	296	1	ve	&Rows
+1	293	1	ve	&Delete...
+1	3125	1	ve	Clear Co&ntents
+1	34750	10	eg	P&ython Output
+2	34764	1	ve	&Python Object
+2	34765	1	ve	&Excel Value
+1	37910	1	e	Show &Editor
+1	37869	1	e	&Formula Editor
+1	855	1	veg	&Format Cells...
+1	541	1	ve	&Row Height...
+1	883	1	ve	&Hide
+1	884	1	ve	&Unhide
+1	1588	1	vg	Insert Page &Break
+1	1585	1	v	Reset &All Page Breaks
+1	364	1	ve	&Set Print Area
+1	1583	1	-	&Add to Print Area
+1	1586	1	e	&Exclude From Print Area
+1	2038	1	ve	&Reset Print Area
+1	247	1	ve	Page Set&up...
+bar	Ply	2	5	e
+1	945	1	ve	&Insert...
+1	847	1	ve	&Delete
+1	889	1	ve	&Rename
+1	848	1	ve	&Move or Copy...
+1	1561	1	ve	&View Code
+1	893	1	ve	&Protect Sheet...
+1	12181	1	ve	Tab Color
+1	40984	1	eg	&Exclude from Copilot
+1	890	1	veg	&Hide
+1	891	1	ve	&Unhide...
+1	946	1	veg	&Select All Sheets
+1	1968	1	e	U&ngroup Sheets
+1	34749	1	veg	&Link to this Sheet
+1	34406	1	eg	Show Chan&ges
+bar	XLM Cell	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	25536	1	g	Smart &Lookup
+1	295	1	veg	Insert C&ells...
+1	292	1	ve	&Delete...
+1	3125	1	ve	Clear Co&ntents
+1	2031	1	eg	Insert Co&mment
+1	1592	1	-	Delete Co&mment
+1	1593	1	-	Sh&ow/Hide Comments
+1	855	1	veg	&Format Cells...
+1	186	1	ve	&Run...
+1	178	1	eg	F&ull Screen
+1	22577	1	veg	&Additional Actions
+bar	Document	2	5	e
+1	3	1	ve	&Save
+1	748	1	ve	Save &As...
+1	4	1	ve	&Print...
+1	247	1	ve	Page Set&up...
+1	2	1	ve	&Spelling...
+1	303	1	veg	&New Window
+1	298	1	ve	&Arrange...
+1	925	1	ve	&Zoom...
+1	1561	1	veg	&View Code
+bar	Desktop	2	5	e
+1	18	1	ve	&New...
+1	23	1	ve	&Open...
+1	846	1	ve	Save &Workspace...
+1	960	1	ve	&Calculate Now
+1	178	1	eg	F&ull Screen
+bar	Nondefault Drag and Drop	2	5	e
+1	2046	1	ve	&Move Here
+1	2045	1	ve	&Copy Here
+1	2048	1	ve	Copy Here as &Values Only
+1	2047	1	ve	Copy Here as &Formats Only
+1	2158	1	ve	&Link Here
+1	2159	1	ve	Create &Hyperlink Here
+1	2049	1	veg	&Shift Down and Copy
+1	2050	1	ve	Shif&t Right and Copy
+1	2051	1	ve	Shift &Down and Move
+1	2052	1	ve	Shift &Right and Move
+1	569	1	veg	C&ancel
+bar	Button	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	9382	1	ve	Copy Ink As &Text
+1	22	1	v	&Paste
+1	47	1	ve	Clear
+1	961	1	v	Edit Object
+1	30019	10	e	&Object
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1967	1	vg	Con&vert...
+2	33423	1	v	Co&nvert to Office Math
+1	962	1	vg	&Format Object...
+1	166	1	vg	Bring to F&ront
+1	167	1	v	Send to Bac&k
+1	164	1	v	&Group
+1	34418	1	e	&View Script
+1	859	1	vg	Assig&n Macro...
+bar	Dialog	2	5	e
+1	22	1	v	&Paste
+1	469	1	vg	Ta&b Order...
+1	470	1	ve	&Run Dialog
+1	178	1	eg	F&ull Screen
+bar	Series	2	5	e
+1	917	1	v	&Selected Object
+1	918	1	vg	Chart T&ype...
+1	954	1	v	S&elect Data...
+1	914	1	vg	Add T&rendline...
+1	47	1	veg	Cle&ar
+bar	Plot Area	2	5	e
+1	917	1	v	&Selected Object
+1	918	1	vg	Chart T&ype...
+1	954	1	v	S&elect Data...
+1	956	1	v	Chart Opt&ions...
+1	955	1	v	Mo&ve Chart...
+1	919	1	vg	3-D &View...
+1	2571	1	v	Chart &Window
+1	47	1	veg	Cle&ar
+bar	Floor and Walls	2	5	e
+1	917	1	v	&Selected Object
+1	919	1	vg	3-D &View...
+1	47	1	veg	Cle&ar
+bar	Trendline	2	5	e
+1	917	1	v	&Selected Object
+1	47	1	veg	Cle&ar
+bar	Chart	2	5	e
+1	917	1	v	&Selected Object
+1	47	1	veg	Cle&ar
+bar	Format Data Series	2	5	e
+1	917	1	v	&Selected Object
+1	918	1	vg	Chart T&ype...
+1	954	1	v	S&elect Data...
+1	914	1	vg	Add T&rendline...
+1	464	1	vg	&Hide Detail
+1	4002	1	v	Sho&w Detail
+bar	Format Axis	2	5	e
+1	917	1	v	&Selected Object
+1	47	1	veg	Cle&ar
+1	464	1	vg	&Hide Detail
+1	462	1	v	&Show Detail
+bar	Format Legend Entry	2	5	e
+1	917	1	v	&Selected Object
+1	464	1	vg	&Hide Detail
+1	462	1	v	&Show Detail
+1	47	1	veg	Cle&ar
+bar	Formula Bar	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	25536	1	g	Smart &Lookup
+1	855	1	veg	&Format Cells...
+1	1966	1	ve	Pic&k From Drop-down List...
+1	3720	1	g	Recon&vert
+1	3492	1	-	&Hangul Hanja Conversion...
+1	15134	1	veg	Expand Formula &Bar
+bar	PivotTable Context Menu	2	5	e
+1	13640	1	-	Verify
+1	19	1	ve	&Copy
+1	855	1	ve	&Format Cells...
+1	12529	1	-	Number Forma&t...
+1	34738	10	eg	&Picture in Cell
+2	34739	1	ve	&Place over Cells
+2	34759	1	ve	&Create Reference
+2	32714	1	-	&Show Data Type Card
+1	34737	1	e	View &Alt Text...
+1	32714	1	-	&Show Data Type Card
+1	459	1	vg	&Refresh
+1	39739	1	veg	&Delete PivotTable
+1	31403	10	g	&Sort
+2	12516	1	v	&Sort A to Z
+2	12517	1	v	S&ort Z to A
+2	12522	1	vg	&More Sort Options...
+1	31404	10	-	Fil&ter
+2	605	1	v	&Clear Filter
+2	12523	1	vg	&Keep Only Selected Items
+2	12524	1	v	&Hide Selected Items
+2	12525	1	vg	&Top 10...
+2	12527	1	-	&Label Filters...
+2	12526	1	-	Value Filter&s...
+1	12528	1	g	Su&btotal
+1	31583	10	g	&Expand/Collapse
+2	462	1	v	E&xpand
+2	464	1	v	C&ollapse
+2	462	1	v	&Expand Entire Field
+2	464	1	v	&Collapse Entire Field
+2	11110	1	g	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+1	25034	10	-	Drill Do&wn/Drill Up
+2	22987	1	-	Drill &Down
+2	22988	1	-	Drill &Up
+2	24124	1	g	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+2	24124	1	-	Drill Up
+1	25035	1	e	&Quick Explore
+1	3159	1	eg	&Group...
+1	3160	1	e	&Ungroup...
+1	30485	10	g	&Move
+2	12518	1	-	Move Item to &Beginning
+2	12519	1	-	Move Item &Up
+2	12520	1	-	Move Item D&own
+2	12521	1	-	Move Item to &End
+2	4148	1	v	Move to &Beginning
+2	4149	1	v	Move &Left
+2	4150	1	v	Move &Right
+2	4151	1	v	Move to &End
+2	6688	1	g	Move to &Column
+1	5955	1	-	&Remove
+1	5955	1	-	&Remove
+1	12538	1	-	Remo&ve Grand Total
+1	12537	1	-	Remo&ve Values
+1	31405	10	g	Su&mmarize Values By
+2	12530	1	v	&Sum
+2	12531	1	v	&Count
+2	12532	1	v	&Average
+2	12533	1	v	&Max
+2	12534	1	v	M&in
+2	12535	1	v	&Product
+2	34131	1	v	&Distinct Count
+2	12536	1	vg	More &Options...
+1	31621	10	-	Show V&alues As
+2	16734	1	v	&No Calculation
+2	16735	1	v	% of &Grand Total
+2	16736	1	v	% of &Column Total
+2	16737	1	v	% of &Row Total
+2	16738	1	v	% &Of...
+2	16739	1	v	% of &Parent Row Total
+2	16740	1	v	% of P&arent Column Total
+2	16741	1	v	% of Par&ent Total...
+2	16742	1	v	&Difference From...
+2	16743	1	v	% Di&fference From...
+2	16744	1	v	Running &Total In...
+2	16745	1	v	% R&unning Total In...
+2	16746	1	v	Rank &Smallest to Largest...
+2	16747	1	v	Rank &Largest to Smallest...
+2	16748	1	v	&Index
+2	16749	1	vg	&More Options...
+1	34829	1	g	Show D&etails
+1	31406	10	g	Show/&Hide Fields
+2	12541	1	ve	&Show All Fields
+2	12540	1	g	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+2	12540	1	-	
+1	31407	10	g	Show Properties in Re&port
+2	15463	1	ve	&Show All Properties
+2	15464	1	ve	&Hide All Properties
+2	12542	1	g	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+2	12542	1	-	
+1	31408	10	-	Show Properties in Too&ltips
+2	15461	1	ve	&Show All Properties
+2	15462	1	ve	&Hide All Properties
+2	12543	1	g	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+2	12543	1	-	
+1	31595	10	-	Additional Act&ions
+2	11298	1	v	(No Actions Defined)
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+2	11298	1	e	
+1	31622	10	g	&What-If Analysis
+2	19239	1	v	C&alculate PivotTable with Selected Changes
+2	19240	1	v	D&iscard Selected Changes
+2	19233	1	vg	&Calculate PivotTable with Changes
+2	19235	1	v	&Discard Changes
+2	19238	1	vg	&Settings...
+1	460	1	g	Field Setti&ngs...
+1	1604	1	-	PivotTable &Options...
+1	3790	1	v	Show Fiel&d List
+1	1588	1	vg	Insert Page &Break
+1	1585	1	-	Reset &All Page Breaks
+1	364	1	ve	&Set Print Area
+1	2038	1	ve	&Reset Print Area
+1	247	1	ve	Page Set&up...
+1	34125	1	g	Hide Ot&hers
+1	22577	1	veg	&Additional Actions
+1	34042	10	eg	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+bar	Query	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	295	1	veg	Insert C&ells...
+1	292	1	ve	&Delete...
+1	3125	1	ve	Clear Co&ntents
+1	24508	1	vg	&Quick Analysis
+1	31402	10	ve	Filt&er
+2	900	1	v	Cl&ear Filter
+2	12231	1	v	&Reapply
+2	12232	1	veg	Filter by Selected Cell's &Value
+2	12233	1	ve	Filter by Selected Cell's &Color
+2	12234	1	ve	Filter by Selected Cell's &Font Color
+2	12235	1	ve	Filter by Selected Cell's &Icon
+1	31435	10	ve	S&ort
+2	12947	1	ve	&Sort A to Z
+2	12948	1	ve	S&ort Z to A
+2	12943	1	ve	Put Selected &Cell Color On Top
+2	12944	1	ve	Put Selected &Font Color On Top
+2	12945	1	ve	Put Selected &Formatting Icon On Top
+2	12949	1	ve	C&ustom Sort...
+1	2031	1	eg	Insert Co&mment
+1	1592	1	-	Delete Co&mment
+1	1593	1	-	Sh&ow/Hide Comments
+1	855	1	veg	&Format Cells...
+1	1950	1	vg	&Edit Query...
+1	1951	1	v	D&ata Range Properties...
+1	537	1	v	Para&meters...
+1	459	1	v	&Refresh
+1	34125	1	g	Hide Ot&hers
+1	22577	1	veg	&Additional Actions
+bar	Query Layout	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	295	1	veg	Insert C&ells...
+1	292	1	ve	&Delete...
+1	3125	1	ve	Clear Co&ntents
+1	24508	1	vg	&Quick Analysis
+1	2031	1	eg	Insert Co&mment
+1	1592	1	-	Delete Co&mment
+1	1593	1	-	Sh&ow/Hide Comments
+1	855	1	veg	&Format Cells...
+1	1950	1	vg	&Edit Query...
+1	1951	1	v	D&ata Range Properties...
+1	537	1	v	Para&meters...
+1	459	1	v	&Refresh
+1	1588	1	vg	Insert Page &Break
+1	1585	1	v	Reset &All Page Breaks
+1	364	1	ve	&Set Print Area
+1	1583	1	-	&Add to Print Area
+1	1586	1	e	&Exclude From Print Area
+1	2038	1	ve	&Reset Print Area
+1	247	1	ve	Page Set&up...
+1	34125	1	g	Hide Ot&hers
+1	22577	1	veg	&Additional Actions
+bar	AutoCalculate	2	5	e
+1	2012	1	ve	&None
+1	2013	1	veg	&Average
+1	2014	1	ve	&Count
+1	2015	1	ve	C&ount Nums
+1	2016	1	ve	&Max
+1	2017	1	ve	M&in
+1	2018	1	ve	&Sum
+bar	Object/Plot	2	5	e
+1	917	1	v	&Format Object...
+1	918	1	vg	Chart T&ype...
+1	954	1	v	S&elect Data...
+1	956	1	v	Chart Opt&ions...
+1	955	1	v	Mo&ve Chart...
+1	919	1	vg	3-D &View...
+1	2571	1	v	Chart &Window
+1	21	1	veg	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	47	1	ve	Cle&ar
+1	166	1	vg	Bring to F&ront
+1	167	1	v	Send to Bac&k
+1	859	1	vg	Assig&n Macro...
+bar	Title Bar (Charting)	2	5	e
+1	4	1	ve	&Print...
+1	247	1	ve	Page Set&up...
+1	2	1	ve	&Spelling...
+bar	Layout	2	5	e
+1	855	1	ve	&Format Cells...
+1	292	1	veg	&Delete...
+1	457	1	veg	PivotTable &Wizard
+1	459	1	v	&Refresh
+1	30252	10	veg	&Select
+2	995	1	v	&Label
+2	993	1	v	&Data
+2	994	1	v	Label &and Data
+2	1600	1	v	Entire &Table
+2	991	1	vg	&Enable Selection
+1	30251	10	ve	&Group and Show Detail
+2	462	1	v	&Expand Entire Field
+2	464	1	v	&Collapse Entire Field
+2	3159	1	e	&Group...
+2	3160	1	e	&Ungroup...
+1	31583	10	v	&Expand/Collapse
+2	462	1	v	E&xpand
+2	464	1	v	C&ollapse
+2	462	1	v	&Expand Entire Field
+2	464	1	v	&Collapse Entire Field
+2	11110	1	g	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+2	11110	1	-	
+1	30254	10	ve	For&mulas
+1	460	1	vg	Field Setti&ngs
+1	1604	1	v	Table &Options...
+1	461	1	ve	Show Report Filter &Pages...
+1	1588	1	vg	Insert Page &Break
+1	1585	1	v	Reset &All Page Breaks
+1	364	1	ve	&Set Print Area
+1	1583	1	-	&Add to Print Area
+1	1586	1	e	&Exclude From Print Area
+1	2038	1	ve	&Reset Print Area
+1	247	1	ve	Page Set&up...
+1	34125	1	g	Hide Ot&hers
+1	22577	1	veg	&Additional Actions
+bar	Pivot Chart Popup	2	5	e
+1	917	1	v	&Selected Object
+1	1604	1	vg	&PivotChart Options...
+1	457	1	ve	PivotTable &Wizard
+1	459	1	v	&Refresh
+1	3956	1	v	&Hide PivotChart Field Buttons
+1	30251	10	veg	&Group and Show Detail
+2	464	1	v	&Hide Detail
+2	462	1	v	&Show Detail
+2	3159	1	ve	&Group...
+2	3160	1	ve	&Ungroup...
+1	47	1	vg	Remo&ve Field
+bar	Phonetic Information	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	3514	1	eg	Pick From Phonetic List ...
+bar	Auto Sum	2	5	e
+1	226	1	ve	&Sum
+1	5803	1	ve	&Average
+1	5804	1	ve	&Count Numbers
+1	5806	1	ve	&Max
+1	5807	1	ve	M&in
+1	5808	1	veg	More &Functions...
+bar	Paste Special Dropdown	2	5	e
+1	5836	1	v	&Formulas
+1	370	1	v	&Values
+1	5837	1	v	No &Borders
+1	5838	1	v	&Transpose
+1	1956	1	v	Paste Li&nk
+1	755	1	vg	Paste &Special...
+bar	Find Format	2	5	e
+1	5939	1	ve	&Format...
+1	5935	1	ve	&Choose Format From Cell...
+1	5937	1	vg	Clea&r Find Format
+bar	Replace Format	2	5	e
+1	5940	1	ve	&Format...
+1	5936	1	ve	&Choose Format From Cell...
+1	5938	1	vg	Clea&r Replace Format
+bar	List Range Popup	2	5	e
+1	13640	1	-	Verify
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	32714	1	g	&Show Data Type Card
+1	32713	10	e	Data T&ype
+2	34171	1	e	&Refresh Settings...
+2	33296	1	v	&Refresh
+2	32715	1	v	&Change...
+2	32716	1	v	Convert to &Text
+1	25536	1	g	Smart &Lookup
+1	34738	10	eg	&Picture in Cell
+2	34739	1	ve	&Place over Cells
+2	34759	1	ve	&Create Reference
+2	32714	1	-	&Show Data Type Card
+1	34737	1	e	View &Alt Text...
+1	459	1	vg	&Refresh
+1	47805	1	g	&Explain this Formula
+1	34820	1	e	&Copilot
+1	44471	1	e	&Chat with Copilot
+1	34807	10	-	Copilot
+2	42662	1	-	&Create a Customized Table
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	44471	1	eg	&Chat with Copilot
+1	31274	10	ve	&Insert
+2	7568	1	v	Table Columns to the &Left
+2	12196	1	-	Table Column to the &Right
+2	7373	1	v	Table Rows &Above
+2	12197	1	-	Table Row &Below
+1	31275	10	ve	&Delete
+2	7569	1	v	Table &Columns
+2	7374	1	v	Table &Rows
+1	31536	10	ve	Se&lect
+2	12485	1	v	Table &Column Data
+2	12486	1	v	&Entire Table Column
+2	12484	1	v	Table &Row
+1	3125	1	ve	Clear Co&ntents
+1	34750	10	eg	P&ython Output
+2	34764	1	ve	&Python Object
+2	34765	1	ve	&Excel Value
+1	45242	1	e	Display &Plot over Cells
+1	37910	1	e	Show &Editor
+1	37869	1	e	&Formula Editor
+1	24508	1	vg	&Quick Analysis
+1	31623	10	e	Sp&arklines
+2	19222	1	v	&Edit Group Location && Data...
+2	19223	1	v	Edit &Single Sparkline's Data...
+2	19226	1	vg	&Group
+2	19227	1	v	&Ungroup
+2	19229	1	vg	&Clear Selected Sparklines
+2	19230	1	v	C&lear Selected Sparkline Groups
+1	31435	10	ve	S&ort
+2	12947	1	ve	&Sort A to Z
+2	12948	1	ve	S&ort Z to A
+2	12943	1	ve	Put Selected &Cell Color On Top
+2	12944	1	ve	Put Selected &Font Color On Top
+2	12945	1	ve	Put Selected &Formatting Icon On Top
+2	12949	1	ve	C&ustom Sort...
+1	31402	10	ve	Filt&er
+2	900	1	v	Cl&ear Filter
+2	12231	1	v	&Reapply
+2	12232	1	veg	Filter by Selected Cell's &Value
+2	12233	1	ve	Filter by Selected Cell's &Color
+2	12234	1	ve	Filter by Selected Cell's &Font Color
+2	12235	1	ve	Filter by Selected Cell's &Icon
+1	31535	10	ve	Ta&ble
+2	7372	1	v	&Totals Row
+2	7375	1	v	Con&vert to Range
+2	1951	1	g	External D&ata Properties...
+2	1950	1	-	&Edit Query...
+2	24333	1	-	Edit &DAX...
+2	537	1	-	Para&meters...
+2	7683	1	-	&Unlink from Data Source
+2	7763	1	-	View/Edit SharePoint &List
+2	7761	1	-	S&ynchronize with SharePoint
+2	7762	1	-	&Discard Changes and Refresh
+2	20580	1	vg	A&lternative Text...
+1	31268	10	e	&XML
+2	7433	1	ve	&Import...
+2	7432	1	v	&Export...
+2	7812	1	v	&Refresh XML Data
+2	7693	1	veg	&XML Source...
+2	7813	1	vg	XML Map &Properties...
+2	7784	1	veg	XML Expansion P&acks...
+1	34003	1	veg	&Get Data from Table/Range...
+1	2031	1	eg	Insert Co&mment
+1	1592	1	-	Delete Co&mment
+1	1593	1	-	Sh&ow/Hide Comments
+1	855	1	veg	&Format Cells...
+1	1966	1	ve	Pic&k From Drop-down List...
+1	1576	1	e	&Hyperlink...
+1	1577	1	-	Edit &Hyperlink...
+1	1015	1	v	&Open Hyperlink
+1	3626	1	-	&Remove Hyperlink
+1	34646	1	veg	&Link to this Range
+1	34761	1	eg	&Link to this Table
+1	34405	1	eg	Show Chan&ges
+1	34125	1	g	Hide Ot&hers
+1	22577	1	veg	&Additional Actions
+1	34042	10	eg	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+2	34042	1	ve	People &Near Me
+bar	List Range Layout Popup	2	5	e
+1	13640	1	-	Verify
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	34738	10	eg	&Picture in Cell
+2	34739	1	ve	&Place over Cells
+2	34759	1	ve	&Create Reference
+2	32714	1	-	&Show Data Type Card
+1	34737	1	e	View &Alt Text...
+1	32714	1	-	&Show Data Type Card
+1	32713	10	e	Data T&ype
+2	34171	1	e	&Refresh Settings...
+2	33296	1	v	&Refresh
+2	32715	1	v	&Change...
+2	32716	1	v	Convert to &Text
+1	459	1	g	&Refresh
+1	47805	1	g	&Explain this Formula
+1	34820	1	e	&Copilot
+1	44471	1	e	&Chat with Copilot
+1	34807	10	-	Copilot
+2	42662	1	-	&Create a Customized Table
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	49151	1	-	&Suggested Copilot Prompt
+2	44471	1	eg	&Chat with Copilot
+1	31274	10	ve	&Insert
+2	7568	1	v	Table Columns to the &Left
+2	12196	1	-	Table Column to the &Right
+2	7373	1	v	Table Rows &Above
+2	12197	1	-	Table Row &Below
+1	31275	10	ve	&Delete
+2	7569	1	v	Table &Columns
+2	7374	1	v	Table &Rows
+1	31536	10	ve	Se&lect
+2	12485	1	v	Table &Column Data
+2	12486	1	v	&Entire Table Column
+2	12484	1	v	Table &Row
+1	3125	1	ve	Clear Co&ntents
+1	34750	10	eg	P&ython Output
+2	34764	1	ve	&Python Object
+2	34765	1	ve	&Excel Value
+1	45242	1	e	Display &Plot over Cells
+1	37910	1	e	Show &Editor
+1	37869	1	e	&Formula Editor
+1	24508	1	vg	&Quick Analysis
+1	31535	10	ve	Ta&ble
+2	7372	1	v	&Totals Row
+2	7375	1	v	Con&vert to Range
+2	1951	1	g	External D&ata Properties...
+2	1950	1	-	&Edit Query...
+2	24333	1	-	Edit &DAX...
+2	537	1	-	Para&meters...
+2	7683	1	-	&Unlink from Data Source
+2	7763	1	-	View/Edit SharePoint &List
+2	7761	1	-	S&ynchronize with SharePoint
+2	7762	1	-	&Discard Changes and Refresh
+2	20580	1	vg	A&lternative Text...
+1	31268	10	e	&XML
+2	7433	1	ve	&Import...
+2	7432	1	v	&Export...
+2	7812	1	v	&Refresh XML Data
+2	7693	1	veg	&XML Source...
+2	7813	1	vg	XML Map &Properties...
+2	7784	1	veg	XML Expansion P&acks...
+1	2031	1	eg	Insert Co&mment
+1	1592	1	-	Delete Co&mment
+1	1593	1	-	Sh&ow/Hide Comments
+1	855	1	veg	&Format Cells...
+1	1588	1	vg	Insert Page &Break
+1	1585	1	v	Reset &All Page Breaks
+1	364	1	ve	&Set Print Area
+1	1583	1	-	&Add to Print Area
+1	1586	1	e	&Exclude From Print Area
+1	2038	1	ve	&Reset Print Area
+1	247	1	ve	Page Set&up...
+1	34125	1	g	Hide Ot&hers
+1	22577	1	veg	&Additional Actions
+bar	XML Range Popup	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	295	1	veg	Insert C&ells...
+1	292	1	ve	&Delete...
+1	3125	1	ve	Clear Co&ntents
+1	31268	10	veg	&XML
+2	7433	1	ve	&Import...
+2	7432	1	v	&Export...
+2	7812	1	v	&Refresh XML Data
+2	7693	1	veg	&XML Source...
+2	7813	1	vg	XML Map &Properties...
+2	7784	1	veg	XML Expansion P&acks...
+1	2031	1	eg	Insert Co&mment
+1	1592	1	-	Delete Co&mment
+1	1593	1	-	Sh&ow/Hide Comments
+1	855	1	veg	&Format Cells...
+1	1966	1	ve	Pic&k From Drop-down List...
+1	1576	1	e	&Hyperlink...
+1	1577	1	-	Edit &Hyperlink...
+1	1015	1	v	&Open Hyperlink
+1	3626	1	-	&Remove Hyperlink
+1	22577	1	veg	&Additional Actions
+bar	List Range Layout Popup	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	295	1	veg	Insert C&ells...
+1	292	1	ve	&Delete...
+1	3125	1	ve	Clear Co&ntents
+1	31268	10	veg	&XML
+2	7433	1	ve	&Import...
+2	7432	1	v	&Export...
+2	7812	1	v	&Refresh XML Data
+2	7693	1	veg	&XML Source...
+2	7813	1	vg	XML Map &Properties...
+2	7784	1	veg	XML Expansion P&acks...
+1	2031	1	eg	Insert Co&mment
+1	1592	1	-	Delete Co&mment
+1	1593	1	-	Sh&ow/Hide Comments
+1	855	1	veg	&Format Cells...
+1	1588	1	vg	Insert Page &Break
+1	1585	1	v	Reset &All Page Breaks
+1	364	1	ve	&Set Print Area
+1	1583	1	-	&Add to Print Area
+1	1586	1	e	&Exclude From Print Area
+1	2038	1	ve	&Reset Print Area
+1	247	1	ve	Page Set&up...
+1	22577	1	veg	&Additional Actions
+bar	Nil	2	5	e
+bar	Filter Names	2	5	e
+1	13370	1	ve	&Clear Filter
+1	13371	1	veg	Names Scoped to Work&sheet
+1	13372	1	ve	Names Scoped to Work&book
+1	13373	1	veg	Names &with Errors
+1	13374	1	ve	Names with&out Errors
+1	13377	1	veg	Defined &Names
+1	13378	1	ve	&Table Names
+bar	Excel Previewer	2	5	e
+1	19	1	ve	&Copy
+bar	Row	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	541	1	veg	&Row Height...
+1	3626	1	-	&Remove Hyperlink
+bar	Column	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	21437	1	v	Paste &Special...
+1	3624	1	v	&Paste Table
+1	542	1	veg	Column &Width...
+1	3626	1	-	&Remove Hyperlink
+bar	Copilot Menu	2	5	e
+1	42662	1	-	&Create a Customized Table
+1	49151	1	-	&Suggested Copilot Prompt
+1	49151	1	-	&Suggested Copilot Prompt
+1	49151	1	-	&Suggested Copilot Prompt
+1	49151	1	-	&Suggested Copilot Prompt
+1	49151	1	-	&Suggested Copilot Prompt
+1	49151	1	-	&Suggested Copilot Prompt
+1	49151	1	-	&Suggested Copilot Prompt
+1	49151	1	-	&Suggested Copilot Prompt
+1	49151	1	-	&Suggested Copilot Prompt
+1	49151	1	-	&Suggested Copilot Prompt
+1	39336	1	eg	&Copilot IPE
+1	44471	1	eg	&Chat with Copilot
+1	47393	1	e	&Hide until I reopen this document
+bar	Drawing	0	3	e
+1	30013	10	ve	D&raw
+1	182	1	ve	&Select Objects
+1	30177	10	veg	A&utoShapes
+1	130	1	ve	&Line
+1	243	1	ve	Line &Arrow
+1	1111	1	ve	&Rectangle
+1	1119	1	ve	&Oval
+1	139	1	ve	Te&xt Box
+1	318	1	-	Draw &Vertical Text Box
+1	1031	1	ve	&WordArt...
+1	1032	1	ve	Dia&gram...
+1	682	1	v	&Clip Art...
+1	2619	1	ve	&From File...
+1	9405	1	-	Ink &Drawing and Writing
+1	1691	13	veg	&Fill Color
+1	1692	13	ve	&Line Color
+1	401	13	ve	&Font Color
+1	692	12	ve	&Line Style
+1	693	12	ve	&Dash Style
+1	694	12	ve	&Arrow Style
+1	394	12	ve	&Shadow Style
+1	339	12	ve	&3-D Style
+bar	Shadow Settings	0	4	e
+1	2175	1	v	&Shadow On/Off
+1	1068	1	vg	&Nudge Shadow Up
+1	1069	1	v	&Nudge Shadow Down
+1	1070	1	v	&Nudge Shadow Left
+1	1071	1	v	&Nudge Shadow Right
+1	1693	13	veg	&Shadow Color
+bar	3-D Settings	0	4	e
+1	1374	1	v	&3-D On/Off
+1	1375	1	vg	&Tilt Down
+1	1376	1	v	&Tilt Up
+1	1377	1	v	&Tilt Left
+1	1378	1	v	&Tilt Right
+1	1379	12	veg	&Depth
+1	1380	12	ve	&Direction
+1	1382	12	ve	&Lighting
+1	1383	12	ve	&Surface
+1	1694	13	ve	&3-D Color
+bar	Organization Chart	0	4	e
+1	6925	13	ve	I&nsert Shape
+1	31158	10	veg	&Layout
+1	31181	10	veg	Sele&ct
+1	6949	1	vg	&Autoformat
+1	1733	4	ve	&Zoom:
+bar	Borders	0	4	e
+1	1618	18	ve	&Border
+1	6056	1	veg	&Draw Borders...
+bar	Borders	0	4	e
+1	1618	18	ve	&Border
+bar	Draw Border	0	4	e
+1	6206	1	ve	&Draw Border
+1	6207	1	ve	&Draw Border Grid
+bar	Chart Type	0	4	e
+1	1616	18	ve	&Chart Type
+bar	Pattern	0	4	e
+1	1617	18	ve	&Pattern
+1	3141	18	veg	&Automatic Color
+1	1929	18	ve	&Color Scheme
+1	1930	18	eg	&Color
+bar	Font Color	0	4	e
+1	1926	18	ve	&Automatic Color
+1	1927	18	ve	&Color Scheme
+1	1928	18	eg	&Color
+bar	Fill Color	0	4	e
+1	1453	18	ve	&No Color
+1	1455	18	ve	&Color Scheme
+1	1456	18	eg	&Standard Colors
+1	1457	18	eg	&Recently Used Colors
+1	1051	1	g	&More Fill Colors...
+1	1006	1	-	&Fill Effects...
+1	2668	1	-	&Fill Effects...
+bar	Line Color	0	4	e
+1	1458	18	v	&No Color
+1	1459	18	v	&Automatic Color
+1	1460	18	v	&Color Scheme
+1	1461	18	g	&Standard Colors
+1	1462	18	g	&Recently Used Colors
+1	1052	1	vg	&More Outline Colors...
+1	1053	1	v	&Patterned Lines...
+bar	Drawing and Writing Pens	0	4	e
+1	9997	15	v	Ballpoint Pens
+1	9062	1	v	Black
+1	9063	1	v	Blue
+1	9064	1	v	Red
+1	9998	15	v	Felt Tip Pens
+1	9065	1	v	Black
+1	9066	1	v	Blue
+1	9067	1	v	Red
+1	9999	15	v	Highlighters
+1	9068	1	v	Yellow
+1	9069	1	v	Turquoise
+1	9070	1	v	Pink
+bar	Annotation Pens	0	4	e
+1	9997	15	v	Ballpoint Pens
+1	9072	1	v	Black
+1	9073	1	v	Blue
+1	9074	1	v	Red
+1	9998	15	v	Felt Tip Pens
+1	9075	1	v	Black
+1	9076	1	v	Blue
+1	9077	1	v	Red
+1	9999	15	v	Highlighters
+1	9078	1	v	Yellow
+1	9079	1	v	Turquoise
+1	9080	1	v	Pink
+bar	Drawing and Writing Pens	0	4	e
+1	9062	1	v	Black
+1	9063	1	v	Blue
+1	9064	1	v	Red
+1	9065	1	vg	Black
+1	9066	1	v	Blue
+1	9067	1	v	Red
+1	9068	1	vg	Yellow
+1	9069	1	v	Turquoise
+1	9070	1	v	Pink
+bar	Annotation Pens	0	4	e
+1	9072	1	v	Black
+1	9073	1	v	Blue
+1	9074	1	v	Red
+1	9075	1	vg	Black
+1	9076	1	v	Blue
+1	9077	1	v	Red
+1	9078	1	vg	Yellow
+1	9079	1	v	Turquoise
+1	9080	1	v	Pink
+bar	Order	0	4	e
+1	166	1	ve	Bring to F&ront
+1	167	1	ve	Send to Bac&k
+1	170	1	ve	Bring &Forward
+1	171	1	ve	Send &Backward
+bar	Nudge	0	4	e
+1	1035	1	v	&Up
+1	1036	1	v	&Down
+1	1037	1	v	&Left
+1	1038	1	v	&Right
+bar	Align or Distribute	0	4	e
+1	664	1	v	Align &Left
+1	668	1	v	Align &Center
+1	665	1	v	Align &Right
+1	666	1	vg	Align &Top
+1	669	1	v	Align &Middle
+1	667	1	v	Align &Bottom
+1	408	1	vg	Distribute &Horizontally
+1	465	1	v	Distribute &Vertically
+1	5976	1	g	Relative t&o Canvas
+1	7070	1	-	Relative t&o Organization Chart
+1	7071	1	-	Relative t&o Diagram
+bar	Rotate or Flip	0	4	e
+1	688	1	v	Free Ro&tate
+1	199	1	v	Rotate &Left 90°
+1	198	1	v	Rotate &Right 90°
+1	196	1	v	Flip &Horizontal
+1	197	1	v	Flip &Vertical
+bar	Lines	0	4	e
+1	130	1	ve	&Line
+1	243	1	ve	Line &Arrow
+1	1639	1	ve	Line Arrow: &Double
+1	1041	1	ve	&Curve
+1	200	1	ve	&Freeform: Shape
+1	409	1	ve	Freeform: &Scribble
+bar	Connectors	0	4	e
+1	1042	1	ve	St&raight Connector
+1	2640	1	ve	&Straight Arrow Connector
+1	2641	1	ve	&Straight Double-Arrow Connector
+1	1043	1	ve	Connector: &Elbow
+1	2642	1	ve	Connector: &Elbow Arrow
+1	2643	1	ve	Connector: &Elbow Double-Arrow
+1	1044	1	ve	Connector: C&urved
+1	2644	1	ve	Connector: &Curved Arrow
+1	2645	1	ve	Connector: &Curved Double-Arrow
+bar	AutoShapes	0	4	e
+1	2631	12	ve	&Lines
+1	2633	12	ve	Co&nnectors
+1	2632	12	ve	&Basic Shapes
+1	1049	12	ve	Block &Arrows
+1	1048	12	ve	&Flowchart
+1	1050	12	ve	&Stars and Banners
+1	1047	12	ve	&Callouts
+1	3889	1	vg	&More AutoShapes...
+bar	Callouts	0	4	e
+1	1172	1	ve	Speech Bubble: &Rectangle
+1	1173	1	ve	Speech Bubble: Rectangle with Corners &Rounded
+1	1174	1	ve	Speech Bubble: &Oval
+1	1175	1	ve	Thought Bubble: &Cloud
+1	1219	1	ve	Callout: &Line
+1	1176	1	ve	&Line Callout 2
+1	1177	1	ve	&Line Callout 3
+1	1178	1	ve	&Line Callout 4
+1	1220	1	ve	&Line Callout 1 (Accent Bar)
+1	1221	1	ve	&Line Callout 2 (Accent Bar)
+1	1222	1	ve	&Line Callout 3 (Accent Bar)
+1	1223	1	ve	&Line Callout 4 (Accent Bar)
+1	1224	1	ve	&Line Callout 1 (No Border)
+1	1225	1	ve	&Line Callout 2 (No Border)
+1	1226	1	ve	&Line Callout 3 (No Border)
+1	1227	1	ve	&Line Callout 4 (No Border)
+1	1228	1	ve	&Line Callout 1 (Border and Accent Bar)
+1	1229	1	ve	&Line Callout 2 (Border and Accent Bar)
+1	1230	1	ve	&Line Callout 3 (Border and Accent Bar)
+1	1110	1	ve	&Line Callout 4 (Border and Accent Bar)
+bar	Flowchart	0	4	e
+1	1190	1	ve	&Flowchart: Process
+1	1191	1	ve	&Flowchart: Alternate Process
+1	1192	1	ve	&Flowchart: Decision
+1	1193	1	ve	&Flowchart: Data
+1	1194	1	ve	&Flowchart: Predefined Process
+1	1195	1	ve	&Flowchart: Internal Storage
+1	1196	1	ve	&Flowchart: Document
+1	1197	1	ve	&Flowchart: Multidocument
+1	1198	1	ve	&Flowchart: Terminator
+1	1199	1	ve	&Flowchart: Preparation
+1	1200	1	ve	&Flowchart: Manual Input
+1	1201	1	ve	&Flowchart: Manual Operation
+1	1202	1	ve	&Flowchart: Connector
+1	1203	1	ve	&Flowchart: Off-page Connector
+1	1204	1	ve	&Flowchart: Card
+1	1205	1	ve	&Flowchart: Punched Tape
+1	1206	1	ve	&Flowchart: Summing Junction
+1	1207	1	ve	&Flowchart: Or
+1	1208	1	ve	&Flowchart: Collate
+1	1209	1	ve	&Flowchart: Sort
+1	1210	1	ve	&Flowchart: Extract
+1	1211	1	ve	&Flowchart: Merge
+1	1213	1	ve	&Flowchart: Stored Data
+1	1218	1	ve	&Flowchart: Delay
+1	1214	1	ve	&Flowchart: Sequential Access Storage
+1	1215	1	ve	&Flowchart: Magnetic Disk
+1	1216	1	ve	&Flowchart: Direct Access Storage
+1	1217	1	ve	&Flowchart: Display
+bar	Block Arrows	0	4	e
+1	1142	1	ve	Arrow: &Right
+1	1143	1	ve	Arrow: &Left
+1	1144	1	ve	Arrow: &Up
+1	1145	1	ve	Arrow: &Down
+1	1146	1	ve	Arrow: &Left-Right
+1	1147	1	ve	Arrow: &Up-Down
+1	1148	1	ve	Arrow: &Quad
+1	1149	1	ve	Arrow: &Left-Right-Up
+1	1152	1	ve	Arrow: &Bent
+1	1153	1	ve	Arrow: &U-Turn
+1	1150	1	ve	Arrow: &Left-Up
+1	1151	1	ve	Arrow: &Bent-Up
+1	1160	1	ve	Arrow: &Curved Right
+1	1161	1	ve	Arrow: &Curved Left
+1	1162	1	ve	Arrow: &Curved Up
+1	1163	1	ve	Arrow: &Curved Down
+1	1154	1	ve	Arrow: &Striped Right
+1	1155	1	ve	Arrow: &Notched Right
+1	1156	1	ve	Arrow: &Pentagon
+1	1157	1	ve	Arrow: &Chevron
+1	1164	1	ve	Callout: &Right Arrow
+1	1165	1	ve	Callout: &Left Arrow
+1	1166	1	ve	Callout: &Up Arrow
+1	1167	1	ve	Callout: &Down Arrow
+1	1168	1	ve	Callout: &Left-Right Arrow
+1	1169	1	ve	Callout: &Up-Down Arrow
+1	1170	1	ve	Callout: &Quad Arrow
+1	1158	1	ve	Arrow: &Circular
+bar	Stars & Banners	0	4	e
+1	1188	1	ve	&Explosion: 8 Points
+1	1189	1	ve	&Explosion: 14 Points
+1	2638	1	ve	Star: &4 Points
+1	1183	1	ve	Star: &5 Points
+1	1184	1	ve	Star: &8 Points
+1	1185	1	ve	Star: &16 Points
+1	1186	1	ve	Star: &24 Points
+1	1187	1	ve	Star: &32 Points
+1	1180	1	ve	Ribbon: Tilted &Up
+1	1179	1	ve	Ribbon: Tilted &Down
+1	1182	1	ve	Ribbon: &Curved and Tilted Up
+1	1181	1	ve	Ribbon: &Curved and Tilted Down
+1	1127	1	ve	Scroll: &Vertical
+1	1128	1	ve	Scroll: &Horizontal
+1	1125	1	ve	&Wave
+1	2639	1	ve	&Double Wave
+bar	Basic Shapes	0	4	e
+1	1111	1	ve	&Rectangle
+1	1112	1	ve	&Parallelogram
+1	1113	1	ve	&Trapezoid
+1	1114	1	ve	&Diamond
+1	1115	1	ve	Rectangle: &Rounded Corners
+1	1116	1	ve	&Octagon
+1	1117	1	ve	&Isosceles Triangle
+1	1118	1	ve	&Right Triangle
+1	1119	1	ve	&Oval
+1	1120	1	ve	&Hexagon
+1	1121	1	ve	&Cross
+1	1124	1	ve	&Pentagon
+1	1126	1	ve	&Cylinder
+1	1122	1	ve	&Cube
+1	1130	1	ve	Rectangle: &Beveled
+1	1129	1	ve	Rectangle: &Folded Corner
+1	1131	1	ve	&Smiley Face
+1	1132	1	ve	Circle: &Hollow
+1	1133	1	ve	&"Not Allowed" Symbol
+1	1134	1	ve	&Block Arc
+1	1141	1	ve	&Heart
+1	1140	1	ve	&Lightning Bolt
+1	2634	1	ve	&Sun
+1	2635	1	ve	&Moon
+1	1139	1	ve	&Arc
+1	2636	1	ve	&Double Bracket
+1	2637	1	ve	&Double Brace
+1	1123	1	ve	&Plaque
+1	1135	1	ve	&Left Bracket
+1	1136	1	ve	&Right Bracket
+1	1137	1	ve	&Left Brace
+1	1138	1	ve	&Right Brace
+bar	Insert Shape	0	4	e
+1	5856	1	v	&Subordinate
+1	5855	1	v	&Coworker
+1	5849	1	v	&Assistant
+bar	Shapes	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	9382	1	e	Copy Ink As &Text
+1	22	1	v	&Paste
+1	3720	1	g	Recon&vert
+1	1401	1	-	Edit Te&xt
+1	30175	10	veg	&Grouping
+2	164	1	v	&Group
+2	165	1	v	&Ungroup
+2	338	1	v	Regr&oup
+1	30078	10	ve	O&rder
+2	166	1	ve	Bring to F&ront
+2	167	1	ve	Send to Bac&k
+2	170	1	ve	Bring &Forward
+2	171	1	ve	Send &Backward
+1	859	1	vg	Assig&n Macro...
+1	2179	1	v	Set AutoShape &Defaults
+1	962	1	v	Format &Object...
+1	1576	1	eg	&Hyperlink...
+1	1577	1	g	Edit &Hyperlink...
+1	1015	1	v	&Open Hyperlink
+1	3626	1	-	&Remove Hyperlink
+1	25536	1	g	Smart &Lookup
+1	34418	1	e	&View Script
+bar	Inactive Chart	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	961	1	vg	&Object...
+1	30175	10	veg	&Grouping
+2	164	1	v	&Group
+2	165	1	v	&Ungroup
+2	338	1	v	Regr&oup
+1	30078	10	ve	O&rder
+2	166	1	ve	Bring to F&ront
+2	167	1	ve	Send to Bac&k
+2	170	1	ve	Bring &Forward
+2	171	1	ve	Send &Backward
+1	859	1	vg	Assig&n Macro...
+1	2179	1	v	Set AutoShape &Defaults
+1	962	1	v	Format &Object...
+bar	Excel Control	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	1401	1	g	Edit Te&xt
+1	30175	10	veg	&Grouping
+2	164	1	v	&Group
+2	165	1	v	&Ungroup
+2	338	1	v	Regr&oup
+1	30078	10	ve	O&rder
+2	166	1	ve	Bring to F&ront
+2	167	1	ve	Send to Bac&k
+2	170	1	ve	Bring &Forward
+2	171	1	ve	Send &Backward
+1	859	1	vg	Assig&n Macro...
+1	962	1	v	Format &Object...
+bar	Curve	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	9382	1	e	Copy Ink As &Text
+1	22	1	v	&Paste
+1	206	1	g	&Edit Points
+1	2693	1	-	Ope&n Path
+1	1420	1	-	C&lose Path
+1	30175	10	veg	&Grouping
+2	164	1	v	&Group
+2	165	1	v	&Ungroup
+2	338	1	v	Regr&oup
+1	30078	10	ve	O&rder
+2	166	1	ve	Bring to F&ront
+2	167	1	ve	Send to Bac&k
+2	170	1	ve	Bring &Forward
+2	171	1	ve	Send &Backward
+1	859	1	vg	Assig&n Macro...
+1	2179	1	v	Set AutoShape &Defaults
+1	962	1	v	Format &Object...
+1	1576	1	eg	&Hyperlink...
+1	1577	1	g	Edit &Hyperlink...
+1	1015	1	v	&Open Hyperlink
+1	3626	1	-	&Remove Hyperlink
+bar	Curve Node	2	5	e
+1	1415	1	ve	&Add Point
+1	1416	1	ve	De&lete Point
+1	2693	1	-	Ope&n Path
+1	1420	1	-	C&lose Path
+1	1421	1	vg	Au&to Point
+1	1422	1	v	&Smooth Point
+1	1423	1	v	St&raight Point
+1	1424	1	v	&Corner Point
+1	1425	1	vg	Exit &Edit Point
+1	2179	1	vg	Set AutoShape &Defaults
+1	962	1	v	Format &Object...
+1	1576	1	eg	&Hyperlink...
+1	1577	1	g	Edit &Hyperlink...
+1	1015	1	v	&Open Hyperlink
+1	3626	1	-	&Remove Hyperlink
+bar	Curve Segment	2	5	e
+1	1415	1	ve	&Add Point
+1	2692	1	v	De&lete Segment
+1	2693	1	-	Ope&n Path
+1	1420	1	-	C&lose Path
+1	1417	1	g	&Straight Segment
+1	1418	1	-	&Curved Segment
+1	1425	1	vg	Exit &Edit Point
+1	2179	1	vg	Set AutoShape &Defaults
+1	962	1	v	Format &Object...
+1	1576	1	eg	&Hyperlink...
+1	1577	1	g	Edit &Hyperlink...
+1	1015	1	v	&Open Hyperlink
+1	3626	1	-	&Remove Hyperlink
+bar	Pictures Context Menu	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	12776	1	g	&Sign...
+1	12778	1	-	Si&gnature Details...
+1	12779	1	-	Signature Setu&p...
+1	12780	1	-	Remove Sig&nature
+1	30175	10	veg	&Grouping
+2	164	1	v	&Group
+2	165	1	v	&Ungroup
+2	338	1	v	Regr&oup
+1	30078	10	ve	O&rder
+2	166	1	ve	Bring to F&ront
+2	167	1	ve	Send to Bac&k
+2	170	1	ve	Bring &Forward
+2	171	1	ve	Send &Backward
+1	859	1	vg	Assig&n Macro...
+1	962	1	v	Format &Object...
+1	1576	1	eg	&Hyperlink...
+1	1577	1	g	Edit &Hyperlink...
+1	1015	1	v	&Open Hyperlink
+1	3626	1	-	&Remove Hyperlink
+bar	OLE Object	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	30019	10	eg	&Object
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1967	1	vg	Con&vert...
+2	33423	1	v	Co&nvert to Office Math
+1	30175	10	veg	&Grouping
+2	164	1	v	&Group
+2	165	1	v	&Ungroup
+2	338	1	v	Regr&oup
+1	30078	10	ve	O&rder
+2	166	1	ve	Bring to F&ront
+2	167	1	ve	Send to Bac&k
+2	170	1	ve	Bring &Forward
+2	171	1	ve	Send &Backward
+1	859	1	vg	Assig&n Macro...
+1	962	1	v	Format &Object...
+bar	ActiveX Control	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	222	1	veg	Propert&ies
+1	1561	1	ve	&View Code
+1	30019	10	eg	&Object
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1965	1	-	&<verb>
+2	1967	1	vg	Con&vert...
+2	33423	1	v	Co&nvert to Office Math
+1	30175	10	veg	&Grouping
+2	164	1	v	&Group
+2	165	1	v	&Ungroup
+2	338	1	v	Regr&oup
+1	30078	10	ve	O&rder
+2	166	1	ve	Bring to F&ront
+2	167	1	ve	Send to Bac&k
+2	170	1	ve	Bring &Forward
+2	171	1	ve	Send &Backward
+1	962	1	vg	Format &Object...
+bar	WordArt Context Menu	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	2094	1	vg	Edit Te&xt...
+1	30175	10	veg	&Grouping
+2	164	1	v	&Group
+2	165	1	v	&Ungroup
+2	338	1	v	Regr&oup
+1	30078	10	ve	O&rder
+2	166	1	ve	Bring to F&ront
+2	167	1	ve	Send to Bac&k
+2	170	1	ve	Bring &Forward
+2	171	1	ve	Send &Backward
+1	859	1	vg	Assig&n Macro...
+1	2179	1	v	Set AutoShape &Defaults
+1	962	1	v	Format &Object...
+1	1576	1	eg	&Hyperlink...
+1	1577	1	g	Edit &Hyperlink...
+1	1015	1	v	&Open Hyperlink
+1	3626	1	-	&Remove Hyperlink
+bar	Rotate Mode	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	1412	1	vg	&Exit Rotate Mode
+1	2179	1	vg	Set AutoShape &Defaults
+1	962	1	v	Format &Object...
+bar	Connector	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	2091	1	vg	&Straight Connector
+1	2092	1	v	Connector: &Elbow
+1	2093	1	v	C&urved Connector
+1	1033	1	vg	Rerou&te Connectors
+1	859	1	vg	Assig&n Macro...
+1	2179	1	v	Set AutoShape &Defaults
+1	962	1	v	Format &Object...
+1	1576	1	eg	&Hyperlink...
+1	1577	1	g	Edit &Hyperlink...
+1	1015	1	v	&Open Hyperlink
+1	3626	1	-	&Remove Hyperlink
+bar	Script Anchor Popup	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+bar	Canvas Popup	2	5	e
+1	21	1	ve	Cu&t
+1	19	1	ve	&Copy
+1	22	1	v	&Paste
+1	5866	1	vg	Fi&t
+1	5916	1	v	Ex&pand
+1	7067	1	v	S&cale Drawing
+1	30175	10	veg	&Grouping
+2	164	1	v	&Group
+2	165	1	v	&Ungroup
+2	338	1	v	Regr&oup
+1	30078	10	ve	O&rder
+2	166	1	ve	Bring to F&ront
+2	167	1	ve	Send to Bac&k
+2	170	1	ve	Bring &Forward
+2	171	1	ve	Send &Backward
+1	7000	1	g	Use A&utoFormat
+1	962	1	v	Format &Object...
+1	1576	1	eg	&Hyperlink...
+1	1577	1	g	Edit &Hyperlink...
+1	1015	1	v	&Open Hyperlink
+1	3626	1	-	&Remove Hyperlink
+bar	Organization Chart Popup	2	5	e
+1	1401	1	-	Edit Te&xt
+1	5856	1	vg	&Subordinate
+1	5855	1	v	&Coworker
+1	5849	1	v	&Assistant
+1	5858	1	vg	&Delete
+1	31158	10	veg	&Layout
+2	6131	1	v	&Standard
+2	6132	1	v	&Both Hanging
+2	6133	1	v	&Left Hanging
+2	6134	1	v	&Right Hanging
+2	6071	1	vg	&AutoLayout
+1	31181	10	ve	Sele&ct
+2	6072	1	v	&Level
+2	6073	1	v	&Branch
+2	6074	1	vg	All &Assistants
+2	6075	1	v	All &Connecting Lines
+1	7000	1	g	Use A&utoFormat
+1	962	1	v	Format &Object...
+bar	Diagram	2	5	e
+1	1401	1	-	Edit Te&xt
+1	6933	1	vg	I&nsert Shape
+1	6829	1	v	&Delete Shape
+1	7000	1	g	Use A&utoFormat
+1	962	1	v	Format &Object...
+bar	Comments	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Version History	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Task Pane	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	 	0	3	-
+bar	Property Editor	0	1	e
+bar	Office Clipboard	0	0	e
+1	5746	25	ve	Office Clipboard
+bar	XML Source	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Research	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	XML Document	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Signatures	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Document Actions	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Clip Art	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Selection	0	2	-
+bar	Reading Order	0	2	-
+bar	Format Object	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Document Management	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Document Updates	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Mail Merge Panes	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Fax Service	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Meeting Workspace	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Attachment Options	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Accessibility	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Editor	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Dictionaries	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Thesaurus	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	History	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Share	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Smart Lookup	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Researcher	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Insert From File	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Help	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Online Content	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Alt Text	0	2	-
+bar	Feedback	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Data Selector	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Contact Support	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Troubleshooter	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Activity	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Admin Tenant Portal	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Notifications	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	User Voice	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Search Feedback	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Do more with Surface	0	2	-
+bar	Outlook Room Finder Pane	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Outlook Meeting Insights Pane	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Outlook Notifications Pane	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Diagnostic Pane	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Diagnostic Pane	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Diagnostic Pane	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Diagnostic Pane	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Data Types Refresh Settings	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Outlook My Day Pane	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Changes	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Outlook FindTime Pane	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Merge Conflict	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Workbook Performance	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Excel Task Pane	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Workbook Links	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Python in Excel	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Hello AI	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Accessibility Assistant	0	2	-
+1	5746	25	ve	Tas&k Pane
+bar	Advertisement	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Outlook MetaOS App Side Pane	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Discover Microsoft 365	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Diagnostic Pane	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Edit Control	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Annotations	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Math Creator	0	2	e
+1	5746	25	ve	Tas&k Pane
+bar	Changes	0	2	e
+1	27423	1	ve	&View Changes
+bar	Document Recovery	0	0	ve
+1	5746	25	ve	Document Recovery
+bar	Ribbon Adapter	0	1	-
+bar	Preview	0	2	e
+bar	Add Command	2	5	e
+bar	Built-in Menus	2	5	e
+bar	Clipboard	0	4	-
+bar	Envelope	0	1	e
+1	3746	21	ve	&Envelope
+bar	Business Bar	0	1	-
+1	5746	25	ve	Business Bar
+bar	Layout	2	5	e
+1	6131	1	v	&Standard
+1	6132	1	v	&Both Hanging
+1	6133	1	v	&Left Hanging
+1	6134	1	v	&Right Hanging
+1	6071	1	vg	&AutoLayout
+bar	Select	2	5	e
+1	6072	1	v	&Level
+1	6073	1	v	&Branch
+1	6074	1	vg	All &Assistants
+1	6075	1	v	All &Connecting Lines
+other
+1	42	1	ve	&Microsoft Word
+1	60	1	ve	&Double Underline
+1	107	1	ve	AutoFormat
+1	117	1	ve	&Custom
+1	118	1	ve	&Dark Shading
+1	123	1	ve	&Justify
+1	124	1	ve	What's &This?
+1	145	1	ve	&Top Border
+1	146	1	ve	&Bottom Border
+1	147	1	ve	&Left Border
+1	148	1	ve	&Right Border
+1	149	1	ve	Apply Inside Borders
+1	150	1	ve	Apply Outline Borders
+1	151	1	ve	&No Border
+1	187	1	ve	Step Macro
+1	189	1	v	Resume Macro
+1	192	1	ve	&Comment Block
+1	259	1	ve	Routing Slip
+1	264	1	ve	Microsoft &Access
+1	267	1	ve	Microsoft &PowerPoint
+1	280	1	ve	&Camera
+1	283	1	ve	Custom
+1	286	1	ve	Custom
+1	290	1	ve	&Strikethrough
+1	305	1	v	&Accept or Reject Changes...
+1	365	1	ve	&Insert MS Excel 4.0 Macro
+1	368	1	ve	&Clear Formatting
+1	369	1	v	Fo&rmatting
+1	371	1	v	&Right
+1	372	1	v	&Down
+1	373	1	ve	&Equal Sign
+1	374	1	ve	&Plus Sign
+1	375	1	ve	&Minus Sign
+1	376	1	ve	&Multiplication Sign
+1	377	1	ve	&Division Sign
+1	378	1	ve	&Exponentiation Sign
+1	379	1	ve	&Left Parenthesis
+1	380	1	ve	&Right Parenthesis
+1	381	1	ve	&Colon
+1	382	1	ve	&Comma
+1	383	1	ve	&Percent Sign
+1	384	1	ve	&Dollar Sign
+1	387	1	v	&Constrain Numeric
+1	389	1	ve	&XL Left Border
+1	390	1	ve	&XL Right Border
+1	391	1	ve	&XL Top Border
+1	393	1	ve	&Light Shading
+1	403	1	ve	&Increase Font Size
+1	404	1	ve	&Decrease Font Size
+1	405	1	ve	&Vertical Text
+1	406	1	ve	&Rotate Text Up
+1	407	1	ve	&Rotate Text Down
+1	417	1	ve	Cycle Font Color
+1	418	1	veg	&Area Chart
+1	419	1	ve	&Bar Chart
+1	420	1	ve	&Column Chart
+1	421	1	ve	&Stacked Column Chart
+1	422	1	ve	&Line Chart
+1	423	1	ve	&Pie Chart
+1	424	1	veg	&3-D Area Chart
+1	425	1	ve	&3-D Bar Chart
+1	426	1	ve	&3-D Clustered Column Chart
+1	427	1	ve	&3-D Column Chart
+1	428	1	ve	&3-D Line Chart
+1	429	1	ve	&3-D Pie Chart
+1	430	1	veg	&(X Y) Scatter Chart
+1	431	1	ve	&3-D Surface Chart
+1	432	1	veg	&Radar Chart
+1	434	1	ve	&Volume/High-Low-Close Chart
+1	435	1	veg	&Default Chart
+1	437	1	v	&Value Axis Gridlines
+1	438	1	vg	&Category Axis Gridlines
+1	440	1	ve	&Show Outline Symbols
+1	441	1	ve	&Select Visible Cells
+1	442	1	ve	&Select Current Region
+1	444	1	ve	&Zoom In
+1	445	1	ve	&Zoom Out
+1	449	1	ve	&Doughnut Chart
+1	454	1	ve	&Attach Note
+1	456	1	ve	&Toggle Read Only
+1	458	1	ve	Auto&Filter
+1	489	1	ve	&Dialog
+1	549	1	ve	To &Grid
+1	702	1	ve	&Organization Chart
+1	761	1	ve	Standard
+1	798	1	ve	&Merge Cells
+1	800	1	ve	Unmerge Cells
+1	867	1	ve	&Up
+1	868	1	ve	&Left
+1	869	1	v	&Across Worksheets...
+1	870	1	ve	&Series...
+1	871	1	ve	&Justify
+1	872	1	ve	&Formats
+1	873	1	ve	&Contents
+1	874	1	-	Co&mments
+1	878	1	ve	&Define...
+1	879	1	v	&Paste...
+1	880	1	ve	&Create...
+1	881	1	v	&Apply...
+1	882	1	ve	&AutoFit
+1	885	1	ve	&AutoFit Selection
+1	888	1	ve	&Standard Width...
+1	892	1	veg	&Show Formula Auditing Toolbar
+1	899	1	ve	Auto&Filter
+1	901	1	ve	&Advanced Filter...
+1	904	1	veg	&Auto Outline
+1	905	1	ve	&Clear Outline
+1	906	1	ve	S&ettings...
+1	907	1	ve	&Series
+1	938	1	ve	&Exchange Folder...
+1	952	1	veg	&Background...
+1	1021	1	ve	Open &Favorites...
+1	1022	1	ve	&Add to Favorites...
+1	1054	1	vg	&More Lines...
+1	1055	1	vg	&More Arrows...
+1	1056	1	veg	&Shadow Settings...
+1	1057	1	veg	&3-D Settings...
+1	1072	1	v	&More Shadow Colors...
+1	1073	1	vg	&More 3-D Colors...
+1	1108	1	v	&Left Align
+1	1109	1	v	&Center
+1	1352	1	v	&Right Align
+1	1353	1	v	Le&tter Justify
+1	1354	1	v	&Word Justify
+1	1355	1	v	&Stretch Justify
+1	1356	1	v	Very T&ight
+1	1357	1	v	&Tight
+1	1358	1	v	&Normal
+1	1359	1	v	&Loose
+1	1360	1	v	&Very Loose
+1	1361	1	vg	&Kern Character Pairs
+1	1365	1	v	&Automatic
+1	1366	1	v	&Grayscale
+1	1367	1	v	&Black and White
+1	1368	1	v	&Washout
+1	1384	1	v	&0 pt.
+1	1385	1	v	&36 pt.
+1	1386	1	v	&72 pt.
+1	1387	1	v	&144 pt.
+1	1388	1	v	&288 pt.
+1	1389	1	v	&Infinity
+1	1390	1	vg	&Perspective
+1	1391	1	v	P&arallel
+1	1392	1	vg	&Bright
+1	1393	1	v	&Normal
+1	1394	1	v	&Dim
+1	1395	1	v	&Matte
+1	1396	1	v	&Plastic
+1	1398	1	v	Me&tal
+1	1399	1	v	&Wire Frame
+1	1402	1	ve	To &Shape
+1	1405	12	ve	&Basic Shapes
+1	1406	12	ve	&Callouts
+1	1407	12	ve	&Flowchart
+1	1408	12	ve	Block &Arrows
+1	1409	12	ve	&Stars and Banners
+1	1447	18	v	&Text Envelopes
+1	1448	18	v	&Dash Styles
+1	1449	18	v	&Arrow Styles
+1	1450	18	ve	&Shadow Styles
+1	1451	18	v	&3-D Styles
+1	1463	18	v	&No Color
+1	1465	18	v	&Color Scheme
+1	1466	18	g	&Standard Colors
+1	1467	18	g	&Recently Used Colors
+1	1468	18	v	&No Color
+1	1469	18	v	&Automatic Color
+1	1470	18	v	&Color Scheme
+1	1471	18	g	&Standard Colors
+1	1472	18	g	&Recently Used Colors
+1	1473	18	v	&Lighting Direction
+1	1521	18	v	&Extrusion Direction
+1	1563	18	v	&Line Width
+1	1572	2	v	&Custom:
+1	1584	1	ve	&Clear Print Area
+1	1611	1	-	&Edit Phonetic
+1	1613	1	e	Phonetic Se&ttings...
+1	1621	2	v	&Custom:
+1	1635	1	ve	&Bubble Chart
+1	1636	1	ve	&3-D Cylinder Chart
+1	1637	1	ve	&3-D Pyramid Chart
+1	1638	1	ve	&3-D Cone Chart
+1	1699	1	ve	&Bottom Double Border
+1	1704	1	ve	&All Borders
+1	1732	4	ve	&Style:
+1	1737	4	ve	&Scenario:
+1	1741	1	ve	Custom
+1	1742	1	ve	&Merge Across
+1	1764	1	e	From &Scanner or Camera...
+1	1840	1	ve	Inside Hori&zontal Border
+1	1841	1	ve	Inside &Vertical Border
+1	1842	1	ve	Diagonal &Down Border
+1	1843	1	ve	Diagonal &Up Border
+1	1844	1	ve	&Open-High-Low-Close Chart
+1	1846	1	e	&Left-to-Right
+1	1847	1	e	&Right-to-Left
+1	1859	1	vg	&Semitransparent Shadow
+1	1925	1	e	Sheet Right-to-Left
+1	1964	1	ve	&All
+1	1988	13	ve	&Pattern
+1	2042	1	ve	&Highlight Changes...
+1	2054	1	v	&New Database Query...
+1	2057	1	veg	Set Start &Page...
+1	2058	1	ve	Set Sear&ch Page...
+1	2630	1	ve	&AutoShapes
+1	2792	1	ve	Distributed Align
+1	2917	18	v	&Line Style
+1	2934	1	ve	&Web Toolbar
+1	2949	1	ve	&Custom Menu Item
+1	2950	1	ve	&Custom Button
+1	2955	1	ve	&Hyperlinks
+1	3242	18	eg	&Standard Colors
+1	3628	1	ve	&Insert Script
+1	3630	1	v	Remove All S&cripts
+1	3689	1	ve	Show &All Scripts
+1	3708	1	v	&Send Now
+1	3709	1	v	&Select Names
+1	3710	1	v	&Check Names
+1	3727	1	ve	&Meet Now
+1	3728	1	ve	&Online Meeting Participant
+1	3754	1	ve	&COM Add-ins...
+1	3789	1	v	Pivot&Chart
+1	3829	1	veg	New &Web Query...
+1	3831	1	ve	&Web Options...
+1	3844	1	ve	Import &Text File...
+1	3902	1	ve	HTML Sourc&e
+1	3903	1	ve	Publis&h as Web Page...
+1	3988	1	v	Off&line OLAP...
+1	3990	1	ve	&Select Multiple Objects
+1	4021	1	e	&Context
+1	4027	14	ve	&Text Direction
+1	4177	1	veg	&Web Discussions
+1	4179	1	ve	&Schedule Meeting...
+1	5472	1	ve	Calculate Full
+1	5747	1	ve	&Tab Color...
+1	5811	1	ve	&New Drawing
+1	5824	1	ve	&Radial Diagram
+1	5825	1	ve	&Cycle Diagram
+1	5826	1	ve	&Pyramid Diagram
+1	5827	1	ve	&Target Diagram
+1	5828	1	ve	&Venn Diagram
+1	5829	1	v	&Radial
+1	5830	1	v	&Cycle
+1	5832	1	v	&Target
+1	5833	1	v	&Venn
+1	5867	1	v	Re&size
+1	5958	1	ve	Mail Re&cipient (for Review)...
+1	6009	1	v	&Pyramid
+1	6052	18	ve	&Color Scheme
+1	6053	18	ve	&Automatic Color
+1	6054	1	ve	&Filled Grid
+1	6059	1	ve	Formula Auditing &Mode
+1	6076	1	vg	Property F&ields...
+1	6100	1	vg	&AutoLayout
+1	6136	1	ve	&Generate GetPivotData
+1	6262	1	v	Import &Data...
+1	6543	1	ve	&Vertically Distributed
+1	6687	1	v	Sort &and Top 10...
+1	6689	1	v	S&ubtotals
+1	6826	1	v	&Fit Diagram to Contents
+1	6827	1	v	Resi&ze Diagram
+1	6828	1	v	&Expand Diagram
+1	7193	1	ve	&Create Table...
+1	7392	1	ve	Recipient using Internet Fa&x Service...
+1	7684	1	vg	&Publish Table...
+1	7765	1	v	&Resize Table...
+1	7990	1	ve	&Unrestricted Access
+1	7991	1	ve	&Restricted Access
+1	7993	1	veg	
+1	10014	1	veg	&Manage Credentials
+1	11205	1	e	&Workbook Connections...
+1	11237	1	e	Vie&w Signatures
+1	11292	1	-	View &Workflow Tasks
+1	11293	1	-	Wor&kflows
+1	11303	1	ve	Signature Line...
+1	11441	1	ve	Page &Layout
+1	11450	1	v	Table
+1	11451	1	v	Clear Table
+1	11703	1	ve	&Inspect Document
+1	11953	1	ve	&Delete
+1	12188	1	v	E&xpand Field
+1	12189	1	v	Colla&pse Field
+1	12212	1	ve	Manage &Rules...
+1	12247	1	e	PivotTable
+1	12248	1	ve	PivotChart
+1	12249	1	v	Change Location
+1	12250	1	v	Change Data Source...
+1	12306	1	ve	Cycle Font Color
+1	12331	1	ve	More Rules...
+1	12395	1	e	Excel &Services
+1	12499	1	ve	&PDF or XPS
+1	12781	1	e	Signature Line...
+1	12845	1	ve	Check &Compatibility
+1	12961	1	e	&Create Document Workspace
+1	12962	1	ve	&Document Management Server
+1	12963	1	e	&Document Management Information...
+1	13033	1	ve	Mark as &Final
+1	14596	1	ve	Document Panel
+1	15051	1	ve	Top Align
+1	15052	1	ve	Middle Align
+1	15053	1	ve	Bottom Align
+1	15347	1	-	P&ublish Options
+1	15363	1	v	Export Table to Visio PivotDiagram...
+1	15675	1	ve	&Encrypt Document
+1	15730	1	ve	E-mail as &PDF Attachment
+1	15731	1	ve	E-mail as XP&S Attachment
+1	16204	1	-	Discard Check O&ut
+1	16486	1	vg	&Remove Hyperlinks
+1	17423	4	ve	Custom Views
+1	20868	1	ve	&Online Pictures...
+1	30036	10	ve	Rotate or Fli&p
+1	30054	10	ve	File
+1	30055	10	ve	Edit
+1	30056	10	ve	View
+1	30057	10	ve	Insert
+1	30058	10	ve	Format
+1	30059	10	ve	Tools
+1	30061	10	ve	Window and Help
+1	30062	10	ve	Macros
+1	30073	10	ve	Drawing
+1	30080	10	ve	&Change AutoShape
+1	30082	10	ve	&Nudge
+1	30084	10	veg	&Snap
+1	30174	10	ve	&Align or Distribute
+1	30241	10	ve	Data
+1	30243	10	ve	Charting
+1	30244	10	ve	Forms
+1	30246	10	ve	AutoShapes
+1	30247	10	ve	Control Toolbox
+1	30249	10	ve	Web
+1	30458	14	ve	Combined Preview
+1	31378	10	ve	Clear
+1	32700	1	v	Export Table to &Visio Diagram...
+1	33727	1	v	Clear Co&mments and Notes
+1	33882	1	veg	Cleanup &Workbook
+1	33996	1	ve	&Picture From File...
+1	34002	1	v	Picture From &Clipboard
+1	34039	1	e	PivotTable
+1	34040	1	ve	Pivot&Table
+1	34164	1	ve	PivotTable
+1	34214	1	ve	Center Across &Selection
+1	34650	1	v	&Reset Changes Pane
+1	35402	1	v	&Create Chart
+1	36019	1	v	Split text using &examples...
+1	36622	1	v	&Find inputs for a target...
+1	36842	1	v	&Match records using selected fields...
+1	36851	1	-	Create &Formula with Copilot
+1	37800	1	v	Explore &relationships...
+1	37843	1	v	&Suggest cleaning improvements...
+1	38508	1	v	&Proofread text
+1	38700	1	v	&Summarize my data...
+1	39509	1	v	&Split inconsistently formatted text...
+1	39707	1	v	&Address missing values
+1	39879	1	v	&Check forecast accuracy...
+1	39881	1	v	&Compare scenarios...
+1	40142	1	v	Resolve &inconsistent values
+1	40166	1	v	&Recommend next steps...
+1	40533	1	v	&Find near-matching records...
+1	40692	1	e	Insert &Function...
+1	40703	1	v	Find matches &across sheets...
+1	41203	1	v	&Clean my data
+1	41363	1	v	Analyze my &text to find themes...
+1	41864	1	v	&Check for invalid values...
+1	42351	1	v	&Compare groups...
+1	42519	1	v	Explain &Formula
+1	42667	1	v	&Explore forecast uncertainty...
+1	42833	1	v	&Explore trends over time...
+1	43113	1	v	Extract &fields from descriptions...
+1	43208	1	-	&Canvas
+1	43739	1	v	&Consolidate duplicate records...
+1	44469	1	v	&Remove duplicate rows
+1	44579	1	v	&Choose which duplicate records to keep...
+1	44643	1	v	Separate &names into useful fields...
+1	44687	1	v	&Review potential duplicate entries...
+1	44803	1	v	&Auto Format
+1	45920	1	v	&Explore changes to input assumptions...
+1	45938	1	v	&Standardize dates and numbers
+1	46126	1	v	&Review missing values...
+1	46380	1	e	&Analyze Data
+1	47496	1	v	&Explain changes in my data...
+1	47670	1	v	&Create Table
+1	47720	1	v	Analyze &text for themes and patterns...
+1	48270	1	v	&Find outliers and unusual data points...
+1	48273	1	v	Extract &address parts into columns...
+1	48556	1	v	&Build a forecast...
+1	48575	1	v	&Optimize an outcome...
+1	48603	1	v	&Summarize key insights...
+1	48657	1	v	&Account for seasonality in forecasts...
+1	48723	1	v	&Create PivotTable
+1	49110	1	v	S&tandardize dates and numbers...
+1	49218	1	v	&Forecast trends...
+1	49949	1	v	C&lean up text and categories...

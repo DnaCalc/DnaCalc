@@ -4,6 +4,7 @@
 //! `ObjectKey::Workbook` id it issues). A workbook the application owns also has a [`BookRunner`]:
 //! the loan of its own session, so a macro in another workbook can run it.
 use super::*;
+use super::registered_macros::Pressed;
 use super::shortcut::{F12, canonical_key};
 
 /// The application's way into one workbook that owns its session.
@@ -648,9 +649,29 @@ impl HostRuntime {
         self.command_bars.menus()
     }
 
+    /// What macros changed in Excel's right-click menus.
+    pub fn command_bar_shortcut_menus(&self) -> Vec<calc_object_model::command_bars::ShortcutMenu> {
+        self.command_bars.shortcut_menus()
+    }
+
+    /// Grows when what the command bars show may have changed.
+    pub fn command_bars_revision(&self) -> u64 {
+        self.command_bars.revision()
+    }
+
     /// The shortcut menu opened by an application command bar.
     pub fn command_bar_popup(&self) -> Option<calc_object_model::command_bars::PopupMenu> {
         self.command_bars.popup()
+    }
+
+    /// The item at `place` of the box `token` of a command bar.
+    pub fn command_bar_choice(&self, token: u64, place: usize) -> Option<String> {
+        self.command_bars.choice(token, place)
+    }
+
+    /// A person chose or typed `text` in the box `token` of a command bar.
+    pub fn enter_in_command_bar(&self, token: u64, text: &str) {
+        self.command_bars.enter(token, text);
     }
 
     /// Dismiss the shortcut menu displayed by the carrier.
@@ -661,9 +682,13 @@ impl HostRuntime {
     /// Dispatch an announced command bar button through its owning workbook's macro project.
     pub fn press_command_bar_button(&self, token: u64, opening: Option<u64>) -> Result<(), AutoError> {
         let (workbook, procedure) = self.command_bars.action(token, opening)?;
-        let runner = self.registered_macro_runner(workbook).ok_or(AutoError::Disconnected)?;
-        runner.run_registered_macro(&procedure)?;
-        Ok(())
+        self.command_bars.set_action_control(Some(token));
+        let outcome = self.run_registered(workbook, &procedure);
+        // A macro that waits at a prompt goes on with the same control.
+        if !self.macro_waits() {
+            self.command_bars.set_action_control(None);
+        }
+        outcome
     }
 
     /// Begin a macro that may be paused at a prompt. Its application settings last from slice to slice.
@@ -697,15 +722,18 @@ impl HostRuntime {
         }
     }
 
-    /// Run one macro whose key was pressed (`OnKey`), whose time has come (`OnTime`) or whose sheet calculated (`OnCalculate`), when the
+    /// Run one macro whose key or command bar button was pressed, whose time has come (`OnTime`) or whose sheet calculated (`OnCalculate`), when the
     /// application's owner is idle.
     pub fn run_due_scheduled_macro(self: &Rc<Self>, ready: bool) -> Option<Result<(), AutoError>> {
         if self.macro_waits() {
             return None;
         }
         self.watch_calculations();
-        if ready && let Some(key) = self.registered_macros.take_pressed() {
-            return Some(self.press_shortcut(&key).map(drop));
+        if ready && let Some(pressed) = self.registered_macros.take_pressed() {
+            return Some(match pressed {
+                Pressed::Key(key) => self.press_shortcut(&key).map(drop),
+                Pressed::Button { token, opening } => self.press_command_bar_button(token, opening),
+            });
         }
         let calculated = if ready { self.registered_macros.take_due() } else { None };
         let (workbook, procedure) = match calculated {
@@ -1512,6 +1540,22 @@ impl WorkbookAutomation {
         }
         self.call_book(&books, active, target, call)
     }
+    /// `CommandBarControl.Execute`: run its macro now, on or hidden. A control without a macro does nothing.
+    pub(super) fn execute_command_bar_control(&self, control: &ObjectRef) -> Reply {
+        let runtime = self.runtime();
+        let Some((token, owner, procedure)) = runtime.command_bars.macro_of(control)? else { return Ok(AutoValue::Empty) };
+        let before = runtime.command_bars.action_control();
+        runtime.command_bars.set_action_control(Some(token));
+        let ran = if owner == self.workbook_identity()? {
+            let application = self.application();
+            self.invoke_named(&application, "Run", InvokeKind::Method, &[AutoValue::text(&procedure)])
+        } else {
+            let runner = runtime.macro_runner(owner).ok_or(AutoError::Disconnected)?;
+            runner.run(&procedure, &procedure, &[])
+        };
+        runtime.command_bars.set_action_control(before);
+        ran.map(|_| AutoValue::Empty)
+    }
     /// If `reference` is held by another open workbook, forward `call` to that workbook.
     pub(super) fn range_book_call(
         &self,
@@ -1829,6 +1873,7 @@ pub(super) fn book_of(target: &ObjectRef) -> BookOf<'_> {
         | ObjectKey::Report { workbook: id, .. } => BookOf::Id(*id),
         ObjectKey::Range(reference)
         | ObjectKey::RangeFormat(reference)
+        | ObjectKey::ShownFormat(reference)
         | ObjectKey::RangeEdge { reference, .. }
         | ObjectKey::RangeView { reference, .. }
         | ObjectKey::Characters { reference, .. }

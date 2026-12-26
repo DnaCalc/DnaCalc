@@ -4,12 +4,14 @@
 use super::{
     SaveRefusal,
     reader::{Reader, element_sources},
+    conditional::{BarRule, VisualThreshold},
     text::{RawTag, Splice, xstring},
 };
 use crate::{
-    load::{ConditionalRule, IconSet, MAIN_NAMESPACE},
+    load::{BarAxis, BarExtension, ConditionalRule, IconSet, MAIN_NAMESPACE},
     xml::{XmlEvent, XmlPart},
 };
+use calc_doc_model::StyleColor;
 use std::collections::BTreeSet;
 
 const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
@@ -39,17 +41,78 @@ pub(super) fn authored(fill: BarFill, rgb: &str, low: &str, high: &str) -> (Stri
         ),
         BarFill::Solid => ("gradient=\"0\"", String::new(), ""),
     };
+    parts(&format!("minLength=\"0\" maxLength=\"100\" {attributes}"),
+        &format!("{low}{high}{line}<x14:negativeFillColor rgb=\"FFFF0000\"/>{below}<x14:axisColor rgb=\"FF000000\"/>"))
+}
+
+/// The end of the `cfRule`, and the worksheet's extension list with a bar of these attributes and children.
+fn parts(attributes: &str, children: &str) -> (String, String) {
     let rule = format!(
         "<extLst><ext uri=\"{RULE_ID_EXT}\" xmlns:x14=\"{X14}\"><x14:id>{UNSAVED}</x14:id></ext></extLst>"
     );
     let list = format!(
         "<extLst><ext uri=\"{RULES_EXT}\" xmlns:x14=\"{X14}\"><x14:conditionalFormattings>\
          <x14:conditionalFormatting><x14:cfRule type=\"dataBar\" id=\"{UNSAVED}\">\
-         <x14:dataBar minLength=\"0\" maxLength=\"100\" {attributes}>{low}{high}{line}\
-         <x14:negativeFillColor rgb=\"FFFF0000\"/>{below}<x14:axisColor rgb=\"FF000000\"/></x14:dataBar></x14:cfRule>\
+         <x14:dataBar {attributes}>{children}</x14:dataBar></x14:cfRule>\
          </x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>"
     );
     (rule, list)
+}
+
+/// A color of a rule as the element `name`.
+pub(super) fn color_xml(name: &str, color: &StyleColor) -> String {
+    let mut out = format!("<{name}");
+    for (key, value) in [("rgb", &color.rgb), ("indexed", &color.indexed), ("theme", &color.theme), ("tint", &color.tint)] {
+        if let Some(value) = value {
+            out.push_str(&format!(" {key}=\"{}\"", attribute_text(value)));
+        }
+    }
+    out.push_str(if color.auto { " auto=\"1\"/>" } else { "/>" });
+    out
+}
+
+pub(super) fn attribute_text(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// An end of the bar in the extension. `automatic` is the name of its own automatic end.
+pub(super) fn extended_end(at: &VisualThreshold, automatic: &str) -> String {
+    let (kind, value) = match at {
+        VisualThreshold::Automatic => return format!("<x14:cfvo type=\"{automatic}\"/>"),
+        VisualThreshold::Lowest => return "<x14:cfvo type=\"min\"/>".to_owned(),
+        VisualThreshold::Highest => return "<x14:cfvo type=\"max\"/>".to_owned(),
+        VisualThreshold::Number(value) => ("num", value),
+        VisualThreshold::Percent(value) => ("percent", value),
+        VisualThreshold::Percentile(value) => ("percentile", value),
+        VisualThreshold::Formula(value) => ("formula", value),
+    };
+    format!("<x14:cfvo type=\"{kind}\"><xm:f xmlns:xm=\"{XM}\">{}</xm:f></x14:cfvo>", attribute_text(value))
+}
+
+/// The two parts of [`authored`] for a bar with everything a file says of it.
+pub(super) fn written(look: &BarRule, extension: &BarExtension, low: &str, high: &str) -> (String, String) {
+    let mut attributes = format!("minLength=\"{}\" maxLength=\"{}\"", look.lengths.0, look.lengths.1);
+    for (on, text) in [
+        (extension.border.is_some(), " border=\"1\""),
+        (!look.gradient, " gradient=\"0\""),
+        (extension.right_to_left, " direction=\"rightToLeft\""),
+        (extension.left_to_right, " direction=\"leftToRight\""),
+        (extension.negative.is_none(), " negativeBarColorSameAsPositive=\"1\""),
+        (extension.negative_border.is_some(), " negativeBarBorderColorSameAsPositive=\"0\""),
+        (extension.axis == BarAxis::Middle, " axisPosition=\"middle\""),
+        (extension.axis == BarAxis::None, " axisPosition=\"none\""),
+    ] {
+        if on {
+            attributes.push_str(text);
+        }
+    }
+    let colors: String = [
+        ("x14:borderColor", &extension.border),
+        ("x14:negativeFillColor", &extension.negative),
+        ("x14:negativeBorderColor", &extension.negative_border),
+        ("x14:axisColor", &extension.axis_color),
+    ].into_iter().filter_map(|(name, color)| Some(color_xml(name, color.as_ref()?))).collect();
+    parts(&attributes, &format!("{low}{high}{colors}"))
 }
 
 /// The extension blocks of the rules a save writes.
@@ -91,9 +154,10 @@ impl Bars {
         self.blocks.extend(block);
     }
 
-    /// Takes the extension of the rule in `part`, for its cells `sqref`. The result is the id the rule had and the
+    /// Takes the extension of the rule in `part`, for its cells `sqref`, with its formulas `moved` from the first to the
+    /// second of each pair. The result is the id the rule had and the
     /// one it is saved with, when they differ: each rule of a worksheet has its own.
-    pub(super) fn take(&mut self, part: &XmlPart, id: &str, sqref: &str) -> Result<Option<(String, String)>, SaveRefusal> {
+    pub(super) fn take<'a>(&mut self, part: &XmlPart, id: &str, sqref: &str, moved: impl Iterator<Item = (&'a str, &'a str)>) -> Result<Option<(String, String)>, SaveRefusal> {
         let source = element_sources(part, |element| {
             element.name.is(X14, "cfRule")
                 && element.attribute("type") == Some("dataBar")
@@ -109,7 +173,7 @@ impl Bars {
         };
         self.ids.insert(saved.clone());
         self.blocks.extend(format!("<x14:conditionalFormatting xmlns:x14=\"{X14}\" xmlns:xm=\"{XM}\">").as_bytes());
-        self.blocks.extend(renamed(&source, id, &saved));
+        self.blocks.extend(with_formulas(renamed(&source, id, &saved), moved));
         self.blocks.extend(format!("<xm:sqref>{sqref}</xm:sqref></x14:conditionalFormatting>").as_bytes());
         Ok((saved != id).then(|| (id.to_owned(), saved)))
     }
@@ -186,6 +250,19 @@ pub(super) fn renamed(xml: &[u8], from: &str, to: &str) -> Vec<u8> {
     }
     out.extend_from_slice(rest);
     out
+}
+
+/// The `xml` with the text of its elements replaced, in their order, by the second of each pair.
+fn with_formulas<'a>(mut xml: Vec<u8>, moved: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<u8> {
+    let mut from = 0;
+    for (before, after) in moved {
+        let (before, after) = (format!(">{}</", attribute_text(before)), format!(">{}</", attribute_text(after)));
+        if let Some(at) = xml[from..].windows(before.len()).position(|part| part == before.as_bytes()) {
+            xml.splice(from + at..from + at + before.len(), after.bytes());
+            from += at + after.len();
+        }
+    }
+    xml
 }
 
 type Span = (usize, usize);
@@ -338,6 +415,47 @@ mod tests {
         let none = part(conditional::rewrite(&saved, &[]).unwrap());
         let text = String::from_utf8(none.bytes().to_vec()).unwrap();
         assert!(text.contains(&custom) && text.matches("<x14:cfRule").count() == 1, "{text}");
+    }
+
+    /// A bar with all that a file can say of it is read back as it was written, and its formulas move in both places.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_3zb90__a_data_bar_is_written_with_everything_it_has() {
+        use crate::load::{BarAxis, BarExtension};
+        let sheet = IdAllocator::<SheetId>::new().issue().unwrap();
+        let area = GridArea::new(CellKey::new(sheet, 1, 1).unwrap(), CellKey::new(sheet, 5, 1).unwrap()).unwrap();
+        let color = |rgb: &str| calc_doc_model::StyleColor { rgb: Some(rgb.into()), ..Default::default() };
+        let themed = calc_doc_model::StyleColor { theme: Some("4".into()), tint: Some("0.4".into()), ..Default::default() };
+        let look = super::BarRule {
+            low: VisualThreshold::Automatic,
+            high: VisualThreshold::Formula("$F$1<2".into()),
+            color: themed.clone(),
+            show_value: false,
+            lengths: (20, 80),
+            gradient: false,
+            extension: Some(BarExtension {
+                automatic: (true, false),
+                axis: BarAxis::Middle,
+                axis_color: Some(color("FF010203")),
+                negative: Some(themed),
+                border: Some(color("FF040506")),
+                negative_border: Some(color("FF070809")),
+                right_to_left: false,
+                left_to_right: true,
+            }),
+        };
+        let mut rule = new_visual_rule(vec![area], &VisualRule::DataBarAt(Box::new(look.clone()))).unwrap();
+        assert_eq!(rule.threshold_formulas, ["$F$1<2"]);
+        rule.threshold_formulas = vec!["$F$3<2".into()];
+        let empty = part(format!("<worksheet xmlns=\"{MAIN_NAMESPACE}\"><sheetData/></worksheet>").into_bytes());
+        let saved = part(conditional::rewrite(&empty, &[rule]).unwrap());
+        let text = String::from_utf8(saved.bytes().to_vec()).unwrap();
+        assert!(text.contains("<xm:f xmlns:xm=\"http://schemas.microsoft.com/office/excel/2006/main\">$F$3&lt;2</xm:f>"), "{text}");
+        let held = conditional::sources(&saved, sheet).unwrap();
+        assert_eq!(held[0].threshold_formulas, ["$F$3<2"]);
+        let bar = crate::conditional_rule(&held[0]).unwrap().data_bar.unwrap();
+        assert_eq!((bar.min_length, bar.max_length, bar.gradient, bar.show_value), (20, 80, false, false));
+        assert_eq!((bar.color, bar.extension), (look.color, look.extension));
     }
 
     /// Bars that a file, a save before it and the person made each keep one extension of their own.

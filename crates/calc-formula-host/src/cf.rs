@@ -1557,22 +1557,7 @@ pub fn contains_formula(text: &str, at: &str) -> String {
     format!("NOT(ISERROR(SEARCH({},{at})))", quoted(text))
 }
 
-/// The formula Excel stores with a `timePeriod` rule whose first cell is `at`. An unknown period reads as today.
-pub fn period_formula(period: &str, at: &str) -> String {
-    match period {
-        "yesterday" => "FLOOR(A1,1)=TODAY()-1",
-        "tomorrow" => "FLOOR(A1,1)=TODAY()+1",
-        "last7Days" => "AND(TODAY()-FLOOR(A1,1)<=6,FLOOR(A1,1)<=TODAY())",
-        "thisWeek" => "AND(TODAY()-ROUNDDOWN(A1,0)<=WEEKDAY(TODAY())-1,ROUNDDOWN(A1,0)-TODAY()<=7-WEEKDAY(TODAY()))",
-        "lastWeek" => "AND(TODAY()-ROUNDDOWN(A1,0)>=(WEEKDAY(TODAY())),TODAY()-ROUNDDOWN(A1,0)<(WEEKDAY(TODAY())+7))",
-        "nextWeek" => "AND(ROUNDDOWN(A1,0)-TODAY()>(7-WEEKDAY(TODAY())),ROUNDDOWN(A1,0)-TODAY()<(15-WEEKDAY(TODAY())))",
-        "thisMonth" => "AND(MONTH(A1)=MONTH(TODAY()),YEAR(A1)=YEAR(TODAY()))",
-        "lastMonth" => "AND(MONTH(A1)=MONTH(EDATE(TODAY(),0-1)),YEAR(A1)=YEAR(EDATE(TODAY(),0-1)))",
-        "nextMonth" => "AND(MONTH(A1)=MONTH(EDATE(TODAY(),0+1)),YEAR(A1)=YEAR(EDATE(TODAY(),0+1)))",
-        _ => "FLOOR(A1,1)=TODAY()",
-    }
-    .replace("A1", at)
-}
+pub use calc_doc::period_formula;
 
 #[cfg(test)]
 mod tests {

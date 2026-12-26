@@ -710,7 +710,7 @@ fn build_explorer_pages(
         Section::Developers,
         "CalcFunc",
         "/developers/calcfunc/",
-        "Excel's functions in your code: formula links and the runner today, Rust experimental, Python, .NET and JavaScript planned.",
+        "Excel's functions in your code: formula links, the runner, and libraries for Python, .NET, JavaScript and more. Rust from the repository.",
     );
 
     let gallery: serde_json::Value = serde_json::from_str(&source(root, GALLERY)?)

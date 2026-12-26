@@ -506,7 +506,7 @@ pub(crate) fn prepare_clear_conditional_rules(
         }
         let parsed = calc_doc::conditional_rule(original)
             .map_err(|_| refusal("A conditional rule cannot be interpreted"))?;
-        if parsed.extension_id.is_some() {
+        if parsed.has_unheld_extension() {
             return Err(refusal("Clearing extension-backed conditional rules is unavailable"));
         }
         let Some(at) = remaining.first().map(|area| area.first()) else {
@@ -644,7 +644,7 @@ pub(crate) fn append(
             }
             let parsed = calc_doc::conditional_rule(original)
                 .map_err(|_| refusal("A conditional rule cannot be interpreted"))?;
-            if parsed.extension_id.is_some() {
+            if parsed.has_unheld_extension() {
                 if affected || cut {
                     return Err(refusal(
                         "Extension-backed conditional rules are preserved; this clipboard change is unavailable",
@@ -727,7 +727,7 @@ pub(crate) fn append(
             .ok_or_else(|| refusal("A conditional rule has no origin"))?;
         let parsed = calc_doc::conditional_rule(original)
             .map_err(|_| refusal("A conditional rule cannot be copied"))?;
-        if parsed.extension_id.is_some() {
+        if parsed.has_unheld_extension() {
             return Err(refusal(
                 "Copying extension-backed conditional rules is unavailable",
             ));

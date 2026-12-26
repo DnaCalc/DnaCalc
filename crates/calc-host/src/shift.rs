@@ -850,7 +850,7 @@ fn shifted_rules(host: &HostState, area: GridArea, down: bool, insert: bool, fro
             }
             let parsed = calc_doc::conditional_rule(rule).map_err(|_| NOT_MODELLED)?;
             // A color scale or a top ten counts over all of its cells, and an extension record has its own copy.
-            if parsed.extension_id.is_some() || parts.len() > 1 && !rule.threshold_formulas.is_empty() {
+            if parsed.has_unheld_extension() || parts.len() > 1 && !rule.threshold_formulas.is_empty() {
                 return Err(NOT_MODELLED.into());
             }
             for (areas, mut texts) in parts.drain(..) {
