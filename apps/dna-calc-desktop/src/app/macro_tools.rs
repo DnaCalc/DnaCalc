@@ -61,12 +61,7 @@ impl App {
         if let Some(current) = editing.as_mut() {
             if current.tick(host).map_err(|why| format!("an edit of the macros is not in the workbook: {why}"))? == Taken::Edits {
                 // The debugger holds the code from before: it starts again on the new code.
-                if let Ok(mut debugging) = self.vba_debugging.try_borrow_mut()
-                    && debugging.take_if(|debugging| debugging.debugs(host)).is_some()
-                {
-                    self.vba_debug_tried.set(None);
-                    host.end_vba_debugging().map_err(|why| format!("the macros still run as they were: {why}"))?;
-                }
+                self.debug_again(host)?;
             }
             return Ok(());
         }
@@ -77,6 +72,18 @@ impl App {
         let started = MacroEditing::start(host, service_program().as_deref())?;
         eprintln!("dna-calc-desktop: the workbook's macros, for a code editor: {}", started.project().display());
         *editing = Some(started);
+        // The debugger learns where the modules' files are when it starts.
+        self.debug_again(host)
+    }
+
+    /// Ends the debugging of this workbook, for the next tick to start it again.
+    fn debug_again(&self, host: &calc_skin_host::SkinHost) -> Result<(), String> {
+        if let Ok(mut debugging) = self.vba_debugging.try_borrow_mut()
+            && debugging.take_if(|debugging| debugging.debugs(host)).is_some()
+        {
+            self.vba_debug_tried.set(None);
+            host.end_vba_debugging().map_err(|why| format!("the macros still run as they were: {why}"))?;
+        }
         Ok(())
     }
 

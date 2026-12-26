@@ -116,8 +116,10 @@ impl VbaDebugging {
     /// Debug VBA on for the window's workbook, whose macros run. `wake` is called on another thread
     /// when an IDE attaches or sends a request while no VBA runs: it must make this thread call
     /// [`Self::idle`]. `pump` runs while VBA is stopped (the window's messages), told where it stopped.
+    /// `files` are the modules' files in a code editor ([`Options::files`]).
     pub fn start(
         window: &SkinHost,
+        files: Vec<(String, String, String)>,
         wake: Arc<dyn Fn() + Send + Sync>,
         mut pump: Box<dyn FnMut(Stopped)>,
     ) -> Result<Self, String> {
@@ -133,6 +135,7 @@ impl VbaDebugging {
         let sink = Rc::clone(&edits);
         let options = Options {
             program,
+            files,
             wake: Some(wake),
             pump: Some((
                 Box::new(move || {
@@ -397,7 +400,7 @@ pub(crate) mod tests {
         let modules = [("Module1", UDFS), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", "")];
         let off = Window::open(MacroSecurity::Off, &modules);
         assert!(
-            VbaDebugging::start(&off.host, Arc::new(|| {}), Box::new(|_| {})).is_err(),
+            VbaDebugging::start(&off.host, Vec::new(), Arc::new(|| {}), Box::new(|_| {})).is_err(),
             "macros the person did not enable are not debugged"
         );
         let window = Window::open(MacroSecurity::Unguarded, &modules);
@@ -417,7 +420,7 @@ pub(crate) mod tests {
                 }
             }
         };
-        let debugging = VbaDebugging::start(&window.host, Arc::new(move || { let _ = wake.send(()); }), Box::new(pump)).unwrap();
+        let debugging = VbaDebugging::start(&window.host, Vec::new(), Arc::new(move || { let _ = wake.send(()); }), Box::new(pump)).unwrap();
         assert!(debugging.rendezvous().exists());
         assert!(window.host.vba_debugging());
         let rendezvous = debugging.rendezvous().to_path_buf();
@@ -508,7 +511,7 @@ pub(crate) mod tests {
             }
         };
         let (wake, woken) = mpsc::channel();
-        let debugging = VbaDebugging::start(&window.host, Arc::new(move || { let _ = wake.send(()); }), Box::new(pump)).unwrap();
+        let debugging = VbaDebugging::start(&window.host, Vec::new(), Arc::new(move || { let _ = wake.send(()); }), Box::new(pump)).unwrap();
         // The IDE: attached with a breakpoint in OtherMacro, which never runs; the stop is the
         // `Stop` statement's.
         let line = MACROS.lines().position(|text| text.trim() == "Range(\"D3\").Value = 3").map(|index| index as u32 + 1).unwrap();
@@ -585,7 +588,7 @@ pub(crate) mod tests {
             }
         };
         let (wake, woken) = mpsc::channel();
-        let debugging = VbaDebugging::start(&window.host, Arc::new(move || { let _ = wake.send(()); }), Box::new(pump)).unwrap();
+        let debugging = VbaDebugging::start(&window.host, Vec::new(), Arc::new(move || { let _ = wake.send(()); }), Box::new(pump)).unwrap();
         let line = UNUSED.lines().position(|text| text.trim() == "Range(\"H1\").Value = 1").map(|index| index as u32 + 1).unwrap();
         let (ready, configured) = mpsc::channel();
         let ide = std::thread::spawn(move || {
@@ -642,7 +645,7 @@ pub(crate) mod tests {
         window.enter(1, 1, "1");
         window.enter(1, 2, "=Scale(A1)");
         assert_eq!(window.held(1, 2), Some(3.0));
-        let debugging = VbaDebugging::start(&window.host, Arc::new(|| {}), Box::new(|_| {})).unwrap();
+        let debugging = VbaDebugging::start(&window.host, Vec::new(), Arc::new(|| {}), Box::new(|_| {})).unwrap();
         let run = window.run("Module1.Feed");
         assert_eq!(run.error, None, "{run:?}");
         window.settle();
