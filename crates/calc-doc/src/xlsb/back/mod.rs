@@ -279,7 +279,8 @@ pub(crate) fn rewrite(
     let converted_workbook = names.converted(&workbook).ok_or("the workbook part")?.to_owned();
     let held_workbook = read(&workbook).map_err(|error| error.to_string())?;
     let (old_workbook, new_workbook) = planned(converted, plan, &converted_workbook)?;
-    let mut lists = workbook::Workbook::new(&held_workbook, &book, &old_workbook, &new_workbook)?;
+    let vba = crate::vba::has_project(original, &workbook);
+    let mut lists = workbook::Workbook::new(&held_workbook, &book, &old_workbook, &new_workbook, vba)?;
     let mut shared = share(original, converted, plan, &names, &workbook, &mut lists)?;
     let mut out = Parts::default();
     let mut uncalculated = false;

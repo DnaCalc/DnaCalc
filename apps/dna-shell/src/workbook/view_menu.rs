@@ -3,21 +3,19 @@
 //! with nothing to offer shows no menu.
 
 use calc_skin::ViewId;
-use calc_skin::nodes::{CommandNode, NodeKind, Unavailable};
+use calc_skin::nodes::{CommandNode, NodeKind};
 use dna_kit::command_bar::{BarKind, command_bar_with};
-use dna_kit::dialogs::customize_ribbon;
 use dna_kit::{Session, Slot, dock, session};
 use leptos::prelude::*;
 use std::rc::Rc;
 
-use super::{arrangement, arranging, host_desktop, studio};
+use super::{arrangement, customize, studio};
 
 const MENU: &str = "views";
 const TOOL: &str = "views.tool.";
 const BESIDE: &str = "views.beside.";
 const PANEL: &str = "views.panel.";
 const PANELS: &str = "views.panels";
-const FOLLOW: &str = "views.follow-desktop";
 /// The App of the workbook and the builder that makes it. One place, so that either is easy to move.
 const WORKBOOKS_OWN: [&str; 2] = ["app", "forms"];
 
@@ -51,7 +49,7 @@ fn title(session: Session) -> String {
 }
 
 /// The groups of the menu, with a line between them: the views, what belongs to the open workbook, what stands
-/// beside a view, and what the person can change. The last two are short lists of their own.
+/// beside a view, and Customize, a panel with what the person can change.
 fn groups(session: Session) -> Vec<Vec<CommandNode>> {
     let Some(now) = session.arrangement() else { return Vec::new() };
     let choices = arrangement::choices(session);
@@ -113,48 +111,7 @@ fn groups(session: Session) -> Vec<Vec<CommandNode>> {
         groups.push(beside_it);
     }
     if now.can_amend() {
-        let view = session.view();
-        let name = name(session, &view);
-        let document = session.document();
-        // A view that came with DNA Calc has no document of its own yet. The grid's ribbon can be changed and
-        // copied all the same; for the others both ways are shown as not built.
-        let later = |node: CommandNode| CommandNode {
-            unavailable: Some(Unavailable { owner: "dc-1eqyi".into(), reason: format!("{name} cannot be changed yet") }),
-            ..node
-        };
-        let grid = view.0 == calc_skin::Arrangement::CLASSIC;
-        let itself = CommandNode::button("views.edit", &format!("Change {name} itself…"), match (&document, grid) {
-            (None, true) => customize_ribbon::COMMAND,
-            _ => studio::EDIT_VIEW,
-        });
-        let copy = CommandNode::button("views.copy", &format!("Make a new view that starts as {name}…"), studio::COPY_VIEW);
-        // An App is changed in its builder, not as a view.
-        let mut change = match (WORKBOOKS_OWN.contains(&view.0.as_str()), document.is_some() || grid || dna_kit::arrange::as_it_came(session, &view).is_some()) {
-            (true, _) => Vec::new(),
-            (false, true) => vec![itself, copy],
-            (false, false) => vec![later(itself), later(copy)],
-        };
-        // The person's version of a view that came with DNA Calc goes, and the view is as it came.
-        if dna_kit::arrange::is_customized(session, &view) {
-            change.push(CommandNode::button("views.undo", "Undo customization", arranging::UNDO));
-        }
-        if document.is_some_and(|document| document.source.chrome.ribbon.as_ref().and_then(dna_kit::ribbon::renewal).is_some()) {
-            change.push(CommandNode::button("views.renew-ribbon", "Take the new Excel ribbon…", studio::RENEW_RIBBON));
-        }
-        if !change.is_empty() {
-            change.push(CommandNode::separator("views.customize-line"));
-        }
-        change.extend([
-            CommandNode::button("views.new", "New view…", studio::NEW_VIEW),
-            CommandNode::button("views.look", "Colors and spacing…", studio::OPEN),
-        ]);
-        if host_desktop::offers_look() {
-            change.push(CommandNode::toggle(FOLLOW, "Use the desktop's colors", host_desktop::FOLLOW));
-        }
-        change.extend([
-            CommandNode::button("views.arrange", "Manage views…", arranging::OPEN),
-        ]);
-        groups.push(vec![CommandNode::menu("views.customize", "Customize", change)]);
+        groups.push(vec![CommandNode::button("views.customize", "Customize…", customize::OPEN)]);
     }
     groups
 }
@@ -174,9 +131,6 @@ fn tree(session: Session) -> Option<CommandNode> {
 fn marked(session: Session, node: &CommandNode) -> Option<bool> {
     if node.kind != NodeKind::Toggle {
         return None;
-    }
-    if node.id == FOLLOW {
-        return Some(host_desktop::follows(session));
     }
     if let Some(id) = node.id.strip_prefix(TOOL).or_else(|| node.id.strip_prefix(PANEL)) {
         let docks = session.docks();
