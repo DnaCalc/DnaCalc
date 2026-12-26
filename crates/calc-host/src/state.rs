@@ -524,6 +524,10 @@ impl HostState {
     pub fn user_function_descriptors(&self) -> Vec<calc_fml::CallableDescriptor> {
         self.functions.descriptors().cloned().collect()
     }
+    /// The registrations of [`Self::set_user_functions`].
+    pub fn user_functions(&self) -> &calc_fml::CallableTable {
+        &self.base_functions
+    }
     /// Replaces user-function registrations while preserving the host’s installed service routes.
     pub fn set_user_functions(&mut self, functions: calc_fml::CallableTable) {
         self.base_functions = functions.clone();
@@ -1013,17 +1017,34 @@ impl HostState {
         &self,
         policy: &calc_doc::VbaReadPolicy,
     ) -> Result<Option<calc_doc::VbaProjectPart>, calc_doc::VbaReadError> {
-        let part = self.loaded.vba_project(policy)?;
         let Some(edited) = &self.vba_project else {
-            return Ok(part);
+            return self.loaded.vba_project(policy);
         };
         if edited.len() > policy.max_project_bytes {
             return Err(calc_doc::VbaReadError::Limit("project bytes"));
         }
-        Ok(part.map(|part| calc_doc::VbaProjectPart {
-            part: part.part,
-            bytes: edited.to_vec(),
-        }))
+        let part = self.loaded.vba_project_part()?.unwrap_or("xl/vbaProject.bin").to_owned();
+        Ok(Some(calc_doc::VbaProjectPart { part, bytes: edited.to_vec() }))
+    }
+
+    /// Whether the workbook has a VBA project: the file's, or one that was made since.
+    pub fn has_vba_project(&self) -> bool {
+        self.vba_project.is_some() || self.loaded.has_vba_project()
+    }
+
+    /// The names of the modules of the workbook (`None`) and its sheets, as the file or a change since has them.
+    pub fn vba_document_names(&self) -> Result<Vec<(String, Option<SheetId>)>, calc_doc::VbaReadError> {
+        let mut names = self.loaded.vba_document_names()?;
+        let book = self.settings.attributes.get("codeName").cloned().flatten();
+        for (name, sheet) in book.map(|name| (name, None)).into_iter()
+            .chain(self.settings.code_names.iter().map(|(id, name)| (name.clone(), Some(*id))))
+        {
+            match names.iter_mut().find(|(_, own)| *own == sheet) {
+                Some(own) => own.0 = name,
+                None => names.push((name, sheet)),
+            }
+        }
+        Ok(names)
     }
 
     /// The sheet the workbook was saved on.

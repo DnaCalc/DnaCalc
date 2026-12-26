@@ -111,7 +111,7 @@ pub use fetch::{
 };
 pub use calc_catalogue::file_call_name;
 pub use file_prefix::FilePrefix;
-pub use import::{TextFields, text_file_rows, windows_1252, 
+pub use import::{TextFields, text_file_rows, windows_1252, windows_1252_text,
     IMPORT_FUNCTIONS, IMPORT_PROVIDER, ImportFunction, ImportKind, ImportRoute,
     local_comma_query_values,
 };

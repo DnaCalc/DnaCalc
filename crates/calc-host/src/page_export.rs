@@ -13,6 +13,17 @@ pub enum PagePart {
     IgnoreArea,
     /// These cells.
     Areas(Vec<GridArea>),
+    /// One object alone on a landscape page, as large as the page allows.
+    Object(PagedObject),
+}
+
+/// An object of a sheet that is drawn by itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PagedObject {
+    /// A picture, shape or group by its number.
+    Shape(u32),
+    /// A chart by its name.
+    Chart(String),
 }
 
 /// The pages of one file.
@@ -43,11 +54,13 @@ pub fn page_exporter() -> Option<PageExporter> {
     EXPORTER.get().copied()
 }
 
-/// A picture of cells for `Range.CopyPicture`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A picture of cells for `Range.CopyPicture`, or of an object.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CellPicture {
     pub sheet: SheetId,
     pub cells: GridArea,
+    /// Only this object, with `cells` anywhere on its sheet.
+    pub object: Option<PagedObject>,
     /// As the cells look on the screen, with its grid lines, and not as they print.
     pub screen: bool,
     /// The pixels in an inch.

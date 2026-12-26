@@ -518,7 +518,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::Undo => "Undo",
         Operation::Redo => "Redo",
         Operation::Revert(_) => "Revert",
-        Operation::SetMacroSecurity(_) => "Macro security",
+        Operation::SetMacroSecurity(_) | Operation::SetMacroCodeAccess(_) => "Macro security",
         Operation::EnableFileMacros { .. } | Operation::SetWorkbookMacros { .. } => "Enable file macros",
         Operation::SetWindowsCompatibility { .. } => "Windows compatibility",
         Operation::SwitchWorkbook { .. } => "Switch Windows",
