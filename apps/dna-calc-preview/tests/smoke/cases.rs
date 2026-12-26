@@ -26761,43 +26761,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the choice is put back", "(localStorage.removeItem('dnacalc.processor'), true)"),
         ],
     },
-    Case {
-        name: "Options gives the results of an older Excel version, and remembers it",
-        actions: &[
-            Action::Click("[data-cell=B5]"),
-            Action::Into("formula-bar", "=N(DATE(10000,0,31))"),
-            Action::Keys("formula-bar", "\u{e007}"),
-            Action::Wait(Check::Text("[data-cell=B5]", "#NUM!")),
-            Action::Click("[data-cell=B5]"),
-            Action::Keys("grid", "\u{e03a}ft"),
-            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='classic.processor']", true)),
-            Action::Click("[data-dnacalc=file-page] [data-command='classic.processor']"),
-            Action::Wait(Check::Rendered("[data-dialog='processor'][data-dialog-ready='true']", true)),
-            Action::Choose("[data-field='processor.excel-version']", "2609"),
-            Action::Click("dialog-ok"),
-            Action::Wait(Check::Absent("[data-dialog='processor']")),
-            Action::Wait(Check::Text("[data-cell=B5]", "2958465")),
-            Action::Wait(Check::Js("the choice is a personal setting",
-                "localStorage.getItem('dnacalc.excel-version') === '2609' && localStorage.getItem('dnacalc.processor') === null")),
-            Action::Reload,
-            Action::Click("[data-cell=B6]"),
-            Action::Into("formula-bar", "=N(DATE(10000,0,31))"),
-            Action::Keys("formula-bar", "\u{e007}"),
-            Action::Wait(Check::Text("[data-cell=B6]", "2958465")),
-            Action::Click("[data-cell=B6]"),
-            Action::Keys("grid", "\u{e03a}ft"),
-            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='classic.processor']", true)),
-            Action::Click("[data-dnacalc=file-page] [data-command='classic.processor']"),
-            Action::Wait(Check::Rendered("[data-dialog='processor'][data-dialog-ready='true']", true)),
-            Action::Choose("[data-field='processor.excel-version']", "2612"),
-            Action::Click("dialog-ok"),
-            Action::Wait(Check::Text("[data-cell=B6]", "#NUM!")),
-        ],
-        checks: &[
-            Check::Absent("[data-dnacalc=refusal]"),
-            Check::Js("nothing is kept for the newest version", "localStorage.getItem('dnacalc.excel-version') === null"),
-        ],
-    },
     // dc-2y7n7: Region over Quarter in the rows, with the totals as Excel lays them (fixture pivot/forms/subtotals.xlsx).
     Case {
         name: "Field Settings gives a PivotTable's row field chosen subtotals and a name, and its menu turns them off and on",
@@ -27713,6 +27676,43 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    Case {
+        name: "Options gives the results of an older Excel version, and remembers it",
+        actions: &[
+            Action::Click("[data-cell=B5]"),
+            Action::Into("formula-bar", "=N(DATE(10000,0,31))"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B5]", "#NUM!")),
+            Action::Click("[data-cell=B5]"),
+            Action::Keys("grid", "\u{e03a}ft"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='classic.processor']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='classic.processor']"),
+            Action::Wait(Check::Rendered("[data-dialog='processor'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='processor.excel-version']", "2609"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='processor']")),
+            Action::Wait(Check::Text("[data-cell=B5]", "2958465")),
+            Action::Wait(Check::Js("the choice is a personal setting",
+                "localStorage.getItem('dnacalc.excel-version') === '2609' && localStorage.getItem('dnacalc.processor') === null")),
+            Action::Reload,
+            Action::Click("[data-cell=B6]"),
+            Action::Into("formula-bar", "=N(DATE(10000,0,31))"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B6]", "2958465")),
+            Action::Click("[data-cell=B6]"),
+            Action::Keys("grid", "\u{e03a}ft"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='classic.processor']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='classic.processor']"),
+            Action::Wait(Check::Rendered("[data-dialog='processor'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='processor.excel-version']", "2612"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Text("[data-cell=B6]", "#NUM!")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=refusal]"),
+            Check::Js("nothing is kept for the newest version", "localStorage.getItem('dnacalc.excel-version') === null"),
+        ],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27725,7 +27725,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 713;
+const DIALOG_CASES: usize = 714;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32370,4 +32370,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("pivot-calculated", 710),
     dialog_single_case("pivot-slicers", 711),
     dialog_single_case("pivot-calculated-items", 712),
+    dialog_single_case("excel-version-option", 713),
 ];
