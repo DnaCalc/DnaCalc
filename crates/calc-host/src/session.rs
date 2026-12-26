@@ -240,6 +240,8 @@ pub enum SkinIntent {
     SetCalculateBeforeSave(bool),
     /// Calculates under this numeric mode from now on, and every formula again when it is another one.
     SetNumericMode(calc_doc_model::value::NumericMode),
+    /// Answers as this version of Excel from now on, and calculates every formula again when it is another one.
+    SetExcelVersion(calc_func::ExcelVersion),
     /// Sets `Workbook.PrecisionAsDisplayed` to false.
     SetFullPrecision,
     /// Enables `Workbook.PrecisionAsDisplayed` and rounds the workbook's numeric inputs.
@@ -1607,6 +1609,24 @@ impl HostSession {
         self.host.vba_project = Some(project.into());
     }
 
+    /// Sets the VBA project that a macro wrote, with the names of the modules of the workbook (`None`) and its sheets. The
+    /// workbook need not have had one.
+    pub(crate) fn set_vba_project_with(&mut self, project: Arc<[u8]>, documents: &[(String, Option<SheetId>)]) {
+        let settings = Arc::make_mut(&mut self.host.settings);
+        for (name, sheet) in documents {
+            match sheet {
+                None => {
+                    settings.attributes.insert("codeName", Some(name.clone()));
+                }
+                Some(sheet) => {
+                    settings.code_names.insert(*sheet, name.clone());
+                }
+            }
+        }
+        self.host.vba_project = Some(project);
+        self.set_saved(false);
+    }
+
     /// Sets the state that the next save writes for an ActiveX control, by the part that holds it
     /// ([`calc_doc::SheetActiveXControl::data_part`]). Like [`Self::set_vba_project`] it makes no revision and no Undo step.
     pub fn set_active_x_state(&mut self, part: String, state: Vec<u8>) {
@@ -2645,6 +2665,15 @@ impl HostSession {
                 if self.host.options.numeric != mode {
                     self.host.revoke_calculation_handles();
                     self.host.options.numeric = mode;
+                    calculate_full(&mut self.host);
+                    self.recalculate(&mut receipt);
+                }
+                Ok(())
+            }
+            SkinIntent::SetExcelVersion(version) => {
+                if self.host.options.excel_version != version {
+                    self.host.revoke_calculation_handles();
+                    self.host.set_excel_version(version);
                     calculate_full(&mut self.host);
                     self.recalculate(&mut receipt);
                 }

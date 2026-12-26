@@ -7,6 +7,7 @@
 //! fragment (`catalogue/dates.rs`) converts a 1904-system serial to and from it
 //! ([`OFFSET_1904`]).
 
+use crate::excel_version::{Change, ExcelVersion};
 use crate::locale::{DateSystem, excel_serial_from_ymd, ymd_from_excel_serial};
 use crate::value::WorksheetErrorCode;
 use std::collections::BTreeSet;
@@ -91,7 +92,8 @@ pub(crate) fn days_in_month(year: i64, month: i64) -> i64 {
 // --- DATE and TIME (date_fn.rs, date_parts_family.rs) ------------------------------------------
 
 /// DATE in the 1900 system: years below 1900 offset by 1900, the month normalized into the
-/// year, and the day running on. The input year must stay below 10000 and never wraps. Each
+/// year, and the day running on. The input year must stay below 10000 and never wraps, which older
+/// versions of Excel take another way ([`Change::DateYearRange`]). Each
 /// argument is a whole number by the x87 floor of x + 2^31 (date_integer_floor); a month
 /// outside -32767 to 32766 is #NUM!, and a day outside the 16-bit range counts as 32767
 /// (Excel 16.0.20625, cfr2 N07: `=DATE(-1,13,1)` is 1, `=DATE(2000,32767,1)` and
@@ -102,19 +104,27 @@ pub(crate) fn date(
     raw_month: f64,
     raw_day: f64,
     system: DateSystem,
+    version: ExcelVersion,
 ) -> Result<f64, W> {
     if !raw_year.is_finite() || !raw_month.is_finite() || !raw_day.is_finite() {
         return Err(W::Num);
     }
     let original_year = date_integer_floor(raw_year);
-    // Excel 20527 rejects 10000 even when a negative month would bring it back
-    // into range, and large negative years do not narrow to a valid year.
-    // Saturating a negative input to i64::MIN remains outside the serial range;
-    // the checked month arithmetic below handles it without overflow.
-    if original_year >= 10_000.0 {
-        return Err(W::Num);
-    }
-    let year = original_year as i64;
+    let year = if version.has(Change::DateYearRange) {
+        // 10000 is refused even when a negative month would bring it back into range, and large
+        // negative years do not narrow to a valid year. A negative input saturated to i64::MIN
+        // remains outside the serial range; the checked month arithmetic below handles it
+        // without overflow.
+        if original_year >= 10_000.0 {
+            return Err(W::Num);
+        }
+        original_year as i64
+    } else if original_year >= 10_000.0 {
+        10_000
+    } else {
+        // The year as a 32-bit integer, of which 16 bits are kept.
+        i64::from(original_year as i32 as i16)
+    };
     let year = year + if year < 1900 { 1900 } else { 0 };
     let month = date_integer_floor(raw_month);
     if !(-32_767.0..32_767.0).contains(&month) {
@@ -671,6 +681,10 @@ pub(crate) fn yearfrac(start_date: f64, end_date: f64, basis: i64) -> Result<f64
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn date(year: f64, month: f64, day: f64, system: DateSystem) -> Result<f64, W> {
+        super::date(year, month, day, system, ExcelVersion::NEWEST)
+    }
 
     /// Excel 16.0.20625 (dc-j9k.737, Touchstone): the year wraps modulo 65536 for any target year up to the 32-bit
     /// limit; there is no 141071 cap (that was the wrapped year 10000). Fuzz fuzz-EOMONTH-r02-000275.

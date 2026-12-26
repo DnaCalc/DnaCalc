@@ -23,7 +23,11 @@ fn compare(culture: &str, questions: &str, ask: &str, file: &str, excel: &str, k
         "{ask}\nDim all As String, one As String\nOpen ThisWorkbook.Path & \"\\{file}\" For Input As #3\n\
          Do Until EOF(3): Line Input #3, one: all = all & one & vbLf: Loop\nClose #3\nr = all"
     );
-    let answer = run_at(calc_host::FormatProfile::for_culture(culture), questions, &body, backend);
+    let answer = if ask == "AskVbide" {
+        super::ordinary_macros::run_on_code(questions, &body, backend)
+    } else {
+        run_at(calc_host::FormatProfile::for_culture(culture), questions, &body, backend)
+    };
     let ours: BTreeMap<_, _> = lines(&answer).into_iter().collect();
     let known: BTreeSet<_> = known.lines().collect();
     let mut wrong = String::new();
@@ -63,5 +67,7 @@ answers!(conditional_formats, "conditions", "AskConditions", "cond-format-questi
 answers!(cell_styles, "styles", "AskStyles", "style-questions.tsv", Jit);
 answers!(fills_and_auto_formats, "looks", "AskLooks", "look-questions.tsv", Jit);
 answers!(shape_styles, "shapes", "AskShapeStyles", "shape-style-questions.tsv", Jit);
+// The lines that name a file on the PC that ran Excel are left out.
+answers!(macro_code, "macro-code", "AskVbide", "vbide-questions.tsv", Jit);
 // Excel had a decimal point here.
 answers!(pivot_cells, "pivot-cells", "AskPivotCells", "pivot-cell-questions.tsv", Jit, "en-US");

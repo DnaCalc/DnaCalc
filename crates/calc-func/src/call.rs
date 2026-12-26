@@ -680,6 +680,12 @@ impl<'s> EvalServices<'s> {
         self.lotus_evaluation
     }
 
+    /// The version of Excel the call answers as: the newest known where the caller names none.
+    pub(crate) fn excel_version(&self) -> crate::ExcelVersion {
+        uses(ContextFacility::ExcelVersion);
+        self.environment.map_or_else(Default::default, |environment| environment.excel_version)
+    }
+
     /// The explicit environment for this invocation.
     pub(crate) fn environment(&self) -> Option<CalcEnvironment> {
         uses(ContextFacility::Environment);

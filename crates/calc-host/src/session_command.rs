@@ -94,6 +94,9 @@ pub enum SessionCommand {
     /// Calculates under this numeric mode from now on. Another mode than the one in force calculates every
     /// formula again, whatever the calculation mode (dc-vnkxi).
     SetNumericMode(calc_doc_model::value::NumericMode),
+    /// Answers as this version of Excel from now on. Another version than the one in force calculates every
+    /// formula again, whatever the calculation mode.
+    SetExcelVersion(calc_func::ExcelVersion),
     /// Sets `Workbook.PrecisionAsDisplayed` to false.
     SetFullPrecision,
     /// Enables `Workbook.PrecisionAsDisplayed` and rounds the workbook's numeric inputs.
@@ -127,6 +130,7 @@ impl From<SessionCommand> for SkinIntent {
             SessionCommand::SetCalcMode(mode) => SkinIntent::SetCalcMode(mode),
             SessionCommand::SetCalculateBeforeSave(on) => SkinIntent::SetCalculateBeforeSave(on),
             SessionCommand::SetNumericMode(mode) => SkinIntent::SetNumericMode(mode),
+            SessionCommand::SetExcelVersion(version) => SkinIntent::SetExcelVersion(version),
             SessionCommand::SetFullPrecision => SkinIntent::SetFullPrecision,
             SessionCommand::SetDisplayedPrecision => SkinIntent::SetDisplayedPrecision,
         }
@@ -162,6 +166,7 @@ impl SkinIntent {
             SkinIntent::SetCalcMode(mode) => SessionCommand::SetCalcMode(mode),
             SkinIntent::SetCalculateBeforeSave(on) => SessionCommand::SetCalculateBeforeSave(on),
             SkinIntent::SetNumericMode(mode) => SessionCommand::SetNumericMode(mode),
+            SkinIntent::SetExcelVersion(version) => SessionCommand::SetExcelVersion(version),
             SkinIntent::SetFullPrecision => SessionCommand::SetFullPrecision,
             SkinIntent::SetDisplayedPrecision => SessionCommand::SetDisplayedPrecision,
             SkinIntent::EnterSelection { .. }

@@ -485,7 +485,7 @@ impl Maker<'_> {
     }
 
     fn operation(&mut self) -> Operation {
-        match self.choices.below(9) {
+        match self.choices.below(10) {
             0..=2 => Operation::Undo,
             3 | 4 => Operation::Redo,
             5 => Operation::SetCalculation(
@@ -495,6 +495,7 @@ impl Maker<'_> {
             ),
             6 => Operation::CalculateFull,
             7 => Operation::SetProcessor(*self.choices.pick(&[Processor::Intel, Processor::Amd])),
+            8 => Operation::SetExcelVersion(*self.choices.pick(&[2609, 2611, 2612])),
             _ => Operation::CalculateRebuild,
         }
     }

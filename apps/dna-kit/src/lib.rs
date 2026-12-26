@@ -24,6 +24,7 @@ pub mod dock;
 mod extension;
 pub mod files;
 pub mod fill_lists;
+pub mod excel_version;
 pub mod processor;
 pub mod report;
 pub mod table_typing;

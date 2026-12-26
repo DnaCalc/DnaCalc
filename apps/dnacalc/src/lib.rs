@@ -109,6 +109,8 @@ workbook options: --json  one JSON document on stdout;  --macro-level off|guarde
                          data while a cell that reads it shows #N/A or #GETTING_DATA (default 30). \"waiting\" in
                          the report counts the cells that got no answer. After an add-in's command it is how long
                          the program takes the macros that the command's tasks queue later (default 0).
+         --macro-code-access  let macros in run read and change macro code (Workbook.VBProject), as Excel's
+                         \"Trust access to the VBA project object model\"; it needs --macro-level unguarded.
          --locale <culture>  the regional settings of the workbook (default en-US; Excel's are not read; serve: see above)
          --windows-compatibility  try what was made for Windows as it is, on macOS and Linux: macros find Windows paths and
                          stand-ins for some of Windows' own functions, and on Linux a Windows .xll made with Excel-DNA
@@ -172,6 +174,8 @@ pub(crate) struct Cli {
     pub(crate) addins: Vec<String>,
     /// `--windows-compatibility`: best effort for what was made for Windows (docs/architecture/WINDOWS_COMPATIBILITY.md).
     pub(crate) windows_compatibility: bool,
+    /// `--macro-code-access`: macros may read and change macro code.
+    pub(crate) macro_code_access: bool,
     /// The seconds a calculation waits for add-ins that answer later.
     pub(crate) wait: Option<f64>,
     pub(crate) sandbox: bool,
@@ -207,6 +211,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
         mounts: None,
         addins: Vec::new(),
         windows_compatibility: false,
+        macro_code_access: false,
         wait: None,
         sandbox: false,
         sheet: None,
@@ -292,6 +297,10 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
                         "--macro-level {text:?}: expected off, guarded or unguarded"
                     ))
                 })?;
+            }
+            // As the box "Trust access to the VBA project object model" in Excel's macro settings.
+            "--macro-code-access" if cli.command == "run" => {
+                cli.macro_code_access = true;
             }
             other if other.starts_with("--") => return Err(fail(format!("unknown option {other}"))),
             other => books.push(other.to_owned()),

@@ -81,8 +81,8 @@ fn options(session: Session) -> Vec<(&'static str, &'static str, &'static str)> 
     ));
     found.push((
         dna_kit::dialogs::processor::OPEN,
-        "Processor…",
-        "Calculate with the last digits of an Intel or an AMD computer",
+        "Processor and Excel Version…",
+        "Whose last digits and which version of Excel your workbooks give the results of",
     ));
     found.push((
         dna_kit::dialogs::add_ins::OPEN,
@@ -201,7 +201,7 @@ fn inside(session: Session, leave: impl Fn() + Copy + Send + Sync + 'static) -> 
         }
         let function = key.key.len() > 1 && key.key.starts_with('F');
         if key.ctrl || key.alt || key.meta || function {
-            return session.key_in_component(&key, Focus::ActionField, None);
+            return session.key_in_component(&key, Focus::Dialog, None);
         }
         let item = ITEMS.iter().find(|(.., letter)| key.key.eq_ignore_ascii_case(letter));
         match key.key.as_str() {

@@ -503,6 +503,11 @@ pub fn text_file_rows(bytes: &[u8], fields: &TextFields, page: Option<i64>) -> O
     }))
 }
 
+/// `bytes` read by the Windows code page 1252.
+pub fn windows_1252_text(bytes: &[u8]) -> String {
+    decode(bytes, Encoding::Windows1252).unwrap_or_default()
+}
+
 /// `text` in the Windows code page 1252; a character it lacks is `?`.
 pub fn windows_1252(text: &str) -> Vec<u8> {
     text.chars()

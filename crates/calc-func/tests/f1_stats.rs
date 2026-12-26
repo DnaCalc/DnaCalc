@@ -4812,6 +4812,7 @@ fn ets_scalar_history_reads_text_options_in_the_calculation_environment() {
     use calc_func::locale::{CalcEnvironment, DateSystem, FormatProfile};
     let mut env = CalcEnvironment {
         compatibility_version: 2,
+        excel_version: calc_func::ExcelVersion::NEWEST,
         date_system: DateSystem::System1900,
         profile: FormatProfile::for_culture("en-ZA").and_then(|p| p.with_separators(".", " ")),
         now: None,

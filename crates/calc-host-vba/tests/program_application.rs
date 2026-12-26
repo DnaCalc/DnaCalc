@@ -3,13 +3,13 @@
 use calc_func::UserFunctionContext;
 use calc_host::HostSession;
 use calc_host::automation::{
-    Actor, AutomationHost, CallerContext, FileOrigin, Grant, HostRuntime, ProgramAutomation, ProgramFiles, WorkbookAutomation,
+    Actor, AutomationHost, CallerContext, FileOrigin, Grant, HostRuntime, MadeBy, ProgramAutomation, ProgramFiles, WorkbookAutomation,
 };
 use calc_host_vba::{ApplicationOptions, ProjectGrant, install_application_in};
 use calc_macro_security::MacroSecurity;
 use calc_object_model::addin_calls::AddinObjects;
 use calc_object_model::profile::ApplicationHost;
-use calc_object_model::{AutoError, AutoValue, Call, Descriptor, EventSource, InvokeKind, ObjectModel, ObjectRef};
+use calc_object_model::{AutoError, AutoValue, Call, Descriptor, EventSource, InvokeKind, ObjectKey, ObjectModel, ObjectRef};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -252,14 +252,19 @@ fn dc_jiaqa__a_listener_of_every_workbook_hears_of_a_new_one_from_its_start() {
     let heard = Rc::new(Heard::default());
     let kept = Rc::new(RefCell::new(Vec::new()));
     let (events, disk, runtime, models) = (heard.clone(), client.disk.clone(), Rc::downgrade(&client.runtime), kept.clone());
-    client.runtime.on_workbook_made(Rc::new(move |id| {
+    client.runtime.on_workbook_made(Rc::new(move |id, by| {
         let runtime = runtime.upgrade().unwrap();
         let session = runtime.session_of(id).unwrap();
         let host = Rc::new(Program { disk: disk.clone(), events: Cell::new(true) });
         let model = Rc::new(WorkbookAutomation::with_runtime(host, &runtime));
         let mut session = session.borrow_mut();
         model.context_changed_from_host_in(session.host(), session.file_full_name(), Some(id));
-        session.set_workbook_event_observer(Some(model.observer_from_start(events.clone())));
+        if by == MadeBy::Person {
+            session.set_workbook_event_observer(Some(model.observer_after_open(events.clone())));
+            model.announce(&mut session, events.as_ref()).unwrap();
+        } else {
+            session.set_workbook_event_observer(Some(model.observer_from_start(events.clone())));
+        }
         models.borrow_mut().push(model);
     }));
     let told = || {
@@ -269,8 +274,46 @@ fn dc_jiaqa__a_listener_of_every_workbook_hears_of_a_new_one_from_its_start() {
         told.dedup();
         told
     };
-    client.add();
+    let first = client.add();
     assert_eq!(told(), ["NewWorkbook", "WorkbookActivate", "WindowActivate"]);
+
+    // A person makes one (Ctrl+N) and opens a file, whose own macros may start later (dc-r2cxw). The order is Excel's.
+    // The program's own model listens to the workbook that it made, in the listener's place.
+    let ObjectKey::Workbook(made) = first.key else { panic!("{first:?}") };
+    let again = kept.borrow()[0].observer(heard.clone());
+    client.runtime.session_of(made).unwrap().borrow_mut().set_workbook_event_observer(Some(again));
+    let switch = ["WindowDeactivate", "WorkbookDeactivate", "WorkbookActivate", "WindowActivate"];
+    for (name, event) in [("Book2", "NewWorkbook"), ("/b.xlsx", "WorkbookOpen")] {
+        let source = std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package()));
+        let mut session = HostSession::open_named(source, &Default::default(), Default::default(), name).unwrap();
+        if name.contains('.') {
+            session.set_file_location(name.into());
+        }
+        let id = client.runtime.adopt(Rc::new(RefCell::new(session)));
+        client.runtime.person_opened(id);
+        assert_eq!(told(), [&[event][..], &switch].concat(), "{name}");
+        assert_eq!(client.runtime.active_workbook(), Some(id));
+        client.runtime.session_of(id).unwrap().borrow_mut().notify_workbook_open();
+        assert_eq!(told(), Vec::<String>::new(), "{name} was announced");
+    }
+
+    // The object model of a workbook that closed doesn't count it.
+    let model = kept.borrow()[0].clone();
+    let count = || {
+        let app = model.application();
+        let get = |of: &ObjectRef, name: &str| {
+            let member = Descriptor::get().member(of.interface, name, InvokeKind::Get).unwrap();
+            model.invoke(of, &Call { interface: of.interface, member, args: vec![], lcid: 0 }).unwrap()
+        };
+        let AutoValue::Object(books) = get(&app, "Workbooks") else { panic!("no workbooks") };
+        match get(&books, "Count") {
+            AutoValue::I4(count) => count,
+            other => panic!("{other:?}"),
+        }
+    };
+    let before = count();
+    client.call(&first, "Close", "call", vec![AutoValue::Bool(false)]).unwrap();
+    assert_eq!(count(), before - 1);
 }
 
 /// `Application.DnaCalcProcessor` is ours, so the type library has no such member and a client asks for it by name.
@@ -321,6 +364,46 @@ fn the_application_calculates_as_the_processor_a_program_chooses() {
     assert_eq!(choose(1).is_ok(), own_x87);
     choose(0).unwrap();
     assert_eq!(chosen(), by_default);
+}
+
+/// `Application.DnaCalcExcelVersion` is ours too. DATE(10000,0,31) is 31 December 9999 up to 2609 and #NUM! from 2610 on
+/// (docs/design/excel-versions.md), and `Application.Build` is the chosen version's.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_application_answers_as_the_excel_version_a_program_chooses() {
+    let client = client();
+    let app = client.model.application();
+    let own = |invoke, args| {
+        let named = |own: &&calc_object_model::Member| own.name == "DnaCalcExcelVersion" && own.invoke == invoke;
+        let member = client.model.own_members(&app).iter().find(named).unwrap();
+        client.model.invoke(&app, &Call { interface: app.interface, member, args, lcid: 0 })
+    };
+    let choose = |number| own(InvokeKind::Put, vec![AutoValue::I4(number)]);
+    let now = || match (own(InvokeKind::Get, vec![]), client.app("Build", "get", vec![])) {
+        (Ok(AutoValue::I4(version)), Ok(AutoValue::I4(build))) => (version, build),
+        other => panic!("{other:?}"),
+    };
+    let day = |book: &ObjectRef| match client.value(book, "A1") {
+        AutoValue::R8(value) => Some(value),
+        _ => None,
+    };
+    let newest = now();
+    assert_eq!(newest, (2612, 20729));
+    // Chosen before there is a workbook, then with two open, calculated by hand only.
+    choose(2609).unwrap();
+    let (first, second) = (client.add(), client.add());
+    for book in [&first, &second] {
+        client.put(book, "A1", AutoValue::text("=N(DATE(10000,0,31))"));
+    }
+    assert_eq!((now(), day(&first), day(&second)), ((2609, 20430), Some(2_958_465.), Some(2_958_465.)));
+    client.app("Calculation", "put", vec![AutoValue::I4(-4135)]).unwrap();
+    choose(2610).unwrap();
+    assert_eq!((now(), day(&first), day(&second)), ((2610, 20527), None, None));
+    for refused in [-1, 2600] {
+        assert!(matches!(choose(refused), Err(AutoError::Excel { number: 1004, .. })));
+    }
+    choose(0).unwrap();
+    assert_eq!(now(), newest);
 }
 
 /// An add-in or another program asks this of Excel's own controls at its start, before there is a workbook.

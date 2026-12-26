@@ -129,7 +129,7 @@ pub(crate) fn inventory(
             add(InventoryItem::ExternalLink(link_info(index, link)))?;
         }
     }
-    if wanted(InventoryKind::VbaProject) && host.loaded().has_vba_project() {
+    if wanted(InventoryKind::VbaProject) && host.has_vba_project() {
         add(InventoryItem::VbaProject)?;
     }
     Ok(items)

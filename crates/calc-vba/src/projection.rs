@@ -858,6 +858,23 @@ impl ModelObject {
         Ok(value)
     }
 
+    /// Gives the caller's arguments the values that the call left in them.
+    fn write_back(&self, arguments: &mut [Variant], names: &[Option<&str>], member: impl FnOnce() -> Option<&'static Member>) {
+        if !writes_arguments(self.object.interface) {
+            return;
+        }
+        let changed = self.model.take_changed_arguments();
+        let Some(member) = member().filter(|_| !changed.is_empty()) else { return };
+        for (at, value) in changed {
+            let name = member.arguments().nth(at).and_then(|own| own.name.as_deref());
+            let given = names.iter().position(|own| own.is_some() && name.zip(*own).is_some_and(|(name, own)| name.eq_ignore_ascii_case(own)));
+            let place = given.or_else(|| names.get(at).is_none_or(Option::is_none).then_some(at));
+            if let Some(argument) = place.and_then(|at| arguments.get_mut(at)) && let Ok(value) = auto_to_variant(value, &self.model) {
+                *argument = value;
+            }
+        }
+    }
+
     fn early_member(
         &self,
         member_dispid: i32,
@@ -1154,14 +1171,18 @@ impl ModelObject {
     }
 }
 
+fn writes_arguments(interface: InterfaceId) -> bool {
+    matches!(Descriptor::get().ty(interface).name.as_str(), "_CodeModule" | "_CodePane")
+}
+
 fn names_from_specs(specs: &[DynamicArgument]) -> Vec<Option<&str>> {
     specs.iter().map(|s| s.name.as_deref()).collect()
 }
 
 impl HostObjectServices for ModelObject {
-    /// Its members only read their arguments.
+    /// Only the objects of the macro editor write into their arguments (`CodeModule.Find`).
     fn changes_arguments(&self) -> bool {
-        false
+        writes_arguments(self.object.interface)
     }
 
     fn type_name(&self) -> Option<String> {
@@ -1216,7 +1237,7 @@ impl HostObjectServices for ModelObject {
         let kind = to_invoke_kind(call.kind);
         let names = names_from_specs(call.arguments);
         self.host_call(context, || {
-            self.early_member(call.member_id, kind, arguments, &names).map_err(|fault| failed(worded(fault, Some(call)), self.object.interface, Some(call.name), kind))
+            self.early_member(call.member_id, kind, arguments, &names).inspect(|_| self.write_back(arguments, &names, || lookup_member_by_dispid(self.object.interface, call.member_id, kind))).map_err(|fault| failed(worded(fault, Some(call)), self.object.interface, Some(call.name), kind))
         })
         .inspect_err(|fault| {
             let member = lookup_member_by_dispid(self.object.interface, call.member_id, kind).map_or("a member", |member| &member.name);
@@ -1233,6 +1254,7 @@ impl HostObjectServices for ModelObject {
         let kind = to_invoke_kind(call.kind);
         let names = names_from_specs(&call.arguments);
         self.host_call(context, || self.invoke_late(call.name.as_deref(), kind, arguments, &names)
+            .inspect(|_| self.write_back(arguments, &names, || lookup_member_by_name(self.object.interface, call.name.as_deref(), kind)))
             .map_err(|fault| failed(worded(fault, None), self.object.interface, call.name.as_deref(), kind)))
             .inspect_err(|fault| self.note_failure(call.name.as_deref().unwrap_or("the default member"), arguments, fault))
     }

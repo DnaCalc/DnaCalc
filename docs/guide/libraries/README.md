@@ -55,7 +55,7 @@ JavaScript has all three, and a program loads the one it imports.
 
 ## The same answers every time
 
-Four settings of an engine decide what could otherwise change between two runs:
+Five settings of an engine decide what could otherwise change between two runs:
 
 | Setting | Without it |
 |---|---|
@@ -63,11 +63,16 @@ Four settings of an engine decide what could otherwise change between two runs:
 | a seed | `RAND` and its relatives give new numbers |
 | the locale | `en-US` |
 | the processor: this machine's, Intel's or AMD's | this machine's, as in Excel |
+| the version of Excel, such as 2611 | the newest that DNA Calc knows |
 
-The last one is about the last bit. Intel's and AMD's processors round some logarithms, powers and trigonometry
+The processor is about the last bit. Intel's and AMD's processors round some logarithms, powers and trigonometry
 differently, and so does Excel on them. Choose `amd` or `intel` to have the same bits on every machine. The AMD
 model is exact as far as we know; the Intel model is very close. Where there is no such processor, as in WebAssembly, the
 AMD model is the default.
+
+The version matters for the few functions that Excel itself changed. `DATE(10000,0,31)` is 31 December 9999 up to version
+2609 of Excel and `#NUM!` from 2610 on. The versions 2606 to 2612 can be chosen, and another is refused. Microsoft calls
+a version by its year and month: Excel shows it under *File*, *Account*.
 
 ## For an agent or a script
 

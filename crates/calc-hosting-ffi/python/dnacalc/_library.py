@@ -16,7 +16,7 @@ class Table(c.Structure):
 
 
 class Settings(c.Structure):
-    _fields_ = [("size", U), ("date_1904", U), ("locale", S), ("now", D), ("seed", L), ("processor", U), ("reserved", U)]
+    _fields_ = [("size", U), ("date_1904", U), ("locale", S), ("now", D), ("seed", L), ("processor", U), ("excel_version", U)]
 
 
 def utf16(text):
@@ -35,7 +35,7 @@ FUNCTION = getattr(c, "WINFUNCTYPE", c.CFUNCTYPE)(None, P, P, c.POINTER(Value), 
 
 #: What each library adds to the one before it.
 FUNCTIONS = {
-    "engine_new": [P, P], "engine_free": [P], "processor": [P], "last_error": [P], "length": [P], "free": [P],
+    "engine_new": [P, P], "engine_free": [P], "processor": [P], "excel_version": [P], "last_error": [P], "length": [P], "free": [P],
     "call": [P, S, P, U, P], "functions": [P, P], "parameters": [P, S, P],
 }
 FORMULAS = {
@@ -225,17 +225,19 @@ class Engine:
     `processor` chooses whose last bits the answers have, for Intel's and AMD's processors differ there in Excel's
     logarithms, powers, exponentials and trigonometry: "this" machine's own, as Excel has, or a model of "intel" or "amd"
     that is the same on every machine. The default is "this" where the library can use it, and otherwise "amd".
+    `excel_version` is the version of Excel whose answers they are, by Microsoft's name for it, 2611 for one; 0 is the
+    newest that DNA Calc knows.
     `now`, a datetime or an Excel serial number, holds NOW and TODAY at that time, and `seed` makes RAND repeat."""
-    def __init__(self, locale="en-US", now=0.0, seed=0, date_1904=False, processor="default"):
+    def __init__(self, locale="en-US", now=0.0, seed=0, date_1904=False, processor="default", excel_version=0):
         self.handle, self._keep = None, {}
         if processor not in PROCESSORS:
             raise ExcelError(f"no such processor: {processor!r}")
         made = P()
         now = serial(now) if isinstance(now, datetime.date) else now
-        settings = Settings(c.sizeof(Settings), date_1904, utf16(locale), now, seed, PROCESSORS.index(processor), 0)
+        settings = Settings(c.sizeof(Settings), date_1904, utf16(locale), now, seed, PROCESSORS.index(processor), excel_version)
         status = lib.dna_engine_new(c.byref(settings), c.byref(made))
         if status == 2:
-            raise ExcelError(f"this library cannot calculate as the processor {processor!r}")
+            raise ExcelError(f"this library cannot calculate as the processor {processor!r} and Excel version {excel_version or 'newest'}")
         if status:
             raise ExcelError(f"the settings are not valid: {locale!r}")
         self.handle = made
@@ -244,6 +246,11 @@ class Engine:
     def processor(self):
         """Whose last bits the answers have: "this", "intel" or "amd"."""
         return PROCESSORS[lib.dna_processor(self.handle)]
+
+    @property
+    def excel_version(self):
+        """The version of Excel whose answers it gives, 2611 for one."""
+        return lib.dna_excel_version(self.handle)
 
     def check(self, status):
         if status:

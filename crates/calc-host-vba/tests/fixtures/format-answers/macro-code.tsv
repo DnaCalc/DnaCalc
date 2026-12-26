@@ -1,0 +1,344 @@
+story	what	Excel 16.0.20729 1
+Access	VBProject	VBProject VBAProject
+Access	HasVBProject	Boolean False
+Access	VBE	error 438 Object doesn't support this property or method
+Project	Name	String VBAProject
+Project	Protection	Long 0
+Project	Type	Long 100
+Project	Mode	Long 0
+Project	Saved	Boolean True
+Project	Description	String 
+Project	HelpFile	String 
+Project	HelpContextID	Long 0
+Project	FileName	error 76 Path not found
+Project	BuildFileName	String VBAProject.DLL
+Project	VBE	error 438 Object doesn't support this property or method
+Project	Collection	VBProjects count 2
+Project	References	References count 4
+Project	VBComponents	VBComponents count 2
+Project	Name=Budget	String Budget
+Project	Name=1x	error 50132 Application-defined or object-defined error String Budget
+Project	Name=	error 50132 Application-defined or object-defined error String Budget
+Project	Description=Words	String Words
+Project	HelpContextID=5	Long 5
+Project	Count	Long 2
+Project	Parent	VBProject Budget
+Project	VBE	error 438 Object doesn't support this property or method
+Project	component	ThisWorkbook 100 True False Nothing 
+Project	code of ThisWorkbook	0 0
+Project	component	Sheet1 100 True False Nothing 
+Project	code of Sheet1	0 0
+Project	Name	String ThisWorkbook
+Project	Type	Long 100
+Project	Collection	VBComponents count 2
+Project	CodeModule	CodeModule ThisWorkbook
+Project	Properties	Properties count 141
+Project	VBE	error 438 Object doesn't support this property or method
+Project	Saved	Boolean True
+Project	Item(String sheet1)	VBComponent Sheet1
+Project	Item(String None)	error 9 Subscript out of range
+Project	Item(Integer 0)	error 9 Subscript out of range
+Project	Item(Integer 99)	error 9 Subscript out of range
+Project	properties	141
+Project	property Creator	Long 1480803660 0
+Project	property ActiveChart	Properties count 0 0
+Project	property Author	String <user name> 0
+Project	property AutoUpdateFrequency	Long 0 0
+Project	property ChangeHistoryDuration	Long 0 0
+Project	property CodeName	String ThisWorkbook 0
+Project	property _CodeName	String ThisWorkbook 0
+Project	property Colors	error 5 1
+Project	property CommandBars	Properties count 0 0
+Project	property ConflictResolution	Long 1 0
+Project	property CreateBackup	Boolean False 0
+Project	property Date1904	Boolean False 0
+Project	property FileFormat	Double 51 0
+Project	property FullName	String Book3 0
+Project	property HasMailer	Boolean False 0
+Project	property HasPassword	Boolean False 0
+Project	property IsAddin	Boolean False 0
+Project	property Keywords	String  0
+Project	property MultiUserEditing	Boolean False 0
+Project	property Name	String Book3 0
+Project	property Path	String  0
+Project	property PersonalViewListSettings	Boolean True 0
+Project	property PersonalViewPrintSettings	Boolean True 0
+Project	property PrecisionAsDisplayed	Boolean False 0
+Project	property ProtectStructure	Boolean False 0
+Project	property ProtectWindows	Boolean False 0
+Project	property ReadOnly	Boolean False 0
+Project	property _ReadOnlyRecommended	Boolean False 0
+Project	property RevisionNumber	Long 0 0
+Project	property Saved	Boolean False 0
+Project	property SaveLinkValues	Boolean True 0
+Project	property Subject	String  0
+Project	property Title	String  0
+Project	property WriteReserved	Boolean False 0
+Project	property HighlightChangesOnScreen	Boolean False 0
+Project	property KeepChangeHistory	Boolean True 0
+Project	property ListChangesOnNewSheet	Boolean False 0
+Project	property IsInplace	Boolean False 0
+Project	property EnvelopeVisible	Boolean False 0
+Project	property CalculationVersion	Long 191029 0
+Project	property VBASigned	Boolean False 0
+Project	property ShowPivotTableFieldList	Boolean True 0
+Project	property UpdateLinks	Long 1 0
+Project	property EnableAutoRecover	Boolean True 0
+Project	property RemovePersonalInformation	Boolean False 0
+Project	property FullNameURLEncoded	String Book3 0
+Project	property Password	String ******** 0
+Project	property WritePassword	String ******** 0
+Project	property PasswordEncryptionProvider	String  0
+Project	property PasswordEncryptionAlgorithm	String  0
+Project	property PasswordEncryptionKeyLength	Long 0 0
+Project	property PasswordEncryptionFileProperties	Boolean True 0
+Project	property ReadOnlyRecommended	Boolean False 0
+Project	property InactiveListBorderVisible	Boolean True 0
+Project	property DisplayInkComments	Boolean True 0
+Project	property CheckCompatibility	Boolean False 0
+Project	property HasVBProject	Boolean False 0
+Project	property Final	Boolean False 0
+Project	property Excel8CompatibilityMode	Boolean False 0
+Project	property ConnectionsDisabled	Boolean False 0
+Project	property ShowPivotChartActiveFields	Boolean False 0
+Project	property EncryptionProvider	String  0
+Project	property DoNotPromptForConvert	Boolean False 0
+Project	property ForceFullCalculation	Boolean False 0
+Project	property ActiveSlicer	Properties count 0 0
+Project	property AccuracyVersion	Long 0 0
+Project	property CaseSensitive	Boolean False 0
+Project	property UseWholeCellCriteria	Boolean True 0
+Project	property UseWildcards	Boolean True 0
+Project	property ChartDataPointTrack	Boolean True 0
+Project	property WorkIdentity	String  0
+Project	property AutoSaveOn	Boolean False 0
+Project	property CompatibilityVersion	Long 2 0
+Project	properties	70
+Project	property Creator	Long 1480803660 0
+Project	property CodeName	String Sheet1 0
+Project	property _CodeName	String Sheet1 0
+Project	property Index	Long 1 0
+Project	property Name	String Sheet1 0
+Project	property Next	Properties count 0 0
+Project	property Previous	Properties count 0 0
+Project	property ProtectContents	Boolean False 0
+Project	property ProtectDrawingObjects	Boolean False 0
+Project	property ProtectionMode	Boolean False 0
+Project	property ProtectScenarios	Boolean False 0
+Project	property Visible	Long -1 0
+Project	property TransitionExpEval	Boolean False 0
+Project	property AutoFilterMode	Boolean False 0
+Project	property EnableCalculation	Boolean True 0
+Project	property CircularReference	Properties count 0 0
+Project	property EnableAutoFilter	Boolean False 0
+Project	property EnableSelection	Long 0 0
+Project	property EnableOutlining	Boolean False 0
+Project	property EnablePivotTable	Boolean False 0
+Project	property FilterMode	Boolean False 0
+Project	property OnCalculate	Empty  0
+Project	property Range	error 5 2
+Project	property ScrollArea	String  0
+Project	property StandardHeight	Double 15 0
+Project	property StandardWidth	Double 8.43 0
+Project	property TransitionFormEntry	Boolean False 0
+Project	property Type	Long -4167 0
+Project	property DisplayPageBreaks	Boolean False 0
+Project	property _AutoFilter	Properties count 0 0
+Project	property EnableFormatConditionsCalculation	Boolean True 0
+Project	property AutoFilter	Properties count 0 0
+Project	reference	VBA {000204EF-0000-0000-C000-000000000046} 4.2 True False 0 Visual Basic For Applications
+Project	reference	Excel {00020813-0000-0000-C000-000000000046} 1.9 True False 0 Microsoft Excel 16.0 Object Library
+Project	reference	stdole {00020430-0000-0000-C000-000000000046} 2.0 False False 0 OLE Automation
+Project	reference	Office {2DF8D04C-5BFA-101B-BDE5-00AA0044DE52} 2.8 False False 0 Microsoft Office 16.0 Object Library
+Add	Add 1	0 
+Add	is	Module1 1
+Add	code	0 0
+Add	Add 2	0 
+Add	is	Class1 2
+Add	code	0 0
+Add	Add 1	0 
+Add	is	Module2 1
+Add	code	0 0
+Add	Add 2	0 
+Add	is	Class2 2
+Add	code	0 0
+Add	Add 11	440 Can't move focus to the control because it is invisible, not enabled, or of a type that does not accept the focus.
+Add	count	7
+Add	last	Class2
+Add	Name=Work	String Work
+Add	Name=work	String Work
+Add	Name=Module2	error 32813 Application-defined or object-defined error String Work
+Add	Name=Class1	error 32813 Application-defined or object-defined error String Work
+Add	Name=1a	error 50132 Application-defined or object-defined error String Work
+Add	Name=a b	error 50132 Application-defined or object-defined error String Work
+Add	Name=Budget	error 32813 Application-defined or object-defined error String Work
+Add	Name=Sheet1	error 32813 Application-defined or object-defined error String Work
+Add	Name=Sub	error 50132 Application-defined or object-defined error String Work
+Add	Name=	error 50132 Application-defined or object-defined error String Work
+Add	Name=Work	String Work
+Add	properties	1
+Add	property Name	String Work 0
+Add	properties	2
+Add	property Name	String Class1 0
+Add	property Instancing	Long 1 0
+Add	Name=Data	String Data
+Add	code name	Data Sheet1
+Add	sheet name	Tab one 0
+Add	code name again	Facts 0
+Add	Remove Class1	0 
+Add	left	6
+Add	Remove Facts	5 Invalid procedure call or argument
+Add	left	6
+Add	Remove ThisWorkbook	5 Invalid procedure call or argument
+Add	left	6
+Add	AddCustom(String None.None)	error 440 Automation error
+Add	Activate()	Empty 
+Code	Name	String Work
+Code	CodePane	error 438 Object doesn't support this property or method
+Code	CountOfLines	Long 0
+Code	CountOfDeclarationLines	Long 0
+Code	Parent	VBComponent Work
+Code	VBE	error 438 Object doesn't support this property or method
+Code	DeleteLines(Integer 1, Integer 50)	error 5 Invalid procedure call or argument
+Code	emptied	0 0
+Code	AddFromString(String Sub First()\nx=1\nEnd Sub)	Empty 
+Code	first	3 0 Sub First()\nx = 1\nEnd Sub
+Code	AddFromString(String dim q as long\r\nsub second(BYVAL a as INTEGER)\r\n  if a>1 then msgbox"hi"\r\nend sub)	Empty 
+Code	second	7 1 Dim q As Long\nSub second(ByVal a As Integer)\n  If a > 1 Then MsgBox "hi"\nEnd Sub\nSub First()\nx = 1\nEnd Sub
+Code	AddFromString(String )	Empty 
+Code	empty text	7 1 Dim q As Long\nSub second(ByVal a As Integer)\n  If a > 1 Then MsgBox "hi"\nEnd Sub\nSub First()\nx = 1\nEnd Sub
+Code	InsertLines(Integer 1, String ' top)	Empty 
+Code	top	8 2 ' top\nDim q As Long\nSub second(ByVal a As Integer)\n  If a > 1 Then MsgBox "hi"\nEnd Sub\nSub First()\nx = 1\nEnd Sub
+Code	InsertLines(Integer 0, String ' zero)	error 5 Invalid procedure call or argument
+Code	zero	8 2 ' top\nDim q As Long\nSub second(ByVal a As Integer)\n  If a > 1 Then MsgBox "hi"\nEnd Sub\nSub First()\nx = 1\nEnd Sub
+Code	InsertLines(Integer 500, String ' far)	Empty 
+Code	far	9 2 ' top\nDim q As Long\nSub second(ByVal a As Integer)\n  If a > 1 Then MsgBox "hi"\nEnd Sub\nSub First()\nx = 1\nEnd Sub\n' far
+Code	InsertLines(Integer 2, String ' two\r\n' three)	Empty 
+Code	two	11 4 ' top\n' two\n' three\nDim q As Long\nSub second(ByVal a As Integer)\n  If a > 1 Then MsgBox "hi"\nEnd Sub\nSub First()\nx = 1\nEnd Sub\n' far
+Code	ReplaceLine(Integer 1, String ' first\r\n' and more)	Empty 
+Code	replaced	12 5 ' first\n' and more\n' two\n' three\nDim q As Long\nSub second(ByVal a As Integer)\n  If a > 1 Then MsgBox "hi"\nEnd Sub\nSub First()\nx = 1\nEnd Sub\n' far
+Code	ReplaceLine(Integer 500, String ' far)	error 5 Invalid procedure call or argument
+Code	ReplaceLine(Integer 0, String ' far)	error 5 Invalid procedure call or argument
+Code	after	12 5 ' first\n' and more\n' two\n' three\nDim q As Long\nSub second(ByVal a As Integer)\n  If a > 1 Then MsgBox "hi"\nEnd Sub\nSub First()\nx = 1\nEnd Sub\n' far
+Code	Lines(Integer 1, Integer 2)	error 438 Object doesn't support this property or method
+Code	Lines(Integer 1, Integer 0)	error 438 Object doesn't support this property or method
+Code	Lines(Integer 0, Integer 1)	error 438 Object doesn't support this property or method
+Code	Lines(Integer 500, Integer 1)	error 438 Object doesn't support this property or method
+Code	Lines(Integer 2, Integer 500)	error 438 Object doesn't support this property or method
+Code	Lines(Integer 1, Integer -1)	error 438 Object doesn't support this property or method
+Code	DeleteLines(Integer 1)	Empty 
+Code	deleted	11 4 ' and more\n' two\n' three\nDim q As Long\nSub second(ByVal a As Integer)\n  If a > 1 Then MsgBox "hi"\nEnd Sub\nSub First()\nx = 1\nEnd Sub\n' far
+Code	DeleteLines(Integer 500)	error 5 Invalid procedure call or argument
+Code	DeleteLines(Integer 1, Integer 0)	Empty 
+Code	DeleteLines(Integer 0, Integer 1)	error 5 Invalid procedure call or argument
+Code	DeleteLines(Integer 1, Integer 500)	error 5 Invalid procedure call or argument
+Code	all gone	11 4 ' and more\n' two\n' three\nDim q As Long\nSub second(ByVal a As Integer)\n  If a > 1 Then MsgBox "hi"\nEnd Sub\nSub First()\nx = 1\nEnd Sub\n' far
+Code	DeleteLines(Integer 1)	Empty 
+Code	InsertLines(Integer 1, String for i=1TO 3:  cells( i,1 ).value=i :next)	Empty 
+Code	InsertLines(Integer 2, String PUBLIC CONST abc$="x")	Empty 
+Code	InsertLines(Integer 3, String     a = b _\r\n  + c)	Empty 
+Code	spacing	14 7 For i = 1 To 3: Cells(i, 1).Value = i: Next\nPublic Const abc$ = "x"\n    a = b _\n  + c\n' two\n' three\nDim q As Long\nSub second(ByVal a As Integer)\n  If a > 1 Then MsgBox "hi"\nEnd Sub\nSub First()\nx = 1\nEnd Sub\n' far
+Code	DeleteLines(Integer 1, Integer 9)	Empty 
+Procedures	all	24 3 End Sub\nOption Explicit\nPrivate n As Long\n\n' about First\nSub First()\n n = 1\nEnd Sub\n\n' about Second\nPublic Function Second(ByVal a As Long) As Long\n Second = a\nEnd Function\nProperty Get Prop() As Long\n Prop = n\nEnd Property\nProperty Let Prop(ByVal v As Long)\n n = v\nEnd Property\n' at the end\nSub First()\nx = 1\nEnd Sub\n' far
+Procedures	line 1	 -1
+Procedures	line 2	 -1
+Procedures	line 3	 -1
+Procedures	line 4	First 0
+Procedures	line 5	First 0
+Procedures	line 6	First 0
+Procedures	line 7	First 0
+Procedures	line 8	First 0
+Procedures	line 9	Second 0
+Procedures	line 10	Second 0
+Procedures	line 11	Second 0
+Procedures	line 12	Second 0
+Procedures	line 13	Second 0
+Procedures	line 14	Prop 3
+Procedures	line 15	Prop 3
+Procedures	line 16	Prop 3
+Procedures	line 17	Prop 1
+Procedures	line 18	Prop 1
+Procedures	line 19	Prop 1
+Procedures	line 20	First 0
+Procedures	line 21	First 0
+Procedures	line 22	First 0
+Procedures	line 23	First 0
+Procedures	line 24	First 0
+Procedures	First 0	4 6 5
+Procedures	First 1	error 35 Sub or Function not defined
+Procedures	First 2	error 35 Sub or Function not defined
+Procedures	First 3	error 35 Sub or Function not defined
+Procedures	Second 0	9 11 5
+Procedures	Second 1	error 35 Sub or Function not defined
+Procedures	Second 2	error 35 Sub or Function not defined
+Procedures	Second 3	error 35 Sub or Function not defined
+Procedures	Prop 0	error 35 Sub or Function not defined
+Procedures	Prop 1	17 17 3
+Procedures	Prop 2	error 35 Sub or Function not defined
+Procedures	Prop 3	14 14 3
+Procedures	Missing 0	error 35 Sub or Function not defined
+Procedures	Missing 1	error 35 Sub or Function not defined
+Procedures	Missing 2	error 35 Sub or Function not defined
+Procedures	Missing 3	error 35 Sub or Function not defined
+Procedures	first 0	4 6 5
+Procedures	first 1	error 35 Sub or Function not defined
+Procedures	first 2	error 35 Sub or Function not defined
+Procedures	first 3	error 35 Sub or Function not defined
+Procedures	Find second 1 1 -1 -1 FalseFalseFalse	True 10 9 10 15
+Procedures	Find second 1 1 -1 -1 FalseTrueFalse	False 1 1 -1 -1
+Procedures	Find Sec 1 1 -1 -1 TrueFalseFalse	False 1 1 -1 -1
+Procedures	Find Sec*a 1 1 -1 -1 FalseFalseTrue	True 11 17 11 28
+Procedures	Find End 8 1 12 5 FalseFalseFalse	True 8 1 8 4
+Procedures	Find nothing here 1 1 5 5 FalseFalseFalse	False 1 1 5 5
+Procedures	Find n 6 1 6 2 TrueFalseFalse	False 6 1 6 2
+Procedures	Find n 99 1 100 2 TrueFalseFalse	True 3 9 3 10
+Events	CreateEventProc(String Open, String Workbook)	Long 1
+Events	open	3 0 Private Sub Workbook_Open()\n\nEnd Sub
+Events	CreateEventProc(String Open, String Workbook)	Long 1
+Events	CreateEventProc(String BeforeClose, String Workbook)	Long 1
+Events	two	11 0 Private Sub Workbook_BeforeClose(Cancel As Boolean)\n\nEnd Sub\n\nPrivate Sub Workbook_Open()\n\nEnd Sub\n\nPrivate Sub Workbook_Open()\n\nEnd Sub
+Events	CreateEventProc(String None, String Workbook)	error 440 Automation error
+Events	CreateEventProc(String Click, String None)	error 57017 Application-defined or object-defined error
+Events	CreateEventProc(String Change, String Worksheet)	error 40036 Application-defined or object-defined error
+Events	sheet	0 0
+Events	changed	False False
+Files	Export Work	0 
+Files	text Work	Attribute VB_Name = "Work"\nEnd Sub\nOption Explicit\nPrivate n As Long\n\n' about First\nSub First()\n n = 1\nEnd Sub\n\n' about Second\nPublic Function Second(ByVal a As Long) As Long\n Second = a\nEnd Function\nProperty Get Prop() As Long\n Prop = n\nEnd Property\nProperty Let Prop(ByVal v As Long)\n n = v\nEnd Property\n' at the end\nSub First()\nx = 1\nEnd Sub\n' far\n
+Files	Import Work	0 
+Files	is	Work1 1
+Files	imported	24 3 End Sub\nOption Explicit\nPrivate n As Long\n\n' about First\nSub First()\n n = 1\nEnd Sub\n\n' about Second\nPublic Function Second(ByVal a As Long) As Long\n Second = a\nEnd Function\nProperty Get Prop() As Long\n Prop = n\nEnd Property\nProperty Let Prop(ByVal v As Long)\n n = v\nEnd Property\n' at the end\nSub First()\nx = 1\nEnd Sub\n' far
+Files	Export Class2	0 
+Files	text Class2	VERSION 1.0 CLASS\nBEGIN\n  MultiUse = -1  'True\nEND\nAttribute VB_Name = "Class2"\nAttribute VB_GlobalNameSpace = False\nAttribute VB_Creatable = False\nAttribute VB_PredeclaredId = False\nAttribute VB_Exposed = False\n
+Files	Import Class2	0 
+Files	is	Class21 2
+Files	imported	0 0
+Files	Export Facts	0 
+Files	text Facts	VERSION 1.0 CLASS\nBEGIN\n  MultiUse = -1  'True\nEND\nAttribute VB_Name = "Facts"\nAttribute VB_GlobalNameSpace = False\nAttribute VB_Creatable = False\nAttribute VB_PredeclaredId = True\nAttribute VB_Exposed = True\n
+Files	Import Facts	0 
+Files	is	Facts1 2
+Files	imported	0 0
+Files	Import plain	0 
+Files	is	Module1 1
+Files	from file	2 0 Sub Plain()\nEnd Sub
+References	AddFromGuid	0 
+References	is	Scripting 1.0 False 6
+References	again	32813 Name conflicts with existing module, project, or object library
+References	Remove	0 
+References	left	5
+References	Remove VBA	57101 Can't remove default reference
+References	Item(String None)	error 13 Type mismatch
+Editor	Version	String 7.01
+Editor	ActiveVBProject	VBProject Budget
+Editor	VBProjects	VBProjects count 2
+Editor	CodePanes	CodePanes count 6
+Editor	Windows	Windows count 14
+Editor	CommandBars	CommandBars count 30
+Editor	MainWindow	error 438 Object doesn't support this property or method
+Editor	SelectedVBComponent	VBComponent Module3
+Editor	ActiveWindow	error 438 Object doesn't support this property or method
+Editor	ActiveCodePane	error 438 Object doesn't support this property or method
+Editor	Addins	AddIns count 0
+Editor	Count	Long 2
+Editor	Visible	Boolean False
+Editor	Caption	String Microsoft Visual Basic for Applications - [Module3 (Code)]
+Editor	Type	Long 12

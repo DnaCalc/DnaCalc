@@ -16,6 +16,8 @@ pub struct SemanticEnvironment {
     pub date_system: DateSystem,
     /// Excel compatibility version used by version-sensitive formula operations.
     pub compatibility_version: u32,
+    /// The version of Excel whose answers the functions give.
+    pub excel_version: calc_func::ExcelVersion,
     /// Workbook locale and formatting rules, when supplied by the caller.
     pub profile: Option<FormatProfile>,
 }
@@ -26,6 +28,7 @@ impl SemanticEnvironment {
         CalcEnvironment {
             date_system: self.date_system,
             compatibility_version: self.compatibility_version,
+            excel_version: self.excel_version,
             profile: self.profile,
             now: clock,
         }
@@ -37,6 +40,7 @@ impl From<CalcEnvironment> for SemanticEnvironment {
         Self {
             date_system: value.date_system,
             compatibility_version: value.compatibility_version,
+            excel_version: value.excel_version,
             profile: value.profile,
         }
     }

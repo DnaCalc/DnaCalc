@@ -36,7 +36,7 @@ pub(crate) fn prepare(
     if !source.host().loaded().spreadsheet_format().is_template() {
         return Err(fail("Choose an .xltx or .xltm template package"));
     }
-    if source.host().loaded().has_vba_project() || host.loaded.has_vba_project() {
+    if source.host().has_vba_project() || host.has_vba_project() {
         return Err(fail(
             "Template VBA project merging is not modelled; create a workbook from this template instead",
         ));

@@ -308,6 +308,7 @@ mod tests {
             .unwrap();
         let environment = CalcEnvironment {
             compatibility_version: 1,
+            excel_version: calc_func::ExcelVersion::NEWEST,
             date_system: calc_fml::DateSystem::System1900,
             profile: Some(profile),
             now: None,

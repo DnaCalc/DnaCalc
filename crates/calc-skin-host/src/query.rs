@@ -1511,6 +1511,8 @@ fn show_cell_with(
     let conditional_fill = look.and_then(|look| look.fill.as_ref()).and_then(channels);
     let general_number = matches!(value, RawValue::Number { .. })
         && number_format.is_none_or(|code| code.eq_ignore_ascii_case("general"));
+    let entered_date = !formula && matches!(value, RawValue::Number { .. })
+        && number_format.is_some_and(calc_host::shows_date);
     let mut alignment_shown = alignment.map(crate::cell_format::grid_alignment).unwrap_or_default();
     // Excel puts a number under the Text format at the left, like text (16.0.20625, dc-a5pyx).
     if alignment_shown.horizontal == calc_skin::HorizontalAlignment::General
@@ -1537,6 +1539,7 @@ fn show_cell_with(
         borders,
         alignment: alignment_shown,
         general_number,
+        entered_date,
         wrap_text: alignment.is_some_and(|alignment| alignment.wrap_text),
         font_effects,
         face: crate::cell_format::cell_face(host, style).map(Box::new),
@@ -1677,6 +1680,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     calc_host::CalcMode::Manual => calc_skin::CalculationMode::Manual,
                 }),
                 processor: Some(processor(state)),
+                excel_version: Some(calc_skin::ExcelVersionFacts {
+                    in_use: state.runtime.excel_version().name(),
+                    known: calc_func::ExcelVersion::known().rev().map(calc_func::ExcelVersion::name).collect(),
+                }),
                 table_typing: Some({
                     let typing = held.table_typing();
                     calc_skin::TableTyping { grow: typing.grow, fill: typing.fill }
@@ -2453,6 +2460,7 @@ pub fn print_pages(session: &HostSession, sheet: calc_host::value::SheetId, part
     let scope = match part {
         PagePart::Sheet => PrintScope::Sheet,
         PagePart::IgnoreArea => PrintScope::IgnoreArea,
+        PagePart::Object(object) => return object_as_page(session, sheet, object).map(|(print, _)| print),
         PagePart::Areas(cells) => {
             areas = cells.iter().copied().map(Area::of).collect();
             PrintScope::Selection(&areas)
@@ -2465,6 +2473,38 @@ pub fn print_pages(session: &HostSession, sheet: calc_host::value::SheetId, part
 /// shows the grid lines where the window shows them; otherwise they are there where the sheet prints them.
 pub fn cells_as_page(session: &HostSession, cells: calc_host::value::GridArea, screen: bool) -> Result<WorksheetPrint, Refusal> {
     print_part(session, &SheetControls::default(), Sheet::of(cells.sheet()), PrintScope::Picture(Area::of(cells), screen))
+}
+
+/// One object of a sheet on a page of its cells, without the cells and the other objects; and its box in pixels from the
+/// page's corner, with its rotation.
+pub fn object_as_page(
+    session: &HostSession, sheet: calc_host::value::SheetId, object: &calc_host::page_export::PagedObject,
+) -> Result<(WorksheetPrint, calc_skin::ObjectRect), Refusal> {
+    use calc_host::page_export::PagedObject;
+    use calc_host::value::{MAX_COLUMNS, MAX_ROWS};
+    let host = session.host();
+    let layout = worksheet_metrics(&geometry_with_plan(host, sheet, None));
+    let missing = || Refusal::Excel { reason: "The object was not found.".into() };
+    let (place, turned) = match object {
+        PagedObject::Shape(id) => {
+            let shape = host.shapes(sheet).iter().find(|shape| shape.id == *id).ok_or_else(missing)?;
+            (host.frame_place(sheet, &shape.anchor, shape.edit_as.as_deref(), shape.made), shape.rotation)
+        }
+        PagedObject::Chart(name) => {
+            let chart = host.model().definitions().charts(sheet).iter().find(|chart| chart.name == *name).ok_or_else(missing)?;
+            (host.frame_place(sheet, &chart.anchor, chart.edit_as.as_deref(), chart.made), 0)
+        }
+    };
+    let degrees = turned as f64 / 60_000.;
+    let bounds = crate::objects::frame(place.ok_or_else(missing)?).rect(&layout, 1.).unturned(degrees).turned_extent(degrees);
+    let end = |start: f64, size: f64| (start + size - 1e-6).max(start);
+    let (left, right) = (layout.col_at(bounds.x.max(0.), MAX_COLUMNS), layout.col_at(end(bounds.x, bounds.width).max(0.), MAX_COLUMNS));
+    let (top, bottom) = (layout.row_at(bounds.y.max(0.), MAX_ROWS), layout.row_at(end(bounds.y, bounds.height).max(0.), MAX_ROWS));
+    let sheet = Sheet::of(sheet);
+    let area = Area(Key(sheet.0, sheet.1, top, left), Key(sheet.0, sheet.1, bottom, right));
+    let print = print_part(session, &SheetControls::default(), sheet, PrintScope::Object(area, object))?;
+    let place = calc_skin::ObjectRect { x: bounds.x - layout.col_start(left), y: bounds.y - layout.row_start(top), ..bounds };
+    Ok((print, place))
 }
 
 fn print_part(session: &HostSession, controls: &SheetControls, sheet: Sheet, scope: PrintScope<'_>) -> Result<WorksheetPrint, Refusal> {
@@ -2483,6 +2523,8 @@ enum PrintScope<'a> {
     Selection(&'a [Area]),
     /// The cells of [`cells_as_page`], and whether they look as on the screen.
     Picture(Area, bool),
+    /// The object of [`object_as_page`] over these cells.
+    Object(Area, &'a calc_host::page_export::PagedObject),
 }
 
 /// The plan of [`cells_as_page`].
@@ -2509,7 +2551,7 @@ fn print_plan(
 ) -> Result<calc_skin::print::PrintPlan, Refusal> {
     let layout = calc_host::print_plan::print_geometry(host, id);
     match scope {
-        PrintScope::Picture(area, _) => Ok(picture_plan(host, id, area)),
+        PrintScope::Picture(area, _) | PrintScope::Object(area, _) => Ok(picture_plan(host, id, area)),
         PrintScope::Selection(areas) => {
             if areas.is_empty() || areas.len() > calc_skin::print::MAX_PRINT_PAGES {
                 return Err(invalid("Choose between 1 and 200 worksheet areas to print."));
@@ -2583,12 +2625,18 @@ fn print_preview(
         settings = Default::default();
         settings.sections.entry("printOptions".into()).or_default().insert("gridLines".into(), if lines { "1" } else { "0" }.into());
     }
+    let alone = if let PrintScope::Object(_, object) = scope {
+        settings = Default::default();
+        Some(object)
+    } else {
+        None
+    };
     let comments = settings.get("pageSetup", "cellComments").unwrap_or("none");
     if comments != "none" && host.loaded().sheet(id).is_some_and(|source| !source.review().unsupported.is_empty()) {
         return Err(unavailable("dc-971p.57", "Printing unread review fields"));
     }
     let explicit = match scope {
-        PrintScope::Selection(_) | PrintScope::Picture(..) => true,
+        PrintScope::Selection(_) | PrintScope::Picture(..) | PrintScope::Object(..) => true,
         PrintScope::Sheet => calc_host::print_name(host, id, "_xlnm.Print_Area").is_some_and(|area| !area.is_empty()),
         PrintScope::IgnoreArea => false,
     };
@@ -2603,7 +2651,16 @@ fn print_preview(
         (Vec::new(), Vec::new(), Vec::new())
     } else {
         host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
-        let objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), controls, meter)?;
+        let mut objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), controls, meter)?;
+        if let Some(object) = alone {
+            use calc_host::page_export::PagedObject;
+            objects.charts.retain(|chart| matches!((object, &chart.source), (PagedObject::Chart(wanted), SourceRef::Object { name, .. }) if wanted == name));
+            objects.drawings.retain(|drawing| *object == PagedObject::Shape(drawing.id));
+            objects.controls.clear();
+            if objects.charts.is_empty() && objects.drawings.is_empty() {
+                return Err(unavailable("dc-3zb90", "A picture of this object"));
+            }
+        }
         if objects.unread_charts + objects.unread_drawings > 0 {
             return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
         }
@@ -2663,7 +2720,7 @@ fn print_preview(
             return Err(unavailable("dc-971p.57", &format!("Printing worksheet object {}", drawing.name)));
         }
     }
-    let areas = plan.pages.iter().flat_map(|page| &page.regions)
+    let areas = plan.pages.iter().flat_map(|page| &page.regions).filter(|_| alone.is_none())
         .map(|region| grid_area(region.area)).collect::<Result<Vec<_>, _>>()?;
     let count = areas.iter().fold(0u64, |count, area| count.saturating_add(area.cell_count()));
     if count > budget.cells.min(limits.cells) {

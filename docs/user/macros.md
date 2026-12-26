@@ -119,6 +119,22 @@ workbook, debugging starts again: attach your editor again.
 You can ask for both when you start the app: `dna-calc --edit-macros --debug-vba --open book.xlsm`. It then prints the folder and opens no
 editor.
 
+## Macros that change macros
+
+Some tools are macros that read or write other macros: they add a module, copy code from one workbook to another, or export
+every module to a folder. They use `ThisWorkbook.VBProject`. As in Excel, this is off until you allow it. A macro that tries gets
+error 1004, "Programmatic access to Visual Basic Project is not trusted".
+
+To allow it, open **Macro security** and turn on **Let Unguarded macros and add-ins read and change macro code**. The choice holds
+for every workbook until you turn it off. From a command line, add `--macro-code-access` for one run:
+
+```
+dnacalc run book.xlsm --macro Module1.ExportAll --macro-level unguarded --macro-code-access
+```
+
+A Guarded macro never reaches macro code, whatever you choose here. Turn this on only for macros you trust: a macro that
+writes macros can put code into any workbook you have open.
+
 ## What a macro can do at Guarded
 
 | A macro tries to | Guarded |
@@ -139,7 +155,7 @@ editor.
 | Reach the network or open a web address | No |
 | Change VBA code | No |
 
-At Unguarded all of these are allowed. Some still need Windows: on Linux and in the browser there is no Word to start.
+At Unguarded all of these are allowed, changing VBA code only after you [allow that too](#macros-that-change-macros). Some still need Windows: on Linux and in the browser there is no Word to start.
 
 ## Windows compatibility
 

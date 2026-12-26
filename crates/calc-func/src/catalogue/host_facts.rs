@@ -23,6 +23,7 @@ use super::kit::{fail, grid, text_arg};
 use crate::call::EvalServices;
 use crate::call::{CalculationMode, CellFormatFacts, HorizontalAlignment, WorkbookFacts};
 use crate::coerce;
+use crate::excel_version::{Change, ExcelVersion};
 use crate::format::cell_info;
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::LocaleId;
@@ -468,13 +469,13 @@ fn info(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
 /// documentation), or the error given as the field name, and else the error given as the value. An
 /// omitted value or field is no field (Excel 16.0.20625, sweep280 cfr2 N11 and whole r7 arr1:
 /// `=FIELDVALUE(,"price")`, `=FIELDVALUE(3,)` and `=FIELDVALUE(,)` are #FIELD!,
-/// `=FIELDVALUE(#N/A,#DIV/0!)` #DIV/0!). Up to that build an error given as the value was #FIELD!
-/// too; since 16.0.20729 it is the result (functions-missing-arguments, 90 answers:
-/// `=FIELDVALUE(1/0,"a")` and `=FIELDVALUE(E1,)` with 1/0 in E1 are #DIV/0!).
-fn fieldvalue(a: &[CalcValue]) -> Step<CalcValue> {
+/// `=FIELDVALUE(#N/A,#DIV/0!)` #DIV/0!). An error given as the value is the result since 16.0.20729
+/// (functions-missing-arguments, 90 answers: `=FIELDVALUE(1/0,"a")` and `=FIELDVALUE(E1,)` with 1/0
+/// in E1 are #DIV/0!), and #FIELD! before ([`Change::FieldValueError`]).
+fn fieldvalue(a: &[CalcValue], version: ExcelVersion) -> Step<CalcValue> {
     match a[1].core_ref() {
         CoreRef::Error(code) => fail(code),
-        _ if a[0].callable_value().is_some() => fail(WorksheetErrorCode::Field),
+        _ if a[0].callable_value().is_some() || !version.has(Change::FieldValueError) => fail(WorksheetErrorCode::Field),
         _ => fail(a[0].as_error().unwrap_or(WorksheetErrorCode::Field)),
     }
 }
@@ -838,7 +839,7 @@ ported_shared_family! {
     // dc-b1l, Excel 16.0.20430, 2026-10-27: ROWS(FIELDVALUE({1,2;3,4},"x"))
     // is read back with @ before the array, as is a range at the same place;
     // ROWS(A1:A3*1) lifts the range instead.
-    9 fieldvalue_fn |s, a, sv| { fieldvalue(a) }
+    9 fieldvalue_fn |s, a, sv| { fieldvalue(a, sv.excel_version()) }
 }
 
 #[cfg(test)]

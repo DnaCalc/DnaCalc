@@ -34,20 +34,30 @@ pub(super) fn write(
     if !settings.attributes.is_empty() {
         let changes: Vec<_> = settings.attributes.iter().map(|(name, value)| (*name, value.as_deref())).collect();
         let xml = parts::current_part(package, out, workbook, b"")?;
-        let bytes = workbook_element(&xml, "workbookPr", &changes, &["bookViews", "sheets", "workbookProtection", "AlternateContent"])?;
+        let bytes = root_element(&xml, "workbook", "workbookPr", &changes, &["bookViews", "sheets", "workbookProtection", "AlternateContent"])?;
         parts::put_part(package, out, workbook, bytes);
     }
     if let Some(advised) = settings.read_only_recommended {
         let xml = parts::current_part(package, out, workbook, b"")?;
         let changes = [("readOnlyRecommended", advised.then_some("1"))];
         let after = ["workbookPr", "AlternateContent", "workbookProtection", "bookViews", "sheets"];
-        let bytes = workbook_element(&xml, "fileSharing", &changes, &after)?;
+        let bytes = root_element(&xml, "workbook", "fileSharing", &changes, &after)?;
         parts::put_part(package, out, workbook, bytes);
     }
     for (id, properties) in &settings.sheets {
         // A sheet that was deleted again has no part.
         let Some(sheet) = sheets.iter().find(|sheet| sheet.id() == *id) else { continue };
         custom_properties(package, sheet.part().name(), properties, out)?;
+    }
+    for (id, name) in &settings.code_names {
+        let Some(sheet) = sheets.iter().find(|sheet| sheet.id() == *id) else { continue };
+        let part = sheet.part().name();
+        let xml = parts::current_part(package, out, part, b"")?;
+        let Some((XmlEvent::Start(root), _)) = Reader::new(&xml).next()? else { continue };
+        let root = root.name.local.clone();
+        let before = ["dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData"];
+        let bytes = root_element(&xml, &root, "sheetPr", &[("codeName", Some(name))], &before)?;
+        parts::put_part(package, out, part, bytes);
     }
     if let Some(queries) = &settings.queries {
         super::queries::write(package, workbook, sheets, queries, out)?;
@@ -147,10 +157,10 @@ fn books_in(xml: &XmlPart) -> Result<Named, SaveRefusal> {
     Ok(found)
 }
 
-/// Sets attributes of a child of `workbook`, adding the element before the first of `before` where there is none.
-fn workbook_element(xml: &XmlPart, name: &str, changes: &[(&str, Option<&str>)], before: &[&str]) -> Result<Vec<u8>, SaveRefusal> {
+/// Sets attributes of a child of the part's root, adding the element before the first of `before` where there is none.
+fn root_element(xml: &XmlPart, root: &str, name: &str, changes: &[(&str, Option<&str>)], before: &[&str]) -> Result<Vec<u8>, SaveRefusal> {
     let mut reader = Reader::new(xml);
-    let (_, root) = reader.root("workbook")?;
+    let (_, root) = reader.root(root)?;
     let prefix = String::from_utf8_lossy(RawTag::parse(&xml.bytes()[root.0..root.1]).prefix()).into_owned();
     let mut splice = Splice::new(xml.bytes());
     let mut place = None;
@@ -171,7 +181,7 @@ fn workbook_element(xml: &XmlPart, name: &str, changes: &[(&str, Option<&str>)],
             (XmlEvent::End(_), _) => break,
         }
     }
-    let at = place.ok_or_else(|| panes::refusal("A workbook has no sheets"))?;
+    let at = place.ok_or_else(|| panes::refusal("A part lacks what follows its settings"))?;
     if changes.iter().any(|(_, value)| value.is_some()) {
         let empty = format!("<{prefix}{name}/>");
         splice.replace((at, at), &RawTag::parse(empty.as_bytes()).rebuilt(changes, true));

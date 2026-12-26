@@ -187,6 +187,17 @@ impl HostRuntime {
         self.app.regional.borrow().clone()
     }
 
+    /// Whether macros and add-ins may read and change macro code (`Workbook.VBProject`): off until a person allows it, as
+    /// Excel's "Trust access to the VBA project object model". Guarded macros never may.
+    pub fn set_macro_code_access(&self, allowed: bool) {
+        self.app.macro_code_access.set(allowed);
+    }
+
+    /// Whether [`Self::set_macro_code_access`] allowed it.
+    pub fn macro_code_access(&self) -> bool {
+        self.app.macro_code_access.get()
+    }
+
     /// Set the regional settings before any workbook is open, for a host that loads add-ins first.
     pub fn set_regional_options(&self, options: &crate::HostOptions) {
         self.app.regional.replace(options.regional());
@@ -203,17 +214,34 @@ impl HostRuntime {
     pub fn set_processor(&self, processor: Processor) -> Result<Vec<u64>, ProcessorUnavailable> {
         let numeric = processor.numeric_mode()?;
         self.app.regional.borrow_mut().numeric = numeric.clone();
+        Ok(self.tell_workbooks(|| crate::SessionCommand::SetNumericMode(numeric.clone())))
+    }
+
+    /// The version of Excel whose answers the application's workbooks give.
+    pub fn excel_version(&self) -> calc_func::ExcelVersion {
+        self.app.regional.borrow().excel_version
+    }
+
+    /// Answer as `version` of Excel in every workbook of the application, as [`HostRuntime::set_processor`] does for
+    /// a processor.
+    pub fn set_excel_version(&self, version: calc_func::ExcelVersion) -> Vec<u64> {
+        self.app.regional.borrow_mut().excel_version = version;
+        self.tell_workbooks(|| crate::SessionCommand::SetExcelVersion(version))
+    }
+
+    /// Gives every open workbook a command, except those whose session is in use, whose identities it answers.
+    fn tell_workbooks(&self, command: impl Fn() -> crate::SessionCommand) -> Vec<u64> {
         let mut in_use = Vec::new();
         for id in self.open_workbook_ids() {
             let Some(session) = self.session_of(id) else { continue };
             match session.try_borrow_mut() {
                 Ok(mut session) => {
-                    session.execute(crate::SessionCommand::SetNumericMode(numeric.clone()));
+                    session.execute(command());
                 }
                 Err(_) => in_use.push(id),
             }
         }
-        Ok(in_use)
+        in_use
     }
 
     /// The shared session of workbook `workbook`, for a face that attaches to it (the skin host, HOST_LAYERS 4.10).
