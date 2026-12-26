@@ -12,6 +12,7 @@ mod closing;
 mod files;
 mod macro_tools;
 mod manage_addins;
+mod update;
 mod window;
 mod windows;
 #[cfg(windows)]
@@ -261,6 +262,8 @@ struct App {
     /// in order, and whether they are being delivered now.
     break_held: RefCell<VecDeque<(Rc<Window>, String)>>,
     replaying: Cell<bool>,
+    /// Newer versions of the program (update.rs).
+    updates: Rc<update::Updates>,
     /// What the pages and the workbooks' forms tell each other, and the window that shows each open form.
     forms: RefCell<Option<Rc<calc_vba::calcforms::MessageLink>>>,
     form_homes: RefCell<std::collections::BTreeMap<u64, std::rc::Weak<Window>>>,
@@ -927,6 +930,9 @@ impl App {
 pub fn run(args: &[String]) -> Result<(), String> {
     note("program runs");
     let o = Rc::new(options(args)?);
+    let settings = calc_platform_desktop::macro_security::default_folder();
+    // Before a window shows: while an update exchanges the program's files, the new program opens what this one was given.
+    let Some(updates) = update::Updates::enter(&o, &settings) else { return Ok(()) };
     let opening = o.open.as_deref().map(read_open_file).transpose()?;
     #[cfg(not(windows))]
     if o.automation {
@@ -977,7 +983,6 @@ Open the download page now?"
     note("browser asked for");
     // The provisional workbook, which COM clients and the add-ins see until Classic's page connects:
     // with the desktop's fetch route, add-ins and RTD, as each workbook Classic opens has them.
-    let settings = calc_platform_desktop::macro_security::default_folder();
     let macro_policy =
         calc_platform_desktop::macro_security::policy(&settings, o.trust_macros, o.macros);
     let fetch = Rc::new(ThreadedFetch::new());
@@ -1049,7 +1054,7 @@ Open the download page now?"
         (set, rtd)
     };
     note("add-ins and COM");
-    let window = Rc::new(Window::new(shell.clone(), browser, &o, 1)?);
+    let window = Rc::new(Window::new(shell.clone(), browser, &o, crate::journal::Number::first(&calc_platform_desktop::folders::page_data()))?);
     note("page prepared");
     drop(session);
     let provisional = calc_skin_host::SkinHost::attach(
@@ -1096,6 +1101,7 @@ Open the download page now?"
         vba_debug_tried: Cell::new(None),
         break_held: RefCell::default(),
         replaying: Cell::new(false),
+        updates: Rc::new(updates),
         forms: RefCell::default(),
         form_homes: RefCell::default(),
     });
@@ -1156,6 +1162,7 @@ Open the download page now?"
                 timer.tick(|| {
                     app.tick();
                     app.tend_windows();
+                    app.tend_updates();
                 });
                 timer.note_calculation(|| {
                     app.with_shown_host(|host| host.describe_calculation())
@@ -1171,8 +1178,11 @@ Open the download page now?"
     #[cfg(not(windows))]
     app.close_com_addins();
     let shutdown = app.addins.borrow().close_addins();
+    let updates = app.updates.clone();
     drop(app);
     drop(shell);
+    // Last, because an update takes the program's files from here on.
+    updates.leave();
     startup_error.map_or(shutdown, Err)
 }
 

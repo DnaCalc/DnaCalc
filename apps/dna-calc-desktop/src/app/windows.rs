@@ -7,7 +7,9 @@
 use super::App;
 use super::closing::CloseAnswer;
 use super::window::Window;
+use crate::journal::Number;
 use calc_host::automation::HostRuntime;
+use calc_platform_desktop::folders::page_data;
 use calc_platform_desktop::{Shell, client_size, enable_window, show_window, window_active, window_visible};
 use calc_skin_host::{OwnWindows, SkinHost, WireSession};
 use std::{
@@ -47,7 +49,7 @@ impl Windows {
             names: RefCell::default(),
             looked: Cell::new(Instant::now()),
             quitting: Cell::new(None),
-            lost: RefCell::new(crate::journal::lost_windows(&calc_platform_desktop::folders::page_data())),
+            lost: RefCell::new(crate::journal::lost_windows(&page_data())),
         }
     }
 }
@@ -146,7 +148,11 @@ impl App {
         // The windows that a lost program had, each of which finds its journal by its number.
         loop {
             let lost = windows.lost.borrow().first().copied();
-            let Some(number) = lost else { break };
+            let Some(lost) = lost else { break };
+            let Some(number) = Number::again(&page_data(), lost) else {
+                windows.lost.borrow_mut().remove(0);
+                continue;
+            };
             let Some(Ok(id)) = self.with_shown_host(|host| host.make_empty_beside()) else { return };
             windows.lost.borrow_mut().remove(0);
             self.make_window(windows, id, Some(number));
@@ -159,14 +165,14 @@ impl App {
         }
     }
 
-    fn make_window(self: &Rc<Self>, windows: &Windows, id: u64, number: Option<u32>) {
+    fn make_window(self: &Rc<Self>, windows: &Windows, id: u64, number: Option<Number>) {
         if let Err(why) = self.try_make_window(id, number) {
             windows.refused.borrow_mut().insert(id);
             self.tell(&format!("DNA Calc could not open another window: {why}"));
         }
     }
 
-    fn try_make_window(self: &Rc<Self>, id: u64, number: Option<u32>) -> Result<(), String> {
+    fn try_make_window(self: &Rc<Self>, id: u64, number: Option<Number>) -> Result<(), String> {
         let host = self.with_shown_host(|host| host.beside(id)).flatten().ok_or("the workbook is in use")?;
         let session = HostRuntime::thread_default().session_of(id).ok_or("the workbook has closed")?;
         if let Ok(mut session) = session.try_borrow_mut() {
@@ -175,9 +181,7 @@ impl App {
         }
         let taken: Vec<_> = self.open_windows().iter().filter_map(|window| window.journal.as_ref())
             .map(|journal| journal.window()).collect();
-        let number = number.unwrap_or_else(|| {
-            crate::journal::free_window(&calc_platform_desktop::folders::page_data(), &taken)
-        });
+        let number = number.unwrap_or_else(|| Number::free(&page_data(), &taken));
         let shell = Rc::new(Shell::new(super::files::TITLE)?);
         let (width, height) = client_size(self.window().frame).unwrap_or(self.options.size);
         #[cfg(windows)]
@@ -242,6 +246,11 @@ impl App {
         let Some(windows) = &self.own_windows else { return self.request_close(ask) };
         windows.quitting.set(Some(ask));
         false
+    }
+
+    /// Whether the program is closing its windows, one after the other.
+    pub(super) fn is_quitting(&self) -> bool {
+        self.own_windows.as_ref().is_some_and(|windows| windows.quitting.get().is_some())
     }
 
     /// The person kept a workbook open: the program does not end.

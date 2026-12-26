@@ -41,6 +41,7 @@ mod strip_form;
 mod studio;
 mod system_clipboard;
 mod toolbar_menu;
+mod update;
 mod view_menu;
 mod view_requests;
 
@@ -351,6 +352,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     session.install(quick_access::commands(session));
     session.install(dna_kit::dialogs::settings_file::commands(session));
     session.install(suggestion::commands(session));
+    session.install(update::commands(session));
     registry.arrange(session, startup);
     start_check::install(registry, session);
     chrome
@@ -1118,6 +1120,7 @@ pub fn workbook(
         None => known_names.with(|names| search_text.with(|text| dna_kit::search::marked(lines, names, text))),
     };
     host_desktop::watch_size(session);
+    update::listen(session);
     let formula_bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     let formula_input = formula_bar.field;
     let stage_node = session.local::<sheet_tabs::StageNode>().0;
@@ -1286,6 +1289,7 @@ pub fn workbook(
                 <span class="dna-book-title">{move || session.summary().map(|book| book.name).unwrap_or_default()}</span>
                 <span>{move || session.summary().map(|book| if book.capabilities.read_only { "Read-only" } else if book.edited { "Edited" } else if book.layout_edited { "Layout edited" } else { "Unchanged" }).unwrap_or("")}</span>
                 {quick_access::bar(session, dna_skin_runtime::qat::QatPosition::Above)}
+                {update::button(session)}
                 {view_menu::view(session)}
                 <button type="button" data-command="shell.search" on:click=move |_| { let _ = session.command("shell.search"); }>"Go to" <kbd>"Alt+Q"</kbd></button>
                 {command_button(session, "shell.help", "Help")}
@@ -1379,6 +1383,7 @@ pub fn workbook(
                 {dna_kit::recovery::bar(session)}
                 {arrangement::bar(session)}
                 {suggestion::bar(session)}
+                {update::bar(session)}
                 {macros::stop_bar(session)}
                 {chrome.macros.message_bar(session)}
                 {move || {

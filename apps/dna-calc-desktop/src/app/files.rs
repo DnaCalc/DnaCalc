@@ -73,6 +73,7 @@ impl App {
                 self.prepare_startup_workbook();
                 Ok(())
             }
+            command if command.starts_with("update.") => self.update_command(&command[7..]),
             "file.open" => self.open_command(),
             "file.save" => self.save_shown(false).map(drop),
             "file.save-as" => self.save_shown(true).map(drop),

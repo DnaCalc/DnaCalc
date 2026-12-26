@@ -32,6 +32,8 @@
     background: var(--dna-chrome);
     color: var(--dna-chrome-ink);
 }
+/* A newer version waits: the one thing in the title bar that stands out. */
+.dna-workbook .dna-book-mast .dna-update-ready { border-color: currentColor; font-weight: 600; white-space: nowrap; }
 .dna-book-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dna-view-menu { margin-inline-start: auto; }
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { font-weight: 600; }
