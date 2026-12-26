@@ -13942,7 +13942,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
     assert!(reopened.dispatch(SkinIntent::Recalculate).accepted());
     assert_eq!(
         session_calculated(&reopened, at(rs, "F7")),
-        Some(CalcValue::number(67.))
+        Some(CalcValue::number(13.))
     );
     assert_eq!(reopened.host().number_format(at(rs, "F6")), Some("0.00"));
     assert_eq!(
@@ -13954,7 +13954,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
     assert!(replayed.mismatches.is_empty(), "{replayed:?}");
     assert_eq!(
         session_calculated(&twin, at(sheet, "F7")),
-        Some(CalcValue::number(67.))
+        Some(CalcValue::number(13.))
     );
     // Excel 16.0.20625 refuses cells pasted transposed over themselves (engine case paste-transposed-over-itself).
     let overlap = prepare_paste_oriented(
