@@ -7588,6 +7588,96 @@ fn dc_zjsg_6__a_chart_and_its_parts_take_colors_lines_and_styles() {
         undo();
     }
     assert!(seen.len() + 1 >= styles.styles.len(), "the styles differ");
+    // Quick Layout does the same with the parts.
+    let layouts = ask(&connection, query::ChartLayoutsOf { sheet, name: name.clone() });
+    assert_eq!(layouts.styles.len(), 12);
+    let mut seen = std::collections::BTreeSet::new();
+    // Format Data Series and Format Data Labels.
+    let series = |at: usize| chart().design.unwrap().series[at].clone();
+    let before = (series(0), picture());
+    let mut wanted = *before.0.format.clone().unwrap();
+    assert_eq!((wanted.gap, wanted.smooth, wanted.marker.as_ref().unwrap().shape.as_str()), (None, Some(false), "none"));
+    (wanted.smooth, wanted.marker) = (Some(true), Some(calc_skin::ChartMarkerFormat { shape: "diamond".into(), size: Some(12) }));
+    edit(ChartEdit::SeriesFormat { series: 0, format: Box::new(wanted.clone()) }).unwrap();
+    assert_eq!(series(0).format.as_deref(), Some(&wanted));
+    assert_ne!(picture(), before.1);
+    undo();
+    let mut said = *before.0.labels.clone().unwrap();
+    assert_eq!((said.value, said.category, said.place), (true, false, LabelPlace::Above));
+    (said.category, said.separator, said.place, said.number_format) = (true, Some("; ".into()), LabelPlace::Below, Some("0.0".into()));
+    edit(ChartEdit::LabelsFormat { series: None, format: Box::new(said.clone()) }).unwrap();
+    assert_eq!([0, 1].map(|at| series(at).labels), [Some(Box::new(said.clone())), Some(Box::new(said.clone()))]);
+    assert!(picture().contains("Jan; 10.0"), "{}", picture());
+    undo();
+    edit(ChartEdit::LabelsFormat { series: None, format: Box::new(calc_skin::ChartLabelsFormat { value: false, category: false, ..said }) }).unwrap_err();
+    assert_eq!((series(0), picture()), before);
+    // One label alone goes, moves, turns red and says something else.
+    let before = picture();
+    let one = Part::Label { series: 1, point: 1 };
+    edit(ChartEdit::MoveLabel { series: 1, point: 1, by: [100_000, 50_000] }).unwrap();
+    let place = |picture: &str| {
+        let label = picture.split("data-series=\"1\" data-point=\"1\" x=\"").nth(1).unwrap();
+        let mut numbers = label.split('"');
+        [numbers.next().unwrap().parse::<f64>().unwrap(), numbers.nth(1).unwrap().parse().unwrap()]
+    };
+    let (was, now) = (place(&before), place(&picture()));
+    assert!((now[0] - was[0] - 48.).abs() < 1. && (now[1] - was[1] - 14.4).abs() < 1., "{was:?} {now:?}");
+    undo();
+    edit(ChartEdit::Text { part: one, text: "Best".into() }).unwrap();
+    assert!(picture().contains(">Best<") && picture().matches("chart-value-label").count() == 6);
+    edit(ChartEdit::Text { part: one, text: String::new() }).unwrap();
+    assert_eq!(picture(), before);
+    undo();
+    undo();
+    edit(ChartEdit::Look { part: Some(one), look: Look::Fill(red) }).unwrap();
+    assert_eq!(count(&picture()), 1);
+    edit(ChartEdit::MatchStyle(Some(one))).unwrap();
+    assert_eq!(picture(), before);
+    undo();
+    undo();
+    edit(ChartEdit::Remove(one)).unwrap();
+    assert_eq!(picture().matches("chart-value-label").count(), 5);
+    undo();
+    assert_eq!(picture(), before);
+    // Format Axis: the bounds and steps someone says are those drawn, and an empty box is automatic again.
+    let format = || *chart().design.unwrap().axes.iter().find(|axis| axis.id == upright).unwrap().format.clone().unwrap();
+    let before = (format(), picture());
+    assert_eq!(before.0.drawn, Some(["0", "45", "5"].map(str::to_owned)));
+    let mut wanted = calc_skin::ChartAxisFormat { drawn: None, ..before.0.clone() };
+    (wanted.minimum, wanted.maximum, wanted.major) = (Some("-20".into()), Some("100".into()), Some("40".into()));
+    (wanted.reversed, wanted.minor_marks, wanted.labels, wanted.number_format) = (true, calc_skin::AxisMarks::Cross, calc_skin::AxisLabels::High, Some("0.0".into()));
+    edit(ChartEdit::AxisFormat { axis: upright, format: Box::new(wanted.clone()) }).unwrap();
+    assert_eq!(format(), calc_skin::ChartAxisFormat { drawn: Some(["-20", "100", "40"].map(str::to_owned)), ..wanted.clone() });
+    assert_ne!(picture(), before.1);
+    wanted.minimum = Some("200".into());
+    edit(ChartEdit::AxisFormat { axis: upright, format: Box::new(wanted) }).unwrap_err();
+    undo();
+    assert_eq!((format(), picture()), before);
+    // A part that was dragged stands there until the legend gets a side again.
+    let legend = || edit(ChartEdit::Legend(Some(calc_skin::LegendPlace::Bottom))).unwrap();
+    legend();
+    let level = picture();
+    for part in [Part::Title, Part::Legend, Part::PlotArea, Part::AxisTitle(upright)] {
+        edit(ChartEdit::Place { part, place: [100_000, 400_000, 300_000, 350_000] }).unwrap_or_else(|refused| panic!("{part:?}: {refused:?}"));
+        assert_ne!(picture(), level, "{part:?} was moved");
+        if part == Part::Legend {
+            legend();
+        } else {
+            undo();
+        }
+        assert_eq!(picture(), level, "{part:?} stands where it did");
+    }
+    edit(ChartEdit::Place { part: Part::Legend, place: [900_000, 0, 200_000, 100_000] }).unwrap_err();
+    edit(ChartEdit::Place { part: Part::Series(0), place: [0, 0, 200_000, 100_000] }).unwrap_err();
+    for layout in &layouts.styles {
+        edit(ChartEdit::Layout(layout.name.parse().unwrap())).unwrap_or_else(|refused| panic!("{}: {refused:?}", layout.label));
+        assert_eq!(Some(picture()), layout.picture, "{} looks as its picture", layout.label);
+        assert_eq!(matches!(chart().design.unwrap().data_table, Some(calc_skin::DataTableFacts::LegendKeys)), layout.name == "5");
+        seen.insert(picture());
+        undo();
+    }
+    assert_eq!(seen.len(), 12);
+    assert!(edit(ChartEdit::Layout(13)).is_err());
     let palettes = ask(&connection, query::ChartColorsOf { sheet, name: name.clone() });
     assert_eq!(palettes.styles.len(), 17);
     assert_eq!((palettes.styles[0].label.as_str(), palettes.styles[4].label.as_str(), palettes.styles[16].label.as_str()), ("Colorful Palette 1", "Monochromatic Palette 1", "Monochromatic Palette 13"));

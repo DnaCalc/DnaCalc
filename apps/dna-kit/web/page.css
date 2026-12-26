@@ -250,6 +250,7 @@
 .dna-classic-chart-sheet .dna-page-chart { flex: 1 1 0; min-block-size: 0; inline-size: 100%; object-fit: contain; }
 /* A chart sheet with a zoom of its own is a page of that size, and the window scrolls over it. */
 .dna-chart-page { flex: none; }
+:is(.dna-chart-page, .dna-chart-fit) { position: relative; }
 :is(.dna-chart-page, .dna-chart-fit) > .dna-page-chart-frame { display: flex; flex-direction: column; block-size: 100%; }
 :is(.dna-chart-page, .dna-chart-fit) .dna-page-chart { max-inline-size: none; object-fit: fill; }
 /* Without one it fills the window as far as its own proportions allow. */

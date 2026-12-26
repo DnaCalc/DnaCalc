@@ -1,4 +1,4 @@
-//! The galleries of a ribbon whose entries the workbook gives: Format as Table, PivotTable Styles, Cell Styles, Sparkline Style, Chart Styles, Change Colors, Use in Formula,
+//! The galleries of a ribbon whose entries the workbook gives: Format as Table, PivotTable Styles, Cell Styles, Sparkline Style, Quick Layout, Chart Styles, Change Colors, Use in Formula,
 //! Circular References and Switch Windows. A gallery is a menu with an entry of the gallery's command; while it is open, the workbook's styles or names stand in that entry's place.
 
 use calc_skin::{StyleChoices, StyleSample};
@@ -11,6 +11,7 @@ pub(crate) enum Gallery {
     Pivots,
     Cells,
     Sparklines,
+    ChartLayouts,
     ChartStyles,
     ChartColors,
     Names,
@@ -35,6 +36,7 @@ impl Gallery {
             "grid.pivot-style" => Some(Self::Pivots),
             "grid.cell-style" => Some(Self::Cells),
             "grid.sparkline-style" => Some(Self::Sparklines),
+            "grid.chart-layout" => Some(Self::ChartLayouts),
             "grid.chart-style" => Some(Self::ChartStyles),
             "grid.chart-colors" => Some(Self::ChartColors),
             crate::dialogs::paste_name::USE => Some(Self::Names),
@@ -50,6 +52,7 @@ impl Gallery {
             Self::Pivots => "pivots",
             Self::Cells => "cells",
             Self::Sparklines => "sparklines",
+            Self::ChartLayouts => "chart-layouts",
             Self::ChartStyles => "chart-styles",
             Self::ChartColors => "chart-colors",
             Self::Names => "names",

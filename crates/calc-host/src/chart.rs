@@ -257,6 +257,8 @@ pub struct SeriesView {
     pub labels: Option<calc_doc_model::ChartLabels>,
     /// Source value labels indexed by point when formatting is available.
     pub label_values: Vec<Option<String>>,
+    /// The same for each point whose labels have a number format of their own.
+    pub formatted_values: Vec<Option<String>>,
 }
 
 /// One plot of a chart.
@@ -558,6 +560,8 @@ impl HostState {
             None if self.model().sheet_by_id(sheet).is_some() => &no_charts,
             None => return (Vec::new(), 0),
         };
+        let format_profile = self.entry_environment().profile.unwrap_or_else(|| calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs));
+        let date_system = if self.declared_date1904() { calc_func::locale::DateSystem::System1904 } else { calc_func::locale::DateSystem::System1900 };
         let theme = self.theme_colours();
         let palette: Vec<String> = (0..6)
             .map(|i| self.theme_accent(i).expect("six theme accents"))
@@ -892,6 +896,15 @@ impl HostState {
                                 } else {
                                     Vec::new()
                                 };
+                                let formatted_values = labels.as_ref().map_or_else(Vec::new, |labels| {
+                                    let format_of = |j: usize| {
+                                        let own = labels.points.iter().find(|(at, _)| *at as usize == j).map_or(labels, |(_, own)| own);
+                                        own.number_format.as_ref().filter(|(_, linked)| !linked).map(|(code, _)| code.as_str())
+                                    };
+                                    values.iter().enumerate().map(|(j, value)| {
+                                        calc_func::cell_text(&format_profile, date_system, &CalcValue::number((*value)?), format_of(j)?).ok()
+                                    }).collect()
+                                });
                                 // A custom amount (dc-zjsg.6) as its cells hold it now, in its data's cache.
                                 let error_bars: Vec<_> = series
                                     .error_bars
@@ -970,6 +983,7 @@ impl HostState {
                                         .map(|(at, percent)| (at.map(|at| at as usize), f64::from(*percent) / 100.)).collect(),
                                     labels,
                                     label_values,
+                                    formatted_values,
                                     error_bars,
                                     trendlines,
                                     sizes,
@@ -1073,14 +1087,8 @@ impl HostState {
                         axis
                     })
                     .collect(),
-                format_profile: self.entry_environment().profile.unwrap_or_else(|| {
-                    calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs)
-                }),
-                date_system: if self.declared_date1904() {
-                    calc_func::locale::DateSystem::System1904
-                } else {
-                    calc_func::locale::DateSystem::System1900
-                },
+                format_profile: format_profile.clone(),
+                date_system,
             });
         }
         (views, unread)
@@ -3027,7 +3035,7 @@ pub fn scatter_scale_ranges(plot: &PlotView, xlog: bool, ylog: bool) -> ((f64, f
     };
     (extent(true, xlog), extent(false, ylog))
 }
-fn validate_axis_view(
+pub(crate) fn validate_axis_view(
     host: &HostState,
     sheet: SheetId,
     part: &str,

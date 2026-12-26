@@ -3944,12 +3944,20 @@
    "command": "classic.move-chart",
    "state": "chart"
   },
+  "ChartFormatSelection": {
+   "kind": "button",
+   "command": "grid.format-chart-part",
+   "state": "chart"
+  },
   "ChartResetToMatchStyle": {
    "kind": "button",
    "command": "grid.chart-match-style",
    "state": "chart"
   },
   "ChartColorsGallery": {
+   "kind": "menu"
+  },
+  "ChartLayoutGallery": {
    "kind": "menu"
   },
   "ChartStylesGallery": {
@@ -3960,6 +3968,13 @@
    "label": "Colorful Palette 1",
    "command": "grid.chart-colors",
    "args": "10",
+   "state": "chart"
+  },
+  "dna:chart-layout.default": {
+   "kind": "button",
+   "label": "Layout 1",
+   "command": "grid.chart-layout",
+   "args": "1",
    "state": "chart"
   },
   "dna:chart-style.default": {
@@ -7409,6 +7424,16 @@
            ]
           }
          ]
+        },
+        {
+         "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.ChartLayoutGallery",
+         "ref": "ChartLayoutGallery",
+         "children": [
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.ChartLayoutGallery.first",
+           "ref": "dna:chart-layout.default"
+          }
+         ]
         }
        ]
       },
@@ -7448,6 +7473,10 @@
        "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection",
        "ref": "GroupChartCurrentSelection",
        "children": [
+        {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartFormatSelection",
+         "ref": "ChartFormatSelection"
+        },
         {
          "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartResetToMatchStyle",
          "ref": "ChartResetToMatchStyle"

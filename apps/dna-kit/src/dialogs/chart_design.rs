@@ -192,7 +192,7 @@ fn show_series(state: &mut State, looks: &[(String, SeriesLook)], at: usize) {
     }
 }
 
-pub static FAMILIES: [Family; 5] = [
+pub static FAMILIES: [Family; 8] = [
     Family {
         commit: |state, target| {
             let kind = KINDS.iter().find(|(_, label)| state.choice(KIND) == Some(*label)).map(|(kind, _)| *kind).ok_or("Choose a chart type.");
@@ -240,6 +240,9 @@ pub static FAMILIES: [Family; 5] = [
         ..family("chart-kind", "classic.chart-kind", "Change Chart Type", kind_spec)
     },
     super::chart_data::FAMILY,
+    super::chart_axis::FAMILY,
+    super::chart_series::SERIES_FAMILY,
+    super::chart_series::LABELS_FAMILY,
     Family {
         commit: |state, target| {
             let text = |field| Some(state.text(field).trim().to_owned()).filter(|text: &String| !text.is_empty());
