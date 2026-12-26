@@ -1902,6 +1902,9 @@ pub(super) fn plan(
                 sheet.part().name().into(),
                 super::page_setup::rewrite(current, &natural, &after)?,
             );
+            if before.pictures != after.pictures {
+                super::header_pictures::write(package, workbook_part, sheet.part().name(), &after.pictures, &mut out)?;
+            }
         }
     }
     if sparklines_changed {

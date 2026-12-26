@@ -30,6 +30,15 @@ impl WorkbookAutomation {
             let AutoValue::Object(object) = m.object_behind(t)? else { return Err(geometry::type_mismatch()) };
             m.invoke_named(&object, "Select", Method, &[])
         });
+        // What the file says of an embedded object or an ActiveX control beside what the control itself answers for.
+        for member in ["BottomRightCell", "Placement", "Locked"] {
+            handlers.on("OLEObject", member, Get, |m, t, c| m.invoke_named(&m.ole_shape(t)?, &c.member.name, Get, &c.args));
+        }
+        handlers.on("OLEObject", "ShapeRange", Get, |m, t, c| {
+            no_args(c)?;
+            let (workbook, sheet, item) = Self::report_key(&m.ole_shape(t)?)?;
+            Ok(report(workbook, sheet, "ShapeRange", ReportItem::ShapeRange(vec![item])))
+        });
     }
 
     /// The object of the older classes that a shape is: a `CheckBox`, a `TextBox`, a `ChartObject`, an `OLEObject`.

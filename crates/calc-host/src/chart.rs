@@ -19,7 +19,7 @@
 
 use crate::state::HostState;
 use calc_doc::{ChartAnchor, ChartData, DrawingPoint};
-pub use calc_doc_model::ChartTextStyle;
+pub use calc_doc_model::{ChartEdge, ChartTextStyle};
 use calc_doc_model::{AxisLayouts, ChartSeries};
 use calc_doc_model::value::{CalcValue, CellKey, CoreRef, SheetId};
 
@@ -49,6 +49,23 @@ pub fn set_chart_exporter(exporter: ChartExporter) {
 /// The installed chart rasteriser, if any.
 pub fn chart_exporter() -> Option<ChartExporter> {
     EXPORTER.get().copied()
+}
+
+/// Where the parts of a chart of this size in pixels stand: left, top, width and height by the names of
+/// [`ChartView::element_place`], with `plot` for the plot area and `plot-inside` for it without the labels of its axes.
+/// Installed by the same crate as [`ChartExporter`].
+/// With `true` it says instead where the marks and the labels of the points stand (`mark:SERIES:POINT`,
+/// `label:SERIES:POINT`, the series in the order of the plots).
+pub type ChartMeasurer = fn(&ChartView, f64, f64, bool) -> std::collections::BTreeMap<String, [f64; 4]>;
+
+static MEASURER: std::sync::OnceLock<ChartMeasurer> = std::sync::OnceLock::new();
+
+pub fn set_chart_measurer(measurer: ChartMeasurer) {
+    let _ = MEASURER.set(measurer);
+}
+
+pub fn chart_measurer() -> Option<ChartMeasurer> {
+    MEASURER.get().copied()
 }
 
 /// EMU to a pixel at 96 dots per inch.
@@ -196,6 +213,8 @@ pub struct SeriesView {
     pub paint: PaintView,
     /// The points of a line or scatter series that are marked; `None` for a bare line.
     pub marker: Option<MarkerView>,
+    /// The points marked in a way of their own, by index; `None` for one without a mark.
+    pub point_markers: Vec<(usize, Option<MarkerView>)>,
     /// The line is a curve through its points.
     pub smooth: bool,
     /// The points at #N/A that a line goes straight past, whatever it does at an empty cell.
@@ -388,6 +407,8 @@ pub struct ChartView {
     /// clockwise), by the same keys.
     pub element_paint: std::collections::BTreeMap<String, PaintView>,
     pub element_turn: std::collections::BTreeMap<String, i32>,
+    /// Where someone put an element ([`calc_doc_model::Chart::element_place`]).
+    pub element_place: std::collections::BTreeMap<String, calc_doc_model::ChartPlace>,
     /// The entries the legend leaves out, by their number.
     pub legend_hidden: std::collections::BTreeSet<u32>,
     /// The frame's width and height in points where the sheet now puts it (an automatic value axis fits its major
@@ -848,7 +869,7 @@ impl HostState {
                                     _ => false,
                                 };
                                 let own = series.marker.clone().unwrap_or_default();
-                                let marker = (marked && own.symbol.as_deref() != Some("none")).then(|| MarkerView {
+                                let mark = |own: &calc_doc_model::ChartMarker| (own.symbol.as_deref() != Some("none")).then(|| MarkerView {
                                     symbol: own.symbol.clone().filter(|s| s != "auto" && s != "picture")
                                         .unwrap_or_else(|| automatic_symbol(series.index as usize).into()),
                                     size: own.size.map_or_else(
@@ -862,6 +883,10 @@ impl HostState {
                                     paint: painted(&own.paint),
                                     automatic: own.symbol.as_deref().is_none_or(|s| s == "auto"),
                                 });
+                                let marker = if marked { mark(&own) } else { None };
+                                let point_markers = series.point_markers.iter()
+                                    .map(|(at, marker)| (*at as usize, mark(marker)))
+                                    .collect();
                                 Some(SeriesView {
                                     paint: PaintView {
                                         // The series' color is said once, and a line's own color is that one.
@@ -874,6 +899,7 @@ impl HostState {
                                         ..paint
                                     },
                                     marker,
+                                    point_markers,
                                     smooth: series.smooth,
                                     passed: if chart.looks.na_as_blank { Vec::new() } else { missing },
                                     negative: series.invert.then(|| match resolved(&series.invert_color) {
@@ -950,6 +976,7 @@ impl HostState {
                     .collect(),
                 element_paint: chart.element_paint.iter().map(|(key, paint)| (key.clone(), painted(paint))).collect(),
                 element_turn: chart.element_turn.clone(),
+                element_place: chart.element_place.clone(),
                 legend_hidden: chart.legend_hidden.clone(),
                 body_font: self.theme_typeface(None),
                 text_style: {
@@ -3351,6 +3378,7 @@ pub(crate) fn forget_removed(chart: &mut calc_doc_model::Chart) {
         chart.element_text.remove(&part);
         chart.element_paint.remove(&part);
         chart.element_turn.remove(&part);
+        chart.element_place.remove(&part);
     }
 }
 
@@ -3555,6 +3583,7 @@ pub(crate) fn make_series(
             index: i,
             exploded: Vec::new(),
             moved_points: Vec::new(),
+            point_markers: Vec::new(),
             show_values: None,
             outer_levels: Vec::new(),
             value_labels_source_linked: false,
@@ -4325,6 +4354,7 @@ pub(crate) fn assemble(
         element_text_complex: Default::default(),
         element_paint: Default::default(),
         element_turn: Default::default(),
+        element_place: Default::default(),
         legend_hidden: Default::default(),
     });
     host.loaded()

@@ -9,6 +9,8 @@ const RECOVERY_WORKBOOK_READY: Action = Action::WaitWorkbook(Check::Js(
 
 /// Where the browser puts text that comes without a key press.
 const CARET_IN_SHEET: &str = "document.activeElement.matches('[data-dnacalc=grid]') && getSelection().rangeCount === 1 && getSelection().anchorNode.parentNode.closest('[data-dnacalc=grid]') !== null";
+/// The help card or the completion list of the formula being typed.
+const OPEN_CARD: &str = ".oc-float:popover-open";
 const CLASSIC_VIEWPORT_POINT: &str = r#"
     (() => {
         window.pagePoint = () => {
@@ -27411,6 +27413,90 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "The help card follows a formula in a cell and in the formula bar, and leaves nothing behind",
+        actions: &[
+            Action::Click("[data-cell=B3]"),
+            Action::Keys("grid", "=VLO"),
+            Action::Wait(Check::TextContains(OPEN_CARD, "VLOOKUP(lookup_value, table_array")),
+            Action::Keys("[data-dna-editor] textarea", "\u{e004}A1,D1:E4,"),
+            Action::Wait(Check::Text("[data-dna-editor] [data-onecalc=active-parameter]", "col_index_num")),
+            Action::Wait(Check::TextContains("[data-dna-editor] [data-onecalc=argument-help]", "The number of the table's column to give")),
+            Action::Wait(Check::Js("the link opens the function's Handbook page",
+                "document.querySelector('[data-dna-editor] [data-onecalc=card-link]').href.startsWith('https://handbook.dnacalc.com/')")),
+            Action::Wait(Check::Js("the card stands under the text and inside the window", "(() => {
+                const card = document.querySelector('.oc-float:popover-open').getBoundingClientRect();
+                const cell = document.querySelector('[data-dna-editor] textarea').getBoundingClientRect();
+                return card.top >= cell.bottom && card.top < cell.bottom + 12 && card.left >= 0 && card.right <= innerWidth && card.bottom <= innerHeight;
+            })()")),
+            // A cell that is pointed at leaves the signature only.
+            Action::Click("[data-cell=H5]"),
+            Action::Wait(Check::Absent("[data-dna-editor] [data-onecalc=argument-help]")),
+            Action::Wait(Check::Text("[data-dna-editor] [data-onecalc=active-parameter]", "col_index_num")),
+            Action::Keys("[data-dna-editor] textarea", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dna-editor]")),
+            Action::Wait(Check::Absent(OPEN_CARD)),
+            Action::Click("[data-cell=B3]"),
+            Action::Click("formula-bar"),
+            Action::Keys("formula-bar", "=1+SUMS"),
+            Action::Wait(Check::TextContains(OPEN_CARD, "Squares of the numbers, added up")),
+            Action::Keys("formula-bar", "\u{e004}"),
+            Action::Wait(Check::Value("formula-bar", "=1+SUMSQ(")),
+            Action::Wait(Check::TextContains(OPEN_CARD, "A number, or a range or array of numbers")),
+            Action::Keys("formula-bar", "3)\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "10")),
+        ],
+        checks: &[Check::Absent(OPEN_CARD), Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "An add-in's functions are proposed, explained and inserted like the built-in ones",
+        actions: &[
+            Action::WriteDownload("VBAFunctions.xlam", include_bytes!("../../../../crates/calc-host-vba/tests/fixtures/intellisense/VBAFunctions.xlam")),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Attr("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)", "aria-pressed", "true")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='file.options']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.options']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='classic.add-ins']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='classic.add-ins']"),
+            Action::Wait(Check::Rendered("[data-dialog='add-ins'][data-dialog-ready='true']", true)),
+            Action::UploadDownloadsTo(&["VBAFunctions.xlam"], "add-in-file"),
+            Action::Wait(Check::Rendered("[data-add-in=VBAFunctions][data-state=Held]", true)),
+            Action::Click("add-in-approve"),
+            Action::Wait(Check::Rendered("[data-add-in=VBAFunctions][data-state=Loaded]", true)),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Click("[data-cell=B3]"),
+            Action::Keys("grid", "=myv"),
+            Action::Wait(Check::TextContains(OPEN_CARD, "A test function for VBA IntelliSense - from an xlam")),
+            Action::Keys("[data-dna-editor] textarea", "\u{e004}1,"),
+            Action::Wait(Check::Text("[data-dna-editor] [data-onecalc=active-parameter]", "SndArg")),
+            Action::Wait(Check::TextContains("[data-dna-editor] [data-onecalc=argument-help]", "The Second Argument")),
+            Action::Keys("[data-dna-editor] textarea", "2)\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "3")),
+            Action::Wait(Check::Absent(OPEN_CARD)),
+            Action::Click("[data-cell=B5]"),
+            Action::Ribbon("m", &["TabFormulas.GroupFunctionLibrary.FunctionWizard"]),
+            Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='insert-function.search']", "myvba"),
+            Action::Wait(Check::TextContains("[data-field='insert-function.function']", "MyVbaFunction")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+            // The Formula Explorer beside the workbook explains the workbook's functions too, and says that its trial is without them.
+            Action::Click("[data-cell=B3]"),
+            Action::KeyChord("\u{e008}", "\u{e033}"),
+            Action::Wait(Check::Value("[data-dnacalc=explorer-dock] [data-onecalc=formula]", "=MyVbaFunction(1,2)")),
+            Action::Into("[data-dnacalc=explorer-dock] [data-onecalc=formula]", "=MyVbaFunction(1,"),
+            Action::Wait(Check::TextContains("[data-dnacalc=explorer-dock] [data-onecalc=argument-help]", "The Second Argument")),
+            Action::Wait(Check::TextContains("[data-onecalc=only-in-workbook]", "MyVbaFunction works in the workbook")),
+            Action::Click("[data-command='explorer.close']"),
+            Action::Wait(Check::Absent("[data-dnacalc=explorer-dock]")),
+            Action::Wait(Check::Absent(OPEN_CARD)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27423,7 +27509,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 708;
+const DIALOG_CASES: usize = 710;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32063,4 +32149,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("customize", 705),
     dialog_single_case("drag-past-the-edge", 706),
     dialog_single_case("ribbon-tell-us", 707),
+    dialog_single_case("function-help", 708),
+    dialog_single_case("add-in-function-help", 709),
 ];

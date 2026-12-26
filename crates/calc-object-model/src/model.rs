@@ -24,6 +24,20 @@ impl<'a> Call<'a> {
     pub fn with(&self, args: Vec<AutoValue>) -> Call<'a> {
         Call { interface: self.interface, member: self.member, args, lcid: self.lcid }
     }
+
+    /// The same call of the newest form of a member that Excel extended. The type library keeps each older form under
+    /// a name with underscores (`_SaveAs`, `__PrintOut`), and programs built against an older Excel still call it: their
+    /// `Range.Sort` is `Range._Sort` here. The older forms lack only parameters at the end.
+    pub fn newest(&self) -> Option<Call<'a>> {
+        let name = self.member.name.strip_prefix('_')?.trim_start_matches('_');
+        let member = Descriptor::get().member(self.interface, name, self.member.invoke)?;
+        let mut args = self.args.clone();
+        // A caller that gives every parameter, as COM does, gives those of the newest form too. The value of a put stays last.
+        if self.member.invoke == InvokeKind::Method && args.len() == self.member.arguments().count() {
+            args.resize(member.arguments().count(), AutoValue::Missing);
+        }
+        Some(Call { interface: self.interface, member, args, lcid: self.lcid })
+    }
 }
 
 impl Call<'_> {
@@ -273,6 +287,14 @@ impl<C> Handlers<C> {
                     .map(|m| format!("{}.{} ({kind:?})", descriptor.ty(*id).name, m.name))
             })
             .collect();
+        for (id, ty) in descriptor.types() {
+            for member in descriptor.members(id) {
+                let call = Call { interface: id, member, args: Vec::new(), lcid: 0 };
+                if !self.implements(id, member) && call.newest().is_some_and(|call| self.implements(id, call.member)) {
+                    names.push(format!("{}.{} ({:?})", ty.name, member.name, member.invoke));
+                }
+            }
+        }
         names.sort();
         names
     }

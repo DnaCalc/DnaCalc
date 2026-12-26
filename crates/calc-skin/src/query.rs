@@ -270,6 +270,9 @@ query!(
     /// The add-ins of the program that runs the workbook.
     AddinsOf {} => crate::AddinList, |_: &AddinsOf| WorkbookQuery::Addins);
 query!(
+    /// The functions that a formula can call beside the built-in ones.
+    FunctionsOf {} => crate::FunctionList, |_: &FunctionsOf| WorkbookQuery::Functions);
+query!(
     /// What Page Setup shows for a worksheet.
     PageSetupOf { sheet: Sheet } => crate::PageSettings,
     |q: &PageSetupOf| WorkbookQuery::PageSetup { sheet: q.sheet });

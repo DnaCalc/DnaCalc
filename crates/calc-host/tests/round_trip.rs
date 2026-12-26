@@ -711,7 +711,8 @@ fn dc_snz_14__binary_save_writes_entered_formulas() {
     // New formula cells: the calculation chain no longer holds, as an XML save drops it.
     assert!(!names.iter().any(|name| name == "xl/calcChain.bin"), "{names:?}");
     for (text, form, written) in [
-        ("UNIQUE(A2:A5)", calc_host::FormulaForm::Dynamic, false),
+        ("CUBESETCOUNT(\"set\")", calc_host::FormulaForm::Dynamic, false),
+        ("UNIQUE(A2:A5)", calc_host::FormulaForm::Dynamic, true),
         ("A1:A3*2", calc_host::FormulaForm::Dynamic, true),
         ("XLOOKUP(2,A2:A5,A2:A5)", calc_host::FormulaForm::Dynamic, true),
     ] {

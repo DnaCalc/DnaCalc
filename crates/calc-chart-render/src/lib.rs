@@ -10,4 +10,4 @@ mod raster;
 mod shapes;
 mod svg;
 pub use raster::{FONTS, export, install, raster};
-pub use svg::{chart_comparison_svg, chart_svg, escape};
+pub use svg::{chart_comparison_svg, chart_svg, escape, places};

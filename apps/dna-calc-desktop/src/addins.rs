@@ -48,6 +48,7 @@ fn load_vba(
         name: &path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
         full_name: &full_name,
         bytes: std::fs::read(path).map_err(|why| format!("{}: {why}", path.display()))?,
+        function_info: calc_addin_host::function_info_beside(&path.to_string_lossy()),
     };
     vba.load(file, &placement, grant, base, true, MACRO_STEPS)
         .map(drop)

@@ -86,6 +86,11 @@ impl Shelf {
         self.given = self.functions;
     }
 
+    /// Counts the changes of the program's functions.
+    pub(crate) fn functions(&self) -> u64 {
+        self.functions
+    }
+
     /// The window shows whichever workbook is the application's active one.
     pub(crate) fn follows(&self) -> bool {
         matches!(self.shows, Shows::Active)

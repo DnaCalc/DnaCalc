@@ -777,6 +777,9 @@ impl EventSource {
             Some(api::UnhandledEventFailure::Compile(message)) => (None, Some(message)),
             None => (None, None),
         };
+        if !nested && fault.as_ref().is_some_and(|fault| fault.number == RUN_ENDED) {
+            return Ok(());
+        }
         // CalcVBA supplies the VBA source for runtime faults. Budget exhaustion
         // and backend failures have no VBA source. Nested faults still abort
         // the triggering call and the outer handler owns the decision.
@@ -1691,8 +1694,26 @@ fn call_getter(
     }
 }
 
+/// What Excel gives the program that started a macro which `End` stopped.
+pub const RUN_ENDED: i32 = 0x800A_9C68_u32 as i32;
+
+/// Stops the VBA code that the current call came from, and what called that, as `End` does: no `On Error` sees it.
+/// The run ends when the call returns. Nothing happens where no VBA code is running.
+pub fn end_running_code() {
+    let _ = api::with_native_callback_context(|context| {
+        api::publish_unhandled_event_failure(context, api::UnhandledEventFailure::Runtime(api::TypedFault {
+            number: RUN_ENDED,
+            description: "The run has ended".into(),
+            source: None,
+            help_file: None,
+            help_context: None,
+        }));
+    });
+}
+
 fn map_error(error: api::Error) -> ProcedureError {
     match error {
+        api::Error::Runtime { number: RUN_ENDED, .. } => ProcedureError::Ended,
         api::Error::UnknownProcedure(name) => ProcedureError::Unknown(name),
         api::Error::ArgumentMismatch => ProcedureError::Arguments,
         api::Error::BudgetExceeded => ProcedureError::Budget,

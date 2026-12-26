@@ -384,6 +384,7 @@ fn read_chart_xml_within(
         element_text_complex: Default::default(),
         element_paint: Default::default(),
         element_turn: Default::default(),
+        element_place: Default::default(),
         legend_hidden: Default::default(),
         kept_formulas: Vec::new(),
     };
@@ -788,6 +789,7 @@ fn read_chart_xml_within(
         if in_axis_title && element.name.namespace.as_deref() == Some("http://schemas.openxmlformats.org/drawingml/2006/main") {
             axis_title_font(&mut chart, &names[6..], &element, &local, val.as_deref());
         }
+        read_place(&mut chart, &names, &local, val.as_deref());
         match (names.as_slice(), local.as_str()) {
             (["chart", "legend", "legendEntry"], "idx") => legend_entry = val.as_deref().and_then(|val| val.trim().parse().ok()),
             (["chart", "legend", "legendEntry"], "delete") if !matches!(val.as_deref(), Some("0" | "false")) => {
@@ -1028,7 +1030,7 @@ fn read_chart_xml_within(
                     series.trendlines.push(calc_doc_model::ChartTrendline::default());
                 }
             }
-            (Some("trendline"), "trendlineType" | "order" | "period" | "forward" | "backward" | "intercept")
+            (Some("trendline"), "trendlineType" | "order" | "period" | "forward" | "backward" | "intercept" | "dispEq" | "dispRSqr")
                 if path.len() >= 2 && path[path.len() - 2] == "ser" =>
             {
                 if let Some(line) = plot.and_then(|plot| plot.series.last_mut()).and_then(|s| s.trendlines.last_mut()) {
@@ -1038,6 +1040,8 @@ fn read_chart_xml_within(
                         "period" => line.period = val.and_then(|v| v.trim().parse().ok()),
                         "forward" => line.forward = val,
                         "backward" => line.backward = val,
+                        "dispEq" => line.shows_equation = !matches!(val.as_deref(), Some("0" | "false")),
+                        "dispRSqr" => line.shows_r_squared = !matches!(val.as_deref(), Some("0" | "false")),
                         _ => line.intercept = val,
                     }
                 }
@@ -1310,7 +1314,9 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
         deleted: Option<bool>,
         number_format: Option<(String, bool)>,
         source: Option<ChartData>,
+        moved: Option<(String, String)>,
     }
+    let mut in_layout = false;
     let mut shown = calc_doc_model::ChartLabels::default();
     // The parts that the labels state. Excel 16.0.20625 shows those that a file of its own time leaves out.
     let mut stated = [false; 4];
@@ -1342,6 +1348,7 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
                     point = Some(PointOverride::default());
                 } else if depth == 2 && element.name.namespace.as_deref() == Some(CHART_NAMESPACE) && let Some(p) = point.as_mut() {
                     let on = matches!(element.attribute("val"), Some("1" | "true") | None);
+                    in_layout = element.name.local.as_str() == "layout";
                     match element.name.local.as_str() {
                         "idx" => p.idx = element.attribute("val").and_then(|v| v.parse().ok()).unwrap_or(0),
                         "showVal" => p.value = Some(on),
@@ -1353,6 +1360,13 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
                         "numFmt" => p.number_format = number_format(),
                         "separator" => in_point_separator = true,
                         "tx" => linked_text.push("tx".into()),
+                        _ => {}
+                    }
+                } else if depth == 4 && in_layout && let (Some(p), Some(by)) = (point.as_mut(), element.attribute("val")) {
+                    let moved = p.moved.get_or_insert_with(|| ("0".into(), "0".into()));
+                    match element.name.local.as_str() {
+                        "x" => moved.0 = by.trim().to_owned(),
+                        "y" => moved.1 = by.trim().to_owned(),
                         _ => {}
                     }
                 } else if depth > 2 && !linked_text.is_empty() {
@@ -1437,6 +1451,7 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
             text: shown.text.clone(),
             points: Vec::new(),
             source: p.source.filter(|source| source.formula.is_some()),
+            moved: p.moved,
         };
         shown.points.push((p.idx, resolved));
     }
@@ -1898,6 +1913,19 @@ fn read_paint(
                 }
                 return;
             }
+            (["dPt"], "marker") => {
+                let point = series.points.last().map(|(index, _)| *index).unwrap_or_default();
+                return series.point_markers.push((point, Default::default()));
+            }
+            (["dPt", "marker"], "symbol" | "size") => {
+                if let Some((_, marker)) = series.point_markers.last_mut() {
+                    match local {
+                        "symbol" => marker.symbol = val.map(str::to_owned),
+                        _ => marker.size = val.and_then(|v| v.trim().parse().ok()),
+                    }
+                }
+                return;
+            }
             (["marker"], "symbol") => {
                 if let Some(marker) = &mut series.marker {
                     marker.symbol = val.map(str::to_owned);
@@ -1919,6 +1947,7 @@ fn read_paint(
             (["spPr", rest @ ..], _) => (Some(&mut series.paint), rest),
             (["errBars", "spPr", rest @ ..], _) => (series.error_bars.last_mut().map(|bars| &mut bars.paint), rest),
             (["marker", "spPr", rest @ ..], _) => (series.marker.as_mut().map(|marker| &mut marker.paint), rest),
+            (["dPt", "marker", "spPr", rest @ ..], _) => (series.point_markers.last_mut().map(|(_, marker)| &mut marker.paint), rest),
             (["dPt", "spPr", rest @ ..], _) => (series.points.last_mut().map(|(_, paint)| paint), rest),
             _ => return,
         }
@@ -2104,6 +2133,51 @@ fn axis_title_font(chart: &mut Chart, names: &[&str], element: &XmlElement, loca
         && let Some(target) = chart.axes.last().map(|axis| format!("axis-title:{}", axis.id))
     {
         merge_font(chart.element_text.entry(target).or_default(), stated);
+    }
+}
+
+/// One start tag of `c:manualLayout`, `names` the path to it.
+fn read_place(chart: &mut Chart, names: &[&str], local: &str, val: Option<&str>) {
+    let [owner @ .., "layout", "manualLayout"] = names else { return };
+    let target = match owner {
+        ["chart", "title"] => "title".to_owned(),
+        ["chart", "legend"] => "legend".to_owned(),
+        ["chart", "plotArea"] => "plot".to_owned(),
+        ["chart", "plotArea", axis, "title"] if axis.ends_with("Ax") => {
+            let Some(axis) = chart.axes.last() else { return };
+            format!("axis-title:{}", axis.id)
+        }
+        _ => return,
+    };
+    let place = chart.element_place.entry(target).or_default();
+    let edge = |held: &mut Option<calc_doc_model::ChartEdge>| {
+        // The mode comes first, and a missing one counts from the automatic place.
+        let edge = held.get_or_insert_with(|| calc_doc_model::ChartEdge { at: "0".into(), shifted: true });
+        match val {
+            Some("edge") => edge.shifted = false,
+            Some("factor") => {}
+            Some(at) if at.trim().parse::<f64>().is_ok_and(f64::is_finite) => edge.at = at.trim().to_owned(),
+            _ => {}
+        }
+    };
+    let size = |held: &mut Option<String>, from: &Option<calc_doc_model::ChartEdge>| match val {
+        // The number that follows is that of the far edge.
+        Some("edge") => *held = Some("edge".into()),
+        Some(at) if at.trim().parse::<f64>().is_ok_and(f64::is_finite) => {
+            *held = Some(match (held.as_deref(), from.as_ref().and_then(|from| from.at.parse::<f64>().ok())) {
+                (Some("edge"), Some(from)) => (at.trim().parse::<f64>().unwrap_or(from) - from).to_string(),
+                _ => at.trim().to_owned(),
+            });
+        }
+        _ => {}
+    };
+    match local {
+        "layoutTarget" => place.inner = val == Some("inner"),
+        "xMode" | "x" => edge(&mut place.x),
+        "yMode" | "y" => edge(&mut place.y),
+        "wMode" | "w" => size(&mut place.width, &place.x),
+        "hMode" | "h" => size(&mut place.height, &place.y),
+        _ => {}
     }
 }
 

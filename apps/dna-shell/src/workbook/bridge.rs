@@ -7,7 +7,12 @@
 
 use super::{FormulaBarSize, TOGGLE_FORMULA_BAR, a1, formula_bar_divider};
 use dna_kit::page::blocks::{BlockCommand, BlockFocus, BlockSpec, Cardinality, Region};
-use dna_kit::{Registry, Session};
+use calc_skin::drafts_formula;
+use dna_formula_ui::editor::Popup;
+use dna_formula_ui::formula_field::{FormulaAssist, TextBinding};
+use dna_formula_ui::function_card::attach_functions;
+use dna_kit::functions::known_functions;
+use dna_kit::{Registry, Seam, Session};
 use leptos::prelude::*;
 use serde_json::json;
 
@@ -94,6 +99,21 @@ pub fn formula_bar(session: Session) -> impl IntoView {
     let size = session.local::<BarSize>().0;
     let bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     let field = bar.field;
+    let mut assist = FormulaAssist::new(TextBinding::new(Signal::derive(move || session.entry()), move |text| session.edit_text(text)));
+    assist.field = field;
+    // The help is the bar's while the draft is typed here, and gone with the draft.
+    let drafting = Signal::derive(move || session.edit().is_some() && !matches!(session.seam(), Seam::Queued | Seam::Previewing | Seam::Committing));
+    assist.show_help_while(drafting);
+    attach_functions(assist, known_functions(session, move || drafting.get() && drafts_formula(&session.entry())));
+    Effect::new(move |_| if !drafting.get() { assist.reset() });
+    // Enter takes a function from the list once a person moved in the list, and enters the formula before that, as in Excel.
+    let moved = RwSignal::new(false);
+    let caret_moved = move || {
+        bar.update_caret();
+        if untrack(|| drafting.get()) {
+            assist.follow(false);
+        }
+    };
     view! {
         <span class="dna-book-fx" aria-hidden="true">"ƒx"</span>
         <textarea class="dna-book-formula" aria-label="Formula bar" data-dnacalc="formula-bar" node_ref=field
@@ -113,10 +133,35 @@ pub fn formula_bar(session: Session) -> impl IntoView {
                 } else {
                     session.edit_text(field.value());
                 }
+                moved.set(false);
+                assist.follow(true);
             }
-            on:keyup=move |_| bar.update_caret()
-            on:click=move |_| bar.update_caret()
+            on:keydown=move |event| {
+                let open = assist.popup.with_untracked(Popup::is_open) && untrack(|| drafting.get());
+                let plain = !(event.ctrl_key() || event.meta_key() || event.alt_key() || event.shift_key() || event.is_composing());
+                if !open || !plain {
+                    return;
+                }
+                if event.key() == "Enter" && moved.get_untracked() {
+                    event.prevent_default();
+                    assist.accept();
+                } else if assist.popup_keydown(&event) {
+                    moved.set(matches!(event.key().as_str(), "ArrowDown" | "ArrowUp"));
+                } else {
+                    return;
+                }
+                event.stop_propagation();
+            }
+            on:focus=move |_| assist.set_focused(true)
+            on:blur=move |_| assist.set_focused(false)
+            on:keyup=move |event| if !matches!(event.key().as_str(), "ArrowDown" | "ArrowUp" | "Enter" | "Tab" | "Escape") {
+                caret_moved();
+            } else {
+                bar.update_caret();
+            }
+            on:click=move |_| caret_moved()
             on:select=move |_| bar.update_caret()/>
+        <span class="dna-book-formula-help">{assist.help_beside()}</span>
         <button type="button" data-command=TOGGLE_FORMULA_BAR aria-keyshortcuts="Control+Shift+U"
             aria-expanded=move || size.get().expanded.to_string()
             aria-label=move || if size.get().expanded {

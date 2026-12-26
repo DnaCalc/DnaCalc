@@ -86,6 +86,7 @@ pub(crate) fn load_vba(
             .and_then(|files| files.name_of(&canonical))
             .unwrap_or_else(|| calc_host_vba::excel_path(&canonical)),
         bytes: std::fs::read(&canonical).map_err(|why| failed(why.to_string()))?,
+        function_info: calc_addin_host::function_info_beside(path),
     };
     let by = format!("add-in load at {}", level.key());
     let grant = calc_host_vba::ProjectGrant::trust_all(&by, policy);

@@ -512,7 +512,13 @@ fn a_binary_save_writes_entered_formulas_of_many_kinds() {
         }
     };
     for (file, bytes, flags) in [("features", FEATURES, 1), ("local", LOCAL, 0x0F), ("oracle", ORACLE, 1)] {
-        let saved = binary_part(&same("formulas", file, bytes, &enter), "xl/workbook.bin");
+        let written = same("formulas", file, bytes, &enter);
+        if file != "local" {
+            // The rich error of the formula that can't spill: Excel reads its number after four bytes of its own.
+            let metadata = binary_part(&written, "xl/metadata.bin");
+            assert!(metadata.windows(11).any(|record| record == [0x8B, 0x27, 8, 0, 0, 0, 0, 0, 0, 0, 0]), "{file}");
+        }
+        let saved = binary_part(&written, "xl/workbook.bin");
         // A function that nobody defines is listed as a macro only beside a VBA project: Excel opens no other file.
         let name: Vec<u8> = "Macro_one".encode_utf16().flat_map(u16::to_le_bytes).collect();
         let at = saved.windows(name.len()).rposition(|bytes| bytes == name).expect("the function's name");

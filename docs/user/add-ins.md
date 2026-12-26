@@ -103,6 +103,20 @@ its registered name.
 Started with `--macros`, the app uses that level for all add-ins of the run. An add-in named with `--addin` or `--xll` needs no other
 permission.
 
+## Help for your own functions
+
+While you type a formula, DNA Calc shows a card with the function's arguments and what they are for. For a function of an add-in or of VBA code it uses what the
+author wrote:
+
+- **Excel-DNA, xlOil, C and C++.** The descriptions that the add-in registers, for example with `ExcelFunction` and `ExcelArgument`.
+- **VBA.** The names of the arguments come from the code. For descriptions, add a worksheet named `_IntelliSense_`, which you can hide. Write
+  `FunctionInfo` in A1 and `1` in B1. Each row from row 2 has the function's name, its description, a web address for more help, and then
+  a name and a description for each argument.
+- **Any of them.** A file beside the workbook or add-in, with the same name and the ending `.IntelliSense.xml`. In the browser DNA Calc cannot see such a file.
+
+The worksheet and the file are those of Excel-DNA's IntelliSense add-in, so what you wrote for it works here. You don't need that add-in in
+DNA Calc. If an add-in brings it along, DNA Calc keeps it from drawing a second card.
+
 ## What does not work yet
 
 - Of an Office Add-in the functions, task panes and ribbon buttons work. Its dialogs and signing in do not work. In the Windows app Office Add-ins are new and tried little.

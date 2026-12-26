@@ -24,10 +24,13 @@ pub struct VbaAddinFile<'a> {
     /// What its code reads as `ThisWorkbook.FullName`.
     pub full_name: &'a str,
     pub bytes: Vec<u8>,
+    /// The `.intellisense.xml` file beside it, which describes its functions, where the program can read it.
+    pub function_info: Option<Vec<u8>>,
 }
 
 pub struct LoadedVbaAddin {
     key: String,
+    name: String,
     addin: VbaAddin,
     notes: Vec<String>,
 }
@@ -92,12 +95,16 @@ impl VbaAddins {
         if self.get(file.key).is_some() {
             return Err(format!("{} is already loaded", file.name));
         }
-        let addin = VbaAddin::prepare(placement, file.name, file.full_name, file.bytes, grant, max_steps)?;
+        let docs = file.function_info
+            .and_then(|bytes| calc_host::function_info(&bytes).ok())
+            .unwrap_or_default();
+        let name = file.name.to_owned();
+        let addin = VbaAddin::prepare(placement, file.name, file.full_name, file.bytes, grant, max_steps)?.documented(docs);
         self.functions(base)?
             .add_from(&addin.functions())
             .map_err(|why| format!("Another add-in already has a function of the same name ({why})"))?;
         let notes = addin.install(install);
-        self.loaded.push(LoadedVbaAddin { key: file.key.to_owned(), addin, notes });
+        self.loaded.push(LoadedVbaAddin { key: file.key.to_owned(), name, addin, notes });
         Ok(self.loaded.last().expect("it was added"))
     }
 
@@ -105,7 +112,10 @@ impl VbaAddins {
     pub fn functions(&self, base: &CallableTable) -> Result<CallableTable, String> {
         let mut functions = base.clone();
         for entry in &self.loaded {
-            functions.add_from(&entry.addin.functions()).map_err(|why| format!("{}: {why}", entry.key))?;
+            let mut own = entry.addin.functions();
+            // In a formula a function is known by the add-in, and the module only tells two of one name apart.
+            own.map_origins(|origin| format!("VBA add-in {}, {origin}", entry.name));
+            functions.add_from(&own).map_err(|why| format!("{}: {why}", entry.key))?;
         }
         Ok(functions)
     }

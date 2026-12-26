@@ -50,3 +50,9 @@ Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Char
 r = TypeName(s.Parent) & "/" & TypeName(s.Parent.Parent) & "/" & TypeName(c.ChartGroups.Parent) & "/" & TypeName(s.Points.Parent) & "/" & TypeName(s.Points(1).Parent) & "/" & TypeName(s.Points(1).Format.Parent) & "/" & TypeName(s.DataLabels(1).Parent) & "/" & TypeName(s.Trendlines(1).Parent)
 # m_scatter | -4169/True/1/-4105
 Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("B1:C6"): c.ChartType = xlXYScatter: Set s = c.SeriesCollection(1): s.Smooth = True: r = c.ChartType & "/" & s.Smooth & "/" & c.XYGroups.Count & "/" & s.MarkerStyle
+# one point marked in its own way | 8 7/1 12 255 -1/8 7/1 12 255 -1/-4142/3 10
+Dim c As Chart, s, p: Set c = Plot(xlLineMarkers): Set s = c.SeriesCollection(1): s.MarkerStyle = xlMarkerStyleCircle: s.MarkerSize = 7
+Set p = s.Points(2): r = p.MarkerStyle & " " & p.MarkerSize: p.MarkerStyle = xlMarkerStyleSquare: p.MarkerSize = 12: p.MarkerBackgroundColor = 255
+r = r & "/" & p.MarkerStyle & " " & p.MarkerSize & " " & p.MarkerBackgroundColor & " " & p.MarkerForegroundColor & "/" & s.MarkerStyle & " " & s.Points(3).MarkerSize
+Set c = Again(): Set p = c.SeriesCollection(1).Points(2): r = r & "/" & p.MarkerStyle & " " & p.MarkerSize & " " & p.MarkerBackgroundColor & " " & p.MarkerForegroundColor
+p.MarkerBackgroundColorIndex = xlNone: r = r & "/" & p.MarkerBackgroundColorIndex: p.MarkerForegroundColorIndex = 3: r = r & "/" & p.MarkerForegroundColorIndex & " " & p.MarkerSize - 2

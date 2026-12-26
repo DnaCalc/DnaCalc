@@ -1063,11 +1063,15 @@ End Sub
 }
 
 /// `ThisWorkbook.Close` closes the workbook after its macro. Only a macro with full rights can discard changes unasked.
+/// Its code ends at the Close, with what called it and whatever `On Error` says (Excel 16.0.20729).
 #[test]
 fn dc_oxh8w_75__a_macro_closes_its_own_workbook() {
     use calc_host_vba::FileOrigin;
-    let closes = |how: &str, level, can_close| {
-        let code = format!("Private Sub Workbook_Open()\n    {how}\nEnd Sub\n");
+    let closes_by = |call: &str, how: &str, level, can_close| {
+        let code = format!(
+            "Private Sub Workbook_Open()\n    On Error Resume Next\n    {call}\n    Worksheets(1).Range(\"A1\").Value = \"went on\"\nEnd Sub\n\
+             Public Sub Shut()\n    On Error Resume Next\n    {how}\n    Worksheets(1).Range(\"A1\").Value = \"went on\"\nEnd Sub\n"
+        );
         let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
             ("Module1", ""), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", &code),
         ]));
@@ -1080,11 +1084,20 @@ fn dc_oxh8w_75__a_macro_closes_its_own_workbook() {
         }
         host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), FileOrigin::Local).unwrap();
         let own = host.file().unwrap().workbook.0;
+        let went_on = host.with_session(calc_skin::SelectionCause::Open, |session| {
+            let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), 1, 1).unwrap();
+            let shown = calc_host::project(session.host(), &calc_host::ProjectionRequest { cells: vec![at] }).unwrap();
+            let calc_host::ProjectedValue::Literal(value) = shown.cells()[0].value() else { return false };
+            value.as_text().is_some_and(|text| text.to_string_lossy() == "went on")
+        });
+        assert_eq!(went_on, !can_close, "{how}");
         let asked = runtime.take_close();
         assert_eq!(runtime.take_close(), None, "asked once");
         asked.map(|(id, ask)| (id == own, ask))
     };
+    let closes = |how: &str, level, can_close| closes_by("Shut", how, level, can_close);
     use MacroSecurity::{Guarded, Unguarded};
+    assert_eq!(closes_by("Application.Run \"ThisWorkbook.Shut\"", "ThisWorkbook.Close", Unguarded, true), Some((true, true)));
     assert_eq!(closes("ThisWorkbook.Close", Unguarded, true), Some((true, true)));
     assert_eq!(closes("ThisWorkbook.Close SaveChanges:=False", Unguarded, true), Some((true, false)));
     assert_eq!(closes("ActiveWorkbook.Close False", Guarded, true), Some((true, true)));

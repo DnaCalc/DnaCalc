@@ -767,6 +767,11 @@ fn declares(statement: &str, member: &str) -> bool {
     name.is_some_and(|(_, name)| fold_workbook_name(name) == fold_workbook_name(member))
 }
 
+/// [`module_code`] of a module's exported file, whose `Attribute` lines stand in their procedures.
+pub(crate) fn file_code(text: &str) -> String {
+    module_code(&exported_source(text).0)
+}
+
 /// The code of a module as the VBE shows it, from the text the project compiled for it
 /// ([`exported_source`]'s, which the debugger shows and edits): without its `Attribute`
 /// statements, the lines that declare a form's or a sheet's controls, the blank stand-ins the
@@ -849,6 +854,7 @@ mod exported_tests {
                 .collect();
             let (compiled, _) = exported_source(source);
             assert_eq!(module_code(&compiled), code, "{source:?}");
+            assert_eq!(super::file_code(source), code, "{source:?}");
         }
         // An edit typed after the moved attributes stays.
         let (compiled, _) = exported_source(crlf);

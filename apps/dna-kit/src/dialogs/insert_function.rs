@@ -2,6 +2,8 @@
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::functions::{self, RECENT, Recent};
+use calc_skin::{FunctionArgument, FunctionFacts, FunctionList, query};
+use dna_skin_runtime::client::{DRAWING_BUDGET, Watch};
 use crate::{Live, Session};
 use calc_catalogue::{DeclarationRef, HELP, function_categories, named};
 use leptos::prelude::*;
@@ -16,6 +18,9 @@ const SIGNATURE: FieldId = "insert-function.signature";
 const ABOUT: FieldId = "insert-function.about";
 /// Never shown: the functions used last, by which the list is made again.
 const USED: FieldId = "insert-function.used";
+
+/// Never shown: the functions of add-ins, VBA code and LAMBDA names, as the workbook told them.
+const OWN: FieldId = "insert-function.own";
 
 const ALL: &str = "All";
 const FOUND: &str = "Recommended";
@@ -48,25 +53,40 @@ pub static FAMILY: Family = Family {
             label: "Insert Function",
             fields: vec![
                 Field::new(SEARCH, "&Search for a function:", Kind::Edit { max_length: 255 }),
-                Field::new(CATEGORY, "Or select a &category:", Kind::DropDown(categories())),
+                Field::new(CATEGORY, "Or select a &category:", Kind::DropDown(categories(&FunctionList::default()))),
                 Field::new(FUNCTION, "Select a functio&n:", Kind::List(Vec::new(), 8)),
                 Field::new(SIGNATURE, "", Kind::Note),
                 Field::new(ABOUT, "", Kind::Note),
                 Field::new(USED, "", Kind::Edit { max_length: 0 }),
+                Field::new(OWN, "", Kind::Edit { max_length: 0 }),
             ],
         }],
     },
-    begin: Family::no_read,
+    begin: |session, _| session.local::<Asked>().0.set(Some(session.watch_with_budget(query::FunctionsOf {}, DRAWING_BUDGET))),
     poll: |session, _, state| {
+        let own = match session.local::<Asked>().0.get_untracked().map(|watch| session.read(watch)) {
+            Some(Live::Loading | Live::Idle) => return Live::Loading,
+            Some(Live::Ready(answer)) => answer.body,
+            // The built-in functions are here whatever becomes of the others.
+            _ => FunctionList::default(),
+        };
+        functions::learn(session, &own);
         let at = session.local::<At>().0.get_untracked().unwrap_or_else(|| RECENT.into());
         state.set_text(USED, session.local::<Recent>().0.get_untracked().join(" "));
+        state.set_text(OWN, serde_json::to_string(&own).unwrap_or_default());
+        state.set_choices(CATEGORY, categories(&own));
         state.set_choice(CATEGORY, at);
         list(state);
         Live::Ready(())
     },
-    end: |session| session.local::<At>().0.set(None),
+    end: |session| {
+        session.local::<At>().0.set(None);
+        if let Some(watch) = session.local::<Asked>().0.try_update(Option::take).flatten() {
+            session.unwatch(watch);
+        }
+    },
     enabled: Family::always,
-    shown: |_, field| field != USED,
+    shown: |_, field| !matches!(field, USED | OWN),
     changed: |state, field| match field {
         SEARCH => {
             let blank = state.text(SEARCH).trim().is_empty();
@@ -84,26 +104,60 @@ pub static FAMILY: Family = Family {
     modal: true,
 };
 
-fn categories() -> Vec<Choice> {
-    [FOUND, RECENT, ALL].into_iter().chain(function_categories().map(|one| one.name))
-        .map(|name| Choice::new(name, name)).collect()
+#[derive(Clone, Copy, Default)]
+struct Asked(RwSignal<Option<Watch<query::FunctionsOf>>>);
+
+/// The built-in categories, and after them the ones that only the add-ins have.
+fn categories(own: &FunctionList) -> Vec<Choice> {
+    let mut names: Vec<&str> = [FOUND, RECENT, ALL].into_iter().chain(function_categories().map(|one| one.name)).collect();
+    let mut more: Vec<&str> = own.functions.iter().map(|one| one.category.as_str()).filter(|name| !names.contains(name)).collect();
+    more.sort_by_key(|name| name.to_lowercase());
+    more.dedup();
+    names.append(&mut more);
+    names.into_iter().map(|name| Choice::new(name, name)).collect()
 }
 
-fn chosen(state: &State) -> Option<DeclarationRef> {
-    state.choice(FUNCTION).and_then(named)
+fn own(state: &State) -> FunctionList {
+    serde_json::from_str(state.text(OWN)).unwrap_or_default()
 }
 
-fn all() -> impl Iterator<Item = DeclarationRef> {
-    HELP.iter().filter_map(|help| named(help.spelling))
+/// A built-in function in the form of the others.
+fn facts(function: DeclarationRef) -> FunctionFacts {
+    FunctionFacts {
+        name: function.spelling().to_owned(),
+        description: function.help().map(|help| help.description().to_owned()).unwrap_or_default(),
+        arguments: function.signature_help().parameters.into_iter()
+            .map(|held| FunctionArgument {
+                name: held.name.to_owned(),
+                description: calc_catalogue::argument_help(function.spelling(), held.name).unwrap_or_default().to_owned(),
+                optional: held.optional,
+                repeats: held.repeats,
+            })
+            .collect(),
+        ..FunctionFacts::default()
+    }
+}
+
+fn chosen(state: &State) -> Option<FunctionFacts> {
+    let name = state.choice(FUNCTION)?;
+    named(name).map(facts).or_else(|| own(state).functions.into_iter().find(|one| one.name == name))
+}
+
+/// Every built-in function and every one of `own`, which a built-in function of the same name hides.
+fn all(own: &FunctionList) -> Vec<FunctionFacts> {
+    let mut found: Vec<FunctionFacts> = HELP.iter().filter_map(|help| named(help.spelling)).map(facts).collect();
+    found.extend(own.functions.iter().filter(|one| named(&one.name).is_none()).cloned());
+    found.sort_by_cached_key(|one| one.name.to_uppercase());
+    found
 }
 
 /// The functions whose name begins with the text, then those whose name or description has every word of it.
-fn search(text: &str) -> Vec<DeclarationRef> {
+fn search(text: &str, own: &FunctionList) -> Vec<FunctionFacts> {
     let text = text.trim().to_lowercase();
     let words: Vec<&str> = text.split_whitespace().collect();
-    let rank = |function: &DeclarationRef| {
-        let name = function.spelling().to_lowercase();
-        let about = function.help().map(|help| help.description().to_lowercase()).unwrap_or_default();
+    let rank = |function: &FunctionFacts| {
+        let name = function.name.to_lowercase();
+        let about = function.description.to_lowercase();
         if name == text {
             Some(0)
         } else if name.starts_with(&text) {
@@ -112,34 +166,47 @@ fn search(text: &str) -> Vec<DeclarationRef> {
             words.iter().all(|word| name.contains(word) || about.contains(word)).then_some(2)
         }
     };
-    let mut found: Vec<_> = all().filter_map(|function| Some((rank(&function)?, function))).collect();
+    let mut found: Vec<_> = all(own).into_iter().filter_map(|function| Some((rank(&function)?, function))).collect();
     found.sort_by_key(|(rank, _)| *rank);
     found.into_iter().map(|(_, function)| function).collect()
 }
 
 fn commit(state: &State) -> Result<Commit, String> {
     let function = chosen(state).ok_or("Choose a function.")?;
-    Ok(Commit::Function(function.spelling().into()))
+    Ok(Commit::Function(function.name))
 }
 
 /// Lists the functions of the chosen category and picks the first.
 fn list(state: &mut State) {
-    let functions = match state.choice(CATEGORY).unwrap_or(RECENT) {
-        FOUND => search(state.text(SEARCH)),
-        ALL => all().collect(),
-        RECENT => state.text(USED).split(' ').filter_map(named).collect(),
-        category => functions::of(category, &[]),
+    let own = own(state);
+    let mut names: Vec<String> = match state.choice(CATEGORY).unwrap_or(RECENT) {
+        FOUND => search(state.text(SEARCH), &own).into_iter().map(|one| one.name).collect(),
+        ALL => all(&own).into_iter().map(|one| one.name).collect(),
+        RECENT => state.text(USED).split(' ')
+            .filter(|name| named(name).is_some() || own.functions.iter().any(|one| one.name == *name))
+            .map(str::to_owned).collect(),
+        category => functions::of(category, &[]).into_iter().map(|one| one.spelling().to_owned())
+            .chain(own.functions.iter().filter(|one| one.category == category && named(&one.name).is_none()).map(|one| one.name.clone()))
+            .collect(),
     };
-    let names: Vec<&str> = functions.into_iter().map(DeclarationRef::spelling).collect();
-    state.set_choice(FUNCTION, names.first().copied().unwrap_or_default());
-    state.set_choices(FUNCTION, names.into_iter().map(|name| Choice::new(name, name)).collect());
+    if !matches!(state.choice(CATEGORY), Some(FOUND | RECENT)) {
+        names.sort_by_cached_key(|name| name.to_uppercase());
+    }
+    state.set_choice(FUNCTION, names.first().map(String::as_str).unwrap_or_default());
+    state.set_choices(FUNCTION, names.into_iter().map(|name| Choice::new(&name, &name)).collect());
     describe(state);
 }
 
 fn describe(state: &mut State) {
-    let function = chosen(state);
-    state.set_text(SIGNATURE, function.map(|one| one.signature_help().display).unwrap_or_default());
-    state.set_text(ABOUT, function.and_then(DeclarationRef::help).map_or("", |help| help.description()));
+    let function = chosen(state).unwrap_or_default();
+    let label = |argument: &FunctionArgument| if argument.optional { format!("[{}]", argument.name) } else { argument.name.clone() };
+    let mut arguments: Vec<String> = function.arguments.iter().map(label).collect();
+    if function.arguments.last().is_some_and(|last| last.repeats) {
+        arguments.push("...".into());
+    }
+    let signature = if function.name.is_empty() { String::new() } else { format!("{}({})", function.name, arguments.join(", ")) };
+    state.set_text(SIGNATURE, signature);
+    state.set_text(ABOUT, function.description);
 }
 
 #[cfg(test)]
@@ -153,7 +220,7 @@ mod tests {
             id: "insert-function", title: "", accept: "",
             tabs: vec![Tab { id: "", label: "", fields: vec![
                 Field::new(SEARCH, "", Kind::Edit { max_length: 255 }),
-                Field::new(CATEGORY, "", Kind::DropDown(categories())),
+                Field::new(CATEGORY, "", Kind::DropDown(categories(&FunctionList::default()))),
                 Field::new(FUNCTION, "", Kind::List(Vec::new(), 8)),
             ] }],
         }, []);
@@ -172,6 +239,16 @@ mod tests {
         state.set_text(SEARCH, "loan payment");
         (FAMILY.changed)(&mut state, SEARCH);
         assert!(names(&state).contains(&"PMT".to_owned()), "{:?}", names(&state));
+        let own = FunctionList { functions: vec![FunctionFacts {
+            name: "AddThem".into(), category: "My tools".into(), description: "Adds a loan's parts.".into(),
+            arguments: vec![FunctionArgument { name: "part".into(), repeats: true, ..FunctionArgument::default() }],
+            ..FunctionFacts::default()
+        }] };
+        state.set_text(OWN, serde_json::to_string(&own).unwrap());
+        state.set_text(SEARCH, "loan's parts");
+        (FAMILY.changed)(&mut state, SEARCH);
+        assert_eq!((names(&state), state.text(SIGNATURE)), (vec!["AddThem".to_owned()], "AddThem(part, ...)"));
+        assert_eq!(categories(&own).last().unwrap().value, "My tools");
         let commit = commit(&state);
         assert!(matches!(commit, Ok(Commit::Function(_))));
     }

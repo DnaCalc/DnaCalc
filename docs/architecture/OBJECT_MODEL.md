@@ -735,6 +735,33 @@ Not compared with Excel yet; the questions are in `/mnt/project-files/object-mod
   has no cache without a slicer here. Slicers of PivotTables are kept in the file and not listed.
 - None of this is compared with Excel yet.
 
+## 10u. Where the parts of a chart stand, trendlines, and members under older names (dc-3zb90)
+
+- `Left`, `Top`, `Width` and `Height` of the title, the axis titles, the legend, the plot area (`Inside...` too), the axes, the points
+  and the data labels come from the drawing itself: `calc_host::chart::set_chart_measurer` takes `calc_chart_render::places`, which
+  the page, the desktop and `dnacalc` install. Without it the members are refused. A place that someone chose is the file's
+  `c:manualLayout` (`Chart::element_place`); a moved data label is `ChartLabels::moved`, a distance from its own place. A part is
+  kept inside the chart, so a macro makes the plot smaller first and moves it then. Not compared with Excel yet.
+- A trendline's equation and R² are worked out in `trendline.rs` and drawn beside the line. Trendlines of a file change in place, one
+  by one; only their color is not written.
+- A point has a marker of its own in `ChartSeries::point_markers`, and it goes with its cell when rows are hidden.
+- `Range.NumberFormat` for one cell widens a column of the standard width as Format Cells does (`number_width.rs`).
+- Excel extends a member by giving the new form the old name and a new number, and the old form becomes `_Sort`, `_SaveAs` or
+  `__PrintOut`. An add-in built for an older Excel calls the old number. `Call::newest` turns such a call into one of the newest form
+  where the old one has no handler of its own; the old forms lack only parameters at the end.
+
+## 10v. Pictures in headers and footers, and a macro that closes its own workbook (dc-3zb90, dc-oxh8w.75)
+
+- `PageSetup.LeftHeaderPicture` and the other five, also of the first and the even pages, are `Graphic` objects
+  (`header_pictures.rs`). A picture is in `PageSetup::pictures` under its place (`LH`, `CFFIRST`...); in the file it is a drawing of
+  its own, named by `legacyDrawingHF`, and not that of the notes and controls. It shows only where the text has `&G`. Preview,
+  printing and PDF draw it, behind the cells where it reaches down to them.
+- `&Z` is the folder of the file, `&P+2` a page number moved up, `&K01+040` a color of the theme with its shade.
+- In Excel the code goes with its workbook. When a macro closes the workbook it is in, nothing after the `Close` runs, also not in the
+  procedures that called it, and no `On Error` sees it; a program that started the macro gets 0x800A9C68, as after `End`.
+  `calc_vba::events::end_running_code` does this from inside a call. The workbook itself closes when the run has ended. An
+  `Application.Run` of a macro that ended this way ends its caller too.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

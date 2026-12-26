@@ -59,6 +59,10 @@ line. [What an AI agent can use](agents.md)
 
 **Find anything.** Alt+Q opens a search box for commands, cells and names.
 
+**Help while you type a formula.** A small card under the formula shows the function's arguments, says what the one you are typing is for and
+links to more help. For Excel's own functions the link goes to our [Excel Functions Handbook](https://handbook.dnacalc.com/catalogue/index.html). Functions from add-ins, from VBA and from
+names that hold a LAMBDA get the same card, with the words their author gave them. [How to describe your own functions](add-ins.md#help-for-your-own-functions)
+
 **Small form.** Ctrl+Shift+F1 hides the ribbon and the bars, so that only the cells and the formula bar are left. The same keys bring them back.
 
 **Processor.** Some functions, such as LN and TAN, can give results in Excel that are 1 ULP apart on a computer with an Intel processor and one with

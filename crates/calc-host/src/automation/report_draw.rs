@@ -1341,7 +1341,7 @@ impl WorkbookAutomation {
         })
     }
     /// The same object as a member of `Shapes`.
-    fn ole_shape(&self, target: &ObjectRef) -> Result<ObjectRef, AutoError> {
+    pub(super) fn ole_shape(&self, target: &ObjectRef) -> Result<ObjectRef, AutoError> {
         let id = self.ole_object(target, |_, shape| shape.id)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
         let AutoValue::Object(shape) = report(workbook, sheet, "Shape", ReportItem::Shape(id)) else {

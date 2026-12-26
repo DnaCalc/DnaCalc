@@ -242,6 +242,8 @@ impl ProgramAutomation {
 
     fn dispatch(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let interface = Descriptor::get().ty(call.interface).name.trim_start_matches('_');
+        let newest = if matches!(interface, "Workbook" | "Workbooks") { call.newest() } else { None };
+        let call = newest.as_ref().unwrap_or(call);
         let member = call.member.name.as_str();
         match (interface, member, &target.key) {
             ("Workbooks", "Add" | "Open", _) => return self.open(target, call),

@@ -218,6 +218,15 @@ pub(crate) fn view(parts: Parts) -> AnyView {
             </div>
             {keybar}
             {answer::line(bench, port, page, auto_waiting)}
+            {move || {
+                let names = bench.only_in_workbook();
+                (!names.is_empty()).then(|| view! {
+                    <p class="fx-note" data-onecalc="only-in-workbook">
+                        {format!("{} {} in the workbook but not in this trial. Apply the formula to the cell to see its result.",
+                            names.join(", "), if names.len() == 1 { "works" } else { "work" })}
+                    </p>
+                })
+            }}
         </section>
     };
     let rule_type = RwSignal::new("greater".to_owned());

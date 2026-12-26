@@ -864,7 +864,7 @@ Public Sub HidesTwo()
     Dim n As Long, i As Long
     On Error Resume Next
     For i = 1 To 3
-        n = ActiveWorkbook.SlicerCaches.Count
+        n = ActiveWorkbook.XmlMaps.Count
         n = ActiveWorkbook.Queries.Count
     Next
 End Sub
@@ -879,7 +879,7 @@ End Sub
     for backend in backends() {
         let (mut session, owner) = project_with(source, calc_macro_security::VbaPolicy::Guarded, backend);
         let run = owner.run_procedure(&mut session, "HidesTwo", &[]);
-        assert_eq!(run.missing, ["_Workbook.SlicerCaches", "_Workbook.Queries"], "{backend:?}: {run:?}");
+        assert_eq!(run.missing, ["_Workbook.XmlMaps", "_Workbook.Queries"], "{backend:?}: {run:?}");
         let run = owner.run_procedure(&mut session, "NotInExcel", &[]);
         assert!(run.missing.is_empty(), "{backend:?}: {run:?}");
     }

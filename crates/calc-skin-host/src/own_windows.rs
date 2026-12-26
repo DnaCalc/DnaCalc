@@ -121,6 +121,7 @@ impl SkinHost {
             next.rtd_connector = state.rtd_connector.clone();
             next.addins = state.addins.clone();
             next.wall_clock = state.wall_clock;
+            next.function_info_reader = state.function_info_reader;
             next.number_shortcuts = state.number_shortcuts.clone();
             next.macros = state.macros.beside();
             next.shelf.keep_to_own_window(siblings.clone());

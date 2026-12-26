@@ -210,6 +210,8 @@ impl AddinProvider for PageAddins<'_> {
             name: &load.addin.place,
             full_name: &load.addin.place,
             bytes: bytes.to_vec(),
+            // A page is given the add-in's file alone.
+            function_info: None,
         };
         let loaded = match self.vba.load(file, &self.placement, &grant, &self.base, true, self.steps) {
             Ok(loaded) => AddinLoaded::Loaded { features: vba_addin_features(loaded), notes: loaded.notes().to_vec() },

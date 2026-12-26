@@ -1605,10 +1605,7 @@ mod tests {
                         origin: "xll fake.xll".into(),
                         category: "Fakes".into(),
                         description: "Twice the number.".into(),
-                        parameters: vec![CallableParameter {
-                            name: "number".into(),
-                            description: "What to double.".into(),
-                        }],
+                        parameters: vec![CallableParameter::named("number", "What to double.")],
                         ..CallableDescriptor::default()
                     },
                 )?;

@@ -20,6 +20,7 @@
 pub mod clipboard;
 pub mod editor;
 pub mod formula_field;
+pub mod function_card;
 pub mod ribbon;
 pub mod style;
 pub mod theme;

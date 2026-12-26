@@ -765,6 +765,8 @@ fn header_context<'a>(doc: &'a WorksheetPrint, index: usize, date: &'a str, time
         pages: doc.plan.page_count(),
         sheet: &doc.sheet,
         book: &doc.book,
+        path: &doc.path,
+        theme: &doc.theme,
         date,
         time,
     }
@@ -808,6 +810,8 @@ fn header(
     footer: bool,
     date: &str,
     time: &str,
+    pending: RwSignal<usize>,
+    failed: RwSignal<bool>,
 ) -> impl IntoView + use<> {
     let scale = if doc.settings.flag("headerFooter", "scaleWithDoc", true) {
         doc.plan.scale
@@ -822,8 +826,21 @@ fn header(
     };
     let monochrome = doc.settings.flag("pageSetup", "blackAndWhite", false);
     let sections = runs(doc,index,footer,date,time).expect("validated before publishing preview")
-        .into_iter().map(|section| {
-            let text = section.into_iter().map(|run| view! {
+        .into_iter().enumerate().map(|(at, section)| {
+            let text = section.into_iter().map(|run| {
+                if run.picture {
+                    return doc.header_picture(index, footer, at).map(|picture| {
+                        pending.update(|count| *count += 1);
+                        view! {
+                            <img data-print-header-picture=picture.place.clone() alt="" style:vertical-align="baseline"
+                                style:width=px(picture.width * scale) style:height=px(picture.height * scale)
+                                on:load=move |_| { pending.try_update(|count| *count -= 1); }
+                                on:error=move |_| { failed.try_set(true); }
+                                src=picture.image.clone() />
+                        }
+                    }).into_any();
+                }
+                view! {
                 <span style:font-family=run.font style:font-size=format!("{}pt",run.points*scale)
                     style:font-weight=run.bold.then_some("bold") style:font-style=run.italic.then_some("italic")
                     style:color=header_color(run.color,monochrome) style:vertical-align=match run.script { 1=>"super", -1=>"sub", _=>"baseline" }
@@ -831,6 +848,7 @@ fn header(
                     style:text-decoration-line=match (run.underline>0,run.strike) {
                         (true,true)=>"underline line-through",(true,false)=>"underline",(false,true)=>"line-through",_=>"none"
                     }>{run.text}</span>
+                }.into_any()
             }).collect_view();
             view! { <span>{text}</span> }
         }).collect_view();
@@ -1347,7 +1365,9 @@ fn pages(session: Session, preview: Preview, doc: &Arc<WorksheetPrint>) -> AnyVi
             hidden=move || !pages.get().is_some_and(|range| range.contains(&(index + 1)))
             style:width=px(plan.paper_width) style:height=px(plan.paper_height)
             class:dna-print-monochrome=doc.settings.flag("pageSetup","blackAndWhite",false)>
-            {header(doc,index,false,&date,&time)}
+            // Both lie under the cells: a picture in a header may fill the page.
+            {header(doc,index,false,&date,&time,pending,failed)}
+            {header(doc,index,true,&date,&time,pending,failed)}
             // Margins are measured from the paper edges, independently
             // of sheet scale, centering and the size of the printed area.
             <div class="dna-print-guides" aria-hidden="true">
@@ -1356,7 +1376,6 @@ fn pages(session: Session, preview: Preview, doc: &Arc<WorksheetPrint>) -> AnyVi
                 <div class="dna-guide-headings" style:top=px(header_top) style:bottom=px(footer_bottom)></div>
             </div>
             {body}
-            {header(doc,index,true,&date,&time)}
         </article> }
     }).collect_view();
     preview.images.set(Some((pending, failed)));

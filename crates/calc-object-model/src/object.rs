@@ -685,6 +685,9 @@ pub enum ReportItem {
     HeaderPage(bool),
     /// One of the six header and footer texts of that page, counted from zero.
     HeaderText(bool, u8),
+    /// The picture of one of the six header and footer sections: of the first (`true`) or even pages, or of the ordinary
+    /// ones (`None`).
+    HeaderPicture(Option<bool>, u8),
     /// One page, identified by its one-based position in the worksheet's print plan.
     Page(u32),
     /// The worksheet's `HPageBreaks` (`true`) or `VPageBreaks` (`false`) collection.

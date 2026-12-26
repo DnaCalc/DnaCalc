@@ -1,0 +1,39 @@
+# a plot area moved and sized from inside | 60 40 200 100/60 40 200 100/True True/-4114
+Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.PlotArea
+a.InsideWidth = 200: a.InsideHeight = 100: a.InsideLeft = 60: a.InsideTop = 40
+r = Round(a.InsideLeft) & " " & Round(a.InsideTop) & " " & Round(a.InsideWidth) & " " & Round(a.InsideHeight)
+Set c = Again(): Set a = c.PlotArea
+r = r & "/" & Round(a.InsideLeft) & " " & Round(a.InsideTop) & " " & Round(a.InsideWidth) & " " & Round(a.InsideHeight) & "/" & (a.Left < a.InsideLeft) & " " & (a.Height > a.InsideHeight) & "/" & a.Position
+# a plot area with its labels | 20 30 240 120/True/-4105 True
+Dim c As Chart, a, w: Set c = Plot(xlLine): Set a = c.PlotArea: w = a.Width
+a.Width = 240: a.Height = 120: a.Left = 20: a.Top = 30
+r = a.Left & " " & a.Top & " " & a.Width & " " & a.Height & "/" & (a.InsideLeft > 25)
+a.Position = xlChartElementPositionAutomatic: r = r & "/" & a.Position & " " & (a.Width = w)
+# a title and a legend moved | True/5 8/12 100 90 60/12 100 90 60 5 8/-4105
+Dim c As Chart, a, b: Set c = Plot(xlLine): c.HasTitle = True: c.ChartTitle.Text = "Parts": c.HasLegend = True
+r = Abs(c.ChartTitle.Left + c.ChartTitle.Width / 2 - c.ChartArea.Width / 2) < 1
+c.ChartTitle.Left = 5: c.ChartTitle.Top = 8: r = r & "/" & c.ChartTitle.Left & " " & c.ChartTitle.Top
+Set a = c.Legend: a.Left = 12: a.Top = 100: a.Width = 90: a.Height = 60: r = r & "/" & a.Left & " " & a.Top & " " & a.Width & " " & a.Height
+Set c = Again(): Set a = c.Legend: r = r & "/" & Round(a.Left) & " " & Round(a.Top) & " " & Round(a.Width) & " " & Round(a.Height) & " " & Round(c.ChartTitle.Left) & " " & Round(c.ChartTitle.Top)
+c.ChartTitle.Position = xlChartElementPositionAutomatic: r = r & "/" & c.ChartTitle.Position
+# an axis title moved, and a legend that stays inside | True/30 40/True
+Dim c As Chart, a, b: Set c = Plot(xlLine): Set a = c.Axes(xlValue): a.HasTitle = True: a.AxisTitle.Text = "Quantity"
+r = a.AxisTitle.Height > a.AxisTitle.Width: a.AxisTitle.Left = 30: a.AxisTitle.Top = 40: r = r & "/" & Round(a.AxisTitle.Left) & " " & Round(a.AxisTitle.Top)
+c.HasLegend = True: c.Legend.Left = 5000: r = r & "/" & (Round(c.Legend.Left + c.Legend.Width) = Round(c.ChartArea.Width))
+# round corners | False/True/True/True
+Dim c As Chart: Set c = Plot(xlLine): r = c.ChartArea.RoundedCorners: c.ChartArea.RoundedCorners = True
+r = r & "/" & c.ChartArea.RoundedCorners & "/" & c.Parent.RoundedCorners: Set c = Again(): r = r & "/" & c.Parent.RoundedCorners
+# the equation of a trendline | True False/y = 0.2x + 3.2/R² = 0.013/True True/y = -0.8571x2 + 5.3429x - 2.8/False
+Dim c As Chart, l, s: Set c = Plot(xlLine): Set s = c.SeriesCollection(1): Range("B2").Value = 3: Range("B3").Value = 1: Range("B4").Value = 8: Range("B5").Value = 5: Range("B6").Value = 2
+Set l = s.Trendlines.Add(Type:=xlLinear, DisplayEquation:=True): r = l.DisplayEquation & " " & l.DisplayRSquared: l.DisplayRSquared = True: r = r & "/" & Replace(l.DataLabel.Text, vbLf, "/")
+Set c = Again(): Set l = c.SeriesCollection(1).Trendlines(1): r = r & "/" & l.DisplayEquation & " " & l.DisplayRSquared
+l.DisplayRSquared = False: l.Type = xlPolynomial: r = r & "/" & l.DataLabel.Caption: l.DisplayEquation = False: r = r & "/" & l.DisplayEquation
+# trendlines of a saved chart changed and removed | 2/1 4 3/2 True/1 -4133 1.5/0
+Dim c As Chart, l, s: Set c = Plot(xlXYScatter): Set s = c.SeriesCollection(1): s.Trendlines.Add xlLinear: s.Trendlines.Add xlLogarithmic, , , 1.5
+Set c = Again(): Set s = c.SeriesCollection(1): r = s.Trendlines.Count: s.Trendlines(2).DisplayEquation = True: s.Trendlines(1).Type = xlPolynomial: s.Trendlines(1).Order = 4
+ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\third.xlsm": Set c = Workbooks.Open(ThisWorkbook.Path & "\third.xlsm").Worksheets("Data").ChartObjects(1).Chart: Set s = c.SeriesCollection(1): r = r & "/1 " & s.Trendlines(1).Order & " " & s.Trendlines(1).Type: r = r & "/" & s.Trendlines.Count & " " & s.Trendlines(2).DisplayEquation
+s.Trendlines(1).Delete: ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\fourth.xlsm": Set c = Workbooks.Open(ThisWorkbook.Path & "\fourth.xlsm").Worksheets("Data").ChartObjects(1).Chart: Set s = c.SeriesCollection(1): r = r & "/" & s.Trendlines.Count & " " & s.Trendlines(1).Type & " " & s.Trendlines(1).Forward2: s.Trendlines(1).Delete: r = r & "/" & s.Trendlines.Count
+# where labels, points and axes stand, and a label moved | True True/True True/20 30/20 30/True
+Dim c As Chart, s, p, q, l, a: Set c = Plot(xlColumnClustered): Set s = c.SeriesCollection(1): s.HasDataLabels = True: Set p = s.Points(2): Set q = s.Points(3): Set l = s.DataLabels(2): Set a = c.PlotArea
+r = (p.Left > a.InsideLeft) & " " & (p.Left + p.Width < q.Left): r = r & "/" & (Abs(p.Top + p.Height - a.InsideTop - a.InsideHeight) < 2) & " " & (c.Axes(xlCategory).Top > c.Axes(xlValue).Top)
+l.Left = 20: l.Top = 30: r = r & "/" & Round(l.Left) & " " & Round(l.Top): Set c = Again(): Set l = c.SeriesCollection(1).Points(2).DataLabel: r = r & "/" & Round(l.Left) & " " & Round(l.Top) & "/" & (l.Width > 3)

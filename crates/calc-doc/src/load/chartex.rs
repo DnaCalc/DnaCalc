@@ -166,6 +166,7 @@ fn data_labels(node: &Node) -> ChartLabels {
             points: Vec::new(),
             text: Default::default(),
             source: None,
+            moved: None,
         };
         labels.points.push((idx, resolved));
     }
@@ -395,6 +396,7 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         element_text_complex: Default::default(),
         element_paint: Default::default(),
         element_turn: Default::default(),
+        element_place: Default::default(),
         legend_hidden: Default::default(),
         kept_formulas: Vec::new(),
     })

@@ -82,6 +82,7 @@ fn page_with_port(
             link,
             site: false,
             compact: false,
+            workbook_functions: None,
         };
         registry.mount_formula(context).expect("the Explorer is installed")
     });

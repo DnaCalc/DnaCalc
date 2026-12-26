@@ -1,0 +1,34 @@
+# a picture in a header | /1004/a/72/36/True/1/0.5/0.5/Graphic
+Dim g As String, p, h: p = CurDir & "\a.gif": g = "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Open p For Binary As #1: Put #1, , g: Close #1
+Set h = ActiveSheet.PageSetup.LeftHeaderPicture: r = h.Filename: On Error Resume Next: Err.Clear: h.Height = 10: r = r & "/" & Err.Number: On Error GoTo 0
+h.Filename = p: ActiveSheet.PageSetup.LeftHeader = "&G"
+r = r & "/" & Right(Left(h.Filename, Len(h.Filename) - 4), 1) & "/" & h.Width & "/" & h.Height & "/" & CBool(h.LockAspectRatio) & "/" & h.ColorType & "/" & h.Brightness & "/" & h.Contrast & "/" & TypeName(h)
+# its size, crop and colors | 144/72/144/50/108/2/4/0.85/0.15/0.7
+Dim g As String, p, h As Graphic: p = CurDir & "\a.gif": g = "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Open p For Binary As #1: Put #1, , g: Close #1
+Set h = ActiveSheet.PageSetup.CenterFooterPicture: h.Filename = p: h.Width = 144: r = h.Width & "/" & h.Height
+h.LockAspectRatio = msoFalse: h.Height = 50: r = r & "/" & h.Width & "/" & h.Height: h.CropLeft = 18: r = r & "/" & h.Width
+h.ColorType = msoPictureGrayscale: r = r & "/" & h.ColorType: h.ColorType = msoPictureWatermark: r = r & "/" & h.ColorType & "/" & Round(h.Brightness, 2) & "/" & Round(h.Contrast, 2)
+h.ColorType = msoPictureAutomatic: h.Contrast = 0.7: r = r & "/" & Round(h.Contrast, 2)
+# saved beside a note, on three kinds of pages | 72/a/36/54/2/note/&L&G/9
+Dim g As String, p, s, b: p = CurDir & "\a.gif": g = "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Open p For Binary As #1: Put #1, , g: Close #1
+Set s = ThisWorkbook.Worksheets(1): s.Range("B2").AddComment "note"
+With s.PageSetup
+.LeftHeaderPicture.Filename = p: .LeftHeader = "&G": .DifferentFirstPageHeaderFooter = True: .OddAndEvenPagesHeaderFooter = True
+.FirstPage.RightFooter.Text = "&G": .FirstPage.RightFooter.Picture.Filename = p: .FirstPage.RightFooter.Picture.Width = 108
+.EvenPage.CenterHeader.Text = "x&G": .EvenPage.CenterHeader.Picture.Filename = p: .EvenPage.CenterHeader.Picture.ColorType = msoPictureGrayscale: .EvenPage.CenterHeader.Picture.CropTop = 9
+End With
+ThisWorkbook.SaveCopyAs CurDir & "\heads.xlsm": Set b = Workbooks.Open(CurDir & "\heads.xlsm"): Set s = b.Worksheets(1)
+With s.PageSetup
+r = .LeftHeaderPicture.Width & "/" & .LeftHeaderPicture.Filename & "/" & .LeftHeaderPicture.Height & "/" & .FirstPage.RightFooter.Picture.Height & "/" & .EvenPage.CenterHeader.Picture.ColorType
+r = r & "/" & s.Range("B2").Comment.Text & "/&L" & .LeftHeader & "/" & Round(.EvenPage.CenterHeader.Picture.CropTop, 1)
+End With
+# changed and removed in a file, and copied with its sheet | 90/45/72//1/True/72
+Dim g As String, p, s, b, c: p = CurDir & "\a.gif": g = "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Open p For Binary As #1: Put #1, , g: Close #1
+Set s = ThisWorkbook.Worksheets(1): s.PageSetup.LeftHeaderPicture.Filename = p: s.PageSetup.RightHeaderPicture.Filename = p: s.PageSetup.LeftHeader = "&G"
+ThisWorkbook.SaveCopyAs CurDir & "\one.xlsm": Set b = Workbooks.Open(CurDir & "\one.xlsm"): Set s = b.Worksheets(1)
+s.Copy after:=b.Worksheets(b.Worksheets.Count): Set c = b.Worksheets(b.Worksheets.Count): c.Name = "Copied"
+s.PageSetup.LeftHeaderPicture.Width = 90: s.PageSetup.RightHeaderPicture.Filename = ""
+s.Range("C3").AddComment "later": b.SaveCopyAs CurDir & "\two.xlsm": Set b = Workbooks.Open(CurDir & "\two.xlsm"): Set s = b.Worksheets(1)
+r = s.PageSetup.LeftHeaderPicture.Width & "/" & s.PageSetup.LeftHeaderPicture.Height & "/" & b.Worksheets("Copied").PageSetup.LeftHeaderPicture.Width & "/" & s.PageSetup.RightHeaderPicture.Filename & "/" & s.Comments.Count
+s.PageSetup.LeftHeaderPicture.Filename = "": b.SaveCopyAs CurDir & "\three.xlsm": Set b = Workbooks.Open(CurDir & "\three.xlsm")
+r = r & "/" & (b.Worksheets(1).PageSetup.LeftHeaderPicture.Filename = "") & "/" & b.Worksheets("Copied").PageSetup.RightHeaderPicture.Width

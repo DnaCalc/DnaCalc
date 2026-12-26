@@ -71,6 +71,9 @@ fn inner(node: &Node) -> (usize, usize) {
 }
 
 pub(super) fn relationship_target(package: &Package, from: &str, kind_suffix: &str) -> Option<(String, String)> {
+    if kind_suffix == "/vmlDrawing" {
+        return crate::load::header_pictures::sheet_drawing(package, from);
+    }
     package
         .relationships_of(Some(from))?
         .items()

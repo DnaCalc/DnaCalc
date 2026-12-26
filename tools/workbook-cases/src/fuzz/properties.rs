@@ -1325,6 +1325,7 @@ impl Checker<'_> {
                     && (way.rebuild || way.loaded && states[..=k].iter().any(State::unvalued)),
                 uncalculated: way.loaded || way.reopened.is_some_and(|place| k >= place),
                 same_way: way.threads > 0 || way.iterates,
+                filed: way.loaded || way.reopened.is_some_and(|place| k >= place),
                 ..Except::default()
             };
             self.alike(state, again, except)
@@ -1632,6 +1633,7 @@ impl Checker<'_> {
             .map_err(|error| format!("the saved file did not open: {error}"))?;
         let except = Except {
             values: last.book.manual,
+            filed: true,
             ..Except::default()
         };
         for calculated in [false, true] {

@@ -1161,14 +1161,8 @@ mod tests {
             category: "My add-in".into(),
             description: "Adds two numbers.".into(),
             parameters: vec![
-                crate::CallableParameter {
-                    name: "first".into(),
-                    description: "The first number.".into(),
-                },
-                crate::CallableParameter {
-                    name: "second".into(),
-                    description: String::new(),
-                },
+                crate::CallableParameter::named("first", "The first number."),
+                crate::CallableParameter::named("second", ""),
             ],
             ..crate::CallableDescriptor::default()
         };

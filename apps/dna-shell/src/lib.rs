@@ -47,6 +47,7 @@ pub fn formula(
         link,
         site,
         compact,
+        workbook_functions: None,
     });
     if site {
         // The site page has the h1, the <main> landmark and the footer: one of each (fxi1 pick 22).

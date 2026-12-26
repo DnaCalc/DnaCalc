@@ -246,6 +246,9 @@ impl WorkbookAutomation {
     /// `DataLabel.Text` of a label that shows the point's value alone, as its cell shows it.
     pub(super) fn label_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        if matches!(&target.key, ObjectKey::Report { item: calc_object_model::ReportItem::Trendline(..), .. }) {
+            return self.trendline_text(target);
+        }
         let labels = no_args_result(self.labels_shown(target)?)?;
         let point = Self::label_point(target).ok_or_else(geometry::type_mismatch)? as usize;
         let (part, (place, _)) = (Self::chart_token(target)?, self.series_at(target)?);
@@ -317,7 +320,7 @@ impl WorkbookAutomation {
     }
 
     /// Change one part of the labels the object shows now; the labels must still show something.
-    fn labels_edit(
+    pub(super) fn labels_edit(
         &self,
         target: &ObjectRef,
         call: &Call<'_>,
