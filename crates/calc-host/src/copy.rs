@@ -1262,7 +1262,7 @@ fn restore_styles(
 /// record the target already holds is used again; a new one has no source, because the target's own part never
 /// held it. A named style is found by its name, and one the target lacks leaves its cells in Normal with their
 /// looks, which the cell format holds itself.
-fn styles_of_another_book(
+pub(crate) fn styles_of_another_book(
     before: &calc_doc_model::StyleTable,
     after: &calc_doc_model::StyleTable,
     used: &dyn Fn(u32) -> bool,
@@ -1312,7 +1312,7 @@ fn styles_of_another_book(
         format
     };
     // A cell style of the same name is the target's own; one that it lacks comes along with the cells that have it.
-    let mut named = |id: u32, table: &mut calc_doc_model::StyleTable| -> Option<u32> {
+    let named = |id: u32, table: &mut calc_doc_model::StyleTable| -> Option<u32> {
         let style = before.cell_styles.iter().find(|style| style.xf_id == id)?;
         if let Some(held) = table.cell_styles.iter().find(|held| held.name.eq_ignore_ascii_case(&style.name)) {
             return Some(held.xf_id);
@@ -1715,11 +1715,12 @@ fn copy_edits_from(
         let between = crate::between_books::Between::new(host, to.sheet(), source_model, &snapshot.book, from.sheet());
         if arrives { between.cut(named_from, to.first()) } else { between }
     });
+    let copies = std::cell::RefCell::new(calc_fml::reference::Relocator::default());
     let relocate = |root: &_, formula: &_, source, target| {
         if transpose {
             calc_engine::relocate_formula_transposed(root, formula, from, source, target)
         } else {
-            calc_engine::relocate_formula(root, formula, source, target)
+            calc_engine::relocate_formula_among(&mut copies.borrow_mut(), root, formula, source, target)
         }
     };
     let placed_formula = |source: CellKey, target: CellKey, formula: &calc_doc_model::FormulaText| {

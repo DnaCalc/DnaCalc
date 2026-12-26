@@ -132,8 +132,7 @@ impl WorkbookAutomation {
             AutoValue::Object(cell) => cell,
             _ => return Err(geometry::type_mismatch()),
         };
-        self.edit_range(&cell, call, |model, session, _| {
-            model.guard_edit_as(session, at.sheet(), crate::ProtectedEdit::Objects, refused)?;
+        self.edit_range(&cell, call, |_, session, _| {
             crate::review::prepare(session.host(), at, session.host().revision().get(), action.clone())
                 .map_err(|why| AutoError::not_modelled(format!("{}: {why}", call.label()), THREADS))
         })

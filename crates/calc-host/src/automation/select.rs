@@ -35,7 +35,7 @@ impl WorkbookAutomation {
             Ok(AutoValue::Empty)
         });
         handlers.on("Sheets", "Select", InvokeKind::Method, Self::sheets_select);
-        handlers.on("Application", "Goto", InvokeKind::Method, Self::app_goto);
+        handlers.on("Application", "Goto", InvokeKind::Method, Self::app_goto_remembering);
         handlers.on("Range", "Range", InvokeKind::Get, Self::range_range);
         handlers.on("Worksheet", "Rows", InvokeKind::Get, |m, t, c| {
             m.sheet_axis(t, c, RangeAxis::Rows)
@@ -375,7 +375,7 @@ impl WorkbookAutomation {
     /// Application.Goto(Reference, Scroll): selects the range, activating its sheet; Scroll moves a window
     /// DNA Calc does not have, so it is read and ignored. Text is R1C1 (relative to the active cell), A1 or a
     /// defined name; an omitted Reference needs Excel's last-Goto memory (dc-oxh8w.49).
-    fn app_goto(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(super) fn app_goto(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() > 2 {
             return Err(geometry::bad_count());
         }
@@ -393,6 +393,21 @@ impl WorkbookAutomation {
         };
         if let Some(routed) = routed {
             return routed;
+        }
+        // Where the last Goto went is still selected: back to what was selected before it.
+        if call.arg(0).is_missing() && self.runtime().app.last_goto.borrow().is_some() {
+            let place = |range: AutoValue| {
+                let AutoValue::Object(range) = range else { return None };
+                self.invoke_named(&range, "Address", InvokeKind::Get, &[AutoValue::Missing, AutoValue::Missing, AutoValue::Missing, AutoValue::Bool(true)])
+                    .ok().and_then(|text| text.as_text())
+            };
+            let last = self.runtime().app.last_goto.borrow().clone().map(|(_, held)| AutoValue::Object(super::object("Range", ObjectKey::Range(held))));
+            let selected = self.invoke_named(target, "Selection", InvokeKind::Get, &[]).ok().and_then(place);
+            if selected.is_some() && selected == last.and_then(place)
+                && let Ok(previous @ AutoValue::Object(_)) = self.invoke_named(target, "PreviousSelections", InvokeKind::Get, &[AutoValue::I4(1)])
+            {
+                return self.invoke_named(target, "Goto", InvokeKind::Method, &[previous, call.arg(1).clone()]).map(|_| AutoValue::Empty);
+            }
         }
         let held = match call.arg(0) {
             AutoValue::Object(object) => {

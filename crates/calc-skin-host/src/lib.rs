@@ -894,6 +894,7 @@ impl SkinHost {
                 next_watch: 1,
                 next_publication: 1,
                 awaiting_tiles: None,
+                previewed: None,
                 last_client_seq: 0,
                 last_scroll_seq: 0,
                 macro_review: Default::default(),
@@ -1187,6 +1188,38 @@ struct Local {
     /// A password for the next operation that names it ([`WorkbookRequest::HoldSecret`]), and the last handle given.
     secret: Option<(calc_skin::SecretHandle, protection::Secret)>,
     last_secret: u64,
+    /// What the last preview prepared, for the commit of the same change. Any request that can change what a
+    /// preparation reads lets it go.
+    previewed: Option<Previewed>,
+}
+
+/// A change as a preview prepared it, and what that was made from.
+struct Previewed {
+    request: Batch,
+    base: Stamp,
+    selection_seq: u64,
+    copied: Option<CopiedCells>,
+    prepared: batch::Prepared,
+}
+
+impl Previewed {
+    /// The preparation, if `request` is the same change of the same workbook, selection and copy.
+    fn of(self, request: &Batch, state: &State, copied: Option<&CopiedCells>) -> Option<batch::Prepared> {
+        let same_copy = match (&self.copied, copied) {
+            (None, None) => true,
+            (Some(then), Some(now)) => {
+                (then.workbook, then.id) == (now.workbook, now.id) && Rc::ptr_eq(&then.snapshots, &now.snapshots)
+            }
+            _ => false,
+        };
+        let same = same_copy
+            && self.base == state.stamp()
+            && self.selection_seq == state.selection_seq
+            && (self.request.workbook, self.request.base) == (request.workbook, request.base)
+            && (&self.request.expects, self.request.selection_seq) == (&request.expects, request.selection_seq)
+            && self.request.changes == request.changes;
+        same.then_some(self.prepared)
+    }
 }
 
 struct CopiedCells {
@@ -1209,6 +1242,7 @@ fn dispatch(state: &mut State, intent: SkinIntent) -> Result<Stamp, Refusal> {
     {
         state.session_mut().set_clock(source());
     }
+    let steps = audit.is_some() || matches!(intent, SkinIntent::Undo | SkinIntent::Redo);
     let receipt = state.session_mut().dispatch(intent);
     if let Some(error) = receipt.error {
         return Err(batch::refusal(error));
@@ -1217,7 +1251,23 @@ fn dispatch(state: &mut State, intent: SkinIntent) -> Result<Stamp, Refusal> {
         state.session_mut().record_trail(vec![audit]).map_err(batch::refusal)?;
     }
     if state.selection_moved() {
+        // A chart or a shape whose change is undone stays selected; a step in the cells shows these.
+        let kept = state.object_selection.clone().filter(|target| steps
+            && receipt.committed.as_ref().is_none_or(|commit| commit.input_writes().is_empty())
+            && target.object_names().is_some_and(|(sheet, names)| {
+                state.session().selection().active.is_some_and(|at| Sheet::of(at.sheet()) == sheet) && state.has_objects(sheet, names)
+            }));
+        if let Some((sheet, names)) = kept.as_ref().and_then(SourceRef::object_names)
+            && state.runtime.active_window(state.workbook) == state.window_number()
+        {
+            state.session_mut().hold_chart_events(true);
+            state.runtime.select_objects(&mut state.session_mut(), state.workbook, sheet.id(), names);
+            state.session_mut().hold_chart_events(false);
+        }
         state.update_selection(SelectionCause::History);
+        if kept.is_some() {
+            state.object_selection = kept;
+        }
     }
     let pending = receipt
         .committed
@@ -1609,7 +1659,8 @@ impl WorkbookPort for Connection {
     fn preview(&self, request: &Batch, depth: PreviewDepth) -> Result<Preview, Refusal> {
         let mut state = self.host.borrow_mut();
         let base = state.stamp();
-        let local = self.local.borrow();
+        let mut local = self.local.borrow_mut();
+        local.previewed = None;
         let access = if !state.read_only && self.policy == WritePolicy::Propose
             && matches!(self.origin, Origin::Agent { .. })
         {
@@ -1618,7 +1669,7 @@ impl WorkbookPort for Connection {
             self.check_write(&state)
         };
         let copied = copied_cells(&state);
-        let mut staged = match access.and_then(|()| self.holds_objects(&state, request)).and_then(|()| {
+        let staged = match access.and_then(|()| self.holds_objects(&state, request)).and_then(|()| {
             batch::prepare(&mut state, request, copied.as_ref())
         }) {
             Ok(staged) => staged,
@@ -1632,10 +1683,14 @@ impl WorkbookPort for Connection {
                 refusal: Some(refusal),
             }),
         };
+        let mut preview = staged.preview.clone();
         if let PreviewDepth::WithEffects { budget } = depth {
-            effects::append(state.session().host(), &mut staged.preview, staged.after, budget);
+            effects::append(state.session().host(), &mut preview, staged.after.clone(), budget);
         }
-        Ok(staged.preview)
+        local.previewed = Some(Previewed {
+            request: request.clone(), base, selection_seq: state.selection_seq, copied, prepared: staged,
+        });
+        Ok(preview)
     }
 
     fn commit(&self, request: Batch) -> Result<Stamp, Refusal> {
@@ -1664,10 +1719,14 @@ impl WorkbookPort for Connection {
             return receipt;
         }
         let copied = copied_cells(&state);
+        let previewed = local.previewed.take().and_then(|previewed| previewed.of(&request, &state, copied.as_ref()));
         let result =
             (|| {
                 self.holds_objects(&state, &request)?;
-                let mut prepared = batch::prepare(&mut state, &request, copied.as_ref())?;
+                let mut prepared = match previewed {
+                    Some(prepared) => prepared,
+                    None => batch::prepare(&mut state, &request, copied.as_ref())?,
+                };
                 let Some(kind) = prepared.preview.kind() else {
                     return Ok(before);
                 };
@@ -2384,6 +2443,7 @@ impl WorkbookPort for Connection {
         surfaces::run(settled);
         {
             let mut state = self.host.borrow_mut();
+            state.follow_changed_code();
             state.follow_linked_books();
             state.follow_runtime();
             state.draw_sheet_controls();
@@ -2706,6 +2766,12 @@ impl Connection {
         });
         if entered.is_ok() && gate.is_ok() && self.acts(&packet.envelope.message) {
             self.host.borrow().focus_scope();
+        }
+        if !matches!(packet.envelope.message, Message::WorkbookRequest(
+            WorkbookRequest::Preview { .. } | WorkbookRequest::Commit(_) | WorkbookRequest::Ask { .. } | WorkbookRequest::Watch { .. }
+            | WorkbookRequest::Unwatch(_) | WorkbookRequest::AcknowledgeTiles { .. } | WorkbookRequest::ReportScroll { .. }
+        )) && let Ok(mut local) = self.local.try_borrow_mut() {
+            local.previewed = None;
         }
         let result = match (packet.envelope.message, packet.bytes) {
             _ if entered.is_err() => Err(entered.as_ref().err().cloned().expect("refused")),

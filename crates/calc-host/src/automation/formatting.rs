@@ -8,6 +8,7 @@ use crate::{
 pub(super) mod auto_format;
 pub(in crate::automation) mod borders;
 mod condition_rules;
+pub(super) use condition_rules::ICON_SETS;
 mod conditions;
 pub(super) mod font;
 mod gradient;
@@ -787,6 +788,11 @@ fn bool_format_arg(call: &Call<'_>, member: &str) -> Result<bool, AutoError> {
         }
         _ => Err(AutoError::not_modelled(format!("{member} coercion"), OWNER)),
     }
+}
+
+/// What Excel says of a `ColorIndex` that no palette entry has (16.0.20729, 26 December 2026, dc-jiaqa).
+fn index_error() -> AutoError {
+    AutoError::excel(9, "Subscript out of range")
 }
 
 fn format_error() -> AutoError {

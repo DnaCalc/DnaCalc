@@ -2,6 +2,7 @@
 //! forms, `ChartGroup`, and of a series its type, its axes, its name, its formula and its deletion. A chart group is a plot
 //! of the chart. A change is one of the chart, checked as the saver writes it ([`WorkbookAutomation::change_chart`]).
 
+use crate::chart::series_arguments;
 use super::chart_parts::one;
 use super::report::{report, text_arg};
 use super::*;
@@ -115,51 +116,8 @@ pub(super) fn series_mut(chart: &mut Chart, key: u32) -> Result<&mut ChartSeries
     chart.plots.iter_mut().flat_map(|plot| &mut plot.series).nth(place).ok_or_else(gone)
 }
 
-/// The parts of `=SERIES(name, categories, values, order)`, split at the commas outside quotes and brackets.
-fn series_arguments(formula: &str) -> Option<Vec<String>> {
-    let text = formula.trim().strip_prefix('=')?.trim();
-    let inner = text.get(..6).filter(|name| name.eq_ignore_ascii_case("SERIES")).and_then(|_| text[6..].trim().strip_prefix('('))?.strip_suffix(')')?;
-    let (mut parts, mut depth, mut quote) = (vec![String::new()], 0_i32, None);
-    for c in inner.chars() {
-        match (quote, c) {
-            (Some(open), _) if open == c => quote = None,
-            (None, '"' | '\'') => quote = Some(c),
-            (None, '(' | '{') => depth += 1,
-            (None, ')' | '}') => depth -= 1,
-            (None, ',') if depth == 0 => {
-                parts.push(String::new());
-                continue;
-            }
-            _ => {}
-        }
-        parts.last_mut()?.push(c);
-    }
-    (quote.is_none() && depth == 0).then(|| parts.into_iter().map(|part| part.trim().to_owned()).collect())
-}
-
-/// A reference, or an array constant such as `{1,2,3}`, of a series formula.
 fn formula_source(text: &str, numbers: bool) -> Result<Option<ChartSeriesSource>, AutoError> {
-    let bad = || AutoError::excel(1004, "Unable to set the Formula property of the Series class");
-    if text.is_empty() {
-        return Ok(None);
-    }
-    let Some(inner) = text.strip_prefix('{') else {
-        return Ok(Some(ChartSeriesSource::Reference(text.to_owned())));
-    };
-    let items = series_arguments(&format!("=SERIES({})", inner.strip_suffix('}').ok_or_else(bad)?)).ok_or_else(bad)?;
-    let words = items.iter().any(|item| item.starts_with('"'));
-    if words && numbers {
-        return Err(bad());
-    }
-    let item = |text: &String| match text.strip_prefix('"').and_then(|text| text.strip_suffix('"')) {
-        Some(text) => Ok(Some(text.replace("\"\"", "\""))),
-        // `#N/A` in the place of a number is a point without one.
-        None if numbers && text.eq_ignore_ascii_case("#N/A") => Ok(Some("#N/A".to_owned())),
-        None if words || text.parse::<f64>().is_ok_and(f64::is_finite) => Ok(Some(text.clone())),
-        None => Err(bad()),
-    };
-    let cache = items.iter().map(item).collect::<Result<Vec<_>, _>>()?;
-    Ok(Some(ChartSeriesSource::Literal(calc_doc_model::ChartData { cache, numeric: !words, ..Default::default() })))
+    crate::chart::source_of_text(text, numbers).map_err(|_| AutoError::excel(1004, "Unable to set the Formula property of the Series class"))
 }
 
 impl WorkbookAutomation {
@@ -607,18 +565,7 @@ impl WorkbookAutomation {
         let place = self.series_at(target)?.0;
         self.change_chart(target, call, |chart| {
             let (at, index) = Self::series_location(chart, place)?;
-            let was_primary = !on_secondary(chart, &chart.plots[at]);
-            chart.plots[at].series.remove(index);
-            if chart.plots[at].series.is_empty() && chart.plots.len() > 1 {
-                let gone = chart.plots.remove(at);
-                // Those that stay move to the primary axes when nothing is left there.
-                if !chart.plots.iter().any(|plot| plot.axis_ids == gone.axis_ids) && was_primary {
-                    let old = chart.plots[0].axis_ids.clone();
-                    chart.plots.iter_mut().filter(|plot| plot.axis_ids == old).for_each(|plot| plot.axis_ids.clone_from(&gone.axis_ids));
-                }
-                let used: Vec<u32> = chart.plots.iter().flat_map(|plot| plot.axis_ids.clone()).collect();
-                chart.axes.retain(|axis| used.contains(&axis.id));
-            }
+            crate::chart_design::remove_series(chart, at, index);
             Ok(())
         })?;
         Ok(AutoValue::Bool(true))

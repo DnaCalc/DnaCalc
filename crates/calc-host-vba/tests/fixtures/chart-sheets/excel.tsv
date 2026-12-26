@@ -1,0 +1,423 @@
+sheet PageSetup	String PageSetup
+sheet Parent	String Chart
+sheet Creator	Long 1480803660
+sheet Pages.Count	Long 1
+sheet Orientation	Double 2
+sheet PaperSize	Double 1
+sheet Zoom	Long 100
+sheet FitToPagesWide	error 1004
+sheet FitToPagesTall	error 1004
+sheet LeftMargin	Double 50.4
+sheet RightMargin	Double 50.4
+sheet TopMargin	Double 54
+sheet BottomMargin	Double 54
+sheet HeaderMargin	Double 21.6
+sheet FooterMargin	Double 21.6
+sheet CenterHorizontally	Boolean False
+sheet CenterVertically	Boolean False
+sheet PrintGridlines	Error Error 2042
+sheet PrintHeadings	Error Error 2042
+sheet BlackAndWhite	Boolean False
+sheet Draft	Boolean False
+sheet Order	Error Error 2042
+sheet FirstPageNumber	Long -4105
+sheet PrintComments	Long -4142
+sheet PrintErrors	Long 0
+sheet PrintArea	error 1004
+sheet PrintTitleRows	Error Error 2042
+sheet PrintTitleColumns	Error Error 2042
+sheet LeftHeader	String 
+sheet CenterHeader	String 
+sheet RightHeader	String 
+sheet LeftFooter	String 
+sheet CenterFooter	String 
+sheet RightFooter	String 
+sheet OddAndEvenPagesHeaderFooter	Boolean False
+sheet DifferentFirstPageHeaderFooter	Boolean False
+sheet ScaleWithDocHeaderFooter	Boolean True
+sheet AlignMarginsHeaderFooter	Boolean True
+embedded PageSetup	String PageSetup
+embedded Parent	String Chart
+embedded Creator	Long 1480803660
+embedded Pages.Count	Long 1
+embedded Orientation	Double 2
+embedded PaperSize	Double 1
+embedded Zoom	Long 100
+embedded FitToPagesWide	error 1004
+embedded FitToPagesTall	error 1004
+embedded LeftMargin	Double 50.4
+embedded RightMargin	Double 50.4
+embedded TopMargin	Double 54
+embedded BottomMargin	Double 54
+embedded HeaderMargin	Double 21.6
+embedded FooterMargin	Double 21.6
+embedded CenterHorizontally	Boolean False
+embedded CenterVertically	Boolean False
+embedded PrintGridlines	Error Error 2042
+embedded PrintHeadings	Error Error 2042
+embedded BlackAndWhite	Boolean False
+embedded Draft	Boolean False
+embedded Order	Error Error 2042
+embedded FirstPageNumber	Long -4105
+embedded PrintComments	Long -4142
+embedded PrintErrors	Long 0
+embedded PrintArea	error 1004
+embedded PrintTitleRows	Error Error 2042
+embedded PrintTitleColumns	Error Error 2042
+embedded LeftHeader	String 
+embedded CenterHeader	String 
+embedded RightHeader	String 
+embedded LeftFooter	String 
+embedded CenterFooter	String 
+embedded RightFooter	String 
+embedded OddAndEvenPagesHeaderFooter	Boolean False
+embedded DifferentFirstPageHeaderFooter	Boolean False
+embedded ScaleWithDocHeaderFooter	Boolean True
+embedded AlignMarginsHeaderFooter	Boolean True
+ExportAsFixedFormat	String done
+sheet Orientation = 1	String done
+sheet Orientation reads	Double 1
+sheet Orientation = 2	String done
+sheet Orientation reads	Double 2
+sheet PaperSize = 9	String done
+sheet PaperSize reads	Double 9
+sheet LeftMargin = 36	String done
+sheet LeftMargin reads	Double 36
+sheet HeaderMargin = 18	String done
+sheet HeaderMargin reads	Double 18
+sheet CenterHeader = &A	String done
+sheet CenterHeader reads	String &A
+sheet RightFooter = Page &P of &N	String done
+sheet RightFooter reads	String Page &P of &N
+sheet BlackAndWhite = True	String done
+sheet BlackAndWhite reads	Boolean True
+sheet BlackAndWhite = False	String done
+sheet BlackAndWhite reads	Boolean False
+sheet Draft = True	String done
+sheet Draft reads	Boolean True
+sheet Draft = False	String done
+sheet Draft reads	Boolean False
+sheet FirstPageNumber = 5	String done
+sheet FirstPageNumber reads	Double 5
+sheet Zoom = 50	String done
+sheet Zoom reads	Long 50
+sheet Zoom = False	error 1004
+sheet Zoom reads	Long 50
+sheet FitToPagesWide = 2	String done
+sheet FitToPagesWide reads	error 1004
+sheet CenterHorizontally = True	String done
+sheet CenterHorizontally reads	Boolean False
+sheet PrintGridlines = True	error 1004
+sheet PrintGridlines reads	Error Error 2042
+sheet PrintHeadings = True	error 1004
+sheet PrintHeadings reads	Error Error 2042
+sheet Order = 2	error 1004
+sheet Order reads	Error Error 2042
+sheet PrintComments = 1	error 5
+sheet PrintComments reads	Long -4142
+sheet PrintErrors = 1	error 5
+sheet PrintErrors reads	Long 0
+sheet PrintArea = A1:B2	error 1004
+sheet PrintArea reads	error 1004
+sheet PrintTitleRows = $1:$1	error 1004
+sheet PrintTitleRows reads	Error Error 2042
+embedded Orientation = 1	String done
+embedded Orientation reads	Double 1
+embedded Orientation = 2	String done
+embedded Orientation reads	Double 2
+embedded PaperSize = 9	String done
+embedded PaperSize reads	Double 1
+embedded LeftMargin = 36	String done
+embedded LeftMargin reads	Double 50.4
+embedded HeaderMargin = 18	String done
+embedded HeaderMargin reads	Double 21.6
+embedded CenterHeader = &A	String done
+embedded CenterHeader reads	String &A
+embedded RightFooter = Page &P of &N	String done
+embedded RightFooter reads	String Page &P of &N
+embedded BlackAndWhite = True	String done
+embedded BlackAndWhite reads	Boolean False
+embedded BlackAndWhite = False	String done
+embedded BlackAndWhite reads	Boolean False
+embedded Draft = True	String done
+embedded Draft reads	Boolean False
+embedded Draft = False	String done
+embedded Draft reads	Boolean False
+embedded FirstPageNumber = 5	String done
+embedded FirstPageNumber reads	Long -4105
+embedded Zoom = 50	String done
+embedded Zoom reads	Long 50
+embedded Zoom = False	error 1004
+embedded Zoom reads	Long 50
+embedded FitToPagesWide = 2	String done
+embedded FitToPagesWide reads	error 1004
+embedded CenterHorizontally = True	String done
+embedded CenterHorizontally reads	Boolean False
+embedded PrintGridlines = True	String done
+embedded PrintGridlines reads	Error Error 2042
+embedded PrintHeadings = True	String done
+embedded PrintHeadings reads	Error Error 2042
+embedded Order = 2	error 1004
+embedded Order reads	Error Error 2042
+embedded PrintComments = 1	error 5
+embedded PrintComments reads	Long -4142
+embedded PrintErrors = 1	error 5
+embedded PrintErrors reads	Long 0
+embedded PrintArea = A1:B2	error 1004
+embedded PrintArea reads	error 1004
+embedded PrintTitleRows = $1:$1	error 1004
+embedded PrintTitleRows reads	Error Error 2042
+ExportAsFixedFormat portrait	String done
+Protect	String done
+protected flags	String True True False
+protected HasTitle	error -2147467259
+protected ChartTitle.Text	error -2147467259
+protected ChartType	error -2147467259
+protected ChartType back	error -2147467259
+protected Series.Name	error -2147467259
+protected Series fill	String done
+protected ChartArea.Interior.Color	error -2147467259
+protected HasLegend	error -2147467259
+protected MaximumScale	error -2147467259
+protected SetSourceData	String done
+protected Shapes.AddTextbox	String done
+protected PageSetup.Orientation	error 1004
+protected Name	String done
+protected Tab.Color	String done
+protected reads	String True True
+Protect once more with a password	String done
+protected once more	String True True False
+Unprotect with a password it does not have	String done
+unprotected	String False False False
+Unprotect once more	String done
+Protect with a password	String done
+Unprotect with another password	error 1004
+still protected	String True True False
+Unprotect with its password	String done
+unprotected again	String False False False
+Protect UserInterfaceOnly	String done
+interface only flags	String True True True
+interface only HasTitle	error -2147467259
+interface only ChartTitle.Text	error -2147467259
+interface only ChartType	error -2147467259
+interface only ChartType back	error -2147467259
+interface only Series.Name	error -2147467259
+interface only Series fill	String done
+interface only ChartArea.Interior.Color	error -2147467259
+interface only HasLegend	error -2147467259
+interface only MaximumScale	error -2147467259
+interface only SetSourceData	String done
+interface only Shapes.AddTextbox	String done
+interface only PageSetup.Orientation	String done
+interface only Name	String done
+interface only Tab.Color	String done
+interface only reads	String True True
+Protect DrawingObjects alone	String done
+objects only flags	String False True True
+objects only HasTitle	error -2147467259
+objects only ChartTitle.Text	error -2147467259
+objects only ChartType	error -2147467259
+objects only ChartType back	error -2147467259
+objects only Series.Name	error -2147467259
+objects only Series fill	String done
+objects only ChartArea.Interior.Color	error -2147467259
+objects only HasLegend	error -2147467259
+objects only MaximumScale	error -2147467259
+objects only SetSourceData	String done
+objects only Shapes.AddTextbox	String done
+objects only PageSetup.Orientation	String done
+objects only Name	String done
+objects only Tab.Color	String done
+objects only reads	String True True
+Protect Contents alone	String done
+contents only flags	String True False True
+contents only HasTitle	String done
+contents only ChartTitle.Text	String done
+contents only ChartType	String done
+contents only ChartType back	String done
+contents only Series.Name	String done
+contents only Series fill	String done
+contents only ChartArea.Interior.Color	String done
+contents only HasLegend	String done
+contents only MaximumScale	String done
+contents only SetSourceData	String done
+contents only Shapes.AddTextbox	String done
+contents only PageSetup.Orientation	String done
+contents only Name	String done
+contents only Tab.Color	String done
+contents only reads	String True False
+Protect nothing	String done
+nothing protected	String False False True
+embedded Protect	error 1004
+embedded ProtectContents	error 1004
+embedded Unprotect	error 1004
+embedded, on a protected worksheet: HasTitle	error -2147467259
+embedded Copy	error 1004
+Copy After	String done
+sheets	String Sheet of a chart,Sheet of a chart (2),Sheet1, active Sheet of a chart (2)
+Copy Before	String done
+sheets again	String Sheet of a chart,Sheet of a chart (2),Sheet of a chart (3),Sheet1, active Sheet of a chart (3)
+series of the copy	String =SERIES(Sheet1!$B$1,Sheet1!$A$2:$A$4,Sheet1!$B$2:$B$4,1)
+page setup of the copy	String &A 9
+Copy to a new workbook	String done
+new workbook	String 1 1 Sheet of a chart
+embedded once more	Long 2
+all flags	String True True
+all Shape.Left	String done
+all Shape.Name	String done
+all Shape.Visible	String done
+all Shape.Fill.ForeColor.RGB	String done
+all Shape.Line.Weight	String done
+all TextFrame2.TextRange.Text	error -2147024809
+all TextFrame.Characters.Text	error 1004
+all Shape.OnAction	String done
+all Shape.Placement	String done
+all Shape.ZOrder	String done
+all Shape.Locked = False	String done
+all Shape.Left once unlocked	String done
+all Shape.Locked = True	String done
+all Button.Caption	error 1004
+all ControlFormat.Enabled	String done
+all CheckBox.Value	String done
+all its linked cell	Empty 
+all Chart.HasTitle	error -2147467259
+all ChartTitle.Text	error -2147024809
+all ChartType	error -2147467259
+all Series.Interior.Color	error -2147467259
+all ChartObject.Width	error -2147024809
+all ChartObject.Visible as it is	String done
+all Shapes.AddShape	error 1004
+all Buttons.Add	error 1004
+all ChartObjects.Add	error 1004
+all AddComment	error 1004
+all Comment.Text	error 91
+all Shape.Duplicate	error 1004
+all Shape.Delete	error -2147024809
+all Shapes.Count	Long 5
+a person only flags	String True True
+a person only Shape.Left	String done
+a person only Shape.Name	String done
+a person only Shape.Visible	String done
+a person only Shape.Fill.ForeColor.RGB	String done
+a person only Shape.Line.Weight	String done
+a person only TextFrame2.TextRange.Text	String done
+a person only TextFrame.Characters.Text	String done
+a person only Shape.OnAction	String done
+a person only Shape.Placement	String done
+a person only Shape.ZOrder	String done
+a person only Shape.Locked = False	String done
+a person only Shape.Left once unlocked	String done
+a person only Shape.Locked = True	String done
+a person only Button.Caption	error 1004
+a person only ControlFormat.Enabled	String done
+a person only CheckBox.Value	String done
+a person only its linked cell	Boolean True
+a person only Chart.HasTitle	error -2147467259
+a person only ChartTitle.Text	error -2147024809
+a person only ChartType	error -2147467259
+a person only Series.Interior.Color	error -2147467259
+a person only ChartObject.Width	String done
+a person only ChartObject.Visible as it is	String done
+a person only Shapes.AddShape	String Shape
+a person only Buttons.Add	String done
+a person only ChartObjects.Add	error 1004
+a person only AddComment	error 1004
+a person only Comment.Text	error 91
+a person only Shape.Duplicate	error 1004
+a person only Shape.Delete	String done
+a person only Shapes.Count	Long 6
+cells only flags	String True False
+cells only Shape.Left	String done
+cells only Shape.Name	String done
+cells only Shape.Visible	String done
+cells only Shape.Fill.ForeColor.RGB	String done
+cells only Shape.Line.Weight	String done
+cells only TextFrame2.TextRange.Text	String done
+cells only TextFrame.Characters.Text	String done
+cells only Shape.OnAction	String done
+cells only Shape.Placement	String done
+cells only Shape.ZOrder	String done
+cells only Shape.Locked = False	String done
+cells only Shape.Left once unlocked	String done
+cells only Shape.Locked = True	String done
+cells only Button.Caption	String done
+cells only ControlFormat.Enabled	String done
+cells only CheckBox.Value	String done
+cells only its linked cell	Boolean True
+cells only Chart.HasTitle	String done
+cells only ChartTitle.Text	String done
+cells only ChartType	String done
+cells only Series.Interior.Color	String done
+cells only ChartObject.Width	String done
+cells only ChartObject.Visible as it is	String done
+cells only Shapes.AddShape	String Shape
+cells only Buttons.Add	String done
+cells only ChartObjects.Add	error 1004
+cells only AddComment	String done
+cells only Comment.Text	String done
+cells only Shape.Duplicate	String done
+cells only Shape.Delete	String done
+cells only Shapes.Count	Long 8
+objects only flags	String False True
+objects only Shape.Left	String done
+objects only Shape.Name	String done
+objects only Shape.Visible	String done
+objects only Shape.Fill.ForeColor.RGB	String done
+objects only Shape.Line.Weight	String done
+objects only TextFrame2.TextRange.Text	String done
+objects only TextFrame.Characters.Text	String done
+objects only Shape.OnAction	String done
+objects only Shape.Placement	String done
+objects only Shape.ZOrder	String done
+objects only Shape.Locked = False	String done
+objects only Shape.Left once unlocked	String done
+objects only Shape.Locked = True	String done
+objects only Button.Caption	error 1004
+objects only ControlFormat.Enabled	String done
+objects only CheckBox.Value	String done
+objects only its linked cell	Boolean True
+objects only Chart.HasTitle	error -2147467259
+objects only ChartTitle.Text	error -2147467259
+objects only ChartType	error -2147467259
+objects only Series.Interior.Color	error -2147467259
+objects only ChartObject.Width	String done
+objects only ChartObject.Visible as it is	String done
+objects only Shapes.AddShape	String Shape
+objects only Buttons.Add	String done
+objects only AddComment	error 1004
+objects only Comment.Text	error 91
+objects only Shape.Duplicate	error 1004
+objects only Shape.Delete	String done
+objects only Shapes.Count	Long 9
+nothing flags	String False False
+nothing Shape.Left	String done
+nothing Shape.Name	String done
+nothing Shape.Visible	String done
+nothing Shape.Fill.ForeColor.RGB	String done
+nothing Shape.Line.Weight	String done
+nothing TextFrame2.TextRange.Text	String done
+nothing TextFrame.Characters.Text	String done
+nothing Shape.OnAction	String done
+nothing Shape.Placement	String done
+nothing Shape.ZOrder	String done
+nothing Shape.Locked = False	String done
+nothing Shape.Left once unlocked	String done
+nothing Shape.Locked = True	String done
+nothing Button.Caption	String done
+nothing ControlFormat.Enabled	String done
+nothing CheckBox.Value	String done
+nothing its linked cell	Boolean True
+nothing Chart.HasTitle	String done
+nothing ChartTitle.Text	String done
+nothing ChartType	String done
+nothing Series.Interior.Color	String done
+nothing ChartObject.Width	String done
+nothing ChartObject.Visible as it is	String done
+nothing Shapes.AddShape	String Shape
+nothing Buttons.Add	String done
+nothing ChartObjects.Add	String done
+nothing AddComment	String done
+nothing Comment.Text	String done
+nothing Shape.Duplicate	String done
+nothing Shape.Delete	String done
+nothing Shapes.Count	Long 12

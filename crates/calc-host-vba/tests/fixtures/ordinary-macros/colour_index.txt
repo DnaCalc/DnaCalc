@@ -1,0 +1,28 @@
+# Interior 0 | -4142/-4142/16777215/-4142
+Dim W As Worksheet: Set W = ActiveSheet: On Error Resume Next: With W.Range("B2"): .Interior.ColorIndex = 3: .Interior.ColorIndex = 0: r = .Interior.ColorIndex & "/" & .Interior.Pattern & "/" & .Interior.Color & "/" & .Interior.PatternColorIndex: End With: If Err.Number <> 0 And r = "" Then r = "error " & Err.Number & " " & Err.Description
+# Interior 0 on a clean cell | -4142/-4142/16777215
+Dim W As Worksheet: Set W = ActiveSheet: On Error Resume Next: With W.Range("B3"): .Interior.ColorIndex = 0: r = .Interior.ColorIndex & "/" & .Interior.Pattern & "/" & .Interior.Color: End With: If Err.Number <> 0 And r = "" Then r = "error " & Err.Number & " " & Err.Description
+# Interior automatic | -4105/1/16777215
+Dim W As Worksheet: Set W = ActiveSheet: On Error Resume Next: With W.Range("B4"): .Interior.ColorIndex = 3: .Interior.ColorIndex = xlAutomatic: r = .Interior.ColorIndex & "/" & .Interior.Pattern & "/" & .Interior.Color: End With: If Err.Number <> 0 And r = "" Then r = "error " & Err.Number & " " & Err.Description
+# Interior other | -1:0  -4105/57:9 Subscript out of range -4105/64:9 Subscript out of range -4105/65:9 Subscript out of range -4105/100:9 Subscript out of range -4105/-4105:0  -4105/-4142:0  -4142/
+Dim W As Worksheet: Set W = ActiveSheet: On Error Resume Next: Dim v: For Each v In Array(-1, 57, 64, 65, 100, -4105, -4142): Err.Clear: W.Range("B5").Interior.ColorIndex = v: r = r & v & ":" & Err.Number & " " & Err.Description & " " & W.Range("B5").Interior.ColorIndex & "/": Next: If Err.Number <> 0 And r = "" Then r = "error " & Err.Number & " " & Err.Description
+# Interior PatternColorIndex 0 | -4142/0
+Dim W As Worksheet: Set W = ActiveSheet: On Error Resume Next: With W.Range("B6"): .Interior.Pattern = xlGray50: .Interior.PatternColorIndex = 0: r = .Interior.PatternColorIndex & "/" & .Interior.PatternColor: End With: If Err.Number <> 0 And r = "" Then r = "error " & Err.Number & " " & Err.Description
+# Font 0 | -4105/0
+Dim W As Worksheet: Set W = ActiveSheet: On Error Resume Next: With W.Range("C2"): .Font.ColorIndex = 3: .Font.ColorIndex = 0: r = .Font.ColorIndex & "/" & .Font.Color: End With: If Err.Number <> 0 And r = "" Then r = "error " & Err.Number & " " & Err.Description
+# Font other | -1:0  1/57:9 Subscript out of range 1/64:9 Subscript out of range 1/-4105:0  -4105/-4142:0  -4105/
+Dim W As Worksheet: Set W = ActiveSheet: On Error Resume Next: Dim v: For Each v In Array(-1, 57, 64, -4105, -4142): Err.Clear: W.Range("C5").Font.ColorIndex = v: r = r & v & ":" & Err.Number & " " & Err.Description & " " & W.Range("C5").Font.ColorIndex & "/": Next: If Err.Number <> 0 And r = "" Then r = "error " & Err.Number & " " & Err.Description
+# Border 0 | -4105/0/1
+Dim W As Worksheet: Set W = ActiveSheet: On Error Resume Next: With W.Range("D2").Borders(xlEdgeBottom): .LineStyle = xlContinuous: .ColorIndex = 3: .ColorIndex = 0: r = .ColorIndex & "/" & .Color & "/" & .LineStyle: End With: If Err.Number <> 0 And r = "" Then r = "error " & Err.Number & " " & Err.Description
+# Border 0 with no line | -4105/0/1
+Dim W As Worksheet: Set W = ActiveSheet: On Error Resume Next: With W.Range("D6").Borders(xlEdgeBottom): .ColorIndex = 0: r = .ColorIndex & "/" & .Color & "/" & .LineStyle: End With: If Err.Number <> 0 And r = "" Then r = "error " & Err.Number & " " & Err.Description
+# Tab 0 | 9 Subscript out of range 3/255
+Dim W As Worksheet: Set W = ActiveSheet: On Error Resume Next: W.Tab.ColorIndex = 3: W.Tab.ColorIndex = 0: r = Err.Number & " " & Err.Description & " " & W.Tab.ColorIndex & "/" & W.Tab.Color: If Err.Number <> 0 And r = "" Then r = "error " & Err.Number & " " & Err.Description
+# BorderAround 0 | 0  -4105
+Dim W As Worksheet: Set W = ActiveSheet: On Error Resume Next: W.Range("F2:G3").BorderAround xlContinuous, xlThin, 0: r = Err.Number & " " & Err.Description & " " & W.Range("F2").Borders(xlEdgeTop).ColorIndex: If Err.Number <> 0 And r = "" Then r = "error " & Err.Number & " " & Err.Description
+# Characters 0 | 0 -4105
+Dim W As Worksheet: Set W = ActiveSheet: On Error Resume Next: W.Range("H2").Value = "abc": W.Range("H2").Characters(1, 1).Font.ColorIndex = 3: W.Range("H2").Characters(1, 1).Font.ColorIndex = 0: r = Err.Number & " " & W.Range("H2").Characters(1, 1).Font.ColorIndex: If Err.Number <> 0 And r = "" Then r = "error " & Err.Number & " " & Err.Description
+# Full-width letters and digits | error 1004 Method 'Range' of object '_Worksheet' failed
+Dim W As Worksheet: Set W = ActiveSheet: On Error Resume Next: r = W.Range(ChrW(65314) & ChrW(65298)).Address: If Err.Number <> 0 And r = "" Then r = "error " & Err.Number & " " & Err.Description
+# Full-width letters in Evaluate | Error
+Dim W As Worksheet: Set W = ActiveSheet: On Error Resume Next: r = TypeName(Application.Evaluate("B2" & ChrW(65306) & "B9")): If Err.Number <> 0 And r = "" Then r = "error " & Err.Number & " " & Err.Description

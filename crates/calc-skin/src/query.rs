@@ -247,6 +247,18 @@ query!(
     /// The styles that the PivotTable at a cell can have.
     PivotStylesAt { at: Key } => crate::StyleChoices, |q: &PivotStylesAt| WorkbookQuery::PivotStyles { at: q.at });
 query!(
+    /// The styles that a chart can have.
+    ChartStylesOf { sheet: Sheet, name: String } => crate::StyleChoices,
+    |q: &ChartStylesOf| WorkbookQuery::ChartStyles { sheet: q.sheet, name: q.name.clone() });
+query!(
+    /// The layouts that a chart can have.
+    ChartLayoutsOf { sheet: Sheet, name: String } => crate::StyleChoices,
+    |q: &ChartLayoutsOf| WorkbookQuery::ChartLayouts { sheet: q.sheet, name: q.name.clone() });
+query!(
+    /// The palettes that a chart can have.
+    ChartColorsOf { sheet: Sheet, name: String } => crate::StyleChoices,
+    |q: &ChartColorsOf| WorkbookQuery::ChartColors { sheet: q.sheet, name: q.name.clone() });
+query!(
     /// The cell styles that a cell can have.
     CellStylesAt { at: Key } => crate::StyleChoices, |q: &CellStylesAt| WorkbookQuery::CellStyles { at: q.at });
 query!(

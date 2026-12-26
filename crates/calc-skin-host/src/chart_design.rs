@@ -2,9 +2,9 @@
 
 use calc_doc_model::{Chart, ChartAxis, ChartErrorBars, ChartPlot, ChartTrendline};
 use calc_host::value::SheetId;
-use calc_host::{ChartDesign, HostState, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
+use calc_host::{ChartDesign, ChartPiece, HostState, PartLook, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines, series_texts};
 use calc_skin::grid::Area;
-use calc_skin::{ChartAxisFacts, ChartChoice, ChartEdit, ChartFacts, ChartLines, ChartSide, ChartSeriesFacts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TrendlineKind};
+use calc_skin::{ChartLabelsFormat, ChartMarkerFormat, ChartSeriesFormat, AxisLabels, AxisMarks, ChartAxisFormat, ChartAxisFacts, ChartAxisName, ChartPart, ChartChoice, ChartEdit, ChartFacts, ChartLines, ChartLook, ChartSide, ChartSeriesFacts, ChartSeriesTexts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TrendlineKind};
 
 const LEGENDS: [(LegendPlace, &str); 5] = [
     (LegendPlace::Right, "r"),
@@ -76,20 +76,155 @@ fn elements(chart: &Chart) -> (Vec<ChartLines>, Option<ChartLines>, Option<bool>
 }
 
 /// The series in their order, each by its shown name.
-fn series(chart: &Chart, view: &calc_host::ChartView) -> Vec<ChartSeriesFacts> {
-    let mut found: Vec<_> = chart.plots.iter().enumerate().flat_map(|(at, plot)| {
+fn series(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc_host::ChartView) -> Vec<ChartSeriesFacts> {
+    // A series that a chart filter hides, or whose cells cannot be read, is not drawn.
+    let drawn: Vec<_> = view.plots.iter().flat_map(|plot| &plot.series).collect();
+    let hidden = || chart.plots.iter().flat_map(|plot| &plot.series).any(|series| series.filtered);
+    let whole = hidden().then(|| {
+        let mut whole = chart.clone();
+        whole.plots.iter_mut().flat_map(|plot| &mut plot.series).for_each(|series| series.filtered = false);
+        host.chart_drawn_as(sheet, &whole)
+    }).flatten();
+    let all: Vec<_> = whole.iter().flat_map(|whole| &whole.plots).flat_map(|plot| &plot.series).collect();
+    let mut found: Vec<_> = chart.plots.iter().flat_map(|plot| {
         let look = (plot.bar_direction.as_deref() != Some("bar")).then(|| {
             let grouping = plot.grouping.as_deref().unwrap_or(if plot.kind == "barChart" { "clustered" } else { "standard" });
             SERIES.iter().find(|(_, kind, grouped)| *kind == plot.kind && *grouped == grouping)
         }).flatten().map(|(kind, ..)| SeriesLook { kind: *kind, secondary: on_secondary(chart, plot) });
-        plot.series.iter().enumerate().map(move |(place, series)| {
-            let name = view.plots.get(at).and_then(|plot| plot.series.get(place)).map(|series| series.name.clone()).unwrap_or_default();
+        let (drawn, all) = (&drawn, &all);
+        plot.series.iter().map(move |series| {
+            let place = drawn.iter().position(|one| one.index == series.index);
+            let shown = || all.iter().find(|one| one.index == series.index).map(|one| one.name.clone());
+            let saved = || shown().or_else(|| series.name.as_ref().and_then(|name| name.cache.first()?.clone())).unwrap_or_default();
+            let name = place.map_or_else(saved, |place| drawn[place].name.clone());
             let trendlines = series_lines(plot)[1].then_some(series.trendlines.len() as u32);
-            (series.index, ChartSeriesFacts { name, look, trendlines })
+            let (format, labels) = (series_format(plot, series).map(Box::new), labels_format(plot, series).map(Box::new));
+            (series, ChartSeriesFacts { name, look, trendlines, format, labels, drawn: place.map(|place| place as u32), ..Default::default() })
         })
     }).collect();
-    found.sort_by_key(|(index, _)| *index);
-    found.into_iter().map(|(_, facts)| facts).collect()
+    found.sort_by_key(|(series, _)| series.order.unwrap_or(series.index));
+    found.into_iter().enumerate().map(|(at, (held, facts))| {
+        let (formula, cells) = host.chart_series_source(sheet, held, at + 1);
+        let [name_cells, category_cells, value_cells] = cells.map(|area| area.map(Area::of));
+        let [name, categories, values] = series_texts(held);
+        let texts = ChartSeriesTexts { name, categories, values };
+        ChartSeriesFacts { formula, name_cells, category_cells, value_cells, texts, hidden: held.filtered, ..facts }
+    }).collect()
+}
+
+fn piece(part: ChartPart) -> ChartPiece {
+    match part {
+        ChartPart::Title => ChartPiece::Title,
+        ChartPart::Legend => ChartPiece::Legend,
+        ChartPart::LegendEntry(entry) => ChartPiece::LegendEntry(entry),
+        ChartPart::PlotArea => ChartPiece::PlotArea,
+        ChartPart::DataTable => ChartPiece::DataTable,
+        ChartPart::Axis(id) => ChartPiece::Axis(id),
+        ChartPart::AxisTitle(id) => ChartPiece::AxisTitle(id),
+        ChartPart::Gridlines { axis, minor } => ChartPiece::Gridlines { axis, minor },
+        ChartPart::Series(series) => ChartPiece::Series(series as usize),
+        ChartPart::Point { series, point } => ChartPiece::Point { series: series as usize, point },
+        ChartPart::Labels(series) => ChartPiece::Labels(series as usize),
+        ChartPart::Label { series, point } => ChartPiece::Label { series: series as usize, point },
+        ChartPart::ErrorBars(series) => ChartPiece::ErrorBars(series as usize),
+        ChartPart::Trendline { series, line } => ChartPiece::Trendline { series: series as usize, line: line as usize },
+        ChartPart::DropLines => ChartPiece::DropLines,
+        ChartPart::HighLowLines => ChartPiece::HighLowLines,
+        ChartPart::UpDownBars => ChartPiece::UpDownBars,
+    }
+}
+
+/// The axes that are drawn, by the names Excel lists them with.
+fn axes(host: &HostState, sheet: SheetId, chart: &Chart) -> Vec<ChartAxisName> {
+    chart.axes.iter().filter(|axis| !axis.deleted).map(|axis| {
+        let mut plots = chart.plots.iter().filter(|plot| plot.axis_ids.contains(&axis.id));
+        let secondary = plots.next().is_some_and(|plot| on_secondary(chart, plot)) && plots.all(|plot| on_secondary(chart, plot));
+        let way = if matches!(axis.position.as_deref(), Some("l" | "r")) { "Vertical" } else { "Horizontal" };
+        let name = match axis.kind.as_str() {
+            "serAx" => "Depth (Series) Axis".to_owned(),
+            kind => format!("{}{way} ({}) Axis", if secondary { "Secondary " } else { "" }, if kind == "valAx" { "Value" } else { "Category" }),
+        };
+        ChartAxisName { id: axis.id, name, title: host.shown_axis_title(sheet, axis), format: axis_format(host, sheet, chart, axis).map(Box::new) }
+    }).collect()
+}
+
+fn series_format(plot: &calc_doc_model::ChartPlot, series: &calc_doc_model::ChartSeries) -> Option<ChartSeriesFormat> {
+    let kind = plot.kind.as_str();
+    let (bars, slices) = (kind == "barChart", matches!(kind, "pieChart" | "doughnutChart"));
+    let shape = match &series.marker {
+        Some(marker) => marker.symbol.clone().filter(|symbol| symbol != "auto").unwrap_or_else(|| "automatic".into()),
+        None if plot.markers || kind == "scatterChart" => "automatic".into(),
+        None => "none".into(),
+    };
+    let format = ChartSeriesFormat {
+        gap: bars.then_some(plot.bar_gap),
+        overlap: bars.then_some(plot.bar_overlap),
+        hole: (kind == "doughnutChart").then_some(u32::from(plot.hole)),
+        first_slice: slices.then_some(u32::from(plot.first_slice)),
+        apart: slices.then(|| series.exploded.iter().find(|(point, _)| point.is_none()).map_or(0, |(_, percent)| *percent)),
+        smooth: matches!(kind, "lineChart" | "scatterChart").then_some(series.smooth),
+        marker: matches!(kind, "lineChart" | "scatterChart").then(|| ChartMarkerFormat { shape, size: series.marker.as_ref().and_then(|marker| marker.size) }),
+    };
+    (format != ChartSeriesFormat::default()).then_some(format)
+}
+
+fn labels_format(plot: &calc_doc_model::ChartPlot, series: &calc_doc_model::ChartSeries) -> Option<ChartLabelsFormat> {
+    let place = |name: &String| LABELS.iter().find(|(_, own)| own == name).map(|(place, _)| *place);
+    let labels = series.labels.as_ref().or(plot.labels.as_ref())?;
+    (!labels.deleted && (labels.value || labels.category || labels.series || labels.percent)).then(|| ChartLabelsFormat {
+        value: labels.value,
+        category: labels.category,
+        series: labels.series,
+        percent: labels.percent,
+        separator: labels.separator.clone().filter(|separator| separator != ", "),
+        place: labels.position.as_ref().and_then(place).unwrap_or(LabelPlace::Automatic),
+        number_format: labels.number_format.clone().filter(|(_, linked)| !linked).map(|(format, _)| format),
+    })
+}
+
+/// The tick marks by the names a file has for them.
+const MARKS: [(AxisMarks, &str); 4] = [(AxisMarks::None, "none"), (AxisMarks::Inside, "in"), (AxisMarks::Outside, "out"), (AxisMarks::Cross, "cross")];
+
+fn axis_format(host: &HostState, sheet: SheetId, chart: &Chart, axis: &calc_doc_model::ChartAxis) -> Option<ChartAxisFormat> {
+    let values = axis.kind == "valAx";
+    if !values && !matches!(axis.kind.as_str(), "catAx" | "dateAx") {
+        return None;
+    }
+    let mark = |mark: &Option<String>| MARKS.iter().find(|(_, name)| mark.as_deref() == Some(*name)).map(|(mark, _)| *mark).unwrap_or_default();
+    // Fifteen digits, as cells show at most.
+    let number = |value: f64| format!("{value:.14e}").parse::<f64>().unwrap_or(value).to_string();
+    let scale = values.then(|| calc_host::chart::axis_scale(host, sheet, &chart.part, axis.id).ok()).flatten();
+    Some(ChartAxisFormat {
+        values,
+        minimum: axis.minimum.clone().filter(|_| values),
+        maximum: axis.maximum.clone().filter(|_| values),
+        major: axis.major_unit.clone().filter(|_| values),
+        minor: axis.minor_unit.clone().filter(|_| values),
+        log_base: axis.log_base.clone(),
+        reversed: axis.reversed,
+        unit: axis.display_unit.clone(),
+        major_marks: mark(&axis.major_tick),
+        minor_marks: mark(&axis.minor_tick),
+        labels: match axis.labels_at.as_deref() {
+            _ if axis.tick_labels_hidden => AxisLabels::None,
+            Some("low") => AxisLabels::Low,
+            Some("high") => AxisLabels::High,
+            _ => AxisLabels::Beside,
+        },
+        number_format: axis.number_format.clone(),
+        label_every: axis.label_skip,
+        drawn: scale.map(|scale| [scale.minimum, scale.maximum, scale.step].map(number)),
+    })
+}
+
+/// A color as a chart holds it: `RRGGBB` or a name of the theme, then `+name=value` for each change of it.
+fn token(color: &calc_doc_model::ShapeColour) -> String {
+    use calc_doc_model::ShapeColour;
+    match color {
+        ShapeColour::Rgb(rgb) => format!("{rgb:06X}"),
+        ShapeColour::Scheme(name) => name.clone(),
+        ShapeColour::Modified(base, changes) => changes.iter().fold(token(base), |text, (name, value)| format!("{text}+{name}={value}")),
+    }
 }
 
 pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
@@ -121,6 +256,61 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
         ChartEdit::Lines(lines) => ChartDesign::Lines { drop: *lines == ChartLines::Drop, high_low: *lines == ChartLines::HighLow },
         ChartEdit::DataTable(keys) => ChartDesign::DataTable(*keys),
         ChartEdit::UpDownBars(shown) => ChartDesign::UpDownBars(*shown),
+        ChartEdit::Remove(part) => ChartDesign::Remove(piece(*part)),
+        ChartEdit::Text { part, text } => ChartDesign::Text(piece(*part), text.clone()),
+        ChartEdit::Look { part, look } => {
+            let shown = |wanted: &Option<calc_skin::FormatColor>| wanted.map(|wanted| crate::drawing_edit::color(wanted).map(|color| token(&color))).transpose();
+            ChartDesign::Look(part.map(piece), match look {
+                ChartLook::Fill(wanted) => PartLook::Fill(shown(wanted)?),
+                ChartLook::Outline(wanted) => PartLook::Line(shown(wanted)?),
+                // A quarter of a point is 3175 EMU.
+                ChartLook::OutlineWidth(quarters) => PartLook::Width(u32::from(*quarters) * 3_175),
+                ChartLook::OutlineDash(dash) => PartLook::Dash(crate::drawing_edit::dash_name(*dash).into()),
+            })
+        }
+        ChartEdit::MatchStyle(part) => ChartDesign::MatchStyle(part.map(piece)),
+        ChartEdit::MoveLabel { series, point, by } => ChartDesign::MoveLabel { series: *series as usize, point: *point, by: *by },
+        ChartEdit::Place { part, place } => ChartDesign::Place(piece(*part), *place),
+        ChartEdit::AxisFormat { axis, format } => {
+            let mark = |own: AxisMarks| MARKS.iter().find(|(mark, _)| *mark == own).map(|(_, name)| (*name).to_owned());
+            let format = (**format).clone();
+            ChartDesign::AxisSettings(Box::new(calc_host::AxisSettings {
+                axis: *axis,
+                numbers: [format.minimum, format.maximum, format.major, format.minor],
+                log_base: format.log_base,
+                reversed: format.reversed,
+                unit: format.unit,
+                marks: [format.major_marks, format.minor_marks].map(mark),
+                hidden: format.labels == AxisLabels::None,
+                labels_at: match format.labels { AxisLabels::Low => Some("low".into()), AxisLabels::High => Some("high".into()), _ => None },
+                number_format: format.number_format,
+                label_every: format.label_every,
+            }))
+        }
+        ChartEdit::SeriesFormat { series, format } => {
+            let ChartSeriesFormat { gap, overlap, hole, first_slice, apart, smooth, marker } = (**format).clone();
+            ChartDesign::SeriesSettings(*series as usize, Box::new(calc_host::SeriesSettings {
+                gap, overlap, hole, first_slice, apart, smooth, marker: marker.map(|marker| (Some(marker.shape).filter(|shape| shape != "automatic"), marker.size)),
+            }))
+        }
+        ChartEdit::LabelsFormat { series, format } => {
+            let ChartLabelsFormat { value, category, series: name, percent, separator, place, number_format } = (**format).clone();
+            ChartDesign::LabelSettings(series.map(|series| series as usize), Box::new(calc_doc_model::ChartLabels {
+                value, category, series: name, percent, separator,
+                position: LABELS.iter().find(|(own, _)| *own == place).map(|(_, name)| (*name).to_owned()),
+                number_format: number_format.map(|format| (format, false)),
+                ..Default::default()
+            }))
+        }
+        ChartEdit::Axes(shown) => ChartDesign::Axes(*shown),
+        ChartEdit::NoGridlines => ChartDesign::NoGridlines,
+        ChartEdit::Layout(number) => ChartDesign::Layout(*number),
+        ChartEdit::Style(style) => ChartDesign::Style(*style),
+        ChartEdit::Colors(colors) => ChartDesign::Colors(*colors),
+        ChartEdit::Data(entries) => ChartDesign::Data(entries.iter().map(|entry| {
+            let ChartSeriesTexts { name, categories, values } = entry.texts.clone();
+            SeriesEntry { was: entry.was.map(|was| was as usize), texts: [name, categories, values], shown: entry.shown }
+        }).collect()),
         ChartEdit::ErrorBars(bars) => ChartDesign::ErrorBars(bars.and_then(|bars| {
             ERROR_BARS.iter().find(|(own, ..)| *own == bars).map(|(_, kind, amount)| (*kind, amount.map(str::to_owned)))
         })),
@@ -230,7 +420,8 @@ pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc
         legend: chart.legend.as_deref().and_then(|at| LEGENDS.iter().find(|(_, own)| *own == at)).map(|(place, _)| *place),
         labels,
         label_places: places.iter().filter_map(|name| place(name)).collect(),
-        series: series(chart, view),
+        series: series(host, sheet, chart, view),
+        axes: axes(host, sheet, chart),
         line_choices,
         lines,
         up_down_bars,

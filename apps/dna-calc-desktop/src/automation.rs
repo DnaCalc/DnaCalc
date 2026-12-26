@@ -311,12 +311,28 @@ fn object_model(
     Ok(model)
 }
 
+/// The asynchronous returns of the add-ins of `native`, for a call that waits for them.
+pub(crate) fn async_source(native: std::rc::Weak<calc_xll_host::XllHost>) -> calc_host::AsyncSource {
+    Rc::new(move |requests| {
+        let Some(native) = native.upgrade() else { return Vec::new() };
+        let returned = native.take_async_returns_of(|request| requests.contains(&request)).into_iter();
+        let failed = |_| calc_value::CalcValue::error(calc_value::WorksheetErrorCode::Value);
+        returned.map(|one| (one.request, one.value.unwrap_or_else(failed))).collect()
+    })
+}
+
 /// COM clients and the add-ins' C API reach the workbook of `model` from now on.
 pub(crate) fn attach_automation(
     addins: &AddinHost,
     model: &Rc<calc_host::automation::WorkbookAutomation>,
 ) -> Result<(), String> {
     addins.projection_handle().bind_model(model.clone())?;
+    let shown = Rc::downgrade(model);
+    let objects = Rc::default();
+    addins.native().set_shown_workbook(Rc::new(move || {
+        let model = shown.upgrade()?;
+        Some(Rc::new(calc_host::c_api_macros::AddinWorkbook::new(model, Rc::clone(&objects), None)))
+    }));
     let workbook = Rc::downgrade(model);
     // The workbook that a command of the add-in brought to the front. The sheets the add-in is told of are still those
     // of `model`, so that a write would go to the wrong workbook. The program binds the new one when the command ends.

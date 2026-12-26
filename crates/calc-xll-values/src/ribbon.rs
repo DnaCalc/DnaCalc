@@ -2,6 +2,7 @@
 //! menu bar (`ADD.MENU` and what goes with it), which Excel has shown on the Add-ins tab since 2007.
 
 use crate::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER};
+use crate::toolbars::{Toolbars, is_toolbar_function};
 use calc_value::{CalcValue, ExcelText, WorksheetErrorCode};
 use std::collections::VecDeque;
 
@@ -28,6 +29,8 @@ struct Entry {
     command: String,
     enabled: bool,
     checked: Option<bool>,
+    /// The entries of a menu within the menu.
+    entries: Vec<Entry>,
 }
 
 #[derive(Clone, Debug)]
@@ -41,6 +44,7 @@ struct Menu {
 pub struct AddinRibbon {
     ribbon: Option<RibbonText>,
     menus: Vec<Menu>,
+    toolbars: Toolbars,
     events: VecDeque<String>,
     revision: u64,
 }
@@ -50,8 +54,26 @@ fn plain(name: &str) -> String {
     name.replace('&', "").to_lowercase()
 }
 
-fn escaped(text: &str) -> String {
+pub(crate) fn escaped(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+fn shown_menu(id: &str, name: &str, entries: &[Entry]) -> String {
+    let entries = entries.iter().enumerate().map(|(at, held)| {
+        if held.text == "-" {
+            return "<menuSeparator/>".to_owned();
+        }
+        let id = format!("{id}-{at}");
+        if !held.entries.is_empty() {
+            return shown_menu(&id, &held.text, &held.entries);
+        }
+        let (kind, pressed) = held.checked.map_or(("button", String::new()), |on| ("toggleButton", format!(r#" pressed="{on}""#)));
+        format!(
+            r#"<{kind} id="{id}" label="{}" onAction="{}" enabled="{}"{pressed}/>"#,
+            escaped(&held.text.replace('&', "")), escaped(&held.command), held.enabled,
+        )
+    });
+    format!(r#"<menu id="{id}" label="{}">{}</menu>"#, escaped(&name.replace('&', "")), entries.collect::<String>())
 }
 
 /// A text, or one longer than Excel's longest as an array of pieces.
@@ -78,29 +100,23 @@ impl AddinRibbon {
         self.events.push_back(event);
     }
 
-    /// What the add-in shows: its own ribbon, and its menus on the Add-ins tab.
+    /// What the add-in shows: its own ribbon, and its menus and toolbars on the Add-ins tab.
     pub fn texts(&self) -> Vec<RibbonText> {
         let menus = self.menus.iter().filter(|menu| !menu.entries.is_empty()).enumerate().map(|(at, menu)| {
-            let entries = menu.entries.iter().enumerate().map(|(entry, held)| {
-                if held.text == "-" {
-                    return "<menuSeparator/>".to_owned();
-                }
-                let (kind, pressed) = held.checked.map_or(("button", String::new()), |on| ("toggleButton", format!(r#" pressed="{on}""#)));
-                format!(
-                    r#"<{kind} id="menu-{at}-{entry}" label="{}" onAction="{}" enabled="{}"{pressed}/>"#,
-                    escaped(&held.text.replace('&', "")), escaped(&held.command), held.enabled,
-                )
-            });
-            format!(r#"<menu id="menu-{at}" label="{}">{}</menu>"#, escaped(&menu.name.replace('&', "")), entries.collect::<String>())
+            shown_menu(&format!("menu-{at}"), &menu.name, &menu.entries)
         });
         let menus = menus.collect::<String>();
-        let menus = (!menus.is_empty()).then(|| RibbonText {
+        let group = |id: &str, label: &str, controls: String| {
+            if controls.is_empty() { String::new() } else { format!(r#"<group id="{id}" label="{label}">{controls}</group>"#) }
+        };
+        let groups = group("menu-commands", "Menu Commands", menus) + &group("custom-toolbars", "Custom Toolbars", self.toolbars.controls());
+        let menus = (!groups.is_empty()).then(|| RibbonText {
             xml: format!(
                 concat!(
                     r#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs><tab idMso="TabAddIns">"#,
-                    r#"<group id="menu-commands" label="Menu Commands">{}</group></tab></tabs></ribbon></customUI>"#,
+                    "{}</tab></tabs></ribbon></customUI>",
                 ),
-                menus
+                groups
             ),
             command: None,
         });
@@ -136,14 +152,19 @@ impl AddinRibbon {
     /// The rows of a menu description from `first` on: the text, the command, and columns that are not kept.
     fn rows(description: &CalcValue, first: usize) -> Vec<Entry> {
         let of = |text: Option<&CalcValue>| text.and_then(CalcValue::as_text).map(|text| text.to_string_lossy()).unwrap_or_default();
-        let entry = |cells: &[&CalcValue]| Entry { text: of(cells.first().copied()), command: of(cells.get(1).copied()), enabled: true, checked: None };
+        let entry = |cells: &[&CalcValue]| Entry { text: of(cells.first().copied()), command: of(cells.get(1).copied()), enabled: true, checked: None, entries: Vec::new() };
         let Some(array) = description.as_array() else { return vec![entry(&[description])] };
         let cells: Vec<_> = array.iter_row_major().collect();
         cells.chunks(array.shape().cols).skip(first).map(entry).filter(|entry| !entry.text.is_empty()).collect()
     }
 
-    /// The functions of Excel's menu bar, for the bar of worksheets (1, or 10 as GET.BAR() names it). A menu can be named only by its text.
+    /// The functions of Excel's toolbars, and those of its menu bar, for the bar of worksheets (1, or 10 as GET.BAR() names it). A menu can be named only by its text.
     pub fn menu(&mut self, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
+        if is_toolbar_function(function) {
+            let (answer, changed) = self.toolbars.answer(function, operands)?;
+            self.revision += u64::from(changed);
+            return Ok(answer);
+        }
         let text = |at: usize| operands.get(at).and_then(CalcValue::as_text).map(|text| text.to_string_lossy());
         let missing = |at: usize| operands.get(at).is_none_or(|value| value.is_missing() || value.is_empty());
         let none = || Ok(CalcValue::error(WorksheetErrorCode::NA));
@@ -162,6 +183,22 @@ impl AddinRibbon {
             let title = operands[1].as_array().and_then(|array| array.iter_row_major().next()).and_then(CalcValue::as_text)
                 .ok_or_else(|| refused("ADD.MENU takes a menu description"))?.to_string_lossy();
             let entries = Self::rows(&operands[1], 1);
+            // With a menu and a place in it, the new menu goes within that menu.
+            if !missing(2) && !missing(3) {
+                let menu = text(2).and_then(|name| self.at(&name)).or_else(|| {
+                    operands[2].as_number().filter(|number| *number >= 1.).map(|number| number as usize - 1)
+                });
+                let Some(menu) = menu.filter(|menu| *menu < self.menus.len()) else { return none() };
+                let held = &mut self.menus[menu].entries;
+                let place = match (text(3), operands[3].as_number()) {
+                    (Some(name), _) => held.iter().position(|entry| plain(&entry.text) == plain(&name)),
+                    (None, number) => number.filter(|number| *number >= 1.).map(|number| number as usize - 1),
+                };
+                let place = place.unwrap_or(held.len()).min(held.len());
+                held.insert(place, Entry { text: title, command: String::new(), enabled: true, checked: None, entries });
+                self.revision += 1;
+                return Ok(CalcValue::number(place as f64 + 1.));
+            }
             let at = self.at(&title).unwrap_or(self.menus.len());
             if at == self.menus.len() {
                 self.menus.push(Menu { name: title, entries: Vec::new() });
@@ -223,7 +260,7 @@ impl AddinRibbon {
 
 /// Whether [`AddinRibbon::menu`] answers `function`.
 pub fn is_menu_function(function: i32) -> bool {
-    matches!(
+    is_toolbar_function(function) || matches!(
         function,
         XLF_ADD_MENU | XLF_ADD_COMMAND | XLF_ENABLE_COMMAND | XLF_CHECK_COMMAND | XLF_RENAME_COMMAND | XLF_DELETE_MENU | XLF_DELETE_COMMAND | XLF_GET_BAR
     )
@@ -268,6 +305,27 @@ mod tests {
         assert_eq!(ribbon.menu(XLF_GET_BAR, &[ten.clone(), text("Generic"), text("Say")]).unwrap(), CalcValue::number(1.));
         ribbon.menu(XLF_DELETE_MENU, &[ten, text("Generic")]).unwrap();
         assert!(ribbon.texts().is_empty());
+    }
+
+    /// PyXLL adds to the bar 10, and puts a menu within a menu at a place.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_menu_goes_within_a_menu() {
+        let (bar, mut ribbon) = (CalcValue::number(10.), AddinRibbon::default());
+        let menu = |name: &str, entry: &str| {
+            CalcValue::array(CalcArray::from_rows(vec![vec![text(name), CalcValue::empty()], vec![text(entry), text("Command")]]).unwrap())
+        };
+        ribbon.menu(XLF_ADD_MENU, &[bar.clone(), menu("Outer", "One")]).unwrap();
+        ribbon.menu(XLF_ADD_MENU, &[bar, menu("Inner", "Two"), text("Outer"), CalcValue::number(2.)]).unwrap();
+        let shown = ribbon.texts();
+        assert!(
+            shown[0].xml.contains(concat!(
+                r#"<menu id="menu-0" label="Outer"><button id="menu-0-0" label="One" onAction="Command" enabled="true"/>"#,
+                r#"<menu id="menu-0-1" label="Inner"><button id="menu-0-1-0" label="Two" onAction="Command" enabled="true"/></menu></menu>"#
+            )),
+            "{}",
+            shown[0].xml
+        );
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

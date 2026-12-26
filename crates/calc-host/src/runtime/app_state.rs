@@ -89,6 +89,14 @@ pub(crate) struct AppState {
     pub asked_splits: RefCell<BTreeMap<(u64, u32, calc_value::SheetId), (u32, u32)>>,
     /// `Application.FileDialog`, by its type.
     pub file_dialogs: RefCell<BTreeMap<i32, crate::automation::small_objects::PickerState>>,
+    /// The sheets that were last protected with `UserInterfaceOnly`, which the next `Protect` keeps where it leaves it out.
+    pub person_only: RefCell<std::collections::BTreeSet<(u64, calc_value::SheetId)>>,
+    /// The queries that macros asked for, by workbook and name; an object holds its place here.
+    pub queries: RefCell<Vec<(u64, String)>>,
+    /// What macros publish as web pages; an object holds its place here.
+    pub published: RefCell<Vec<crate::automation::web_publishing::Published>>,
+    /// The sheets that one workbook sends to another, while the other takes them in.
+    pub arriving: RefCell<Option<crate::automation::sheets_between::Arriving>>,
     /// The custom XML items a program has opened as trees, by workbook and item ID.
     pub custom_xml: RefCell<BTreeMap<(u64, String), crate::automation::custom_xml::OpenItem>>,
     /// The macros of the workbooks as macros read and change them, and whether a person allows that.
@@ -138,6 +146,11 @@ pub(crate) struct AppState {
     /// The areas the last `Application.Goto` selected, with the workbook that holds them: `Goto` without a Reference
     /// returns to them (dc-oxh8w.49). One per application, as Excel's is.
     pub last_goto: RefCell<Option<(u64, calc_func::StoredReference)>>,
+    /// What was selected before the last times `Goto` went somewhere: workbook, sheet and address, the latest first.
+    pub previous: RefCell<Vec<(String, String, String)>>,
+    /// The ranges people may change that got another title while a macro held them: the workbook, the sheet and the title
+    /// before, and the one since.
+    pub retitled_ranges: RefCell<Vec<((u64, calc_value::SheetId, String), String)>>,
     /// Application.OnKey, held here even when another workbook is active.
     pub shortcut_bindings: RefCell<BTreeMap<String, (u64, String)>>,
     pub shortcut_generation: Cell<u64>,
@@ -174,6 +187,10 @@ impl Default for AppState {
             sorts: RefCell::default(),
             asked_splits: RefCell::default(),
             file_dialogs: RefCell::default(),
+            person_only: RefCell::default(),
+            queries: RefCell::default(),
+            published: RefCell::default(),
+            arriving: RefCell::default(),
             custom_xml: RefCell::default(),
             macro_code: RefCell::default(),
             macro_code_access: Cell::new(false),
@@ -199,6 +216,8 @@ impl Default for AppState {
             clipboard: RefCell::new(None),
             copied_objects: RefCell::new(None),
             last_goto: RefCell::new(None),
+            previous: RefCell::new(Vec::new()),
+            retitled_ranges: RefCell::new(Vec::new()),
             shortcut_bindings: RefCell::default(),
             shortcut_generation: Cell::new(0),
             custom_undo: RefCell::default(),

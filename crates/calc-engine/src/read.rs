@@ -3025,7 +3025,11 @@ impl HostFacts for WorkbookReader<'_> {
                 let tables = self.view.inputs.definitions().tables();
                 let own = tables.iter().find(|table| table.area.contains(cell));
                 let own = own.map(|table| table.display_name.as_str());
-                Some(calc_fml::assist::worksheet_formula_display(&format!("={text}"), legacy, own))
+                let bindings = &self.view.state.callables;
+                let loaded = |name: &str| bindings.bind(None, &format!("_xll.{name}")).is_some();
+                let text = format!("={text}");
+                let text = calc_fml::assist::shown_add_in_calls(&text, &loaded).unwrap_or(text);
+                Some(calc_fml::assist::worksheet_formula_display(&text, legacy, own))
             }
             _ => Some(None),
         }

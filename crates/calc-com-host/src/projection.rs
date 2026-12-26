@@ -189,12 +189,19 @@ impl State {
     ) -> Result<AutoValue, AutoError> {
         self.apartment.check()?;
         let _screen = calc_xll_abi::AddinScreen::program();
-        if self.office.handles(target, call) {
+        let reply = if self.office.handles(target, call) {
             self.office.invoke(target, call)
         } else {
             let model = self.model.borrow().clone();
             model.invoke(target, call)
-        }
+        };
+        calc_xll_abi::log(|| {
+            let short = |value: &dyn std::fmt::Debug| format!("{value:?}").chars().take(160).collect::<String>();
+            let args: Vec<_> = call.args.iter().map(|own| short(own)).collect();
+            let name = crate::dispatch::type_name(target);
+            format!("{name}.{} {:?} ({}) -> {}", call.member.name, call.member.invoke, args.join(", "), short(&reply))
+        });
+        reply
     }
     pub fn own_members(&self, target: &ObjectRef) -> &'static [calc_object_model::Member] {
         let model = self.model.borrow().clone();
@@ -521,6 +528,7 @@ impl Projection {
 
     pub fn close_addins(&self) -> Result<(), String> {
         self.state.apartment.check().map_err(message)?;
+        self.state.office.end_pane_windows();
         let xll = self.state.host.close();
         let office = self.state.office.close().map_err(message);
         xll.and(office)

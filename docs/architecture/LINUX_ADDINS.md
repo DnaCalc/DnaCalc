@@ -4,7 +4,7 @@ For someone, or an agent, who has an add-in for Excel or wants to write one. An 
 Linux. The same source, built again, does: worksheet functions, functions that answer later, live data, commands, panes.
 Nothing here needs Windows, Excel or Wine.
 This is the portable way: what this page says works stays so. If you only want to try a Windows `.xll` made with Excel-DNA as it is, turn on
-[Windows compatibility](../user/add-ins.md#windows-compatibility), in DNA Calc after 0.2.0. That is best effort, and it changes from version to version.
+[Windows compatibility](../user/add-ins.md#windows-compatibility), in DNA Calc 0.3.0 or later. That is best effort, and it changes from version to version.
 
 | You write in | You need | Example |
 |---|---|---|
@@ -99,8 +99,20 @@ clang++ -std=c++17 -shared -fPIC -fshort-wchar -fdeclspec -I$abi -Iexcel-cpp \
 
 The samples of Microsoft's Excel 2013 SDK were built this way in December 2026. `EXAMPLE.C` needs no change. `FRAMEWRK.C`, with its handy `Excel12f` and
 `TempStr12`, needs an array in place of its two `va_list` casts. `GENERIC.C` needs an array in `FuncSum`, and its native dialog box left out.
-File names are the other thing: Linux tells `FRAMEWRK.H` from `framewrk.h`. What they do that DNA Calc doesn't have: toolbars
-(`xlfAddToolbar`) and `xlfDialogBox`. For the rest, their functions and commands answer as in Excel 16.0.20729, compared there.
+File names are the other thing: Linux tells `FRAMEWRK.H` from `framewrk.h`. Their functions and commands answer as in Excel 16.0.20729, compared there. The toolbar that `GENERIC.C`
+describes never appears, in Excel either: its table is wrong, and `xlfAddToolbar` answers `#VALUE!`.
+
+### Dialog boxes, toolbars and Esc in C
+
+- `xlfDialogBox` shows the dialog box of a table in the desktop app, drawn as DNA Calc's own dialogs are. Its items work and answer as in Excel:
+  buttons, texts, edit boxes for a text, a number, a formula or a reference, options, check boxes, group boxes, lists, drop-down lists and lists with an
+  edit box, also with 100 added (the dialog ends there) or 200 (dimmed). A list has the name of an array that `xlfSetName` set. Pictures, lists of files
+  and lists in which several rows can be chosen are refused, and so is every dialog box in `dnacalc` and in the browser.
+- `xlfAddToolbar`, `xlcShowToolbar`, `xlfDeleteToolbar`, `xlfGetToolbar`, `xlfGetTool`, `xlfEnableTool` and `xlfPressTool` work on the add-in's own
+  toolbars. A visible one is on the Add-ins tab, as in Excel, in the group Custom Toolbars. Its buttons have words there and not a picture: the balloon
+  text, or the status text, or the macro's name. A button without a macro, one of Excel's own, is left out.
+- `xlAbort` in a command says whether the person pressed Esc in the desktop app since the command began. It stays so until `xlAbort` with `FALSE`. The
+  window answers during such a call only, so a long command should make one now and then. In a worksheet function it is always `FALSE`.
 
 ### C# with Excel-DNA
 
@@ -235,8 +247,8 @@ describes `xlDnaRibbon`, and [ribbon_addin.c](../../crates/calc-xll-host/tests/f
 All 19 can be called by their C API numbers (`xlfGetCell` and so on). 13 give real answers: `GET.CELL`, `GET.WORKBOOK`, `GET.DOCUMENT`,
 `GET.WORKSPACE`, `GET.WINDOW`, `GET.OBJECT`, `GET.NAME`, `GET.DEF`, `GET.FORMULA`, `GET.NOTE`, `GET.PIVOT.TABLE`, `GET.PIVOT.FIELD` and
 `GET.PIVOT.ITEM`. `GET.BAR` gives only the number of the active menu bar, and `GET.LINK.INFO` is `#VALUE!`, as in Excel for a workbook
-without DDE links. `GET.CHART.ITEM`, `GET.TOOL` and `GET.MOVIE` are always refused, and so is `GET.TOOLBAR`, but for a toolbar
-by name in a command: `#VALUE!`, as in Excel when there is none of that name. `DOCUMENTS`, `WINDOWS`, `NAMES`,
+without DDE links. `GET.CHART.ITEM` and `GET.MOVIE` are always refused. `GET.TOOLBAR` and `GET.TOOL` tell a command of the
+toolbars that the add-in made. `DOCUMENTS`, `WINDOWS`, `NAMES`,
 `LINKS` and `TEXTREF` answer too. A command may ask them, and a worksheet function that is a macro type (`#` in its type text, `IsMacroType = true` in
 Excel-DNA). Any other worksheet function gets `xlretInvXlfn`, as in Excel. A formula in a defined name may use them too.
 

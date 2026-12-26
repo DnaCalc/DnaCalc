@@ -77,6 +77,7 @@ const APPLICATION: &[(&str, Initial)] = &[
     ("EnableSound", Flag(false)),
     ("ExtendList", Flag(true)),
     ("FormulaBarHeight", Number(1)),
+    ("GenerateTableRefs", Number(1)),
     ("GenerateGetPivotData", Flag(true)),
     ("HighQualityModeForGraphics", Flag(false)),
     ("IgnoreRemoteRequests", Flag(false)),
@@ -187,9 +188,46 @@ const AUTO_RECOVER: &[(&str, Initial)] = &[("Enabled", Flag(true)), ("Time", Num
 /// How long Excel waits between two updates of real-time data, in milliseconds. Here they are shown as they come.
 const RTD: &[(&str, Initial)] = &[("ThrottleInterval", Number(2000))];
 
-const KEPT: [(&str, &[(&str, Initial)]); 8] = [
+/// How Excel writes web pages. Nothing here depends on them, because a published page holds only cells.
+const WEB_OPTIONS: &[(&str, Initial)] = &[
+    ("AllowPNG", Flag(true)),
+    ("DownloadComponents", Flag(false)),
+    ("Encoding", Number(1252)),
+    ("LocationOfComponents", Text("")),
+    ("OrganizeInFolder", Flag(true)),
+    ("PixelsPerInch", Number(96)),
+    ("RelyOnCSS", Flag(true)),
+    ("RelyOnVML", Flag(false)),
+    ("ScreenSize", Number(4)),
+    ("TargetBrowser", Number(4)),
+    ("UseLongFileNames", Flag(true)),
+];
+
+/// The same for new workbooks, with the settings that only the application has.
+const DEFAULT_WEB_OPTIONS: &[(&str, Initial)] = &[
+    ("AllowPNG", Flag(true)),
+    ("AlwaysSaveInDefaultEncoding", Flag(false)),
+    ("CheckIfOfficeIsHTMLEditor", Flag(true)),
+    ("DownloadComponents", Flag(false)),
+    ("Encoding", Number(1252)),
+    ("LoadPictures", Flag(true)),
+    ("LocationOfComponents", Text("")),
+    ("OrganizeInFolder", Flag(true)),
+    ("PixelsPerInch", Number(96)),
+    ("RelyOnCSS", Flag(true)),
+    ("RelyOnVML", Flag(false)),
+    ("SaveHiddenData", Flag(true)),
+    ("SaveNewWebPagesAsWebArchives", Flag(true)),
+    ("ScreenSize", Number(4)),
+    ("TargetBrowser", Number(4)),
+    ("UpdateLinksOnSave", Flag(true)),
+    ("UseLongFileNames", Flag(true)),
+];
+
+const KEPT: [(&str, &[(&str, Initial)]); 10] = [
     ("Application", APPLICATION), ("Workbook", WORKBOOK), ("Worksheet", WORKSHEET), ("Window", WINDOW), ("AutoCorrect", AUTO_CORRECT),
     ("ErrorCheckingOptions", ERROR_CHECKING), ("AutoRecover", AUTO_RECOVER), ("RTD", RTD),
+    ("WebOptions", WEB_OPTIONS), ("DefaultWebOptions", DEFAULT_WEB_OPTIONS),
 ];
 
 /// Where a property of an object is kept: the workbook and sheet, or neither for the application.
@@ -200,9 +238,10 @@ fn initial(target: &ObjectRef, call: &Call<'_>) -> Option<(KeptKey, Initial)> {
     let (interface, key) = match target.key {
         ObjectKey::Worksheet { workbook, sheet } => ("Worksheet", (workbook, Some(sheet), member.to_owned())),
         ObjectKey::Workbook(workbook) => ("Workbook", (workbook, None, member.to_owned())),
+        ObjectKey::BookPart { workbook, .. } => ("WebOptions", (workbook, None, format!("WebOptions {member}"))),
         ObjectKey::BookWindow { workbook, number } => ("Window", (workbook, None, format!("Window {number} {member}"))),
         _ => match Descriptor::get().ty(call.interface).name.as_str() {
-            class @ ("AutoCorrect" | "ErrorCheckingOptions" | "AutoRecover" | "RTD") => (class, (0, None, format!("{class} {member}"))),
+            class @ ("AutoCorrect" | "ErrorCheckingOptions" | "AutoRecover" | "RTD" | "DefaultWebOptions") => (class, (0, None, format!("{class} {member}"))),
             _ => ("Application", (0, None, member.to_owned())),
         },
     };
@@ -291,6 +330,9 @@ impl WorkbookAutomation {
             Points(_) => AutoValue::R8(super::report_draw::number(value)?),
             Text(_) => AutoValue::text(&value.as_text().unwrap_or_default()),
         };
+        if call.member.name == "GenerateTableRefs" && !matches!(value, AutoValue::I4(0 | 1)) {
+            return Err(AutoError::excel(5, "Invalid procedure call or argument"));
+        }
         // Excel answers a scroll area with an absolute address, whatever it was given.
         let value = match (call.member.name.as_str(), value.as_text()) {
             ("ScrollArea", Some(text)) if !text.is_empty() => {

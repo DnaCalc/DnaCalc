@@ -24,7 +24,8 @@
 //! 4. After a pass, dnacalc.com is packed from exactly that commit, opened in a browser, published
 //!    and compared with what was packed. `site publish --checked` asks the web server
 //!    itself and puts the previous release back when it differs. A second look the way a visitor
-//!    comes, through https://dnacalc.com, only reports.
+//!    comes, through https://dnacalc.com, only reports. While the web server has another header file
+//!    than the release, the release is packed and tried but waits for `--publish`.
 //!
 //! 5. Last, whatever DNA Calc's result, CalcVBA's master is tested in ~/nightly-build/CalcVBA:
 //!    natively and as WebAssembly in Node (its GitHub checks are off). That result has a column
@@ -318,6 +319,27 @@ needs.",
 
     /// Publishes the release `prepare` made. The result is the release, and what a visitor would
     /// see differently.
+    /// Whether the web server on this host still has another header file than the release. Then the live site can't pass
+    /// its check, and a publish would only show it for a moment (26 December 2026). Installing the file is root's work.
+    fn headers_are_old(&self, sha: &str) -> bool {
+        let live = fs::read_to_string("/etc/caddy/dnacalc/headers.caddy");
+        let own = git(&self.root, &["show", &format!("{sha}:deploy/caddy/headers.caddy")]);
+        matches!((live, own), (Ok(live), Ok(own)) if !same_text(&live, &own))
+    }
+
+    /// Removes the build output, which is 16 to 45 GB on a host with little room. A release that waits for `--publish`
+    /// stays until the next night.
+    fn clear_target(&self) {
+        let target = self.root.join("target");
+        let kept = self.dir.join("ready-site");
+        let site = target.join("site");
+        let keep = self.night.published.starts_with("ready") && fs::rename(&site, &kept).is_ok();
+        let _ = fs::remove_dir_all(&target);
+        if keep {
+            let _ = fs::create_dir_all(&target).and_then(|()| fs::rename(&kept, &site));
+        }
+    }
+
     fn publish(&self, sha: &str) -> Result<String, String> {
         git(&self.root, &["checkout", "-q", "--detach", sha])?;
         let result = newest_release(&self.root.join("target/site/content")).and_then(|release| {
@@ -415,6 +437,9 @@ needs.",
             let prepared = self.prepare(&sha);
             self.night.published = match prepared {
                 Ok(release) if hold => format!("ready, not published: {release}"),
+                Ok(release) if self.headers_are_old(&sha) => format!(
+                    "ready, not published: {release}; the web server's headers.caddy is not this release's (install it, then --publish)"
+                ),
                 Ok(_) => self.publish(&sha).unwrap_or_else(|e| format!("not published: {e}")),
                 Err(e) => format!("not published: {e}"),
             };
@@ -634,6 +659,11 @@ fn names(report: &Report) -> String {
     out.join(", ")
 }
 
+/// The same text, whatever its line ends and what blank lines follow it.
+fn same_text(a: &str, b: &str) -> bool {
+    a.trim_end().lines().eq(b.trim_end().lines())
+}
+
 fn newest_release(dir: &Path) -> Result<PathBuf, String> {
     fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
@@ -709,18 +739,17 @@ fn start(raw: &[String]) -> Result<(), String> {
     if hold {
         return result; // --publish needs the packed release; the next night removes it
     }
-    // Build output is 16 to 45 GB and the host has little room.
-    let _ = fs::remove_dir_all(run.root.join("target"));
+    run.clear_target();
     run.night.calcvba = calcvba(&run.dir, &run.log("calcvba.log"))
         .unwrap_or_else(|e| format!("did not run: {e}"));
     record(&nights, &run.night, false)?;
     run.night.libraries = libraries(&run.root, &run.dir).unwrap_or_else(|e| format!("failed: {e}"));
     record(&nights, &run.night, false)?;
-    let _ = fs::remove_dir_all(run.root.join("target"));
+    run.clear_target();
     run.night.addins = addins(&run.root, &run.dir, &run.log("addins.log"))
         .unwrap_or_else(|e| format!("did not run: {e}"));
     record(&nights, &run.night, false)?;
-    let _ = fs::remove_dir_all(run.root.join("target"));
+    run.clear_target();
     result
 }
 
@@ -775,6 +804,12 @@ mod tests {
         let old = Night::parse("2026-12-20\td1a8e99ee\tred\t1\t0\t14\t-").unwrap();
         assert_eq!((old.repaired.as_str(), old.published.as_str()), ("-", "-"));
         assert!(Night::parse(HEADER).is_none());
+    }
+
+    #[test]
+    fn a_header_file_differs_by_its_lines_only() {
+        assert!(same_text("a\r\nb\r\n", "a\nb"));
+        assert!(!same_text("a\nb\n", "a\nc\n"));
     }
 
     #[test]

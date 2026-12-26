@@ -357,7 +357,7 @@ fn every_advertised_interface_has_exact_descriptor_vtable_length() {
     let _apartment = Apartment::new();
     let projection = projection();
     projection.verify_layout().unwrap();
-    for (interface, ty) in Descriptor::get()
+    for (interface, _) in Descriptor::get()
         .types()
         .filter(|(id, _)| runtime::advertised(*id))
     {
@@ -372,7 +372,7 @@ fn every_advertised_interface_has_exact_descriptor_vtable_length() {
         let held = unsafe { IUnknown::from_raw(raw) };
         assert_eq!(
             runtime::layout(interface).unwrap().len(),
-            ty.vtable_slots.unwrap() as usize
+            Descriptor::get().vtable_slots(interface).unwrap() as usize
         );
         assert!(
             runtime::layout(interface)
@@ -689,7 +689,7 @@ impl ObjectModel for WorkbookFixture {
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue, AutoError> {
         match (&target.key, call.member.name.as_str(), call.member.invoke) {
             (_, "GetEnabledMso", _) => Ok(AutoValue::Bool(true)),
-            (ObjectKey::Application, "Range" | "Caller" | "ThisCell", _) => {
+            (ObjectKey::Application, "Range" | "Caller" | "ThisCell" | "ActiveCell", _) => {
                 Ok(AutoValue::Object(Self::range()))
             }
             (ObjectKey::Application, "EnableEvents", InvokeKind::Get) => {
@@ -715,6 +715,11 @@ impl ObjectModel for WorkbookFixture {
                     .map(|p| p.0)
                     .unwrap_or(""),
             )),
+            (ObjectKey::Range(_), "Areas", _) => Ok(AutoValue::Object(ObjectRef::new(id("Areas"), target.key.clone()))),
+            (ObjectKey::Range(_), "Count", _) if target.interface == id("Areas") => Ok(AutoValue::I4(2)),
+            (ObjectKey::Range(_), "Item", _) if target.interface == id("Areas") => Ok(AutoValue::Object(Self::range())),
+            (ObjectKey::Range(_), "Item", _) => Ok(call.arg(0).clone()),
+            (ObjectKey::Range(_), "CountLarge", _) => Ok(AutoValue::I4(4)),
             (ObjectKey::Range(_), "Address", _) => {
                 Ok(AutoValue::text(&calc_object_model::geometry::address(
                     &Self::reference(),
@@ -724,6 +729,10 @@ impl ObjectModel for WorkbookFixture {
             }
             (ObjectKey::Range(_), "Row", _) => Ok(AutoValue::I4(1)),
             (ObjectKey::Range(_), "Count", _) => Ok(AutoValue::I4(4)),
+            (ObjectKey::Range(_), "_Default", InvokeKind::Get) => match (call.arg(0), call.arg(1)) {
+                (AutoValue::I4(row), AutoValue::I4(column)) => Ok(AutoValue::I4(row * 10 + column)),
+                _ => Err(calc_object_model::geometry::bad_count()),
+            },
             (ObjectKey::Range(_), "Value" | "Value2", _) => {
                 Ok(AutoValue::Array(Box::new(AutoArray::matrix(
                     2,
@@ -825,6 +834,66 @@ fn workbook_ranges_project_metadata_values_and_type_information() {
     );
     drop(range);
     assert_eq!(model.released.get(), 1);
+}
+
+/// Native-only: a document property's typed interface, whose `Parent` returns its object and no HRESULT (Data Streamer asks for it).
+#[test]
+fn a_document_property_has_its_typed_interface() {
+    let _apartment = Apartment::new();
+    let projection = projection();
+    let _model = workbook(&projection);
+    for name in ["DocumentProperty", "DocumentProperties"] {
+        let own = projection.state.wrap(&ObjectRef::new(id(name), ObjectKey::Application)).unwrap();
+        let mut typed = ptr::null_mut();
+        assert_eq!(unsafe { own.query(&crate::runtime::guid(id(name)), &mut typed) }, S_OK, "{name}");
+        let typed = unsafe { IDispatch::from_raw(typed) };
+        let slot = Descriptor::get().member(id(name), "Parent", InvokeKind::Get).unwrap().slot.unwrap();
+        let table = unsafe { *(typed.as_raw() as *const *const *const c_void) };
+        let parent: unsafe extern "system" fn(*mut c_void) -> *mut c_void = unsafe { std::mem::transmute(*table.add(slot.into())) };
+        // The stand-in model has no parent for it, and there is no place for the error.
+        assert!(unsafe { parent(typed.as_raw()) }.is_null(), "{name}");
+    }
+}
+
+/// Native-only: arguments for a property that has none go to the default member of its object, in
+/// order (`Application.Workbooks("Book1")` as one IDispatch::Invoke), and the object is released.
+#[test]
+fn for_each_goes_over_a_collection_and_over_every_area_of_a_range() {
+    let _apartment = Apartment::new();
+    let projection = projection();
+    let _model = workbook(&projection);
+    let app = projection.application().unwrap();
+    // The fixture's range has two areas of four cells.
+    let range = dispatch(call(&app, "Range", DISPATCH_PROPERTYGET, vec![VARIANT::from("A1:B2,D1:E2")]).unwrap());
+    let items = IUnknown::try_from(&get(&range, "_NewEnum")).unwrap().cast::<IEnumVARIANT>().unwrap();
+    let mut next = |wanted: usize| {
+        let (mut found, mut given) = (vec![VARIANT::default(); wanted], 0);
+        let answer = unsafe { items.Next(&mut found, &mut given) };
+        found.truncate(given as usize);
+        (answer, found.iter().map(|item| i32::try_from(item).unwrap()).collect::<Vec<_>>())
+    };
+    assert_eq!(next(1), (S_OK, vec![1]));
+    assert_eq!(next(4), (S_OK, vec![2, 3, 4, 1]));
+    assert_eq!(next(9), (S_FALSE, vec![2, 3, 4]));
+    assert_eq!(next(1), (S_FALSE, vec![]));
+    unsafe { items.Reset() }.unwrap();
+    assert_eq!(unsafe { items.Skip(5) }, S_OK);
+    assert!(unsafe { items.Clone() }.is_ok());
+    assert_eq!(next(1), (S_OK, vec![2]));
+}
+
+#[test]
+fn arguments_of_a_property_without_any_go_to_its_objects_default_member() {
+    let _apartment = Apartment::new();
+    let projection = projection();
+    let model = workbook(&projection);
+    let app = projection.application().unwrap();
+    let cell = call(&app, "ActiveCell", DISPATCH_PROPERTYGET, vec![VARIANT::from(2i32), VARIANT::from(3i32)]).unwrap();
+    assert_eq!(unsafe { cell.Anonymous.Anonymous.Anonymous.lVal }, 23);
+    assert_eq!(model.released.get(), 1);
+    // `EnableEvents(1)` has no object to hand it to.
+    let refused = call(&app, "EnableEvents", DISPATCH_PROPERTYGET, vec![VARIANT::from(1i32)]).unwrap_err();
+    assert_eq!(refused.code(), DISP_E_BADPARAMCOUNT);
 }
 
 /// Native-only: a property PUT on a member that has only a getter is DISP_E_BADPARAMCOUNT (VBA error
@@ -1063,9 +1132,13 @@ fn borrowed_client_objects_release_after_success_and_conversion_failure() {
         }
         .into();
         let foreign = VARIANT::from(provider.cast::<IDispatch>().unwrap());
-        let invalid = values::tagged(VT_I8, VARIANT_0_0_0 { llVal: 7 });
+        let invalid = values::tagged(VT_DECIMAL, VARIANT_0_0_0 { llVal: 7 });
+        // A 64-bit whole number is a Long where it fits.
+        let long = |value| values::from_variant(&projection.state, &values::tagged(VT_I8, VARIANT_0_0_0 { llVal: value })).unwrap();
+        assert!(matches!(long(-7), AutoValue::I4(-7)));
+        assert!(matches!(long(1 << 40), AutoValue::R8(value) if value == (1_i64 << 40) as f64));
         let args = if fail {
-            // Invoke converts raw arguments in DISPPARAMS order: foreign first, then bad I8.
+            // Invoke converts raw arguments in DISPPARAMS order: foreign first, then the bad Decimal.
             vec![invalid, foreign]
         } else {
             let nested =
@@ -1112,7 +1185,7 @@ fn borrowed_client_objects_release_on_the_early_bound_route() {
         .into();
         let foreign = VARIANT::from(provider.cast::<IDispatch>().unwrap());
         let optional = if fail {
-            values::tagged(VT_I8, VARIANT_0_0_0 { llVal: 7 })
+            values::tagged(VT_DECIMAL, VARIANT_0_0_0 { llVal: 7 })
         } else {
             values::to_variant(&projection.state, &AutoValue::Missing).unwrap()
         };

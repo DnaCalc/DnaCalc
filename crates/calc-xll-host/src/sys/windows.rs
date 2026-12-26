@@ -11,6 +11,9 @@ use std::{
     sync::{Mutex, OnceLock, atomic::Ordering},
 };
 
+#[path = "process_name.rs"]
+mod process_name;
+
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn LoadLibraryExW(path: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
@@ -24,8 +27,49 @@ unsafe extern "system" {
     fn LoadResource(module: *mut c_void, resource: *mut c_void) -> *mut c_void;
     fn LockResource(resource: *mut c_void) -> *const u8;
     fn GetCurrentThreadId() -> u32;
+    fn GetCurrentProcess() -> *mut c_void;
+    fn TerminateProcess(process: *mut c_void, code: u32) -> i32;
+    fn AddVectoredExceptionHandler(first: u32, handler: unsafe extern "system" fn(*mut *mut u32) -> i32) -> *mut c_void;
     fn GetCurrentProcessId() -> u32;
     fn GetCurrentThreadStackLimits(low: *mut usize, high: *mut usize);
+}
+/// Whether this process has loaded an add-in.
+static LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The last act of a program that has closed its add-ins and its documents. An ordinary end gives every library one more
+/// turn, and Python's, which PyXLL has shut down by then, faults in it about once in six times.
+pub fn end_process(code: u8) {
+    if LOADED.load(Ordering::Relaxed) {
+        use std::io::Write;
+        let _ = (std::io::stdout().flush(), std::io::stderr().flush());
+        unsafe { TerminateProcess(GetCurrentProcess(), code.into()) };
+    }
+}
+
+/// With the add-in call log on, a memory fault of this process is written there with the module it happened in: add-ins
+/// take over stderr, and a fault while the program ends leaves no other trace.
+fn log_faults() {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    unsafe extern "system" fn fault(pointers: *mut *mut u32) -> i32 {
+        // EXCEPTION_POINTERS starts with the EXCEPTION_RECORD: code, flags, the next record, the address.
+        let record = unsafe { *pointers };
+        if unsafe { *record } == 0xC000_0005 {
+            let address = unsafe { *record.cast::<*const u16>().add(2) };
+            let (mut module, mut name) = (std::ptr::null_mut(), [0u16; 512]);
+            let length = unsafe {
+                GetModuleHandleExW(6, address, &mut module);
+                if module.is_null() { 0 } else { GetModuleFileNameW(module, name.as_mut_ptr(), 512) as usize }
+            };
+            let place = if length == 0 { "no loaded module".into() } else { String::from_utf16_lossy(&name[..length]) };
+            calc_xll_abi::log(|| format!("memory fault at {address:?} in {place} + {:#x}", (address as usize).wrapping_sub(module as usize)));
+        }
+        0
+    }
+    if calc_xll_abi::log_is_on() {
+        ONCE.get_or_init(|| {
+            unsafe { AddVectoredExceptionHandler(1, fault) };
+        });
+    }
 }
 #[repr(C)]
 struct WindowClass {
@@ -160,6 +204,14 @@ pub(crate) fn keep_net_loader() -> bool {
             if shim.is_null() {
                 return false;
             }
+            // One load is one count, and an add-in that lets go once too often takes it. Pinned, it stays.
+            let pin = |library: &str| {
+                let mut module = std::ptr::null_mut();
+                GetModuleHandleExW(PIN, name(library).as_ptr(), &mut module) != 0
+            };
+            if !pin("mscoree.dll") {
+                return false;
+            }
             let create = GetProcAddress(shim, c"CLRCreateInstance".as_ptr().cast());
             if create.is_null() {
                 return false;
@@ -168,8 +220,7 @@ pub(crate) fn keep_net_loader() -> bool {
             let create = std::mem::transmute::<*mut c_void, Create>(create);
             let mut host = std::ptr::null_mut();
             create(&CLASS, &INTERFACE, &mut host);
-            let mut module = std::ptr::null_mut();
-            GetModuleHandleExW(PIN, name("mscoreei.dll").as_ptr(), &mut module) != 0
+            pin("mscoreei.dll")
         }
     })
 }
@@ -507,7 +558,13 @@ impl Module {
         }
         Ok(())
     }
+    /// Whether it has Excel-DNA's loader in it.
+    fn is_excel_dna(&self) -> bool {
+        ["ASSEMBLY_LZMA", "ASSEMBLY"].iter().any(|kind| self.resource("EXCELDNA.LOADER", kind).is_some())
+    }
     pub(crate) fn load(path: &Path) -> Result<Rc<Self>, String> {
+        log_faults();
+        LOADED.store(true, Ordering::Relaxed);
         let path = std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
         // Framework add-ins use System.IO.Path, which rejects the extended Win32 prefix.
         let text = path.to_string_lossy();
@@ -569,7 +626,7 @@ impl Module {
                 std::io::Error::last_os_error()
             ));
         }
-        Ok(Rc::new(Self {
+        let module = Rc::new(Self {
             handle,
             path,
             measured_xloil,
@@ -581,7 +638,12 @@ impl Module {
             async_issued: Cell::new(false),
             auto_free12: std::cell::OnceCell::new(),
             address_lookups: Cell::new(0),
-        }))
+        });
+        if module.is_excel_dna() && !bytes.is_ok_and(|bytes| process_name::knows_the_switch(&bytes)) {
+            // SAFETY: the module has just been loaded, and only this thread knows of it.
+            unsafe { process_name::answer_excel(module.handle) };
+        }
+        Ok(module)
     }
     pub(crate) fn loaded(name: &str) -> Result<Rc<Self>, String> {
         let mut handle = std::ptr::null_mut();

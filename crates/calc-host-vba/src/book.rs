@@ -122,8 +122,8 @@ impl BookRunner for OwnedBook {
         written.map_err(|why| AutoError::excel(1004, why))?;
         Ok(true)
     }
-    fn keep_sheets(&self, names: Vec<String>) -> Result<(), AutoError> {
-        self.lent(|| Err(calc_host::automation::busy()), || self.events.automation.keep_sheets(&names))
+    fn keep_sheets(&self, names: Vec<String>, full_name: String) -> Result<(), AutoError> {
+        self.lent(|| Err(calc_host::automation::busy()), || self.events.automation.keep_sheets(&names, &full_name))
     }
     fn calculate(&self, kind: AppCalculate) -> Result<(), AutoError> {
         self.lent(|| Err(calc_host::automation::busy()), || self.events.automation.calculate_here(kind))
@@ -176,8 +176,8 @@ impl BookRunner for LentBook {
     fn close(&self) -> Result<bool, AutoError> {
         Err(AutoError::not_modelled("Workbook.Close of the workbook whose macro is running", "dc-oxh8w.75"))
     }
-    fn keep_sheets(&self, names: Vec<String>) -> Result<(), AutoError> {
-        self.events()?.automation.keep_sheets(&names)
+    fn keep_sheets(&self, names: Vec<String>, full_name: String) -> Result<(), AutoError> {
+        self.events()?.automation.keep_sheets(&names, &full_name)
     }
     fn calculate(&self, kind: AppCalculate) -> Result<(), AutoError> {
         self.events()?.automation.calculate_here(kind)
@@ -324,6 +324,15 @@ impl Factory {
             runtime.regional_options(),
         )
         .map_err(|why| fail(format!("'{name}' could not be opened: {why:?}")))?;
+        // A page that shows the workbook brings its own clock later; a macro's TODAY and date filters read this one.
+        let mut session = session;
+        #[cfg(target_arch = "wasm32")]
+        let now = runtime.local_time();
+        #[cfg(not(target_arch = "wasm32"))]
+        let now = calc_vba::files::native_vba_clock()();
+        if let Some(now) = now {
+            session.set_clock(Some(now));
+        }
         let session = Rc::new(RefCell::new(session));
         let id = runtime.adopt(session.clone());
         let placement = crate::Placement::in_runtime(&runtime, id).with_context(self.options.context.clone());

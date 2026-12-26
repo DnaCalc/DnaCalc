@@ -489,6 +489,10 @@ pub enum BookPart {
     TableStyles,
     /// One of them, by its name.
     TableStyle(String),
+    /// `TableStyle.TableStyleElements`, by the style's name. (dc-3zb90)
+    StyleElements(String),
+    /// One of them, by its `XlTableStyleElementType` number, or a part of its format.
+    StyleElement(String, u8, StylePart),
     /// `Workbook.Theme` or something in it. (dc-3zb90)
     Theme(ThemePlace),
     /// `BuiltinDocumentProperties` (`false`) or `CustomDocumentProperties`.
@@ -505,8 +509,31 @@ pub enum BookPart {
     IconSets,
     /// One of them, by its `XlIconSet` number.
     IconSet(u8),
+    /// One of its icons: the set, and the icon counted from one.
+    Icon(u8, u8),
+    /// `Workbook.PublishObjects`.
+    AllPublished,
+    /// One of them, by a number of its own.
+    Published(u32),
+    /// `Workbook.WebOptions`.
+    WebOptions,
     /// `Workbook.VBProject` or something in it, or `Application.VBE`. (dc-oxh8w.41)
     Code(CodePlace),
+    /// `Workbook.Queries`. (dc-3zb90)
+    Queries,
+    /// One of them, by a number of its own, because its name can change while a macro holds it.
+    Query(u32),
+}
+
+/// What a `TableStyleElement` holds. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StylePart {
+    Itself,
+    Interior,
+    Font,
+    Borders,
+    /// One of the borders, by its `XlBordersIndex`.
+    Border(i32),
 }
 
 /// The macros of a workbook as macros see them (the library VBIDE). A module goes by a number of its own, because its name
@@ -656,6 +683,10 @@ pub enum ReportItem {
     Outline,
     /// What the sheet's protection allows.
     Protection,
+    /// The ranges of the sheet that people may change while it is protected. (dc-3zb90)
+    EditRanges,
+    /// One of them, by its title.
+    EditRange(String),
     /// The hyperlinks of the sheet.
     Hyperlinks,
     /// The filter of the worksheet, or of the table with that part.
@@ -664,6 +695,8 @@ pub enum ReportItem {
     Filters(Option<String>),
     /// The filter of one column, counted from zero.
     Filter(Option<String>, u32),
+    /// How the workbook's window with that number shows the sheet (`Window.SheetViews`).
+    View(u32),
     /// The `Sort` object of the worksheet, its filter or a table.
     Sort(SortPlace),
     /// The sort keys a program collects there.
@@ -722,6 +755,8 @@ pub enum ReportItem {
     ChartObject(String),
     /// The chart within a frame, identified by chart part or pending chart token.
     Chart(String),
+    /// The page setup of a chart on a worksheet, by chart part. (dc-3zb90)
+    ChartPage(String),
     /// A chart sheet retained from the workbook whose plot could not be loaded.
     ChartSheet,
     /// The title of the chart identified by chart part or pending chart token.
@@ -858,6 +893,7 @@ impl ReportItem {
         match self {
             Self::ChartObject(part)
             | Self::Chart(part)
+            | Self::ChartPage(part)
             | Self::ChartTitle(part)
             | Self::ChartShape(part)
             | Self::ChartShapes(part)
@@ -892,6 +928,7 @@ impl ReportItem {
         match self {
             Self::ChartObject(part)
             | Self::Chart(part)
+            | Self::ChartPage(part)
             | Self::ChartTitle(part)
             | Self::ChartShape(part)
             | Self::ChartShapes(part)

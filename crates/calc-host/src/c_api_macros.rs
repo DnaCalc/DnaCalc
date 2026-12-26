@@ -2,6 +2,7 @@
 //! host without COM, where the add-in was rebuilt for Linux or for a page (dc-4oxcr).
 
 use crate::automation::WorkbookAutomation;
+pub use crate::c_api_dialog::{DialogStep, ShowDialog};
 use calc_object_model::addin_calls::AddinObjects;
 use calc_value::{CalcArray, CalcValue, CellKey, EXCEL_TEXT_MAX_UTF16_CODE_UNITS, ExcelText, GridArea, ReferenceLike, SheetId};
 pub use calc_xll_values::{MacroWorkbook, RibbonText};
@@ -120,6 +121,8 @@ pub struct AddinWorkbook {
     panes: Option<Rc<AddinPanes>>,
     /// The command closed `model`'s workbook. Whoever lent it keeps the session to the end of the command.
     closed: std::cell::Cell<bool>,
+    /// The person pressed Escape while the command ran.
+    escaped: std::cell::Cell<bool>,
     /// The other workbooks that the command has reached.
     others: std::cell::RefCell<Vec<(u64, Rc<WorkbookAutomation>)>>,
 }
@@ -133,7 +136,7 @@ impl AddinWorkbook {
     /// `objects` are the program's own, since an add-in can keep an object from one command to the next.
     pub fn new(model: Rc<WorkbookAutomation>, objects: Rc<AddinObjects>, panes: Option<Rc<AddinPanes>>) -> Self {
         let began = model.runtime().active_workbook();
-        Self { model, began, objects, panes, closed: false.into(), others: Default::default() }
+        Self { model, began, objects, panes, closed: false.into(), escaped: false.into(), others: Default::default() }
     }
 
     /// The workbook in front, and the mark of its sheets.
@@ -266,6 +269,10 @@ impl MacroWorkbook for AddinWorkbook {
                 self.objects.message(text, title, buttons).or_else(|| self.model.runtime().show_message(text, title, buttons))
             }).map(Some);
         }
+        // DISPLAY without anything to change (Excel 16.0.20729).
+        if function == DISPLAY && operands.iter().all(|own| own.is_missing() || own.is_empty()) {
+            return Ok(Some(CalcValue::logical(true)));
+        }
         let (model, _, operands) = self.addressed(operands).map_err(|why| (calc_xll_values::FAILED, why))?;
         let front = self.front().map_err(|why| (calc_xll_values::FAILED, why))?.0;
         if !Rc::ptr_eq(&model, &front) {
@@ -279,6 +286,28 @@ impl MacroWorkbook for AddinWorkbook {
             return ran;
         }
         self.lent(&front, || workbook_xlc(front.as_ref(), function, &operands)).map_err(|why| (calc_xll_values::FAILED, why))?
+    }
+    fn interrupted(&self, keep: bool) -> bool {
+        let escaped = self.escaped.get() | self.model.runtime().pump_once();
+        self.escaped.set(escaped && keep);
+        escaped
+    }
+    fn dialog(&self, table: &CalcValue, lists: &dyn Fn(&str) -> Option<CalcValue>) -> Result<CalcValue, (i32, String)> {
+        use calc_xll_values::{FAILED, INVALID_FUNCTION};
+        let failed = |why: String| (FAILED, why);
+        let read = |own: CalcValue| own.as_reference().map_or_else(|| Ok(own.clone()), |cells| self.read(cells));
+        let table = read(table.clone()).map_err(failed)?;
+        let Some(cells) = table.as_array() else { return Ok(CalcValue::error(calc_value::WorksheetErrorCode::Value)) };
+        let (model, _) = self.front().map_err(failed)?;
+        let notation = ActiveNotation { workbook: self, model };
+        let mut dialog = crate::c_api_dialog::Dialog::new(cells, |name| lists(name).and_then(|own| read(own).ok()), &notation).map_err(failed)?;
+        let runtime = self.model.runtime();
+        let show = runtime.dialog_box().ok_or((INVALID_FUNCTION, "dc-yovfx: DIALOG.BOX needs a program with a window".to_owned()))?;
+        let form = dialog.form();
+        if !show(&form, &mut |event| dialog.hear(event, &notation)) {
+            return Err((INVALID_FUNCTION, "dc-yovfx: DIALOG.BOX needs a window with a page that shows it".into()));
+        }
+        Ok(dialog.answer())
     }
     fn worksheet(&self, name: &str, operands: &[CalcValue]) -> Result<CalcValue, String> {
         let (model, mark, operands) = self.addressed(operands)?;
@@ -321,31 +350,91 @@ impl MacroWorkbook for AddinWorkbook {
     }
 }
 
-/// `ALERT` (message_text, type_num, help_ref): 1 asks with OK and Cancel, 2 informs and 3 warns. FALSE says Cancel.
-/// From Microsoft's reference: Excel's own box waits for a person, so its answers were not asked for (dc-17spk.17).
-fn alert(operands: &[CalcValue], show: impl FnOnce(&str, &str, i32) -> Option<i32>) -> Result<CalcValue, (i32, String)> {
-    use calc_xll_values::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER};
+/// The notations of the workbook in front, relative to its active cell.
+struct ActiveNotation<'a> {
+    workbook: &'a AddinWorkbook,
+    model: Rc<WorkbookAutomation>,
+}
+
+impl ActiveNotation<'_> {
+    fn convert(&self, formula: &str, to_r1c1: bool, absolute: bool) -> Option<String> {
+        use calc_object_model::{AutoValue, InvokeKind, ObjectModel};
+        let model = &self.model;
+        let ask = || {
+            let application = model.application();
+            let cell = match model.invoke_named(&application, "ActiveCell", InvokeKind::Get, &[]) {
+                Ok(AutoValue::Object(cell)) => Some(cell),
+                _ => None,
+            };
+            let (a1, r1c1) = (AutoValue::I4(1), AutoValue::I4(-4150));
+            let (from, to) = if to_r1c1 { (a1, r1c1) } else { (r1c1, a1) };
+            let kind = if absolute { AutoValue::I4(1) } else { AutoValue::Missing };
+            let beside = cell.clone().map_or(AutoValue::Missing, AutoValue::Object);
+            let told = [AutoValue::Text(ExcelText::from_interop_assignment(formula).into()), from, to, kind, beside];
+            let converted = model.invoke_named(&application, "ConvertFormula", InvokeKind::Method, &told);
+            if let Some(cell) = cell {
+                model.released(&cell);
+            }
+            match converted {
+                Ok(AutoValue::Text(text)) => Some(text.to_string_lossy()),
+                _ => None,
+            }
+        };
+        self.workbook.lent(model, ask).ok().flatten()
+    }
+}
+
+impl crate::c_api_dialog::Notation for ActiveNotation<'_> {
+    fn to_a1(&self, r1c1: &str) -> Option<String> {
+        if r1c1.starts_with('=') {
+            return self.convert(r1c1, false, false);
+        }
+        self.convert(&format!("={r1c1}"), false, false).map(|own| own.trim_start_matches('=').to_owned())
+    }
+    fn to_r1c1(&self, a1: &str, absolute: bool) -> Option<String> {
+        self.convert(a1, true, absolute)
+    }
+}
+
+/// `ALERT` (message_text, type_num, help_ref): 1 asks with OK and Cancel, 2 informs and 3 warns. FALSE says Cancel. An
+/// array of texts asks for each. Answers of Excel 16.0.20729 of 26 Dec 2026.
+fn alert(operands: &[CalcValue], show: impl Fn(&str, &str, i32) -> Option<i32>) -> Result<CalcValue, (i32, String)> {
+    use calc_xll_values::{FAILED, INVALID_COUNT, INVALID_FUNCTION};
+    let missing = CalcValue::missing();
     let (text, kind) = match operands {
+        [] => (&missing, None),
         [text] => (text, None),
-        [text, kind] => (text, Some(kind).filter(|kind| !kind.is_missing())),
+        [text, kind] => (text, Some(kind).filter(|kind| !kind.is_missing() && !kind.is_empty())),
         [_, _, _] => return Err((INVALID_FUNCTION, "dc-17spk.17: ALERT with a help topic is not modelled".into())),
         _ => return Err((INVALID_COUNT, "ALERT takes one to three operands".into())),
     };
-    let text = match (text.as_text(), text.as_number()) {
-        (Some(text), _) => text.to_string_lossy(),
-        (_, Some(number)) => number.to_string(),
-        _ => return Err((INVALID_OPER, "ALERT shows a text".into())),
-    };
+    let kind = kind.map_or(Some(2.0), |kind| {
+        kind.as_number().or_else(|| kind.as_logical().map(f64::from)).or_else(|| kind.as_text()?.to_string_lossy().trim().parse().ok())
+    });
     // MsgBox's numbers: OK and Cancel with a question mark, and the marks for information and a warning.
-    let buttons = match kind.map_or(Some(2.0), CalcValue::as_number) {
+    let buttons = match kind.map(f64::trunc) {
         Some(1.0) => 1 + 32,
         Some(2.0) => 64,
         Some(3.0) => 48,
         _ => return Err((FAILED, "ALERT knows the types 1, 2 and 3".into())),
     };
-    let pressed = show(&text, "DNA Calc", buttons)
-        .ok_or_else(|| (INVALID_FUNCTION, "dc-17spk.17: ALERT needs a program with a window".to_owned()))?;
-    Ok(CalcValue::logical(pressed == 1))
+    let ask = |text: &CalcValue| {
+        let text = match (text.as_text(), text.as_number(), text.as_logical()) {
+            (Some(text), ..) => text.to_string_lossy(),
+            (_, Some(number), _) => number.to_string(),
+            (.., Some(yes)) => if yes { "TRUE" } else { "FALSE" }.into(),
+            _ if text.is_missing() || text.is_empty() => String::new(),
+            _ => return Err((FAILED, "ALERT shows a text".into())),
+        };
+        let pressed = show(&text, "DNA Calc", buttons)
+            .ok_or_else(|| (INVALID_FUNCTION, "dc-17spk.17: ALERT needs a program with a window".to_owned()))?;
+        Ok(CalcValue::logical(pressed == 1))
+    };
+    let Some(texts) = text.as_array() else { return ask(text) };
+    let cells: Vec<_> = texts.iter_row_major().collect();
+    let answers = cells.chunks(texts.shape().cols).map(|row| row.iter().map(|text| ask(text)).collect::<Result<Vec<_>, _>>());
+    let answers = CalcArray::from_rows(answers.collect::<Result<_, _>>()?);
+    answers.map(CalcValue::array).ok_or((FAILED, "ALERT shows a text".into()))
 }
 
 /// `FILE.CLOSE` (save_logical, route_logical) of the workbook that the command runs on. The one before it comes to
@@ -391,6 +480,36 @@ fn close_own(model: &WorkbookAutomation, operands: &[CalcValue]) -> Result<(), (
 
 const FILE_CLOSE: i32 = 144;
 const ALERT: i32 = calc_xll_values::XL_COMMAND | 118;
+const DISPLAY: i32 = calc_xll_values::XL_COMMAND | 27;
+
+#[cfg(test)]
+mod alert_tests {
+    use super::*;
+    use calc_value::WorksheetErrorCode;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn alert_takes_the_operands_that_excel_takes() {
+        let text = |text: &str| CalcValue::text(ExcelText::from_interop_assignment(text));
+        let error = CalcValue::error(WorksheetErrorCode::Value);
+        let ask = |operands: &[CalcValue]| alert(operands, |_, _, buttons| Some(if buttons == 33 { 2 } else { 1 })).map_err(|why| why.0);
+        let (yes, no, number) = (CalcValue::logical(true), CalcValue::logical(false), CalcValue::number);
+        for shown in [text("a"), number(1.5), yes.clone(), CalcValue::empty(), CalcValue::missing()] {
+            assert_eq!(ask(&[shown]), Ok(yes.clone()));
+        }
+        assert_eq!(ask(&[]), Ok(yes.clone()));
+        for kind in [yes.clone(), text("1"), number(1.)] {
+            assert_eq!(ask(&[text("a"), kind]), Ok(no.clone()));
+        }
+        for kind in [CalcValue::empty(), number(2.7)] {
+            assert_eq!(ask(&[text("a"), kind]), Ok(yes.clone()));
+        }
+        for kind in [error.clone(), number(4.), number(0.), text("a")] {
+            assert_eq!(ask(&[text("a"), kind]), Err(calc_xll_values::FAILED));
+        }
+        assert_eq!(ask(&[error]), Err(calc_xll_values::FAILED));
+    }
+}
 const ON_TIME: i32 = calc_xll_values::XL_COMMAND | 148;
 const ON_KEY: i32 = calc_xll_values::XL_COMMAND | 168;
 const ON_RECALC: i32 = calc_xll_values::XL_COMMAND | 227;
@@ -542,7 +661,7 @@ pub fn measured_xlc(
     // ww17 C2, ww36 xlc9 and tests/fixtures/information/commands.tsv observed these forms from registered macros.
     match (command.xlm, flags, operands) {
         (
-            "CALCULATE.DOCUMENT" | "CALCULATE.NOW" | "CANCEL.COPY" | "CLEAR" | "COLUMN.WIDTH" | "COPY" | "CUT" | "DEFINE.NAME"
+            "CALCULATE.DOCUMENT" | "CALCULATE.NOW" | "CALCULATION" | "CANCEL.COPY" | "CLEAR" | "COLUMN.WIDTH" | "COPY" | "CUT" | "DEFINE.NAME"
             | "DELETE.NAME" | "ECHO" | "EDIT.DELETE" | "FILE.CLOSE" | "FORMAT.NUMBER" | "FORMULA" | "FORMULA.ARRAY" | "FORMULA.GOTO"
             | "INSERT" | "NEW" | "OPTIONS.CALCULATION" | "PASTE" | "PASTE.SPECIAL" | "ROW.HEIGHT" | "SELECT" | "SELECT.SPECIAL"
             | "WORKBOOK.ACTIVATE" | "WORKBOOK.INSERT" | "WORKBOOK.NAME" | "WORKBOOK.SELECT" | "WORKSPACE",

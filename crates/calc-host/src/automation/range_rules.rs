@@ -49,6 +49,11 @@ pub(super) fn is_note(note: &ReviewNote) -> bool {
     !note.compatibility && !note.source.as_ref().is_some_and(|source| source.threaded())
 }
 
+/// XlIMEMode, by the names a file has.
+const INPUT_METHODS: [&str; 11] = [
+    "noControl", "on", "off", "disabled", "hiragana", "fullKatakana", "halfKatakana", "fullAlpha", "halfAlpha", "fullHangul", "halfHangul",
+];
+
 impl WorkbookAutomation {
     pub(super) fn register_range_rules(handlers: &mut Handlers<Self>) {
         use InvokeKind::{Get, Method, Put};
@@ -106,6 +111,14 @@ impl WorkbookAutomation {
                 m.change_validation(t, c, |_, rule| { rule.$field = (!text.is_empty()).then(|| text.clone()); Ok(()) })
             });
         )*} }
+        handlers.on("Validation", "IMEMode", Get, |m, t, c| {
+            m.validation(t, c, |rule| AutoValue::I4(rule.ime_mode.as_ref().and_then(|mode| INPUT_METHODS.iter().position(|held| held == mode)).unwrap_or(0) as i32))
+        });
+        handlers.on("Validation", "IMEMode", Put, |m, t, c| {
+            let mode = usize::try_from(geometry::integer(c.arg(0))?).ok().and_then(|mode| INPUT_METHODS.get(mode));
+            let Some(mode) = mode else { return Ok(AutoValue::Empty) };
+            m.change_validation(t, c, |_, rule| { rule.ime_mode = (*mode != "noControl").then(|| (*mode).to_owned()); Ok(()) })
+        });
         texts!("ErrorTitle", error_title, 32; "ErrorMessage", error, 255; "InputTitle", prompt_title, 32; "InputMessage", prompt, 255);
 
         handlers.on("Range", "AddComment", Method, Self::add_comment);
@@ -156,8 +169,7 @@ impl WorkbookAutomation {
         });
         handlers.on("Comment", "Delete", Method, |m, t, c| {
             no_args(c)?;
-            m.edit_range(t, c, |model, session, range| {
-                model.guard_edit_as(session, range.sheet(), crate::ProtectedEdit::Objects, refused)?;
+            m.edit_range(t, c, |_, session, range| {
                 crate::prepare_clear(session.host(), range, crate::ClearWhat::Notes)
                     .map_err(|why| AutoError::not_modelled(format!("Comment.Delete: {why}"), RANGES))
             })
@@ -381,6 +393,7 @@ impl WorkbookAutomation {
                 error: None,
                 prompt_title: None,
                 prompt: None,
+                ime_mode: None,
                 formula1: None,
                 formula2: None,
             };
@@ -429,9 +442,8 @@ impl WorkbookAutomation {
         call: &Call<'_>,
         change: impl Fn(&crate::HostState, &mut ReviewNote) -> Result<(), AutoError>,
     ) -> Reply {
-        self.edit_range(target, call, |model, session, range| {
+        self.edit_range(target, call, |_, session, range| {
             let at = range.areas()[0].first();
-            model.guard_edit_as(session, at.sheet(), crate::ProtectedEdit::Objects, refused)?;
             let mut notes = session.host().model().definitions().review_notes(at.sheet()).to_vec();
             let note = notes.iter_mut().find(|note| note.at == at && is_note(note)).ok_or_else(refused)?;
             if !note.editable {
@@ -445,6 +457,7 @@ impl WorkbookAutomation {
         })
     }
 
+    /// A new note. A macro may change and take away one of a protected sheet, but add none (mvf1).
     fn put_note(&self, target: &ObjectRef, call: &Call<'_>, text: &str) -> Reply {
         let author = self.runtime().app.user_name.borrow().clone();
         self.edit_range(target, call, |model, session, range| {

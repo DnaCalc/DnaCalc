@@ -29,7 +29,7 @@ pub(crate) mod datetime;
 mod names;
 mod accents;
 mod region_codes;
-pub(crate) use names::region_months;
+pub(crate) use names::{month_name, region_months, tagged_designator, weekday_name};
 pub(crate) use region_codes::invariant as invariant_code;
 mod numerals;
 mod tagged_calendar_names;

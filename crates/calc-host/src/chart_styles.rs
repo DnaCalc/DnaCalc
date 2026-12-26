@@ -210,6 +210,37 @@ pub fn is_style(chart: &Chart, style: i64) -> bool {
     (1..=48).contains(&style) || u16::try_from(style).is_ok_and(|style| line_of(chart, style).is_some())
 }
 
+/// The styles that Chart Styles offers for the chart, in their order: those of its family.
+pub fn styles_of(chart: &Chart) -> Vec<u16> {
+    let Some(own) = family(chart) else { return Vec::new() };
+    let of = |family: &'static str| STYLES.lines()
+        .filter_map(move |line| line.strip_prefix(family)?.strip_prefix(' ')?.split(' ').next()?.parse().ok());
+    // A kind of which only the first style is on record takes the others of the kind that is nearest to it.
+    let nearest = match own {
+        "line_markers" => "line",
+        "bubble" => "scatter",
+        "depth" => "column",
+        "depth_pie" | "of_pie" => "pie",
+        _ => return of(own).collect(),
+    };
+    of(own).chain(of(nearest).skip(1)).collect()
+}
+
+/// The six colors that Change Colors shows of a palette, as red, green and blue.
+pub fn shown_colors(host: &crate::HostState, colors: u8) -> [Option<[u8; 3]>; 6] {
+    std::array::from_fn(|at| {
+        let named = color_of(colors, at, 6);
+        let mut parts = named.split('+');
+        let base = match parts.next()?.strip_prefix("accent") {
+            Some(accent) => host.theme_accent(accent.parse::<usize>().ok()? - 1)?,
+            None => host.theme_colours().first()?.clone(),
+        };
+        let changes: Vec<(String, i64)> = parts.filter_map(|part| part.split_once('=')).filter_map(|(name, value)| Some((name.to_owned(), value.parse().ok()?))).collect();
+        let [_, red, green, blue] = crate::shape_colour::modify(u32::from_str_radix(&base, 16).ok()?, &changes).rgb.to_be_bytes();
+        Some([red, green, blue])
+    })
+}
+
 /// The chart in the look of a style, whatever it looked like before.
 fn dressed(chart: &Chart, style: u16, colors: u8) -> Chart {
     let mut made = chart.clone();
@@ -485,12 +516,20 @@ fn own_colors(style: u16) -> u8 {
 
 /// `ChartStyle` and `ChartColor` of a chart: the numbers it says, or those of a chart that says none.
 pub fn style_of(chart: &Chart) -> (u16, u8) {
-    let style = if chart.looks.style == 0 { 2 } else { chart.looks.style };
+    let style = match chart.looks.style {
+        // Excel's window makes a chart in the first style of its kind.
+        0 if crate::chart::page_look(chart) => styles_of(chart).first().copied().unwrap_or(2),
+        0 => 2,
+        style => style,
+    };
     (style, if chart.looks.colors == 0 { own_colors(style) } else { chart.looks.colors })
 }
 
 /// The chart as its style alone makes it.
 pub(crate) fn plain(chart: &Chart) -> Chart {
+    if crate::chart::page_look(chart) {
+        return crate::chart::as_made(chart);
+    }
     let (style, colors) = style_of(chart);
     dressed(chart, style, colors)
 }
@@ -498,12 +537,15 @@ pub(crate) fn plain(chart: &Chart) -> Chart {
 /// Gives the chart a style or colors. What someone set by hand stays, but for the arrangement: which gridlines and
 /// labels there are, where the legend stands, and the space between the bars.
 pub fn restyle(chart: &mut Chart, style: Option<u16>, colors: Option<u8>) {
+    if style.is_none() && crate::chart::page_look(chart) {
+        restyle(chart, Some(style_of(chart).0), None);
+    }
     let (old_style, old_colors) = style_of(chart);
     let new_style = style.unwrap_or(old_style);
     // Another style keeps the chart's colors within the newer ones.
     let kept = if (old_style <= 48) == (new_style <= 48) && new_style > 48 { old_colors } else { own_colors(new_style) };
     let new_colors = colors.unwrap_or(kept);
-    let (before, after) = (dressed(chart, old_style, old_colors), dressed(chart, new_style, new_colors));
+    let (before, after) = (plain(chart), dressed(chart, new_style, new_colors));
     let held = std::mem::replace(chart, after.clone());
     if style.is_none() {
         // New colors change the colors of the series alone.
@@ -582,10 +624,32 @@ fn keep_series(now: &mut ChartSeries, held: &ChartSeries, before: &ChartSeries) 
     }
 }
 
+/// The chart without the fills and lines of the parts that no style says anything about.
+fn unpainted(chart: &Chart) -> Chart {
+    let mut own = chart.clone();
+    own.element_paint.clear();
+    for plot in &mut own.plots {
+        for paint in [&mut plot.drop_paint, &mut plot.high_low_paint, &mut plot.up_paint, &mut plot.down_paint] {
+            *paint = ChartPaint::default();
+        }
+        for series in &mut plot.series {
+            series.labels.iter_mut().for_each(|labels| labels.paint = ChartPaint::default());
+            series.error_bars.iter_mut().for_each(|bars| bars.paint = ChartPaint::default());
+            series.trendlines.iter_mut().for_each(|line| line.paint = ChartPaint::default());
+        }
+    }
+    own
+}
+
+/// The chart as it would look without a fill or a line of its own anywhere.
+pub(crate) fn matching(chart: &Chart) -> Chart {
+    plain(&unpainted(chart))
+}
+
+
 /// `ClearToMatchStyle`: every part looks as the style says again. The arrangement stays.
 pub fn clear(chart: &mut Chart) {
-    let (style, colors) = style_of(chart);
-    let held = std::mem::replace(chart, dressed(chart, style, colors));
+    let held = std::mem::replace(chart, matching(chart));
     chart.legend = held.legend;
     for (now, held) in chart.axes.iter_mut().zip(&held.axes) {
         now.deleted = held.deleted;
@@ -614,8 +678,7 @@ pub fn clear(chart: &mut Chart) {
 
 /// `Series.ClearFormats`: the series at this place in the plots looks as the style says.
 pub fn clear_series(chart: &mut Chart, place: usize) {
-    let (style, colors) = style_of(chart);
-    let plain = dressed(chart, style, colors);
+    let plain = plain(chart);
     let Some(own) = plain.plots.into_iter().flat_map(|plot| plot.series).nth(place) else { return };
     if let Some(series) = chart.plots.iter_mut().flat_map(|plot| &mut plot.series).nth(place) {
         (series.fill, series.line, series.paint, series.points, series.marker) = (own.fill, own.line, own.paint, own.points, own.marker);

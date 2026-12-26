@@ -122,6 +122,15 @@ fn gridline_color(chart: &ChartView, axis_id: u32) -> String {
 #[cfg(test)]
 pub use calc_host::chart::axis;
 
+/// The look of an up or down bar: its own, over a thin gray outline.
+fn up_down_edge(paint: &calc_host::chart::PaintView) -> calc_host::chart::PaintView {
+    calc_host::chart::PaintView {
+        line: Some(paint.line.clone().unwrap_or_else(|| AXIS[1..].into())),
+        width: paint.width.or(paint.line.is_none().then_some(0.75)),
+        ..paint.clone()
+    }
+}
+
 fn font_pixels(chart: &ChartView) -> f64 {
     chart
         .text_style
@@ -235,8 +244,8 @@ fn axis_svg(svg: &mut String, chart: &ChartView, id: u32, from: (f64, f64), to: 
     let thickness = thickness(width);
     let _ = write!(
         svg,
-        "<line data-dnacalc=\"chart-axis-line\" data-axis=\"{id}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#{color}\"{thickness}/>",
-        from.0, from.1, to.0, to.1
+        "<line data-dnacalc=\"chart-axis-line\" data-axis=\"{id}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#{color}\"{thickness}{}/>",
+        from.0, from.1, to.0, to.1, dashes(axis.paint.dash.as_deref(), width)
     );
     let along = from.1 == to.1;
     let mut d = String::new();
@@ -256,7 +265,7 @@ fn axis_svg(svg: &mut String, chart: &ChartView, id: u32, from: (f64, f64), to: 
         }
     }
     if !d.is_empty() {
-        let _ = write!(svg, "<path data-dnacalc=\"chart-axis-ticks\" d=\"{d}\" stroke=\"#{color}\"{thickness}/>");
+        let _ = write!(svg, "<path data-dnacalc=\"chart-axis-ticks\" data-axis=\"{id}\" d=\"{d}\" stroke=\"#{color}\"{thickness}/>");
     }
 }
 /// The dash pattern of an `a:prstDash` for a line of this width.
@@ -495,10 +504,40 @@ fn line_svg(
                 write(&format!("M{x:.1} {y:.1} {step}"), &point_color(chart, series, at[point], true));
             }
         }
+    } else if series.points.iter().any(|(_, own)| lined(own)) {
+        // The outline of a point is that of the line that leads to it. Parts that look the same are one line.
+        let mut parts: Vec<(String, Option<String>)> = Vec::new();
+        for (point, step) in series_steps(&points, series.smooth) {
+            let Some((x, y)) = point.checked_sub(1).and_then(|before| points[before]).filter(|_| !step.starts_with('M')) else {
+                parts.push((String::new(), None));
+                continue;
+            };
+            let own = point_paint(series, at[point]).filter(|own| lined(own));
+            let paint = calc_host::chart::PaintView {
+                width: own.and_then(|own| own.width).or(series.paint.width),
+                dash: own.and_then(|own| own.dash.clone()).or_else(|| series.paint.dash.clone()),
+                no_line: own.map_or(series.paint.no_line, |own| own.no_line || own.line.is_none() && series.paint.no_line),
+                ..Default::default()
+            };
+            let stroke = stroke_of(chart, &paint, own.and_then(|own| own.line.as_deref()).unwrap_or(&series.color));
+            match parts.last_mut() {
+                Some((path, same)) if *same == stroke && !path.is_empty() => path.push_str(&step),
+                _ => parts.push((format!("M{x:.1} {y:.1} {step}"), stroke)),
+            }
+        }
+        for (d, stroke) in parts {
+            if let Some(stroke) = stroke {
+                let _ = write!(svg, "<path d=\"{d}\" fill=\"none\" {stroke} stroke-linecap=\"round\" stroke-linejoin=\"round\"{attributes}/>");
+            }
+        }
     } else {
         write(&series_line(&points, series.smooth), &series.color);
     }
     svg
+}
+/// Whether a point says how its line looks.
+fn lined(own: &calc_host::chart::PaintView) -> bool {
+    own.line.is_some() || own.no_line || own.width.is_some() || own.dash.is_some()
 }
 /// A marker at a point: its element without the closing bracket, for the caller's own attributes.
 fn marker_svg(chart: &ChartView, series: &calc_host::chart::SeriesView, varied: bool, point: usize, x: f64, y: f64) -> String {
@@ -538,10 +577,11 @@ fn marker_svg(chart: &ChartView, series: &calc_host::chart::SeriesView, varied: 
 }
 /// The width and dashes of a line series, or `None` where it has markers alone.
 fn line_stroke(chart: &ChartView, series: &calc_host::chart::SeriesView, color: &str) -> Option<String> {
-    let width = series.paint.width.unwrap_or(chart.defaults.series_width);
-    (!series.paint.no_line).then(|| {
-        format!("stroke=\"#{color}\" stroke-width=\"{width}\"{}", dashes(series.paint.dash.as_deref(), width))
-    })
+    stroke_of(chart, &series.paint, color)
+}
+fn stroke_of(chart: &ChartView, paint: &calc_host::chart::PaintView, color: &str) -> Option<String> {
+    let width = paint.width.unwrap_or(chart.defaults.series_width);
+    (!paint.no_line).then(|| format!("stroke=\"#{color}\" stroke-width=\"{width}\"{}", dashes(paint.dash.as_deref(), width)))
 }
 /// About how wide `text` is, at `pixels` high: enough for the fonts of charts, whose measures the drawing doesn't have.
 pub(crate) fn text_width(text: &str, pixels: f64) -> f64 {
@@ -1202,11 +1242,20 @@ fn marks(chart: &ChartView, width: f64, height: f64) -> Places {
 
 /// The chart's markup, `width` by `height` pixels.
 pub fn chart_svg(chart: &ChartView, width: f64, height: f64) -> String {
+    PLACES.with_borrow_mut(Places::clear);
     let mut svg = lines_of_labels(turned_labels(behind_labels(moved_labels(with_gradients(render_chart(chart, width, height, None)), chart, width, height), chart), chart));
     if !chart.shapes.is_empty()
         && let Some(end) = svg.rfind("</svg>")
     {
         svg.insert_str(end, &crate::shapes::markup(chart, width, height));
+    }
+    // Where the parts stand that are more than what is painted of them, for the window that lets a person choose them.
+    if let Some(end) = svg.rfind("</svg>") {
+        let mut frames = String::new();
+        for (name, [x, y, w, h]) in PLACES.take() {
+            let _ = write!(frames, "<rect data-place=\"{name}\" x=\"{x:.1}\" y=\"{y:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"none\"/>", w.max(0.), h.max(0.));
+        }
+        svg.insert_str(end, &frames);
     }
     svg
 }
@@ -1272,11 +1321,14 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100%\" height=\"100%\" viewBox=\"0 0 {width:.1} {height:.1}\" preserveAspectRatio=\"none\" font-family=\"{}\" font-size=\"{text_pixels:.2}\" font-weight=\"{weight}\" font-style=\"{italic}\">",
         escape(&family)
     );
+    // A wide outline lies within the chart as a whole.
+    let edge = chart.area_paint.width.unwrap_or(1.);
+    let inset = edge.max(1.) / 2.;
     let _ = write!(
         svg,
-        "<rect x=\"0.5\" y=\"0.5\" width=\"{:.1}\" height=\"{:.1}\"{} fill=\"{}\" stroke=\"{}\"/>",
-        (width - 1.0).max(0.0),
-        (height - 1.0).max(0.0),
+        "<rect x=\"{inset}\" y=\"{inset}\" width=\"{:.1}\" height=\"{:.1}\"{} fill=\"{}\" stroke=\"{}\"{}{}/>",
+        (width - 2. * inset).max(0.0),
+        (height - 2. * inset).max(0.0),
         if chart.rounded { " rx=\"10\"" } else { "" },
         match &chart.area_paint {
             paint if paint.no_fill => "none".to_owned(),
@@ -1289,7 +1341,9 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         match &chart.area_paint {
             paint if paint.no_line => "none".to_owned(),
             paint => format!("#{}", paint.line.as_ref().unwrap_or(&chart.defaults.border)),
-        }
+        },
+        if (edge - 1.).abs() < 0.01 { String::new() } else { format!(" stroke-width=\"{edge:.2}\"") },
+        dashes(chart.area_paint.dash.as_deref(), edge)
     );
     // Excel leaves a chart that has no series yet blank.
     if !chart.plots.is_empty() && chart.plots.iter().all(|plot| plot.series.is_empty()) {
@@ -1557,7 +1611,9 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             .max(1.);
             // On top or below, entries that fit on one line stand together in the middle.
             let widths: Vec<f64> = entries.iter().map(|(name, _)| text_width(name, legend_pixels) + key_width + 14.).collect();
-            let line = Some(widths.iter().sum::<f64>()).filter(|total| horizontal && *total <= max_w);
+            // The place that a drag wrote is rounded, and the entries that fitted before still do.
+            let slack = if sized.is_some() { 1. } else { 0. };
+            let line = Some(widths.iter().sum::<f64>()).filter(|total| horizontal && *total <= max_w + slack);
             let (rows, visible, overflow) = if line.is_some() { (1, entries.len(), false) } else { (rows, visible, overflow) };
             let legend_w = slot * columns as f64;
             let legend_h = rows as f64 * row_height;
@@ -1600,7 +1656,8 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                 };
                 let _ = write!(
                     svg,
-                    "<g data-dnacalc=\"chart-legend\" data-position=\"{position}\" aria-label=\"{}\"><svg x=\"{x:.1}\" y=\"{y:.1}\" width=\"{slot:.1}\" height=\"{row_height:.1}\" overflow=\"hidden\">{}<text data-chart-text=\"legend\" x=\"{:.0}\" y=\"{baseline:.1}\" fill=\"{TEXT}\">{}</text></svg></g>",
+                    "<g data-dnacalc=\"chart-legend\" data-position=\"{position}\" data-entry=\"{}\" aria-label=\"{}\"><svg x=\"{x:.1}\" y=\"{y:.1}\" width=\"{slot:.1}\" height=\"{row_height:.1}\" overflow=\"hidden\">{}<text data-chart-text=\"legend\" x=\"{:.0}\" y=\"{baseline:.1}\" fill=\"{TEXT}\">{}</text></svg></g>",
+                    number_of(shown[i]),
                     escape(name),
                     key(shown[i], color, baseline - legend_pixels * 0.32),
                     key_width + 4.,
@@ -2015,7 +2072,8 @@ fn error_bar_svg(svg: &mut String, series: usize, point: usize, from: (f64, f64)
             }
         }
     }
-    let _ = write!(svg, "\" fill=\"none\" stroke=\"#{}\" stroke-width=\"{:.2}\"/>", paint.line.as_deref().unwrap_or("000000"), paint.width.map_or(1., |emu| f64::from(emu) / 9525.));
+    let width = paint.width.map_or(1., |emu| f64::from(emu) / 9525.);
+    let _ = write!(svg, "\" fill=\"none\" stroke=\"#{}\" stroke-width=\"{width:.2}\"{}/>", paint.line.as_deref().unwrap_or("000000"), dashes(paint.dash.as_deref(), width));
 }
 
 /// The name of a trendline in the legend.
@@ -2077,14 +2135,14 @@ fn trendline_label(out: &mut String, chart: &ChartView, line: &calc_host::ChartT
 }
 
 /// A trendline's path in the plot: Excel's default look, a dotted line 1.5 points wide in the series' colour.
-fn trendline_svg(svg: &mut String, series: usize, line: &calc_host::ChartTrendline, colour: &str, points: &[(f64, f64)]) {
+fn trendline_svg(svg: &mut String, (series, place): (usize, usize), line: &calc_host::ChartTrendline, colour: &str, points: &[(f64, f64)]) {
     let mut d = String::new();
     for (k, (x, y)) in points.iter().enumerate() {
         let _ = write!(d, "{}{x:.1} {y:.1} ", if k == 0 { "M" } else { "L" });
     }
     let _ = write!(
         svg,
-        "<path data-dnacalc=\"chart-trendline\" data-series=\"{series}\" d=\"{d}\" fill=\"none\" {}/>", trendline_stroke(line, colour)
+        "<path data-dnacalc=\"chart-trendline\" data-series=\"{series}\" data-line=\"{place}\" d=\"{d}\" fill=\"none\" {}/>", trendline_stroke(line, colour)
     );
 }
 
@@ -2365,12 +2423,13 @@ fn plot_background(svg: &mut String, chart: &ChartView, (x0, y0): (f64, f64), (x
     let color = |color: Option<&String>| color.map_or_else(|| "none".to_owned(), |color| format!("#{color}"));
     let _ = write!(
         svg,
-        "<rect data-dnacalc=\"chart-plot-area\" x=\"{x0:.1}\" y=\"{y0:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{:.2}\"/>",
+        "<rect data-dnacalc=\"chart-plot-area\" x=\"{x0:.1}\" y=\"{y0:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{:.2}\"{}/>",
         x1 - x0,
         y1 - y0,
         fill.and(paint.gradient.as_ref()).map_or_else(|| color(fill), gradient_fill),
         color(line),
-        paint.width.unwrap_or(1.)
+        paint.width.unwrap_or(1.),
+        dashes(paint.dash.as_deref(), paint.width.unwrap_or(1.))
     );
 }
 
@@ -2500,18 +2559,18 @@ fn category_marks(
     }
     // Gridlines and value labels.
     let ticks = layout.is_none_or(|l| l.ticks);
-    let grid_line = |svg: &mut String, v: f64, stroke: &str| {
+    let grid_line = |svg: &mut String, v: f64, stroke: &str, minor: bool| {
         let p = value_at(v);
         let (from, to) = if horizontal { ((p, y0), (p, y1)) } else { ((x0, p), (x1, p)) };
         let _ = write!(
             svg,
-            "<line data-dnacalc=\"chart-gridline\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
+            "<line data-dnacalc=\"chart-gridline\" data-axis=\"{value_axis}\" data-minor=\"{minor}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
             from.0, from.1, to.0, to.1
         );
     };
     if let Some(stroke) = minor_grid.filter(|_| ticks) {
         for v in minor_ticks(chart, value_axis, &scale) {
-            grid_line(svg, v, &stroke);
+            grid_line(svg, v, &stroke, true);
         }
     }
     for v in scale.ticks() {
@@ -2520,7 +2579,7 @@ fn category_marks(
         }
         let p = value_at(v);
         if let Some(stroke) = &grid {
-            grid_line(svg, v, stroke);
+            grid_line(svg, v, stroke, false);
         }
         let (x, y, anchor) = match (horizontal, value_far) {
             (true, true) => (p, y0 - 4. - value_out, "middle"),
@@ -2590,7 +2649,7 @@ fn category_marks(
             let (from, to) = if horizontal { ((x0, p), (x1, p)) } else { ((p, y0), (p, y1)) };
             let _ = write!(
                 svg,
-                "<line data-dnacalc=\"chart-gridline\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
+                "<line data-dnacalc=\"chart-gridline\" data-axis=\"{category_axis}\" data-minor=\"false\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
                 from.0, from.1, to.0, to.1
             );
         }
@@ -2882,11 +2941,7 @@ fn category_marks(
                     (Some(o), Some(c)) if plot.up_down_bars => {
                         let (top, bottom) = (value_at(o.max(c)), value_at(o.min(c)));
                         let (paint, fill) = if c >= o { (&plot.up_paint, "FFFFFF") } else { (&plot.down_paint, "595959") };
-                        let edge = calc_host::chart::PaintView {
-                            line: Some(paint.line.clone().unwrap_or_else(|| AXIS[1..].into())),
-                            width: paint.width.or(paint.line.is_none().then_some(0.75)),
-                            ..paint.clone()
-                        };
+                        let edge = up_down_edge(paint);
                         let _ = write!(
                             svg,
                             "<rect data-dnacalc=\"chart-mark\" x=\"{:.1}\" y=\"{top:.1}\" width=\"{:.1}\" height=\"{:.1}\" {}",
@@ -2942,8 +2997,9 @@ fn category_marks(
                 && let (Some(open), Some(close)) = (end(active_series.first()), end(active_series.last()))
             {
                 let (top, foot, wide) = (value_at(open.max(close)), value_at(open.min(close)), band / 2.5);
-                let fill = if close >= open { "#FFFFFF" } else { "#595959" };
-                let _ = write!(svg, "<rect data-dnacalc=\"chart-up-down-bar\" data-point=\"{j}\" x=\"{:.1}\" y=\"{top:.1}\" width=\"{wide:.1}\" height=\"{:.1}\" fill=\"{fill}\" stroke=\"{AXIS}\" stroke-width=\"0.75\"/>", x - wide / 2., (foot - top).max(0.75));
+                let (paint, fill) = if close >= open { (&plot.up_paint, "FFFFFF") } else { (&plot.down_paint, "595959") };
+                let edge = up_down_edge(paint);
+                let _ = write!(svg, "<rect data-dnacalc=\"chart-up-down-bar\" data-point=\"{j}\" x=\"{:.1}\" y=\"{top:.1}\" width=\"{wide:.1}\" height=\"{:.1}\" {}/>", x - wide / 2., (foot - top).max(0.75), filled(&edge, Some(&edge), fill));
             }
             if plot.drop_lines {
                 for v in &values {
@@ -2981,13 +3037,13 @@ fn category_marks(
         let place = |j: usize| categories.places.get(j).copied().unwrap_or(j) as f64 + 1.0;
         for (i, series) in active_series.iter().enumerate() {
             let xy: Vec<(f64, f64)> = series.values.iter().enumerate().filter_map(|(j, v)| v.map(|v| (place(j), v))).collect();
-            for (t, colour) in &series.trendlines {
+            for (place, (t, colour)) in series.trendlines.iter().enumerate() {
                 let Some(points) = trendline_points(t, &xy, 1.0, bands as f64) else { continue };
                 let drawn: Vec<(f64, f64)> = points
                     .into_iter()
                     .map(|(x, y)| if horizontal { (value_at(y), at_x(x)) } else { (at_x(x), value_at(y)) })
                     .collect();
-                trendline_svg(svg, i + offset, t, colour, &drawn);
+                trendline_svg(svg, (i + offset, place), t, colour, &drawn);
                 trendline_label(&mut trend_labels, chart, t, &xy, &drawn, x1);
             }
         }
@@ -3169,7 +3225,7 @@ fn tile_label(series: &calc_host::chart::SeriesView, tile: &crate::hierarchy::Ti
         parts.push(tile.name.clone());
     }
     if labels.value {
-        parts.push(tile.point.and_then(|j| series.label_values.get(j).cloned().flatten()).unwrap_or_else(|| label(value, 0.)));
+        parts.push(tile.point.and_then(|j| shown_value(series, j)).unwrap_or_else(|| label(value, 0.)));
     }
     (!parts.is_empty()).then(|| parts.join(labels.separator.as_deref().unwrap_or(", ")))
 }
@@ -3551,7 +3607,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
     let value_axis = axes[0].id;
     let grid = gridline_color(chart, value_axis);
     let category_axis = chart.axes.iter().find(|a| plot.axis_ids.contains(&a.id) && a.id != value_axis).map_or(0, |a| a.id);
-    let (rings, spokes) = (gridline_stroke(chart, value_axis, false).is_some(), gridline_stroke(chart, category_axis, false).is_some());
+    let (rings, spokes) = (gridline_stroke(chart, value_axis, false), gridline_stroke(chart, category_axis, false).is_some());
     let count = plot.series.iter().map(|s| s.values.len()).max().unwrap_or(0);
     if count == 0 {
         return;
@@ -3566,7 +3622,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
     if let Some(stroke) = gridline_stroke(chart, value_axis, true) {
         for t in minor_ticks(chart, value_axis, &scale).into_iter().filter_map(fraction) {
             let ring: Vec<String> = (0..count).map(|j| at(t, j)).map(|(x, y)| format!("{x:.1},{y:.1}")).collect();
-            let _ = write!(svg, "<polygon data-dnacalc=\"chart-gridline\" points=\"{}\" fill=\"none\" {stroke}/>", ring.join(" "));
+            let _ = write!(svg, "<polygon data-dnacalc=\"chart-gridline\" data-axis=\"{value_axis}\" data-minor=\"true\" points=\"{}\" fill=\"none\" {stroke}/>", ring.join(" "));
         }
     }
     for v in scale.ticks() {
@@ -3576,8 +3632,8 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
             let (x, y) = at(t, j);
             let _ = write!(d, "{}{x:.1} {y:.1} ", if j == 0 { "M" } else { "L" });
         }
-        if rings {
-            let _ = write!(svg, "<path data-dnacalc=\"chart-radar-ring\" d=\"{d}Z\" fill=\"none\" stroke=\"{grid}\"/>");
+        if let Some(stroke) = &rings {
+            let _ = write!(svg, "<path data-dnacalc=\"chart-radar-ring\" data-axis=\"{value_axis}\" d=\"{d}Z\" fill=\"none\" {stroke}/>");
         }
         let (x, y) = at(t, 0);
         let _ = write!(
@@ -3592,7 +3648,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
     for j in 0..count {
         let (x, y) = at(1.0, j);
         if spokes {
-            let _ = write!(svg, "<line data-dnacalc=\"chart-radar-spoke\" x1=\"{cx:.1}\" y1=\"{cy:.1}\" x2=\"{x:.1}\" y2=\"{y:.1}\" stroke=\"{grid}\"/>");
+            let _ = write!(svg, "<line data-dnacalc=\"chart-radar-spoke\" data-axis=\"{category_axis}\" x1=\"{cx:.1}\" y1=\"{cy:.1}\" x2=\"{x:.1}\" y2=\"{y:.1}\" stroke=\"{grid}\"/>");
         }
         let (lx, ly) = (cx + (radius + 10.0) * angle(j).cos(), cy + (radius + 10.0) * angle(j).sin());
         let anchor = if (lx - cx).abs() < 1.0 { "middle" } else if lx > cx { "start" } else { "end" };
@@ -3746,7 +3802,7 @@ fn pie_ring(
         svg.push_str("/>");
         // The slice's label (dc-zjsg.6): inside, or past its edge for `outEnd`. Where Excel moves the label of a narrow
         // slice outside is not known, so it stays inside here.
-        if let Some(text) = label_text(series, j, v, Some(v / total), &series.name) {
+        if let Some(text) = label_text(series, j, v, Some(shown_share(chart, series, j, v / total)), &series.name) {
             let reach = match label_position(series, j) {
                 Some("outEnd") => r + 12.0,
                 Some("ctr") => (r + hole) / 2.0,
@@ -3822,7 +3878,7 @@ fn label_position<'a>(series: &'a calc_host::chart::SeriesView, j: usize) -> Opt
 /// A point's data label as the series' `dLbls` composes it (dc-zjsg.6): its series name, category, value and (in a
 /// pie) percentage in Excel's order, joined by the separator (`, ` when the file states none, ASSUMED); the value as
 /// its cell shows it, else in General; the percentage rounded to a whole percent. `None` without labels.
-fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share: Option<f64>, name: &str) -> Option<String> {
+fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share: Option<String>, name: &str) -> Option<String> {
     let all = series.labels.as_ref()?;
     // A point's own `dLbl` replaces the series' setting for it.
     let labels = all.points.iter().find(|(idx, _)| *idx as usize == j).map_or(all, |(_, own)| own);
@@ -3840,12 +3896,26 @@ fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share
         parts.push(series.categories.get(j).cloned().flatten().map(|v| text_of(&v)).unwrap_or_else(|| (j + 1).to_string()));
     }
     if labels.value {
-        parts.push(series.label_values.get(j).cloned().flatten().unwrap_or_else(|| label(value, 0.0)));
+        parts.push(shown_value(series, j).unwrap_or_else(|| label(value, 0.0)));
     }
     if labels.percent && let Some(share) = share {
-        parts.push(format!("{}%", (share * 100.0).round()));
+        parts.push(share);
     }
     (!parts.is_empty()).then(|| parts.join(labels.separator.as_deref().unwrap_or(", ")))
+}
+
+/// The value of the point `j` in the number format of its label, else as its cell shows it.
+fn shown_value(series: &calc_host::chart::SeriesView, j: usize) -> Option<String> {
+    [&series.formatted_values, &series.label_values].into_iter().find_map(|texts| texts.get(j)?.clone())
+}
+
+/// The share of the point `j` of the whole: rounded to a percent, or in the number format of labels that say nothing of
+/// the value, which would have that format.
+fn shown_share(chart: &ChartView, series: &calc_host::chart::SeriesView, j: usize, share: f64) -> String {
+    let own = series.labels.as_ref().map(|all| all.points.iter().find(|(at, _)| *at as usize == j).map_or(all, |(_, own)| own));
+    own.filter(|labels| !labels.value).and_then(|labels| labels.number_format.as_ref()).filter(|(_, linked)| !linked)
+        .and_then(|(code, _)| calc_func::cell_text(&chart.format_profile, chart.date_system, &calc_value::CalcValue::number(share), code).ok())
+        .unwrap_or_else(|| format!("{}%", (share * 100.0).round()))
 }
 
 /// What the label of the point `j` shows, where that is the text of a cell.
@@ -3963,11 +4033,11 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
         plot_background(svg, chart, (x0, y0), (x1, y1));
     }
     let [x_ticks, y_ticks] = layout.map_or([true; 2], |l| l.ticks);
-    let grid_line = |svg: &mut String, across: bool, v: f64, stroke: &str| {
+    let grid_line = |svg: &mut String, across: bool, v: f64, stroke: &str, (axis, minor): (u32, bool)| {
         let (from, to) = if across { ((x0, py(v)), (x1, py(v))) } else { ((px(v), y0), (px(v), y1)) };
         let _ = write!(
             svg,
-            "<line data-dnacalc=\"chart-gridline\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
+            "<line data-dnacalc=\"chart-gridline\" data-axis=\"{axis}\" data-minor=\"{minor}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
             from.0, from.1, to.0, to.1
         );
     };
@@ -3975,7 +4045,7 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
         for (minor, values) in [(true, minor_ticks(chart, axis, scale)), (false, scale.ticks())] {
             if let Some(stroke) = gridline_stroke(chart, axis, minor).filter(|_| ticks) {
                 for v in values {
-                    grid_line(svg, across, v, &stroke);
+                    grid_line(svg, across, v, &stroke, (axis, minor));
                 }
             }
         }
@@ -4088,12 +4158,12 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     for (i, (xs, s)) in series.iter().enumerate() {
         let xy: Vec<(f64, f64)> = xs.iter().zip(&s.values).filter_map(|(x, y)| Some(((*x)?, (*y)?))).collect();
         let (low, high) = xy.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
-        for (t, colour) in &s.trendlines {
+        for (place, (t, colour)) in s.trendlines.iter().enumerate() {
             let mut xy = xy.clone();
             xy.sort_by(|a, b| a.0.total_cmp(&b.0));
             let Some(points) = trendline_points(t, &xy, low, high) else { continue };
             let drawn: Vec<(f64, f64)> = points.into_iter().filter(|(x, y)| within(*x) || yscale.position(*y).is_some()).map(|(x, y)| (px(x), py(y))).collect();
-            trendline_svg(svg, i + offset, t, colour, &drawn);
+            trendline_svg(svg, (i + offset, place), t, colour, &drawn);
             trendline_label(&mut data_labels, chart, t, &xy, &drawn, x1);
         }
     }

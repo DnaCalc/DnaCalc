@@ -5,7 +5,7 @@ use super::*;
 use InvokeKind::{Get, Method};
 
 /// The row headings and the column headings of a new window, and what stands above them, in pixels at 96 dpi.
-const HEADINGS: (f64, f64) = (26.0, 20.0);
+pub(super) const HEADINGS: (f64, f64) = (26.0, 20.0);
 
 impl WorkbookAutomation {
     pub(super) fn register_everyday(handlers: &mut Handlers<Self>) {
@@ -112,22 +112,6 @@ impl WorkbookAutomation {
                 m.with_target(&sheet, |access, _| {
                     let corner = Self::session_of(access, c)?.host().cell_corner(id, if across { 1 } else { bands + 1 }, if across { bands + 1 } else { 1 });
                     Ok(AutoValue::R8(if across { corner.0 } else { corner.1 } + 0.0))
-                })
-            });
-        }
-        for member in ["DefaultTableStyle", "DefaultPivotTableStyle"] {
-            handlers.on("Workbook", member, Get, |m, t, c| {
-                no_args(c)?;
-                m.with_target(t, |access, meta| {
-                    let styles = Self::session_of(access, c)?.host().styles();
-                    let held = styles.table_styles.as_ref();
-                    let (held, own) = if c.member.name == "DefaultTableStyle" {
-                        (held.and_then(|held| held.default_table_style.as_deref()), "TableStyleMedium2")
-                    } else {
-                        (held.and_then(|held| held.default_pivot_style.as_deref()), "PivotStyleLight16")
-                    };
-                    let part = calc_object_model::BookPart::TableStyle(held.unwrap_or(own).to_owned());
-                    Ok(AutoValue::Object(object("TableStyle", ObjectKey::BookPart { workbook: meta.workbook, part })))
                 })
             });
         }

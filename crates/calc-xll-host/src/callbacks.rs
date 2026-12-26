@@ -349,6 +349,12 @@ pub unsafe fn dispatch(
             } else {
                 serve(frame, function, args, result)
             };
+            calc_xll_abi::log(|| {
+                // xlFree has emptied its operands.
+                let args: Vec<_> = if function == XL_FREE_FN { Vec::new() } else { args.iter().map(|own| calc_xll_abi::brief(*own)).collect() };
+                let result = if status == SUCCESS { calc_xll_abi::brief(result) } else { String::new() };
+                format!("{}({}) in {:?} -> {status} {result}", crate::stage::callback_name(function), args.join(", "), frame.kind)
+            });
             if let Some((calls, dropped)) = &mut frame.stage {
                 if calls.len() < crate::stage::CALLBACK_LIMIT {
                     calls.push(crate::stage::CallbackCrossing {
@@ -519,6 +525,7 @@ pub(crate) fn refuse_frame(frame: &mut Frame<'_>, why: &str) {
 /// What a values-only host answers an add-in's xlfCaller inside a formula.
 const VALUES_ONLY_CALLER: &str = "dc-iopjy: xlfCaller needs a workbook: open in DNA Calc";
 fn refuse(frame: &mut Frame<'_>, why: &str) {
+    calc_xll_abi::log(|| format!("refused: {why}"));
     if let Some(context) = &mut frame.context {
         if why == VALUES_ONLY_CALLER {
             // The fault calc-fml records when a values-only formula asks for its caller.
@@ -551,7 +558,7 @@ unsafe fn sheet_callback(
         return CallbackReply::status(INVALID_COUNT);
     }
     let workbook = match frame.kind {
-        FrameKind::Macro => frame.state.borrow().workbook.clone(),
+        FrameKind::Macro => frame.state.borrow().looked_at(),
         _ => None,
     };
     let selected = current_sheet(&frame.context)
@@ -666,16 +673,16 @@ unsafe fn publish(
         return Ok(XlOper12::integer(value.as_number().unwrap_or(0.) as i32));
     }
     if function == XLF_CALLER {
-        if let Some(cell) = frame.context.as_ref().and_then(|c| c.caller()) {
+        if let Some(area) = frame.context.as_ref().and_then(|c| c.caller_area()) {
             return Ok(XlOper12 {
                 value: XlValue12 {
                     single_reference: XlSRef12 {
                         count: 1,
                         rectangle: XlRef12 {
-                            row_first: (cell.row() - 1) as i32,
-                            row_last: (cell.row() - 1) as i32,
-                            col_first: (cell.column() - 1) as i32,
-                            col_last: (cell.column() - 1) as i32,
+                            row_first: (area.first().row() - 1) as i32,
+                            row_last: (area.last().row() - 1) as i32,
+                            col_first: (area.first().column() - 1) as i32,
+                            col_last: (area.last().column() - 1) as i32,
                         },
                     },
                 },
@@ -1010,9 +1017,9 @@ fn run(
             CalcValue::logical(matches!(frame.kind, FrameKind::Lifecycle | FrameKind::Macro))
         }
         XLF_ACTIVE_CELL | XLF_SELECTION
-            if frame.kind == FrameKind::Macro && frame.state.borrow().workbook.is_some() =>
+            if frame.kind == FrameKind::Macro && frame.state.borrow().looked_at().is_some() =>
         {
-            let workbook = frame.state.borrow().workbook.clone().expect("it was just seen");
+            let workbook = frame.state.borrow().looked_at().expect("it was just seen");
             workbook.look(function, &values)?
         }
         XL_DNA_OBJECT => {
@@ -1081,10 +1088,22 @@ fn run(
             ))
         }
         XL_ABORT => {
-            if args.len() > 1 {
-                return Err((INVALID_COUNT, "xlAbort expects zero or one argument".into()));
-            }
-            CalcValue::logical(false)
+            // Excel 16.0.20729 takes only a logical value, and FALSE forgets the Escape that it tells of.
+            let keep = match values.first().filter(|keep| !keep.is_missing() && !keep.is_empty()) {
+                Some(keep) => keep.as_logical().ok_or((INVALID_OPER, "xlAbort takes TRUE or FALSE".to_owned()))?,
+                None => true,
+            };
+            let workbook = frame.state.borrow().workbook.clone().filter(|_| frame.kind == FrameKind::Macro);
+            CalcValue::logical(workbook.is_some_and(|workbook| workbook.interrupted(keep)))
+        }
+        XLF_DIALOG_BOX if frame.kind == FrameKind::Macro => {
+            require(1)?;
+            let (workbook, defined) = {
+                let state = frame.state.borrow();
+                (state.workbook.clone(), state.defined.clone())
+            };
+            let workbook = workbook.ok_or((INVALID_FUNCTION, "dc-yovfx: DIALOG.BOX has no workbook binding".to_owned()))?;
+            workbook.dialog(&values[0], &|name| defined.get(&calc_value::fold_workbook_name(name)).cloned())?
         }
         XL_STACK => {
             require(0)?;
@@ -1112,8 +1131,8 @@ fn run(
             if frame.state.borrow().values_only && frame.context.is_some() {
                 return Err((FAILED, VALUES_ONLY_CALLER.into()));
             }
-            match frame.context.as_ref().and_then(|c| c.caller()) {
-                Some(c) => CalcValue::reference(ReferenceLike::cell(c)),
+            match frame.context.as_ref().and_then(|c| c.caller_area()) {
+                Some(area) => CalcValue::reference(ReferenceLike::area(area)),
                 None => CalcValue::error(WorksheetErrorCode::Ref),
             }
         }
@@ -1124,7 +1143,7 @@ fn run(
         }
         information if is_information(information) => {
             let state = Rc::clone(&frame.state);
-            let workbook = state.borrow().workbook.clone().filter(|_| frame.context.is_none());
+            let workbook = state.borrow().looked_at().filter(|_| frame.context.is_none());
             calc_xll_values::information(function, &values, workbook.as_deref(), frame.context.as_mut().map(|own| &mut **own as _), || {
                 let state = state.borrow();
                 let live = state.registrations.values().filter(|own| own.uses.get() > 0).map(|own| &own.info);
@@ -1182,10 +1201,11 @@ fn run(
                 .as_number()
                 .ok_or_else(|| err("UNREGISTER requires a register ID"))?
                 as u64;
-            let state = frame.state.borrow();
+            let mut state = frame.state.borrow_mut();
             match state.registrations.get(&id) {
                 Some(r) if r.uses.get() > 0 => {
                     r.uses.set(r.uses.get() - 1);
+                    state.registered_revision += 1;
                     CalcValue::logical(true)
                 }
                 _ => CalcValue::error(WorksheetErrorCode::Value),
@@ -1285,6 +1305,12 @@ fn run(
                 context
                     .evaluate_constant_expression(&expression, "dc-snz.2")
                     .map_err(err)?
+            } else if matches!(frame.kind, FrameKind::Lifecycle | FrameKind::Macro)
+                && expression.contains('_')
+                && expression.chars().all(|own| own.is_alphanumeric() || own == '_')
+            {
+                // An add-in that opens or reloads asks whether a name of its own is there already.
+                CalcValue::error(WorksheetErrorCode::Name)
             } else {
                 return Err(err(
                     "dc-snz.2: EVALUATE expression requires an owning formula invocation",
@@ -1464,7 +1490,7 @@ unsafe fn coerce_callback(
             CalcValue::error(WorksheetErrorCode::Value)
         } else {
             let workbook = match frame.kind {
-                FrameKind::Macro => frame.state.borrow().workbook.clone(),
+                FrameKind::Macro => frame.state.borrow().looked_at(),
                 _ => None,
             };
             let read = match (frame.context.as_mut(), workbook) {
@@ -1624,6 +1650,7 @@ fn register(frame: &mut Frame<'_>, values: &[CalcValue]) -> Result<CalcValue, (i
         id
     };
     state.names.insert(key, id);
+    state.registered_revision += 1;
     Ok(CalcValue::number(id as f64))
 }
 

@@ -111,14 +111,34 @@ impl WorkbookAutomation {
         });
 
         // A chart sheet is a sheet of the workbook.
-        for (member, kind) in [("Delete", Method), ("Move", Method), ("Index", Get), ("Next", Get), ("Previous", Get), ("Tab", Get), ("CodeName", Get)] {
+        for (member, kind) in [("Delete", Method), ("Move", Method), ("Copy", Method), ("Protect", Method), ("_Protect", Method), ("Unprotect", Method), ("Index", Get), ("Next", Get), ("Previous", Get), ("Tab", Get), ("CodeName", Get)] {
             on("Chart", member, kind, |m, t, c| {
                 let (workbook, sheet, _) = Self::report_key(t)?;
                 let own = m.with_target(t, |_, meta| Ok(AutoValue::Bool(meta.chart_sheets.contains(&sheet))))?;
                 if !matches!(own, AutoValue::Bool(true)) {
                     return Err(AutoError::excel(1004, format!("Method '{}' of object '_Chart' failed", c.member.name)));
                 }
-                m.invoke_named(&object("Worksheet", ObjectKey::Worksheet { workbook, sheet }), &c.member.name, c.member.invoke, &c.args)
+                m.invoke_named(&object("Worksheet", ObjectKey::Worksheet { workbook, sheet }), c.member.name.trim_start_matches('_'), c.member.invoke, &c.args)
+            });
+        }
+        for (member, kind) in [("PageSetup", Get), ("PrintPreview", Method), ("PrintOut", Method), ("_PrintOut", Method), ("__PrintOut", Method)] {
+            on("Chart", member, kind, |m, t, c| {
+                m.real_chart(t, |_| ())?;
+                let (workbook, sheet, _) = Self::report_key(t)?;
+                let own = m.with_target(t, |_, meta| Ok(AutoValue::Bool(meta.chart_sheets.contains(&sheet))))?;
+                if !matches!(own, AutoValue::Bool(true)) {
+                    if c.member.name == "PageSetup" {
+                        no_args(c)?;
+                        return Ok(report(workbook, sheet, "PageSetup", ReportItem::ChartPage(Self::chart_token(t)?)));
+                    }
+                    return Err(AutoError::not_modelled(format!("{} of a chart on a worksheet", c.label()), "dc-3zb90"));
+                }
+                if c.member.name == "PageSetup" {
+                    no_args(c)?;
+                    return Ok(report(workbook, sheet, "PageSetup", ReportItem::PageSetup));
+                }
+                let name = if c.member.name == "PrintPreview" { "PrintPreview" } else { "PrintOut" };
+                m.invoke_named(&object("Worksheet", ObjectKey::Worksheet { workbook, sheet }), name, Method, &c.args)
             });
         }
 

@@ -408,6 +408,12 @@ pub enum WorkbookQuery {
     SparklineStyles { at: Key },
     /// The styles that the PivotTable at a cell can have. New in 1.74.
     PivotStyles { at: Key },
+    /// The styles that a chart can have, each with the chart's picture in it. New in 1.99.
+    ChartStyles { sheet: Sheet, name: String },
+    /// Quick Layout: the layouts of the chart of this name, each with the chart as it would look. New in 1.100.
+    ChartLayouts { sheet: Sheet, name: String },
+    /// The palettes that a chart can have. New in 1.99.
+    ChartColors { sheet: Sheet, name: String },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
     /// The add-ins of the program. New in 1.45.
@@ -658,8 +664,12 @@ pub struct StyleChoice {
     /// The heading it stands under.
     pub heading: String,
     /// How it looks: a cell style as one cell, a table style as its header and four rows, a sparkline
-    /// style as the inks of the line, the negative points, the axis, the markers and the first, last, high and low point.
+    /// style as the inks of the line, the negative points, the axis, the markers and the first, last, high and low point,
+    /// a chart's palette as six inks.
     pub samples: Vec<StyleSample>,
+    /// Its picture as an SVG file, where cells do not say how it looks. New in 1.99.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
 }
 
 /// How a style draws one cell.
@@ -2669,6 +2679,88 @@ pub enum ChartEdit {
     Trendline(Option<Trendline>),
     /// The table of the numbers under the chart, with or without the legend's keys, or none. New in 1.58.
     DataTable(Option<bool>),
+    /// A part that was chosen goes. New in 1.98.
+    Remove(ChartPart),
+    /// The text of a title of the chart or of any of its axes. New in 1.98.
+    Text { part: ChartPart, text: String },
+    /// Select Data: all the series the chart has from now on, in their order. New in 1.99.
+    Data(Vec<ChartSeriesEntry>),
+    /// The label of one point goes this far to the right and down from where it is, in millionths of the chart's width and
+    /// height. New in 1.100.
+    MoveLabel { series: u32, point: u32, by: [i32; 2] },
+    /// A title, the legend or the plot area stands here from now on: its left edge, top, width and height in millionths
+    /// of the chart's width and height. A title keeps its size. New in 1.100.
+    Place { part: ChartPart, place: [u32; 4] },
+    /// Format Axis, of the axis with this number. New in 1.100.
+    AxisFormat { axis: u32, format: Box<crate::ChartAxisFormat> },
+    /// Format Data Series, of the series at this place. New in 1.100.
+    SeriesFormat { series: u32, format: Box<crate::ChartSeriesFormat> },
+    /// Format Data Labels, of the series at this place or of all that show labels. New in 1.100.
+    LabelsFormat { series: Option<u32>, format: Box<crate::ChartLabelsFormat> },
+    /// All its primary axes at once. New in 1.100.
+    Axes(bool),
+    /// Takes every gridline away. New in 1.100.
+    NoGridlines,
+    /// Quick Layout, by the number that [`WorkbookQuery::ChartLayouts`] names. New in 1.100.
+    Layout(u8),
+    /// Chart Styles, by the number that [`WorkbookQuery::ChartStyles`] names. New in 1.99.
+    Style(u16),
+    /// Change Colors, by the number that [`WorkbookQuery::ChartColors`] names. New in 1.99.
+    Colors(u8),
+    /// How a part is drawn, or the chart's area where there is no part. New in 1.99.
+    Look { part: Option<ChartPart>, look: ChartLook },
+    /// A part, or the whole chart, looks as the chart's style says again. New in 1.99.
+    MatchStyle(Option<ChartPart>),
+}
+
+/// One thing about how a part of a chart is drawn. New in 1.99.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChartLook {
+    /// The color inside, or none.
+    Fill(Option<crate::FormatColor>),
+    /// The color of the line or the outline, or none.
+    Outline(Option<crate::FormatColor>),
+    /// How wide that is, in quarters of a point.
+    OutlineWidth(u16),
+    OutlineDash(LineDash),
+}
+
+/// A series in Select Data. New in 1.99.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartSeriesEntry {
+    /// Its place in [`crate::ChartFacts::series`], or none for a new one.
+    pub was: Option<u32>,
+    pub texts: crate::ChartSeriesTexts,
+    /// The chart draws it. One that a chart filter leaves out keeps its place in the list.
+    pub shown: bool,
+}
+
+/// A part of a chart that a person can choose. An axis has the number it has in [`crate::ChartFacts::axes`], a series
+/// its place in [`crate::ChartFacts::series`]. New in 1.98.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChartPart {
+    Title,
+    Legend,
+    /// One line of the legend, by the number of its series, or of its point where the points have the colors.
+    LegendEntry(u32),
+    PlotArea,
+    DataTable,
+    Axis(u32),
+    AxisTitle(u32),
+    Gridlines { axis: u32, minor: bool },
+    Series(u32),
+    /// One mark of a series, by its place in the series.
+    Point { series: u32, point: u32 },
+    /// The labels of a series.
+    Labels(u32),
+    /// The label of one point. New in 1.100.
+    Label { series: u32, point: u32 },
+    ErrorBars(u32),
+    /// One of a series' trendlines, by its place among them.
+    Trendline { series: u32, line: u32 },
+    DropLines,
+    HighLowLines,
+    UpDownBars,
 }
 
 /// The lines a line or area chart draws from its points. New in 1.58.

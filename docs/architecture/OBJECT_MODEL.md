@@ -583,7 +583,11 @@ puts an object without a destination, and how far `Duplicate` moves a chart.
   and fixed widths, waits for it also with `BackgroundQuery:=True`, and moves the cells beside or below as `RefreshStyle`
   says. The cells filled are those of the sheet's defined name with the query's name. `TextFileTrailingMinusNumbers`,
   `TextFileVisualLayout`, `CommandType` and `RefreshWithRefreshAll` have no place in the file and are forgotten with it.
-  `Workbook.RefreshAll` still reads the file's own comma queries only.
+  `Workbook.RefreshAll` refreshes them one after another and then the PivotTables, when all connections are to text files.
+- `BeforeRefresh` and `AfterRefresh` reach a `WithEvents` variable of the workbook's own project and an add-in's listener
+  (`RefreshEvents`), for `QueryTable.Refresh` and `RefreshAll`, not for
+  `WorkbookConnection.Refresh`. The listener set last is asked first, and the next one sees the `Cancel` it left. 20 answers of
+  Excel 16.0.20729 are in tests/fixtures/query-events of calc-host-vba.
 - A shape or text box shows the text of a cell (`Shape::text_link`, the file's `textlink`), on the page and in macros
   (`Rectangle.Formula`, `TextBox.Formula`, reached through `Selection`). The reference follows inserted rows, moved cells,
   renamed and copied sheets. A text given to the shape ends it.
@@ -1078,6 +1082,145 @@ other events of `ChartEvents` are refused by name when the variable is set, and 
 - `Chart.Deselect` changes nothing that a macro can see. `Resize` comes after a new width or height.
 - Not done: Excel makes a chart active again when its sheet comes back, `Calculate` and `SeriesChange`, and the events of the mouse.
 - `Select` names a part by `XlChartItem` and two numbers (`chart_item`, automation/chart_elements.rs).
+
+### 10zt. Chart sheets and protection (26 Dec 2026)
+
+A chart sheet answers as a sheet: it is copied, moved, protected, hidden and named, and a `Chart` may be the Before or
+After of any sheet. `calc-host-vba/tests/fixtures/chart-sheets` holds the questions and Excel's answers, which the test
+`chart_sheet_questions` replays; `known.txt` lists the five of 421 that differ. What one would not guess:
+
+- `UserInterfaceOnly` stays with the sheet. A later `Protect` that leaves it out takes it over from the last one, also
+  after an `Unprotect` (`AppState::person_only`). It is not saved.
+- `UserInterfaceOnly` does not open a chart. While drawing objects are protected, a macro is refused every setting of a
+  chart with -2147467259 (type, titles, legend, scales, the colors of `Interior`), but `SetSourceData`, what `Format`
+  gives, `Name` and `Tab.Color` work. `Shape.Duplicate` and the caption of a button are refused too.
+- Under full protection a macro still moves, colors, names, hides and shows shapes. New ones are 1004; deleting one and
+  changing its text are -2147024809. A control that writes to a locked cell leaves the cell alone, without an error.
+- The page of a chart has no gridlines, headings, order or titles: `PageSetup` answers `CVErr(2042)` for them, and 1004
+  for the fit to pages and the print area. A chart on a worksheet has a `PageSetup` as well (`ReportItem::ChartPage`).
+  Excel takes every value and keeps the direction, the scale and the headers. Ours last until the workbook closes, and
+  nothing prints by them.
+
+The rules are in `automation/protection.rs` (`guard_objects`), one place for every shape and chart member.
+
+### 10zu. The texts of Power Query (26 Dec 2026)
+
+`Workbook.Queries` lists, adds, renames, changes and deletes the queries of the `DataMashup` item, and saves them with the
+workbook (`calc-doc` `mashup.rs`, after [MS-QDEFF]). Nothing here runs one: `Refresh` is refused by name. The test
+`workbook_query_questions` replays Excel's answers.
+
+- All queries are one text, a section of M. A formula that is not M would make every query unreadable to Excel, so Excel
+  holds it as `#!"..."` and `Formula` gives the text back. `mashup/language.rs` reads the grammar of M to tell the two
+  apart, and to find what a renamed query is called in the formulas of the others.
+- Names count capital letters. Only a point and a quotation mark are not allowed in them.
+- Excel shows no queries at all when the element `Package` of `Config/Package.xml` stands in a namespace, or when the
+  metadata of a query has no entries (`FillEnabled`, `QueryID` and the like).
+- Excel writes the item in UTF-16. A workbook whose queries nobody changed keeps the item byte for byte. After a change
+  the sealed privacy settings no longer fit the package, and Excel asks for them anew.
+
+### 10zv. Sheets that go to another open workbook (26 Dec 2026)
+
+`Copy` and `Move` take a sheet of another open workbook as Before or After (`automation/sheets_between.rs`). The workbook
+of the anchor makes the copy: formulas that read other sheets become links to the workbook they came from, styles are added
+to the target's own, and a table keeps its name where that is free. After a move, what read the sheet reads it in its new
+workbook. A copy to a new workbook links to the workbook of the sheets left behind in the same way. Refused by name: a sheet
+with a PivotTable, and a move out of a macro-enabled workbook (dc-2g5fn).
+
+Excel 16.0.20729 answered 26 December (`calc-host-vba/tests/fixtures/sheets-between-books/`; `known.txt` has what differs):
+
+- Every workbook name that reads the copied sheet comes along, used or not, with the names these use. A name that the target
+  has with another meaning stays; the copied sheet then has the source's meaning as a name of its own.
+- Sheets copied together read each other in the target. The first of them becomes active.
+- Moving the last sheet closes its workbook in Excel; here it is refused.
+- A new chart sheet never stands behind the last sheet, and its number counts the chart sheets there are.
+- Excel shows a table of another workbook as `Book!Table[Column]`; here the formula has its cells.
+
+### 10zw. Connections with databases and pages (26 Dec 2026)
+
+`WorkbookConnection.OLEDBConnection` and `ODBCConnection`, `Connections.Add` and `Add2`, query tables of databases and web
+pages, and the query of a table (`ListObject.QueryTable`, `SourceType`, `Unlink`): `automation/query_tables/connections.rs`.
+Settings are read, set and saved. Nothing here opens a database or a page, so `Refresh` is refused by name. Excel 16.0.20729's
+answers: `calc-host-vba/tests/fixtures/connections/`. What one would not guess:
+
+- `Connections` lists by name, whatever the order in the file. `Add2` takes only `OLEDB;` and `ODBC;` (error 5 otherwise).
+- `EnableRefresh` is False, and cannot be set, for a connection that no query of the workbook uses.
+- `Connection =` with the other kind's text changes the kind, and an object of the old kind is gone. A password is dropped
+  unless `SavePassword` is on.
+- A query of a database or a page that never brought anything is not saved, nor the connection made for it.
+- `Ranges` leaves out tables. A table's query has no `Name` and no `FieldNames`.
+- With `ServerCredentialsMethod = 3` Excel writes `credentials="prompt"` and then refuses its own file. It is refused here.
+- When a connection is deleted, the table that its query filled stays as a plain table.
+
+### 10zx. Filters and sorting by color, icon and date (26 Dec 2026)
+
+`Range.AutoFilter` with every `XlAutoFilterOperator`, `Filter.Operator`, `Count` and `Criteria1`, and `SortField.SortOnValue`,
+`SetIcon` and `DataOption`: `automation/autofilter.rs`, `table_facts.rs`, `sort_object.rs`. Excel 16.0.20729's answers:
+`calc-host-vba/tests/fixtures/filter-sort/`; `known.txt` there lists what still differs. What one would not guess:
+
+- Black that somebody chose is a font color of its own. The automatic color, which filter 13 keeps, is what a cell has
+  before anybody colors it, the text color of the theme included. A sort by font color without a color looks for black.
+- `Criteria1` is an `Interior` for a fill, a plain number for a font color, and Empty for "no icon". A filter for no fill
+  answers operator 12, and one for the automatic font color 13.
+- After a filter by dates (`Criteria2:=Array(2, "3/15/2025")`) `Operator` is 0 and both criteria are errors. True dates
+  are taken as well as texts. `Array("=")` as `Criteria1` lets the blank cells through too.
+- `-1` as a color is white. A refused filter says "AutoFilter method of Range class failed".
+- `SetIcon` works only on a key that sorts by icon.
+- Which texts count as numbers when sorting follows the region, so two of the answers differ from ours.
+
+### 10zy. Small members, and cells as web pages (26 Dec 2026)
+
+`automation/small_members.rs`, `more_members.rs` and `web_publishing.rs`; the page is written by
+`calc-page-export/src/web_page.rs`, so publishing works in `dnacalc` and the desktop app, not in a browser.
+Mail macros publish a range, read the page back and put it in a message. Its `div` carries
+`align=center x:publishsource=`, which those macros replace.
+
+- `MemoryFree`, `MemoryUsed` and `MemoryTotal` are type mismatches in Excel, and so here.
+- `PublishObjects.Add` looks for the sheet, the cells and the folder at once. `PublishObjects(1)` counts sheets before
+  cells, whatever was added first. The parent of an item is the workbook.
+- `Goto` without a range goes back to what was selected before the last `Goto`, when that one's range is still selected.
+- Without an input method for Asian languages Excel passes over `Validation.IMEMode`. Here it is kept and saved.
+- `RangeFromPoint` gave the cell under a shape that the same macro had just added. Here it gives the shape.
+- `Workbooks.Add(1)` makes a workbook of one sheet. Copy, Paste and Paste Special by macro keep merged cells.
+
+### 10zz. Table styles, ranges that people may change, and the texts about a table (26 Dec 2026)
+
+`automation/table_styles.rs` and `sheet_edit_ranges.rs`; `ListObject.Comment`, `AlternativeText` and `Summary` are in
+`table_facts.rs`, held as `TableWords`. All of it is saved and read back.
+
+- A style made by a macro holds differential formats. `Interior`, `Font` and `Borders` of its elements go through the same
+  code as those of conditional formats (`formatting/conditions.rs`, `with_part_format`).
+- The formats of a built-in style come from the tables that draw it (`built_in_element` in calc-doc).
+- Styles of one's own for slicers and timelines are refused by name.
+- A range that people may change goes by its title. The Windows users who need no password are kept from the file and
+  not told.
+- `DisplayFormat` tells what the style of a table or PivotTable gives a cell too, below the cell's own format
+  (`shown.rs`). Its borders are still the cell's own.
+- `AutoCorrect.AddReplacement` waits: DNA Calc corrects no words while a person types, so a list would do nothing.
+
+Excel 16.0.20729 answered 156 questions about these (`calc-host-vba/tests/fixtures/table-styles`; `known.txt` lists the five
+answers that still differ). What one would not guess:
+
+- There are 170 built-in styles: those of tables, PivotTables, slicers and timelines, in that order. The workbook's own follow.
+- A new style is offered nowhere until the macro says so, but tables can have it. The name of a built-in style may be taken.
+- A part without a format has an `Interior` to read (all Null), but no `Font`, `Borders` or `StripeSize` (error 438).
+- A color alone sets no pattern: `Interior.Pattern` stays Null. Bold and italic are always set together.
+- Tables of a style that is deleted take the workbook's default style. An unknown default style is none.
+- `Duplicate` without a name fails with "Out of memory".
+- `AllowEditRanges.Add` takes the address of a range of any sheet, for its own sheet.
+- Values pasted on a merged cell must have its size.
+
+### 10zza. Ends of connectors, points of freeform shapes and checkboxes in cells (26 Dec 2026)
+
+`automation/freeforms.rs` and `small_objects.rs`; 120 questions in `fixtures/connectors`, `known.txt` lists what differs.
+
+- `ConnectorFormat.Type` changes the preset, `RerouteConnections` takes the two sites nearest to each other. Of a shape it is
+  for all connectors that join it.
+- `ShapeNodes.SetPosition`, `Insert` and `Delete` rewrite the path of a freeform with one path (`ShapeChange::Reshape`). Points
+  are read as the shape is turned, and set as if it were not. The box of a changed shape reaches as far as its curves, that
+  of a new one as far as their handles. A curve goes with any of its three points. Two points always stay.
+- When one end of a connector is free and the shape at the other end is moved by a macro, Excel moves the whole connector.
+  Ours stretches it.
+- `Range.CellControl.SetCheckbox` works on a protected sheet, `RemoveControls` does not. A checkbox has no `Range.Text`.
 
 ## 11. Open items
 

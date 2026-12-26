@@ -469,7 +469,7 @@ fn bound_input(state: &State, bound: &Bound) -> Result<query::BoundInputFacts, R
             let is_formula = matches!(cell, Some(calc_doc_model::CellInput::Formula(_)));
             let writable = !state.read_only && !is_formula && batch::rules(&state.session(), at).is_ok();
             Ok(query::BoundInputFacts {
-                input: if is_formula { calc_host::shown_formula_text(host.model(), at, &input) } else { input },
+                input: if is_formula { host.shown_formula_text(at, &input) } else { input },
                 writable,
             })
         }
@@ -710,7 +710,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::PageSetup { .. } => authored,
         // The theme is the file's.
         WorkbookQuery::ColorPalette => false,
-        WorkbookQuery::TableStyles { .. } | WorkbookQuery::PivotStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
+        WorkbookQuery::TableStyles { .. } | WorkbookQuery::PivotStyles { .. } | WorkbookQuery::CellStyles { .. } | WorkbookQuery::ChartColors { .. } => authored,
+        WorkbookQuery::ChartStyles { .. } | WorkbookQuery::ChartLayouts { .. } => authored || recalculated,
         WorkbookQuery::ReviewedCells | WorkbookQuery::Comments { .. } | WorkbookQuery::SparklineSources { .. } | WorkbookQuery::SparklineStyles { .. } => authored,
         WorkbookQuery::DuplicateRows { .. } | WorkbookQuery::InvalidCells { .. } => authored || recalculated,
         WorkbookQuery::Statistics { .. } => authored,
@@ -1188,7 +1189,7 @@ fn trial_for(state: &State, at: Key, budget: Budget) -> Result<Trial, Refusal> {
         trial.number_format = format.into();
     }
     let precedents = if matches!(input, Some(calc_doc_model::CellInput::Formula(_))) {
-        trial.formula = calc_host::shown_formula_text(host.model(), cell, &entry_text(input));
+        trial.formula = host.shown_formula_text(cell, &entry_text(input));
         let areas = host.precedents(cell)
             .ok_or_else(|| invalid("Calculate the workbook to capture this formula's inputs."))?;
         if areas.iter().any(|area| area.contains(cell)) {
@@ -1381,10 +1382,10 @@ fn show_cell_with(
         Some(calc_doc_model::CellInput::Formula(_))
     );
     let input = if formula {
-        calc_host::shown_formula_text(host.model(), at, &input)
+        host.shown_formula_text(at, &input)
     } else if projected.input().is_none() {
         // What a data table fills shows its `=TABLE(…)`.
-        calc_host::shown_formula(host.model(), at).unwrap_or(input)
+        host.shown_formula(at).unwrap_or(input)
     } else {
         input
     };
@@ -1985,6 +1986,16 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             meter.work(1, 0, 0)?;
             query::TableStylesAt::encode(&crate::style_gallery::tables(host, cell(*at)?))?
         }
+        WorkbookQuery::ChartStyles { sheet, name } => {
+            query::ChartStylesOf::encode(&crate::style_gallery::chart_styles(host, checked_sheet(host, *sheet)?, name, &mut meter)?)?
+        }
+        WorkbookQuery::ChartLayouts { sheet, name } => {
+            query::ChartLayoutsOf::encode(&crate::style_gallery::chart_layouts(host, checked_sheet(host, *sheet)?, name, &mut meter)?)?
+        }
+        WorkbookQuery::ChartColors { sheet, name } => {
+            meter.work(1, 0, 0)?;
+            query::ChartColorsOf::encode(&crate::style_gallery::chart_colors(host, checked_sheet(host, *sheet)?, name))?
+        }
         WorkbookQuery::PivotStyles { at } => {
             meter.work(1, 0, 0)?;
             query::PivotStylesAt::encode(&crate::style_gallery::pivots(host, cell(*at)?))?
@@ -2165,8 +2176,8 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let authored = formula.then(|| text.clone());
             query::Formula::encode(&query::FormulaFacts {
                 input: if formula {
-                    calc_host::shown_formula_text(host.model(), at, &text)
-                } else if let Some(filled) = input.is_none().then(|| calc_host::shown_formula(host.model(), at)).flatten() {
+                    host.shown_formula_text(at, &text)
+                } else if let Some(filled) = input.is_none().then(|| host.shown_formula(at)).flatten() {
                     // A data table's `=TABLE(…)`.
                     filled
                 } else {
@@ -2559,8 +2570,8 @@ fn print_plan(
             let ranges = areas.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
             calc_host::print_plan::plan_for_areas(host, id, &layout, &ranges, limits)
         }
-        PrintScope::IgnoreArea => calc_host::print_plan::print_areas(host, id, "", &layout, (0, 0))
-            .and_then(|ranges| calc_host::print_plan::plan_for_areas(host, id, &layout, &ranges, limits)),
+        PrintScope::IgnoreArea => calc_host::print_plan::chart_page(host, id, &layout).unwrap_or_else(|| calc_host::print_plan::print_areas(host, id, "", &layout, (0, 0))
+            .and_then(|ranges| calc_host::print_plan::plan_for_areas(host, id, &layout, &ranges, limits))),
         PrintScope::Sheet => calc_host::print_plan::print_plan(host, id, &layout, (0, 0), limits),
     }
     .map_err(|reason| match reason.strip_suffix(" (dc-971p.57)") {
@@ -2643,7 +2654,9 @@ fn print_preview(
     let plan = print_plan(host, id, scope, limits)?;
     let geometry = geometry_with_plan(host, id, Some(&plan));
     let layout = worksheet_metrics(&geometry);
-    let regions = crate::objects::PrintRegions { layout: &layout, plan: &plan, explicit };
+    let chart_sheet = host.model().sheet_by_id(id).is_some_and(|sheet| sheet.kind() == calc_doc_model::SheetKind::Chart);
+    let fills = plan.pages.first().filter(|_| chart_sheet && !explicit).map(|page| (page.width, page.height));
+    let regions = crate::objects::PrintRegions { layout: &layout, plan: &plan, explicit, fills };
     // Draft quality prints the values alone, and hidden objects stay off the paper; objects shown as placeholders print
     // as usual (Excel, dc-971p.57). Do not fetch or render images for pages without them.
     let draft = settings.flag("pageSetup", "draft", false);
@@ -3286,7 +3299,7 @@ fn expression_tree(
         Ok(evaluator) => evaluator,
         Err(reason) => return Ok(Evidence::Unavailable { reason }),
     };
-    let formula = calc_host::shown_formula_text(host.model(), at, &entry_text(Some(input)));
+    let formula = host.shown_formula_text(at, &entry_text(Some(input)));
     let mut body = calc_formula_kernel::parts::trace(&mut evaluator, &formula);
     // Manual calculation: the parts read what the sheet shows now, the result may be older.
     if !evaluator.from_shown && host.calculation_state() != 0 {

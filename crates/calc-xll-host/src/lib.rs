@@ -25,6 +25,8 @@ mod old;
 pub mod rtd;
 pub mod stage;
 mod sys;
+#[cfg(windows)]
+pub use sys::end_process;
 mod worker;
 pub use calc_fml::reference::format_workbook_sheet_qualifier;
 pub use calc_func::UserCallableIdentity as RtdProvider;
@@ -32,7 +34,7 @@ pub use calc_func::{RtdConnection, RtdConnector, RtdLease, TopicKey};
 pub use calc_xll_abi::error_number;
 pub use callbacks::{dispatch, md_callback12, post_macro12};
 pub use calc_xll_values::{LATER_WORKSHEET_FUNCTIONS, MacroWorkbook, RegistrationDocs};
-pub use native::{AsyncReturn, RegistrationInfo, XllHost};
+pub use native::{AsyncReturn, RegistrationInfo, ShownWorkbook, XllHost};
 
 /// The handle of the running program: `Application.Hinstance`, and what `xlGetInst` gives an add-in.
 pub fn program_instance() -> usize {

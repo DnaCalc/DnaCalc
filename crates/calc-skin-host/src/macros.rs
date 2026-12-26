@@ -798,7 +798,6 @@ impl State {
         // An output needs a carrier that can display and deliver the file. No export is
         // delivered by the skin carrier as a side effect of confirming a macro review.
         let outputs = project.take_output_files();
-        self.follow_changed_code();
         self.record_macro_changes(before, &result.entry);
         let error = match result.outcome {
             Outcome::Success(_) if outputs.is_empty() => None,

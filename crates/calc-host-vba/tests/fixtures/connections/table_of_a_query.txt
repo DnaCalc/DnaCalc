@@ -1,0 +1,33 @@
+# read | 3 5 $A$1:$B$3 $A$1 PlainList Query - Plain 0 SELECT * FROM [Plain] 0
+Dim b, l, q
+Set b = Workbooks.Open(ThisWorkbook.Path & "\list.xlsx"): Set l = b.Worksheets(1).ListObjects(1): Set q = l.QueryTable
+r = l.SourceType & " " & q.QueryType & " " & q.ResultRange.Address & " " & q.Destination.Address & " " & q.ListObject.Name & " " & q.WorkbookConnection.Name
+r = r & " " & b.Connections(1).Ranges.Count & " " & q.CommandText & " " & b.Worksheets(1).QueryTables.Count
+b.Close False
+
+# set and saved | False True 10 SELECT 1
+Dim b, q
+Set b = Workbooks.Open(ThisWorkbook.Path & "\list.xlsx"): Set q = b.Worksheets(1).ListObjects(1).QueryTable
+q.BackgroundQuery = False: q.PreserveFormatting = True: q.AdjustColumnWidth = False
+b.Connections(1).OLEDBConnection.RefreshPeriod = 10: b.Connections(1).OLEDBConnection.CommandText = "SELECT 1"
+Application.DisplayAlerts = False: b.SaveAs ThisWorkbook.Path & "\list-set.xlsx", 51: b.Close False
+Set b = Workbooks.Open(ThisWorkbook.Path & "\list-set.xlsx"): Set q = b.Worksheets(1).ListObjects(1).QueryTable
+r = q.BackgroundQuery & " " & q.PreserveFormatting & " " & q.RefreshPeriod & " " & q.CommandText
+b.Close False
+
+# without its connection | 0 1 1 $A$1:$B$3 0 1004 | 0 1 $A$1:$B$3 1004
+Dim b, l
+Set b = Workbooks.Open(ThisWorkbook.Path & "\list.xlsx"): b.Connections(1).Delete: Set l = b.Worksheets(1).ListObjects(1)
+r = b.Connections.Count & " " & b.Worksheets(1).ListObjects.Count & " " & l.SourceType & " " & l.Range.Address & " " & b.Names.Count
+On Error Resume Next: r = r & " " & l.QueryTable.Name: r = r & " " & Err.Number: On Error GoTo 0
+Application.DisplayAlerts = False: b.SaveAs ThisWorkbook.Path & "\list-free.xlsx", 51: b.Close False
+Set b = Workbooks.Open(ThisWorkbook.Path & "\list-free.xlsx"): Set l = b.Worksheets(1).ListObjects(1)
+r = r & " | " & b.Connections.Count & " " & l.SourceType & " " & l.Range.Address
+On Error Resume Next: r = r & " " & l.QueryTable.Name: r = r & " " & Err.Number
+b.Close False
+
+# unlinked | 1 1 $A$1:$B$3
+Dim b, l
+Set b = Workbooks.Open(ThisWorkbook.Path & "\list.xlsx"): Set l = b.Worksheets(1).ListObjects(1): l.Unlink
+r = b.Connections.Count & " " & l.SourceType & " " & l.Range.Address
+b.Close False

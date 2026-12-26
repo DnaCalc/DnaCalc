@@ -59,6 +59,7 @@ pub const XLF_GET_NAME: i32 = 107;
 pub const XLF_NAMES: i32 = 122;
 pub const XLF_GET_DEF: i32 = 145;
 pub const XLF_GET_CHART_ITEM: i32 = 160;
+pub const XLF_DIALOG_BOX: i32 = 161;
 pub const XLF_GET_BAR: i32 = 182;
 pub const XLF_GET_WINDOW: i32 = 187;
 pub const XLF_GET_DOCUMENT: i32 = 188;

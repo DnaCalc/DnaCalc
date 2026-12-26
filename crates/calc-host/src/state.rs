@@ -466,7 +466,7 @@ impl HostState {
         let source = formula.rendered();
         let text = String::from_utf16(source.utf16_code_units()).ok()?;
         calc_engine::convert_formula_notation(&self.model, &text, at, A1, R1C1)
-            .map(|body| format!("={body}"))
+            .map(|body| self.own_add_in_names(format!("={body}")))
     }
 
     /// A read-only source cut for another workbook's engine context. Imported and
@@ -2035,7 +2035,17 @@ impl HostState {
     /// Show the sheet `added` as this workbook's first window shows `source`: view mode, zooms, scroll position and
     /// display settings.
     pub(crate) fn copy_sheet_view(&mut self, source: SheetId, added: SheetId) {
-        let Some(view) = self.sheet_view(source) else {
+        let view = self.sheet_view(source);
+        self.set_copied_view(view, added);
+    }
+
+    /// The same for a sheet of the workbook `from`.
+    pub(crate) fn take_sheet_view(&mut self, from: &Self, source: SheetId, added: SheetId) {
+        self.set_copied_view(from.sheet_view(source), added);
+    }
+
+    fn set_copied_view(&mut self, view: Option<crate::SheetView>, added: SheetId) {
+        let Some(view) = view else {
             return;
         };
         let mut zooms = view.zooms;

@@ -71,6 +71,8 @@ mod chart_sheets;
 pub(crate) mod find;
 pub(crate) mod formula;
 pub(crate) mod custom_xml;
+pub(crate) mod sheets_between;
+mod workbook_queries;
 pub(crate) mod macro_code;
 mod module_text;
 mod link_values;
@@ -80,6 +82,10 @@ mod book_settings;
 mod themes;
 mod query_tables;
 mod everyday;
+mod small_members;
+mod sheet_edit_ranges;
+mod table_styles;
+pub(crate) mod web_publishing;
 mod threads;
 mod shape_links;
 mod note_shapes;
@@ -127,7 +133,7 @@ mod chart_settings;
 mod drawing_facts;
 mod drawing_objects;
 pub(crate) mod freeforms;
-mod chart_layouts;
+pub(crate) mod chart_layouts;
 mod chart_styles;
 mod collections;
 mod object_sets;
@@ -176,6 +182,17 @@ pub enum InputBoxAnswer {
 
 /// The application supplies access, never a copied value reader. `None` means no admitted
 /// worksheet invocation; `Some(Err(..))` must never fall back to the command route.
+/// `[Book1]Sheet1!A1` or `'[Book1]Sheet 1'!A1` as the workbook named `own` has it, without its name. `None` where the
+/// text does not name that workbook.
+fn without_book(text: &str, own: &str) -> Option<String> {
+    let text = text.trim_start();
+    let (quote, rest) = text.strip_prefix('\'').map_or(("", text), |rest| ("'", rest));
+    let (book, rest) = rest.strip_prefix('[')?.split_once(']')?;
+    // A structured reference has no sheet after it.
+    let named = rest.contains('!') && calc_value::workbook_names_equal(&book.replace("''", "'"), own);
+    named.then(|| format!("{quote}{rest}"))
+}
+
 pub trait AutomationHost: ApplicationHost {
     /// Whether the code that calls runs at the level Guarded, also where the object model has a level of its own.
     fn runs_guarded(&self) -> bool {
@@ -412,6 +429,9 @@ pub(super) struct BookState {
     /// The rows an in-place `AdvancedFilter` hid, by sheet, with the sheet's row and column insertions and deletions
     /// counted then (dc-hduqd): FilterMode and ShowAllData read it; a structural edit since drops it.
     in_place: HashMap<SheetId, (usize, std::collections::BTreeSet<u32>)>,
+    /// The last Consolidate on each sheet: XlConsolidationFunction, the sources, and whether the top row, the left column
+    /// and links were asked for.
+    consolidated: HashMap<SheetId, (i32, Vec<String>, [bool; 3])>,
     /// Stable handles for `ObjectKey::Style { index }`: each entry is `(xf_id, folded_name)` so
     /// deleting an earlier style neither shifts live handles nor aliases a deleted handle.
     style_handles: Vec<(u32, String)>,
@@ -697,6 +717,10 @@ impl WorkbookAutomation {
         Self::register_shape_looks(&mut handlers);
         Self::register_shape_styles(&mut handlers);
         Self::register_everyday(&mut handlers);
+        Self::register_small_members(&mut handlers);
+        Self::register_sheet_edit_ranges(&mut handlers);
+        Self::register_table_styles(&mut handlers);
+        Self::register_web_publishing(&mut handlers);
         Self::register_threads(&mut handlers);
         Self::register_drawing_objects(&mut handlers);
         Self::register_chart_layouts(&mut handlers);
@@ -721,6 +745,7 @@ impl WorkbookAutomation {
         Self::register_pivot_tables(&mut handlers);
         Self::register_pivot_macros(&mut handlers);
         Self::register_custom_xml(&mut handlers);
+        Self::register_workbook_queries(&mut handlers);
         Self::register_macro_code(&mut handlers);
         Self::register_send_keys(&mut handlers);
         // Printing registers likewise (dc-oxh8w.8).
@@ -860,6 +885,33 @@ impl WorkbookAutomation {
         let book = observer.document_event(session, &crate::DocumentEvent::WorkbookActivation { active: true, told: true }, &mut false);
         let window = crate::DocumentEvent::WindowActivation { window, active: true, told: true };
         book.and(observer.document_event(session, &window, &mut false))
+    }
+
+    /// The answer of this workbook to a member of one of its objects.
+    fn answer(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if let Some(answer) = self.sought_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.note_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.shapes_part_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.old_look_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.shape_link_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.chart_fill_member(target, call).or_else(|| self.chart_element_member(target, call)) {
+            return answer;
+        }
+        if let Some(handler) = self.handlers.get(call.interface, call.member) {
+            handler(self, target, call)
+        } else {
+            self.fallback_member(target, call)
+        }
     }
 
     /// Forward this workbook's ordinary session events to the application's VBA subscribers.
@@ -1288,6 +1340,7 @@ impl WorkbookAutomation {
                     let areas = ranges.iter().flat_map(|range| range.areas().iter().copied()).collect();
                     return ReferenceLike::from_areas(areas).map_err(|_| AutoError::excel(1004, ""));
                 }
+                let text = without_book(&text, book_name(&self.book_full_name(meta))).map_or(text, Into::into);
                 let at = sheet
                     .and_then(|sheet| CellKey::new(sheet, 1, 1).ok())
                     .or_else(|| match access {
@@ -1608,14 +1661,19 @@ impl WorkbookAutomation {
                         "Application.ThisCell has no cell in an add-in function",
                     ));
                 }
-                Access::Invocation(context) => context.caller(),
+                // An array formula entered over a range calls from all of its cells.
+                Access::Invocation(context) => context.caller_area(),
                 _ if !this_cell && SHAPE_CALLER.is_set() => {
                     return Ok(SHAPE_CALLER.with(AutoValue::text));
                 }
-                _ => self.invocation.get(),
+                Access::Session(session, _) => self.invocation.get().map(|at| {
+                    let array = session.host().model().array_containing(at);
+                    let array = array.filter(|array| !this_cell && array.kind() == calc_doc_model::ArrayKind::Legacy);
+                    array.map_or(GridArea::cell(at), |array| array.area())
+                }),
             };
             match caller {
-                Some(at) => self.acquire(access, &ReferenceLike::cell(at), RangeAxis::Cells),
+                Some(area) => self.acquire(access, &ReferenceLike::area(area), RangeAxis::Cells),
                 None => Ok(AutoValue::Error(2023)),
             }
         })
@@ -2085,7 +2143,8 @@ impl WorkbookAutomation {
             if matches!(call.arg(0), AutoValue::Bool(_)) {
                 return Err(AutoError::excel(1004, ""));
             }
-            if !matches!(call.arg(0), AutoValue::Missing | AutoValue::Empty) {
+            // 10 is xlRangeValueDefault.
+            if !matches!(call.arg(0), AutoValue::Missing | AutoValue::Empty | AutoValue::I4(10)) {
                 return Err(AutoError::not_modelled(
                     "Range.Value RangeValueDataType",
                     "dc-1nbp.6",
@@ -2414,29 +2473,8 @@ impl ObjectModel for WorkbookAutomation {
         if let Some(routed) = self.foreign_call(target, call) {
             return routed;
         }
-        if let Some(answer) = self.sought_member(target, call) {
-            return answer;
-        }
-        if let Some(answer) = self.note_member(target, call) {
-            return answer;
-        }
-        if let Some(answer) = self.shapes_part_member(target, call) {
-            return answer;
-        }
-        if let Some(answer) = self.old_look_member(target, call) {
-            return answer;
-        }
-        if let Some(answer) = self.shape_link_member(target, call) {
-            return answer;
-        }
-        if let Some(answer) = self.chart_fill_member(target, call).or_else(|| self.chart_element_member(target, call)) {
-            return answer;
-        }
-        if let Some(handler) = self.handlers.get(call.interface, call.member) {
-            handler(self, target, call)
-        } else {
-            self.fallback_member(target, call)
-        }
+        self.guard_objects(target, call)?;
+        self.answer(target, call)
     }
     fn invoke_with_observation(
         &self,
@@ -2703,8 +2741,8 @@ impl WorkbookEventObserver for ApplicationEventSource {
                 ApplicationEvent::SheetBeforeDoubleClick { target: &at }
             }
             E::BeforeRightClick { ref areas } => ApplicationEvent::SheetBeforeRightClick { target: areas },
-            // The application has no event of a chart.
-            E::Chart { .. } => return Ok(()),
+            // The application has no event of a chart or a query table.
+            E::Chart { .. } | E::QueryTable { .. } => return Ok(()),
             E::FollowHyperlink { at } => ApplicationEvent::SheetFollowHyperlink { at },
             E::NewSheet { sheet } => ApplicationEvent::WorkbookNewSheet { sheet },
             E::SheetActivate { sheet } => ApplicationEvent::SheetActivation { sheet, active: true },
@@ -2974,6 +3012,15 @@ impl WorkbookEventObserver for AutomationObserver {
                     let (name, args) = event.parts();
                     let args: Vec<_> = args.iter().map(|value| AutoValue::I4(*value)).collect();
                     self.events.raise(&self.model.event_chart(sheet, part)?, "ChartEvents", name, &args)
+                }).map_err(|error: AutoError| error.description());
+            }
+            crate::DocumentEvent::QueryTable { sheet, key, success } => {
+                return self.model.with_event_session(session, false, || {
+                    let query = self.model.event_query(sheet, key)?;
+                    match success {
+                        None => self.events.raise_with_cancel(&query, "RefreshEvents", "BeforeRefresh", &[], cancel),
+                        Some(success) => self.events.raise(&query, "RefreshEvents", "AfterRefresh", &[AutoValue::Bool(success)]),
+                    }
                 }).map_err(|error: AutoError| error.description());
             }
             crate::DocumentEvent::FollowHyperlink { at } => {

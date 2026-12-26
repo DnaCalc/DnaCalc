@@ -292,7 +292,21 @@ impl WorkbookAutomation {
         );
     }
 
+    /// The queries first, then the PivotTables that may stand on them.
     fn refresh_all(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        if self.refresh_text_queries(target)? {
+            let AutoValue::Object(caches) = self.invoke_named(target, "PivotCaches", InvokeKind::Method, &[])? else {
+                return Err(AutoError::excel(1004, "Method 'RefreshAll' of object '_Workbook' failed"));
+            };
+            let count = geometry::integer(&self.invoke_named(&caches, "Count", InvokeKind::Get, &[])?)?;
+            for at in 1..=count {
+                if let AutoValue::Object(cache) = self.invoke_named(&caches, "Item", InvokeKind::Method, &[AutoValue::I4(at as i32)])? {
+                    self.invoke_named(&cache, "Refresh", InvokeKind::Method, &[])?;
+                }
+            }
+            return Ok(AutoValue::Empty);
+        }
         let nothing = |meta: &BookView| {
             let definitions = meta.model.definitions();
             definitions.data_model().is_none() && definitions.pivots().tables().next().is_none()
@@ -389,7 +403,9 @@ impl WorkbookAutomation {
             if call.args.is_empty() || call.args.len() > 2 {
                 return Err(geometry::bad_count());
             }
-            if call.args.len() == 2 && !matches!(call.arg(0), AutoValue::Missing | AutoValue::Empty)
+            // 10 is xlRangeValueDefault.
+            if call.args.len() == 2
+                && !matches!(call.arg(0), AutoValue::Missing | AutoValue::Empty | AutoValue::I4(10))
             {
                 return Err(AutoError::not_modelled(
                     "Range.Value RangeValueDataType put",
@@ -1327,6 +1343,8 @@ impl WorkbookAutomation {
                         OWNER,
                     ));
                 }
+                // Excel holds the caller until the asynchronous functions have returned.
+                Some(HostProgress::Waiting { .. }) if session.await_async_returns() => {}
                 Some(HostProgress::Waiting { .. } | HostProgress::Cancelled) => {
                     return Err(AutoError::not_modelled(
                         format!("{label} synchronous calculation is unfinished"),
@@ -1335,7 +1353,7 @@ impl WorkbookAutomation {
                 }
                 _ => {}
             }
-            if !session.has_pending_calculation() {
+            if !session.has_pending_calculation() && !(session.has_unfinished_calculation() && session.await_async_returns()) {
                 break;
             }
             progress = Some(session.advance_calculation());

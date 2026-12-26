@@ -1,7 +1,7 @@
 //! The changes the page makes to a selected chart (the Chart Design tab) and to selected drawing objects: deleting
 //! them, moving them and changing their size. The chart changes go through the preparations the object model uses.
 
-use calc_doc_model::{Chart, ChartErrorBars, ChartLabels, ChartPlot, ChartTrendline};
+use calc_doc_model::{Chart, ChartErrorBars, ChartLabels, ChartPaint, ChartPlot, ChartTrendline};
 use calc_value::{GridArea, SheetId};
 
 use crate::chart::SourceShape;
@@ -81,6 +81,650 @@ pub enum ChartDesign {
     },
     /// No trendlines at all.
     NoTrendlines,
+    /// One part goes.
+    Remove(ChartPiece),
+    /// The text of the chart's title or of an axis' title.
+    Text(ChartPiece, String),
+    /// Select Data: the chart's series, all of them, in their order.
+    Data(Vec<SeriesEntry>),
+    /// Chart Styles: the number that `Chart.ChartStyle` has.
+    Style(u16),
+    /// How far the label of a point goes from where it is, right and down in millionths of the chart's width and height.
+    MoveLabel { series: usize, point: u32, by: [i32; 2] },
+    /// Where a title, the legend or the plot area stands: left, top, width and height in millionths of the chart's.
+    Place(ChartPiece, [u32; 4]),
+    /// Format Data Series, of the series at this place.
+    SeriesSettings(usize, Box<SeriesSettings>),
+    /// Format Data Labels, of the series at this place or of all that show labels: what they say, between what, where,
+    /// and their number format.
+    LabelSettings(Option<usize>, Box<ChartLabels>),
+    /// Format Axis.
+    AxisSettings(Box<AxisSettings>),
+    /// All its primary axes at once.
+    Axes(bool),
+    /// Takes every gridline away.
+    NoGridlines,
+    /// Quick Layout, by its number.
+    Layout(u8),
+    /// Change Colors: the number that `Chart.ChartColor` has.
+    Colors(u8),
+    /// Shape Fill and Shape Outline: how a part is drawn, or the chart as a whole.
+    Look(Option<ChartPiece>, PartLook),
+    /// Reset to Match Style: the part looks as the chart's style says again, or the whole chart does.
+    MatchStyle(Option<ChartPiece>),
+}
+
+/// A part of a chart that can be chosen. An axis has its number in the file, a series its place in the order of the
+/// series.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub enum ChartPiece {
+    Title,
+    Legend,
+    LegendEntry(u32),
+    PlotArea,
+    DataTable,
+    Axis(u32),
+    AxisTitle(u32),
+    Gridlines { axis: u32, minor: bool },
+    Series(usize),
+    /// A point of a series.
+    Point { series: usize, point: u32 },
+    Labels(usize),
+    /// The label of one point.
+    Label { series: usize, point: u32 },
+    ErrorBars(usize),
+    Trendline { series: usize, line: usize },
+    DropLines,
+    HighLowLines,
+    UpDownBars,
+}
+
+/// How a series is drawn. What is not there stays as it is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SeriesSettings {
+    /// In percent of a column, for all columns of its plot.
+    pub gap: Option<u32>,
+    pub overlap: Option<i32>,
+    /// In percent, for the whole doughnut.
+    pub hole: Option<u32>,
+    /// In degrees.
+    pub first_slice: Option<u32>,
+    /// How far the slices stand from the middle, in percent.
+    pub apart: Option<u32>,
+    pub smooth: Option<bool>,
+    /// The name of the markers' shape, or none for the automatic one, and their size in points.
+    pub marker: Option<(Option<String>, Option<u32>)>,
+}
+
+fn set_series(held: &Chart, place: usize, wanted: &SeriesSettings) -> Result<Chart, String> {
+    let (at, own) = series_at(held, place).ok_or("The series no longer exists.")?;
+    let mut changed = held.clone();
+    let plot = &mut changed.plots[at];
+    let within = |value: Option<u32>, most: u32, what: &str| match value {
+        Some(value) if value > most => Err(format!("{what} is at most {most}.")),
+        _ => Ok(()),
+    };
+    within(wanted.gap, 500, "The gap")?;
+    within(wanted.first_slice, 360, "The angle of the first slice")?;
+    within(wanted.apart, 400, "The distance of the slices")?;
+    if wanted.overlap.is_some_and(|overlap| !(-100..=100).contains(&overlap)) {
+        return Err("The overlap is between -100 and 100.".into());
+    }
+    if wanted.hole.is_some_and(|hole| !(10..=90).contains(&hole)) {
+        return Err("The hole is between 10 and 90 percent.".into());
+    }
+    let (bars, slices) = (plot.kind == "barChart", matches!(plot.kind.as_str(), "pieChart" | "doughnutChart"));
+    let lines = matches!(plot.kind.as_str(), "lineChart" | "scatterChart");
+    if bars {
+        plot.bar_gap = wanted.gap.unwrap_or(plot.bar_gap);
+        plot.bar_overlap = wanted.overlap.unwrap_or(plot.bar_overlap);
+    }
+    if plot.kind == "doughnutChart" && let Some(hole) = wanted.hole {
+        plot.hole = hole as u8;
+    }
+    if slices && let Some(angle) = wanted.first_slice {
+        plot.first_slice = angle as u16 % 360;
+    }
+    let marked = plot.markers || plot.kind == "scatterChart";
+    let series = &mut plot.series[own];
+    let whole = series.exploded.iter().find(|(point, _)| point.is_none()).map_or(0, |(_, percent)| *percent);
+    if slices && let Some(apart) = wanted.apart.filter(|apart| *apart != whole) {
+        // One said for the whole series is said for each of its slices.
+        series.exploded.clear();
+        if apart > 0 {
+            series.exploded.push((None, apart));
+        }
+    }
+    if lines && let Some(smooth) = wanted.smooth {
+        series.smooth = smooth;
+    }
+    if lines && let Some((shape, size)) = &wanted.marker {
+        if shape.as_deref().is_some_and(|shape| !["none", "circle", "dash", "diamond", "dot", "plus", "square", "star", "triangle", "x"].contains(&shape)) {
+            return Err("The markers have no such shape.".into());
+        }
+        if size.is_some_and(|size| !(2..=72).contains(&size)) {
+            return Err("The size of the markers is between 2 and 72 points.".into());
+        }
+        let now = match &series.marker {
+            Some(marker) => (marker.symbol.clone().filter(|symbol| symbol != "auto"), marker.size),
+            None => ((!marked).then(|| "none".into()), None),
+        };
+        if now != (shape.clone(), *size) {
+            let marker = series.marker.get_or_insert_with(Default::default);
+            (marker.symbol, marker.size) = (shape.clone(), *size);
+        }
+    }
+    Ok(changed)
+}
+
+/// The label of one point, which has settings of its own from now on: those of the series' labels at first.
+fn own_label(chart: &mut Chart, place: usize, point: u32) -> Result<&mut ChartLabels, String> {
+    let (at, own) = series_at(chart, place).ok_or("The series no longer exists.")?;
+    let plot = &mut chart.plots[at];
+    let inherited = plot.labels.clone();
+    let series = &mut plot.series[own];
+    let labels = series.labels.get_or_insert_with(|| inherited.unwrap_or_default());
+    if labels.deleted {
+        return Err("The point has no label.".into());
+    }
+    if !labels.points.iter().any(|(at, _)| *at == point) {
+        let whole = ChartLabels { points: Vec::new(), ..labels.clone() };
+        labels.points.push((point, whole));
+        labels.points.sort_by_key(|(at, _)| *at);
+    }
+    labels.points.iter_mut().find(|(at, _)| *at == point).map(|(_, own)| own).filter(|own| !own.deleted).ok_or_else(|| "The point has no label.".into())
+}
+
+/// Whether a series shows labels that say something.
+fn labeled(plot: &calc_doc_model::ChartPlot, series: &calc_doc_model::ChartSeries) -> bool {
+    series.labels.as_ref().or(plot.labels.as_ref())
+        .is_some_and(|labels| !labels.deleted && (labels.value || labels.category || labels.series || labels.percent))
+}
+
+fn set_labels(held: &Chart, place: Option<usize>, wanted: &ChartLabels) -> Result<Chart, String> {
+    if !(wanted.value || wanted.category || wanted.series || wanted.percent) {
+        return Err("Choose what the labels say.".into());
+    }
+    let one = match place {
+        Some(place) => Some(series_at(held, place).ok_or("The series no longer exists.")?),
+        None => None,
+    };
+    let mut changed = held.clone();
+    for (at, plot) in changed.plots.iter_mut().enumerate() {
+        let places = label_places(&plot.kind, plot.grouping.as_deref());
+        let slices = matches!(plot.kind.as_str(), "pieChart" | "doughnutChart");
+        for own in 0..plot.series.len() {
+            if one.is_some_and(|one| one != (at, own)) || !labeled(plot, &plot.series[own]) {
+                continue;
+            }
+            let mut labels = plot.series[own].labels.clone().or_else(|| plot.labels.clone()).unwrap_or_default();
+            (labels.value, labels.category, labels.series, labels.percent) = (wanted.value, wanted.category, wanted.series, wanted.percent && slices);
+            labels.separator.clone_from(&wanted.separator);
+            if !places.is_empty() {
+                labels.position = wanted.position.clone().filter(|at| places.contains(&at.as_str()));
+            }
+            labels.number_format.clone_from(&wanted.number_format);
+            let series = &mut plot.series[own];
+            (series.show_values, series.value_labels_source_linked) = (Some(false), false);
+            series.labels = Some(labels);
+        }
+    }
+    Ok(changed)
+}
+
+/// How an axis counts and what stands beside it. What is not there is automatic.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AxisSettings {
+    pub axis: u32,
+    /// The smallest and the largest value, and the steps of the larger and the smaller marks: for an axis of values.
+    pub numbers: [Option<String>; 4],
+    pub log_base: Option<String>,
+    pub reversed: bool,
+    /// A name of `c:builtInUnit`, or a number.
+    pub unit: Option<String>,
+    /// `c:majorTickMark` and `c:minorTickMark`.
+    pub marks: [Option<String>; 2],
+    /// It has no labels.
+    pub hidden: bool,
+    /// Its labels stand at the `low` or the `high` end of the other axis.
+    pub labels_at: Option<String>,
+    pub number_format: Option<String>,
+    /// One label for so many names: for an axis of names.
+    pub label_every: Option<u32>,
+}
+
+fn set_axis(host: &HostState, sheet: SheetId, held: &Chart, wanted: &AxisSettings) -> Result<Chart, String> {
+    let mut changed = held.clone();
+    let axis = changed.axes.iter_mut().find(|axis| axis.id == wanted.axis).ok_or("The axis no longer exists.")?;
+    let number = |text: &Option<String>| text.as_deref().map(|text| {
+        text.trim().parse::<f64>().ok().filter(|value| value.is_finite()).ok_or("The bounds and the units of an axis are numbers.")
+    }).transpose();
+    if axis.kind == "valAx" {
+        let [minimum, maximum, major, minor] = [number(&wanted.numbers[0])?, number(&wanted.numbers[1])?, number(&wanted.numbers[2])?, number(&wanted.numbers[3])?];
+        let base = number(&wanted.log_base)?;
+        if minimum.zip(maximum).is_some_and(|(minimum, maximum)| minimum >= maximum) {
+            return Err("The minimum must be less than the maximum.".into());
+        }
+        if [major, minor].into_iter().flatten().any(|unit| unit <= 0.) {
+            return Err("The units must be more than zero.".into());
+        }
+        if major.zip(minor).is_some_and(|(major, minor)| minor > major) {
+            return Err("The minor unit must not be more than the major unit.".into());
+        }
+        if base.is_some_and(|base| !(2.0..=1000.0).contains(&base)) {
+            return Err("The base of a logarithmic scale is a number between 2 and 1000.".into());
+        }
+        if base.is_some() && [minimum, maximum].into_iter().flatten().any(|bound| bound <= 0.) {
+            return Err("The bounds of a logarithmic scale must be more than zero.".into());
+        }
+        let text = |value: Option<f64>| value.map(|value| value.to_string());
+        (axis.minimum, axis.maximum, axis.major_unit, axis.minor_unit) = (text(minimum), text(maximum), text(major), text(minor));
+        axis.log_base = text(base);
+        // An axis that begins to count in a unit says so.
+        axis.display_unit_label = wanted.unit.is_some() && (axis.display_unit.is_none() || axis.display_unit_label);
+        axis.display_unit.clone_from(&wanted.unit);
+    } else if axis.kind == "catAx" {
+        axis.label_skip = wanted.label_every.filter(|every| *every > 0);
+    }
+    axis.reversed = wanted.reversed;
+    let [major, minor] = wanted.marks.clone();
+    // A mark that no one stated stays so where none is wanted.
+    for (own, wanted) in [(&mut axis.major_tick, major), (&mut axis.minor_tick, minor)] {
+        if own.as_deref().unwrap_or("none") != wanted.as_deref().unwrap_or("none") {
+            *own = wanted;
+        }
+    }
+    (axis.tick_labels_hidden, axis.labels_at) = (wanted.hidden, wanted.labels_at.clone());
+    axis.number_format.clone_from(&wanted.number_format);
+    let axis = axis.clone();
+    if axis.kind == "valAx" && !axes_of_2016(held) {
+        chart::validate_axis_view(host, sheet, &held.part, &axis)?;
+    }
+    Ok(changed)
+}
+
+/// Where the series at `place` in the order of the series is held: its plot, and its place there.
+pub fn series_at(chart: &Chart, place: usize) -> Option<(usize, usize)> {
+    let mut order: Vec<_> = chart.plots.iter().enumerate()
+        .flat_map(|(at, plot)| plot.series.iter().enumerate().map(move |(own, series)| (series.order.unwrap_or(series.index), at, own))).collect();
+    order.sort_unstable();
+    order.get(place).map(|(_, at, own)| (*at, *own))
+}
+
+/// Takes one series out of the chart, with its plot and the axes that only this plot had.
+pub(crate) fn remove_series(chart: &mut Chart, at: usize, own: usize) {
+    let was_primary = !on_secondary(chart, &chart.plots[at]);
+    chart.plots[at].series.remove(own);
+    if chart.plots[at].series.is_empty() && chart.plots.len() > 1 {
+        let gone = chart.plots.remove(at);
+        // Those that stay move to the primary axes when nothing is left there.
+        if !chart.plots.iter().any(|plot| plot.axis_ids == gone.axis_ids) && was_primary {
+            let old = chart.plots[0].axis_ids.clone();
+            chart.plots.iter_mut().filter(|plot| plot.axis_ids == old).for_each(|plot| plot.axis_ids.clone_from(&gone.axis_ids));
+        }
+        let used: Vec<u32> = chart.plots.iter().flat_map(|plot| plot.axis_ids.clone()).collect();
+        chart.axes.retain(|axis| used.contains(&axis.id));
+    }
+}
+
+/// One thing about how a part of a chart is drawn. A color is `RRGGBB` or one of the theme with its changes, as
+/// [`calc_doc_model::ChartPaint`] holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PartLook {
+    /// The color inside, or none.
+    Fill(Option<String>),
+    /// The color of the line or outline, or none.
+    Line(Option<String>),
+    /// How wide that is, in EMU.
+    Width(u32),
+    /// How it is broken into dashes: a preset of DrawingML.
+    Dash(String),
+}
+
+impl PartLook {
+    fn paint(&self, paint: &mut ChartPaint) {
+        match self {
+            Self::Fill(color) => {
+                (paint.fill, paint.no_fill, paint.gradient, paint.alpha) = (color.clone(), color.is_none(), None, None);
+            }
+            Self::Line(color) => (paint.line, paint.no_line) = (color.clone(), color.is_none()),
+            Self::Width(width) => paint.width = Some(*width),
+            Self::Dash(dash) => paint.dash = Some(dash.clone()),
+        }
+    }
+
+    /// A part that has its fill and its outline in the older fields too, which count first.
+    fn paint_all(&self, fill: &mut Option<String>, paint: &mut ChartPaint, border: &mut calc_doc_model::ChartBorder) {
+        self.paint(paint);
+        match self {
+            Self::Fill(color) => fill.clone_from(color),
+            Self::Line(color) => {
+                (border.color, border.none) = (color.clone(), color.is_none());
+                border.width = border.width.or(paint.width);
+                border.dash = border.dash.take().or_else(|| paint.dash.clone());
+            }
+            Self::Width(width) => border.width = Some(*width),
+            Self::Dash(dash) => border.dash = Some(dash.clone()),
+        }
+    }
+}
+
+/// Draws `piece` in another way; without one the chart as a whole, which is its area.
+fn painted(chart: &mut Chart, piece: Option<ChartPiece>, look: &PartLook) -> Result<(), String> {
+    const GONE: &str = "This part of the chart no longer exists.";
+    const NO_INSIDE: &str = "This part of a chart is only a line and has no fill.";
+    let lined = matches!(look, PartLook::Fill(_));
+    let element = |chart: &mut Chart, key: String| look.paint(chart.element_paint.entry(key).or_default());
+    let plots = |chart: &mut Chart, of: fn(&mut ChartPlot) -> Vec<&mut ChartPaint>| chart.plots.iter_mut().flat_map(of).for_each(|paint| look.paint(paint));
+    match piece {
+        None => look.paint_all(&mut chart.area_fill, &mut chart.area_paint, &mut chart.area_border),
+        Some(ChartPiece::PlotArea) => look.paint_all(&mut chart.plot_fill, &mut chart.plot_paint, &mut chart.plot_border),
+        Some(ChartPiece::Title) => element(chart, "title".into()),
+        Some(ChartPiece::Legend) => element(chart, "legend".into()),
+        Some(ChartPiece::AxisTitle(id)) => element(chart, format!("axis-title:{id}")),
+        Some(ChartPiece::LegendEntry(_)) => return Err("The key of a legend entry looks as its series does.".into()),
+        Some(ChartPiece::DataTable) => look.paint(&mut chart.data_table.as_mut().ok_or(GONE)?.paint),
+        Some(ChartPiece::Series(place)) => {
+            let (at, own) = series_at(chart, place).ok_or(GONE)?;
+            let plot = &mut chart.plots[at];
+            let marked = matches!(plot.kind.as_str(), "lineChart" | "scatterChart" | "radarChart") && plot.style.as_deref() != Some("filled");
+            let series = &mut plot.series[own];
+            if marked && lined {
+                // The inside of a line are its markers.
+                look.paint(&mut series.marker.get_or_insert_default().paint);
+            } else {
+                let held = series.fill.clone();
+                look.paint_all(&mut series.fill, &mut series.paint, &mut series.line);
+                // A line has its color as the color of the series too.
+                if let (true, PartLook::Line(color)) = (marked, look) {
+                    series.fill = color.clone().or(held);
+                }
+            }
+            // The points that have this from their own follow.
+            for (_, paint) in &mut series.points {
+                look.paint(paint);
+            }
+        }
+        Some(ChartPiece::Point { series: place, point }) => {
+            let (at, own) = series_at(chart, place).ok_or(GONE)?;
+            let points = &mut chart.plots[at].series[own].points;
+            let place = points.iter().position(|(own, _)| *own == point).unwrap_or_else(|| {
+                points.push((point, ChartPaint::default()));
+                points.len() - 1
+            });
+            look.paint(&mut points[place].1);
+            points.sort_by_key(|(own, _)| *own);
+        }
+        Some(ChartPiece::Labels(place)) => {
+            let (at, own) = series_at(chart, place).ok_or(GONE)?;
+            let labels = chart.plots[at].series[own].labels.as_mut().ok_or(GONE)?;
+            look.paint(&mut labels.paint);
+            labels.points.iter_mut().for_each(|(_, own)| look.paint(&mut own.paint));
+        }
+        Some(ChartPiece::Label { series, point }) => look.paint(&mut own_label(chart, series, point)?.paint),
+        Some(_) if lined && piece != Some(ChartPiece::UpDownBars) => return Err(NO_INSIDE.into()),
+        Some(ChartPiece::Axis(id)) => {
+            let axis = chart.axes.iter_mut().find(|axis| axis.id == id).ok_or(GONE)?;
+            look.paint(&mut axis.paint);
+            if let PartLook::Line(color) = look {
+                (axis.line_color, axis.line_hidden) = (color.clone(), color.is_none());
+            }
+        }
+        Some(ChartPiece::Gridlines { axis, minor }) => {
+            let axis = chart.axes.iter_mut().find(|own| own.id == axis).ok_or(GONE)?;
+            let lines = if minor { &mut axis.minor_gridlines } else { &mut axis.major_gridlines };
+            look.paint(lines.as_mut().ok_or(GONE)?);
+            if let (PartLook::Line(color), false) = (look, minor) {
+                axis.major_gridline_color.clone_from(color);
+            }
+        }
+        Some(ChartPiece::ErrorBars(place)) => {
+            let (at, own) = series_at(chart, place).ok_or(GONE)?;
+            chart.plots[at].series[own].error_bars.iter_mut().for_each(|bars| look.paint(&mut bars.paint));
+        }
+        Some(ChartPiece::Trendline { series: place, line }) => {
+            let (at, own) = series_at(chart, place).ok_or(GONE)?;
+            let paint = &mut chart.plots[at].series[own].trendlines.get_mut(line).ok_or(GONE)?.paint;
+            // One that states nothing is drawn with round dots, a point and a half wide.
+            if *paint == ChartPaint::default() {
+                (paint.width, paint.dash) = (Some(19_050), Some("sysDot".into()));
+            }
+            look.paint(paint);
+        }
+        Some(ChartPiece::DropLines) => plots(chart, |plot| vec![&mut plot.drop_paint]),
+        Some(ChartPiece::HighLowLines) => plots(chart, |plot| vec![&mut plot.high_low_paint]),
+        Some(ChartPiece::UpDownBars) => plots(chart, |plot| vec![&mut plot.up_paint, &mut plot.down_paint]),
+    }
+    Ok(())
+}
+
+/// The part as the chart's style has it.
+fn matched(chart: &mut Chart, piece: Option<ChartPiece>) -> Result<(), String> {
+    const GONE: &str = "This part of the chart no longer exists.";
+    let Some(piece) = piece else {
+        crate::chart_styles::clear(chart);
+        return Ok(());
+    };
+    let plain = crate::chart_styles::matching(chart);
+    let element = |chart: &mut Chart, key: String| {
+        match plain.element_paint.get(&key) {
+            Some(paint) => drop(chart.element_paint.insert(key.clone(), paint.clone())),
+            None => drop(chart.element_paint.remove(&key)),
+        }
+        match plain.element_text.get(&key) {
+            Some(text) => drop(chart.element_text.insert(key, text.clone())),
+            None => drop(chart.element_text.remove(&key)),
+        }
+    };
+    let ours = |place: usize| -> Result<(usize, usize), String> { series_at(&plain, place).ok_or_else(|| GONE.into()) };
+    match piece {
+        ChartPiece::Title => element(chart, "title".into()),
+        ChartPiece::Legend => element(chart, "legend".into()),
+        ChartPiece::LegendEntry(_) => {}
+        ChartPiece::AxisTitle(id) => element(chart, format!("axis-title:{id}")),
+        ChartPiece::PlotArea => {
+            (chart.plot_fill, chart.plot_paint, chart.plot_border) = (plain.plot_fill.clone(), plain.plot_paint.clone(), plain.plot_border.clone());
+        }
+        ChartPiece::DataTable => chart.data_table.clone_from(&plain.data_table),
+        ChartPiece::Axis(id) | ChartPiece::Gridlines { axis: id, .. } => {
+            let own = plain.axes.iter().find(|axis| axis.id == id).ok_or(GONE)?;
+            let axis = chart.axes.iter_mut().find(|axis| axis.id == id).ok_or(GONE)?;
+            match piece {
+                ChartPiece::Axis(_) => {
+                    (axis.paint, axis.line_color, axis.line_hidden) = (own.paint.clone(), own.line_color.clone(), own.line_hidden);
+                    element(chart, format!("axis:{id}"));
+                }
+                ChartPiece::Gridlines { minor: true, .. } => axis.minor_gridlines = axis.minor_gridlines.as_ref().map(|_| own.minor_gridlines.clone().unwrap_or_default()),
+                _ => {
+                    axis.major_gridlines = axis.major_gridlines.as_ref().map(|_| own.major_gridlines.clone().unwrap_or_default());
+                    axis.major_gridline_color.clone_from(&own.major_gridline_color);
+                }
+            }
+        }
+        ChartPiece::Series(place) => {
+            let (at, own) = ours(place)?;
+            let before: usize = plain.plots[..at].iter().map(|plot| plot.series.len()).sum();
+            crate::chart_styles::clear_series(chart, before + own);
+        }
+        ChartPiece::Point { series: place, point } => {
+            let (at, own) = ours(place)?;
+            let style = plain.plots[at].series[own].points.iter().find(|(own, _)| *own == point).map(|(_, paint)| paint.clone());
+            let points = &mut chart.plots[at].series[own].points;
+            points.retain(|(own, _)| *own != point);
+            points.extend(style.map(|paint| (point, paint)));
+            points.sort_by_key(|(own, _)| *own);
+        }
+        ChartPiece::Labels(place) => {
+            let (at, own) = ours(place)?;
+            let style = plain.plots[at].series[own].labels.clone().unwrap_or_default();
+            let labels = chart.plots[at].series[own].labels.as_mut().ok_or(GONE)?;
+            (labels.paint, labels.text) = (style.paint, style.text);
+        }
+        ChartPiece::Label { series: place, point } => {
+            let (at, own) = ours(place)?;
+            let whole = chart.plots[at].series[own].labels.clone().ok_or(GONE)?;
+            let label = own_label(chart, place, point)?;
+            (label.paint, label.text) = (whole.paint, whole.text);
+        }
+        ChartPiece::ErrorBars(place) => {
+            let (at, own) = ours(place)?;
+            for (bars, style) in chart.plots[at].series[own].error_bars.iter_mut().zip(&plain.plots[at].series[own].error_bars) {
+                bars.paint.clone_from(&style.paint);
+            }
+        }
+        ChartPiece::Trendline { series: place, line } => {
+            let (at, own) = ours(place)?;
+            let style = plain.plots[at].series[own].trendlines.get(line).ok_or(GONE)?.paint.clone();
+            chart.plots[at].series[own].trendlines.get_mut(line).ok_or(GONE)?.paint = style;
+        }
+        ChartPiece::DropLines | ChartPiece::HighLowLines | ChartPiece::UpDownBars => {
+            for (plot, style) in chart.plots.iter_mut().zip(&plain.plots) {
+                match piece {
+                    ChartPiece::DropLines => plot.drop_paint.clone_from(&style.drop_paint),
+                    ChartPiece::HighLowLines => plot.high_low_paint.clone_from(&style.high_low_paint),
+                    _ => (plot.up_paint, plot.down_paint) = (style.up_paint.clone(), style.down_paint.clone()),
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A row of Select Data: one of the series the chart has, by its place in their order, or a new one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeriesEntry {
+    /// The series it is, or none for a new one.
+    pub was: Option<usize>,
+    /// Its name, categories and values as a `SERIES` formula has them: references, `"text"` or `{1,2}`. A name may also
+    /// stand without quotes.
+    pub texts: [String; 3],
+    /// Whether the chart draws it.
+    pub shown: bool,
+}
+
+/// Select Data: the chart with these series, in this order.
+fn with_series(host: &HostState, sheet: SheetId, held: &Chart, entries: &[SeriesEntry]) -> Result<Chart, String> {
+    const GONE: &str = "The chart's series changed meanwhile. Open the dialog again.";
+    if chart::file_held(host, &held.part) && !host.axis_edits.is_empty() {
+        return Err("Save and reopen before changing the chart's series after inserting or deleting rows or columns.".into());
+    }
+    let mut changed = held.clone();
+    let order: Vec<u32> = held.series_order().into_iter()
+        .filter_map(|place| held.plots.iter().flat_map(|plot| &plot.series).nth(place)).map(|series| series.index).collect();
+    let mut kept = Vec::new();
+    for entry in entries {
+        let index = entry.was.map(|was| order.get(was).copied().ok_or(GONE)).transpose()?;
+        if index.is_some_and(|index| kept.contains(&index)) {
+            return Err(GONE.into());
+        }
+        kept.extend(index);
+    }
+    // The new ones come first, so that a plot whose old series all go is still there for them.
+    let mut list = Vec::new();
+    for entry in entries {
+        let index = entry.was.map(|was| order[was]);
+        let [name, categories, values] = &entry.texts;
+        let texts = match index.and_then(|index| changed.plots.iter().flat_map(|plot| &plot.series).find(|series| series.index == index)) {
+            Some(series) => chart::series_texts(series),
+            None => Default::default(),
+        };
+        let name = (*name != texts[0]).then(|| chart::name_of_text(name)).transpose()?;
+        let categories = (*categories != texts[1]).then(|| chart::source_of_text(categories, false)).transpose()?
+            .map(|source| source.unwrap_or(crate::ChartSeriesSource::Reference(String::new())));
+        let values = (*values != texts[2]).then(|| chart::source_of_text(values, true)).transpose()?
+            .map(|source| source.ok_or("Every series needs values.")).transpose()?;
+        let index = if index.is_none() || name.is_some() || categories.is_some() || values.is_some() {
+            let plot = index.and_then(|index| changed.plots.iter().position(|plot| plot.series.iter().any(|series| series.index == index))).unwrap_or(0);
+            chart::put_series(host, sheet, &mut changed, plot, index, name, categories, values)?
+        } else {
+            index.ok_or(GONE)?
+        };
+        list.push((index, entry.shown));
+    }
+    for index in order.iter().filter(|index| !kept.contains(index)) {
+        let place = changed.plots.iter().enumerate()
+            .find_map(|(at, plot)| plot.series.iter().position(|series| series.index == *index).map(|own| (at, own)));
+        let (at, own) = place.ok_or(GONE)?;
+        remove_series(&mut changed, at, own);
+    }
+    let now: Vec<u32> = {
+        let series: Vec<_> = changed.plots.iter().flat_map(|plot| &plot.series).map(|series| series.index).collect();
+        changed.series_order().into_iter().map(|place| series[place]).collect()
+    };
+    let moved = !now.iter().eq(list.iter().map(|(index, _)| index));
+    // The published format has no place on these charts for a series that is hidden.
+    let can_hide = |plot: &ChartPlot| !matches!(plot.kind.as_str(), "pieChart" | "pie3DChart" | "ofPieChart" | "doughnutChart");
+    for plot in &mut changed.plots {
+        let hides = can_hide(plot);
+        let rank = |index: u32| list.iter().position(|(own, _)| *own == index);
+        for series in &mut plot.series {
+            let at = rank(series.index).ok_or(GONE)?;
+            series.filtered = !list[at].1;
+            if series.filtered && !hides {
+                return Err("The series of a pie or doughnut chart cannot be hidden. Remove the series instead.".into());
+            }
+            if moved {
+                series.order = Some(at as u32).filter(|number| *number != series.index);
+            }
+        }
+        if moved {
+            plot.series.sort_by_key(|series| rank(series.index));
+        }
+    }
+    Ok(changed)
+}
+
+/// Takes `piece` out of the chart, where that is no more than a change of the chart itself.
+fn removed(chart: &mut Chart, piece: ChartPiece) -> Result<(), String> {
+    const GONE: &str = "This part of the chart no longer exists.";
+    let series = |chart: &Chart, place: usize| series_at(chart, place).ok_or(GONE);
+    match piece {
+        // A point goes with its series, as in Excel.
+        ChartPiece::Series(place) | ChartPiece::Point { series: place, .. } => {
+            let (at, own) = series(chart, place)?;
+            remove_series(chart, at, own);
+        }
+        ChartPiece::Labels(place) => {
+            let (at, own) = series(chart, place)?;
+            let inherited = chart.plots[at].show_values.is_some() || chart.plots[at].labels.is_some();
+            let series = &mut chart.plots[at].series[own];
+            (series.show_values, series.value_labels_source_linked) = (None, false);
+            series.labels = inherited.then(|| ChartLabels { deleted: true, ..Default::default() });
+        }
+        ChartPiece::Label { series: place, point } => *own_label(chart, place, point)? = ChartLabels { deleted: true, ..Default::default() },
+        ChartPiece::ErrorBars(place) => {
+            let (at, own) = series(chart, place)?;
+            chart.plots[at].series[own].error_bars.clear();
+        }
+        ChartPiece::Trendline { series: place, line } => {
+            let (at, own) = series(chart, place)?;
+            let lines = &mut chart.plots[at].series[own].trendlines;
+            if line >= lines.len() {
+                return Err(GONE.into());
+            }
+            lines.remove(line);
+        }
+        ChartPiece::Axis(id) => chart.axes.iter_mut().find(|axis| axis.id == id).ok_or(GONE)?.deleted = true,
+        ChartPiece::AxisTitle(id) => {
+            let axis = chart.axes.iter_mut().find(|axis| axis.id == id).ok_or(GONE)?;
+            (axis.title, axis.title_formula) = (None, None);
+        }
+        ChartPiece::Gridlines { axis: id, minor } => {
+            let axis = chart.axes.iter_mut().find(|axis| axis.id == id).ok_or(GONE)?;
+            if minor { axis.minor_gridlines = None } else { (axis.major_gridlines, axis.major_gridline_color) = (None, None) }
+        }
+        ChartPiece::LegendEntry(entry) => {
+            chart.legend_hidden.insert(entry);
+        }
+        ChartPiece::DropLines => chart.plots.iter_mut().for_each(|plot| plot.drop_lines = false),
+        ChartPiece::HighLowLines => chart.plots.iter_mut().for_each(|plot| plot.high_low_lines = false),
+        ChartPiece::UpDownBars => chart.plots.iter_mut().for_each(|plot| plot.up_down_bars = false),
+        ChartPiece::PlotArea => return Err("The plot area cannot be deleted.".into()),
+        ChartPiece::Title | ChartPiece::Legend | ChartPiece::DataTable => return Err(GONE.into()),
+    }
+    chart::forget_removed(chart);
+    Ok(())
 }
 
 /// Whether a plot can have lines and bars between its points: drop lines, high-low lines and up/down bars.
@@ -599,7 +1243,7 @@ fn combined(host: &HostState, sheet: SheetId, held: &Chart, looks: &[SeriesPlot]
     };
     let mut changed = base.unwrap_or_else(|| held.clone());
     let mut series: Vec<_> = changed.plots.iter().flat_map(|plot| plot.series.iter().cloned()).collect();
-    series.sort_by_key(|series| series.index);
+    series.sort_by_key(|series| series.order.unwrap_or(series.index));
     let mut plots: Vec<calc_doc_model::ChartPlot> = Vec::new();
     for (series, look) in series.into_iter().zip(looks) {
         let axis_ids = if look.secondary { vec![3, 4] } else { vec![1, 2] };
@@ -675,6 +1319,104 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             let area = crate::chart_source::data_region(host, *area).ok_or("Select the cells the chart is drawn from.")?;
             replaced(host, sheet, part, plotted(host, sheet, held, area, None)?)
         }
+        ChartDesign::Look(piece, look) => {
+            let mut changed = held.clone();
+            painted(&mut changed, *piece, look)?;
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::MatchStyle(piece) => {
+            let mut changed = held.clone();
+            matched(&mut changed, *piece)?;
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::MoveLabel { series, point, by } => {
+            if modern {
+                return Err("The labels of this kind of chart cannot be moved.".into());
+            }
+            let mut changed = held.clone();
+            let label = own_label(&mut changed, *series, *point)?;
+            let was = |text: Option<&String>| text.and_then(|text| text.parse::<f64>().ok()).unwrap_or(0.);
+            let (x, y) = (was(label.moved.as_ref().map(|(x, _)| x)), was(label.moved.as_ref().map(|(_, y)| y)));
+            label.moved = Some(((x + f64::from(by[0]) / 1e6).to_string(), (y + f64::from(by[1]) / 1e6).to_string()));
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::Text(ChartPiece::Label { series, point }, text) => {
+            let mut changed = held.clone();
+            let label = own_label(&mut changed, *series, *point)?;
+            // An empty text gives the label what it says by itself.
+            label.source = (!text.is_empty()).then(|| calc_doc_model::ChartData { cache: vec![Some(text.clone())], ..Default::default() });
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::Place(piece, place) => {
+            let (name, sized) = match piece {
+                ChartPiece::Title => ("title".to_owned(), false),
+                ChartPiece::Legend => ("legend".to_owned(), true),
+                ChartPiece::PlotArea => ("plot".to_owned(), true),
+                ChartPiece::AxisTitle(id) => (format!("axis-title:{id}"), false),
+                _ => return Err("Only a title, the legend and the plot area can be moved.".into()),
+            };
+            if modern {
+                return Err("The parts of this kind of chart cannot be moved.".into());
+            }
+            let [left, top, width, height] = *place;
+            if left.saturating_add(width) > 1_000_001 || top.saturating_add(height) > 1_000_001 || sized && (width == 0 || height == 0) {
+                return Err("The part would not lie within the chart.".into());
+            }
+            let share = |at: u32| (f64::from(at) / 1e6).to_string();
+            let edge = |at: u32| Some(calc_doc_model::ChartEdge { at: share(at), shifted: false });
+            let mut changed = held.clone();
+            changed.element_place.insert(name, calc_doc_model::ChartPlace {
+                inner: false,
+                x: edge(left),
+                y: edge(top),
+                width: sized.then(|| share(width)),
+                height: sized.then(|| share(height)),
+            });
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::SeriesSettings(place, settings) => replaced(host, sheet, part, set_series(held, *place, settings)?),
+        ChartDesign::LabelSettings(place, settings) => replaced(host, sheet, part, set_labels(held, *place, settings)?),
+        ChartDesign::AxisSettings(settings) => replaced(host, sheet, part, set_axis(host, sheet, held, settings)?),
+        ChartDesign::Axes(shown) => {
+            let ids: Vec<u32> = [false, true].into_iter().filter_map(|vertical| primary_axis(held, vertical)).map(|axis| axis.id).collect();
+            if ids.is_empty() {
+                return Err("This kind of chart has no axes.".into());
+            }
+            let mut changed = held.clone();
+            changed.axes.iter_mut().filter(|axis| ids.contains(&axis.id)).for_each(|axis| axis.deleted = !shown);
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::NoGridlines => {
+            let mut changed = held.clone();
+            for axis in &mut changed.axes {
+                (axis.major_gridlines, axis.minor_gridlines, axis.major_gridline_color) = Default::default();
+            }
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::Layout(number) => {
+            let titled = host.shown_chart_title(sheet, held).is_some();
+            replaced(host, sheet, part, crate::chart_quick::laid_out(held, titled, *number)?)
+        }
+        ChartDesign::Style(style) => {
+            if !crate::chart_styles::is_style(held, i64::from(*style)) {
+                return Err("This kind of chart does not have that style.".into());
+            }
+            let mut changed = held.clone();
+            crate::chart_styles::restyle(&mut changed, Some(*style), None);
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::Colors(colors) => {
+            if !crate::chart_styles::is_color(i64::from(*colors)) {
+                return Err("Choose one of the palettes.".into());
+            }
+            if crate::chart_styles::styles_of(held).is_empty() {
+                return Err("DNA Calc does not know the colors of this kind of chart yet.".into());
+            }
+            let mut changed = held.clone();
+            crate::chart_styles::restyle(&mut changed, None, Some(*colors));
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::Data(entries) => replaced(host, sheet, part, with_series(host, sheet, held, entries)?),
         // The title it shows already stays an automatic one.
         ChartDesign::Title(title) if title.is_some() && *title == host.shown_chart_title(sheet, held) => Ok(Vec::new()),
         ChartDesign::Title(title) => chart::prepare_properties(host, sheet, revision, part, title.clone(), true, None),
@@ -792,9 +1534,8 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             replaced(host, sheet, part, changed)
         }
         ChartDesign::Trendline { series: place, line } => {
-            let mut order: Vec<_> = held.plots.iter().enumerate().flat_map(|(at, plot)| plot.series.iter().map(move |series| (series.index, at))).collect();
-            order.sort_unstable();
-            let (index, at) = *order.get(*place).ok_or("The series no longer exists.")?;
+            let (at, own) = series_at(held, *place).ok_or("The series no longer exists.")?;
+            let index = held.plots[at].series[own].index;
             if !series_lines(&held.plots[at])[1] {
                 return Err("A trendline cannot be added to this kind of series.".into());
             }
@@ -827,6 +1568,27 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             }
             replaced(host, sheet, part, changed)
         }
+        ChartDesign::Remove(ChartPiece::Title) => design(host, sheet, held, &ChartDesign::Title(None)),
+        ChartDesign::Remove(ChartPiece::Legend) => design(host, sheet, held, &ChartDesign::Legend(None)),
+        ChartDesign::Remove(ChartPiece::DataTable) => design(host, sheet, held, &ChartDesign::DataTable(None)),
+        ChartDesign::Remove(ChartPiece::Axis(id)) if !modern => chart::prepare_axis_visible(host, sheet, revision, part, *id, false, None),
+        ChartDesign::Remove(piece) => {
+            let mut changed = held.clone();
+            removed(&mut changed, *piece)?;
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::Text(ChartPiece::Title, text) => design(host, sheet, held, &ChartDesign::Title(Some(text.clone()).filter(|text| !text.is_empty()))),
+        ChartDesign::Text(ChartPiece::AxisTitle(id), text) => {
+            let axis = held.axes.iter().find(|axis| axis.id == *id).ok_or("The axis no longer exists.")?;
+            if host.shown_axis_title(sheet, axis).as_ref() == Some(text) {
+                return Ok(Vec::new());
+            }
+            if modern || text.is_empty() {
+                return with_axis(*id, &|axis| (axis.title, axis.title_formula) = (Some(text.clone()).filter(|text| !text.is_empty()), None));
+            }
+            chart::prepare_axis_labels(host, sheet, revision, part, *id, Some(Some(text.clone())), None)
+        }
+        ChartDesign::Text(..) => Err("Only a title has a text of its own.".into()),
         ChartDesign::DataTable(keys) => {
             if !calc_doc_model::ChartDataTable::offered(&held.plots) {
                 return Err("This kind of chart has no data table.".into());
@@ -838,6 +1600,13 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             replaced(host, sheet, part, Chart { data_table: table, ..held.clone() })
         }
         ChartDesign::Legend(None) => chart::prepare_properties(host, sheet, revision, part, None, false, Some(false)),
+        // A legend that someone moved goes back to a side of the chart.
+        ChartDesign::Legend(Some(place)) if held.element_place.contains_key("legend") => {
+            let mut changed = held.clone();
+            changed.legend = Some(place.clone());
+            changed.element_place.remove("legend");
+            replaced(host, sheet, part, changed)
+        }
         ChartDesign::Legend(Some(place)) => chart::prepare_legend(host, sheet, revision, part, place),
         ChartDesign::Labels(shown) => {
             let mut changed = held.clone();

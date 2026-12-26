@@ -120,11 +120,13 @@ mod between_books;
 mod runtime;
 pub mod automation;
 pub mod c_api_commands;
+mod c_api_dialog;
 pub mod c_api_macros;
 mod formula_policy;
 mod navigation;
 mod page_setup;
 mod chart_shapes;
+pub(crate) mod chart_quick;
 pub(crate) mod chart_styles;
 mod rich_text;
 mod sort_columns;
@@ -201,7 +203,9 @@ pub mod picture_size;
 mod object_copy;
 pub use object_copy::{ChartDestination, ObjectCopy};
 pub use drawing_edit::{DrawingChange, NewObject};
-pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
+pub use chart_quick::{laid_out as chart_laid_out, layouts_of as chart_layouts_of};
+pub use chart_styles::{is_color as is_chart_color, is_style as is_chart_style, restyle as restyle_chart, shown_colors as shown_chart_colors, style_of as chart_style_of, styles_of as chart_styles_of};
+pub use chart_design::{ChartDesign, ChartPiece, ObjectsChange, PartLook, AxisSettings, SeriesSettings, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
 mod chart_source;
 mod command;
 mod domain;
@@ -222,7 +226,7 @@ mod flash_fill;
 mod paste;
 pub mod search;
 pub use actions::{
-    ChartSeriesSource, ConditionalChange, PivotValueField, SheetChange, SortKey, SortOptions,
+    ChartSeriesSource, ConditionalChange, PivotValueField, SheetChange, SortKey, SortMark, SortOptions,
     StyleChange, WorkbookCommand, conditional_fill, prepare_axis_sizes, prepare_column_visibility, prepare_default_column_width,
     prepare_row_visibility, prepare_sort_on_top, prepare_sort_rows, stored_axis_size,
 };
@@ -263,7 +267,7 @@ pub mod trendline;
 pub use trial::{CalculationTrial, TrialError, TrialGraph, TrialUnavailable};
 pub mod validation;
 
-pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView};
+pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView, series_texts};
 pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch, dispatch_slice};
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
 pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination, keep_locks, shows_date};
@@ -293,7 +297,7 @@ pub use save_calculation::{
     begin_calculated_save,
 };
 pub use session::{
-    BeforePaste, CalculationWatch, CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, FileWritten, HostDelta, HostSession,
+    AsyncSource, BeforePaste, CalculationWatch, CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, FileWritten, HostDelta, HostSession,
     INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, MacroHistory, ReplayOutcome,
     SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay, watch_calculations,
 };

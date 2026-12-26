@@ -88,11 +88,22 @@ impl StartingWebView {
 
     fn finish_with(self, mut check: impl FnMut(&WebView) -> Result<Paint, String>) -> Result<WebView, String> {
         let Self { parent, user_data, mut args, own_name, look, works, opening } = self;
-        let web = match opening.wait(parent, look.clone()) {
+        let named = format!("{own_name} {args}");
+        // WebView2 gives up when its messages wait too long, as while an add-in loads its libraries for a minute
+        // (0x8007139F). Nothing holds the thread now.
+        let opened = opening.wait(parent, look.clone()).or_else(|why| {
+            if !why.contains("0x8007139F") {
+                return Err(why);
+            }
+            eprintln!("{why}; starting the browser again");
+            Opening::start(parent, &user_data, &named).wait(parent, look.clone())
+        });
+        let web = match opened {
             Ok(web) => {
-                args = format!("{own_name} {args}");
+                args = named;
                 web
             }
+            Err(why) if unsafe { IsWindow(parent) } == 0 => return Err(why),
             // An older DNA Calc that still runs has the profile without this switch, and a profile has one set of
             // switches at a time.
             Err(why) => {
@@ -601,9 +612,10 @@ Cache-Control: no-store
             .map_err(|e| e.to_string())
     }
 
-    /// Calls `handler` with each string the page posts (`chrome.webview.postMessage`).
+    /// Calls `handler` with each string the page posts (`chrome.webview.postMessage`), in order and from the message loop.
     pub fn on_message(&self, handler: impl Fn(String) + 'static) -> Result<(), String> {
         let page = self.page.clone();
+        let handler = std::rc::Rc::new(handler);
         let mut token = 0i64;
         unsafe {
             self.view
@@ -615,7 +627,8 @@ Cache-Control: no-store
                             let heard = is_of_page(&take_pwstr(source), &page.borrow());
                             let mut message = PWSTR::null();
                             if heard && args.TryGetWebMessageAsString(&mut message).is_ok() {
-                                handler(take_pwstr(message));
+                                let (handler, message) = (handler.clone(), take_pwstr(message));
+                                crate::later::later(move || handler(message));
                             }
                         }
                         Ok(())

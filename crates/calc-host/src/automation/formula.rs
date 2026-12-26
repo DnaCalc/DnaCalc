@@ -183,11 +183,16 @@ impl WorkbookAutomation {
             no_args(call)?;
             let area = range.areas()[0];
             if let Access::Invocation(context) = access
+                && let Some(own) = own_formula(&mut **context, area, call, r1c1)
+            {
+                return Ok(own);
+            }
+            if let Access::Invocation(context) = access
                 && !call.member.name.ends_with("Local")
                 && area.cell_count() <= 1_048_576
             {
                 let formula2 = call.member.name.starts_with("Formula2");
-                let values = calc_func::area_cells(area).map(|at| formula_while_calculating(*context, &meta.model, at, r1c1, formula2));
+                let values = calc_func::area_cells(area).map(|at| formula_while_calculating(&mut **context, &meta.model, at, r1c1, formula2));
                 return Self::shaped(area, values.collect::<Result<_, _>>()?);
             }
             let cells = Self::session_cells(access, area, "Range.Formula")?;
@@ -198,6 +203,10 @@ impl WorkbookAutomation {
             let formula2 = call.member.name.starts_with("Formula2");
             // The one local member whose answers for spilled cells and data tables were measured.
             let local = call.member.name == "Formula2Local";
+            let own = match access {
+                Access::Session(session, _) => own_function_names(session.host()),
+                Access::Invocation(_) => Vec::new(),
+            };
             let root = access_model(access);
             let values = cells
                 .iter()
@@ -253,7 +262,7 @@ impl WorkbookAutomation {
                             Ok(AutoValue::text(&constant_entry_text(input)))
                         };
                     };
-                    let text = normalise_formula(&crate::search::entry_text(input));
+                    let text = formula_entry_text(input, &own);
                     let shown = if formula2 {
                         let shown = formula2_source(&text, formula.form(), root, at)?;
                         match root {
@@ -293,6 +302,7 @@ impl WorkbookAutomation {
             };
             let host = session.host();
             let root = host.model();
+            let own = own_function_names(host);
             let first = area.first();
             if let Some(array) = root.array_containing(first)
                 && array.kind() == ArrayKind::Legacy
@@ -300,8 +310,8 @@ impl WorkbookAutomation {
             {
                 return match root.cell(array.anchor()) {
                     input @ Some(CellInput::Formula(_)) => {
-                        let formula = formula_entry_text(input);
-                        Ok(AutoValue::text(&crate::shown_formula_text(root, array.anchor(), &formula)))
+                        let formula = formula_entry_text(input, &own);
+                        Ok(AutoValue::text(&host.shown_formula_text(array.anchor(), &formula)))
                     }
                     _ => Err(unsupported()),
                 };
@@ -323,7 +333,7 @@ impl WorkbookAutomation {
             };
             match input {
                 Some(CellInput::Formula(formula)) => {
-                    let text = formula_entry_text(input);
+                    let text = formula_entry_text(input, &own);
                     Ok(AutoValue::text(&formula2_source(
                         &text,
                         formula.form(),
@@ -383,6 +393,10 @@ impl WorkbookAutomation {
         cell: &crate::ProjectedCell,
         at: CellKey,
     ) -> Result<String, AutoError> {
+        // A checkbox shows no text (Excel 16.0.20729).
+        if host.checkbox(at) && cell.value().shown().is_some_and(|value| value.as_logical().is_some()) {
+            return Ok(String::new());
+        }
         let width = host.column_characters(at.sheet(), at.column());
         Self::text_in_width(host, cell, at, Some(width))
     }
@@ -656,7 +670,8 @@ fn formula_while_calculating(
     match root.cell(at) {
         Some(CellInput::Text(text)) => Ok(AutoValue::Text(text.text().clone())),
         input @ Some(CellInput::Formula(formula)) => {
-            let text = normalise_formula(&crate::search::entry_text(input));
+            let entry = crate::search::entry_text(input);
+            let text = normalise_formula(&entry, &stored_add_in_names(&entry));
             let shown = if formula2 {
                 let shown = formula2_source(&text, formula.form(), Some(root), at)?;
                 if r1c1 { convert_text(root, &shown, at, false)? } else { shown }
@@ -716,12 +731,59 @@ pub(super) fn constant_entry_text(input: Option<&CellInput>) -> String {
     }
 }
 
+/// The functions add-ins registered, each in the case of its registration.
+pub(super) fn own_function_names(host: &crate::HostState) -> Vec<String> {
+    host.user_function_descriptors().into_iter().map(|own| own.name).collect()
+}
+
+/// The XLL functions that the stored `formula` calls, for a caller that cannot see which XLLs are loaded: one that
+/// is not loaded loses its `_xll.` too.
+fn stored_add_in_names(formula: &str) -> Vec<String> {
+    let ends = |c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.'));
+    formula.split("_xll.").skip(1).filter_map(|rest| rest.split(ends).next()).map(str::to_owned).collect()
+}
+
 /// The text of a cell's formula as `Range.Formula` gives it (canonical case, no spaces around `:`).
-pub(super) fn formula_entry_text(input: Option<&CellInput>) -> String {
+pub(super) fn formula_entry_text(input: Option<&CellInput>, own: &[String]) -> String {
     match input {
-        Some(CellInput::Formula(_)) => normalise_formula(&crate::search::entry_text(input)),
+        Some(CellInput::Formula(_)) => normalise_formula(&crate::search::entry_text(input), own),
         other => constant_entry_text(other),
     }
+}
+
+/// The formula of the cell that calls the running function, as PyXLL reads it for a function that is calculated again when
+/// the workbook opens: with the functions of the loaded add-ins under their own names, which the document does not know.
+fn own_formula(
+    context: &mut dyn calc_func::UserFunctionContext,
+    area: GridArea,
+    call: &Call<'_>,
+    r1c1: bool,
+) -> Option<AutoValue> {
+    let at = context.caller()?;
+    if area != GridArea::cell(at) || call.member.name.ends_with("Local") {
+        return None;
+    }
+    let reference = CalcValue::reference(ReferenceLike::cell(at));
+    let mut ask = |function, operands: &[CalcValue]| context.information(function, operands, Some(at.sheet())).ok();
+    let text = if call.member.name.starts_with("Formula2") {
+        // Item 6 of GET.CELL is what the formula bar shows, in the R1C1 form when the person chose that.
+        let bar_r1c1 = ask(calc_xll_values::XLF_GET_WORKSPACE, &[CalcValue::number(4.)])?.as_logical()?;
+        if bar_r1c1 != r1c1 {
+            return None;
+        }
+        ask(calc_xll_values::XLF_GET_CELL, &[CalcValue::number(6.), reference])?
+    } else {
+        // GET.FORMULA has no `@` either, and is always in the R1C1 form.
+        let own = ask(calc_xll_values::XLF_GET_FORMULA, &[reference.clone()])?;
+        if r1c1 {
+            own
+        } else {
+            let (from, to) = (CalcValue::logical(false), CalcValue::logical(true));
+            ask(calc_xll_values::XLF_FORMULA_CONVERT, &[own, from, to, CalcValue::missing(), reference])?
+        }
+    };
+    let text = text.as_text()?.to_string_lossy();
+    text.starts_with('=').then(|| AutoValue::text(&text))
 }
 
 fn access_model<'a>(access: &'a Access<'_>) -> Option<&'a calc_doc_model::ModelRoot> {
@@ -804,8 +866,9 @@ fn number_digits(n: f64, written_out: std::ops::Range<i32>) -> String {
 }
 
 /// A formula as Excel hands it back (dc-piw0.10 Q16): function names and references in capitals, no spaces
-/// around `:`, everything else (spaces inside parentheses, text, quoted names) as typed.
-fn normalise_formula(text: &str) -> String {
+/// around `:`, everything else (spaces inside parentheses, text, quoted names) as typed. A function an add-in
+/// registered (`own`) has the case of its registration: PyXLL looks for it by that.
+fn normalise_formula(text: &str, own: &[String]) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let (mut i, mut quote) = (0, None::<char>);
@@ -853,7 +916,12 @@ fn normalise_formula(text: &str) -> String {
                     && !after.is_empty()
                     && after.chars().all(|c| c.is_ascii_digit());
                 let function = chars.get(i) == Some(&'(');
-                out.push_str(&if cell_like || function {
+                // A file writes `_xll.` before an XLL's function; it is shown under its own name while the XLL is loaded.
+                let bare = calc_catalogue::strip_ascii_prefix(&word, "_xll.").unwrap_or(&word);
+                let registered = own.iter().find(|name| function && name.eq_ignore_ascii_case(bare));
+                out.push_str(&if let Some(name) = registered {
+                    name.clone()
+                } else if cell_like || function {
                     word.to_ascii_uppercase()
                 } else {
                     word
@@ -950,8 +1018,11 @@ mod tests {
             ("=\"a b : c\"&a1", "=\"a b : c\"&A1"),
             ("='My Sheet'!a1", "='My Sheet'!A1"),
         ] {
-            assert_eq!(normalise_formula(typed), want, "{typed}");
+            assert_eq!(normalise_formula(typed, &[]), want, "{typed}");
         }
+        assert_eq!(normalise_formula("=SUM(MY_ticks(a1))", &["my_Ticks".to_owned()]), "=SUM(my_Ticks(A1))");
+        let stored = "=sum(_xll.my_Ticks(a1),_xll.Own.Total(2))";
+        assert_eq!(normalise_formula(stored, &stored_add_in_names(stored)), "=SUM(my_Ticks(A1),Own.Total(2))");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

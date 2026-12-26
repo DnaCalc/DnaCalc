@@ -431,6 +431,85 @@ End Function"#,
     assert_eq!(pages("nothing.pdf"), Some(1));
 }
 
+/// The usual macro for a range in a mail (dc-3zb90): the cells go into a workbook of their own, are published as a web
+/// page, and the macro reads the page back as the body of the message.
+#[test]
+fn a_macro_turns_a_range_into_html() {
+    let folder = PathBuf::from(temp("macro-html"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let book = dialog_workbook(
+        "macro-html.xlsm",
+        r##"Public Function RangeAsHtml(ByVal folder As String) As String
+ Dim cells As Range, book As Workbook, files As Object, stream As Object, page As String, text As String
+ Set cells = ActiveSheet.Range("B2:E6")
+ cells.Rows(1).Value = Array("Item", "Price", "Ready", "Day")
+ cells.Rows(1).Font.Bold = True
+ cells.Rows(1).Interior.Color = RGB(31, 78, 121)
+ cells.Rows(1).Font.Color = vbWhite
+ cells.Rows(2).Value = Array("Pears & <plums>", 1234.5, True, DateSerial(2026, 12, 26))
+ cells.Rows(3).Value = Array("Hidden", 1, False, "")
+ cells.Range("B2").NumberFormat = "#,##0.00"
+ cells.Range("D2").NumberFormat = "yyyy-mm-dd"
+ cells.Range("A4").Value = "Together"
+ cells.Range("A4:B5").Merge
+ cells.Range("C4").Value = "each " & ChrW(8364)
+ cells.Range("D4").Value = -7.25
+ cells.Range("D4").NumberFormat = "0.00;[Red]-0.00"
+ cells.Range("A1:D5").Borders.LineStyle = xlContinuous
+ page = folder & "range.htm"
+ cells.Copy
+ Set book = Workbooks.Add(1)
+ With book.Sheets(1)
+  .Cells(1).PasteSpecial Paste:=8
+  .Cells(1).PasteSpecial xlPasteValues, , False, False
+  .Cells(1).PasteSpecial xlPasteFormats, , False, False
+  .Cells(1).Select
+  Application.CutCopyMode = False
+  .Rows(3).Hidden = True
+ End With
+ With book.PublishObjects.Add(SourceType:=xlSourceRange, Filename:=page, Sheet:=book.Sheets(1).Name, _
+   Source:=book.Sheets(1).UsedRange.Address, HtmlType:=xlHtmlStatic)
+  .Publish (True)
+ End With
+ Set files = CreateObject("Scripting.FileSystemObject")
+ Set stream = files.GetFile(page).OpenAsTextStream(1, -2)
+ text = stream.ReadAll
+ stream.Close
+ RangeAsHtml = Replace(text, "align=center x:publishsource=", "align=left x:publishsource=")
+ book.Close SaveChanges:=False
+End Function"##,
+    );
+    let (report, code, _) = dnacalc(&[
+        "run", &book, "--macro", "RangeAsHtml", "--arg", &format!("{}/", folder.display()), "--macro-level", "unguarded", "--json",
+    ]);
+    let page = report["result"]["value"].as_str().unwrap_or_default().replace("\r\n", "\n");
+    assert_eq!(code, 0, "{report}");
+    std::fs::write(folder.join("seen.htm"), &page).unwrap();
+    for part in [
+        "align=left x:publishsource=", ">Item</td>", ">Pears &amp; &lt;plums&gt;</td>", ">1,234.50</td>", ">TRUE</td>", ">2026-12-26</td>",
+        ">each &#8364;</td>", "color:#FF0000;", " colspan=2 rowspan=2 ", " align=right", "background:#1F4E79;", "color:#FFFFFF;", "border-left:.5pt solid",
+    ] {
+        assert!(page.contains(part), "{part} is missing in\n{page}");
+    }
+    assert!(!page.contains(">Hidden<"), "a hidden row is left out");
+}
+
+/// `Workbook.PublishObjects` and `Workbook.WebOptions` as Excel answers them (dc-3zb90). Saving a workbook as a web page is
+/// left out, because DNA Calc has no such format.
+#[test]
+fn published_objects_answer_as_in_excel() {
+    let folder = PathBuf::from(temp("macro-publish"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let code = include_str!("../../../crates/calc-host-vba/tests/fixtures/filter-sort/SmallMemberQuestions.bas").replace("\r\n", "\n");
+    let code = code.split_once("Option Explicit").expect("the code follows its header").1;
+    let code: String = code.lines().filter(|line| !line.contains("small-book.htm")).fold(String::new(), |all, line| all + line + "\n");
+    let book = dialog_workbook("macro-publish.xlsm", &code.replace("ThisWorkbook.path & Application.PathSeparator", &format!("\"{}/\"", folder.display())));
+    let (report, exit, _) = dnacalc(&["run", &book, "--macro", "AskPublish", "--macro-level", "unguarded", "--json"]);
+    assert_eq!(exit, 0, "{report}");
+    let ours = std::fs::read_to_string(folder.join("publish-questions.tsv")).unwrap().replace("\r\n", "\n");
+    assert_eq!(ours, include_str!("../../../crates/calc-host-vba/tests/fixtures/filter-sort/publish.tsv"));
+}
+
 /// A picture of a turned shape, pasted into a chart and exported, and a chart as a page of its own (dc-3zb90).
 #[test]
 fn a_macro_takes_pictures_of_shapes_and_charts() {
@@ -2960,4 +3039,114 @@ fn cli_runs_windows_excel_dna_addins_with_windows_compatibility() {
     }
     let (report, said) = run("embed-true/bin/Release/net472/publish/WindowsAddIn-AddIn64-packed.xll", &[]);
     assert!(format!("{report}{said}").contains("Windows compatibility can try it as it is"), "{report}{said}");
+}
+
+/// A house style for tables, a range that people may change and the texts about a table are in the saved file
+/// (dc-3zb90).
+#[test]
+fn a_macro_s_table_style_is_saved() {
+    let folder = PathBuf::from(temp("macro-table-style"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let book = dialog_workbook(
+        "macro-table-style.xlsm",
+        r#"Public Function MakeAndRead(ByVal folder As String) As String
+ Dim made As Workbook, again As Workbook, style As TableStyle, list As ListObject
+ Set made = Workbooks.Add(1)
+ Set style = made.TableStyles.Add("House")
+ style.ShowAsAvailablePivotTableStyle = True
+ With style.TableStyleElements(xlHeaderRow)
+  .Interior.Color = RGB(31, 78, 121)
+  .Font.Color = vbWhite
+  .Font.Bold = True
+  .Borders(xlEdgeBottom).LineStyle = xlContinuous
+ End With
+ With style.TableStyleElements(xlRowStripe1)
+  .Interior.ThemeColor = xlThemeColorAccent1
+  .Interior.TintAndShade = 0.8
+  .StripeSize = 2
+ End With
+ With made.Sheets(1)
+  .Range("A1:B5").Value = 3
+  .Range("A1:B1").Value = Array("Item", "Price")
+  Set list = .ListObjects.Add(xlSrcRange, .Range("A1:B5"), , xlYes)
+  list.TableStyle = "House"
+  list.Comment = "Prices"
+  list.AlternativeText = "Fruit & <more>"
+  list.Summary = "Two" & vbLf & "lines"
+  .Protection.AllowEditRanges.Add "Prices", .Range("B2:B5,D1"), "key"
+  .Protect "sheet"
+ End With
+ made.DefaultTableStyle = "House"
+ made.SaveAs folder & "house.xlsx", xlOpenXMLWorkbook
+ made.Close False
+ Set again = Workbooks.Open(folder & "house.xlsx")
+ Set style = again.TableStyles("House")
+ Set list = again.Sheets(1).ListObjects(1)
+ MakeAndRead = style.ShowAsAvailablePivotTableStyle & " " & again.DefaultTableStyle & " " & list.TableStyle & " " & list.Comment _
+  & " " & list.AlternativeText & " " & Replace(list.Summary, vbLf, "|") & " " & Hex(style.TableStyleElements(xlHeaderRow).Interior.Color) _
+  & " " & style.TableStyleElements(xlHeaderRow).Font.Bold & " " & style.TableStyleElements(xlRowStripe1).StripeSize _
+  & " " & style.TableStyleElements(xlTotalRow).HasFormat & " " & Hex(again.Sheets(1).Range("A1").DisplayFormat.Interior.Color)
+ With again.Sheets(1).Protection.AllowEditRanges(1)
+  MakeAndRead = MakeAndRead & " " & .Title & " " & .Range.Address & " " & .Range.AllowEdit
+  .Unprotect "key"
+  MakeAndRead = MakeAndRead & " " & .Range.AllowEdit
+ End With
+ again.Close False
+End Function"#,
+    );
+    let (report, code, _) = dnacalc(&[
+        "run", &book, "--macro", "MakeAndRead", "--arg", &format!("{}/", folder.display()), "--macro-level", "unguarded", "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        report["result"]["value"].as_str().unwrap_or_default(),
+        "True House House Prices Fruit & <more> Two|lines 794E1F True 2 False 794E1F Prices $B$2:$B$5,$D$1 False True",
+    );
+}
+
+/// The points of a freeform shape changed by a macro are in the saved file, whether the shape is new or was read from a file.
+#[test]
+fn a_macro_s_points_of_a_shape_are_saved() {
+    let folder = PathBuf::from(temp("macro-shape-points"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let book = dialog_workbook(
+        "macro-shape-points.xlsm",
+        r#"Public Function MakeAndRead(ByVal folder As String) As String
+ Dim made As Workbook, again As Workbook
+ Set made = Workbooks.Add(1)
+ With made.Sheets(1).Shapes.BuildFreeform(msoEditingAuto, 20, 30)
+  .AddNodes msoSegmentLine, msoEditingAuto, 100, 30
+  .AddNodes msoSegmentLine, msoEditingAuto, 100, 80
+  .AddNodes msoSegmentLine, msoEditingAuto, 20, 30
+  .ConvertToShape
+ End With
+ With made.Sheets(1).Shapes.AddConnector(msoConnectorStraight, 10, 10, 50, 60)
+  .ConnectorFormat.Type = msoConnectorElbow
+ End With
+ made.Sheets(1).Shapes.AddShape msoShapeRectangle, 200, 100, 40, 20
+ made.SaveAs folder & "one.xlsx", xlOpenXMLWorkbook
+ made.Close False
+ Set again = Workbooks.Open(folder & "one.xlsx")
+ again.Sheets(1).Shapes(1).Nodes.SetPosition 2, 150, 20
+ again.Sheets(1).Shapes(2).ConnectorFormat.Type = msoConnectorCurve
+ again.Sheets(1).Shapes(2).ConnectorFormat.EndConnect again.Sheets(1).Shapes(3), 2
+ again.SaveAs folder & "two.xlsx", xlOpenXMLWorkbook
+ again.Close False
+ Set again = Workbooks.Open(folder & "two.xlsx")
+ Dim i As Long, at As Variant
+ For i = 1 To again.Sheets(1).Shapes(1).Nodes.Count
+  at = again.Sheets(1).Shapes(1).Nodes(i).Points
+  MakeAndRead = MakeAndRead & Round(at(1, 1)) & "," & Round(at(1, 2)) & " "
+ Next i
+ With again.Sheets(1).Shapes(2)
+  MakeAndRead = MakeAndRead & .ConnectorFormat.Type & " " & .ConnectorFormat.EndConnectionSite & " " & .Left & " " & .Width
+ End With
+ again.Close False
+End Function"#,
+    );
+    let (report, code, _) = dnacalc(&[
+        "run", &book, "--macro", "MakeAndRead", "--arg", &format!("{}/", folder.display()), "--macro-level", "unguarded", "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["result"]["value"].as_str().unwrap_or_default(), "20,30 150,20 100,80 3 2 10 190");
 }

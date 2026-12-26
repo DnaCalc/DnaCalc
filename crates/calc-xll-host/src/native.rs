@@ -93,6 +93,8 @@ pub(crate) struct State {
     /// Answers `xlDnaObject` for a worksheet function.
     pub function_objects: Option<Rc<crate::FunctionObjectHandler>>,
     pub workbook: Option<Rc<dyn MacroWorkbook>>,
+    /// The workbook that a macro only looks at where `workbook` gives none.
+    pub shown: Option<ShownWorkbook>,
     pub workers: Option<Rc<crate::worker::Pool>>,
     pub pending_async: BTreeMap<usize, crate::callbacks::PendingOwner>,
     pub async_continuations: bool,
@@ -108,10 +110,18 @@ pub(crate) struct State {
     pub ribbons: BTreeMap<PathBuf, AddinRibbon>,
     /// Counts the changes of `ribbons`.
     pub ribbon_revision: u64,
+    /// Counts the functions and commands registered and unregistered.
+    pub registered_revision: u64,
     /// On a calculation thread: the call asked xlfRtd, which Excel refuses there (dc-8lrg4).
     pub rtd_refused_on_calculation_thread: bool,
 }
+/// Gives the workbook in front, or none.
+pub type ShownWorkbook = Rc<dyn Fn() -> Option<Rc<dyn MacroWorkbook>>>;
 impl State {
+    /// The workbook that the information functions of a macro read.
+    pub fn looked_at(&self) -> Option<Rc<dyn MacroWorkbook>> {
+        self.workbook.clone().or_else(|| self.shown.as_ref()?())
+    }
     pub fn refusal(&mut self, why: impl Into<String>) {
         self.diagnostics.push(why.into());
     }
@@ -165,6 +175,7 @@ impl XllHost {
                 early: Vec::new(),
                 function_objects: None,
                 workbook: None,
+                shown: None,
                 workers: Some(Rc::new(crate::worker::Pool::new())),
                 pending_async: BTreeMap::new(),
                 async_continuations: false,
@@ -175,6 +186,7 @@ impl XllHost {
                 rtd_refused_on_calculation_thread: false,
                 ribbons: BTreeMap::new(),
                 ribbon_revision: 0,
+                registered_revision: 0,
             })),
         }
     }
@@ -433,6 +445,9 @@ impl XllHost {
                 registration: registration.clone(),
                 bound: true,
             });
+            // The key is folded; formulas show the name as the add-in spells it.
+            let own = &registration.info.name;
+            let name = if calc_value::fold_workbook_name(own) == *name { own } else { name };
             functions.register_provider(
                 calc_fml::CallableProvider::Xll,
                 None,
@@ -454,6 +469,7 @@ impl XllHost {
         name: &str,
         arguments: &[CalcValue],
     ) -> Result<(CalcValue, bool), String> {
+        calc_xll_abi::log(|| format!("run {name}"));
         let registration = {
             let state = self.state.borrow();
             let id = state
@@ -637,6 +653,11 @@ impl XllHost {
     pub fn set_macro_workbook(&self, workbook: Option<Rc<dyn MacroWorkbook>>) -> Option<Rc<dyn MacroWorkbook>> {
         std::mem::replace(&mut self.state.borrow_mut().workbook, workbook)
     }
+    /// Give the workbook that macros look at (`GET.DOCUMENT`, `SELECTION`, `xlCoerce`) where [`Self::set_macro_workbook`]
+    /// gave none.
+    pub fn set_shown_workbook(&self, shown: ShownWorkbook) {
+        self.state.borrow_mut().shown = Some(shown);
+    }
     /// What the add-in at `path` has on the ribbon.
     pub fn ribbon(&self, path: &Path) -> Vec<RibbonText> {
         self.state.borrow().ribbons.get(&whole(path)).map(AddinRibbon::texts).unwrap_or_default()
@@ -644,6 +665,10 @@ impl XllHost {
     /// Keep what the person did on the ribbon of the add-in at `path`, for the command that hears of it.
     pub fn tell_ribbon(&self, path: &Path, event: String) {
         self.state.borrow_mut().ribbons.entry(whole(path)).or_default().tell(event);
+    }
+    /// Counts what the add-ins have registered and unregistered.
+    pub fn registered_revision(&self) -> u64 {
+        self.state.borrow().registered_revision
     }
     /// Counts the changes of what the add-ins have on the ribbon.
     pub fn ribbon_revision(&self) -> u64 {
@@ -676,13 +701,17 @@ impl XllHost {
     /// Return messages only. The composition must resolve each request to its complete
     /// owner-issued P07 token and call HostSession::complete_async before resuming.
     pub fn take_async_returns(&self) -> Vec<AsyncReturn> {
+        self.take_async_returns_of(|_| true)
+    }
+    /// [`Self::take_async_returns`] of the requests that `wanted` names. The others stay to be taken.
+    pub fn take_async_returns_of(&self, wanted: impl Fn(u64) -> bool) -> Vec<AsyncReturn> {
         self.reap_cancelled_async();
         self.state
             .borrow()
             .pending_async
             .iter()
             .filter_map(|(&request, held)| {
-                if !held.completion.active.load(Ordering::Acquire) {
+                if !held.completion.active.load(Ordering::Acquire) || !wanted(request as u64) {
                     return None;
                 }
                 let value = held.completion.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()?;
@@ -735,6 +764,9 @@ impl XllHost {
         let modules = self.state.borrow().modules.clone();
         let mut failures = Vec::new();
         for module in modules.iter().rev() {
+            // The program ends: threads that an add-in or its libraries started may still run their code (Python's
+            // numeric libraries keep some), so the module stays loaded.
+            module.async_issued.set(true);
             if let Err(why) = self.unload_module(module, false) {
                 failures.push(why);
             }
@@ -900,6 +932,9 @@ pub(crate) fn refuse_native_error(context: &mut dyn UserFunctionContext, why: &s
     }
 }
 impl UserFunction for XllFunction {
+    fn register_id(&self) -> Option<u64> {
+        Some(self.registration.info.id)
+    }
     fn permits_early_execution(&self) -> bool {
         self.early
     }

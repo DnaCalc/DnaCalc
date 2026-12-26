@@ -97,6 +97,26 @@ fn from_auto(value: &AutoValue) -> Result<PrintValue, AutoError> {
     })
 }
 
+/// What Excel answers for the settings of a sheet's page that the page of a chart has none of.
+fn chart_answer(member: &str) -> Option<Reply> {
+    match member {
+        "FitToPagesWide" | "FitToPagesTall" | "PrintArea" => Some(Err(refused())),
+        "PrintGridlines" | "PrintHeadings" | "Order" | "PrintTitleRows" | "PrintTitleColumns" => Some(Ok(AutoValue::Error(2042))),
+        _ => None,
+    }
+}
+
+/// Whether Excel refuses to change this setting of a chart's page.
+fn chart_refusal(member: &str, value: &PrintValue, on_a_sheet: bool) -> Result<(), AutoError> {
+    match member {
+        "PrintComments" | "PrintErrors" => Err(AutoError::excel(5, "Invalid procedure call or argument")),
+        "Order" | "PrintArea" | "PrintTitleRows" | "PrintTitleColumns" => Err(refused()),
+        "PrintGridlines" | "PrintHeadings" if !on_a_sheet => Err(refused()),
+        "Zoom" if *value == PrintValue::Bool(false) => Err(refused()),
+        _ => Ok(()),
+    }
+}
+
 /// One page break as the collections list it: where it falls, the stored manual break when there is one.
 struct BreakLine {
     line: u32,
@@ -314,6 +334,10 @@ impl WorkbookAutomation {
 
     fn page_setup_pages(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        let (workbook, sheet, item) = Self::report_key(target)?;
+        if matches!(item, ReportItem::ChartPage(_)) {
+            return Ok(report(workbook, sheet, "Pages", item.clone()));
+        }
         self.collection(target, "Pages", ReportItem::Pages)
     }
 
@@ -325,6 +349,9 @@ impl WorkbookAutomation {
 
     fn pages_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        if matches!(Self::report_key(target)?.2, ReportItem::ChartPage(_)) {
+            return Ok(AutoValue::I4(1));
+        }
         self.read_host(target, |session, sheet, _| {
             let count = Self::printed_page_count(session, sheet)?;
             Ok(AutoValue::I4(count as i32))
@@ -394,7 +421,21 @@ impl WorkbookAutomation {
     fn page_setup_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let member = call.member.name.clone();
+        if matches!(Self::report_key(target)?.2, ReportItem::ChartPage(_)) {
+            return self.chart_page_get(target, &member);
+        }
         self.read_host(target, |s, sheet, _| {
+            if crate::chart::is_chart_sheet(s.host(), sheet)
+                && let Some(answer) = chart_answer(&member)
+            {
+                return answer;
+            }
+            if crate::chart::is_chart_sheet(s.host(), sheet)
+                && let Some(PrintValue::Int(number)) = print_members::read(s.host(), sheet, &member)
+                && (matches!(member.as_str(), "Orientation" | "PaperSize") || member == "FirstPageNumber" && number > 0)
+            {
+                return Ok(AutoValue::R8(number as f64));
+            }
             print_members::read(s.host(), sheet, &member)
                 .map(|v| to_auto(v, &member))
                 .ok_or_else(refused)
@@ -408,12 +449,68 @@ impl WorkbookAutomation {
         let (_, sheet, _) = Self::report_key(target)?;
         let member = call.member.name.clone();
         let value = from_auto(call.arg(0))?;
+        if matches!(Self::report_key(target)?.2, ReportItem::ChartPage(_)) {
+            return self.chart_page_put(target, call, &value);
+        }
         self.print_change(sheet, call.label(), |s| {
             // Excel 20625 ignores RightFooter writes in the object model's BeforePrint.
             if member.eq_ignore_ascii_case("RightFooter") && s.automation_print_active() {
                 return Ok(PageSetupChange::default());
             }
+            if crate::chart::is_chart_sheet(s.host(), sheet) {
+                if s.host().held_protection(sheet).is_some_and(|held| !held.user_interface_only) {
+                    return Err(refused());
+                }
+                chart_refusal(&member, &value, false)?;
+                // A chart fills its page, which a macro can't change.
+                if matches!(member.as_str(), "FitToPagesWide" | "FitToPagesTall" | "CenterHorizontally" | "CenterVertically") {
+                    return Ok(PageSetupChange::default());
+                }
+            }
             print_members::write(s.host(), sheet, &member, &value).map_err(error)
+        })
+    }
+
+    /// The page setup of a chart on a worksheet. Excel takes every value and keeps the paper's direction, the scale and
+    /// the headers; a chart prints on the page of its sheet, so nothing here prints by them. They last until the
+    /// workbook is closed.
+    fn chart_page_get(&self, target: &ObjectRef, member: &str) -> Reply {
+        if let Some(answer) = chart_answer(member) {
+            return self.real_chart(target, |_| ()).and(answer);
+        }
+        self.real_chart(target, |chart| {
+            let held = chart.settings.get(&format!("page/{member}"));
+            let number = |usual: i32| held.and_then(|held| held.parse().ok()).unwrap_or(usual);
+            match member {
+                "Orientation" => AutoValue::R8(f64::from(number(2))),
+                "PaperSize" => AutoValue::R8(1.0),
+                "Zoom" => AutoValue::I4(number(100)),
+                "LeftMargin" | "RightMargin" => AutoValue::R8(50.4),
+                "TopMargin" | "BottomMargin" => AutoValue::R8(54.0),
+                "HeaderMargin" | "FooterMargin" => AutoValue::R8(21.6),
+                "FirstPageNumber" => AutoValue::I4(-4105),
+                "PrintComments" => AutoValue::I4(-4142),
+                "PrintErrors" => AutoValue::I4(0),
+                "ScaleWithDocHeaderFooter" | "AlignMarginsHeaderFooter" => AutoValue::Bool(true),
+                _ if print_members::HEADER_PLACES.contains(&member) => AutoValue::text(held.map_or("", String::as_str)),
+                _ => AutoValue::Bool(false),
+            }
+        })
+    }
+
+    fn chart_page_put(&self, target: &ObjectRef, call: &Call<'_>, value: &PrintValue) -> Reply {
+        let member = call.member.name.as_str();
+        chart_refusal(member, value, true)?;
+        let kept = match value {
+            PrintValue::Int(number @ 1..=2) if member == "Orientation" => number.to_string(),
+            PrintValue::Int(number @ 10..=400) if member == "Zoom" => number.to_string(),
+            PrintValue::Text(text) if print_members::HEADER_PLACES.contains(&member) => text.clone(),
+            _ if matches!(member, "Orientation" | "Zoom") => return Err(refused()),
+            _ => return self.real_chart(target, |_| AutoValue::Empty),
+        };
+        self.change_chart(target, call, |chart| {
+            chart.settings.insert(format!("page/{member}"), kept.clone());
+            Ok(())
         })
     }
 

@@ -58,6 +58,7 @@ fn render(rule: &Validation) -> Result<(bool, Vec<u8>), SaveRefusal> {
             ("error", rule.error.as_deref()),
             ("promptTitle", rule.prompt_title.as_deref()),
             ("prompt", rule.prompt.as_deref()),
+            ("imeMode", rule.ime_mode.as_deref()),
         ] {
             if let Some(value) = value {
                 bytes.extend_from_slice(format!(" {name}=").as_bytes());
@@ -99,11 +100,25 @@ fn render(rule: &Validation) -> Result<(bool, Vec<u8>), SaveRefusal> {
     let mut splice = Splice::new(xml.bytes());
     let mut x14 = false;
     let mut slot = 0;
+    let mut formulas = 0;
     while let Some((event, span)) = reader.next()? {
         if let XmlEvent::Start(e) = event {
             if e.name.is(MAIN_NAMESPACE, "dataValidation") || e.name.is(X14, "dataValidation") {
                 x14 = e.name.is(X14, "dataValidation");
                 if !x14 {
+                    // What was changed since the file was read is written anew.
+                    let held = crate::load::validation::from_attributes(&e);
+                    let same = Validation {
+                        areas: rule.areas.clone(),
+                        source: rule.source.clone(),
+                        authored_copy: rule.authored_copy,
+                        formula1: rule.formula1.clone(),
+                        formula2: rule.formula2.clone(),
+                        ..held
+                    };
+                    if same != *rule {
+                        return render(&Validation { source: None, ..rule.clone() });
+                    }
                     let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
                     splice.replace(
                         span,
@@ -116,6 +131,7 @@ fn render(rule: &Validation) -> Result<(bool, Vec<u8>), SaveRefusal> {
                 || (e.name.is(X14, "formula1") || e.name.is(X14, "formula2")) && x14
             {
                 slot = if e.name.local == "formula1" { 1 } else { 2 };
+                formulas |= slot;
                 if !x14 {
                     let end = reader.element_end()?;
                     let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
@@ -153,6 +169,10 @@ fn render(rule: &Validation) -> Result<(bool, Vec<u8>), SaveRefusal> {
                 reader.element_end()?;
             }
         }
+    }
+    let wanted = i32::from(rule.formula1.is_some()) | i32::from(rule.formula2.is_some()) << 1;
+    if !x14 && formulas != wanted {
+        return render(&Validation { source: None, ..rule.clone() });
     }
     Ok((x14, splice.finish()))
 }

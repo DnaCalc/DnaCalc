@@ -27,7 +27,7 @@ use serde::ser::{self, Serialize};
 /// The contract's major version. Sides with different majors do not talk.
 pub const CONTRACT_MAJOR: u32 = 1;
 /// The contract's minor version. Two sides use the lesser of their minors.
-pub const CONTRACT_MINOR: u32 = 97;
+pub const CONTRACT_MINOR: u32 = 100;
 
 /// A named, optional family of messages introduced after 1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -366,6 +366,29 @@ pub const ADDED: &[Added] = &[
     Added { family: "Operation", variant: "SetMacroCodeAccess", minor: 95, feature: None },
     Added { family: "ViewRequest", variant: "PressKeys", minor: 96, feature: None },
     Added { family: "WorkbookRequest", variant: "TellLinkFollowed", minor: 97, feature: None },
+    Added { family: "ChartEdit", variant: "Remove", minor: 98, feature: None },
+    Added { family: "ChartEdit", variant: "Text", minor: 98, feature: None },
+    Added { family: "ChartPart", variant: "*", minor: 98, feature: None },
+    Added { family: "ChartEdit", variant: "Data", minor: 99, feature: None },
+    Added { family: "ChartEdit", variant: "Style", minor: 99, feature: None },
+    Added { family: "ChartEdit", variant: "Layout", minor: 100, feature: None },
+    Added { family: "ChartEdit", variant: "MoveLabel", minor: 100, feature: None },
+    Added { family: "ChartPart", variant: "Label", minor: 100, feature: None },
+    Added { family: "ChartEdit", variant: "SeriesFormat", minor: 100, feature: None },
+    Added { family: "ChartEdit", variant: "LabelsFormat", minor: 100, feature: None },
+    Added { family: "ChartEdit", variant: "AxisFormat", minor: 100, feature: None },
+    Added { family: "AxisMarks", variant: "*", minor: 100, feature: None },
+    Added { family: "AxisLabels", variant: "*", minor: 100, feature: None },
+    Added { family: "ChartEdit", variant: "Place", minor: 100, feature: None },
+    Added { family: "ChartEdit", variant: "Axes", minor: 100, feature: None },
+    Added { family: "ChartEdit", variant: "NoGridlines", minor: 100, feature: None },
+    Added { family: "ChartEdit", variant: "Colors", minor: 99, feature: None },
+    Added { family: "ChartEdit", variant: "Look", minor: 99, feature: None },
+    Added { family: "ChartEdit", variant: "MatchStyle", minor: 99, feature: None },
+    Added { family: "ChartLook", variant: "*", minor: 99, feature: None },
+    Added { family: "WorkbookQuery", variant: "ChartStyles", minor: 99, feature: None },
+    Added { family: "WorkbookQuery", variant: "ChartLayouts", minor: 100, feature: None },
+    Added { family: "WorkbookQuery", variant: "ChartColors", minor: 99, feature: None },
     Added { family: "FileKind", variant: "Folder", minor: 85, feature: Some(crate::SURFACES) },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),

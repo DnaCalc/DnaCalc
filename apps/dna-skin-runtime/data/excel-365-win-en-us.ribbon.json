@@ -3944,6 +3944,46 @@
    "command": "classic.move-chart",
    "state": "chart"
   },
+  "ChartFormatSelection": {
+   "kind": "button",
+   "command": "grid.format-chart-part",
+   "state": "chart"
+  },
+  "ChartResetToMatchStyle": {
+   "kind": "button",
+   "command": "grid.chart-match-style",
+   "state": "chart"
+  },
+  "ChartColorsGallery": {
+   "kind": "menu"
+  },
+  "ChartLayoutGallery": {
+   "kind": "menu"
+  },
+  "ChartStylesGallery": {
+   "kind": "menu"
+  },
+  "dna:chart-colors.default": {
+   "kind": "button",
+   "label": "Colorful Palette 1",
+   "command": "grid.chart-colors",
+   "args": "10",
+   "state": "chart"
+  },
+  "dna:chart-layout.default": {
+   "kind": "button",
+   "label": "Layout 1",
+   "command": "grid.chart-layout",
+   "args": "1",
+   "state": "chart"
+  },
+  "dna:chart-style.default": {
+   "kind": "button",
+   "label": "Style 1",
+   "command": "grid.chart-style",
+   "args": "201",
+   "state": "chart"
+  },
   "ChartEditDataSource": {
    "kind": "button",
    "command": "classic.chart-data",
@@ -4409,6 +4449,11 @@
    "kind": "button",
    "label": "No Fill",
    "command": "grid.shape-no-fill"
+  },
+  "ColorPickerChartLineStyles": {
+   "kind": "split",
+   "command": "grid.shape-outline",
+   "args": "#0070C0"
   },
   "ShapeOutlineColorPicker": {
    "kind": "split",
@@ -4942,20 +4987,6 @@
     "reason": "This isn't built yet"
    }
   },
-  "ChartStylesGallery": {
-   "kind": "gallery",
-   "missing": {
-    "owner": "dc-4681m",
-    "reason": "This isn't built yet"
-   }
-  },
-  "ChartColorsGallery": {
-   "kind": "gallery",
-   "missing": {
-    "owner": "dc-4681m",
-    "reason": "This isn't built yet"
-   }
-  },
   "InsertTimeline": {
    "kind": "button",
    "missing": {
@@ -5186,6 +5217,7 @@
   "XmlDataRefresh": "refresh",
   "ShapeFillColorPicker": "shape-fill",
   "ShapeOutlineColorPicker": "shape-outline",
+  "ColorPickerChartLineStyles": "shape-outline",
   "OutlineColorPicker": "shape-outline",
   "VisualBasic": "macro-editor",
   "MacroSecurity": "macro-security",
@@ -7392,6 +7424,42 @@
            ]
           }
          ]
+        },
+        {
+         "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.ChartLayoutGallery",
+         "ref": "ChartLayoutGallery",
+         "children": [
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.ChartLayoutGallery.first",
+           "ref": "dna:chart-layout.default"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartStyles",
+       "ref": "GroupChartStyles",
+       "children": [
+        {
+         "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartStyles.ChartColorsGallery",
+         "ref": "ChartColorsGallery",
+         "children": [
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartStyles.ChartColorsGallery.first",
+           "ref": "dna:chart-colors.default"
+          }
+         ]
+        },
+        {
+         "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartStyles.ChartStylesGallery",
+         "ref": "ChartStylesGallery",
+         "children": [
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartStyles.ChartStylesGallery.first",
+           "ref": "dna:chart-style.default"
+          }
+         ]
         }
        ]
       }
@@ -7401,6 +7469,243 @@
      "key": "chart-format",
      "ref": "TabChartToolsFormatNew",
      "children": [
+      {
+       "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection",
+       "ref": "GroupChartCurrentSelection",
+       "children": [
+        {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartFormatSelection",
+         "ref": "ChartFormatSelection"
+        },
+        {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartResetToMatchStyle",
+         "ref": "ChartResetToMatchStyle"
+        }
+       ]
+      },
+      {
+       "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles",
+       "ref": "GroupChartShapeStyles",
+       "children": [
+        {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker",
+         "ref": "ShapeFillColorPicker",
+         "children": [
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.dark-red",
+           "ref": "dna:shape-fill.dark-red"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.red",
+           "ref": "dna:shape-fill.red"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.orange",
+           "ref": "dna:shape-fill.orange"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.yellow",
+           "ref": "dna:shape-fill.yellow"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.light-green",
+           "ref": "dna:shape-fill.light-green"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.green",
+           "ref": "dna:shape-fill.green"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.light-blue",
+           "ref": "dna:shape-fill.light-blue"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.blue",
+           "ref": "dna:shape-fill.blue"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.dark-blue",
+           "ref": "dna:shape-fill.dark-blue"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.purple",
+           "ref": "dna:shape-fill.purple"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.none",
+           "ref": "dna:shape-fill.none"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.ObjectFillMoreColorsDialog",
+           "ref": "ObjectFillMoreColorsDialog"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.ObjectPictureFill",
+           "ref": "ObjectPictureFill"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.GradientGallery",
+           "ref": "GradientGallery"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.ShapeFillTextureGallery",
+           "ref": "ShapeFillTextureGallery"
+          }
+         ],
+         "line": "first-of-three"
+        },
+        {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles",
+         "ref": "ColorPickerChartLineStyles",
+         "children": [
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.dark-red",
+           "ref": "dna:shape-outline.dark-red"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.red",
+           "ref": "dna:shape-outline.red"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.orange",
+           "ref": "dna:shape-outline.orange"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.yellow",
+           "ref": "dna:shape-outline.yellow"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.light-green",
+           "ref": "dna:shape-outline.light-green"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.green",
+           "ref": "dna:shape-outline.green"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.light-blue",
+           "ref": "dna:shape-outline.light-blue"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.blue",
+           "ref": "dna:shape-outline.blue"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.dark-blue",
+           "ref": "dna:shape-outline.dark-blue"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.purple",
+           "ref": "dna:shape-outline.purple"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.none",
+           "ref": "dna:shape-outline.none"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.ObjectBorderOutlineColorMoreColorsDialog",
+           "ref": "ObjectBorderOutlineColorMoreColorsDialog"
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineWeightGallery",
+           "ref": "OutlineWeightGallery",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineWeightGallery.0-25",
+             "ref": "dna:outline-weight.0-25"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineWeightGallery.0-5",
+             "ref": "dna:outline-weight.0-5"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineWeightGallery.0-75",
+             "ref": "dna:outline-weight.0-75"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineWeightGallery.1",
+             "ref": "dna:outline-weight.1"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineWeightGallery.1-5",
+             "ref": "dna:outline-weight.1-5"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineWeightGallery.2-25",
+             "ref": "dna:outline-weight.2-25"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineWeightGallery.3",
+             "ref": "dna:outline-weight.3"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineWeightGallery.4-5",
+             "ref": "dna:outline-weight.4-5"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineWeightGallery.6",
+             "ref": "dna:outline-weight.6"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineWeightGallery.LineStylesDialog",
+             "ref": "LineStylesDialog"
+            }
+           ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineDashesGallery",
+           "ref": "OutlineDashesGallery",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineDashesGallery.solid",
+             "ref": "dna:outline-dash.solid"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineDashesGallery.sys-dot",
+             "ref": "dna:outline-dash.sys-dot"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineDashesGallery.sys-dash",
+             "ref": "dna:outline-dash.sys-dash"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineDashesGallery.dash",
+             "ref": "dna:outline-dash.dash"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineDashesGallery.dash-dot",
+             "ref": "dna:outline-dash.dash-dot"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineDashesGallery.lg-dash",
+             "ref": "dna:outline-dash.lg-dash"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineDashesGallery.lg-dash-dot",
+             "ref": "dna:outline-dash.lg-dash-dot"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineDashesGallery.lg-dash-dot-dot",
+             "ref": "dna:outline-dash.lg-dash-dot-dot"
+            }
+           ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.ArrowStyleGallery",
+           "ref": "ArrowStyleGallery",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.ArrowStyleGallery.ArrowsMore",
+             "ref": "ArrowsMore"
+            }
+           ]
+          }
+         ],
+         "label": "Shape Outline",
+         "line": "second-of-three"
+        }
+       ]
+      },
       {
        "key": "TabSetChartTools.TabChartToolsFormatNew.GroupAltText",
        "ref": "GroupAltText",

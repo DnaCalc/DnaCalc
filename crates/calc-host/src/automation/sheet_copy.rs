@@ -18,7 +18,13 @@ impl WorkbookAutomation {
     }
 
     fn worksheet_copy(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if let Some(arrived) = self.sheets_arrive(call) {
+            return arrived;
+        }
         let source = Self::worksheet_sheet(target)?;
+        if self.sheets_to_another_book(target, |_| vec![source], false, call)?.is_some() {
+            return Ok(AutoValue::Empty);
+        }
         let (before, after) = self.copy_anchors(call)?;
         if before.is_none() && after.is_none() {
             return self.with_write(|session| {
@@ -34,7 +40,7 @@ impl WorkbookAutomation {
         let reply = self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
-            self.copy_one(session, source, before, after, call)?;
+            self.copy_one(session, None, source, before, after, call)?;
             self.context_changed(session);
             Ok(AutoValue::Empty)
         });
@@ -50,19 +56,14 @@ impl WorkbookAutomation {
                 "dc-oxh8w.57",
             ));
         }
+        if self.sheets_to_another_book(target, |meta| self.listed(target, meta).iter().map(|s| s.id()).collect(), false, call)?.is_some() {
+            return Ok(AutoValue::Empty);
+        }
         let (before, after) = self.copy_anchors(call)?;
         self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
             let listed: Vec<SheetId> = self.listed(target, &meta).iter().map(|s| s.id()).collect();
-            if matches!(target.key, ObjectKey::Charts(_))
-                || listed.iter().any(|s| meta.chart_sheets.contains(s))
-            {
-                return Err(AutoError::not_modelled(
-                    "Sheets.Copy of chart sheets",
-                    OWNER,
-                ));
-            }
             if before.is_none() && after.is_none() {
                 return self.copy_to_new_book(session, &listed, false, call);
             }
@@ -72,7 +73,7 @@ impl WorkbookAutomation {
             }
             let mut after = after;
             for source in listed {
-                let added = self.copy_one(session, source, before, after, call)?;
+                let (added, _) = self.copy_one(session, None, source, before, after, call)?;
                 if after.is_some() {
                     after = Some(added);
                 }
@@ -84,8 +85,8 @@ impl WorkbookAutomation {
 
     /// Copy with no Before and After: a new workbook (`Workbooks.Add`, active) made from this workbook as it
     /// stands, kept to the named sheets, in their tab order. Every part of those sheets comes along (tables,
-    /// notes, drawing objects, sheet-local names); references from a kept sheet to a sheet left behind are
-    /// #REF! (Excel makes external links: dc-oxh8w.43).
+    /// notes, drawing objects, sheet-local names). A kept sheet reads those left behind in the workbook they are in
+    /// (Excel 16.0.20729), and after a move what stays reads the sheets that left in the new workbook.
     pub(super) fn copy_to_new_book(
         &self,
         session: &mut HostSession,
@@ -114,14 +115,6 @@ impl WorkbookAutomation {
             return Err(AutoError::excel(
                 1004,
                 "Application-defined or object-defined error",
-            ));
-        }
-        // Excel turns what stays behind into links to the new workbook. Those are not modelled, and a Move must not
-        // leave #REF! in their place (dc-oxh8w.43).
-        if remove && read_from_outside(session, sheets)? {
-            return Err(AutoError::excel(
-                1004,
-                "Move method of Worksheet class failed: other sheets or names read the sheets that leave, and links to another workbook are not modelled (dc-oxh8w.43)",
             ));
         }
         // A workbook with a VBA project cannot be written as .xlsx; its package carries the project, which the
@@ -168,8 +161,13 @@ impl WorkbookAutomation {
             self.unregister(id);
             error
         };
-        runner.keep_sheets(names).map_err(abandon)?;
+        let own_name = session.host().full_name();
+        runner.keep_sheets(names.clone(), own_name).map_err(abandon)?;
         if remove {
+            let there = self.open_books()?.into_iter().find(|book| book.id == id).map(|book| book.full_name).unwrap_or_default();
+            let gone: Vec<_> = sheets.iter().copied().zip(names.iter().map(String::as_str)).collect();
+            let edits = crate::between_books::sheets_leave(session.host(), &gone, &there);
+            Self::rewrite(session, edits, call).map_err(abandon)?;
             let mut progress = None;
             for sheet in sheets {
                 match Self::sheet_command(session, Some(*sheet), SheetChange::Remove) {
@@ -183,8 +181,8 @@ impl WorkbookAutomation {
         Ok(AutoValue::Empty)
     }
 
-    /// Reduces this workbook to the named sheets and makes the first of them current (see [`BookRunner::keep_sheets`]).
-    pub fn keep_sheets(&self, names: &[String]) -> Result<(), AutoError> {
+    /// Reduces this workbook, a copy of the one at `full_name`, to the named sheets and makes the first of them current (see [`BookRunner::keep_sheets`]).
+    pub fn keep_sheets(&self, names: &[String], full_name: &str) -> Result<(), AutoError> {
         self.with_write(|session| {
             let sheets: Vec<(SheetId, String)> = session
                 .host()
@@ -211,6 +209,22 @@ impl WorkbookAutomation {
             {
                 session.set_file_identity(&name, false);
             }
+            // What the kept sheets read of the others they read in the workbook these are in. Of the workbook's names those
+            // stay that read a kept sheet, or that something kept uses.
+            let left: Vec<_> = sheets.iter().filter(|(_, name)| !kept(name)).map(|(sheet, name)| (*sheet, name.as_str())).collect();
+            if !left.is_empty() {
+                let mut edits = crate::between_books::sheets_leave(session.host(), &left, full_name);
+                let unused = crate::between_books::unused_names(session.host(), &left.iter().map(|(sheet, _)| *sheet).collect::<Vec<_>>());
+                edits.retain(|edit| !matches!(edit, crate::CellEdit::SetName { name, scope: calc_doc_model::NameScope::Workbook, .. } if unused.contains(name)));
+                edits.extend(unused.into_iter().map(|name| crate::CellEdit::SetName { name, scope: calc_doc_model::NameScope::Workbook, formula: None }));
+                if !edits.is_empty() {
+                    let receipt = session.execute(SessionCommand::Edit { edits });
+                    if let Some(error) = receipt.error {
+                        return Err(AutoError::excel(1004, format!("Copy method of Worksheet class failed: {error}")));
+                    }
+                    Self::settle_as(session, receipt.recalc, "Worksheet.Copy")?;
+                }
+            }
             let mut progress = None;
             for (sheet, name) in &sheets {
                 if !kept(name) {
@@ -233,7 +247,7 @@ impl WorkbookAutomation {
         .map(|_| ())
     }
 
-    fn copy_anchors(
+    pub(super) fn copy_anchors(
         &self,
         call: &Call<'_>,
     ) -> Result<(Option<SheetId>, Option<SheetId>), AutoError> {
@@ -257,15 +271,16 @@ impl WorkbookAutomation {
         Ok((before, after))
     }
 
-    /// Copies one worksheet next to an anchor; returns the new sheet.
-    fn copy_one(
+    /// Copies one worksheet, of the workbook `from` or of this one, next to an anchor; returns the new sheet and its name.
+    pub(super) fn copy_one(
         &self,
         session: &mut HostSession,
+        from: Option<&HostSession>,
         source: SheetId,
         before: Option<SheetId>,
         after: Option<SheetId>,
         call: &Call<'_>,
-    ) -> Result<SheetId, AutoError> {
+    ) -> Result<(SheetId, String), AutoError> {
         let before = match (before, after) {
             (Some(before), _) => Some(before),
             (_, after) => {
@@ -276,7 +291,12 @@ impl WorkbookAutomation {
                 sheets.next()
             }
         };
-        let copy = session.prepare_sheet_copy(source, before).map_err(copy_refusal)?;
+        let mut copy = session.prepare_sheet_copy_from(from, source, before).map_err(copy_refusal)?;
+        if from.is_some() {
+            // The links that its formulas make number the sheets of the other workbook too, so they come first.
+            session.link_entered(&crate::SkinIntent::Edit { edits: copy.edits().to_vec() });
+            copy = session.prepare_sheet_copy_from(from, source, before).map_err(copy_refusal)?;
+        }
         let added = copy.sheet();
         let receipt = session.execute(SessionCommand::Edit { edits: copy.edits().to_vec() });
         if let Some(error) = receipt.error {
@@ -285,42 +305,17 @@ impl WorkbookAutomation {
                 format!("Copy method of Worksheet class failed: {error}"),
             ));
         }
-        session.finish_sheet_copy(&copy);
+        session.finish_sheet_copy_from(from, &copy);
         // The clone becomes the active sheet, with its source's selection; a hidden one leaves the active sheet.
         if !copy.hidden() {
             self.select_announced(session, copy.selection().clone());
         }
         Self::settle(session, receipt.recalc, call)?;
-        Ok(added)
+        Ok((added, copy.name().to_owned()))
     }
 }
 
-/// Whether a formula on another sheet, or a name that stays, reads one of `sheets` or a table on it.
-fn read_from_outside(session: &mut HostSession, sheets: &[SheetId]) -> Result<bool, AutoError> {
-    let remove = |&sheet: &SheetId| crate::CellEdit::Sheet(calc_doc_model::SheetEdit::Remove { sheet });
-    let edits: Vec<_> = sheets.iter().map(remove).collect();
-    let after = session.preview_edits(&edits).map_err(|error| AutoError::excel(1004, error.to_string()))?;
-    let before = session.host().model();
-    let names = |model: &calc_doc_model::ModelRoot| {
-        model.definitions().names().iter().map(|name| (name.scope, name.name.clone(), name.formula.clone())).collect::<Vec<_>>()
-    };
-    let held = names(before);
-    if names(&after).iter().any(|name| !held.contains(name)) {
-        return Ok(true);
-    }
-    for sheet in after.sheets() {
-        let corner = |row, column| CellKey::new(sheet.id(), row, column);
-        let whole = corner(1, 1).and_then(|first| calc_doc_model::value::GridArea::new(first, corner(calc_doc_model::value::MAX_ROWS, calc_doc_model::value::MAX_COLUMNS)?));
-        let Ok(whole) = whole else { continue };
-        let (was, is) = (before.cells(whole).into_iter().flatten(), after.cells(whole).into_iter().flatten());
-        if !was.eq(is) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-fn copy_refusal(refusal: crate::SheetCopyRefusal) -> AutoError {
+pub(super) fn copy_refusal(refusal: crate::SheetCopyRefusal) -> AutoError {
     match refusal {
         crate::SheetCopyRefusal::NotModelled { what, owner } => {
             AutoError::not_modelled(format!("Worksheet.Copy of a sheet with {what}"), owner)

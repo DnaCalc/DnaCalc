@@ -34,6 +34,11 @@ pub struct TableLooks {
 }
 
 impl TableLooks {
+    /// The cells of the tables.
+    pub(crate) fn areas(&self) -> impl Iterator<Item = GridArea> + '_ {
+        self.tables.iter().map(|table| table.area)
+    }
+
     /// What the style of the table or PivotTable that holds `at` gives it.
     pub fn look(&self, host: &HostState, at: CellKey) -> Option<StyleLook> {
         if let Some(table) = self.tables.iter().find(|table| table.area.contains(at)) {
@@ -107,7 +112,7 @@ impl HostState {
     /// Whether tables can use the style `name`: one of the workbook's own or a built-in one.
     pub fn has_table_style(&self, name: &str) -> bool {
         calc_doc::table_style::built_in_table_styles().any(|style| style == name)
-            || self.styles().table_styles.iter().flat_map(|styles| &styles.custom).any(|style| style.table && style.name == name)
+            || self.styles().table_styles.iter().flat_map(|styles| &styles.custom).any(|style| style.name == name)
     }
 
     /// The table styles of `sheet`, prepared to dress its cells.

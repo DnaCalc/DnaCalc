@@ -415,17 +415,24 @@ impl Board {
                 _ => None,
             };
             let marked = marked.and_then(|marked| control.tree.iter().position(|row| row.id == marked.id));
-            // The plain rows at the end, often thousands, go at once.
-            let plain = control.tree.iter().rposition(|row| row.level > 0 || !row.open).map_or(0, |last| last + 1);
-            let (rows, plain) = control.tree.split_at(plain);
+            // The rows that no closed one can hide, often thousands at the end, go at once.
+            let shown = control.tree.iter().rposition(|row| !row.open && !row.more).map_or(0, |last| {
+                let level = control.tree[last].level;
+                last + 1 + control.tree[last + 1..].iter().take_while(|row| row.level > level).count()
+            });
+            let (rows, shown) = control.tree.split_at(shown);
             let rows: Vec<String> = rows.iter().map(|row| tree_line(row, &tree_words(row))).collect();
             let mut list = String::new();
-            for row in plain {
+            for row in shown {
                 if !list.is_empty() {
                     list.push('\n');
                 }
                 let line = tree_line(row, &tree_words(row));
-                list.push_str(line.strip_prefix("0\t").unwrap_or(&line));
+                let (level, line) = line.split_once('\t').unwrap_or_default();
+                list.push_str(line);
+                if level != "0" {
+                    list.extend(["\t", level]);
+                }
             }
             let marked = marked.map_or(-1, |row| row as i32);
             return self.runtime.call("SetTree", &[text(&control.id), text(&rows.join("\n")), text(&list), whole(marked)]).map(drop);
@@ -1170,7 +1177,7 @@ impl Board {
                     if closed.is_some_and(|level| row.level > level) {
                         continue;
                     }
-                    let holds = control.tree.get(at + 1).is_some_and(|next| next.level > row.level);
+                    let holds = control.tree.get(at + 1).is_some_and(|next| next.level > row.level) || row.more;
                     closed = (holds && !row.open).then_some(row.level);
                     place += 1;
                     // A list can have thousands of rows, so those far from the view have no elements.
@@ -1277,7 +1284,7 @@ fn tree_line(row: &TreeRow, words: &str) -> String {
 
 /// The letters for what changes most in a row.
 fn tree_words(row: &TreeRow) -> String {
-    let words = [(!row.open, 'o'), (row.checked == Some(true), 'c'), (row.checked.is_none(), 'p')];
+    let words = [(!row.open, 'o'), (row.more, 'm'), (row.checked == Some(true), 'c'), (row.checked.is_none(), 'p')];
     words.iter().filter(|word| word.0).map(|word| word.1).collect()
 }
 
@@ -1638,11 +1645,14 @@ mod tests {
         let row = |id: &str, level: usize, checked| TreeRow {
             id: id.into(), level, text: id.into(), open: true, enabled: true, checked, ..TreeRow::default()
         };
-        // A last row of level 1, far out of view, has all rows read one by one.
-        let drawn = |last: usize| {
+        // A closed row with a row below it, far out of view, has all rows read one by one.
+        let drawn = |closed: bool| {
             let mut tree = vec![row("2026", 0, None), row("May", 1, Some(false)), row("0", 0, Some(true)), row("", 0, Some(false))];
             tree.extend((0..1_000).map(|at| row(&format!("v{at}"), 0, Some(true))));
-            tree.push(row("last", last, Some(true)));
+            tree.push(TreeRow { open: !closed, ..row("last", 0, Some(true)) });
+            if closed {
+                tree.push(row("hidden", 1, Some(true)));
+            }
             let place = Place { x: 0.0, y: 0.0, w: 120.0, h: 153.0 };
             let tree = Control { tree, ..Control::new("tree", Kind::Tree { checks: true }, place) };
             let mut form = Form { title: "Tree".into(), width: 120.0, height: 153.0, controls: vec![tree] };
@@ -1654,9 +1664,47 @@ mod tests {
             board.update(&form, Look::default()).unwrap();
             [first, board.drawing().unwrap().unwrap()["steps"].to_string()]
         };
-        let [first, cleared] = drawn(0);
+        let [first, cleared] = drawn(false);
         assert!(first.contains("v3") && first != cleared, "{first}");
-        assert_eq!([first, cleared], drawn(1));
+        assert_eq!([first, cleared], drawn(true));
+    }
+
+    #[test]
+    fn dc_2y7n7__the_rows_below_a_closed_one_can_come_when_it_opens() {
+        let row = |id: &str, level: usize, more: bool| TreeRow {
+            id: id.into(), level, text: id.into(), open: !more, more, enabled: true, checked: Some(true), ..TreeRow::default()
+        };
+        let place = Place { x: 0.0, y: 0.0, w: 120.0, h: 153.0 };
+        let tree = vec![row("2025", 0, true), row("2026", 0, true), row("Blanks", 0, false)];
+        let tree = Control { tree, ..Control::new("tree", Kind::Tree { checks: true }, place) };
+        let mut form = Form { title: "Tree".into(), width: 120.0, height: 153.0, controls: vec![tree] };
+        let mut board = Board::open(&form, Look::default()).unwrap();
+        board.drawing().unwrap();
+        let listed = |board: &Board| {
+            let said = board.described().unwrap();
+            let rows = said[0]["menu"].as_array().unwrap().iter();
+            rows.map(|row| (row["caption"].as_str().unwrap().to_owned(), row["open"].as_bool(), row["level"].as_u64().unwrap())).collect::<Vec<_>>()
+        };
+        let closed = [("2025".to_owned(), Some(false), 1), ("2026".to_owned(), Some(false), 1), ("Blanks".to_owned(), None, 1)];
+        assert_eq!(listed(&board), closed);
+        board.focus("tree").unwrap();
+        board.mark("tree", 1).unwrap();
+        let expanded = |open| Event::Expanded { id: "tree".into(), row: "2026".into(), open };
+        assert!(board.key("keydown", 39, 0).unwrap().contains(&expanded(true)));
+        form.controls[0].tree.splice(1..2, [row("2026", 0, false), row("May", 1, true), row("June", 1, false)]);
+        board.update(&form, Look::default()).unwrap();
+        let open = [("2025".to_owned(), Some(false), 1), ("2026".to_owned(), Some(true), 1), ("May".to_owned(), Some(false), 2),
+            ("June".to_owned(), None, 2), ("Blanks".to_owned(), None, 1)];
+        assert_eq!(listed(&board), open);
+        // The mark is still on its row: Right goes to the first below it, Left back, and Left once more closes it.
+        board.key("keydown", 39, 0).unwrap();
+        assert_eq!(board.menu_state("tree").unwrap().0, Some(2));
+        board.key("keydown", 37, 0).unwrap();
+        assert!(board.key("keydown", 37, 0).unwrap().contains(&expanded(false)));
+        form.controls[0].tree.splice(1..4, [row("2026", 0, true)]);
+        board.update(&form, Look::default()).unwrap();
+        assert_eq!(listed(&board), closed);
+        assert_eq!(board.menu_state("tree").unwrap().0, Some(1));
     }
 
     /// `cargo test --release -p dna-forms -- --ignored --nocapture time_of`

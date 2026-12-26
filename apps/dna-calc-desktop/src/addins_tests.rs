@@ -33,8 +33,11 @@ fn xlam_with(module: &str, book: &str, ribbon: Option<&str>) -> Vec<u8> {
 const BESIDE: &str =
     "Public Function Beside() As String\n Beside = ThisWorkbook.Path & \"|\" & ThisWorkbook.Name\nEnd Function\n";
 
+/// An empty folder of its own for each call: the tests run at the same time, and two may choose the same name.
 fn folder(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("dnacalc-addins-{name}-{}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let folder = std::env::temp_dir().join(format!("dnacalc-addins-{name}-{}-{number}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::canonicalize(folder).unwrap()
@@ -471,7 +474,7 @@ fn com_add_ins_load_when_their_person_admits_them() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_com_add_in_is_a_file_off_windows() {
-    let (folder, level) = (folder("com"), MacroSecurity::Unguarded);
+    let (folder, level) = (folder("com-file"), MacroSecurity::Unguarded);
     let program = Program::start(&folder, level);
     assert_eq!(program.list().way(AddinKind::Com), Some(&AddinWay::Browse));
     let library = folder.join("AddIn.dll");
@@ -479,7 +482,8 @@ fn a_com_add_in_is_a_file_off_windows() {
     program.browse(&library, level);
     let refused = program.only();
     assert_eq!((refused.kind, refused.state, refused.windows_compatibility), (AddinKind::Com, AddinState::Failed, Some(false)));
-    assert!(refused.error.unwrap().contains("Windows compatibility"));
+    let error = refused.error.unwrap();
+    assert!(error.contains("Windows compatibility"), "{error}");
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -796,6 +800,63 @@ fn a_recompiled_xll_has_buttons_on_the_ribbon() {
     assert_eq!(page.text("Day", "text").as_deref(), Some("Tuesday"));
     page.press("Say it", Invocation::Click);
     assert_eq!(program.shown(1), "from the menu");
+
+    program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
+    page.tick();
+    assert!(page.shown.borrow().is_empty(), "{:?}", page.shown);
+}
+
+/// Native-only: an add-in in C has a toolbar on the Add-ins tab, asks with a dialog box, waits for Escape and asks with
+/// message boxes.
+#[cfg(unix)]
+#[test]
+fn a_recompiled_xll_has_a_toolbar_and_a_dialog_box() {
+    use calc_host::c_api_macros::DialogStep;
+    use calc_skin::Invocation;
+    use std::cell::Cell;
+    let folder = folder("dialog");
+    let library = build(&folder, "crates/calc-xll-host/tests/fixtures/dialog_addin.c");
+    let program = Program::start(&folder, MacroSecurity::Unguarded);
+    let runtime = program.host.runtime();
+    // The events of each dialog box, until it closes.
+    let person = Rc::new(RefCell::new(Vec::<&str>::new()));
+    let events = person.clone();
+    runtime.set_dialog_box(Rc::new(move |form: &str, hear: &mut dyn FnMut(&str) -> DialogStep| {
+        assert!(form.contains(r#""focus":"item3""#) && form.contains("Saute"), "{form}");
+        events.borrow_mut().drain(..).any(|event| hear(event) == DialogStep::Close)
+    }));
+    let cell = |row| match program.shown(row) {
+        own if own.contains("Logical(true)") => "TRUE".to_owned(),
+        own if own.contains("Logical(false)") => "FALSE".to_owned(),
+        own if own.contains("Error(NA)") => "#N/A".to_owned(),
+        own => own,
+    };
+    let page = RibbonPage::open(&program);
+    program.browse(&library, MacroSecurity::Unguarded);
+    page.tick();
+    *person.borrow_mut() = vec![
+        r#"{"event":"changed","id":"item3","value":"Cake"}"#, r#"{"event":"changed","id":"item5","value":"1.5"}"#,
+        r#"{"event":"pressed","id":"item1"}"#, r#"{"event":"changed","id":"item5","value":"40"}"#, r#"{"event":"changed","id":"item7","value":"b3"}"#,
+        r#"{"event":"changed","id":"item11","value":true}"#, r#"{"event":"changed","id":"item17","value":[1]}"#, r#"{"event":"accept"}"#,
+    ];
+    page.press("Order", Invocation::Click);
+    let shown: Vec<_> = [1, 4, 6, 8, 11, 14, 15, 16, 17, 18].map(cell).into();
+    assert_eq!(shown, ["1", "Cake", "40", "R3C2", "1", "TRUE", "2", "3", "Broil", "#N/A"]);
+    *person.borrow_mut() = vec![r#"{"event":"cancel"}"#];
+    page.press("Order", Invocation::Click);
+    assert_eq!(cell(1), "FALSE");
+
+    let pumped = Cell::new(0);
+    runtime.set_wait_pump(move || pumped.replace(pumped.get() + 1) == 3);
+    page.press("Wait for Esc", Invocation::Click);
+    assert_eq!(cell(1), "1110");
+    let asked = Cell::new(0);
+    runtime.set_message_box(Rc::new(move |_, _, buttons| {
+        assert_eq!(buttons, 33);
+        Some(asked.replace(asked.get() + 1) + 1)
+    }));
+    page.press("Ask twice", Invocation::Click);
+    assert_eq!((cell(1), cell(2)), ("TRUE".to_owned(), "FALSE".to_owned()));
 
     program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
     page.tick();
@@ -1406,7 +1467,8 @@ fn a_windows_excel_dna_add_in_loads_with_windows_compatibility() {
     program.settle();
     let refused = program.only();
     assert_eq!((refused.state, refused.windows_compatibility), (AddinState::Failed, Some(false)));
-    assert!(refused.error.unwrap().contains("Windows compatibility"));
+    let error = refused.error.unwrap();
+    assert!(error.contains("Windows compatibility"), "{error}");
 
     program.ask(AddinCommand::WindowsCompatibility { id: refused.id.clone(), on: true }, level).unwrap();
     program.settle();

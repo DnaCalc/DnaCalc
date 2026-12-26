@@ -15,6 +15,7 @@ pub use runtime::set_forms_code_source;
 pub mod calcforms;
 mod context;
 pub mod data_object;
+pub mod region;
 pub mod debug;
 mod descriptor;
 pub mod dialog;

@@ -415,6 +415,10 @@ pub trait UserFunction: fmt::Debug {
     fn permits_early_execution(&self) -> bool {
         false
     }
+    /// The number that the function's bare name gives in a formula: the register ID of a C API add-in's function.
+    fn register_id(&self) -> Option<u64> {
+        None
+    }
     /// Maximum independent scalar-cell activations allowed together. This is
     /// fixed when registering the callable; adapters opt in explicitly.
     fn max_parallel_calls(&self) -> usize {
@@ -523,6 +527,10 @@ pub struct AppSettings {
 pub trait UserFunctionContext {
     /// Return the formula cell responsible for the call, if available.
     fn caller(&self) -> Option<CellKey>;
+    /// The cells of the formula responsible for the call: more than one for an array formula entered over a range.
+    fn caller_area(&self) -> Option<crate::value::GridArea> {
+        self.caller().map(crate::value::GridArea::cell)
+    }
     /// The calculation's settings: the workbook's date system, the host's locale profile and the
     /// clock. `None` when the host gives none; a call that needs one of them refuses.
     fn environment(&self) -> Option<crate::locale::CalcEnvironment> {

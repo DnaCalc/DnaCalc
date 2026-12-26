@@ -710,7 +710,6 @@ impl Addins {
     }
 
     /// Give the workbooks and the list what the XLLs have registered since they were loaded.
-    #[cfg(not(windows))]
     pub(crate) fn registered_again(&self, program: &dyn AddinProgram) -> Result<(), String> {
         for addin in self.desk.list().addins {
             if matches!(addin.kind, AddinKind::Xll | AddinKind::Com) && addin.state == AddinState::Loaded {
@@ -727,7 +726,7 @@ impl Addins {
 const BUSY: &str = "DNA Calc is busy with another add-in. Try again.";
 
 /// Let the topics go that no formula of `session` reads any more, as after a formula was cleared.
-fn release_unread(rtd: &RtdClient, session: &HostSession) -> Result<(), String> {
+pub(crate) fn release_unread(rtd: &RtdClient, session: &HostSession) -> Result<(), String> {
     if session.has_pending_calculation() || !session.host().pending_async().is_empty() || rtd.has_pending_inputs() {
         return Ok(());
     }

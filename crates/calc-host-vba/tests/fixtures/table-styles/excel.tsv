@@ -1,0 +1,156 @@
+TableStyles.Count	170
+TableStyles(1, 2, 60, 61)	TableStyleLight1 TableStyleLight2 TableStyleDark11 PivotStyleLight1
+TableStyles(0)	 error 9 Subscript out of range
+TableStyles(50)	TableStyleDark1
+TableStyles(100)	PivotStyleMedium12
+TableStyles(150)	SlicerStyleLight6
+TableStyles(200)	 error 9 Subscript out of range
+TableStyles(250)	 error 9 Subscript out of range
+TableStyles(300)	 error 9 Subscript out of range
+TableStyles by name, other case	TableStyleLight3
+TableStyles by an unknown name	 error 9 Subscript out of range
+DefaultTableStyle	TableStyleMedium2 TableStyle
+DefaultPivotTableStyle	PivotStyleLight16 TableStyle
+TableStyleMedium2	True True False False False
+Parents	TableStyles Workbook TableStyle TableStyleElements
+TableStyleElements.Count	43
+Elements of TableStyleMedium2	0 1 2 3 4 5 7
+TableStyleMedium2 header	True | 1 8544277 14 5 0.00 14 | True Null Null 16777215 2 Null Null | -4142 -4142 -4142 -4142 -4142 -4142 0 2
+TableStyleMedium2 whole	True | Null 0 Null Null  Null | Null Null Null 0 1 Null Null | 1 1 1 1 -4142 1 14791492 2
+TableStyleMedium2 stripe	True | 1 16115392 20 5 0.80 20 | Null Null Null Null Null Null Null | -4142 -4142 -4142 -4142 -4142 -4142 0 2
+TableStyleMedium2 first header	False | Null 0 Null Null  Null | - - - - - - - | - - - - - - - -
+Changing a built-in style	True | 1 8544277 14 5 0.00 14 | True Null Null 16777215 2 Null Null | -4142 -4142 -4142 -4142 -4142 -4142 0 2 error 5 Invalid procedure call or argument
+Deleting a built-in style	TableStyleMedium2 error 1004 Application-defined or object-defined error
+ShowAsAvailable of a built-in style	True True False False False error 5 Invalid procedure call or argument
+Add	False False False False False
+Count after Add	171 House
+TableStyles(1) after Add	TableStyleLight1
+Add the same name	Nothing error 5 Invalid procedure call or argument
+Add the same name, other case	Nothing error 5 Invalid procedure call or argument
+Add an empty name	 error 91 Object variable or With block variable not set
+Add a built-in name	TableStyle
+Add a name with spaces	With space 1
+Add a name of 256 letters	 error 91 Object variable or With block variable not set
+Elements of a new style	
+New header	False | Null 0 Null Null  Null | - - - - - - - | - - - - - - - -
+Interior.Color	True | Null 2629320 53 0 0.00 Null | Null Null Null Null Null Null Null | -4142 -4142 -4142 -4142 -4142 -4142 0 2
+Interior then	Null 2629320 53 0 0.00 Null
+Interior.ThemeColor	Null 14791492 42 5 0.40 Null
+Interior.Pattern	17 14791492 42 5 0.40 Null
+Interior.Pattern none	True -4142 16777215 -4142 -4142 0.40 -4142
+Font.Bold	True | -4142 16777215 -4142 -4142 0.40 -4142 | True False Bold Null Null Null Null | -4142 -4142 -4142 -4142 -4142 -4142 0 2
+Font.Italic	True | -4142 16777215 -4142 -4142 0.40 -4142 | True True Bold Italic Null Null Null Null | -4142 -4142 -4142 -4142 -4142 -4142 0 2
+Font.Color	True | -4142 16777215 -4142 -4142 0.40 -4142 | True True Bold Italic 255 3 Null Null | -4142 -4142 -4142 -4142 -4142 -4142 0 2
+Font.Name	Null error 1004 Unable to set the Name property of the Font class
+Font.Size	Null error 1004 Unable to set the Size property of the Font class
+Font.Underline	2
+Border below	True | -4142 16777215 -4142 -4142 0.40 -4142 | True True Bold Italic 255 3 Null Null | -4142 -4142 1 -4142 -4142 -4142 0 2
+Border below, thick	4 1
+Border below, medium	-4138 1
+Border between rows	1
+Border diagonal	-4142 error 1004 Unable to set the LineStyle property of the Border class
+Borders.LineStyle	Null 6
+Borders.LineStyle 1	True | -4142 16777215 -4142 -4142 0.40 -4142 | True True Bold Italic 255 3 Null Null | 1 1 1 1 -4142 1 0 2
+StripeSize	 error 438 Object doesn't support this property or method
+StripeSize = 0	 error 438 Object doesn't support this property or method
+StripeSize = 1	 error 438 Object doesn't support this property or method
+StripeSize = 2	 error 438 Object doesn't support this property or method
+StripeSize = 3	 error 438 Object doesn't support this property or method
+StripeSize = 4	 error 438 Object doesn't support this property or method
+StripeSize = 5	 error 438 Object doesn't support this property or method
+StripeSize = 6	 error 438 Object doesn't support this property or method
+StripeSize = 7	 error 438 Object doesn't support this property or method
+StripeSize = 8	 error 438 Object doesn't support this property or method
+StripeSize = 9	 error 438 Object doesn't support this property or method
+StripeSize = 10	 error 438 Object doesn't support this property or method
+StripeSize of the header	1
+StripeSize of the header = 2	done
+Elements of House	1
+Clear	False | Null 0 Null Null  Null | - - - - - - - | - - - - - - - -
+A new table's style	TableStyleMedium2 TableStyle
+TableStyle = House	House
+The header's color	2629320 16777215
+Other parts of the table	False 16777215
+The header's color with its own fill	65535
+TableStyle = house	House
+TableStyle = None such	House error 450 Wrong number of arguments or invalid property assignment
+TableStyle from a style	House
+Duplicate	  error 91 Object variable or With block variable not set
+Duplicate again	 error 91 Object variable or With block variable not set
+Duplicate with a name	House two
+Duplicate with a taken name	 error 91 Object variable or With block variable not set
+Duplicate a built-in style	 error 91 Object variable or With block variable not set
+Elements of that copy	
+Duplicate a pivot style	Pivot copy False False True False False
+Elements of PivotStyleLight16	1 2 5 7 13 16 17 23 24 26 27
+ShowAsAvailablePivotTableStyle	False False True False False
+ShowAsAvailableTableStyle False	False False True False False
+The table then	House
+DefaultTableStyle = House	House
+A table made then	House
+DefaultTableStyle = None such	None
+DefaultTableStyle empty	None
+Delete	TableStyleMedium2
+DefaultTableStyle after Delete	TableStyleMedium2
+The object after Delete	House
+House after Delete	 error 9 Subscript out of range
+AllowEditRanges	AllowEditRanges 0
+AllowEditRanges(1) of none	 error 1004 Application-defined or object-defined error
+Add	AllowEditRange Zulu $B$2:$C$3
+Add with a password, two areas	alpha $E$1,$G$1:$G$4
+Order	Zulu=$B$2:$C$3 alpha=$E$1,$G$1:$G$4
+Add a taken title	Nothing error 1004 Application-defined or object-defined error
+Add an empty title	 error 91 Object variable or With block variable not set
+Add a title with a space	 error 91 Object variable or With block variable not set
+Add a title with signs	 error 91 Object variable or With block variable not set
+Add over another range	$B$3:$D$5
+Add a range of another sheet	AllowEditRange
+Order then	Zulu=$B$2:$C$3 alpha=$E$1,$G$1:$G$4 Over=$B$3:$D$5 Else=$A$1
+By title	Zulu
+By an unknown title	 error 1004 Application-defined or object-defined error
+By 0	 error 1004 Application-defined or object-defined error
+Users	UserAccessList 0
+Title	Mike
+Order after Title	Mike=$B$2:$C$3 alpha=$E$1,$G$1:$G$4 Over=$B$3:$D$5 Else=$A$1
+Title taken	Mike error 1004 Application-defined or object-defined error
+Range	$B$2:$B$9
+ChangePassword	done
+Unprotect on an open sheet, wrong	done error 1004 Application-defined or object-defined error
+A locked cell	1
+A cell of a range with a password	 error 1004 The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.
+AllowEdit before	False True False False
+Unprotect, wrong	done error 1004 The password you supplied is not correct. Verify that the CAPS LOCK key is off and be sure to use the correct capitalization.
+AllowEdit after the wrong one	False
+Unprotect	done
+AllowEdit then	True
+The cell then	5
+A cell of a range without a password	5 True
+Add on a protected sheet	Nothing error 1004 Application-defined or object-defined error
+Title on a protected sheet	Mike error 1004 Application-defined or object-defined error
+Delete on a protected sheet	4 error 1004 Application-defined or object-defined error
+AllowEdit after protecting again	False
+Delete	1
+The object after Delete	 error 1004 Application-defined or object-defined error
+Range after a row was inserted	$B$4:$D$6
+On a copy of the sheet	alpha=$E$2,$G$2:$G$5 Over=$B$4:$D$6 Else=$A$2
+Texts of a new table	[] [] []
+Comment	Sales of the week 0
+AlternativeText and Summary	Title Line one|line two
+Comment of 256 letters	17 error 5 Invalid procedure call or argument
+Comment of 300 letters	17 error 5 Invalid procedure call or argument
+Comment empty	[]
+A rule's Interior	Null 0 Null Null  Null
+A rule's Font	Null Null Null Null Null Null Null
+A rule's Interior.Color	Null 255 3 0 0.00 Null
+A rule's Interior.Pattern	17 255 3 0 0.00 Null
+A rule's Font.Bold	Null Null Null Null Null Null Null
+A rule's Font.Color	Null Null Null 255 3 Null Null
+A rule's Font.Italic False	Null Null Null 255 3 Null Null
+Workbooks.Add -4167	Workbook 1 Worksheet
+Workbooks.Add 0	 error 91 Object variable or With block variable not set
+Workbooks.Add 1	Workbook 1 Worksheet
+Workbooks.Add 2	Workbook 1 Chart
+Workbooks.Add 5	Workbook 1 Worksheet
+Formats pasted from merged cells	$E$1:$F$2 
+Formats pasted over merged cells	$E$6
+Values pasted from merged cells	$L$1:$M$1  error 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again.

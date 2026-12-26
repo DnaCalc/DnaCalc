@@ -335,6 +335,7 @@ fn an_entry_under_manual_calculation_is_compared_with_the_values_shown() {
         error: None,
         prompt_title: None,
         prompt: None,
+        ime_mode: None,
     };
     let (list, bound) = (key(&book, "E1"), key(&book, "F1"));
     let sheet = list.sheet();

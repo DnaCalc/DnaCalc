@@ -12,7 +12,7 @@
 use super::formatting::condition_rule_class;
 use super::report::report;
 use super::*;
-use calc_object_model::{BookPart, ElementFace, Handler, NotePart, ThreadPart, Paint, PaintLevel, PivotFieldKey, ReportItem, ShapeLook, SortPlace, SparkPart, SparkPlace, VisualPart, XmlPlace};
+use calc_object_model::{BookPart, ElementFace, Handler, NotePart, ThreadPart, Paint, PaintLevel, PivotFieldKey, ReportItem, ShapeLook, SortPlace, SparkPart, SparkPlace, StylePart, VisualPart, XmlPlace};
 
 const OWNERSHIP: &str = "dc-3zb90";
 
@@ -67,8 +67,12 @@ impl WorkbookAutomation {
                 let (class, collection) = match part {
                     BookPart::Xml(XmlPlace::Part(_)) => ("CustomXMLParts", BookPart::Xml(XmlPlace::Parts(None))),
                     BookPart::Xml(_) => return self.xml_parent(target),
-                    BookPart::Connection(_) if class_name(target) == "TextConnection" => ("WorkbookConnection", part.clone()),
+                    BookPart::Connection(_) if matches!(class_name(target), "TextConnection" | "OLEDBConnection" | "ODBCConnection" | "Ranges") => ("WorkbookConnection", part.clone()),
                     BookPart::TableStyle(_) => ("TableStyles", BookPart::TableStyles),
+                    BookPart::StyleElements(name) => ("TableStyle", BookPart::TableStyle(name.clone())),
+                    BookPart::StyleElement(name, _, StylePart::Itself) => ("TableStyleElements", BookPart::StyleElements(name.clone())),
+                    BookPart::StyleElement(name, kind, StylePart::Border(_)) => ("Borders", BookPart::StyleElement(name.clone(), *kind, StylePart::Borders)),
+                    BookPart::StyleElement(name, kind, _) => ("TableStyleElement", BookPart::StyleElement(name.clone(), *kind, StylePart::Itself)),
                     BookPart::Slicers(place) => match super::slicer_objects::parent_of(place) {
                         Some((class, place)) => (class, BookPart::Slicers(place)),
                         None => return self.slicer_parent(target, call),
@@ -78,6 +82,8 @@ impl WorkbookAutomation {
                         None => return self.book_parent(target, *workbook),
                     },
                     BookPart::IconSet(_) => ("IconSets", BookPart::IconSets),
+                    BookPart::Icon(set, _) => ("IconSet", BookPart::IconSet(*set)),
+                    BookPart::Query(_) => ("Queries", BookPart::Queries),
                     _ => return self.book_parent(target, *workbook),
                 };
                 let key = ObjectKey::BookPart { workbook: *workbook, part: collection };
@@ -246,6 +252,9 @@ impl WorkbookAutomation {
             // Tables, filters and sorting.
             Item::ListColumns(part) | Item::ListColumn(part, _) | Item::ListRows(part) | Item::ListRow(part, _)
             | Item::AutoFilter(Some(part)) | Item::Sort(SortPlace::Table(part)) => ("ListObject", Item::ListObject(part.clone())),
+            // The color a filter or a sort key looks for.
+            Item::Filter(..) if class != "Filter" => ("Filter", item.clone()),
+            Item::SortField(..) if class != "SortField" => ("SortField", item.clone()),
             Item::Filters(of) | Item::Filter(of, _) => ("AutoFilter", Item::AutoFilter(of.clone())),
             Item::Sort(SortPlace::Filter) => ("AutoFilter", Item::AutoFilter(None)),
             Item::SortFields(place) => sorted(place),
@@ -266,7 +275,7 @@ impl WorkbookAutomation {
             Item::HeaderPicture(None, _) => ("PageSetup", Item::PageSetup),
             Item::HeaderPicture(Some(first), at) => ("HeaderFooter", Item::HeaderText(*first, *at)),
 
-            Item::ChartShapes(part) => ("Chart", Item::Chart(part.clone())),
+            Item::ChartShapes(part) | Item::ChartPage(part) => ("Chart", Item::Chart(part.clone())),
             Item::ShapeLink(id) => ("Shape", Item::Shape(*id)),
 
             // Threaded comments.

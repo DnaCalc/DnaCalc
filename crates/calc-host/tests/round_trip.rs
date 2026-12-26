@@ -10573,6 +10573,42 @@ mod async_contract {
             "only two topics: {seen:?}"
         );
     }
+    /// `WorksheetFunction.RTD` in a function reads the topic for the formula that calls it, as its own RTD() would.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_function_reads_a_topic_through_the_worksheet_function() {
+        #[derive(Debug)]
+        struct ThroughWorksheetFunction;
+        impl UserFunction for ThroughWorksheetFunction {
+            fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
+                panic!("the calling formula is required")
+            }
+            fn call_with_context(
+                &self,
+                _: &[CalcValue],
+                context: &mut dyn UserFunctionContext,
+            ) -> Result<CalcValue, String> {
+                let text = |text: &str| CalcValue::text(calc_host::value::ExcelText::from_interop_assignment(text));
+                context.worksheet_function("RTD", &[text("Probe.Progid"), text(""), text("t")])
+            }
+        }
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().sheets()[0].id();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        book.set_rtd_connector(Rc::new(NamingConnector(seen.clone())));
+        let mut functions = calc_fml::CallableTable::new();
+        functions.register("Through", Rc::new(ThroughWorksheetFunction)).unwrap();
+        book.set_user_functions(functions);
+        enter(&mut book, at(s, "B1"), "=Through()+1");
+        book.dispatch(SkinIntent::Recalculate);
+        drain(&mut book);
+        assert_eq!(calculated(book.host(), at(s, "B1")), Some(CalcValue::number(2.0)));
+        assert_eq!(seen.borrow().first(), Some(&calc_host::TopicKey::new("Probe.Progid", "", &["t".to_owned()])));
+        let ProjectedValue::Calculated { calculation, .. } = value(book.host(), at(s, "B1")) else {
+            panic!("calculated")
+        };
+        assert_eq!(calculation.stamp().unwrap().reads.external_inputs.len(), 1, "a refresh calculates the cell again");
+    }
     /// A volatile cell and a newly connected topic (dc-5rwgm): the connection's own ConnectData
     /// value is admitted in the step that read it and is no new volatile epoch, so the volatile
     /// cell computed in that step stays certified. A later refresh is one: the volatile cell
@@ -15133,8 +15169,8 @@ fn check_sort_at_outline_tile(summary_above: bool) {
 fn dc_971p_64__sort_options_only_compare_visible_keys_around_hidden_merges_and_arrays() {
     use calc_host::SortOptions;
     check_sort_with_hidden_labels("Off list", &[
-        SortOptions { case_sensitive: false, custom_orders: vec![vec!["High".into(), "Low".into()]] },
-        SortOptions { case_sensitive: true, custom_orders: vec![] },
+        SortOptions { case_sensitive: false, custom_orders: vec![vec!["High".into(), "Low".into()]], ..Default::default() },
+        SortOptions { case_sensitive: true, custom_orders: vec![], ..Default::default() },
     ]);
 }
 
@@ -22413,7 +22449,7 @@ fn dc_971p_40__deleting_rule_origin_rebases_surviving_cells_and_keeps_rules_when
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_40__raw_validation_edits_refuse_bad_coordinates_and_source_attribute_changes() {
+fn dc_971p_40__raw_validation_edits_refuse_bad_coordinates_and_a_missing_limit() {
     let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
         xml.replace("</worksheet>",r#"<dataValidations count="1"><dataValidation type="whole" showErrorMessage="1" sqref="Z1"><formula1>1</formula1><formula2>9</formula2></dataValidation></dataValidations></worksheet>"#)
     });
@@ -22422,13 +22458,10 @@ fn dc_971p_40__raw_validation_edits_refuse_bad_coordinates_and_source_attribute_
     let old = book.host().model().definitions().validations(s).to_vec();
     let revision = book.host().revision();
     let depth = book.history_depth();
-    for malformed in 0..3 {
+    for malformed in 0..2 {
         let mut rules = old.clone();
         if malformed == 0 {
             rules[0].areas = vec![(0, 1, 1, 1)];
-        } else if malformed == 1 {
-            rules[0].allow_blank = !rules[0].allow_blank;
-            rules[0].show_error = false;
         } else {
             rules[0].formula2 = None;
         }
@@ -24841,12 +24874,57 @@ fn dc_v3ikr_27__a_name_inside_let_shows_its_intersection() {
         ("=LET(x,SUM(Block),x+1)", "=LET(x,SUM(Block),x+1)"),
         ("=IF(TRUE,Block)", "=@IF(TRUE,Block)"),
         ("=LET(x,Block+1,LET(y,Block,x+y))", "=LET(x,@Block+1,LET(y,Block,x+@y))"),
+        // Functions of an add-in (Excel 16.0.20729).
+        ("=Own.Fn()", "=@Own.Fn()"),
+        ("=Own.Fn(D1,D2)", "=@Own.Fn(D1,D2)"),
+        ("=Own.Fn(D1:D2,1)", "=@Own.Fn(D1:D2,1)"),
+        ("=1+Own.Fn()", "=1+@Own.Fn()"),
+        ("=SUM(Own.Fn(2,2))", "=SUM(Own.Fn(2,2))"),
     ] {
         let read = calc_fml::eval::explicit_legacy_intersections(stored, |name| {
             (name == "Block").then_some("Data!$B$4:$C$9")
         });
         assert_eq!(read.as_deref(), Some(shown), "{stored}");
     }
+}
+
+/// A file and the model hold `_xll.` before an XLL's function; while the XLL is loaded, Excel shows the function under its
+/// own name (dc-ro7b2; engine cases async-xll and rtd, Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_ro7b2__an_xll_function_is_stored_with_its_prefix_and_shown_without() {
+    #[derive(Debug)]
+    struct Total;
+    impl calc_fml::UserFunction for Total {
+        fn call(&self, args: &[CalcValue]) -> Result<CalcValue, String> {
+            Ok(CalcValue::number(args.iter().filter_map(CalcValue::as_number).sum()))
+        }
+    }
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let mut functions = calc_fml::CallableTable::new();
+    functions.register_provider(calc_fml::CallableProvider::Xll, None, "Own.Total", Rc::new(Total), None).unwrap();
+    functions.register_provider(calc_fml::CallableProvider::Xll, None, "_xll.Own.Total", Rc::new(Total), None).unwrap();
+    functions.register_provider(calc_fml::CallableProvider::Vba, None, "Macro", Rc::new(Total), None).unwrap();
+    book.set_user_functions(functions);
+    let rows = [
+        ("A1", "=own.total(1,2)", "=_xll.Own.Total(1,2)", "=Own.Total(1,2)", 3.),
+        ("A2", "=SUM( Own.Total(A1,4) )", "=SUM( _xll.Own.Total(A1,4) )", "=SUM( Own.Total(A1,4) )", 7.),
+        ("A3", "=_xll.Own.Total(5)", "=_xll.Own.Total(5)", "=Own.Total(5)", 5.),
+        ("A4", "=Macro(6)", "=Macro(6)", "=Macro(6)", 6.),
+        ("A5", "=LEN(FORMULATEXT(A1))", "=LEN(_xlfn.FORMULATEXT(A1))", "=LEN(FORMULATEXT(A1))", 15.),
+    ];
+    for (cell, typed, ..) in rows {
+        enter(&mut book, at(s, cell), typed);
+    }
+    for (cell, _, stored, shown, value) in rows {
+        assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, cell))), stored, "{cell}");
+        assert_eq!(book.host().shown_formula(at(s, cell)).as_deref(), Some(shown), "{cell}");
+        assert_eq!(calculated(book.host(), at(s, cell)).and_then(|value| value.as_number()), Some(value), "{cell}");
+    }
+    // Without the add-in the prefix shows.
+    book.set_user_functions(calc_fml::CallableTable::new());
+    assert_eq!(book.host().shown_formula(at(s, "A1")).as_deref(), Some("=_xll.Own.Total(1,2)"));
 }
 
 /// Spill and table references are typed and shown as Excel spells them, and stored as a file
@@ -27118,6 +27196,7 @@ fn dc_971p_38__case_sensitive_ascii_uses_lowercase_first_and_restores_rows() {
             options: SortOptions {
                 case_sensitive: true,
                 custom_orders: Vec::new(),
+                ..Default::default()
             },
         }))
     };
@@ -27214,6 +27293,7 @@ fn dc_971p_38__custom_lists_use_exact_matches_secondary_keys_and_atomic_refusals
             options: SortOptions {
                 case_sensitive: false,
                 custom_orders: vec![custom_order],
+                ..Default::default()
             },
         }))
     };
@@ -27281,7 +27361,7 @@ fn dc_q4i5y__a_custom_list_sorts_what_is_not_in_it_after_it() {
             keys: vec![SortKey { column: 1, descending }],
             header: false,
             revision: book.host().revision().get(),
-            options: SortOptions { case_sensitive, custom_orders: vec![list.map(str::to_owned).to_vec()] },
+            options: SortOptions { case_sensitive, custom_orders: vec![list.map(str::to_owned).to_vec()], ..Default::default() },
         }));
         assert!(receipt.accepted(), "{receipt:?}");
         (1..=14).map(|row| match value(book.host(), at_(s, &format!("B{row}"))) {
@@ -27310,7 +27390,7 @@ fn dc_q4i5y__match_case_takes_only_the_texts_a_list_spells_alike() {
         keys: vec![SortKey { column: 1, descending: false }],
         header: false,
         revision: book.host().revision().get(),
-        options: SortOptions { case_sensitive: true, custom_orders: vec![["low", "medium", "high"].map(str::to_owned).to_vec()] },
+        options: SortOptions { case_sensitive: true, custom_orders: vec![["low", "medium", "high"].map(str::to_owned).to_vec()], ..Default::default() },
     }));
     assert!(receipt.accepted(), "{receipt:?}");
     for (row, text) in (1..).zip(["low", "medium", "high", "7", "High", "MEDIUM"]) {
@@ -27352,6 +27432,7 @@ fn dc_971p_38__case_sort_keeps_digits_prefixes_z_and_value_kinds_in_order() {
         options: SortOptions {
             case_sensitive: true,
             custom_orders: Vec::new(),
+            ..Default::default()
         },
     }));
     assert!(receipt.accepted(), "{receipt:?}");

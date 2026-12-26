@@ -64,7 +64,7 @@ pub trait BookRunner {
     }
     /// `Worksheet.Copy` into a new workbook: this workbook, made from a copy of another, keeps only
     /// the named sheets.
-    fn keep_sheets(&self, names: Vec<String>) -> Result<(), AutoError>;
+    fn keep_sheets(&self, names: Vec<String>, full_name: String) -> Result<(), AutoError>;
     /// This workbook's share of an `Application.Calculate*` call made from another workbook.
     fn calculate(&self, kind: AppCalculate) -> Result<(), AutoError>;
 }
@@ -135,7 +135,7 @@ impl HostRuntime {
 
 impl WorkbookAutomation {
     /// Makes the macros that a macro has changed run, as VBA compiles changed code when something asks for it.
-    pub(super) fn run_changed_code(&self) {
+    pub fn run_changed_code(&self) {
         let runtime = self.runtime();
         if !runtime.app.code_waits.replace(false) {
             return;
@@ -1530,7 +1530,8 @@ impl WorkbookAutomation {
                     id
                 }
                 other => match template_kind(other) {
-                    Some(-4167) => self.make_workbook(|| factory.add_worksheet())?,
+                    // 1 is the number of a worksheet from before these names; the usual macro for a range in a mail has it.
+                    Some(-4167 | 1) => self.make_workbook(|| factory.add_worksheet())?,
                     Some(-4109 | 3 | 4) => {
                         return Err(AutoError::not_modelled(
                             "Workbooks.Add of a chart or macro-sheet workbook",

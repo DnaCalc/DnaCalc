@@ -4365,6 +4365,7 @@ fn app_drafts_only_from_certain_workbook_signals_and_keeps_on_request() {
                     in_cell_dropdown: true,
                     error_style: "stop".into(),
                     error_title: None,
+                    ime_mode: None,
                     error: Some("Choose Small or Large".into()),
                     prompt_title: Some("Size".into()),
                     prompt: None,
