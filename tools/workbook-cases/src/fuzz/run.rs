@@ -679,6 +679,26 @@ pub(crate) struct Except {
     pub uncalculated: bool,
     /// Both took the same steps one after another, so that circular references too give the same.
     pub same_way: bool,
+    /// One of the two went through a file, which says of a deleted sheet only `#REF!`, without the address.
+    pub filed: bool,
+}
+
+/// `text` without the addresses after the `#REF!` of a deleted sheet.
+fn as_filed(text: &str) -> String {
+    // Deleted cells of a deleted sheet say it twice.
+    let text = text.replace("#REF!#REF!", "#REF!");
+    let address = |c: char| c.is_alphanumeric() || "$_.".contains(c);
+    let mut parts = text.split("#REF!");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let rest = part.trim_start_matches(address);
+        let area = rest
+            .strip_prefix(':')
+            .filter(|area| rest.len() < part.len() && area.starts_with(address));
+        out += "#REF!";
+        out += area.map_or(rest, |area| area.trim_start_matches(address));
+    }
+    out
 }
 
 pub(crate) const SPILL: &str = "e:2045";
@@ -718,7 +738,9 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
             format!("{:?}", a.definitions),
             format!("{:?}", b.definitions),
         );
-        return found("definitions", String::new(), left, right);
+        if !except.filed || as_filed(&left) != as_filed(&right) {
+            return found("definitions", String::new(), left, right);
+        }
     }
     for (x, y) in a.book.sheets.iter().zip(&b.book.sheets) {
         let places = x
@@ -741,7 +763,14 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
                     format!("{:?}", constant(right)),
                 );
             }
-            let formula = |cell: Option<&DnaCell>| cell.and_then(|cell| cell.formula.clone());
+            let formula = |cell: Option<&DnaCell>| {
+                let text = cell?.formula.clone()?;
+                Some(if except.filed && text.contains("#REF!") {
+                    as_filed(&text)
+                } else {
+                    text
+                })
+            };
             if !except.sheet_names && formula(left) != formula(right) {
                 let plain = |cell| formula(cell).map(|text| text.replace('\'', "").to_uppercase());
                 return found(

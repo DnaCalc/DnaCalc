@@ -32,7 +32,9 @@ fn stored(name: &str, block: &Node) -> Written<Vec<u8>> {
     let (extension, begin, end, body): ([u8; 4], u16, u16, &[u8]) = match name {
         ARRAYS => ([2, 0, 2, 0], 4096, 4097, &[1, 0]),
         _ => {
-            index = value.ok_or("a rich value without its number")?.number::<u32>("i")?.unwrap_or(0).to_le_bytes();
+            let number = value.ok_or("a rich value without its number")?.number::<u32>("i")?.unwrap_or(0);
+            // The head of a record from after 2007 (FRTBlank), then the number. Excel refuses a file without the head.
+            index = (u64::from(number) << 32).to_le_bytes();
             ([1, 0, 2, 0], 5002, 5003, &index)
         }
     };

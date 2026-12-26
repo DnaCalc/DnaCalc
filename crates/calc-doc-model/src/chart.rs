@@ -56,6 +56,9 @@ pub struct ChartTrendline {
     pub forward: Option<String>,
     pub backward: Option<String>,
     pub intercept: Option<String>,
+    /// Its equation and its R² stand beside the line (`c:dispEq`, `c:dispRSqr`).
+    pub shows_equation: bool,
+    pub shows_r_squared: bool,
     /// Its line's `a:solidFill` colour (`RRGGBB` or a scheme colour's name).
     pub colour: Option<String>,
 }
@@ -79,10 +82,13 @@ pub struct ChartLabels {
     /// `txPr`: how the labels are written, where they say so themselves.
     pub text: ChartTextStyle,
     /// The `c:dLbl` overrides of single points, by `c:idx` (dc-zjsg.6): each with its own parts, position and separator
-    /// (its text and layout are not held).
+    /// (its text is not held).
     pub points: Vec<(u32, ChartLabels)>,
     /// The cell a single point's label shows (`c:tx/c:strRef`), with the text the file cached.
     pub source: Option<ChartData>,
+    /// How far a single point's label was moved from its own place (`c:layout`): right and down, as parts of the chart's
+    /// width and height.
+    pub moved: Option<(String, String)>,
 }
 
 /// One `c:errBars` of a series (dc-zjsg.6), as the file states it.
@@ -142,6 +148,28 @@ pub struct ChartPaint {
     pub dash: Option<String>,
 }
 
+/// Where someone put an element of a chart (`c:manualLayout`). The numbers stay as the file writes them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ChartPlace {
+    /// The place is that of the plot itself (`c:layoutTarget inner`), without the labels of its axes.
+    pub inner: bool,
+    /// The left edge in parts of the chart's width, from the chart's edge, or from the automatic place where it says so.
+    pub x: Option<ChartEdge>,
+    /// The same from the top, in parts of the chart's height.
+    pub y: Option<ChartEdge>,
+    /// The width and the height in parts of the chart's.
+    pub width: Option<String>,
+    pub height: Option<String>,
+}
+
+/// An edge of a [`ChartPlace`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ChartEdge {
+    pub at: String,
+    /// It counts from the automatic place.
+    pub shifted: bool,
+}
+
 /// A fill that runs from color to color.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ChartGradient {
@@ -165,6 +193,7 @@ pub struct MovedPoint {
     pub shown: Option<u32>,
     pub paint: Option<ChartPaint>,
     pub exploded: Option<u32>,
+    pub marker: Option<ChartMarker>,
     pub label: Option<Box<ChartLabels>>,
 }
 
@@ -183,6 +212,8 @@ pub struct ChartSeries {
     pub invert_color: Option<String>,
     /// The points painted by themselves (`c:dPt`), by index.
     pub points: Vec<(u32, ChartPaint)>,
+    /// The points marked in a way of their own (`c:dPt/c:marker`), by index.
+    pub point_markers: Vec<(u32, ChartMarker)>,
     /// `c:explosion` of a pie's or doughnut's series (`None`) and of its points, in percent of the radius.
     pub exploded: Vec<(Option<u32>, u32)>,
     /// The points that hidden rows or columns gave another number since the file was read.
@@ -406,6 +437,9 @@ pub struct Chart {
     /// How far the text of the titles and of the axes' labels is turned (`a:bodyPr rot`, 60000ths of a degree clockwise),
     /// by the same keys. An axis whose labels turn by themselves states none.
     pub element_turn: std::collections::BTreeMap<String, i32>,
+    /// Where someone put an element, by the names of [`Self::element_text`] and `plot` for the plot area
+    /// (`c:manualLayout`). One that is not here stands in its automatic place.
+    pub element_place: std::collections::BTreeMap<String, ChartPlace>,
     /// The entries that the legend leaves out (`c:legendEntry` with `c:delete`), by their number.
     pub legend_hidden: std::collections::BTreeSet<u32>,
     /// The shapes and pictures that lie in the chart (`c:userShapes`), from the back to the front.

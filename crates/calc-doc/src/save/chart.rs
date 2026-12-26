@@ -1565,6 +1565,7 @@ fn label_format_xml(format: &(String, bool)) -> Vec<u8> {
 fn point_xml(idx: u32, labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
     let mut bytes = format!("<c:dLbl xmlns:c=\"{C}\"><c:idx val=\"{idx}\"/>").into_bytes();
     if !labels.deleted {
+        bytes.extend(label_layout_xml(labels.moved.as_ref()));
         bytes.extend(label_source_xml(labels.source.as_ref()));
         if let Some(format) = labels.number_format.as_ref() {
             bytes.extend(label_format_xml(format));
@@ -1672,6 +1673,9 @@ fn labels_patch(
             // Only what changed is written: the point's text, its place and its looks stay as they are.
             (Some(before), Some(point)) if !before.deleted && !point.deleted => {
                 let mut changes = label_changes(before, point, &retained.children);
+                if before.moved != point.moved {
+                    changes.push(("layout", label_layout_xml(point.moved.as_ref())));
+                }
                 if before.source != point.source {
                     changes.push(("tx", label_source_xml(point.source.as_ref())));
                 }
@@ -1760,6 +1764,11 @@ fn label_changes(
 }
 fn label_parts(labels: &calc_doc_model::ChartLabels) -> [(&'static str, bool); 4] {
     [("showVal", labels.value), ("showCatName", labels.category), ("showSerName", labels.series), ("showPercent", labels.percent)]
+}
+/// `c:layout` of a point's label that was moved.
+fn label_layout_xml(moved: Option<&(String, String)>) -> Vec<u8> {
+    let Some((x, y)) = moved else { return Vec::new() };
+    format!("<c:layout xmlns:c=\"{C}\"><c:manualLayout><c:x val=\"{}\"/><c:y val=\"{}\"/></c:manualLayout></c:layout>", plain_text(x), plain_text(y)).into_bytes()
 }
 /// `c:tx` of a point's label that shows a cell.
 fn label_source_xml(source: Option<&ChartData>) -> Vec<u8> {
@@ -1858,7 +1867,7 @@ fn series_source(
     order: Option<usize>,
     patches: &mut Vec<Patch>,
 ) -> Result<usize, SaveRefusal> {
-    let mut children = Vec::new();
+    let mut children: Vec<(crate::xml::XmlName, (usize, usize))> = Vec::new();
     let (close, end) = loop {
         match reader.expect()? {
             (XmlEvent::Start(e), s) => {
@@ -1876,9 +1885,14 @@ fn series_source(
                     end
                 } else if before.labels != after.labels && e.name.is(C, "dLbls") {
                     labels_patch(xml, reader, s, before.labels.as_ref(), after.labels.as_ref(), patches)?
+                } else if before.trendlines != after.trendlines && e.name.is(C, "trendline")
+                    && (kind == next_kind || series_child(next_kind, "trendline"))
+                {
+                    let place = children.iter().filter(|(n, _)| n.is(C, "trendline")).count();
+                    analysis::patch_trendline(reader, s.0, place, before, after, patches)?
                 } else if kind == next_kind && before.marker != after.marker && e.name.is(C, "marker") && before.marker.is_some() {
                     looks::patch_marker(xml, reader, s, before.marker.as_ref().expect("a marker"), after.marker.as_ref(), patches)?
-                } else if kind == next_kind && (before.points != after.points || before.exploded != after.exploded) && e.name.is(C, "dPt") {
+                } else if kind == next_kind && (before.points != after.points || before.exploded != after.exploded || before.point_markers != after.point_markers) && e.name.is(C, "dPt") {
                     looks::patch_point(xml, reader, before, after, patches)?
                 } else {
                     reader.element_end()?
