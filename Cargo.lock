@@ -913,6 +913,7 @@ dependencies = [
 name = "calc-host-vba"
 version = "0.2.0"
 dependencies = [
+ "calc-chart-render",
  "calc-doc",
  "calc-func",
  "calc-host",

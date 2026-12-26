@@ -147,3 +147,15 @@ r = s.Caption & " " & s.NumberOfColumns & " " & s.RowHeight & " " & s.DisplayHea
 r = r & "|" & s.Name & " " & s.SlicerCache.SourceName & "|" & Left(s.SlicerCache.ListObject.Name, 5)
 s.Caption = "Where to": r = r & "|" & l.Slicers(1).Caption & " " & l.Slicers.Count
 s.SlicerCache.SortItems = xlSlicerSortDescending: s.SlicerCache.CrossFilterType = xlSlicerCrossFilterHideButtonsWithNoData: r = r & "|" & s.SlicerCache.SortItems & " " & s.SlicerCache.CrossFilterType
+# a date format widens a column of the standard width | True 2026-12-25/True/#######
+Dim c As Range, w: Set c = Range("H3"): c.Formula = "=DATE(2026,12,25)": c.NumberFormat = "General": w = c.ColumnWidth
+c.NumberFormat = "yyyy-mm-dd": r = (c.ColumnWidth > w) & " " & c.Text: w = Range("J1").ColumnWidth
+Range("J1").ColumnWidth = 7: Range("J1").Value = 46381: Range("J1").NumberFormat = "yyyy-mm-dd": r = r & "/" & (Range("J1").ColumnWidth = 7) & "/" & Range("J1").Text
+# older names of sorting and replacing | 1 2 3/4/3
+Dim c As Range: Range("J5").Value = 3: Range("J6").Value = 1: Range("J7").Value = 2: Set c = Range("J5:J7")
+c.[_Sort] Range("J5"), 1: r = Range("J5").Value & " " & Range("J6").Value & " " & Range("J7").Value: c.[_Replace] "1", "4": r = r & "/" & Range("J5").Value
+c.[_ClearContents]: r = r & "/" & Application.WorksheetFunction.CountBlank(c)
+# older names of borders and protection | 1/True
+Dim c As Range, s As Object: Set c = Range("J5:J7"): CallByName c, "_BorderAround", vbMethod, 1, 2: r = c.Borders(xlEdgeTop).LineStyle: Set s = ActiveSheet: CallByName s, "_Protect", vbMethod, "x": r = r & "/" & ActiveSheet.ProtectContents
+# an older name of saving | older.xlsm
+ThisWorkbook.[_SaveAs] ThisWorkbook.Path & "\older.xlsm", 52: r = ThisWorkbook.Name

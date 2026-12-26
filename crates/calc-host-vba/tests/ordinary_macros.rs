@@ -220,6 +220,12 @@ fn all_run_with(seed: &str, cases: &str) {
 }
 
 #[test]
+fn chart_places() {
+    calc_host::chart::set_chart_measurer(calc_chart_render::places);
+    all_run(include_str!("fixtures/ordinary-macros/chart_places.txt"));
+}
+
+#[test]
 fn ranges() {
     all_run(include_str!("fixtures/ordinary-macros/ranges.txt"));
 }

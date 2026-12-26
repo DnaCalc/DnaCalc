@@ -24,7 +24,7 @@ pub(super) fn plain(before: &ChartPaint, after: &ChartPaint) -> bool {
     kept.fill.clone_from(&before.fill);
     kept.line.clone_from(&before.line);
     kept.dash.clone_from(&before.dash);
-    (kept.no_line, kept.width) = (before.no_line, before.width);
+    (kept.no_fill, kept.no_line, kept.width) = (before.no_fill, before.no_line, before.width);
     kept == *before && (before.fill == after.fill || rgb(&after.fill)) && (border(before) == border(after) || rgb(&after.line))
 }
 
@@ -70,6 +70,13 @@ pub(super) fn retain_series(kind: &str, before: &ChartSeries, retained: &mut Cha
             }
         }
         retained.marker.clone_from(&before.marker);
+        let held = |index: u32| point_marker(before, index).map_or(&nothing, |marker| &marker.paint);
+        if retained.point_markers.iter().any(|(index, marker)| {
+            point_marker(before, *index) != Some(marker) && !plain(held(*index), &marker.paint)
+        }) {
+            return Err("This paint of a marker is not modelled (dc-zjsg)");
+        }
+        retained.point_markers.clone_from(&before.point_markers);
     }
     if matches!(kind, "lineChart" | "scatterChart") {
         retained.smooth = before.smooth;
@@ -120,11 +127,18 @@ fn explosion(series: &ChartSeries, point: Option<u32>) -> Option<u32> {
     series.exploded.iter().find(|(at, _)| *at == point).map(|(_, percent)| *percent)
 }
 
+fn point_marker(series: &ChartSeries, point: u32) -> Option<&ChartMarker> {
+    series.point_markers.iter().find(|(at, _)| *at == point).map(|(_, marker)| marker)
+}
+
 fn point_xml(kind: &str, series: &ChartSeries, index: u32) -> Vec<u8> {
     let mut bytes = format!("<c:dPt xmlns:c=\"{C}\">").into_bytes();
     bytes.extend(fresh_number("idx", &index.to_string()));
     if matches!(kind, "barChart" | "bubbleChart") {
         bytes.extend(flag("invertIfNegative", series.invert));
+    }
+    if let Some(marker) = point_marker(series, index) {
+        bytes.extend(marker_xml(marker));
     }
     bytes.extend(flag("bubble3D", false));
     if let Some(percent) = explosion(series, Some(index)) {
@@ -139,7 +153,8 @@ fn point_xml(kind: &str, series: &ChartSeries, index: u32) -> Vec<u8> {
 
 /// The points of a series that have a record of their own, in order.
 fn own_points(series: &ChartSeries) -> Vec<u32> {
-    let mut points: Vec<_> = series.points.iter().map(|(at, _)| *at).chain(series.exploded.iter().filter_map(|(at, _)| *at)).collect();
+    let mut points: Vec<_> = series.points.iter().map(|(at, _)| *at).chain(series.exploded.iter().filter_map(|(at, _)| *at))
+        .chain(series.point_markers.iter().map(|(at, _)| *at)).collect();
     points.sort_unstable();
     points.dedup();
     points
@@ -251,11 +266,18 @@ pub(super) fn patch_point(
             index = e.attribute("val").and_then(|value| value.trim().parse().ok())
                 .ok_or_else(|| reader.invalid("The chart point has no number (dc-zjsg)"))?;
         }
+        let marker = point_marker(before, index);
+        if e.name.is(C, "marker") && marker != point_marker(after, index) && let Some(marker) = marker {
+            return patch_marker(xml, reader, at, marker, point_marker(after, index), patches).map(Some);
+        }
         if e.name.is(C, "spPr") { painted(xml, reader, at, &paint(before, index), &paint(after, index), patches) } else { Ok(None) }
     })?;
     if explosion(before, Some(index)) != explosion(after, Some(index)) {
         let bytes = explosion(after, Some(index)).map(|percent| fresh_number("explosion", &percent.to_string())).unwrap_or_default();
         put(&found, close, "explosion", &["spPr", "pictureOptions", "extLst"], bytes, patches);
+    }
+    if point_marker(before, index).is_none() && let Some(marker) = point_marker(after, index) {
+        put(&found, close, "marker", &["bubble3D", "explosion", "spPr", "pictureOptions", "extLst"], marker_xml(marker), patches);
     }
     let paint = paint(after, index);
     if paint != nothing && !found.iter().any(|(n, _)| n.is(C, "spPr")) {

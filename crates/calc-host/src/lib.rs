@@ -227,6 +227,8 @@ pub use paste::{
 };
 pub mod conditional;
 mod chart_points;
+mod number_width;
+pub use number_width::{sample_text, widen_for_number};
 mod copy;
 mod entry;
 mod entry_format;
@@ -247,6 +249,7 @@ mod shown;
 mod session_command;
 mod state;
 mod trial;
+pub mod trendline;
 pub use trial::{CalculationTrial, TrialError, TrialGraph, TrialUnavailable};
 pub mod validation;
 

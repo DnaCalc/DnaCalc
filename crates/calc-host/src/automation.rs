@@ -108,6 +108,7 @@ mod axis_details;
 mod chart_elements;
 mod chart_more;
 mod chart_parts;
+mod chart_places;
 mod chart_points;
 mod drawing_facts;
 mod drawing_objects;
@@ -620,6 +621,7 @@ impl WorkbookAutomation {
         Self::register_chart_more(&mut handlers);
         Self::register_chart_groups(&mut handlers);
         Self::register_chart_points(&mut handlers);
+        Self::register_chart_places(&mut handlers);
         Self::register_saving(&mut handlers);
         Self::register_sort_object(&mut handlers);
         Self::register_table_facts(&mut handlers);
@@ -2184,6 +2186,8 @@ impl ObjectModel for WorkbookAutomation {
         self.host.worksheet_control(sheet, name)
     }
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let newest = if self.handlers.implements(call.interface, call.member) { None } else { call.newest() };
+        let call = newest.as_ref().unwrap_or(call);
         self.policy.check(call)?;
         if calc_object_model::command_bars::CommandBars::handles(target, call) {
             if let Some(refusal) = self.host.with_invocation(&mut |_| {
