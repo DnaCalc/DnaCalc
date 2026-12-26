@@ -309,10 +309,10 @@ impl State {
             opened.file = Some(file);
             // The program makes its window, and the workbook's macros start with that.
             windows.hand_over(id, opened);
-            self.runtime.switch_workbook(id);
+            self.runtime.person_opened(id);
             return Vec::new();
         }
-        self.runtime.switch_workbook(id);
+        self.runtime.person_opened(id);
         self.show(id, Some(opened))
     }
 

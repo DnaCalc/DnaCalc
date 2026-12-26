@@ -629,6 +629,7 @@ pub(crate) mod tests {
             borders: Default::default(),
             alignment: Default::default(),
             general_number: false,
+            entered_date: false,
             wrap_text: false,
             font_effects: Default::default(),
             face: None,

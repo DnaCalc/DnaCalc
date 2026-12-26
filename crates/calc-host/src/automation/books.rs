@@ -34,6 +34,10 @@ pub trait BookRunner {
     fn project(&self) -> Option<Rc<dyn std::any::Any>> {
         None
     }
+    /// [`Self::project`], also of a workbook that lends its session only while its macro runs.
+    fn running_project(&self) -> Option<Rc<dyn std::any::Any>> {
+        self.project()
+    }
     /// Whether `request` names a public procedure of this workbook (`Application.Run` of a bare name).
     fn knows(&self, request: &str) -> bool;
     /// Save the public function's argument descriptions in this workbook.
@@ -68,8 +72,109 @@ pub trait BookRunner {
 /// Reads a file with the rights of the macro that names it. `None` where that caller has no files of its own.
 pub type ReadFile<'a> = &'a dyn Fn(&str) -> Option<Result<Vec<u8>, AutoError>>;
 
+/// The session of a workbook whose macros start anew.
+pub enum Renewed<'a> {
+    Free(Rc<RefCell<crate::HostSession>>),
+    /// The workbook's own macro is running.
+    Lent(&'a mut crate::HostSession),
+}
+
+/// What macros changed in the macros of one open workbook.
+#[derive(Clone, Default)]
+pub struct ChangedCode {
+    /// Every change counts it up.
+    pub revision: u64,
+    /// The names of the changed modules, in lower case.
+    pub modules: std::collections::BTreeSet<String>,
+    /// A module that hears events is among them.
+    pub events: bool,
+    /// The workbook had no macros before: all it has were written by a macro.
+    pub written: bool,
+    /// Changed since the macros were last made to run.
+    pub waits: bool,
+    /// What runs the changed modules while the project before them is running.
+    pub beside: Option<Rc<dyn std::any::Any>>,
+    /// Why the changed macros don't run.
+    pub failed: Option<String>,
+}
+
+impl HostRuntime {
+    /// How often macros have changed the macros of open workbook `id`.
+    pub fn code_revision(&self, id: u64) -> u64 {
+        self.app.changed_code.borrow().get(&id).map_or(0, |changed| changed.revision)
+    }
+    /// Whether macros wrote all the code that open workbook `id` has.
+    pub fn code_is_written(&self, id: u64) -> bool {
+        self.app.changed_code.borrow().get(&id).is_some_and(|changed| changed.written)
+    }
+    /// The macros of open workbook `id` have started anew as they are now.
+    pub fn code_renewed(&self, id: u64) {
+        if let Some(changed) = self.app.changed_code.borrow_mut().get_mut(&id) {
+            *changed = ChangedCode { revision: changed.revision, written: changed.written, ..Default::default() };
+        }
+    }
+    /// Whether two projects of open workbook `id` run, one of them with code that a macro changed since.
+    pub(super) fn runs_beside(&self, id: u64) -> bool {
+        self.app.changed_code.borrow().get(&id).is_some_and(|changed| changed.beside.is_some())
+    }
+    /// What runs a procedure of `module` of open workbook `id` in place of the running project, whose code is older. An error says why
+    /// the changed code doesn't run.
+    pub fn renewed_code(&self, id: u64, module: Option<&str>) -> Result<Option<Rc<dyn std::any::Any>>, String> {
+        let changed = self.app.changed_code.borrow();
+        let Some(changed) = changed.get(&id) else { return Ok(None) };
+        // The running project keeps the modules that are as it knows them.
+        if module.is_some_and(|module| !changed.modules.contains(&module.to_ascii_lowercase())) {
+            return Ok(None);
+        }
+        match &changed.failed {
+            Some(why) => Err(why.clone()),
+            None => Ok(changed.beside.clone()),
+        }
+    }
+}
+
+impl WorkbookAutomation {
+    /// Makes the macros that a macro has changed run, as VBA compiles changed code when something asks for it.
+    pub(super) fn run_changed_code(&self) {
+        let runtime = self.runtime();
+        if !runtime.app.code_waits.replace(false) {
+            return;
+        }
+        let Ok(factory) = self.factory() else { return };
+        let waiting: Vec<(u64, ChangedCode)> = runtime.app.changed_code.borrow_mut().iter_mut()
+            .filter_map(|(id, changed)| std::mem::take(&mut changed.waits).then(|| (*id, changed.clone())))
+            .collect();
+        for (id, changed) in waiting {
+            let free = runtime.session_of(id).filter(|session| session.try_borrow_mut().is_ok());
+            let renewed = match free {
+                Some(session) => factory.renew(id, Renewed::Free(session), &changed),
+                None => {
+                    let renew = |session: &mut crate::HostSession| factory.renew(id, Renewed::Lent(session), &changed);
+                    if self.workbook_identity().is_ok_and(|own| own == id) {
+                        self.with_lent_session(renew)
+                    } else {
+                        runtime.automation_of(id).and_then(|model| model.with_lent_session(renew))
+                    }
+                    .unwrap_or_else(|| Err("The workbook is busy.".into()))
+                }
+            };
+            if let Some(now) = runtime.app.changed_code.borrow_mut().get_mut(&id) {
+                (now.beside, now.failed) = match renewed {
+                    Ok(beside) => (beside, None),
+                    Err(why) => (None, Some(why)),
+                };
+            }
+        }
+    }
+}
+
 /// Makes new workbooks for `Workbooks.Add` and `Workbooks.Open`; the host installs one.
 pub trait BookFactory {
+    /// Makes the macros of open workbook `id` run as they are now, after a macro changed them. A workbook that is lent to
+    /// its own running macro keeps that project; what runs beside it is the answer.
+    fn renew(&self, _id: u64, _session: Renewed<'_>, _changed: &ChangedCode) -> Result<Option<Rc<dyn std::any::Any>>, String> {
+        Ok(None)
+    }
     /// A new blank workbook, registered and active. Returns its workbook identity.
     fn add(&self) -> Result<u64, AutoError>;
     /// A workbook of one worksheet, as `Workbooks.Add xlWBATWorksheet` makes it: Excel names those `Sheet1`, `Sheet2`.
@@ -98,6 +203,14 @@ pub trait BookFactory {
     fn add_from(&self, path: &str, read: ReadFile<'_>) -> Result<u64, AutoError>;
     /// A new workbook (named `BookN`, no macros) from package bytes: `Worksheet.Copy` to a new workbook.
     fn add_package(&self, bytes: Vec<u8>) -> Result<u64, AutoError>;
+}
+
+/// Who opened a workbook or made it new.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MadeBy {
+    Person,
+    /// A macro, an add-in or an outside program.
+    Code,
 }
 
 /// How far a workbook got that heard that it is open.
@@ -143,6 +256,8 @@ struct Books {
     read_only: Vec<u64>,
     /// Workbooks whose file is a text file, and its format.
     text_files: Vec<(u64, crate::text_file::TextFormat)>,
+    /// Workbooks that have closed. An object model of one can still answer for the application.
+    closed: std::collections::BTreeSet<u64>,
     factory: Option<Rc<dyn BookFactory>>,
 }
 
@@ -169,7 +284,7 @@ pub struct HostRuntime {
     pub(crate) domain: RefCell<crate::CalculationDomain>,
     /// What the open workbooks publish to each other: each one's own VBA project, under its full name (dc-snz.9).
     pub(crate) open_providers: Rc<crate::open_books::OpenProviders>,
-    workbook_made: RefCell<Option<Rc<dyn Fn(u64)>>>,
+    workbook_made: RefCell<Option<Rc<dyn Fn(u64, MadeBy)>>>,
     /// The workbooks whose `Workbooks.Open` waits for their macros, each with the workbook that was active before.
     opening: RefCell<Vec<(u64, Option<u64>)>>,
     /// The one table of tracked `Range` leases, keyed by the workbook that holds them (HOST_LAYERS 5.4).
@@ -225,6 +340,7 @@ impl HostRuntime {
                 history: Vec::new(),
                 read_only: Vec::new(),
                 text_files: Vec::new(),
+                closed: Default::default(),
                 factory: None,
             }),
             app: Default::default(),
@@ -285,16 +401,19 @@ impl HostRuntime {
     pub(crate) fn text_file(&self, id: u64) -> Option<crate::text_file::TextFormat> {
         self.books.borrow().text_files.iter().find(|(other, _)| *other == id).map(|(_, format)| *format)
     }
-    /// `hear` runs for each workbook that `Workbooks.Add` or `Open` makes, before any event of it, so that add-ins hear
-    /// all of them.
-    pub fn on_workbook_made(&self, hear: Rc<dyn Fn(u64)>) {
+    /// `hear` runs for each workbook that a person, `Workbooks.Add` or `Open` opens or makes, before any event of it, so
+    /// that add-ins hear all of them. One of a person it announces itself.
+    pub fn on_workbook_made(&self, hear: Rc<dyn Fn(u64, MadeBy)>) {
         self.workbook_made.replace(Some(hear));
     }
     /// `Workbooks.Add` or `Open` made workbook `id`.
     pub fn tell_workbook_made(&self, id: u64) {
+        self.tell_made(id, MadeBy::Code);
+    }
+    fn tell_made(&self, id: u64, by: MadeBy) {
         let hear = self.workbook_made.borrow().clone();
         if let Some(hear) = hear {
-            hear(id);
+            hear(id, by);
         }
     }
     /// Whether the call that is opening a workbook in this runtime runs with `Application.EnableEvents` on.
@@ -410,7 +529,7 @@ impl HostRuntime {
         drop(replaced);
     }
     /// Run `call` while `handle` answers for the open workbook `id`, whose session it holds.
-    fn standing_in<T>(&self, id: u64, handle: &Rc<dyn crate::runtime::BookHandle>, call: impl FnOnce() -> T) -> T {
+    pub(super) fn standing_in<T>(&self, id: u64, handle: &Rc<dyn crate::runtime::BookHandle>, call: impl FnOnce() -> T) -> T {
         /// Gives the workbook its own object model back, also when the call panics.
         struct Back<'a>(&'a HostRuntime, u64, Option<std::rc::Weak<dyn crate::runtime::BookHandle>>);
         impl Drop for Back<'_> {
@@ -505,6 +624,15 @@ impl HostRuntime {
         self.tell_switched(before, false);
     }
 
+    /// A person opened workbook `id` or made it new: as in Excel it is the active one when the add-ins hear of it, and
+    /// then come the events of the switch.
+    pub fn person_opened(&self, id: u64) {
+        let before = self.active_workbook();
+        self.activate_workbook(id);
+        self.tell_made(id, MadeBy::Person);
+        self.tell_switched(before, false);
+    }
+
     /// Tells the workbook left and the one entered, when the active one is no longer `before`.
     fn tell_switched(&self, before: Option<u64>, told: bool) {
         let after = self.active_workbook();
@@ -521,6 +649,11 @@ impl HostRuntime {
     pub fn project_of(&self, id: u64) -> Option<Rc<dyn std::any::Any>> {
         let runner = self.books.borrow().entries.iter().find(|entry| entry.id == id)?.runner.clone()?;
         runner.project()
+    }
+
+    /// [`Self::project_of`], also of a workbook that lends its session only while its macro runs.
+    pub fn running_project_of(&self, id: u64) -> Option<Rc<dyn std::any::Any>> {
+        self.macro_runner(id)?.running_project()
     }
 
     /// Whether an open workbook has the file name `name`.
@@ -559,6 +692,7 @@ impl HostRuntime {
         books.history.retain(|other| *other != id);
         books.read_only.retain(|other| *other != id);
         books.text_files.retain(|(other, _)| *other != id);
+        books.closed.insert(id);
         if books.active == id {
             books.active = books.history.first().copied().unwrap_or(0);
         }
@@ -856,6 +990,13 @@ impl HostRuntime {
             None => false,
         }
     }
+    /// The scopes of workbook `id` go by the events switch `session` from now on, when what they went by is gone.
+    pub(super) fn name_scope(&self, id: u64, session: &Rc<()>) {
+        let mut scopes = self.scopes.borrow_mut();
+        if let Some(set) = scopes.iter_mut().find(|set| set.id == id && set.session.strong_count() <= 1) {
+            set.session = Rc::downgrade(session);
+        }
+    }
     /// A scope of workbook `id` is gone; the last one takes the workbook's leases and record with it.
     pub(super) fn leave_scope(&self, id: u64) {
         let last = {
@@ -1101,7 +1242,8 @@ impl WorkbookAutomation {
                 })
                 .collect()
         });
-        if let Some(meta) = meta.filter(|meta| !listed.iter().any(|b| b.id == meta.workbook)) {
+        let closed = |id: &u64| self.runtime().with_books(|books| books.borrow().closed.contains(id));
+        if let Some(meta) = meta.filter(|meta| !listed.iter().any(|b| b.id == meta.workbook) && !closed(&meta.workbook)) {
             listed.push(Listed {
                 id: meta.workbook,
                 automation: None,

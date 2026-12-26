@@ -249,6 +249,8 @@ struct App {
     /// The default macro security, or the level the program was started with (dc-15dk), and the
     /// per-user folder the person's choice is stored in (never a level the flag or the variable pins).
     macro_policy: Cell<calc_macro_security::MacroPolicy>,
+    /// Whether macros may read and change macro code, as it is stored.
+    macro_code_access: Cell<bool>,
     settings: PathBuf,
     /// What the person chose for single workbooks.
     chosen_workbooks: Rc<crate::workbooks::ChosenWorkbooks>,
@@ -786,6 +788,7 @@ impl App {
             if let Some(policy) = policy.filter(|policy| *policy != self.macro_policy.get()) {
                 self.store_macro_policy(policy);
             }
+            self.keep_macro_code_access();
             self.follow_shown_workbook();
             self.sync_classic_automation();
             return;
@@ -801,6 +804,16 @@ impl App {
         }
         if let Err(why) = persist_macro_policy(&self.settings, previous, now) {
             eprintln!("dna-calc-desktop: the macro security level is not stored: {why}");
+        }
+    }
+
+    /// Stores whether macros may read and change macro code, once the person changed it.
+    fn keep_macro_code_access(&self) {
+        let allowed = calc_host::automation::HostRuntime::thread_default().macro_code_access();
+        if self.macro_code_access.replace(allowed) != allowed
+            && let Err(why) = calc_platform_desktop::macro_security::save_code_access(&self.settings, allowed)
+        {
+            eprintln!("dna-calc-desktop: the choice about macro code is not stored: {why}");
         }
     }
 
@@ -1017,6 +1030,7 @@ Open the download page now?"
     let fetch = Rc::new(ThreadedFetch::new());
     let runtime = calc_host::automation::HostRuntime::thread_default();
     runtime.show_file_dialogs();
+    runtime.set_macro_code_access(calc_platform_desktop::macro_security::code_access(&settings));
     let mut session = calc_host::HostSession::open(
         std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
         &calc_host::OpenPolicy::default(),
@@ -1132,6 +1146,7 @@ Open the download page now?"
         opening: RefCell::new(opening),
         prepared: RefCell::default(),
         macro_policy: Cell::new(macro_policy),
+        macro_code_access: Cell::new(runtime.macro_code_access()),
         chosen_workbooks: Rc::new(crate::workbooks::ChosenWorkbooks::read(&settings, o.windows_compatibility)),
         settings,
         debug_vba: Cell::new(o.debug_vba),
