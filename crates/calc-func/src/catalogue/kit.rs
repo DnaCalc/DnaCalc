@@ -726,7 +726,7 @@ pub(super) fn used_grid(
     })?;
     let held_rows = held.iter().map(|(row, _, _)| row + 1).max().unwrap_or(1);
     let rows = (held_rows + blank).min(area.row_count() as usize);
-    if (rows * cols) as u64 > GRID_LIMIT {
+    if rows as u64 * cols as u64 > GRID_LIMIT {
         return Err(site.not_modelled(Some(index)));
     }
     let mut cells = vec![CalcValue::empty(); rows * cols];

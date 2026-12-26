@@ -498,3 +498,55 @@ fn dc_1nbp_24__user_calls_on_a_parallel_level_match_one_thread() {
         );
     }
 }
+
+/// A recursion deeper than a worker's own stack allows is left to the owner, which may have a stack for it, and so is
+/// a D function whose criterion calls a user function.
+///
+/// Native-only: runs the engine's native worker threads.
+#[test]
+fn deep_recursions_and_criteria_with_user_calls_match_one_thread() {
+    use calc_host::value::CalcValue;
+    use calc_host::{CellEdit, HostCommand, dispatch, interpret_entry};
+    #[derive(Debug)]
+    struct Double;
+    impl calc_fml::UserFunction for Double {
+        fn call(&self, arguments: &[CalcValue]) -> Result<CalcValue, String> {
+            Ok(CalcValue::number(arguments[0].as_number().unwrap_or(0.0) * 2.0))
+        }
+    }
+    let run = |threads: usize| {
+        let mut host = open(&calc_host::blank_package(), threads).expect("a new workbook");
+        let sheet = host.sheets()[0].id();
+        let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+        let set = |row, column, text: &str| CellEdit::Set { at: at(row, column), input: interpret_entry(text).unwrap().unwrap() };
+        let mut edits = vec![set(1, 5, "N"), set(2, 5, "1"), set(3, 5, "2"), set(4, 5, "3"), set(1, 6, "Test"), set(2, 6, "=Double(E2)>3")];
+        let mut cells = Vec::new();
+        for row in 1..=300 {
+            edits.push(set(row, 1, &format!("=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),f(f,{}))", 100 + row)));
+            edits.push(set(row, 2, &format!("=DSUM(E1:E4,1,F1:F2)+{row}")));
+            cells.extend([at(row, 1), at(row, 2)]);
+        }
+        let mut functions = calc_fml::CallableTable::new();
+        functions.register("Double", std::rc::Rc::new(Double)).unwrap();
+        host.set_user_functions(functions);
+        let base = host.revision();
+        dispatch(&mut host, HostCommand { base, edits }).unwrap();
+        // A formula with a user function is published on its own.
+        while !recalculate(&mut host).is_empty() {}
+        let page = project(&host, &ProjectionRequest { cells }).unwrap();
+        page.cells()
+            .iter()
+            .map(|cell| match cell.value() {
+                calc_host::ProjectedValue::Calculated { value, .. } => value.as_number(),
+                other => panic!("{threads} threads, {cell:?} not calculated: {other:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    let deep = move || {
+        calc_host::use_deep_stack_evaluation();
+        let one = run(1);
+        assert_eq!(one[..4], [Some(101.0), Some(6.0), Some(102.0), Some(7.0)]);
+        assert_eq!(run(4), one);
+    };
+    std::thread::Builder::new().stack_size(256 << 20).spawn(deep).unwrap().join().unwrap();
+}

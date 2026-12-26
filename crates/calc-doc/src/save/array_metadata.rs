@@ -188,14 +188,7 @@ pub(super) fn array_metadata(
             return Ok(ArrayMetadata::Present { cm: index });
         }
     }
-    let bytes = package
-        .read_part(&part)
-        .map_err(|error| SaveRefusal::Part {
-            part: part.clone(),
-            error,
-        })?;
-    let mut text = String::from_utf8(bytes)
-        .map_err(|_| invalid(&part, "a metadata part that is not UTF-8"))?;
+    let mut text = read_text(package, &part)?;
     let Some(root) = start_tag(&text, "metadata") else {
         return Err(invalid(
             &part,
@@ -687,16 +680,29 @@ fn web_image_value(image: &ImageValue, identifier: usize) -> (String, String) {
     }
     if let Some(text) = &image.alt_text {
         keys.push_str(r#"<k n="Text" t="s"/>"#);
-        values.push_str(&format!("<v>{}</v>", xml_escaped(text)));
+        let mut value = Vec::new();
+        super::text::xstring(&text.encode_utf16().collect::<Vec<_>>(), &mut value);
+        values.push_str(&format!("<v>{}</v>", String::from_utf8_lossy(&value)));
     }
     (format!(r#"<s t="_webimage">{keys}</s>"#), values)
 }
 
-fn xml_escaped(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
+/// An address inside an attribute's quotes. A character that XML cannot hold is written as an address writes it.
+fn xml_escaped(address: &str) -> String {
+    let mut out = String::new();
+    for c in address.chars() {
+        match c {
+            '&' => out += "&amp;",
+            '<' => out += "&lt;",
+            '>' => out += "&gt;",
+            '"' => out += "&quot;",
+            c if c < ' ' => out += &format!("%{:02X}", c as u32),
+            '\u{FFFE}' => out += "%EF%BF%BE",
+            '\u{FFFF}' => out += "%EF%BF%BF",
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Appends `images` to the web image part and its relationships, with one media part each.
@@ -718,7 +724,7 @@ fn add_web_images(
         None => new_part_name(package, workbook, "richData/rdRichValueWebImage"),
     };
     let (folder, file) = name.rsplit_once('/').unwrap_or(("", &name));
-    let rels_name = format!("{folder}/_rels/{file}.rels");
+    let rels_name = if folder.is_empty() { format!("_rels/{file}.rels") } else { format!("{folder}/_rels/{file}.rels") };
     let held = package.relationships_of(Some(&name));
     let mut rels_text = match &held {
         Some(_) => read_text(package, &rels_name)?,
@@ -799,5 +805,59 @@ fn read_text(package: &Package, part: &str) -> Result<String, SaveRefusal> {
         part: part.to_owned(),
         error,
     })?;
-    String::from_utf8(bytes).map_err(|_| invalid(part, "a part that is not UTF-8"))
+    plain_text(part, &bytes)
+}
+
+/// The document `bytes` in the one spelling the edits of this file look for: no comments, attributes in double
+/// quotes, no `<` or `>` in a value, no space in an end tag, and a start and an end tag for the root.
+fn plain_text(part: &str, bytes: &[u8]) -> Result<String, SaveRefusal> {
+    use calc_xml::{DOCUMENT, XmlNodeKind, XmlTree};
+    let mut tree = XmlTree::parse(bytes).map_err(|error| invalid(part, &error.to_string()))?;
+    let mut next = vec![DOCUMENT];
+    while let Some(id) = next.pop() {
+        for child in tree.node(id).children.clone() {
+            match tree.node(child).kind {
+                XmlNodeKind::Comment | XmlNodeKind::ProcessingInstruction => tree.take_out(child),
+                XmlNodeKind::CData => tree.make_text(child),
+                _ => next.push(child),
+            }
+        }
+    }
+    let mut xml = tree.xml(DOCUMENT);
+    if let Some(root) = tree.root().map(|root| tree.node(root))
+        && root.children.is_empty()
+        && xml.ends_with("/>")
+    {
+        let colon = if root.prefix.is_empty() { "" } else { ":" };
+        xml.truncate(xml.len() - 2);
+        xml += &format!("></{}{colon}{}>", root.prefix, root.name);
+    }
+    // A part that has this spelling already keeps its own first line.
+    if let Ok(text) = std::str::from_utf8(bytes)
+        && let Some(before) = text.strip_suffix(xml.as_str())
+        && before.ends_with(char::is_whitespace)
+        && before.trim_end().ends_with("?>")
+    {
+        return Ok(text.to_owned());
+    }
+    Ok(format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{xml}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{append, children, plain_text, start_tag};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_part_in_an_unusual_spelling_is_edited_where_it_should_be() {
+        let odd = b"<!-- <types> --><m a=\"x>y\"><types\tcount='1' ><!--</types>--><t n='>'/></types ></m >";
+        let mut text = plain_text("p", odd).unwrap();
+        let at = start_tag(&text, "types").unwrap();
+        assert_eq!(children(&text, at, "types", "t"), 1);
+        append(&mut text, at, "types", "<t/>");
+        super::set_count(&mut text, at, 2);
+        assert!(text.ends_with("<m a=\"x&gt;y\"><types count=\"2\"><t n=\"&gt;\"/><t/></types></m>"), "{text}");
+        assert!(plain_text("p", b"<metadata/>").unwrap().ends_with("<metadata></metadata>"));
+        assert!(plain_text("p", b"<metadata>").is_err());
+    }
 }

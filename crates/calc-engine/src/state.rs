@@ -2433,6 +2433,18 @@ impl EngineState {
         out.difference(leaving).copied().collect()
     }
 
+    /// The live nodes that read a cell of `area`, those of `leaving` left out.
+    pub(crate) fn dependents_of_area(
+        &self,
+        inputs: &ModelRoot,
+        area: GridArea,
+        leaving: &BTreeSet<NodeId>,
+    ) -> Vec<NodeId> {
+        let mut out = BTreeSet::new();
+        self.index.dependents_of_area(inputs, area, &mut out);
+        out.difference(leaving).copied().collect()
+    }
+
     /// The nodes with a value edge covering one of `emptied`, the cells of `area` an edit empties,
     /// without those in `leaving`, in ID order. A node that reads only other cells of `area` is
     /// not among them.

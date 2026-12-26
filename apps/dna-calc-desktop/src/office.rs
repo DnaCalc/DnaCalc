@@ -30,6 +30,9 @@ pub(crate) fn kind(place: &str) -> Option<AddinKind> {
 /// The add-in's files by their paths in its archive, or in the folder of its manifest.
 pub(crate) fn files(place: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let failed = |why: std::io::Error| format!("{}: {why}", place.display());
+    if std::fs::metadata(place).map_err(failed)?.len() > MOST_BYTES {
+        return Err(format!("{} is larger than an add-in's file: {} MB at most.", place.display(), MOST_BYTES >> 20));
+    }
     let content = std::fs::read(place).map_err(failed)?;
     let kind = place.extension().map(|kind| kind.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     if kind == "zip" {
@@ -59,7 +62,7 @@ fn gather(folder: &Path, within: &str, files: &mut BTreeMap<String, Vec<u8>>, by
             gather(&entry.path(), &format!("{path}/"), files, bytes)?;
         } else if what.is_file() {
             *bytes += what.len();
-            if files.len() == MOST_FILES || *bytes > MOST_BYTES {
+            if files.len() >= MOST_FILES || *bytes > MOST_BYTES {
                 return Err(format!(
                     "The folder of the manifest holds more than {MOST_FILES} files or {} MB. Put the manifest and the add-in's \
                      own files in a folder of their own.",

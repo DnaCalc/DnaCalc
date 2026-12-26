@@ -36,6 +36,9 @@ pub fn prepare_data_table(
     if host.model().definitions().merges(sheet).is_some_and(|merges| merges.iter().any(|merge| merge.intersection(filled).is_some())) {
         return Err("A data table cannot fill merged cells.".into());
     }
+    if filled.cell_count() > DataTable::CELL_LIMIT {
+        return Err(format!("DNA Calc cannot calculate a data table of more than {} cells.", DataTable::CELL_LIMIT));
+    }
     let table = DataTable::new(filled, inputs).ok_or(INPUT)?;
     Ok(vec![CellEdit::SetDataTable(table)])
 }

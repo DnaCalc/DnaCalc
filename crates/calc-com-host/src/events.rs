@@ -71,6 +71,9 @@ impl IConnectionPoint_Impl for Point_Impl {
         unsafe { sink.query(&self.sink_iid, &mut raw) }
             .ok()
             .map_err(|_| windows::core::Error::from_hresult(CONNECT_E_CANNOTCONNECT))?;
+        if raw.is_null() {
+            return Err(windows::core::Error::from_hresult(CONNECT_E_CANNOTCONNECT));
+        }
         let sink = unsafe { IDispatch::from_raw(raw) };
         let mut all = state.connections.borrow_mut();
         let connections = all

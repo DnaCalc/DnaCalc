@@ -1471,6 +1471,9 @@ End Sub
 Public Sub Mine()
     Workbooks.Open ThisWorkbook.Path & Application.PathSeparator & "mine.xlsm"
 End Sub
+Public Sub FromDownload()
+    Workbooks.Add ThisWorkbook.Path & Application.PathSeparator & "download.xlsm"
+End Sub
 "#),
         ("PrivateModule", "Option Private Module\n"),
         ("Sheet1", ""),
@@ -1506,6 +1509,10 @@ End Sub
     assert_eq!(shows(), shown("download.xlsm", Off, false), "the default does not reach a download");
     page.run(Operation::SwitchWorkbook { to: main }).unwrap();
     assert_eq!(shows(), shown("Book.xlsm", Unguarded, true));
+    run("FromDownload");
+    let (_, level, enabled) = shows();
+    assert_eq!((level, enabled), (Off, false), "nor a new workbook made from one");
+    page.run(Operation::SwitchWorkbook { to: main }).unwrap();
     run("Mine");
     assert_eq!(shows(), shown("mine.xlsm", Unguarded, true));
     let mine = macro_status(&page).0;

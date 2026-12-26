@@ -4,7 +4,7 @@
 //! command it handles, never from a pump. A cancelled dialog is `Ok(None)`. Only the filter text,
 //! which is plain data, is checked by this package's tests: opening a dialog needs a person.
 pub use crate::dialog_choices::{Buttons, FileFilter, FileQuestion, FileUse, Pressed};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use windows_sys::Win32::{
     Foundation::HWND,
     UI::Controls::Dialogs::{
@@ -262,6 +262,22 @@ unsafe extern "system" fn label_save_buttons(
 
 /// Opens `url` in the person's default browser.
 pub fn open_url(url: &str) {
+    if !crate::page_origin::is_web_address(url) {
+        eprintln!("dna-calc: {url:?} is no web address");
+        return;
+    }
+    open(url);
+}
+
+/// Shows a folder in Explorer.
+pub fn show_folder(folder: &Path) {
+    // Of a file this would start its program.
+    if folder.is_dir() {
+        open(&folder.to_string_lossy());
+    }
+}
+
+fn open(url: &str) {
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     unsafe {

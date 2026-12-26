@@ -209,7 +209,7 @@ impl Pending {
 impl Drop for Pending {
     fn drop(&mut self) {
         if let Some(state) = self.state.upgrade() {
-            let lock = self.completion.result.lock().unwrap();
+            let lock = self.completion.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let outstanding =
                 self.entered && !self.completion.is_settled();
             self.completion.active.store(false, Ordering::Release);
@@ -220,7 +220,10 @@ impl Drop for Pending {
                 // until that task attempts its return (or the process exits).
                 return;
             }
-            state.borrow_mut().pending_async.remove(&self.key);
+            // While a panic ends a call the state can still be in use: the entry then stays, revoked.
+            if let Ok(mut state) = state.try_borrow_mut() {
+                state.pending_async.remove(&self.key);
+            }
         }
         cancel(self.key);
     }
@@ -250,7 +253,7 @@ pub(crate) fn pending(answer: AnswerBy) -> Result<Pending, String> {
     if answer == AnswerBy::AsyncReturn {
         asynchronous()
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(key, completion.clone());
     }
     Ok(Pending {
@@ -289,13 +292,13 @@ pub(crate) fn wait(key: usize, completion: &Completion) -> Result<CalcValue, Str
     if status.timed_out() && lock.is_none() {
         return Err("dc-snz.2: XLL async completion timed out".into());
     }
-    asynchronous().lock().unwrap().remove(&key);
+    asynchronous().lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&key);
     lock.take().ok_or("missing async completion")?
 }
 pub(crate) fn cancel(key: usize) {
-    let held = asynchronous().lock().unwrap().remove(&key);
+    let held = asynchronous().lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&key);
     if let Some(held) = held {
-        let _lock = held.result.lock().unwrap();
+        let _lock = held.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         held.active.store(false, Ordering::Release);
     }
 }
@@ -465,6 +468,8 @@ pub unsafe extern "C" fn md_callback12(
     unsafe { dispatch(function, count, args, result) }
 }
 
+/// The most posted macros that wait: an add-in that posts without end loses the later ones.
+const MOST_POSTS: usize = 65_536;
 /// Names of registered macros that add-in threads asked the host to run, oldest first (dc-f3f0p).
 static MACRO_POSTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -481,16 +486,23 @@ pub unsafe extern "C" fn post_macro12(name: *const u16) {
     }
     let mut units = Vec::new();
     let mut at = name;
-    while unsafe { at.read_unaligned() } != 0 && units.len() < 4096 {
-        units.push(unsafe { at.read_unaligned() });
+    while units.len() < 4096 {
+        let unit = unsafe { at.read_unaligned() };
+        if unit == 0 {
+            break;
+        }
+        units.push(unit);
         at = unsafe { at.add(1) };
     }
-    MACRO_POSTS.lock().unwrap().push(String::from_utf16_lossy(&units));
+    let mut posts = MACRO_POSTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if posts.len() < MOST_POSTS {
+        posts.push(String::from_utf16_lossy(&units));
+    }
 }
 
 /// Remove and return the posted macro names that `owns` accepts, in posting order.
 pub(crate) fn take_macro_posts(owns: impl Fn(&str) -> bool) -> Vec<String> {
-    let mut posts = MACRO_POSTS.lock().unwrap();
+    let mut posts = MACRO_POSTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let (mine, rest) = std::mem::take(&mut *posts).into_iter().partition(|n| owns(n));
     *posts = rest;
     mine
@@ -498,7 +510,7 @@ pub(crate) fn take_macro_posts(owns: impl Fn(&str) -> bool) -> Vec<String> {
 
 /// Whether a posted macro name that `owns` accepts waits.
 pub(crate) fn has_macro_post(owns: impl Fn(&str) -> bool) -> bool {
-    MACRO_POSTS.lock().unwrap().iter().any(|name| owns(name))
+    MACRO_POSTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|name| owns(name))
 }
 
 pub(crate) fn refuse_frame(frame: &mut Frame<'_>, why: &str) {
@@ -693,7 +705,7 @@ unsafe fn publish(
     let oper = arena.oper(value, &mut frame.state.borrow_mut().sheets)?;
     if let Some(key) = allocation_key(&oper) {
         let allocations = frame.state.borrow().allocations.clone();
-        allocations.lock().unwrap().insert(
+        allocations.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(
             key,
             crate::native::CallbackAllocation {
                 owner: frame.origin.handle as usize,
@@ -708,7 +720,7 @@ unsafe fn publish(
 pub(crate) fn free(state: &Shared, oper: &XlOper12) {
     if let Some(key) = allocation_key(oper) {
         let allocations = state.borrow().allocations.clone();
-        allocations.lock().unwrap().remove(&key);
+        allocations.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&key);
     }
 }
 /// xlFree on the caller's own operand, as Excel 16.0.20527 does it (x13 batch, MyFreeProbe):
@@ -736,11 +748,11 @@ unsafe fn async_return(args: &[*mut XlOper12], result: *mut XlOper12) -> i32 {
         return INVALID_ASYNC;
     }
     let key = unsafe { handle.value.big_data.data as usize };
-    let completion = asynchronous().lock().unwrap().get(&key).cloned();
+    let completion = asynchronous().lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).cloned();
     let Some(completion) = completion else {
         return INVALID_ASYNC;
     };
-    let mut lock = completion.result.lock().unwrap();
+    let mut lock = completion.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     completion
         .async_return_observed
         .store(true, Ordering::Release);

@@ -9,6 +9,8 @@ mod addins;
 pub mod registration;
 #[cfg(any(windows, test, all(unix, target_arch = "x86_64")))]
 mod arguments;
+#[cfg(any(windows, all(unix, target_arch = "x86_64")))]
+mod nesting;
 pub use addins::{ComAddin, DiscoveryError, Registration, registered_addins};
 
 #[cfg(test)]

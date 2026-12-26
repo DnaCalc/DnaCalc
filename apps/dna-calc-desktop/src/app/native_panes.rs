@@ -7,6 +7,7 @@ use calc_skin_host::SkinHost;
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 /// `MsoCTPDockPosition`, in its order.
 const DOCKS: [&str; 5] = ["left", "top", "right", "bottom", "floating"];
@@ -15,7 +16,7 @@ const FLOATING: i32 = 4;
 struct Shown {
     /// The outermost window that it is in: the one that was active when the add-in made it, as in Excel.
     root: usize,
-    window: TaskPane,
+    window: Rc<TaskPane>,
     title: String,
     place: PanePlace,
     /// The page has not heard of `place` yet.
@@ -52,13 +53,15 @@ impl NativePanes {
             *of != root
         });
         let mut moved = Vec::new();
+        // The windows move once nothing here is in use: an add-in's control can ask for a pane while its own moves.
+        let mut shows: Vec<(Rc<TaskPane>, Option<[i32; 4]>)> = Vec::new();
         for (key, pane) in self.open.borrow_mut().iter_mut().filter(|(_, pane)| pane.root == root) {
             let name = key.to_string();
             while let Some(event) = host.native_pane_event(&name) {
                 let event: Value = serde_json::from_str(&event).unwrap_or_default();
                 if event["event"] == "native" {
                     let place: Vec<i32> = event["rect"].as_array().into_iter().flatten().filter_map(|side| Some(side.as_f64()? as i32)).collect();
-                    pane.window.show(place.try_into().ok());
+                    shows.push((pane.window.clone(), place.try_into().ok()));
                     let tall = event["pane"].as_f64().map(|tall| tall.round() as i32);
                     if let (Some(tall), Some((_, window))) = (tall.filter(|_| pane.place.dock != FLOATING), inside(root)) {
                         self.tall.set(Some((tall, window)));
@@ -71,12 +74,15 @@ impl NativePanes {
             // A page that starts again, or the page of another workbook, has no frame for it yet.
             let shown = host.shows_native_pane(&name);
             if !shown {
-                pane.window.show(None);
+                shows.push((pane.window.clone(), None));
             }
             if !shown || std::mem::take(&mut pane.moved) {
                 pane.moved = !host.show_native_pane(&name, &pane.title, &place(pane.place));
                 told = true;
             }
+        }
+        for (window, place) in shows {
+            window.show(place);
         }
         // The add-in's handlers can call back.
         for (key, place) in moved {
@@ -120,7 +126,7 @@ impl TaskPanes for NativePanes {
         let window = {
             // Making the control runs the add-in's code.
             let _screen = calc_xll_abi::AddinScreen::addin();
-            TaskPane::new(root, control)?
+            Rc::new(TaskPane::new(root, control)?)
         };
         let control = window.control();
         self.open.borrow_mut().insert(pane, Shown { root, window, title: title.into(), place, moved: true });

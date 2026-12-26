@@ -112,6 +112,24 @@ impl std::fmt::Debug for VbaDebugging {
     }
 }
 
+/// While this lives the pump runs. A panic that unwinds through the pump ends it too.
+struct Inside {
+    flag: Rc<Cell<bool>>,
+    outer: bool,
+}
+
+impl Inside {
+    fn of(flag: &Rc<Cell<bool>>) -> Self {
+        Self { flag: Rc::clone(flag), outer: flag.replace(true) }
+    }
+}
+
+impl Drop for Inside {
+    fn drop(&mut self) {
+        self.flag.set(self.outer);
+    }
+}
+
 impl VbaDebugging {
     /// Debug VBA on for the window's workbook, whose macros run. `wake` is called on another thread
     /// when an IDE attaches or sends a request while no VBA runs: it must make this thread call
@@ -144,9 +162,8 @@ impl VbaDebugging {
                         _ => Stopped::InCalculation,
                     };
                     told.set(Some(stopped));
-                    let outer = flag.replace(true);
+                    let _inside = Inside::of(&flag);
                     pump(stopped);
-                    flag.set(outer);
                 }),
                 PUMP_INTERVAL,
             )),

@@ -3,6 +3,7 @@
 
 use calc_host::SpreadsheetFormat;
 use calc_skin_host::{Pace, WireSession};
+use calc_platform_desktop::write_replacing;
 use dna_terminal::{Colors, Host, Options, Packets, Window};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -88,25 +89,6 @@ fn format_of(path: &Path) -> Option<SpreadsheetFormat> {
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     [SpreadsheetFormat::Xlsx, SpreadsheetFormat::Xlsm, SpreadsheetFormat::Xltx, SpreadsheetFormat::Xltm, SpreadsheetFormat::Xlam]
         .into_iter().find(|format| format.extension() == extension)
-}
-
-/// Writes beside the file and puts the result in its place, so that a failure leaves the old file whole.
-fn write_replacing(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    // A link stays one: the file it leads to is replaced.
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    let mut temporary = path.clone().into_os_string();
-    temporary.push(".dnacalc-saving");
-    let temporary = PathBuf::from(temporary);
-    let written = std::fs::write(&temporary, bytes).and_then(|()| {
-        if let Ok(before) = std::fs::metadata(&path) {
-            std::fs::set_permissions(&temporary, before.permissions())?;
-        }
-        std::fs::rename(&temporary, &path)
-    });
-    written.map_err(|why| {
-        let _ = std::fs::remove_file(&temporary);
-        format!("{}: {why}", path.display())
-    })
 }
 
 /// A window over a new workbook, with `book` opened in it. A file that is not there yet gives its name to Save.

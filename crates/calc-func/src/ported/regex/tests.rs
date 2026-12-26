@@ -1,4 +1,4 @@
-use super::PatternError::{Invalid, Unsupported};
+use super::PatternError::{Invalid, TooLong, Unsupported};
 use super::*;
 
 fn all(text: &str, pattern: &str) -> Result<Vec<String>, PatternError> {
@@ -189,4 +189,70 @@ fn nested_negated_classes_compile_as_expressions() {
     assert_eq!(all("&", "(?[[a&&b]])"), texts(&["&"]));
     assert_eq!(regex_matches("a", "(?[[a[b]]])", true, true).map(|_| ()), Err(Invalid));
     assert_eq!(regex_matches("-", "(?[[a--]])", true, true).map(|_| ()), Err(Invalid));
+}
+
+/// Round brackets in an extended class go as deep as Excel's (16.0.20729). What else nests or chains in one is read by
+/// recursion, so it is held to this engine's limits: a longer one is refused, not read until the stack ends.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn deep_extended_classes_are_refused() {
+    let compiled = |pattern: String| parse_regex_pattern(&pattern, true).map(|_| ());
+    let nested = |open: &str, close: &str, count: usize| format!("(?[{}[a]{}])", open.repeat(count), close.repeat(count));
+    assert_eq!(compiled(nested("(", ")", 13)), Ok(()));
+    assert_eq!(compiled(nested("!", "", 200)), Ok(()));
+    assert_eq!(compiled(nested("(", ")", 14)), Err(Invalid));
+    assert_eq!(compiled(nested("!", "", 32_000)), Err(Unsupported));
+    for operator in ["+", "&", "-", "^"] {
+        assert_eq!(compiled(format!("(?[[a]{}])", format!("{operator}[a]").repeat(900))), Ok(()));
+        assert_eq!(compiled(format!("(?[[a]{}])", format!("{operator}[a]").repeat(8_000))), Err(Unsupported));
+    }
+    // Each class starts anew.
+    assert_eq!(all("ab", &"(?[[a]+[b]])".repeat(2)), texts(&["ab"]));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_relative_group_past_every_number_does_not_compile() {
+    for pattern in ["(a)(?+18446744073709551615)", "(a)(?+4294967295)", "(a)\\g{+18446744073709551615}"] {
+        assert_eq!(parse_regex_pattern(pattern, true).map(|_| ()), Err(Invalid), "{pattern}");
+    }
+}
+
+/// The width of a lookbehind over groups that each call the one before them twice, and one past every number.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn widths_of_doubling_groups_end_at_once() {
+    let mut pattern = String::from("(?(DEFINE)(a)");
+    for group in 1..=60 {
+        pattern.push_str(&format!("((?{group})(?{group}))"));
+    }
+    pattern.push_str(")(?<=(?61))b");
+    assert_eq!(parse_regex_pattern(&pattern, true).map(|_| ()), Err(Invalid));
+    // 2^64 characters and more.
+    let mut wide = String::from("(?(DEFINE)(a)");
+    for group in 1..=70 {
+        wide.push_str(&format!("((?{group})(?{group}))"));
+    }
+    wide.push_str(")(?<=(?71))b");
+    assert_eq!(parse_regex_pattern(&wide, true).map(|_| ()), Err(Invalid));
+    assert_eq!(all("aab", "(?(DEFINE)(a)((?1)(?1)))(?<=(?2))b"), texts(&["b"]));
+    // Groups that call each other have no width.
+    assert_eq!(parse_regex_pattern("(?<=(a(?2)?)(b(?1)?))c", true).map(|_| ()), Err(Invalid));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn replacements_are_held_to_a_depth_and_a_length() {
+    let replaced = |text: &str, pattern: &str, replacement: &str| {
+        let matches = regex_matches(text, pattern, true, false).unwrap();
+        substitute(&matches, &matches.found, &parse_replacement(replacement)).map(|out| out.len())
+    };
+    let nested = |count: usize| format!("{}x{}", "${1:-".repeat(count), "}".repeat(count));
+    assert_eq!(replaced("a", "a|(b)", &nested(10)), Ok(1));
+    assert_eq!(replaced("a", "a|(b)", &nested(11)), Err(Invalid));
+    let long = "a".repeat(32_000);
+    assert_eq!(replaced(&long, "a", &"x".repeat(32_000)), Err(TooLong));
+    assert_eq!(replaced(&long, "a", &format!("\\U{}", "x".repeat(32_000))), Err(TooLong));
+    assert_eq!(replaced(&long, "a+", &format!("$0$0{}", "x".repeat(1_535))), Ok(65_535));
+    assert_eq!(replaced(&long, "a+", &format!("$0$0{}", "x".repeat(1_536))), Err(TooLong));
 }

@@ -63,15 +63,22 @@ pub fn define(engine: &Engine, name: &str, function: Rc<dyn UserFunction>) -> Do
     CallableTable::new()
         .register(name, function.clone())
         .map_err(refused)?;
+    if engine.calculating() {
+        return Err(bad("the engine is calculating"));
+    }
     let defined = defined(engine);
-    let mut functions = defined.0.borrow_mut();
-    functions.retain(|(other, _)| !other.eq_ignore_ascii_case(name));
-    functions.push((name.to_owned(), function));
-    drop(functions);
-    engine
-        .parts()
-        .iter()
-        .try_for_each(|part| part.functions_changed(engine))
+    let before = defined.0.borrow().clone();
+    {
+        let mut functions = defined.0.borrow_mut();
+        functions.retain(|(other, _)| !other.eq_ignore_ascii_case(name));
+        functions.push((name.to_owned(), function));
+    }
+    let tell = || engine.parts().iter().try_for_each(|part| part.functions_changed(engine));
+    tell().inspect_err(|_| {
+        // All of the engine's workbooks have the functions of before, or all the new one.
+        *defined.0.borrow_mut() = before;
+        let _ = tell();
+    })
 }
 
 /// Put values in a session's cells, row by row from `first`.

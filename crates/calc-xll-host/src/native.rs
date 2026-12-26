@@ -339,7 +339,7 @@ impl XllHost {
         state
             .allocations
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|_, allocation| allocation.owner != module.handle as usize);
     }
     pub fn functions(&self) -> Result<UserFunctions, String> {
@@ -650,7 +650,7 @@ impl XllHost {
         self.state.borrow().ribbon_revision
     }
     pub fn live_callback_allocations(&self) -> usize {
-        self.state.borrow().allocations.lock().unwrap().len()
+        self.state.borrow().allocations.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len()
     }
     pub fn runtime_delay_releases(&self) -> usize {
         XLOIL_DELAY_RELEASES.load(Ordering::Acquire)
@@ -685,7 +685,7 @@ impl XllHost {
                 if !held.completion.active.load(Ordering::Acquire) {
                     return None;
                 }
-                let value = held.completion.result.lock().unwrap().clone()?;
+                let value = held.completion.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()?;
                 (!held.completion.forwarded.swap(true, Ordering::AcqRel)).then_some(AsyncReturn {
                     request: request as u64,
                     value: value.map(calc_xll_values::normalize_return),
@@ -850,6 +850,11 @@ impl XllHost {
 }
 impl Drop for XllHost {
     fn drop(&mut self) {
+        if self.state.try_borrow_mut().is_err() {
+            // A panic ends a call that uses the state. What the state holds stays loaded.
+            std::mem::forget(self.state.clone());
+            return;
+        }
         if let Err(e) = self.close() {
             self.state.borrow_mut().refusal(e);
             // A parked invocation can outlive its host handle. Keep native code

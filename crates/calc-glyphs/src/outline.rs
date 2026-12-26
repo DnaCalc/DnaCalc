@@ -85,6 +85,10 @@ fn sample(lines: &Lines, advance: i32) -> Glyph {
     if lines.all.is_empty() {
         return Glyph { advance: advance as i16, ..Glyph::default() };
     }
+    let most = f32::from(crate::set::MOST) - 2.;
+    if !(x1.ceil() - x0.floor() <= most && y1.ceil() - y0.floor() <= most && x0.abs() < 32_000. && y1.abs() < 32_000.) {
+        return Glyph { advance: advance as i16, ..Glyph::default() };
+    }
     let (left, top) = (x0.floor() as i32 - 1, y1.ceil() as i32);
     let (width, height) = ((x1.ceil() as i32 + 1 - left) as usize, (top - y0.floor() as i32) as usize);
     let across = width * 6;

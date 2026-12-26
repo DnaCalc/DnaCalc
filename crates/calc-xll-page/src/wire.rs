@@ -149,7 +149,10 @@ impl<'a> In<'a> {
     pub fn operand(&mut self, sheets: &SheetMap, here: Option<SheetId>) -> Result<Operand, String> {
         let plain = |kind, value| Operand { kind, sheet: None, value: Ok(value) };
         Ok(match self.u8()? {
-            0 => plain(XL_NUM, CalcValue::number(f64::from_le_bytes(self.array()?))),
+            0 => {
+                let number = f64::from_le_bytes(self.array()?);
+                plain(XL_NUM, if number.is_finite() { CalcValue::number(number) } else { CalcValue::error(WorksheetErrorCode::Num) })
+            }
             1 => plain(XL_BOOL, CalcValue::logical(self.u8()? != 0)),
             2 => plain(XL_NIL, CalcValue::empty()),
             3 => {
@@ -170,9 +173,16 @@ impl<'a> In<'a> {
                     .checked_mul(cols)
                     .filter(|count| (1..=MAX_CELLS).contains(count))
                     .ok_or("invalid or oversized XLL array")?;
+                // Each value takes a byte or more.
+                if count > self.0.len() {
+                    return Err("truncated add-in message".into());
+                }
                 let mut cells = Vec::with_capacity(count);
                 let mut fault = None;
                 for _ in 0..count {
+                    if self.0.first() == Some(&5) {
+                        return Err("nested XLL array/reference".into());
+                    }
                     match self.operand(sheets, here)?.value {
                         Ok(cell) if cell.as_array().is_some() || cell.as_reference().is_some() => {
                             return Err("nested XLL array/reference".into());

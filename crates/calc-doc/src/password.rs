@@ -1,5 +1,8 @@
 //! The password a file holds for a protected sheet or for the workbook's structure: a hash, never the password.
 
+/// The most rounds the format allows (MS-OFFCRYPTO 2.3.4.10, `ST_SpinCount`).
+pub(crate) const MAX_SPIN: u32 = 10_000_000;
+
 /// The hash attributes of `sheetProtection` (ECMA-376 18.3.1.85) and `workbookProtection` (18.2.29).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PasswordHash {
@@ -31,14 +34,19 @@ impl PasswordHash {
     /// The same attributes in Excel's order, each after a space; nothing without a password.
     pub(crate) fn attributes(&self) -> String {
         let mut out = String::new();
+        let mut attribute = |name: &str, value: &str| {
+            let mut quoted = Vec::new();
+            crate::save::text::attribute_value(value, &mut quoted);
+            out += &format!(" {name}={}", String::from_utf8_lossy(&quoted));
+        };
         if !self.legacy.is_empty() {
-            out += &format!(" password=\"{}\"", self.legacy);
+            attribute("password", &self.legacy);
         }
         if !self.hash.is_empty() {
-            out += &format!(
-                " algorithmName=\"{}\" hashValue=\"{}\" saltValue=\"{}\" spinCount=\"{}\"",
-                self.algorithm, self.hash, self.salt, self.spin_count
-            );
+            attribute("algorithmName", &self.algorithm);
+            attribute("hashValue", &self.hash);
+            attribute("saltValue", &self.salt);
+            attribute("spinCount", &self.spin_count.to_string());
         }
         out
     }
@@ -70,6 +78,9 @@ impl PasswordHash {
         }
         if self.algorithm != "SHA-512" {
             return Err("a password hash other than SHA-512");
+        }
+        if self.spin_count > MAX_SPIN {
+            return Err("a password hashed more often than the file format allows");
         }
         let salt = decode(&self.salt).ok_or("a password salt that is not base64")?;
         Ok(encode(&sha512(&salt, password, self.spin_count, false)) == self.hash)
@@ -162,4 +173,25 @@ pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_SPIN, PasswordHash};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_hash_of_any_text_stays_inside_its_attributes_and_too_many_rounds_are_refused() {
+        let mut hash = PasswordHash::new("abc", [7; 16]);
+        assert_eq!(hash.matches("abc"), Ok(true));
+        hash.spin_count = MAX_SPIN + 1;
+        assert!(hash.matches("abc").is_err());
+        hash.legacy = "0000\" sheet=\"0".to_owned();
+        hash.algorithm = "SHA-512\"><x/>".to_owned();
+        let xml = format!("<sheetProtection{}/>", hash.attributes());
+        let part = crate::xml::XmlPart::from_bytes("p", xml.into_bytes());
+        let mut reader = part.reader();
+        let Ok(Some(crate::xml::XmlEvent::Start(element))) = reader.next_event() else { panic!("an element") };
+        assert_eq!(PasswordHash::of(&element), hash);
+    }
 }

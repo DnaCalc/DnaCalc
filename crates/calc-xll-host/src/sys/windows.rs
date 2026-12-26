@@ -399,7 +399,7 @@ impl Module {
             if core.is_null() {
                 return None;
             }
-            let mut path = [0u16; 32768];
+            let mut path = vec![0u16; 32768];
             let len =
                 unsafe { GetModuleFileNameW(core, path.as_mut_ptr(), path.len() as u32) } as usize;
             if len == 0 || len >= path.len() {
@@ -495,7 +495,7 @@ impl Module {
         // A payload hash also catches renamed XLL copies and extracted runtimes.
         static ATTEMPTED: OnceLock<Mutex<(BTreeSet<[u8; 32]>, BTreeSet<PathBuf>)>> =
             OnceLock::new();
-        let mut attempted = ATTEMPTED.get_or_init(Default::default).lock().unwrap();
+        let mut attempted = ATTEMPTED.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if attempted.0.contains(&digest)
             || runtime.as_ref().is_some_and(|p| attempted.1.contains(p))
         {

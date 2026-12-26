@@ -390,7 +390,10 @@ impl XllFunction {
                 XllType::Oper | XllType::OperReference => {
                     old.pass(&value, sheets, sheet.filter(|_| current_named)).map(|at| at as u64)
                 }
-                _ => marshal(*kind, &value, &mut arena, sheets, sheet, current_named),
+                _ => {
+                    let filled = signature.result == XllType::InPlace(slots.len() as u8 + 1);
+                    marshal(*kind, &value, filled, &mut arena, sheets, sheet, current_named)
+                }
             };
             match slot {
                 Ok(slot) => {
@@ -778,6 +781,8 @@ impl XllFunction {
 fn marshal(
     kind: XllType,
     value: &CalcValue,
+    // The function writes its result here, whatever the type says.
+    written: bool,
     arena: &mut Arena,
     sheets: &mut SheetMap,
     current_sheet: Option<calc_value::SheetId>,
@@ -859,7 +864,7 @@ fn marshal(
             arena.wide(
                 text.utf16_code_units(),
                 matches!(kind, WideCountedString | WideCountedStringInPlace),
-                matches!(kind, WideStringInPlace | WideCountedStringInPlace),
+                written || matches!(kind, WideStringInPlace | WideCountedStringInPlace),
             )? as u64
         }
         Fp12 => arena.fp12(value)? as u64,
@@ -884,7 +889,7 @@ mod tests {
         for (named, expected) in [(true, XL_SREF), (false, XL_REF)] {
             let mut arena = Arena::new();
             let mut sheets = SheetMap::default();
-            let slot = marshal(XllType::Oper12Reference, &value, &mut arena, &mut sheets, Some(sheet), named).unwrap();
+            let slot = marshal(XllType::Oper12Reference, &value, false, &mut arena, &mut sheets, Some(sheet), named).unwrap();
             let oper = unsafe { (slot as *const XlOper12).read_unaligned() };
             assert_eq!(oper.xltype & TYPE_MASK, expected, "named={named}");
             if !named {

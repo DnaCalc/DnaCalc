@@ -236,8 +236,9 @@ fn column(
         Some(body) => {
             let field = body.get(20..24).ok_or("a short record")?;
             let count = u32::from_le_bytes(body.get(24..28).ok_or("a short record")?.try_into().expect("four bytes"));
-            let size = if count == u32::MAX { 0 } else { count as usize * 2 };
-            (u32::from_le_bytes(field.try_into().expect("four bytes")), body.get(24..28 + size).ok_or("a short record")?)
+            let size = if count == u32::MAX { 0 } else { u64::from(count) * 2 };
+            let end = usize::try_from(28 + size).map_err(|_| "a short record")?;
+            (u32::from_le_bytes(field.try_into().expect("four bytes")), body.get(24..end).ok_or("a short record")?)
         }
         None if matches!(table.get("tableType"), None | Some("worksheet")) => (0, &[0xFF; 4][..]),
         None => return Err("a new column of a table that is linked to a query".to_owned()),

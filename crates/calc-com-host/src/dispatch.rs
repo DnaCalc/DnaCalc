@@ -14,7 +14,7 @@ use windows::{
         Foundation::*,
         System::{Com::*, Variant::*},
     },
-    core::{GUID, HRESULT, Interface, PCWSTR},
+    core::{GUID, HRESULT, IUnknown, Interface, PCWSTR},
 };
 
 fn pick(interface: InterfaceId, dispid: i32, flags: u16) -> Option<&'static Member> {
@@ -67,7 +67,7 @@ pub(crate) unsafe extern "system" fn names(
             Ok(state) => state,
             Err(e) => return error(&e, ptr::null_mut()),
         };
-        if count == 0 {
+        if count == 0 || count as usize > isize::MAX as usize / size_of::<PCWSTR>() {
             return E_INVALIDARG;
         }
         let descriptor = Descriptor::get();
@@ -317,9 +317,10 @@ unsafe fn read_abi(state: &Rc<State>, value: u64, ty: &TypeRef) -> Result<AutoVa
             match &*inner {
                 TypeRef::Named(_) => {
                     let raw = raw as *mut c_void;
-                    let object = unsafe { IDispatch::from_raw_borrowed(&raw) }
+                    let object = unsafe { IUnknown::from_raw_borrowed(&raw) }
                         .ok_or(AutoError::Status(E_POINTER.0))?
-                        .clone();
+                        .cast::<IDispatch>()
+                        .map_err(values::status)?;
                     state.identify(&object)?
                 }
                 TypeRef::Base(base) if base == "VARIANT" => {
