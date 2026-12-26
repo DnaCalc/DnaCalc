@@ -122,13 +122,19 @@ pub(crate) fn controls(runtime: &HostRuntime, popup: bool) -> Vec<ContributedCon
     for menu in runtime.command_bar_shortcut_menus() {
         let Some((_, place)) = MENUS.iter().find(|known| known.0 == menu.name) else { continue };
         let mut children = Vec::new();
-        for turned in menu.turned {
+        for turned in menu.turned.iter().filter(|turned| turned.off || !turned.visible) {
             let mut own = control(format!("own-{}", turned.id), "button", Vec::new());
             own.props.insert("officeId".into(), text(turned.id.to_string()));
             own.props.insert(if turned.visible { "enabled" } else { "visible" }.into(), SurfaceValue::Boolean(false));
             children.push(own);
         }
         children.extend(entries(menu.items, None));
+        // After the entries, so that such a line stands between them and Excel's own entry.
+        for turned in menu.turned.iter().filter(|turned| turned.line && turned.visible) {
+            let mut line = control(format!("line-own-{}", turned.id), "separator", Vec::new());
+            line.props.insert("insertBeforeIds".into(), text(turned.id.to_string()));
+            children.push(line);
+        }
         let mut held = control(*place, CONTEXT_MENU, children);
         held.props.insert("enabled".into(), SurfaceValue::Boolean(menu.enabled));
         controls.push(held);

@@ -84,6 +84,7 @@ pub(crate) mod object_clipboard;
 mod excel4;
 mod mutation;
 mod navigation;
+mod office_controls;
 mod ownership;
 mod header_pictures;
 mod pictures;
@@ -2278,7 +2279,7 @@ impl ObjectModel for WorkbookAutomation {
             if let Some(refusal) = self.host.with_invocation(&mut |_| {
                 Err(AutoError::not_modelled(
                     format!("{} inside a worksheet invocation", call.label()),
-                    "dc-gvj4p",
+                    "dc-1r82v",
                 ))
             }) {
                 return refusal;
@@ -2324,6 +2325,11 @@ impl ObjectModel for WorkbookAutomation {
                     return Err(geometry::bad_count());
                 }
                 return self.execute_sort_clear(call.lcid);
+            }
+            if calc_object_model::command_bars::CommandBars::is_collection(target)
+                && let Some(answer) = self.office_control(call)
+            {
+                return answer;
             }
             return runtime.command_bars.invoke(self.application(), target, call, Some(workbook));
         }

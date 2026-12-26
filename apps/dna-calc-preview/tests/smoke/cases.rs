@@ -11604,7 +11604,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("formula-bar", "'moves down"),
             Action::Keys("formula-bar", "\u{e007}"),
             Action::Wait(Check::Text("[data-cell=B2]", "moves down")),
-            Action::ContextClick("[aria-rowindex='3'] th[scope='row']", false),
+            Action::ContextClick("tr:has([data-cell=B2]) th[scope='row']", false),
             Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
             Action::Wait(Check::Js("the menu lists Excel's commands for rows",
                 "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')].map(e => e.dataset.command).join() === 'classic.cut-cells,classic.copy-cells,classic.paste-all,classic.paste-special,classic.insert-rows,classic.delete-rows,grid.clear-contents,classic.format-cells,classic.row-height,grid.hide-rows,grid.unhide-rows'")),

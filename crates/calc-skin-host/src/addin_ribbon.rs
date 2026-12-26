@@ -23,8 +23,8 @@ const SHOWN: &[&str] = &[
 const FLAGS: &[&str] = &["enabled", "pressed", "showLabel", "showImage"];
 
 /// The tabs and context menus of a ribbon as a page gets them. What presses a control is `token` of its id. Hidden
-/// controls are left out, and so is what a page cannot show: the File page and the tabs of a selection. A context menu
-/// has a token too where something in it is asked for each time it opens: the page then presses that before.
+/// controls are left out, and so is what a page cannot show: the File page and the tabs of a selection. A menu has a token
+/// too where its add-in is asked when it opens: the page then presses that.
 pub fn ribbon_controls(document: &RibbonDocument, token: &dyn Fn(&str) -> String) -> Vec<ContributedControl> {
     let ribbons = document.root.children_of(RibbonKind::Ribbon);
     let tabs = ribbons.flat_map(|ribbon| ribbon.children_of(RibbonKind::Tabs)).flat_map(|tabs| tabs.children_of(RibbonKind::Tab));
@@ -41,7 +41,7 @@ pub fn ribbon_controls(document: &RibbonDocument, token: &dyn Fn(&str) -> String
             }
         }).collect();
         if !children.is_empty() {
-            let action = asks_each_time(menu).then(|| ActionToken(token(id)));
+            let action = asks_when_open(menu).then(|| ActionToken(token(id)));
             controls.push(ContributedControl { id: id.into(), kind: CONTEXT_MENU.into(), props: BTreeMap::new(), action, children });
         }
     }
@@ -56,8 +56,10 @@ fn hidden(id: &str) -> ContributedControl {
     ContributedControl { id: id.into(), kind: "button".into(), props, action: None, children: Vec::new() }
 }
 
-fn asks_each_time(element: &RibbonElement) -> bool {
-    is(element, "invalidateContentOnDrop") == Some(true) || element.children.iter().any(asks_each_time)
+/// A dynamic menu in another menu opens by itself.
+fn asks_when_open(menu: &RibbonElement) -> bool {
+    is(menu, "invalidateContentOnDrop") == Some(true) || is(menu, calc_doc::RIBBON_FILLS) == Some(true)
+        || menu.children.iter().any(|child| child.kind != RibbonKind::DynamicMenu && asks_when_open(child))
 }
 
 /// What a press of a page does to a ribbon that its add-in answers for ([`calc_doc::LiveRibbon`]).
@@ -144,7 +146,8 @@ fn control(element: &RibbonElement, token: &dyn Fn(&str) -> String, unnamed: &mu
         str::to_owned,
     );
     let acts = !matches!(element.kind, RibbonKind::Tab | RibbonKind::Group | RibbonKind::Menu | RibbonKind::DynamicMenu | RibbonKind::SplitButton | RibbonKind::Item | RibbonKind::Separator);
-    let action = own.filter(|_| acts).map(|id| ActionToken(token(id)));
+    let asks = element.kind == RibbonKind::DynamicMenu && asks_when_open(element);
+    let action = own.filter(|_| acts || asks).map(|id| ActionToken(token(id)));
     vec![ContributedControl { id, kind: kind.into(), props, action, children }]
 }
 
@@ -217,7 +220,13 @@ impl XllRibbon {
     pub fn controls(&self) -> Vec<ContributedControl> {
         let mut controls: Vec<_> = self.parts().flat_map(|(part, document, _)| ribbon_controls(&document, &|id| part_token(part, id))).collect();
         // Such an add-in gives its menus filled, and hears nothing of their opening.
-        controls.iter_mut().filter(|control| control.kind == CONTEXT_MENU).for_each(|menu| menu.action = None);
+        fn deaf(control: &mut ContributedControl) {
+            if matches!(control.kind.as_str(), CONTEXT_MENU | "menu") {
+                control.action = None;
+            }
+            control.children.iter_mut().for_each(deaf);
+        }
+        controls.iter_mut().for_each(deaf);
         controls
     }
 

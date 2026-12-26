@@ -846,8 +846,11 @@ fn a_vba_add_in_has_its_ribbon_and_its_entries_of_the_cell_menu() {
     program.host.follow_active_workbook();
     let page = RibbonPage::open(&program);
     program.browse(&file, MacroSecurity::Unguarded);
-    page.until("its entries", |page| page.find("Again 1").is_some());
-    assert!(page.find("Run 0").is_some() || page.find("Run 1").is_some(), "{:#?}", page.shown);
+    page.until("its entries", |page| page.find("Recent").is_some());
+    assert!(page.find("Run 0").is_some(), "the menu is not asked for before it opens: {:#?}", page.shown);
+    // The page says that the menu opens.
+    page.press("Recent", Invocation::Click);
+    page.until("the menu", |page| page.find("Again 1").is_some());
 
     page.press("Again 1", Invocation::Click);
     assert_eq!(program.shown(1), "again/T");
@@ -856,16 +859,7 @@ fn a_vba_add_in_has_its_ribbon_and_its_entries_of_the_cell_menu() {
     assert_eq!(program.shown(1), "pressed True");
     page.until("the mark", |page| page.find("Follow").unwrap().0.props.get("pressed") == Some(&SurfaceValue::Boolean(true)));
 
-    // The page says that the cell menu opens.
-    let menu = page.shown.borrow().iter().find_map(|(id, (incarnation, revision, controls))| {
-        let menu = controls.iter().find(|control| control.kind == "contextMenu")?;
-        assert_eq!((menu.id.as_str(), menu.children.len()), ("ContextMenuCell", 3));
-        Some((menu.action.clone().unwrap(), *id, *incarnation, *revision))
-    });
-    let (action, id, incarnation, revision) = menu.unwrap();
-    let input = calc_skin::SurfaceInput::Invoke { action, how: Invocation::Click };
-    let request = calc_skin::WorkbookRequest::SurfaceInput { id, incarnation, revision, input };
-    page.page.handle(calc_skin::Packet { envelope: calc_skin::Envelope::new(8, calc_skin::Message::WorkbookRequest(request)), bytes: None });
+    page.press("Recent", Invocation::Click);
     page.until("the menu filled again", |page| page.find("Again 2").is_some());
 
     program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
