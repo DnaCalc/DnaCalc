@@ -719,7 +719,7 @@ const ITEM_LISTS: &str = r#" Dim f, i, text
 /// Native-only: the macros run in the native backend.
 #[test]
 fn dc_2y7n7_1__a_field_lists_the_items_that_show_and_those_that_do_not() {
-    let expected = "4 0 East South / North West / West North 3 Region / Unable to get the HiddenItems property of the PivotField class";
+    let expected = "4 0 East South / North West / West North 2 Region / Unable to get the HiddenItems property of the PivotField class";
     assert_eq!(run_at(None, PARTS, ITEM_LISTS, calc_vba::Backend::Jit), expected);
 }
 
@@ -1126,4 +1126,114 @@ fn dc_2y7n7__calculated_items_are_the_same_as_in_excel() {
     for line in ["result\tok", "items Region\tEast@1 North@2 South@3 West@4 @5{=West}", "calculated items Region\t1:"] {
         assert!(said.lines().any(|own| own.trim_end() == format!("none\tno name\t{line}")), "{line}\n{said}");
     }
+}
+
+/// What the first answers left open: outer items, the order of reading, places, names, pages, and slicers beside them.
+const ITEM_QUESTIONS: &str = r##" Start "outer", plain: pt.PivotFields("Region").Orientation = 1: pt.PivotFields("Product").Orientation = 1: AddValue "Amount"
+ AddItem "Region", "NorthSouth", "=North+South": Made "inner items some sources lack"
+ AddItem "Region", "NorthTwice", "=North*2": Made "a source without that inner item"
+ AddItem "Region", "Hundred", "=100": Made "a number"
+
+ Start "order", plain: pt.PivotFields("Region").Orientation = 1: AddValue "Amount"
+ AddItem "Region", "One", "=East": AddItem "Region", "Two", "=West": Made "two items"
+ pt.PivotFields("Region").CalculatedItems("One").Formula = "=Two*2": Made "reads a later item"
+ pt.PivotFields("Region").CalculatedItems("Two").Formula = "=One+1": Made "a circle"
+ pt.PivotFields("Region").CalculatedItems("Two").Formula = "=Two+1": Made "reads itself"
+
+ Start "place", plain: pt.PivotFields("Region").Orientation = 1: AddValue "Amount"
+ AddItem "Region", "First", "=Region[1]*1": AddItem "Region", "Last", "=Region[4]*1": Made "by place"
+ pt.PivotFields("Region").PivotItems("East").Visible = False: Made "the first hidden"
+ pt.PivotFields("Region").ClearAllFilters: Made "all shown"
+ pt.PivotFields("Region").AutoSort 2, pt.DataFields(1).Name: Made "sorted by value"
+ pt.PivotFields("Region").AutoSort 2, "Region": Made "sorted down by label"
+
+ Start "gone", plain: pt.PivotFields("Region").Orientation = 1: AddValue "Amount"
+ AddItem "Region", "One", "=East+West": AddItem "Region", "Two", "=One*2": Made "items"
+ pt.PivotFields("Region").CalculatedItems("One").Delete: Made "the item it reads deleted"
+
+ Start "quotes", "Far East,O'Neil,Q1,10,1,4;2024,Bolts,Q1,20,2,5;A1,Bolts,Q2,30,3,6;a-b,Nuts,Q2,40,4,7;TRUE,Nuts,Q2,50,4,7"
+ data.Range("A3").NumberFormat = "@": data.Range("A3").Value2 = "2024": data.Range("A6").NumberFormat = "@": data.Range("A6").Value2 = "TRUE": pt.PivotCache().Refresh
+ pt.PivotFields("Region").Orientation = 1: AddValue "Amount"
+ AddItem "Region", "New one", "='Far East'+'2024'+'A1'+'a-b'": Made "quoted"
+ AddItem "Region", "Bare", "=Far East*2": Made "spaces without quotes"
+ AddItem "Region", "Year", "=2024*2": Made "a number as a name"
+ AddItem "Region", "Cell", "=A1*2": Made "a cell as a name"
+ AddItem "Product", "Twice", "='O''Neil'*2": Made "a name with an apostrophe"
+
+ Start "clash", plain: pt.PivotFields("Region").Orientation = 1: AddValue "Amount": AddItem "Region", "EastWest", "=East+West"
+ pt.DataBodyRange.Cells(5, 1).ShowDetail = True: Made "details of the calculated item", Mid(Written(book.ActiveSheet), 1, 6) & Mid(Written(book.ActiveSheet), 9)
+ data.Range("A2").Value2 = "EastWest": pt.PivotCache().Refresh: Made "a record of the same name"
+ pt.PivotFields("Product").Orientation = 1: pt.PivotFields("Region").Subtotals = Array(False, True, False, True, False, False, False, False, False, False, False, False): Made "custom subtotals"
+
+ Start "none", plain: pt.PivotFields("Region").Orientation = 1: AddValue "Amount"
+ pt.ListFormulas: Made "ListFormulas without formulas", Mid(Written(book.ActiveSheet), 1, 6) & Mid(Written(book.ActiveSheet), 9)
+
+ Start "fields", plain: pt.PivotFields("Region").Orientation = 1: AddValue "Amount": AddField "Price", "=Amount/Qty"
+ pt.ListFormulas: Made "ListFormulas with a field only", Mid(Written(book.ActiveSheet), 1, 6) & Mid(Written(book.ActiveSheet), 9)
+
+ Start "items", plain: pt.PivotFields("Region").Orientation = 1: AddValue "Amount": AddItem "Region", "EastWest", "=East+West"
+ pt.ListFormulas: Made "ListFormulas with an item only", Mid(Written(book.ActiveSheet), 1, 6) & Mid(Written(book.ActiveSheet), 9)
+
+ Start "pagenames", "A/B,Nuts,Q1,10,1,4;History,Bolts,Q1,20,2,5;A name that is longer than thirty-one letters,Bolts,Q2,30,3,6;Data,Nuts,Q2,40,4,7;'q',Nuts,Q2,40,4,7"
+ pt.PivotFields("Product").Orientation = 1: AddValue "Amount": pt.PivotFields("Region").Orientation = 3
+ pt.ShowPages "Region": Made "ShowPages", Counted()
+
+ Start "pagehidden", plain: pt.PivotFields("Product").Orientation = 1: AddValue "Amount"
+ pt.PivotFields("Region").Orientation = 3: pt.PivotFields("Region").EnableMultiplePageItems = True: pt.PivotFields("Region").PivotItems("North").Visible = False
+ pt.ShowPages "Region": Made "ShowPages", Counted()
+
+ Start "pageslicer", plain: pt.PivotFields("Product").Orientation = 1: AddValue "Amount": pt.PivotFields("Region").Orientation = 3
+ Slice "Quarter": slicers.SlicerItems("Q1").Selected = False
+ pt.ShowPages "Region": Made "ShowPages", Counted() & " slicer tables " & slicers.PivotTables.Count
+
+ Start "slicer", plain: pt.PivotFields("Region").Orientation = 1: AddValue "Amount"
+ Slice "Quarter": slicers.SlicerItems("Q1").Selected = False: Made "a field off the table", Buttons()
+ slicers.Delete: Made "its slicer deleted"
+ pt.PivotFields("Quarter").Orientation = 1: Made "the field put on the rows then"
+
+ Start "slicerdata", plain: pt.PivotFields("Region").Orientation = 1: pt.PivotFields("Product").Orientation = 1: AddValue "Amount"
+ Slice "Product": pt.PivotFields("Region").PivotFilters.Add2 15, , "South": Made "beside a label filter", Buttons()
+ pt.PivotFields("Region").ClearAllFilters: pt.PivotFields("Region").PivotFilters.Add2 10, pt.DataFields(1), 12: Made "beside a value filter", Buttons()
+
+ Start "slicerblanks", "East,Nuts,Q1,10,1,4;,Bolts,Q1,20,2,5;West,Bolts,Q2,30,3,6"
+ pt.PivotFields("Product").Orientation = 1: AddValue "Amount"
+ Slice "Region": Made "up", Buttons()
+ slicers.SortItems = 3: Made "down", Buttons()
+
+ Start "slicerpage", plain: pt.PivotFields("Product").Orientation = 1: AddValue "Amount": pt.PivotFields("Region").Orientation = 3
+ Slice "Region": slicers.SlicerItems("North").Selected = False: Made "two items chosen", "several " & pt.PivotFields("Region").EnableMultiplePageItems & " " & Buttons()
+ slicers.SlicerItems("South").Selected = False: slicers.SlicerItems("West").Selected = False
+ Made "one item chosen", "several " & pt.PivotFields("Region").EnableMultiplePageItems & " page " & pt.PivotFields("Region").CurrentPage.Name & " " & Buttons()
+"##;
+
+const ITEM_QUESTION_PARTS: &str = r##"
+Private slicers As Object
+Private Sub Slice(ByVal field As String)
+ Set slicers = book.SlicerCaches.Add2(pt, field)
+ slicers.Slicers.Add "Out"
+End Sub
+Private Function Buttons() As String
+ Dim i
+ For i = 1 To slicers.SlicerItems.Count
+  Buttons = Buttons & ", " & slicers.SlicerItems(i).Caption & " selected " & slicers.SlicerItems(i).Selected & " data " & slicers.SlicerItems(i).HasData
+ Next
+ Buttons = Mid(Buttons, 3)
+End Function
+Private Function Counted() As String
+ Dim i
+ For i = 1 To book.Worksheets.Count
+  Counted = Counted & " | " & book.Worksheets(i).Name & " tables " & book.Worksheets(i).PivotTables().Count & " shapes " & book.Worksheets(i).Shapes.Count
+ Next
+ Counted = Mid(Counted, 4)
+End Function
+"##;
+
+/// Native-only: the macros run in the native backend.
+#[test]
+fn dc_2y7n7__what_was_open_about_calculated_items_is_the_same_as_in_excel() {
+    let excel: Vec<&str> = include_str!("fixtures/pivot-answers/item-questions.tsv").lines().skip(1).collect();
+    let parts = format!("{PARTS}{CALCULATED_PARTS}{ITEM_PARTS}{ITEM_QUESTION_PARTS}");
+    let said: String = ITEM_QUESTIONS.split("\n\n")
+        .map(|case| run_at(None, &parts, &format!("{CALCULATED_START}{case}\n r = said"), calc_vba::Backend::Jit) + "\n").collect();
+    compare(&excel, &said.replace("\n\n", "\n"));
 }
