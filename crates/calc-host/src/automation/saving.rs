@@ -135,6 +135,24 @@ fn format_of(session: &HostSession) -> SaveFormat {
         .map_or(SaveFormat::Spreadsheet(session.host().loaded().spreadsheet_format()), |(.., format)| *format)
 }
 
+fn wrong_extension() -> AutoError {
+    AutoError::excel(
+        1004,
+        "This extension can not be used with the selected file type. Change the file extension in the File name text \
+         box or select a different file type by changing the Save as type.",
+    )
+}
+
+/// The format of the file `destination` that a closing workbook is saved to. As with `SaveAs` without a format, a
+/// name that stands for another format than the workbook's own is refused.
+pub fn closing_format(session: &HostSession, destination: &str) -> Result<SaveFormat, AutoError> {
+    let own = format_of(session);
+    match known_extension(destination) {
+        Some((.., format)) if *format != own => Err(wrong_extension()),
+        _ => Ok(own),
+    }
+}
+
 /// `Workbook.Save`, `SaveAs` and `SaveCopyAs`.
 fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSession, id: u64, call: &Call<'_>) -> Reply {
     let how = call.member.name.as_str();
@@ -194,12 +212,7 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
                 }
                 Some((.., known)) if *known == format && text.is_none() => {}
                 Some(_) => {
-                    return Err(AutoError::excel(
-                        1004,
-                        "This extension can not be used with the selected file type. Change the file \
-                         extension in the File name text box or select a different file type by changing \
-                         the Save as type.",
-                    ));
+                    return Err(wrong_extension());
                 }
                 None => {
                     path.push('.');

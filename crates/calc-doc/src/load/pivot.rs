@@ -174,10 +174,14 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
     let mut item_count = 0usize;
     let mut group_items_seen = false;
     let mut discrete_count = None;
+    let mut calculated_count: Option<usize> = None;
     let mut item_scope: Option<(usize, bool, Option<String>, Option<u32>, Option<u32>)> = None;
     while let Some(event) = events.next()? {
         match event {
             XmlEvent::Start(e) => {
+                if path.iter().map(String::as_str).eq(["calculatedItems"]) {
+                    item_scope = Some((0, false, None, None, None));
+                }
                 if let Some((step, invalid, formula, field, item)) = item_scope.as_mut() {
                     let names: Vec<_> = path.iter().map(String::as_str).collect();
                     let known = match (*step, names.as_slice(), e.name.local.as_str()) {
@@ -256,19 +260,12 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
                             cache.unsupported.push(e.name.local.to_string())
                         }
                         ([], "calculatedItems") => {
-                            if item_scope.is_some()
-                                || !cache.calculated_items.is_empty()
-                                || e.attributes.len() != 1
-                                || e.attribute("count") != Some("1")
-                                || e.attributes
-                                    .iter()
-                                    .any(|attr| attr.name.namespace.is_some())
-                            {
-                                cache
-                                    .unsupported
-                                    .push("unsupported calculated items".into());
+                            // One list, that says how many items it has.
+                            let count = (e.attributes.len() == 1).then(|| e.attribute("count")).flatten().and_then(|count| count.parse().ok());
+                            if calculated_count.is_some() || count.is_none() {
+                                cache.unsupported.push("unsupported calculated items".into());
                             }
-                            item_scope = Some((0, false, None, None, None));
+                            calculated_count = count.or(Some(0));
                         }
                         ([], "cacheSource") => {
                             if cache_source_seen {
@@ -485,7 +482,7 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
                 });
             }
             XmlEvent::End(_) => {
-                if path.iter().map(String::as_str).collect::<Vec<_>>() == ["calculatedItems"] {
+                if path.iter().map(String::as_str).eq(["calculatedItems", "calculatedItem"]) {
                     match item_scope.take() {
                         Some((5, false, Some(formula), Some(field), Some(item))) => {
                             cache.calculated_items.push(PivotCalculatedItem {
@@ -521,30 +518,19 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
             XmlEvent::Text(_) => {}
         }
     }
-    if cache.calculated_items.len() == 1 {
-        let item = &cache.calculated_items[0];
-        if cache.fields.get(item.field as usize).is_none_or(|field| {
-            field.formula_items.as_slice() != [item.item]
-                || !matches!(
-                    field.items.get(item.item as usize),
-                    Some(PivotItem::Text(_))
-                )
-        }) || cache
-            .fields
-            .iter()
-            .enumerate()
-            .any(|(index, field)| index != item.field as usize && !field.formula_items.is_empty())
-        {
-            cache
-                .unsupported
-                .push("invalid calculated item mapping".into());
-        }
-    } else if cache
-        .fields
-        .iter()
-        .any(|field| !field.formula_items.is_empty())
-    {
-        cache.unsupported.push("unmapped calculated item".into());
+    if calculated_count.unwrap_or(0) != cache.calculated_items.len() {
+        cache.unsupported.push("unsupported calculated items".into());
+    }
+    // Each formula is of one marked item, and each marked item has one formula.
+    let mut marked: Vec<_> = cache.fields.iter().enumerate()
+        .flat_map(|(field, own)| own.formula_items.iter().map(move |item| (field as u32, *item))).collect();
+    let mut told: Vec<_> = cache.calculated_items.iter().map(|own| (own.field, own.item)).collect();
+    marked.sort_unstable();
+    told.sort_unstable();
+    if marked != told || told.iter().any(|(field, item)| {
+        !matches!(cache.fields.get(*field as usize).and_then(|field| field.items.get(*item as usize)), Some(PivotItem::Text(_)))
+    }) {
+        cache.unsupported.push("invalid calculated item mapping".into());
     }
     let mut ranged = Vec::new();
     for (field_index, field) in cache.fields.iter().enumerate() {

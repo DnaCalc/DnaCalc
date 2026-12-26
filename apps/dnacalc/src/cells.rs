@@ -23,7 +23,7 @@ fn counts(session: &HostSession) -> (u64, u64, u64, u64) {
     (total, calculated, refused, other)
 }
 
-fn summary(book: &session::Book, cli: &Cli, saved: Option<(&str, usize)>) -> (Value, u8) {
+fn summary(book: &session::Book, cli: &Cli, saved: Option<Value>) -> (Value, u8) {
     let (total, calculated, refused, other) = counts(&book.session.borrow());
     let mut report = json!({
         "book": cli.book,
@@ -36,8 +36,8 @@ fn summary(book: &session::Book, cli: &Cli, saved: Option<(&str, usize)>) -> (Va
     if book.waiting.get() > 0 {
         report["waiting"] = json!(book.waiting.get());
     }
-    if let Some((path, bytes)) = saved {
-        report["saved"] = json!({"path": path, "bytes": bytes});
+    if let Some(saved) = saved {
+        report["saved"] = saved;
     }
     (report, u8::from(refused + other > 0))
 }
@@ -49,7 +49,7 @@ pub(crate) fn recalc(cli: &Cli) -> Result<(Value, u8), Failure> {
     let book = session::open(cli)?;
     book.recalculate(&mut book.session.borrow_mut())?;
     let saved = match &cli.out {
-        Some(path) => Some((path.as_str(), session::save(&mut book.session.borrow_mut(), &cli.book, path)?)),
+        Some(path) => Some(session::saved(&mut book.session.borrow_mut(), &cli.book, path)?),
         None => None,
     };
     Ok(summary(&book, cli, saved))
@@ -105,7 +105,7 @@ pub(crate) fn set(cli: &Cli) -> Result<(Value, u8), Failure> {
     }
     book.recalculate(&mut session)?;
     let saved = match &cli.out {
-        Some(path) => Some((path.as_str(), session::save(&mut session, &cli.book, path)?)),
+        Some(path) => Some(session::saved(&mut session, &cli.book, path)?),
         None => None,
     };
     let after = session::project(&session, at);
@@ -350,7 +350,7 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
     }
     book.recalculate(&mut book.session.borrow_mut())?;
     let saved = match &cli.out {
-        Some(path) => Some((path.as_str(), session::save(&mut book.session.borrow_mut(), &cli.book, path)?)),
+        Some(path) => Some(session::saved(&mut book.session.borrow_mut(), &cli.book, path)?),
         None => None,
     };
     let mut report = json!({
@@ -366,8 +366,8 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
         }
         _ => 1,
     };
-    if let Some((path, bytes)) = saved {
-        report["saved"] = json!({"path": path, "bytes": bytes});
+    if let Some(saved) = saved {
+        report["saved"] = saved;
     }
     Ok((report, code))
 }
@@ -381,7 +381,7 @@ fn run_addin_command(cli: &Cli, book: &session::Book, command: &str) -> Result<(
     book.run_addin_command(cli.level, command)?;
     book.recalculate(&mut book.session.borrow_mut())?;
     let saved = match &cli.out {
-        Some(path) => Some((path.as_str(), session::save(&mut book.session.borrow_mut(), &cli.book, path)?)),
+        Some(path) => Some(session::saved(&mut book.session.borrow_mut(), &cli.book, path)?),
         None => None,
     };
     let (mut report, code) = summary(book, cli, saved);
@@ -486,8 +486,7 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     if code == 0
         && let Some(path) = &cli.out
     {
-        let bytes = session::save(&mut session, &cli.book, path)?;
-        report["saved"] = json!({"path": path, "bytes": bytes});
+        report["saved"] = session::saved(&mut session, &cli.book, path)?;
     }
     Ok((report, code))
 }

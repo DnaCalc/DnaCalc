@@ -1,0 +1,23 @@
+numbers:[-7|   42|42   |-0042|0042|9]
+unsigned:[7|beef|BEEF|0xff|0000BEEF|123456]
+sixty-four:[-5000000000|123456789ab]
+texts:[wide|narrow|long|other|   right|left    |cu]
+characters:[w|n|%|h]
+pointer:0x0000000000001234
+clock:0:59
+bytes:narrow wide 3 13
+lstrcpyn:abc
+lstrcpyn short:ab
+lengths:0 7 7
+utf8:13 68 c3 a9 20 e4 b8 ad 20 f0 9f 98 80
+room:0 0
+units:8
+back:h<00e9> <4e2d> <d83d><de00>
+broken:a<fffd>b<fffd>
+compare:1 0 0 0
+find:=two
+search:two
+joined:one two
+copy:0:xyz two
+memory:0 1
+clock:1

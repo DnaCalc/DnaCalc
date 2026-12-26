@@ -266,6 +266,107 @@ pub struct ShapeShadow {
     pub colour: ShapeColour,
 }
 
+/// A glow around a shape (`a:glow`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ShapeGlow {
+    /// `rad` in EMU.
+    pub radius: i64,
+    pub colour: ShapeColour,
+}
+
+/// The mirror image under a shape (`a:reflection`), as Excel makes one: straight below, turned over.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ShapeReflection {
+    /// `blurRad` in EMU.
+    pub blur: i64,
+    /// `stA` and `endA`: how opaque it is at the shape and at its end, in 100000ths.
+    pub start: i64,
+    pub end: i64,
+    /// `endPos`: the part of the shape's height it shows, in 100000ths.
+    pub size: i64,
+    /// `dist` in EMU.
+    pub distance: i64,
+}
+
+/// What `a:effectLst` of the shape's own properties holds beside its shadow.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ShapeEffects {
+    /// The list is there, so the shape has no effect from its style.
+    pub own: bool,
+    pub glow: Option<ShapeGlow>,
+    /// `a:softEdge rad` in EMU.
+    pub soft_edge: Option<i64>,
+    pub reflection: Option<ShapeReflection>,
+}
+
+/// The fills and shadows of a theme's format scheme (`a:fmtScheme`), which a shape's [`ShapeStyle`] names by number. The
+/// color of the reference takes the place of [`ShapeColour::Scheme`] `phClr`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ThemeFormats {
+    /// `a:fillStyleLst`, for 1 on.
+    pub fills: Vec<ShapeFill>,
+    /// `a:bgFillStyleLst`, for 1001 on.
+    pub backgrounds: Vec<ShapeFill>,
+    /// `a:effectStyleLst`: the outer shadow of each, for 1 on.
+    pub shadows: Vec<Option<ShapeShadow>>,
+}
+
+impl ShapeColour {
+    /// This color of a theme's format with `colour` in the place of `phClr`.
+    pub fn placed(&self, colour: &ShapeColour) -> ShapeColour {
+        match self {
+            ShapeColour::Scheme(name) if name == "phClr" => colour.clone(),
+            ShapeColour::Modified(base, modifiers) => match base.placed(colour) {
+                ShapeColour::Modified(base, mut first) => {
+                    first.extend(modifiers.iter().cloned());
+                    ShapeColour::Modified(base, first)
+                }
+                base => ShapeColour::Modified(Box::new(base), modifiers.clone()),
+            },
+            other => other.clone(),
+        }
+    }
+}
+
+impl ThemeFormats {
+    /// The fill that `reference` names, when it is more than the reference's color.
+    pub fn fill(&self, reference: &ShapeStyleRef) -> Option<ShapeFill> {
+        let list = if reference.index > 1000 { &self.backgrounds } else { &self.fills };
+        let held = list.get(usize::try_from(reference.index % 1000).ok()?.checked_sub(1)?)?;
+        let colour = reference.colour.as_ref()?;
+        Some(match held {
+            ShapeFill::Solid(ShapeColour::Scheme(name)) if name == "phClr" => return None,
+            ShapeFill::Solid(held) => ShapeFill::Solid(held.placed(colour)),
+            ShapeFill::Gradient(held) => {
+                let mut held = held.clone();
+                for (_, stop) in &mut held.stops {
+                    *stop = stop.placed(colour);
+                }
+                ShapeFill::Gradient(held)
+            }
+            _ => return None,
+        })
+    }
+
+    /// The shape with the fill and the shadow that its style takes from here.
+    pub fn dress(&self, shape: &mut Shape) {
+        let Some(style) = &shape.style else { return };
+        if shape.fill == ShapeFill::Style && shape.kind == ShapeKind::Shape && let Some(fill) = self.fill(&style.fill) {
+            shape.fill = fill;
+        }
+        if style.line.index == 0 && shape.line.colour.is_none() && shape.kind == ShapeKind::Shape {
+            shape.line.hidden = true;
+        }
+        if !shape.effects.own
+            && shape.shadow.is_none()
+            && let Some(place) = usize::try_from(style.effect.index).ok().and_then(|index| index.checked_sub(1))
+            && let (Some(Some(shadow)), Some(colour)) = (self.shadows.get(place), &style.effect.colour)
+        {
+            shape.shadow = Some(ShapeShadow { colour: shadow.colour.placed(colour), ..shadow.clone() });
+        }
+    }
+}
+
 /// A picture's media part: the bytes as stored (empty when the part is larger than the reader keeps;
 /// `size` is its stored size either way).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -392,6 +493,12 @@ impl Shape {
         self.text_link.iter_mut().chain(children).collect()
     }
 
+    /// Whether the shape or one in the group takes a fill or a shadow from the theme by a number above the plain first.
+    pub fn is_styled(&self) -> bool {
+        self.style.as_ref().is_some_and(|style| style.fill.index > 1 || style.effect.index > 0)
+            || self.children.iter().any(Shape::is_styled)
+    }
+
     /// Whether the object, or one in it, shows the text of a cell.
     pub fn shows_a_cell(&self) -> bool {
         self.text_link.is_some() || self.children.iter().any(Self::shows_a_cell)
@@ -499,6 +606,8 @@ pub struct Shape {
     pub line: ShapeLine,
     /// `a:effectLst` `a:outerShdw` of the shape's properties.
     pub shadow: Option<ShapeShadow>,
+    /// The other effects of that list.
+    pub effects: ShapeEffects,
     /// The text body's paragraphs, each the concatenation of its runs; `None` without a body.
     pub text: Option<Vec<String>>,
     /// The cell whose text the shape shows in place of its own (`xdr:sp textlink`), as `Sheet1!$A$1`. (dc-3zb90)
@@ -570,6 +679,7 @@ impl Shape {
             fill: ShapeFill::Style,
             line: ShapeLine::default(),
             shadow: None,
+            effects: ShapeEffects::default(),
             text: None,
             text_link: None,
             body: ShapeBody::default(),

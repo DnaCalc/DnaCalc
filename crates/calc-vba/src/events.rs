@@ -201,7 +201,7 @@ pub fn is_fast_handler_refusal(refusal: &str) -> bool {
 }
 
 /// Which document events a project's handlers receive.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DocumentEvents {
     /// None: the project's worksheet functions only (the full UDF signature surface).
     None,

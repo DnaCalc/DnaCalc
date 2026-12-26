@@ -248,6 +248,11 @@ pub enum WorkbookQuery {
     ColumnEntries { at: Key, use_validation: bool },
     /// The list of the PivotTable arrow at `at`: the items of `field`, or of the arrow's first field. New in 1.38.
     PivotItems { at: Key, #[serde(default)] field: Option<u32> },
+    /// The calculated items of the PivotTable at `at`, with the items of the row or column field whose label is there.
+    /// New in 1.92.
+    PivotItemFormulas { at: Key },
+    /// The report filters of the PivotTable at `at`, with their items. New in 1.92.
+    PivotPages { at: Key },
     /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.40.
     PivotDetail { at: Key },
     /// The texts whose widths decide the columns of the PivotTables that the last change laid out; nothing once
@@ -988,6 +993,30 @@ pub struct AutoFitSample {
     /// The CSS pixels to add to the text's width for a filter arrow in the cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arrow: Option<u32>,
+    /// How the text is turned; its sizes then come from [`crate::TurnedText`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<TextTurn>,
+    /// Superscript or subscript, which is smaller and asks for a higher row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<CellScript>,
+    /// The CSS pixels of a row of one line, where Excel was asked for the font.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<f64>,
+}
+
+/// How a cell's text is turned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextTurn {
+    /// From -90 to 90, or 255 for letters below each other.
+    pub degrees: i16,
+    /// The cell holds a number, which asks for two pixels more of the row.
+    pub number: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CellScript {
+    Super,
+    Sub,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2194,6 +2223,16 @@ pub enum ModelChange {
     /// Add, change and delete calculated fields of the PivotTable at `at`, in this order. It shows the sum of each new
     /// one. New in 1.89.
     CalculatePivotFields { at: Key, fields: Vec<crate::PivotCalculatedField> },
+    /// Add, change and delete calculated items of `field` of the PivotTable at `at`, in this order. New in 1.92.
+    CalculatePivotItems { at: Key, field: u32, items: Vec<crate::PivotCalculatedField> },
+    /// Work out the calculated items of the PivotTable at `at` in this order, by their places in
+    /// `PivotItemFormulas::order`; one that is left out goes. New in 1.92.
+    OrderPivotFormulas { at: Key, order: Vec<u32> },
+    /// List the calculated fields and items of the PivotTable at `at` on a new sheet beside it. New in 1.92.
+    ListPivotFormulas { at: Key },
+    /// Put a copy of the PivotTable at `at` on a new sheet left of the active one, where its report filter `field` shows
+    /// the item at the position `item` (`PivotPages::items`) alone. New in 1.92.
+    ShowPivotPage { at: Key, field: u32, item: u32 },
     /// Put a source field (`PivotLabel::fields`) under the PivotTable label at `at`, as the innermost field of the
     /// rows or columns, and show its items under that label only. New in 1.40.
     AddPivotInnerField { at: Key, field: u32 },

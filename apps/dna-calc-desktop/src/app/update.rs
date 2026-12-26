@@ -5,7 +5,7 @@
 //! and one Cancel calls the update off for all of them.
 use super::{App, Options};
 use calc_platform_desktop::{Background, folders, http};
-use calc_update::{Entry, Found, Kind, Place, Release, Running, finish};
+use calc_update::{Entry, Found, Kind, Place, Release, Running, finish, release::UNSIGNED};
 use serde_json::json;
 use std::{
     cell::{Cell, RefCell},
@@ -20,6 +20,7 @@ const AGAIN: Duration = Duration::from_secs(3 * 3600);
 const LOOK: Duration = Duration::from_millis(500);
 /// The time a download may take.
 const DOWNLOAD: Duration = Duration::from_secs(1800);
+const OFFLINE: &str = "no answer came from dnacalc.com";
 /// The person's choice that DNA Calc does not look by itself, by a file in the settings folder.
 const OFF: &str = "updates-off";
 
@@ -49,7 +50,8 @@ struct State {
     wanted: bool,
     /// What the last update or the last look came to.
     said: Option<String>,
-    problem: Option<String>,
+    /// `offline`, `unsigned` or `other`.
+    problem: Option<&'static str>,
 }
 
 impl Updates {
@@ -101,7 +103,7 @@ impl Updates {
         self.next.set(Instant::now() + AGAIN);
         self.jobs.spawn(move || {
             place.check(&|url, most| {
-                let answer = http::download(url, usize::try_from(most).unwrap_or(usize::MAX), DOWNLOAD).ok_or("no answer came from dnacalc.com")?;
+                let answer = http::download(url, usize::try_from(most).unwrap_or(usize::MAX), DOWNLOAD).ok_or(OFFLINE)?;
                 match answer.status {
                     200 => Ok(Some(answer.body)),
                     404 => Ok(None),
@@ -122,7 +124,11 @@ impl Updates {
                 Ok(Found::Nothing) => state.elsewhere = None,
                 Err(why) => {
                     eprintln!("dna-calc-desktop: looking for an update: {why}");
-                    state.problem = Some(why);
+                    state.problem = Some(match why.as_str() {
+                        OFFLINE => "offline",
+                        UNSIGNED => "unsigned",
+                        _ => "other",
+                    });
                 }
             }
         }

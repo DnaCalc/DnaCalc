@@ -542,9 +542,10 @@ impl WorkbookAutomation {
                 return Err(unavailable("the Normal font needs a different character width"));
             }
             let layouts = host.model().definitions().visible_axis_layouts_for(sheet);
+            // A column is fitted to the texts of hidden rows too, also when it is hidden itself (Excel 16.0.20729).
             let keys = crate::presentation_commands::autofit_samples(host, area, axis == Axis::Rows, |at| {
-                !layouts.get(sheet, Axis::Rows, at.row()).hidden()
-                    && !layouts.get(sheet, Axis::Columns, at.column()).hidden()
+                axis == Axis::Columns
+                    || !layouts.get(sheet, Axis::Rows, at.row()).hidden() && !layouts.get(sheet, Axis::Columns, at.column()).hidden()
             }).map_err(|reason| unavailable(&reason))?;
             let bands: std::collections::BTreeSet<_> = keys.iter().map(|at| match axis {
                 Axis::Rows => at.row(),

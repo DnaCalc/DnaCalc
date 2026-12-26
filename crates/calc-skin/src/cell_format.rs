@@ -8,7 +8,7 @@ use crate::RawValue;
 use crate::grid::Key;
 use serde::{Deserialize, Serialize};
 
-pub use calc_session_types::metrics::normal_label_advance;
+pub use calc_session_types::metrics::{TurnedText, normal_label_advance};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HorizontalAlignment {

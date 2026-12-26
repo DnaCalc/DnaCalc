@@ -121,6 +121,17 @@ pub(crate) fn lock_file(path: &Path) -> io::Result<Held> {
     OpenOptions::new().create(true).truncate(false).read(true).write(true).open(path).map(Held)
 }
 
+/// The path as people and other programs write it. On Windows `canonicalize` puts `\\?\` before it, and a program that is
+/// started by such a path has it as its own, for add-ins and scripts to see.
+fn plain(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    match (text.strip_prefix(r"\\?\UNC\"), text.strip_prefix(r"\\?\")) {
+        (Some(share), _) => PathBuf::from(format!(r"\\{share}")),
+        (None, Some(local)) => PathBuf::from(local),
+        (None, None) => path.to_owned(),
+    }
+}
+
 /// A file of settings or state, read whole; `None` when there is none.
 fn note(path: &Path) -> Option<String> {
     fs::read_to_string(path).ok()
@@ -135,6 +146,7 @@ impl Place {
         let (folder, name) = named.ok_or_else(|| io::Error::other("the program's file has no usable name"))?;
         let above = folder.parent().filter(|_| folder.ends_with("bin"));
         let (install, name) = above.map_or_else(|| (folder, name.to_owned()), |above| (above, format!("bin/{name}")));
+        // On Windows this has the form of `canonicalize`, and must keep it: versions that are out find their state by it.
         let mut key = install.to_string_lossy().into_owned();
         if cfg!(windows) {
             key = key.to_lowercase();
@@ -142,12 +154,12 @@ impl Place {
         let state = updates.join(&crate::sha256(key.as_bytes())[..16]);
         fs::create_dir_all(state.join("running"))?;
         fs::create_dir_all(state.join("reopen"))?;
-        Ok(Self { program, install: install.to_owned(), exe: name, state })
+        Ok(Self { program, install: plain(install), exe: name, state })
     }
 
     /// The installation as the program that finishes its update is told of it. That program runs from the prepared files.
     pub(crate) fn told(program: Program, install: &Path, exe: &str, state: &Path) -> Self {
-        Self { program, install: install.to_owned(), exe: exe.to_owned(), state: state.to_owned() }
+        Self { program, install: plain(install), exe: exe.to_owned(), state: state.to_owned() }
     }
 
     pub fn state(&self) -> &Path {
@@ -315,5 +327,17 @@ impl Place {
 
     pub(crate) fn tell(&self, outcome: &str) {
         let _ = fs::write(self.state.join(OUTCOME), outcome);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_program_is_started_by_a_plain_path() {
+        for (from, to) in [(r"\\?\C:\DNA Calc", r"C:\DNA Calc"), (r"\\?\UNC\server\apps", r"\\server\apps"), (r"C:\DNA Calc", r"C:\DNA Calc"), ("/opt/dna-calc", "/opt/dna-calc")] {
+            assert_eq!(plain(Path::new(from)), Path::new(to));
+        }
     }
 }

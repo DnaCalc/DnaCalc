@@ -2968,6 +2968,23 @@
    "kind": "button",
    "command": "classic.pivot-calculated-field"
   },
+  "PivotTableCalculatedItem": {
+   "kind": "button",
+   "command": "classic.pivot-calculated-item"
+  },
+  "PivotTableSolveOrder": {
+   "kind": "button",
+   "command": "classic.pivot-solve-order"
+  },
+  "PivotTableListFormulas": {
+   "kind": "button",
+   "command": "grid.pivot-list-formulas",
+   "state": "pivot"
+  },
+  "PivotTableShowPages": {
+   "kind": "button",
+   "command": "classic.pivot-filter-pages"
+  },
   "PivotCollapseField": {
    "kind": "button",
    "command": "grid.pivot-collapse-field",

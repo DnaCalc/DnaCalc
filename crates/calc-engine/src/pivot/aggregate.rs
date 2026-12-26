@@ -27,7 +27,6 @@ pub(super) struct Total {
     product: f64,
     product_low: f64,
     product_overflowed: bool,
-    unsafe_moment: bool,
     unsafe_integer_product: bool,
     extreme_factor: bool,
     has_zero: bool,
@@ -67,8 +66,6 @@ impl Total {
                 self.unsafe_integer_product |= n.fract() != 0.0
                     || !self.product.is_finite()
                     || self.product.abs() > 9_007_199_254_740_992.0;
-                self.unsafe_moment |=
-                    !n.is_finite() || n.abs() > 67_108_864.0 || (n * 4.0).fract() != 0.0;
                 self.numbers += 1;
                 self.nonempty += 1;
                 self.min = Some(self.min.map_or(n, |a| a.min(n)));
@@ -140,10 +137,6 @@ impl Total {
         } else {
             allow_overflow
         }
-    }
-    /// The captured calculated-item inputs are quarter units in this bounded range.
-    pub(super) fn supports_calculated_inputs(&self) -> bool {
-        !self.unsafe_moment
     }
     pub(super) fn is_empty(&self) -> bool {
         self.nonempty == 0

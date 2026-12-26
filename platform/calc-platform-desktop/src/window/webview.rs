@@ -31,6 +31,8 @@ pub struct WebViewOptions<'a> {
     pub browser_args: String,
     /// What the window shows until its page does. WebKit's view comes at once and needs none.
     pub look: crate::StartLook,
+    /// The name of the program's own pages, which WebView2 has to know of. WebKit gets them as `page_url` says.
+    pub host: &'a str,
 }
 
 /// [`WebView::begin`]'s answer. WebKit's view has nothing to wait for.

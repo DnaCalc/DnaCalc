@@ -1083,6 +1083,47 @@ fn moved_labels(svg: String, chart: &ChartView, width: f64, height: f64) -> Stri
     result
 }
 
+/// The labels that are turned, each about its middle.
+fn turned_labels(svg: String, chart: &ChartView) -> String {
+    let all: Vec<_> = chart.plots.iter().flat_map(|plot| &plot.series).map(|series| series.labels.as_ref()).collect();
+    if all.iter().flatten().all(|labels| labels.turn.is_none() && labels.points.iter().all(|(_, point)| point.turn.is_none())) {
+        return svg;
+    }
+    let mut result = String::with_capacity(svg.len() * 2);
+    let mut rest = svg.as_str();
+    while let Some(start) = rest.find("<text data-dnacalc=\"chart-") {
+        let Some((open, end)) = rest[start..].find('>').zip(rest[start..].find("</text>")).map(|(open, end)| (start + open, start + end)) else { break };
+        result.push_str(&rest[..open]);
+        let tag = &rest[start..open];
+        if (tag.contains("chart-value-label") || tag.contains("chart-data-label"))
+            && let Some((series, point)) = point_of(tag)
+            && let Some(labels) = all.get(series).copied().flatten()
+            && let (Some(x), Some(y)) = (number_in(tag, "x"), number_in(tag, "y"))
+        {
+            let own = labels.points.iter().find(|(at, _)| *at as usize == point).map_or(labels, |(_, own)| own);
+            let turn = own.turn.or(labels.turn).filter(|turn| *turn != 0);
+            if let Some(turn) = turn {
+                let size = own.text.size.or(labels.text.size).map_or(12., |size| f64::from(size) / 75.);
+                let width = rest[open + 1..end].split('\n').map(|line| text_width(line, size)).fold(0., f64::max);
+                let middle = match (tag.contains("text-anchor=\"middle\""), tag.contains("text-anchor=\"end\"")) {
+                    (true, _) => x,
+                    (_, true) => x - width / 2.,
+                    _ => x + width / 2.,
+                };
+                // A label that stands on its bar keeps to it when it is higher than wide.
+                let angle = f64::from(turn) / 60_000.;
+                let reach = (width * angle.to_radians().sin().abs() + size * angle.to_radians().cos().abs() - size) / 2.;
+                let up = if matches!(own.position.as_deref().or(labels.position.as_deref()), Some("ctr" | "l" | "r")) { 0. } else { reach.max(0.) };
+                let _ = write!(result, " transform=\"translate(0 {:.1}) rotate({angle:.1} {middle:.1} {:.1})\"", -up, y - size * 0.36);
+            }
+        }
+        result.push_str(&rest[open..end]);
+        rest = &rest[end..];
+    }
+    result.push_str(rest);
+    result
+}
+
 /// What is behind and around the labels that say so: a box with a little room on each side of the text.
 fn behind_labels(svg: String, chart: &ChartView) -> String {
     let all: Vec<_> = chart.plots.iter().flat_map(|plot| &plot.series).map(|series| series.labels.as_ref()).collect();
@@ -1161,7 +1202,7 @@ fn marks(chart: &ChartView, width: f64, height: f64) -> Places {
 
 /// The chart's markup, `width` by `height` pixels.
 pub fn chart_svg(chart: &ChartView, width: f64, height: f64) -> String {
-    let mut svg = lines_of_labels(behind_labels(moved_labels(with_gradients(render_chart(chart, width, height, None)), chart, width, height), chart));
+    let mut svg = lines_of_labels(turned_labels(behind_labels(moved_labels(with_gradients(render_chart(chart, width, height, None)), chart, width, height), chart), chart));
     if !chart.shapes.is_empty()
         && let Some(end) = svg.rfind("</svg>")
     {

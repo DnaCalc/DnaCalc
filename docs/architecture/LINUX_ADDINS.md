@@ -63,9 +63,23 @@ cc -shared -fPIC -fshort-wchar -I../../../../../crates/calc-xll-abi/include \
 
 - `-fshort-wchar` is needed: Excel's characters have 16 bits. `L"..."` is then right, but the C library's `wcslen`, `wprintf` and their
   like are wrong, because they expect 32 bits. Use `xlcall_wcslen`, or loops of your own.
-- Our `xlcall.h` has Microsoft's names and layouts, so most sources need no change. `WinMain`, `DllMain`, the registry and
-  `MessageBox` do.
+- Our `xlcall.h` has Microsoft's names and layouts, so most sources need no change.
+- A source that includes `<windows.h>` compiles too, with `-I../../../../../crates/calc-xll-abi/include/linux` first. That `windows.h` has the
+  types, texts, memory and clock that add-ins use, and they answer as on Windows. It has no windows, dialog boxes, registry or
+  `MessageBox`, so the compiler shows you each place to change. `xlcAlert` shows a message on both systems.
+- `DllMain` compiles and is never called. Do its work in `xlAutoOpen`.
+- C sources need `-std=gnu17` with a compiler of 2025 or later: `XLOPER` has a member called `bool`, which is a word of C since C23.
+- Microsoft's own `XLCALL.CPP` is replaced by our `xlcall.c`; a source that includes `<xlcall.cpp>` gets ours from the same folder.
+- Two habits work only with Microsoft's compiler for Windows, and compile here without a word. A `va_list` is not an array of pointers, and the
+  arguments of a function don't lie behind one another in memory (`&px1 + i`). Both crash or give wrong answers on Linux. Copy the arguments into
+  an array first: `rgpx[i] = va_arg(list, LPXLOPER12)`, or `LPXLOPER12 rgpx[] = {px1, px2, px3}`.
+- `Excel4` and the old `XLOPER` compile, and every call answers `xlretFailed`, on Windows as well. Use `Excel12`.
 - Leave out `-fshort-wchar` and `XLOPER12` strings are wrong without a message from the compiler. That is the first thing to check when text looks broken.
+
+The samples of Microsoft's Excel 2013 SDK were built this way in December 2026. `EXAMPLE.C` needs no change. `FRAMEWRK.C`, with its handy `Excel12f` and
+`TempStr12`, needs an array in place of its two `va_list` casts. `GENERIC.C` needs an array in `FuncSum`, and its native dialog box left out.
+File names are the other thing: Linux tells `FRAMEWRK.H` from `framewrk.h`. What they do that DNA Calc doesn't have: toolbars
+(`xlfAddToolbar`), `xlfDialogBox`, `xlcWorkspace`, and functions that take or return the old `XLOPER` (types `P` and `R`).
 
 ### C# with Excel-DNA
 
@@ -156,8 +170,8 @@ An add-in hears of what a person, a macro or another add-in does in the workbook
 | | Excel-DNA | xlOil |
 |---|---|---|
 | Cells written, calculated, selected | `SheetChange`, `SheetCalculate`, `SheetSelectionChange`, `AfterCalculate` | the same names |
-| A workbook opened or made new | `WorkbookOpen`, `NewWorkbook` | the same names |
-| Asked first, and can be stopped | `WorkbookBeforeSave`, `WorkbookBeforeClose`, `WorkbookBeforePrint`, `SheetBeforeDoubleClick`, `SheetBeforeRightClick` | the same names, without the right click |
+| A workbook opened, made new, shown or left | `WorkbookOpen`, `NewWorkbook`, `WorkbookActivate`, `WorkbookDeactivate` | the same names |
+| Asked first, and can be stopped | `WorkbookBeforeSave`, `WorkbookBeforeClose`, `WorkbookBeforePrint`, `SheetBeforeDoubleClick`, `SheetBeforeRightClick` | the same names |
 | Afterwards | `WorkbookAfterSave`, `WorkbookNewSheet`, `SheetActivate`, `SheetDeactivate`, `WindowActivate`, `WindowDeactivate` | the same names, without the two of windows |
 
 `Workbook` and `Worksheet` have theirs in C#: `BeforeSave`, `NewSheet`, `Activate` and so on. Listen in a macro, which `ExcelAsyncUtil.QueueAsMacro` gives in
@@ -235,7 +249,7 @@ to the computer or to what is refused. Not counted as equal are 152 questions to
 | WinForms, in panes and dialog boxes | the same form with our controls: [PORTING_FORMS.md](PORTING_FORMS.md) |
 | WPF | a web page pane, or our controls |
 | Changing the workbook from a worksheet function. Reading Excel's objects there works with xlOil, in a function that isn't thread-safe; with Excel-DNA it hasn't been tried | a command, as in Excel |
-| Events of a right click, of a sheet about to be deleted, of a workbook that is activated or has closed | a button on the ribbon |
+| Events of a sheet about to be deleted, of a workbook that has closed | a button on the ribbon |
 | Events that can be stopped, in the web page and in `dnacalc serve` | the app |
 | xlOil: pictures in cells | |
 | xlOil: a workbook's own functions are seen by all workbooks while it is open | names that say where they belong |

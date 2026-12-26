@@ -404,6 +404,53 @@ mod tests {
     }
 }
 
+/// The room that turned text takes in a fitted column and row. The rule gives every one of the 672 sizes that Excel
+/// 16.0.20729 gave for 21 texts at 16 angles in Aptos Narrow 11, and those of other sizes and fonts to a pixel or two.
+#[derive(Clone, Copy, Debug)]
+pub struct TurnedText {
+    /// The widest line of the text in whole pixels, without any margin.
+    pub ink: f64,
+    /// The letters of its longest line.
+    pub letters: usize,
+    pub lines: usize,
+    /// The pixels of a row of one line in the cell's font.
+    pub line: f64,
+    /// The pixels of a digit in the cell's font, and in the workbook's Normal font.
+    pub digit: f64,
+    pub normal_digit: f64,
+}
+
+impl TurnedText {
+    /// The margin beside upright text: more for larger letters.
+    pub fn beside(digit: f64) -> f64 {
+        2. * (digit / 4.).ceil() + 3.
+    }
+
+    /// The pixels that a long text gets on top: one for every four digits' width after the second.
+    pub fn stretch(ink: f64, normal_digit: f64) -> f64 {
+        ((ink / (4. * normal_digit)).floor() - 2.).max(0.)
+    }
+
+    /// The width and the height in pixels at `degrees` from -90 to 90, or 255 for letters below each other. The cell of
+    /// a `number` gets two pixels more of the row.
+    pub fn size(&self, degrees: i16, number: bool) -> (f64, f64) {
+        let quarter = (self.digit / 4.).ceil();
+        let more = self.lines.saturating_sub(1) as f64;
+        if degrees == 255 {
+            return (self.line + 2. * quarter + 1. + more * (self.line + 2.), self.letters as f64 * self.line + 2.);
+        }
+        let (sine, cosine) = f64::from(degrees).abs().to_radians().sin_cos();
+        let margin = Self::beside(self.digit);
+        if degrees.abs() == 90 {
+            return (self.line * (1. + more) + 2. * quarter + 2., self.ink + margin + Self::stretch(self.ink, self.normal_digit));
+        }
+        let across = (self.ink * cosine + self.line * sine).round();
+        let width = across + margin + Self::stretch(across, self.normal_digit) + (more * self.line / sine.max(0.1)).round();
+        let height = (self.ink * sine + self.line * cosine).round() + 1. + 2. * (quarter * sine).round() + if number { 2. } else { 0. };
+        (width, height)
+    }
+}
+
 /// The pixels a printable ASCII character takes in Aptos Narrow 11 on Excel's screen at 96 DPI, where a digit takes
 /// seven. Read from the columns that Excel 16.0.20625 fits to ten of each character; the space is from its labels.
 pub fn normal_label_advance(ch: u8) -> Option<i32> {

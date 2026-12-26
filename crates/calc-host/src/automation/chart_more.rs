@@ -254,7 +254,7 @@ impl WorkbookAutomation {
         }
     }
 
-    fn every_chart(&self, target: &ObjectRef) -> Result<Vec<ObjectRef>, AutoError> {
+    pub(super) fn every_chart(&self, target: &ObjectRef) -> Result<Vec<ObjectRef>, AutoError> {
         self.each_of(target)
     }
 

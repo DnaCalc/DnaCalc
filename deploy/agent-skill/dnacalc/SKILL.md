@@ -40,6 +40,7 @@ output. `dnacalc --help` lists all options.
 | see everything a file holds, one line a cell | `dnacalc text book.xlsx` |
 | read cells, calculated now | `dnacalc get book.xlsx A1 'My Sheet'!B2 --json` |
 | change cells and save a new file | `dnacalc set book.xlsx B2 1200 C2 '=B2*1.15' --out new.xlsx --json` |
+| keep the macros of a workbook | end the `--out` name in `.xlsm`: an `.xlsx` holds none, and the report then says `macros_left_out` |
 | calculate a file that a script wrote | `dnacalc recalc book.xlsx --out book.xlsx` |
 | check a file's saved values | `dnacalc diff book.xlsx` |
 | make a PDF or a picture | `dnacalc print book.xlsx --out book.pdf` |

@@ -651,11 +651,11 @@ End Sub
     let id = left[1].0;
     assert!(!host.before_other_closes(id));
     let xlsx = calc_host::SpreadsheetFormat::Xlsx;
-    let failed = host.save_other_as(id, "/books/Five.xlsx", xlsx, |_| Err("the disk is full".into()));
+    let failed = host.save_other_as(id, "/books/Five.xlsx", xlsx, false, |_| Err("the disk is full".into()));
     assert_eq!(failed, Err("the disk is full".into()));
     assert!(host.other_files()[1].1.unsaved, "a failed write leaves the workbook changed");
     let mut saved = Vec::new();
-    let wrote = host.save_other_as(id, "/books/Five.xlsx", xlsx, |bytes| {
+    let wrote = host.save_other_as(id, "/books/Five.xlsx", xlsx, false, |bytes| {
         saved = bytes.to_vec();
         Ok(())
     });

@@ -2238,6 +2238,9 @@ impl WorkbookAutomation {
             return reply;
         }
         no_args(call)?;
+        if self.lacks_colour(target)? {
+            return Ok(AutoValue::I4(i32::MIN));
+        }
         let colour = self.look_colour(target)?;
         self.read_host(target, |s, _, _| {
             let shown = crate::shape_colour::resolve(&colour, s.host().theme_colours());
@@ -2269,6 +2272,7 @@ impl WorkbookAutomation {
         self.read_host(target, |s, sheet, _| {
             match Self::shape_of(s, sheet, id)?.line.weight {
                 Some(w) => Ok(single(w as f64 / EMU_PER_POINT)),
+                None if Self::shape_of(s, sheet, id).is_ok_and(|shape| shape.line.hidden || !Self::shape_has_outline(&shape)) => Ok(AutoValue::R4(super::shape_styles::UNSET)),
                 None => Ok(single(Self::style_weight(s, &Self::shape_of(s, sheet, id)?) as f64 / EMU_PER_POINT)),
             }
         })

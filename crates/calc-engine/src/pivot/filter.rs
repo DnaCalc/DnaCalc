@@ -46,9 +46,6 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
     if records::show_all_mode(&plain) || records::show_all_rows_mode(&plain) {
         return Err(bad("Filtering a field that shows its items without data is not modelled"));
     }
-    if !cache.calculated_items.is_empty() {
-        return Err(bad("Filtering a PivotTable with calculated items is not modelled"));
-    }
     let folded = one_spelling(table, cache);
     let cache = folded.as_ref().unwrap_or(cache);
     let full = render::layout(&plain, cache)?;
@@ -266,6 +263,9 @@ pub(super) fn passing(
     cache: &PivotCache,
     snapshot: &PivotSnapshot,
 ) -> Result<Vec<bool>, PivotIssue> {
+    if !cache.calculated_items.is_empty() && active(table).next().is_some() {
+        return Err(refusal(&table.part, "The rows behind a value of a filtered PivotTable with calculated items are not modelled"));
+    }
     pass(table, cache, snapshot).map(|passed| passed.marks)
 }
 

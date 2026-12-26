@@ -173,7 +173,7 @@ fn chosen_paths(buffer: &[u16]) -> Vec<PathBuf> {
 /// box counts as Cancel (or No when there is no Cancel).
 pub fn message(owner: HWND, title: &str, text: &str, buttons: Buttons, warning: bool) -> Pressed {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        IDCANCEL, IDOK, IDYES, MB_ICONERROR, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_YESNO,
+        IDCANCEL, IDOK, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_YESNO,
         MB_YESNOCANCEL, MessageBoxW,
     };
     let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
@@ -181,10 +181,11 @@ pub fn message(owner: HWND, title: &str, text: &str, buttons: Buttons, warning: 
         Buttons::Ok => MB_OK,
         Buttons::OkCancel => MB_OKCANCEL,
         Buttons::YesNo => MB_YESNO,
+        Buttons::NoYes => MB_YESNO | MB_DEFBUTTON2,
         Buttons::YesNoCancel | Buttons::SaveDontSaveCancel => MB_YESNOCANCEL,
     } | if warning {
         MB_ICONERROR
-    } else if buttons == Buttons::SaveDontSaveCancel {
+    } else if matches!(buttons, Buttons::NoYes | Buttons::SaveDontSaveCancel) {
         MB_ICONWARNING
     } else {
         MB_ICONQUESTION

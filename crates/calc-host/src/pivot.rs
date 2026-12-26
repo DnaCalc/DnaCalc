@@ -190,8 +190,10 @@ fn cache_record_key(
         item => key(item),
     }
 }
-fn fail(detail: impl AsRef<str>) -> String {
-    format!("{} (dc-8wp)", detail.as_ref())
+pub(crate) fn fail(detail: impl AsRef<str>) -> String {
+    let detail = detail.as_ref();
+    // Excel's own words stay as they are.
+    if crate::pivot_calculated::is_told(detail) { detail.to_owned() } else { format!("{detail} (dc-8wp)") }
 }
 fn model_fail(detail: impl AsRef<str>) -> String {
     format!("{} (dc-8wp.19)", detail.as_ref())
@@ -410,11 +412,6 @@ fn snapshot(
         .iter()
         .map(|field| !field.unused_items.is_empty())
         .collect();
-    if tracked_unused.iter().any(|tracked| *tracked) && !cache.calculated_items.is_empty() {
-        return Err(fail(
-            "Calculated and retained items together are not modelled",
-        ));
-    }
     if tracked_unused.iter().any(|tracked| *tracked)
         && !matches!(
             cache
@@ -465,13 +462,10 @@ fn snapshot(
             }
             record.push(PivotItem::Index(index));
         }
-        if cache.calculated_items.iter().any(|item| {
-            matches!(record.get(item.field as usize),
-            Some(PivotItem::Index(index)) if *index == item.item)
-        }) {
-            return Err(fail(
-                "A calculated item that also occurs in source data is not modelled",
-            ));
+        // A calculated item whose name a record has is an ordinary item from now on (Excel 16.0.20729, dc-2y7n7).
+        let named = |item: &PivotCalculatedItem| matches!(record.get(item.field as usize), Some(PivotItem::Index(index)) if *index == item.item);
+        for item in cache.calculated_items.extract_if(.., |item| named(item)) {
+            cache.fields[item.field as usize].formula_items.retain(|own| *own != item.item);
         }
         records.push(record);
     }
@@ -499,8 +493,7 @@ fn snapshot(
             "Refreshed shared items exceed the cache reader budget of 100,000",
         ));
     }
-    let retaining_items = cache.calculated_items.is_empty()
-        && matches!(cache.attributes.get("missingItemsLimit").map(String::as_str), None | Some("32500"));
+    let retaining_items = matches!(cache.attributes.get("missingItemsLimit").map(String::as_str), None | Some("32500"));
     for (index, field) in cache.fields[..source_count].iter_mut().enumerate() {
         field.shared_items = Some(field.items.len() as u32);
         if retaining_items {
@@ -512,7 +505,7 @@ fn snapshot(
                 })
                 .collect();
             let unused: Vec<_> = (0..field.items.len() as u32)
-                .filter(|item| !used.contains(item))
+                .filter(|item| !used.contains(item) && !field.formula_items.contains(item))
                 .collect();
             field.unused_items = unused;
         }
@@ -552,7 +545,7 @@ fn spilled_after(host: &HostState, area: GridArea, pending: &[CellEdit]) -> bool
 /// Checks where each pivot of the cache will sit. A hard problem (protection, the source, a table, an array, a
 /// spill, merged cells) is an error; the protection of the sheet `let_through` was asked for this change already. Output that would grow over another pivot or over nonblank cells is not: Excel
 /// lets the pivot take one cell, so those pivots are returned with the reason, for [`collapse`].
-fn preflight_output_collapsing(
+pub(crate) fn preflight_output_collapsing(
     host: &HostState,
     before: &PivotState,
     after: &PivotState,
@@ -968,7 +961,7 @@ fn label_alignments(
 
 /// Give the cells of a new layout their number formats and the alignment of its row labels, in the same styles the grid
 /// and save use.
-fn append_layout_formats(
+pub(crate) fn append_layout_formats(
     host: &HostState,
     before: &PivotState,
     after: &PivotState,
@@ -1413,6 +1406,7 @@ pub(crate) fn prepare_set_layout(
         }
     }
     crate::pivot_filter::move_periods(host, changed)?;
+    crate::pivot_calculated::items_fit(changed, &cache)?;
     after.caches.caches.insert(cache.id, cache.clone());
     let mut formats = BTreeMap::new();
     for tables in after.sheets.values_mut() {
@@ -2273,7 +2267,7 @@ fn chosen_page(table: &PivotTable, field: u32) -> Option<u32> {
 /// cleared and the new one written as the plain cells a saved workbook holds there.
 ///
 /// `None` when other cells are in the way.
-fn page_block_edits(
+pub(crate) fn page_block_edits(
     host: &HostState,
     after: &PivotState,
     before: &PivotTable,
@@ -3247,7 +3241,7 @@ pub(crate) fn prepare_create(
 }
 
 /// The names of the parts that the PivotTables and their caches have.
-fn part_names(before: &PivotState) -> Vec<String> {
+pub(crate) fn part_names(before: &PivotState) -> Vec<String> {
     let caches = before.caches.caches.values().flat_map(|cache| std::iter::once(cache.part.clone()).chain(cache.records_part.clone()));
     before.tables().map(|table| table.part.clone()).chain(caches).collect()
 }
@@ -3410,6 +3404,15 @@ pub(crate) fn empty_table(name: &str, part: &str, cache_id: u32, at: CellKey, fi
     }
 }
 
+/// The first free name of the form "PivotTable1".
+pub(crate) fn free_table_name(host: &HostState) -> Result<String, String> {
+    let definitions = host.model().definitions();
+    (1u32..).map(|number| format!("PivotTable{number}"))
+        .find(|name| !definitions.pivots().tables().any(|table| table.name.eq_ignore_ascii_case(name))
+            && !definitions.tables().iter().any(|table| table.name.eq_ignore_ascii_case(name)))
+        .ok_or_else(|| fail("Pivot table names are exhausted"))
+}
+
 /// `shared` is a cache of the workbook that the new table reads too, in place of one of its own.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_create_layout(
@@ -3497,18 +3500,7 @@ pub(crate) fn prepare_create_layout(
     let part = host
         .loaded()
         .available_part_name("pivotTables/dnaPivot", "xml", &part_names(before));
-    let name = (1u32..)
-        .map(|i| format!("PivotTable{i}"))
-        .find(|name| {
-            !before.tables().any(|t| t.name.eq_ignore_ascii_case(name))
-                && !host
-                    .model()
-                    .definitions()
-                    .tables()
-                    .iter()
-                    .any(|t| t.name.eq_ignore_ascii_case(name))
-        })
-        .ok_or_else(|| fail("Pivot table names are exhausted"))?;
+    let name = free_table_name(host)?;
     // The number format of a field is the one of its first record.
     let first_format = |column: usize| {
         CellKey::new(source.sheet(), source.first().row() + 1, source.first().column() + column as u32).ok()

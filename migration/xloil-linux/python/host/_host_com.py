@@ -104,7 +104,12 @@ class ExcelObject:
             if word == "method":
                 return _Member(self._own, name, "call", arguments)
             if all(may_be_left_out for _, may_be_left_out in arguments):
-                return _ask(self._own, name, "get", [])
+                try:
+                    return _ask(self._own, name, "get", [])
+                except Exception:
+                    # `International` answers without its argument in a list alone, and is asked with it: International(5)
+                    if not arguments:
+                        raise
             return _Member(self._own, name, "get", arguments)
         # win32com's other way to read and write a property that can have arguments: cell.GetAddress(False, False)
         if name[:3] in ("Get", "Set") and _described(self._own, self._kind, name[3:]):

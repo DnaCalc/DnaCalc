@@ -64,10 +64,16 @@ impl Host for Workbook {
         self.wire.host().file()?.location
     }
 
-    fn save(&mut self, path: &str) -> Result<bool, String> {
+    fn loses_macros(&self, path: &str) -> bool {
+        format_of(&full(path)).is_some_and(|format| !format.macro_enabled())
+            && self.wire.host().file().is_some_and(|file| file.macros)
+    }
+
+    fn save(&mut self, path: &str, drop_macros: bool) -> Result<bool, String> {
         let path = full(path);
         let format = format_of(&path).ok_or("DNA Calc saves .xlsx, .xlsm, .xltx, .xltm and .xlam files.")?;
-        self.wire.host().save_as(&path.to_string_lossy(), format, |bytes| write_replacing(&path, bytes))
+        let (host, name, write) = (self.wire.host(), path.to_string_lossy(), |bytes: &[u8]| write_replacing(&path, bytes));
+        if drop_macros { host.save_without_macros(&name, format, write) } else { host.save_as(&name, format, write) }
     }
 }
 

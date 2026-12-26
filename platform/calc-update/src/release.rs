@@ -41,13 +41,16 @@ pub struct Sent {
     pub sha256: String,
 }
 
+/// Why a list that none of the keys has signed is not taken.
+pub const UNSIGNED: &str = "the list of the update is not signed by DNA Calc's maker";
+
 /// Reads a list that one of `keys` has signed for `product`.
 pub fn read_signed(list: &[u8], signature: &[u8], keys: &[&str], product: &str) -> Result<Release, String> {
     let signature = std::str::from_utf8(signature).ok().and_then(|text| Signature::decode(text).ok());
     let signature = signature.ok_or("the signature cannot be read")?;
     let signed = keys.iter().filter_map(|key| PublicKey::from_base64(key).ok()).any(|key| key.verify(list, &signature, false).is_ok());
     if !signed {
-        return Err("the list of the update is not signed by DNA Calc's maker".into());
+        return Err(UNSIGNED.into());
     }
     read(list, product)
 }

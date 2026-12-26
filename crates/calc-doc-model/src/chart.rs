@@ -98,6 +98,8 @@ pub struct ChartLabels {
     pub moved: Option<(String, String)>,
     /// `showLeaderLines`: lines from labels that were moved to their points.
     pub leaders: bool,
+    /// `txPr/a:bodyPr rot`: how far the text is turned, in 60000ths of a degree clockwise.
+    pub turn: Option<i32>,
 }
 
 /// One `c:errBars` of a series (dc-zjsg.6), as the file states it.
@@ -329,6 +331,10 @@ pub struct ChartPlot {
     /// A surface plot's `c:wireframe` (dc-zjsg.6).
     pub wireframe: bool,
     pub up_down_bars: bool,
+    /// Settings that nothing here is drawn by, as the file writes them, by the element's name: `splitType`, `splitPos`,
+    /// `secondPieSize`, `serLines`, `showNegBubbles`, `gapDepth`, `shape`. One that this kind of plot has no element for
+    /// lasts until the workbook is closed, as in Excel.
+    pub settings: std::collections::BTreeMap<String, String>,
 }
 
 /// A histogram's `cx:binning` as the file states it: the numbers as written (the model is hashed, so no floats).
@@ -459,6 +465,9 @@ pub struct Chart {
     /// the range data labels are taken from, the whole range behind a filtered one. Nothing here reads them; they are
     /// held so that every edit that moves references moves these too.
     pub kept_formulas: Vec<String>,
+    /// Settings that nothing here is drawn by, as the file writes them, by where they stand: `view3D/rotX`,
+    /// `protection/data`, `showDLblsOverMax`.
+    pub settings: std::collections::BTreeMap<String, String>,
 }
 
 impl ChartSeries {

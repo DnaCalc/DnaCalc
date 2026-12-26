@@ -110,6 +110,14 @@ query!(
     PivotItemsAt { at: Key, field: Option<u32> } => PivotFilterChoices,
     |q: &PivotItemsAt| WorkbookQuery::PivotItems { at: q.at, field: q.field });
 query!(
+    /// The calculated items of the PivotTable at a cell, and the items that their formulas can use.
+    PivotItemFormulasAt { at: Key } => Option<crate::PivotItemFormulas>,
+    |q: &PivotItemFormulasAt| WorkbookQuery::PivotItemFormulas { at: q.at });
+query!(
+    /// The report filters of the PivotTable at a cell, with the items that Show Report Filter Pages makes a page for.
+    PivotPagesAt { at: Key } => Vec<crate::PivotPages>,
+    |q: &PivotPagesAt| WorkbookQuery::PivotPages { at: q.at });
+query!(
     /// The PivotTable at a cell, as its tabs and its field list show it.
     PivotAt { at: Key } => Option<crate::PivotFacts>,
     |q: &PivotAt| WorkbookQuery::Pivot { at: q.at });

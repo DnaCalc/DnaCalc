@@ -56,7 +56,8 @@ impl WorkbookAutomation {
             m.change_chart(t, c, |chart| {
                 clear_series(chart, place);
                 Ok(())
-            })
+            })?;
+            Ok(AutoValue::Bool(true))
         });
     }
 

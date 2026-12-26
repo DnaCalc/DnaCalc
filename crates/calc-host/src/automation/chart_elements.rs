@@ -1052,9 +1052,17 @@ impl WorkbookAutomation {
 
     /// `Select` of a part of a chart, whose chart becomes the active one.
     fn element_select(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        no_args(call)?;
         if !matches!(class_name(target), "ChartArea" | "PlotArea") {
             self.element_shown(target)?;
+        }
+        self.part_select(target, call)
+    }
+
+    /// `Select` of what is known to be in the chart, or of a series, a point or an entry of the legend.
+    pub(super) fn part_select(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        if Self::held_series(target).is_ok() {
+            self.series_at(target)?;
         }
         let (part, (workbook, sheet, _)) = (Self::chart_token(target)?, Self::report_key(target)?);
         let own_sheet = matches!(self.with_target(target, |_, meta| Ok(AutoValue::Bool(meta.chart_sheets.contains(&sheet))))?, AutoValue::Bool(true));
@@ -1063,26 +1071,33 @@ impl WorkbookAutomation {
             self.chart_object_activate(&chart, &call.with(Vec::new()))?;
         }
         *self.runtime().app.selected_drawing.borrow_mut() = Some((workbook, sheet, target.clone()));
-        Ok(AutoValue::Bool(true))
+        Ok(if class_name(target) == "DataTable" { AutoValue::Empty } else { AutoValue::Bool(true) })
     }
 
     // --- legend ------------------------------------------------------------------------------------
 
-    fn entry_number(target: &ObjectRef) -> Result<u32, AutoError> {
+    pub(super) fn entry_number(target: &ObjectRef) -> Result<u32, AutoError> {
         match &target.key {
             ObjectKey::Report { item: ReportItem::LegendEntry(_, number), .. } => Ok(*number),
             _ => Err(geometry::type_mismatch()),
         }
     }
 
+    /// Whether the legend has an entry for each point, and not for each series.
+    pub(super) fn legend_by_points(&self, target: &ObjectRef) -> Result<bool, AutoError> {
+        self.real_chart(target, |chart| {
+            matches!(chart.plots.as_slice(), [plot] if plot.vary_colors && (plot.series.len() == 1 || plot.kind.starts_with("pie") || plot.kind == "doughnutChart"))
+        })
+    }
+
     /// The numbers of the entries a legend shows: one for each series, or each point where they have their own colors,
     /// and one for each trendline.
     fn legend_numbers(&self, target: &ObjectRef) -> Result<Vec<u32>, AutoError> {
         let part = Self::chart_token(target)?;
-        let (points, series, trends, hidden) = self.real_chart(target, |chart| {
-            let points = matches!(chart.plots.as_slice(), [plot] if plot.vary_colors && (plot.series.len() == 1 || plot.kind.starts_with("pie") || plot.kind == "doughnutChart"));
+        let points = self.legend_by_points(target)?;
+        let (series, trends, hidden) = self.real_chart(target, |chart| {
             let all = || chart.plots.iter().flat_map(|plot| &plot.series).filter(|series| !series.filtered);
-            (points, all().count(), all().map(|series| series.trendlines.len()).sum::<usize>(), chart.legend_hidden.clone())
+            (all().count(), all().map(|series| series.trendlines.len()).sum::<usize>(), chart.legend_hidden.clone())
         })?;
         let count = if points {
             self.read_host(target, |session, sheet, _| {

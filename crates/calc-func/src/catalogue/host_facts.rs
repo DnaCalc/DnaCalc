@@ -474,6 +474,7 @@ fn info(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
 fn fieldvalue(a: &[CalcValue]) -> Step<CalcValue> {
     match a[1].core_ref() {
         CoreRef::Error(code) => fail(code),
+        _ if a[0].callable_value().is_some() => fail(WorksheetErrorCode::Field),
         _ => fail(a[0].as_error().unwrap_or(WorksheetErrorCode::Field)),
     }
 }

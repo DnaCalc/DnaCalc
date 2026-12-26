@@ -74,7 +74,8 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   skin blocks                                        list the blocks a page can place
   skin catalogue                                     print the catalogue of blocks, commands and panels
   skin schema <dna.view/1|dna.arrangement/1|dna.skin/1|dna.page/1>   print a document's JSON Schema
-  recalc <book> [--out <file>]            recalculate; save the result with --out
+  recalc <book> [--out <file>]            recalculate; save the result with --out,
+                                          whose name says the format: .xlsx and .xltx hold no macros, .xlsm does
   diff   <book> [--cells]                 recalculate; compare every formula cell with the file's cached values
   get    <book> <cell>...                 a cell's formula, cached value and calculated value
   text   <book>                           the names, cells and VBA code as saved, one line each. For git diff:

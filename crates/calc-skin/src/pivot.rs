@@ -349,6 +349,30 @@ pub struct PivotCalculatedField {
     pub formula: Option<String>,
 }
 
+/// What the windows Insert Calculated Item and Calculated Item Solve Order show of a PivotTable. New in 1.92.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotItemFormulas {
+    /// The row or column field whose label the cell shows, by its place in [`PivotFacts::fields`]; nothing elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<u32>,
+    /// The items of that field. A calculated one has its formula, written as `East+West`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<PivotCalculatedField>,
+    /// The calculated items of all fields, in the order in which they are worked out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<PivotCalculatedField>,
+}
+
+/// A report filter as Show Report Filter Pages offers it. New in 1.92.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotPages {
+    /// Its place in [`PivotFacts::fields`].
+    pub field: u32,
+    pub name: String,
+    /// The items that get a page, in their order, each by its position in the field.
+    pub items: Vec<u32>,
+}
+
 /// What Sort orders from a cell of a PivotTable. New in 1.64.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotCellSort {

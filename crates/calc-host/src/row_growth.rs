@@ -19,7 +19,7 @@ fn measured_height(styles: &StyleTable, style: u32) -> Option<f64> {
     let format = styles.cell_formats.get(style as usize);
     let id = format.and_then(|format| format.font_id.or_else(|| styles.cell_style_formats.get(format.xf_id? as usize)?.font_id));
     let font = styles.fonts.get(id.unwrap_or(0) as usize)?;
-    crate::font_measures::measured(font.name.as_deref()?, font.size.as_deref()?.trim().parse().ok()?).map(|(_, height)| height)
+    crate::font_measures::row_points(font.name.as_deref()?, font.size.as_deref()?.trim().parse().ok()?)
 }
 
 /// The size of the letters of a style, and whether it wraps its text.
@@ -28,6 +28,52 @@ fn letters(styles: &StyleTable, style: u32) -> Option<(f64, bool)> {
     let id = format.and_then(|format| format.font_id.or_else(|| styles.cell_style_formats.get(format.xf_id? as usize)?.font_id));
     let size = styles.fonts.get(id.unwrap_or(0) as usize)?.size.as_deref()?.trim().parse::<f64>().ok().filter(|size| (1.0..=409.0).contains(size))?;
     Some((size, crate::facts::alignment(styles, style).is_some_and(|alignment| alignment.wrap_text)))
+}
+
+/// What makes a cell's letters take more room than their size says.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Special {
+    /// From -90 to 90, or 255 for letters below each other.
+    turn: Option<i16>,
+    superscript: bool,
+    subscript: bool,
+    /// Underlined as accountants do, a little lower.
+    accounting: bool,
+}
+
+fn special(styles: &StyleTable, style: u32) -> Special {
+    let format = styles.cell_formats.get(style as usize);
+    let id = format.and_then(|format| format.font_id.or_else(|| styles.cell_style_formats.get(format.xf_id? as usize)?.font_id));
+    let font = styles.fonts.get(id.unwrap_or(0) as usize);
+    let script = |name: &str| font.is_some_and(|font| font.vert_align.as_deref() == Some(name));
+    let turn = crate::facts::alignment(styles, style).and_then(|own| own.text_rotation.as_deref()?.trim().parse::<i16>().ok());
+    Special {
+        turn: turn.and_then(|turn| match turn {
+            1..=90 | 255 => Some(turn),
+            91..=180 => Some(90 - turn),
+            _ => None,
+        }),
+        superscript: script("superscript"),
+        subscript: script("subscript"),
+        accounting: font.and_then(|font| font.underline.as_deref()).is_some_and(|line| line.ends_with("Accounting")),
+    }
+}
+
+/// The height of a row in points for turned text in letters of this size, whose upright line has `line` points.
+fn turned_height(text: &str, number: bool, degrees: i16, size: f64, digit: Option<f64>, line: f64) -> f64 {
+    let advance = |ch: char| {
+        let pixels = u8::try_from(ch).ok().and_then(calc_session_types::metrics::normal_label_advance).unwrap_or(8);
+        (f64::from(pixels) * size / 11.0).round()
+    };
+    let lines: Vec<&str> = text.split('\n').collect();
+    calc_session_types::metrics::TurnedText {
+        ink: lines.iter().map(|line| line.chars().map(advance).sum()).fold(0.0, f64::max),
+        letters: lines.iter().map(|line| line.chars().count()).max().unwrap_or(0),
+        lines: lines.len(),
+        line: (line / 0.75).round(),
+        digit: digit.unwrap_or((7.0 * size / 11.0).round()),
+        normal_digit: 7.0,
+    }.size(degrees, number).1 * 0.75
 }
 
 impl HostState {
@@ -49,7 +95,7 @@ pub(crate) fn touched(host: &HostState, edits: &[CellEdit]) -> BTreeSet<(SheetId
     let styles = edits.iter().rev().find_map(|edit| match edit { CellEdit::Styles(styles) => Some(styles), _ => None });
     let (held, table) = (host.styles(), styles.unwrap_or(host.styles()));
     let normal = crate::facts::default_font(table).map_or(11.0, |(_, size)| size);
-    let other = |style: u32| letters(table, style).is_some_and(|(size, wraps)| size != normal || wraps);
+    let other = |style: u32| letters(table, style).is_some_and(|(size, wraps)| size != normal || wraps) || special(table, style) != Special::default();
     let same: HashSet<StyleRun> = if styles.is_some() { held.runs.iter().collect() } else { HashSet::new() };
     for run in styles.iter().flat_map(|styles| styles.runs.iter()).filter(|run| !same.contains(run)) {
         if run.area.row_count() as usize > MOST {
@@ -147,9 +193,18 @@ pub(crate) fn follow_letters(host: &HostState, after: &ModelRoot, rows: &BTreeSe
         let base = host.default_row_points(sheet);
         let of = |size: f64, lines: u32| if size == normal { base } else { line_height(size) } * f64::from(lines);
         let size_of = |style: u32| letters(styles, style).map(|(size, _)| size);
-        let one_line = |style: u32| match (size_of(style), measured_height(styles, style)) {
-            (Some(size), Some(height)) if size != normal => height,
-            (size, _) => size.map_or(0.0, |size| of(size, 1)),
+        let one_line = |style: u32| {
+            let line = match (size_of(style), measured_height(styles, style)) {
+                (Some(size), Some(height)) if size != normal => height,
+                (size, _) => size.map_or(0.0, |size| of(size, 1)),
+            };
+            let own = special(styles, style);
+            let pixels = line / 0.75;
+            0.75 * match own {
+                Special { superscript: true, .. } => (pixels * 1.12).round(),
+                Special { subscript: true, .. } => pixels + (pixels / 7.0).round().max(4.0),
+                _ => pixels,
+            } + if own.accounting { 2.25 } else { 0.0 }
         };
         let style_of = |at: CellKey| host.cell_style_after(styles, Some(definitions.cell_format(at)), at);
         // The formats that the session gave, also to empty cells.
@@ -170,6 +225,19 @@ pub(crate) fn follow_letters(host: &HostState, after: &ModelRoot, rows: &BTreeSe
             }
             let style = style_of(at);
             let Some(mut size) = size_of(style) else { continue };
+            if let Some(degrees) = special(styles, style).turn {
+                let (text, number) = match input {
+                    CellInput::Text(text) => (text.text().to_string_lossy(), false),
+                    CellInput::Number(number) => (number.get().to_string(), true),
+                    _ => continue,
+                };
+                let line = match (measured_height(styles, style), size_of(style)) {
+                    (Some(height), _) => height,
+                    (None, size) => size.map_or(base, |size| of(size, 1)),
+                };
+                height = height.max(turned_height(&text, number, degrees, size, None, line));
+                continue;
+            }
             let mut count = 1;
             if let CellInput::Text(text) = input {
                 if let Some(rich) = calc_doc::rich_text(definitions, at).filter(|_| !definitions.text_sources().is_empty()) {

@@ -159,7 +159,7 @@ and a site on the computer itself. On the Windows computer `Try-Update.ps1` in t
 | Restart now, then Cancel at the question about saving | nothing is installed (`Status`: old), One is open again |
 | Restart now, then Don't Save | both workbooks open again; `Status`: new for all files, and no `.old` or `.new` stays after a minute |
 | `Stop`, `Start`, "When I close DNA Calc", close One, then Two | nothing while Two is open; then `Status`: new |
-| `Stop`, `Start`, `Damage` at once | no button; "Look now" says that it could not look; `Status`: old |
+| `Stop`, `Start`, `Damage` at once | no button; "Look now" says that what was offered is not signed; `Status`: old |
 | At each step | what the virus scanner says, and how long the exchange takes |
 
 ## How it was tried
@@ -173,14 +173,17 @@ and a site on the computer itself. On the Windows computer `Try-Update.ps1` in t
   installed and the closed one came back), "Restart now" again with Don't Save (installed within two seconds, both
   workbooks opened again), "When I close DNA Calc" (it waited for the last window), and a list changed after signing (it
   was refused, and nothing was offered).
-- **Not yet on Windows itself**, with WebView2, a virus scanner and signed files.
+- The whole way on Windows, 26 December 2026, with the kit of "A trial on Windows" (0.3.0, two DNA Calcs, WebView2, Windows
+  Defender on, an unsigned program): every step passed. After Don't Save the workbooks were open again in 7.5 and 9.5 seconds;
+  installed on closing, the new program was in place in 4.2 seconds. Not covered: signed files, a patch between versions that
+  differ much, and an installation that the MSI made.
 
 ## Before the first use
 
 1. Done on 26 December 2026: the owner made the two keys, and the public halves are in the program (`deploy/OWNER_STEPS.md`,
    section 4a).
 2. The owner agrees to the folder `/updates/` on dnacalc.com, which the receiver of site releases does not touch.
-3. One round on a Windows computer: "A trial on Windows" above.
+3. Done on 26 December 2026: one round on a Windows computer.
 4. The first public release for Windows has to have the updater inside. A DNA Calc without it (Linux 0.1.0 and 0.2.0) is
    installed anew once.
 

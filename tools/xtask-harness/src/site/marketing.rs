@@ -293,7 +293,7 @@ const PAGES_BY_ROUTE: &[Page] = &[
         "Download",
         Some((
             Section::Products,
-            "Download DNA Calc for Linux, and see what is planned for Windows.",
+            "Download DNA Calc for Windows and Linux.",
         )),
     ),
     ("about/", "about", "About", None),
@@ -312,7 +312,6 @@ const PAGES_BY_ROUTE: &[Page] = &[
 #[derive(Deserialize)]
 struct Settings {
     browser_app_url: String,
-    planned_release: String,
 }
 
 pub(super) struct Layout<'a> {
@@ -482,7 +481,7 @@ pub(super) fn build(
     let live = live_box(layout.explorer)?;
     let small = formula_box(prefix);
     let daily_data = daily_data(root)?;
-    let packages = downloads::preview(root, output, &layout, &settings.planned_release, commit)?;
+    let windows_files = downloads::windows_files();
     let linux_files = downloads::linux_files();
 
     for &(route, filename, title, discovery) in PAGES_BY_ROUTE {
@@ -499,12 +498,11 @@ pub(super) fn build(
             ("portfolio", &portfolio),
             ("builds", &builds),
             ("runner", &runner),
-            ("packages", &packages),
+            ("windows_files", &windows_files),
             ("linux_files", &linux_files),
             ("daily_data", &daily_data),
             ("app_address", &app_address),
             ("macro_levels", &macro_levels()),
-            ("release_version", settings.planned_release.as_str()),
         ] {
             contents = contents.replace(&format!("{{{{{key}}}}}"), value);
         }

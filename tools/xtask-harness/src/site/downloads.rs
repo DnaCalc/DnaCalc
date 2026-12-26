@@ -1,7 +1,5 @@
-use super::content::{create_directory, escape, markdown, write_page};
-use super::llms;
-use super::marketing::Layout;
-use crate::package::{CALC_FOLDER, FOLDER, windows_package_name};
+use super::content::{create_directory, markdown, write_page};
+use crate::package::{CALC_FOLDER, FOLDER};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -10,15 +8,13 @@ use std::path::Path;
 use std::process::ExitCode;
 
 pub(crate) const USAGE: &str = "usage: cargo xtask release notes --manifest <installer-manifest.json> --draft <notes.md> --out <dir>";
-pub(super) const PREVIEW_NOTES: (&str, &str) = (
-    "/download/release-notes/index.html",
-    "/download/release-notes.md",
-);
 
 const WEBVIEW2: &str = "Both Windows apps need the Microsoft Edge WebView2 Runtime. If the installer reports that the runtime is missing, install Microsoft's Evergreen Runtime and rerun the installer.";
 const RELEASES: &str = "https://github.com/DnaCalc/DnaCalc/releases";
 /// The version of the published release `linux-v<version>`. Change it when the next one is out, never before.
 const LINUX_RELEASE: &str = "0.2.0";
+/// The published release `windows-v<version>` and its installer. Change them when the next one is out, never before.
+const WINDOWS_RELEASE: (&str, &str) = ("0.3.0", "DNA-Calc-0.3.0.20481-win-x64.msi");
 const PENDING: &str = "Windows installer downloads will appear after signing and clean-machine installation verification.";
 
 #[derive(Deserialize)]
@@ -161,62 +157,12 @@ pub(super) fn linux_files() -> String {
     table
 }
 
-pub(super) fn preview(
-    root: &Path,
-    output: &Path,
-    layout: &Layout<'_>,
-    version: &str,
-    commit: &str,
-) -> Result<String, String> {
-    release_identity(version, commit)?;
-    let draft = fs::read_to_string(root.join("docs/releases/first-preview.md"))
-        .map_err(|e| format!("first-preview.md: {e}"))?;
-    let mut notes = notes_heading(version, commit, &draft);
-    let _ = writeln!(notes, "{PENDING}");
-    let packages = [
-        (
-            "DNA Calc for Windows · MSI",
-            windows_package_name(CALC_FOLDER, version, "msi"),
-        ),
-        (
-            "DNA Calc for Windows · ZIP",
-            windows_package_name(CALC_FOLDER, version, "zip"),
-        ),
-        (
-            "Formula Explorer for Windows · MSI",
-            windows_package_name(FOLDER, version, "msi"),
-        ),
-        (
-            "Formula Explorer for Windows · ZIP",
-            windows_package_name(FOLDER, version, "zip"),
-        ),
-    ];
-    let mut table = String::from(
-        r#"<div class="site-table"><table><thead><tr><th>Package</th><th>Expected filename</th><th>Availability</th></tr></thead><tbody>"#,
-    );
-    for (product, filename) in packages {
-        let _ = writeln!(notes, "- [{product}](/download/#{filename})");
-        let _ = write!(
-            table,
-            r#"<tr id="{filename}"><th scope="row">{}</th><td><code>{filename}</code></td><td>Not yet published</td></tr>"#,
-            escape(product)
-        );
-    }
-    table.push_str("</tbody></table></div>");
-    install_notes(&mut notes);
-    let (html_path, md_path) = PREVIEW_NOTES;
-    let alternate = llms::write_edition(output, md_path, &notes)?;
-    let page = format!(
-        "<article><p><a href=\"/download/\">← Download</a></p>{}<p><a href=\"{md_path}\">Release notes in Markdown</a></p></article>",
-        markdown(&notes)
-    );
-    super::write_nested(
-        &output.join(html_path.trim_start_matches('/')),
-        layout
-            .page("/download/", "Draft release notes", &alternate, &page)
-            .as_bytes(),
-    )?;
-    Ok(table)
+/// The published Windows installer with its link.
+pub(super) fn windows_files() -> String {
+    let (version, file) = WINDOWS_RELEASE;
+    format!(
+        r#"<p><a class="site-button" href="{RELEASES}/download/windows-v{version}/{file}">Download DNA Calc {version} for Windows</a></p><p><a href="{RELEASES}/tag/windows-v{version}">How to install it, what to know before you start and the SHA-256 checksum →</a></p>"#
+    )
 }
 
 fn build(manifest_path: &Path, draft: &Path, output: &Path) -> Result<usize, String> {

@@ -754,6 +754,21 @@ pub(crate) fn has_unmeasured_font(host: &HostState, style: u32) -> bool {
     records(host, style).font.is_some_and(|font| font.vert_align.is_some() || font.outline || font.shadow)
 }
 
+/// Whether the cells in `style` are superscript or subscript.
+pub(crate) fn script(host: &HostState, style: u32) -> Option<calc_skin::CellScript> {
+    match records(host, style).font?.vert_align.as_deref()? {
+        "superscript" => Some(calc_skin::CellScript::Super),
+        "subscript" => Some(calc_skin::CellScript::Sub),
+        _ => None,
+    }
+}
+
+/// The pixels of a row with one line in the font of `style`, where Excel was asked for that font.
+pub(crate) fn measured_line(host: &HostState, style: u32) -> Option<f64> {
+    let face = cell_face(host, style).or_else(|| normal_face(host))?;
+    calc_host::row_points(&face.name, face.size).map(|points| (points / 0.75).round())
+}
+
 /// The face of the workbook's Normal style.
 pub(crate) fn normal_face(host: &HostState) -> Option<CellFace> {
     host.default_font().map(|(name, size)| CellFace { name: name.to_owned(), size })

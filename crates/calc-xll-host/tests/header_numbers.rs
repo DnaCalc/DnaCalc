@@ -59,6 +59,13 @@ fn every_documented_function_and_command_number_is_defined() {
         }
     }
     assert!(functions.len() > 470, "{}", functions.len());
+    // Excel 2010 and 2013 functions have C API numbers that no file stores, and the SDK writes a
+    // dot in their names as an underscore. `xlfSeries` is the chart formula's, not for cells.
+    for (number, spelling) in calc_xll_host::LATER_WORKSHEET_FUNCTIONS {
+        assert!(calc_catalogue::named(spelling).is_some(), "{spelling}");
+        assert!(functions.insert(symbol("xlf", &spelling.replace('.', "_")), i64::from(*number)).is_none());
+    }
+    functions.insert("xlfSeries".into(), 92);
     assert_eq!(defines(&header, "xlf"), functions);
 
     let inventory = std::fs::read_to_string(

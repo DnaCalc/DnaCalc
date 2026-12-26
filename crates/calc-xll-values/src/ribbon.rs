@@ -152,7 +152,7 @@ impl AddinRibbon {
         cells.chunks(array.shape().cols).skip(first).map(entry).filter(|entry| !entry.text.is_empty()).collect()
     }
 
-    /// The functions of Excel's menu bar, for the bar of worksheets (1, or 10 since Excel 5). A menu can be named only by its text.
+    /// The functions of Excel's menu bar, for the bar of worksheets (1, or 10 as GET.BAR() names it). A menu can be named only by its text.
     pub fn menu(&mut self, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
         let text = |at: usize| operands.get(at).and_then(CalcValue::as_text).map(|text| text.to_string_lossy());
         let missing = |at: usize| operands.get(at).is_none_or(|value| value.is_missing() || value.is_empty());
@@ -161,8 +161,9 @@ impl AddinRibbon {
             // Excel 16.0.20625: the active bar is number 10, and 11 while a chart is active, which is not known here.
             return if function == XLF_GET_BAR { Ok(CalcValue::number(10.)) } else { Err((INVALID_COUNT, "a menu bar is missing".into())) };
         }
+        // GET.BAR() answers 10, and the SDK's Generic sample adds its menu to that bar.
         if !matches!(operands[0].as_number(), Some(1. | 10.)) {
-            return Err((INVALID_FUNCTION, "dc-gm23w: DNA Calc has the menu bar of worksheets (1 or 10) only".into()));
+            return Err((INVALID_FUNCTION, "dc-gm23w: DNA Calc has the menu bars of worksheets (1 and 10) only".into()));
         }
         if operands.len() < 2 {
             return Err((INVALID_COUNT, "a menu is missing".into()));
@@ -286,6 +287,13 @@ mod tests {
         ribbon.menu(XLF_DELETE_MENU, &[one.clone(), text("My Tools")]).unwrap();
         assert!(ribbon.texts().is_empty());
         assert_eq!(ribbon.menu(XLF_ADD_MENU, &[CalcValue::number(2.), one]).unwrap_err().0, INVALID_FUNCTION);
+        let ten = CalcValue::number(10.);
+        assert_eq!(ribbon.menu(XLF_GET_BAR, &[]).unwrap(), ten);
+        let row = CalcArray::from_rows(vec![vec![text("Generic"), CalcValue::empty()], vec![text("Say"), text("Hello")]]).unwrap();
+        ribbon.menu(XLF_ADD_MENU, &[ten.clone(), CalcValue::array(row)]).unwrap();
+        assert_eq!(ribbon.menu(XLF_GET_BAR, &[ten.clone(), text("Generic"), text("Say")]).unwrap(), CalcValue::number(1.));
+        ribbon.menu(XLF_DELETE_MENU, &[ten, text("Generic")]).unwrap();
+        assert!(ribbon.texts().is_empty());
     }
 
     /// PyXLL adds to the bar 10, and puts a menu within a menu at a place.

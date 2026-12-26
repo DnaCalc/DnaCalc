@@ -1637,7 +1637,8 @@ pub(crate) fn prepare(
                     index,
                     1,
                     Some(size),
-                    Some(hidden),
+                    // A hidden column shows again once it is fitted (Excel 16.0.20729).
+                    Some(hidden && rows),
                 )?);
             }
             Ok(axis_edits_with_drawings(host, sheet, formats))

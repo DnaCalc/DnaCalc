@@ -115,6 +115,8 @@ mod pivot_filters;
 mod pivot_forms;
 mod pivot_styles;
 
+mod pivot_calculated_items;
+
 #[path = "pivot_slicers.rs"]
 mod pivot_slicers;
 

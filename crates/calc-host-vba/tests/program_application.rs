@@ -322,3 +322,20 @@ fn the_application_calculates_as_the_processor_a_program_chooses() {
     choose(0).unwrap();
     assert_eq!(chosen(), by_default);
 }
+
+/// An add-in or another program asks this of Excel's own controls at its start, before there is a workbook.
+#[test]
+fn dc_1r82v__excels_controls_answer_with_and_without_a_workbook() {
+    let client = client();
+    let book = client.add();
+    let bars = client.at(&[("CommandBars", &[])]);
+    let asks = |member: &str, name: &str| client.call(&bars, member, "call", vec![AutoValue::text(name)]);
+    for open in [true, false] {
+        assert_eq!(asks("GetEnabledMso", "FileOpen").map_err(|error| error.description()).map(|said| matches!(said, AutoValue::Bool(true))), Ok(true), "{open}");
+        assert!(matches!(asks("GetVisibleMso", "FileSave"), Ok(AutoValue::Bool(true))), "{open}");
+        assert_eq!(asks("GetEnabledMso", "NoSuchControl").unwrap_err().number(), 5);
+        if open {
+            client.call(&book, "Close", "call", vec![AutoValue::Bool(false)]).unwrap();
+        }
+    }
+}

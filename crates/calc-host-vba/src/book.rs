@@ -91,6 +91,7 @@ impl BookRunner for OwnedBook {
         if session.notify_before_close() {
             return Ok(false);
         }
+        let format = destination.as_ref().map_or(Ok(calc_host::SaveFormat::Xml), |path| calc_host::automation::closing_format(&session, path));
         let host = session.host();
         if file_backed && host.revision() == host.loaded().model().revision() {
             return Ok(true);
@@ -102,8 +103,9 @@ impl BookRunner for OwnedBook {
                 "dc-oxh8w.75",
             ));
         }
+        let policy = calc_host::SavePolicy { format: format?, ..Default::default() };
         let mut bytes = Vec::new();
-        match session.save_without_after_event(&calc_host::SavePolicy::default(), &mut bytes) {
+        match session.save_without_after_event(&policy, &mut bytes) {
             Ok(_) => {}
             Err(calc_host::SaveFailed::Cancelled) => return Err(AutoError::excel(1004, "Close: the save was cancelled")),
             Err(why) => {
@@ -231,6 +233,25 @@ pub fn prepare_plain_workbook(
         max_steps,
         backend,
     )
+}
+
+/// Reads the object model and the types that every project asks for, on a thread of its own. The first workbook then
+/// opens as fast as later ones: a program that will open one calls this as it starts. If the workbook comes first, it
+/// waits for what is under way or does it itself.
+pub fn read_object_model_ahead() {
+    let read = || {
+        let source = std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package()));
+        let Ok(session) = HostSession::open(source, &calc_host::OpenPolicy::default(), calc_host::HostOptions::default()) else {
+            return;
+        };
+        let runtime = calc_host::automation::HostRuntime::new();
+        let session = Rc::new(RefCell::new(session));
+        let placement = crate::Placement::in_runtime(&runtime, runtime.adopt(session.clone()));
+        // Only what it leaves in the program's memory counts: whoever needs a project hears what is wrong with it.
+        drop(prepare_plain_workbook(&placement, session.borrow().host(), "Book1", 1, None));
+    };
+    // With no thread to spare, the first workbook does it.
+    drop(std::thread::Builder::new().name("object-model".into()).stack_size(8 << 20).spawn(read));
 }
 
 /// How `Workbooks.Add` and `Workbooks.Open` build workbooks.

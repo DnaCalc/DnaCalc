@@ -175,6 +175,9 @@
   "classic.pivot-value-filter": "Opens Value Filter for the PivotTable field whose filter arrow is open: shows the items whose total in a value field passes a comparison with a number.",
   "classic.pivot-top-filter": "Opens Top 10 Filter for the PivotTable field whose filter arrow is open: shows the items with the largest or smallest totals, by number, percentage or sum.",
   "classic.pivot-calculated-field": "Opens Insert Calculated Field: value fields of the PivotTable whose formula uses the sums of its other fields.",
+  "classic.pivot-calculated-item": "Opens Insert Calculated Item for the field whose label is active: items whose formula uses the other items of the field.",
+  "classic.pivot-filter-pages": "Opens Show Report Filter Pages: a new sheet for each item of a report filter, each with the PivotTable filtered to that item.",
+  "classic.pivot-solve-order": "Opens Calculated Item Solve Order: the order in which the PivotTable works out its calculated items.",
   "classic.pivot-grouping": "Opens Grouping for a PivotTable field of numbers or dates: where the ranges start and end, and how long they are or which periods they are.",
   "classic.pivot-sort-by-value": "Opens Sort By Value for the number in the active cell of a PivotTable: which way to sort, and the row or column whose values decide.",
   "classic.pivot-sort-options": "Opens Sort for the PivotTable field whose filter arrow is open: as the items stand, or up or down by their labels or by a value field.",
@@ -1009,5 +1012,6 @@
   "grid.pivot-banded-columns": "Switches banded columns on or off for the PivotTable at the active cell.",
   "grid.pivot-style": "Gives the PivotTable at the active cell the style that the argument names.",
   "grid.pivot-style-clear": "Takes the style off the PivotTable at the active cell.",
+  "grid.pivot-list-formulas": "Lists the calculated fields and items of the PivotTable, in the order in which they are worked out, on a new sheet.",
   "grid.pivot-name": "Renames the PivotTable at the active cell to the argument."
 }

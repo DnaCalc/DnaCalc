@@ -1,0 +1,453 @@
+Excel	16.0.20729	1	
+add	added	result	ok
+add	added	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=EastWest;B11=30;C11=92;D11=122;A12=Grand Total;B12=69;C12=224;D12=293
+add	added	calculated	0:
+add	added	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West}
+add	added	calculated items Region	1: EastWest
+add	added	items Product	Bolts@#N/A Nuts@#N/A
+add	added	calculated items Product	0:
+add	added	items Quarter	Q1@1 Q2@2
+add	added	calculated items Quarter	0:
+add	added	Region item 1 Name	EastWest
+add	added	Region item 1 Caption	EastWest
+add	added	Region item 1 SourceName	EastWest
+add	added	Region item 1 Formula	=East+West
+add	added	Region item 1 StandardFormula	=East+West
+add	added	Region item 1 IsCalculated	True
+add	added	Region item 1 Visible	True
+add	added	Region item 1 ShowDetail	True
+add	added	Region item 1 RecordCount	0
+add	added	Region item 1 Position	5
+add	added	Region item 1 ParentShowDetail	#N/A
+add	name in use	result	refused
+add	name in use	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=EastWest;B11=30;C11=92;D11=122;A12=Grand Total;B12=69;C12=224;D12=293
+add	name in use	calculated	0:
+add	name in use	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West}
+add	name in use	calculated items Region	1: EastWest
+add	name in use	items Product	Bolts@#N/A Nuts@#N/A
+add	name in use	calculated items Product	0:
+add	name in use	items Quarter	Q1@1 Q2@2
+add	name in use	calculated items Quarter	0:
+add	name of a field	result	ok
+add	name of a field	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=EastWest;B11=30;C11=92;D11=122;A12=Amount;B12=20;C12=55;D12=75;A13=Grand Total;B13=89;C13=279;D13=368
+add	name of a field	calculated	0:
+add	name of a field	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West} Amount@6{=West}
+add	name of a field	calculated items Region	2: EastWest,Amount
+add	name of a field	items Product	Bolts@#N/A Nuts@#N/A
+add	name of a field	calculated items Product	0:
+add	name of a field	items Quarter	Q1@1 Q2@2
+add	name of a field	calculated items Quarter	0:
+add	unknown item	result	refused An item name cannot be found. Check that you've typed the name correctly and the item is present in the PivotTable report.
+add	unknown item	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=EastWest;B11=30;C11=92;D11=122;A12=Amount;B12=20;C12=55;D12=75;A13=Grand Total;B13=89;C13=279;D13=368
+add	unknown item	calculated	0:
+add	unknown item	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West} Amount@6{=West}
+add	unknown item	calculated items Region	2: EastWest,Amount
+add	unknown item	items Product	Bolts@#N/A Nuts@#N/A
+add	unknown item	calculated items Product	0:
+add	unknown item	items Quarter	Q1@1 Q2@2
+add	unknown item	calculated items Quarter	0:
+add	item of another field	result	refused PivotTable formulas can only refer to items in the same field as the calculated item.
+add	item of another field	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=EastWest;B11=30;C11=92;D11=122;A12=Amount;B12=20;C12=55;D12=75;A13=Grand Total;B13=89;C13=279;D13=368
+add	item of another field	calculated	0:
+add	item of another field	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West} Amount@6{=West}
+add	item of another field	calculated items Region	2: EastWest,Amount
+add	item of another field	items Product	Bolts@#N/A Nuts@#N/A
+add	item of another field	calculated items Product	0:
+add	item of another field	items Quarter	Q1@1 Q2@2
+add	item of another field	calculated items Quarter	0:
+add	item by its field	result	ok
+add	item by its field	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=EastWest;B11=30;C11=92;D11=122;A12=Amount;B12=20;C12=55;D12=75;A13=Named;B13=20;C13=74;D13=94;A14=Grand Total;B14=109;C14=353;D14=462
+add	item by its field	calculated	0:
+add	item by its field	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West} Amount@6{=West} Named@7{=East*2}
+add	item by its field	calculated items Region	3: EastWest,Amount,Named
+add	item by its field	items Product	Bolts@#N/A Nuts@#N/A
+add	item by its field	calculated items Product	0:
+add	item by its field	items Quarter	Q1@1 Q2@2
+add	item by its field	calculated items Quarter	0:
+add	item by place	result	ok
+add	item by place	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=EastWest;B11=30;C11=92;D11=122;A12=Amount;B12=20;C12=55;D12=75;A13=Named;B13=20;C13=74;D13=94;A14=First;B14=10;C14=37;D14=47;A15=Grand Total;B15=119;C15=390;D15=509
+add	item by place	calculated	0:
+add	item by place	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West} Amount@6{=West} Named@7{=East*2} First@8{=Region[1]}
+add	item by place	calculated items Region	4: EastWest,Amount,Named,First
+add	item by place	items Product	Bolts@#N/A Nuts@#N/A
+add	item by place	calculated items Product	0:
+add	item by place	items Quarter	Q1@1 Q2@2
+add	item by place	calculated items Quarter	0:
+add	item by distance	result	ok
+add	item by distance	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=EastWest;B11=30;C11=92;D11=122;A12=Amount;B12=20;C12=55;D12=75;A13=Named;B13=20;C13=74;D13=94;A14=First;B14=10;C14=37;D14=47;A15=Before;B15=10;C15=37;D15=47;A16=Grand Total;B16=129;C16=427;D16=556
+add	item by distance	calculated	0:
+add	item by distance	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West} Amount@6{=West} Named@7{=East*2} First@8{=Region[1]} Before@9{=Region[-1]}
+add	item by distance	calculated items Region	5: EastWest,Amount,Named,First,Before
+add	item by distance	items Product	Bolts@#N/A Nuts@#N/A
+add	item by distance	calculated items Product	0:
+add	item by distance	items Quarter	Q1@1 Q2@2
+add	item by distance	calculated items Quarter	0:
+add	a cell	result	refused References, names, and arrays are not supported in PivotTable formulas.
+add	a cell	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=EastWest;B11=30;C11=92;D11=122;A12=Amount;B12=20;C12=55;D12=75;A13=Named;B13=20;C13=74;D13=94;A14=First;B14=10;C14=37;D14=47;A15=Before;B15=10;C15=37;D15=47;A16=Grand Total;B16=129;C16=427;D16=556
+add	a cell	calculated	0:
+add	a cell	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West} Amount@6{=West} Named@7{=East*2} First@8{=Region[1]} Before@9{=Region[-1]}
+add	a cell	calculated items Region	5: EastWest,Amount,Named,First,Before
+add	a cell	items Product	Bolts@#N/A Nuts@#N/A
+add	a cell	calculated items Product	0:
+add	a cell	items Quarter	Q1@1 Q2@2
+add	a cell	calculated items Quarter	0:
+add	a number	result	ok
+add	a number	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=EastWest;B11=30;C11=92;D11=122;A12=Amount;B12=20;C12=55;D12=75;A13=Named;B13=20;C13=74;D13=94;A14=First;B14=10;C14=37;D14=47;A15=Before;B15=10;C15=37;D15=47;A16=Hundred;B16=100;C16=100;D16=200;A17=Grand Total;B17=229;C17=527;D17=756
+add	a number	calculated	0:
+add	a number	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West} Amount@6{=West} Named@7{=East*2} First@8{=Region[1]} Before@9{=Region[-1]} Hundred@10{=100}
+add	a number	calculated items Region	6: EastWest,Amount,Named,First,Before,Hundred
+add	a number	items Product	Bolts@#N/A Nuts@#N/A
+add	a number	calculated items Product	0:
+add	a number	items Quarter	Q1@1 Q2@2
+add	a number	calculated items Quarter	0:
+add	functions	result	ok
+add	functions	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=EastWest;B11=30;C11=92;D11=122;A12=Amount;B12=20;C12=55;D12=75;A13=Named;B13=20;C13=74;D13=94;A14=First;B14=10;C14=37;D14=47;A15=Before;B15=10;C15=37;D15=47;A16=Hundred;B16=100;C16=100;D16=200;A17=Most;B17=20;C17=55;D17=75;A18=Grand Total;B18=249;C18=582;D18=831
+add	functions	calculated	0:
+add	functions	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West} Amount@6{=West} Named@7{=East*2} First@8{=Region[1]} Before@9{=Region[-1]} Hundred@10{=100} Most@11{=MAX(East,West,North)}
+add	functions	calculated items Region	7: EastWest,Amount,Named,First,Before,Hundred,Most
+add	functions	items Product	Bolts@#N/A Nuts@#N/A
+add	functions	calculated items Product	0:
+add	functions	items Quarter	Q1@1 Q2@2
+add	functions	calculated items Quarter	0:
+add	other formula	result	ok
+add	other formula	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=EastWest;B11=-10;C11=-18;D11=-28;A12=Amount;B12=20;C12=55;D12=75;A13=Named;B13=20;C13=74;D13=94;A14=First;B14=10;C14=37;D14=47;A15=Before;B15=10;C15=37;D15=47;A16=Hundred;B16=100;C16=100;D16=200;A17=Most;B17=20;C17=55;D17=75;A18=Grand Total;B18=209;C18=472;D18=681
+add	other formula	calculated	0:
+add	other formula	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East-West} Amount@6{=West} Named@7{=East*2} First@8{=Region[1]} Before@9{=Region[-1]} Hundred@10{=100} Most@11{=MAX(East,West,North)}
+add	other formula	calculated items Region	7: EastWest,Amount,Named,First,Before,Hundred,Most
+add	other formula	items Product	Bolts@#N/A Nuts@#N/A
+add	other formula	calculated items Product	0:
+add	other formula	items Quarter	Q1@1 Q2@2
+add	other formula	calculated items Quarter	0:
+add	wrong formula	result	refused This is an incomplete formula. It has an operator, like + or -, not followed by an operand. Try one of the following: • Add the missing operand to the formula, or delete the extra operator. • If this isn't a formula, don't use an equal sign ("=") or a minus sign ("-") at the start of the text, or precede it with a single quote (').
+add	wrong formula	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=EastWest;B11=-10;C11=-18;D11=-28;A12=Amount;B12=20;C12=55;D12=75;A13=Named;B13=20;C13=74;D13=94;A14=First;B14=10;C14=37;D14=47;A15=Before;B15=10;C15=37;D15=47;A16=Hundred;B16=100;C16=100;D16=200;A17=Most;B17=20;C17=55;D17=75;A18=Grand Total;B18=209;C18=472;D18=681
+add	wrong formula	calculated	0:
+add	wrong formula	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East-West} Amount@6{=West} Named@7{=East*2} First@8{=Region[1]} Before@9{=Region[-1]} Hundred@10{=100} Most@11{=MAX(East,West,North)}
+add	wrong formula	calculated items Region	7: EastWest,Amount,Named,First,Before,Hundred,Most
+add	wrong formula	items Product	Bolts@#N/A Nuts@#N/A
+add	wrong formula	calculated items Product	0:
+add	wrong formula	items Quarter	Q1@1 Q2@2
+add	wrong formula	calculated items Quarter	0:
+add	other name	result	ok
+add	other name	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Gap;B11=-10;C11=-18;D11=-28;A12=Amount;B12=20;C12=55;D12=75;A13=Named;B13=20;C13=74;D13=94;A14=First;B14=10;C14=37;D14=47;A15=Before;B15=10;C15=37;D15=47;A16=Hundred;B16=100;C16=100;D16=200;A17=Most;B17=20;C17=55;D17=75;A18=Grand Total;B18=209;C18=472;D18=681
+add	other name	calculated	0:
+add	other name	items Region	East@1 North@2 South@3 West@4 Gap@5{=East-West} Amount@6{=West} Named@7{=East*2} First@8{=Region[1]} Before@9{=Region[-1]} Hundred@10{=100} Most@11{=MAX(East,West,North)}
+add	other name	calculated items Region	7: Gap,Amount,Named,First,Before,Hundred,Most
+add	other name	items Product	Bolts@#N/A Nuts@#N/A
+add	other name	calculated items Product	0:
+add	other name	items Quarter	Q1@1 Q2@2
+add	other name	calculated items Quarter	0:
+add	hidden	result	ok
+add	hidden	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Amount;B11=20;C11=55;D11=75;A12=Named;B12=20;C12=74;D12=94;A13=First;B13=10;C13=37;D13=47;A14=Before;B14=10;C14=37;D14=47;A15=Hundred;B15=100;C15=100;D15=200;A16=Most;B16=20;C16=55;D16=75;A17=Grand Total;B17=219;C17=490;D17=709
+add	hidden	calculated	0:
+add	hidden	items Region	East@1 North@2 South@3 West@4 Gap@#N/A{=East-West} Amount@5{=West} Named@6{=East*2} First@7{=Region[1]} Before@8{=Region[-1]} Hundred@9{=100} Most@10{=MAX(East,West,North)}
+add	hidden	calculated items Region	7: Gap,Amount,Named,First,Before,Hundred,Most
+add	hidden	items Product	Bolts@#N/A Nuts@#N/A
+add	hidden	calculated items Product	0:
+add	hidden	items Quarter	Q1@1 Q2@2
+add	hidden	calculated items Quarter	0:
+add	shown	result	ok
+add	shown	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Gap;B11=-10;C11=-18;D11=-28;A12=Amount;B12=20;C12=55;D12=75;A13=Named;B13=20;C13=74;D13=94;A14=First;B14=10;C14=37;D14=47;A15=Before;B15=10;C15=37;D15=47;A16=Hundred;B16=100;C16=100;D16=200;A17=Most;B17=20;C17=55;D17=75;A18=Grand Total;B18=209;C18=472;D18=681
+add	shown	calculated	0:
+add	shown	items Region	East@1 North@2 South@3 West@4 Gap@5{=East-West} Amount@6{=West} Named@7{=East*2} First@8{=Region[1]} Before@9{=Region[-1]} Hundred@10{=100} Most@11{=MAX(East,West,North)}
+add	shown	calculated items Region	7: Gap,Amount,Named,First,Before,Hundred,Most
+add	shown	items Product	Bolts@#N/A Nuts@#N/A
+add	shown	calculated items Product	0:
+add	shown	items Quarter	Q1@1 Q2@2
+add	shown	calculated items Quarter	0:
+add	item it uses hidden	result	ok
+add	item it uses hidden	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=Gap;B10=-10;C10=-18;D10=-28;A11=Amount;B11=20;C11=55;D11=75;A12=Named;B12=20;C12=74;D12=94;A13=First;B13=10;C13=37;D13=47;A14=Before;B14=10;C14=37;D14=47;A15=Hundred;B15=100;C15=100;D15=200;A16=Most;B16=20;C16=55;D16=75;A17=Grand Total;B17=189;C17=417;D17=606
+add	item it uses hidden	calculated	0:
+add	item it uses hidden	items Region	East@1 North@2 South@3 West@#N/A Gap@4{=East-West} Amount@5{=West} Named@6{=East*2} First@7{=Region[1]} Before@8{=Region[-1]} Hundred@9{=100} Most@10{=MAX(East,West,North)}
+add	item it uses hidden	calculated items Region	7: Gap,Amount,Named,First,Before,Hundred,Most
+add	item it uses hidden	items Product	Bolts@#N/A Nuts@#N/A
+add	item it uses hidden	calculated items Product	0:
+add	item it uses hidden	items Quarter	Q1@1 Q2@2
+add	item it uses hidden	calculated items Quarter	0:
+add	all shown	result	ok
+add	all shown	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Gap;B11=-10;C11=-18;D11=-28;A12=Amount;B12=20;C12=55;D12=75;A13=Named;B13=20;C13=74;D13=94;A14=First;B14=10;C14=37;D14=47;A15=Before;B15=10;C15=37;D15=47;A16=Hundred;B16=100;C16=100;D16=200;A17=Most;B17=20;C17=55;D17=75;A18=Grand Total;B18=209;C18=472;D18=681
+add	all shown	calculated	0:
+add	all shown	items Region	East@1 North@2 South@3 West@4 Gap@5{=East-West} Amount@6{=West} Named@7{=East*2} First@8{=Region[1]} Before@9{=Region[-1]} Hundred@10{=100} Most@11{=MAX(East,West,North)}
+add	all shown	calculated items Region	7: Gap,Amount,Named,First,Before,Hundred,Most
+add	all shown	items Product	Bolts@#N/A Nuts@#N/A
+add	all shown	calculated items Product	0:
+add	all shown	items Quarter	Q1@1 Q2@2
+add	all shown	calculated items Quarter	0:
+add	deleted	result	ok
+add	deleted	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Gap;B11=-10;C11=-18;D11=-28;A12=Amount;B12=20;C12=55;D12=75;A13=Named;B13=20;C13=74;D13=94;A14=First;B14=10;C14=37;D14=47;A15=Before;B15=10;C15=37;D15=47;A16=Most;B16=20;C16=55;D16=75;A17=Grand Total;B17=109;C17=372;D17=481
+add	deleted	calculated	0:
+add	deleted	items Region	East@1 North@2 South@3 West@4 Gap@5{=East-West} Amount@6{=West} Named@7{=East*2} First@8{=Region[1]} Before@9{=Region[-1]} Most@10{=MAX(East,West,North)}
+add	deleted	calculated items Region	6: Gap,Amount,Named,First,Before,Most
+add	deleted	items Product	Bolts@#N/A Nuts@#N/A
+add	deleted	calculated items Product	0:
+add	deleted	items Quarter	Q1@1 Q2@2
+add	deleted	calculated items Quarter	0:
+add	a source item deleted	result	refused
+add	a source item deleted	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Gap;B11=-10;C11=-18;D11=-28;A12=Amount;B12=20;C12=55;D12=75;A13=Named;B13=20;C13=74;D13=94;A14=First;B14=10;C14=37;D14=47;A15=Before;B15=10;C15=37;D15=47;A16=Most;B16=20;C16=55;D16=75;A17=Grand Total;B17=109;C17=372;D17=481
+add	a source item deleted	calculated	0:
+add	a source item deleted	items Region	East@1 North@2 South@3 West@4 Gap@5{=East-West} Amount@6{=West} Named@7{=East*2} First@8{=Region[1]} Before@9{=Region[-1]} Most@10{=MAX(East,West,North)}
+add	a source item deleted	calculated items Region	6: Gap,Amount,Named,First,Before,Most
+add	a source item deleted	items Product	Bolts@#N/A Nuts@#N/A
+add	a source item deleted	calculated items Product	0:
+add	a source item deleted	items Quarter	Q1@1 Q2@2
+add	a source item deleted	calculated items Quarter	0:
+inner	in the inner field	result	ok
+inner	in the inner field	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=94;A7=Bolts;B7=30;A8=Nuts;B8=17;A9=Both;B9=47;A10=North;B10=80;A11=Nuts;B11=40;A12=Both;B12=40;A13=South;B13=18;A14=Bolts;B14=9;A15=Both;B15=9;A16=West;B16=150;A17=Bolts;B17=20;A18=Nuts;B18=55;A19=Both;B19=75;A20=Grand Total;B20=342
+inner	in the inner field	calculated	0:
+inner	in the inner field	items Region	East@1 North@2 South@3 West@4
+inner	in the inner field	calculated items Region	0:
+inner	in the inner field	items Product	Bolts@1 Nuts@2 Both@3{=Nuts+Bolts}
+inner	in the inner field	calculated items Product	1: Both
+inner	in the inner field	items Quarter	Q1@#N/A Q2@#N/A
+inner	in the inner field	calculated items Quarter	0:
+inner	also in the outer field	result	ok
+inner	also in the outer field	cells	A5=Row Labels;B5=Sum of Amount;A6=East;B6=94;A7=Bolts;B7=30;A8=Nuts;B8=17;A9=Both;B9=47;A10=North;B10=80;A11=Nuts;B11=40;A12=Both;B12=40;A13=South;B13=18;A14=Bolts;B14=9;A15=Both;B15=9;A16=West;B16=150;A17=Bolts;B17=20;A18=Nuts;B18=55;A19=Both;B19=75;A20=EastWest;B20=244;A21=Bolts;B21=50;A22=Nuts;B22=72;A23=Both;B23=122;A24=Grand Total;B24=586
+inner	also in the outer field	calculated	0:
+inner	also in the outer field	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West}
+inner	also in the outer field	calculated items Region	1: EastWest
+inner	also in the outer field	items Product	Bolts@1 Nuts@2 Both@3{=Nuts+Bolts}
+inner	also in the outer field	calculated items Product	1: Both
+inner	also in the outer field	items Quarter	Q1@#N/A Q2@#N/A
+inner	also in the outer field	calculated items Quarter	0:
+inner	tabular	result	ok
+inner	tabular	cells	A5=Region;B5=Product;C5=Sum of Amount;A6=East;B6=Bolts;C6=30;B7=Nuts;C7=17;B8=Both;C8=47;A9=East Total;C9=94;A10=North;B10=Nuts;C10=40;B11=Both;C11=40;A12=North Total;C12=80;A13=South;B13=Bolts;C13=9;B14=Both;C14=9;A15=South Total;C15=18;A16=West;B16=Bolts;C16=20;B17=Nuts;C17=55;B18=Both;C18=75;A19=West Total;C19=150;A20=EastWest;B20=Bolts;C20=50;B21=Nuts;C21=72;B22=Both;C22=122;A23=EastWest Total;C23=244;A24=Grand Total;C24=586
+inner	tabular	calculated	0:
+inner	tabular	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West}
+inner	tabular	calculated items Region	1: EastWest
+inner	tabular	items Product	Bolts@1 Nuts@2 Both@3{=Nuts+Bolts}
+inner	tabular	calculated items Product	1: Both
+inner	tabular	items Quarter	Q1@#N/A Q2@#N/A
+inner	tabular	calculated items Quarter	0:
+inner	count	result	ok
+inner	count	cells	A5=Region;B5=Product;C5=Count of Amount;A6=East;B6=Bolts;C6=1;B7=Nuts;C7=2;B8=Both;C8=3;A9=East Total;C9=6;A10=North;B10=Nuts;C10=1;B11=Both;C11=1;A12=North Total;C12=2;A13=South;B13=Bolts;C13=1;B14=Both;C14=1;A15=South Total;C15=2;A16=West;B16=Bolts;C16=1;B17=Nuts;C17=1;B18=Both;C18=2;A19=West Total;C19=4;A20=EastWest;B20=Bolts;C20=2;B21=Nuts;C21=3;B22=Both;C22=5;A23=EastWest Total;C23=10;A24=Grand Total;C24=24
+inner	count	calculated	0:
+inner	count	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West}
+inner	count	calculated items Region	1: EastWest
+inner	count	items Product	Bolts@1 Nuts@2 Both@3{=Nuts+Bolts}
+inner	count	calculated items Product	1: Both
+inner	count	items Quarter	Q1@#N/A Q2@#N/A
+inner	count	calculated items Quarter	0:
+inner	max	result	ok
+inner	max	cells	A5=Region;B5=Product;C5=Max of Amount;A6=East;B6=Bolts;C6=30;B7=Nuts;C7=10;B8=Both;C8=40;A9=East Total;C9=40;A10=North;B10=Nuts;C10=40;B11=Both;C11=40;A12=North Total;C12=40;A13=South;B13=Bolts;C13=9;B14=Both;C14=9;A15=South Total;C15=9;A16=West;B16=Bolts;C16=20;B17=Nuts;C17=55;B18=Both;C18=75;A19=West Total;C19=75;A20=EastWest;B20=Bolts;C20=50;B21=Nuts;C21=65;B22=Both;C22=115;A23=EastWest Total;C23=115;A24=Grand Total;C24=115
+inner	max	calculated	0:
+inner	max	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West}
+inner	max	calculated items Region	1: EastWest
+inner	max	items Product	Bolts@1 Nuts@2 Both@3{=Nuts+Bolts}
+inner	max	calculated items Product	1: Both
+inner	max	items Quarter	Q1@#N/A Q2@#N/A
+inner	max	calculated items Quarter	0:
+inner	percent of total	result	ok
+inner	percent of total	cells	A5=Region;B5=Product;C5=Sum of Amount;A6=East;B6=Bolts;C6=5.12%;B7=Nuts;C7=2.90%;B8=Both;C8=8.02%;A9=East Total;C9=16.04%;A10=North;B10=Nuts;C10=6.83%;B11=Both;C11=6.83%;A12=North Total;C12=13.65%;A13=South;B13=Bolts;C13=1.54%;B14=Both;C14=1.54%;A15=South Total;C15=3.07%;A16=West;B16=Bolts;C16=3.41%;B17=Nuts;C17=9.39%;B18=Both;C18=12.80%;A19=West Total;C19=25.60%;A20=EastWest;B20=Bolts;C20=8.53%;B21=Nuts;C21=12.29%;B22=Both;C22=20.82%;A23=EastWest Total;C23=41.64%;A24=Grand Total;C24=100.00%
+inner	percent of total	calculated	0:
+inner	percent of total	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West}
+inner	percent of total	calculated items Region	1: EastWest
+inner	percent of total	items Product	Bolts@1 Nuts@2 Both@3{=Nuts+Bolts}
+inner	percent of total	calculated items Product	1: Both
+inner	percent of total	items Quarter	Q1@#N/A Q2@#N/A
+inner	percent of total	calculated items Quarter	0:
+cross	rows first	result	ok
+cross	rows first	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Half;E6=Grand Total;A7=East;B7=10;C7=37;D7=47;E7=94;A8=North;C8=40;D8=40;E8=80;A9=South;B9=9;D9=9;E9=18;A10=West;B10=20;C10=55;D10=75;E10=150;A11=Share;B11=0.5;C11=0.672727273;D11=1.172727273;E11=2.345454545;A12=Grand Total;B12=39.5;C12=132.6727273;D12=172.1727273;E12=344.3454545
+cross	rows first	calculated	0:
+cross	rows first	items Region	East@1 North@2 South@3 West@4 Share@5{=East/West}
+cross	rows first	calculated items Region	1: Share
+cross	rows first	items Product	Bolts@#N/A Nuts@#N/A
+cross	rows first	calculated items Product	0:
+cross	rows first	items Quarter	Q1@1 Q2@2 Half@3{=Q1+Q2}
+cross	rows first	calculated items Quarter	1: Half
+cross2	columns first	result	ok
+cross2	columns first	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Half;E6=Grand Total;A7=East;B7=10;C7=37;D7=47;E7=94;A8=North;C8=40;D8=40;E8=80;A9=South;B9=9;D9=9;E9=18;A10=West;B10=20;C10=55;D10=75;E10=150;A11=Share;B11=0.5;C11=0.672727273;D11=0.626666667;E11=1.799393939;A12=Grand Total;B12=39.5;C12=132.6727273;D12=171.6266667;E12=343.7993939
+cross2	columns first	calculated	0:
+cross2	columns first	items Region	East@1 North@2 South@3 West@4 Share@5{=East/West}
+cross2	columns first	calculated items Region	1: Share
+cross2	columns first	items Product	Bolts@#N/A Nuts@#N/A
+cross2	columns first	calculated items Product	0:
+cross2	columns first	items Quarter	Q1@1 Q2@2 Half@3{=Q1+Q2}
+cross2	columns first	calculated items Quarter	1: Half
+cross2	average refused	result	refused Unable to set the Function property of the PivotField class
+cross2	average refused	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Half;E6=Grand Total;A7=East;B7=10;C7=37;D7=47;E7=94;A8=North;C8=40;D8=40;E8=80;A9=South;B9=9;D9=9;E9=18;A10=West;B10=20;C10=55;D10=75;E10=150;A11=Share;B11=0.5;C11=0.672727273;D11=0.626666667;E11=1.799393939;A12=Grand Total;B12=39.5;C12=132.6727273;D12=171.6266667;E12=343.7993939
+cross2	average refused	calculated	0:
+cross2	average refused	items Region	East@1 North@2 South@3 West@4 Share@5{=East/West}
+cross2	average refused	calculated items Region	1: Share
+cross2	average refused	items Product	Bolts@#N/A Nuts@#N/A
+cross2	average refused	calculated items Product	0:
+cross2	average refused	items Quarter	Q1@1 Q2@2 Half@3{=Q1+Q2}
+cross2	average refused	calculated items Quarter	1: Half
+cross2	a calculated field too	result	ok
+cross2	a calculated field too	cells	B5=Column Labels;B6=Q1;D6=Q2;F6=Half;H6=Total Sum of Amount;I6=Total Sum of Price;A7=Row Labels;B7=Sum of Amount;C7=Sum of Price;D7=Sum of Amount;E7=Sum of Price;F7=Sum of Amount;G7=Sum of Price;A8=East;B8=10;C8=10;D8=37;E8=4.625;F8=47;G8=5.222222222;H8=94;I8=5.222222222;A9=North;C9=#DIV/0!;D9=40;E9=10;F9=40;G9=10;H9=80;I9=10;A10=South;B10=9;C10=#DIV/0!;E10=#DIV/0!;F10=9;G10=#DIV/0!;H10=18;I10=#DIV/0!;A11=West;B11=20;C11=10;D11=55;E11=#DIV/0!;F11=75;G11=37.5;H11=150;I11=37.5;A12=Share;B12=0.5;C12=1;D12=0.672727273;E12=#DIV/0!;F12=0.626666667;G12=0.139259259;H12=1.799393939;I12=#DIV/0!;A13=Grand Total;B13=39.5;C13=11.28571429;D13=132.6727273;E13=#DIV/0!;F13=171.6266667;G13=8.801367521;H13=343.7993939;I13=#DIV/0!
+cross2	a calculated field too	calculated	1: Price
+cross2	a calculated field too	items Region	East@1 North@2 South@3 West@4 Share@5{=East/West}
+cross2	a calculated field too	calculated items Region	1: Share
+cross2	a calculated field too	items Product	Bolts@#N/A Nuts@#N/A
+cross2	a calculated field too	calculated items Product	0:
+cross2	a calculated field too	items Quarter	Q1@1 Q2@2 Half@3{=Q1+Q2}
+cross2	a calculated field too	calculated items Quarter	1: Half
+with	sorted down	result	ok
+with	sorted down	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=West;B7=20;C7=55;D7=75;A8=South;B8=9;D8=9;A9=North;C9=40;D9=40;A10=EastWest;B10=30;C10=92;D10=122;A11=East;B11=10;C11=37;D11=47;A12=Grand Total;B12=69;C12=224;D12=293
+with	sorted down	calculated	0:
+with	sorted down	items Region	West@1 South@2 North@3 EastWest@4{=East+West} East@5
+with	sorted down	calculated items Region	1: EastWest
+with	sorted down	items Product	Bolts@#N/A Nuts@#N/A
+with	sorted down	calculated items Product	0:
+with	sorted down	items Quarter	Q1@1 Q2@2
+with	sorted down	calculated items Quarter	0:
+with	sorted by value	result	ok
+with	sorted by value	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=South;B7=9;D7=9;A8=North;C8=40;D8=40;A9=East;B9=10;C9=37;D9=47;A10=West;B10=20;C10=55;D10=75;A11=EastWest;B11=30;C11=92;D11=122;A12=Grand Total;B12=69;C12=224;D12=293
+with	sorted by value	calculated	0:
+with	sorted by value	items Region	West@1 South@2 North@3 EastWest@4{=East+West} East@5
+with	sorted by value	calculated items Region	1: EastWest
+with	sorted by value	items Product	Bolts@#N/A Nuts@#N/A
+with	sorted by value	calculated items Product	0:
+with	sorted by value	items Quarter	Q1@1 Q2@2
+with	sorted by value	calculated items Quarter	0:
+with	by hand	result	ok
+with	by hand	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=EastWest;B7=30;C7=92;D7=122;A8=West;B8=20;C8=55;D8=75;A9=South;B9=9;D9=9;A10=North;C10=40;D10=40;A11=East;B11=10;C11=37;D11=47;A12=Grand Total;B12=69;C12=224;D12=293
+with	by hand	calculated	0:
+with	by hand	items Region	EastWest@1{=East+West} West@2 South@3 North@4 East@5
+with	by hand	calculated items Region	1: EastWest
+with	by hand	items Product	Bolts@#N/A Nuts@#N/A
+with	by hand	calculated items Product	0:
+with	by hand	items Quarter	Q1@1 Q2@2
+with	by hand	calculated items Quarter	0:
+with	value filter	result	ok
+with	value filter	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=EastWest;B7=30;C7=92;D7=122;A8=West;B8=20;C8=55;D8=75;A9=East;B9=10;C9=37;D9=47;A10=Grand Total;B10=60;C10=184;D10=244
+with	value filter	calculated	0:
+with	value filter	items Region	EastWest@1{=East+West} West@2 South@3 North@4 East@5
+with	value filter	calculated items Region	1: EastWest
+with	value filter	items Product	Bolts@#N/A Nuts@#N/A
+with	value filter	calculated items Product	0:
+with	value filter	items Quarter	Q1@1 Q2@2
+with	value filter	calculated items Quarter	0:
+with	label filter	result	ok
+with	label filter	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=EastWest;B7=30;C7=92;D7=122;A8=West;B8=20;C8=55;D8=75;A9=East;B9=10;C9=37;D9=47;A10=Grand Total;B10=60;C10=184;D10=244
+with	label filter	calculated	0:
+with	label filter	items Region	EastWest@1{=East+West} West@2 South@3 North@4 East@5
+with	label filter	calculated items Region	1: EastWest
+with	label filter	items Product	Bolts@#N/A Nuts@#N/A
+with	label filter	calculated items Product	0:
+with	label filter	items Quarter	Q1@1 Q2@2
+with	label filter	calculated items Quarter	0:
+with	to the columns	result	ok
+with	to the columns	cells	B5=Column Labels;B6=Q1;F6=Q1 Total;G6=Q2;K6=Q2 Total;L6=Grand Total;B7=EastWest;C7=West;D7=South;E7=East;G7=EastWest;H7=West;I7=North;J7=East;A8=Sum of Amount;B8=30;C8=20;D8=9;E8=10;F8=69;G8=92;H8=55;I8=40;J8=37;K8=224;L8=293
+with	to the columns	calculated	0:
+with	to the columns	items Region	EastWest@1{=East+West} West@2 South@3 North@4 East@5
+with	to the columns	calculated items Region	1: EastWest
+with	to the columns	items Product	Bolts@#N/A Nuts@#N/A
+with	to the columns	calculated items Product	0:
+with	to the columns	items Quarter	Q1@1 Q2@2
+with	to the columns	calculated items Quarter	0:
+with	to the filters	result	refused Unable to set the Orientation property of the PivotField class
+with	to the filters	cells	B5=Column Labels;B6=Q1;F6=Q1 Total;G6=Q2;K6=Q2 Total;L6=Grand Total;B7=EastWest;C7=West;D7=South;E7=East;G7=EastWest;H7=West;I7=North;J7=East;A8=Sum of Amount;B8=30;C8=20;D8=9;E8=10;F8=69;G8=92;H8=55;I8=40;J8=37;K8=224;L8=293
+with	to the filters	calculated	0:
+with	to the filters	items Region	EastWest@1{=East+West} West@2 South@3 North@4 East@5
+with	to the filters	calculated items Region	1: EastWest
+with	to the filters	items Product	Bolts@#N/A Nuts@#N/A
+with	to the filters	calculated items Product	0:
+with	to the filters	items Quarter	Q1@1 Q2@2
+with	to the filters	calculated items Quarter	0:
+with	off the table	result	ok
+with	off the table	cells	B5=Column Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=Sum of Amount;B7=39;C7=132;D7=171
+with	off the table	calculated	0:
+with	off the table	items Region	EastWest@#N/A{=East+West} West@#N/A South@#N/A North@#N/A East@#N/A
+with	off the table	calculated items Region	1: EastWest
+with	off the table	items Product	Bolts@#N/A Nuts@#N/A
+with	off the table	calculated items Product	0:
+with	off the table	items Quarter	Q1@1 Q2@2
+with	off the table	calculated items Quarter	0:
+with	back	result	ok
+with	back	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=EastWest;B7=30;C7=92;D7=122;A8=West;B8=20;C8=55;D8=75;A9=South;B9=9;D9=9;A10=North;C10=40;D10=40;A11=East;B11=10;C11=37;D11=47;A12=Grand Total;B12=69;C12=224;D12=293
+with	back	calculated	0:
+with	back	items Region	EastWest@1{=East+West} West@2 South@3 North@4 East@5
+with	back	calculated items Region	1: EastWest
+with	back	items Product	Bolts@#N/A Nuts@#N/A
+with	back	calculated items Product	0:
+with	back	items Quarter	Q1@1 Q2@2
+with	back	calculated items Quarter	0:
+with	refresh with other numbers	result	ok
+with	refresh with other numbers	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=EastWest;B7=31;C7=92;D7=123;A8=West;B8=20;C8=55;D8=75;A9=South;B9=9;D9=9;A10=North;C10=40;D10=40;A11=East;B11=11;C11=37;D11=48;A12=Grand Total;B12=71;C12=224;D12=295
+with	refresh with other numbers	calculated	0:
+with	refresh with other numbers	items Region	EastWest@1{=East+West} West@2 South@3 North@4 East@5
+with	refresh with other numbers	calculated items Region	1: EastWest
+with	refresh with other numbers	items Product	Bolts@#N/A Nuts@#N/A
+with	refresh with other numbers	calculated items Product	0:
+with	refresh with other numbers	items Quarter	Q1@1 Q2@2
+with	refresh with other numbers	calculated items Quarter	0:
+with	an item leaves the data	result	ok
+with	an item leaves the data	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=EastWest;B7=31;C7=92;D7=123;A8=South;B8=9;D8=9;A9=North;C9=40;D9=40;A10=East;B10=31;C10=92;D10=123;A11=Grand Total;B11=71;C11=224;D11=295
+with	an item leaves the data	calculated	0:
+with	an item leaves the data	items Region	EastWest@1{=East+West} West@2 South@3 North@4 East@5
+with	an item leaves the data	calculated items Region	1: EastWest
+with	an item leaves the data	items Product	Bolts@#N/A Nuts@#N/A
+with	an item leaves the data	calculated items Product	0:
+with	an item leaves the data	items Quarter	Q1@1 Q2@2
+with	an item leaves the data	calculated items Quarter	0:
+with	group by hand	result	ok True
+with	group by hand	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=Group1;B7=40;C7=92;D7=132;A8=EastWest;B8=31;C8=92;D8=123;A9=South;B9=9;D9=9;A10=North;C10=40;D10=40;A11=North;C11=40;D11=40;A12=East;B12=31;C12=92;D12=123;A13=East;B13=31;C13=92;D13=123;A14=Grand Total;B14=71;C14=224;D14=295
+with	group by hand	calculated	0:
+with	group by hand	items Region	EastWest@1{=East+West} West@2 South@3 North@4 East@5
+with	group by hand	calculated items Region	1: EastWest
+with	group by hand	items Product	Bolts@#N/A Nuts@#N/A
+with	group by hand	calculated items Product	0:
+with	group by hand	items Quarter	Q1@1 Q2@2
+with	group by hand	calculated items Quarter	0:
+with	the same field twice as a value	result	refused Multiple data fields of the same field are not supported when a PivotTable report has calculated items.
+with	the same field twice as a value	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=Group1;B7=40;C7=92;D7=132;A8=EastWest;B8=31;C8=92;D8=123;A9=South;B9=9;D9=9;A10=North;C10=40;D10=40;A11=North;C11=40;D11=40;A12=East;B12=31;C12=92;D12=123;A13=East;B13=31;C13=92;D13=123;A14=Grand Total;B14=71;C14=224;D14=295
+with	the same field twice as a value	calculated	0:
+with	the same field twice as a value	items Region	EastWest@1{=East+West} West@2 South@3 North@4 East@5
+with	the same field twice as a value	calculated items Region	1: EastWest
+with	the same field twice as a value	items Product	Bolts@#N/A Nuts@#N/A
+with	the same field twice as a value	calculated items Product	0:
+with	the same field twice as a value	items Quarter	Q1@1 Q2@2
+with	the same field twice as a value	calculated items Quarter	0:
+with	details	result	ok $A$1:$F$2
+with	details	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=Group1;B7=40;C7=92;D7=132;A8=EastWest;B8=31;C8=92;D8=123;A9=South;B9=9;D9=9;A10=North;C10=40;D10=40;A11=North;C11=40;D11=40;A12=East;B12=31;C12=92;D12=123;A13=East;B13=31;C13=92;D13=123;A14=Grand Total;B14=71;C14=224;D14=295
+with	details	calculated	0:
+with	details	items Region	EastWest@1{=East+West} West@2 South@3 North@4 East@5
+with	details	calculated items Region	1: EastWest
+with	details	items Product	Bolts@#N/A Nuts@#N/A
+with	details	calculated items Product	0:
+with	details	items Quarter	Q1@1 Q2@2
+with	details	calculated items Quarter	0:
+page	item in a report filter	result	refused The item cannot be added or modified. There may not be enough memory, the maximum number of items allowed in a field may have been reached, or if a Visual Basic macro is performing the operation, the macro may be incorrect. Simplify the PivotTable report or check the macro for errors, and then try the operation again.
+page	item in a report filter	cells	A3=Region;B3=(All);A5=Row Labels;B5=Sum of Amount;A6=Bolts;B6=59;A7=Nuts;B7=112;A8=Grand Total;B8=171
+page	item in a report filter	calculated	0:
+page	item in a report filter	items Region	East@#N/A North@#N/A South@#N/A West@#N/A
+page	item in a report filter	calculated items Region	0:
+page	item in a report filter	items Product	Bolts@1 Nuts@2
+page	item in a report filter	calculated items Product	0:
+page	item in a report filter	items Quarter	Q1@#N/A Q2@#N/A
+page	item in a report filter	calculated items Quarter	0:
+averaged	item over an average	result	refused Averages, standard deviations, and variances are not supported when a PivotTable report has calculated items.
+averaged	item over an average	cells	A5=Row Labels;B5=Average of Amount;A6=East;B6=15.66666667;A7=North;B7=40;A8=South;B8=9;A9=West;B9=37.5;A10=Grand Total;B10=24.42857143
+averaged	item over an average	calculated	0:
+averaged	item over an average	items Region	East@1 North@2 South@3 West@4
+averaged	item over an average	calculated items Region	0:
+averaged	item over an average	items Product	Bolts@#N/A Nuts@#N/A
+averaged	item over an average	calculated items Product	0:
+averaged	item over an average	items Quarter	Q1@#N/A Q2@#N/A
+averaged	item over an average	calculated items Quarter	0:
+lists	ListFormulas	result	ok Sheet3 2: A1=Calculated Field;A2=Solve Order;B2=Field;C2=Formula;A3=1;B3=Price;C3==Amount/Qty;A5=Calculated Item;A6=Solve Order;B6=Item;C6=Formula;A7=1;B7=EastWest;C7==East+West;A8=2;B8=Half;C8==Q1+Q2;A11=Note:;B11=When a cell is updated by more than one formula,;B12=the value is set by the formula with the last solve order.;B14=To change the solve order for multiple calculated items or fields,;B15=on the Options tab, in the Calculations group, click Fields, Items, & Sets, and then click Solve Order.
+lists	ListFormulas	cells	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Half;E6=Grand Total;A7=East;B7=10;C7=37;D7=47;E7=94;A8=North;C8=40;D8=40;E8=80;A9=South;B9=9;D9=9;E9=18;A10=West;B10=20;C10=55;D10=75;E10=150;A11=EastWest;B11=30;C11=92;D11=122;E11=244;A12=Grand Total;B12=69;C12=224;D12=293;E12=586
+lists	ListFormulas	calculated	1: Price
+lists	ListFormulas	items Region	East@1 North@2 South@3 West@4 EastWest@5{=East+West}
+lists	ListFormulas	calculated items Region	1: EastWest
+lists	ListFormulas	items Product	Bolts@#N/A Nuts@#N/A
+lists	ListFormulas	calculated items Product	0:
+lists	ListFormulas	items Quarter	Q1@1 Q2@2 Half@3{=Q1+Q2}
+lists	ListFormulas	calculated items Quarter	1: Half
+pages	ShowPages	result	ok Data:  | Bolts: PivotTable2 A1=Product;B1=Bolts;A3=Row Labels;B3=Sum of Amount;A4=East;B4=30;A5=South;B5=9;A6=West;B6=20;A7=Grand Total;B7=59 | Nuts: PivotTable1 A1=Product;B1=Nuts;A3=Row Labels;B3=Sum of Amount;A4=East;B4=17;A5=North;B5=40;A6=West;B6=55;A7=Grand Total;B7=112 | Out: PTest A3=Product;B3=(All);A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+pages	ShowPages	cells	A3=Product;B3=(All);A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+pages	ShowPages	calculated	0:
+pages	ShowPages	items Region	East@1 North@2 South@3 West@4
+pages	ShowPages	calculated items Region	0:
+pages	ShowPages	items Product	Bolts@#N/A Nuts@#N/A
+pages	ShowPages	calculated items Product	0:
+pages	ShowPages	items Quarter	Q1@#N/A Q2@#N/A
+pages	ShowPages	calculated items Quarter	0:
+pages	ShowPages again	result	ok Data,Bolts (2),Nuts (2),Bolts,Nuts,Out
+pages	ShowPages again	cells	A3=Product;B3=(All);A5=Row Labels;B5=Sum of Amount;A6=East;B6=47;A7=North;B7=40;A8=South;B8=9;A9=West;B9=75;A10=Grand Total;B10=171
+pages	ShowPages again	calculated	0:
+pages	ShowPages again	items Region	East@1 North@2 South@3 West@4
+pages	ShowPages again	calculated items Region	0:
+pages	ShowPages again	items Product	Bolts@#N/A Nuts@#N/A
+pages	ShowPages again	calculated items Product	0:
+pages	ShowPages again	items Quarter	Q1@#N/A Q2@#N/A
+pages	ShowPages again	calculated items Quarter	0:

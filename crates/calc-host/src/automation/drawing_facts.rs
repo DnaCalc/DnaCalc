@@ -801,7 +801,7 @@ impl WorkbookAutomation {
         on("FillFormat", "Visible", Get, |m, t, c| {
             no_args(c)?;
             m.read_host(t, |session, sheet, item| match item {
-                ReportItem::FillFormat(id) => Ok(tri(Self::shape_of(session, sheet, *id)?.fill != calc_doc_model::ShapeFill::None)),
+                ReportItem::FillFormat(id) => Ok(tri(super::shape_looks::filled(&Self::shape_of(session, sheet, *id)?))),
                 _ => Ok(tri(true)),
             })
         });
@@ -811,10 +811,14 @@ impl WorkbookAutomation {
             let ReportItem::FillFormat(id) = item else {
                 return if on { Ok(AutoValue::Empty) } else { Err(AutoError::not_modelled("FillFormat.Visible = msoFalse of text or of a chart", SHAPES)) };
             };
-            let fill = m.read_host(t, |session, sheet, _| Ok(Self::shape_of(session, sheet, id)?.fill))?;
+            let (filled, styled) = m.read_host(t, |session, sheet, _| {
+                let shape = Self::shape_of(session, sheet, id)?;
+                Ok((super::shape_looks::filled(&shape), shape.style.as_ref().is_none_or(|style| style.fill.index != 0)))
+            })?;
             let none = calc_doc_model::ShapeFill::None;
-            let fill = match (on, fill == none) {
-                (true, true) => calc_doc_model::ShapeFill::Style,
+            let fill = match (on, !filled) {
+                (true, true) if styled => calc_doc_model::ShapeFill::Style,
+                (true, true) => calc_doc_model::ShapeFill::Solid(calc_doc_model::ShapeColour::Scheme("lt1".into())),
                 (false, false) => none,
                 _ => return Ok(AutoValue::Empty),
             };
@@ -838,7 +842,11 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.read_host(t, |session, sheet, item| {
                 let ReportItem::FillFormat(id) = item else { return Ok(AutoValue::R4(0.0)) };
-                Ok(AutoValue::R4(match Self::shape_of(session, sheet, *id)?.fill {
+                let shape = Self::shape_of(session, sheet, *id)?;
+                if !super::shape_looks::filled(&shape) {
+                    return Ok(AutoValue::R4(1.0));
+                }
+                Ok(AutoValue::R4(match shape.fill {
                     calc_doc_model::ShapeFill::Solid(colour) => transparency(&colour) as f32,
                     _ => 0.0,
                 }))
@@ -871,8 +879,11 @@ impl WorkbookAutomation {
                 return m.chart_line_get(t, c);
             }
             no_args(c)?;
-            m.read_host(t, |session, sheet, _| {
-                let line = Self::shape_of(session, sheet, Self::shape_id_of(t)?)?.line;
+            m.look_read(t, |shape| {
+                let line = &shape.line;
+                if line.hidden && line.dash.is_none() {
+                    return Ok(AutoValue::I4(-2));
+                }
                 let dash = line.dash.as_deref().unwrap_or("solid");
                 DASHES.iter().find(|(_, name)| *name == dash).map(|(number, _)| AutoValue::I4(*number))
                     .ok_or_else(|| AutoError::not_modelled(format!("LineFormat.DashStyle {dash}"), SHAPES))

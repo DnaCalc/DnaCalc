@@ -814,6 +814,7 @@ fn cast_chart(
     };
     let data = |formula: &str, numeric| ChartData { formula: Some(formula.into()), numeric, ..ChartData::default() };
     Chart {
+        settings: Default::default(),
         part,
         name: name.into(),
         description: None,

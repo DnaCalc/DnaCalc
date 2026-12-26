@@ -177,6 +177,32 @@ pub enum ShapeChange {
         /// The new shadow.
         shadow: Option<calc_doc_model::ShapeShadow>,
     },
+    /// Set the shape's shadow and its other effects.
+    Effects {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// The new shadow.
+        shadow: Option<calc_doc_model::ShapeShadow>,
+        /// Glow, soft edges and reflection.
+        effects: calc_doc_model::ShapeEffects,
+    },
+    /// Give the shape another look as a whole.
+    Look {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// The theme's formats it uses.
+        style: Option<Box<calc_doc_model::ShapeStyle>>,
+        /// Its own fill.
+        fill: ShapeFill,
+        /// Its own outline.
+        line: Box<ShapeLine>,
+        /// Its own shadow.
+        shadow: Option<calc_doc_model::ShapeShadow>,
+        /// Its other effects.
+        effects: calc_doc_model::ShapeEffects,
+        /// The look of its text; `None` leaves it.
+        body: Option<Box<calc_doc_model::ShapeBody>>,
+    },
     /// Show another part of a picture, in the size that part has in the picture as it is now.
     Crop {
         /// The drawing object ID on this sheet.
@@ -1842,7 +1868,24 @@ pub(crate) fn changed(
         }
         ShapeChange::Title { id, text } => anywhere(&mut shapes, id)?.title = text,
         ShapeChange::LockAspect { id, on } => anywhere(&mut shapes, id)?.lock_aspect = on,
-        ShapeChange::Shadow { id, shadow } => anywhere(&mut shapes, id)?.shadow = shadow,
+        ShapeChange::Shadow { id, shadow } => {
+            let shape = anywhere(&mut shapes, id)?;
+            shape.shadow = shadow;
+            shape.effects.own = true;
+        }
+        ShapeChange::Effects { id, shadow, effects } => {
+            let shape = anywhere(&mut shapes, id)?;
+            (shape.shadow, shape.effects) = (shadow, effects);
+        }
+        ShapeChange::Look { id, style, fill, line, shadow, effects, body } => {
+            let shape = anywhere(&mut shapes, id)?;
+            shape.style = style.map(|style| *style);
+            (shape.fill, shape.line) = (fill, *line);
+            (shape.shadow, shape.effects) = (shadow, effects);
+            if let Some(body) = body {
+                shape.body = *body;
+            }
+        }
         ShapeChange::Crop { id, crop } => {
             let index = find_editable(&shapes, id)?;
             let share = |[l, t, r, b]: [i64; 4]| ((100_000 - l - r) as f64 / 100_000.0, (100_000 - t - b) as f64 / 100_000.0);

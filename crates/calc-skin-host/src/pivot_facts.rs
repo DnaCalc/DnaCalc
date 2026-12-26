@@ -4,7 +4,7 @@ use calc_doc_model::pivot::{PivotCache, PivotDataField, PivotItem, PivotTable};
 use calc_host::{CellEdit, HostState, PivotBaseItem, PivotDesign, PivotShowAs, PivotValueChange, PivotValueField};
 use calc_host::value::{CellKey, GridArea};
 use calc_skin::grid::Area;
-use calc_skin::{FilterContent, PivotArrangement, PivotBase, PivotBaseField, PivotCalculation, PivotCell, PivotCellItem, PivotCellSort, PivotEdit, PivotFacts, PivotFieldFacts, PivotFieldSettings, PivotFieldSubtotals, PivotForm, PivotGroupEdit, PivotGrouping, PivotOption, PivotPeriod, PivotPlace, PivotRanges, PivotSettings, PivotShown, PivotSubtotals, PivotSummary, PivotValue, PivotValueFacts, Refusal};
+use calc_skin::{FilterContent, PivotArrangement, PivotBase, PivotCalculatedField, PivotItemFormulas, PivotBaseField, PivotCalculation, PivotCell, PivotCellItem, PivotCellSort, PivotEdit, PivotFacts, PivotFieldFacts, PivotFieldSettings, PivotFieldSubtotals, PivotForm, PivotGroupEdit, PivotGrouping, PivotOption, PivotPages, PivotPeriod, PivotPlace, PivotRanges, PivotSettings, PivotShown, PivotSubtotals, PivotSummary, PivotValue, PivotValueFacts, Refusal};
 
 /// The place of the value fields' names in a file's list of row or column fields.
 const VALUES: i32 = -2;
@@ -133,6 +133,21 @@ pub(crate) fn value_facts(host: &HostState, at: CellKey, value: u32) -> Option<P
         },
         bases: look.bases.into_iter().map(|(field, name, items)| PivotBaseField { field, name, items }).collect(),
     })
+}
+
+pub(crate) fn pages(host: &HostState, at: CellKey) -> Vec<PivotPages> {
+    let names: Vec<_> = facts(host, at).map(|facts| facts.fields.into_iter().map(|field| field.name).collect()).unwrap_or_default();
+    calc_host::pivot_filter_pages(host, at).into_iter()
+        .map(|(field, items)| PivotPages { field, name: names.get(field as usize).cloned().unwrap_or_default(), items }).collect()
+}
+
+pub(crate) fn item_formulas(host: &HostState, at: CellKey) -> Result<Option<PivotItemFormulas>, String> {
+    let own = |(name, formula)| PivotCalculatedField { name, formula };
+    Ok(calc_host::pivot_item_formulas(host, at)?.map(|held| PivotItemFormulas {
+        field: held.field.map(|field| field as u32),
+        items: held.items.into_iter().map(own).collect(),
+        order: held.order.into_iter().map(|(name, formula)| own((name, Some(formula)))).collect(),
+    }))
 }
 
 fn token(summary: PivotSummary) -> &'static str {

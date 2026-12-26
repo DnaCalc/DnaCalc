@@ -513,6 +513,12 @@ fn sheet_objects() {
     all_run(include_str!("fixtures/ordinary-macros/sheet_objects.txt"));
 }
 
+/// What Excel 16.0.20729 answers of the settings of a chart's parts (dc-3zb90).
+#[test]
+fn chart_parts() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_parts.txt"));
+}
+
 /// What Excel 16.0.20729 answered on 25 December 2026 to questions about titles, axes and legends (dc-3zb90).
 #[test]
 fn title_answers() {

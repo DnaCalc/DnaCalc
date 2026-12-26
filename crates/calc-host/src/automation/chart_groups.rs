@@ -208,7 +208,7 @@ impl WorkbookAutomation {
             m.put_group_number(t, c, 10..=90, |plot, value| (plot.kind == "doughnutChart").then(|| plot.hole = value as u8))
         });
         on("ChartGroup", "FirstSliceAngle", Get, |m, t, c| {
-            m.group_number(t, c, |plot| matches!(plot.kind.as_str(), "pieChart" | "doughnutChart").then_some(i32::from(plot.first_slice)))
+            m.group_number(t, c, |plot| Some(i32::from(plot.first_slice)))
         });
         on("ChartGroup", "FirstSliceAngle", Put, |m, t, c| {
             m.put_group_number(t, c, 0..=360, |plot, value| {
@@ -216,13 +216,13 @@ impl WorkbookAutomation {
             })
         });
         on("ChartGroup", "BubbleScale", Get, |m, t, c| {
-            m.group_number(t, c, |plot| (plot.kind == "bubbleChart").then(|| plot.bubble_scale.unwrap_or(100) as i32))
+            m.group_number(t, c, |plot| Some(plot.bubble_scale.unwrap_or(100) as i32))
         });
         on("ChartGroup", "BubbleScale", Put, |m, t, c| {
             m.put_group_number(t, c, 0..=300, |plot, value| (plot.kind == "bubbleChart").then(|| plot.bubble_scale = Some(value as u32)))
         });
         on("ChartGroup", "SizeRepresents", Get, |m, t, c| {
-            m.group_number(t, c, |plot| (plot.kind == "bubbleChart").then_some(1 + i32::from(plot.bubble_width)))
+            m.group_number(t, c, |plot| Some(1 + i32::from(plot.bubble_width)))
         });
         on("ChartGroup", "VaryByCategories", Get, |m, t, c| {
             no_args(c)?;
@@ -364,7 +364,7 @@ impl WorkbookAutomation {
     }
 
     /// The zero-based plot a chart group, or a thing of one, denotes.
-    fn plot_of(target: &ObjectRef) -> Result<u32, AutoError> {
+    pub(super) fn plot_of(target: &ObjectRef) -> Result<u32, AutoError> {
         match &target.key {
             ObjectKey::Report { item: ReportItem::ChartGroup(_, plot), .. } => Ok(*plot),
             _ => Err(geometry::type_mismatch()),
@@ -408,7 +408,7 @@ impl WorkbookAutomation {
         Ok(report(workbook, sheet, "ChartGroup", ReportItem::ChartGroup(Self::chart_token(target)?, place)))
     }
 
-    fn group_read<T>(&self, target: &ObjectRef, read: impl Fn(&ChartPlot) -> T) -> Result<T, AutoError> {
+    pub(super) fn group_read<T>(&self, target: &ObjectRef, read: impl Fn(&ChartPlot) -> T) -> Result<T, AutoError> {
         let place = Self::plot_of(target)?;
         self.real_chart(target, |chart| chart.plots.get(place as usize).map(&read))?.ok_or_else(gone)
     }
@@ -419,7 +419,7 @@ impl WorkbookAutomation {
         self.group_read(target, read)?.map(AutoValue::I4).ok_or_else(|| failed(call, "ChartGroup"))
     }
 
-    fn change_group(&self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut ChartPlot) -> Option<()>) -> Reply {
+    pub(super) fn change_group(&self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut ChartPlot) -> Option<()>) -> Reply {
         let place = Self::plot_of(target)?;
         self.change_chart(target, call, |chart| {
             change(chart.plots.get_mut(place as usize).ok_or_else(gone)?).ok_or_else(|| failed(call, "ChartGroup"))

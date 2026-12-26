@@ -52,6 +52,15 @@ pub(super) fn style_fill(shape: &Shape) -> ShapeColour {
     }
 }
 
+/// Whether the shape is filled at all.
+pub(super) fn filled(shape: &Shape) -> bool {
+    match &shape.fill {
+        ShapeFill::None => false,
+        ShapeFill::Style => shape.kind != ShapeKind::Connector && shape.style.as_ref().is_none_or(|style| style.fill.index != 0),
+        _ => true,
+    }
+}
+
 /// The outline a shape has from its style.
 fn style_line(shape: &Shape) -> ShapeColour {
     match (&shape.style, shape.kind) {
@@ -177,7 +186,8 @@ pub(super) fn with_tint(colour: &ShapeColour, by: f64) -> ShapeColour {
 pub(super) fn tint(colour: &ShapeColour) -> f64 {
     let ShapeColour::Modified(_, held) = colour else { return 0.0 };
     held.iter().find_map(|(name, value)| match name.as_str() {
-        "tint" => Some(1.0 - *value as f64 / 100_000.0),
+        // Excel reckons this one in single precision.
+        "tint" => Some(f64::from(1.0 - (*value as f64 / 100_000.0) as f32)),
         "shade" => Some(*value as f64 / 100_000.0 - 1.0),
         _ => None,
     }).unwrap_or(0.0)
@@ -217,6 +227,9 @@ impl WorkbookAutomation {
         // The colours of a fill, an outline, a text, a shadow and the places of a gradient.
         on("ColorFormat", "ObjectThemeColor", Get, |m, t, c| {
             no_args(c)?;
+            if m.lacks_colour(t)? {
+                return Ok(AutoValue::I4(-2));
+            }
             Ok(AutoValue::I4(match base(&m.look_colour(t)?) {
                 ShapeColour::Scheme(name) => THEME.iter().find(|(_, held)| held == name).map_or(0, |(number, _)| *number as i32),
                 _ => 0,
@@ -229,6 +242,9 @@ impl WorkbookAutomation {
         });
         on("ColorFormat", "Type", Get, |m, t, c| {
             no_args(c)?;
+            if m.lacks_colour(t)? {
+                return Ok(AutoValue::I4(-2));
+            }
             Ok(AutoValue::I4(if matches!(base(&m.look_colour(t)?), ShapeColour::Scheme(_)) { 2 } else { 1 }))
         });
         // The colours of the workbook's palette, which start at 8.
@@ -278,6 +294,7 @@ impl WorkbookAutomation {
                 ShapeFill::Pattern(_) => 2,
                 ShapeFill::Picture(_) => 6,
                 ShapeFill::Other => return Err(AutoError::not_modelled("FillFormat.Type of this fill", LOOKS)),
+                _ if !filled(shape) => -2,
                 _ => 1,
             })))
         });
@@ -328,12 +345,15 @@ impl WorkbookAutomation {
             on("FillFormat", member, Get, |m, t, c| {
                 no_args(c)?;
                 m.look_read(t, |shape| {
+                    if c.member.name == "GradientColorType" && !matches!(shape.fill, ShapeFill::Gradient(_)) {
+                        return Ok(AutoValue::I4(-2));
+                    }
                     let held = gradient(shape)?;
                     let (style, variant) = gradient_kind(held);
                     Ok(AutoValue::I4(match c.member.name.as_str() {
                         "GradientStyle" => style as i32,
                         "GradientVariant" => variant as i32,
-                        _ if degree(held).is_some() => 1,
+                        _ if style != -2 && degree(held).is_some() => 1,
                         _ => if style == -2 { 4 } else { 2 },
                     }))
                 })
@@ -493,8 +513,7 @@ impl WorkbookAutomation {
                     let held = Some(shape.shadow.as_ref().unwrap_or(&usual));
                     let offset = |across: bool| held.map_or(0.0, |shadow| {
                         let angle = (shadow.direction as f64 / 60_000.0).to_radians();
-                        let offset = shadow.distance as f64 / EMU * if across { angle.cos() } else { angle.sin() };
-                        (offset * 10_000.0).round() / 10_000.0
+                        shadow.distance as f64 / EMU * if across { angle.cos() } else { angle.sin() }
                     });
                     Ok(match c.member.name.as_str() {
                         "Visible" => tri(shown),
@@ -504,11 +523,11 @@ impl WorkbookAutomation {
                         "OffsetY" => AutoValue::R4(offset(false) as f32),
                         "Blur" => AutoValue::R4(held.map_or(0.0, |shadow| shadow.blur as f64 / EMU) as f32),
                         "Size" => AutoValue::R4(held.map_or(100.0, |shadow| shadow.scale.0 as f64 / 1000.0) as f32),
-                        "Transparency" => AutoValue::R4(held.map_or(0.0, |shadow| transparency(&shadow.colour)) as f32),
+                        "Transparency" => AutoValue::R4(shape.shadow.as_ref().map_or(super::shape_styles::UNSET, |shadow| transparency(&shadow.colour) as f32)),
                         "RotateWithShape" => tri(held.is_some_and(|shadow| shadow.rotate_with_shape)),
                         "Obscured" => tri(false),
-                        // msoShadowStyleOuterShadow.
-                        _ => AutoValue::I4(2),
+                        // msoShadowStyleOuterShadow, or mixed without one.
+                        _ => AutoValue::I4(if shown { 2 } else { -2 }),
                     })
                 })
             });
@@ -673,19 +692,24 @@ impl WorkbookAutomation {
     }
 
     /// The shape whose look `target` is; what a chart draws has other handlers.
-    fn look_id(target: &ObjectRef) -> Result<u32, AutoError> {
+    pub(super) fn look_id(target: &ObjectRef) -> Result<u32, AutoError> {
         match &target.key {
             ObjectKey::Report { item: ReportItem::ShapeTextColour(id), .. } => Ok(*id),
             _ => Self::shape_id_of(target).map_err(|_| AutoError::not_modelled("This member of the look of a chart", LOOKS)),
         }
     }
 
-    fn look_read<T>(&self, target: &ObjectRef, read: impl Fn(&Shape) -> Result<T, AutoError>) -> Result<T, AutoError> {
+    /// Reads the shape as it shows, with what its style takes from the theme.
+    pub(super) fn look_read<T>(&self, target: &ObjectRef, read: impl Fn(&Shape) -> Result<T, AutoError>) -> Result<T, AutoError> {
         let id = Self::look_id(target)?;
-        self.read_host(target, |session, sheet, _| read(&Self::shape_of(session, sheet, id)?))
+        self.read_host(target, |session, sheet, _| {
+            let mut shape = Self::shape_of(session, sheet, id)?.clone();
+            session.host().theme_formats().dress(&mut shape);
+            read(&shape)
+        })
     }
 
-    fn look_part(&self, target: &ObjectRef, call: &Call<'_>, class: &str, part: ShapeLook) -> Reply {
+    pub(super) fn look_part(&self, target: &ObjectRef, call: &Call<'_>, class: &str, part: ShapeLook) -> Reply {
         no_args(call)?;
         let id = Self::look_id(target)?;
         if matches!(target.key, ObjectKey::Report { item: ReportItem::ShapeTextColour(_), .. }) {
@@ -722,20 +746,40 @@ impl WorkbookAutomation {
                 ShapeFill::Pattern(held) => {
                     (held.foreground.clone().unwrap_or(ShapeColour::Rgb(0)), held.background.clone().unwrap_or(ShapeColour::Rgb(0xff_ffff)))
                 }
+                _ if !filled(shape) => (white(), white()),
                 _ => (style_fill(shape), white()),
             })
         })
+    }
+
+    /// Whether the `ColorFormat` is that of a shadow or glow that the shape doesn't have.
+    pub(super) fn lacks_colour(&self, target: &ObjectRef) -> Result<bool, AutoError> {
+        match &target.key {
+            ObjectKey::Report { item: ReportItem::ShapeLook(_, ShapeLook::ShadowColour), .. } => self.look_read(target, |shape| Ok(shape.shadow.is_none())),
+            ObjectKey::Report { item: ReportItem::ShapeLook(_, ShapeLook::GlowColour), .. } => {
+                self.look_read(target, |shape| Ok(shape.effects.glow.is_none()))
+            }
+            _ => Ok(false),
+        }
     }
 
     /// The colour a `ColorFormat` stands for.
     pub(super) fn look_colour(&self, target: &ObjectRef) -> Result<ShapeColour, AutoError> {
         let ObjectKey::Report { item, .. } = &target.key else { return Err(geometry::type_mismatch()) };
         match item {
-            ReportItem::ColorFormat(_, true) => self.look_read(target, |shape| Ok(shape.line.colour.clone().unwrap_or_else(|| style_line(shape)))),
+            ReportItem::ColorFormat(_, true) => self.look_read(target, |shape| {
+                if shape.line.hidden && shape.line.colour.is_none() {
+                    return Ok(ShapeColour::Rgb(0xff_ffff));
+                }
+                Ok(shape.line.colour.clone().unwrap_or_else(|| style_line(shape)))
+            }),
             ReportItem::ColorFormat(_, false) => Ok(self.fill_colours(target)?.0),
             ReportItem::ShapeLook(_, ShapeLook::BackColour) => Ok(self.fill_colours(target)?.1),
             ReportItem::ShapeLook(_, ShapeLook::ShadowColour) => {
                 self.look_read(target, |shape| Ok(shape.shadow.as_ref().map_or_else(|| new_shadow().colour, |shadow| shadow.colour.clone())))
+            }
+            ReportItem::ShapeLook(_, ShapeLook::GlowColour) => {
+                self.look_read(target, |shape| Ok(shape.effects.glow.as_ref().map_or(ShapeColour::Rgb(0), |glow| glow.colour.clone())))
             }
             ReportItem::ShapeLook(_, ShapeLook::StopColour(at)) => self.look_read(target, |shape| Ok(stop(shape, *at)?.1.clone())),
             ReportItem::ShapeTextColour(_) => self.look_read(target, |shape| Ok(text_colour(shape))),
@@ -774,6 +818,12 @@ impl WorkbookAutomation {
                 // A fill of one colour stays without it, also when it becomes a gradient (Excel 16.0.20729).
                 _ => return Ok(AutoValue::Empty),
             }),
+            ReportItem::ShapeLook(_, ShapeLook::GlowColour) => {
+                return self.change_effects(target, call, |effects| {
+                    let radius = effects.glow.as_ref().map_or(0, |glow| glow.radius);
+                    effects.glow = Some(calc_doc_model::ShapeGlow { radius, colour: colour.clone() });
+                });
+            }
             ReportItem::ShapeLook(_, ShapeLook::ShadowColour) => {
                 let shadow = shape.shadow.unwrap_or_else(new_shadow);
                 ShapeChange::Shadow { id, shadow: Some(ShapeShadow { colour, ..shadow }) }

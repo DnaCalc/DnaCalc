@@ -301,6 +301,11 @@ impl Office {
             let state = self.state()?;
             let model = state.model.borrow().clone();
             let bars = model.command_bars();
+            // Excel's own controls, and macros behind entries, are the program's to answer for.
+            let program = call.member.name.ends_with("Mso") || call.member.name == "Execute";
+            if program && bars.is_some() {
+                return model.invoke(target, call);
+            }
             return bars.as_deref().unwrap_or(&self.bars).invoke(
                 model.application(),
                 target,

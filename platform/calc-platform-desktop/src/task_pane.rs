@@ -8,12 +8,15 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, CLSIDFromProgID, CLSIDFromString, CoCreateInstance,
+    CLSCTX_INPROC_SERVER, CLSIDFromProgID, CLSIDFromString, CoCreateInstance, DISPATCH_PROPERTYPUT, DISPPARAMS,
+    IDispatch,
 };
-use windows::core::{HSTRING, IUnknown, Interface};
+use windows::Win32::System::Ole::DISPID_PROPERTYPUT;
+use windows::Win32::System::Variant::VARIANT;
+use windows::core::{GUID, HSTRING, IUnknown, Interface, PCWSTR};
 use windows_sys::Win32::{
     Foundation::*,
-    Graphics::Gdi::{COLOR_WINDOW, HBRUSH},
+    Graphics::Gdi::{COLOR_3DFACE, COLOR_BTNTEXT, COLOR_WINDOW, HBRUSH, SYS_COLOR_INDEX},
     System::LibraryLoader::{
         GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
     },
@@ -132,7 +135,17 @@ impl TaskPane {
         if !container.is_null() {
             pane.container = Some(unsafe { IUnknown::from_raw(container) });
         }
-        if attached < 0 { Err(attached) } else { Ok(pane) }
+        if attached < 0 {
+            return Err(attached);
+        }
+        // ATL says black for both until it is told, and a form that has no colors of its own takes them.
+        if let Some(container) = &pane.container {
+            for (name, color) in [(w!("BackColor"), COLOR_3DFACE), (w!("ForeColor"), COLOR_BTNTEXT)] {
+                // A control that can't be told keeps its own.
+                let _ = set_color(container, name, color);
+            }
+        }
+        Ok(pane)
     }
 
     pub fn control(&self) -> IUnknown {
@@ -168,6 +181,21 @@ impl Drop for TaskPane {
         self.show(None);
         // The window's end takes the control out of it, and only then the references here go.
         unsafe { DestroyWindow(self.window) };
+    }
+}
+
+/// Tells the control, through its container, which of Windows' colors it stands among.
+fn set_color(container: &IUnknown, name: windows_sys::core::PCWSTR, color: SYS_COLOR_INDEX) -> windows::core::Result<()> {
+    /// Marks an `OLE_COLOR` that names one of Windows' colors.
+    const SYSTEM_COLOR: u32 = 0x8000_0000;
+    let host: IDispatch = container.cast()?;
+    let language = 0;
+    let (mut member, mut put) = (0, DISPID_PROPERTYPUT);
+    let mut value = VARIANT::from(SYSTEM_COLOR | color as u32);
+    let given = DISPPARAMS { rgvarg: &mut value, rgdispidNamedArgs: &mut put, cArgs: 1, cNamedArgs: 1 };
+    unsafe {
+        host.GetIDsOfNames(&GUID::zeroed(), &PCWSTR(name), 1, language, &mut member)?;
+        host.Invoke(member, &GUID::zeroed(), language, DISPATCH_PROPERTYPUT, &given, None, None, None)
     }
 }
 

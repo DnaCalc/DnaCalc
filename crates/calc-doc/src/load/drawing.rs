@@ -11,7 +11,7 @@ use crate::opc::Package;
 use crate::xml::XmlEvent;
 use calc_doc_model::{
     ChartAnchor, ChartShape, ChartShapeEnd, ControlFont, ControlList, ControlLook, CustomGeometry, DrawingNode, DrawingPoint, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, ShapePattern, ShapeStyle,
-    ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeFill, ShapeShadow,
+    ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeEffects, ShapeFill, ShapeGlow, ShapeReflection, ShapeShadow, ThemeFormats,
     PictureMedia, ShapeGradient, ShapeKind, ShapeLine, ShapeLink, ShapePicture, ShapeTextRun, SheetShapes,
 };
 
@@ -79,6 +79,51 @@ fn tree(events: &mut Events<'_>, start: crate::xml::XmlElement) -> Result<Node, 
             Some(XmlEvent::End(_)) => return Ok(node),
             None => return Err(events.invalid("the part ends inside an element")),
         }
+    }
+}
+
+/// The fills and shadows of a theme's `a:fmtScheme`.
+pub(super) fn theme_formats(xml: &crate::xml::XmlPart) -> Result<ThemeFormats, LoadError> {
+    let mut events = Events::new(xml);
+    let mut formats = ThemeFormats::default();
+    let fills = |list: &Node| {
+        list.children.iter().map(|fill| match fill.local.as_str() {
+            "solidFill" => colour(fill).map_or(ShapeFill::Other, ShapeFill::Solid),
+            "gradFill" => gradient(fill).map_or(ShapeFill::Other, ShapeFill::Gradient),
+            "noFill" => ShapeFill::None,
+            _ => ShapeFill::Other,
+        }).collect()
+    };
+    while let Some(event) = events.next()? {
+        let XmlEvent::Start(element) = event else { continue };
+        match element.name.local.as_str() {
+            "fillStyleLst" => formats.fills = fills(&tree(&mut events, element)?),
+            "bgFillStyleLst" => formats.backgrounds = fills(&tree(&mut events, element)?),
+            "effectStyleLst" => {
+                let list = tree(&mut events, element)?;
+                formats.shadows = list.children.iter().map(|style| style.child("effectLst").and_then(shadow)).collect();
+            }
+            _ => {}
+        }
+    }
+    Ok(formats)
+}
+
+/// The effects of an `a:effectLst` beside its outer shadow.
+fn effects(list: &Node) -> ShapeEffects {
+    ShapeEffects {
+        own: true,
+        glow: list.child("glow").and_then(|glow| {
+            Some(ShapeGlow { radius: glow.number("rad").unwrap_or(0), colour: colour(glow)? })
+        }),
+        soft_edge: list.child("softEdge").map(|edge| edge.number("rad").unwrap_or(0)),
+        reflection: list.child("reflection").map(|mirror| ShapeReflection {
+            blur: mirror.number("blurRad").unwrap_or(0),
+            start: mirror.number("stA").unwrap_or(100_000),
+            end: mirror.number("endA").unwrap_or(0),
+            size: mirror.number("endPos").unwrap_or(100_000),
+            distance: mirror.number("dist").unwrap_or(0),
+        }),
     }
 }
 
@@ -1455,7 +1500,7 @@ fn shape_properties(shape: &mut Shape, properties: &Node) {
                 shape.fill = colour(child).map_or(ShapeFill::Other, ShapeFill::Solid);
             }
             "gradFill" => shape.fill = gradient(child).map_or(ShapeFill::Other, ShapeFill::Gradient),
-            "effectLst" => shape.shadow = shadow(child),
+            "effectLst" => (shape.shadow, shape.effects) = (shadow(child), effects(child)),
             "pattFill" => {
                 shape.fill = ShapeFill::Pattern(ShapePattern {
                     preset: child.attribute("prst").unwrap_or("pct5").to_owned(),
