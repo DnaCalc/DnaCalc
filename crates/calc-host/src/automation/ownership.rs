@@ -84,6 +84,10 @@ impl WorkbookAutomation {
             | ObjectKey::Styles(workbook)
             | ObjectKey::BookPart { workbook, .. } => self.book_parent(target, *workbook),
             ObjectKey::Windows(workbook) if *workbook != 0 => self.book_parent(target, *workbook),
+            ObjectKey::StyleEdge { workbook, index, .. } => {
+                let style = object("Style", ObjectKey::Style { workbook: *workbook, index: *index });
+                self.with_target(target, |_, _| Ok(AutoValue::Object(style.clone())))
+            }
             ObjectKey::Style { workbook, .. } => match class_name(target) {
                 "Style" => self.book_parent(target, *workbook),
                 // The font, interior or borders of the style.

@@ -633,8 +633,7 @@ impl WorkbookAutomation {
             let mut uniform = None;
             for at in samples {
                 let code = host
-                    .styles()
-                    .number_format_code(host.cell_style(at))
+                    .style_number_format(host.styles(), host.cell_style(at))
                     .ok_or_else(|| {
                         AutoError::not_modelled(
                             "Range.NumberFormat for an unknown format ID",

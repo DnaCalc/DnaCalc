@@ -276,7 +276,7 @@ impl WorkbookAutomation {
                 ChartElement::Gridlines(kind, minor) => super::chart_axes::axis_of(chart, kind).and_then(|axis| {
                     of(if minor { axis.minor_gridlines.as_ref()? } else { axis.major_gridlines.as_ref()? }, axis.major_gridline_color.as_ref().filter(|_| !minor))
                 }),
-                _ => super::chart_elements::text_key(chart, element).and_then(|key| of(chart.element_paint.get(&key)?, None)),
+                _ => super::chart_elements::frame_of(chart, element).and_then(|paint| of(paint, None)),
             }
         };
         self.real_chart(target, |chart| {

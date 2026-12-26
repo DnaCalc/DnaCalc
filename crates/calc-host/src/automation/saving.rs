@@ -39,6 +39,16 @@ impl WorkbookAutomation {
         {
             handlers.on("Workbook", member, kind, Self::own_file);
         }
+        // The whole workbook, or, as a text file, this sheet of it.
+        handlers.on("Worksheet", "SaveAs", Method, |m, t, c| {
+            if c.args.len() > 10 {
+                return Err(geometry::bad_count());
+            }
+            let AutoValue::Object(book) = m.invoke_named(t, "Parent", Get, &[])? else { return Err(geometry::type_mismatch()) };
+            m.invoke_named(t, "Activate", Method, &[])?;
+            // What follows the sixth is of the list of recent files and of text files' code pages.
+            m.invoke_named(&book, "SaveAs", Method, &c.args[..c.args.len().min(6)])
+        });
     }
 
     fn own_file(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

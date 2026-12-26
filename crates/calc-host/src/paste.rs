@@ -772,10 +772,6 @@ fn prepare_paste_plan(
     if transpose && matches!(&source, PasteSource::Fill { .. } | PasteSource::FlashFill) {
         return Err(crate::CopyRefusal::TransposeFill.to_string());
     }
-    // Excel entry alerts apply to direct/Values entry; whole-cell copy and fill can introduce
-    // invalid values which Circle Invalid Data then audits against the copied rules.
-    let validate_entries =
-        matches!(&source, PasteSource::External(_)) || mode.base() == PasteMode::Values;
     let coordinates = match &source {
         PasteSource::Snapshot {
             snapshot,
@@ -891,19 +887,6 @@ fn prepare_paste_plan(
             .any(|t| t.area.intersection(target).is_some())
     {
         return Err(crate::CopyRefusal::TransposeTable.to_string());
-    }
-    if validate_entries {
-        let (mut entries, mut cleared) = (Vec::new(), Vec::new());
-        for edit in &edits {
-            match edit {
-                CellEdit::Set { at, input } => entries.push((*at, Some(input))),
-                CellEdit::Clear { area } => cleared.push(*area),
-                _ => {}
-            }
-        }
-        if let Some((_, failure)) = host.check_entries(&entries, &cleared).into_iter().next() {
-            return Err(failure.to_string());
-        }
     }
     let replaces = if flash || !mode.writes_contents() {
         0

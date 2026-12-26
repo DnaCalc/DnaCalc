@@ -199,6 +199,9 @@ pub enum ObjectKey {
         /// Position among the workbook's named cell styles.
         index: u32,
     },
+    /// The borders of a cell style, or one of them (`Style.Borders`): as [`ObjectKey::Style`], with the border's index as
+    /// `Range.Borders` has it, 0 for all.
+    StyleEdge { workbook: u64, index: u32, edge: i32 },
     /// A window showing a workbook (`Window`): `number` is `Window.WindowNumber`, 1 until `NewWindow`
     /// (dc-oxh8w.50, dc-r4or6).
     BookWindow {
@@ -367,6 +370,8 @@ pub enum ChartElement {
     Trendline(u32, u32),
     /// The error bars of a series, by its key.
     ErrorBars(u32),
+    /// The data table under the plot.
+    Table,
 }
 
 /// Which side of a [`ChartElement`] an object is, where its interface does not tell. (dc-3zb90)

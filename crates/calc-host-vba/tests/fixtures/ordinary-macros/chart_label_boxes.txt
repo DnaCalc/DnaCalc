@@ -1,0 +1,38 @@
+# label_boxes_saved | FF 1/808080 1;FF/808080,FF00/-4142|again FF 1/808080 1;FF/808080,FF00/-4142
+Dim c As Chart, s As Series, w As Workbook, p, b: Range("A1:B4").Value = 5
+Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B4"): c.ChartType = 51
+Set s = c.SeriesCollection(1): s.HasDataLabels = True
+s.DataLabels.Interior.Color = 255: s.DataLabels.Format.Line.ForeColor.RGB = &H808080
+s.Points(2).DataLabel.Interior.Color = 65280: s.Points(3).DataLabel.Border.LineStyle = xlNone
+r = Boxes(s): p = Environ("TEMP") & "\label_boxes.xlsx": ActiveSheet.Copy: Set w = ActiveWorkbook: Application.DisplayAlerts = False
+w.SaveAs p, 51: w.Close False: Set w = Workbooks.Open(p): r = r & "|again " & Boxes(w.Sheets(1).ChartObjects(1).Chart.SeriesCollection(1)): w.Close False: Kill p
+Body = r
+End Function
+Private Function Boxes(ByVal s As Series) As String
+Dim d: Set d = s.DataLabels: Boxes = Hex(d.Interior.Color) & " " & d.Interior.Pattern & "/" & Hex(d.Border.Color) & " " & d.Border.LineStyle & ";"
+Boxes = Boxes & Hex(s.Points(1).DataLabel.Interior.Color) & "/" & Hex(s.Points(2).DataLabel.Border.Color) & "," & Hex(s.Points(2).DataLabel.Interior.Color) & "/" & s.Points(3).DataLabel.Border.LineStyle
+End Function
+Private Function Unused()
+Dim r
+# data_table_saved | True 14 False True FF 595959/False|again True 14 False True FF 595959/False
+Dim c As Chart, t, w As Workbook, p: Range("A1:B4").Value = 5
+Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B4"): c.ChartType = 51: c.HasDataTable = True
+p = Environ("TEMP") & "\data_table.xlsx": ActiveSheet.Copy: Set w = ActiveWorkbook: Application.DisplayAlerts = False: w.SaveAs p, 51: w.Close False
+Set w = Workbooks.Open(p): Set t = w.Sheets(1).ChartObjects(1).Chart.DataTable
+t.Font.Bold = True: t.Font.Size = 14: t.HasBorderVertical = False: t.Border.Color = 255: r = Table(t): w.Save: w.Close False
+Set w = Workbooks.Open(p): r = r & "|again " & Table(w.Sheets(1).ChartObjects(1).Chart.DataTable): w.Close False: Kill p
+Body = r
+End Function
+Private Function Table(ByVal t As Object) As String
+Table = t.Font.Bold & " " & t.Font.Size & " " & t.HasBorderVertical & " " & t.HasBorderOutline & " " & Hex(t.Format.Line.ForeColor.RGB) & " " & Hex(t.Font.Color) & "/" & t.Font.Italic
+End Function
+Private Function Unused()
+Dim r
+# frames_of_chart_objects | FF0000 FF0000
+Dim a, b: Range("A1:B4").Value = 5: Set a = ActiveSheet.ChartObjects.Add(10, 10, 200, 100): Set b = ActiveSheet.ChartObjects.Add(20, 20, 200, 100)
+a.Interior.Color = &HFF0000: r = Hex(a.Chart.ChartArea.Interior.Color) & " " & Hex(a.Interior.Color)
+# series_in_r1c1 | =SERIES(Data!R1C2,Data!R2C1:R4C1,Data!R2C2:R4C2,1)/=SERIES(Data!$C$1,Data!$A$2:$A$4,Data!$C$2:$C$4,1)/=SERIES("a,b",Data!$A$2:$A$4,{1,2},1)
+Dim s As Series: Range("A1:C4").Value = 5: Range("A2:A4").Value = "x": Set s = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart.SeriesCollection.NewSeries
+s.Formula = "=SERIES(Data!$B$1,Data!$A$2:$A$4,Data!$B$2:$B$4,1)": r = s.FormulaR1C1
+s.FormulaR1C1 = "=SERIES(Data!R1C3,Data!R2C1:R4C1,Data!R2C3:R4C3,1)": r = r & "/" & s.Formula
+s.FormulaLocal = "=SERIES(""a,b"",Data!$A$2:$A$4,{1,2},1)": r = r & "/" & s.FormulaLocal

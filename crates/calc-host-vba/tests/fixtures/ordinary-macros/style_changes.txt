@@ -1,0 +1,20 @@
+# used_style_changes | Mine 16 True 65535 0.000/Mine 16 255/11
+Dim s As Style: Set s = ActiveWorkbook.Styles.Add("Mine"): Range("A1:C1").Value = 12.5: Range("A1:C1").Style = "Mine": Range("B1").Interior.Color = 255
+s.Font.Size = 16: s.Font.Bold = True: s.Interior.Color = 65535: s.NumberFormat = "0.000"
+r = Range("A1").Style.Name & " " & Range("A1").Font.Size & " " & Range("A1").Font.Bold & " " & Range("A1").Interior.Color & " " & Range("A1").NumberFormat & "/" & Range("B1").Style.Name & " " & Range("B1").Font.Size & " " & Range("B1").Interior.Color & "/" & Range("D1").Font.Size
+# normal_font_saved | Arial 10 Arial 10 0.00/Arial 10 0.00
+Dim p, w As Workbook: Range("A1").Value = 5: Range("B1").NumberFormat = "0.00": ActiveWorkbook.Styles("Normal").Font.Name = "Arial": ActiveWorkbook.Styles("Normal").Font.Size = 10
+r = Range("A1").Font.Name & " " & Range("A1").Font.Size & " " & Range("H9").Font.Name & " " & Range("B1").Font.Size & " " & Range("B1").NumberFormat
+p = Environ("TEMP") & "\normal.xlsx": Application.DisplayAlerts = False: ActiveSheet.Copy: Set w = ActiveWorkbook: w.Styles("Normal").Font.Size = 10: w.SaveAs p, 51: w.Close False: Set w = Workbooks.Open(p)
+r = r & "/" & w.Styles("Normal").Font.Name & " " & w.Sheets(1).Range("A1").Font.Size & " " & w.Sheets(1).Range("B1").NumberFormat: w.Styles("Normal").Font.Size = 9: w.Save: w.Close False: Set w = Workbooks.Open(p): If w.Sheets(1).Range("A1").Font.Size <> 9 Then r = "not saved"
+w.Close False: Kill p
+# style_borders | 1 -4142 1/-4142/1 255
+Dim s As Style: Set s = ActiveWorkbook.Styles.Add("Lined"): Range("B2:C3").Style = "Lined": s.Borders(xlBottom).LineStyle = xlContinuous: s.Borders(xlBottom).Color = 255
+r = Range("C3").Borders(xlEdgeBottom).LineStyle & " " & Range("C3").Borders(xlEdgeTop).LineStyle & " " & s.Borders(xlBottom).LineStyle & "/" & s.Borders(xlTop).LineStyle & "/" & Range("B2").Borders(xlEdgeBottom).LineStyle & " " & Range("B2").Borders(xlEdgeBottom).Color
+# style_parts | True False/12 255
+Dim s As Style: Set s = ActiveWorkbook.Styles.Add("Filled"): s.IncludeFont = False: s.IncludeNumber = False: s.Interior.Color = 255: Range("A1").Font.Size = 12: Range("A1").Style = "Filled"
+r = s.IncludePatterns & " " & s.IncludeFont & "/" & Range("A1").Font.Size & " " & Range("A1").Interior.Color
+# accounting_styles | [ 1,234.50 /_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)/_($* #,##0_);_($* (#,##0);_($* "-"_);_(@_)
+Range("A1").Value = 1234.5: Range("A1").Style = "Comma": r = "[" & Range("A1").Text & "/" & Range("A1").NumberFormat & "/" & ActiveWorkbook.Styles("Currency [0]").NumberFormat
+# accounting_styles in en-ZA | _-R* #,##0.00_-;-R* #,##0.00_-;_-R* "-"??_-;_-@_-
+Range("A1").Style = "Currency": r = Range("A1").NumberFormat

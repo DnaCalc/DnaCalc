@@ -572,6 +572,11 @@ impl HostState {
                 scheme(colour)
             }
         };
+        // The same kind of paint with the colors that show.
+        let filled = |paint: &mut calc_doc_model::ChartPaint| {
+            (paint.fill, paint.line) = (resolved(&paint.fill), resolved(&paint.line));
+            paint.gradient.iter_mut().flat_map(|gradient| &mut gradient.stops).for_each(|(_, color)| *color = resolved(color));
+        };
         let painted = |paint: &calc_doc_model::ChartPaint| PaintView {
             fill: resolved(&paint.fill),
             gradient: paint.gradient.as_ref().and_then(|gradient| {
@@ -827,9 +832,11 @@ impl HostState {
                                     })
                                     .map(|mut labels| {
                                         written(&mut labels.text);
+                                        filled(&mut labels.paint);
                                         // The cell a point's label shows, as it reads now.
                                         for (_, point) in &mut labels.points {
                                             written(&mut point.text);
+                                            filled(&mut point.paint);
                                             if let Some(source) = point.source.as_mut().filter(|source| source.formula.is_some()) {
                                                 let read = self.source_values(source, origin, None);
                                                 saved |= read.saved;

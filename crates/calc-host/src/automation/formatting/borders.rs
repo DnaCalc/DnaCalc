@@ -105,8 +105,29 @@ fn edge_list(edge: i32) -> Vec<i32> {
     }
 }
 
-fn patch_for(edge: i32, change: &EdgeChange) -> FormatPatch {
-    let mut edges = EdgesPatch::default();
+/// What a value given to a member of `Border` or `Borders` changes.
+fn border_change(call: &Call<'_>) -> Result<EdgeChange, AutoError> {
+    format_arity(call, 1)?;
+    let mut change = EdgeChange::default();
+    match call.member.name.as_str() {
+        "LineStyle" => change.line = Some(pick(LINES, integral_format_arg(call)?)?),
+        "Weight" => change.weight = Some(pick(WEIGHTS, integral_format_arg(call)?)?),
+        "Color" => change.color = Some(rgb_color(integral_format_arg(call)?)?),
+        "ThemeColor" => change.color = Some(FillColor::Theme(super::theme_color_arg(call)?)),
+        "TintAndShade" => change.tint = Some(super::tint_arg(call)?),
+        _ => {
+            let index = integral_format_arg(call)?;
+            if index == NO_LINE {
+                change.line = Some(EdgeLine::None);
+            } else {
+                change.color = Some(indexed_color(index)?);
+            }
+        }
+    }
+    Ok(change)
+}
+
+fn set_edge(edges: &mut EdgesPatch, edge: i32, change: &EdgeChange) {
     let slot = match edge {
         LEFT => &mut edges.left,
         RIGHT => &mut edges.right,
@@ -116,6 +137,11 @@ fn patch_for(edge: i32, change: &EdgeChange) -> FormatPatch {
         _ => &mut edges.diagonal_down,
     };
     *slot = Some(change.clone());
+}
+
+fn patch_for(edge: i32, change: &EdgeChange) -> FormatPatch {
+    let mut edges = EdgesPatch::default();
+    set_edge(&mut edges, edge, change);
     FormatPatch {
         edges: Some(edges),
         ..Default::default()
@@ -170,6 +196,57 @@ impl WorkbookAutomation {
         );
     }
 
+    /// The border of a style that `Style.Borders(Index)` names: as recorded macros do by `xlLeft` and its like, or as
+    /// `Range.Borders` does.
+    pub(super) fn style_edge(index: i32) -> Result<i32, AutoError> {
+        Ok(match index {
+            -4131 => LEFT,
+            -4152 => RIGHT,
+            -4160 => TOP,
+            -4107 => BOTTOM,
+            DIAGONAL_DOWN..=RIGHT => index,
+            _ => return Err(format_error()),
+        })
+    }
+
+    fn style_edges(edge: i32) -> impl Iterator<Item = i32> {
+        [LEFT, RIGHT, TOP, BOTTOM].into_iter().filter(move |one| edge == 0 || *one == edge).chain((edge == DIAGONAL_DOWN || edge == DIAGONAL_UP).then_some(edge))
+    }
+
+    fn style_border_get(&self, call: &Call<'_>, index: u32, edge: i32) -> Reply {
+        format_arity(call, 0)?;
+        let member = call.member.name.as_str();
+        self.with_write(|session| {
+            let host = session.host();
+            let styles = host.styles();
+            let xf = styles.cell_styles[self.resolve_style_pos(styles, index)?].xf_id;
+            let border = styles.cell_style_formats.get(xf as usize).and_then(|xf| styles.borders.get(xf.border_id.unwrap_or(0) as usize));
+            let mut held = None;
+            for edge in Self::style_edges(edge) {
+                let side = side(border, edge);
+                let value = if member == "TintAndShade" {
+                    f64::from(super::read_style_tint(side.and_then(|side| side.color.as_ref()))?)
+                } else {
+                    f64::from(edge_property(host, side, member)?)
+                };
+                if held.is_some_and(|held| held != value) {
+                    return Ok(AutoValue::Null);
+                }
+                held = Some(value);
+            }
+            held.map(|value| if member == "TintAndShade" { AutoValue::R4(value as f32) } else { AutoValue::I4(value as i32) }).ok_or_else(format_error)
+        })
+    }
+
+    fn style_border_put(&self, call: &Call<'_>, index: u32, edge: i32) -> Reply {
+        let change = border_change(call)?;
+        let mut edges = EdgesPatch::default();
+        for edge in Self::style_edges(edge) {
+            set_edge(&mut edges, edge, &change);
+        }
+        self.change_style(call, index, |index| crate::StyleChange::Border { index, edges: Box::new(edges.clone()) })
+    }
+
     fn range_borders(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 0)?;
         self.edge_object(target, "Borders", 0)
@@ -187,6 +264,9 @@ impl WorkbookAutomation {
         }
         format_arity(call, 1)?;
         let edge = integral_format_arg(call)?;
+        if let ObjectKey::StyleEdge { workbook, index, .. } = target.key {
+            return Ok(AutoValue::Object(object("Border", ObjectKey::StyleEdge { workbook, index, edge: Self::style_edge(edge)? })));
+        }
         if !(DIAGONAL_DOWN..=INSIDE_HORIZONTAL).contains(&edge) {
             return Err(format_error());
         }
@@ -221,6 +301,9 @@ impl WorkbookAutomation {
             }
         ) {
             return self.chart_border_get(target, call);
+        }
+        if let ObjectKey::StyleEdge { index, edge, .. } = target.key {
+            return self.style_border_get(call, index, edge);
         }
         format_arity(call, 0)?;
         let ObjectKey::RangeEdge { edge: index, .. } = target.key else {
@@ -281,26 +364,13 @@ impl WorkbookAutomation {
         ) {
             return self.chart_border_put(target, call);
         }
-        format_arity(call, 1)?;
+        if let ObjectKey::StyleEdge { index, edge, .. } = target.key {
+            return self.style_border_put(call, index, edge);
+        }
         let ObjectKey::RangeEdge { edge: index, .. } = target.key else {
             return Err(geometry::type_mismatch());
         };
-        let mut change = EdgeChange::default();
-        match call.member.name.as_str() {
-            "LineStyle" => change.line = Some(pick(LINES, integral_format_arg(call)?)?),
-            "Weight" => change.weight = Some(pick(WEIGHTS, integral_format_arg(call)?)?),
-            "Color" => change.color = Some(rgb_color(integral_format_arg(call)?)?),
-            "ThemeColor" => change.color = Some(FillColor::Theme(super::theme_color_arg(call)?)),
-            "TintAndShade" => change.tint = Some(super::tint_arg(call)?),
-            _ => {
-                let index = integral_format_arg(call)?;
-                if index == NO_LINE {
-                    change.line = Some(EdgeLine::None);
-                } else {
-                    change.color = Some(indexed_color(index)?);
-                }
-            }
-        }
+        let change = border_change(call)?;
         self.write_edges(target, call, move |area| {
             let mut out = Vec::new();
             for edge in edge_list(index) {

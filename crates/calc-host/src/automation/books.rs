@@ -1823,6 +1823,7 @@ pub(super) fn book_of(target: &ObjectRef) -> BookOf<'_> {
         | ObjectKey::SheetNames { workbook: id, .. }
         | ObjectKey::BookPart { workbook: id, .. }
         | ObjectKey::Style { workbook: id, .. }
+        | ObjectKey::StyleEdge { workbook: id, .. }
         | ObjectKey::Name { workbook: id, .. }
         | ObjectKey::Worksheet { workbook: id, .. }
         | ObjectKey::Report { workbook: id, .. } => BookOf::Id(*id),

@@ -26,7 +26,7 @@ impl WorkbookAutomation {
     }
 
     /// Resolve a stable `ObjectKey::Style { index: handle }` to its current position in `cell_styles`.
-    fn resolve_style_pos(
+    pub(super) fn resolve_style_pos(
         &self,
         styles: &calc_doc_model::StyleTable,
         handle: u32,
@@ -58,6 +58,49 @@ impl WorkbookAutomation {
             InvokeKind::Put,
             Self::style_put_number_format,
         );
+        handlers.on("Style", "Borders", InvokeKind::Get, |m, t, c| {
+            let ObjectKey::Style { workbook, index } = t.key else { return Err(geometry::type_mismatch()) };
+            let key = |edge| ObjectKey::StyleEdge { workbook, index, edge };
+            m.with_target(t, |_, _| Ok(AutoValue::Empty))?;
+            Ok(AutoValue::Object(match c.args.len() {
+                0 => object("Borders", key(0)),
+                _ => object("Border", key(Self::style_edge(integral_format_arg(c)?)?)),
+            }))
+        });
+        for kind in [InvokeKind::Get, InvokeKind::Put] {
+            handlers.on("Style", "NumberFormatLocal", kind, |m, t, c| {
+                let same = m.with_target(t, |_, meta| Ok(AutoValue::Bool(super::super::formula::local_formula_syntax_is_invariant(meta.formats.profile))))?;
+                if !matches!(same, AutoValue::Bool(true)) {
+                    return Err(AutoError::not_modelled(format!("{} for this language or separators", c.label()), OWNER));
+                }
+                m.invoke_named(t, "NumberFormat", c.member.invoke, &c.args)
+            });
+        }
+        for member in ["IncludeNumber", "IncludeFont", "IncludeAlignment", "IncludeBorder", "IncludePatterns", "IncludeProtection"] {
+            handlers.on("Style", member, InvokeKind::Get, |m, t, c| {
+                format_arity(c, 0)?;
+                let ObjectKey::Style { index, .. } = t.key else { return Err(geometry::type_mismatch()) };
+                m.with_write(|session| {
+                    let styles = session.host().styles();
+                    let xf = styles.cell_styles[m.resolve_style_pos(styles, index)?].xf_id;
+                    let base = styles.cell_style_formats.get(xf as usize).ok_or_else(format_error)?;
+                    Ok(AutoValue::Bool(match c.member.name.as_str() {
+                        "IncludeNumber" => base.apply_number_format,
+                        "IncludeFont" => base.apply_font,
+                        "IncludeAlignment" => base.apply_alignment,
+                        "IncludeBorder" => base.apply_border,
+                        "IncludePatterns" => base.apply_fill,
+                        _ => base.apply_protection,
+                    }))
+                })
+            });
+            handlers.on("Style", member, InvokeKind::Put, |m, t, c| {
+                format_arity(c, 1)?;
+                let ObjectKey::Style { index, .. } = t.key else { return Err(geometry::type_mismatch()) };
+                let on = geometry::boolean(c.arg(0))?;
+                m.change_style(c, index, |index| crate::StyleChange::Part { index, member: c.member.name.clone(), on })
+            });
+        }
         for member in ["WrapText", "ShrinkToFit", "Locked", "FormulaHidden"] {
             handlers.on("Style", member, InvokeKind::Put, Self::style_put_flag);
         }
@@ -87,6 +130,19 @@ impl WorkbookAutomation {
         ] {
             handlers.on("Style", member, InvokeKind::Get, Self::style_member);
         }
+    }
+
+    /// Changes a style, by its handle.
+    pub(super) fn change_style(&self, call: &Call<'_>, index: u32, change: impl Fn(u32) -> crate::StyleChange) -> Reply {
+        self.with_write(|session| {
+            let place = self.resolve_style_pos(session.host().styles(), index)? as u32;
+            let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable { change: change(place) }));
+            if let Some(error) = receipt.error {
+                return Err(AutoError::not_modelled(format!("{}: {error:?}", call.label()), STYLE_OWNER));
+            }
+            self.context_changed(session);
+            Ok(AutoValue::Empty)
+        })
     }
 
     fn range_style(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -305,7 +361,7 @@ impl WorkbookAutomation {
                         .iter()
                         .find(|n| n.id == id)
                         .map(|n| n.code.as_str())
-                        .or_else(|| calc_doc_model::builtin_number_format(id))
+                        .or_else(|| host.builtin_format(id))
                         .ok_or_else(|| {
                             AutoError::not_modelled(
                                 "Style.NumberFormat for an unknown format ID",
@@ -346,6 +402,20 @@ impl WorkbookAutomation {
     /// `Styles(Index)`: a one-based position or a name (compared without regard to case).
     fn styles_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 1)?;
+        // Excel lists every built-in style. Here one enters the workbook when it is asked for.
+        if let AutoValue::Text(name) = call.arg(0) {
+            let name = name.to_string_lossy();
+            self.with_write(|session| {
+                let mut table = (**session.host().styles()).clone();
+                if !table.cell_styles.iter().any(|style| style.name.to_lowercase() == name.to_lowercase())
+                    && calc_doc::cell_styles::use_cell_style(&mut table, &name).is_some()
+                {
+                    session.execute(SessionCommand::Edit { edits: vec![crate::CellEdit::Styles(std::sync::Arc::new(table))] });
+                    self.context_changed(session);
+                }
+                Ok(AutoValue::Empty)
+            })?;
+        }
         self.with_target(target, |access, meta| {
             let Access::Session(session, _) = access else {
                 return Err(AutoError::not_modelled(

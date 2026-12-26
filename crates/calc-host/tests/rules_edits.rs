@@ -128,6 +128,25 @@ fn cut(book: &mut HostSession, from: &str, to: &str) {
     let plan = prepare_paste(book.host(), source, area(book, to, to), PasteMode::All).unwrap();
     command(book, W::Paste(plan));
 }
+/// The areas and the condition of each validation, which the first of two conditional formats has too.
+fn said(book: &HostSession) -> String {
+    let name = |row: u32, column: u32| format!("{}{row}", char::from(b'A' + column as u8 - 1));
+    let area = |&(top, left, bottom, right): &(u32, u32, u32, u32)| {
+        if (top, left) == (bottom, right) { name(top, left) } else { format!("{}:{}", name(top, left), name(bottom, right)) }
+    };
+    let all = |mut rules: Vec<(Vec<(u32, u32, u32, u32)>, String)>| {
+        rules.sort();
+        rules.iter().map(|(areas, text)| format!("{} {text}", areas.iter().map(area).collect::<Vec<_>>().join(","))).collect::<Vec<_>>().join(" ")
+    };
+    let definitions = book.host().model().definitions();
+    let validations = all(definitions.validations(sheet(book)).iter().map(|rule| (rule.areas.clone(), rule.formula1.clone().unwrap())).collect());
+    let formats = definitions.conditional_rules(sheet(book)).iter().filter(|rule| rule.stop).map(|rule| {
+        let areas = rule.areas.iter().map(|area| (area.first().row(), area.first().column(), area.last().row(), area.last().column())).collect();
+        (areas, rule.formulas[0].clone())
+    }).collect();
+    assert_eq!(all(formats), validations);
+    validations
+}
 fn list(book: &mut HostSession, formula: &str, areas: Vec<(u32, u32, u32, u32)>) {
     let rule = Validation {
         authored_copy: false,
@@ -268,8 +287,13 @@ fn dc_971p_40__a_new_validation_moves_when_cells_are_inserted() {
     put(&mut book, &[("A2", "7"), ("A3", "8"), ("B1", "8")]);
     list(&mut book, "$A$2:$A$3", vec![(1, 2, 1, 2)]);
     let edits = shift_cell_edits(book.host(), area(&book, "A2", "A2"), true, true).unwrap();
-    let book = again(&mut book);
-    assert_eq!(shift_cell_edits(book.host(), area(&book, "A2", "A2"), true, true).unwrap().len(), edits.len());
+    let opened = again(&mut book);
+    assert_eq!(shift_cell_edits(opened.host(), area(&opened, "A2", "A2"), true, true).unwrap().len(), edits.len());
+    // The list goes along with its cells (Excel 16.0.20729, 26 December 2026).
+    edit(&mut book, edits);
+    let look = |book: &HostSession| book.host().model().definitions().validations(sheet(book))[0].formula1.clone().unwrap();
+    holds(&mut book, look, "$A$2:$A$3", "$A$3:$A$4");
+    assert_eq!(items(&book, "B1"), "7 8");
 }
 
 /// A filter whose range the file writes with `$` moves with its columns.
@@ -352,45 +376,47 @@ fn dc_971p_40__two_changes_of_rows_do_not_lose_the_first_cell_of_a_rule() {
 /// after A2, which only B2 reads, went to D2, and leaves `=A2>1 on B2:B3` when A3 goes.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-fn dc_971p_40__a_cut_changes_a_rule_as_its_first_cell_reads_it() {
-    let mut book = book(&pair("B2:B3", "$A2=7"));
-    put(&mut book, &[("A2", "9"), ("A3", "7"), ("B3", "1")]);
-    assert_eq!(rules(&book, "B2 B3"), "cno syes");
-    cut(&mut book, "A2", "D2");
-    holds(&mut book, |book| rules(book, "B2 B3"), "cno syes", "cno cno");
-    put(&mut book, &[("D2", "7"), ("D3", "7"), ("A2", "5")]);
-    assert_eq!(rules(&book, "B2 B3"), "syes syes");
+fn dc_971p_40__a_cut_changes_a_rule_as_each_cell_reads_it() {
+    // Each cell goes on reading the cell it read (Excel 16.0.20729, 26 December 2026).
+    for (from, to, texts) in [("A2", "D2", "B2 $D2=7 B3 $A3=7"), ("A3", "D4", "B2 $A2=7 B3 $D4=7")] {
+        let mut book = book(&pair("B2:B3", "$A2=7"));
+        put(&mut book, &[("A2", "9"), ("A3", "7"), ("B3", "1")]);
+        assert_eq!(rules(&book, "B2 B3"), "cno syes");
+        cut(&mut book, from, to);
+        holds(&mut book, said, "B2:B3 $A2=7", texts);
+        assert_eq!(rules(&book, "B2 B3"), "cno syes");
+    }
+    // A long rule falls into three parts, of which the outer two stay one rule.
+    let mut book = book(&pair("B1:C100000", "$A1+B$7=7"));
+    cut(&mut book, "A50", "D50");
+    assert_eq!(said(&book), "B1:C49,B51:C100000 $A1+B$7=7 B50:C50 $D50+B$7=7");
 
-    let mut book = self::book(&pair("B2:B3", "$A2=7"));
-    put(&mut book, &[("A3", "7"), ("B3", "1")]);
-    cut(&mut book, "A3", "D3");
-    holds(&mut book, |book| rules(book, "B2 B3"), "cno syes", "cno cno");
-    put(&mut book, &[("A3", "7")]);
-    assert_eq!(rules(&book, "B2 B3"), "cno syes");
-
-    // The rule of the cut cells themselves: B2 reads B3, which goes along.
+    // The rule of the cut cells themselves: B2 reads B3, which goes along, and B3 reads B4, which stays.
     let mut book = self::book(&pair("B2:B3", "B3=7"));
     put(&mut book, &[("B2", "1"), ("B3", "7"), ("B4", "7")]);
     let snapshot = CopySnapshot::capture(book.host(), area(&book, "B2", "B3")).unwrap();
     let source = PasteSource::Snapshot { snapshot: &snapshot, cut: true };
     let plan = prepare_paste(book.host(), source, area(&book, "D2", "D2"), PasteMode::All).unwrap();
     command(&mut book, W::Paste(plan));
-    holds(&mut book, |book| rules(book, "B2 D2 D3"), "syes -free -free", "-free syes cno");
-    put(&mut book, &[("D4", "7")]);
-    assert_eq!(rules(&book, "D2 D3"), "syes syes");
+    holds(&mut book, |book| rules(book, "B2 D2 D3"), "syes -free -free", "-free syes syes");
+    assert_eq!(said(&book), "D2 D3=7 D3 B4=7");
+    put(&mut book, &[("B4", "8")]);
+    assert_eq!(rules(&book, "D2 D3"), "syes cno");
 }
 
-/// A rule that reads another cell of the same paste sees what the paste puts there.
+/// A paste isn't stopped by a rule, as in Excel (16.0.20729, 26 December 2026), and an entry in several cells is checked as
+/// a whole.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
-fn dc_971p_40__a_paste_is_checked_as_a_whole() {
+fn dc_971p_40__a_paste_is_not_checked_and_an_entry_is_as_a_whole() {
     let rule = r#"<dataValidations count="1"><dataValidation type="custom" showErrorMessage="1" sqref="B1"><formula1>B1&lt;A1</formula1></dataValidation></dataValidations>"#;
-    for (start, new, allowed) in [("1", "10", true), ("10", "1", false)] {
+    for (start, new, valid) in [("1", "10", "-yes"), ("10", "1", "-no")] {
         let mut book = book(rule);
         put(&mut book, &[("A1", start)]);
         let source = PasteSource::External(vec![vec![new.into(), "5".into()]]);
-        let plan = prepare_paste(book.host(), source, area(&book, "A1", "A1"), PasteMode::Values);
-        assert_eq!(plan.is_ok(), allowed, "{new} over {start}");
+        let plan = prepare_paste(book.host(), source, area(&book, "A1", "A1"), PasteMode::Values).unwrap();
+        command(&mut book, W::Paste(plan));
+        assert_eq!((shown(&book, "A1 B1"), rules(&book, "B1")), (format!("{new} 5"), valid.into()));
     }
     // Values that one entry puts in several cells, too: B1 and A1 are equal then.
     let mut book = book(&rule.replace("&lt;", "="));
@@ -402,15 +428,18 @@ fn dc_971p_40__a_paste_is_checked_as_a_whole() {
     assert_eq!(shown(&book, "A1 B1"), "4 4");
 }
 
-/// A condition over a range is the value in the row of the cell, at entry as in the audit.
+/// A condition over a range judges by its first cell, at entry as in the audit (Excel 16.0.20729, 26 December 2026).
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn dc_971p_40__an_entry_and_the_audit_judge_a_range_alike() {
-    for (formula, allowed) in [("$A$2:$A$3&gt;0", false), ("$A$2:$A$3", false), ("$A$3&gt;0", false), ("$A$2:$A$3=0", true)] {
+    for (formula, allowed) in [("$A$2:$A$3&gt;0", true), ("$A$2:$A$3", true), ("$A$3&gt;0", false), ("$A$2&gt;0", true), ("$A$2:$A$3=0", false)] {
         let mut book = book(&format!(r#"<dataValidations count="1"><dataValidation type="custom" showErrorMessage="1" sqref="B3"><formula1>{formula}</formula1></dataValidation></dataValidations>"#));
         put(&mut book, &[("A2", "1"), ("A3", "0")]);
         let at = at(&book, "B3");
         assert_eq!(book.dispatch(SkinIntent::EnterCell { at, text: "5".into() }).accepted(), allowed, "{formula}");
+        let five = CellEdit::Set { at, input: CellInput::Number(calc_doc_model::FiniteNumber::new(5.).unwrap()) };
+        edit(&mut book, vec![five]);
+        assert_eq!(rules(&book, "B3"), if allowed { "-yes" } else { "-no" }, "{formula}");
     }
 }
 
@@ -519,6 +548,10 @@ fn dc_971p_40__every_threshold_formula_counts_and_moves() {
     let insert = axis(&book, Axis::Rows, AxisChange::Insert, 1);
     edit(&mut book, vec![insert]);
     holds(&mut book, |book| format!("{:?} {:?}", bar(book, "A1"), bar(book, "A2")), "Some(0.5) Some(0.9)", "None Some(0.5)");
+    // It stays of the kind "num" (Excel 16.0.20729, 26 December 2026).
+    let source = calc_doc::open(Arc::new(MemorySource::new(saved(&mut book))) as Arc<dyn PackageRead>, &OpenPolicy::default()).unwrap();
+    let sheet = String::from_utf8(source.package().read_part(SHEET).unwrap()).unwrap();
+    assert!(sheet.contains(r#"type="num" val="$B$2""#), "{sheet}");
 }
 
 /// Three files that stopped the program: an empty condition, a color scale without points, a filter column off the sheet.

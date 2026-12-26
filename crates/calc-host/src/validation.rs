@@ -859,7 +859,7 @@ impl HostState {
         };
         match rule.kind.as_str() {
             "custom" => values
-                .single(
+                .first(
                     rule.formula1
                         .as_deref()
                         .ok_or_else(|| unavailable("The validation formula is missing."))?,
@@ -869,7 +869,7 @@ impl HostState {
                 .and_then(|v| match v.core_ref() {
                     CoreRef::Logical(b) => Some(b),
                     CoreRef::Number(n) => Some(n != 0.),
-                    CoreRef::Error(_) => Some(false),
+                    CoreRef::Error(_) | CoreRef::Empty => Some(false),
                     _ => None,
                 }),
             "whole" | "decimal" | "date" | "time" => match value.core_ref() {
@@ -919,16 +919,18 @@ impl HostState {
         self.calc_mode() == calc_doc::CalcMode::Manual
     }
 
-    /// Whether a custom rule entered now for the cell at `at` gives an error, with which Excel's `Validation.Add` refuses it
-    /// (Excel 16.0.20625, 25 December 2026).
+    /// Whether a custom rule entered now for the cell at `at` gives an error or is a range of several cells, with which
+    /// Excel's `Validation.Add` refuses it (Excel 16.0.20625 and 16.0.20729, 25 and 26 December 2026).
     pub(crate) fn custom_rule_gives_an_error(&self, rule: &Validation, at: CellKey) -> bool {
         let Some(text) = rule.formula1.as_deref().filter(|_| rule.kind == "custom") else { return false };
         let context = DetachedEvaluationContext::new_with_numeric_mode(
             &self.engine, &self.model, DetachedReadPolicy::CurrentValues, &self.options.numeric,
         );
         let Ok(context) = context else { return false };
-        let formula = context.compile(text.trim_start_matches('='), at, calc_fml::FormulaForm::Legacy);
-        formula.is_ok_and(|formula| formula.evaluate_in(&context, at).is_ok_and(|value| matches!(value.core_ref(), CoreRef::Error(_))))
+        let formula = context.compile(text.trim_start_matches('='), at, calc_fml::FormulaForm::Dynamic);
+        let Some(value) = formula.ok().and_then(|formula| formula.evaluate_in(&context, at).ok()) else { return false };
+        let several = matches!(value.core_ref(), CoreRef::Reference(range) if range.areas().iter().map(|area| area.cell_count()).sum::<u64>() > 1);
+        several || first_of(value, |at| context.read_cell(at).ok()).is_some_and(|value| matches!(value.core_ref(), CoreRef::Error(_)))
     }
 
     fn validation_bound(
@@ -1019,20 +1021,20 @@ impl HostState {
                     .compile(
                         f.trim_start_matches('='),
                         origin,
-                        calc_fml::FormulaForm::Legacy,
+                        calc_fml::FormulaForm::Dynamic,
                     )
                     .ok()
             }) else {
                 return unavailable("The custom validation formula is unavailable");
             };
-            let Ok(value) = formula.evaluate_in(context, at) else {
+            let Some(value) = formula.evaluate_in(context, at).ok().and_then(|value| first_of(value, |at| context.read_cell(at).ok())) else {
                 return unavailable("The custom validation formula has no current value");
             };
             let allowed = match value.core_ref() {
                 CoreRef::Logical(b) => b,
                 CoreRef::Number(n) => n != 0.,
                 // An error allows nothing: Circle Invalid Data circles the cell (Excel 16.0.20625, 25 December 2026).
-                CoreRef::Error(_) => false,
+                CoreRef::Error(_) | CoreRef::Empty => false,
                 _ => return unavailable("The custom validation formula has no truth value"),
             };
             return Some(if allowed {
@@ -1187,10 +1189,15 @@ impl CandidateValues<'_> {
     fn cell(&self, at: CellKey) -> Option<CalcValue> {
         self.context.read_cell(at).ok()
     }
-    /// The one value a condition or a limit has in its cell: of a range, the cell in the same row or column.
+    /// The one value a limit has in its cell: of a range, the cell in the same row or column.
     fn single(&self, text: &str, origin: CellKey, at: CellKey) -> Option<CalcValue> {
         let formula = self.context.compile(text.trim_start_matches('='), origin, calc_fml::FormulaForm::Legacy).ok()?;
         formula.evaluate_in(&self.context, at).ok()
+    }
+    /// The one value by which a custom condition judges.
+    fn first(&self, text: &str, origin: CellKey, at: CellKey) -> Option<CalcValue> {
+        let formula = self.context.compile(text.trim_start_matches('='), origin, calc_fml::FormulaForm::Dynamic).ok()?;
+        first_of(formula.evaluate_in(&self.context, at).ok()?, |at| self.cell(at))
     }
     fn formula(&self, text: &str, origin: CellKey, at: CellKey) -> Option<Vec<Option<CalcValue>>> {
         let formula = self
@@ -1221,6 +1228,14 @@ impl CandidateValues<'_> {
             CoreRef::Array(a) => Some(a.iter_row_major().cloned().map(Some).collect()),
             _ => Some(vec![Some(value)]),
         }
+    }
+}
+/// The value by which a condition over several cells judges: that of the first (Excel 16.0.20729, 26 December 2026).
+fn first_of(value: CalcValue, read: impl FnOnce(CellKey) -> Option<CalcValue>) -> Option<CalcValue> {
+    match value.core_ref() {
+        CoreRef::Reference(reference) => read(reference.areas().first()?.first()),
+        CoreRef::Array(array) => array.iter_row_major().next().cloned(),
+        _ => Some(value),
     }
 }
 fn value_input(v: &CalcValue) -> Option<CellInput> {

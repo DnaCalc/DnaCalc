@@ -177,6 +177,16 @@ impl WorkbookAutomation {
             });
         }
 
+        // The frame of a chart object is that of its chart area.
+        for member in ["Border", "Interior"] {
+            on("ChartObject", member, Get, |m, t, c| {
+                no_args(c)?;
+                let AutoValue::Object(chart) = m.invoke_named(t, "Chart", Get, &[])? else { return Err(AutoError::excel(424, "Object required")) };
+                let AutoValue::Object(area) = m.invoke_named(&chart, "ChartArea", Get, &[])? else { return Err(AutoError::excel(424, "Object required")) };
+                m.invoke_named(&area, &c.member.name, Get, &[])
+            });
+        }
+
         // Labels.
         for class in ["DataLabels", "DataLabel"] {
             for member in ["ShowLegendKey", "ShowBubbleSize", "ShowRange", "Shadow"] {

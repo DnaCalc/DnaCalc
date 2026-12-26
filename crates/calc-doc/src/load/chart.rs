@@ -1340,6 +1340,7 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
         source: Option<ChartData>,
         moved: Option<(String, String)>,
         text: calc_doc_model::ChartTextStyle,
+        paint: Option<calc_doc_model::ChartPaint>,
     }
     let mut in_layout = false;
     let mut shown = calc_doc_model::ChartLabels::default();
@@ -1362,6 +1363,17 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
         match events.next()? {
             Some(XmlEvent::Start(element)) if depth == 0 && element.name.is(CHART_NAMESPACE, "txPr") => {
                 shown.text = read_text_style(events)?;
+                valid = false;
+            }
+            Some(XmlEvent::Start(element)) if depth == 0 && element.name.is(CHART_NAMESPACE, "spPr") => {
+                shown.paint = read_label_paint(events)?;
+                valid = false;
+            }
+            Some(XmlEvent::Start(element)) if depth == 1 && point.is_some() && element.name.is(CHART_NAMESPACE, "spPr") => {
+                let own = read_label_paint(events)?;
+                if let Some(point) = &mut point {
+                    point.paint = Some(own);
+                }
                 valid = false;
             }
             // How a point's own label is written, and its own words.
@@ -1500,6 +1512,7 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
                 merge_font(&mut text, p.text);
                 text
             },
+            paint: p.paint.unwrap_or_else(|| shown.paint.clone()),
             points: Vec::new(),
             source: p.source,
             moved: p.moved,
@@ -2112,7 +2125,42 @@ fn read_paint(
             _ => return,
         }
     };
-    let Some(paint) = paint else { return };
+    if let Some(paint) = paint {
+        paint_part(paint, rest, element, local, val);
+    }
+}
+
+/// The `c:spPr` of data labels, whose start tag was read. No fill and no line is what labels have anyway.
+fn read_label_paint(events: &mut Events<'_>) -> Result<calc_doc_model::ChartPaint, LoadError> {
+    let mut paint = calc_doc_model::ChartPaint::default();
+    let mut names: Vec<String> = Vec::new();
+    loop {
+        match events.next()? {
+            Some(XmlEvent::Start(element)) => {
+                let local = element.name.local.as_str().to_owned();
+                let path: Vec<&str> = names.iter().map(String::as_str).collect();
+                if local == "schemeClr" {
+                    let (color, _) = scheme_colour(events, &element)?;
+                    paint_part(&mut paint, &path, &element, &local, color.as_deref());
+                } else {
+                    paint_part(&mut paint, &path, &element, &local, element.attribute("val"));
+                    names.push(local);
+                }
+            }
+            Some(XmlEvent::End(_)) => {
+                if names.pop().is_none() {
+                    let nothing = paint.no_fill && paint.no_line && paint.fill.is_none() && paint.line.is_none();
+                    return Ok(if nothing { calc_doc_model::ChartPaint::default() } else { paint });
+                }
+            }
+            Some(XmlEvent::Text(_)) => {}
+            None => return Err(events.invalid("the part ends inside the look of labels")),
+        }
+    }
+}
+
+/// One start tag of a `c:spPr`, `rest` the path to it from there.
+fn paint_part(paint: &mut calc_doc_model::ChartPaint, rest: &[&str], element: &XmlElement, local: &str, val: Option<&str>) {
     if element.name.namespace.as_deref() != Some("http://schemas.openxmlformats.org/drawingml/2006/main") {
         return;
     }

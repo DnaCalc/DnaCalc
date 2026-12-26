@@ -85,6 +85,8 @@ pub struct ChartLabels {
     pub number_format: Option<(String, bool)>,
     /// `txPr`: how the labels are written, where they say so themselves.
     pub text: ChartTextStyle,
+    /// `spPr`: what is behind and around each label. Labels that say they have neither fill nor line say nothing here.
+    pub paint: ChartPaint,
     /// The `c:dLbl` overrides of single points, by `c:idx` (dc-zjsg.6): each with its own parts, position and separator
     /// (dc-3zb90).
     pub points: Vec<(u32, ChartLabels)>,
