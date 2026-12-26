@@ -190,6 +190,8 @@ fn run_classes(
     assert_eq!(files.read(name).as_ref(), Ok(&bytes));
     // A workbook that Excel saved, with a link to C:\Work\DnaCalc\cw-ceng\ylr\ylr-source.xlsx.
     files.write(r"C:\Users\Browser\Documents\linked.xlsx", include_bytes!("../../calc-host/tests/fixtures/dc_ylr/oracle.xlsx")).unwrap();
+    // A table that a Power Query formula fills.
+    files.write(r"C:\Users\Browser\Documents\list.xlsx", include_bytes!("fixtures/connections/list.xlsx")).unwrap();
     let options = HostOptions { locale, ..HostOptions::default() };
     let runtime = calc_host::automation::HostRuntime::new();
     runtime.set_regional_options(&options);
@@ -928,4 +930,21 @@ fn drawing_objects() {
 #[test]
 fn moved_cells() {
     all_run(include_str!("fixtures/ordinary-macros/moved_cells.txt"));
+}
+/// A table that a query fills: what a macro reads and sets of its query, and that it stays a table without its connection.
+#[test]
+fn table_of_a_query() {
+    all_run(include_str!("fixtures/connections/table_of_a_query.txt"));
+}
+
+/// Connections with databases, and query tables of databases and pages, as Excel 16.0.20729 answered: nothing outside the
+/// workbook is read.
+#[test]
+fn connection_questions() {
+    let code = include_str!("fixtures/connections/ConnectionQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/connections/excel.tsv"), include_str!("fixtures/connections/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskConnections", "connection-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
 }

@@ -88,12 +88,6 @@ impl WorkbookAutomation {
             })?;
             Ok(AutoValue::Empty)
         });
-        // A table here has its rows on the sheet; Excel answers so for each table that no query fills.
-        handlers.on("ListObject", "QueryTable", Get, |m, t, c| {
-            no_args(c)?;
-            m.invoke_named(t, "Name", Get, &[])?;
-            Err(AutoError::excel(1004, "Application-defined or object-defined error"))
-        });
     }
 
     fn register_names_more(handlers: &mut Handlers<Self>) {

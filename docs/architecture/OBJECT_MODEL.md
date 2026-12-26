@@ -1135,6 +1135,22 @@ Excel 16.0.20729 answered 26 December (`calc-host-vba/tests/fixtures/sheets-betw
 - A new chart sheet never stands behind the last sheet, and its number counts the chart sheets there are.
 - Excel shows a table of another workbook as `Book!Table[Column]`; here the formula has its cells.
 
+### 10zw. Connections with databases and pages (26 Dec 2026)
+
+`WorkbookConnection.OLEDBConnection` and `ODBCConnection`, `Connections.Add` and `Add2`, query tables of databases and web
+pages, and the query of a table (`ListObject.QueryTable`, `SourceType`, `Unlink`): `automation/query_tables/connections.rs`.
+Settings are read, set and saved. Nothing here opens a database or a page, so `Refresh` is refused by name. Excel 16.0.20729's
+answers: `calc-host-vba/tests/fixtures/connections/`. What one would not guess:
+
+- `Connections` lists by name, whatever the order in the file. `Add2` takes only `OLEDB;` and `ODBC;` (error 5 otherwise).
+- `EnableRefresh` is False, and cannot be set, for a connection that no query of the workbook uses.
+- `Connection =` with the other kind's text changes the kind, and an object of the old kind is gone. A password is dropped
+  unless `SavePassword` is on.
+- A query of a database or a page that never brought anything is not saved, nor the connection made for it.
+- `Ranges` leaves out tables. A table's query has no `Name` and no `FieldNames`.
+- With `ServerCredentialsMethod = 3` Excel writes `credentials="prompt"` and then refuses its own file. It is refused here.
+- When a connection is deleted, the table that its query filled stays as a plain table.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.
