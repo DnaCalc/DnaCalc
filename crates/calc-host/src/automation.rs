@@ -121,6 +121,7 @@ mod drawing_objects;
 pub(crate) mod freeforms;
 mod chart_layouts;
 mod chart_styles;
+mod collections;
 mod object_sets;
 mod scenarios;
 pub(crate) mod slicer_objects;
@@ -685,6 +686,7 @@ impl WorkbookAutomation {
         Self::register_chart_layouts(&mut handlers);
         Self::register_chart_styles(&mut handlers);
         Self::register_object_sets(&mut handlers);
+        Self::register_collections(&mut handlers);
         Self::register_scenarios(&mut handlers);
         Self::register_slicer_objects(&mut handlers);
         Self::register_freeforms(&mut handlers);
@@ -3162,14 +3164,56 @@ fn function_on(
     worksheet_function::catalogue_call(name, args, &mut services)
 }
 struct SessionCells<'a>(&'a HostSession, bool);
+/// The part of a large area that holds anything, in bands of rows from the top down, none of them larger than one read allows.
+fn held_bands(host: &crate::HostState, area: GridArea) -> Vec<GridArea> {
+    const MOST: u64 = 1_048_576;
+    let sheet = area.sheet();
+    let rectangle = |(top, left, bottom, right): (u32, u32, u32, u32)| {
+        let key = |row, column| CellKey::new(sheet, row, column).expect("a cell of the area");
+        GridArea::new(key(top, left), key(bottom, right)).expect("corners in order")
+    };
+    let mut held: Vec<_> = host.occupied_areas(sheet).into_iter()
+        .filter_map(|part| part.intersection(area))
+        .map(|part| (part.first().row(), part.first().column(), part.last().row(), part.last().column()))
+        .collect();
+    held.sort_unstable();
+    let mut bands: Vec<(u32, u32, u32, u32)> = Vec::new();
+    for part in held {
+        if let Some(band) = bands.last_mut() {
+            let both = (band.0, band.1.min(part.1), band.2.max(part.2), band.3.max(part.3));
+            let small = u64::from(both.2 - both.0 + 1) * u64::from(both.3 - both.1 + 1) <= MOST;
+            if part.0 <= band.2 || (part.0 == band.2 + 1 && small) {
+                *band = both;
+                continue;
+            }
+        }
+        bands.push(part);
+    }
+    bands.into_iter()
+        .flat_map(|(top, left, bottom, right)| {
+            let rows = (MOST / u64::from(right - left + 1)) as u32;
+            (top..=bottom).step_by(rows as usize).map(move |from| (from, left, bottom.min(from.saturating_add(rows - 1)), right))
+        })
+        .map(rectangle)
+        .collect()
+}
+
 impl calc_func::CellReader for SessionCells<'_> {
     fn read_area(
         &mut self,
         area: GridArea,
         visit: &mut dyn FnMut(CellKey, &CalcValue) -> std::ops::ControlFlow<()>,
     ) -> Result<(), calc_func::Unreadable> {
-        let value = read_session(self.0, area, self.1).map_err(|_| calc_func::Unreadable)?;
-        if let Some(array) = value.as_array() {
+        // Beyond what the sheet holds there are only blanks, which nobody waits for: `CountA(Cells)`.
+        let bands = if area.cell_count() > 1024 { held_bands(self.0.host(), area) } else { vec![area] };
+        for area in bands {
+            let value = read_session(self.0, area, self.1).map_err(|_| calc_func::Unreadable)?;
+            let Some(array) = value.as_array() else {
+                if visit(area.first(), &value).is_break() {
+                    return Ok(());
+                }
+                continue;
+            };
             for (index, value) in array.iter_row_major().enumerate() {
                 let at = CellKey::new(
                     area.sheet(),
@@ -3178,11 +3222,9 @@ impl calc_func::CellReader for SessionCells<'_> {
                 )
                 .expect("area cell");
                 if visit(at, value).is_break() {
-                    break;
+                    return Ok(());
                 }
             }
-        } else {
-            let _ = visit(area.first(), &value);
         }
         Ok(())
     }
