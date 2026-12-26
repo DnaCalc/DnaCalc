@@ -1559,6 +1559,7 @@ Public Function CopyBeforeForeign() As String
  Dim other As Workbook
  Set other = Workbooks.Add
  ThisWorkbook.Worksheets(1).Copy Before:=other.Worksheets(1)
+ CopyBeforeForeign = other.Worksheets.Count & "/" & (other.Worksheets(1).Name = ThisWorkbook.Worksheets(1).Name)
 End Function
 Public Function SheetsAddBeforeForeign() As String
  Dim other As Workbook
@@ -1590,16 +1591,17 @@ Public Function MoveBeforeInGroup() As String
  src.Worksheets.Add
  src.Worksheets(Array(2, 3)).Move Before:=src.Worksheets(2)
 End Function
-Public Function MoveRefusedAtSource() As String
+Public Function MoveReadByTable() As String
  Dim src As Workbook
  Set src = Workbooks.Add
  src.Worksheets.Add
- src.Worksheets(1).Range("A1:B2").Value = 1
- src.Worksheets(1).ListObjects.Add(1, src.Worksheets(1).Range("A1:B2"), , 1).Name = "Stock"
- src.Worksheets(2).Range("A1").Formula = "=SUM(Stock[Column1])"
+ src.Worksheets(1).Range("A1").Value = "Qty"
+ src.Worksheets(1).Range("A2").Value = 5
+ src.Worksheets(1).ListObjects.Add(1, src.Worksheets(1).Range("A1:A2"), , 1).Name = "Stock"
+ src.Worksheets(2).Range("A1").Formula = "=SUM(Stock[Qty])"
  On Error Resume Next
  src.Worksheets(1).Move
- MoveRefusedAtSource = Err.Number & "/" & Workbooks.Count & "/" & ActiveWorkbook.Name & "/" & src.Name & "/" & src.Worksheets.Count
+ MoveReadByTable = Err.Number & "/" & Workbooks.Count & "/" & (ActiveWorkbook.Name = src.Name) & "/" & src.Worksheets.Count & "/" & src.Worksheets(1).Range("A1").Value
 End Function
 Public Function MoveReadByCell() As String
  Dim src As Workbook
@@ -1609,7 +1611,7 @@ Public Function MoveReadByCell() As String
  src.Worksheets(2).Range("A1").Formula = "=" & src.Worksheets(1).Name & "!A1"
  On Error Resume Next
  src.Worksheets(1).Move
- MoveReadByCell = Err.Number & "/" & src.Worksheets.Count & "/" & src.Worksheets(2).Range("A1").Value
+ MoveReadByCell = Err.Number & "/" & src.Worksheets.Count & "/" & src.Worksheets(1).Range("A1").Value
  src.Close False
 End Function
 Public Function MoveUnreadTable() As String
@@ -1919,19 +1921,19 @@ End Function
         let nowhere = run(&mut session, &owner, &[AutoValue::text("RunBare"), AutoValue::text("NoSuchProcedure")]);
         assert!(matches!(&nowhere, Err(AutoError::Excel { number: 1004, description }) if description.contains("Cannot run the macro")), "{nowhere:?}");
         // A copy that fails leaves no orphan workbook behind and the active workbook as it was.
-        // dc-9spk9 (rw13 finding 7): a Move whose source cannot drop the sheet (a formula that stays reads its table) leaves no
-        // orphan BookN behind: the workbooks are the caller's plus the source, the source stays active.
+        // A Move whose source keeps a formula that reads the sheet's table goes through: the formula reads the other workbook
+        // from then on (Excel 16.0.20729, tests/fixtures/sheets-between-books, "move Other B3"). Only the source and the
+        // new workbook are added, and the new one is active.
         let count = |s: String| s.split('/').next().unwrap().parse::<u32>().unwrap();
         let base = count(text(run(&mut session, &owner, &[AutoValue::text("Other.xlsm!CountBooks")])));
-        let refused = text(run(&mut session, &owner, &[AutoValue::text("Other.xlsm!MoveRefusedAtSource")]));
-        let parts: Vec<&str> = refused.split('/').collect();
-        assert_eq!(parts[0], "1004", "{refused}");
-        assert_eq!(parts[1].parse::<u32>().unwrap(), base + 1, "no orphan BookN after a refused Move: {refused}");
-        assert_eq!(parts[2], parts[3], "the source workbook is active again: {refused}");
-        assert_eq!(parts[4], "2", "{refused}");
-        // The same for a formula that reads a cell, which keeps its value; a table that nothing else reads goes along.
+        let moved = text(run(&mut session, &owner, &[AutoValue::text("Other.xlsm!MoveReadByTable")]));
+        let parts: Vec<&str> = moved.split('/').collect();
+        assert_eq!(parts[0], "0", "{moved}");
+        assert_eq!(parts[1].parse::<u32>().unwrap(), base + 2, "one new workbook: {moved}");
+        assert_eq!(&parts[2..], ["False", "1", "5"], "{moved}");
+        // The same for a formula that reads a cell; a table that nothing else reads goes along.
         // A protected workbook refuses after the new workbook is made, and that one is gone again.
-        for (name, wanted) in [("MoveReadByCell", "1004/2/5"), ("MoveUnreadTable", "1/1/Stock"), ("MoveFromProtected", "1004/0/True/2")] {
+        for (name, wanted) in [("MoveReadByCell", "0/1/5"), ("MoveUnreadTable", "1/1/Stock"), ("MoveFromProtected", "1004/0/True/2")] {
             assert_eq!(text(run(&mut session, &owner, &[AutoValue::text(&format!("Other.xlsm!{name}"))])), wanted, "{name}");
         }
         let before = text(run(&mut session, &owner, &[AutoValue::text("Other.xlsm!CountBooks")]));
@@ -1942,11 +1944,9 @@ End Function
         let after = text(run(&mut session, &owner, &[AutoValue::text("Other.xlsm!CountBooks")]));
         let books = |s: &str| s.split('/').next().unwrap().parse::<u32>().unwrap();
         assert_eq!(books(&after), books(&before) + 1, "the copy is one new workbook: {before} -> {after}");
-        // Anchors the host cannot place faithfully are typed refusals (dc-fa8cx), never an alias or a guessed order.
-        for name in ["CopyBeforeForeign"] {
-            let r = run(&mut session, &owner, &[AutoValue::text(&format!("Other.xlsm!{name}"))]);
-            assert!(matches!(&r, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-fa8cx"), "{name}: {r:?}");
-        }
+        // A sheet is copied to a place in another workbook, as in Excel.
+        let r = run(&mut session, &owner, &[AutoValue::text("Other.xlsm!CopyBeforeForeign")]);
+        assert_eq!(text(r), "2/True");
         // ww22 (Excel): a group moved Before one of its own sheets is accepted and changes nothing.
         let r = run(&mut session, &owner, &[AutoValue::text("Other.xlsm!MoveBeforeInGroup")]);
         assert!(r.is_ok(), "MoveBeforeInGroup: {r:?}");
