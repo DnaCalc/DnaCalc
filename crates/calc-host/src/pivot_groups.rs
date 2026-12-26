@@ -204,8 +204,9 @@ pub(crate) fn settle(host: &HostState, cache: &mut PivotCache, refresh: bool) ->
         if !range.is_valid() {
             return unmodelled("The values give more ranges than a PivotTable's field can hold");
         }
-        let unnamed = if at == base { group_mut(cache, at)?.numeric_items.is_none() } else { cache.fields[at].items.is_empty() };
-        if range != was || unnamed {
+        let known = if at == base { group_mut(cache, at)?.numeric_items.as_ref() } else { Some(&cache.fields[at].items).filter(|items| !items.is_empty()) };
+        // The first number with a fraction gives ranges of whole numbers other labels, and the last one gives them back.
+        if range != was || refresh && numbers || known.is_none() {
             let mut labels = labels(host, &range, found.iter().all(|value| value.fract() == 0.));
             // Records without a number stand before the ranges.
             if numbers && cache.fields[base].items.contains(&PivotItem::Missing) {
@@ -825,7 +826,8 @@ pub(crate) fn group_field(host: &HostState, table: &PivotTable, field: usize, ch
     relayout_all(host, pivots, table, Some(base), |state, cache| match edit {
         PivotGroupEdit::Ranges(asked) => {
             if levels(cache, base).len() > 1 && period_fields(cache, base).is_empty() {
-                return unmodelled("Ranges of a field whose items are grouped by hand are not modelled");
+                // Excel 16.0.20729 refuses it on the group, its items and the others.
+                return Err(CANNOT.into());
             }
             let ranges = asked_ranges(cache, base, is_dated(host, cache, table, base), shift(host), asked)?;
             put_ranges(host, state, cache, &table.part, base, &ranges).map(|_| ())
@@ -835,20 +837,41 @@ pub(crate) fn group_field(host: &HostState, table: &PivotTable, field: usize, ch
     })
 }
 
-/// `PivotField.AutoGroup`: dates of more than one year by year, quarter and month, folded, with the dates left under them.
-/// Other values stay as they are.
+/// The periods by which Excel groups dates itself (16.0.20729, dc-2y7n7): whole years take years, and what is shorter takes
+/// the two periods below the longest one that differs. Days of one month stay as they are, unless they have times.
+fn automatic_periods(dates: &[f64]) -> Vec<GroupUnit> {
+    use GroupUnit::{Days, Hours, Minutes, Months, Quarters, Years};
+    let of = |at: f64| calc_doc_model::pivot::date_of(at.floor() as i64);
+    let (Some(low), Some(high)) = (dates.iter().copied().reduce(f64::min), dates.iter().copied().reduce(f64::max)) else { return Vec::new() };
+    let timed = dates.iter().any(|at| at.fract() != 0.);
+    let ((year, month, _), (last_year, last_month, _)) = (of(low), of(high));
+    if year != last_year {
+        vec![Months, Quarters, Years]
+    } else if month != last_month {
+        vec![Days, Months]
+    } else if !timed {
+        Vec::new()
+    } else if low.floor() != high.floor() {
+        vec![Hours, Days]
+    } else {
+        vec![Minutes, Hours]
+    }
+}
+
+/// `PivotField.AutoGroup`: dates by their periods, folded, with the dates left under them. Other values stay as they are.
 pub(crate) fn auto_group(host: &HostState, table: &PivotTable, field: usize) -> Result<Option<Vec<CellEdit>>, String> {
     let pivots = host.model().definitions().pivots();
     let saved = pivots.caches.caches.get(&table.cache_id).ok_or_else(|| fail("The source cache is unavailable"))?;
     if saved.fields[field].group.is_some() || !is_dated(host, saved, table, field) {
         return Ok(None);
     }
+    let periods = automatic_periods(&values(saved, field, shift(host)).ok_or(CANNOT)?);
+    if periods.is_empty() {
+        return Ok(None);
+    }
     relayout_all(host, pivots, table, Some(field), |state, cache| {
-        let periods = Some(vec![GroupUnit::Months, GroupUnit::Quarters, GroupUnit::Years]);
+        let periods = Some(periods);
         let ranges = asked_ranges(cache, field, true, shift(host), &PivotRanges { periods, ..PivotRanges::default() })?;
-        if let Some(years) = ranges.last() && years.count() < 4 {
-            return unmodelled("How Excel groups dates of one year by itself is not known");
-        }
         let hidden: Vec<PivotFieldItem> = table.fields[field].items.clone();
         let added = put_ranges(host, state, cache, &table.part, field, &ranges)?;
         for own in tables(state, cache.id).filter(|own| own.part == table.part) {

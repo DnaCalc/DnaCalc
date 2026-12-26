@@ -1834,8 +1834,8 @@ fn dc_8wp__unmeasured_calculated_item_inputs_refuse_refresh() {
                 },
             ));
             assert!(
-                !receipt.accepted(),
-                "an unmeasured calculated-field input must refuse: {receipt:?}"
+                receipt.accepted(),
+                "a calculated field takes any number: {receipt:?}"
             );
         }
     }
@@ -1909,7 +1909,7 @@ fn dc_2y7n7__a_refresh_puts_other_numbers_in_the_groups_of_a_field() {
     };
     assert_eq!(labels(&book), ["Row Labels", "1-2", "3-5", "Grand Total"]);
     // A number past the end that the grouping names has a group after it.
-    for (value, groups) in [("2.5", &["1-2", "3-5"][..]), ("6", &["1-2", "3-5", ">5"])] {
+    for (value, groups) in [("2.5", &["1-3", "3-5"][..]), ("6", &["1-2", "3-5", ">5"])] {
         assert!(
             book.dispatch(SkinIntent::EnterCell {
                 at: at(source_sheet, "E2"),
@@ -2096,7 +2096,7 @@ fn dc_8wp__unmodelled_show_values_extension_refuses_refresh() {
     ));
     assert!(
         !receipt.accepted()
-            && format!("{:?}", receipt.error).contains("References in calculated pivot fields"),
+            && format!("{:?}", receipt.error).contains("functions that need no cells"),
         "an unmodelled calculated-field reference must refuse: {receipt:?}"
     );
 }

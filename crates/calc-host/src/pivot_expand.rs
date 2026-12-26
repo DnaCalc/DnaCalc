@@ -39,7 +39,34 @@ pub(crate) struct Place<'a> {
 
 impl Place<'_> {
     pub(crate) fn innermost(&self) -> bool {
-        !self.axis[self.level + 1..].iter().any(|&inner| inner >= 0)
+        self.innermost_at(self.level)
+    }
+
+    /// Whether no field follows that of `level`: the names of the values are none.
+    pub(crate) fn innermost_at(&self, level: usize) -> bool {
+        !self.axis[level + 1..].iter().any(|&inner| inner >= 0)
+    }
+
+    pub(crate) fn level_of(&self, field: usize) -> Option<usize> {
+        self.axis.iter().position(|&own| own == field as i32)
+    }
+
+    pub(crate) fn field_at(&self, level: usize) -> Option<usize> {
+        usize::try_from(*self.axis.get(level)?).ok()
+    }
+
+    /// The field at `level` and the item of it that the label stands under, or is.
+    pub(crate) fn item_at(&self, table: &PivotTable, level: usize) -> Option<(usize, usize)> {
+        let lines = if self.columns { &table.col_items } else { &table.row_items };
+        let own = lines.iter().position(|line| std::ptr::eq(line, self.line))?;
+        // The last line that names an item of the level is the one: the lines after it repeat it.
+        let item = lines[..=own].iter().rev().find_map(|line| line.indexes.get(level.checked_sub(line.repeat as usize)?))?;
+        Some((self.field_at(level)?, *item as usize))
+    }
+
+    /// The field above that of the label, with the item that it stands under.
+    pub(crate) fn above(&self, table: &PivotTable) -> Option<(usize, usize)> {
+        (0..self.level).rev().find(|&level| self.field_at(level).is_some()).and_then(|level| self.item_at(table, level))
     }
 }
 

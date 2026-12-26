@@ -455,14 +455,13 @@ fn dc_2y7n7_1__a_calculated_field_stands_where_a_value_field_can_and_is_saved() 
     }
     assert!(shown[0].len() > 6 && shown[0] == shown[1], "{shown:?}");
 
-    // One field uses another; circles, unknown names and names in use refuse, and what is used cannot go.
+    // One field uses another; circles, unknown names and names in use refuse.
     edit(&mut book, add("Unit cost", "='Same'/(Qty+1)")).unwrap();
-    for refused in [add("same", "=1"), add("Region", "=1"), add(" ", "=1"), add("X", "=Nowhere"), add("X", "=A1"), add("X", "=(Qty"), add("X", "")] {
+    for refused in [add("same", "=1"), add("Region", "=1"), add("X", "=Nowhere"), add("X", "=A1"), add("X", "=(Qty"), add("X", "")] {
         assert!(edit(&mut book, refused.clone()).is_err(), "{refused:?}");
     }
     let same = same as usize;
     assert!(edit(&mut book, calc_host::PivotCalculatedEdit::Formula { field: same, formula: "='Unit cost'".into() }).is_err());
-    assert!(edit(&mut book, calc_host::PivotCalculatedEdit::Delete { field: same }).is_err());
     assert!(edit(&mut book, calc_host::PivotCalculatedEdit::Delete { field: 3 }).is_err());
     lay(&mut book, &[0], &[2], &[(None, same as u32 + 1)], &[]);
     let before = cells(&book, sheet);

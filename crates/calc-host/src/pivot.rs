@@ -3114,8 +3114,8 @@ pub fn source_fields(host: &HostState, area: GridArea) -> Result<Vec<String>, St
 pub(crate) fn operation_caption(subtotal: &str) -> Option<&'static str> {
     Some(match subtotal {
         "sum" => "Sum",
-        "count" => "Count",
-        "countNums" => "Count Numbers",
+        // Excel names a count of the numbers no differently.
+        "count" | "countNums" => "Count",
         "min" => "Min",
         "max" => "Max",
         "average" => "Average",
