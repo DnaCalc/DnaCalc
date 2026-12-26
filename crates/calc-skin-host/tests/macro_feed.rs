@@ -1868,7 +1868,7 @@ fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
     assert_eq!(marked(&page), Some(Some((4, 5, false, Some(1)))));
     assert_eq!(marked(&second), Some(Some((4, 5, false, None))), "another connection did not make it");
     page.run(Operation::ClearCopyMark { workbook }).unwrap();
-    assert!(matches!(mode(), AutoValue::Bool(false)));
+    assert!(matches!(mode(), AutoValue::I4(0)));
     assert_eq!((marked(&page), marked(&second)), (Some(None), Some(None)));
     assert!(runtime.page_copy().is_some(), "the page can paste its copy again");
 
@@ -1888,7 +1888,7 @@ fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
     };
     page.commit(edit).unwrap();
     assert_eq!(marked(&page), Some(None), "an edit ends a cut");
-    assert!(matches!(mode(), AutoValue::Bool(false)));
+    assert!(matches!(mode(), AutoValue::I4(0)));
 }
 
 /// Excel 16.0.20527 opening local.xlsm with its macros disabled: the VBA function's saved 102 stays until a
