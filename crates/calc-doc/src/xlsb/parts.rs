@@ -989,6 +989,8 @@ pub(crate) fn metadata(part: &str, data: &[u8]) -> Result<Vec<u8>, OpenError> {
                     );
                 }
                 BRT_END_RICH_VALUE_BLOCK => {
+                    // The head of a record from after 2007 (FRTBlank) comes first.
+                    let _head = c.u32("BrtEndRichValueBlock")?;
                     let index = c.u32("BrtEndRichValueBlock")?;
                     uses_rich = true;
                     let block = future
