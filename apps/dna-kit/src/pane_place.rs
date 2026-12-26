@@ -125,9 +125,11 @@ pub(crate) fn follow_native(room: NodeRef<leptos::html::Div>, native: RwSignal<b
         let (Some(window), at) = (web_sys::window(), element.get_bounding_client_rect()) else { return };
         let Some(document) = window.document() else { return };
         let (left, top, width, height) = (at.left(), at.top(), at.width(), at.height());
+        // The pane's own edge, which a person drags, reaches into the room.
+        let pane = element.parent_element();
         let free = |x: f64, y: f64| {
             let there = document.element_from_point((left + 1. + x * (width - 2.)) as f32, (top + 1. + y * (height - 2.)) as f32);
-            there.is_some_and(|there| there.is_same_node(Some(&element)))
+            there.is_some_and(|there| pane.as_ref().is_some_and(|pane| pane.contains(Some(&there))))
         };
         let steps = [0., 0.25, 0.5, 0.75, 1.];
         let seen = width > 2. && height > 2. && steps.iter().all(|x| steps.iter().all(|y| free(*x, *y)));
