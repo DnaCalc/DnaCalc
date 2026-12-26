@@ -1161,7 +1161,15 @@ Open the download page now?"
     #[cfg(windows)]
     app.hear_new_workbooks();
     #[cfg(windows)]
-    app.addin_list.desk.runs_commands_with(Rc::new(manage_addins::Commands(Rc::downgrade(&app))));
+    {
+        app.addin_list.desk.runs_commands_with(Rc::new(manage_addins::Commands(Rc::downgrade(&app))));
+        let weak = Rc::downgrade(&app);
+        app.com.objects.shows_messages(Rc::new(move |text, title, buttons| {
+            let app = weak.upgrade()?;
+            let _others = app.asking();
+            ask_for_addin(app.window().frame, text, title, buttons)
+        }));
+    }
     app.connect(&window)?;
     if window.web.is_some() {
         app.connect_forms();
