@@ -659,6 +659,7 @@ dependencies = [
  "calc-xll-fixture",
  "calc-xll-host",
  "calc-xll-shim",
+ "calc-xll-values",
  "lzma-rs",
  "serde_json",
 ]
@@ -1255,6 +1256,7 @@ dependencies = [
  "calc-fml",
  "calc-func",
  "calc-value",
+ "calc-xml",
  "wasm-bindgen-test",
 ]
 
@@ -2877,6 +2879,7 @@ dependencies = [
  "calc-vba",
  "cfb",
  "dna-forms",
+ "dna-formula-ui",
  "dna-grid",
  "dna-kit",
  "dna-skin-runtime",

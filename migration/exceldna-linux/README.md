@@ -41,7 +41,8 @@ the add-in beside it), `ExcelDna.ManagedHost.dll`, `ExcelDna.Loader.dll`, `Excel
 | Ribbon (`ExcelRibbon`), `MenuName`/`MenuText` | yes | yes, through `xlDnaRibbon` (after-93f1228.patch); pictures as bytes, not `System.Drawing` |
 | Custom task panes (`CustomTaskPaneFactory`) | COM, any user control | with a user control of `DnaCalc.Forms`, `WebView2` in it too: `CustomUI/HostTaskPanes.cs` (after-93f1228.patch), docs/architecture/CUSTOM_TASK_PANES.md |
 | Macros that an add-in queues, in a browser | a window message | at the end of the command that queues them (after-93f1228.patch) |
-| COM server, IntelliSense | Windows | **not available** |
+| COM server | Windows | **not available** |
+| IntelliSense | an add-in that draws over Excel | not needed: DNA Calc shows the descriptions itself (docs/architecture/ADDIN_INTELLISENSE.md) |
 | RTD (`ExcelRtdServer`, `ExcelAsyncUtil.Run`/`Observe`) | COM class factory + registry, `IRtdServer` called by Excel, `UpdateNotify` posted to Excel's main thread | **done (dc-5rwgm)**: the host drives the add-in's own server objects through `DnaCalcRtd*` exports of the .xll (below) |
 | Packing (`ExcelDnaPack`, `CreateExcelAddIn` tasks) | embeds the managed host into a copy of the .xll | the `PackExcelAddInLinux` MSBuild task appends the files to the ELF host (below); `CreateExcelAddIn` not ported (the project supplies its `.dna`, stored as `<packed name>.dna`) |
 

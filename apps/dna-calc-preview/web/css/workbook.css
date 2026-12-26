@@ -130,6 +130,8 @@
 .dna-book-names { inline-size: 1.4rem; min-width: 0; padding: 0; margin-inline-start: -.25rem; }
 .dna-book-bridge { position: relative; }
 .dna-book-formula { flex: 1 1 8rem; min-width: 4rem; font-family: monospace !important; resize: none; }
+/* The help for the text in the bar measures with the bar's own letters. */
+.dna-book-formula-help { position: absolute; font-family: monospace; font-size: var(--dna-formula-font-size, 1em); }
 .dna-book-formula[data-expanded=true] { box-sizing: border-box; max-block-size: 35dvh; }
 .dna-workbook[data-overtype=true] :is(.dna-book-formula, [data-dna-editor] textarea):focus {
     caret-shape: block;

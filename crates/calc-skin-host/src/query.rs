@@ -718,6 +718,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::Properties => false,
         // `Connection::next_frame` watches the add-ins' own revision.
         WorkbookQuery::Addins => false,
+        // `Connection::next_frame` watches the functions' own revision. Names, macros and descriptions are the workbook's.
+        WorkbookQuery::Functions => authored,
         WorkbookQuery::ConditionalRules { .. } => authored,
         WorkbookQuery::ValidationRule { .. } => authored,
         WorkbookQuery::FormulaNames { .. } => authored,
@@ -2048,6 +2050,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let addins = state.addins.as_ref().map_or_else(crate::AddinDesk::nothing, |desk| desk.list());
             meter.charge_bytes(&addins)?;
             query::AddinsOf::encode(&addins)?
+        }
+        WorkbookQuery::Functions => {
+            meter.work(1, 0, 0)?;
+            let functions = crate::functions::list(state);
+            meter.charge_bytes(&functions)?;
+            query::FunctionsOf::encode(&functions)?
         }
         WorkbookQuery::PageSetup { sheet } => {
             meter.work(1, 0, 0)?;

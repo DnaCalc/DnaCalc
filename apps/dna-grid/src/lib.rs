@@ -1697,6 +1697,10 @@ fn InlineCellEditor(
     let percent = automatic_percent(session);
     assist.set_automatic_suffix(percent);
     enable_worksheet_pointing(session, assist, references);
+    let functions = dna_kit::functions::known_functions(session, move || calc_skin::drafts_formula(&session.entry()));
+    dna_formula_ui::function_card::attach_functions(assist, functions);
+    // After Enter the editor stays over its cell until the answer comes, and has nothing left to help with.
+    assist.show_help_while(Signal::derive(move || session.edit().is_some() && !matches!(session.seam(), dna_kit::Seam::Queued | dna_kit::Seam::Previewing | dna_kit::Seam::Committing)));
     if let Some(draft) = untrack(|| session.edit()) {
         let at = draft.initial_caret.map_or(draft.text.encode_utf16().count(), |at| at as usize);
         assist.caret.set(at);

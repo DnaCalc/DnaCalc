@@ -362,6 +362,7 @@ fn main() -> std::process::ExitCode {
     }
     #[cfg(all(not(windows), feature = "window"))]
     {
+        calc_addin_host::prepare_process();
         let args: Vec<String> = std::env::args().skip(1).collect();
         if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
             println!("{HELP}");

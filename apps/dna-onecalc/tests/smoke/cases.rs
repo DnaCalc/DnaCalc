@@ -1136,8 +1136,8 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
             ),
             Check::Text("active-parameter", "number1"),
             Check::Js(
-                "the signature sits just above the caret line of the field",
-                "(function(){var s=document.querySelector('[data-onecalc=\"signature\"]').getBoundingClientRect(),e=document.querySelector('.oc-editor').getBoundingClientRect();return s.bottom<=e.top+40&&s.left>=e.left;})()",
+                "the card stands under the caret line of the field",
+                "(function(){var s=document.querySelector('[data-onecalc=\"signature\"]').getBoundingClientRect(),e=document.querySelector('.oc-editor').getBoundingClientRect();return s.top>=e.top+10&&s.top<=e.bottom+12&&s.left>=e.left;})()",
             ),
         ],
     },
