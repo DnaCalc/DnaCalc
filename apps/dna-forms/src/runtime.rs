@@ -415,9 +415,20 @@ impl Board {
                 _ => None,
             };
             let marked = marked.and_then(|marked| control.tree.iter().position(|row| row.id == marked.id));
-            let rows: Vec<String> = control.tree.iter().map(|row| tree_line(row, &tree_words(row))).collect();
+            // The plain rows at the end, often thousands, go at once.
+            let plain = control.tree.iter().rposition(|row| row.level > 0 || !row.open).map_or(0, |last| last + 1);
+            let (rows, plain) = control.tree.split_at(plain);
+            let rows: Vec<String> = rows.iter().map(|row| tree_line(row, &tree_words(row))).collect();
+            let mut list = String::new();
+            for row in plain {
+                if !list.is_empty() {
+                    list.push('\n');
+                }
+                let line = tree_line(row, &tree_words(row));
+                list.push_str(line.strip_prefix("0\t").unwrap_or(&line));
+            }
             let marked = marked.map_or(-1, |row| row as i32);
-            return self.runtime.call("SetTree", &[text(&control.id), text(&rows.join("\n")), whole(marked)]).map(drop);
+            return self.runtime.call("SetTree", &[text(&control.id), text(&rows.join("\n")), text(&list), whole(marked)]).map(drop);
         }
         if let Kind::SheetTabs { add, moves } = control.kind {
             let active = |control: &Control| match &control.value {
@@ -594,13 +605,18 @@ impl Board {
                 self.fill(new)?;
             }
             let other_rows = old.tree.len() != new.tree.len()
-                || old.tree.iter().zip(&new.tree).any(|(old, new)| old.id != new.id || tree_line(old, "") != tree_line(new, ""));
+                || old.tree.iter().zip(&new.tree).any(|(old, new)| {
+                    (&old.id, old.level, &old.text, &old.detail, old.enabled) != (&new.id, new.level, &new.text, &new.detail, new.enabled)
+                });
             if other_rows {
                 self.fill(new)?;
             } else if old.tree != new.tree {
                 let changed = old.tree.iter().zip(&new.tree).map(|(old, new)| (tree_words(old), tree_words(new))).enumerate();
                 let changed: Vec<String> = changed.filter(|(_, (old, new))| old != new).map(|(at, (_, new))| format!("{at}\t{new}")).collect();
-                if !changed.is_empty() {
+                if changed.len() > 200 {
+                    // To give all rows again is faster than to go through these.
+                    self.fill(new)?;
+                } else if !changed.is_empty() {
                     self.runtime.call("ChangeTree", &[id(), text(&changed.join("\n"))])?;
                 }
             }
@@ -1617,13 +1633,39 @@ mod tests {
         assert_eq!(board.key("keydown", 32, 0).unwrap(), [Event::Checked { id: id(), row: "r401".into(), on: false }]);
     }
 
+    #[test]
+    fn dc_2y7n7__plain_rows_after_the_others_show_their_text_and_checks() {
+        let row = |id: &str, level: usize, checked| TreeRow {
+            id: id.into(), level, text: id.into(), open: true, enabled: true, checked, ..TreeRow::default()
+        };
+        // A last row of level 1, far out of view, has all rows read one by one.
+        let drawn = |last: usize| {
+            let mut tree = vec![row("2026", 0, None), row("May", 1, Some(false)), row("0", 0, Some(true)), row("", 0, Some(false))];
+            tree.extend((0..1_000).map(|at| row(&format!("v{at}"), 0, Some(true))));
+            tree.push(row("last", last, Some(true)));
+            let place = Place { x: 0.0, y: 0.0, w: 120.0, h: 153.0 };
+            let tree = Control { tree, ..Control::new("tree", Kind::Tree { checks: true }, place) };
+            let mut form = Form { title: "Tree".into(), width: 120.0, height: 153.0, controls: vec![tree] };
+            let mut board = Board::open(&form, Look::default()).unwrap();
+            let first = board.drawing().unwrap().unwrap()["steps"].to_string();
+            for row in &mut form.controls[0].tree {
+                row.checked = Some(false);
+            }
+            board.update(&form, Look::default()).unwrap();
+            [first, board.drawing().unwrap().unwrap()["steps"].to_string()]
+        };
+        let [first, cleared] = drawn(0);
+        assert!(first.contains("v3") && first != cleared, "{first}");
+        assert_eq!([first, cleared], drawn(1));
+    }
+
     /// `cargo test --release -p dna-forms -- --ignored --nocapture time_of`
     #[test]
     #[ignore = "a measurement"]
     fn time_of_a_long_tree() {
         let row = |at: usize| TreeRow { id: at.to_string(), text: format!("Value {at}"), open: true, enabled: true, checked: Some(true), ..TreeRow::default() };
         let place = Place { x: 0.0, y: 0.0, w: 120.0, h: 153.0 };
-        let tree = Control { tree: (0..10_000).map(row).collect(), ..Control::new("tree", Kind::Tree { checks: true }, place) };
+        let tree = Control { tree: (0..100_000).map(row).collect(), ..Control::new("tree", Kind::Tree { checks: true }, place) };
         let mut form = Form { title: "Tree".into(), width: 120.0, height: 153.0, controls: vec![tree] };
         let time = |what: &str, run: &mut dyn FnMut()| {
             let start = std::time::Instant::now();
