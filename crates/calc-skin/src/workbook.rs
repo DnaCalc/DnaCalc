@@ -410,6 +410,8 @@ pub enum WorkbookQuery {
     PivotStyles { at: Key },
     /// The styles that a chart can have, each with the chart's picture in it. New in 1.99.
     ChartStyles { sheet: Sheet, name: String },
+    /// Quick Layout: the layouts of the chart of this name, each with the chart as it would look. New in 1.100.
+    ChartLayouts { sheet: Sheet, name: String },
     /// The palettes that a chart can have. New in 1.99.
     ChartColors { sheet: Sheet, name: String },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
@@ -2683,6 +2685,24 @@ pub enum ChartEdit {
     Text { part: ChartPart, text: String },
     /// Select Data: all the series the chart has from now on, in their order. New in 1.99.
     Data(Vec<ChartSeriesEntry>),
+    /// The label of one point goes this far to the right and down from where it is, in millionths of the chart's width and
+    /// height. New in 1.100.
+    MoveLabel { series: u32, point: u32, by: [i32; 2] },
+    /// A title, the legend or the plot area stands here from now on: its left edge, top, width and height in millionths
+    /// of the chart's width and height. A title keeps its size. New in 1.100.
+    Place { part: ChartPart, place: [u32; 4] },
+    /// Format Axis, of the axis with this number. New in 1.100.
+    AxisFormat { axis: u32, format: Box<crate::ChartAxisFormat> },
+    /// Format Data Series, of the series at this place. New in 1.100.
+    SeriesFormat { series: u32, format: Box<crate::ChartSeriesFormat> },
+    /// Format Data Labels, of the series at this place or of all that show labels. New in 1.100.
+    LabelsFormat { series: Option<u32>, format: Box<crate::ChartLabelsFormat> },
+    /// All its primary axes at once. New in 1.100.
+    Axes(bool),
+    /// Takes every gridline away. New in 1.100.
+    NoGridlines,
+    /// Quick Layout, by the number that [`WorkbookQuery::ChartLayouts`] names. New in 1.100.
+    Layout(u8),
     /// Chart Styles, by the number that [`WorkbookQuery::ChartStyles`] names. New in 1.99.
     Style(u16),
     /// Change Colors, by the number that [`WorkbookQuery::ChartColors`] names. New in 1.99.
@@ -2733,6 +2753,8 @@ pub enum ChartPart {
     Point { series: u32, point: u32 },
     /// The labels of a series.
     Labels(u32),
+    /// The label of one point. New in 1.100.
+    Label { series: u32, point: u32 },
     ErrorBars(u32),
     /// One of a series' trendlines, by its place among them.
     Trendline { series: u32, line: u32 },

@@ -95,12 +95,25 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         })
         .when("!editing && writable")
         .state(StateBinding::Chart(ChartState::Any)),
+        ViewCommand::new(view, "grid.chart-layout", "Quick Layout", &[], move |invocation| {
+            let layout = invocation.args.as_str().and_then(|layout| layout.parse().ok()).ok_or("Choose a layout.")?;
+            design(session, "Chart Layout", |_| ChartEdit::Layout(layout))
+        })
+        .when("!editing && writable")
+        .args(Args::Schema(json!({ "type": "string" })))
+        .state(StateBinding::Chart(ChartState::Any)),
         ViewCommand::new(view, "grid.chart-style", "Chart Styles", &[], move |invocation| {
             let style = invocation.args.as_str().and_then(|style| style.parse().ok()).ok_or("Choose a chart style.")?;
             design(session, "Chart Style", |_| ChartEdit::Style(style))
         })
         .when("!editing && writable")
         .args(Args::Schema(json!({ "type": "string" })))
+        .state(StateBinding::Chart(ChartState::Any)),
+        ViewCommand::new(view, "grid.format-chart-part", "Format Selection", &[], move |_| {
+            let open = opened(untrack(|| dna_kit::charts::chosen_part(session))).ok_or("Choose an axis, a series or data labels in the chart first.")?;
+            session.command(open).map(|_| ()).map_err(|_| "There is nothing to format there.".into())
+        })
+        .when("!editing && writable")
         .state(StateBinding::Chart(ChartState::Any)),
         ViewCommand::new(view, "grid.chart-match-style", "Reset to Match Style", &[], move |_| {
             let part = untrack(|| dna_kit::charts::chosen_part(session));
@@ -116,6 +129,7 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         .args(Args::Schema(json!({ "type": "string" })))
         .state(StateBinding::Chart(ChartState::Any)),
     ];
+    commands.extend(super::chart_buttons::commands(view, session));
     commands.extend(SETS.into_iter().chain(SHOWS).map(|(id, label, state)| {
         ViewCommand::new(view, id, label, &[], move |_| design(session, label, |chart| edit(state, chart)))
             .when("!editing && writable")
@@ -156,7 +170,7 @@ fn edit(state: ChartState, chart: &SelectedChart) -> ChartEdit {
 }
 
 /// Adds a trendline to the only series that can have one. Of several the dialog asks for one.
-fn trendline(session: Session, label: &str, kind: TrendlineKind, forward: Option<&str>) -> Result<(), String> {
+pub(super) fn trendline(session: Session, label: &str, kind: TrendlineKind, forward: Option<&str>) -> Result<(), String> {
     let chart = session.local::<ActiveChart>().0.get_untracked().ok_or("Select one chart.")?;
     let mut can = chart.facts.series.iter().enumerate().filter(|(_, series)| series.trendlines.is_some()).map(|(at, _)| at);
     let series = can.next().ok_or("This kind of chart has no trendlines.")?;
@@ -166,6 +180,17 @@ fn trendline(session: Session, label: &str, kind: TrendlineKind, forward: Option
     }
     let line = Trendline { series: series as u32, kind, forward: forward.map(str::to_owned), backward: None, intercept: None };
     design(session, label, |_| ChartEdit::Trendline(Some(line)))
+}
+
+/// The dialog for the settings of a part.
+pub(super) fn opened(part: Option<calc_skin::ChartPart>) -> Option<&'static str> {
+    use calc_skin::ChartPart as Part;
+    match part? {
+        Part::Axis(_) | Part::AxisTitle(_) | Part::Gridlines { .. } => Some("classic.format-axis"),
+        Part::Series(_) | Part::Point { .. } => Some("classic.format-series"),
+        Part::Labels(_) | Part::Label { .. } => Some("classic.format-labels"),
+        _ => None,
+    }
 }
 
 pub(super) fn design(session: Session, label: &str, change: impl FnOnce(&SelectedChart) -> ChartEdit) -> Result<(), String> {

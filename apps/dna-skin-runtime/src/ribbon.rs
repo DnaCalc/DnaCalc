@@ -994,7 +994,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 376);
+        assert_eq!(profile.office_ids().len(), 377);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1185,8 +1185,8 @@ mod tests {
         assert_eq!(elements.len(), 2 + 3 + 3 + 11 + 3 + 4 + 4 + 5 + 3 + 5 + 2);
         // The chart styles and the palettes stand in the places of the first. On the Format tab of a chart the fill and the
         // outline have the choices of a picture's outline.
-        let (looks, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabChartToolsDesignNew/GroupChartStyles/"));
-        assert_eq!(looks.len(), 2, "{looks:?}");
+        let (looks, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabChartToolsDesignNew/GroupChartStyles/") || path.contains("/ChartLayoutGallery/"));
+        assert_eq!(looks.len(), 3, "{looks:?}");
         let (parts, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabChartToolsFormatNew/"));
         assert_eq!(parts.len(), 11 + 11 + 9 + 8);
         // Shape Format: the menu of shapes, ten colors and none for the fill and for the outline, nine weights, eight

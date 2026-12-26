@@ -6,7 +6,7 @@ use calc_doc::pivot_style::{built_in_pivot_styles, style_sample};
 use calc_doc::table_style::{TableDress, TableRow, TableShape, built_in_table_styles};
 use calc_doc_model::{Border, BorderEdge, CellStyle, DifferentialFormat, StyleColor, StyleTable, TableStyle};
 use calc_host::value::{CellKey, SheetId};
-use calc_host::{HostState, chart_style_of, chart_styles_of, restyle_chart, shown_chart_colors};
+use calc_host::{HostState, chart_laid_out, chart_layouts_of, chart_style_of, chart_styles_of, restyle_chart, shown_chart_colors};
 use calc_skin::{Refusal, StyleChoice, StyleChoices, StyleSample};
 
 use crate::query::QueryWork;
@@ -109,6 +109,34 @@ fn chart<'a>(host: &'a HostState, sheet: SheetId, name: &str) -> Option<&'a calc
 /// How many points of a series a style's picture shows.
 const SHOWN_POINTS: usize = 100;
 
+/// The chart as a small picture shows it.
+fn drawn(host: &HostState, sheet: SheetId, chart: &calc_doc_model::Chart, meter: &mut QueryWork) -> Result<Option<String>, Refusal> {
+    let Some(mut view) = host.chart_drawn_as(sheet, chart) else { return Ok(None) };
+    for series in view.plots.iter_mut().flat_map(|plot| &mut plot.series) {
+        meter.work(series.values.len() as u64, 1, 0)?;
+        series.values.truncate(SHOWN_POINTS);
+        series.categories.truncate(SHOWN_POINTS);
+        series.sizes.truncate(SHOWN_POINTS);
+    }
+    let (width, height) = view.size.map_or((480., 288.), |(width, height)| (width * 96. / 72., height * 96. / 72.));
+    let picture = calc_chart_render::chart_svg(&view, width, height);
+    meter.charge_payload(picture.len() as u64)?;
+    Ok(Some(picture))
+}
+
+/// What Quick Layout offers: the chart itself in each layout of its kind.
+pub(crate) fn chart_layouts(host: &HostState, sheet: SheetId, name: &str, meter: &mut QueryWork) -> Result<StyleChoices, Refusal> {
+    let Some(held) = chart(host, sheet, name) else { return Ok(StyleChoices::default()) };
+    let titled = host.shown_chart_title(sheet, held).is_some();
+    let mut styles = Vec::new();
+    for number in chart_layouts_of(held) {
+        let Ok(laid) = chart_laid_out(held, titled, number) else { continue };
+        let Some(picture) = drawn(host, sheet, &laid, meter)? else { continue };
+        styles.push(StyleChoice { name: number.to_string(), label: format!("Layout {number}"), picture: Some(picture), ..Default::default() });
+    }
+    Ok(StyleChoices { chosen: None, styles })
+}
+
 /// The styles that a chart can have, each as the chart looks in it.
 pub(crate) fn chart_styles(host: &HostState, sheet: SheetId, name: &str, meter: &mut QueryWork) -> Result<StyleChoices, Refusal> {
     let Some(held) = chart(host, sheet, name) else { return Ok(StyleChoices::default()) };
@@ -116,16 +144,7 @@ pub(crate) fn chart_styles(host: &HostState, sheet: SheetId, name: &str, meter: 
     for (at, style) in chart_styles_of(held).into_iter().enumerate() {
         let mut dressed = held.clone();
         restyle_chart(&mut dressed, Some(style), None);
-        let Some(mut view) = host.chart_drawn_as(sheet, &dressed) else { continue };
-        for series in view.plots.iter_mut().flat_map(|plot| &mut plot.series) {
-            meter.work(series.values.len() as u64, 1, 0)?;
-            series.values.truncate(SHOWN_POINTS);
-            series.categories.truncate(SHOWN_POINTS);
-            series.sizes.truncate(SHOWN_POINTS);
-        }
-        let (width, height) = view.size.map_or((480., 288.), |(width, height)| (width * 96. / 72., height * 96. / 72.));
-        let picture = calc_chart_render::chart_svg(&view, width, height);
-        meter.charge_payload(picture.len() as u64)?;
+        let Some(picture) = drawn(host, sheet, &dressed, meter)? else { continue };
         styles.push(StyleChoice { name: style.to_string(), label: format!("Style {}", at + 1), picture: Some(picture), ..Default::default() });
     }
     Ok(StyleChoices { chosen: Some(chart_style_of(held).0.to_string()), styles })

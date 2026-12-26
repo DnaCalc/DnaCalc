@@ -133,7 +133,7 @@ mod chart_settings;
 mod drawing_facts;
 mod drawing_objects;
 pub(crate) mod freeforms;
-mod chart_layouts;
+pub(crate) mod chart_layouts;
 mod chart_styles;
 mod collections;
 mod object_sets;

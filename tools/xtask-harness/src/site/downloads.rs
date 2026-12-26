@@ -12,7 +12,7 @@ pub(crate) const USAGE: &str = "usage: cargo xtask release notes --manifest <ins
 const WEBVIEW2: &str = "Both Windows apps need the Microsoft Edge WebView2 Runtime. If the installer reports that the runtime is missing, install Microsoft's Evergreen Runtime and rerun the installer.";
 const RELEASES: &str = "https://github.com/DnaCalc/DnaCalc/releases";
 /// The version of the published release `linux-v<version>`. Change it when the next one is out, never before.
-const LINUX_RELEASE: &str = "0.2.0";
+const LINUX_RELEASE: &str = "0.3.0";
 /// The version of the published release `windows-v<version>`, with its build. A site with a new one is published only
 /// when that release is out.
 const WINDOWS_RELEASE: &str = "0.3.0.20544";

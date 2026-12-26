@@ -1611,7 +1611,9 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             .max(1.);
             // On top or below, entries that fit on one line stand together in the middle.
             let widths: Vec<f64> = entries.iter().map(|(name, _)| text_width(name, legend_pixels) + key_width + 14.).collect();
-            let line = Some(widths.iter().sum::<f64>()).filter(|total| horizontal && *total <= max_w);
+            // The place that a drag wrote is rounded, and the entries that fitted before still do.
+            let slack = if sized.is_some() { 1. } else { 0. };
+            let line = Some(widths.iter().sum::<f64>()).filter(|total| horizontal && *total <= max_w + slack);
             let (rows, visible, overflow) = if line.is_some() { (1, entries.len(), false) } else { (rows, visible, overflow) };
             let legend_w = slot * columns as f64;
             let legend_h = rows as f64 * row_height;
@@ -3223,7 +3225,7 @@ fn tile_label(series: &calc_host::chart::SeriesView, tile: &crate::hierarchy::Ti
         parts.push(tile.name.clone());
     }
     if labels.value {
-        parts.push(tile.point.and_then(|j| series.label_values.get(j).cloned().flatten()).unwrap_or_else(|| label(value, 0.)));
+        parts.push(tile.point.and_then(|j| shown_value(series, j)).unwrap_or_else(|| label(value, 0.)));
     }
     (!parts.is_empty()).then(|| parts.join(labels.separator.as_deref().unwrap_or(", ")))
 }
@@ -3800,7 +3802,7 @@ fn pie_ring(
         svg.push_str("/>");
         // The slice's label (dc-zjsg.6): inside, or past its edge for `outEnd`. Where Excel moves the label of a narrow
         // slice outside is not known, so it stays inside here.
-        if let Some(text) = label_text(series, j, v, Some(v / total), &series.name) {
+        if let Some(text) = label_text(series, j, v, Some(shown_share(chart, series, j, v / total)), &series.name) {
             let reach = match label_position(series, j) {
                 Some("outEnd") => r + 12.0,
                 Some("ctr") => (r + hole) / 2.0,
@@ -3876,7 +3878,7 @@ fn label_position<'a>(series: &'a calc_host::chart::SeriesView, j: usize) -> Opt
 /// A point's data label as the series' `dLbls` composes it (dc-zjsg.6): its series name, category, value and (in a
 /// pie) percentage in Excel's order, joined by the separator (`, ` when the file states none, ASSUMED); the value as
 /// its cell shows it, else in General; the percentage rounded to a whole percent. `None` without labels.
-fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share: Option<f64>, name: &str) -> Option<String> {
+fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share: Option<String>, name: &str) -> Option<String> {
     let all = series.labels.as_ref()?;
     // A point's own `dLbl` replaces the series' setting for it.
     let labels = all.points.iter().find(|(idx, _)| *idx as usize == j).map_or(all, |(_, own)| own);
@@ -3894,12 +3896,26 @@ fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share
         parts.push(series.categories.get(j).cloned().flatten().map(|v| text_of(&v)).unwrap_or_else(|| (j + 1).to_string()));
     }
     if labels.value {
-        parts.push(series.label_values.get(j).cloned().flatten().unwrap_or_else(|| label(value, 0.0)));
+        parts.push(shown_value(series, j).unwrap_or_else(|| label(value, 0.0)));
     }
     if labels.percent && let Some(share) = share {
-        parts.push(format!("{}%", (share * 100.0).round()));
+        parts.push(share);
     }
     (!parts.is_empty()).then(|| parts.join(labels.separator.as_deref().unwrap_or(", ")))
+}
+
+/// The value of the point `j` in the number format of its label, else as its cell shows it.
+fn shown_value(series: &calc_host::chart::SeriesView, j: usize) -> Option<String> {
+    [&series.formatted_values, &series.label_values].into_iter().find_map(|texts| texts.get(j)?.clone())
+}
+
+/// The share of the point `j` of the whole: rounded to a percent, or in the number format of labels that say nothing of
+/// the value, which would have that format.
+fn shown_share(chart: &ChartView, series: &calc_host::chart::SeriesView, j: usize, share: f64) -> String {
+    let own = series.labels.as_ref().map(|all| all.points.iter().find(|(at, _)| *at as usize == j).map_or(all, |(_, own)| own));
+    own.filter(|labels| !labels.value).and_then(|labels| labels.number_format.as_ref()).filter(|(_, linked)| !linked)
+        .and_then(|(code, _)| calc_func::cell_text(&chart.format_profile, chart.date_system, &calc_value::CalcValue::number(share), code).ok())
+        .unwrap_or_else(|| format!("{}%", (share * 100.0).round()))
 }
 
 /// What the label of the point `j` shows, where that is the text of a cell.

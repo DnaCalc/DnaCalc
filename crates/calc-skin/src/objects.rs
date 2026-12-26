@@ -115,6 +115,54 @@ pub struct ChartAxisName {
     /// As Excel lists it: `Horizontal (Category) Axis`, `Secondary Vertical (Value) Axis`.
     pub name: String,
     pub title: Option<String>,
+    /// How it counts, of an axis whose settings can be changed. New in 1.100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<Box<ChartAxisFormat>>,
+}
+
+/// How an axis counts and what stands beside it. Numbers are texts, and what is not there is automatic. New in 1.100.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartAxisFormat {
+    /// It counts values. The numbers below are for such an axis, `label_every` for one of names.
+    pub values: bool,
+    pub minimum: Option<String>,
+    pub maximum: Option<String>,
+    pub major: Option<String>,
+    pub minor: Option<String>,
+    /// The scale is logarithmic, with this base.
+    pub log_base: Option<String>,
+    pub reversed: bool,
+    /// Its labels count in these: `thousands`, `millions` and the other names of a file, or a number.
+    pub unit: Option<String>,
+    pub major_marks: AxisMarks,
+    pub minor_marks: AxisMarks,
+    pub labels: AxisLabels,
+    /// The number format of its labels, or none for that of the cells.
+    pub number_format: Option<String>,
+    /// One label for so many names.
+    pub label_every: Option<u32>,
+    /// Its first and last value and the steps between as it is drawn now. An edit leaves these out.
+    pub drawn: Option<[String; 3]>,
+}
+
+/// The tick marks of an axis. New in 1.100.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AxisMarks {
+    #[default]
+    None,
+    Inside,
+    Outside,
+    Cross,
+}
+
+/// Where the labels of an axis stand: beside it, or at an end of the other axis. New in 1.100.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AxisLabels {
+    #[default]
+    Beside,
+    Low,
+    High,
+    None,
 }
 
 /// The data table of a chart. New in 1.58.
@@ -166,6 +214,54 @@ pub struct ChartSeriesFacts {
     /// A chart filter leaves it out. New in 1.99.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// How it is drawn. New in 1.100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<Box<ChartSeriesFormat>>,
+    /// What its labels say, where it shows any. New in 1.100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<Box<ChartLabelsFormat>>,
+}
+
+/// How a series is drawn. What is not there doesn't count for its kind of chart. New in 1.100.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartSeriesFormat {
+    /// Between the groups of columns or bars, in percent of the width of one. All series of its kind and axis share it.
+    pub gap: Option<u32>,
+    /// How far the columns of a group lie over each other, from -100 to 100 percent. Shared likewise.
+    pub overlap: Option<i32>,
+    /// The hole of a doughnut, in percent.
+    pub hole: Option<u32>,
+    /// Where the first slice of a pie or doughnut begins, in degrees.
+    pub first_slice: Option<u32>,
+    /// How far the slices stand from the middle, in percent.
+    pub apart: Option<u32>,
+    /// Its line is smoothed.
+    pub smooth: Option<bool>,
+    pub marker: Option<ChartMarkerFormat>,
+}
+
+/// The markers of a series. New in 1.100.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartMarkerFormat {
+    /// `automatic`, `none`, `circle`, `dash`, `diamond`, `dot`, `plus`, `square`, `star`, `triangle` or `x`.
+    pub shape: String,
+    /// In points, or none where the file leaves it to the program.
+    pub size: Option<u32>,
+}
+
+/// What the labels of a series say. New in 1.100.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartLabelsFormat {
+    pub value: bool,
+    pub category: bool,
+    pub series: bool,
+    /// The share of the whole, in a pie or doughnut.
+    pub percent: bool,
+    /// Between these, or none for a comma.
+    pub separator: Option<String>,
+    pub place: crate::LabelPlace,
+    /// The number format of the labels, or none for that of the cells.
+    pub number_format: Option<String>,
 }
 
 /// What a series is made of, as a `SERIES` formula writes it: a reference, `"text"` for a name, or `{1,2}`. New in 1.99.
