@@ -340,6 +340,7 @@ fn a_pivot_without_room_shows_its_error_everywhere() {
             calculated_items: vec![],
             attributes: Default::default(),
             unsupported: vec![],
+            slicer_id: None,
             snapshot: Some(Arc::new(PivotSnapshot {
                 records: vec![],
                 origin: PivotSnapshotOrigin::SourceRead,
@@ -367,6 +368,7 @@ fn a_pivot_without_room_shows_its_error_everywhere() {
         style: None,
         formats: vec![],
         unsupported: vec![],
+        slicers: Default::default(),
     });
     let mut bare = piv.clone();
     Arc::make_mut(bare.caches.caches.get_mut(&1).unwrap()).snapshot = None;

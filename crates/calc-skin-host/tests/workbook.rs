@@ -12852,6 +12852,38 @@ fn dc_p1ef1_11__slicers_filter_their_table_and_are_saved() {
     assert_eq!(shown(&open(saved(&left)), 0), whole.0);
 }
 
+/// A PivotTable's slicer through the contract: its buttons and tables, a click, and Report Connections.
+#[test]
+/// Native-only: opens a workbook file.
+fn dc_p1ef1_17__a_slicer_of_pivot_tables_takes_clicks_and_connections() {
+    let bytes = include_bytes!("../../calc-host/tests/fixtures/pivot/slicers/shared-second-connected.xlsx");
+    let host = SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes.to_vec())), &OpenPolicy::default(), HostOptions::default()).unwrap());
+    let sheet = ask(&port(&host), query::Summary).sheets.iter().find(|sheet| sheet.name == "Out").unwrap().sheet;
+    let slicer = |host: &SkinHost| read_objects(&port(host), sheet).drawings.into_iter().find_map(|drawing| Some((drawing.id, *drawing.slicer?))).unwrap();
+    let chosen = |host: &SkinHost| slicer(host).1.items.iter().filter(|item| item.chosen).map(|item| item.label.clone()).collect::<Vec<_>>();
+    let send = |id: u64, change: ModelChange| {
+        let port = port(&host);
+        let summary = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut request = batch(id, vec![Change::Model(change)]);
+        (request.base, request.workbook) = (Some(summary.model), Some(summary.workbook));
+        port.commit(request).map(|_| while host.advance() {})
+    };
+    let (id, shown) = slicer(&host);
+    assert_eq!((shown.header, shown.reason, shown.filtered), (None, None, true));
+    assert_eq!(shown.pivots.iter().map(|pivot| (pivot.name.as_str(), pivot.connected)).collect::<Vec<_>>(), [("PTest", true), ("PSecond", true)]);
+    assert_eq!(chosen(&host), ["East"]);
+    let west = shown.items.iter().find(|item| item.label == "West").unwrap().item.unwrap();
+    send(1, ModelChange::ChooseSlicerItems { sheet, slicer: id, items: vec![west] }).unwrap();
+    assert_eq!(chosen(&host), ["West"]);
+    send(2, ModelChange::ConnectSlicer { sheet, slicer: id, pivots: vec![shown.pivots[1].at] }).unwrap();
+    assert_eq!(slicer(&host).1.pivots.iter().map(|pivot| pivot.connected).collect::<Vec<_>>(), [false, true]);
+    send(3, ModelChange::ChooseSlicerItems { sheet, slicer: id, items: Vec::new() }).unwrap();
+    assert_eq!(chosen(&host).len(), 4);
+    assert!(!slicer(&host).1.filtered);
+    assert!(send(4, ModelChange::ChooseSlicerItems { sheet, slicer: id, items: vec![99] }).is_err());
+    assert!(send(5, ModelChange::ChooseSlicerItems { sheet, slicer: 9_999, items: Vec::new() }).is_err());
+}
+
 /// Slicers of files that Excel 16.0.20625 made (25 December 2026, table-slicers.tsv): their buttons as it lists them,
 /// also after a filter by a condition and after edits, and the colors that it draws the built-in styles in.
 #[test]

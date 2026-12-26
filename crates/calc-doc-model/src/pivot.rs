@@ -48,6 +48,8 @@ pub struct PivotCache {
     pub calculated_items: Vec<PivotCalculatedItem>,
     pub attributes: BTreeMap<String, String>,
     pub unsupported: Vec<String>,
+    /// The number by which the slicers of the workbook name it (`pivotCacheId` of its extension).
+    pub slicer_id: Option<u32>,
     /// Source records used by the walk, never saved output cells.
     pub snapshot: Option<Arc<PivotSnapshot>>,
 }
@@ -131,8 +133,20 @@ pub struct PivotTable {
     /// Saved differential formats and their pivot-area selections, in file order.
     pub formats: Vec<PivotFormat>,
     pub unsupported: Vec<String>,
+    /// The slicers that filter it, each as a field and the slicer's cache. The hidden items of such a field filter also while
+    /// it stands on no axis (Excel 16.0.20729, dc-p1ef1.17).
+    pub slicers: std::collections::BTreeSet<(u32, String)>,
 }
 impl PivotTable {
+    /// The fields of slicers that stand on no axis and in no report filter.
+    pub fn sliced_off(&self) -> impl Iterator<Item = u32> + '_ {
+        let mut last = None;
+        self.slicers.iter().map(|(field, _)| *field).filter(move |field| last.replace(*field) != Some(*field)).filter(|&field| {
+            !self.row_fields.contains(&(field as i32)) && !self.column_fields.contains(&(field as i32))
+                && !self.page_fields.iter().any(|page| page.field == field)
+        })
+    }
+
     /// Where each of `count` report filters stands, as row and column of a block of filters, and the block's size:
     /// Page Wrap is the length of a column, or of a row when they go over and then down (0 for no end; Excel
     /// 16.0.20625, dc-2y7n7).

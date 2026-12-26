@@ -37,6 +37,9 @@ const DRAWING: [(&str, &str); 7] = [
     ("classic.alt-text", "View Alt Text..."),
 ];
 
+/// The entries for a slicer.
+const SLICER: [(&str, &str); 2] = [("classic.slicer-connections", "Report Connections..."), ("grid.delete-objects", "Remove Slicer")];
+
 fn entries(session: Session) -> Vec<(&'static str, &'static str)> {
     let chart = session.local::<ActiveChart>().0.with(Option::is_some);
     let kinds = session.selection_targets();
@@ -44,6 +47,8 @@ fn entries(session: Session) -> Vec<(&'static str, &'static str)> {
     let copied = !kinds.is_empty() && kinds.iter().all(|kind| kind == "shape" || kind == "picture" || kind == "chart");
     let count = session.selection().and_then(|selection| Some(selection.target.object_names()?.1.len())).unwrap_or(0);
     let alone = session.mounted::<ActiveDrawing>().0.get();
+    let slicer = alone.as_deref().and_then(|object| object.slicer.as_ref()).map(|slicer| !slicer.pivots.is_empty());
+    let slicer = SLICER.into_iter().filter(move |(command, _)| slicer.is_some_and(|pivots| pivots || *command != "classic.slicer-connections"));
     let fits = move |command: &str| match command {
         "grid.edit-shape-text" => alone.as_deref().is_some_and(takes_text),
         "grid.group-objects" => count > 1,
@@ -57,7 +62,7 @@ fn entries(session: Session) -> Vec<(&'static str, &'static str)> {
     };
     let clipboard = CLIPBOARD.into_iter()
         .filter(|(command, _)| copied && (*command != paste_special::PASTE || paste_special::can_paste(session, false)));
-    clipboard.chain(CHART.into_iter().filter(|_| chart)).chain(drawn).filter(offered).chain([(SHOW_PANE, "Selection Pane")]).collect()
+    clipboard.chain(CHART.into_iter().filter(|_| chart)).chain(drawn).chain(slicer).filter(offered).chain([(SHOW_PANE, "Selection Pane")]).collect()
 }
 
 /// What Office calls the menu of the selected objects, for the entries of add-ins.

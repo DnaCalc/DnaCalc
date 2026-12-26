@@ -175,6 +175,12 @@ impl std::error::Error for PrepareError {}
 pub struct PreparedEngineChange<'s, 'r> {
     state: &'s mut EngineState,
     invalidated: Vec<NodeId>,
+    /// The formulas whose inputs the batch changes, directly or through others: `invalidated` without what is only
+    /// calculated again ([`EngineState::changed_since_opening`]).
+    reached: Vec<NodeId>,
+    /// The cells the batch changes; `None` when it changes more than cells that a formula may read. For a structural
+    /// batch, where the cells that earlier edits changed ([`EngineState::changed_since_opening`]) stand after it.
+    areas: Option<Vec<GridArea>>,
     regions: Vec<GridArea>,
     certificate_candidates: BTreeSet<NodeId>,
     schema_changed: bool,
@@ -292,9 +298,28 @@ pub fn prepare_edit<'s, 'r>(
 
     if let Some(moves) = structural_moves(state, inputs, change)? {
         let invalidated = state.nodes().map(|n| n.id()).collect();
+        let mut readers = BTreeSet::new();
+        for area in change.operations.iter().filter_map(deleted_area) {
+            state.index.dependents_of_area(inputs, area, &mut readers);
+        }
+        let reached = crate::recalc::edit_closure(state, inputs, readers).members().to_vec();
+        let deletes = change.operations.iter().any(|op| deleted_area(op).is_some());
+        let areas = (!deletes).then(|| {
+            let axis_edits = change.operations.iter().filter_map(|op| match op {
+                WorkbookOp::EditAxis(edit) => Some(*edit),
+                _ => None,
+            });
+            let mut areas = state.early_edits.clone();
+            for edit in axis_edits {
+                areas = areas.into_iter().filter_map(|area| moved_area(edit, area)).collect();
+            }
+            areas
+        });
         let pivot_results = moved_pivot_results(&state.pivot_results, change);
         return Ok(PreparedEngineChange {
             invalidated,
+            reached,
+            areas,
             regions: Vec::new(),
             certificate_candidates: BTreeSet::new(),
             schema_changed: true,
@@ -829,12 +854,31 @@ pub fn prepare_edit<'s, 'r>(
     }));
     let rounded_again = rounded_again(state, inputs, change, &leaving);
     roots.extend(rounded_again.iter().copied());
-    if schema_changed || dimensions_pending.is_some() {
+    let areas = name_after.is_empty().then(|| {
+        let changed = change.operations.iter().filter_map(|op| match op {
+            WorkbookOp::SetCell { at, .. } => Some(GridArea::cell(*at)),
+            WorkbookOp::Clear { area } => Some(*area),
+            WorkbookOp::SetArray { array, .. } => Some(array.area()),
+            WorkbookOp::SetDataTable(table) => Some(table.area()),
+            _ => None,
+        });
+        changed.collect()
+    });
+    let everything = schema_changed || dimensions_pending.is_some();
+    let reached = if !relinked_books.is_empty() {
+        state.nodes().map(|n| n.id()).collect()
+    } else if everything && !roots.is_empty() {
+        crate::recalc::edit_closure(state, inputs, roots.clone()).members().to_vec()
+    } else {
+        Vec::new()
+    };
+    if everything {
         roots.extend(state.nodes().map(|n| n.id()));
     }
     let mut invalidated = crate::recalc::edit_closure(state, inputs, roots)
         .members()
         .to_vec();
+    let reached = if everything { reached } else { invalidated.clone() };
     invalidated.extend(node_changes.iter().filter_map(|change| {
         if let NodeChange::Added { node, .. } = change {
             Some(*node)
@@ -844,6 +888,8 @@ pub fn prepare_edit<'s, 'r>(
     }));
     Ok(PreparedEngineChange {
         invalidated,
+        reached,
+        areas,
         regions,
         certificate_candidates,
         schema_changed,
@@ -876,6 +922,23 @@ pub fn prepare_edit<'s, 'r>(
     })
 }
 
+/// The cells `op` deletes with their rows, columns or sheet.
+fn deleted_area(op: &WorkbookOp) -> Option<GridArea> {
+    let whole = |sheet, rows: (u32, u32), columns: (u32, u32)| {
+        let corner = |row, column| CellKey::new(sheet, row, column).ok();
+        GridArea::new(corner(rows.0, columns.0)?, corner(rows.1, columns.1)?).ok()
+    };
+    let (rows, columns) = ((1, calc_value::MAX_ROWS), (1, calc_value::MAX_COLUMNS));
+    match op {
+        WorkbookOp::EditAxis(edit) if edit.change() == calc_doc_model::AxisChange::Delete => match edit.axis() {
+            calc_doc_model::Axis::Rows => whole(edit.sheet(), (edit.first(), edit.last()), columns),
+            calc_doc_model::Axis::Columns => whole(edit.sheet(), rows, (edit.first(), edit.last())),
+        },
+        WorkbookOp::EditSheet(SheetEdit::Remove { sheet }) => whole(*sheet, rows, columns),
+        _ => None,
+    }
+}
+
 /// Whether the tables' own filters leave out other rows in `next` than now.
 fn table_rows_change(inputs: &ModelRoot, next: &[calc_doc_model::Table]) -> bool {
     let rows = |tables: &[calc_doc_model::Table]| -> BTreeSet<(calc_value::SheetId, u32)> {
@@ -890,8 +953,9 @@ fn table_rows_change(inputs: &ModelRoot, next: &[calc_doc_model::Table]) -> bool
     rows(inputs.definitions().tables()) != rows(next)
 }
 
-/// The formulas a batch gives another number format, when the published results are rounded to
-/// the formats their cells show (dc-c9oeh); none otherwise, where a format changes no value.
+/// The formulas whose own cell a batch gives another number format, when the published results are rounded to
+/// the formats their cells show (dc-c9oeh); none otherwise, where a format changes no value. A cell an array fills
+/// keeps its value until the array is calculated for another reason (Excel 16.0.20729, dc-v3ikr.45).
 fn rounded_again(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -939,16 +1003,7 @@ fn rounded_again(
     state
         .nodes()
         .filter(|node| !leaving.contains(&node.id()))
-        .filter(|node| {
-            let area = state.spills.get(node.anchor()).map_or(GridArea::cell(node.anchor()), crate::Spill::area);
-            if styles_after.is_none() {
-                return formats_after.keys().any(|at| area.contains(*at) && shows_another(*at));
-            }
-            (area.first().row()..=area.last().row()).any(|row| {
-                (area.first().column()..=area.last().column())
-                    .any(|column| CellKey::new(area.sheet(), row, column).is_ok_and(shows_another))
-            })
-        })
+        .filter(|node| (styles_after.is_some() || formats_after.contains_key(&node.anchor())) && shows_another(node.anchor()))
         .map(|node| node.id())
         .collect()
 }
@@ -1189,6 +1244,13 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
         .certificate_candidates
         .extend(std::mem::take(&mut change.certificate_candidates));
     let epoch = state.contract.advance();
+    let reached = std::mem::take(&mut change.reached);
+    if change.moves.is_some()
+        && let Some(moved) = &mut change.areas
+    {
+        state.early_edits = std::mem::take(moved);
+    }
+    state.inputs_changed(reached, change.areas.take());
     state
         .contract
         .require_at(std::mem::take(&mut change.invalidated), epoch);

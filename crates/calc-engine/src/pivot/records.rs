@@ -663,6 +663,9 @@ pub(super) fn page_allows(
     cache: &PivotCache,
     record: &[PivotItem],
 ) -> Result<bool, PivotIssue> {
+    if !table.slicers.is_empty() && !super::slicers::slicers_allow(table, cache, record)? {
+        return Ok(false);
+    }
     for page in &table.page_fields {
         let index = page.field as usize;
         let field = table

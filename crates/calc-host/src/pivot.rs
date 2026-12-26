@@ -1418,6 +1418,7 @@ pub(crate) fn prepare_set_layout(
     for tables in after.sheets.values_mut() {
         for table in &mut tables.tables {
             if table.cache_id == cache.id {
+                calc_engine::pivot::list_sliced(table, &cache);
                 crate::pivot_filter::write_date_texts(host, table, &cache);
                 let layout =
                     calc_engine::pivot::layout(table, &cache).map_err(|e| fail(e.detail))?;
@@ -1533,8 +1534,8 @@ pub(crate) struct PivotCut {
 /// (Excel 16.0.20625, dc-2y7n7). Cells beside the filters stay, and so does the cache, as when all its cells are cleared.
 pub fn prepare_pivot_delete(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
     let table = crate::pivot_design::table_with(host, at).ok_or("Choose a cell inside the PivotTable")?;
-    if host.loaded().slicer_filters(&table.name) {
-        return Err(fail("A slicer or timeline filters this PivotTable, which can't be deleted yet"));
+    if host.loaded().unread_pivot_filter(&table.name) {
+        return Err(fail("A timeline or a slicer of a data model filters this PivotTable, which can't be deleted yet"));
     }
     let filters = if table.collapsed { 0 } else { table.page_fields.len() };
     let areas = [vec![table.area], page_cells(table, table.area.first(), filters)?].concat();
@@ -1618,6 +1619,7 @@ fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey
     for tables in after.sheets.values_mut() {
         for table in &mut tables.tables {
             if table.cache_id == cache.id {
+                calc_engine::pivot::list_sliced(table, &cache);
                 crate::pivot_filter::write_date_texts(host, table, &cache);
                 let layout =
                     calc_engine::pivot::layout(table, &cache).map_err(|e| fail(e.detail))?;
@@ -2172,6 +2174,7 @@ fn relayout(
     for tables in after.sheets.values_mut() {
         for each in &mut tables.tables {
             if each.cache_id == cache.id {
+                calc_engine::pivot::list_sliced(each, &cache);
                 crate::pivot_filter::write_date_texts(host, each, &cache);
                 let layout =
                     calc_engine::pivot::layout(each, &cache).map_err(|e| fail(e.detail))?;
@@ -3045,6 +3048,7 @@ pub(crate) fn refresh_from(
                     }
                 }
                 crate::pivot_filter::move_periods(host, table)?;
+                calc_engine::pivot::list_sliced(table, &cache);
                 crate::pivot_filter::write_date_texts(host, table, &cache);
                 let layout = calc_engine::pivot::layout(table, &cache)
                     .map_err(|issue| format!("{} ({})", issue.detail, issue.owner))?;
@@ -3402,6 +3406,7 @@ pub(crate) fn empty_table(name: &str, part: &str, cache_id: u32, at: CellKey, fi
         }),
         formats: Vec::new(),
         unsupported: Vec::new(),
+        slicers: Default::default(),
     }
 }
 
@@ -3539,6 +3544,7 @@ pub(crate) fn prepare_create_layout(
             .collect(),
         attributes: BTreeMap::new(),
         unsupported: Vec::new(),
+        slicer_id: None,
         snapshot: None,
     };
     let cache = match shared.and_then(|id| before.caches.caches.get(&id)) {

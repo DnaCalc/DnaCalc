@@ -180,8 +180,8 @@ enum Visual {
     Shape { drawn: Box<calc_skin::DrawnShape>, images: BTreeMap<u32, String> },
     /// An ActiveX control that works.
     Live(Box<calc_skin::LiveControl>),
-    /// A slicer: its frame, under the buttons ([`slicers::buttons`]).
-    Slicer(Box<calc_skin::SlicerObject>),
+    /// A slicer with its number: its frame, under the buttons ([`slicers::buttons`]).
+    Slicer(u32, Box<calc_skin::SlicerObject>),
 }
 
 impl Visual {
@@ -353,7 +353,7 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
                 bounds: shape.frame?,
                 description: shape.description.filter(|text| !text.is_empty()).unwrap_or_else(|| shape.name.clone()),
                 title: shape.name,
-                visual: Visual::Slicer(slicer),
+                visual: Visual::Slicer(shape.id, slicer),
                 runs: None,
                 link: None,
             }));
@@ -608,10 +608,10 @@ pub(super) fn layer(
                 let (width, height) = (placed.width, placed.height);
                 // What a drag makes of it, in this pane. An object that is turned moves and keeps its size.
                 let slicer = match &object.visual {
-                    Visual::Slicer(slicer) => Some(&**slicer),
+                    Visual::Slicer(id, slicer) => Some((*id, &**slicer)),
                     _ => None,
                 };
-                let movable = control.is_none() && slicer.is_none_or(|slicer| !slicer.locked);
+                let movable = control.is_none() && slicer.is_none_or(|(_, slicer)| !slicer.locked);
                 let locked = picture.is_some();
                 let whole = *placed;
                 let dragged_name = name.clone();
@@ -658,7 +658,7 @@ pub(super) fn layer(
                         view! { <span use:styled=markup/> }.into_any()
                     }
                     Visual::Live(_) => return None,
-                    Visual::Slicer(slicer) => {
+                    Visual::Slicer(_, slicer) => {
                         let markup = slicers::markup(slicer, layout.scale, false);
                         view! { <span aria-hidden="true" class="dna-control-face" use:styled=markup/> }.into_any()
                     }
@@ -686,9 +686,9 @@ pub(super) fn layer(
                         move || if let Some(grid) = focus.get_untracked() { let _ = grid.focus(); },
                     )
                 });
-                let buttons = slicer.map(|slicer| {
+                let buttons = slicer.map(|(id, slicer)| {
                     let (moved, menu_target) = (dragged_place, object.source.clone());
-                    slicers::buttons(session, sheet, &name, slicer, layout.scale, move || moved().map_or([left, top, width, height], |rect| {
+                    slicers::buttons(session, (sheet, id, &name), slicer, layout.scale, move || moved().map_or([left, top, width, height], |rect| {
                         if rect.width == width && rect.height == height { [rect.x, rect.y, width, height] } else { [left, top, width, height] }
                     }), move |event| super::object_menu::on_context(session, &menu_target, event))
                 });

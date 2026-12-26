@@ -326,6 +326,7 @@ fn convert_compound(
                 fields: parsed.fields, calculated_items: Vec::new(),
                 attributes,
                 unsupported: Vec::new(),
+                slicer_id: None,
                 snapshot: parsed.rows.zip(records_part.clone()).map(|(records, part)| Arc::new(PivotSnapshot {
                     records, origin: PivotSnapshotOrigin::FileRecords { part },
                     source_revision: 0, numeric: Default::default(),
