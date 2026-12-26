@@ -41,6 +41,8 @@ pub struct WebViewOptions<'a> {
     pub browser_args: String,
     /// What the window shows until its page does.
     pub look: StartLook,
+    /// The name that the program's own pages are served under ([`WebView::serve_assets`], [`WebView::map_folder`]).
+    pub host: &'a str,
 }
 
 /// How long the browser may stay out of sight behind the window's own picture.
@@ -59,6 +61,8 @@ pub struct WebView {
     view: ICoreWebView2,
     controller: ICoreWebView2Controller,
     environment: ICoreWebView2Environment,
+    /// The scripts of [`Self::add_script`] that the browser has not confirmed, and the first error it gave.
+    scripts: Rc<RefCell<(usize, Option<String>)>>,
 }
 
 /// A browser on its way: its processes start while the program does something else ([`WebView::begin`]).
@@ -66,6 +70,8 @@ pub struct StartingWebView {
     parent: HWND,
     user_data: PathBuf,
     args: String,
+    /// The switch of [`own_name`], which is not in `args`.
+    own_name: String,
     look: StartLook,
     works: Option<Works>,
     opening: Opening,
@@ -78,8 +84,19 @@ impl StartingWebView {
     }
 
     fn finish_with(self, mut check: impl FnMut(&WebView) -> Result<Paint, String>) -> Result<WebView, String> {
-        let Self { parent, user_data, args, look, works, opening } = self;
-        let web = opening.wait(parent, look.clone())?;
+        let Self { parent, user_data, mut args, own_name, look, works, opening } = self;
+        let web = match opening.wait(parent, look.clone()) {
+            Ok(web) => {
+                args = format!("{own_name} {args}");
+                web
+            }
+            // An older DNA Calc that still runs has the profile without this switch, and a profile has one set of
+            // switches at a time.
+            Err(why) => {
+                eprintln!("WebView2 with its own name for the page: {why}; trying without");
+                Opening::start(parent, &user_data, &args).wait(parent, look.clone())?
+            }
+        };
         if works.is_some() {
             return Ok(web);
         }
@@ -118,6 +135,15 @@ impl StartingWebView {
         }
         Opening::start(parent, &user_data, &args).wait(parent, look)
     }
+}
+
+/// The switch that answers `host` inside the browser. No such computer has to exist, since the program gives the pages
+/// itself, but WebView2 looks its name up all the same, and holds back the first file that a page asks for until that
+/// has failed: 1.0 to 1.2 s at every start (measured with WebView2 159 on 26 December 2026, 0.05 to 0.1 s with this;
+/// MicrosoftEdge/WebView2Feedback issue 2381). A `.localhost` name does as well, but would be another origin, without what
+/// the page has stored.
+fn own_name(host: &str) -> String {
+    format!("--host-resolver-rules=\"MAP {host} 127.0.0.1\"")
 }
 
 fn in_software(args: &str) -> String {
@@ -218,8 +244,10 @@ impl WebView {
             .any(|arg| arg.trim_matches('"') == "--disable-gpu");
         let works = if software { Some(Works::AsItIs) } else { startup_paint::remembered(&user_data) };
         let args = if works == Some(Works::InSoftware) { in_software(&args) } else { args };
-        let opening = Opening::start(parent, &user_data, &args);
-        StartingWebView { parent, user_data, args, look, works, opening }
+        // First, so that the program's user can give rules of their own: the browser takes the last ones.
+        let own_name = own_name(options.host);
+        let opening = Opening::start(parent, &user_data, &format!("{own_name} {args}"));
+        StartingWebView { parent, user_data, args, own_name, look, works, opening }
     }
 
     fn over(
@@ -245,6 +273,7 @@ impl WebView {
             view,
             controller,
             environment,
+            scripts: Rc::default(),
         };
         // Between two pages the browser shows this instead of white.
         if let Ok(controller) = this.controller.cast::<ICoreWebView2Controller2>() {
@@ -403,19 +432,35 @@ impl WebView {
         }
     }
 
-    /// Runs `source` in every document before its own scripts (the page side of the bridge).
+    /// Runs `source` in every document before its own scripts (the page side of the bridge). The next
+    /// [`Self::navigate`] waits until the browser has it: with several scripts, one wait instead of one for each.
     pub fn add_script(&self, source: &str) -> Result<(), String> {
-        let view = self.view.clone();
-        let source = source.to_owned();
-        AddScriptToExecuteOnDocumentCreatedCompletedHandler::wait_for_async_operation(
-            Box::new(move |handler| unsafe {
-                let js = CoTaskMemPWSTR::from(source.as_str());
-                view.AddScriptToExecuteOnDocumentCreated(*js.as_ref().as_pcwstr(), &handler)
-                    .map_err(webview2_com::Error::WindowsError)
-            }),
-            Box::new(|code, _| code),
-        )
-        .map_err(|e| format!("WebView2 script: {e:?}"))
+        let js = CoTaskMemPWSTR::from(source);
+        let scripts = self.scripts.clone();
+        let has_it = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |code, _| {
+            let mut scripts = scripts.borrow_mut();
+            scripts.0 -= 1;
+            if let Err(why) = code {
+                scripts.1.get_or_insert(format!("WebView2 script: {why}"));
+            }
+            Ok(())
+        }));
+        self.scripts.borrow_mut().0 += 1;
+        unsafe { self.view.AddScriptToExecuteOnDocumentCreated(*js.as_ref().as_pcwstr(), &has_it) }.map_err(|e| {
+            self.scripts.borrow_mut().0 -= 1;
+            format!("WebView2 script: {e}")
+        })
+    }
+
+    fn wait_for_scripts(&self) -> Result<(), String> {
+        while self.scripts.borrow().0 > 0 {
+            if unsafe { IsWindow(self.parent) } == 0 {
+                return Err("WebView2 parent closed during startup".to_owned());
+            }
+            unsafe { MsgWaitForMultipleObjectsEx(0, std::ptr::null(), 50, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+            shell::pump_pending();
+        }
+        self.scripts.borrow_mut().1.take().map_or(Ok(()), Err)
     }
 
     /// Serves `folder` as `https://<host>/`, so a built page loads without a server.
@@ -656,6 +701,7 @@ Cache-Control: no-store
 
     /// Loads `url` (a web address or a mapped folder's).
     pub fn navigate(&self, url: &str) -> Result<(), String> {
+        self.wait_for_scripts()?;
         if self.covered.get().is_some() {
             let (covered, controller) = (self.covered.clone(), self.controller.clone());
             let shows = ContentLoadingEventHandler::create(Box::new(move |_, _| {
@@ -887,6 +933,7 @@ mod tests {
             user_data: &profile,
             browser_args: String::new(),
             look: StartLook::first("WebView2 test", false),
+            host: "webview.test",
         };
         let mut browsers = Vec::new();
         let web = WebView::begin(shell.workbook_hwnd(), &options).finish_with(|web| {
@@ -921,7 +968,7 @@ mod tests {
         let shell = crate::Shell::new("WebView2 focus test").unwrap();
         shell.show(800, 600);
         let profile = std::env::temp_dir().join(format!("dnacalc-focus-{}", std::process::id()));
-        let options = WebViewOptions { user_data: &profile, browser_args: String::new(), look: StartLook::first("WebView2 test", false) };
+        let options = WebViewOptions { user_data: &profile, browser_args: String::new(), look: StartLook::first("WebView2 test", false), host: "webview.test" };
         let web = WebView::create(shell.workbook_hwnd(), &options).unwrap();
         for _ in 0..2 {
             unsafe { SetFocus(shell.hwnd() as HWND) };

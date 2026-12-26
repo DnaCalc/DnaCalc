@@ -978,6 +978,8 @@ Open the download page now?"
     // The browser's processes start beside what the program does next.
     let browser = Window::begin(&shell, &o);
     note("browser asked for");
+    // Each workbook gets an object model for macros as it opens.
+    calc_host_vba::read_object_model_ahead();
     // The provisional workbook, which COM clients and the add-ins see until Classic's page connects:
     // with the desktop's fetch route, add-ins and RTD, as each workbook Classic opens has them.
     let macro_policy =
