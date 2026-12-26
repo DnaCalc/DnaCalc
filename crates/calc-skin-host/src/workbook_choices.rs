@@ -8,7 +8,7 @@ use calc_host::FileWritten;
 use calc_host_vba::{FileOrigin, MacroBlock};
 use calc_skin::{MacroPolicy, MacroSecurity, Refusal, WorkbookId};
 use sha2::{Digest, Sha256};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// What is kept for one workbook's file.
@@ -99,6 +99,8 @@ pub(crate) struct Choices {
     pub(crate) changed: Option<MacroSecurity>,
     /// Windows compatibility of the open workbook.
     pub(crate) windows: bool,
+    /// The program's default macro security now, for the files that macros open. `None` before it is known.
+    pub(crate) default: Rc<Cell<Option<MacroPolicy>>>,
 }
 
 /// What [`State::choice_for`] found out about a file before it becomes the open workbook.
@@ -114,13 +116,28 @@ impl Choices {
     /// For a workbook that has no choices yet, kept where this one's are.
     pub(crate) fn beside(&self) -> Self {
         let kept = Kept { record: self.kept.borrow().record.clone(), ..Kept::default() };
-        Self { kept: Rc::new(RefCell::new(kept)), ..Self::default() }
+        Self { kept: Rc::new(RefCell::new(kept)), default: self.default.clone(), ..Self::default() }
     }
 
     /// The place and content of a file that a macro opened, as the program finds them.
     pub(crate) fn opened_file(&self, place: &str) -> (FileOrigin, Option<Vec<u8>>) {
         let record = self.kept.borrow().record.clone();
         record.map_or((FileOrigin::Unknown, None), |record| record.file(place))
+    }
+
+    /// What the macros of a file that a macro opens may do: what they may when a person opens it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn opened_macros(&self) -> Rc<calc_host_vba::OpenedMacros> {
+        let (record, default) = (self.kept.borrow().record.clone(), self.default.clone());
+        Rc::new(move |place| {
+            let (origin, file) = record.as_ref().map_or((FileOrigin::Unknown, None), |record| record.file(place));
+            let file = file.map(|file| file_fingerprint(&file));
+            let choice = choice_in(default.get()?, true, record.as_deref(), Some(place), origin, true, file);
+            let level = choice.policy.runs_on_open()?;
+            let files = own_files(Some(place), choice.windows).ok()?;
+            let grant = calc_host_vba::ProjectGrant::trust_all(choice.policy.trust_source(), level);
+            Some((grant, calc_vba::LoadContext::default().with_files(files)))
+        })
     }
 
     pub(crate) fn windows_offered(&self) -> bool {
@@ -145,30 +162,44 @@ impl SkinHost {
     }
 }
 
+/// See [`State::choice_for`]: `default` is the program's macro security, and `record` where it keeps the choices.
+fn choice_in(
+    default: MacroPolicy, desktop: bool, record: Option<&dyn WorkbookChoices>, place: Option<&str>, origin: FileOrigin,
+    has_project: bool, file: Option<String>,
+) -> ChoiceForFile {
+    let mut choice = record.zip(place).map(|(record, place)| record.read(place)).unwrap_or_default();
+    let windows = match record.map(|record| record.windows_compatibility()) {
+        Some(WindowsCompatibility::Always) => true,
+        Some(WindowsCompatibility::PerWorkbook) => choice.windows_compatibility,
+        Some(WindowsCompatibility::NoChoice) | None => false,
+    };
+    let now = file.as_deref().unwrap_or_default();
+    // Formulas alone reach outside a workbook too, at Unguarded.
+    let held = desktop && match origin.block() {
+        None => false,
+        Some(MacroBlock::Unknown) => has_project,
+        Some(_) => true,
+    };
+    // What this file gets without a choice: a new download in the place of a trusted file does not start either.
+    let undecided = default.for_file(None, held).level();
+    let (own, changed) = level_of_changed_file(choice.security, choice.fingerprint.as_deref(), now, undecided);
+    choice.security = own;
+    ChoiceForFile { policy: default.for_file(own, held), choice, file, changed, windows }
+}
+
+/// The files that the macros of the workbook at `place` reach.
+#[cfg(not(target_arch = "wasm32"))]
+fn own_files(place: Option<&str>, windows_compatibility: bool) -> Result<calc_host_vba::files::FileSession, String> {
+    let workbook = place.map(std::path::Path::new).filter(|path| path.is_absolute());
+    let files = calc_host_vba::macro_files::MacroFiles { workbook, windows_compatibility, ..Default::default() };
+    files.plan().and_then(|plan| plan.open_for_program())
+}
+
 impl State {
     /// The level of a file that is about to be the open workbook. `file` is its fingerprint, when the file is known.
     pub(crate) fn choice_for(&self, place: Option<&str>, origin: FileOrigin, has_project: bool, file: Option<String>) -> ChoiceForFile {
         let default = self.macros.policy().for_any_file();
-        let desktop = self.macros.desktop();
-        let record = self.macros.choices.kept.borrow().record.clone();
-        let mut choice = record.as_ref().zip(place).map(|(record, place)| record.read(place)).unwrap_or_default();
-        let windows = match record.as_ref().map(|record| record.windows_compatibility()) {
-            Some(WindowsCompatibility::Always) => true,
-            Some(WindowsCompatibility::PerWorkbook) => choice.windows_compatibility,
-            Some(WindowsCompatibility::NoChoice) | None => false,
-        };
-        let now = file.as_deref().unwrap_or_default();
-        // Formulas alone reach outside a workbook too, at Unguarded.
-        let held = desktop && match origin.block() {
-            None => false,
-            Some(MacroBlock::Unknown) => has_project,
-            Some(_) => true,
-        };
-        // What this file gets without a choice: a new download in the place of a trusted file does not start either.
-        let undecided = default.for_file(None, held).level();
-        let (own, changed) = level_of_changed_file(choice.security, choice.fingerprint.as_deref(), now, undecided);
-        choice.security = own;
-        ChoiceForFile { policy: default.for_file(own, held), choice, file, changed, windows }
+        choice_in(default, self.macros.desktop(), self.macros.choices.kept.borrow().record.as_deref(), place, origin, has_project, file)
     }
 
     /// The file is the open workbook now.
@@ -215,15 +246,20 @@ impl State {
         }
         if self.macros.desktop() || self.shelf.knows_others() {
             // Macros make and open further workbooks. The files of these are read and written with the rights of the
-            // macro that names them; an add-in's own code gets no files here, and an opened file runs no macros.
-            calc_host_vba::install_application_in(&self.runtime, calc_host_vba::ApplicationOptions {
+            // macro that names them; an add-in's own code gets no files here. An opened file's own macros run at that
+            // file's level, on a page not before its person read them.
+            #[cfg(target_arch = "wasm32")]
+            let opened = None;
+            #[cfg(not(target_arch = "wasm32"))]
+            let opened = self.macros.desktop().then(|| self.macros.choices.opened_macros());
+            calc_host_vba::install_application_with(&self.runtime, calc_host_vba::ApplicationOptions {
                 max_steps: calc_host_vba::MACRO_STEPS,
                 backend: None,
                 loader: None,
                 saver: None,
                 grant: None,
                 context: self.placement().context().clone(),
-            });
+            }, opened);
         }
     }
 
@@ -232,13 +268,7 @@ impl State {
         #[cfg(not(target_arch = "wasm32"))]
         if self.macros.desktop() {
             let location = self.session().file_location().map(str::to_owned);
-            let workbook = location.as_deref().map(std::path::Path::new).filter(|path| path.is_absolute());
-            let files = calc_host_vba::macro_files::MacroFiles {
-                workbook,
-                windows_compatibility: self.macros.choices.windows,
-                ..Default::default()
-            };
-            self.macros.own_files = Some(files.plan().and_then(|plan| plan.open_for_program()));
+            self.macros.own_files = Some(own_files(location.as_deref(), self.macros.choices.windows));
         }
     }
 }

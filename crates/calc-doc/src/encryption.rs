@@ -38,6 +38,20 @@ pub(crate) struct Encryption {
     secret: Vec<u8>,
 }
 
+impl Encryption {
+    /// Whether the password is the one every Excel tries by itself.
+    pub(crate) fn is_default(&self) -> bool {
+        self.password == DEFAULT_PASSWORD
+    }
+
+    /// For a workbook that gets its first password. The keys of a save come from the password and the workbook's own
+    /// bytes, so they are known to nobody without both.
+    pub(crate) fn with_password(password: &str) -> Self {
+        let secret = Hash::Sha512.of(&[b"workbook", password.as_bytes()]);
+        Self { password: password.to_owned(), secret }
+    }
+}
+
 /// The password and the key stay out of any debug output.
 impl std::fmt::Debug for Encryption {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

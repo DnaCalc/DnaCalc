@@ -305,8 +305,8 @@ fn dc_ylr__a_typed_formula_names_the_book_by_its_file_name() {
         ),
         (
             "=[other.xlsx]Sheet1!A1",
-            "not modelled",
-            "[other.xlsx]Sheet1!A1",
+            "Ref (external link)",
+            "[2]Sheet1!A1",
         ),
     ];
     for (row, (text, _, _)) in entries.iter().enumerate() {

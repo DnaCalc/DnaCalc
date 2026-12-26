@@ -140,8 +140,6 @@ autoformat 17 6x5	column 4
 autoformat 17 6x5	column 5
 autoformat 17 6x5	column 6
 autoformat 17 6x5	row 2
-autoformat 17 6x5	row 6
-autoformat 17 6x5	row 7
 autoformat 18 6x5	column 2
 autoformat 18 6x5	column 3
 autoformat 18 6x5	column 4

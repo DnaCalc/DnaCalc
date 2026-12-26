@@ -343,6 +343,55 @@ fn dialog_workbook(file: &str, source: &str) -> String {
     path
 }
 
+/// A saved file is of the kind that its name says, as Excel demands. One that holds no macros is written without them,
+/// and the person is told.
+#[test]
+fn dc_1nzde__the_name_of_the_saved_file_says_its_format() {
+    use calc_doc::model::value::{IdAllocator, SheetId};
+    use std::sync::Arc;
+    let book = dialog_workbook("named-format.xlsm", "Public Sub Fill()\r\nRange(\"B1\").Value = 5\r\nEnd Sub\r\n");
+    let holds = |path: &str| {
+        let bytes = std::fs::read(path).unwrap();
+        let doc = calc_doc::open(Arc::new(calc_doc::MemorySource::new(bytes)), &calc_doc::OpenPolicy::default()).unwrap();
+        let loaded = calc_doc::load(&doc, &mut IdAllocator::<SheetId>::new()).unwrap();
+        let types = doc.package().parts().iter().filter(|part| part.content_type().is_some_and(|kind| kind.contains("vba"))).count();
+        assert_eq!(types > 0, loaded.has_vba_project());
+        (loaded.spreadsheet_format().extension(), loaded.has_vba_project())
+    };
+    for (name, kind, macros) in [
+        ("named-format-out.xlsx", "xlsx", false),
+        ("named-format-out.XLTX", "xltx", false),
+        ("named-format-out.xlsm", "xlsm", true),
+        ("named-format-out.xltm", "xltm", true),
+        // No kind of workbook: the workbook's own.
+        ("named-format-out.tmp", "xlsm", true),
+    ] {
+        let out = temp(name);
+        for command in [
+            &["recalc", &book, "--out", &out, "--json"][..],
+            &["set", &book, "A1", "7", "--out", &out, "--json"],
+            &["run", &book, "--macro", "Dialogs.Fill", "--macro-level", "guarded", "--out", &out, "--json"],
+        ] {
+            let _ = std::fs::remove_file(&out);
+            let (report, code, text) = dnacalc(command);
+            assert_eq!(code, 0, "{text}");
+            assert_eq!(holds(&out), (kind, macros), "{command:?}");
+            let told = if macros { Value::Null } else { json!(true) };
+            assert_eq!(report["saved"]["macros_left_out"], told, "{command:?}");
+        }
+    }
+    // A binary workbook stays one, and no other becomes one.
+    let binary = root().join("crates/calc-doc/tests/fixtures/vba_udf_names/local.xlsb");
+    let out = temp("named-format-out.xlsb");
+    let (report, code, text) = dnacalc(&["recalc", binary.to_str().unwrap(), "--out", &out, "--json"]);
+    assert!(code < 2 && report["saved"]["bytes"].is_u64(), "{text}");
+    let bytes = std::fs::read(&out).unwrap();
+    assert!(bytes.windows(15).any(|name| name == b"xl/workbook.bin"));
+    let (_, code, text) = dnacalc(&["recalc", &book, "--out", &out, "--json"]);
+    assert!(code != 0 && text.contains(".xlsb"), "{text}");
+    assert_eq!(std::fs::read(&out).unwrap(), bytes, "a refused save leaves the file");
+}
+
 /// The PDFs that a macro writes with `ExportAsFixedFormat` (dc-3zb90): a sheet, a range and the workbook, of 3, 1 and 4
 /// pages, two pages of the sheet, and an empty sheet.
 #[test]
@@ -817,7 +866,7 @@ fn headless_dialogs_report_an_unanswered_call_even_when_vba_handles_it() {
 #[test]
 fn set_recalculates_dependents_and_saves_a_file_diff_reads_back() {
     let book = inbook("dna-simple.xlsm");
-    let out = temp("set.xlsx");
+    let out = temp("set.xlsm");
     let (report, code, _) = dnacalc(&["set", &book, "A1", "=SimpleNeg(10)", "--macro-level", "guarded", "--out", &out, "--json"]);
     assert_eq!(code, 0, "{report}");
     assert_eq!(report["cells"][0]["value"]["value"], -10.0);
@@ -856,7 +905,7 @@ fn text_shows_what_the_file_holds() {
 
 #[test]
 fn text_gives_one_line_a_cell_and_changes_only_where_the_workbook_did() {
-    let (before, after) = (temp("text-before.xlsx"), temp("text-after.xlsx"));
+    let (before, after) = (temp("text-before.xlsm"), temp("text-after.xlsm"));
     let set = |from: &str, to: &str, entries: &[&str]| {
         let (report, code, _) = dnacalc(&[&["set", from][..], entries, &["--out", to, "--json"]].concat());
         assert!(code < 2, "{report}");
@@ -2361,7 +2410,7 @@ fn xloils_own_test_workbooks_calculate_as_in_excel() {
         ("D19", "a file's name"), ("G42", "a file's name"), ("D43", "a file's name"), ("C53", "a file's name"),
         ("D53", "a file's name"), ("J60", "a file's name"), ("K63", "a file's name"), ("C129", "a file's name"),
         ("D129", "a file's name"),
-        ("D91", "one of two dates, 1 ULP: not yet compared with this xlOil in Excel"),
+        ("D91", "an older version saved it: xlOil 0.22.1 in Excel gives what this one gives"),
         ("E100", "a thread"), ("F100", "a thread"), ("G100", "a thread"),
         ("B103", "a Windows path, tried below"), ("D103", "a Windows path"), ("B104", "a Windows path"),
         ("D104", "a Windows path"), ("D105", "a Windows path"), ("D106", "a Windows path"),
@@ -2382,6 +2431,95 @@ fn xloils_own_test_workbooks_calculate_as_in_excel() {
     let report = run(&xloil, &["run", book.to_str().unwrap(), "--macro", "pyPressRunTests", "Test 1!G1", "Test 1!H1"]);
     let told: Vec<_> = (0..2).map(|cell| report["cells"][cell]["value"]["value"].clone()).collect();
     assert_eq!(json!(told), json!(["OK", "Pythian"]), "{report}");
+}
+
+/// Native-only: an add-in with xlOil that uses Excel's classes through `thisApp().com()` as on Windows, built by `xloil-c++` with clang.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD, and clang++"]
+fn xloils_com_has_excels_classes() {
+    if std::process::Command::new("clang++").arg("--version").output().is_err() {
+        eprintln!("not tested: no clang++");
+        return;
+    }
+    let kit = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit-cpp");
+    let addin = temp("ComTest.xll");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migration/xloil-linux/tests/ComTest.cpp");
+    let built = std::process::Command::new(kit.join("xloil-c++")).env("CXX", "clang++").arg(source).args(["-o", &addin]).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let book = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dna-calc-preview/tests/fixtures/diff.xlsx");
+    let book = book.to_str().unwrap();
+    let run = |arguments: &[&str]| -> Value {
+        let ran = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+            .args(arguments)
+            .args(["--json", "--macro-level", "unguarded", "--addin", &addin])
+            .output()
+            .unwrap();
+        let report: Value = serde_json::from_slice(&ran.stdout).unwrap_or_else(|_| panic!("{ran:?}"));
+        report["cells"].as_array().unwrap().iter().map(|cell| cell["value"]["value"].clone()).collect()
+    };
+    assert_eq!(run(&["run", book, "--macro", "comReport", "Z1", "Z2", "Z3"]), json!([3.0, "format 0.00", "$Z$1:$Z$2"]));
+    let values = run(&["set", book, "Z1", "=comError()"]);
+    assert!(values[0].as_str().unwrap().contains("800A03EC"), "{values}");
+}
+/// Native-only: `xloil.insert_cell_image`, which puts matplotlib's and PIL's pictures beside a cell, and a command that opens another
+/// workbook through Excel's objects. A picture follows the calculation, and a second calculation leaves one of it.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD and PYTHONEXECUTABLE"]
+fn xloils_pictures_in_cells_and_other_workbooks() {
+    let kit = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit");
+    let at = PathBuf::from(temp("xloil-pictures"));
+    let _ = std::fs::remove_dir_all(&at);
+    std::fs::create_dir_all(&at).unwrap();
+    let addin = kit.join("PicturesTest.xll");
+    std::fs::copy(kit.join("MyFunctions.xll"), &addin).unwrap();
+    std::fs::write(kit.join("PicturesTest.py"), r#"
+import base64, os
+import xloil as xlo
+
+DOT = base64.b64decode("R0lGODlhAQABAIAAAP8AAAAAACwAAAAAAQABAAACAkQBADs=")
+
+def write(path):
+    with open(path, "wb") as file:
+        file.write(DOT)
+
+@xlo.func(macro=True)
+def DOT_HERE(size, origin):
+    return xlo.insert_cell_image(write, size=size, origin=origin)
+
+@xlo.func(macro=True)
+def BESIDE(value):
+    xlo.excel_callback(lambda: xlo.active_worksheet().__setitem__("H1", value))
+    return value
+
+@xlo.func(command=True)
+def ReadOther():
+    app = xlo.app().to_com()
+    other = app.Workbooks.Open(os.path.join(os.path.dirname(app.ActiveWorkbook.FullName), "other.xlsx"))
+    found = other.Worksheets(1).Shapes.Count
+    other.Close(False)
+    app.ActiveSheet.Range("H2").Value = found
+"#).unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dna-calc-preview/tests/fixtures/diff.xlsx");
+    let book = at.join("book.xlsx");
+    std::fs::copy(source, &book).unwrap();
+    let run = |arguments: &[&str]| -> Value {
+        let ran = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+            .env_remove("PYTHONPATH").env("XLOIL_SETTINGS_DIR", &at)
+            .args(arguments)
+            .args(["--json", "--macro-level", "unguarded", "--addin", addin.to_str().unwrap()])
+            .output().unwrap();
+        serde_json::from_slice(&ran.stdout).unwrap_or_else(|_| panic!("{ran:?}"))
+    };
+    let (book, other) = (book.to_str().unwrap(), at.join("other.xlsx"));
+    let set = run(&["set", book, "G5", "=DOT_HERE(\"cell\",\"top\")", "G9", "=DOT_HERE(\"img\",\"bottom\")", "G1", "=BESIDE(4)",
+        "G2", "=H1", "--out", other.to_str().unwrap()]);
+    let values: Vec<_> = (0..4).map(|cell| set["cells"][cell]["value"]["value"].clone()).collect();
+    assert_eq!(json!(values), json!(["XLOIMG_G5", "XLOIMG_G9", 4.0, 4.0]), "{set}");
+    let read = run(&["run", book, "--macro", "ReadOther", "H2"]);
+    let _ = (std::fs::remove_file(&addin), std::fs::remove_file(kit.join("PicturesTest.py")));
+    assert_eq!(read["cells"][0]["value"]["value"], json!(2.0), "{read}");
 }
 
 /// Native-only: xlOil's folder for authors in C++, as they use it: the script compiles the first example.
@@ -2431,6 +2569,14 @@ fn the_first_addins_of_the_linux_guide() {
     run(c, &["run", source, "--macro", "GREET_HERE", "--out", &made]);
     let (_, _, text) = dnacalc(&["text", &made]);
     assert!(text.contains("Hello from C"), "{text}");
+    // Built where clang is.
+    if at.join("objects.xll").exists() {
+        let objects = "objects.xll";
+        let told = "A1:B5 Coffee=4 Tea=2.5 Milk=1.25 (1004)";
+        assert_eq!(json!(run(objects, &["run", source, "--macro", "FILL_REPORT", "D1", "B5"])), json!([told, 7.75]));
+        let values = run(objects, &["set", source, "Z1", "=SUM(1,2)", "Z2", "=FORMULA_OF(\"Z1\")", "Z3", "=FORMULA_OF(\"zz:y\")"]);
+        assert_eq!(json!(values), json!([3.0, "=SUM(1,2)", "Value"]));
+    }
     let csharp = "csharp/bin/Release/net10.0/packed/FirstAddIn.xll";
     let values = run(csharp, &["set", source, "Z1", "=SUM(SHARES({1,3}))", "Z2", "=SLOW_TWICE(21)"]);
     assert_eq!(json!(values), json!([1.0, 42.0]));

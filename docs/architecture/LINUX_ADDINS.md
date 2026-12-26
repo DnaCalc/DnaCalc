@@ -76,6 +76,25 @@ cc -shared -fPIC -fshort-wchar -I../../../../../crates/calc-xll-abi/include \
 - `Excel4` and the old `XLOPER` compile, and every call answers `xlretFailed`, on Windows as well. Use `Excel12`.
 - Leave out `-fshort-wchar` and `XLOPER12` strings are wrong without a message from the compiler. That is the first thing to check when text looks broken.
 
+**Excel's objects in C++.** Code that writes `sheet->Range[L"A1"]->NumberFormat = L"0.00"`, with the classes that Visual C++ makes by `#import`, keeps that
+code. In place of the `#import` lines it includes our `excel_classes.h`: all of Excel's and Office's classes and constants under the same names,
+with `_variant_t`, `_bstr_t`, `SAFEARRAY`, the `...Ptr` types and `_com_error`. The example fills a table, sorts it, adds a chart and reads it back:
+[objects.cpp](../guide/linux/addins/cpp/objects.cpp).
+
+```sh
+cargo xtask object-library --cpp excel-cpp        # in a clone of this repository; migration/linux-addins.sh packs the same as excel-cpp.tar.gz
+abi=crates/calc-xll-abi/include
+cc -fPIC -fshort-wchar -I$abi -c $abi/xlcall.c
+clang++ -std=c++17 -shared -fPIC -fshort-wchar -fdeclspec -I$abi -Iexcel-cpp \
+   -o objects.xll docs/guide/linux/addins/cpp/objects.cpp excel-cpp/excel_com.cpp xlcall.o
+```
+
+- Properties need clang with `-fdeclspec`, or Visual C++. With g++ write the functions behind them: `sheet->GetRange(L"A1")->PutNumberFormat(L"0.00")`.
+- `DnaCalcApplication()` gives the `Application` of the running DNA Calc, in a command, an event or, to read, a worksheet function.
+- A member that DNA Calc doesn't have compiles, and throws a `_com_error` that names it when it is called.
+- An optional argument that you leave out is left out. Visual C++ passes the type library's default there. Give the ones that matter, on both systems.
+- There are no events and no `CreateInstance`, and collections have `Count` and `Item`, without `_NewEnum`.
+
 The samples of Microsoft's Excel 2013 SDK were built this way in December 2026. `EXAMPLE.C` needs no change. `FRAMEWRK.C`, with its handy `Excel12f` and
 `TempStr12`, needs an array in place of its two `va_list` casts. `GENERIC.C` needs an array in `FuncSum`, and its native dialog box left out.
 File names are the other thing: Linux tells `FRAMEWRK.H` from `framewrk.h`. What they do that DNA Calc doesn't have: toolbars
@@ -111,8 +130,9 @@ mkdir ~/xloil-cpp && tar -xzf ~/linux-addins/packages/xloil-cpp-*.tar.gz -C ~/xl
 
 - `xloil-c++` is a script that calls g++ (11 or later) with what xlOil needs. Give it as many files and options as you like.
 - The add-in needs the folder `lib`. It looks beside itself first, so copy `lib` there when you give the add-in away.
-- `thisApp().com()`, Excel's type library, is Visual C++ only. Write `HostObject(thisApp()).get(L"Range", L"A1").put(L"NumberFormat", L"0.00")`
-  instead: `include/xloil/HostObject.h`.
+- `thisApp().com().Range[L"A1"]->NumberFormat = L"0.00"` compiles as on Windows with clang: `CXX=clang++ ~/xloil-cpp/xloil-c++ ...`, and
+  `#include <xlOil/ExcelTypeLib.h>`. With g++ write `thisApp().com().GetRange(L"A1")->PutNumberFormat(L"0.00")`. What differs from Windows is under
+  "Excel's objects in C++" above.
 - An add-in that you have already: build it with `xloil-c++` and change what the compiler names. Files that use the Windows API need their own
   Linux part.
 
@@ -153,7 +173,9 @@ tasks hand over (default 0). A streaming function gives its first value.
 | Functions that keep changing | our `DnaCalcRtd*` exports ([rtd.rs](../../crates/calc-xll-host/src/rtd.rs)) | `Observe`, `ExcelRtdServer`, `XlCall.RTD`, Rx | `async def` with `yield`, `xlo.RtdServer` |
 | [Help while a formula is typed](ADDIN_INTELLISENSE.md) | `xlfRegister`'s descriptions, or `<name>.IntelliSense.xml` beside the `.xll` | `ExcelFunction`, `ExcelArgument` | the docstring |
 | The calling cell | `xlfCaller` | `XlCall.xlfCaller` | `xlo.Caller()` |
-| Commands that change the workbook | `xlSet`, `xlc...`: [C_API_COMMANDS.md](C_API_COMMANDS.md) | the same, and `Application`, `Workbook`, `Range` ... | `xlo.app()`, `active_workbook()`, `Range` ... |
+| Commands that change the workbook | `xlSet`, `xlc...`: [C_API_COMMANDS.md](C_API_COMMANDS.md); C++: `excel_classes.h` | the same, and `Application`, `Workbook`, `Range` ... | `xlo.app()`, `active_workbook()`, `Range` ... |
+| Files through Excel's objects: `Workbooks.Open`, `SaveAs`, `Shapes.AddPicture2`, with Linux paths | `excel_classes.h`, `xlDnaObject` | `Application` ... | `xlo.app().to_com()` |
+| A picture beside the cell that calculates | | | `xlo.insert_cell_image`; return a matplotlib figure or a PIL image after `import xloil.matplotlib` or `xloil.pillow` |
 | Work handed over by another thread | | `ExcelAsyncUtil.QueueAsMacro` | `xlo.excel_callback` |
 | [Events](#events) of the workbook and its sheets | | `Application`, `Workbook` and `Worksheet` events | `xlo.event` |
 | Tabs and buttons on the ribbon | [`xlDnaRibbon`](#the-ribbon), `xlfAddMenu`, `xlfAddCommand` | `ExcelRibbon`, `MenuName`, `MenuText` | `xlo.ExcelGUI` |
@@ -170,8 +192,8 @@ An add-in hears of what a person, a macro or another add-in does in the workbook
 | | Excel-DNA | xlOil |
 |---|---|---|
 | Cells written, calculated, selected | `SheetChange`, `SheetCalculate`, `SheetSelectionChange`, `AfterCalculate` | the same names |
-| A workbook opened or made new | `WorkbookOpen`, `NewWorkbook` | the same names |
-| Asked first, and can be stopped | `WorkbookBeforeSave`, `WorkbookBeforeClose`, `WorkbookBeforePrint`, `SheetBeforeDoubleClick`, `SheetBeforeRightClick` | the same names, without the right click |
+| A workbook opened, made new, shown or left | `WorkbookOpen`, `NewWorkbook`, `WorkbookActivate`, `WorkbookDeactivate` | the same names |
+| Asked first, and can be stopped | `WorkbookBeforeSave`, `WorkbookBeforeClose`, `WorkbookBeforePrint`, `SheetBeforeDoubleClick`, `SheetBeforeRightClick` | the same names |
 | Afterwards | `WorkbookAfterSave`, `WorkbookNewSheet`, `SheetActivate`, `SheetDeactivate`, `WindowActivate`, `WindowDeactivate` | the same names, without the two of windows |
 
 `Workbook` and `Worksheet` have theirs in C#: `BeforeSave`, `NewSheet`, `Activate` and so on. Listen in a macro, which `ExcelAsyncUtil.QueueAsMacro` gives in
@@ -249,9 +271,8 @@ to the computer or to what is refused. Not counted as equal are 152 questions to
 | WinForms, in panes and dialog boxes | the same form with our controls: [PORTING_FORMS.md](PORTING_FORMS.md) |
 | WPF | a web page pane, or our controls |
 | Changing the workbook from a worksheet function. Reading Excel's objects there works with xlOil, in a function that isn't thread-safe; with Excel-DNA it hasn't been tried | a command, as in Excel |
-| Events of a right click, of a sheet about to be deleted, of a workbook that is activated or has closed | a button on the ribbon |
+| Events of a sheet about to be deleted, of a workbook that has closed | a button on the ribbon |
 | Events that can be stopped, in the web page and in `dnacalc serve` | the app |
-| xlOil: pictures in cells | |
 | xlOil: a workbook's own functions are seen by all workbooks while it is open | names that say where they belong |
 
 A call that isn't there gives an error in the cell or an exception that names it. None pretends to work. Report the name at

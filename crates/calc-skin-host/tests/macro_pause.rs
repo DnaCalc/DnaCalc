@@ -1911,6 +1911,44 @@ End Sub
     assert_eq!(bench.column(4), ["twice", "twice"]);
 }
 
+/// An add-in's command puts a picture file on the sheet and saves the workbook: it has the computer's files, with the
+/// person's rights. `True` is good for an `MsoTriState`, as in Automation. Native-only: a page has no files.
+#[test]
+fn an_add_ins_command_has_the_computers_files() {
+    use calc_host::value::{CalcValue, ExcelText};
+    let bench = Bench::trusted("", "", "");
+    let folder = std::env::temp_dir().join(format!("dna-calc-addin-files-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let picture = folder.join("dot.gif");
+    let dot = b"GIF89a\x01\0\x01\0\x80\0\0\xff\0\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+    std::fs::write(&picture, dot).unwrap();
+    let text = |text: &str| CalcValue::text(ExcelText::from_interop_assignment(text));
+    let number = CalcValue::number;
+    let file = |name: &str| text(folder.join(name).to_str().unwrap());
+    calc_skin_host::AddinMacros::default()
+        .run_unseen(&bench.runtime, &mut bench.session.borrow_mut(), MacroSecurity::Unguarded, "Report", |workbook| {
+            let ask = |target: &CalcValue, member: &str, how: &str, given: &[CalcValue]| -> Vec<CalcValue> {
+                let call = [&[target.clone(), text(member), text(how), text("")], given].concat();
+                workbook.object(&call).as_array().unwrap().iter_row_major().cloned().collect()
+            };
+            let get = |target: &CalcValue, member: &str| ask(target, member, "get", &[])[1].clone();
+            let shapes = get(&get(&number(0.), "ActiveSheet"), "Shapes");
+            let put = |name: &str| {
+                let (no, yes) = (CalcValue::logical(false), CalcValue::logical(true));
+                ask(&shapes, "AddPicture2", "call", &[file(name), no, yes, number(9.), number(8.), number(30.), number(20.), number(0.)])
+            };
+            assert_eq!(put("dot.gif")[0], text("o:Shape"));
+            assert_eq!(get(&shapes, "Count"), number(1.));
+            assert_eq!(put("none.gif")[3], text("The specified file wasn't found."));
+            let book = get(&number(0.), "ActiveWorkbook");
+            assert_eq!(ask(&book, "SaveCopyAs", "call", &[file("copy.xlsx")])[0], text("v"));
+            Ok(())
+        })
+        .unwrap();
+    assert!(std::fs::read(folder.join("copy.xlsx")).unwrap().starts_with(b"PK"));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Entries that a macro adds with `CommandBars` reach the page's right-click menus and its Add-ins tab, run their macros
 /// once and go with their workbook. A menu that the macro opens itself closes with its choice (dc-1r82v).
 #[test]

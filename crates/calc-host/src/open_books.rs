@@ -14,6 +14,8 @@ pub(crate) struct OpenProviders {
     /// The application whose workbooks these are.
     pub(crate) runtime: std::cell::OnceCell<std::rc::Weak<crate::automation::HostRuntime>>,
     books: RefCell<BTreeMap<u64, (String, calc_fml::CallableTable)>>,
+    /// The open workbooks that have links to others.
+    linked: RefCell<std::collections::BTreeSet<u64>>,
     /// Each open workbook's number of worksheets, which INFO("numfile") adds up.
     worksheets: RefCell<BTreeMap<u64, u32>>,
 }
@@ -37,11 +39,22 @@ impl OpenProviders {
     pub(crate) fn withdraw(&self, book: u64) {
         self.publish(book, "", None);
         self.worksheets.borrow_mut().remove(&book);
+        self.linked.borrow_mut().remove(&book);
     }
 
     /// Workbook `book` has `count` worksheets.
     pub(crate) fn set_worksheets(&self, book: u64, count: u32) {
         self.worksheets.borrow_mut().insert(book, count);
+    }
+
+    /// Whether workbook `book` has links to other workbooks.
+    pub(crate) fn has_links(&self, book: u64) -> bool {
+        self.linked.borrow().contains(&book)
+    }
+
+    pub(crate) fn set_links(&self, book: u64, links: bool) {
+        let mut linked = self.linked.borrow_mut();
+        if links { linked.insert(book); } else { linked.remove(&book); }
     }
 
     /// The worksheets of the workbooks other than `book`.

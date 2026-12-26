@@ -4,7 +4,7 @@
 use super::{ModuleSource, ProjectGrant, WorkbookEvents};
 use calc_host::{
     HostSession, MemorySource, OpenPolicy,
-    automation::{AppCalculate, BookFactory, BookRunner, set_book_factory},
+    automation::{AppCalculate, BookFactory, BookRunner, Told},
 };
 use calc_host::automation::ReadFile;
 use calc_host::text_file::{TextFormat, TextLayout};
@@ -91,6 +91,7 @@ impl BookRunner for OwnedBook {
         if session.notify_before_close() {
             return Ok(false);
         }
+        let format = destination.as_ref().map_or(Ok(calc_host::SaveFormat::Xml), |path| calc_host::automation::closing_format(&session, path));
         let host = session.host();
         if file_backed && host.revision() == host.loaded().model().revision() {
             return Ok(true);
@@ -102,8 +103,9 @@ impl BookRunner for OwnedBook {
                 "dc-oxh8w.75",
             ));
         }
+        let policy = calc_host::SavePolicy { format: format?, ..Default::default() };
         let mut bytes = Vec::new();
-        match session.save_without_after_event(&calc_host::SavePolicy::default(), &mut bytes) {
+        match session.save_without_after_event(&policy, &mut bytes) {
             Ok(_) => {}
             Err(calc_host::SaveFailed::Cancelled) => return Err(AutoError::excel(1004, "Close: the save was cancelled")),
             Err(why) => {
@@ -275,7 +277,12 @@ struct Factory {
     /// Workbooks of one worksheet made so far.
     sheets: Cell<u32>,
     stems: RefCell<HashMap<String, u32>>,
+    /// Asked for each file that a macro opens.
+    opened_macros: Option<Rc<OpenedMacros>>,
 }
+
+/// What the VBA project of the file at a place may do when a macro opens it: `None` when it does not run, or not yet.
+pub type OpenedMacros = dyn Fn(&str) -> Option<(ProjectGrant, calc_vba::LoadContext)>;
 
 impl Factory {
     fn create(
@@ -284,12 +291,32 @@ impl Factory {
         bytes: Vec<u8>,
         grant: Option<&ProjectGrant>,
         read_only: bool,
+        place: Option<&str>,
+        opening_file: bool,
+    ) -> Result<u64, AutoError> {
+        self.create_with_password(name, bytes, None, grant, read_only, place, opening_file)
+    }
+
+    /// [`Self::create`] of a file that may be encrypted with `password`.
+    fn create_with_password(
+        &self,
+        name: &str,
+        bytes: Vec<u8>,
+        password: Option<&str>,
+        grant: Option<&ProjectGrant>,
+        read_only: bool,
+        place: Option<&str>,
         opening_file: bool,
     ) -> Result<u64, AutoError> {
         let fail = |what: String| AutoError::excel(1004, what);
         let runtime = self.runtime.upgrade().ok_or(AutoError::Disconnected)?;
-        let mut session = HostSession::open(
-            Arc::new(MemorySource::new(bytes).named(name)),
+        let source = MemorySource::new(bytes).named(name);
+        let source = match password {
+            Some(password) => source.with_password(password),
+            None => source,
+        };
+        let session = HostSession::open(
+            Arc::new(source),
             &OpenPolicy::default(),
             runtime.regional_options(),
         )
@@ -297,7 +324,24 @@ impl Factory {
         let session = Rc::new(RefCell::new(session));
         let id = runtime.adopt(session.clone());
         let placement = crate::Placement::in_runtime(&runtime, id).with_context(self.options.context.clone());
+        // The opened workbook's macros may ask the person something, so they run here only where the call can wait. The
+        // program starts them later otherwise, and also where the project does not load, which its page then says.
+        let own = self.opened_macros.as_ref().zip(place)
+            .filter(|_| calc_vba::dialog::call_can_wait() && session.borrow().host().loaded().has_vba_project())
+            .and_then(|(ask, place)| ask(place))
+            .and_then(|(grant, context)| {
+                let session = session.borrow();
+                let placement = crate::Placement::in_runtime(&runtime, id).with_context(context);
+                crate::prepare_file_project_with_events(
+                    &placement, &grant, session.host(), name, self.options.max_steps, self.options.backend,
+                    session.workbook_events_enabled(),
+                ).ok().flatten()
+            });
+        if let Some(project) = &own {
+            project.wait_for_page();
+        }
         let project = match grant {
+            _ if own.is_some() => own,
             Some(grant) => crate::prepare_file_project_with_events(
                 &placement,
                 grant,
@@ -330,10 +374,9 @@ impl Factory {
         // VBA opened this book: Excel runs no Auto_Open (Workbook.RunAutoMacros).
         events.opened_by_program.set(true);
         runtime.tell_workbook_made(id);
-        // The application announces the workbook even when it has no VBA project.
-        if runtime.opener_events_enabled() {
-            let mut session = session.borrow_mut();
-            if opening_file { session.notify_workbook_open() } else { session.notify_new_workbook() }
+        // The application announces the workbook even when it has no VBA project; a file once it has its place.
+        if !opening_file && runtime.opener_events_enabled() {
+            session.borrow_mut().notify_new_workbook();
         }
         Ok(id)
     }
@@ -348,8 +391,6 @@ fn template_stem(path: &str) -> &str {
     };
     if stem.is_empty() { "Book" } else { stem }
 }
-
-const OLE2_MAGIC: &[u8; 8] = &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 
 impl Factory {
     fn read(&self, path: &str, read: ReadFile<'_>) -> Result<Vec<u8>, AutoError> {
@@ -381,7 +422,7 @@ impl Factory {
         let now = now.or_else(|| calc_vba::files::native_vba_clock()());
         let package = calc_host::text_file::text_file_package(path, bytes, layout, now)
             .map_err(|why| AutoError::excel(1004, format!("'{path}' could not be opened: {why}")))?;
-        let id = self.create(path, package, None, read_only, true)?;
+        let id = self.create(path, package, None, read_only, None, true)?;
         self.runtime.upgrade().ok_or(AutoError::Disconnected)?.set_text_file(id, Some(format));
         Ok(id)
     }
@@ -404,11 +445,11 @@ impl Factory {
 impl BookFactory for Factory {
     fn add(&self) -> Result<u64, AutoError> {
         let n = self.next_number(&self.blank, "Book");
-        self.create(&format!("Book{n}"), calc_doc::blank_package(), None, false, false)
+        self.create(&format!("Book{n}"), calc_doc::blank_package(), None, false, None, false)
     }
     fn add_worksheet(&self) -> Result<u64, AutoError> {
         let n = self.next_number(&self.sheets, "Sheet");
-        self.create(&format!("Sheet{n}"), calc_doc::blank_package(), None, false, false)
+        self.create(&format!("Sheet{n}"), calc_doc::blank_package(), None, false, None, false)
     }
     fn add_from(&self, path: &str, read: ReadFile<'_>) -> Result<u64, AutoError> {
         let bytes = self.read(path, read)?;
@@ -428,7 +469,7 @@ impl BookFactory for Factory {
         };
         let name = format!("{stem}{count}");
         // ww21 Workbooks.Add.Template: a workbook made from Data.xlsx is named Data1 (empty Path).
-        let made = self.create(&name, bytes, self.options.grant.as_ref(), false, false);
+        let made = self.create(&name, bytes, self.options.grant.as_ref(), false, None, false);
         if made.is_err() {
             if let Some(now) = self.stems.borrow_mut().get_mut(&key) {
                 if *now == count {
@@ -440,21 +481,38 @@ impl BookFactory for Factory {
     }
     fn add_package(&self, bytes: Vec<u8>) -> Result<u64, AutoError> {
         let n = self.next_number(&self.blank, "Book");
-        self.create(&format!("Book{n}"), bytes, None, false, false)
+        self.create(&format!("Book{n}"), bytes, None, false, None, false)
     }
-    fn open(&self, path: &str, read: ReadFile<'_>, read_only: bool, password: Option<&str>) -> Result<u64, AutoError> {
+    fn open(
+        &self, path: &str, place: Option<&str>, read: ReadFile<'_>, read_only: bool, password: Option<&str>,
+    ) -> Result<u64, AutoError> {
         let bytes = self.read(path, read)?;
-        if bytes.starts_with(OLE2_MAGIC) && password.is_some_and(|p| !p.is_empty()) {
-            return Err(AutoError::not_modelled(
-                "Workbooks.Open Password for encrypted workbook",
-                "dc-oxh8w.75",
-            ));
-        }
         if let Some(format) = TextFormat::of_file(path, &bytes) {
             return self.create_from_text(path, &bytes, format, &format.into(), read_only);
         }
         // ww21 Workbooks.Open.password.unencrypted: Password is ignored for unencrypted files.
-        self.create(path, bytes, self.options.grant.as_ref(), read_only, true)
+        let password = password.filter(|password| !password.is_empty());
+        self.create_with_password(path, bytes, password, self.options.grant.as_ref(), read_only, place, true)
+    }
+    fn tell_opened(&self, id: u64) -> Told {
+        use calc_vba::dialog::{Served, serve};
+        let Some(runtime) = self.runtime.upgrade() else { return Told::Ended };
+        if !runtime.opener_events_enabled() {
+            return Told::Ended;
+        }
+        let project = runtime.project_of(id).and_then(|project| project.downcast::<WorkbookEvents>().ok());
+        if project.is_some_and(|project| project.runs_file_project() && project.page.answers.get())
+            && let Some(Served::Later) = serve(|| Some(calc_vba::dialog::DialogQuestion::Opening { workbook: id }))
+        {
+            return Told::Later(crate::later());
+        }
+        if let Some(session) = runtime.session_of(id) {
+            session.borrow_mut().notify_workbook_open();
+        }
+        Told::Ended
+    }
+    fn goes_on_with(&self) -> Option<u64> {
+        calc_vba::dialog::opened()
     }
     fn open_text(&self, path: &str, read: ReadFile<'_>, layout: &TextLayout) -> Result<u64, AutoError> {
         let bytes = self.read(path, read)?;
@@ -470,11 +528,20 @@ pub fn install_application(options: ApplicationOptions) {
 
 /// [`install_application`] on `runtime`: the workbooks it creates are adopted by that runtime and their projects join it.
 pub fn install_application_in(runtime: &Rc<calc_host::automation::HostRuntime>, options: ApplicationOptions) {
+    install_application_with(runtime, options, None);
+}
+
+/// [`install_application_in`], where a file that a macro opens runs its own macros as `opened_macros` says, before
+/// `Workbooks.Open` returns.
+pub fn install_application_with(
+    runtime: &Rc<calc_host::automation::HostRuntime>, options: ApplicationOptions, opened_macros: Option<Rc<OpenedMacros>>,
+) {
     runtime.set_book_factory(Some(Rc::new(Factory {
         runtime: Rc::downgrade(runtime),
         options,
         blank: Cell::new(0),
         sheets: Cell::new(0),
         stems: RefCell::new(HashMap::new()),
+        opened_macros,
     })));
 }

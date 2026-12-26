@@ -651,6 +651,7 @@ impl HostState {
     ) {
         register.publish(book, full_name, self.project_functions.as_ref());
         register.set_worksheets(book, self.worksheet_count());
+        register.set_links(book, self.model.definitions().external_books().next().is_some());
         *self.open_books.borrow_mut() = Some((register, book));
     }
 

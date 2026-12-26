@@ -141,6 +141,12 @@ pack() {
   cp -r "$WORK/exceldna-build/excel-dna" "$to/"
   cp "$WORK"/exceldna-build/nupkg/*.nupkg "$to/"
   cp "$WORK"/python-packages/*.tar.gz "$to/"
+  # Excel's objects for a C++ add-in without xlOil.
+  local cpp=$WORK/excel-cpp
+  rm -rf "$cpp"
+  (cd "$REPO" && cargo xtask object-library --cpp "$cpp")
+  cp "$REPO"/crates/calc-xll-abi/include/xlcall.{h,c} "$REPO/docs/guide/linux/addins/cpp/objects.cpp" "$REPO/LICENSE" "$cpp/"
+  tar -czf "$to/excel-cpp.tar.gz" --owner=0 --group=0 -C "$WORK" excel-cpp
   python3 "$HERE/linux-licences.py" samples "$WORK" > "$to/samples/LICENCES.txt"
   awk -F'\t' '$2 == "built" { print $3 }' "$WORK/exceldna-build/samples/build.tsv" | while read -r xll; do
     # RtdPerformance registers no function: there is nothing to try in it.
@@ -169,7 +175,7 @@ test_xloil() {
   tests -p dnacalc --test cli -- --ignored python_file xloils_
   tests -p dna-calc-desktop --bin dna-calc-desktop -- --ignored a_cpp_add_in
   # Python starts once in a process.
-  for name in follows_the_sheet_and_writes_it has_its_ribbon stops_a_save; do
+  for name in follows_the_sheet_and_writes_it has_its_ribbon stops_a_save hears_a_right_click; do
     tests -p dna-calc-desktop --bin dna-calc-desktop -- --ignored --exact addins::tests::a_python_add_in_$name
   done
   run -p calc-addin-host --test xloil_plugins_linux --test xloil_python_linux --test xloil_python_ini_linux --test xloil_ini_search_linux
@@ -185,6 +191,12 @@ test_guide() {
   mkdir -p "$at/python"
   cp -r "$first/csharp" "$at/"
   cc -Wall -Werror -shared -fPIC -fshort-wchar -I"$abi" -o "$at/first.xll" "$first/c/first.c" "$abi/xlcall.c"
+  # Excel's objects in C++, which clang writes as Visual C++ does.
+  if command -v clang++ > /dev/null; then
+    tar -xzf "$WORK/packages/excel-cpp.tar.gz" -C "$at"
+    (cd "$at/excel-cpp" && cc -Wall -Werror -fPIC -fshort-wchar -c xlcall.c &&
+      clang++ -std=c++17 -Wall -Werror -shared -fPIC -fshort-wchar -fdeclspec -o ../objects.xll objects.cpp excel_com.cpp xlcall.o)
+  fi
   (cd "$at/csharp" && dotnet build -c Release -v q -nologo -p:RestoreSources="$WORK/packages;https://api.nuget.org/v3/index.json" \
     -p:RestorePackagesPath="$WORK/exceldna-build/nuget-packages")
   tar -xzf "$WORK/packages/xloil-python-$("$PYTHONEXECUTABLE" -c 'import sys; print("%d.%d" % sys.version_info[:2])')-linux-$(uname -m).tar.gz" -C "$at/python" --strip-components=1

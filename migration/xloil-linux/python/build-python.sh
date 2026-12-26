@@ -17,7 +17,7 @@ for s in $(ls *.cpp TypeConversion/*.cpp | grep -v 'PyCOM\|PyRibbon\|PyLogWriter
   o=$PO/$(echo $s | tr / _).o
   if [ ! -f $o ] || [ $s -nt $o ] || [ -n "$FORCE" ]; then echo "g++ $COMMON $PYFLAGS -c $s -o $o 2> $o.err || echo FAIL $s"; fi
 done | xargs -P${JOBS:-5} -I{} sh -c '{}' ; for e in $PO/*.err; do [ -s $e ] && grep -l "error" $e; done
-cp $HERE/python/host/_host_ribbon.py $HERE/python/host/_host_com.py $R/libs/xlOil_Python/Package/xloil/
+cp $HERE/python/host/_host_ribbon.py $HERE/python/host/_host_com.py $HERE/python/host/_host_image.py $R/libs/xlOil_Python/Package/xloil/
 # 2. what stands in for PyCOM, PyRibbon and PySource
 s=$HERE/python/host/linux_python.cpp; o=$PO/linux_python.o
 if [ ! -f $o ] || [ $s -nt $o ] || [ -n "$FORCE" ]; then g++ $COMMON $PYFLAGS -c $s -o $o 2> $o.err || { echo FAIL $s; grep -m5 error: $o.err; exit 1; }; fi
@@ -39,6 +39,7 @@ g++ $COMMON $LINKFLAGS -s -o $KIT/xlOil.xll $HERE/python/driver/xloil_addin.cpp 
 for lib in core host python; do strip --strip-unneeded -o $KIT/lib/libxloil_$lib.so $OUT/libxloil_$lib.so; done
 for lib in Functions Utils SQL; do strip --strip-unneeded -o $KIT/lib/xlOil_$lib.so $OUT/xlOil_$lib.so; done
 cp -r $R/libs/xlOil_Python/Package/xloil $KIT/lib/python/
+python3 "$HERE/../linux-licences.py" mark "$HERE/xlOil-0.22.1-linux-shim.patch" libs/xlOil_Python/Package/xloil "$KIT/lib/python/xloil"
 for name in MyFunctions LiveFunctions Ribbon SaveCheck; do cp $HERE/python/driver/$name.py $KIT/; cp $KIT/xlOil.xll $KIT/$name.xll; done
 cp $R/LICENSE* $KIT/lib/ 2>/dev/null
 echo "Built for Python $PYVER" > $KIT/lib/python-version

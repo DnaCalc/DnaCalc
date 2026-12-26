@@ -1239,10 +1239,11 @@ mod tests {
     fn demo_addin() -> PathBuf {
         assert_eq!(calc_xll_demo::FUNCTIONS.len(), 4);
         let deps = std::env::current_exe().unwrap().parent().unwrap().to_owned();
-        let built = [deps.join("libcalc_xll_demo.so"), deps.parent().unwrap().join("libcalc_xll_demo.so")]
+        let library = format!("{}calc_xll_demo{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+        let built = [deps.join(&library), deps.parent().unwrap().join(&library)]
             .into_iter()
             .find(|path| path.is_file())
-            .expect("cargo builds libcalc_xll_demo.so beside the tests");
+            .expect("cargo builds the demo add-in's library beside the tests");
         let dir = std::env::temp_dir().join(format!("dna-onecalc-demo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let addin = dir.join("dna-demo.xll");

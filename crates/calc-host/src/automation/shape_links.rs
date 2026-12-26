@@ -91,6 +91,7 @@ impl WorkbookAutomation {
                 let (workbook, sheet, _) = Self::report_key(target)?;
                 Ok(report(workbook, sheet, "Shape", ReportItem::Shape(id)))
             }
+            ("EmailSubject", _) => self.email_subject(target, call),
             ("TextToDisplay", _) => Err(AutoError::excel(-2147467259, format!("Method '{}' of object 'Hyperlink' failed", call.member.name))),
             ("Range", _) => Err(refused()),
             ("Address" | "SubAddress" | "ScreenTip", Put) => {

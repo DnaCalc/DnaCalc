@@ -69,7 +69,7 @@ pub fn ask_for_files(owner: *mut c_void, question: &FileQuestion<'_>) -> Result<
     if ask(&panel).is_none() {
         return Ok(Vec::new());
     }
-    Ok(panel.URLs().iter().filter_map(|url| url.path()).map(|path| PathBuf::from(path.to_string())).collect())
+    Ok(panel.URLs().iter().filter_map(|url| super::path_of(&url)).collect())
 }
 
 /// A filter that names every file allows every type.
@@ -89,7 +89,7 @@ fn ask(panel: &NSSavePanel) -> Option<PathBuf> {
     if panel.runModal() != NSModalResponseOK {
         return None;
     }
-    panel.URL()?.path().map(|path| PathBuf::from(path.to_string()))
+    super::path_of(&*panel.URL()?)
 }
 
 /// A message box, which blocks until the person answers.
@@ -105,6 +105,7 @@ pub fn message(_owner: *mut c_void, title: &str, text: &str, buttons: Buttons, w
         Buttons::Ok => &[("OK", Pressed::Ok)],
         Buttons::OkCancel => &[("OK", Pressed::Ok), ("Cancel", Pressed::Cancel)],
         Buttons::YesNo => &[("Yes", Pressed::Yes), ("No", Pressed::No)],
+        Buttons::NoYes => &[("No", Pressed::No), ("Yes", Pressed::Yes)],
         Buttons::YesNoCancel => &[("Yes", Pressed::Yes), ("Cancel", Pressed::Cancel), ("No", Pressed::No)],
         Buttons::SaveDontSaveCancel => {
             &[("Save", Pressed::Yes), ("Cancel", Pressed::Cancel), ("Don\u{2019}t Save", Pressed::No)]
