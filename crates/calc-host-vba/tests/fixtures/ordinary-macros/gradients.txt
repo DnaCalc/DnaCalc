@@ -1,0 +1,78 @@
+# recorded_linear_gradient | 4000/LinearGradient/90/2/0:1:0/1:5:-0.249977111117893/ColorStops/Interior
+Range("B2:C4").Select
+With Selection.Interior
+    .Pattern = xlPatternLinearGradient
+    .Gradient.Degree = 90
+    .Gradient.ColorStops.Clear
+End With
+With Selection.Interior.Gradient.ColorStops.Add(0)
+    .ThemeColor = xlThemeColorDark1
+    .TintAndShade = 0
+End With
+With Selection.Interior.Gradient.ColorStops.Add(1)
+    .ThemeColor = xlThemeColorAccent1
+    .TintAndShade = -0.25
+End With
+Dim g As Object, s As Object
+Set g = Range("C4").Interior.Gradient
+r = Range("C4").Interior.Pattern & "/" & TypeName(g) & "/" & g.Degree & "/" & g.ColorStops.Count
+For Each s In g.ColorStops
+    r = r & "/" & s.Position & ":" & s.ThemeColor & ":" & s.TintAndShade
+Next
+r = r & "/" & TypeName(g.ColorStops(1).Parent) & "/" & TypeName(g.Parent)
+
+# rectangular_gradient | 4001/RectangularGradient/0.5,0.5,0.25,0.75/2/255/65280/3
+Dim g As Object
+With Range("A1").Interior
+    .Pattern = xlPatternRectangularGradient
+    Set g = .Gradient
+    g.RectangleLeft = 0.5
+    g.RectangleRight = 0.5
+    g.RectangleTop = 0.25
+    g.RectangleBottom = 0.75
+    g.ColorStops(1).Color = RGB(255, 0, 0)
+    g.ColorStops(2).Color = RGB(0, 255, 0)
+    r = .Pattern & "/" & TypeName(g) & "/" & g.RectangleLeft & "," & g.RectangleRight & "," & g.RectangleTop & "," & g.RectangleBottom
+    r = r & "/" & g.ColorStops.Count & "/" & g.ColorStops(1).Color & "/" & g.ColorStops.Item(2).Color
+    g.ColorStops.Add 0.5
+    r = r & "/" & g.ColorStops.Count
+End With
+
+# stops_deleted_and_a_plain_color_again | 1/1/255/True
+With Range("A1").Interior
+    .Pattern = xlPatternLinearGradient
+    .Gradient.ColorStops(1).Delete
+    r = .Gradient.ColorStops.Count
+    .Color = vbRed
+    r = r & "/" & .Pattern & "/" & .Color & "/" & (.Gradient Is Nothing)
+End With
+
+# a_gradient_saved_and_opened_again | 4000/45/0:255/0.5:65535/1:16711680
+Dim s As Object, b As Workbook
+With Range("A1").Interior
+    .Pattern = xlPatternLinearGradient
+    .Gradient.Degree = 45
+    .Gradient.ColorStops.Clear
+    .Gradient.ColorStops.Add(0).Color = vbRed
+    .Gradient.ColorStops.Add(1).Color = vbBlue
+    .Gradient.ColorStops.Add(0.5).Color = vbYellow
+End With
+ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\gradient.xlsm"
+Set b = Workbooks.Open(ThisWorkbook.Path & "\gradient.xlsm")
+With b.Worksheets(1).Range("A1").Interior
+    r = .Pattern & "/" & .Gradient.Degree
+    For Each s In .Gradient.ColorStops
+        r = r & "/" & s.Position & ":" & s.Color
+    Next
+End With
+
+# pattern_theme_color_and_old_names | 7/-0.249977111117893/1/False
+With Range("A1").Interior
+    .Pattern = xlGray16
+    .PatternThemeColor = xlThemeColorAccent3
+    .PatternTintAndShade = -0.25
+    .InvertIfNegative = False
+    r = .PatternThemeColor & "/" & .PatternTintAndShade
+End With
+Range("B2").Borders.Value = xlContinuous
+r = r & "/" & Range("B2").Borders(xlEdgeLeft).LineStyle & "/" & Range("A1").Interior.InvertIfNegative

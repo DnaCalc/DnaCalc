@@ -693,6 +693,25 @@ impl WorkbookAutomation {
             ))
         })
     }
+    /// The list that Excel looks for when no range is named: the selected cells, or the cells around a single one.
+    fn list_range(&self, sheet: SheetId) -> Result<ReferenceLike, AutoError> {
+        let selected = self.xl_selected(true)?;
+        if selected.sheet() != sheet {
+            return Err(AutoError::excel(1004, ""));
+        }
+        if selected.area_count() != 1 || selected.areas()[0].cell_count() > 1 {
+            return Ok(selected);
+        }
+        let mut around = None;
+        self.with_access(|access| {
+            if let Access::Session(session, _) = access {
+                around = Some(crate::filter::current_region_of(session.host(), selected.areas()[0].first()));
+            }
+            Ok(())
+        })?;
+        ReferenceLike::from_areas(around.into_iter().collect()).map_err(|_| AutoError::excel(1004, ""))
+    }
+
     /// `ListObjects.Add(SourceType, Source, LinkSource, XlListObjectHasHeaders, Destination,
     /// TableStyleName)`: a range source with headers (xlYes). The first table gets Excel's default
     /// name `Table1`, the next free one after it (excel-answers.md Q1: table names are workbook-wide).
@@ -716,7 +735,11 @@ impl WorkbookAutomation {
             AutoValue::Missing => XL_GUESS,
             other => geometry::integer(other)?,
         };
-        let range = self.source_range(target, call.arg(1), sheet)?;
+        let range = if call.arg(1).is_missing() {
+            self.list_range(sheet)?
+        } else {
+            self.source_range(target, call.arg(1), sheet)?
+        };
         if range.area_count() != 1 {
             return Err(AutoError::excel(1004, ""));
         }

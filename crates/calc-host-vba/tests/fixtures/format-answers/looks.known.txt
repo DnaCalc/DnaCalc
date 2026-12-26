@@ -1,0 +1,287 @@
+gradient 4000 over red	then interior
+gradient 4000 over a pattern	then interior
+gradient 4000 over a pattern	then interior (2)
+gradient 4000 over a pattern	then interior (3)
+gradient 4000 over a pattern	then interior (4)
+gradient 4000 over a pattern	then interior (5)
+gradient 4000 over a pattern	then interior (6)
+gradient 4000 over a pattern	then interior (7)
+gradient 4000 over a pattern	then interior (8)
+gradient 4000 over a pattern	then interior (10)
+gradient 4001 over red	then interior
+gradient 4001 over a pattern	then interior
+gradient 4001 over a pattern	then interior (2)
+gradient 4001 over a pattern	then interior (3)
+gradient 4001 over a pattern	then interior (4)
+gradient 4001 over a pattern	then interior (5)
+gradient 4001 over a pattern	then interior (6)
+gradient 4001 over a pattern	then interior (7)
+gradient 4001 over a pattern	then interior (8)
+gradient 4001 over a pattern	then interior (10)
+stops	the object after its move
+stops	deleted stop 2
+stops	Item 0
+several cells	two kinds interior
+several cells	one without interior
+several cells	two angles interior
+several cells	one angle interior
+autoformat -4154 6x5	column 2
+autoformat -4154 6x5	column 3
+autoformat -4154 6x5	column 4
+autoformat -4154 6x5	column 5
+autoformat -4154 6x5	column 6
+autoformat -4154 6x5	row 1
+autoformat -4154 6x5	row 7
+autoformat 1 6x5	column 2
+autoformat 1 6x5	column 3
+autoformat 1 6x5	column 4
+autoformat 1 6x5	column 5
+autoformat 1 6x5	column 6
+autoformat 1 6x5	row 1
+autoformat 1 6x5	row 7
+autoformat 2 6x5	column 2
+autoformat 2 6x5	column 3
+autoformat 2 6x5	column 4
+autoformat 2 6x5	column 5
+autoformat 2 6x5	column 6
+autoformat 2 6x5	row 1
+autoformat 2 6x5	row 7
+autoformat 3 6x5	column 2
+autoformat 3 6x5	column 3
+autoformat 3 6x5	column 4
+autoformat 3 6x5	column 5
+autoformat 3 6x5	column 6
+autoformat 3 6x5	row 1
+autoformat 3 6x5	row 6
+autoformat 3 6x5	row 7
+autoformat 4 6x5	column 2
+autoformat 4 6x5	column 3
+autoformat 4 6x5	column 4
+autoformat 4 6x5	column 5
+autoformat 4 6x5	column 6
+autoformat 4 6x5	row 7
+autoformat 4 6x5	row 8
+autoformat 5 6x5	column 2
+autoformat 5 6x5	column 3
+autoformat 5 6x5	column 4
+autoformat 5 6x5	column 5
+autoformat 5 6x5	column 6
+autoformat 5 6x5	row 1
+autoformat 5 6x5	row 2
+autoformat 5 6x5	row 7
+autoformat 5 6x5	row 8
+autoformat 6 6x5	column 2
+autoformat 6 6x5	column 3
+autoformat 6 6x5	column 4
+autoformat 6 6x5	column 5
+autoformat 6 6x5	column 6
+autoformat 6 6x5	row 2
+autoformat 6 6x5	row 7
+autoformat 6 6x5	row 8
+autoformat 7 6x5	column 2
+autoformat 7 6x5	column 3
+autoformat 7 6x5	column 4
+autoformat 7 6x5	column 5
+autoformat 7 6x5	column 6
+autoformat 7 6x5	row 1
+autoformat 7 6x5	row 2
+autoformat 7 6x5	row 7
+autoformat 7 6x5	row 8
+autoformat 8 6x5	column 2
+autoformat 8 6x5	column 3
+autoformat 8 6x5	column 4
+autoformat 8 6x5	column 5
+autoformat 8 6x5	column 6
+autoformat 8 6x5	row 2
+autoformat 8 6x5	row 7
+autoformat 9 6x5	column 2
+autoformat 9 6x5	column 3
+autoformat 9 6x5	column 4
+autoformat 9 6x5	column 5
+autoformat 9 6x5	column 6
+autoformat 10 6x5	column 2
+autoformat 10 6x5	column 3
+autoformat 10 6x5	column 4
+autoformat 10 6x5	column 5
+autoformat 10 6x5	column 6
+autoformat 10 6x5	row 1
+autoformat 10 6x5	row 2
+autoformat 10 6x5	row 7
+autoformat 10 6x5	row 8
+autoformat 11 6x5	column 2
+autoformat 11 6x5	column 3
+autoformat 11 6x5	column 4
+autoformat 11 6x5	column 5
+autoformat 11 6x5	column 6
+autoformat 11 6x5	row 7
+autoformat 11 6x5	row 8
+autoformat 12 6x5	column 2
+autoformat 12 6x5	column 3
+autoformat 12 6x5	column 4
+autoformat 12 6x5	column 5
+autoformat 12 6x5	column 6
+autoformat 12 6x5	row 1
+autoformat 12 6x5	row 2
+autoformat 12 6x5	row 6
+autoformat 12 6x5	row 7
+autoformat 13 6x5	column 2
+autoformat 13 6x5	column 3
+autoformat 13 6x5	column 4
+autoformat 13 6x5	column 5
+autoformat 13 6x5	column 6
+autoformat 14 6x5	column 2
+autoformat 14 6x5	column 3
+autoformat 14 6x5	column 4
+autoformat 14 6x5	column 5
+autoformat 14 6x5	column 6
+autoformat 17 6x5	column 2
+autoformat 17 6x5	column 3
+autoformat 17 6x5	column 4
+autoformat 17 6x5	column 5
+autoformat 17 6x5	column 6
+autoformat 17 6x5	row 2
+autoformat 17 6x5	row 6
+autoformat 17 6x5	row 7
+autoformat 18 6x5	column 2
+autoformat 18 6x5	column 3
+autoformat 18 6x5	column 4
+autoformat 18 6x5	column 5
+autoformat 18 6x5	column 6
+autoformat 18 6x5	row 1
+autoformat 18 6x5	row 7
+autoformat 21 6x5	column 2
+autoformat 21 6x5	column 3
+autoformat 21 6x5	column 4
+autoformat 21 6x5	column 5
+autoformat 21 6x5	column 6
+autoformat 21 6x5	row 1
+autoformat 21 6x5	row 7
+autoformat 31 6x5	column 2
+autoformat 31 6x5	column 3
+autoformat 31 6x5	column 4
+autoformat 31 6x5	column 5
+autoformat 31 6x5	column 6
+autoformat 31 6x5	row 1
+autoformat 31 6x5	row 7
+autoformat 32 6x5	column 2
+autoformat 32 6x5	column 3
+autoformat 32 6x5	column 4
+autoformat 32 6x5	column 5
+autoformat 32 6x5	column 6
+autoformat 32 6x5	row 1
+autoformat 32 6x5	row 7
+autoformat 42 6x5	column 2
+autoformat 42 6x5	column 3
+autoformat 42 6x5	column 4
+autoformat 42 6x5	column 5
+autoformat 42 6x5	column 6
+autoformat 42 6x5	row 1
+autoformat 42 6x5	row 7
+autoformat 1 3x3	column 2
+autoformat 1 3x3	column 3
+autoformat 1 3x3	column 4
+autoformat 1 3x3	row 1
+autoformat 1 3x3	row 4
+autoformat 1 9x7	column 2
+autoformat 1 9x7	column 3
+autoformat 1 9x7	column 4
+autoformat 1 9x7	column 5
+autoformat 1 9x7	column 6
+autoformat 1 9x7	column 7
+autoformat 1 9x7	column 8
+autoformat 1 9x7	row 1
+autoformat 1 9x7	row 10
+autoformat 7 3x3	column 2
+autoformat 7 3x3	column 3
+autoformat 7 3x3	column 4
+autoformat 7 3x3	row 1
+autoformat 7 3x3	row 2
+autoformat 7 3x3	row 4
+autoformat 7 3x3	row 5
+autoformat 7 9x7	column 2
+autoformat 7 9x7	column 3
+autoformat 7 9x7	column 4
+autoformat 7 9x7	column 5
+autoformat 7 9x7	column 6
+autoformat 7 9x7	column 7
+autoformat 7 9x7	column 8
+autoformat 7 9x7	row 1
+autoformat 7 9x7	row 2
+autoformat 7 9x7	row 10
+autoformat 7 9x7	row 11
+autoformat 10 3x3	column 2
+autoformat 10 3x3	column 3
+autoformat 10 3x3	column 4
+autoformat 10 3x3	row 1
+autoformat 10 3x3	row 2
+autoformat 10 3x3	row 4
+autoformat 10 3x3	row 5
+autoformat 10 9x7	column 2
+autoformat 10 9x7	column 3
+autoformat 10 9x7	column 4
+autoformat 10 9x7	column 5
+autoformat 10 9x7	column 6
+autoformat 10 9x7	column 7
+autoformat 10 9x7	column 8
+autoformat 10 9x7	row 1
+autoformat 10 9x7	row 2
+autoformat 10 9x7	row 10
+autoformat 10 9x7	row 11
+autoformat 12 3x3	column 2
+autoformat 12 3x3	column 3
+autoformat 12 3x3	column 4
+autoformat 12 3x3	row 1
+autoformat 12 3x3	row 2
+autoformat 12 3x3	row 3
+autoformat 12 3x3	row 4
+autoformat 12 9x7	column 2
+autoformat 12 9x7	column 3
+autoformat 12 9x7	column 4
+autoformat 12 9x7	column 5
+autoformat 12 9x7	column 6
+autoformat 12 9x7	column 7
+autoformat 12 9x7	column 8
+autoformat 12 9x7	row 1
+autoformat 12 9x7	row 2
+autoformat 12 9x7	row 9
+autoformat 12 9x7	row 10
+autoformat 14 3x3	column 2
+autoformat 14 3x3	column 3
+autoformat 14 3x3	column 4
+autoformat 14 9x7	column 2
+autoformat 14 9x7	column 3
+autoformat 14 9x7	column 4
+autoformat 14 9x7	column 5
+autoformat 14 9x7	column 6
+autoformat 14 9x7	column 7
+autoformat 14 9x7	column 8
+autoformat 1 without 1	column 2
+autoformat 1 without 1	column 3
+autoformat 1 without 1	column 4
+autoformat 1 without 1	column 5
+autoformat 1 without 1	row 1
+autoformat 1 without 1	row 6
+autoformat 1 without 2	column 2
+autoformat 1 without 2	column 3
+autoformat 1 without 2	column 4
+autoformat 1 without 2	column 5
+autoformat 1 without 2	row 1
+autoformat 1 without 2	row 6
+autoformat 1 without 3	column 2
+autoformat 1 without 3	column 3
+autoformat 1 without 3	column 4
+autoformat 1 without 3	column 5
+autoformat 1 without 3	row 1
+autoformat 1 without 3	row 6
+autoformat 1 without 4	column 2
+autoformat 1 without 4	column 3
+autoformat 1 without 4	column 4
+autoformat 1 without 4	column 5
+autoformat 1 without 5	column 2
+autoformat 1 without 5	column 3
+autoformat 1 without 5	column 4
+autoformat 1 without 5	column 5
+autoformat 1 without 5	row 1
+autoformat 1 without 5	row 6
+autoformat 1 without 6	row 1
+autoformat 1 without 6	row 6

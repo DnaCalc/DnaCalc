@@ -1081,6 +1081,14 @@ fn office_focus_cell_tracks_the_application_toggle() {
     runtime.execute_app(Actor::User, AppCommand::SetFocusCell(true)).unwrap();
     assert!(pressed(&first));
     assert!(!pressed(&isolated));
+
+    // How an add-in asks whether the ribbon can be used now.
+    let answer = |name, control| command(&first, name, control);
+    assert!(matches!(answer("GetEnabledMso", "FileNewDefault"), Ok(AutoValue::Bool(true))));
+    assert!(matches!(answer("GetVisibleMso", "bold"), Ok(AutoValue::Bool(true))));
+    assert!(matches!(answer("GetPressedMso", "Bold"), Ok(AutoValue::Bool(false))));
+    assert_eq!(answer("GetEnabledMso", "NoSuchControl").unwrap_err().number(), 5);
+    assert!(answer("GetEnabledMso", "Undo").unwrap_err().description().contains("CommandBars.GetEnabledMso(\"Undo\")"));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -7,7 +7,7 @@
 
 use crate::{CellEdit, HostState};
 use calc_doc_model::{
-    ChartAnchor, DrawingPoint, Shape, ShapeConnection, ShapeFill, ShapeKind, ShapeLine,
+    ChartAnchor, DrawingPoint, Shape, ShapeConnection, ShapeFill, ShapeFit, ShapeKind, ShapeLine,
 };
 use calc_value::SheetId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1681,6 +1681,11 @@ pub(crate) fn changed(
     }
     let next_id = || next;
     let finite = |v: f64| v.is_finite() && (-1.0e7..=1.0e7).contains(&v);
+    // The shape whose text or text settings change.
+    let worded = match &change {
+        ShapeChange::Text { id, .. } | ShapeChange::TextLink { id, .. } | ShapeChange::Body { id, .. } => Some(*id),
+        _ => None,
+    };
     match change {
         ShapeChange::AddFreeform { geometry, left, top, width, height, name } => {
             let place = (left.get(), top.get(), width.get(), height.get());
@@ -2207,7 +2212,96 @@ pub(crate) fn changed(
         }
         ShapeChange::InChart { .. } => return Err(refusal("The chart no longer exists")),
     }
+    if let Some(shape) = worded.and_then(|id| shapes.iter_mut().find(|shape| shape.id == id)) {
+        fit_shape(host, sheet, shape, originals);
+    }
     Ok(shapes)
+}
+
+/// Gives a shape whose text or text settings changed the size of its text, where it has that (Excel 16.0.20729). Another
+/// place or size leaves it alone. The edge or the middle that the text is held to stays where it is. (dc-3zb90)
+fn fit_shape(host: &HostState, sheet: SheetId, shape: &mut Shape, originals: &Stored) {
+    if shape.body.fit != ShapeFit::Shape {
+        return;
+    }
+    let stored = originals.holds(shape);
+    let (left, top, width, height) = anchor_rect(host, sheet, shape, stored);
+    let (wide, high) = text_extent(host, shape, width);
+    if (wide - width).abs() < 0.01 && (high - height).abs() < 0.01 {
+        return;
+    }
+    let along = shape.body.alignment.first().and_then(Option::as_deref);
+    let (mut from, up) = (
+        left + (width - wide) * match along { Some("ctr") => 0.5, Some("r") => 1., _ => 0. },
+        top + (height - high) * match shape.body.anchor.as_deref() { Some("ctr") => 0.5, Some("b") => 1., _ => 0. },
+    );
+    // A shape that would leave the sheet at the left keeps its right edge.
+    let right = from + wide;
+    from = from.max(0.);
+    set_place(host, sheet, shape, stored, (from, up.max(0.), right - from, high));
+}
+
+/// The size in points that a shape `width` wide needs for its text: as wide as its longest line where lines are not broken.
+fn text_extent(host: &HostState, shape: &Shape, width: f64) -> (f64, f64) {
+    const EMU: f64 = 12_700.;
+    // Excel measures a line about a hundredth longer and higher than its letters.
+    const LONGER: f64 = 1.0098;
+    let body = &shape.body;
+    let empty = [String::new()];
+    let paragraphs = shape.text.as_deref().unwrap_or(&empty);
+    let inset = |held: Option<i64>, usual: i64| held.unwrap_or(usual) as f64 / EMU;
+    let sides = inset(body.left_inset, 91_440) + inset(body.right_inset, 91_440);
+    let ends = inset(body.top_inset, 45_720) + inset(body.bottom_inset, 45_720);
+    // The share of the shape that holds text.
+    let (across, down) = match shape.geometry.as_deref() {
+        Some("ellipse") => (std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2),
+        Some("roundRect") => (1., 0.9024),
+        Some("rightArrow" | "leftArrow") => (1., 0.5),
+        _ => (1., 1.),
+    };
+    let wraps = body.wrap.as_deref() != Some("none");
+    let room = if wraps { (width * across - sides).max(1.) } else { f64::INFINITY };
+    let (mut widest, mut high) = (0f64, 0f64);
+    for (at, text) in paragraphs.iter().enumerate() {
+        let largest = body.runs.get(at).into_iter().flatten().map(|run| run.size).max();
+        let size = largest.or(body.size).unwrap_or(1100) as f64 / 100.;
+        let face = host.theme_typeface(body.face.as_deref());
+        let (letters, line) = face_measures(&face);
+        let scale = letters * LONGER * if body.bold { 1.03 } else { 1. };
+        let lines = crate::print_plan::lines_within(text, room / scale, size);
+        for one in &lines {
+            let length: f64 = one.chars().map(|c| crate::print_plan::character_width(c, size)).sum();
+            widest = widest.max(length * scale);
+        }
+        high += line * LONGER * size * lines.len().max(1) as f64;
+    }
+    let wide = if wraps { width } else { (widest + sides + 0.14) / across };
+    (wide, (high + ends + 0.07) / down)
+}
+
+/// How wide the letters of a typeface are beside those of `character_width`, and how high its line is beside the size of its
+/// letters, as Excel 16.0.20729 measured them in 36 points.
+fn face_measures(face: &str) -> (f64, f64) {
+    match face {
+        "Aptos Narrow" => (0.8785, 1.2208),
+        "Aptos" | "Aptos Display" => (0.9511, 1.2208),
+        "Calibri" | "Calibri Light" => (0.9176, 1.2207),
+        "Arial" | "Helvetica" => (1., 1.15),
+        "Arial Narrow" => (0.8202, 1.1475),
+        "Tahoma" => (1.0054, 1.2071),
+        "Verdana" => (1.1437, 1.2154),
+        "Times New Roman" => (0.9314, 1.1499),
+        "Segoe UI" => (0.9946, 1.3301),
+        "Cambria" => (0.9792, 1.1724),
+        "Consolas" => (1.1525, 1.1708),
+        "Courier New" => (1.2579, 1.1328),
+        "Georgia" => (0.9979, 1.1363),
+        "Trebuchet MS" => (1.0082, 1.1613),
+        "Comic Sans MS" => (1.0557, 1.3936),
+        "Century Gothic" => (1.0634, 1.2263),
+        "Yu Gothic" => (1.0354, 1.6732),
+        _ => (1., 1.2),
+    }
 }
 
 /// The edit that gives the sheet `shapes`, read through `frame`.

@@ -1,0 +1,57 @@
+# theme_read | OfficeTheme/12/16777215/Aptos Narrow/ThemeColorScheme/OfficeTheme/Workbook
+With ActiveWorkbook.Theme
+    r = TypeName(ActiveWorkbook.Theme) & "/" & .ThemeColorScheme.Count & "/" & .ThemeColorScheme.Colors(msoThemeLight1).RGB
+    r = r & "/" & .ThemeFontScheme.MinorFont.Item(msoThemeLatin).Name
+    r = r & "/" & TypeName(.ThemeColorScheme.Colors(5).Parent) & "/" & TypeName(.ThemeColorScheme.Parent) & "/" & TypeName(.Parent)
+End With
+# theme_color_changed_reaches_the_cells | 255/255/5/65280
+Range("A1").Interior.ThemeColor = xlThemeColorAccent1
+ActiveWorkbook.Theme.ThemeColorScheme.Colors(msoThemeAccent1).RGB = RGB(255, 0, 0)
+r = Range("A1").Interior.Color & "/" & ActiveWorkbook.Theme.ThemeColorScheme.Colors(msoThemeAccent1).RGB & "/" & Range("A1").Interior.ThemeColor
+ActiveWorkbook.Theme.ThemeColorScheme.Colors(msoThemeAccent1).RGB = RGB(0, 255, 0)
+r = r & "/" & Range("A1").Interior.Color
+# theme_saved_and_opened_again | 255/65535/Georgia/Verdana
+Dim b As Workbook
+With ActiveWorkbook.Theme
+    .ThemeColorScheme.Colors(msoThemeAccent1).RGB = vbRed
+    .ThemeColorScheme.Colors(msoThemeDark1).RGB = vbYellow
+    .ThemeFontScheme.MajorFont(msoThemeLatin).Name = "Georgia"
+    .ThemeFontScheme.MinorFont(msoThemeLatin).Name = "Verdana"
+End With
+ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\themed.xlsm"
+Set b = Workbooks.Open(ThisWorkbook.Path & "\themed.xlsm")
+With b.Theme
+    r = .ThemeColorScheme.Colors(5).RGB & "/" & .ThemeColorScheme.Colors(1).RGB & "/" & .ThemeFontScheme.MajorFont(1).Name & "/" & .ThemeFontScheme.MinorFont(1).Name
+End With
+# theme_errors | 1/1
+On Error Resume Next
+Dim c: Set c = ActiveWorkbook.Theme.ThemeColorScheme.Colors(13): r = Abs(Err.Number <> 0): Err.Clear
+ActiveWorkbook.Theme.ThemeColorScheme.Load "C:\nothere.xml": r = r & "/" & Abs(Err.Number <> 0)
+# theme_colors_from_a_file | 1122867
+Dim p, i, s: p = ThisWorkbook.Path & "\colors.xml"
+For Each i In Array("dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink")
+s = s & "<a:" & i & "><a:srgbClr val=""332211""/></a:" & i & ">"
+Next
+Open p For Output As #1: Print #1, "<a:clrScheme xmlns:a=""http://schemas.openxmlformats.org/drawingml/2006/main"" name=""Mine"">" & s & "</a:clrScheme>": Close #1
+ActiveWorkbook.Theme.ThemeColorScheme.Load p
+r = ActiveWorkbook.Theme.ThemeColorScheme.Colors(7).RGB
+# palette_changed | 128/128/17/255/16751001
+Range("A1").Interior.ColorIndex = 17
+ActiveWorkbook.Colors(17) = RGB(128, 0, 0)
+r = ActiveWorkbook.Colors(17) & "/" & Range("A1").Interior.Color & "/" & Range("A1").Interior.ColorIndex
+ActiveWorkbook.ResetColors
+r = r & "/" & ActiveWorkbook.Colors(3) & "/" & Range("A1").Interior.Color
+# palette_from_another_workbook | 1/56/255/263172
+Dim b As Workbook, v
+ActiveWorkbook.Colors(5) = RGB(4, 4, 4)
+v = ActiveWorkbook.Colors
+r = LBound(v) & "/" & UBound(v) & "/" & v(3)
+Set b = Workbooks.Add
+b.Colors = ThisWorkbook.Colors
+r = r & "/" & b.Colors(5)
+# palette_saved | 263172
+Dim b As Workbook
+ActiveWorkbook.Colors(5) = RGB(4, 4, 4)
+ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\palette.xlsm"
+Set b = Workbooks.Open(ThisWorkbook.Path & "\palette.xlsm")
+r = b.Colors(5)

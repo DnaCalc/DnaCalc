@@ -1944,7 +1944,7 @@ End Sub
   .Caption = \"&Stamp this\": .Tag = \"stamp\": .OnAction = \"Chosen\": .FaceId = 19
  End With
  With Application.CommandBars(\"Cell\").Controls.Add(Type:=10, Temporary:=True)
-  .Caption = \"More\": .BeginGroup = True
+  .Caption = \"More\": .BeginGroup = True: Application.CommandBars(\"Cell\").Controls(3).BeginGroup = True
   With .Controls.Add(1)
    .Caption = \"Ask\": .Tag = \"deep\": .OnAction = \"Asks\": .State = -1
   End With
@@ -2025,7 +2025,7 @@ End Sub
     assert_eq!(first.remove("ribbon").unwrap(), "tab  [group Menu Commands [menu Prices [button Change]], \
          group Custom Toolbars [button Row Height...541 is 541, comboBox Region=North [item North, item South], dropDown Month [item May, item June]]]");
     assert_eq!(first.remove("ContextMenuCell").unwrap(),
-        "contextMenu  [button Stamp this19, separator , menu More [toggleButton Ask, button Nothing off]]");
+        "contextMenu  [button Stamp this19, separator , menu More [toggleButton Ask, button Nothing off], separator ]");
     assert!(first.is_empty(), "{first:?}");
     press("Stamp this");
     assert_eq!(bench.column(4), ["stamp &Stamp this A1"]);
@@ -2043,7 +2043,7 @@ End Sub
 
     press("Change");
     let next = menus();
-    assert_eq!(next["ContextMenuCell"], "contextMenu  [separator , menu More [toggleButton Ask, button Nothing off]]");
+    assert_eq!(next["ContextMenuCell"], "contextMenu  [separator , menu More [toggleButton Ask, button Nothing off], separator ]");
     assert_eq!(next["ContextMenuWorkbookPly"], "contextMenu  off");
     assert_eq!(next["ShowPopup"], "contextMenu Mine [button Picked]");
     press("Picked");
