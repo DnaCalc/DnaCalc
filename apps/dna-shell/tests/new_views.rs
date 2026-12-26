@@ -356,7 +356,7 @@ impl calc_skin_host::AddinProvider for Pressed {
 /// group for the Home tab stands there, and both go with the add-in.
 #[test]
 fn dc_gm23w__an_add_ins_buttons_are_on_the_ribbon_while_it_is_loaded() {
-    use calc_skin::{AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinState, AddinSummary, Invocation as How};
+    use calc_skin::{AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinState, AddinSummary, ContributedControl, Invocation as How, SurfaceValue};
     use dna_kit::addin_ribbon::{shown, with_addins};
     let page = start();
     let session = page.session;
@@ -454,6 +454,28 @@ fn dc_gm23w__an_add_ins_buttons_are_on_the_ribbon_while_it_is_loaded() {
     assert_eq!(addin_menus::with_addins(session, &["ContextMenuRow"], own()).last().unwrap().label, "For a row");
     assert_eq!(addin_menus::with_addins(session, &["ContextMenuColumn"], own()), own());
     assert!(!addin_menus::run(session, &["ContextMenuColumn"], &bottom.id));
+
+    // What macros do to the same menu by the numbers that Office gives its entries.
+    let entry = |id: &str, props: &[(&str, SurfaceValue)]| ContributedControl {
+        id: id.into(), kind: "button".into(), action: None, children: Vec::new(),
+        props: props.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect(),
+    };
+    let text = |text: &str| SurfaceValue::Text(text.into());
+    let off = SurfaceValue::Boolean(false);
+    desk.set_ribbon("/home/me/Sales.xll", vec![ContributedControl { kind: "contextMenu".into(), children: vec![
+        entry("own-21", &[("officeId", text("21")), ("visible", off.clone())]),
+        entry("own-19", &[("officeId", text("19")), ("enabled", off.clone())]),
+        entry("5", &[("label", text("Stamp")), ("insertBeforeIds", text("21 999999 19")), ("faceId", text("19"))]),
+        entry("6", &[("label", text("Row Height...")), ("officeId", text("541"))]),
+        entry("7", &[("label", text("Chat")), ("officeId", text("44471"))]),
+    ], ..entry("ContextMenuCell", &[]) }, ContributedControl { kind: "contextMenu".into(), children: Vec::new(), ..entry("ContextMenuRow", &[("enabled", off)]) }]);
+    page.settle();
+    let cell = addin_menus::with_addins(session, &["ContextMenuCell"], own());
+    assert_eq!(cell.iter().map(|row| (row.label.as_ref(), row.off.is_some())).collect::<Vec<_>>(), [("Stamp", false), ("Copy", true), ("Insert…", false), ("Delete…", false), ("Row Height...", false), ("Chat", true)]);
+    assert_eq!(cell[4].added.as_ref().unwrap().command.as_deref(), Some("classic.row-height"));
+    assert!(cell[0].added.as_ref().unwrap().icon.is_some(), "Office's picture with this number");
+    assert!(addin_menus::opens(session, &["ContextMenuCell"]));
+    assert!(!addin_menus::opens(session, &["ContextMenuRow"]));
 
     desk.ask(AddinCommand::Unload { id: "/home/me/Sales.xll".into() }, calc_skin::MacroPolicy::stored(calc_skin::MacroSecurity::Guarded)).unwrap();
     take();

@@ -12,6 +12,7 @@ mod cell_format;
 mod chart_design;
 mod drawing_edit;
 mod column_filter;
+mod command_bars;
 mod conditional;
 mod find;
 mod functions;
