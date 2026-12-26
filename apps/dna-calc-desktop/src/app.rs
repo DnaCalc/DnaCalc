@@ -1121,6 +1121,8 @@ Open the download page now?"
     #[cfg(not(windows))]
     app.let_events_ask_addins();
     #[cfg(windows)]
+    app.hear_new_workbooks();
+    #[cfg(windows)]
     app.addin_list.desk.runs_commands_with(Rc::new(manage_addins::Commands(Rc::downgrade(&app))));
     app.connect(&window)?;
     if window.web.is_some() {

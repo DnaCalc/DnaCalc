@@ -70,6 +70,15 @@ mod browser {
         });
         window.add_event_listener_with_callback("dnacalc-desktop-opened", opened.as_ref().unchecked_ref())?;
         opened.forget();
+        let kept = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+            if let Some((kept, bytes)) = file(&event)
+                && let Ok((name, at)) = serde_json::from_str::<(String, calc_skin::Stamp)>(&kept)
+            {
+                dna_kit::recovery::kept(state, &name, &bytes, at);
+            }
+        });
+        window.add_event_listener_with_callback("dnacalc-desktop-kept", kept.as_ref().unchecked_ref())?;
+        kept.forget();
         Ok(())
     }
 

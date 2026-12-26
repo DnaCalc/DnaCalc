@@ -1023,6 +1023,48 @@ End Sub
     assert_eq!(listed(&four), "A.xlsx! B.xlsm *C.xlsx");
 }
 
+/// The page's journal brings back what the person typed. What a macro did when it heard of that needs a copy.
+#[test]
+fn dc_o1yy3__what_a_macro_adds_to_a_typed_change_is_not_in_the_journal() {
+    let source = Arc::new(MemorySource::new(calc_host::blank_package()));
+    let host = SkinHost::new(HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap());
+    let policy = MacroPolicy::stored(MacroSecurity::Guarded);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, calc_host_vba::FileOrigin::Local).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let handler = "Private Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)
+ If Target.Column = 1 Then Sh.Range(\"C1\").Value2 = 8
+End Sub
+";
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", ""), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", handler),
+    ]));
+    host.stage_desktop_file("B.xlsm".into(), "/one/B.xlsm".into(), bytes.clone(), calc_host_vba::FileOrigin::Local);
+    let ask = Message::WorkbookRequest(WorkbookRequest::Open { name: "B.xlsm".into() });
+    page.handle(Packet { envelope: Envelope::new(2, ask), bytes: Some(bytes) });
+    assert!(host.file_macros_enabled());
+    while page.next_frame().unwrap().is_some() {}
+    let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+    let sheet = query::Summary::decode(page.ask(query::Summary.request(), budget).unwrap()).unwrap().body.sheets[0].sheet;
+    let enter = |id: u64, column: u32| {
+        let at = Key(sheet.0, sheet.1, 1, column);
+        let changes = vec![Change::Model(ModelChange::Enter { at, text: "5".into(), over: false })];
+        let batch = Batch { id: id.to_string(), workbook: None, base: None, expects: vec![], selection_seq: None, label: None, changes };
+        let reply = request(&page, id, WorkbookRequest::Commit(batch));
+        assert!(matches!(reply, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{reply:?}");
+    };
+    enter(10, 2);
+    assert_eq!(host.unjournaled(), None);
+    enter(11, 1);
+    assert!(host.unjournaled().is_some());
+    enter(12, 2);
+    assert!(host.unjournaled().is_some(), "a later change of the person does not hide it");
+    assert_eq!(host.copy_for_recovery().unwrap().0, "B.xlsm");
+    assert_eq!(host.unjournaled(), None);
+    enter(13, 2);
+    assert_eq!(host.unjournaled(), None);
+}
+
 /// The program ends after a macro's `Application.Quit`. Only a macro with full rights can discard changes unasked.
 /// The macro goes on, here in a file that has no styles part, whose numbers are General.
 #[test]

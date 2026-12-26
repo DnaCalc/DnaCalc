@@ -3322,6 +3322,55 @@ pub enum Operation {
     Addin(crate::AddinCommand),
 }
 
+impl Operation {
+    /// Whether a recovery sends the operation again after a crash. `None` for one that leaves the workbook as it is; `false`
+    /// for one that a second run would not repeat exactly, whose outcome only a copy of the workbook brings back.
+    pub fn replays(&self) -> Option<bool> {
+        Some(match self {
+            Operation::Undo
+            | Operation::Redo
+            | Operation::Revert(_)
+            | Operation::Calculate { .. }
+            | Operation::CalculateFull
+            | Operation::CalculateRebuild
+            | Operation::CalculateObserved
+            | Operation::SetCalculation(_)
+            | Operation::RefreshAll { .. }
+            | Operation::ToggleGridlines { .. }
+            | Operation::ToggleHeadings { .. }
+            | Operation::ToggleFormulas { .. }
+            | Operation::ToggleOutlineSymbols { .. }
+            | Operation::SetSheetView { .. }
+            | Operation::StepWorksheetZoom { .. }
+            | Operation::SetWorksheetZoom { .. }
+            | Operation::ToggleFreezePanes { .. }
+            | Operation::FreezeLeadingBand { .. }
+            | Operation::CopyCells { .. }
+            | Operation::CopyAreas { .. }
+            | Operation::CopyObjects { .. }
+            | Operation::TakeMarkedCopy { .. } => true,
+            // These change the workbook in ways a second run would not repeat exactly.
+            Operation::EnableFileMacros { .. } | Operation::SetWorkbookMacros { .. } | Operation::RunMacro { .. } | Operation::PressMacroKey { .. } | Operation::ControlInput { .. } | Operation::UseObject { .. } | Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::ChangeEditRange { .. } | Operation::UnlockRange { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
+            // These leave the workbook as it is.
+            Operation::SetMacroSecurity(_)
+            | Operation::SetWindowsCompatibility { .. }
+            | Operation::SwitchWorkbook { .. }
+            | Operation::CloseWorkbook { .. }
+            | Operation::SetProcessor(_)
+            | Operation::SetTableTyping(_)
+            | Operation::Propose(_)
+            | Operation::Say { .. }
+            | Operation::AdmitAgent { .. }
+            | Operation::TryOn { .. }
+            | Operation::CancelCalculation
+            | Operation::CutCells { .. }
+            | Operation::ClearCopyMark { .. }
+            | Operation::Addin(_)
+            | Operation::PinBaseline { .. } => return None,
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     Selection {

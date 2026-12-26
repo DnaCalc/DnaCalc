@@ -447,7 +447,9 @@ calculating. Another one is refused by name (`APPLICATION_EVENTS` in calc-vba's 
 closing, saving, printing and a double-click. In the app, a macro add-in hears of a workbook that a person makes or opens,
 but not yet of a person moving from one workbook's page to another. Excel's order: when a workbook is added, opened or closed,
 `NewWorkbook`, `WorkbookOpen` or `WorkbookBeforeClose` comes first, then `WindowDeactivate`, `WorkbookDeactivate`,
-`WorkbookActivate` and `WindowActivate`.
+`WorkbookActivate` and `WindowActivate`. In the Windows app a COM add-in hears all of these of a workbook that a macro makes, before
+the call returns (`HostRuntime::on_workbook_made`), and `NewWorkbook` or `WorkbookOpen` with `WorkbookActivate` of one that a person
+makes or opens.
 
 ## 10f. PDF files, custom lists and other members of add-ins (dc-3zb90)
 
