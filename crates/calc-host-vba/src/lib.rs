@@ -505,7 +505,7 @@ pub fn take_editor_text(
     } else {
         text
     };
-    take_debugger_edit(session, name, &calc_vba::debug::module_code(code))
+    take_debugger_edit(session, name, &calc_vba::debug::file_code(code))
 }
 
 /// Takes the project in a folder that [`export_file_project`] wrote, as its files now are, into the
