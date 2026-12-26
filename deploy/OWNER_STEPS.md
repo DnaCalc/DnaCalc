@@ -148,6 +148,32 @@ back up the Caddyfile and `/etc/caddy/dnacalc`, `sudo install -m 644 handbook.ca
 /etc/caddy/dnacalc/`, validate and reload as in section 1. Rollback: point `current` at `previous`
 the same way; no reload.
 
+## 4a. Updates of installed programs (dnacalc.com/updates)
+
+The design and the steps of a release are in `docs/architecture/APP_UPDATES.md`. Two things are done once.
+
+**The two keys.** On your own computer, never in an agent's session. minisign is one small program, from
+https://jedisct1.github.io/minisign/:
+
+```text
+  minisign -G -E -p dnacalc-update.pub -s dnacalc-update.key                 # the key in use; it asks for a password
+  minisign -G -E -p dnacalc-update-spare.pub -s dnacalc-update-spare.key     # the spare
+```
+
+Keep the two `.key` files apart from each other, the spare one on a medium that is not connected. Give the project the second line
+of each `.pub` file, which starts with `RW` and is no secret; they go into `apps/dna-calc-desktop/update-keys.txt`. Whoever has a
+`.key` file and its password can have every installed DNA Calc install what they like. Without both keys, nobody can update
+an installed DNA Calc any more, and everybody has to install anew.
+
+Each release: `minisign -S -s dnacalc-update.key -m release.json`, which writes `release.json.minisig`.
+
+**The folder on the site host.**
+
+```text
+  sudo install -d -o koderbot -g koderbot -m 755 /srv/dnacalc-site/updates
+  # Then the route, as in section 1: back up, install sites.caddy, validate, reload.
+```
+
 ## 5. Reports from people who use DNA Calc (dnacalc.com/feedback)
 
 `deploy/feedback` is a small program without dependencies. Caddy passes `POST /feedback` on to it, and it adds each report to

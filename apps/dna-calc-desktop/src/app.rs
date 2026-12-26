@@ -10,7 +10,9 @@
 //! `calc-platform-desktop`'s; the add-in set is `calc-addin-host`'s.
 mod closing;
 mod files;
+mod macro_tools;
 mod manage_addins;
+mod update;
 mod window;
 mod windows;
 #[cfg(windows)]
@@ -90,6 +92,9 @@ struct Options {
     /// `--debug-vba`: once the person enables a workbook's macros, its project runs under the VBA
     /// debugger and an IDE attaches to this process by its id (dc-21icn).
     debug_vba: bool,
+    /// `--edit-macros`: the shown workbook's macros are in a folder that a code editor opens, and
+    /// its edits come into the workbook.
+    edit_macros: bool,
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
@@ -114,6 +119,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         trust_macros: false,
         macros: None,
         debug_vba: false,
+        edit_macros: false,
     };
     let mut args = args.iter().enumerate();
     while let Some((position, arg)) = args.next() {
@@ -149,6 +155,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--open" => o.open = Some(PathBuf::from(value()?)),
             "--trust-macros" => o.trust_macros = true,
             "--debug-vba" => o.debug_vba = true,
+            "--edit-macros" => o.edit_macros = true,
             "--macros" => {
                 let text = value()?;
                 o.macros = Some(
@@ -245,8 +252,8 @@ struct App {
     settings: PathBuf,
     /// What the person chose for single workbooks.
     chosen_workbooks: Rc<crate::workbooks::ChosenWorkbooks>,
-    /// `--debug-vba`: debug the project of each workbook whose macros the person enabled.
-    debug_vba: bool,
+    /// `--debug-vba`, or the page's command: debug the project of each workbook whose macros the person enabled.
+    debug_vba: Cell<bool>,
     /// Classic's workbook under the VBA debugger (dc-21icn), and the workbook last tried, so a
     /// refusal is reported once.
     vba_debugging: RefCell<Option<crate::vba_debug::VbaDebugging>>,
@@ -255,6 +262,8 @@ struct App {
     /// in order, and whether they are being delivered now.
     break_held: RefCell<VecDeque<(Rc<Window>, String)>>,
     replaying: Cell<bool>,
+    /// Newer versions of the program (update.rs).
+    updates: Rc<update::Updates>,
     /// What the pages and the workbooks' forms tell each other, and the window that shows each open form.
     forms: RefCell<Option<Rc<calc_vba::calcforms::MessageLink>>>,
     form_homes: RefCell<std::collections::BTreeMap<u64, std::rc::Weak<Window>>>,
@@ -287,9 +296,12 @@ fn read_open_file(
 /// calculation, external COM calls are turned down meanwhile (RPC_E_CALL_REJECTED), as Excel
 /// rejects them there (dba1's VBE answers D1 a; dc-kimh9); stopped in a macro or event run they
 /// are served, as in Excel.
-fn vba_pump() -> Box<dyn FnMut(crate::vba_debug::Stopped)> {
+fn vba_pump(window: std::rc::Weak<Window>) -> Box<dyn FnMut(crate::vba_debug::Stopped)> {
     let mut told = false;
     Box::new(move |stopped| {
+        if let Some(window) = window.upgrade() {
+            window.show_macro_stop(true);
+        }
         let refusing = com::refuse_calls(stopped, &mut told);
         calc_platform_desktop::pump_window_messages();
         drop(refusing);
@@ -457,7 +469,7 @@ impl App {
     }
 
     /// What Classic's workbook has published since: its frames and tiles, for the page.
-    fn post_primary_packets(&self) {
+    pub(super) fn post_primary_packets(&self) {
         let window = self.window();
         let packets = match window.skin.try_borrow() {
             Ok(carrier) => carrier.primary().map(|skin| skin.drain_packets()).unwrap_or_default(),
@@ -604,8 +616,17 @@ impl App {
             return;
         };
         if let Some(current) = debugging.as_ref() {
-            if let Err(why) = current.settle(window) {
-                eprintln!("dna-calc-desktop: the IDE's edit is not in the workbook: {why}");
+            match current.settle(window) {
+                Ok(false) => {}
+                Ok(true) => {
+                    if let Ok(mut editing) = shown.macros.editing.try_borrow_mut()
+                        && let Some(editing) = editing.as_mut()
+                        && let Err(why) = editing.show(window)
+                    {
+                        eprintln!("dna-calc-desktop: the editor doesn't have the debugger's edit: {why}");
+                    }
+                }
+                Err(why) => eprintln!("dna-calc-desktop: the IDE's edit is not in the workbook: {why}"),
             }
             if !current.debugs(window) {
                 *debugging = None;
@@ -615,7 +636,7 @@ impl App {
             return;
         };
         if debugging.is_some()
-            || !self.debug_vba
+            || !self.debug_vba.get()
             || !window.file_macros_enabled()
             || self.vba_debug_tried.replace(Some(workbook)) == Some(workbook)
         {
@@ -623,7 +644,7 @@ impl App {
         }
         // Requests reach the agent on the 8 ms tick (`tick` calls `idle`), so the waker has
         // nothing to post.
-        match crate::vba_debug::VbaDebugging::start(window, std::sync::Arc::new(|| {}), vba_pump()) {
+        match crate::vba_debug::VbaDebugging::start(window, std::sync::Arc::new(|| {}), vba_pump(Rc::downgrade(&shown))) {
             Ok(started) => {
                 eprintln!(
                     "dna-calc-desktop: Debug VBA: attach an IDE to process {} ({})",
@@ -811,9 +832,14 @@ impl App {
         {
             debugging.idle();
         }
+        for window in self.open_windows() {
+            window.show_macro_stop(false);
+        }
         self.tick_server();
+        self.sync_macro_editing();
         self.sync_vba_debugging();
         self.deliver_held();
+        self.serve_macro_files();
         self.serve_addins();
     }
 
@@ -904,6 +930,9 @@ impl App {
 pub fn run(args: &[String]) -> Result<(), String> {
     note("program runs");
     let o = Rc::new(options(args)?);
+    let settings = calc_platform_desktop::macro_security::default_folder();
+    // Before a window shows: while an update exchanges the program's files, the new program opens what this one was given.
+    let Some(updates) = update::Updates::enter(&o, &settings) else { return Ok(()) };
     let opening = o.open.as_deref().map(read_open_file).transpose()?;
     #[cfg(not(windows))]
     if o.automation {
@@ -954,11 +983,11 @@ Open the download page now?"
     note("browser asked for");
     // The provisional workbook, which COM clients and the add-ins see until Classic's page connects:
     // with the desktop's fetch route, add-ins and RTD, as each workbook Classic opens has them.
-    let settings = calc_platform_desktop::macro_security::default_folder();
     let macro_policy =
         calc_platform_desktop::macro_security::policy(&settings, o.trust_macros, o.macros);
     let fetch = Rc::new(ThreadedFetch::new());
     let runtime = calc_host::automation::HostRuntime::thread_default();
+    runtime.show_file_dialogs();
     let mut session = calc_host::HostSession::open(
         std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
         &calc_host::OpenPolicy::default(),
@@ -1025,7 +1054,7 @@ Open the download page now?"
         (set, rtd)
     };
     note("add-ins and COM");
-    let window = Rc::new(Window::new(shell.clone(), browser, &o, 1)?);
+    let window = Rc::new(Window::new(shell.clone(), browser, &o, crate::journal::Number::first(&calc_platform_desktop::folders::page_data()))?);
     note("page prepared");
     drop(session);
     let provisional = calc_skin_host::SkinHost::attach(
@@ -1067,11 +1096,12 @@ Open the download page now?"
         macro_policy: Cell::new(macro_policy),
         chosen_workbooks: Rc::new(crate::workbooks::ChosenWorkbooks::read(&settings, o.windows_compatibility)),
         settings,
-        debug_vba: o.debug_vba,
+        debug_vba: Cell::new(o.debug_vba),
         vba_debugging: RefCell::new(None),
         vba_debug_tried: Cell::new(None),
         break_held: RefCell::default(),
         replaying: Cell::new(false),
+        updates: Rc::new(updates),
         forms: RefCell::default(),
         form_homes: RefCell::default(),
     });
@@ -1118,6 +1148,7 @@ Open the download page now?"
             timer.check();
             if app.finish_pending_close()
                 || app.quits_when_asked()
+                || app.closes_when_asked()
             {
                 app.quit.set(true);
             }
@@ -1131,6 +1162,7 @@ Open the download page now?"
                 timer.tick(|| {
                     app.tick();
                     app.tend_windows();
+                    app.tend_updates();
                 });
                 timer.note_calculation(|| {
                     app.with_shown_host(|host| host.describe_calculation())
@@ -1146,8 +1178,11 @@ Open the download page now?"
     #[cfg(not(windows))]
     app.close_com_addins();
     let shutdown = app.addins.borrow().close_addins();
+    let updates = app.updates.clone();
     drop(app);
     drop(shell);
+    // Last, because an update takes the program's files from here on.
+    updates.leave();
     startup_error.map_or(shutdown, Err)
 }
 

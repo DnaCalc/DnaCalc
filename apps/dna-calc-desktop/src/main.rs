@@ -36,8 +36,12 @@ mod carrier;
 mod desktop_look;
 #[cfg(any(windows, feature = "window", test))]
 mod journal;
+mod code_editor;
+mod macro_editing;
 mod file_import;
 mod origin;
+#[cfg(any(windows, feature = "window", test))]
+mod updates;
 #[cfg(any(windows, feature = "window"))]
 mod page_files;
 mod vba_debug;
@@ -74,6 +78,9 @@ fn run() -> Result<(), String> {
     use calc_platform_desktop::Shell;
     use std::path::PathBuf;
     let all: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(done) = updates::finishes(&all) {
+        return done;
+    }
     if all.first().map(String::as_str) == Some("--version") {
         println!("DNA Calc {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
@@ -317,6 +324,7 @@ usage: dna-calc [workbook] [options]
                       What it can do changes from version to version
   --size <w>x<h>      the size of the window
   --debug-vba         let an IDE debug the workbook's macros
+  --edit-macros       write the workbook's macros to a folder for a code editor, and take its edits into the workbook
   --version, --help";
 
 fn main() -> std::process::ExitCode {
@@ -341,6 +349,7 @@ fn main() -> std::process::ExitCode {
                         "--register-com",
                         "--unregister-com",
                         "--com-status",
+                        calc_update::finish::ARGUMENT,
                     ]
                     .contains(&a.as_str())
                 });
@@ -363,6 +372,9 @@ fn main() -> std::process::ExitCode {
     #[cfg(all(not(windows), feature = "window"))]
     {
         let args: Vec<String> = std::env::args().skip(1).collect();
+        if let Some(done) = updates::finishes(&args) {
+            return if done.is_ok() { std::process::ExitCode::SUCCESS } else { std::process::ExitCode::FAILURE };
+        }
         if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
             println!("{HELP}");
             return std::process::ExitCode::SUCCESS;

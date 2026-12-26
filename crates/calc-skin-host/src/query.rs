@@ -1334,7 +1334,7 @@ fn over(upper: CellBorders, lower: CellBorders) -> CellBorders {
     }
 }
 
-fn dress_font(font: &mut CellFontEffects, look: &calc_host::CellLook) {
+pub(crate) fn dress_font(font: &mut CellFontEffects, look: &calc_host::CellLook) {
     font.bold = look.bold.unwrap_or(font.bold);
     font.italic = look.italic.unwrap_or(font.italic);
     font.strikethrough = look.strike.unwrap_or(font.strikethrough);
@@ -1513,6 +1513,13 @@ fn show_cell_with(
     {
         alignment_shown.horizontal = calc_skin::HorizontalAlignment::Left;
     }
+    // The parts of a text that have looks of their own, where the cell shows the text as it is.
+    let pieces = match projected.input() {
+        Some(calc_doc_model::CellInput::Text(own)) if own.text().utf16_code_units().iter().copied().eq(text.encode_utf16()) => {
+            crate::cell_format::text_pieces(host, at, style, &text, conditional_ink.or(section_color), look)
+        }
+        _ => Vec::new(),
+    };
     WorkbookCell {
         at: Key::of(at),
         input,
@@ -1528,6 +1535,7 @@ fn show_cell_with(
         wrap_text: alignment.is_some_and(|alignment| alignment.wrap_text),
         font_effects,
         face: crate::cell_format::cell_face(host, style).map(Box::new),
+        pieces,
         row_face: None,
         font_color,
         solid_fill,
@@ -2427,6 +2435,12 @@ pub fn print_pages(session: &HostSession, sheet: calc_host::value::SheetId, part
     print_part(session, &SheetControls::default(), Sheet::of(sheet), scope)
 }
 
+/// These cells as one page of their own size at 100%, without margins, headings or anything else around them. `screen`
+/// shows the grid lines where the window shows them; otherwise they are there where the sheet prints them.
+pub fn cells_as_page(session: &HostSession, cells: calc_host::value::GridArea, screen: bool) -> Result<WorksheetPrint, Refusal> {
+    print_part(session, &SheetControls::default(), Sheet::of(cells.sheet()), PrintScope::Picture(Area::of(cells), screen))
+}
+
 fn print_part(session: &HostSession, controls: &SheetControls, sheet: Sheet, scope: PrintScope<'_>) -> Result<WorksheetPrint, Refusal> {
     let none = Budget { cells: 0, nodes: 0, edges: 0, bytes: 0, millis: 0 };
     let mut meter = QueryWork {
@@ -2441,6 +2455,24 @@ enum PrintScope<'a> {
     Sheet,
     IgnoreArea,
     Selection(&'a [Area]),
+    /// The cells of [`cells_as_page`], and whether they look as on the screen.
+    Picture(Area, bool),
+}
+
+/// The plan of [`cells_as_page`].
+fn picture_plan(host: &HostState, id: calc_host::value::SheetId, area: Area) -> calc_skin::print::PrintPlan {
+    let layout = worksheet_metrics(&geometry_with_plan(host, id, None));
+    let width = layout.col_start(area.1.3 + 1) - layout.col_start(area.0.3);
+    let height = layout.row_start(area.1.2 + 1) - layout.row_start(area.0.2);
+    let page = calc_skin::print::PrintPage {
+        number: 1, body: area, width, height, offset_x: 0., offset_y: 0., manual_bottom: false, manual_right: false,
+        regions: vec![calc_skin::print::PrintRegion { area, x: 0., y: 0., width, height }],
+    };
+    // One pixel more holds the lines at the right and the bottom.
+    let (paper_width, paper_height) = (width + 1., height + 1.);
+    calc_skin::print::PrintPlan {
+        paper_width, paper_height, margins: [0.; 6], scale: 1., pages: vec![page], note_pages: Vec::new(), breaks: Default::default(),
+    }
 }
 
 fn print_plan(
@@ -2451,6 +2483,7 @@ fn print_plan(
 ) -> Result<calc_skin::print::PrintPlan, Refusal> {
     let layout = calc_host::print_plan::print_geometry(host, id);
     match scope {
+        PrintScope::Picture(area, _) => Ok(picture_plan(host, id, area)),
         PrintScope::Selection(areas) => {
             if areas.is_empty() || areas.len() > calc_skin::print::MAX_PRINT_PAGES {
                 return Err(invalid("Choose between 1 and 200 worksheet areas to print."));
@@ -2497,13 +2530,19 @@ fn print_preview(
     if calculating {
         return Err(invalid("Wait for calculation to finish before printing."));
     }
-    let settings = calc_host::print_plan::page_settings(host, id);
+    let mut settings = calc_host::print_plan::page_settings(host, id);
+    if let PrintScope::Picture(_, screen) = scope {
+        let view = host.sheet_view(id).and_then(|view| view.show_grid_lines).unwrap_or(true);
+        let lines = if screen { view } else { settings.print_gridlines() };
+        settings = Default::default();
+        settings.sections.entry("printOptions".into()).or_default().insert("gridLines".into(), if lines { "1" } else { "0" }.into());
+    }
     let comments = settings.get("pageSetup", "cellComments").unwrap_or("none");
     if comments != "none" && host.loaded().sheet(id).is_some_and(|source| !source.review().unsupported.is_empty()) {
         return Err(unavailable("dc-971p.57", "Printing unread review fields"));
     }
     let explicit = match scope {
-        PrintScope::Selection(_) => true,
+        PrintScope::Selection(_) | PrintScope::Picture(..) => true,
         PrintScope::Sheet => calc_host::print_name(host, id, "_xlnm.Print_Area").is_some_and(|area| !area.is_empty()),
         PrintScope::IgnoreArea => false,
     };

@@ -2543,7 +2543,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}"),
             Action::Wait(Check::Js(
                 "the ribbon shows the Excel tab letters",
-                "Array.from(document.querySelectorAll('[data-key-tip]'), tip => tip.dataset.keyTip).join('') === 'FHNPMARWUY123Q'",
+                "Array.from(document.querySelectorAll('[data-key-tip]'), tip => tip.dataset.keyTip).join('') === 'FHNPMARWY123Q'",
             )),
             Action::Keys("grid", "hv\u{e00c}"),
         ],
@@ -20841,9 +20841,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-node='h-2']", "aria-pressed", "false")),
             Action::Wait(Check::Js("three routes made three edits", "__dnaProbe().stamp.model === 3")),
             // A path the profile lists and nothing builds yet says who owes it.
-            Action::Keys("grid", "\u{e03a}nsdc"),
-            Action::Wait(Check::Js("Create Custom Combo Chart says it is not built",
-                "[...document.querySelectorAll('[role=status],[role=alert]')].some(line => line.textContent.includes('Create Custom Combo Chart'))")),
+            Action::Keys("grid", "\u{e03a}nr"),
+            Action::Wait(Check::Js("Recommended Charts says it is not built",
+                "[...document.querySelectorAll('[role=status],[role=alert]')].some(line => line.textContent.includes('Recommended Charts'))")),
             // The keys went into Insert, and the ribbon with them.
             Action::Wait(Check::Attr("[data-ribbon-tab='n']", "aria-selected", "true")),
             Action::Click("[data-ribbon-tab='h']"),
@@ -21762,7 +21762,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Js("the tabs stand in Excel's order, File first and Home shown",
-                "[...document.querySelectorAll('.dna-deck-ribbon [data-ribbon-tab]')].map(tab => tab.textContent).join() === 'File,Home,Insert,Page Layout,Formulas,Data,Review,View,Automate,Help' && document.querySelector('.dna-deck-ribbon [aria-selected=true]').textContent === 'Home'")),
+                "[...document.querySelectorAll('.dna-deck-ribbon [data-ribbon-tab]')].map(tab => tab.textContent).join() === 'File,Home,Insert,Page Layout,Formulas,Data,Review,View,Help' && document.querySelector('.dna-deck-ribbon [aria-selected=true]').textContent === 'Home'")),
             // A color from the palette, and then the button alone on another cell.
             Action::Click("[data-cell=B2]"),
             Action::Ribbon("h", &["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.CellFillColorPicker.light-green"]),
@@ -22530,8 +22530,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Js("a wide window draws every Home group in full",
                 "[...document.querySelectorAll('.dna-ribbon-panel [data-group]')].every(group => group.dataset.narrow === 'false' && group.dataset.form === '')")),
-            Action::Window(1280, 1000),
-            Action::Wait(Check::Js("at 1280 Cells is in its stacked form, no group is a button, and the groups fit in one row",
+            Action::Window(1160, 1000),
+            Action::Wait(Check::Js("at 1160 Cells is in its stacked form, no group is a button, and the groups fit in one row",
                 "(() => { const panel = document.querySelector('.dna-ribbon-panel'); const groups = [...panel.querySelectorAll('[data-group]')]; \
                  return panel.querySelector(`[data-group='Cells']`).dataset.form === 'stack' \
                     && groups.every(group => group.dataset.narrow === 'false') \
@@ -22541,8 +22541,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "(() => { const items = [...document.querySelectorAll(`.dna-ribbon-panel [data-group='Cells'] > button[data-node]`)].filter(item => item.getBoundingClientRect().width > 0); \
                  const tops = items.map(item => item.getBoundingClientRect().top); \
                  return items.length === 3 && tops[0] < tops[1] && tops[1] < tops[2] && items.every(item => item.textContent.trim().length > 0); })()")),
-            Action::Window(1005, 1000),
-            Action::Wait(Check::Js("at 1005 Editing is a button before Font is, Font has narrower boxes, and the groups fit in one row",
+            Action::Window(950, 1000),
+            Action::Wait(Check::Js("at 950 Editing is a button before Font is, Font has narrower boxes, and the groups fit in one row",
                 "(() => { const panel = document.querySelector('.dna-ribbon-panel'); const groups = [...panel.querySelectorAll('[data-group]')]; \
                  const of = name => panel.querySelector(`[data-group='${name}']`).dataset; \
                  return of('Editing').narrow === 'true' && of('Font').narrow === 'false' && of('Font').form === 'slim' && of('Styles').narrow === 'false' \
@@ -25346,12 +25346,19 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-node='toolbar.ribbon']", true)),
             Action::Click("[data-node='toolbar.ribbon']"),
             Action::Wait(Check::Rendered("[data-dialog='customize-ribbon'][data-dialog-ready='true']", true)),
-            Action::Click("[data-field='ribbon.rows'] option[value='9']"),
+            Action::Click("[data-field='ribbon.rows'] option[value='7']"),
             Action::Wait(Check::Value("[data-field='ribbon.name']", "Developer")),
             Action::Click("[data-field='ribbon.shown']"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='customize-ribbon']")),
             Action::Wait(Check::Rendered("[data-ribbon-tab=l]", true)),
+            Action::Click("[data-ribbon-tab=l]"),
+            Action::Click("[data-node='TabDeveloper.GroupCode.MacroSecurity']"),
+            Action::Wait(Check::Rendered("[data-dialog='macro-security'][data-dialog-ready='true']", true)),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dialog='macro-security']")),
+            Action::Click("[data-node='TabDeveloper.GroupCode.MacroPlay']"),
+            Action::Wait(Check::Absent("[data-dnacalc=refusal]")),
             Action::ContextClick("[data-ribbon-tab=n]", false),
             Action::Wait(Check::Rendered("[data-node='toolbar.ribbon']", true)),
             Action::Click("[data-node='toolbar.ribbon']"),
@@ -26431,12 +26438,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                  const at = text => all.indexOf(text); \
                  return at('Retro Grid') === at('Grid') + 1 && at('Board') === at('Grid') + 2 && at('App builder') > at('Model map') \
                     && !!menu.querySelector('[role=separator]') && !all.includes('Views') && !all.includes('Apps in this workbook') && !all.includes('App') \
-                    && !all.some(text => /^(Ctrl\\+Alt|Alt\\+Shift)\\+\\d$/.test(text)) && at('Panels') > at('Side by side with') && at('Customize') > at('Panels'); })()")),
+                    && !all.some(text => /^(Ctrl\\+Alt|Alt\\+Shift)\\+\\d$/.test(text)) && at('Panels') > at('Side by side with') && at('Customize…') > at('Panels'); })()")),
             Action::Click("[data-node='views.custom.retro']"),
             Action::Wait(Check::Rendered("[data-node='window']", true)),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.customize']"),
-            Action::Wait(Check::Absent("[data-node='views.undo']")),
+            Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
             Action::Click("[data-node='views.edit']"),
             Action::Wait(Check::Js("the Window menu is taken out by hand", r#"(() => {
                 const field = document.querySelector('[data-dnacalc=skin-source]');
@@ -26607,7 +26614,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the Model map is on show", "window.__dnaProbe().view === 'map' && !!document.querySelector('[data-dnacalc=model-map]')")),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.customize']"),
-            Action::Wait(Check::Absent("[data-node='views.undo']")),
+            Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
             Action::Click("[data-node='views.edit']"),
             Action::Wait(Check::Js("three of its five tools are taken out by hand", r#"(() => {
                 const field = document.querySelector('[data-dnacalc=skin-source]');
@@ -26635,7 +26642,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                  && !!document.querySelector(\"[data-command='map.inventory']\")")),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.customize']"),
-            Action::Wait(Check::Absent("[data-node='views.undo']")),
+            Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
             Action::Click("[data-node='views.copy']"),
             Action::Click("[data-command='studio.try-on']"),
             Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
@@ -26660,7 +26667,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WaitWorkbook(Check::TextContains("[title='scopeTotal']", "4667700")),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.customize']"),
-            Action::Wait(Check::Absent("[data-node='views.undo']")),
+            Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
             Action::Click("[data-node='views.edit']"),
             Action::Wait(Check::Js("four of its six tools are taken out by hand", r#"(() => {
                 const field = document.querySelector('[data-dnacalc=skin-source]');
@@ -27266,6 +27273,97 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("mode", "Ready"),
         ],
     },
+    // Govert, 25 Dec 2026: "Once it is shown, customization studio cannot be resized or hidden".
+    Case {
+        name: "Customize and the text of the colors are made wider at their edge, and close with a button and with Escape",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Wait(Check::Rendered("customize", true)),
+            Action::Drag("customize-edge", "[data-cell=D5]"),
+            Action::Wait(Check::Js("Customize followed the pointer to D5", r#"(() => {
+                const cell = document.querySelector('[data-cell=D5]').getBoundingClientRect();
+                const panel = document.querySelector('.dna-customize').getBoundingClientRect();
+                return panel.width > 340 && (Math.abs(panel.left - cell.left - cell.width / 2) < 12 || panel.width >= innerWidth * 0.6 - 2);
+            })()"#)),
+            Action::Keys("customize-edge", "\u{e014}\u{e014}"),
+            Action::Wait(Check::Js("the arrow keys made it narrower", r#"(() => {
+                const edge = Number(document.querySelector('[data-dnacalc=customize-edge]').getAttribute('aria-valuenow'));
+                return Math.abs(document.querySelector('.dna-customize').getBoundingClientRect().width - edge) < 1;
+            })()"#)),
+            Action::Click("customize-close"),
+            Action::Wait(Check::Absent("customize")),
+            // The text takes the panel's place. Escape in its field closes it, where the sheet doesn't have the keys.
+            Action::Click("[data-command='studio.open']"),
+            Action::Into("skin-source", "kept"),
+            Action::Wait(Check::Absent("customize")),
+            Action::Drag("studio-edge", "[data-cell=C5]"),
+            Action::Wait(Check::Js("the text followed the pointer to C5",
+                "document.querySelector('[data-dnacalc=skin-studio]').getBoundingClientRect().width > 540")),
+            Action::Keys("skin-source", "\u{e00c}"),
+            Action::Wait(Check::Absent("skin-studio")),
+            Action::Click("[data-command='studio.open']"),
+            Action::Wait(Check::Value("skin-source", "kept")),
+            // Its own button is at the top, in sight however long the text is.
+            Action::Wait(Check::Js("Close is in sight at the top", r#"(() => {
+                const panel = document.querySelector('[data-dnacalc=skin-studio]').getBoundingClientRect();
+                const close = document.querySelector("[data-command='studio.close']").getBoundingClientRect();
+                return close.top >= panel.top && close.bottom < panel.top + 60 && close.right <= panel.right;
+            })()"#)),
+            Action::Click("[data-command='studio.close']"),
+            Action::Wait(Check::Absent("skin-studio")),
+            // With the keys in the sheet Escape closes Customize too.
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Wait(Check::Rendered("customize", true)),
+            Action::Click("[data-cell=B3]"),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Absent("customize")),
+        ],
+        checks: &[Check::Value("name-box", "B3"), Check::Js("no cell changed", "window.__dnaProbe().stamp.model === 0"), Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "Customize changes the colors, a ribbon tab, the top left buttons and the formula bar at once, makes a view of it, and takes it all back",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Rendered("[data-ribbon-tab='m']", true)),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
+            Action::Click("customize-color-cockpit-dark"),
+            Action::Wait(Check::Attr("frame", "data-dna-theme", "cockpit-dark")),
+            Action::Click("[data-dnacalc='customize-tab-TabFormulas']"),
+            Action::Wait(Check::Absent("[data-ribbon-tab='m']")),
+            Action::Click("[data-dnacalc='customize-quick-file.new']"),
+            Action::Wait(Check::Js("New stands at the top left", "JSON.stringify(window.__dnaProbe().quick_access).includes('file.new')")),
+            Action::Click("customize-bar-formula-bar"),
+            Action::Wait(Check::Rendered("name-box", false)),
+            Action::Click("customize-bar-formula-bar"),
+            Action::Wait(Check::Rendered("name-box", true)),
+            // A view of the person's own, which has the ribbon as it is now.
+            Action::Into("customize-name", "My desk"),
+            Action::Click("customize-make"),
+            Action::Wait(Check::Js("the new view is on show", "window.__dnaProbe().view === 'custom.my-desk'")),
+            Action::Wait(Check::Rendered("[data-ribbon-tab='h']", true)),
+            Action::Wait(Check::Absent("[data-ribbon-tab='m']")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.classic']"),
+            Action::Wait(Check::Js("the grid is back", "window.__dnaProbe().view === 'classic'")),
+            Action::Click("[data-node='views.undo']"),
+            Action::Wait(Check::Js("the colors are the computer's again", "!document.querySelector('[data-dnacalc=frame]').hasAttribute('data-dna-theme')")),
+            Action::Wait(Check::Js("the tab is ticked again", "document.querySelector(\"[data-dnacalc='customize-tab-TabFormulas']\").checked")),
+            Action::Click("[data-node='views.bring-back']"),
+            Action::Wait(Check::Attr("frame", "data-dna-theme", "cockpit-dark")),
+            Action::Wait(Check::Js("the tab is out again", "!document.querySelector(\"[data-dnacalc='customize-tab-TabFormulas']\").checked")),
+            Action::Click("[data-node='views.undo']"),
+            Action::Wait(Check::Js("all of it is taken back", "document.querySelector(\"[data-node='views.undo']\").disabled")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=refusal]"),
+            Check::Js("the window's saved views are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
+        ],
+    },
     Case {
         name: "A drag past the edge of the cells scrolls the sheet and takes the selection along, for headings and formulas too",
         actions: &[
@@ -27295,6 +27393,24 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-az15f: a command that is planned says so and can be asked for; one that is not is not there.
+    Case {
+        name: "A ribbon command that is not built yet says so, and a right click on it tells us about it",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Click("[data-ribbon-tab=n]"),
+            Action::Wait(Check::Attr("[data-node$='.NewPivotChartSplitButton']", "title", "PivotChart isn't built yet. Right-click it to tell us about this.")),
+            Action::Wait(Check::Absent("[data-node$='.SmartArtInsert']")),
+            Action::ContextClick("[data-node$='.NewPivotChartSplitButton']", false),
+            Action::Wait(Check::Rendered("[data-node='toolbar.tell']", true)),
+            Action::Click("[data-node='toolbar.tell']"),
+            Action::Wait(Check::Rendered("[data-dialog='report'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the report names it", "document.querySelector('[data-dnacalc=report-text]').value.startsWith('Missing in DNA Calc: Insert > Charts > PivotChart\\nMet in: the ribbon\\n')")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dialog='report']")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27307,7 +27423,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 705;
+const DIALOG_CASES: usize = 708;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -31943,5 +32059,8 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("workbooks-beside", 701),
     dialog_single_case("grouped-buttons", 702),
     dialog_single_case("pivot-group", 703),
-    dialog_single_case("drag-past-the-edge", 704),
+    dialog_single_case("customize-size", 704),
+    dialog_single_case("customize", 705),
+    dialog_single_case("drag-past-the-edge", 706),
+    dialog_single_case("ribbon-tell-us", 707),
 ];

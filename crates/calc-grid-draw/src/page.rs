@@ -15,7 +15,7 @@ use std::sync::Arc;
 pub const PRINTER_DPI: f64 = 600.;
 
 /// Excel starts the sheet this far from the margin, right and down, in 600ths of an inch.
-const START: f64 = 4.;
+pub const START: f64 = 4.;
 
 /// The time as the page writes it.
 pub struct Clock<'a> {
@@ -37,6 +37,8 @@ pub struct Paper<'a> {
     /// The pages printed before this sheet, and the pages of everything that is printed together.
     pub before: usize,
     pub total: usize,
+    /// The colour of thin grid lines as on the screen. `None` for the ones of a printed page.
+    pub screen_grid: Option<Color>,
     cells: BTreeMap<Key, &'a WorkbookCell>,
     /// The rows and columns in the pixels of the screen, which the objects on the sheet are placed by.
     layout: GridMetrics,
@@ -49,7 +51,7 @@ impl<'a> Paper<'a> {
     /// The sheet alone, as the only thing that is printed.
     pub fn new(print: &'a WorksheetPrint, bands: &'a GridMetrics, fonts: &'a Fonts, clock: &'a Clock<'a>, dpi: f64) -> Self {
         Self {
-            print, bands, fonts, clock, dpi, before: 0, total: print.plan.page_count(),
+            print, bands, fonts, clock, dpi, before: 0, total: print.plan.page_count(), screen_grid: None,
             cells: print.cells.cells.iter().map(|cell| (cell.at, cell)).collect(),
             layout: calc_skin::worksheet_metrics(&print.geometry),
         }

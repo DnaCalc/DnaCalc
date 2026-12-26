@@ -44,7 +44,7 @@ fn number_format(element: &XmlElement) -> Option<NumberFormat> {
     })
 }
 
-fn font_child(font: &mut Font, element: &XmlElement) {
+pub(crate) fn font_child(font: &mut Font, element: &XmlElement) {
     let on = || flag(element, "val").unwrap_or(true);
     match element.name.local.as_str() {
         "b" => {
@@ -62,7 +62,8 @@ fn font_child(font: &mut Font, element: &XmlElement) {
         "shadow" => font.shadow = on(),
         "u" => font.underline = Some(text(element, "val").unwrap_or_else(|| "single".to_owned())),
         "sz" => font.size = text(element, "val"),
-        "name" => font.name = text(element, "val"),
+        // `rFont` names the font of a part of a text.
+        "name" | "rFont" => font.name = text(element, "val"),
         "family" => font.family = text(element, "val"),
         "scheme" => font.scheme = text(element, "val"),
         "vertAlign" => font.vert_align = text(element, "val").filter(|v| v != "baseline"),

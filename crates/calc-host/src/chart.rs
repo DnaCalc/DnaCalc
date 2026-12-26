@@ -138,7 +138,7 @@ pub enum ChartKind {
     Other(String),
 }
 
-pub use calc_doc_model::{ChartAxis, ChartDataTable, ChartPaint};
+pub use calc_doc_model::{ChartAxis, ChartDataTable, ChartPaint, ChartShape, ChartShapeEnd};
 
 /// A fill and an outline as they are drawn, colors resolved to `RRGGBB`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -373,6 +373,11 @@ pub struct ChartView {
     pub date_system: calc_func::locale::DateSystem,
     /// The theme's accent colours, accent1 to accent6, `RRGGBB`: a varied plot's point colours.
     pub palette: Vec<String>,
+    /// The shapes that lie in the chart, from the back to the front, and what they are drawn with: the theme's colours
+    /// and the widths of its lines in EMU.
+    pub shapes: Vec<calc_doc_model::ChartShape>,
+    pub theme: Vec<String>,
+    pub theme_lines: Vec<i64>,
     /// The theme's typeface for text, of a chart that names none.
     pub body_font: String,
     /// Default chart text style.
@@ -901,7 +906,7 @@ impl HostState {
                     }
                 })
                 .collect::<Vec<_>>();
-            if plots.is_empty() {
+            if plots.is_empty() && chart.shapes.is_empty() {
                 unread += 1;
                 continue;
             }
@@ -931,6 +936,9 @@ impl HostState {
                 blanks_spanned: chart.looks.blanks == calc_doc_model::ChartBlanks::Span,
                 plots,
                 palette: palette.clone(),
+                shapes: chart.shapes.clone(),
+                theme: if chart.shapes.is_empty() { Vec::new() } else { theme.to_vec() },
+                theme_lines: if chart.shapes.is_empty() { Vec::new() } else { self.theme_line_widths().to_vec() },
                 element_text: chart
                     .element_text
                     .iter()
@@ -4270,6 +4278,7 @@ pub(crate) fn assemble(
         ..Default::default()
     };
     charts.push(Chart {
+        shapes: Vec::new(),
         edit_as: None,
         kept_formulas: Vec::new(),
         looks: calc_doc_model::ChartLooks { titled, title_bold: macro_made && !modern, na_as_blank: true, ..Default::default() },
@@ -4278,6 +4287,7 @@ pub(crate) fn assemble(
         description: None,
         hidden: false,
         prints: true,
+        locked: true,
         anchor: new.anchor,
         drawing_id: new.drawing_id,
         lang: Some(host.run_language()),

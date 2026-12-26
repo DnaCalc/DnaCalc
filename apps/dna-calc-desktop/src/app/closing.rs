@@ -36,6 +36,29 @@ impl App {
         self.quit_all(ask)
     }
 
+    /// `Workbook.Close` of the workbook whose macro ran: its window closes after the macro, or the workbook alone where
+    /// one window shows them all. `true` when that ends the program.
+    pub(super) fn closes_when_asked(&self) -> bool {
+        let runtime = calc_host::automation::HostRuntime::thread_default();
+        if runtime.macro_waits() {
+            return false;
+        }
+        let Some((id, ask)) = runtime.take_close() else { return false };
+        let shows = |window: &std::rc::Rc<super::window::Window>| {
+            let _for = self.serving(window);
+            self.with_shown_host(|host| host.file().map(|file| file.workbook.0)).flatten() == Some(id)
+        };
+        let Some(window) = self.open_windows().into_iter().find(shows) else { return false };
+        let _for = self.serving(&window);
+        if self.own_windows.is_none() && self.with_shown_host(|host| !host.other_files().is_empty()) == Some(true) {
+            if let Err(why) = self.close_shown(ask) {
+                self.tell(&why);
+            }
+            return false;
+        }
+        self.request_close(ask) && self.leave(&window) == CloseAnswer::Ends
+    }
+
     pub(super) fn request_close(&self, ask: bool) -> bool {
         let step = {
             let window = self.window();
@@ -93,14 +116,14 @@ impl App {
     }
 
     /// File, Close with several workbooks open: the one on show closes, after its `Workbook_BeforeClose` and the question
-    /// about its changes, and the one that was active before it comes on show.
-    pub(super) fn close_shown(&self) -> Result<(), String> {
+    /// about its changes (when `ask`), and the one that was active before it comes on show.
+    pub(super) fn close_shown(&self, ask: bool) -> Result<(), String> {
         if self.before_close_cancelled() == Some(true) {
             self.post_primary_packets();
             return Ok(());
         }
         let file = self.shown_file().ok_or_else(super::files::busy)?;
-        if !self.keeps_or_drops(&file, || self.save_shown(false)) {
+        if ask && !self.keeps_or_drops(&file, || self.save_shown(false)) {
             return Ok(());
         }
         self.with_shown_host(|host| host.close_shown_workbook())

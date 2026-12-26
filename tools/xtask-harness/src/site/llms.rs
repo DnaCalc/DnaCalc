@@ -215,7 +215,8 @@ impl Served {
             target
         };
         let path = if target.is_empty() {
-            page.to_owned()
+            // A Markdown edition has no ids of its own: its page has them.
+            page.strip_suffix("index.md").unwrap_or(page).to_owned()
         } else {
             let base = if target.starts_with('/') {
                 ""
@@ -390,7 +391,8 @@ mod tests {
             ("/llms.txt", INDEX),
             ("/onecalc/", r#"<h2 id="embedding">Embed</h2>"#),
             ("/guide/index.html", &guide),
-            ("/guide/index.md", "[Embed](../onecalc/#embedding)"),
+            ("/guide/", r#"<h2 id="steps">Steps</h2>"#),
+            ("/guide/index.md", "[Embed](../onecalc/#embedding), [Steps](#steps)"),
             ("/assets/0123456789abcdef/calc/office-frame.html", "<title>Task pane</title>"),
         ];
         let verify = |bad_path, replacement| {
@@ -402,10 +404,10 @@ mod tests {
                 } else {
                     contents.as_bytes()
                 };
-                let name = if path == "/onecalc/" {
-                    "onecalc/index.html"
-                } else {
-                    path.trim_start_matches('/')
+                let name = match path {
+                    "/onecalc/" => "onecalc/index.html",
+                    "/guide/" => "guide/index.html",
+                    _ => path.trim_start_matches('/'),
                 };
                 served.remember(path, name, contents.to_vec(), &mut failures);
             }
@@ -428,6 +430,11 @@ mod tests {
             verify("/guide/index.md", b"[Missing](/missing/)")
                 .iter()
                 .any(|failure| failure.contains("no served target"))
+        );
+        assert!(
+            verify("/guide/index.md", b"[Missing](#missing)")
+                .iter()
+                .any(|failure| failure.contains("no served anchor"))
         );
         let wrong = guide.replace("/guide/index.md", "/wrong.md");
         assert!(

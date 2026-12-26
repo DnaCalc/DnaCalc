@@ -275,11 +275,24 @@
     var OPENED_MARK = DESKTOP_MARK + "opened:";
     var CLOSE_MARK = DESKTOP_MARK + "close:";
     var LOOK_MARK = DESKTOP_MARK + "look:";
+    var UPDATE_MARK = DESKTOP_MARK + "update:";
+    // What the program did about the workbook's macros in a code editor (dna_kit::macro_editor::hear, as JSON).
+    var MACROS_MARK = DESKTOP_MARK + "macros:";
     host.addEventListener("message", function (event) {
       var data = event.data;
       if (typeof data !== "string") { return; }
       if (data.startsWith(CLOSE_MARK)) {
         window.dispatchEvent(new CustomEvent("dnacalc-desktop-close", { detail: data.slice(CLOSE_MARK.length) }));
+        return;
+      }
+      // What the program knows of a newer version of itself (dna-shell, workbook/update.rs).
+      if (data.startsWith(UPDATE_MARK)) {
+        window.__dnacalcUpdate = data.slice(UPDATE_MARK.length);
+        window.dispatchEvent(new Event("dnacalc-update"));
+        return;
+      }
+      if (data.startsWith(MACROS_MARK)) {
+        window.dispatchEvent(new CustomEvent("dnacalc-desktop-macros", { detail: data.slice(MACROS_MARK.length) }));
         return;
       }
       if (hostDesktop && data.startsWith(LOOK_MARK)) {

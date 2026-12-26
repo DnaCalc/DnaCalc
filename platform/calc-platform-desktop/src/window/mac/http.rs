@@ -50,6 +50,11 @@ define_class!(
 /// One GET of `url`, or `None` when no whole answer came (connection, name resolution, TLS, timeout). It blocks, on a
 /// thread of its own.
 pub fn get(url: &str) -> Option<Response> {
+    download(url, MOST_BODY, WHOLE)
+}
+
+/// One GET of a larger file: at most `most` bytes, all within `whole`. As [`get`] in all else.
+pub fn download(url: &str, most: usize, whole: Duration) -> Option<Response> {
     if !["http://", "https://"].iter().any(|scheme| url.get(..scheme.len()).is_some_and(|at| at.eq_ignore_ascii_case(scheme))) {
         return None;
     }
@@ -59,7 +64,7 @@ pub fn get(url: &str) -> Option<Response> {
     request.setValue_forHTTPHeaderField(Some(ns_string!("DNA Calc")), ns_string!("User-Agent"));
     let settings = NSURLSessionConfiguration::ephemeralSessionConfiguration();
     settings.setTimeoutIntervalForRequest(STEP);
-    settings.setTimeoutIntervalForResource(WHOLE.as_secs_f64());
+    settings.setTimeoutIntervalForResource(whole.as_secs_f64());
     // SAFETY: NSObject's own initializer, and a session with a queue of its own for what it tells.
     let session = unsafe {
         let delegate: Retained<NoRedirect> = msg_send![NoRedirect::alloc(), init];
@@ -73,14 +78,14 @@ pub fn get(url: &str) -> Option<Response> {
             let response = response?.downcast_ref::<NSHTTPURLResponse>()?;
             let location = response.valueForHTTPHeaderField(ns_string!("Location")).map(|text| text.to_string());
             let body = body.map(NSData::to_vec).unwrap_or_default();
-            (body.len() <= MOST_BODY).then_some(Response { status: response.statusCode() as u16, location, body })
+            (body.len() <= most).then_some(Response { status: response.statusCode() as u16, location, body })
         });
         let _ = told.send(answer.flatten());
     });
     // SAFETY: the block may run on any thread: all it holds is the channel's sender.
     let task = unsafe { session.dataTaskWithRequest_completionHandler(&request, &done) };
     task.resume();
-    let answer = hears.recv_timeout(WHOLE + Duration::from_secs(1)).ok().flatten();
+    let answer = hears.recv_timeout(whole + Duration::from_secs(1)).ok().flatten();
     session.invalidateAndCancel();
     answer
 }

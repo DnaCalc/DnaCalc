@@ -1,7 +1,7 @@
 //! The file dialogs and message boxes, AppKit's. They block the calling thread until the person answers, as Windows'
 //! do, so an application opens one from a command it handles, never from a pump.
 use super::main_thread;
-pub use crate::dialog_choices::{Buttons, FileFilter, Pressed};
+pub use crate::dialog_choices::{Buttons, FileFilter, FileQuestion, FileUse, Pressed};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSAlertStyle, NSModalResponseOK, NSOpenPanel, NSSavePanel,
     NSWorkspace,
@@ -45,6 +45,31 @@ pub fn save_file_named(
         panel.setNameFieldStringValue(&NSString::from_str(&name.to_string_lossy()));
     }
     Ok(ask(&panel))
+}
+
+/// What the person chooses for `question`: nothing when they cancel.
+pub fn ask_for_files(owner: *mut c_void, question: &FileQuestion<'_>) -> Result<Vec<PathBuf>, String> {
+    let FileQuestion { usage, title, filters, place, .. } = *question;
+    if usage == FileUse::Save {
+        return Ok(save_file_named(owner, title, filters, place, question.extension())?.into_iter().collect());
+    }
+    let panel = NSOpenPanel::openPanel(main_thread());
+    panel.setAllowsMultipleSelection(usage == FileUse::OpenSeveral);
+    panel.setCanChooseDirectories(usage == FileUse::Folder);
+    panel.setCanChooseFiles(usage != FileUse::Folder);
+    if usage == FileUse::Folder {
+        panel.setMessage(Some(&NSString::from_str(title)));
+    } else {
+        allow(&panel, title, filters);
+    }
+    if let (Some(folder), _) = question.start() {
+        let folder = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(&folder.to_string_lossy()), true);
+        panel.setDirectoryURL(Some(&folder));
+    }
+    if ask(&panel).is_none() {
+        return Ok(Vec::new());
+    }
+    Ok(panel.URLs().iter().filter_map(|url| url.path()).map(|path| PathBuf::from(path.to_string())).collect())
 }
 
 /// A filter that names every file allows every type.

@@ -43,6 +43,11 @@ its cells. You make one with the **App builder** in the same menu.
 **Panels.** A panel stands beside the view you are in. **Inspector** follows a number back to the cells it came from. You find them all under
 **Panels** in the same menu.
 
+**Customize.** The last entry of the same menu opens a panel with what you can change: the colors, the buttons at the top left, the tabs of the
+ribbon and the bars. Each change shows at once and stays. **Undo customization** at the end of the panel takes all of them back. You can also
+give the view you are in a new name with **Make it**: that makes a view of your own, which you can change while the first one stays as it was. A
+right click on the ribbon opens the same panel.
+
 **Formula Explorer.** A page for one formula. It shows the answer, each step on the way and the functions it uses, and it needs no workbook.
 [Try it in the browser](https://dnacalc.com/onecalc/)
 
@@ -60,6 +65,13 @@ line. [What an AI agent can use](agents.md)
 an AMD processor. An ULP, a unit in the last place, is the step from one number that a cell can hold to the next. The two results look the same
 at 15 digits, but such a difference can grow in later formulas or change what an IF decides. DNA Calc can calculate as either: **File**,
 **Options**, **Processor…**. Choose the one whose results you need to reproduce.
+
+**Updates.** DNA Calc on your computer looks for a newer version of itself when it starts and every few hours, and fetches it while you work.
+When it is ready, a button **Update ready** stands in the title bar. The button shows what is new, and you choose: *Restart now* closes DNA Calc and
+opens your workbooks again in the new version, *When I close DNA Calc* installs it later, and with *Later* everything stays as it is. Nothing is
+installed until you say so, and you are asked about unsaved changes as always. DNA Calc sends nothing about you or your workbooks when it looks.
+To look at once, or to switch looking off, choose **File**, **Options**, **Updates…**. Not every DNA Calc updates itself: one that your
+computer's administrator or a Linux package manager installed only tells you that there is a new version.
 
 **`dnacalc`.** A program without a window, for scripts and for the terminal. It recalculates a workbook, compares the results with the values
 Excel saved, and reads or changes cells. `dnacalc tui book.xlsx` opens a workbook inside a terminal.
