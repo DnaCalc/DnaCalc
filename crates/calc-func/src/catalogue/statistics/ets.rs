@@ -1767,15 +1767,21 @@ fn detect_period(y: &[f64]) -> usize {
                 }
             }
             push_unique(&mut seasons, lag);
-        } else if period >= SHORT && is_strong(k) && 2 * last < n {
+        } else if is_strong(k) && 2 * last < n {
             // No hill at the period: one at twice its lags has its crest at two periods. In a history
             // with a sharp pattern the correlation crests at one lag alone, too narrow for a hill.
             let twice = Window { first: 2 * first, core_end: 2 * last - 2, last: 2 * last };
             if !twice.is_hill(&correlation) {
                 continue;
             }
-            let half = crest_in(twice.first, twice.last) / 2;
-            if (SHORT + 1..=last_lag).contains(&half) && half != last && correlation[half] > LEAST_CORRELATION {
+            let crest = crest_in(twice.first, twice.last);
+            let half = crest / 2;
+            // The correlation has to be on the rise over the two lags before that crest.
+            if (4..=last_lag).contains(&half)
+                && half != last
+                && correlation[half] > LEAST_CORRELATION
+                && correlation[crest] > correlation[crest - 2]
+            {
                 push_unique(&mut seasons, half);
             }
         }
@@ -1791,8 +1797,9 @@ fn detect_period(y: &[f64]) -> usize {
         if stays { kept } else { next }
     });
     if let Some(season) = long_season {
-        // It gives way to a short period with more than twice its power, if it is not the only hill
-        // or if it is two cycles of the spectrum's period, whose half falls between two lags.
+        // A short period competes with it as two long ones do. The spectrum's own period also wins with
+        // more than twice its power, if it is not the only hill or if it is two cycles of the
+        // spectrum's period, whose half falls between two lags.
         let halves = [season / 2, season.div_ceil(2)];
         let is_double = season % 2 == 1
             && halves.contains(&top_period)
@@ -1801,7 +1808,11 @@ fn detect_period(y: &[f64]) -> usize {
         if dominant && gives_way(power[top]) {
             return top_period;
         }
-        if !seasons.iter().any(|&short| short <= SHORT && gives_way(own_power(short))) {
+        let loses_to = |short: usize| {
+            let (power, short_power) = (own_power(season), own_power(short));
+            short_power > 2.0 * power || (correlation[short] > correlation[season] && power <= 2.0 * short_power)
+        };
+        if !seasons.iter().any(|&short| short <= SHORT && loses_to(short)) {
             return season;
         }
     }
