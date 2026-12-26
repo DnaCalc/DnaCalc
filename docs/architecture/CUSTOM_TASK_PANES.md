@@ -19,7 +19,12 @@ In both the page draws the frame: the title, the cross, the edge that sizes it. 
 
 - Docked at the right or floating. Left, top and bottom are shown at the right for now, and `DockPosition` says so.
 - The person's cross hides the pane: `Visible` is False then and `VisibleStateChange` fires. The add-in shows it again.
-- `Width` and `Height` are in points. A pane at the side has no height: reading it gives 0 and setting it fails.
+- In the Windows app `Width` and `Height` are pixels at 100 % scaling, with Excel's own rules, measured in Excel 16.0.20729 on 26 December
+  2026 (`crates/calc-com-host/src/pane_sizes.rs`): a new pane says 0 by 0, and is 216 wide when it is first shown. At a side
+  `Width` can be set, 80 at least, and `Height` is what the window gives and can't be set; at the top or bottom the other
+  way round. A pane keeps its depth when it goes to another edge. A floating pane starts at 216 by 242. That a docked pane is
+  at most 70 % of the window is a guess from one window (976 of 1,397).
+- Off Windows they are in points still. A pane at the side has no height there: reading it gives 0 and setting it fails.
 
 ## WebView2 off Windows
 
@@ -74,14 +79,13 @@ does here. Govert, 25 December 2026: not to copy the fault of the focus.
 | 10 | While a cell is edited the object model refuses calls (0x800AC472) and the pane is disabled | calls are refused the same | Waiting and trying again works. `QueueAsMacro` is better in both |
 | 11 | Office sets `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` for its process, so a user data folder shared with another program fails with 0x8007139F ([5770](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5770)) | not copied: DNA Calc sets no such variable | A folder of the add-in's own is right in both |
 | 12 | A pane belongs to one workbook window, so add-ins keep one for each `ActiveWindow.Hwnd` | one window shows all workbooks, and a pane stays when the person goes to another workbook | Keeping one for each window makes one pane |
-| 13 | A floating pane opens far too small | not copied: 300 by 300 points, or what the add-in said | Setting the size again: harmless |
+| 13 | A floating pane opens far too small | the same: 216 by 242, or what the add-in said | Setting the size again: harmless |
 | 14 | A write by the add-in empties the undo list | not copied, see [ADDIN_PANES.md](ADDIN_PANES.md) | |
 | 15 | 64-bit Excel 2010 crashes when an add-in ends with panes open | not copied | Deleting them in OnDisconnection: right in both |
 
 In the Windows app a pane with Windows Forms controls, of a VSTO add-in, was tried on 26 December 2026: it opens, closes, shows its controls
 in Windows' own colors, and they work. The rest of the app's column is what the code intends until the tests on Windows
-say so: WebView2, keys, sizes and floating. Still to be measured in Excel: the start sizes of a new pane, the order of `CTPFactoryAvailable` among the calls at
-the start, and `Height` of a docked pane.
+say so: WebView2, keys, sizes and floating. Still to be measured in Excel: the order of `CTPFactoryAvailable` among the calls at the start.
 
 ## In the Windows app
 

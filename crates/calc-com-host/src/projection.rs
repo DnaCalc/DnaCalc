@@ -188,6 +188,7 @@ impl State {
         call: &Call<'_>,
     ) -> Result<AutoValue, AutoError> {
         self.apartment.check()?;
+        let _screen = calc_xll_abi::AddinScreen::program();
         if self.office.handles(target, call) {
             self.office.invoke(target, call)
         } else {

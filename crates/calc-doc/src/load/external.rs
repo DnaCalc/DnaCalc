@@ -192,6 +192,7 @@ fn read_dde_items(events: &mut Events<'_>) -> Option<ExternalBook> {
         defined_names: names,
         folder: None,
         whole: false,
+        positions: 0,
     })
 }
 
@@ -321,6 +322,7 @@ fn read_external_book(events: &mut Events<'_>) -> Option<(ExternalBook, Option<S
             defined_names: defined,
             folder: None,
             whole: false,
+            positions: 0,
         },
         absolute_id,
     ))

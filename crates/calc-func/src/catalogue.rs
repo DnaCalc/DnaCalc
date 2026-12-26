@@ -640,6 +640,11 @@ impl<'c> FunctionCallTarget<'c> {
         self.entry.id
     }
 
+    /// The services the entry declares it may ask for; `None` when it runs no kernel here.
+    pub fn context_facilities(self) -> Option<&'static [calc_catalogue::ContextFacility]> {
+        calc_catalogue::declaration(self.entry.id)?.context_facilities()
+    }
+
     /// Spelling associated with the resolved target.
     pub fn spelling(self) -> &'c str {
         self.entry.spelling

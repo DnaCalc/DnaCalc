@@ -81,4 +81,18 @@ pub enum ViewRequest {
     /// The macro that a click started has ended, after a question, and leaves the click its own effect: edit the cell `at`, or
     /// open its menu. New in 1.91.
     FinishClick { at: crate::grid::Key, right: bool },
+    /// Press these keys for the person (`SendKeys`), in this window only. New in 1.96.
+    PressKeys { keys: Vec<PressedKey> },
+}
+
+/// A key by the browser's name for it, and what is held down with it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PressedKey {
+    pub key: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ctrl: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alt: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shift: bool,
 }

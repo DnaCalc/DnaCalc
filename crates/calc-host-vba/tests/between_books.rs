@@ -62,3 +62,18 @@ fn tables_and_columns_as_excel_does() {
 fn copies_hyperlinks_as_excel_does() {
     compare("AskLinks()", |case| case == "hyperlinks", calc_vba::Backend::Jit);
 }
+
+/// Native-only: it runs whole macro projects for seconds.
+#[test]
+fn copies_tables_as_excel_does() {
+    compare("AskTableCopies()", |case| case == "tables", calc_vba::Backend::Jit);
+}
+
+/// dc-c2k3y: links follow what moves in the other open workbook, as references inside one workbook do.
+///
+/// Native-only: it runs whole macro projects for seconds.
+#[test]
+fn links_follow_changes_of_the_other_workbook() {
+    let told = run_at(None, include_str!("fixtures/between-books/questions.bas"), "r = AskFollowing()", calc_vba::Backend::Jit);
+    assert_eq!(told, include_str!("fixtures/between-books/following.txt"));
+}

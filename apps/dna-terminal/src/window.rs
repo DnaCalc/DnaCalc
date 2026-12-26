@@ -329,6 +329,12 @@ impl Window {
         if changed {
             self.pump();
         }
+        let requests = self.0.client.borrow_mut().take_macro_views();
+        for request in requests {
+            if let calc_skin::ViewRequest::PressKeys { keys } = request {
+                self.press_sent(keys);
+            }
+        }
         changed
     }
 

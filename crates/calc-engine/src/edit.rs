@@ -175,7 +175,9 @@ impl std::error::Error for PrepareError {}
 pub struct PreparedEngineChange<'s, 'r> {
     state: &'s mut EngineState,
     invalidated: Vec<NodeId>,
-    /// The formulas whose inputs the batch changes, directly or through others: `invalidated` without what is only
+    /// Those of the reached formulas that the edit reaches only through others; `invalidated` has the rest.
+    downstream: Vec<NodeId>,
+    /// The formulas whose inputs the batch changes, directly or through others, without what is only
     /// calculated again ([`EngineState::changed_since_opening`]).
     reached: Vec<NodeId>,
     /// The cells the batch changes; `None` when it changes more than cells that a formula may read. For a structural
@@ -318,6 +320,7 @@ pub fn prepare_edit<'s, 'r>(
         let pivot_results = moved_pivot_results(&state.pivot_results, change);
         return Ok(PreparedEngineChange {
             invalidated,
+            downstream: Vec::new(),
             reached,
             areas,
             regions: Vec::new(),
@@ -859,10 +862,10 @@ pub fn prepare_edit<'s, 'r>(
     if everything {
         roots.extend(state.nodes().map(|n| n.id()));
     }
-    let mut invalidated = crate::recalc::edit_closure(state, inputs, roots)
-        .members()
-        .to_vec();
-    let reached = if everything { reached } else { invalidated.clone() };
+    let members = crate::recalc::edit_closure(state, inputs, roots.clone()).members().to_vec();
+    let reached = if everything { reached } else { members.clone() };
+    let (mut invalidated, downstream): (Vec<_>, Vec<_>) =
+        members.into_iter().partition(|node| roots.contains(node));
     invalidated.extend(node_changes.iter().filter_map(|change| {
         if let NodeChange::Added { node, .. } = change {
             Some(*node)
@@ -873,6 +876,7 @@ pub fn prepare_edit<'s, 'r>(
     Ok(PreparedEngineChange {
         invalidated,
         reached,
+        downstream,
         areas,
         regions,
         certificate_candidates,
@@ -1238,6 +1242,9 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
     state
         .contract
         .require_at(std::mem::take(&mut change.invalidated), epoch);
+    state
+        .contract
+        .reach_at(std::mem::take(&mut change.downstream), epoch);
     for region in std::mem::take(&mut change.regions) {
         state.contract.write(region, epoch);
     }

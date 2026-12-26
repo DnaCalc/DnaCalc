@@ -38,6 +38,8 @@ pub(crate) struct Followed {
     taken: BTreeMap<u32, (u64, AuthoredRevision, calc_engine::contract::ReadViewId)>,
     /// The links that formulas entered here made.
     made: BTreeSet<u32>,
+    /// The states of the open workbooks that the formulas are written for.
+    pub(crate) positions: crate::link_positions::Positions,
     /// The workbooks that were open at the last look, with their names.
     open: Vec<(u64, String)>,
     /// The open workbooks, for a workbook that the runtime was not given: a macro's own.
@@ -216,7 +218,7 @@ impl HostSession {
         self.followed.made.iter()
     }
 
-    fn set_external_books(&mut self, books: Vec<Option<ExternalBook>>, changed: &BTreeSet<SheetId>) {
+    pub(crate) fn set_external_books(&mut self, books: Vec<Option<ExternalBook>>, changed: &BTreeSet<SheetId>) {
         if !changed.is_empty() {
             self.stop_calculation_for_new_context();
         }
@@ -262,6 +264,10 @@ impl HostSession {
         }
         named.sort();
         named.dedup();
+        // What is entered is written for the workbooks as they are now, as the rest is from here on.
+        if !named.is_empty() && self.links_behind() {
+            self.follow_links();
+        }
         for (folder, file, sheet) in named {
             if !self.host.model.definitions().workbook_name().is_some_and(|own| same_name(split(own).1, &file)) {
                 self.link_book(&folder, &file, &sheet);
@@ -288,7 +294,7 @@ impl HostSession {
         let mut path = full_path(&format!("{folder}{file}"), &own).unwrap_or_else(|| file.to_owned());
         let mut stamp = None;
         let mut sheets = Vec::new();
-        if let Some(open) = open {
+        if let Some(open) = &open {
             open.look(|source| {
                 path = source.file_full_name().to_owned();
                 stamp = Some((open.id, source.host.revision(), source.host.engine.result_view()));
@@ -318,6 +324,9 @@ impl HostSession {
         });
         let mut book = fresh.or_else(|| books[number as usize - 1].take()).expect("the link");
         book.sheets = sheets;
+        if let Some(open) = open.filter(|_| held.is_none() || book.positions == 0) {
+            open.look(|source| self.position_now(number, &mut book, open.id, &source.host));
+        }
         book.folder = stamp.is_none().then(|| split(&path).0.to_owned());
         books[number as usize - 1] = Some(book);
         if held.is_none() {
@@ -372,6 +381,10 @@ impl HostSession {
         if self.host.model.definitions().external_books().next().is_none() {
             return false;
         }
+        let mut books = self.host.model.definitions().external_books();
+        if books.any(|(number, book)| self.followed.positions.behind(number, book)) {
+            return true;
+        }
         let open = self.open_beside();
         open.len() != self.followed.open.len()
             || open.iter().zip(&self.followed.open).any(|(open, (held, name))| {
@@ -399,6 +412,7 @@ impl HostSession {
         let mut changed = BTreeSet::new();
         let mut differs = false;
         let mut areas = None;
+        let mut rewritten = false;
         for (index, book) in books.iter_mut().enumerate() {
             let Some(book) = book else { continue };
             let number = index as u32 + 1;
@@ -430,7 +444,7 @@ impl HostSession {
                     differs = true;
                 }
                 let stamp = (open.id, source.host.revision(), source.host.engine.result_view());
-                if before == Some(stamp) {
+                if before == Some(stamp) && !self.followed.positions.behind(number, book) {
                     return;
                 }
                 if before.is_none() && !self.followed.made.contains(&number) {
@@ -440,6 +454,11 @@ impl HostSession {
                         return;
                     }
                 }
+                if self.follow_positions(number, book, open.id, &source.host) {
+                    rewritten = true;
+                    areas = None;
+                }
+                differs = true;
                 let areas = areas.get_or_insert_with(|| read_areas(&self.host).unwrap_or_default());
                 let sheets = taken(book, areas, &source.host);
                 for (old, new) in book.sheets.iter().zip(&sheets) {
@@ -454,7 +473,7 @@ impl HostSession {
         if differs || !changed.is_empty() {
             self.set_external_books(books, &changed);
         }
-        !changed.is_empty()
+        rewritten || !changed.is_empty()
     }
 
     /// Reads the linked workbooks again whose full path is `wanted`, from the open one or else with `read`. `None` when there

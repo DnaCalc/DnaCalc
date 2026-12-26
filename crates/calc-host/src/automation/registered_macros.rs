@@ -23,7 +23,7 @@ pub trait AddinCommands {
 pub type CallAddin = Rc<dyn Fn(&str, &[CalcValue]) -> Option<Result<CalcValue, String>>>;
 
 /// The owner of a macro that belongs to no workbook: an add-in's command.
-pub(super) const NO_WORKBOOK: u64 = 0;
+pub(super) use calc_object_model::command_bars::NO_WORKBOOK;
 
 #[derive(Default)]
 pub(super) struct RegisteredMacros {

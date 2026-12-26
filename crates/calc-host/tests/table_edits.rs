@@ -497,3 +497,62 @@ fn dc_p1ef1_7__a_table_resized_to_other_columns_is_excels() {
         assert_eq!(table_action(&mut book, resize(&part, area(sheet, to.0, to.1))).accepted(), allowed, "{to:?}");
     }
 }
+
+/// The tables with where they are and their column formulas, then what the cells of `sheet` hold.
+fn tables_and(book: &HostSession, sheet: usize, names: &[&str]) -> Vec<String> {
+    let host = book.host();
+    let tables = host.model().definitions().tables().iter().map(|table| {
+        let columns = table.columns.join(",");
+        let on = host.sheets().iter().position(|sheet| sheet.id() == table.area.first().sheet()).unwrap();
+        let (first, last) = (table.area.first(), table.area.last());
+        format!("{} on {on}: {},{} to {},{} [{columns}]", table.display_name, first.row(), first.column(), last.row(), last.column())
+    });
+    let id = host.sheets()[sheet].id();
+    let cells = names.iter().map(|name| {
+        let cell = at(id, name);
+        let text = calc_host::search::entry_text(host.model().cell(cell));
+        let number = calculated(host, cell).and_then(|value| value.as_number());
+        number.map_or(text.clone(), |number| format!("{text} is {number}"))
+    });
+    tables.chain(cells).collect()
+}
+
+fn transfer(book: &mut HostSession, from: GridArea, to: CellKey, cut: bool) {
+    let snapshot = calc_host::CopySnapshot::capture_areas(book.host(), &[from]).unwrap();
+    let to = GridArea::new(to, to).unwrap();
+    let plan = book.host().prepare_range_transfer(&snapshot, to, cut, false, calc_host::PasteMode::All).unwrap();
+    done(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Paste(plan))));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlgfi__a_copied_table_and_a_cut_one_stay_tables_in_the_saved_file() {
+    let (mut book, sheet, _) = sales();
+    enter(&mut book, at(sheet, "C1"), "Double");
+    enter(&mut book, at(sheet, "C2"), "=[@Amount]*2");
+    enter(&mut book, at(sheet, "H1"), "=SUM(Sales[Double])");
+    let change = calc_host::SheetChange::Add { name: "Other".into() };
+    done(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet { sheet: None, change })));
+    let other = book.host().sheets()[1].id();
+
+    let seen = |book: &HostSession| tables_and(book, 1, &["B2", "C2", "D4"]);
+    let before = seen(&book);
+    transfer(&mut book, area(sheet, "A1", "C3"), at(other, "B2"), false);
+    let after = seen(&book);
+    assert_eq!(after, [
+        "Sales on 0: 1,1 to 3,3 [Item,Amount,Double]",
+        "Sales3 on 1: 2,2 to 4,4 [Item,Amount,Double]",
+        "Item",
+        "Amount",
+        "=Sales3[[#This Row],[Amount]]*2 is 18",
+    ]);
+    stays(&mut book, before, after, seen);
+
+    let seen = |book: &HostSession| tables_and(book, 0, &["A1", "H1"]);
+    let before = seen(&book);
+    transfer(&mut book, area(sheet, "A1", "C3"), at(other, "B10"), true);
+    let after = seen(&book);
+    assert_eq!(after[after.len() - 2..], ["", "=SUM(Sales[Double]) is 28"]);
+    assert!(after.contains(&"Sales on 1: 10,2 to 12,4 [Item,Amount,Double]".to_owned()), "{after:?}");
+    stays(&mut book, before, after, seen);
+}

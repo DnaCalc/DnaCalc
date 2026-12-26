@@ -25,8 +25,8 @@ pub(super) fn install(registry: &Registry, session: Session) {
         };
         let previous = match request {
             ViewRequest::Switch { view, sheet } => switch_view(session, view, sheet),
-            // The session goes on with its own click.
-            ViewRequest::FinishClick { .. } => None,
+            // The session goes on with its own click and presses the keys.
+            ViewRequest::FinishClick { .. } | ViewRequest::PressKeys { .. } => None,
             ViewRequest::ShowPanel { panel, shown } => {
                 match panels.iter().copied().find(|spec| spec.id == panel) {
                     Some(panel) => {

@@ -20,28 +20,38 @@ pub(crate) fn press(element: &web_sys::HtmlElement, input: &KeyInput) {
             .ok().and_then(|event| element.dispatch_event(&event).ok()).unwrap_or(false)
     };
     if event("keydown") {
-        if let Some(field) = element.dyn_ref::<web_sys::HtmlTextAreaElement>() {
-            let start = field.selection_start().ok().flatten().unwrap_or(0) as usize;
-            let end = field.selection_end().ok().flatten().map_or(start, |end| end as usize);
-            let text: Vec<u16> = field.value().encode_utf16().collect();
-            if let Some((new, caret)) = edited(&text, start, end, input) {
-                if let Some(new) = &new {
-                    field.set_value(&String::from_utf16_lossy(new));
-                }
-                let _ = field.set_selection_range(caret as u32, caret as u32);
-                if new.is_some() {
-                    let init = web_sys::EventInit::new();
-                    init.set_bubbles(true);
-                    if let Ok(event) = web_sys::Event::new_with_event_init_dict("input", &init) {
-                        let _ = field.dispatch_event(&event);
-                    }
-                }
-            }
+        if let Some(area) = element.dyn_ref::<web_sys::HtmlTextAreaElement>() {
+            let bounds = (area.selection_start().ok().flatten(), area.selection_end().ok().flatten());
+            typed(element, &area.value(), bounds, input, |text| area.set_value(text), |at| drop(area.set_selection_range(at, at)));
+        } else if let Some(field) = element.dyn_ref::<web_sys::HtmlInputElement>() {
+            let bounds = (field.selection_start().ok().flatten(), field.selection_end().ok().flatten());
+            typed(element, &field.value(), bounds, input, |text| field.set_value(text), |at| drop(field.set_selection_range(at, at)));
         } else if element.tag_name() == "BUTTON" && matches!(input.key.as_str(), "Enter" | " ") {
             element.click();
         }
     }
     event("keyup");
+}
+
+fn typed(
+    element: &web_sys::HtmlElement, value: &str, (start, end): (Option<u32>, Option<u32>), input: &KeyInput,
+    write: impl Fn(&str), place: impl Fn(u32),
+) {
+    let start = start.unwrap_or(0) as usize;
+    let end = end.map_or(start, |end| end as usize);
+    let text: Vec<u16> = value.encode_utf16().collect();
+    let Some((new, caret)) = edited(&text, start, end, input) else { return };
+    if let Some(new) = &new {
+        write(&String::from_utf16_lossy(new));
+    }
+    place(caret as u32);
+    if new.is_some() {
+        let init = web_sys::EventInit::new();
+        init.set_bubbles(true);
+        if let Ok(event) = web_sys::Event::new_with_event_init_dict("input", &init) {
+            let _ = element.dispatch_event(&event);
+        }
+    }
 }
 
 /// What the browser makes of a key in a field: the new text, if it changes, and the caret. A character outside the

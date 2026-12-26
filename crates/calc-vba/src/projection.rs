@@ -350,6 +350,18 @@ fn failed(mut fault: api::TypedFault, interface: InterfaceId, member: Option<&st
     fault
 }
 
+/// VBA's `SendKeys`: the application's own method of the name.
+pub(crate) fn send_keys(model: &dyn ObjectModel, keys: &Variant, wait: &Variant) -> Result<(), api::TypedFault> {
+    let application = model.application();
+    let args = [keys, wait].map(variant_to_auto).into_iter().collect::<Result<Vec<_>, _>>();
+    let args = args.map_err(|error| map_auto_error(model, error))?;
+    let member = Descriptor::get().member(application.interface, "SendKeys", InvokeKind::Method)
+        .ok_or_else(|| fault(438, String::new()))?;
+    model.invoke(&application, &Call { interface: application.interface, member, args, lcid: 0 })
+        .map(drop)
+        .map_err(|error| map_auto_error(model, error))
+}
+
 fn map_auto_error(model: &dyn ObjectModel, error: AutoError) -> api::TypedFault {
     match &error {
         AutoError::NotModelled { owner, .. } => {

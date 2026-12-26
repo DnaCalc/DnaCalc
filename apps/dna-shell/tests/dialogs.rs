@@ -5624,3 +5624,52 @@ fn add_ins_shows_the_programs_list_while_it_is_open() {
     assert_eq!(dialog::open(session), None);
     assert_eq!(session.open_watches(), watches);
 }
+
+/// Native-only: mounts the shell on the real workbook service. "Run a macro" runs a loaded add-in's command by its name,
+/// in any case and with or without a dot, as Excel's Macros window does (dc-d7fnu). An unknown name is still refused.
+#[test]
+fn dc_d7fnu_run_a_macro_runs_the_command_of_an_addin() {
+    #[derive(Default)]
+    struct Ran(Vec<String>);
+    impl calc_skin_host::AddinProvider for Ran {
+        fn browse(&mut self) -> Result<Option<calc_skin::AddinSummary>, String> {
+            Ok(None)
+        }
+        fn load(&mut self, _: calc_skin_host::AddinLoad<'_>) -> calc_skin_host::AddinLoaded {
+            unreachable!()
+        }
+        fn unload(&mut self, _: &calc_skin::AddinSummary) -> calc_skin_host::AddinUnloaded {
+            unreachable!()
+        }
+        fn run(&mut self, addin: &calc_skin::AddinSummary, command: &str, _: calc_skin::WorkbookId) -> Result<(), String> {
+            self.0.push(format!("{}: {command}", addin.id));
+            Ok(())
+        }
+    }
+    let page = Page::open();
+    let desk = calc_skin_host::AddinDesk::new(calc_skin_host::page_addin_routes());
+    page.host.offer_addins(desk.clone());
+    desk.set(calc_skin::AddinSummary {
+        id: "web.xll".into(),
+        kind: calc_skin::AddinKind::Xll,
+        label: "Web".into(),
+        state: calc_skin::AddinState::Loaded,
+        origin: calc_skin::AddinOrigin::File,
+        place: "web.xll".into(),
+        features: calc_skin::AddinFeatures::default().with_commands(vec!["WEBVIEW.PANE".into(), "Refresh".into()]),
+        approval: None,
+        error: None,
+        notes: Vec::new(),
+        windows_compatibility: None,
+        security: None,
+    });
+    let mut ran = Ran::default();
+    for name in ["webview.pane", "REFRESH", "Nobody.Knows"] {
+        let run = dna_kit::Invocation { command: dna_kit::page::REVIEW_MACRO.into(), args: name.into() };
+        page.session.run(&run).unwrap();
+        page.settle();
+        while desk.serve(&mut ran) {}
+        page.settle();
+    }
+    assert_eq!(ran.0, ["web.xll: WEBVIEW.PANE", "web.xll: Refresh"]);
+}

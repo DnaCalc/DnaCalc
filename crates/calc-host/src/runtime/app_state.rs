@@ -99,6 +99,10 @@ pub(crate) struct AppState {
     pub changed_code: RefCell<BTreeMap<u64, crate::automation::books::ChangedCode>>,
     /// Whether one of them has changed since its macros were last made to run.
     pub code_waits: Cell<bool>,
+    /// A page shows the workbooks and presses the keys that macros send.
+    pub takes_keys: Cell<bool>,
+    /// The keys that macros sent and no page took yet.
+    pub sent_keys: RefCell<Vec<crate::automation::SentKey>>,
     /// What the last member call changed of its arguments.
     pub changed_arguments: RefCell<Vec<(usize, calc_object_model::AutoValue)>>,
     /// The shape or Forms control a program selected (`Shape.Select`), with its workbook and sheet, until cells are selected.
@@ -174,6 +178,8 @@ impl Default for AppState {
             next_module: Cell::new(0),
             changed_code: RefCell::default(),
             code_waits: Cell::new(false),
+            takes_keys: Cell::new(false),
+            sent_keys: RefCell::default(),
             changed_arguments: RefCell::default(),
             range_ids: RefCell::default(),
             selected_drawing: RefCell::default(),

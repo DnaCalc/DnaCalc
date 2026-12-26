@@ -1240,6 +1240,59 @@ End Sub
     assert!(bench.failures().is_empty(), "{:?}", bench.failures());
 }
 
+/// Keys that a macro sends reach the page that shows the workbook, in order, before it answers what the macro asks.
+#[test]
+fn keys_that_a_macro_sends_reach_the_page() {
+    let module = "Public Sub Press()
+ Application.SendKeys \"^{HOME}7~\"
+ SendKeys \"B\", True
+ Range(\"A1\").Value = MsgBox(\"Go on?\", 4)
+ SendKeys \"{TAB 2}\"
+End Sub
+Public Sub Wrong()
+ On Error Resume Next
+ Application.SendKeys \"{NONE}\"
+ Range(\"B1\").Value = Err.Number
+ Err.Clear
+ SendKeys \"a\"
+ Range(\"B2\").Value = Err.Number
+ Err.Clear
+ Application.SendKeys \"a\"
+ Range(\"B3\").Value = Err.Number
+End Sub
+";
+    let pressed = |messages: Vec<(u64, Message)>| {
+        let events = messages.into_iter().filter_map(|(_, message)| match message {
+            Message::Frame(frame) => Some(frame.events),
+            _ => None,
+        });
+        events.flatten().filter_map(|event| match event {
+            Event::MacroView(ViewRequest::PressKeys { keys }) => Some(keys),
+            _ => None,
+        }).flatten().map(|key| format!("{}{}{}", if key.ctrl { "Ctrl+" } else { "" }, if key.shift { "Shift+" } else { "" }, key.key)).collect::<Vec<_>>()
+    };
+    let bench = |level| Bench::at_level(level, calc_skin_host::MacroCarrier::Desktop, package(module, "", ""), HostRuntime::new());
+    let open = bench(MacroSecurity::Unguarded);
+    open.start("Press");
+    let sent = open.packets();
+    let prompt = sent.iter().find_map(|(_, message)| match message {
+        Message::Surface(SurfaceMessage::Open(request)) => Some(request.clone()),
+        _ => None,
+    }).expect("a prompt with the keys");
+    assert_eq!(pressed(sent), ["Ctrl+Home", "7", "Enter", "Shift+B"]);
+    open.answer(&prompt, SurfaceAnswer::Button(6)).unwrap();
+    open.settle();
+    assert_eq!(pressed(open.packets()), ["Tab", "Tab"]);
+    assert_eq!(open.cell(1, 1), "6");
+    open.start("Wrong");
+    assert_eq!([1, 2, 3].map(|row| open.cell(row, 2)), ["5", "0", "0"]);
+
+    let guarded = bench(MacroSecurity::Guarded);
+    guarded.start("Wrong");
+    assert_eq!([1, 2, 3].map(|row| guarded.cell(row, 2)), ["70", "70", "70"]);
+    assert!(pressed(guarded.packets()).is_empty());
+}
+
 #[test]
 fn deleting_a_sheet_with_a_value_asks_unless_alerts_are_off() {
     let bench = Bench::trusted(FILES, "", "");
