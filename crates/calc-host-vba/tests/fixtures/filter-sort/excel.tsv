@@ -1,0 +1,410 @@
+red	1 5 
+red, operator	True 8
+red, Count	1
+red, kind	Interior
+red, color	255 3
+yellow	2 8 
+yellow, operator	True 8
+yellow, Count	1
+yellow, kind	Interior
+yellow, color	65535 6
+accent	4 
+accent, operator	True 8
+accent, Count	1
+accent, kind	Interior
+accent, color	8544277 14
+green, by a rule	6 
+green, by a rule, operator	True 8
+green, by a rule, Count	1
+green, by a rule, kind	Interior
+green, by a rule, color	65280 4
+a color nobody has	
+a color nobody has, operator	True 8
+a color nobody has, Count	1
+a color nobody has, kind	Interior
+a color nobody has, color	197121 1
+white	7 
+white, operator	True 8
+white, Count	1
+white, kind	Interior
+white, color	16777215 2
+color as text	1 5 
+color as text, operator	True 8
+color as text, Count	1
+color as text, kind	Interior
+color as text, color	255 3
+color -1	7 
+color -1, operator	True 8
+color -1, Count	1
+color -1, kind	Interior
+color -1, color	16777215 2
+color too large	
+color too large, operator	True 8
+color too large, Count	1
+color too large, kind	Interior
+color too large, color	0 1
+no fill	3 9 10 
+no fill, operator	True 12
+no fill, Count	1
+no fill, kind	Interior
+no fill, color	16777215 -4142
+no fill with a color	3 9 10 
+no fill with a color, operator	True 12
+no fill with a color, Count	1
+no fill with a color, kind	Interior
+no fill with a color, color	16777215 -4142
+red font	2 6 
+red font, operator	True 9
+red font, Count	1
+red font, kind	Long
+red font, criterion	255
+black font	4 
+black font, operator	True 9
+black font, Count	1
+black font, kind	Long
+black font, criterion	0
+automatic font	1 3 5 7 8 9 10 
+automatic font, operator	True 13
+automatic font, Count	1
+automatic font, kind	Long
+automatic font, criterion	0
+no icon	10 
+no icon, operator	True 14
+no icon, Count	1
+no icon, kind	Empty
+no icon, criterion	
+no icon where there is no rule	1 2 3 4 5 6 7 8 9 10 
+no icon where there is no rule, operator	True 14
+no icon where there is no rule, Count	1
+no icon where there is no rule, kind	Empty
+no icon where there is no rule, criterion	
+icon 1	1 4 7 
+icon 1, operator	True 10
+icon 1, Count	1
+icon 1, kind	Icon
+icon 2	2 5 8 
+icon 2, operator	True 10
+icon 2, Count	1
+icon 2, kind	Icon
+icon 3	3 6 9 
+icon 3, operator	True 10
+icon 3, Count	1
+icon 3, kind	Icon
+icon of another set	
+icon of another set, operator	True 10
+icon of another set, Count	1
+icon of another set, kind	Icon
+icon as number	1 2 3 4 5 6 7 8 9 10  error 1004 AutoFilter method of Range class failed
+icon as number, operator	 error 91 Object variable or With block variable not set
+icon as number, Count	 error 91 Object variable or With block variable not set
+icon as number, kind	 error 91 Object variable or With block variable not set
+dynamic 0	1 2 3 4 5 6 7 8 9 10  error 1004 AutoFilter method of Range class failed
+dynamic 0, operator	 error 91 Object variable or With block variable not set
+dynamic 0, Count	 error 91 Object variable or With block variable not set
+dynamic 0, kind	 error 91 Object variable or With block variable not set
+dynamic 1	asked
+dynamic 1, operator	True 11
+dynamic 1, Count	1
+dynamic 1, kind	Long
+dynamic 1, criterion	1
+dynamic 2	asked
+dynamic 2, operator	True 11
+dynamic 2, Count	1
+dynamic 2, kind	Long
+dynamic 2, criterion	2
+dynamic 3	asked
+dynamic 3, operator	True 11
+dynamic 3, Count	1
+dynamic 3, kind	Long
+dynamic 3, criterion	3
+dynamic 4	asked
+dynamic 4, operator	True 11
+dynamic 4, Count	1
+dynamic 4, kind	Long
+dynamic 4, criterion	4
+dynamic 5	asked
+dynamic 5, operator	True 11
+dynamic 5, Count	1
+dynamic 5, kind	Long
+dynamic 5, criterion	5
+dynamic 6	asked
+dynamic 6, operator	True 11
+dynamic 6, Count	1
+dynamic 6, kind	Long
+dynamic 6, criterion	6
+dynamic 7	asked
+dynamic 7, operator	True 11
+dynamic 7, Count	1
+dynamic 7, kind	Long
+dynamic 7, criterion	7
+dynamic 8	asked
+dynamic 8, operator	True 11
+dynamic 8, Count	1
+dynamic 8, kind	Long
+dynamic 8, criterion	8
+dynamic 9	asked
+dynamic 9, operator	True 11
+dynamic 9, Count	1
+dynamic 9, kind	Long
+dynamic 9, criterion	9
+dynamic 10	asked
+dynamic 10, operator	True 11
+dynamic 10, Count	1
+dynamic 10, kind	Long
+dynamic 10, criterion	10
+dynamic 11	asked
+dynamic 11, operator	True 11
+dynamic 11, Count	1
+dynamic 11, kind	Long
+dynamic 11, criterion	11
+dynamic 12	asked
+dynamic 12, operator	True 11
+dynamic 12, Count	1
+dynamic 12, kind	Long
+dynamic 12, criterion	12
+dynamic 13	asked
+dynamic 13, operator	True 11
+dynamic 13, Count	1
+dynamic 13, kind	Long
+dynamic 13, criterion	13
+dynamic 14	asked
+dynamic 14, operator	True 11
+dynamic 14, Count	1
+dynamic 14, kind	Long
+dynamic 14, criterion	14
+dynamic 15	asked
+dynamic 15, operator	True 11
+dynamic 15, Count	1
+dynamic 15, kind	Long
+dynamic 15, criterion	15
+dynamic 16	asked
+dynamic 16, operator	True 11
+dynamic 16, Count	1
+dynamic 16, kind	Long
+dynamic 16, criterion	16
+dynamic 17	1 3 4 5 
+dynamic 17, operator	True 11
+dynamic 17, Count	1
+dynamic 17, kind	Long
+dynamic 17, criterion	17
+dynamic 18	6 
+dynamic 18, operator	True 11
+dynamic 18, Count	1
+dynamic 18, kind	Long
+dynamic 18, criterion	18
+dynamic 19	7 
+dynamic 19, operator	True 11
+dynamic 19, Count	1
+dynamic 19, kind	Long
+dynamic 19, criterion	19
+dynamic 20	2 10 
+dynamic 20, operator	True 11
+dynamic 20, Count	1
+dynamic 20, kind	Long
+dynamic 20, criterion	20
+dynamic 21	1 
+dynamic 21, operator	True 11
+dynamic 21, Count	1
+dynamic 21, kind	Long
+dynamic 21, criterion	21
+dynamic 22	
+dynamic 22, operator	True 11
+dynamic 22, Count	1
+dynamic 22, kind	Long
+dynamic 22, criterion	22
+dynamic 23	3 4 5 
+dynamic 23, operator	True 11
+dynamic 23, Count	1
+dynamic 23, kind	Long
+dynamic 23, criterion	23
+dynamic 24	
+dynamic 24, operator	True 11
+dynamic 24, Count	1
+dynamic 24, kind	Long
+dynamic 24, criterion	24
+dynamic 25	6 
+dynamic 25, operator	True 11
+dynamic 25, Count	1
+dynamic 25, kind	Long
+dynamic 25, criterion	25
+dynamic 26	
+dynamic 26, operator	True 11
+dynamic 26, Count	1
+dynamic 26, kind	Long
+dynamic 26, criterion	26
+dynamic 27	
+dynamic 27, operator	True 11
+dynamic 27, Count	1
+dynamic 27, kind	Long
+dynamic 27, criterion	27
+dynamic 28	7 
+dynamic 28, operator	True 11
+dynamic 28, Count	1
+dynamic 28, kind	Long
+dynamic 28, criterion	28
+dynamic 29	
+dynamic 29, operator	True 11
+dynamic 29, Count	1
+dynamic 29, kind	Long
+dynamic 29, criterion	29
+dynamic 30	
+dynamic 30, operator	True 11
+dynamic 30, Count	1
+dynamic 30, kind	Long
+dynamic 30, criterion	30
+dynamic 31	10 
+dynamic 31, operator	True 11
+dynamic 31, Count	1
+dynamic 31, kind	Long
+dynamic 31, criterion	31
+dynamic 32	2 
+dynamic 32, operator	True 11
+dynamic 32, Count	1
+dynamic 32, kind	Long
+dynamic 32, criterion	32
+dynamic 33	2 3 4 5 6 7 
+dynamic 33, operator	True 11
+dynamic 33, Count	1
+dynamic 33, kind	Long
+dynamic 33, criterion	33
+dynamic 34	1 10 
+dynamic 34, operator	True 11
+dynamic 34, Count	1
+dynamic 34, kind	Long
+dynamic 34, criterion	34
+dynamic 35	1 2 3 4 5 6 7 8 9 10  error 1004 AutoFilter method of Range class failed
+dynamic 35, operator	 error 91 Object variable or With block variable not set
+dynamic 35, Count	 error 91 Object variable or With block variable not set
+dynamic 35, kind	 error 91 Object variable or With block variable not set
+above average	3 6 7 8 9 
+above average, operator	True 11
+above average, Count	1
+above average, kind	Long
+above average, criterion	33
+below average	1 2 4 5 10 
+below average, operator	True 11
+below average, Count	1
+below average, kind	Long
+below average, criterion	34
+dynamic text	asked error 1004 AutoFilter method of Range class failed
+dynamic text, operator	 error 91 Object variable or With block variable not set
+dynamic text, Count	 error 91 Object variable or With block variable not set
+dynamic text, kind	 error 91 Object variable or With block variable not set
+a year	1 2 
+a year, operator	True 0
+a year, Criteria1	 error 1004 Application-defined or object-defined error
+a year, Criteria2	 error 1004 Application-defined or object-defined error
+a month	3 4 5 
+a month, operator	True 0
+a month, Criteria1	 error 1004 Application-defined or object-defined error
+a month, Criteria2	 error 1004 Application-defined or object-defined error
+a day	4 5 
+a day, operator	True 0
+a day, Criteria1	 error 1004 Application-defined or object-defined error
+a day, Criteria2	 error 1004 Application-defined or object-defined error
+an hour	4 5 
+an hour, operator	True 0
+an hour, Criteria1	 error 1004 Application-defined or object-defined error
+an hour, Criteria2	 error 1004 Application-defined or object-defined error
+a minute	4 
+a minute, operator	True 0
+a minute, Criteria1	 error 1004 Application-defined or object-defined error
+a minute, Criteria2	 error 1004 Application-defined or object-defined error
+a second	4 
+a second, operator	True 0
+a second, Criteria1	 error 1004 Application-defined or object-defined error
+a second, Criteria2	 error 1004 Application-defined or object-defined error
+two	1 2 3 4 5 
+two, operator	True 0
+two, Criteria1	 error 1004 Application-defined or object-defined error
+two, Criteria2	 error 1004 Application-defined or object-defined error
+a year alone	1 2 3 4 5 6 7 8 9 10  error 1004 AutoFilter method of Range class failed
+a year alone, operator	 error 1004 Application-defined or object-defined error
+a year alone, Criteria1	 error 1004 Application-defined or object-defined error
+a year alone, Criteria2	 error 1004 Application-defined or object-defined error
+a true date	4 5 
+a true date, operator	True 0
+a true date, Criteria1	 error 1004 Application-defined or object-defined error
+a true date, Criteria2	 error 1004 Application-defined or object-defined error
+uneven	1 2 3 4 5 6 7 8 9 10  error 1004 AutoFilter method of Range class failed
+uneven, operator	 error 1004 Application-defined or object-defined error
+uneven, Criteria1	 error 1004 Application-defined or object-defined error
+uneven, Criteria2	 error 1004 Application-defined or object-defined error
+level 6	1 2 3 4 5 6 7 8 9 10  error 1004 AutoFilter method of Range class failed
+level 6, operator	 error 1004 Application-defined or object-defined error
+level 6, Criteria1	 error 1004 Application-defined or object-defined error
+level 6, Criteria2	 error 1004 Application-defined or object-defined error
+a year and blanks	1 2 8 
+color and text	1 
+Criteria1.Color	255
+Criteria1.ColorIndex	3
+Criteria1.Pattern	1
+Criteria1.Parent	Filter
+Criteria1.Color put	0
+icon filter	3 1 IconSet
+Icon part 1	1
+Icon part 2	Icon
+Icon part 4	Icon
+Icon 4 of 3	 error 9 Subscript out of range
+Icon 0	 error 9 Subscript out of range
+table by color	1 5  8
+table sorted by color	1 5 2 3 4 6 7 8 9 10 
+field 0	0
+field 0 SortOnValue	 error 1004 Application-defined or object-defined error
+field 0 Parent	 error 1004 Application-defined or object-defined error
+field 0 Color	 error 1004 Application-defined or object-defined error
+field 0 ColorIndex	 error 1004 Application-defined or object-defined error
+field 0 Index	 error 1004 Application-defined or object-defined error
+field 0 Color put	 error 1004 Application-defined or object-defined error
+field 0 SetIcon	 error 1004 Application-defined or object-defined error
+field 0 icon	 error 1004 Application-defined or object-defined error
+field 1	1
+field 1 SortOnValue	Interior
+field 1 Parent	SortField
+field 1 Color	16777215
+field 1 ColorIndex	-4142
+field 1 Index	 error 438 Object doesn't support this property or method
+field 1 Color put	197121
+field 1 SetIcon	1 Interior error 1004 Application-defined or object-defined error
+field 1 icon	 error 438 Object doesn't support this property or method
+field 2	2
+field 2 SortOnValue	Font
+field 2 Parent	SortField
+field 2 Color	0
+field 2 ColorIndex	1
+field 2 Index	 error 438 Object doesn't support this property or method
+field 2 Color put	197121
+field 2 SetIcon	2 Font error 1004 Application-defined or object-defined error
+field 2 icon	 error 438 Object doesn't support this property or method
+field 3	3
+field 3 SortOnValue	Nothing
+field 3 Parent	 error 91 Object variable or With block variable not set
+field 3 Color	 error 91 Object variable or With block variable not set
+field 3 ColorIndex	 error 91 Object variable or With block variable not set
+field 3 Index	 error 91 Object variable or With block variable not set
+field 3 Color put	 error 91 Object variable or With block variable not set
+field 3 SetIcon	3 Icon
+field 3 icon	2 1
+red on top	1 5 2 3 4 6 7 8 9 10 
+red at the bottom	2 3 4 6 7 8 9 10 1 5 
+accent on top	7 1 2 3 4 5 6 8 9 10 
+green, by a rule	6 1 2 3 4 5 7 8 9 10 
+a color nobody has	1 2 3 4 5 6 7 8 9 10 
+white	7 1 2 3 4 5 6 8 9 10 
+no color given	3 9 10 1 2 4 5 6 7 8 
+red font on top	2 6 1 3 4 5 7 8 9 10 
+red font at the bottom	1 3 4 5 7 8 9 10 2 6 
+black font	4 1 2 3 5 6 7 8 9 10 
+no font color given	4 1 2 3 5 6 7 8 9 10 
+icon 1 on top	1 4 7 2 3 5 6 8 9 10 
+icon 2 on top	2 5 8 1 3 4 6 7 9 10 
+icon 3 on top	3 6 9 1 2 4 5 7 8 10 
+no icon given	10 1 2 3 4 5 6 7 8 9 
+yellow, red, then values down	8 2 5 1 9 6 7 3 10 4  3
+values, then red, then values	1 4 7 5 2 8 3 6 9 10 
+red fill last, red font first	2 6 3 4 7 8 9 10 1 5 
+texts normal	2 4 10 7 9 1 6 3 13 14 8 5 15 11 12 
+texts as numbers	14 8 3 10 2 1 4 6 13 7 9 5 15 11 12 
+texts as numbers, down	11 15 5 9 7 13 4 6 1 2 10 3 8 14 12 
+texts Range.Sort normal	2 4 10 7 9 1 6 3 13 14 8 5 15 11 12 
+texts Range.Sort as numbers	14 8 3 7 10 2 1 4 6 9 13 5 15 11 12 

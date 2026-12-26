@@ -3091,7 +3091,7 @@ fn prepare_one(
                             descending: key.descending,
                         })
                     }).collect::<Result<Vec<_>, _>>()?;
-                    let options = SortOptions { case_sensitive: *case_sensitive, custom_orders: orders.clone() };
+                    let options = SortOptions { case_sensitive: *case_sensitive, custom_orders: orders.clone(), ..SortOptions::default() };
                     edits.extend(prepare_sort_rows(host, selected, &keys, *header, base.model.0, &options)
                         .map_err(|reason| Refusal::Excel { reason })?);
                     areas.push(selected);

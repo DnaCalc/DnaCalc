@@ -111,6 +111,7 @@ pub(crate) fn prepare(
                     error: None,
                     prompt_title: None,
                     prompt: None,
+                    ime_mode: None,
                     formula1: formula,
                     formula2: None,
                 });

@@ -1,6 +1,7 @@
 //! Members that add-ins and macros use now and then (dc-3zb90): the comment of a name, the panes and the view of a window,
 //! a workbook's plain facts, Flash Fill, header rows and the circular reference of a sheet.
 use super::range_facts::{RANGES, failed};
+use super::chart_parts::one;
 use super::*;
 use crate::{CellEdit, PasteMode, PasteSource, SessionCommand, WorkbookCommand};
 use InvokeKind::{Get, Method, Put};
@@ -181,7 +182,37 @@ impl WorkbookAutomation {
                 handlers.on("WorksheetView", member, kind, |m, t, c| m.invoke_named(&window_of(t), &c.member.name, c.member.invoke, &c.args));
             }
         }
-        handlers.on("WorksheetView", "Sheet", Get, |m, t, c| m.invoke_named(&window_of(t), "ActiveSheet", Get, &c.args));
+        handlers.on("WorksheetView", "Sheet", Get, |m, t, c| match t.key {
+            ObjectKey::Report { workbook, sheet, .. } => Ok(AutoValue::Object(object("Worksheet", ObjectKey::Worksheet { workbook, sheet }))),
+            _ => m.invoke_named(&window_of(t), "ActiveSheet", Get, &c.args),
+        });
+        // A view for every sheet, in the order of the tabs.
+        handlers.on("Window", "SheetViews", Get, |m, t, c| {
+            no_args(c)?;
+            m.invoke_named(t, "Caption", Get, &[])?;
+            Ok(AutoValue::Object(object("SheetViews", t.key.clone())))
+        });
+        fn sheets_of(m: &WorkbookAutomation, t: &ObjectRef) -> Result<ObjectRef, AutoError> {
+            let AutoValue::Object(book) = m.invoke_named(&window_of(t), "Parent", Get, &[])? else { return Err(geometry::type_mismatch()) };
+            let AutoValue::Object(sheets) = m.invoke_named(&book, "Sheets", Get, &[])? else { return Err(geometry::type_mismatch()) };
+            Ok(sheets)
+        }
+        handlers.on("SheetViews", "Count", Get, |m, t, c| {
+            no_args(c)?;
+            m.invoke_named(&sheets_of(m, t)?, "Count", Get, &[])
+        });
+        for member in ["Item", "_Default"] {
+            handlers.on("SheetViews", member, Get, |m, t, c| {
+                let sheet = m.invoke_named(&sheets_of(m, t)?, "Item", Get, &[one(c)?.clone()])?;
+                let number = geometry::integer(&m.invoke_named(&window_of(t), "WindowNumber", Get, &[])?)? as u32;
+                match sheet {
+                    AutoValue::Object(ObjectRef { key: ObjectKey::Worksheet { workbook, sheet }, .. }) => {
+                        Ok(super::report::report(workbook, sheet, "WorksheetView", calc_object_model::ReportItem::View(number)))
+                    }
+                    _ => Err(AutoError::not_modelled("the view of a chart sheet", RANGES)),
+                }
+            });
+        }
         // Every window fills the program's own, so there is nothing to put beside or under another.
         handlers.on("Windows", "Arrange", Method, |_, _, _| Ok(AutoValue::Bool(true)));
     }

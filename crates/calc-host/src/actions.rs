@@ -42,6 +42,50 @@ pub struct SortOptions {
     pub case_sensitive: bool,
     /// The texts of each sort key in their order, first key first. A missing or empty list uses the default ordering.
     pub custom_orders: Vec<Vec<String>>,
+    /// The keys that look at a color or an icon instead of values: the rows that show it come first, or last when the
+    /// key is descending. A missing or empty entry compares values.
+    pub marks: Vec<Option<SortMark>>,
+    /// The keys that take texts that read as numbers for those numbers.
+    pub texts_as_numbers: Vec<bool>,
+}
+
+/// What the rows of a color or icon key show. Colors are texts such as `#FF0000`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SortMark {
+    /// This fill, a conditional one included, or none.
+    Fill(Option<String>),
+    /// This font color, a conditional one included.
+    Font(Option<String>),
+    /// The icon of a conditional format: the name of its set and its place there, from zero.
+    Icon(Option<(String, usize)>),
+}
+
+impl SortMark {
+    fn kind(&self) -> MarkKind {
+        match self {
+            Self::Fill(_) => MarkKind::Fill,
+            Self::Font(_) => MarkKind::Font,
+            Self::Icon(_) => MarkKind::Icon,
+        }
+    }
+
+    fn shown_by(&self, mark: &crate::filter::CellMark) -> bool {
+        use crate::filter::CellMark;
+        match (self, mark) {
+            (Self::Fill(wanted) | Self::Font(wanted), CellMark::Color(shown)) => match (wanted, shown) {
+                (Some(wanted), Some(shown)) => wanted.eq_ignore_ascii_case(shown),
+                (wanted, shown) => wanted.is_none() && shown.is_none(),
+            },
+            (Self::Icon(wanted), CellMark::Icon(shown)) => wanted == shown,
+            _ => false,
+        }
+    }
+}
+
+impl SortOptions {
+    fn mark(&self, key: usize) -> Option<&SortMark> {
+        self.marks.get(key)?.as_ref()
+    }
 }
 
 /// Change to a worksheet or its tab.
@@ -2833,11 +2877,12 @@ fn sort_rows(
         return Err("Choose 1 to 32 sort keys".into());
     }
     let mut columns = BTreeSet::new();
-    for key in keys {
+    for (index, key) in keys.iter().enumerate() {
         if !(area.first().column()..=area.last().column()).contains(&key.column) {
             return Err("Every sort column must lie in the selected range".into());
         }
-        if !columns.insert(key.column) {
+        // Several colors of one column may follow each other.
+        if options.mark(index).is_none() && !columns.insert(key.column) {
             return Err("Choose each sort column only once".into());
         }
     }
@@ -3260,7 +3305,10 @@ fn sort_rows(
     crate::copy_metadata::permute_rows(host, data, &rows, &mut edits).map_err(|e| e.to_string())?;
     // A table remembers its last sort (Excel draws it on the header's arrows, and Reapply repeats it).
     if !matches!(order, RowOrder::Given(_)) {
-        let plain = matches!(order, RowOrder::Values | RowOrder::Refiltered(..)) && !options.case_sensitive && options.custom_orders.iter().all(Vec::is_empty);
+        let plain = matches!(order, RowOrder::Values | RowOrder::Refiltered(..)) && !options.case_sensitive
+            && options.custom_orders.iter().all(Vec::is_empty)
+            && options.marks.iter().all(Option::is_none)
+            && !options.texts_as_numbers.contains(&true);
         let mut tables = host.model().definitions().tables().to_vec();
         for table in tables.iter_mut().filter(|table| table.area.intersection(data).is_some()) {
             let left = table.area.first().column();
@@ -3320,6 +3368,16 @@ fn value_order(
     let unavailable =
         |detail: &str| format!("Sorting {detail} is not modelled (dc-971p); nothing was changed");
     let first = data.first().row();
+    let shown = keys.iter().enumerate().map(|(index, key)| rows_that_show(host, data, key, options.mark(index))).collect::<Result<Vec<_>, _>>()?;
+    let leading = shown.iter().take_while(|rows| rows.is_some()).count();
+    // Rows of the same rank keep the order of the keys that follow, so the first keys are put on top of it.
+    let ranked = |mut rows: Vec<u32>| {
+        rows.sort_by_key(|row| shown[..leading].iter().flatten().map(|on| on[(row - first) as usize]).map(std::cmp::Reverse).collect::<Vec<_>>());
+        rows
+    };
+    if leading == keys.len() {
+        return Ok(ranked((first..=data.last().row()).collect()));
+    }
     let (case_widths, custom) = sort_option_keys(host, data, keys, page, options, participates)?;
     let count = data.row_count();
     let label = sort_label;
@@ -3341,6 +3399,14 @@ fn value_order(
             label(key.column, data.last().row())
         );
         let direction = if key.descending { -1 } else { 1 };
+        if let Some(on) = &shown[index] {
+            if index >= leading {
+                let key = runs_key(on, &sequence, &xmatch).ok_or_else(|| unavailable("by a color after values in a column with that many changes of color"))?;
+                formula.push_str(&key);
+                sort_arguments += 2;
+            }
+            continue;
+        }
         formula.push_str(&format!(",ISBLANK({range}),1"));
         sort_arguments += 2;
         // A list's own texts come first, in its order; all else stands after them and sorts as without a list, and
@@ -3370,7 +3436,12 @@ fn value_order(
                 sort_arguments += 4;
             }
         } else {
-            formula.push_str(&format!(",IFERROR({range},NA()),{direction}"));
+            let compared = if options.texts_as_numbers.get(index) == Some(&true) {
+                format!("IF(ISTEXT({range}),IFERROR(VALUE({range}),{range}),{range})")
+            } else {
+                range.clone()
+            };
+            formula.push_str(&format!(",IFERROR({compared},NA()),{direction}"));
             sort_arguments += 2;
         }
     }
@@ -3473,7 +3544,27 @@ fn value_order(
         }
         order_rows.push(first + number as u32 - 1);
     }
-    Ok(order_rows)
+    Ok(ranked(order_rows))
+}
+
+/// For a key that looks at a color or an icon, which data rows it puts first; None for a key that compares values.
+fn rows_that_show(host: &HostState, data: GridArea, key: &SortKey, mark: Option<&SortMark>) -> Result<Option<Vec<bool>>, String> {
+    let Some(mark) = mark else { return Ok(None) };
+    let cells: Vec<_> = (data.first().row()..=data.last().row())
+        .map(|row| CellKey::new(data.sheet(), row, key.column).expect("a cell of the sorted range"))
+        .collect();
+    let marks = crate::filter::cell_marks(host, data.sheet(), &cells, mark.kind())?;
+    Ok(Some(marks.iter().map(|shown| mark.shown_by(shown) != key.descending).collect()))
+}
+
+/// A sort key that puts the rows marked `on` before the others, by the places where the marking changes.
+fn runs_key(on: &[bool], sequence: &str, xmatch: &str) -> Option<String> {
+    let changes: Vec<_> = (0..on.len()).filter(|&at| on[at] != (at > 0 && on[at - 1])).map(|at| (at + 1).to_string()).collect();
+    if changes.is_empty() {
+        return Some(String::new());
+    }
+    let key = format!(",MOD(IFERROR({xmatch}({sequence}({}),{{{}}},-1,2),0),2),-1", on.len(), changes.join(";"));
+    (key.len() <= 8192).then_some(key)
 }
 
 /// Give the specified hidden rows distinct numeric keys, with zero for every other row.
@@ -3727,10 +3818,8 @@ fn sort_option_keys(
                         "case-sensitive labels outside 52 ASCII letters or digits",
                     ));
                 }
-                let index = keys
-                    .iter()
-                    .position(|k| k.column == cell.at().column())
-                    .expect("projected sort key");
+                let of_values = |(index, key): (usize, &SortKey)| options.mark(index).is_none() && key.column == cell.at().column();
+                let Some(index) = keys.iter().enumerate().position(of_values) else { continue };
                 widths[index] = widths[index].max(units.len());
             }
         }
@@ -3738,7 +3827,7 @@ fn sort_option_keys(
     let lists = keys
         .iter()
         .enumerate()
-        .map(|(index, key)| match options.custom_orders.get(index) {
+        .map(|(index, _)| match options.custom_orders.get(index) {
             Some(order) if !order.is_empty() => {
                 custom_order_list(host, data, order).map(|list| Some((list, order.len())))
             }

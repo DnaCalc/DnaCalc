@@ -21308,9 +21308,10 @@ fn dc_oxh8w_43__range_auto_filter_sets_criteria() {
         filter("A1:B5", vec![AutoValue::I4(1), t("x"), AutoValue::I4(20)]),
         Err(AutoError::Excel { number: 1004, .. })
     ));
+    // No color is named so.
     assert!(matches!(
         filter("A1:B5", vec![AutoValue::I4(1), t("x"), AutoValue::I4(8)]),
-        Err(AutoError::NotModelled { .. })
+        Err(AutoError::Excel { .. })
     ));
     // No Field again switches it off; AutoFilterMode = False does the same, True is an error.
     filter("A1:B5", vec![]).unwrap();
@@ -23978,11 +23979,10 @@ fn dc_y7tqj__paste_special_column_widths_and_comments_edges() {
         .expect("xlPasteValidation must not be blocked by unread CF container");
 }
 
-/// dc-y7tqj (rw12 finding 17d): valid XlAutoFilterOperator values 12..=14 refuse as NotModelled
-/// (not 1004).
+/// dc-y7tqj (rw12 finding 17d): XlAutoFilterOperator 12 to 14 ask for cells without a color or icon of their own.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_y7tqj__autofilter_operators_12_to_14_refuse_typed() {
+fn dc_y7tqj__autofilter_operators_12_to_14_need_no_criterion() {
     let (host, model) = setup_session(
         HostSession::open(
             Arc::new(MemorySource::new(blank_package())),
@@ -24004,10 +24004,7 @@ fn dc_y7tqj__autofilter_operators_12_to_14_refuse_typed() {
             InvokeKind::Method,
             vec![AutoValue::I4(1), AutoValue::Missing, AutoValue::I4(op)],
         );
-        assert!(
-            matches!(&res, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w.43"),
-            "XlAutoFilterOperator {op} must refuse as NotModelled(dc-oxh8w.43), got {res:?}"
-        );
+        assert!(matches!(&res, Ok(AutoValue::Bool(true))), "XlAutoFilterOperator {op}: {res:?}");
     }
     let bad = invoke_kind(
         &model,

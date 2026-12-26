@@ -438,6 +438,11 @@ impl WorkbookAutomation {
 
     /// The workbook's active worksheet and the stored view of it.
     fn window_sheet(&self, target: &ObjectRef) -> Result<(WindowId, SheetId), AutoError> {
+        // The view of a sheet stands for the window with that sheet in it.
+        if let ObjectKey::Report { workbook, sheet, item: calc_object_model::ReportItem::View(number) } = target.key {
+            let window = self.live_window(&object("Window", ObjectKey::BookWindow { workbook, number }))?;
+            return Ok((window, sheet));
+        }
         let window = self.live_window(target)?;
         let mut found = None;
         self.with_target(target, |access, meta| {

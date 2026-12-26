@@ -429,6 +429,17 @@ pub(crate) enum Raw {
 fn guard(f: impl FnOnce() -> i32) -> i32 {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(E_UNEXPECTED)
 }
+/// The getter `D` where it returns its object directly: null for none, as there is no place for an error.
+unsafe extern "C" fn sdirect<const D: i32>(this: *mut Wrapper) -> *mut c_void {
+    let mut result = Variant::EMPTY;
+    let none = DispParams { rgvarg: ptr::null_mut(), rgdispid_named_args: ptr::null_mut(), c_args: 0, c_named_args: 0 };
+    let status = unsafe { invoke(this, D, &IID_NULL, 0, DISPATCH_PROPERTYGET, &none, &mut result, ptr::null_mut(), ptr::null_mut()) };
+    if status == S_OK && result.vt == VT_DISPATCH {
+        return result.value[0] as *mut c_void;
+    }
+    unsafe { clear_element(&mut result) };
+    ptr::null_mut()
+}
 include!(concat!(env!("OUT_DIR"), "/sysv_vtables.rs"));
 
 struct Table([*const c_void; 7]);
@@ -2320,6 +2331,42 @@ mod tests {
             release(app as *mut Wrapper);
         }
         assert_eq!(projection.live_wrappers(), 0, "no wrapper leaked");
+    }
+
+    /// Native-only: the typed interface of a document property, whose `Parent` returns its object and no HRESULT.
+    #[test]
+    fn a_document_property_has_its_typed_interface() {
+        let (_host, model, projection) = real_session();
+        let d = Descriptor::get();
+        let app = model.application();
+        let get = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| {
+            let member = d.member(target.interface, name, InvokeKind::Get).unwrap();
+            match model.invoke(target, &Call { interface: target.interface, member, args, lcid: 0 }).unwrap() {
+                AutoValue::Object(object) => object,
+                other => panic!("{name}: {other:?}"),
+            }
+        };
+        let book = get(&app, "ActiveWorkbook", vec![]);
+        let all = get(&book, "BuiltinDocumentProperties", vec![]);
+        let author = projection.wrap(get(&all, "Item", vec![AutoValue::text("Author")]));
+        let mut typed = ptr::null_mut();
+        assert_eq!(unsafe { query_interface(author as *mut Wrapper, &guid_of("DocumentProperty"), &mut typed) }, S_OK);
+        let slot = |member: &str| slot_of("DocumentProperty", member, InvokeKind::Get) as usize;
+        let table = unsafe { *(typed as *const *const *const c_void) };
+        let name: unsafe extern "C" fn(*mut c_void, i32, *mut *mut u16) -> i32 = unsafe { std::mem::transmute(*table.add(slot("Name"))) };
+        let mut text = ptr::null_mut();
+        assert_eq!(unsafe { name(typed, 0, &mut text) }, S_OK);
+        assert_eq!(bstr_text(text).to_string_lossy(), "Author");
+        unsafe { sys_free_string(text) };
+        let parent: unsafe extern "C" fn(*mut c_void) -> *mut c_void = unsafe { std::mem::transmute(*table.add(slot("Parent"))) };
+        let parent = unsafe { parent(typed) };
+        assert!(is_ours(parent));
+        unsafe {
+            release(parent as *mut Wrapper);
+            release(typed as *mut Wrapper);
+            release(author as *mut Wrapper);
+        }
+        assert_eq!(projection.live_wrappers(), 0);
     }
 
     /// Native-only: a C client drives a real WorkbookAutomation over a HostSession: Range.Value2

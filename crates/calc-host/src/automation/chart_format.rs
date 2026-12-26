@@ -314,6 +314,9 @@ impl WorkbookAutomation {
 
     /// `Interior.Color` of a series: the colour the chart draws it in, as the BGR number VBA uses.
     pub(super) fn interior_color(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if let Some(value) = self.sought_color(target, call)? {
+            return Ok(value);
+        }
         if matches!(
             target.key,
             ObjectKey::RangeFormat(_) | ObjectKey::ShownFormat(_) | ObjectKey::Style { .. }
@@ -332,6 +335,9 @@ impl WorkbookAutomation {
     }
 
     pub(super) fn interior_put_color(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if let Some(value) = self.sought_color(target, call)? {
+            return Ok(value);
+        }
         if matches!(
             target.key,
             ObjectKey::RangeFormat(_) | ObjectKey::ShownFormat(_) | ObjectKey::Style { .. }

@@ -3755,6 +3755,7 @@ fn input_editors_follow_linked_controls_and_excel_validation() {
                     error: None,
                     prompt_title: None,
                     prompt: None,
+                    ime_mode: None,
                     formula2: None,
                 }],
             }],
@@ -3825,7 +3826,7 @@ fn dc_w8t2e__a_validation_choice_is_typed_or_copied_as_in_excel() {
     let rule = |areas: Vec<(u32, u32, u32, u32)>, source: &str| calc_doc_model::Validation {
         areas, kind: "list".into(), in_cell_dropdown: true, show_error: true, error_style: "stop".into(),
         formula1: Some(source.into()), authored_copy: false, source: None, operator: "between".into(),
-        allow_blank: false, show_input: false, error_title: None, error: None, prompt_title: None, prompt: None,
+        allow_blank: false, show_input: false, error_title: None, error: None, prompt_title: None, prompt: None, ime_mode: None,
         formula2: None,
     };
     host.with_session(SelectionCause::History, |session| {
@@ -12126,7 +12127,7 @@ fn dc_38964__a_table_takes_in_the_row_typed_under_it_and_rows_inserted_with_its_
     let host = jobs();
     let custom = |areas: Vec<(u32, u32, u32, u32)>, formula: &str| calc_doc_model::Validation {
         authored_copy: true, source: None, areas, kind: "custom".into(), operator: "between".into(), allow_blank: true, show_input: true,
-        show_error: true, in_cell_dropdown: true, error_style: "stop".into(), error_title: None, error: None, prompt_title: None, prompt: None,
+        show_error: true, in_cell_dropdown: true, error_style: "stop".into(), error_title: None, error: None, prompt_title: None, prompt: None, ime_mode: None,
         formula1: Some(formula.into()), formula2: None,
     };
     host.with_session(SelectionCause::Open, |session| {

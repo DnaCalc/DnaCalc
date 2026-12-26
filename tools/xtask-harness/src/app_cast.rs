@@ -886,6 +886,7 @@ fn stop_rule(row: u32, kind: &str, op: &str, min: &str, max: Option<&str>) -> Va
         in_cell_dropdown: false,
         error_style: "stop".into(),
         error_title: None,
+        ime_mode: None,
         error: None,
         prompt_title: None,
         prompt: None,

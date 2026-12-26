@@ -6,7 +6,8 @@
 //! the filter first when there is none. Criteria1 is a number (equals), a text with an optional
 //! comparison prefix (`>5`, `<>x`, `=` for blanks, `<>` for non-blanks, wildcards as typed), an array
 //! with xlFilterValues, or the item count of xlTop10Items and its three siblings; Criteria2 joins a
-//! second comparison by xlAnd or xlOr. Colour, dynamic and icon filters refuse typed.
+//! second comparison by xlAnd or xlOr. A color filter takes the RGB number in Criteria1, an icon filter an `Icon` of
+//! `Workbook.IconSets`, a dynamic one an XlDynamicFilterCriteria, and xlFilterValues also dates in Criteria2.
 use super::*;
 use crate::{
     FilterChange, FilterCriteria, FilterOperator, FilterPredicate, SessionCommand, WorkbookCommand,
@@ -22,7 +23,12 @@ const XL_BOTTOM10_ITEMS: i64 = 4;
 const XL_TOP10_PERCENT: i64 = 5;
 const XL_BOTTOM10_PERCENT: i64 = 6;
 const XL_FILTER_VALUES: i64 = 7;
-/// Highest valid XlAutoFilterOperator (12 xlFilterNoFill, 13 xlFilterAutomaticFontColor, 14 xlFilterNoIcon).
+const XL_FILTER_CELL_COLOR: i64 = 8;
+const XL_FILTER_FONT_COLOR: i64 = 9;
+const XL_FILTER_ICON: i64 = 10;
+const XL_FILTER_DYNAMIC: i64 = 11;
+const XL_FILTER_NO_FILL: i64 = 12;
+const XL_FILTER_AUTOMATIC_FONT_COLOR: i64 = 13;
 const XL_FILTER_NO_ICON: i64 = 14;
 
 #[derive(Clone, Copy)]
@@ -35,10 +41,16 @@ enum FilterField {
 enum CriteriaRequest {
     Comparison(Option<FilterCriteria>),
     SelectedColor { fill: bool },
+    /// Empty for no fill, or for the automatic font color.
+    Color { fill: bool, color: String },
 }
 
 fn error_1004() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
+}
+
+fn refused() -> AutoError {
+    super::range_facts::failed("Range", "AutoFilter")
 }
 
 /// One comparison from a Criteria argument: the operator prefix of a text, else equality.
@@ -116,7 +128,86 @@ impl WorkbookAutomation {
         );
     }
 
-    fn criterion(call: &Call<'_>) -> Result<Option<FilterCriteria>, AutoError> {
+    /// The groups of dates an array of `level, date, level, date` names: 0 for a whole year, to 5 for a second.
+    fn date_groups(value: &AutoValue) -> Result<Vec<Vec<u16>>, AutoError> {
+        let AutoValue::Array(array) = value else { return Err(refused()) };
+        let mut groups = Vec::new();
+        for pair in array.values.chunks(2) {
+            let [level, date] = pair else { return Err(refused()) };
+            let level = usize::try_from(geometry::integer(level)?).ok().filter(|level| *level <= 5).ok_or_else(refused)?;
+            // Dates are written as in the United States, whatever the region.
+            let text = match date {
+                AutoValue::Text(text) => text.to_string_lossy(),
+                AutoValue::Date(serial) => {
+                    let (year, month, day) = calc_func::locale::ymd_from_excel_serial(calc_func::locale::DateSystem::System1900, *serial).ok_or_else(refused)?;
+                    let seconds = (serial.fract() * 86_400.0).round() as i64;
+                    format!("{month}/{day}/{year} {}:{}:{}", seconds / 3600, seconds / 60 % 60, seconds % 60)
+                }
+                _ => return Err(refused()),
+            };
+            let mut words = text.split_whitespace();
+            let numbers = |word: &str, sign: char| word.split(sign).map(|part| part.parse::<u16>().map_err(|_| refused())).collect::<Result<Vec<_>, _>>();
+            let day = numbers(words.next().unwrap_or_default(), '/')?;
+            let clock = words.next().map_or(Ok(Vec::new()), |word| numbers(word, ':'))?;
+            let [month, date, year] = day[..] else { return Err(refused()) };
+            let mut parts = vec![year, month, date];
+            parts.extend(clock);
+            parts.resize(6, 0);
+            parts.truncate(level + 1);
+            groups.push(parts);
+        }
+        Ok(groups)
+    }
+
+    fn criterion(call: &Call<'_>) -> Result<Option<CriteriaRequest>, AutoError> {
+        use CriteriaRequest::{Color, Comparison};
+        let given = |index: usize| !call.arg(index).is_missing() && !matches!(call.arg(index), AutoValue::Empty);
+        let icon = |set: &str, index| Ok(Some(Comparison(Some(FilterCriteria::Icon { set: set.to_owned(), index }))));
+        match if given(2) { geometry::integer(call.arg(2))? } else { XL_AND } {
+            operator @ (XL_FILTER_CELL_COLOR | XL_FILTER_FONT_COLOR) => {
+                // -1 is white, and a number that is no color finds nothing.
+                let color = match geometry::integer(call.arg(1)).map_err(|_| refused())? {
+                    -1 => "FFFFFF".to_owned(),
+                    number => super::chart_elements::color_text(&AutoValue::R8(number as f64)).unwrap_or_else(|_| "000000".into()),
+                };
+                Ok(Some(Color { fill: operator == XL_FILTER_CELL_COLOR, color: format!("#{color}") }))
+            }
+            operator @ (XL_FILTER_NO_FILL | XL_FILTER_AUTOMATIC_FONT_COLOR) => {
+                Ok(Some(Color { fill: operator == XL_FILTER_NO_FILL, color: String::new() }))
+            }
+            XL_FILTER_ICON => match call.arg(1) {
+                AutoValue::Object(ObjectRef { key: ObjectKey::BookPart { part: calc_object_model::BookPart::Icon(set, index), .. }, .. }) => {
+                    icon(super::formatting::ICON_SETS[usize::from(*set) - 1], Some(u32::from(*index) - 1))
+                }
+                _ => Err(refused()),
+            },
+            // The file needs the name of a set here too; which one does not matter.
+            XL_FILTER_NO_ICON => icon("3Arrows", None),
+            XL_FILTER_DYNAMIC => {
+                if matches!(call.arg(1), AutoValue::Text(_)) {
+                    return Err(refused());
+                }
+                let kind = geometry::integer(call.arg(1)).map_err(|_| refused())?;
+                Ok(Some(Comparison(Some(match kind {
+                    33 | 34 => FilterCriteria::Average { above: kind == 33, val: None },
+                    _ => {
+                        let period = usize::try_from(kind - 1).ok().and_then(|at| calc_doc_model::CALENDAR_PERIODS.get(at)).ok_or_else(refused)?;
+                        FilterCriteria::Calendar { period: (*period).to_owned(), val: None, max_val: None }
+                    }
+                }))))
+            }
+            XL_FILTER_VALUES if given(3) => {
+                let (mut values, mut blank) = (Vec::new(), false);
+                if let Some(FilterCriteria::Values { values: texts, blank: empty }) = Self::comparison(call)? {
+                    (values, blank) = (texts, empty);
+                }
+                Ok(Some(Comparison(Some(FilterCriteria::Dates { groups: Self::date_groups(call.arg(3))?, values, blank }))))
+            }
+            _ => Ok(Some(Comparison(Self::comparison(call)?))),
+        }
+    }
+
+    fn comparison(call: &Call<'_>) -> Result<Option<FilterCriteria>, AutoError> {
         let given = |index: usize| {
             !call.arg(index).is_missing() && !matches!(call.arg(index), AutoValue::Empty)
         };
@@ -127,12 +218,6 @@ impl WorkbookAutomation {
         };
         if !(XL_AND..=XL_FILTER_NO_ICON).contains(&operator) {
             return Err(error_1004());
-        }
-        if operator > XL_FILTER_VALUES {
-            return Err(AutoError::not_modelled(
-                "Range.AutoFilter colour, icon and dynamic filters",
-                OWNER,
-            ));
         }
         if !given(1) {
             // A Field alone shows everything in the column.
@@ -181,7 +266,8 @@ impl WorkbookAutomation {
                 let mut blank = false;
                 for item in &array.values {
                     let text = Self::entry_of(item)?;
-                    if text.is_empty() {
+                    // `=` alone asks for the blank cells, as with one criterion.
+                    if text.is_empty() || text == "=" {
                         blank = true;
                     } else {
                         values.push(text);
@@ -200,7 +286,7 @@ impl WorkbookAutomation {
             AutoValue::Missing | AutoValue::Empty => (FilterField::Toggle, None),
             other => (FilterField::Relative(geometry::integer(other)?), Self::criterion(call)?),
         };
-        self.apply_range_filter(target, call, field, CriteriaRequest::Comparison(criteria))
+        self.apply_range_filter(target, call, field, criteria.unwrap_or(CriteriaRequest::Comparison(None)))
     }
 
     fn apply_range_filter(
@@ -260,6 +346,7 @@ impl WorkbookAutomation {
                             column,
                             criteria: criteria.clone(),
                         },
+                        CriteriaRequest::Color { fill, color } => FilterChange::EnableColor { area, column, cell_color: *fill, color: color.clone() },
                         CriteriaRequest::SelectedColor { fill } => FilterChange::SelectedColor {
                             area: base,
                             at: selected,

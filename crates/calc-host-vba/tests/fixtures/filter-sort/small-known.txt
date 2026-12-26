@@ -1,0 +1,13 @@
+IMEMode 1	1
+IMEMode 10	10
+IMEMode 11	10
+IMEMode 2	2
+IMEMode 3	3
+IMEMode 4	4
+IMEMode 5	5
+IMEMode 6	6
+IMEMode 7	7
+IMEMode 8	8
+IMEMode 9	9
+PreviousSelections	Variant() error 91 Object variable or With block variable not set
+RangeFromPoint on a shape	Shape
