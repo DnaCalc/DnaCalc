@@ -721,42 +721,19 @@ fn measured_denial(frame: &Frame<'_>, function: i32) -> Option<i32> {
     }
 }
 
-/// What Excel 16.0.20729 answers to calls that lead nowhere, as the samples of its SDK make them: the value, or the
-/// status beside #VALUE!. None of them is a refusal.
+/// [`calc_xll_values::leads_nowhere`] for a call from this frame.
 fn measured_value(frame: &Frame<'_>, function: i32, args: &[*mut XlOper12]) -> Option<Result<CalcValue, i32>> {
-    let first = || {
-        let state = frame.state.borrow();
-        unsafe { from_oper(*args.first()?, &state.sheets, current_sheet(&frame.context)) }.ok()
-    };
-    match function {
-        // It says that it wrote the cells, and leaves them as they are.
-        XL_SET if frame.signature.as_ref().is_some_and(|own| !own.macro_equivalent && !own.thread_safe) => {
-            ((1..=2).contains(&args.len()) && first()?.as_reference().is_some()).then(|| Ok(CalcValue::logical(true)))
-        }
-        XLF_EVALUATE if args.len() == 1 => {
-            let expression = first()?.as_text()?.to_string_lossy().to_string();
-            // `!A1` is of the active sheet, which only a command has.
-            if frame.signature.as_ref().is_some_and(|own| !own.macro_equivalent) && expression.starts_with('!') {
-                return Some(Ok(CalcValue::error(WorksheetErrorCode::Value)));
-            }
-            let (book, rest) = expression.trim_start_matches('\'').strip_prefix('[')?.split_once(']')?;
-            let absent = rest.contains('!') && {
-                let state = frame.state.borrow();
-                let held = format!("[{}]", book.to_lowercase());
-                !state.sheet_names.values().any(|name| name.to_lowercase().starts_with(&held))
-            };
-            absent.then(|| Ok(CalcValue::error(WorksheetErrorCode::Ref)))
-        }
-        XL_UDF => first()?.as_error().map(|_| Err(INVALID_OPER)),
-        XL_DISABLE_MESSAGES | XL_ENABLE_MESSAGES if frame.kind == FrameKind::Macro && args.is_empty() => Some(Ok(CalcValue::logical(true))),
-        // DNA Calc has no toolbars, so none has this name.
-        XLF_GET_TOOLBAR if frame.kind == FrameKind::Macro && args.len() == 2 => {
-            let state = frame.state.borrow();
-            let bar = unsafe { from_oper(args[1], &state.sheets, None) }.ok()?;
-            bar.as_text().map(|_| Ok(CalcValue::error(WorksheetErrorCode::Value)))
-        }
-        _ => None,
+    if !calc_xll_values::may_lead_nowhere(function) {
+        return None;
     }
+    let state = frame.state.borrow();
+    let sheet = current_sheet(&frame.context);
+    let operands = args.iter().map(|own| unsafe { from_oper(*own, &state.sheets, sheet) }.ok()).collect::<Option<Vec<_>>>()?;
+    let is_open = |book: &str| {
+        let held = format!("[{}]", book.to_lowercase());
+        state.sheet_names.values().any(|name| name.to_lowercase().starts_with(&held))
+    };
+    calc_xll_values::leads_nowhere(function, &operands, frame.signature.as_ref(), frame.kind == FrameKind::Macro, is_open)
 }
 
 /// The reply to one callback inside a frame (xlfCall and REGISTER.ID excepted, `call.rs`).

@@ -58,6 +58,8 @@ __declspec(dllexport) int WINAPI Idioms(void) {
         wrong.xltype = xltypeErr; wrong.val.err = xlerrRef; skip.xltype = xltypeMissing; off.xltype = xltypeBool; off.val.xbool = 0;
         show(8, number(Excel12(xlcSelect, 0, 1, &wrong)));
         show(9, number(Excel12(xlUDF, &got, 1, &wrong)));
+        got = number(0);
+        if (Excel12(xlSheetNm, &got, 1, &wrong) != xlretInvXloper || got.xltype != xltypeErr) show(9, number(-1));
         status = Excel12(xlfEvaluate, &got, 1, &away);
         show(10, status == xlretSuccess ? got : number(-status));
         status = Excel12(xlfGetToolbar, &got, 2, &one, &test);
