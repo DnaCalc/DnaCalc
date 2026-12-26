@@ -78,6 +78,7 @@ enum Request {
     Worksheet(String, Vec<CalcValue>, &'static str, Reply),
     Refuse(&'static str, &'static str),
     Volatile(bool),
+    CallerArea(Sender<Option<calc_value::GridArea>>),
     /// The call returned, after this long; `true` when it asked xlfRtd, which a calculation
     /// thread refuses.
     Done(Result<CalcValue, String>, Vec<String>, bool, Duration),
@@ -146,6 +147,11 @@ fn value_read(read: calc_func::ReferenceRead) -> Result<CalcValue, String> {
 impl UserFunctionContext for Reader {
     fn caller(&self) -> Option<CellKey> {
         self.caller
+    }
+    fn caller_area(&self) -> Option<calc_value::GridArea> {
+        let (reply, area) = mpsc::channel();
+        self.sender.send(Request::CallerArea(reply)).ok()?;
+        area.recv().ok()?
     }
     fn set_volatile(&mut self, value: bool) {
         let _ = self.sender.send(Request::Volatile(value));
@@ -318,6 +324,7 @@ pub(crate) fn submit(
                     early: Vec::new(),
                     function_objects: None,
                     workbook: None,
+                    shown: None,
                     workers: None,
                     pending_async: BTreeMap::new(),
                     async_continuations: false,
@@ -328,6 +335,7 @@ pub(crate) fn submit(
                     rtd_refused_on_calculation_thread: false,
                     ribbons: Default::default(),
                     ribbon_revision: 0,
+                    registered_revision: 0,
                 }));
                 let cif = crate::invoke::call_interface(&info.signature);
                 let registration = Rc::new(Registration {
@@ -454,6 +462,9 @@ impl PoolCall {
                 if let Some(c) = context {
                     c.refuse_by(reason, owner);
                 }
+            }
+            Request::CallerArea(reply) => {
+                let _ = reply.send(context.as_ref().and_then(|own| own.caller_area()));
             }
             Request::Volatile(value) => {
                 if let Some(c) = context {

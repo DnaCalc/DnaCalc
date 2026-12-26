@@ -28,7 +28,6 @@ impl WorkbookAutomation {
     pub(super) fn register_table_facts(handlers: &mut Handlers<Self>) {
         use InvokeKind::{Get, Method, Put};
         handlers.on("ListObject", "_Default", Get, |m, t, c| m.table(t, c, |table| AutoValue::text(&table.display_name)));
-        handlers.on("ListObject", "SourceType", Get, |m, t, c| m.table(t, c, |_| AutoValue::I4(1)));
         handlers.on("ListObject", "Active", Get, |m, t, c| {
             no_args(c)?;
             let part = Self::table_part(t)?;
@@ -281,7 +280,12 @@ impl WorkbookAutomation {
         let ReportItem::AutoFilter(part) = &item else { return Err(geometry::type_mismatch()) };
         let on = self.read_host(target, |session, sheet, item| Ok(!held_filter(session, sheet, item)?.columns.is_empty()))?;
         if !on {
-            return Err(failed("AutoFilter", &call.member.name));
+            // PyXLL applies the filter of every table it has written, with or without a criterion.
+            return if matches!(change, FilterChange::Reapply) {
+                Ok(AutoValue::Empty)
+            } else {
+                Err(failed("AutoFilter", &call.member.name))
+            };
         }
         self.mutate_with_owner(target, call, RANGES, |session, _| {
             let revision = session.host().revision().get();

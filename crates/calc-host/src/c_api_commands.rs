@@ -120,6 +120,8 @@ pub const COMMANDS: &[XlcCommand] = &[
     ),
     c(291, "xlcWorkbookSelect", "WORKBOOK.SELECT", 3, "Sheets.Select"),
     c(292, "xlcWorkbookActivate", "WORKBOOK.ACTIVATE", 2, "_Worksheet.Activate"),
+    // An older name of OPTIONS.CALCULATION, whose first operands are the same.
+    c(32, "xlcCalculation", "CALCULATION", 11, "_Application.Calculation"),
     c(318, "xlcOptionsCalculation", "OPTIONS.CALCULATION", 10, "_Application.Calculation"),
     c(354, "xlcWorkbookInsert", "WORKBOOK.INSERT", 1, "Sheets.Add"),
     c(
@@ -228,7 +230,7 @@ pub fn execute(model: &dyn ObjectModel, ordinal: u16, operands: &[AutoValue]) ->
             167 => run.calculate_document(),
             291 => run.workbook_select(),
             292 => run.workbook_activate(),
-            318 => run.options_calculation(),
+            32 | 318 => run.options_calculation(),
             354 => run.workbook_insert(),
             386 => run.workbook_name(),
             _ => Err(XlcError::NotServed(ordinal)),

@@ -369,11 +369,12 @@ impl WorkbookAutomation {
                 },
             )
             .map_err(|e| AutoError::not_modelled(e.to_string(), OWNER))?;
+            let own = super::formula::own_function_names(host);
             // Projection answers in the order asked; match each cell's text.
             for (cell, &k) in projected.cells().iter().zip(&order) {
                 let at = to_cell(k);
                 let text = if state.look_in == XL_FORMULAS {
-                    super::formula::formula_entry_text(cell.input())
+                    super::formula::formula_entry_text(cell.input(), &own)
                 } else {
                     Self::text_of_cell(host, cell, at)?
                 };

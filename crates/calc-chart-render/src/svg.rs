@@ -256,7 +256,7 @@ fn axis_svg(svg: &mut String, chart: &ChartView, id: u32, from: (f64, f64), to: 
         }
     }
     if !d.is_empty() {
-        let _ = write!(svg, "<path data-dnacalc=\"chart-axis-ticks\" d=\"{d}\" stroke=\"#{color}\"{thickness}/>");
+        let _ = write!(svg, "<path data-dnacalc=\"chart-axis-ticks\" data-axis=\"{id}\" d=\"{d}\" stroke=\"#{color}\"{thickness}/>");
     }
 }
 /// The dash pattern of an `a:prstDash` for a line of this width.
@@ -1202,11 +1202,20 @@ fn marks(chart: &ChartView, width: f64, height: f64) -> Places {
 
 /// The chart's markup, `width` by `height` pixels.
 pub fn chart_svg(chart: &ChartView, width: f64, height: f64) -> String {
+    PLACES.with_borrow_mut(Places::clear);
     let mut svg = lines_of_labels(turned_labels(behind_labels(moved_labels(with_gradients(render_chart(chart, width, height, None)), chart, width, height), chart), chart));
     if !chart.shapes.is_empty()
         && let Some(end) = svg.rfind("</svg>")
     {
         svg.insert_str(end, &crate::shapes::markup(chart, width, height));
+    }
+    // Where the parts stand that are more than what is painted of them, for the window that lets a person choose them.
+    if let Some(end) = svg.rfind("</svg>") {
+        let mut frames = String::new();
+        for (name, [x, y, w, h]) in PLACES.take() {
+            let _ = write!(frames, "<rect data-place=\"{name}\" x=\"{x:.1}\" y=\"{y:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"none\"/>", w.max(0.), h.max(0.));
+        }
+        svg.insert_str(end, &frames);
     }
     svg
 }
@@ -1600,7 +1609,8 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                 };
                 let _ = write!(
                     svg,
-                    "<g data-dnacalc=\"chart-legend\" data-position=\"{position}\" aria-label=\"{}\"><svg x=\"{x:.1}\" y=\"{y:.1}\" width=\"{slot:.1}\" height=\"{row_height:.1}\" overflow=\"hidden\">{}<text data-chart-text=\"legend\" x=\"{:.0}\" y=\"{baseline:.1}\" fill=\"{TEXT}\">{}</text></svg></g>",
+                    "<g data-dnacalc=\"chart-legend\" data-position=\"{position}\" data-entry=\"{}\" aria-label=\"{}\"><svg x=\"{x:.1}\" y=\"{y:.1}\" width=\"{slot:.1}\" height=\"{row_height:.1}\" overflow=\"hidden\">{}<text data-chart-text=\"legend\" x=\"{:.0}\" y=\"{baseline:.1}\" fill=\"{TEXT}\">{}</text></svg></g>",
+                    number_of(shown[i]),
                     escape(name),
                     key(shown[i], color, baseline - legend_pixels * 0.32),
                     key_width + 4.,
@@ -2077,14 +2087,14 @@ fn trendline_label(out: &mut String, chart: &ChartView, line: &calc_host::ChartT
 }
 
 /// A trendline's path in the plot: Excel's default look, a dotted line 1.5 points wide in the series' colour.
-fn trendline_svg(svg: &mut String, series: usize, line: &calc_host::ChartTrendline, colour: &str, points: &[(f64, f64)]) {
+fn trendline_svg(svg: &mut String, (series, place): (usize, usize), line: &calc_host::ChartTrendline, colour: &str, points: &[(f64, f64)]) {
     let mut d = String::new();
     for (k, (x, y)) in points.iter().enumerate() {
         let _ = write!(d, "{}{x:.1} {y:.1} ", if k == 0 { "M" } else { "L" });
     }
     let _ = write!(
         svg,
-        "<path data-dnacalc=\"chart-trendline\" data-series=\"{series}\" d=\"{d}\" fill=\"none\" {}/>", trendline_stroke(line, colour)
+        "<path data-dnacalc=\"chart-trendline\" data-series=\"{series}\" data-line=\"{place}\" d=\"{d}\" fill=\"none\" {}/>", trendline_stroke(line, colour)
     );
 }
 
@@ -2500,18 +2510,18 @@ fn category_marks(
     }
     // Gridlines and value labels.
     let ticks = layout.is_none_or(|l| l.ticks);
-    let grid_line = |svg: &mut String, v: f64, stroke: &str| {
+    let grid_line = |svg: &mut String, v: f64, stroke: &str, minor: bool| {
         let p = value_at(v);
         let (from, to) = if horizontal { ((p, y0), (p, y1)) } else { ((x0, p), (x1, p)) };
         let _ = write!(
             svg,
-            "<line data-dnacalc=\"chart-gridline\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
+            "<line data-dnacalc=\"chart-gridline\" data-axis=\"{value_axis}\" data-minor=\"{minor}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
             from.0, from.1, to.0, to.1
         );
     };
     if let Some(stroke) = minor_grid.filter(|_| ticks) {
         for v in minor_ticks(chart, value_axis, &scale) {
-            grid_line(svg, v, &stroke);
+            grid_line(svg, v, &stroke, true);
         }
     }
     for v in scale.ticks() {
@@ -2520,7 +2530,7 @@ fn category_marks(
         }
         let p = value_at(v);
         if let Some(stroke) = &grid {
-            grid_line(svg, v, stroke);
+            grid_line(svg, v, stroke, false);
         }
         let (x, y, anchor) = match (horizontal, value_far) {
             (true, true) => (p, y0 - 4. - value_out, "middle"),
@@ -2590,7 +2600,7 @@ fn category_marks(
             let (from, to) = if horizontal { ((x0, p), (x1, p)) } else { ((p, y0), (p, y1)) };
             let _ = write!(
                 svg,
-                "<line data-dnacalc=\"chart-gridline\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
+                "<line data-dnacalc=\"chart-gridline\" data-axis=\"{category_axis}\" data-minor=\"false\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
                 from.0, from.1, to.0, to.1
             );
         }
@@ -2981,13 +2991,13 @@ fn category_marks(
         let place = |j: usize| categories.places.get(j).copied().unwrap_or(j) as f64 + 1.0;
         for (i, series) in active_series.iter().enumerate() {
             let xy: Vec<(f64, f64)> = series.values.iter().enumerate().filter_map(|(j, v)| v.map(|v| (place(j), v))).collect();
-            for (t, colour) in &series.trendlines {
+            for (place, (t, colour)) in series.trendlines.iter().enumerate() {
                 let Some(points) = trendline_points(t, &xy, 1.0, bands as f64) else { continue };
                 let drawn: Vec<(f64, f64)> = points
                     .into_iter()
                     .map(|(x, y)| if horizontal { (value_at(y), at_x(x)) } else { (at_x(x), value_at(y)) })
                     .collect();
-                trendline_svg(svg, i + offset, t, colour, &drawn);
+                trendline_svg(svg, (i + offset, place), t, colour, &drawn);
                 trendline_label(&mut trend_labels, chart, t, &xy, &drawn, x1);
             }
         }
@@ -3566,7 +3576,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
     if let Some(stroke) = gridline_stroke(chart, value_axis, true) {
         for t in minor_ticks(chart, value_axis, &scale).into_iter().filter_map(fraction) {
             let ring: Vec<String> = (0..count).map(|j| at(t, j)).map(|(x, y)| format!("{x:.1},{y:.1}")).collect();
-            let _ = write!(svg, "<polygon data-dnacalc=\"chart-gridline\" points=\"{}\" fill=\"none\" {stroke}/>", ring.join(" "));
+            let _ = write!(svg, "<polygon data-dnacalc=\"chart-gridline\" data-axis=\"{value_axis}\" data-minor=\"true\" points=\"{}\" fill=\"none\" {stroke}/>", ring.join(" "));
         }
     }
     for v in scale.ticks() {
@@ -3577,7 +3587,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
             let _ = write!(d, "{}{x:.1} {y:.1} ", if j == 0 { "M" } else { "L" });
         }
         if rings {
-            let _ = write!(svg, "<path data-dnacalc=\"chart-radar-ring\" d=\"{d}Z\" fill=\"none\" stroke=\"{grid}\"/>");
+            let _ = write!(svg, "<path data-dnacalc=\"chart-radar-ring\" data-axis=\"{value_axis}\" d=\"{d}Z\" fill=\"none\" stroke=\"{grid}\"/>");
         }
         let (x, y) = at(t, 0);
         let _ = write!(
@@ -3592,7 +3602,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
     for j in 0..count {
         let (x, y) = at(1.0, j);
         if spokes {
-            let _ = write!(svg, "<line data-dnacalc=\"chart-radar-spoke\" x1=\"{cx:.1}\" y1=\"{cy:.1}\" x2=\"{x:.1}\" y2=\"{y:.1}\" stroke=\"{grid}\"/>");
+            let _ = write!(svg, "<line data-dnacalc=\"chart-radar-spoke\" data-axis=\"{category_axis}\" x1=\"{cx:.1}\" y1=\"{cy:.1}\" x2=\"{x:.1}\" y2=\"{y:.1}\" stroke=\"{grid}\"/>");
         }
         let (lx, ly) = (cx + (radius + 10.0) * angle(j).cos(), cy + (radius + 10.0) * angle(j).sin());
         let anchor = if (lx - cx).abs() < 1.0 { "middle" } else if lx > cx { "start" } else { "end" };
@@ -3963,11 +3973,11 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
         plot_background(svg, chart, (x0, y0), (x1, y1));
     }
     let [x_ticks, y_ticks] = layout.map_or([true; 2], |l| l.ticks);
-    let grid_line = |svg: &mut String, across: bool, v: f64, stroke: &str| {
+    let grid_line = |svg: &mut String, across: bool, v: f64, stroke: &str, (axis, minor): (u32, bool)| {
         let (from, to) = if across { ((x0, py(v)), (x1, py(v))) } else { ((px(v), y0), (px(v), y1)) };
         let _ = write!(
             svg,
-            "<line data-dnacalc=\"chart-gridline\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
+            "<line data-dnacalc=\"chart-gridline\" data-axis=\"{axis}\" data-minor=\"{minor}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" {stroke}/>",
             from.0, from.1, to.0, to.1
         );
     };
@@ -3975,7 +3985,7 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
         for (minor, values) in [(true, minor_ticks(chart, axis, scale)), (false, scale.ticks())] {
             if let Some(stroke) = gridline_stroke(chart, axis, minor).filter(|_| ticks) {
                 for v in values {
-                    grid_line(svg, across, v, &stroke);
+                    grid_line(svg, across, v, &stroke, (axis, minor));
                 }
             }
         }
@@ -4088,12 +4098,12 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     for (i, (xs, s)) in series.iter().enumerate() {
         let xy: Vec<(f64, f64)> = xs.iter().zip(&s.values).filter_map(|(x, y)| Some(((*x)?, (*y)?))).collect();
         let (low, high) = xy.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
-        for (t, colour) in &s.trendlines {
+        for (place, (t, colour)) in s.trendlines.iter().enumerate() {
             let mut xy = xy.clone();
             xy.sort_by(|a, b| a.0.total_cmp(&b.0));
             let Some(points) = trendline_points(t, &xy, low, high) else { continue };
             let drawn: Vec<(f64, f64)> = points.into_iter().filter(|(x, y)| within(*x) || yscale.position(*y).is_some()).map(|(x, y)| (px(x), py(y))).collect();
-            trendline_svg(svg, i + offset, t, colour, &drawn);
+            trendline_svg(svg, (i + offset, place), t, colour, &drawn);
             trendline_label(&mut data_labels, chart, t, &xy, &drawn, x1);
         }
     }

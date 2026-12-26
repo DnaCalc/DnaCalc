@@ -16,7 +16,7 @@ use windows::{
         Foundation::*,
         System::{Com::*, Ole::*, Registry::HKEY_CLASSES_ROOT, Variant::*},
     },
-    core::{GUID, HRESULT, Interface, PCWSTR, implement},
+    core::{GUID, HRESULT, Interface, PCWSTR, implement, w},
 };
 
 type Result<T> = std::result::Result<T, AutoError>;
@@ -170,12 +170,65 @@ impl RtdServerSource for ComServers {
 pub(crate) struct ComServer {
     object: IRtdServer,
     sink: Option<IRTDUpdateEvent>,
+    /// The server answers these two only through IDispatch, as pywin32's servers do. Excel 2010 is
+    /// reported to show such a server's values; how Excel calls a server is not measured here.
+    through_dispatch: bool,
 }
 impl ComServer {
     pub(crate) fn new(object: IRtdServer) -> Self {
-        Self { object, sink: None }
+        Self { object, sink: None, through_dispatch: false }
+    }
+
+    /// Calls a member of IRtdServer through IDispatch; `arguments` are in the order of its declaration. A server may have
+    /// its own number for the member (pywin32's do); `dispid` is the one in Excel's type library.
+    fn ask(&self, name: PCWSTR, dispid: i32, arguments: &mut [VARIANT]) -> windows::core::Result<VARIANT> {
+        arguments.reverse();
+        let params = DISPPARAMS {
+            rgvarg: arguments.as_mut_ptr(),
+            rgdispidNamedArgs: ptr::null_mut(),
+            cArgs: arguments.len() as u32,
+            cNamedArgs: 0,
+        };
+        let server: IDispatch = self.object.cast()?;
+        let mut own = dispid;
+        let dispid = match unsafe { server.GetIDsOfNames(&GUID::zeroed(), &name, 1, 0, &mut own) } {
+            Ok(()) => own,
+            Err(_) => dispid,
+        };
+        let mut answer = VARIANT::default();
+        unsafe { server.Invoke(dispid, &GUID::zeroed(), 0, DISPATCH_METHOD, &params, Some(&mut answer), None, None) }?;
+        Ok(answer)
+    }
+
+    /// The strings go by value: a Python server's second result is written to the first argument that goes by reference,
+    /// and that has to be GetNewValues.
+    fn connect_through_dispatch(&self, topic: i32, strings: *mut SAFEARRAY) -> windows::core::Result<VARIANT> {
+        let mut fresh = VARIANT_TRUE;
+        // The strings stay the caller's.
+        let mut arguments = std::mem::ManuallyDrop::new([
+            VARIANT::from(topic),
+            values::tagged(VT_ARRAY | VT_VARIANT, VARIANT_0_0_0 { parray: strings }),
+            values::tagged(VT_BYREF | VT_BOOL, VARIANT_0_0_0 { pboolVal: &mut fresh }),
+        ]);
+        self.ask(w!("ConnectData"), CONNECT_DATA, &mut *arguments)
+    }
+
+    fn refresh_through_dispatch(&self) -> windows::core::Result<(i32, *mut SAFEARRAY)> {
+        let mut count = 0;
+        let answer = self.ask(w!("RefreshData"), REFRESH_DATA, &mut [values::tagged(VT_BYREF | VT_I4, VARIANT_0_0_0 { plVal: &mut count })])?;
+        if answer.vt() != VT_ARRAY | VT_VARIANT {
+            return if answer.vt() == VT_EMPTY { Ok((count, ptr::null_mut())) } else { Err(DISP_E_TYPEMISMATCH.into()) };
+        }
+        // The caller owns the array now.
+        let answer = std::mem::ManuallyDrop::new(answer);
+        Ok((count, unsafe { answer.Anonymous.Anonymous.Anonymous.parray }))
     }
 }
+
+/// The dispatch identifiers of IRtdServer's ConnectData and RefreshData.
+const CONNECT_DATA: i32 = 11;
+const REFRESH_DATA: i32 = 12;
+
 impl RtdServerObject for ComServer {
     fn server_start(&mut self, notices: &Arc<RtdNotices>) -> std::result::Result<i32, i32> {
         let _screen = AddinScreen::addin();
@@ -205,11 +258,20 @@ impl RtdServerObject for ComServer {
         let _ = owned.take();
         let mut initial = VARIANT::default();
         let mut fresh = -1i16;
-        let result = unsafe {
-            self.object
-                .ConnectData(topic, &mut array, &mut fresh, &mut initial)
+        let mut result = if self.through_dispatch {
+            Err(E_FAIL.into())
+        } else {
+            unsafe { self.object.ConnectData(topic, &mut array, &mut fresh, &mut initial) }.ok()
+        };
+        if result.is_err() {
+            match self.connect_through_dispatch(topic, array) {
+                Ok(value) => {
+                    (self.through_dispatch, initial, result) = (true, value, Ok(()));
+                }
+                Err(why) if self.through_dispatch => result = Err(why),
+                Err(_) => {}
+            }
         }
-        .ok();
         drop(values::ArrayOwner(array));
         result.map_err(|e| e.code().0)?;
         Ok(flatten(&initial).map_err(code))
@@ -218,7 +280,11 @@ impl RtdServerObject for ComServer {
         let _screen = AddinScreen::addin();
         let mut count = 0;
         let mut array = ptr::null_mut();
-        let result = unsafe { self.object.RefreshData(&mut count, &mut array) }.ok();
+        let result = if self.through_dispatch {
+            self.refresh_through_dispatch().map(|answer| (count, array) = answer)
+        } else {
+            unsafe { self.object.RefreshData(&mut count, &mut array) }.ok()
+        };
         let owned = values::ArrayOwner(array);
         result.map_err(|e| e.code().0)?;
         if array.is_null() {
@@ -238,12 +304,13 @@ impl RtdServerObject for ComServer {
         for column in low..=high {
             let topic = (|| {
                 let topic_value = unsafe { values::array_element(array, first, column)? };
-                // An RTD topic ID must be exactly VT_I4, as the old transport requires.
-                if topic_value.vt() != VT_I4 {
-                    return values::mismatch();
-                }
-                let AutoValue::I4(topic) = values::from_variant(&values::NoObjects, &topic_value)?
-                else {
+                // Servers give a topic ID as any number type; PyXLL's is no VT_I4.
+                let mut whole = VARIANT::default();
+                unsafe { VariantChangeType(&mut whole, &topic_value, VAR_CHANGE_FLAGS(0), VT_I4) }.map_err(|e| {
+                    calc_xll_abi::log(|| format!("RTD topic of type {:?}", topic_value.vt()));
+                    AutoError::Status(e.code().0)
+                })?;
+                let AutoValue::I4(topic) = values::from_variant(&values::NoObjects, &whole)? else {
                     return values::mismatch();
                 };
                 Ok(topic)
@@ -329,6 +396,8 @@ fn flatten_auto(value: &AutoValue) -> Result<CalcValue> {
 #[derive(Default)]
 struct FixtureState {
     unknown: std::cell::Cell<bool>,
+    /// ConnectData and RefreshData fail when called directly and answer through IDispatch.
+    dispatch_only: std::cell::Cell<bool>,
     calls: std::cell::RefCell<Vec<(i32, i32)>>,
 }
 #[cfg(test)]
@@ -354,6 +423,9 @@ impl crate::interfaces::IRtdServer_Impl for QueuedServer_Impl {
         fresh: *mut i16,
         result: *mut VARIANT,
     ) -> HRESULT {
+        if self.state.dispatch_only.get() {
+            return E_FAIL;
+        }
         if fresh.is_null() || result.is_null() {
             return E_POINTER;
         }
@@ -365,6 +437,9 @@ impl crate::interfaces::IRtdServer_Impl for QueuedServer_Impl {
         S_OK
     }
     unsafe fn RefreshData(&self, count: *mut i32, result: *mut *mut SAFEARRAY) -> HRESULT {
+        if self.state.dispatch_only.get() {
+            return E_FAIL;
+        }
         if count.is_null() || result.is_null() {
             return E_POINTER;
         }
@@ -454,16 +529,39 @@ impl IDispatch_Impl for QueuedServer_Impl {
     }
     fn Invoke(
         &self,
-        _: i32,
+        dispid: i32,
         _: *const GUID,
         _: u32,
         _: DISPATCH_FLAGS,
-        _: *const DISPPARAMS,
-        _: *mut VARIANT,
+        params: *const DISPPARAMS,
+        result: *mut VARIANT,
         _: *mut EXCEPINFO,
         _: *mut u32,
     ) -> windows::core::Result<()> {
-        Err(windows::core::Error::from_hresult(E_NOTIMPL))
+        use crate::interfaces::IRtdServer_Impl as _;
+        if !self.state.dispatch_only.get() {
+            return Err(windows::core::Error::from_hresult(E_NOTIMPL));
+        }
+        self.state.dispatch_only.set(false);
+        let params = unsafe { &*params };
+        let arguments = unsafe { std::slice::from_raw_parts(params.rgvarg, params.cArgs as usize) };
+        let value = |at: usize| unsafe { &arguments[at].Anonymous.Anonymous.Anonymous };
+        let done = match dispid {
+            CONNECT_DATA => unsafe {
+                let topic = i32::try_from(&arguments[2])?;
+                let mut strings = value(1).parray;
+                self.ConnectData(topic, &mut strings, value(0).pboolVal.cast(), result)
+            },
+            REFRESH_DATA => unsafe {
+                let mut array = ptr::null_mut();
+                let done = self.RefreshData(value(0).plVal, &mut array);
+                result.write(values::tagged(VT_ARRAY | VT_VARIANT, VARIANT_0_0_0 { parray: array }));
+                done
+            },
+            _ => DISP_E_MEMBERNOTFOUND,
+        };
+        self.state.dispatch_only.set(true);
+        done.ok()
     }
 }
 #[cfg(test)]
@@ -559,6 +657,28 @@ mod tests {
         state.unknown.set(true);
         servers.notices("fixture").unwrap().update_notify();
         assert_eq!(servers.poll(|_, _| Ok(())).unwrap_err(), E_INVALIDARG.0);
+        servers.close().unwrap();
+    }
+
+    /// Native-only: a server that answers only through IDispatch, as those of Python's pywin32 do.
+    #[test]
+    fn a_server_that_answers_only_through_dispatch_shows_its_values() {
+        let state = std::rc::Rc::new(FixtureState::default());
+        state.dispatch_only.set(true);
+        let mut servers = RtdServers::new(Box::new(QueuedSource(state.clone())));
+        servers.set_throttle(0);
+        assert_eq!(servers.connect("fixture", 1, &["a".into()]).unwrap(), CalcValue::number(11.));
+        assert_eq!(servers.connect("fixture", 2, &["b".into()]).unwrap(), CalcValue::number(22.));
+        servers.connect("fixture", 3, &["c".into()]).unwrap();
+        servers.notices("fixture").unwrap().update_notify();
+        let mut values = Vec::new();
+        servers
+            .poll(|id, value| {
+                values.push((id, value.clone()));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(values.len(), 3);
         servers.close().unwrap();
     }
 

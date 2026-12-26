@@ -21,6 +21,7 @@ pub(super) struct Com {
     ribbons_shown: RefCell<Option<(ComAdmission, u64)>>,
     /// The ribbon of each add-in as the page shows it, by its programmatic id.
     ribbons: RefCell<BTreeMap<String, calc_host_vba::RibbonDocument>>,
+    registered_revision: Cell<u64>,
     /// The object model COM clients and add-ins reach: bound to the provisional workbook at start,
     /// and to Classic's workbook once Classic's page connects (dc-7e5b6).
     pub(super) automation: RefCell<Rc<WorkbookAutomation>>,
@@ -65,6 +66,7 @@ impl Com {
             ribbon_busy: Cell::new(false),
             ribbons_shown: RefCell::default(),
             ribbons: RefCell::default(),
+            registered_revision: Cell::new(0),
             automation: RefCell::new(automation),
             observer: RefCell::new(observer),
             kept: RefCell::default(),
@@ -196,6 +198,21 @@ impl App {
         }
         self.com.ribbon_busy.set(false);
         true
+    }
+
+    /// Once per tick: the workbooks get the functions that a macro of an add-in registered, as PyXLL's Reload does.
+    pub(super) fn follow_registrations(&self) {
+        let Ok(addins) = self.addins.try_borrow() else { return };
+        let revision = addins.native().registered_revision();
+        drop(addins);
+        let calculating = || self.with_shown_host(|host| host.has_pending_calculation()).unwrap_or(true);
+        if revision == self.com.registered_revision.get() || calculating() {
+            return;
+        }
+        match self.addin_list.registered_again(self) {
+            Ok(()) => self.com.registered_revision.set(revision),
+            Err(why) => eprintln!("dna-calc-desktop: {why}"),
+        }
     }
 
     /// Give the page what the COM add-ins have on the ribbon and in its context menus, where that changed.

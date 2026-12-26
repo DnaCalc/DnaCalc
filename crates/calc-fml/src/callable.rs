@@ -25,6 +25,7 @@ pub struct CallableBindings {
     parallel: BTreeMap<CallableHandle, usize>,
     concurrent_async: Vec<CallableHandle>,
     unread_references: BTreeMap<CallableHandle, Vec<bool>>,
+    register_ids: BTreeMap<CallableHandle, u64>,
     workbook_project: bool,
     open_workbooks: bool,
 }
@@ -44,6 +45,11 @@ impl CallableBindings {
     /// Whether nothing is registered.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    /// The number that the bare name of the binding gives ([`calc_func::UserFunction::register_id`]).
+    pub(crate) fn register_id(&self, handle: CallableHandle) -> Option<u64> {
+        self.register_ids.get(&handle).copied()
     }
 
     /// Reports whether the binding can execute before independent work has completed.
@@ -311,7 +317,7 @@ fn keeps_measured_concurrency(policy: Option<calc_func::UserReevaluationReason>)
 
 /// What Excel writes before the name of an XLL's function in a workbook file: a sheet's
 /// `=MyFunc(A1)` is stored as `_xll.MyFunc(A1)` (docs/architecture/XLL_COM_HOSTING.md).
-const XLL_CALL_PREFIX: &str = "_xll.";
+pub(crate) const XLL_CALL_PREFIX: &str = "_xll.";
 
 /// Runtime supplying a user-defined worksheet function, independent of its lookup name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -330,6 +336,8 @@ pub enum CallableProvider {
 struct Registration {
     /// Retain the inventory spelling separately from its shared comparison key.
     name: String,
+    /// The name as its provider wrote it, which formulas show.
+    spelling: String,
     /// The provider as it was registered ([`CallableTable::key`] compares it as a path).
     provider: Option<String>,
     handle: CallableHandle,
@@ -398,6 +406,11 @@ impl CallableTable {
             non_functions: self.non_functions.clone(),
             workbook_project: self.workbook_project,
             open_workbooks: self.open_workbooks,
+            register_ids: self
+                .entries
+                .values()
+                .filter_map(|entry| Some((entry.handle, self.resolve(entry.handle)?.register_id()?)))
+                .collect(),
             unread_references: self
                 .entries
                 .values()
@@ -436,6 +449,15 @@ impl CallableTable {
             .get(&Self::key(provider, name))
             .or_else(stored)
             .map(|r| r.handle)
+    }
+    /// The name an XLL registered its function `name` under; `None` when no loaded XLL has it, and for the
+    /// `_xll.NAME` that the host registers beside it.
+    pub fn xll_function(&self, name: &str) -> Option<&str> {
+        if calc_catalogue::strip_ascii_prefix(name, XLL_CALL_PREFIX).is_some() {
+            return None;
+        }
+        let registration = self.entries.get(&Self::key(None, name))?;
+        (registration.kind == Some(CallableProvider::Xll)).then_some(registration.spelling.as_str())
     }
     /// The runtime that provides a registered function and where its provider said it comes from
     /// (`xll Name.xll`), for people. `None` when no provider registered the name.
@@ -481,6 +503,7 @@ impl CallableTable {
                 key,
                 Registration {
                     name: registration.name,
+                    spelling: registration.spelling,
                     provider: registration.provider,
                     parallel: registration.parallel,
                     kind: registration.kind,
@@ -629,6 +652,7 @@ impl CallableTable {
             key,
             Registration {
                 name: name.to_ascii_uppercase(),
+                spelling: name.to_owned(),
                 provider: provider.map(str::to_owned),
                 handle,
                 parallel,
@@ -685,7 +709,7 @@ impl CallableTable {
                 .clone();
             self.register_at(
                 registration.provider.as_deref(),
-                &registration.name,
+                &registration.spelling,
                 function,
                 registration.kind,
             )?;
@@ -739,7 +763,7 @@ impl CallableTable {
                 .clone();
             self.register_at(
                 Some(provider),
-                &registration.name,
+                &registration.spelling,
                 function,
                 registration.kind,
             )?;

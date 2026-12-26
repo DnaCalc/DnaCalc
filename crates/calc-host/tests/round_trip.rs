@@ -10573,6 +10573,42 @@ mod async_contract {
             "only two topics: {seen:?}"
         );
     }
+    /// `WorksheetFunction.RTD` in a function reads the topic for the formula that calls it, as its own RTD() would.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_function_reads_a_topic_through_the_worksheet_function() {
+        #[derive(Debug)]
+        struct ThroughWorksheetFunction;
+        impl UserFunction for ThroughWorksheetFunction {
+            fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
+                panic!("the calling formula is required")
+            }
+            fn call_with_context(
+                &self,
+                _: &[CalcValue],
+                context: &mut dyn UserFunctionContext,
+            ) -> Result<CalcValue, String> {
+                let text = |text: &str| CalcValue::text(calc_host::value::ExcelText::from_interop_assignment(text));
+                context.worksheet_function("RTD", &[text("Probe.Progid"), text(""), text("t")])
+            }
+        }
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().sheets()[0].id();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        book.set_rtd_connector(Rc::new(NamingConnector(seen.clone())));
+        let mut functions = calc_fml::CallableTable::new();
+        functions.register("Through", Rc::new(ThroughWorksheetFunction)).unwrap();
+        book.set_user_functions(functions);
+        enter(&mut book, at(s, "B1"), "=Through()+1");
+        book.dispatch(SkinIntent::Recalculate);
+        drain(&mut book);
+        assert_eq!(calculated(book.host(), at(s, "B1")), Some(CalcValue::number(2.0)));
+        assert_eq!(seen.borrow().first(), Some(&calc_host::TopicKey::new("Probe.Progid", "", &["t".to_owned()])));
+        let ProjectedValue::Calculated { calculation, .. } = value(book.host(), at(s, "B1")) else {
+            panic!("calculated")
+        };
+        assert_eq!(calculation.stamp().unwrap().reads.external_inputs.len(), 1, "a refresh calculates the cell again");
+    }
     /// A volatile cell and a newly connected topic (dc-5rwgm): the connection's own ConnectData
     /// value is admitted in the step that read it and is no new volatile epoch, so the volatile
     /// cell computed in that step stays certified. A later refresh is one: the volatile cell
@@ -24841,12 +24877,57 @@ fn dc_v3ikr_27__a_name_inside_let_shows_its_intersection() {
         ("=LET(x,SUM(Block),x+1)", "=LET(x,SUM(Block),x+1)"),
         ("=IF(TRUE,Block)", "=@IF(TRUE,Block)"),
         ("=LET(x,Block+1,LET(y,Block,x+y))", "=LET(x,@Block+1,LET(y,Block,x+@y))"),
+        // Functions of an add-in (Excel 16.0.20729).
+        ("=Own.Fn()", "=@Own.Fn()"),
+        ("=Own.Fn(D1,D2)", "=@Own.Fn(D1,D2)"),
+        ("=Own.Fn(D1:D2,1)", "=@Own.Fn(D1:D2,1)"),
+        ("=1+Own.Fn()", "=1+@Own.Fn()"),
+        ("=SUM(Own.Fn(2,2))", "=SUM(Own.Fn(2,2))"),
     ] {
         let read = calc_fml::eval::explicit_legacy_intersections(stored, |name| {
             (name == "Block").then_some("Data!$B$4:$C$9")
         });
         assert_eq!(read.as_deref(), Some(shown), "{stored}");
     }
+}
+
+/// A file and the model hold `_xll.` before an XLL's function; while the XLL is loaded, Excel shows the function under its
+/// own name (dc-ro7b2; engine cases async-xll and rtd, Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_ro7b2__an_xll_function_is_stored_with_its_prefix_and_shown_without() {
+    #[derive(Debug)]
+    struct Total;
+    impl calc_fml::UserFunction for Total {
+        fn call(&self, args: &[CalcValue]) -> Result<CalcValue, String> {
+            Ok(CalcValue::number(args.iter().filter_map(CalcValue::as_number).sum()))
+        }
+    }
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let mut functions = calc_fml::CallableTable::new();
+    functions.register_provider(calc_fml::CallableProvider::Xll, None, "Own.Total", Rc::new(Total), None).unwrap();
+    functions.register_provider(calc_fml::CallableProvider::Xll, None, "_xll.Own.Total", Rc::new(Total), None).unwrap();
+    functions.register_provider(calc_fml::CallableProvider::Vba, None, "Macro", Rc::new(Total), None).unwrap();
+    book.set_user_functions(functions);
+    let rows = [
+        ("A1", "=own.total(1,2)", "=_xll.Own.Total(1,2)", "=Own.Total(1,2)", 3.),
+        ("A2", "=SUM( Own.Total(A1,4) )", "=SUM( _xll.Own.Total(A1,4) )", "=SUM( Own.Total(A1,4) )", 7.),
+        ("A3", "=_xll.Own.Total(5)", "=_xll.Own.Total(5)", "=Own.Total(5)", 5.),
+        ("A4", "=Macro(6)", "=Macro(6)", "=Macro(6)", 6.),
+        ("A5", "=LEN(FORMULATEXT(A1))", "=LEN(_xlfn.FORMULATEXT(A1))", "=LEN(FORMULATEXT(A1))", 15.),
+    ];
+    for (cell, typed, ..) in rows {
+        enter(&mut book, at(s, cell), typed);
+    }
+    for (cell, _, stored, shown, value) in rows {
+        assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, cell))), stored, "{cell}");
+        assert_eq!(book.host().shown_formula(at(s, cell)).as_deref(), Some(shown), "{cell}");
+        assert_eq!(calculated(book.host(), at(s, cell)).and_then(|value| value.as_number()), Some(value), "{cell}");
+    }
+    // Without the add-in the prefix shows.
+    book.set_user_functions(calc_fml::CallableTable::new());
+    assert_eq!(book.host().shown_formula(at(s, "A1")).as_deref(), Some("=_xll.Own.Total(1,2)"));
 }
 
 /// Spill and table references are typed and shown as Excel spells them, and stored as a file

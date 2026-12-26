@@ -196,7 +196,7 @@ impl Asking<'_> {
         if r1c1 && let Some(formula) = host.formula_r1c1(at) {
             return Ok(text(&crate::shown::shown_without_intersections(host.model(), at, &formula)));
         }
-        if let Some(formula) = crate::shown_formula(host.model(), at) {
+        if let Some(formula) = host.shown_formula(at) {
             if r1c1 {
                 return Err(unmodelled("this formula in the R1C1 form"));
             }

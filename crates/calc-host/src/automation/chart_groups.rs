@@ -607,18 +607,7 @@ impl WorkbookAutomation {
         let place = self.series_at(target)?.0;
         self.change_chart(target, call, |chart| {
             let (at, index) = Self::series_location(chart, place)?;
-            let was_primary = !on_secondary(chart, &chart.plots[at]);
-            chart.plots[at].series.remove(index);
-            if chart.plots[at].series.is_empty() && chart.plots.len() > 1 {
-                let gone = chart.plots.remove(at);
-                // Those that stay move to the primary axes when nothing is left there.
-                if !chart.plots.iter().any(|plot| plot.axis_ids == gone.axis_ids) && was_primary {
-                    let old = chart.plots[0].axis_ids.clone();
-                    chart.plots.iter_mut().filter(|plot| plot.axis_ids == old).for_each(|plot| plot.axis_ids.clone_from(&gone.axis_ids));
-                }
-                let used: Vec<u32> = chart.plots.iter().flat_map(|plot| plot.axis_ids.clone()).collect();
-                chart.axes.retain(|axis| used.contains(&axis.id));
-            }
+            crate::chart_design::remove_series(chart, at, index);
             Ok(())
         })?;
         Ok(AutoValue::Bool(true))

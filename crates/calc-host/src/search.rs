@@ -217,6 +217,7 @@ pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> 
             let text = text.text().to_string_lossy();
             return if host.quote_prefix(at) || text.starts_with('\'') { format!("'{text}") } else { text };
         }
+        Some(CellInput::Formula(_)) => host.own_add_in_names(entry_text(input)),
         input => entry_text(input),
     };
     let Some(CellInput::Number(number)) = input else { return plain };

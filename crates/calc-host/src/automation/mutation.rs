@@ -403,7 +403,9 @@ impl WorkbookAutomation {
             if call.args.is_empty() || call.args.len() > 2 {
                 return Err(geometry::bad_count());
             }
-            if call.args.len() == 2 && !matches!(call.arg(0), AutoValue::Missing | AutoValue::Empty)
+            // 10 is xlRangeValueDefault.
+            if call.args.len() == 2
+                && !matches!(call.arg(0), AutoValue::Missing | AutoValue::Empty | AutoValue::I4(10))
             {
                 return Err(AutoError::not_modelled(
                     "Range.Value RangeValueDataType put",
@@ -1341,6 +1343,8 @@ impl WorkbookAutomation {
                         OWNER,
                     ));
                 }
+                // Excel holds the caller until the asynchronous functions have returned.
+                Some(HostProgress::Waiting { .. }) if session.await_async_returns() => {}
                 Some(HostProgress::Waiting { .. } | HostProgress::Cancelled) => {
                     return Err(AutoError::not_modelled(
                         format!("{label} synchronous calculation is unfinished"),
@@ -1349,7 +1353,7 @@ impl WorkbookAutomation {
                 }
                 _ => {}
             }
-            if !session.has_pending_calculation() {
+            if !session.has_pending_calculation() && !(session.has_unfinished_calculation() && session.await_async_returns()) {
                 break;
             }
             progress = Some(session.advance_calculation());

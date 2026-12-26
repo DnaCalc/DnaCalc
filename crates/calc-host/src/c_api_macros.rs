@@ -661,7 +661,7 @@ pub fn measured_xlc(
     // ww17 C2, ww36 xlc9 and tests/fixtures/information/commands.tsv observed these forms from registered macros.
     match (command.xlm, flags, operands) {
         (
-            "CALCULATE.DOCUMENT" | "CALCULATE.NOW" | "CANCEL.COPY" | "CLEAR" | "COLUMN.WIDTH" | "COPY" | "CUT" | "DEFINE.NAME"
+            "CALCULATE.DOCUMENT" | "CALCULATE.NOW" | "CALCULATION" | "CANCEL.COPY" | "CLEAR" | "COLUMN.WIDTH" | "COPY" | "CUT" | "DEFINE.NAME"
             | "DELETE.NAME" | "ECHO" | "EDIT.DELETE" | "FILE.CLOSE" | "FORMAT.NUMBER" | "FORMULA" | "FORMULA.ARRAY" | "FORMULA.GOTO"
             | "INSERT" | "NEW" | "OPTIONS.CALCULATION" | "PASTE" | "PASTE.SPECIAL" | "ROW.HEIGHT" | "SELECT" | "SELECT.SPECIAL"
             | "WORKBOOK.ACTIVATE" | "WORKBOOK.INSERT" | "WORKBOOK.NAME" | "WORKBOOK.SELECT" | "WORKSPACE",

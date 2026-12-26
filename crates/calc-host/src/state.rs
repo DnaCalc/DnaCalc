@@ -466,7 +466,7 @@ impl HostState {
         let source = formula.rendered();
         let text = String::from_utf16(source.utf16_code_units()).ok()?;
         calc_engine::convert_formula_notation(&self.model, &text, at, A1, R1C1)
-            .map(|body| format!("={body}"))
+            .map(|body| self.own_add_in_names(format!("={body}")))
     }
 
     /// A read-only source cut for another workbook's engine context. Imported and

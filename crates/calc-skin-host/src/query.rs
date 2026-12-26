@@ -469,7 +469,7 @@ fn bound_input(state: &State, bound: &Bound) -> Result<query::BoundInputFacts, R
             let is_formula = matches!(cell, Some(calc_doc_model::CellInput::Formula(_)));
             let writable = !state.read_only && !is_formula && batch::rules(&state.session(), at).is_ok();
             Ok(query::BoundInputFacts {
-                input: if is_formula { calc_host::shown_formula_text(host.model(), at, &input) } else { input },
+                input: if is_formula { host.shown_formula_text(at, &input) } else { input },
                 writable,
             })
         }
@@ -1188,7 +1188,7 @@ fn trial_for(state: &State, at: Key, budget: Budget) -> Result<Trial, Refusal> {
         trial.number_format = format.into();
     }
     let precedents = if matches!(input, Some(calc_doc_model::CellInput::Formula(_))) {
-        trial.formula = calc_host::shown_formula_text(host.model(), cell, &entry_text(input));
+        trial.formula = host.shown_formula_text(cell, &entry_text(input));
         let areas = host.precedents(cell)
             .ok_or_else(|| invalid("Calculate the workbook to capture this formula's inputs."))?;
         if areas.iter().any(|area| area.contains(cell)) {
@@ -1381,10 +1381,10 @@ fn show_cell_with(
         Some(calc_doc_model::CellInput::Formula(_))
     );
     let input = if formula {
-        calc_host::shown_formula_text(host.model(), at, &input)
+        host.shown_formula_text(at, &input)
     } else if projected.input().is_none() {
         // What a data table fills shows its `=TABLE(…)`.
-        calc_host::shown_formula(host.model(), at).unwrap_or(input)
+        host.shown_formula(at).unwrap_or(input)
     } else {
         input
     };
@@ -2165,8 +2165,8 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let authored = formula.then(|| text.clone());
             query::Formula::encode(&query::FormulaFacts {
                 input: if formula {
-                    calc_host::shown_formula_text(host.model(), at, &text)
-                } else if let Some(filled) = input.is_none().then(|| calc_host::shown_formula(host.model(), at)).flatten() {
+                    host.shown_formula_text(at, &text)
+                } else if let Some(filled) = input.is_none().then(|| host.shown_formula(at)).flatten() {
                     // A data table's `=TABLE(…)`.
                     filled
                 } else {
@@ -3288,7 +3288,7 @@ fn expression_tree(
         Ok(evaluator) => evaluator,
         Err(reason) => return Ok(Evidence::Unavailable { reason }),
     };
-    let formula = calc_host::shown_formula_text(host.model(), at, &entry_text(Some(input)));
+    let formula = host.shown_formula_text(at, &entry_text(Some(input)));
     let mut body = calc_formula_kernel::parts::trace(&mut evaluator, &formula);
     // Manual calculation: the parts read what the sheet shows now, the result may be older.
     if !evaluator.from_shown && host.calculation_state() != 0 {

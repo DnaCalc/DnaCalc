@@ -86,6 +86,11 @@ impl<'r> SharedReader<'r> {
         self
     }
 
+    /// The host's facts, without making the formula depend on them.
+    pub(super) fn unrecorded_workbook_facts(&self) -> Option<std::sync::Arc<dyn calc_func::WorkbookFacts>> {
+        self.host.borrow_mut().as_deref_mut()?.workbook_facts()
+    }
+
     pub(super) fn lotus_evaluation(&self) -> bool {
         self.lotus_evaluation
     }
