@@ -11,6 +11,9 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+mod popup;
+pub use popup::popup;
+
 /// The Office names of the menus that one of our menus stands for.
 pub type Menus = &'static [&'static str];
 
@@ -19,6 +22,73 @@ const SAME: [(&str, &str); 2] = [
     (crate::dialogs::insert_delete::INSERT_CELLS, crate::dialogs::insert_delete::INSERT),
     (crate::dialogs::insert_delete::DELETE_CELLS, crate::dialogs::insert_delete::DELETE),
 ];
+
+/// Our commands behind the numbers that Excel gives the entries of its right-click menus, where a macro changes them with
+/// `CommandBars`. The numbers are those that Excel 16.0.20729 told a macro. What isn't here goes by its Office name.
+const NUMBERS: [(u32, &[&str]); 46] = {
+    use crate::dialogs::{define_name, format_cells, hyperlink, insert_delete, protection, review, sheet_tabs};
+    [
+        (19, &["classic.copy-cells"]),
+        (21, &["classic.cut-cells"]),
+        (22, &[crate::paste_special::PASTE]),
+        (21437, &[crate::paste_special::OPEN]),
+        (295, &[insert_delete::INSERT, insert_delete::INSERT_CELLS]),
+        (292, &[insert_delete::DELETE, insert_delete::DELETE_CELLS]),
+        (3125, &["grid.clear-contents"]),
+        (24508, &["grid.quick-analysis"]),
+        (31402, &["grid.cell-menu-filter"]),
+        (31435, &["grid.cell-menu-sort"]),
+        (34003, &["grid.get-data-from-table"]),
+        (2031, &[review::NOTE.command, review::COMMENT.command]),
+        (855, &[format_cells::OPEN]),
+        (1966, &["grid.open-column-entry-list"]),
+        (13380, &[define_name::OPEN]),
+        (1576, &[hyperlink::OPEN]),
+        (1015, &["grid.follow-hyperlink"]),
+        (34646, &[hyperlink::LINK_TO_RANGE]),
+        // A row heading, a column heading.
+        (296, &[insert_delete::INSERT_ROWS]),
+        (293, &[insert_delete::DELETE_ROWS]),
+        (541, &["classic.row-height"]),
+        (883, &["grid.hide-rows"]),
+        (884, &["grid.unhide-rows"]),
+        (297, &[insert_delete::INSERT_COLUMNS]),
+        (294, &[insert_delete::DELETE_COLUMNS]),
+        (542, &["classic.column-width"]),
+        (886, &["grid.hide-columns"]),
+        (887, &["grid.unhide-columns"]),
+        // A sheet tab.
+        (945, &["grid.insert-worksheet"]),
+        (847, &[sheet_tabs::DELETE]),
+        (889, &["sheet.rename"]),
+        (848, &[sheet_tabs::MOVE_COPY]),
+        (893, &[protection::SHEET]),
+        (12181, &[sheet_tabs::TAB_COLOR]),
+        (890, &[sheet_tabs::HIDE]),
+        (891, &[sheet_tabs::UNHIDE]),
+        (946, &[sheet_tabs::SELECT_ALL]),
+        // A table.
+        (31274, &[insert_delete::INSERT]),
+        (31275, &[insert_delete::DELETE]),
+        // A PivotTable.
+        (459, &["calc.refresh-pivot"]),
+        (39739, &["grid.pivot-delete"]),
+        (31403, &["grid.cell-menu-sort"]),
+        (31404, &["grid.cell-menu-filter"]),
+        (12528, &["grid.pivot-subtotal-field"]),
+        // A shape.
+        (30175, &["grid.group-objects", "grid.ungroup-objects"]),
+        (30078, &["grid.bring-to-front", "grid.send-to-back"]),
+    ]
+};
+
+/// The commands behind the entry of Excel's with this number.
+pub(crate) fn numbered(number: u32) -> BTreeSet<String> {
+    match NUMBERS.iter().find(|known| known.0 == number) {
+        Some((_, commands)) => commands.iter().map(|command| (*command).to_owned()).collect(),
+        None => addin_ribbon::office_name(number).map(|name| addin_ribbon::office_commands(&name)).unwrap_or_default(),
+    }
+}
 
 /// The one lasting copy of a name. The names are those of add-ins' controls, so they come back and stay few.
 fn lasting(name: &str) -> &'static str {
@@ -51,6 +121,9 @@ pub fn with_addins(session: Session, menus: Menus, mut rows: Vec<Row>) -> Vec<Ro
         return rows;
     }
     let ours = |id: &str| {
+        if let Some(number) = id.strip_prefix('#') {
+            return number.parse().map(numbered).unwrap_or_default();
+        }
         let mut commands = addin_ribbon::office_commands(id);
         commands.extend(SAME.iter().filter(|same| commands.contains(same.0)).map(|same| same.1.to_owned()).collect::<Vec<_>>());
         commands
@@ -63,14 +136,19 @@ pub fn with_addins(session: Session, menus: Menus, mut rows: Vec<Row>) -> Vec<Ro
             rows.retain(|row| row.added.is_some() || !commands.contains(row.command));
             continue;
         }
+        if let Some(off) = &entry.greys {
+            let commands = ours(off);
+            rows.iter_mut().filter(|row| row.added.is_none() && commands.contains(row.command)).for_each(|row| row.off = Some("A macro has switched this off."));
+            continue;
+        }
         let at = |rows: &[Row], id: &str| {
             let commands = ours(id);
             rows.iter().position(|row| row.added.is_none() && commands.contains(row.command))
         };
         let new = row(&entry.node);
-        let place = match (&entry.before, &entry.after) {
-            (Some(id), _) => at(&rows, id),
-            (None, Some(id)) => {
+        let place = match &entry.after {
+            _ if !entry.before.is_empty() => entry.before.iter().find_map(|id| at(&rows, id)),
+            Some(id) => {
                 let last = after.iter().rev().find(|known| known.0 == *id).and_then(|known| rows.iter().position(|row| row.command == known.1));
                 after.push((id.clone(), new.command));
                 last.or_else(|| at(&rows, id)).map(|at| at + 1)
@@ -86,7 +164,7 @@ fn find(session: Session, menus: Menus, command: &str) -> Option<CommandNode> {
     fn within(node: CommandNode, id: &str) -> Option<CommandNode> {
         if node.id == id { Some(node) } else { node.children.into_iter().find_map(|child| within(child, id)) }
     }
-    addin_ribbon::in_menus(session, menus).into_iter().filter(|entry| entry.hides.is_none()).find_map(|entry| within(entry.node, command))
+    addin_ribbon::in_menus(session, menus).into_iter().filter(|entry| entry.hides.is_none() && entry.greys.is_none()).find_map(|entry| within(entry.node, command))
 }
 
 /// Runs `command` where it is an entry that an add-in put in `menus`. The caller has closed its menu.
@@ -98,9 +176,15 @@ pub fn run(session: Session, menus: Menus, command: &str) -> bool {
     true
 }
 
-/// One of `menus` is about to open: an add-in that fills a part of it each time does so now.
-pub fn opens(session: Session, menus: Menus) {
+/// One of `menus` is about to open: an add-in that fills a part of it each time does so now. False when a macro has
+/// switched it off, so that it stays shut.
+#[must_use]
+pub fn opens(session: Session, menus: Menus) -> bool {
+    if addin_ribbon::menus_off(session, menus) {
+        return false;
+    }
     addin_ribbon::menus_open(session, menus);
+    true
 }
 
 /// A menu that opened from an add-in's entry.

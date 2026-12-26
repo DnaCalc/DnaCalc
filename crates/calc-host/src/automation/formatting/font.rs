@@ -59,6 +59,9 @@ impl WorkbookAutomation {
         if let ObjectKey::Style { index, .. } = target.key {
             return self.style_font_get(target, call, index);
         }
+        if let ObjectKey::ShownFormat(_) = target.key {
+            return self.shown_format(target, call);
+        }
         if let Some(read) = self.part_font_get(target, call)? {
             return Ok(read);
         }
@@ -133,6 +136,9 @@ impl WorkbookAutomation {
         }
         if let ObjectKey::Style { index, .. } = target.key {
             return self.style_font_put(target, call, index);
+        }
+        if let ObjectKey::ShownFormat(_) = target.key {
+            return Err(format_error());
         }
         if let ObjectKey::Characters { reference, start, length } = &target.key {
             return self.part_font_put(&object("Range", ObjectKey::Range(reference.clone())), call, *start, *length);

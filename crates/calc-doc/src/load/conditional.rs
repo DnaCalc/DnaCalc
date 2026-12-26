@@ -87,7 +87,7 @@ pub struct DataBar {
 }
 
 /// What Excel 2010's extension of a data bar (`x14:dataBar`) says beyond its lengths and gradient.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BarExtension {
     /// Whether the shortest and the longest bar take in zero (`autoMin`, `autoMax`).
     pub automatic: (bool, bool),
@@ -103,6 +103,8 @@ pub struct BarExtension {
     pub negative_border: Option<StyleColor>,
     /// Whether the bars run from right to left.
     pub right_to_left: bool,
+    /// Whether they run from left to right also in a worksheet that runs from right to left.
+    pub left_to_right: bool,
 }
 
 /// Where a data bar's axis stands.
@@ -178,6 +180,14 @@ pub struct ConditionalRule {
     pub extension_id: Option<String>,
 }
 
+impl ConditionalRule {
+    /// Whether the worksheet's extension list holds something of the rule that the rule itself does not say. Such a rule
+    /// stays as the file has it; a data bar brings all of its extension along and is edited like any other rule.
+    pub fn has_unheld_extension(&self) -> bool {
+        self.extension_id.is_some() && self.data_bar.as_ref().is_none_or(|bar| bar.extension.is_none())
+    }
+}
+
 /// What Excel 2010's extension says of a data bar, by its rule's id.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DataBarExtension {
@@ -211,6 +221,7 @@ impl DataBarExtension {
                 border: None,
                 negative_border: None,
                 right_to_left: element.attribute("direction") == Some("rightToLeft"),
+                left_to_right: element.attribute("direction") == Some("leftToRight"),
             },
         }
     }
