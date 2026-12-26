@@ -116,7 +116,8 @@ impl SkinHost {
     }
 
     /// The next window, on open workbook `id`, with what the program gave this one: its functions, add-ins, clock and
-    /// macro security. The workbook's own macros start as its file and the person's choices say.
+    /// macro security. The workbook's own macros start as its file and the person's choices say, once the window's page
+    /// is there ([`SkinHost::start_with_page`]).
     pub fn beside(&self, id: u64) -> Option<Self> {
         let state = self.state.try_borrow().ok()?;
         let siblings = state.shelf.siblings()?;
@@ -132,7 +133,7 @@ impl SkinHost {
             next.wall_clock = state.wall_clock;
             next.function_info_reader = state.function_info_reader;
             next.number_shortcuts = state.number_shortcuts.clone();
-            next.macros = state.macros.beside();
+            next.macros = state.macros.beside_without_page();
             next.shelf.keep_to_own_window(siblings.clone());
             let opened = siblings.opened.borrow_mut().remove(&id);
             next.take_in(opened, project);

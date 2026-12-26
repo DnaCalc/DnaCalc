@@ -974,6 +974,8 @@ End Sub
     assert_eq!(waiting, [runtime.active_workbook().unwrap()]);
     let second = first.beside(waiting[0]).unwrap();
     let two = connect(&second);
+    assert!(!second.file_macros_enabled(), "its macros wait for the page");
+    assert!(second.start_with_page() && !second.start_with_page());
     assert_eq!(second.file().unwrap().location.as_deref(), Some("/one/B.xlsm"));
     assert!(second.file_macros_enabled());
     assert_eq!(second.take_opened().unwrap(), ("B.xlsm".to_owned(), counts.clone()));
@@ -1021,6 +1023,75 @@ End Sub
     let kept = open(&four, "C.xlsx", calc_host::blank_package()).unwrap();
     assert_eq!(kept, fourth.workbook_id().unwrap());
     assert_eq!(listed(&four), "A.xlsx! B.xlsm *C.xlsx");
+}
+
+/// A macro opens two workbooks that show a modal form as they open. Each form comes when its own window's page is
+/// there and the one before it closed, and takes its input.
+#[test]
+fn dc_gun61__a_form_of_a_workbook_that_a_macro_opens_closes_in_its_own_window() {
+    use calc_host::automation::HostRuntime;
+    let folder = std::env::temp_dir().join(format!("dna-calc-opened-forms-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(folder).unwrap();
+    let form_book = concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/dnacalc/tests/fixtures/userforms/controls.xlsm");
+    for name in ["One.xlsm", "Two.xlsm"] {
+        std::fs::copy(form_book, folder.join(name)).unwrap();
+    }
+    let opener = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", r#"Public Sub Both()
+    Workbooks.Open ThisWorkbook.Path & Application.PathSeparator & "One.xlsm"
+    Workbooks.Open ThisWorkbook.Path & Application.PathSeparator & "Two.xlsm"
+End Sub
+"#),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", ""),
+    ]));
+    let mut session = HostSession::open_named(
+        Arc::new(MemorySource::new(opener)), &OpenPolicy::default(), HostOptions::default(), "Opener.xlsm",
+    ).unwrap();
+    session.set_file_location(folder.join("Opener.xlsm").to_string_lossy().into_owned());
+    let runtime = HostRuntime::new();
+    let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
+    let first = SkinHost::attach(runtime.clone(), workbook, false, HostProfile::new(HostKind::local())).unwrap();
+    first.remember_choices(Rc::new(Files(Kept::default())), None);
+    first.start_file_macros(
+        calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(MacroSecurity::Unguarded), calc_host_vba::FileOrigin::Local,
+    ).unwrap();
+    first.keep_to_own_window(&Rc::default());
+    let sent = Rc::new(RefCell::new(Vec::<serde_json::Value>::new()));
+    let link = calc_vba::calcforms::MessageLink::start({
+        let sent = sent.clone();
+        move |message| sent.borrow_mut().push(serde_json::from_str(&message).unwrap())
+    });
+    let forms = |part: &str| -> Vec<u64> {
+        sent.borrow().iter().filter_map(|message| message.get(part)).filter_map(|of| of.get("form").unwrap_or(of).as_u64()).collect()
+    };
+    let page = first.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let ask = WorkbookRequest::ReviewMacro { procedure: Some("Module1.Both".into()) };
+    let Message::WorkbookReply(WorkbookReply::MacroReview(review)) = request(&page, 2, ask) else { panic!() };
+    page.run(Operation::RunMacro { approval: review.approval.unwrap() }).unwrap();
+
+    let waiting = first.without_window().unwrap();
+    assert_eq!(waiting.len(), 2);
+    let windows: Vec<_> = waiting.into_iter().map(|id| first.beside(id).unwrap()).collect();
+    assert!(forms("open").is_empty() && !runtime.macro_waits(), "no page shows them yet");
+    let failures = |host: &SkinHost| host.with_session(SelectionCause::Open, |book| book.workbook_event_failures().failures.len());
+    for (at, window) in windows.iter().enumerate() {
+        assert!(window.start_with_page());
+        assert!(runtime.macro_waits());
+        assert_eq!(runtime.active_workbook(), window.shown_workbook());
+        assert!(windows.iter().all(|other| !other.start_with_page()), "the next one waits");
+        assert_eq!(forms("open").len(), at + 1);
+        let form = forms("open")[at];
+        assert!(link.take(serde_json::json!({ "form": form, "event": "close" }).to_string()).unwrap());
+        assert!(!first.form_input_came().unwrap(), "the form is not this window's");
+        assert!(window.form_input_came().unwrap());
+        assert!(!runtime.macro_waits());
+        assert_eq!((forms("close").contains(&form), failures(window)), (true, 0));
+    }
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 /// The page's journal brings back what the person typed. What a macro did when it heard of that needs a copy.
@@ -1239,28 +1310,31 @@ End Function
     assert_eq!(said[1][1..], ["B first A1/B first A1/Sheet3/First of A", "Sheet3/3/A first A1"]);
 }
 
+/// The choices kept for each workbook, with its file on this computer.
+struct Files(Kept);
+impl calc_skin_host::WorkbookChoices for Files {
+    fn windows_compatibility(&self) -> calc_skin_host::WindowsCompatibility {
+        self.0.windows_compatibility()
+    }
+    fn read(&self, workbook: &str) -> calc_skin_host::WorkbookChoice {
+        self.0.read(workbook)
+    }
+    fn keep(&self, workbook: &str, choice: &calc_skin_host::WorkbookChoice) -> Result<(), String> {
+        self.0.keep(workbook, choice)
+    }
+    fn file(&self, workbook: &str) -> (calc_host_vba::FileOrigin, Option<Vec<u8>>) {
+        use calc_host_vba::FileOrigin;
+        let origin = if workbook.contains("download") { FileOrigin::Zone(3) } else { FileOrigin::Local };
+        (origin, std::fs::read(workbook).ok())
+    }
+}
+
 /// A workbook that a macro opens has the level of its own file, not the level of the workbook that opened it, and its macros
 /// run as it comes on show. A lower default ends the macros of workbooks that are not on show.
 #[test]
 fn dc_o1yy3__each_open_workbook_keeps_its_own_macro_security() {
     use calc_host_vba::FileOrigin;
     use MacroSecurity::{Guarded, Off, Unguarded};
-    struct Files(Kept);
-    impl calc_skin_host::WorkbookChoices for Files {
-        fn windows_compatibility(&self) -> calc_skin_host::WindowsCompatibility {
-            self.0.windows_compatibility()
-        }
-        fn read(&self, workbook: &str) -> calc_skin_host::WorkbookChoice {
-            self.0.read(workbook)
-        }
-        fn keep(&self, workbook: &str, choice: &calc_skin_host::WorkbookChoice) -> Result<(), String> {
-            self.0.keep(workbook, choice)
-        }
-        fn file(&self, workbook: &str) -> (FileOrigin, Option<Vec<u8>>) {
-            let origin = if workbook.contains("download") { FileOrigin::Zone(3) } else { FileOrigin::Local };
-            (origin, std::fs::read(workbook).ok())
-        }
-    }
     let folder = std::env::temp_dir().join(format!("dna-calc-own-levels-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let folder = std::fs::canonicalize(folder).unwrap();
