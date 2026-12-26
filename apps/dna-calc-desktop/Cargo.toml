@@ -13,8 +13,8 @@ portability = "native-only"
 # The window on Linux. It needs WebKitGTK 4.1 and its headers (calc-platform-desktop's feature of the same name); without
 # it this package still builds and tests its portable parts there. Windows builds have their window always.
 window = [
-    "calc-platform-desktop/window", "dep:calc-addin-host", "dep:calc-chart-render", "dep:calc-glyphs", "dep:calc-grid-draw", "dep:calc-page-export",
-    "dep:calc-value", "dep:calc-vba", "dep:calc-xll-abi",
+    "calc-platform-desktop/window", "dep:calc-addin-host", "dep:calc-chart-render", "dep:calc-glyphs", "dep:calc-grid-draw",
+    "dep:calc-object-model", "dep:calc-page-export", "dep:calc-value", "dep:calc-vba", "dep:calc-xll-abi",
 ]
 
 [dependencies]
@@ -39,6 +39,7 @@ calc-addin-host = { path = "../../crates/calc-addin-host", optional = true }
 calc-chart-render = { path = "../../crates/calc-chart-render", optional = true }
 calc-glyphs = { path = "../../crates/calc-glyphs", optional = true }
 calc-grid-draw = { path = "../../crates/calc-grid-draw", optional = true }
+calc-object-model = { path = "../../crates/calc-object-model", optional = true }
 calc-page-export = { path = "../../crates/calc-page-export", optional = true }
 calc-value = { path = "../../crates/calc-value", optional = true }
 calc-vba = { path = "../../crates/calc-vba", features = ["forms-code"], optional = true }
