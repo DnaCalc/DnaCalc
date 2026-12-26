@@ -24854,6 +24854,43 @@ fn dc_v3ikr_27__a_name_inside_let_shows_its_intersection() {
     }
 }
 
+/// A file and the model hold `_xll.` before an XLL's function; while the XLL is loaded, Excel shows the function under its
+/// own name (dc-ro7b2; engine cases async-xll and rtd, Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_ro7b2__an_xll_function_is_stored_with_its_prefix_and_shown_without() {
+    struct Total;
+    impl calc_fml::UserFunction for Total {
+        fn call(&self, args: &[CalcValue]) -> Result<CalcValue, String> {
+            Ok(CalcValue::number(args.iter().filter_map(CalcValue::as_number).sum()))
+        }
+    }
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let mut functions = calc_fml::CallableTable::new();
+    functions.register_provider(calc_fml::CallableProvider::Xll, None, "Own.Total", Rc::new(Total), None).unwrap();
+    functions.register_provider(calc_fml::CallableProvider::Vba, None, "Macro", Rc::new(Total), None).unwrap();
+    book.set_user_functions(functions);
+    let rows = [
+        ("A1", "=own.total(1,2)", "=_xll.Own.Total(1,2)", "=Own.Total(1,2)", 3.),
+        ("A2", "=SUM( Own.Total(A1,4) )", "=SUM( _xll.Own.Total(A1,4) )", "=SUM( Own.Total(A1,4) )", 7.),
+        ("A3", "=_xll.Own.Total(5)", "=_xll.Own.Total(5)", "=Own.Total(5)", 5.),
+        ("A4", "=Macro(6)", "=Macro(6)", "=Macro(6)", 6.),
+        ("A5", "=LEN(FORMULATEXT(A1))", "=LEN(_xlfn.FORMULATEXT(A1))", "=LEN(FORMULATEXT(A1))", 15.),
+    ];
+    for (cell, typed, ..) in rows {
+        enter(&mut book, at(s, cell), typed);
+    }
+    for (cell, _, stored, shown, value) in rows {
+        assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, cell))), stored, "{cell}");
+        assert_eq!(book.host().shown_formula(at(s, cell)).as_deref(), Some(shown), "{cell}");
+        assert_eq!(calculated(book.host(), at(s, cell)).and_then(|value| value.as_number()), Some(value), "{cell}");
+    }
+    // Without the add-in the prefix shows.
+    book.set_user_functions(calc_fml::CallableTable::new());
+    assert_eq!(book.host().shown_formula(at(s, "A1")).as_deref(), Some("=_xll.Own.Total(1,2)"));
+}
+
 /// Spill and table references are typed and shown as Excel spells them, and stored as a file
 /// holds them (Excel 16.0.20625, engine cases tables, probe-basic and data-table).
 #[cfg_attr(not(target_arch = "wasm32"), test)]

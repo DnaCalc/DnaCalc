@@ -311,7 +311,7 @@ fn keeps_measured_concurrency(policy: Option<calc_func::UserReevaluationReason>)
 
 /// What Excel writes before the name of an XLL's function in a workbook file: a sheet's
 /// `=MyFunc(A1)` is stored as `_xll.MyFunc(A1)` (docs/architecture/XLL_COM_HOSTING.md).
-const XLL_CALL_PREFIX: &str = "_xll.";
+pub(crate) const XLL_CALL_PREFIX: &str = "_xll.";
 
 /// Runtime supplying a user-defined worksheet function, independent of its lookup name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -441,6 +441,11 @@ impl CallableTable {
             .get(&Self::key(provider, name))
             .or_else(stored)
             .map(|r| r.handle)
+    }
+    /// The name an XLL registered its function `name` under; `None` when no loaded XLL has it.
+    pub fn xll_function(&self, name: &str) -> Option<&str> {
+        let registration = self.entries.get(&Self::key(None, name))?;
+        (registration.kind == Some(CallableProvider::Xll)).then_some(registration.name.as_str())
     }
     /// The runtime that provides a registered function and where its provider said it comes from
     /// (`xll Name.xll`), for people. `None` when no provider registered the name.

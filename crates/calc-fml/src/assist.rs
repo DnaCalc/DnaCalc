@@ -67,6 +67,69 @@ pub fn worksheet_formula_display(text: &str, legacy: bool, own_table: Option<&st
     (length <= LIMIT).then_some(shown)
 }
 
+/// A shown formula without the `_xll.` that a file writes before an XLL's function, where `loaded` knows the function by
+/// its own name: with the add-in loaded Excel shows `_xll.Own(A1)` as `=Own(A1)`. `None` when nothing changes.
+pub fn shown_add_in_calls(text: &str, loaded: &dyn Fn(&str) -> bool) -> Option<String> {
+    let prefix = crate::callable::XLL_CALL_PREFIX;
+    let marked = |bytes: &[u8]| bytes.eq_ignore_ascii_case(prefix.as_bytes());
+    if !text.as_bytes().windows(prefix.len()).any(marked) {
+        return None;
+    }
+    renamed_calls(text, |name| {
+        let own = calc_catalogue::strip_ascii_prefix(name, prefix)?;
+        loaded(own).then(|| own.to_owned())
+    })
+}
+
+/// A formula with `_xll.` before each call of an XLL's function, as a file stores it; `own` gives the name that the XLL
+/// registered. A name that the formula uses for something else too, such as a variable of LET, stays. `None` when
+/// nothing changes.
+pub fn stored_add_in_calls(text: &str, own: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    if !text.contains('(') {
+        return None;
+    }
+    renamed_calls(text, |name| {
+        if function_named(name).is_some() || crate::eval::binding_call(name).is_some() {
+            return None;
+        }
+        Some(format!("{}{}", crate::callable::XLL_CALL_PREFIX, own(name)?))
+    })
+}
+
+fn renamed_calls(text: &str, renamed: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let tree = crate::parse_formula(text);
+    if !tree.diagnostics().is_empty() {
+        return None;
+    }
+    let mut calls = std::collections::BTreeMap::new();
+    let mut pending = vec![tree.root()];
+    while let Some(node) = pending.pop() {
+        if node.kind() == SyntaxKind::CallExpr
+            && let Some(SyntaxChild::Token(token)) = node.children().first()
+            && let Some(name) = renamed(token.text())
+        {
+            calls.insert(token.span().start, (token.text(), name));
+        }
+        pending.extend(node.child_nodes());
+    }
+    for token in tree.tokens() {
+        if token.kind() == TokenKind::Identifier && !calls.contains_key(&token.span().start) {
+            calls.retain(|_, (old, _)| !old.eq_ignore_ascii_case(token.text()));
+        }
+    }
+    if calls.is_empty() {
+        return None;
+    }
+    let mut written = String::with_capacity(text.len());
+    for token in tree.tokens() {
+        for trivia in token.leading_trivia() {
+            written.push_str(trivia.text());
+        }
+        written.push_str(calls.get(&token.span().start).map_or(token.text(), |(_, name)| name));
+    }
+    Some(written)
+}
+
 fn display_formula_tokens(text: &str, normalize_sheet_qualifiers: bool) -> String {
     let bytes = text.as_bytes();
     let has = |prefix: &str| {

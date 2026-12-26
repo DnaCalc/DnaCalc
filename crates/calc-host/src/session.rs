@@ -3527,14 +3527,18 @@ impl HostSession {
     /// typed or pasted into a cell, so the engine spills its result. A formula whose text the
     /// parser does not read is left as typed, for the edit to refuse.
     pub(crate) fn authored(&self, edit: CellEdit) -> CellEdit {
-        Self::authored_with_names(&self.host.model, edit, &BTreeMap::new())
+        Self::authored_with_names(&self.host.model, &self.host.functions, edit, &BTreeMap::new())
     }
 
     fn authored_edits(&self, edits: Vec<CellEdit>) -> Vec<CellEdit> {
-        Self::authored_edits_in(&self.host.model, edits)
+        Self::authored_edits_in(&self.host.model, &self.host.functions, edits)
     }
 
-    fn authored_edits_in(model: &calc_doc_model::ModelRoot, edits: Vec<CellEdit>) -> Vec<CellEdit> {
+    fn authored_edits_in(
+        model: &calc_doc_model::ModelRoot,
+        functions: &calc_fml::CallableTable,
+        edits: Vec<CellEdit>,
+    ) -> Vec<CellEdit> {
         let mut pending =
             BTreeMap::<calc_doc_model::value::NameKey, std::collections::VecDeque<String>>::new();
         for edit in &edits {
@@ -3587,12 +3591,13 @@ impl HostSession {
             .collect();
         edits
             .into_iter()
-            .map(|edit| Self::authored_with_names(model, edit, &names))
+            .map(|edit| Self::authored_with_names(model, functions, edit, &names))
             .collect()
     }
 
     fn authored_with_names(
         model: &calc_doc_model::ModelRoot,
+        functions: &calc_fml::CallableTable,
         edit: CellEdit,
         names: &BTreeMap<calc_doc_model::value::NameKey, Option<String>>,
     ) -> CellEdit {
@@ -3655,7 +3660,8 @@ impl HostSession {
             Some((text, dynamic))
         };
         let stored = |formula: &FormulaText, at| {
-            crate::shown::stored_references(model, at, formula).unwrap_or_else(|| formula.clone())
+            let written = crate::shown::stored_references(model, at, formula).unwrap_or_else(|| formula.clone());
+            crate::shown::stored_add_in_calls(functions, &written).unwrap_or(written)
         };
         match edit {
             CellEdit::Set {
@@ -4014,7 +4020,7 @@ impl HostSession {
         // Each unit's Undo restores the selection the unit before it left, not the group's first.
         let mut running = self.shown();
         for unit in units {
-            let mut edits = Self::authored_edits_in(&model, unit.edits);
+            let mut edits = Self::authored_edits_in(&model, &self.host.functions, unit.edits);
             crate::command::as_displayed(&self.host, &all, &mut edits);
             let inverse = inverse(&model, &Way::of(&self.host), &edits)
                 .map_err(IntentError::Irreversible)?;

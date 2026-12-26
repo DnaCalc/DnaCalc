@@ -300,7 +300,7 @@ impl WorkbookAutomation {
                 return match root.cell(array.anchor()) {
                     input @ Some(CellInput::Formula(_)) => {
                         let formula = formula_entry_text(input, &own);
-                        Ok(AutoValue::text(&crate::shown_formula_text(root, array.anchor(), &formula)))
+                        Ok(AutoValue::text(&host.shown_formula_text(array.anchor(), &formula)))
                     }
                     _ => Err(unsupported()),
                 };
@@ -856,7 +856,9 @@ fn normalise_formula(text: &str, own: &[String]) -> String {
                     && !after.is_empty()
                     && after.chars().all(|c| c.is_ascii_digit());
                 let function = chars.get(i) == Some(&'(');
-                let registered = own.iter().find(|name| function && name.eq_ignore_ascii_case(&word));
+                // A file writes `_xll.` before an XLL's function; it is shown under its own name while the XLL is loaded.
+                let bare = calc_catalogue::strip_ascii_prefix(&word, "_xll.").unwrap_or(&word);
+                let registered = own.iter().find(|name| function && name.eq_ignore_ascii_case(bare));
                 out.push_str(&if let Some(name) = registered {
                     name.clone()
                 } else if cell_like || function {

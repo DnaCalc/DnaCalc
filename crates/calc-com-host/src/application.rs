@@ -1,6 +1,6 @@
 //! Application services for the shared values-only profile, over the program's worksheet add-ins.
 use crate::values;
-use calc_object_model::{AutoError, AutoValue, profile::ApplicationHost};
+use calc_object_model::{AutoArray, AutoArrayShape, AutoError, AutoValue, profile::ApplicationHost};
 use calc_value::CalcValue;
 use std::{
     cell::{Cell, RefCell},
@@ -84,7 +84,14 @@ impl ApplicationHost for ApplicationServices {
         if value.is_missing() {
             return Ok(AutoValue::Null);
         }
-        values::from_calc(&value, integer)
+        let result = values::from_calc(&value, integer)?;
+        // One row comes as a list, from 1 (Excel 16.0.20729).
+        Ok(match result {
+            AutoValue::Array(array) if matches!(array.shape, AutoArrayShape::Matrix { rows: 1, columns: 2.., .. }) => {
+                AutoValue::Array(Box::new(AutoArray::vector(1, array.values)))
+            }
+            result => result,
+        })
     }
     fn events_enabled(&self) -> bool {
         self.events.get()

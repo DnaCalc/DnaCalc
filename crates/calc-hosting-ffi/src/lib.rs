@@ -727,11 +727,7 @@ fn formula(
     let Some(calc_doc_model::CellInput::Formula(held)) = host.model().cell(at) else {
         return Err(bad(format!("{address} has no formula")));
     };
-    let shown = calc_host::shown_formula_text(
-        host.model(),
-        at,
-        &format!("={}", held.text().to_string_lossy()),
-    );
+    let shown = host.shown_formula_text(at, &format!("={}", held.text().to_string_lossy()));
     look(&shown, host.inspect_formula(at).map_err(refused)?)
 }
 

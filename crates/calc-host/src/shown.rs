@@ -41,6 +41,32 @@ pub fn shown_formula_text(model: &ModelRoot, at: CellKey, stored: &str) -> Strin
     explicit_intersections(Some(model), at, &shown).unwrap_or(shown)
 }
 
+impl crate::HostState {
+    /// [`shown_formula`] with the functions of the loaded add-ins under their own names.
+    pub fn shown_formula(&self, at: CellKey) -> Option<String> {
+        shown_formula(&self.model, at).map(|shown| self.own_add_in_names(shown))
+    }
+
+    /// [`shown_formula_text`] with the functions of the loaded add-ins under their own names.
+    pub fn shown_formula_text(&self, at: CellKey, stored: &str) -> String {
+        self.own_add_in_names(shown_formula_text(&self.model, at, stored))
+    }
+
+    /// A formula without the `_xll.` that the model and a file write before a loaded XLL's functions.
+    pub(crate) fn own_add_in_names(&self, shown: String) -> String {
+        let loaded = |name: &str| self.functions.xll_function(name).is_some();
+        calc_fml::assist::shown_add_in_calls(&shown, &loaded).unwrap_or(shown)
+    }
+}
+
+/// An entered formula with `_xll.` before the functions of the loaded XLLs, as Excel saves it; `None` when it calls none.
+pub(crate) fn stored_add_in_calls(functions: &calc_fml::CallableTable, formula: &FormulaText) -> Option<FormulaText> {
+    let text = String::from_utf16(formula.text().utf16_code_units()).ok()?;
+    let own = |name: &str| functions.xll_function(name).map(str::to_owned);
+    let written = calc_fml::assist::stored_add_in_calls(&format!("={text}"), &own)?;
+    retexted(formula, &written[1..])
+}
+
 /// Stored formula text as Excel shows it, without the `@` an ordinary formula shows.
 pub(crate) fn shown_without_intersections(model: &ModelRoot, at: CellKey, stored: &str) -> String {
     calc_fml::assist::display_formula_in(stored, own_table(model, at))
