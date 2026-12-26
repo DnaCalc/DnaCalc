@@ -408,6 +408,10 @@ pub enum WorkbookQuery {
     SparklineStyles { at: Key },
     /// The styles that the PivotTable at a cell can have. New in 1.74.
     PivotStyles { at: Key },
+    /// The styles that a chart can have, each with the chart's picture in it. New in 1.99.
+    ChartStyles { sheet: Sheet, name: String },
+    /// The palettes that a chart can have. New in 1.99.
+    ChartColors { sheet: Sheet, name: String },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
     /// The add-ins of the program. New in 1.45.
@@ -658,8 +662,12 @@ pub struct StyleChoice {
     /// The heading it stands under.
     pub heading: String,
     /// How it looks: a cell style as one cell, a table style as its header and four rows, a sparkline
-    /// style as the inks of the line, the negative points, the axis, the markers and the first, last, high and low point.
+    /// style as the inks of the line, the negative points, the axis, the markers and the first, last, high and low point,
+    /// a chart's palette as six inks.
     pub samples: Vec<StyleSample>,
+    /// Its picture as an SVG file, where cells do not say how it looks. New in 1.99.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
 }
 
 /// How a style draws one cell.
@@ -2673,6 +2681,38 @@ pub enum ChartEdit {
     Remove(ChartPart),
     /// The text of a title of the chart or of any of its axes. New in 1.98.
     Text { part: ChartPart, text: String },
+    /// Select Data: all the series the chart has from now on, in their order. New in 1.99.
+    Data(Vec<ChartSeriesEntry>),
+    /// Chart Styles, by the number that [`WorkbookQuery::ChartStyles`] names. New in 1.99.
+    Style(u16),
+    /// Change Colors, by the number that [`WorkbookQuery::ChartColors`] names. New in 1.99.
+    Colors(u8),
+    /// How a part is drawn, or the chart's area where there is no part. New in 1.99.
+    Look { part: Option<ChartPart>, look: ChartLook },
+    /// A part, or the whole chart, looks as the chart's style says again. New in 1.99.
+    MatchStyle(Option<ChartPart>),
+}
+
+/// One thing about how a part of a chart is drawn. New in 1.99.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChartLook {
+    /// The color inside, or none.
+    Fill(Option<crate::FormatColor>),
+    /// The color of the line or the outline, or none.
+    Outline(Option<crate::FormatColor>),
+    /// How wide that is, in quarters of a point.
+    OutlineWidth(u16),
+    OutlineDash(LineDash),
+}
+
+/// A series in Select Data. New in 1.99.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartSeriesEntry {
+    /// Its place in [`crate::ChartFacts::series`], or none for a new one.
+    pub was: Option<u32>,
+    pub texts: crate::ChartSeriesTexts,
+    /// The chart draws it. One that a chart filter leaves out keeps its place in the list.
+    pub shown: bool,
 }
 
 /// A part of a chart that a person can choose. An axis has the number it has in [`crate::ChartFacts::axes`], a series

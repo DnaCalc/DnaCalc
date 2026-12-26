@@ -122,6 +122,15 @@ fn gridline_color(chart: &ChartView, axis_id: u32) -> String {
 #[cfg(test)]
 pub use calc_host::chart::axis;
 
+/// The look of an up or down bar: its own, over a thin gray outline.
+fn up_down_edge(paint: &calc_host::chart::PaintView) -> calc_host::chart::PaintView {
+    calc_host::chart::PaintView {
+        line: Some(paint.line.clone().unwrap_or_else(|| AXIS[1..].into())),
+        width: paint.width.or(paint.line.is_none().then_some(0.75)),
+        ..paint.clone()
+    }
+}
+
 fn font_pixels(chart: &ChartView) -> f64 {
     chart
         .text_style
@@ -235,8 +244,8 @@ fn axis_svg(svg: &mut String, chart: &ChartView, id: u32, from: (f64, f64), to: 
     let thickness = thickness(width);
     let _ = write!(
         svg,
-        "<line data-dnacalc=\"chart-axis-line\" data-axis=\"{id}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#{color}\"{thickness}/>",
-        from.0, from.1, to.0, to.1
+        "<line data-dnacalc=\"chart-axis-line\" data-axis=\"{id}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#{color}\"{thickness}{}/>",
+        from.0, from.1, to.0, to.1, dashes(axis.paint.dash.as_deref(), width)
     );
     let along = from.1 == to.1;
     let mut d = String::new();
@@ -495,10 +504,40 @@ fn line_svg(
                 write(&format!("M{x:.1} {y:.1} {step}"), &point_color(chart, series, at[point], true));
             }
         }
+    } else if series.points.iter().any(|(_, own)| lined(own)) {
+        // The outline of a point is that of the line that leads to it. Parts that look the same are one line.
+        let mut parts: Vec<(String, Option<String>)> = Vec::new();
+        for (point, step) in series_steps(&points, series.smooth) {
+            let Some((x, y)) = point.checked_sub(1).and_then(|before| points[before]).filter(|_| !step.starts_with('M')) else {
+                parts.push((String::new(), None));
+                continue;
+            };
+            let own = point_paint(series, at[point]).filter(|own| lined(own));
+            let paint = calc_host::chart::PaintView {
+                width: own.and_then(|own| own.width).or(series.paint.width),
+                dash: own.and_then(|own| own.dash.clone()).or_else(|| series.paint.dash.clone()),
+                no_line: own.map_or(series.paint.no_line, |own| own.no_line || own.line.is_none() && series.paint.no_line),
+                ..Default::default()
+            };
+            let stroke = stroke_of(chart, &paint, own.and_then(|own| own.line.as_deref()).unwrap_or(&series.color));
+            match parts.last_mut() {
+                Some((path, same)) if *same == stroke && !path.is_empty() => path.push_str(&step),
+                _ => parts.push((format!("M{x:.1} {y:.1} {step}"), stroke)),
+            }
+        }
+        for (d, stroke) in parts {
+            if let Some(stroke) = stroke {
+                let _ = write!(svg, "<path d=\"{d}\" fill=\"none\" {stroke} stroke-linecap=\"round\" stroke-linejoin=\"round\"{attributes}/>");
+            }
+        }
     } else {
         write(&series_line(&points, series.smooth), &series.color);
     }
     svg
+}
+/// Whether a point says how its line looks.
+fn lined(own: &calc_host::chart::PaintView) -> bool {
+    own.line.is_some() || own.no_line || own.width.is_some() || own.dash.is_some()
 }
 /// A marker at a point: its element without the closing bracket, for the caller's own attributes.
 fn marker_svg(chart: &ChartView, series: &calc_host::chart::SeriesView, varied: bool, point: usize, x: f64, y: f64) -> String {
@@ -538,10 +577,11 @@ fn marker_svg(chart: &ChartView, series: &calc_host::chart::SeriesView, varied: 
 }
 /// The width and dashes of a line series, or `None` where it has markers alone.
 fn line_stroke(chart: &ChartView, series: &calc_host::chart::SeriesView, color: &str) -> Option<String> {
-    let width = series.paint.width.unwrap_or(chart.defaults.series_width);
-    (!series.paint.no_line).then(|| {
-        format!("stroke=\"#{color}\" stroke-width=\"{width}\"{}", dashes(series.paint.dash.as_deref(), width))
-    })
+    stroke_of(chart, &series.paint, color)
+}
+fn stroke_of(chart: &ChartView, paint: &calc_host::chart::PaintView, color: &str) -> Option<String> {
+    let width = paint.width.unwrap_or(chart.defaults.series_width);
+    (!paint.no_line).then(|| format!("stroke=\"#{color}\" stroke-width=\"{width}\"{}", dashes(paint.dash.as_deref(), width)))
 }
 /// About how wide `text` is, at `pixels` high: enough for the fonts of charts, whose measures the drawing doesn't have.
 pub(crate) fn text_width(text: &str, pixels: f64) -> f64 {
@@ -1281,11 +1321,14 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100%\" height=\"100%\" viewBox=\"0 0 {width:.1} {height:.1}\" preserveAspectRatio=\"none\" font-family=\"{}\" font-size=\"{text_pixels:.2}\" font-weight=\"{weight}\" font-style=\"{italic}\">",
         escape(&family)
     );
+    // A wide outline lies within the chart as a whole.
+    let edge = chart.area_paint.width.unwrap_or(1.);
+    let inset = edge.max(1.) / 2.;
     let _ = write!(
         svg,
-        "<rect x=\"0.5\" y=\"0.5\" width=\"{:.1}\" height=\"{:.1}\"{} fill=\"{}\" stroke=\"{}\"/>",
-        (width - 1.0).max(0.0),
-        (height - 1.0).max(0.0),
+        "<rect x=\"{inset}\" y=\"{inset}\" width=\"{:.1}\" height=\"{:.1}\"{} fill=\"{}\" stroke=\"{}\"{}{}/>",
+        (width - 2. * inset).max(0.0),
+        (height - 2. * inset).max(0.0),
         if chart.rounded { " rx=\"10\"" } else { "" },
         match &chart.area_paint {
             paint if paint.no_fill => "none".to_owned(),
@@ -1298,7 +1341,9 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         match &chart.area_paint {
             paint if paint.no_line => "none".to_owned(),
             paint => format!("#{}", paint.line.as_ref().unwrap_or(&chart.defaults.border)),
-        }
+        },
+        if (edge - 1.).abs() < 0.01 { String::new() } else { format!(" stroke-width=\"{edge:.2}\"") },
+        dashes(chart.area_paint.dash.as_deref(), edge)
     );
     // Excel leaves a chart that has no series yet blank.
     if !chart.plots.is_empty() && chart.plots.iter().all(|plot| plot.series.is_empty()) {
@@ -2025,7 +2070,8 @@ fn error_bar_svg(svg: &mut String, series: usize, point: usize, from: (f64, f64)
             }
         }
     }
-    let _ = write!(svg, "\" fill=\"none\" stroke=\"#{}\" stroke-width=\"{:.2}\"/>", paint.line.as_deref().unwrap_or("000000"), paint.width.map_or(1., |emu| f64::from(emu) / 9525.));
+    let width = paint.width.map_or(1., |emu| f64::from(emu) / 9525.);
+    let _ = write!(svg, "\" fill=\"none\" stroke=\"#{}\" stroke-width=\"{width:.2}\"{}/>", paint.line.as_deref().unwrap_or("000000"), dashes(paint.dash.as_deref(), width));
 }
 
 /// The name of a trendline in the legend.
@@ -2375,12 +2421,13 @@ fn plot_background(svg: &mut String, chart: &ChartView, (x0, y0): (f64, f64), (x
     let color = |color: Option<&String>| color.map_or_else(|| "none".to_owned(), |color| format!("#{color}"));
     let _ = write!(
         svg,
-        "<rect data-dnacalc=\"chart-plot-area\" x=\"{x0:.1}\" y=\"{y0:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{:.2}\"/>",
+        "<rect data-dnacalc=\"chart-plot-area\" x=\"{x0:.1}\" y=\"{y0:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{:.2}\"{}/>",
         x1 - x0,
         y1 - y0,
         fill.and(paint.gradient.as_ref()).map_or_else(|| color(fill), gradient_fill),
         color(line),
-        paint.width.unwrap_or(1.)
+        paint.width.unwrap_or(1.),
+        dashes(paint.dash.as_deref(), paint.width.unwrap_or(1.))
     );
 }
 
@@ -2892,11 +2939,7 @@ fn category_marks(
                     (Some(o), Some(c)) if plot.up_down_bars => {
                         let (top, bottom) = (value_at(o.max(c)), value_at(o.min(c)));
                         let (paint, fill) = if c >= o { (&plot.up_paint, "FFFFFF") } else { (&plot.down_paint, "595959") };
-                        let edge = calc_host::chart::PaintView {
-                            line: Some(paint.line.clone().unwrap_or_else(|| AXIS[1..].into())),
-                            width: paint.width.or(paint.line.is_none().then_some(0.75)),
-                            ..paint.clone()
-                        };
+                        let edge = up_down_edge(paint);
                         let _ = write!(
                             svg,
                             "<rect data-dnacalc=\"chart-mark\" x=\"{:.1}\" y=\"{top:.1}\" width=\"{:.1}\" height=\"{:.1}\" {}",
@@ -2952,8 +2995,9 @@ fn category_marks(
                 && let (Some(open), Some(close)) = (end(active_series.first()), end(active_series.last()))
             {
                 let (top, foot, wide) = (value_at(open.max(close)), value_at(open.min(close)), band / 2.5);
-                let fill = if close >= open { "#FFFFFF" } else { "#595959" };
-                let _ = write!(svg, "<rect data-dnacalc=\"chart-up-down-bar\" data-point=\"{j}\" x=\"{:.1}\" y=\"{top:.1}\" width=\"{wide:.1}\" height=\"{:.1}\" fill=\"{fill}\" stroke=\"{AXIS}\" stroke-width=\"0.75\"/>", x - wide / 2., (foot - top).max(0.75));
+                let (paint, fill) = if close >= open { (&plot.up_paint, "FFFFFF") } else { (&plot.down_paint, "595959") };
+                let edge = up_down_edge(paint);
+                let _ = write!(svg, "<rect data-dnacalc=\"chart-up-down-bar\" data-point=\"{j}\" x=\"{:.1}\" y=\"{top:.1}\" width=\"{wide:.1}\" height=\"{:.1}\" {}/>", x - wide / 2., (foot - top).max(0.75), filled(&edge, Some(&edge), fill));
             }
             if plot.drop_lines {
                 for v in &values {
@@ -3561,7 +3605,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
     let value_axis = axes[0].id;
     let grid = gridline_color(chart, value_axis);
     let category_axis = chart.axes.iter().find(|a| plot.axis_ids.contains(&a.id) && a.id != value_axis).map_or(0, |a| a.id);
-    let (rings, spokes) = (gridline_stroke(chart, value_axis, false).is_some(), gridline_stroke(chart, category_axis, false).is_some());
+    let (rings, spokes) = (gridline_stroke(chart, value_axis, false), gridline_stroke(chart, category_axis, false).is_some());
     let count = plot.series.iter().map(|s| s.values.len()).max().unwrap_or(0);
     if count == 0 {
         return;
@@ -3586,8 +3630,8 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
             let (x, y) = at(t, j);
             let _ = write!(d, "{}{x:.1} {y:.1} ", if j == 0 { "M" } else { "L" });
         }
-        if rings {
-            let _ = write!(svg, "<path data-dnacalc=\"chart-radar-ring\" data-axis=\"{value_axis}\" d=\"{d}Z\" fill=\"none\" stroke=\"{grid}\"/>");
+        if let Some(stroke) = &rings {
+            let _ = write!(svg, "<path data-dnacalc=\"chart-radar-ring\" data-axis=\"{value_axis}\" d=\"{d}Z\" fill=\"none\" {stroke}/>");
         }
         let (x, y) = at(t, 0);
         let _ = write!(

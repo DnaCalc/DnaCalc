@@ -924,10 +924,30 @@ fn total_writes(table: &Table, edits: &mut Vec<CellEdit>, only: Option<usize>) {
         }
     }
 }
-/// Whether the filter buttons of the worksheet go when a table is made over `area`: the table has its own.
-fn gives_way(filter: &calc_doc_model::AutoFilter, area: GridArea) -> bool {
-    !filter.unsupported && filter.columns.is_empty() && filter.filtered_rows.is_empty()
-        && area.contains(filter.area.first()) && area.contains(filter.area.last())
+/// What becomes of the worksheet's own filter when a table is made over cells of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SheetFilter {
+    /// It is elsewhere, or there is none.
+    Stays,
+    /// It is over exactly these cells: the table has it from now on, with its criteria and hidden rows.
+    TakenOver,
+    /// It is over fewer cells: it goes, and its rows come back.
+    Goes,
+}
+
+/// What a new table over `area` does to the worksheet's own filter, or why it cannot be made there (Excel 16.0.20729,
+/// 26 December 2026). With `new_header`, a row for the header comes in above the list.
+pub(crate) fn sheet_filter(host: &HostState, area: GridArea, new_header: bool) -> Result<SheetFilter, String> {
+    let Some(filter) = host.model().definitions().auto_filter(area.sheet()).filter(|filter| filter.area.intersection(area).is_some()) else {
+        return Ok(SheetFilter::Stays);
+    };
+    if !(area.contains(filter.area.first()) && area.contains(filter.area.last())) {
+        return Err("This will change a filtered range on your worksheet. To complete this task, please remove AutoFilters.".into());
+    }
+    if filter.unsupported {
+        return Err(refusal("The filter of this list has criteria that DNA Calc cannot read. Remove the filter first"));
+    }
+    Ok(if filter.area == area && !new_header { SheetFilter::TakenOver } else { SheetFilter::Goes })
 }
 
 fn bounds(host: &HostState, area: GridArea, part: Option<&str>) -> Result<(), String> {
@@ -962,7 +982,7 @@ fn bounds_under(
             .model()
             .definitions()
             .auto_filter(area.sheet())
-            .is_some_and(|f| f.area.intersection(area).is_some() && !(part.is_none() && gives_way(f, area)))
+            .is_some_and(|f| part.is_some() && f.area.intersection(area).is_some())
     {
         return Err(refusal("Table and AutoFilter ranges cannot overlap"));
     }
@@ -1258,6 +1278,7 @@ pub(crate) fn prepare(
                 area
             };
             bounds(host, area, None)?;
+            let sheet_filter = sheet_filter(host, area, inserted)?;
             // Excel (dc-piw0.10 Q11): any non-empty name of at most 255 characters that no table has is
             // the table's Name, kept as written; the displayName is derived from it.
             if name.is_empty()
@@ -1273,7 +1294,10 @@ pub(crate) fn prepare(
             };
             let mut table = created(host, &tables, area, name, columns);
             table.insert_row = header_alone;
-            if host.model().definitions().auto_filter(area.sheet()).is_some_and(|filter| gives_way(filter, area)) {
+            if sheet_filter == SheetFilter::TakenOver {
+                table.filter = host.model().definitions().auto_filter(area.sheet()).cloned();
+            }
+            if sheet_filter != SheetFilter::Stays {
                 edits.push(CellEdit::AutoFilter { sheet: area.sheet(), filter: None });
             }
             let mut styles = calc_doc_model::StyleTable::clone(host.styles());

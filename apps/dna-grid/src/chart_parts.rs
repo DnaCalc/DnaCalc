@@ -210,6 +210,74 @@ pub(super) fn cancel(session: Session) -> bool {
     chosen
 }
 
+/// The parts that are drawn, in the order the arrow keys take, each with its points or entries. The chart itself is
+/// before the first.
+fn drawn(root: &Element, facts: &ChartFacts) -> Vec<(ChartPart, Vec<ChartPart>)> {
+    let mut parts: Vec<(ChartPart, Vec<ChartPart>)> = Vec::new();
+    let mut add = |(whole, one): Hit| {
+        let at = parts.iter().position(|(part, _)| *part == whole).unwrap_or_else(|| {
+            parts.push((whole, Vec::new()));
+            parts.len() - 1
+        });
+        parts[at].1.extend(one);
+    };
+    let named = [ChartPart::PlotArea, ChartPart::Title, ChartPart::Legend].into_iter().chain(facts.axes.iter().map(|axis| ChartPart::AxisTitle(axis.id)));
+    named.filter(|part| place_name(*part).and_then(|name| place_of(root, &name)).is_some()).for_each(|part| add((part, None)));
+    all(root, "[data-chart-text], [data-series], [data-dnacalc]").iter()
+        .filter(|element| element.get_attribute("visibility").is_none())
+        .filter_map(|element| part_of(element, facts)).for_each(add);
+    let place = |part: &ChartPart| match *part {
+        ChartPart::PlotArea => (0, 0, 0),
+        ChartPart::Axis(_) => (1, 0, 0),
+        ChartPart::AxisTitle(_) => (2, 0, 0),
+        ChartPart::Gridlines { .. } => (3, 0, 0),
+        ChartPart::Title => (4, 0, 0),
+        ChartPart::Legend | ChartPart::LegendEntry(_) => (5, 0, 0),
+        ChartPart::DataTable => (6, 0, 0),
+        ChartPart::DropLines | ChartPart::HighLowLines | ChartPart::UpDownBars => (7, 0, 0),
+        ChartPart::Series(series) | ChartPart::Point { series, .. } => (8, series, 0),
+        ChartPart::Labels(series) => (8, series, 1),
+        ChartPart::ErrorBars(series) => (8, series, 2),
+        ChartPart::Trendline { series, .. } => (8, series, 3),
+    };
+    parts.sort_by_key(|(part, _)| place(part));
+    for (_, ones) in &mut parts {
+        ones.sort_by_key(|one| match *one {
+            ChartPart::Point { point, .. } => point,
+            ChartPart::LegendEntry(entry) => entry,
+            _ => 0,
+        });
+        ones.dedup();
+    }
+    parts
+}
+
+/// Chooses the next part or the one before, and with `each` stops at every point of a series and entry of the legend.
+/// Says whether a chart is there for it.
+pub(super) fn step(session: Session, forward: bool, each: bool) -> bool {
+    let root = session.mounted::<super::autofit::GridElement>().0.get_untracked()
+        .and_then(|grid| grid.query_selector("[data-dnacalc=chart-parts]").ok().flatten());
+    let (Some(root), Some(facts)) = (root, facts(session)) else { return false };
+    let mut stops = vec![(None, None)];
+    for (whole, ones) in drawn(&root, &facts) {
+        stops.push((Some(whole), None));
+        if each {
+            stops.extend(ones.into_iter().map(|one| (Some(whole), Some(one))));
+        }
+    }
+    let now = untrack(|| chosen_part(session));
+    // A point is left for the next part from its series.
+    let held = match now {
+        Some(ChartPart::Point { series, .. }) if !each => Some(ChartPart::Series(series)),
+        Some(ChartPart::LegendEntry(_)) if !each => Some(ChartPart::Legend),
+        now => now,
+    };
+    let at = stops.iter().position(|(whole, one)| one.or(*whole) == held).unwrap_or(0);
+    let next = (at + if forward { 1 } else { stops.len() - 1 }) % stops.len();
+    choose_part(session, stops[next].1.or(stops[next].0));
+    true
+}
+
 /// Takes the chosen part away, and says whether there was one.
 pub(super) fn remove(session: Session) -> Result<bool, String> {
     let Some(part) = untrack(|| chosen_part(session)) else { return Ok(false) };

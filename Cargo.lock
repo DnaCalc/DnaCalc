@@ -2857,6 +2857,7 @@ dependencies = [
  "dna-forms",
  "dna-skin-runtime",
  "leptos",
+ "serde",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-test",

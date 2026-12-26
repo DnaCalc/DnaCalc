@@ -7396,6 +7396,227 @@ fn dc_zjsg_6__one_part_of_a_chart_is_taken_away_or_written_in() {
     assert_eq!(facts().axes[1].title, None);
 }
 
+/// Select Data: series are added, changed, moved, left out and taken away in one step, for every kind that has series.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__select_data_changes_all_the_series_of_a_chart_at_once() {
+    use calc_skin::{ChartSeriesEntry as Entry, ChartSeriesTexts as Texts};
+    let (host, sheet) = workbook();
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let connection = port(&host);
+    let stamp = || connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let rows = [["Month", "North", "South", "Plan"], ["1", "10", "20", "15"], ["2", "30", "40", "35"], ["3", "5", "6", "7"]];
+    let cells = rows.iter().enumerate().flat_map(|(row, texts)| texts.iter().enumerate().map(move |(column, text)| (row as u32 + 1, column as u32 + 1, *text)));
+    let mut data = batch(1, cells.map(|(row, column, text)| enter(at(row, column), text)).collect());
+    let now = stamp();
+    (data.workbook, data.base) = (Some(now.workbook), Some(now.model));
+    connection.commit(data).unwrap();
+    while host.advance() {}
+    let number = std::cell::Cell::new(1);
+    let run = |change: ModelChange| {
+        number.set(number.get() + 1);
+        let done = connection.commit(revised(number.get(), stamp(), change));
+        while host.advance() {}
+        done
+    };
+    let text = |name: &str, categories: &str, values: &str| Texts { name: name.into(), categories: categories.into(), values: values.into() };
+    for kind in [ChartChoice::Line, ChartChoice::Column, ChartChoice::BarStacked, ChartChoice::Area, ChartChoice::Doughnut, ChartChoice::Scatter, ChartChoice::Radar, ChartChoice::Combo] {
+        run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+        let chart = || read_objects(&connection, sheet).charts.pop().unwrap();
+        let facts = || *chart().design.unwrap();
+        let SourceRef::Object { name, .. } = chart().source else { panic!("a chart is an object") };
+        let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
+        // The numbers in the first column are a series of their own until the chart is told what they are.
+        let entry = |was, texts| Entry { was, texts, shown: true };
+        let months = "Sheet1!$A$2:$A$4";
+        let count = facts().series.len();
+        let north = text("Sheet1!$B$1", months, "Sheet1!$B$2:$B$4");
+        let south = text("Sheet1!$C$1", months, "Sheet1!$C$2:$C$4");
+        edit(ChartEdit::Data(vec![entry(Some(0), north.clone()), entry(Some(1), south.clone())])).unwrap_or_else(|refused| panic!("{count} {refused:?}"));
+        if kind != ChartChoice::Line {
+            edit(ChartEdit::Kind(kind)).unwrap_or_else(|refused| panic!("{kind:?}: {refused:?}"));
+        }
+        let held = facts();
+        let names = |facts: &calc_skin::ChartFacts| facts.series.iter().map(|series| series.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&held), ["North", "South"], "{kind:?}");
+        assert_eq!((&held.series[0].texts, &held.series[1].texts), (&north, &south), "{kind:?}");
+
+        // The same list changes nothing.
+        let same: Vec<_> = held.series.iter().enumerate().map(|(at, series)| entry(Some(at as u32), series.texts.clone())).collect();
+        edit(ChartEdit::Data(same.clone())).unwrap();
+        assert_eq!(facts(), held, "{kind:?}");
+
+        // Moved, renamed, given other cells and a neighbor of its own.
+        let plan = text("\"The \"\"plan\"\"\"", months, "$D$2:$D$4");
+        let mine = text("", months, "{1,2.5,4}");
+        let changed = vec![
+            entry(Some(1), Texts { name: "\"Down south\"".into(), ..south.clone() }), entry(None, plan), Entry { shown: false, ..entry(Some(0), north.clone()) }, entry(None, mine.clone()),
+        ];
+        // A pie or a doughnut keeps no hidden series, and says so.
+        let hides = kind != ChartChoice::Doughnut;
+        let changed: Vec<_> = if hides { changed } else {
+            assert!(edit(ChartEdit::Data(changed.clone())).is_err_and(|refused| format!("{refused:?}").contains("cannot be hidden")));
+            assert_eq!(facts(), held);
+            changed.into_iter().map(|entry| Entry { shown: true, ..entry }).collect()
+        };
+        edit(ChartEdit::Data(changed)).unwrap_or_else(|refused| panic!("{kind:?}: {refused:?}"));
+        let after = facts();
+        if kind != ChartChoice::Combo {
+            assert_eq!(names(&after)[..3], ["Down south", "The \"plan\"", "North"], "{kind:?}");
+            assert_eq!(after.series.iter().map(|series| series.drawn).collect::<Vec<_>>(), if hides { [Some(0), Some(1), None, Some(2)] } else { [Some(0), Some(1), Some(2), Some(3)] }, "{kind:?}");
+        }
+        assert_eq!(after.series.iter().map(|series| series.hidden).collect::<Vec<_>>(), [false, false, hides, false], "{kind:?}");
+        assert_eq!(after.series[1].texts.values, "Sheet1!$D$2:$D$4", "{kind:?}");
+        assert_eq!(after.series[3].texts, mine, "{kind:?}");
+
+        // One step takes it all back.
+        connection.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(facts(), held, "{kind:?}");
+
+        // Only a new one stays.
+        edit(ChartEdit::Data(vec![entry(None, text("Sheet1!$D$1", months, "Sheet1!$D$2:$D$4"))])).unwrap_or_else(|refused| panic!("{kind:?}: {refused:?}"));
+        assert_eq!(names(&facts()), ["Plan"], "{kind:?}");
+
+        // What cannot be drawn is refused, and the chart stays.
+        for wrong in [text("", months, "Sheet1!$A$1:$C$3"), text("", months, ""), text("", months, "{1,\"a\"}"), text("", "nowhere", "{1}"), text("\"=1\"", "", "{1}")] {
+            assert!(edit(ChartEdit::Data(vec![entry(None, wrong.clone())])).is_err(), "{kind:?}: {wrong:?}");
+        }
+        assert!(edit(ChartEdit::Data(vec![entry(Some(7), north.clone())])).is_err());
+        assert!(edit(ChartEdit::Data(vec![entry(Some(0), north.clone()), entry(Some(0), north.clone())])).is_err());
+        assert_eq!(names(&facts()), ["Plan"], "{kind:?}");
+    }
+}
+
+/// Shape Fill and Shape Outline draw the chosen part of a chart in another way, Chart Styles and Change Colors the whole
+/// of it, and Reset to Match Style takes the first back.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__a_chart_and_its_parts_take_colors_lines_and_styles() {
+    use base64::Engine as _;
+    use calc_skin::{ChartLook as Look, ChartPart as Part, FormatColor, LineDash};
+    let (host, sheet) = workbook();
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let connection = port(&host);
+    let stamp = || connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let rows = [["Month", "North", "South"], ["Jan", "10", "20"], ["Feb", "30", "40"], ["Mar", "5", "6"]];
+    let cells = rows.iter().enumerate().flat_map(|(row, texts)| texts.iter().enumerate().map(move |(column, text)| (row as u32 + 1, column as u32 + 1, *text)));
+    let mut data = batch(1, cells.map(|(row, column, text)| enter(at(row, column), text)).collect());
+    let now = stamp();
+    (data.workbook, data.base) = (Some(now.workbook), Some(now.model));
+    connection.commit(data).unwrap();
+    while host.advance() {}
+    let number = std::cell::Cell::new(1);
+    let run = |change: ModelChange| {
+        number.set(number.get() + 1);
+        let done = connection.commit(revised(number.get(), stamp(), change));
+        while host.advance() {}
+        done
+    };
+    let undo = || {
+        connection.run(Operation::Undo).unwrap();
+        while host.advance() {}
+    };
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+    let chart = || read_objects(&connection, sheet).charts.remove(0);
+    let picture = || {
+        let url = chart().image.data_url;
+        String::from_utf8(base64::engine::general_purpose::STANDARD.decode(url.split_once("base64,").unwrap().1).unwrap()).unwrap()
+    };
+    let SourceRef::Object { name, .. } = chart().source else { panic!("a chart is an object") };
+    let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
+    edit(ChartEdit::Title(Some("Sales".into()))).unwrap();
+    edit(ChartEdit::Labels(Some(LabelPlace::Above))).unwrap();
+    edit(ChartEdit::ErrorBars(Some(calc_skin::ErrorBars::Percentage))).unwrap();
+    edit(ChartEdit::UpDownBars(true)).unwrap();
+    let line = calc_skin::Trendline { series: 1, kind: calc_skin::TrendlineKind::Linear, forward: None, backward: None, intercept: None };
+    edit(ChartEdit::Trendline(Some(line))).unwrap();
+    edit(ChartEdit::AxisTitle { axis: calc_skin::ChartSide::Vertical, title: Some("Tons".into()) }).unwrap();
+    let axes = chart().design.unwrap().axes;
+    let (flat, upright) = (axes[0].id, axes[1].id);
+    let whole = picture();
+    let red = Some(FormatColor::Rgb([0xC1, 0x02, 0x03]));
+    let filled = [None, Some(Part::Title), Some(Part::Legend), Some(Part::PlotArea), Some(Part::AxisTitle(upright)), Some(Part::Labels(0)), Some(Part::UpDownBars)];
+    let lines = [Part::Series(1), Part::Point { series: 0, point: 1 }, Part::Axis(flat), Part::Gridlines { axis: upright, minor: false }, Part::ErrorBars(0), Part::Trendline { series: 1, line: 0 }];
+    let count = |picture: &str| picture.matches("#C10203").count() + picture.matches("#c10203").count();
+    for part in filled {
+        edit(ChartEdit::Look { part, look: Look::Fill(red) }).unwrap_or_else(|refused| panic!("{part:?}: {refused:?}"));
+        assert!(count(&picture()) > 0, "{part:?} is filled: {}", picture());
+        edit(ChartEdit::MatchStyle(part)).unwrap_or_else(|refused| panic!("{part:?}: {refused:?}"));
+        assert_eq!(picture(), whole, "{part:?} looks as it did at first");
+        undo();
+        undo();
+        assert_eq!(picture(), whole, "{part:?}");
+    }
+    for part in filled.into_iter().chain(lines.map(Some)) {
+        edit(ChartEdit::Look { part, look: Look::Outline(red) }).unwrap_or_else(|refused| panic!("{part:?}: {refused:?}"));
+        let once = picture();
+        assert!(count(&once) > 0, "{part:?} has an outline: {once}");
+        edit(ChartEdit::Look { part, look: Look::OutlineWidth(20) }).unwrap();
+        let wide = picture();
+        assert_ne!(wide, once, "{part:?} is wider");
+        edit(ChartEdit::Look { part, look: Look::OutlineDash(LineDash::Dash) }).unwrap();
+        assert_ne!(picture(), wide, "{part:?} is dashed");
+        edit(ChartEdit::Look { part, look: Look::Outline(None) }).unwrap();
+        // The trendline of a series keeps the color that the line had.
+        let left = count(&picture());
+        assert!(if part == Some(Part::Series(1)) { left < count(&once) } else { left == 0 }, "{part:?} has none: {left}");
+        edit(ChartEdit::MatchStyle(part)).unwrap_or_else(|refused| panic!("{part:?}: {refused:?}"));
+        assert_eq!(picture(), whole, "{part:?} looks as it did at first");
+        for _ in 0..5 {
+            undo();
+        }
+        assert_eq!(picture(), whole, "{part:?}");
+    }
+    assert!(edit(ChartEdit::Look { part: Some(Part::Axis(flat)), look: Look::Fill(red) }).is_err(), "a line has no inside");
+    // A color of the theme stays one: darker by half.
+    edit(ChartEdit::Look { part: None, look: Look::Fill(Some(FormatColor::Theme { index: 4, tint: -16_384 })) }).unwrap();
+    assert_ne!(picture(), whole);
+    undo();
+
+    // The galleries offer the chart's own styles, with its picture in each, and the palettes.
+    let styles = ask(&connection, query::ChartStylesOf { sheet, name: name.clone() });
+    let labels: Vec<_> = styles.styles.iter().map(|style| (style.label.as_str(), style.picture.as_ref().and_then(|picture| picture.get(..4)))).collect();
+    assert!(labels.len() > 5 && labels[0].0 == "Style 1" && labels.iter().all(|(_, picture)| *picture == Some("<svg")), "{labels:?}");
+    let mut seen = std::collections::BTreeSet::new();
+    for style in &styles.styles {
+        edit(ChartEdit::Style(style.name.parse().unwrap())).unwrap();
+        assert_eq!(Some(picture()), style.picture, "{} looks as its picture", style.label);
+        seen.insert(picture());
+        assert_eq!(ask(&connection, query::ChartStylesOf { sheet, name: name.clone() }).chosen.as_ref(), Some(&style.name));
+        undo();
+    }
+    assert!(seen.len() + 1 >= styles.styles.len(), "the styles differ");
+    let palettes = ask(&connection, query::ChartColorsOf { sheet, name: name.clone() });
+    assert_eq!(palettes.styles.len(), 17);
+    assert_eq!((palettes.styles[0].label.as_str(), palettes.styles[4].label.as_str(), palettes.styles[16].label.as_str()), ("Colorful Palette 1", "Monochromatic Palette 1", "Monochromatic Palette 13"));
+    for palette in &palettes.styles[1..] {
+        let before = picture();
+        edit(ChartEdit::Colors(palette.name.parse().unwrap())).unwrap();
+        assert_ne!(picture(), before, "{}", palette.label);
+        undo();
+    }
+    assert!(edit(ChartEdit::Style(9999)).is_err() && edit(ChartEdit::Colors(9)).is_err());
+
+    // A new chart of any kind looks as its style says, so a reset of the whole of it changes nothing.
+    use ChartChoice as Kind;
+    for kind in [
+        Kind::Column, Kind::ColumnStacked, Kind::Bar, Kind::Area, Kind::Pie, Kind::Doughnut, Kind::Scatter, Kind::Combo, Kind::Radar, Kind::RadarFilled,
+        Kind::Bubble, Kind::Treemap, Kind::Waterfall, Kind::Funnel,
+    ] {
+        undo();
+        run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: kind, shown: Area(at(6, 1), at(30, 12)) }).unwrap_or_else(|refused| panic!("{kind:?}: {refused:?}"));
+        let made = picture();
+        let SourceRef::Object { name, .. } = chart().source else { panic!("a chart is an object") };
+        let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
+        edit(ChartEdit::Look { part: None, look: Look::Fill(red) }).unwrap_or_else(|refused| panic!("{kind:?}: {refused:?}"));
+        edit(ChartEdit::MatchStyle(None)).unwrap_or_else(|refused| panic!("{kind:?}: {refused:?}"));
+        assert_eq!(picture(), made, "{kind:?}");
+        undo();
+        undo();
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__shapes_and_charts_are_deleted_and_moved_together() {

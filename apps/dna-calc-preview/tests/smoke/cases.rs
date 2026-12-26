@@ -27888,6 +27888,90 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Absent(".dna-chart-range")],
     },
+    // Select Data: the series of a chart are listed, moved, added and named in one dialog, and OK makes one step.
+    Case {
+        name: "Classic changes the series of a chart in Select Data",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e004}Q2\u{e004}Plan\u{e007}East\u{e004}4\u{e004}6\u{e004}5\u{e007}West\u{e004}9\u{e004}2\u{e004}3\u{e007}North\u{e004}5\u{e004}7\u{e004}8\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D4]", "8")),
+            Action::Click("[data-cell=A1]"),
+            Action::Drag("[data-cell=A1]", "[data-cell=C4]"),
+            Action::Ribbon("n", &["TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery", "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column"]),
+            Action::Wait(Check::Rendered("[data-worksheet-chart][data-object-selected=true]", true)),
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartData.ChartEditDataSource"]),
+            Action::Wait(Check::Value("[data-field='chart-data.name']", "=Sheet1!$B$1")),
+            Action::Click("[data-field='chart-data.down']"),
+            Action::Click("[data-field='chart-data.add']"),
+            Action::Wait(Check::Value("[data-field='chart-data.values']", "={1}")),
+            Action::Into("[data-field='chart-data.name']", "Target"),
+            Action::Into("[data-field='chart-data.values']", "=D2:D4"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='chart-data']")),
+            Action::Wait(Check::Js("the legend has them in the new order",
+                "[...document.querySelectorAll('[data-dnacalc=chart-parts] [data-entry] text')].map(e => e.textContent.trim()).join() === 'Q2,Q1,Target'")),
+            // The dialog shows what the chart has now, and one Undo takes it all back.
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartData.ChartEditDataSource"]),
+            Action::Wait(Check::Value("[data-field='chart-data.name']", "=Sheet1!$C$1")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='chart-data']")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Js("the first two are back",
+                "[...document.querySelectorAll('[data-dnacalc=chart-parts] [data-entry] text')].map(e => e.textContent.trim()).join() === 'Q1,Q2'")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // The chosen part of a chart takes a fill and an outline and gives them back; the whole chart takes a style and a palette.
+    Case {
+        name: "Classic colors the parts of a chart and gives it another style",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e004}Q2\u{e007}East\u{e004}4\u{e004}6\u{e007}West\u{e004}9\u{e004}2\u{e007}North\u{e004}5\u{e004}7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "7")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("n", &["TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery", "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column"]),
+            Action::Wait(Check::Rendered("[data-worksheet-chart][data-object-selected=true]", true)),
+            Action::Wait(Check::Js("the chart as it was made is kept", "(() => { \
+                window.dnaChart = () => { const url = document.querySelector('[data-worksheet-chart] img')?.src ?? ''; return url.includes('base64,') ? atob(url.split('base64,')[1]) : ''; }; \
+                window.dnaMade = window.dnaChart(); return window.dnaMade.includes('chart-mark'); })()")),
+            // The legend is the part that is chosen, so it alone turns red.
+            Action::Click("[data-dnacalc=chart-parts] [data-entry]"),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ShapeFillColorPicker.red"]),
+            Action::Wait(Check::Js("something is red", "window.dnaChart().toUpperCase().split('FF0000').length === 2")),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineDashesGallery", "TabSetChartTools.TabChartToolsFormatNew.GroupChartShapeStyles.ColorPickerChartLineStyles.OutlineDashesGallery.dash"]),
+            Action::Wait(Check::Js("its outline is dashed", "window.dnaChart().includes('stroke-dasharray')")),
+            Action::Ribbon("chart-format", &["TabSetChartTools.TabChartToolsFormatNew.GroupChartCurrentSelection.ChartResetToMatchStyle"]),
+            Action::Wait(Check::Js("it looks as it did", "window.dnaChart() === window.dnaMade")),
+            // The arrow keys go from the legend back over the title of the chart to its gridlines, and with left and right
+            // through the entries of the legend.
+            Action::Keys("grid", "\u{e014}"),
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Js("one entry of the legend went", "document.querySelectorAll('[data-dnacalc=chart-parts] [data-entry] text').length === 1")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Js("it is back", "window.dnaChart() === window.dnaMade")),
+            Action::Click("[data-dnacalc=chart-parts] [data-entry]"),
+            Action::Keys("grid", "\u{e015}\u{e015}"),
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Js("the gridlines went", "!window.dnaChart().includes('chart-gridline') && window.dnaChart().includes('chart-mark')")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Js("they are back", "window.dnaChart() === window.dnaMade")),
+            // The galleries draw this chart in each of its styles, and the colors of each palette.
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartStyles.ChartStylesGallery"]),
+            Action::Wait(Check::Js("its styles are drawn, in the window", "(() => { \
+                const menu = document.querySelector('.dna-bar-menu[data-gallery=chart-styles]'); const at = menu?.getBoundingClientRect(); \
+                return at && menu.querySelectorAll('[data-picture=chart-style]').length > 5 && at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()")),
+            Action::Wait(Check::Js("the last style is taken", "(() => { const all = [...document.querySelectorAll('.dna-bar-menu[data-gallery=chart-styles] [data-node]')].filter(e => e.querySelector('[data-picture=chart-style]') || e.matches('[data-picture=chart-style]')); all.at(-1).click(); return all.length > 0; })()")),
+            Action::Wait(Check::Js("the chart has another look", "window.dnaChart().includes('chart-mark') && window.dnaChart() !== window.dnaMade")),
+            Action::Wait(Check::Js("it is kept too", "(window.dnaStyled = window.dnaChart()).length > 0")),
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartStyles.ChartColorsGallery"]),
+            Action::Wait(Check::Js("seventeen palettes", "document.querySelectorAll('.dna-bar-menu[data-gallery=chart-colors] [data-picture=chart-colors]').length === 17")),
+            Action::Click("[data-node='TabSetChartTools.TabChartToolsDesignNew.GroupChartStyles.ChartColorsGallery.style.13']"),
+            Action::Wait(Check::Js("the columns have other colors", "window.dnaChart().includes('chart-mark') && window.dnaChart() !== window.dnaStyled")),
+            Action::Keys("grid", "\u{e009}zz\u{e000}"),
+            Action::Wait(Check::Js("two Undos give the first look back", "window.dnaChart() === window.dnaMade")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27900,7 +27984,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 718;
+const DIALOG_CASES: usize = 720;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32558,4 +32642,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("rows-far-apart", 715),
     dialog_single_case("filter-in-turn", 716),
     dialog_single_case("chart-parts", 717),
+    dialog_single_case("chart-data", 718),
+    dialog_single_case("chart-formats", 719),
 ];

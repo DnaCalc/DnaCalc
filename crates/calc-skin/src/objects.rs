@@ -160,6 +160,20 @@ pub struct ChartSeriesFacts {
     pub category_cells: Option<Area>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value_cells: Option<Area>,
+    /// Its name, categories and values as [`Self::formula`] has them. New in 1.99.
+    #[serde(default)]
+    pub texts: ChartSeriesTexts,
+    /// A chart filter leaves it out. New in 1.99.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+}
+
+/// What a series is made of, as a `SERIES` formula writes it: a reference, `"text"` for a name, or `{1,2}`. New in 1.99.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartSeriesTexts {
+    pub name: String,
+    pub categories: String,
+    pub values: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

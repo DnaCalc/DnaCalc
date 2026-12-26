@@ -794,6 +794,9 @@ impl WorkbookAutomation {
             CellKey::new(area.sheet(), area.last().row() + rows, area.last().column())
                 .map_err(|_| AutoError::excel(1004, ""))
         };
+        let filter = self.read_host(target, |s, _, _| {
+            crate::tables::sheet_filter(s.host(), area, insert_header).map_err(|reason| AutoError::excel(1004, &reason))
+        })?;
         if insert_header {
             let top_row = GridArea::new(
                 area.first(),
@@ -801,6 +804,11 @@ impl WorkbookAutomation {
                     .map_err(|_| AutoError::excel(1004, ""))?,
             )
             .unwrap();
+            if filter == crate::tables::SheetFilter::Goes {
+                self.command(call, |s| {
+                    Ok(WorkbookCommand::AutoFilter { sheet: area.sheet(), revision: s.host().revision().get(), change: crate::FilterChange::Remove })
+                })?;
+            }
             self.command(call, |_| {
                 Ok(WorkbookCommand::ShiftCells {
                     area: top_row,

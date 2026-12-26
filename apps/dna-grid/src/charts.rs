@@ -95,6 +95,26 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         })
         .when("!editing && writable")
         .state(StateBinding::Chart(ChartState::Any)),
+        ViewCommand::new(view, "grid.chart-style", "Chart Styles", &[], move |invocation| {
+            let style = invocation.args.as_str().and_then(|style| style.parse().ok()).ok_or("Choose a chart style.")?;
+            design(session, "Chart Style", |_| ChartEdit::Style(style))
+        })
+        .when("!editing && writable")
+        .args(Args::Schema(json!({ "type": "string" })))
+        .state(StateBinding::Chart(ChartState::Any)),
+        ViewCommand::new(view, "grid.chart-match-style", "Reset to Match Style", &[], move |_| {
+            let part = untrack(|| dna_kit::charts::chosen_part(session));
+            design(session, "Reset to Match Style", |_| ChartEdit::MatchStyle(part))
+        })
+        .when("!editing && writable")
+        .state(StateBinding::Chart(ChartState::Any)),
+        ViewCommand::new(view, "grid.chart-colors", "Change Colors", &[], move |invocation| {
+            let colors = invocation.args.as_str().and_then(|colors| colors.parse().ok()).ok_or("Choose a palette.")?;
+            design(session, "Change Colors", |_| ChartEdit::Colors(colors))
+        })
+        .when("!editing && writable")
+        .args(Args::Schema(json!({ "type": "string" })))
+        .state(StateBinding::Chart(ChartState::Any)),
     ];
     commands.extend(SETS.into_iter().chain(SHOWS).map(|(id, label, state)| {
         ViewCommand::new(view, id, label, &[], move |_| design(session, label, |chart| edit(state, chart)))

@@ -1891,7 +1891,15 @@ fn prepare_one(
                         )
                         .expect("a row of the range");
                         let shift = calc_host::WorkbookCommand::ShiftCells { area: top, down: true, insert: true, from_after: false };
-                        edits.extend(state.session().prepare_workbook_command(shift).map_err(refusal)?);
+                        let bare = state.session().without_filter_under(area).map_err(|reason| Refusal::Excel { reason })?;
+                        let shift = match bare {
+                            Some((without, bare)) => {
+                                edits.extend(without);
+                                bare.prepare_workbook_command(shift)
+                            }
+                            None => state.session().prepare_workbook_command(shift),
+                        };
+                        edits.extend(shift.map_err(refusal)?);
                         let bottom = CellKey::new(area.sheet(), area.last().row() + 1, area.last().column())
                             .map_err(|_| invalid("The table does not fit on the worksheet"))?;
                         let area = GridArea::new(area.first(), bottom).expect("a taller range");

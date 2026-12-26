@@ -2,9 +2,9 @@
 
 use calc_doc_model::{Chart, ChartAxis, ChartErrorBars, ChartPlot, ChartTrendline};
 use calc_host::value::SheetId;
-use calc_host::{ChartDesign, ChartPiece, HostState, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
+use calc_host::{ChartDesign, ChartPiece, HostState, PartLook, SeriesEntry, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines, series_texts};
 use calc_skin::grid::Area;
-use calc_skin::{ChartAxisFacts, ChartAxisName, ChartPart, ChartChoice, ChartEdit, ChartFacts, ChartLines, ChartSide, ChartSeriesFacts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TrendlineKind};
+use calc_skin::{ChartAxisFacts, ChartAxisName, ChartPart, ChartChoice, ChartEdit, ChartFacts, ChartLines, ChartLook, ChartSide, ChartSeriesFacts, ChartSeriesTexts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TrendlineKind};
 
 const LEGENDS: [(LegendPlace, &str); 5] = [
     (LegendPlace::Right, "r"),
@@ -79,25 +79,35 @@ fn elements(chart: &Chart) -> (Vec<ChartLines>, Option<ChartLines>, Option<bool>
 fn series(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc_host::ChartView) -> Vec<ChartSeriesFacts> {
     // A series that a chart filter hides, or whose cells cannot be read, is not drawn.
     let drawn: Vec<_> = view.plots.iter().flat_map(|plot| &plot.series).collect();
+    let hidden = || chart.plots.iter().flat_map(|plot| &plot.series).any(|series| series.filtered);
+    let whole = hidden().then(|| {
+        let mut whole = chart.clone();
+        whole.plots.iter_mut().flat_map(|plot| &mut plot.series).for_each(|series| series.filtered = false);
+        host.chart_drawn_as(sheet, &whole)
+    }).flatten();
+    let all: Vec<_> = whole.iter().flat_map(|whole| &whole.plots).flat_map(|plot| &plot.series).collect();
     let mut found: Vec<_> = chart.plots.iter().flat_map(|plot| {
         let look = (plot.bar_direction.as_deref() != Some("bar")).then(|| {
             let grouping = plot.grouping.as_deref().unwrap_or(if plot.kind == "barChart" { "clustered" } else { "standard" });
             SERIES.iter().find(|(_, kind, grouped)| *kind == plot.kind && *grouped == grouping)
         }).flatten().map(|(kind, ..)| SeriesLook { kind: *kind, secondary: on_secondary(chart, plot) });
-        let drawn = &drawn;
+        let (drawn, all) = (&drawn, &all);
         plot.series.iter().map(move |series| {
             let place = drawn.iter().position(|one| one.index == series.index);
-            let saved = || series.name.as_ref().and_then(|name| name.cache.first()?.clone()).unwrap_or_default();
+            let shown = || all.iter().find(|one| one.index == series.index).map(|one| one.name.clone());
+            let saved = || shown().or_else(|| series.name.as_ref().and_then(|name| name.cache.first()?.clone())).unwrap_or_default();
             let name = place.map_or_else(saved, |place| drawn[place].name.clone());
             let trendlines = series_lines(plot)[1].then_some(series.trendlines.len() as u32);
             (series, ChartSeriesFacts { name, look, trendlines, drawn: place.map(|place| place as u32), ..Default::default() })
         })
     }).collect();
-    found.sort_by_key(|(series, _)| series.index);
+    found.sort_by_key(|(series, _)| series.order.unwrap_or(series.index));
     found.into_iter().enumerate().map(|(at, (held, facts))| {
         let (formula, cells) = host.chart_series_source(sheet, held, at + 1);
         let [name_cells, category_cells, value_cells] = cells.map(|area| area.map(Area::of));
-        ChartSeriesFacts { formula, name_cells, category_cells, value_cells, ..facts }
+        let [name, categories, values] = series_texts(held);
+        let texts = ChartSeriesTexts { name, categories, values };
+        ChartSeriesFacts { formula, name_cells, category_cells, value_cells, texts, hidden: held.filtered, ..facts }
     }).collect()
 }
 
@@ -111,8 +121,8 @@ fn piece(part: ChartPart) -> ChartPiece {
         ChartPart::Axis(id) => ChartPiece::Axis(id),
         ChartPart::AxisTitle(id) => ChartPiece::AxisTitle(id),
         ChartPart::Gridlines { axis, minor } => ChartPiece::Gridlines { axis, minor },
-        // A point goes with its series, as in Excel.
-        ChartPart::Series(series) | ChartPart::Point { series, .. } => ChartPiece::Series(series as usize),
+        ChartPart::Series(series) => ChartPiece::Series(series as usize),
+        ChartPart::Point { series, point } => ChartPiece::Point { series: series as usize, point },
         ChartPart::Labels(series) => ChartPiece::Labels(series as usize),
         ChartPart::ErrorBars(series) => ChartPiece::ErrorBars(series as usize),
         ChartPart::Trendline { series, line } => ChartPiece::Trendline { series: series as usize, line: line as usize },
@@ -134,6 +144,16 @@ fn axes(host: &HostState, sheet: SheetId, chart: &Chart) -> Vec<ChartAxisName> {
         };
         ChartAxisName { id: axis.id, name, title: host.shown_axis_title(sheet, axis) }
     }).collect()
+}
+
+/// A color as a chart holds it: `RRGGBB` or a name of the theme, then `+name=value` for each change of it.
+fn token(color: &calc_doc_model::ShapeColour) -> String {
+    use calc_doc_model::ShapeColour;
+    match color {
+        ShapeColour::Rgb(rgb) => format!("{rgb:06X}"),
+        ShapeColour::Scheme(name) => name.clone(),
+        ShapeColour::Modified(base, changes) => changes.iter().fold(token(base), |text, (name, value)| format!("{text}+{name}={value}")),
+    }
 }
 
 pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
@@ -167,6 +187,23 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
         ChartEdit::UpDownBars(shown) => ChartDesign::UpDownBars(*shown),
         ChartEdit::Remove(part) => ChartDesign::Remove(piece(*part)),
         ChartEdit::Text { part, text } => ChartDesign::Text(piece(*part), text.clone()),
+        ChartEdit::Look { part, look } => {
+            let shown = |wanted: &Option<calc_skin::FormatColor>| wanted.map(|wanted| crate::drawing_edit::color(wanted).map(|color| token(&color))).transpose();
+            ChartDesign::Look(part.map(piece), match look {
+                ChartLook::Fill(wanted) => PartLook::Fill(shown(wanted)?),
+                ChartLook::Outline(wanted) => PartLook::Line(shown(wanted)?),
+                // A quarter of a point is 3175 EMU.
+                ChartLook::OutlineWidth(quarters) => PartLook::Width(u32::from(*quarters) * 3_175),
+                ChartLook::OutlineDash(dash) => PartLook::Dash(crate::drawing_edit::dash_name(*dash).into()),
+            })
+        }
+        ChartEdit::MatchStyle(part) => ChartDesign::MatchStyle(part.map(piece)),
+        ChartEdit::Style(style) => ChartDesign::Style(*style),
+        ChartEdit::Colors(colors) => ChartDesign::Colors(*colors),
+        ChartEdit::Data(entries) => ChartDesign::Data(entries.iter().map(|entry| {
+            let ChartSeriesTexts { name, categories, values } = entry.texts.clone();
+            SeriesEntry { was: entry.was.map(|was| was as usize), texts: [name, categories, values], shown: entry.shown }
+        }).collect()),
         ChartEdit::ErrorBars(bars) => ChartDesign::ErrorBars(bars.and_then(|bars| {
             ERROR_BARS.iter().find(|(own, ..)| *own == bars).map(|(_, kind, amount)| (*kind, amount.map(str::to_owned)))
         })),

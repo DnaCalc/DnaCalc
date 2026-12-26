@@ -101,6 +101,7 @@ fn columns(size: (f64, f64), across: usize) -> usize {
     match size {
         style_gallery::CELL => 6,
         style_gallery::TABLE => 7,
+        style_gallery::CHART => 4,
         (width, _) if width > 40. => 1,
         (width, _) if width > 12. => 12,
         _ => across,
