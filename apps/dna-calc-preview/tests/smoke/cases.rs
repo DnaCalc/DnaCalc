@@ -24678,6 +24678,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dialog='chart-kind'][data-dialog-ready='true']", true)),
             Action::Click("dialog-cancel"),
             Action::Wait(Check::Absent("[data-dialog='chart-kind']")),
+            // A right-click chooses the part that it is on, as in Excel. Escape goes back to the whole chart.
+            Action::Keys("grid", "\u{e00c}"),
             Action::Keys("grid", "\u{e017}"),
             Action::Wait(Check::Js("the chart is gone", "!document.querySelector('[data-worksheet-chart]')")),
             Action::KeyChord("\u{e009}", "z"),
