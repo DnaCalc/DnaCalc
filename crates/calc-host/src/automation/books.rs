@@ -100,6 +100,14 @@ pub trait BookFactory {
     fn add_package(&self, bytes: Vec<u8>) -> Result<u64, AutoError>;
 }
 
+/// Who opened a workbook or made it new.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MadeBy {
+    Person,
+    /// A macro, an add-in or an outside program.
+    Code,
+}
+
 /// How far a workbook got that heard that it is open.
 pub enum Told {
     Ended,
@@ -143,6 +151,8 @@ struct Books {
     read_only: Vec<u64>,
     /// Workbooks whose file is a text file, and its format.
     text_files: Vec<(u64, crate::text_file::TextFormat)>,
+    /// Workbooks that have closed. An object model of one can still answer for the application.
+    closed: std::collections::BTreeSet<u64>,
     factory: Option<Rc<dyn BookFactory>>,
 }
 
@@ -169,7 +179,7 @@ pub struct HostRuntime {
     pub(crate) domain: RefCell<crate::CalculationDomain>,
     /// What the open workbooks publish to each other: each one's own VBA project, under its full name (dc-snz.9).
     pub(crate) open_providers: Rc<crate::open_books::OpenProviders>,
-    workbook_made: RefCell<Option<Rc<dyn Fn(u64)>>>,
+    workbook_made: RefCell<Option<Rc<dyn Fn(u64, MadeBy)>>>,
     /// The workbooks whose `Workbooks.Open` waits for their macros, each with the workbook that was active before.
     opening: RefCell<Vec<(u64, Option<u64>)>>,
     /// The one table of tracked `Range` leases, keyed by the workbook that holds them (HOST_LAYERS 5.4).
@@ -225,6 +235,7 @@ impl HostRuntime {
                 history: Vec::new(),
                 read_only: Vec::new(),
                 text_files: Vec::new(),
+                closed: Default::default(),
                 factory: None,
             }),
             app: Default::default(),
@@ -285,16 +296,19 @@ impl HostRuntime {
     pub(crate) fn text_file(&self, id: u64) -> Option<crate::text_file::TextFormat> {
         self.books.borrow().text_files.iter().find(|(other, _)| *other == id).map(|(_, format)| *format)
     }
-    /// `hear` runs for each workbook that `Workbooks.Add` or `Open` makes, before any event of it, so that add-ins hear
-    /// all of them.
-    pub fn on_workbook_made(&self, hear: Rc<dyn Fn(u64)>) {
+    /// `hear` runs for each workbook that a person, `Workbooks.Add` or `Open` opens or makes, before any event of it, so
+    /// that add-ins hear all of them. One of a person it announces itself.
+    pub fn on_workbook_made(&self, hear: Rc<dyn Fn(u64, MadeBy)>) {
         self.workbook_made.replace(Some(hear));
     }
     /// `Workbooks.Add` or `Open` made workbook `id`.
     pub fn tell_workbook_made(&self, id: u64) {
+        self.tell_made(id, MadeBy::Code);
+    }
+    fn tell_made(&self, id: u64, by: MadeBy) {
         let hear = self.workbook_made.borrow().clone();
         if let Some(hear) = hear {
-            hear(id);
+            hear(id, by);
         }
     }
     /// Whether the call that is opening a workbook in this runtime runs with `Application.EnableEvents` on.
@@ -505,6 +519,15 @@ impl HostRuntime {
         self.tell_switched(before, false);
     }
 
+    /// A person opened workbook `id` or made it new: as in Excel it is the active one when the add-ins hear of it, and
+    /// then come the events of the switch.
+    pub fn person_opened(&self, id: u64) {
+        let before = self.active_workbook();
+        self.activate_workbook(id);
+        self.tell_made(id, MadeBy::Person);
+        self.tell_switched(before, false);
+    }
+
     /// Tells the workbook left and the one entered, when the active one is no longer `before`.
     fn tell_switched(&self, before: Option<u64>, told: bool) {
         let after = self.active_workbook();
@@ -559,6 +582,7 @@ impl HostRuntime {
         books.history.retain(|other| *other != id);
         books.read_only.retain(|other| *other != id);
         books.text_files.retain(|(other, _)| *other != id);
+        books.closed.insert(id);
         if books.active == id {
             books.active = books.history.first().copied().unwrap_or(0);
         }
@@ -1101,7 +1125,8 @@ impl WorkbookAutomation {
                 })
                 .collect()
         });
-        if let Some(meta) = meta.filter(|meta| !listed.iter().any(|b| b.id == meta.workbook)) {
+        let closed = |id: &u64| self.runtime().with_books(|books| books.borrow().closed.contains(id));
+        if let Some(meta) = meta.filter(|meta| !listed.iter().any(|b| b.id == meta.workbook) && !closed(&meta.workbook)) {
             listed.push(Listed {
                 id: meta.workbook,
                 automation: None,

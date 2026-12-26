@@ -883,6 +883,8 @@ impl Office {
                 failures.push((data.progid.clone(), error));
             }
         }
+        // As Excel does: before OnStartupComplete. Whoever fails is asked again when the ribbon is shown, which reports it.
+        let _ = self.ribbons();
         for node in &snapshot {
             let Some(data) = node.addin.borrow().clone() else {
                 continue;
@@ -1399,7 +1401,7 @@ mod tests {
         assert_eq!(trace.application.get(), application.as_raw() as usize);
         assert_eq!(
             *trace.calls.borrow(),
-            [("connection", 1), ("update", 0), ("startup", 0)]
+            [("connection", 1), ("update", 0), ("customUI", 0), ("startup", 0)]
         );
 
         assert_eq!(labels(&projection), ["Run test"]);
@@ -1432,8 +1434,8 @@ mod tests {
             [
                 ("connection", 1),
                 ("update", 0),
-                ("startup", 0),
                 ("customUI", 0),
+                ("startup", 0),
                 ("onLoad", 0),
                 ("getLabel", 0),
                 ("onAction", 0),

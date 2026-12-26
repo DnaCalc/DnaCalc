@@ -42,7 +42,7 @@ pub use registered_macros::{AddinCommands, CallAddin};
 mod scheduled;
 pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
 pub use books::{
-    AppCalculate, BookFactory, BookRunner, BookTarget, Told, HostRuntime, PausableMacro, ReadFile, opener_events_enabled, macro_and_book, set_book_factory,
+    AppCalculate, BookFactory, BookRunner, BookTarget, MadeBy, Told, HostRuntime, PausableMacro, ReadFile, opener_events_enabled, macro_and_book, set_book_factory,
     set_book_read_only,
 };
 
@@ -821,12 +821,18 @@ impl WorkbookAutomation {
     }
     /// Create a session observer that forwards workbook events to `events`.
     pub fn observer(self: &Rc<Self>, events: Rc<dyn EventSource>) -> Rc<dyn WorkbookEventObserver> {
-        Rc::new(AutomationObserver { model: self.clone(), events, from_start: Cell::new(false) })
+        Rc::new(AutomationObserver { model: self.clone(), events, from_start: Cell::new(false), open_told: Cell::new(false) })
     }
 
     /// As [`Self::observer`], for a workbook that is being made: `events` hears NewWorkbook too, once.
     pub fn observer_from_start(self: &Rc<Self>, events: Rc<dyn EventSource>) -> Rc<dyn WorkbookEventObserver> {
-        Rc::new(AutomationObserver { model: self.clone(), events, from_start: Cell::new(true) })
+        Rc::new(AutomationObserver { model: self.clone(), events, from_start: Cell::new(true), open_told: Cell::new(false) })
+    }
+
+    /// As [`Self::observer`], for a workbook that `events` was told of with [`Self::announce`]. The session tells of
+    /// its opening once more, when the macros of its file have started.
+    pub fn observer_after_open(self: &Rc<Self>, events: Rc<dyn EventSource>) -> Rc<dyn WorkbookEventObserver> {
+        Rc::new(AutomationObserver { model: self.clone(), events, from_start: Cell::new(false), open_told: Cell::new(true) })
     }
 
     /// Tell `events` that this workbook is open now: Excel's `WorkbookOpen` for a file, and `NewWorkbook` for one that has none.
@@ -835,6 +841,14 @@ impl WorkbookAutomation {
         self.with_event_session(session, false, || {
             events.raise(&self.application(), "AppEvents", event, &[AutoValue::Object(self.workbook_object()?)])
         })
+    }
+
+    /// Tell `observer` that this workbook and its window are the active ones, when a person opened it or made it new.
+    pub fn announce_active(&self, session: &mut HostSession, observer: &dyn WorkbookEventObserver) -> Result<(), String> {
+        let window = self.runtime().windows.active(self.workbook_identity().map_err(|why| why.description())?);
+        let book = observer.document_event(session, &crate::DocumentEvent::WorkbookActivation { active: true, told: true }, &mut false);
+        let window = crate::DocumentEvent::WindowActivation { window, active: true, told: true };
+        book.and(observer.document_event(session, &window, &mut false))
     }
 
     /// Forward this workbook's ordinary session events to the application's VBA subscribers.
@@ -2658,6 +2672,8 @@ pub struct AutomationObserver {
     model: Rc<WorkbookAutomation>,
     events: Rc<dyn EventSource>,
     from_start: Cell<bool>,
+    /// The listeners know already that the workbook opened.
+    open_told: Cell<bool>,
 }
 impl AutomationObserver {
     /// An event of the workbook: `name` on the workbook, and `whole`, with the workbook first, on the Application.
@@ -2802,6 +2818,9 @@ impl WorkbookEventObserver for AutomationObserver {
     }
 
     fn workbook_open(&self, session: &mut HostSession) -> Result<(), String> {
+        if self.open_told.take() {
+            return Ok(());
+        }
         let events_enabled = session.workbook_events_switch();
         self.model
             .with_event_session(session, false, || {
