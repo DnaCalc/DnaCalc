@@ -106,6 +106,8 @@ pub(crate) struct AppState {
     /// What the last member call changed of its arguments.
     pub changed_arguments: RefCell<Vec<(usize, calc_object_model::AutoValue)>>,
     /// The shape or Forms control a program selected (`Shape.Select`), with its workbook and sheet, until cells are selected.
+    /// The part of a chart that took the place of another, by workbook and the other part.
+    pub renewed_charts: RefCell<BTreeMap<(u64, String), String>>,
     pub selected_drawing: RefCell<Option<(u64, calc_value::SheetId, calc_object_model::ObjectRef)>>,
     /// The slicer caches that programs added and that no slicer uses yet, with their workbook.
     pub new_slicer_caches: RefCell<Vec<(u64, crate::automation::slicer_objects::HeldCache)>>,
@@ -182,6 +184,7 @@ impl Default for AppState {
             sent_keys: RefCell::default(),
             changed_arguments: RefCell::default(),
             range_ids: RefCell::default(),
+            renewed_charts: RefCell::default(),
             selected_drawing: RefCell::default(),
             new_slicer_caches: RefCell::default(),
             freeforms: RefCell::default(),

@@ -11,7 +11,7 @@ use super::report::{report, text_arg};
 use super::*;
 use InvokeKind::{Get, Method, Put};
 use calc_doc_model::{Chart, ChartBorder, ChartLabels, ChartPaint, ChartTextStyle};
-use calc_object_model::{ChartElement, ElementFace, Handler, Paint, ReportItem};
+use calc_object_model::{ChartElement, ElementFace, Handler, Paint, ReportItem, Wall};
 
 /// The classes of the elements that have a text of their own.
 const TITLES: [&str; 2] = ["ChartTitle", "AxisTitle"];
@@ -51,6 +51,23 @@ pub(super) fn text_key(chart: &Chart, element: ChartElement) -> Option<String> {
         ChartElement::TickLabels(kind) | ChartElement::Axis(kind) => axis_of(chart, kind).map(|axis| format!("axis:{}", axis.id)),
         ChartElement::AxisTitle(kind) => axis_of(chart, kind).map(|axis| format!("axis-title:{}", axis.id)),
         ChartElement::Area | ChartElement::Gridlines(..) | ChartElement::Labels(_) | ChartElement::Label(..) | ChartElement::Trendline(..) | ChartElement::ErrorBars(_) | ChartElement::Table => None,
+        // A question about both walls is answered by the one behind.
+        ChartElement::Wall(wall) => walls(wall).last().map(|wall| (*wall).to_owned()),
+    }
+}
+
+/// Whether the chart has a floor and walls. A pie in space has them too (Excel 16.0.20729).
+fn stands(chart: &Chart) -> bool {
+    chart.plots.iter().any(|plot| plot.kind.contains("3D") || plot.kind == "surfaceChart")
+}
+
+/// The surfaces of a chart in space by the names of the file.
+pub(super) fn walls(wall: Wall) -> &'static [&'static str] {
+    match wall {
+        Wall::Floor => &["floor"],
+        Wall::Side => &["sideWall"],
+        Wall::Back => &["backWall"],
+        Wall::Both => &["sideWall", "backWall"],
     }
 }
 
@@ -107,6 +124,10 @@ pub(super) fn frame_of(chart: &Chart, element: ChartElement) -> Option<&ChartPai
 fn change_frame(chart: &mut Chart, element: ChartElement, put: impl Fn(&mut ChartPaint)) -> Result<(), AutoError> {
     if element == ChartElement::Table {
         put(&mut chart.data_table.as_mut().ok_or_else(|| AutoError::excel(424, "Object required"))?.paint);
+        return Ok(());
+    }
+    if let ChartElement::Wall(wall) = element {
+        walls(wall).iter().for_each(|wall| put(chart.element_paint.entry((*wall).to_owned()).or_default()));
         return Ok(());
     }
     let (ChartElement::Labels(key) | ChartElement::Label(key, _)) = element else {
@@ -265,6 +286,16 @@ impl WorkbookAutomation {
             on(class, "Select", Method, Self::element_select);
         }
 
+        for member in ["Floor", "SideWall", "BackWall", "Walls"] {
+            on("Chart", member, Get, Self::chart_walls);
+        }
+        // `chart_element_member` answers these.
+        for class in ["Floor", "Walls"] {
+            for (member, kind) in [("Name", Get), ("Select", Method), ("ClearFormats", Method), ("Thickness", Get), ("Thickness", Put), ("PictureType", Get), ("Border", Get), ("Interior", Get), ("Format", Get)] {
+                on(class, member, kind, |m, t, c| m.chart_element_member(t, c).unwrap_or_else(|| Err(geometry::type_mismatch())));
+            }
+        }
+
         on("Legend", "LegendEntries", Method, |m, t, c| {
             if c.args.len() > 1 {
                 return Err(geometry::bad_count());
@@ -337,6 +368,10 @@ impl WorkbookAutomation {
             ChartElement::Trendline(series, place) => ("Trendline", ReportItem::Trendline(part, series, place)),
             ChartElement::ErrorBars(series) => ("ErrorBars", ReportItem::ErrorBars(part, series)),
             ChartElement::Table => ("DataTable", ReportItem::Chart(part)),
+            ChartElement::Wall(_) if matches!(class, "Walls" | "Floor") => ("Chart", ReportItem::Chart(part)),
+            ChartElement::Wall(wall) => {
+                (if wall == Wall::Floor { "Floor" } else { "Walls" }, ReportItem::ChartElement(part, element, ElementFace::Itself))
+            }
         }
     }
 
@@ -352,12 +387,14 @@ impl WorkbookAutomation {
                 .is_some_and(|axis| if minor { axis.minor_gridlines.is_some() } else { axis.major_gridlines.is_some() }),
             ChartElement::Area => true,
             ChartElement::Table => chart.data_table.is_some(),
+            ChartElement::Wall(_) => stands(chart),
             ChartElement::Labels(key) | ChartElement::Label(key, _) => Self::series_place(chart, key).is_ok(),
             ChartElement::Trendline(..) | ChartElement::ErrorBars(_) => series_line(chart, element).is_some(),
         })?;
         match element {
             _ if there => Ok(()),
             ChartElement::Title | ChartElement::AxisTitle(_) => Err(AutoError::excel(-2147024809, "This object has no title.")),
+            ChartElement::Wall(_) => Err(AutoError::excel(1004, "Application-defined or object-defined error")),
             _ => Err(AutoError::excel(424, "Object required")),
         }
     }
@@ -432,6 +469,10 @@ impl WorkbookAutomation {
             ("Interior", "Color" | "ColorIndex" | "Pattern", _) => self.element_fill(target, call, member),
             ("Border", "LineStyle" | "Weight" | "Color" | "ColorIndex", Get) => self.chart_border_get(target, call),
             ("Border", "LineStyle" | "Weight" | "Color" | "ColorIndex", Put) => self.chart_border_put(target, call),
+            ("Walls" | "Floor", "Format", Get) => side("ChartFormat", ElementFace::Itself),
+            ("Walls" | "Floor", "Border", Get) => side("Border", ElementFace::Itself),
+            ("Walls" | "Floor", "Interior", Get) => side("Interior", ElementFace::Itself),
+            ("Walls" | "Floor", _, _) => self.wall_member(target, call),
             ("Gridlines", "Format", Get) => side("ChartFormat", ElementFace::Itself),
             ("Gridlines", "Border", Get) => side("Border", ElementFace::Itself),
             // The value axis is the first one, and the minor gridlines come after the major ones of both (Excel 16.0.20729).
@@ -834,6 +875,64 @@ impl WorkbookAutomation {
         })
     }
 
+    /// `Chart.Floor`, `Walls`, `SideWall` and `BackWall`. A flat chart gives them too, and their members then fail.
+    fn chart_walls(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let wall = match call.member.name.as_str() {
+            "Floor" => Wall::Floor,
+            "SideWall" => Wall::Side,
+            "BackWall" => Wall::Back,
+            _ => Wall::Both,
+        };
+        self.real_chart(target, |_| ())?;
+        let (part, (workbook, sheet, _)) = (Self::chart_token(target)?, Self::report_key(target)?);
+        let class = if wall == Wall::Floor { "Floor" } else { "Walls" };
+        Ok(report(workbook, sheet, class, ReportItem::ChartElement(part, ChartElement::Wall(wall), ElementFace::Itself)))
+    }
+
+    fn wall_member(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let ObjectKey::Report { item: ReportItem::ChartElement(_, ChartElement::Wall(wall), _), .. } = &target.key else {
+            return Err(geometry::type_mismatch());
+        };
+        self.element_shown(target)?;
+        let keys = walls(*wall);
+        match (call.member.name.as_str(), call.member.invoke) {
+            ("Name", Get) => no_args(call).map(|()| AutoValue::text(match wall {
+                Wall::Floor => "Floor",
+                Wall::Side => "Side Wall",
+                Wall::Back => "Back Wall",
+                Wall::Both => "Walls",
+            })),
+            ("Select", Method) => self.element_select(target, call),
+            // A picture on it is stretched.
+            ("PictureType", Get) => no_args(call).map(|()| if *wall == Wall::Floor { AutoValue::R8(1.) } else { AutoValue::I4(1) }),
+            ("ClearFormats", Method) => {
+                no_args(call)?;
+                self.change_chart(target, call, |chart| {
+                    keys.iter().for_each(|key| drop(chart.element_paint.remove(*key)));
+                    Ok(())
+                })?;
+                Ok(AutoValue::Bool(true))
+            }
+            ("Thickness", Get) => {
+                no_args(call)?;
+                let held = self.real_chart(target, |chart| keys.last().and_then(|key| chart.settings.get(&format!("{key}/thickness")).cloned()))?;
+                Ok(AutoValue::I4(held.and_then(|held| held.trim_end_matches('%').parse().ok()).unwrap_or(0)))
+            }
+            ("Thickness", Put) => {
+                let thickness = geometry::integer(one(call)?)?;
+                if !(0..=100).contains(&thickness) {
+                    return Err(failed(call, class_name(target)));
+                }
+                self.change_chart(target, call, |chart| {
+                    keys.iter().for_each(|key| drop(chart.settings.insert(format!("{key}/thickness"), thickness.to_string())));
+                    Ok(())
+                })
+            }
+            _ => Err(refused(call)),
+        }
+    }
+
     // --- fills and lines ---------------------------------------------------------------------------
 
     /// Whether something states the outline of an element, or the line of an axis or of gridlines.
@@ -877,9 +976,13 @@ impl WorkbookAutomation {
         let element = Self::element_of(target).ok_or_else(geometry::type_mismatch)?;
         self.element_shown(target)?;
         let part = Self::chart_token(target)?;
-        if matches!(element, ChartElement::Labels(_) | ChartElement::Label(..) | ChartElement::Table) {
+        if matches!(element, ChartElement::Labels(_) | ChartElement::Label(..) | ChartElement::Table | ChartElement::Wall(_)) {
             let paint = self.real_chart(target, |chart| frame_of(chart, element).cloned())?.unwrap_or_default();
             let color = paint.line.as_deref().filter(|_| !paint.no_line).map(|token| self.chart_shows(target, token)).transpose()?.flatten();
+            if matches!(element, ChartElement::Wall(_)) && color.is_none() {
+                // An outline that states no color has the automatic one.
+                return Ok(ChartBorder { none: paint.no_line, color: None, dash: paint.dash, width: paint.width });
+            }
             return Ok(ChartBorder {
                 none: color.is_none(),
                 color: color.map(|bgr| format!("{:02X}{:02X}{:02X}", bgr & 0xFF, (bgr >> 8) & 0xFF, (bgr >> 16) & 0xFF)),
@@ -950,7 +1053,7 @@ impl WorkbookAutomation {
         self.element_shown(target)?;
         let put = |paint: &mut ChartPaint| {
             paint.no_line = border.none;
-            paint.line = if border.none { None } else { Some(border.color.clone().unwrap_or_else(|| "000000".into())) };
+            paint.line = if border.none { None } else { border.color.clone().or_else(|| (!matches!(element, ChartElement::Wall(_))).then(|| "000000".into())) };
             // A new line is three quarters of a point wide.
             paint.width = border.width.or((!border.none).then_some(9525));
             paint.dash.clone_from(&border.dash);
@@ -999,7 +1102,7 @@ impl WorkbookAutomation {
                 _ => Err(refused(call)),
             };
         }
-        if !matches!(element, ChartElement::Title | ChartElement::Legend | ChartElement::AxisTitle(_) | ChartElement::Labels(_) | ChartElement::Label(..) | ChartElement::Table) {
+        if !matches!(element, ChartElement::Title | ChartElement::Legend | ChartElement::AxisTitle(_) | ChartElement::Labels(_) | ChartElement::Label(..) | ChartElement::Table | ChartElement::Wall(_)) {
             return Err(refused(call));
         }
         self.element_shown(target)?;

@@ -197,8 +197,18 @@ pub(super) fn outer_shadow(shadow: &ShapeShadow, out: &mut Vec<u8>) -> Result<()
     Ok(())
 }
 
-pub(super) fn fill(f: &ShapeFill, out: &mut Vec<u8>) -> Result<(), &'static str> {
+/// `image` is the relationship of a new picture; one that the drawing already had says it itself.
+pub(super) fn fill(f: &ShapeFill, image: Option<&String>, out: &mut Vec<u8>) -> Result<(), &'static str> {
     match f {
+        ShapeFill::Picture(own) => {
+            let embed = image.unwrap_or(own);
+            if embed.is_empty() {
+                return Err("The image that fills it was not written");
+            }
+            out.extend(format!("<a:blipFill dpi=\"0\" rotWithShape=\"1\"><a:blip xmlns:r=\"{REL}\" r:embed=").as_bytes());
+            attribute_value(embed, out);
+            out.extend(b"/><a:srcRect/><a:stretch><a:fillRect/></a:stretch></a:blipFill>");
+        }
         ShapeFill::Style => {}
         ShapeFill::None => out.extend(b"<a:noFill/>"),
         ShapeFill::Solid(c) => {
@@ -221,7 +231,7 @@ pub(super) fn fill(f: &ShapeFill, out: &mut Vec<u8>) -> Result<(), &'static str>
             }
             out.extend(b"</a:pattFill>");
         }
-        ShapeFill::Picture(_) | ShapeFill::Other => return Err("Use no fill, a solid fill, a gradient or a pattern"),
+        ShapeFill::Other => return Err("Use no fill, a solid fill, a gradient, a pattern or a picture"),
     }
     Ok(())
 }
@@ -343,6 +353,8 @@ pub(crate) type MediaRels = BTreeMap<u32, (String, Option<String>, Option<String
 pub(crate) struct Names {
     pub(crate) ids: BTreeMap<u32, u32>,
     pub(crate) links: BTreeMap<String, String>,
+    /// The relationship of the image that fills an object, by the object's id in the model.
+    pub(crate) fills: BTreeMap<u32, String>,
 }
 
 impl std::ops::Deref for Names {
@@ -491,10 +503,10 @@ pub(crate) fn frame(shape: &Shape, remap: &Names, media: &MediaRels, stored: &St
 }
 
 /// The element of a new object that lies in a chart, whose drawing has the same elements in a namespace of its own.
-pub(crate) fn in_chart(shape: &Shape, media: &MediaRels) -> Result<Vec<u8>, SaveRefusal> {
+pub(crate) fn in_chart(shape: &Shape, names: &Names, media: &MediaRels) -> Result<Vec<u8>, SaveRefusal> {
     check(shape)?;
     let mut out = Vec::new();
-    object(shape, &Names::default(), media, &|_| None, &mut out)?;
+    object(shape, names, media, &|_| None, &mut out)?;
     let text = String::from_utf8(out).expect("the writer writes UTF-8");
     Ok(text.replace("<xdr:", "<cdr:").replace("</xdr:", "</cdr:").into_bytes())
 }
@@ -619,12 +631,13 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
         let stated = identity(shape, remap);
         out.extend(
             format!(
-                "<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}{}</xdr:nvGrpSpPr><xdr:grpSpPr>{xfrm}",
+                "<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}{}</xdr:nvGrpSpPr><xdr:grpSpPr{}>{xfrm}",
                 locks("cNvGrpSpPr", "", "grpSpLocks", shape),
+                black_white(shape),
             )
             .as_bytes(),
         );
-        fill(&shape.fill, out).map_err(fail)?;
+        fill(&shape.fill, remap.fills.get(&shape.id), out).map_err(fail)?;
         effects(shape, out).map_err(fail)?;
         out.extend(b"</xdr:grpSpPr>");
         for child in &shape.children {
@@ -647,13 +660,13 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
         Some(own) if shape.geometry.is_none() => own_geometry(own),
         _ => format!("<a:prstGeom prst=\"{geometry}\">{avlst}</a:prstGeom>"),
     };
-    let mut properties = format!("<xdr:spPr>{xfrm}{geometry}").into_bytes();
+    let mut properties = format!("<xdr:spPr{}>{xfrm}{geometry}", black_white(shape)).into_bytes();
     let text_box = shape.kind == ShapeKind::TextBox;
     if text_box && shape.fill == ShapeFill::Style {
         // A text box Excel adds has a white fill and a thin line of the theme's own (Q0).
         properties.extend(b"<a:solidFill><a:schemeClr val=\"lt1\"/></a:solidFill>");
     } else {
-        fill(&shape.fill, &mut properties).map_err(fail)?;
+        fill(&shape.fill, remap.fills.get(&shape.id), &mut properties).map_err(fail)?;
     }
     if text_box && shape.line == ShapeLine::default() {
         properties.extend(b"<a:ln w=\"9525\" cmpd=\"sng\"><a:solidFill><a:schemeClr val=\"lt1\"><a:shade val=\"50000\"/></a:schemeClr></a:solidFill></a:ln>");
@@ -899,6 +912,14 @@ fn locks(name: &str, stated: &str, element: &str, shape: &Shape) -> String {
     }
 }
 
+/// The extension of an object that is only decoration.
+pub(super) const DECORATIVE: &str = "<a:ext uri=\"{C183D7F6-B498-43B3-948B-1728B52AA6E4}\"><adec:decorative xmlns:adec=\"http://schemas.microsoft.com/office/drawing/2017/decorative\" val=\"1\"/></a:ext>";
+
+/// The attribute of an object's properties that says how it looks in black and white.
+fn black_white(shape: &Shape) -> String {
+    shape.black_white.as_ref().map(|mode| format!(" bwMode=\"{mode}\"")).unwrap_or_default()
+}
+
 /// What an object's `cNvPr` states behind its number and name: its alternative text, that it is hidden, and its link.
 fn identity(shape: &Shape, names: &Names) -> String {
     let mut stated = Vec::new();
@@ -913,9 +934,14 @@ fn identity(shape: &Shape, names: &Names) -> String {
         stated.extend(b" title=");
         attribute_value(text, &mut stated);
     }
-    match shape.link.as_ref().and_then(|link| names.link(link)) {
-        Some(link) => stated.extend([b">", link.as_slice(), b"</xdr:cNvPr>"].concat()),
-        None => stated.extend(b"/>"),
+    let mut inside = shape.link.as_ref().and_then(|link| names.link(link)).unwrap_or_default();
+    if shape.decorative {
+        inside.extend(format!("<a:extLst>{DECORATIVE}</a:extLst>").as_bytes());
+    }
+    if inside.is_empty() {
+        stated.extend(b"/>");
+    } else {
+        stated.extend([b">", inside.as_slice(), b"</xdr:cNvPr>"].concat());
     }
     String::from_utf8(stated).expect("descriptions are UTF-8")
 }

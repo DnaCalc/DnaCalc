@@ -283,10 +283,88 @@ fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows
 
 /// The chart as another kind: its plots and axes are made anew. One the file holds is rewritten where the saver can do
 /// that; else a new chart takes its place, under its name.
+/// A kind of chart in space: the flat kind whose series and axes it has, its plot and how its series stand.
+struct InSpace {
+    flat: &'static str,
+    plot: &'static str,
+    grouping: Option<&'static str>,
+}
+
+impl InSpace {
+    fn of(kind: &str) -> Option<Self> {
+        let (flat, plot, grouping) = match kind {
+            "column-3d" => ("column", "bar3DChart", "clustered"),
+            "column-3d-stacked" => ("column-stacked", "bar3DChart", "stacked"),
+            "column-3d-percent" => ("column-percent", "bar3DChart", "percentStacked"),
+            "column-3d-deep" => ("column", "bar3DChart", "standard"),
+            "bar-3d" => ("bar", "bar3DChart", "clustered"),
+            "bar-3d-stacked" => ("bar-stacked", "bar3DChart", "stacked"),
+            "bar-3d-percent" => ("bar-percent", "bar3DChart", "percentStacked"),
+            "line-3d" => ("line", "line3DChart", "standard"),
+            "area-3d" => ("area", "area3DChart", "standard"),
+            "area-3d-stacked" => ("area-stacked", "area3DChart", "stacked"),
+            "area-3d-percent" => ("area-percent", "area3DChart", "percentStacked"),
+            "pie-3d" => return Some(Self { flat: "pie", plot: "pie3DChart", grouping: None }),
+            _ => return None,
+        };
+        Some(Self { flat, plot, grouping: Some(grouping) })
+    }
+
+    /// Makes the flat chart one in space, seen from where Excel puts a new one.
+    fn raise(&self, chart: &mut Chart) {
+        let Some(plot) = chart.plots.first_mut() else { return };
+        plot.kind = self.plot.into();
+        plot.grouping = self.grouping.map(str::to_owned);
+        plot.bar_overlap = 0;
+        plot.series.iter_mut().for_each(|series| series.marker = None);
+        let deep = self.grouping == Some("standard");
+        if self.plot == "bar3DChart" {
+            plot.settings.insert("shape".into(), "box".into());
+        }
+        if self.grouping.is_some() {
+            // The third axis has the names of the series; a chart without one says 0.
+            plot.axis_ids.truncate(2);
+            plot.axis_ids.push(if deep { DEPTH_AXIS } else { 0 });
+        }
+        let crossed = plot.axis_ids.get(1).copied();
+        chart.axes.retain(|axis| axis.kind != "serAx");
+        if deep {
+            chart.axes.push(calc_doc_model::ChartAxis {
+                id: DEPTH_AXIS,
+                cross_axis: crossed,
+                kind: "serAx".into(),
+                position: Some("b".into()),
+                ..Default::default()
+            });
+        }
+        // As Excel 16.0.20729 puts them.
+        let view = match self.plot {
+            "pie3DChart" => ["30", "0", "100", "0"],
+            "bar3DChart" => ["15", "20", "100", "1"],
+            _ => ["15", "20", "100", "0"],
+        };
+        for (setting, value) in ["rotX", "rotY", "depthPercent", "rAngAx"].into_iter().zip(view) {
+            if self.plot == "line3DChart" && setting == "depthPercent" {
+                continue;
+            }
+            chart.settings.entry(format!("view3D/{setting}")).or_insert_with(|| value.into());
+        }
+        for wall in ["floor", "sideWall", "backWall"] {
+            chart.settings.entry(format!("{wall}/thickness")).or_insert_with(|| "0".into());
+        }
+    }
+}
+
+/// The number of a third axis; a new chart's others have 1 to 4.
+const DEPTH_AXIS: u32 = 5;
+
 fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result<Vec<CellEdit>, String> {
+    let space = InSpace::of(kind);
+    let kind = space.as_ref().map_or(kind, |space| space.flat);
+    let stood = held.plots.iter().any(|plot| plot.kind.contains("3D"));
     let fail = |reason: &str| reason.to_owned();
     let in_file = held.copy_of.is_some() || chart::file_held(host, &held.part) && !held.made;
-    if in_file && held.plots.len() == 1 {
+    if in_file && held.plots.len() == 1 && space.is_none() && !stood {
         let (plain, stacked) = kind.strip_suffix("-stacked").map_or((kind, false), |plain| (plain, true));
         let rewritten = chart::prepare_type(host, sheet, host.revision().get(), &held.part, 0, plain, stacked);
         if let Ok(edits) = rewritten {
@@ -478,6 +556,17 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
     }
     crate::chart::forget_removed(&mut changed);
     fit_marks(&mut changed);
+    if stood && space.is_none() {
+        changed.settings.retain(|key, _| !["view3D/", "floor/", "sideWall/", "backWall/"].iter().any(|own| key.starts_with(own)));
+        ["floor", "sideWall", "backWall"].iter().for_each(|wall| drop(changed.element_paint.remove(*wall)));
+    }
+    if let Some(space) = space {
+        if held.plots.first().is_some_and(|plot| plot.kind != space.plot) {
+            // A pie is seen from another side than columns.
+            changed.settings.retain(|key, _| !key.starts_with("view3D/"));
+        }
+        space.raise(&mut changed);
+    }
     replaced(host, sheet, &held.part, changed)
 }
 
@@ -552,7 +641,7 @@ fn combined(host: &HostState, sheet: SheetId, held: &Chart, looks: &[SeriesPlot]
 }
 
 fn round(chart: &Chart) -> bool {
-    chart.plots.iter().all(|plot| matches!(plot.kind.as_str(), "pieChart" | "doughnutChart"))
+    chart.plots.iter().all(|plot| matches!(plot.kind.as_str(), "pieChart" | "doughnutChart" | "pie3DChart"))
 }
 
 const STOCK_SERIES: &str =

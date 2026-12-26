@@ -171,3 +171,21 @@ s.Points(2).DataLabel.Text = "two" & vbLf & "lines": s.Points(3).DataLabel.ShowC
 b.SaveCopyAs ThisWorkbook.Path & "\l2.xlsm": b.Close False: Set b = Workbooks.Open(ThisWorkbook.Path & "\l2.xlsm"): Set s = b.Worksheets(1).ChartObjects(1).Chart.SeriesCollection(1)
 With s.Points(1).DataLabel: r = .Text & "/" & .Font.Color & "/" & .Font.Size: End With
 r = r & "/" & Replace(s.Points(2).DataLabel.Text, vbLf, "|") & "/" & Replace(s.Points(3).DataLabel.Text, "c, ", "a, ") & "/" & s.Points(3).DataLabel.Font.Size: b.Close False
+# floor_and_walls | Floor/Walls Side Wall Back Wall/255/65280/16711680/10/True|255/65280/16711680/10/-2|65535/-4142/2.25/0/False0/1004
+Dim c As Chart, f, p2: Set c = Plot(xl3DColumn): Set f = c.Floor: r = f.Name & "/" & c.Walls.Name & " " & c.SideWall.Name & " " & c.BackWall.Name: f.Interior.Color = vbRed: c.Walls.Format.Fill.ForeColor.RGB = vbGreen: c.SideWall.Border.Color = vbBlue: f.Thickness = 10: r = r & "/" & f.Format.Fill.ForeColor.RGB & "/" & c.BackWall.Interior.Color & "/" & c.SideWall.Border.Color & "/" & f.Thickness & "/" & f.Select
+Set c = Again(): r = r & "|" & c.Floor.Interior.Color & "/" & c.Walls.Interior.Color & "/" & c.SideWall.Border.Color & "/" & c.Floor.Thickness: c.Floor.ClearFormats: r = r & "/" & c.Floor.Interior.Color
+c.Floor.Interior.Color = vbYellow: c.BackWall.Format.Fill.Visible = msoFalse: c.BackWall.Format.Line.Weight = 2.25: c.Floor.Thickness = 0
+p2 = ThisWorkbook.Path & "\walls.xlsm": c.Parent.Parent.Parent.SaveCopyAs p2: Set c = Workbooks.Open(p2).Worksheets("Data").ChartObjects(1).Chart: r = r & "|" & c.Floor.Interior.Color & "/" & c.BackWall.Interior.ColorIndex & "/" & c.BackWall.Format.Line.Weight & "/" & c.Floor.Thickness: c.ChartType = xlLine
+On Error Resume Next: r = r & "/" & (c.Walls Is Nothing) & Err.Number: Err.Clear: r = r & "/" & c.Walls.Name: If Err.Number <> 0 Then r = r & "/" & Err.Number
+# charts_in_space | -4100 54 55 56 60 61 62 -4101 -4098 78 79 -4102 69 80 70 |-4100 15 20/5/255/16711680/Deep|51
+Dim c As Chart, k, b As Workbook, p2: Set c = Plot(xlColumnClustered)
+For Each k In Array(-4100, 54, 55, 56, 60, 61, 62, -4101, -4098, 78, 79, -4102, 69, 80, 70)
+c.ChartType = k: p2 = ThisWorkbook.Path & "\space" & k & ".xlsm": ThisWorkbook.SaveCopyAs p2: Set b = Workbooks.Open(p2): r = r & b.Worksheets("Data").ChartObjects(1).Chart.ChartType & " ": b.Close False
+Next
+c.ChartType = xl3DColumn: c.SeriesCollection(1).Interior.Color = vbRed: c.HasLegend = True: Set c = Again()
+r = r & "|" & c.ChartType & " " & c.Elevation & " " & c.Rotation & "/" & c.SeriesCollection(1).Points.Count & "/" & c.SeriesCollection(1).Interior.Color
+c.SeriesCollection(1).Interior.Color = vbBlue: c.HasTitle = True: c.ChartTitle.Text = "Deep": p2 = ThisWorkbook.Path & "\deep.xlsm": c.Parent.Parent.Parent.SaveCopyAs p2: Set c = Workbooks.Open(p2).Worksheets("Data").ChartObjects(1).Chart: r = r & "/" & c.SeriesCollection(1).Interior.Color & "/" & c.ChartTitle.Text
+c.ChartType = xlColumnClustered: p2 = ThisWorkbook.Path & "\flat.xlsm": c.Parent.Parent.Parent.SaveCopyAs p2: Set b = Workbooks.Open(p2): r = r & "|" & b.Worksheets("Data").ChartObjects(1).Chart.ChartType
+# chart_wizard | 51 2 Title Cats Vals True/76 True/57/58/-4101/1
+Dim c As Chart, k: Set c = Plot(xlColumnStacked): c.ChartWizard Range("A1:C4"), 3, 1, 2, 1, 1, True, "Title", "Cats", "Vals": r = c.ChartType & " " & c.SeriesCollection.Count & " " & c.ChartTitle.Text & " " & c.Axes(1).AxisTitle.Text & " " & c.Axes(2).AxisTitle.Text & " " & c.HasLegend
+c.ChartWizard , xlArea, 1: r = r & "/" & c.ChartType & " " & c.HasTitle: c.ChartWizard Gallery:=xlBar, Format:=1: r = r & "/" & c.ChartType: c.ChartWizard Gallery:=xlBar, Format:=3: r = r & "/" & c.ChartType: c.ChartWizard Gallery:=xl3DLine: r = r & "/" & c.ChartType: c.ChartType = xlColumnClustered: c.ChartWizard Source:=Range("A1:B4"): r = r & "/" & c.SeriesCollection.Count

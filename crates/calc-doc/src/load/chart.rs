@@ -2102,7 +2102,11 @@ fn read_paint(
                 }
                 return;
             }
-            (["chart", target @ ("title" | "legend"), "spPr", rest @ ..], _) => {
+            (["chart", wall @ ("floor" | "sideWall" | "backWall")], "thickness") => {
+                chart.settings.insert(format!("{wall}/{local}"), val.unwrap_or("0").to_owned());
+                return;
+            }
+            (["chart", target @ ("title" | "legend" | "floor" | "sideWall" | "backWall"), "spPr", rest @ ..], _) => {
                 (Some(chart.element_paint.entry((*target).to_owned()).or_default()), rest)
             }
             (["chart", "plotArea", axis, "title", "spPr", rest @ ..], _) if axis.ends_with("Ax") => {

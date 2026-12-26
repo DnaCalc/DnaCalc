@@ -5,7 +5,7 @@
 
 #![allow(non_snake_case)]
 
-use calc_doc_model::{ShapeColour, ShapeConnection, ShapeFill, ShapeKind, ShapeLine};
+use calc_doc_model::{Shape, ShapeColour, ShapeConnection, ShapeFill, ShapeKind, ShapeLine};
 use calc_host::value::{CellKey, GridArea, SheetId};
 use calc_host::{
     CellInput,
@@ -1344,6 +1344,59 @@ fn dc_zjsg_4__an_inserted_picture_saves_and_reopens() {
         reloaded.host().anchor_rectangle(sheet, &picture.anchor),
         (48.0, 15.0, 120.0, 75.0)
     );
+}
+
+/// A stored and a new shape that a picture fills keep it in the file, and lose it for a colour.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_picture_that_fills_a_shape_saves_and_reopens() {
+    let png = include_bytes!("../../calc-doc/tests/fixtures/drawing/pictures/card.png");
+    let mut book = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec());
+    let sheet = book.host().sheets()[0].id();
+    let stored = book.host().shapes(sheet).iter().find(|shape| shape.kind == ShapeKind::Shape).unwrap().id;
+    shape(&mut book, sheet, ShapeChange::Duplicate { id: stored, dx: pts(20.0), dy: pts(20.0) });
+    let made = book.host().shapes(sheet).last().unwrap().id;
+    let fill = |id| ShapeChange::FillPicture { id, content_type: "image/png".into(), bytes: png.to_vec().into() };
+    for id in [stored, made] {
+        shape(&mut book, sheet, fill(id));
+    }
+    let mut book = reopened(&mut book);
+    let filled = |book: &HostSession| -> Vec<u32> {
+        let holds = |shape: &&Shape| matches!(shape.fill, ShapeFill::Picture(_))
+            && shape.media.as_ref().and_then(|media| media.image.as_ref()).is_some_and(|image| *image.bytes == png[..]);
+        book.host().shapes(sheet).iter().filter(holds).map(|shape| shape.id).collect()
+    };
+    assert_eq!(filled(&book), [stored, made]);
+    // A file that has such a picture takes another one, and a colour in its place.
+    shape(&mut book, sheet, fill(made));
+    shape(&mut book, sheet, ShapeChange::Fill { id: stored, fill: ShapeFill::Solid(ShapeColour::Rgb(0xff0000)) });
+    assert_eq!(filled(&reopened(&mut book)), [made]);
+}
+
+/// dc-3zb90: that an object is only decoration, and how it looks in black and white, for an object of the file and for
+/// a new one, beside a link and without.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn decoration_and_black_and_white_save_and_reopen() {
+    let mut book = open(include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").to_vec());
+    let sheet = book.host().sheets()[0].id();
+    let stored: Vec<u32> = book.host().shapes(sheet).iter().filter(|shape| shape.kind == ShapeKind::Shape).map(|shape| shape.id).take(2).collect();
+    shape(&mut book, sheet, ShapeChange::Duplicate { id: stored[0], dx: pts(20.0), dy: pts(20.0) });
+    let all = [stored[0], stored[1], book.host().shapes(sheet).last().unwrap().id];
+    let link = calc_doc_model::ShapeLink { address: Some("https://example.com/".into()), location: None, tip: None };
+    shape(&mut book, sheet, ShapeChange::Link { id: stored[1], link: Some(link) });
+    let looks = |book: &HostSession| all.map(|id| {
+        let shape = book.host().shapes(sheet).iter().find(|shape| shape.id == id).unwrap();
+        (shape.decorative, shape.black_white.clone().unwrap_or_default(), shape.link.is_some())
+    });
+    for (on, mode) in [(true, "gray"), (false, "white"), (true, "auto")] {
+        for id in all {
+            shape(&mut book, sheet, ShapeChange::Decorative { id, on });
+            shape(&mut book, sheet, ShapeChange::BlackWhite { id, mode: mode.into() });
+        }
+        book = reopened(&mut book);
+        assert_eq!(looks(&book), [false, true, false].map(|linked| (on, mode.to_owned(), linked)));
+    }
 }
 
 /// dc-zjsg.7: sparklines added, changed and deleted; each save writes the worksheet's sparkline extension from the

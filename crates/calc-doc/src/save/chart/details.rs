@@ -35,6 +35,9 @@ const PLOT: &[&str] = &[
 ];
 /// The extension of a series with the color of what is below zero.
 const INVERTED: &str = "{6F2FDCE9-48DA-4B69-8628-5D25D57E5C99}";
+/// The floor and the walls of a chart in space, and their records.
+pub(super) const WALLS: [&str; 3] = ["floor", "sideWall", "backWall"];
+const WALL: &[&str] = &["thickness", "spPr", "pictureOptions", "extLst"];
 const LINES: &[&str] = &["spPr"];
 /// The records of the labels of a series, and of one of them.
 const LABELS: &[&str] = &[
@@ -665,6 +668,7 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
         "title" => after.title.is_some() || after.title_formula.is_some() || after.automatic_title(),
         "legend" => after.legend.is_some(),
         "plot" => true,
+        "floor" | "sideWall" | "backWall" => after.plots.iter().any(|plot| plot.kind.contains("3D")),
         _ => after.axes.iter().any(|axis| target == format!("axis:{}", axis.id) || axis.title.is_some() && target == format!("axis-title:{}", axis.id)),
     };
     for (target, order, over) in [
@@ -677,7 +681,24 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
         }
         bytes = element.bytes;
     }
-    let order = |target: &str| if target == "legend" { LEGEND } else if target == "plot" { PLOT } else if target.starts_with("axis:") { AXIS } else { TITLE };
+    for wall in WALLS {
+        let thickness = |chart: &Chart| chart.settings.get(&format!("{wall}/thickness")).cloned();
+        let thick = thickness(before) != thickness(after);
+        if !stays(wall) || !thick && before.element_paint.get(wall) == after.element_paint.get(wall) {
+            continue;
+        }
+        if font::element_span(&xml.with_bytes(bytes.clone()), wall)?.is_none() {
+            let mut element = Element { part: xml, bytes, target: "chart".into(), order: CHART };
+            element.put(wall, format!("<c:{wall} xmlns:c=\"{C}\"><c:thickness val=\"0\"/></c:{wall}>").into_bytes())?;
+            bytes = element.bytes;
+        }
+        if thick {
+            let mut element = Element { part: xml, bytes, target: wall.into(), order: WALL };
+            element.number("thickness", thickness(after).as_deref())?;
+            bytes = element.bytes;
+        }
+    }
+    let order = |target: &str| if WALLS.contains(&target) { WALL } else if target == "legend" { LEGEND } else if target == "plot" { PLOT } else if target.starts_with("axis:") { AXIS } else { TITLE };
     let nothing = ChartPaint::default();
     for target in before.element_paint.keys().chain(after.element_paint.keys()).collect::<BTreeSet<_>>() {
         let (old, new) = (before.element_paint.get(target).unwrap_or(&nothing), after.element_paint.get(target).unwrap_or(&nothing));

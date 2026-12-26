@@ -70,7 +70,79 @@ fn element(value: i64) -> Option<Vec<ChartDesign>> {
     })
 }
 
+/// `XlChartType` that `ChartWizard` gives for its `Gallery` and `Format` (Excel 16.0.20729).
+fn wizard_type(gallery: i64, format: i64) -> Option<i32> {
+    Some(match (gallery, format) {
+        (1, 1) => 76,
+        (2, 1) => 57,
+        (2, 3) => 58,
+        (3, 1 | 2) => 51,
+        (4, 1 | 4) => 65,
+        (5, 1) => 5,
+        (6, 1) | (-4151, 1) => 81,
+        (-4101, 1) => -4101,
+        (-4100, 1) => 54,
+        (-4169, 1 | 3) => -4169,
+        (-4120, 1) => 80,
+        (-4098, 1) => 78,
+        (-4102, 1) => -4102,
+        _ => return None,
+    })
+}
+
 impl WorkbookAutomation {
+    /// `ChartWizard Source, Gallery, Format, PlotBy, CategoryLabels, SeriesLabels, HasLegend, Title, CategoryTitle,
+    /// ValueTitle, ExtraTitle`: each that is given changes that part of the chart.
+    fn chart_wizard(&self, t: &ObjectRef, c: &Call<'_>) -> Reply {
+        let given = |at: usize| Some(c.arg(at)).filter(|value| !matches!(value, AutoValue::Missing));
+        let kind = match (given(1), given(2)) {
+            (Some(gallery), format) => {
+                let format = format.map_or(Ok(1), geometry::integer)?;
+                let kind = wizard_type(geometry::integer(gallery)?, format);
+                Some(kind.ok_or_else(|| AutoError::not_modelled("Chart.ChartWizard with this Gallery and Format", "dc-3zb90"))?)
+            }
+            (None, None) => None,
+            (None, Some(_)) => return Err(AutoError::not_modelled("Chart.ChartWizard with a Format alone", "dc-3zb90")),
+        };
+        for at in [4, 5] {
+            if given(at).map(geometry::integer).transpose()?.is_some_and(|labels| labels != 1) {
+                return Err(AutoError::not_modelled("Chart.ChartWizard with other than one row or column of labels", "dc-3zb90"));
+            }
+        }
+        if given(10).is_some() {
+            return Err(AutoError::not_modelled("Chart.ChartWizard with ExtraTitle", "dc-3zb90"));
+        }
+        match (given(0), given(3)) {
+            (Some(source), by) => {
+                let args: Vec<_> = [Some(source), by].into_iter().flatten().cloned().collect();
+                self.invoke_named(t, "SetSourceData", Method, &args)?;
+            }
+            (None, Some(by)) => drop(self.invoke_named(t, "PlotBy", Put, std::slice::from_ref(by))?),
+            (None, None) => {}
+        }
+        if let Some(kind) = kind {
+            self.invoke_named(t, "ChartType", Put, &[AutoValue::I4(kind)])?;
+        }
+        if let Some(legend) = given(6) {
+            self.invoke_named(t, "HasLegend", Put, std::slice::from_ref(legend))?;
+        }
+        let entitle = |owner: &ObjectRef, title: &str, text: &AutoValue| {
+            self.invoke_named(owner, "HasTitle", Put, &[AutoValue::Bool(true)])?;
+            let AutoValue::Object(title) = self.invoke_named(owner, title, Get, &[])? else { return Err(geometry::type_mismatch()) };
+            self.invoke_named(&title, "Text", Put, std::slice::from_ref(text))
+        };
+        if let Some(text) = given(7) {
+            entitle(t, "ChartTitle", text)?;
+        }
+        for (at, axis) in [(8, 1), (9, 2)] {
+            if let Some(text) = given(at) {
+                let AutoValue::Object(axis) = self.invoke_named(t, "Axes", Method, &[AutoValue::I4(axis)])? else { return Err(geometry::type_mismatch()) };
+                entitle(&axis, "AxisTitle", text)?;
+            }
+        }
+        Ok(AutoValue::Empty)
+    }
+
     pub(super) fn register_chart_parts(handlers: &mut Handlers<Self>) {
         let mut on = |interface: &str, member: &str, kind, handler: calc_object_model::Handler<Self>| {
             handlers.on(interface, member, kind, handler);
@@ -111,6 +183,7 @@ impl WorkbookAutomation {
                 Ok(AutoValue::Bool(true))
             });
         }
+        on("Chart", "ChartWizard", Method, Self::chart_wizard);
         on("Chart", "SetElement", Method, |m, t, c| {
             let value = geometry::integer(one(c)?)?;
             // A title or a legend over the plot, or beside it: the one it has stays.
@@ -205,12 +278,21 @@ impl WorkbookAutomation {
 
     /// Changes of the Chart Design tab, each on the chart as the one before left it.
     pub(super) fn design_chart(&self, target: &ObjectRef, call: &Call<'_>, changes: &[ChartDesign]) -> Reply {
-        let (name, (_, sheet, _)) = (self.chart_name_of(target)?, Self::report_key(target)?);
+        let (name, (workbook, sheet, _)) = (self.chart_name_of(target)?, Self::report_key(target)?);
+        let part = Self::chart_token(target)?;
         for change in changes {
             self.drawing_edits(call, |session| {
                 session.prepare_chart_design(sheet, &name, change)
                     .map_err(|error| AutoError::not_modelled(format!("{}: {error}", call.label()), OWNER))
             })?;
+        }
+        let now = self.read_host(target, |session, sheet, _| {
+            let charts = session.host().model().definitions().charts(sheet);
+            let gone = !charts.iter().any(|chart| chart.part == part);
+            Ok(charts.iter().find(|chart| gone && chart.name == name).map(|chart| chart.part.clone()))
+        })?;
+        if let Some(now) = now {
+            self.runtime().app.renewed_charts.borrow_mut().insert((workbook, part), now);
         }
         Ok(AutoValue::Empty)
     }

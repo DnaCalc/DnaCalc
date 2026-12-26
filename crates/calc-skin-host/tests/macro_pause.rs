@@ -1350,6 +1350,62 @@ End Sub
     assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
 }
 
+/// `OnEntry`, `OnSheetActivate`, `OnSheetDeactivate` and `OnDoubleClick` run a macro for what the person does, not for what
+/// a macro does. A sheet's own macro comes before its workbook's, and that before the application's.
+#[test]
+fn macros_named_by_on_properties_run_for_the_person() {
+    let bench = Bench::trusted(&(LOG.to_owned() + "
+Public Sub Arm()
+ Worksheets.Add After:=Worksheets(1)
+ Application.OnEntry = \"Typed\"
+ ActiveWorkbook.OnSheetActivate = \"Shown\"
+ Worksheets(1).OnSheetActivate = \"OwnShown\"
+ Worksheets(1).OnSheetDeactivate = \"Leaving\"
+ Worksheets(1).OnDoubleClick = \"Clicked\"
+ Worksheets(1).Activate
+ Range(\"B1\").Value2 = 5
+ Range(\"B2\").Value2 = Worksheets(1).OnSheetActivate & IsEmpty(Worksheets(2).OnSheetActivate) & IsEmpty(Application.OnSheetActivate)
+End Sub
+Public Sub Tell(ByVal text As String)
+ Worksheets(1).Range(\"E1\").Value2 = Worksheets(1).Range(\"E1\").Value2 & text & \" \"
+End Sub
+Public Sub Typed()
+ Tell \"typed\" & ActiveSheet.Index
+End Sub
+Public Sub Shown()
+ Tell \"shown\" & ActiveSheet.Index
+End Sub
+Public Sub OwnShown()
+ Tell \"own\"
+End Sub
+Public Sub Leaving()
+ Tell \"left\"
+End Sub
+Public Sub Clicked()
+ Tell \"clicked\"
+End Sub
+"), "", "");
+    let due = || while let Some(ran) = bench.runtime.run_due_scheduled_macro(true) { ran.unwrap(); bench.settle(); };
+    bench.start("Arm");
+    due();
+    assert_eq!((bench.cell(2, 2).as_str(), bench.cell(1, 5).as_str()), ("OwnShownTrueTrue", ""));
+    bench.enter(3, 1, "7").unwrap();
+    due();
+    assert_eq!(bench.cell(1, 5).trim(), "typed1");
+    let show = |at: usize| {
+        let sheet = bench.session.borrow().host().sheets()[at].id();
+        bench.session.borrow_mut().dispatch(calc_host::SkinIntent::Select(calc_host::Selection::cell(CellKey::new(sheet, 1, 1).unwrap())));
+        due();
+    };
+    show(1);
+    show(0);
+    assert_eq!(bench.cell(1, 5).trim(), "typed1 left shown2 own");
+    let sheet = bench.session.borrow().host().sheets()[0].id();
+    assert_eq!(bench.session.borrow_mut().notify_before_double_click(CellKey::new(sheet, 3, 1).unwrap()).unwrap(), Some(true));
+    due();
+    assert_eq!(bench.cell(1, 5).trim(), "typed1 left shown2 own clicked");
+}
+
 /// A double click and a right click reach the sheet, the workbook and the application before they do anything. A handler
 /// cancels what the click does, and one that asks first decides it when it has its answer.
 #[test]

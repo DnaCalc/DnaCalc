@@ -30,8 +30,8 @@ pub(super) struct RegisteredMacros {
     commands: RefCell<Option<Rc<dyn AddinCommands>>>,
     call: RefCell<Option<CallAddin>>,
     after_calculation: RefCell<Vec<AfterCalculation>>,
-    /// The one macro that waits to run because a sheet calculated. Excel runs one for each calculation.
-    due: RefCell<Option<(u64, String)>>,
+    /// The macros that wait to run because of what the person did. For a calculation Excel runs one.
+    due: RefCell<VecDeque<(Moment, u64, String)>>,
     /// Keys and command bar buttons that the person pressed, until the program runs their macros.
     pressed: RefCell<VecDeque<Pressed>>,
     message_box: RefCell<Option<calc_object_model::addin_calls::ShowMessage>>,
@@ -52,7 +52,20 @@ struct Missing {
     new: Vec<String>,
 }
 
+/// What a macro waits for that a property of the application, a workbook or a sheet names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Moment {
+    Calculation,
+    SheetActivate,
+    SheetDeactivate,
+    /// The person typed into a cell.
+    Entry,
+    /// The person double-clicked a cell. The macro runs in the place of the editing.
+    DoubleClick,
+}
+
 struct AfterCalculation {
+    moment: Moment,
     /// A sheet, with or without its workbook, or a workbook. `None`: any sheet that no other entry names.
     sheet: Option<String>,
     owner: u64,
@@ -62,7 +75,7 @@ struct AfterCalculation {
 impl RegisteredMacros {
     pub(super) fn detach(&self, workbook: u64) {
         self.after_calculation.borrow_mut().retain(|entry| entry.owner != workbook);
-        self.due.borrow_mut().take_if(|(owner, _)| *owner == workbook);
+        self.due.borrow_mut().retain(|(_, owner, _)| *owner != workbook);
     }
 
     pub(super) fn take_pressed(&self) -> Option<Pressed> {
@@ -70,34 +83,66 @@ impl RegisteredMacros {
     }
 
     pub(super) fn take_due(&self) -> Option<(u64, String)> {
-        self.due.take()
+        self.due.borrow_mut().pop_front().map(|(_, owner, procedure)| (owner, procedure))
     }
 }
 
 /// Hears which sheets of one workbook calculated, by the same events as `Application.SheetCalculate`.
 struct Calculations(Weak<HostRuntime>);
 
-impl WorkbookEventObserver for Calculations {
-    fn worksheet_calculate(&self, session: &mut HostSession, sheet: SheetId) -> Result<(), String> {
+impl Calculations {
+    /// Puts the macro in the queue that is to run at `moment` on `sheet`: the sheet's own, or its workbook's, or that for
+    /// all. Whether there is one.
+    fn met(&self, session: &HostSession, sheet: SheetId, moment: Moment) -> bool {
         // Microsoft's reference: "is not run by actions taken by other macros". Else one that writes cells would run
-        // without end.
-        if session.program_edited {
-            return Ok(());
+        // without end. Excel 16.0.20729 runs none for the sheets that a macro shows either.
+        // A click comes from the person alone.
+        if moment != Moment::DoubleClick && (session.program_edited || session.macro_history_running()) {
+            return false;
         }
-        let Some(runtime) = self.0.upgrade() else { return Ok(()) };
+        let Some(runtime) = self.0.upgrade() else { return false };
         let Some(name) = session.host().model().sheet_by_id(sheet).map(|sheet| sheet.name().text().to_string_lossy()) else {
-            return Ok(());
+            return false;
         };
         let book = book_name(session.file_full_name()).to_owned();
         let macros = &runtime.registered_macros;
         let entries = macros.after_calculation.borrow();
-        let named = entries.iter().find(|entry| entry.sheet.as_deref().is_some_and(|asked| {
-            workbook_names_equal(asked, &name)
-                || workbook_names_equal(asked, &book)
-                || workbook_names_equal(asked, &format!("[{book}]{name}"))
-        }));
-        if let Some(entry) = named.or_else(|| entries.iter().find(|entry| entry.sheet.is_none())) {
-            macros.due.borrow_mut().get_or_insert_with(|| (entry.owner, entry.procedure.clone()));
+        let of = |wanted: &str| entries.iter().find(|entry| entry.moment == moment && entry.sheet.as_deref().is_some_and(|asked| workbook_names_equal(asked, wanted)));
+        let own = of(&format!("[{book}]{name}")).or_else(|| of(&name)).or_else(|| of(&book));
+        let Some(entry) = own.or_else(|| entries.iter().find(|entry| entry.moment == moment && entry.sheet.is_none())) else { return false };
+        let mut due = macros.due.borrow_mut();
+        if moment != Moment::Calculation || !due.iter().any(|(waits, ..)| *waits == moment) {
+            due.push_back((moment, entry.owner, entry.procedure.clone()));
+        }
+        true
+    }
+}
+
+impl WorkbookEventObserver for Calculations {
+    fn worksheet_calculate(&self, session: &mut HostSession, sheet: SheetId) -> Result<(), String> {
+        self.met(session, sheet, Moment::Calculation);
+        Ok(())
+    }
+
+    fn worksheet_change(&self, session: &mut HostSession, sheet: SheetId, _target: &[calc_value::GridArea]) -> Result<(), String> {
+        if session.typed_entry() {
+            self.met(session, sheet, Moment::Entry);
+        }
+        Ok(())
+    }
+
+    fn hears_clicks(&self, right: bool) -> bool {
+        !right && self.0.upgrade().is_some_and(|runtime| {
+            runtime.registered_macros.after_calculation.borrow().iter().any(|entry| entry.moment == Moment::DoubleClick)
+        })
+    }
+
+    fn document_event(&self, session: &mut HostSession, event: &crate::DocumentEvent, cancel: &mut bool) -> Result<(), String> {
+        match *event {
+            crate::DocumentEvent::SheetActivate { sheet } => drop(self.met(session, sheet, Moment::SheetActivate)),
+            crate::DocumentEvent::SheetDeactivate { sheet } => drop(self.met(session, sheet, Moment::SheetDeactivate)),
+            crate::DocumentEvent::BeforeDoubleClick { at } if !*cancel => *cancel = self.met(session, at.sheet(), Moment::DoubleClick),
+            _ => {}
         }
         Ok(())
     }
@@ -219,20 +264,24 @@ impl HostRuntime {
     /// Run `procedure` after a calculation of `sheet`, or of any sheet that has no macro of its own. Without a
     /// procedure the sheet has none any more, and without a sheet too, none has.
     pub fn set_after_calculation(&self, workbook: u64, sheet: Option<String>, procedure: Option<String>) {
-        let mut entries = self.registered_macros.after_calculation.borrow_mut();
-        let Some(procedure) = procedure.filter(|procedure| !procedure.is_empty()) else {
-            entries.retain(|entry| sheet.is_some() && entry.sheet != sheet);
-            return;
-        };
-        entries.retain(|entry| entry.sheet != sheet);
-        let owner = self.macro_owner(workbook, &procedure);
-        entries.push(AfterCalculation { sheet, owner, procedure });
+        self.set_moment(Moment::Calculation, workbook, sheet, procedure);
     }
 
-    fn after_calculation(&self, sheet: Option<&str>) -> String {
+    fn set_moment(&self, moment: Moment, workbook: u64, sheet: Option<String>, procedure: Option<String>) {
+        let mut entries = self.registered_macros.after_calculation.borrow_mut();
+        let Some(procedure) = procedure.filter(|procedure| !procedure.is_empty()) else {
+            entries.retain(|entry| entry.moment != moment || sheet.is_some() && entry.sheet != sheet);
+            return;
+        };
+        entries.retain(|entry| entry.moment != moment || entry.sheet != sheet);
+        let owner = self.macro_owner(workbook, &procedure);
+        entries.push(AfterCalculation { moment, sheet, owner, procedure });
+    }
+
+    fn at_moment(&self, moment: Moment, sheet: Option<&str>) -> Option<String> {
         let entries = self.registered_macros.after_calculation.borrow();
-        let entry = entries.iter().find(|entry| entry.sheet.as_deref() == sheet);
-        entry.map(|entry| entry.procedure.clone()).unwrap_or_default()
+        let entry = entries.iter().find(|entry| entry.moment == moment && entry.sheet.as_deref() == sheet);
+        entry.map(|entry| entry.procedure.clone())
     }
 
     /// Listen to the calculations of the workbooks that have come since the last time, once a macro asks for them.
@@ -284,25 +333,34 @@ impl WorkbookAutomation {
         Ok(AutoValue::Empty)
     }
 
-    /// `Application.OnCalculate` and `Worksheet.OnCalculate`: the macro that runs after a calculation.
-    pub(super) fn on_calculate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    /// `OnCalculate`, `OnSheetActivate`, `OnSheetDeactivate`, `OnEntry` and `OnDoubleClick` of the application, a
+    /// workbook or a sheet: the macro that runs then. Without one the property is Empty (Excel 16.0.20729).
+    pub(super) fn on_moment(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let moment = match call.member.name.as_str() {
+            "OnSheetActivate" => Moment::SheetActivate,
+            "OnSheetDeactivate" => Moment::SheetDeactivate,
+            "OnEntry" => Moment::Entry,
+            "OnDoubleClick" => Moment::DoubleClick,
+            _ => Moment::Calculation,
+        };
         let meta = self.metadata()?;
         self.validate(target, &meta)?;
         let sheet = match &target.key {
             calc_object_model::ObjectKey::Worksheet { sheet, .. } => Some(self.sheet_with_book(*sheet)?),
+            calc_object_model::ObjectKey::Workbook(_) => Some(book_name(&self.book_full_name(&meta)).to_owned()),
             _ => None,
         };
         let runtime = self.runtime();
         match call.args.as_slice() {
-            [] => Ok(AutoValue::text(&runtime.after_calculation(sheet.as_deref()))),
+            [] => Ok(runtime.at_moment(moment, sheet.as_deref()).map_or(AutoValue::Empty, |procedure| AutoValue::text(&procedure))),
             [procedure] => {
                 let procedure = procedure.as_text().ok_or_else(geometry::type_mismatch)?;
                 let own = Some(procedure).filter(|procedure| !procedure.is_empty());
                 if own.is_none() && sheet.is_none() {
                     // An empty text on the application leaves the sheets what they have.
-                    runtime.registered_macros.after_calculation.borrow_mut().retain(|entry| entry.sheet.is_some());
+                    runtime.registered_macros.after_calculation.borrow_mut().retain(|entry| entry.moment != moment || entry.sheet.is_some());
                 } else {
-                    runtime.set_after_calculation(meta.workbook, sheet, own);
+                    runtime.set_moment(moment, meta.workbook, sheet, own);
                 }
                 Ok(AutoValue::Empty)
             }

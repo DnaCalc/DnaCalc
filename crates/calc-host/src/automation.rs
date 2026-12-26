@@ -2409,6 +2409,8 @@ impl ObjectModel for WorkbookAutomation {
             }
             return runtime.command_bars.invoke(self.application(), target, call, Some(workbook));
         }
+        let renewed = self.of_renewed_chart(target);
+        let target = renewed.as_ref().unwrap_or(target);
         if let Some(routed) = self.foreign_call(target, call) {
             return routed;
         }

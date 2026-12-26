@@ -28,6 +28,7 @@ mod stored;
 mod font;
 mod inside;
 mod looks;
+mod space;
 pub(crate) fn check_frames(
     package: &Package,
     base: &ModelRoot,
@@ -356,7 +357,7 @@ fn source_with_xml(
         if !matches!(
             old.kind.as_str(),
             "barChart" | "lineChart" | "areaChart" | "pieChart" | "doughnutChart" | "scatterChart"
-                | "radarChart" | "bubbleChart" | "stockChart"
+                | "radarChart" | "bubbleChart" | "stockChart" | "bar3DChart" | "line3DChart" | "area3DChart" | "pie3DChart"
         ) {
             return Err(invalid(
                 "Editing this plot's series is not modelled (dc-zjsg)",
@@ -396,6 +397,15 @@ fn source_with_xml(
                 keep.values = original.values.clone();
                 if old.kind == "bubbleChart" {
                     keep.bubble_sizes = original.bubble_sizes.clone();
+                }
+                // A fill or an outline that is stated anew takes the place of how the file said it.
+                if series.fill != original.fill && series.paint.fill.is_none() && !series.paint.no_fill {
+                    keep.paint.fill.clone_from(&original.paint.fill);
+                    keep.paint.no_fill = original.paint.no_fill;
+                }
+                if series.line != original.line && series.paint.line.is_none() && !series.paint.no_line {
+                    keep.paint.line.clone_from(&original.paint.line);
+                    keep.paint.no_line = original.paint.no_line;
                 }
                 keep.fill = original.fill.clone();
                 keep.line = original.line.clone();
@@ -2620,6 +2630,8 @@ fn plot_child(kind: &str, local: &str) -> bool {
             "areaChart" => matches!(local, "grouping" | "dropLines"),
             "pieChart" => local == "firstSliceAng",
             "doughnutChart" => matches!(local, "firstSliceAng" | "holeSize"),
+            "bar3DChart" => matches!(local, "barDir" | "grouping" | "gapWidth" | "gapDepth" | "shape"),
+            "line3DChart" | "area3DChart" => matches!(local, "grouping" | "dropLines" | "gapDepth"),
             _ => false,
         }
 }
@@ -2634,7 +2646,10 @@ fn series_child(kind: &str, local: &str) -> bool {
         ),
         "lineChart" => matches!(local, "marker" | "trendline" | "errBars" | "smooth"),
         "areaChart" => matches!(local, "pictureOptions" | "trendline" | "errBars"),
-        "pieChart" | "doughnutChart" => local == "explosion",
+        "pieChart" | "doughnutChart" | "pie3DChart" => local == "explosion",
+        "bar3DChart" => matches!(local, "invertIfNegative" | "pictureOptions" | "shape"),
+        "line3DChart" => matches!(local, "marker" | "smooth"),
+        "area3DChart" => local == "pictureOptions",
         _ => false,
     }
 }

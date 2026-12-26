@@ -10,7 +10,6 @@ Project	property ActiveSlicer
 Project	property Next
 Project	property Previous
 Project	property CircularReference
-Project	property OnCalculate
 Project	property Range
 Project	property _AutoFilter
 Project	property AutoFilter
