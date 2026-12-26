@@ -79,7 +79,16 @@ impl StartingWebView {
 
     fn finish_with(self, mut check: impl FnMut(&WebView) -> Result<Paint, String>) -> Result<WebView, String> {
         let Self { parent, user_data, args, look, works, opening } = self;
-        let web = opening.wait(parent, look.clone())?;
+        let web = match opening.wait(parent, look.clone()) {
+            Ok(web) => web,
+            Err(why) if unsafe { IsWindow(parent) } == 0 => return Err(why),
+            // WebView2 gives up when its messages wait too long, as while an add-in loads its libraries for a minute
+            // (0x8007139F). Nothing holds the thread now.
+            Err(why) => {
+                eprintln!("{why}; starting the browser again");
+                Opening::start(parent, &user_data, &args).wait(parent, look.clone())?
+            }
+        };
         if works.is_some() {
             return Ok(web);
         }
