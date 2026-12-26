@@ -41,6 +41,11 @@ pub fn shown_formula_text(model: &ModelRoot, at: CellKey, stored: &str) -> Strin
     book_names(model, explicit_intersections(Some(model), at, &shown).unwrap_or(shown))
 }
 
+/// `formula` of a defined name as Excel shows it, with its `=`.
+pub fn shown_name(model: &ModelRoot, formula: &str) -> String {
+    book_names(model, format!("={}", formula.strip_prefix('=').unwrap_or(formula)))
+}
+
 /// The formula `shown` with the names of the other workbooks in place of the numbers a file has for them:
 /// `[Book2.xlsx]Sheet1!A1` while that workbook is open, `'C:\Data\[Book2.xlsx]Sheet1'!A1` while it is closed.
 pub(crate) fn book_names(model: &ModelRoot, shown: String) -> String {

@@ -53,8 +53,6 @@ pub enum Edit {
     /// All is so already.
     Nothing,
     Change(ModelChange),
-    /// The person looks at the outcome before it is made.
-    Review(ModelChange),
     Operate(Operation),
     /// The command to run instead: it asks the person what this one cannot know.
     Ask(&'static str),
@@ -197,7 +195,7 @@ mod tests {
         assert_eq!(edit("grid.top-border", &[]), Err("Select one worksheet range to format.".into()));
         assert_eq!(edit("grid.clear-contents", &two), Ok(Edit::Change(ModelChange::ClearContents { areas: two.to_vec() })));
         assert_eq!(edit("grid.clear-all", &[]), Err("Select worksheet cells to clear.".into()));
-        assert!(matches!(edit("grid.flash-fill", &one), Ok(Edit::Review(_))));
+        assert!(matches!(edit("grid.flash-fill", &one), Ok(Edit::Change(ModelChange::FlashFill { .. }))));
         assert!(rule("grid.move-down").is_none());
     }
 

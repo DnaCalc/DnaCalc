@@ -25,6 +25,8 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
         || empty_cell(table, "sum").is_some_and(|value| !matches!(value.core_ref(), calc_value::CoreRef::Number(number) if number == 0.0));
     // Calculated fields are laid out field by field only.
     let calculated = table.data_fields.iter().any(|data| cache.fields.get(data.field as usize).is_some_and(|field| field.attributes.contains_key("formula")));
+    // Values shown as a calculation follow one set of rules in every layout; the measured shapes keep only what those refuse.
+    let shown_as = table.data_fields.iter().any(|data| data.extended_show.is_some() || data.attributes.get("showDataAs").is_some_and(|show| show != "normal"));
     let one_line = captioned || calculated || table.fields.iter().any(|field| {
         let on = |name: &str| truthy(field.attributes.get(name), true);
         !field.sort_at.is_empty() || (on("outline") && on("subtotalTop")
@@ -32,14 +34,15 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
     });
     // Items without records stay in the lists of their fields. Two axes of one field each were measured with them.
     if let Some((bare, used)) = retained::without(table, cache) {
-        if !one_line && let Ok(layout) = measured(table, cache, snapshot) {
+        if !one_line && !shown_as && let Ok(layout) = measured(table, cache, snapshot) {
             return Ok(layout);
         }
         let mut layout = self::layout(&bare, &used)?;
         retained::restore(table, cache, &mut layout);
         return Ok(layout);
     }
-    let mut layout = match if one_line { plain::layout(table, cache, snapshot) } else { measured(table, cache, snapshot) } {
+    let ruled = (shown_as && !one_line).then(|| plain::layout(table, cache, snapshot).ok()).flatten();
+    let mut layout = match if let Some(layout) = ruled { Ok(layout) } else if one_line { plain::layout(table, cache, snapshot) } else { measured(table, cache, snapshot) } {
         Ok(layout) => layout,
         // What the measured shapes leave is laid out field by field.
         Err(issue) if one_line => return Err(issue),

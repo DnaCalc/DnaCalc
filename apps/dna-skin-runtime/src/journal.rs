@@ -551,6 +551,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::ToggleFreezePanes { .. } | Operation::FreezeLeadingBand { .. } => "Freeze Panes",
         Operation::CopyCells { .. } | Operation::CopyAreas { .. } | Operation::CopyObjects { .. } | Operation::TakeMarkedCopy { .. } => "Copy",
         Operation::CutCells { .. } => "Cut",
+        Operation::PasteCut { .. } => "Paste",
         Operation::Protect { .. } => "Protection",
         Operation::Unprotect { .. } => "Unprotect",
         Operation::ChangeEditRange { .. } => "Allow Edit Ranges",
@@ -719,7 +720,7 @@ impl Recovered {
                 }
                 Step::Run(mut operation) => {
                     // Whoever marked the cells is not there in a recovered workbook: the page copies them itself.
-                    if let Operation::TakeMarkedCopy { workbook, copy, from } = operation {
+                    if let Operation::TakeMarkedCopy { workbook, copy, from, .. } = operation {
                         operation = Operation::CopyCells { workbook, copy, from };
                     }
                     match &mut operation {

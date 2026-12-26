@@ -376,7 +376,8 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `CopyAreas` | `workbook: WorkbookId`, `copy: u64`, `from: Vec<Area>` | 1.0 |  | Capture areas that pack into one rectangle, or the same rectangle on grouped worksheets (one area per sheet, active sheet first). |
 | `CopyObjects` | `workbook: WorkbookId`, `copy: u64`, `sheet: Sheet`, `names: Vec<String>` | 1.51 |  | Hold these charts, pictures and shapes as they are now, numbered with the page's copies, for [`ModelChange::PasteObjects`]. |
 | `CutCells` | `workbook: WorkbookId`, `copy: u64`, `from: Area` | 1.1 |  | Mark one rectangle as cut, numbered with the page's copies, so that macros and other faces see it. |
-| `TakeMarkedCopy` | `workbook: WorkbookId`, `copy: u64`, `from: Area` | 1.4 |  | Take over the copy someone else marked (a macro's `Range.Copy`, another page's Copy), numbered with this page's copies, so that [`ModelChange::PasteCopied`] can paste it as it was copied. |
+| `TakeMarkedCopy` | `workbook: WorkbookId`, `copy: u64`, `from: Area`, `elsewhere?: bool` | 1.4 |  | Take over the copy someone else marked (a macro's `Range.Copy`, another page's Copy), numbered with this page's copies, so that [`ModelChange::PasteCopied`] can paste it as it was copied. |
+| `PasteCut` | `workbook: WorkbookId`, `to: Area` | 1.95 |  | Move the cells marked as cut in another open workbook here, from the first cell of `to` on. |
 | `ClearCopyMark` | `workbook: WorkbookId` | 1.1 |  | End the marked copy or cut, whoever made it. |
 | `PinBaseline` | `expected: Stamp`, `bounds: Vec<Bound>`, `budget: Budget` | 1.0 |  | Pin the current publication for these page bindings without editing the workbook. |
 | `Protect` | `workbook: WorkbookId`, `target: ProtectionTarget`, `allowed?: SheetAllowance`, `credential?: Option<SecretHandle>` | 1.20 |  | Protect a worksheet or the workbook's structure, with the password `credential` names or without one. |
@@ -3531,7 +3532,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `Contribution` | `provider: String`, `generation: u64`, `placement: ContributionPlacement`, `controls: Vec<ContributedControl>` | `crates/calc-skin/src/surface.rs` |
 | `ContributionCriterion` | `range: Area`, `label?: Option<String>`, `matching: u64`, `failing_only_this: Vec<Area>` | `crates/calc-skin/src/instruments.rs` |
 | `Contributions` | `formula: Key`, `function: String`, `source: Area`, `inspected: u64`, `matching_count: u64`, `matching: Vec<Area>`, `selected?: Option<Area>`, `undetermined: u64`, `criteria: Vec<ContributionCriterion>`, `result: RawValue` | `crates/calc-skin/src/instruments.rs` |
-| `CopyMarkArea` | `sheet: Sheet`, `top: u32`, `left: u32`, `bottom: u32`, `right: u32`, `cut: bool`, `copy?: Option<u64>` | `crates/calc-skin/src/workbook.rs` |
+| `CopyMarkArea` | `sheet: Sheet`, `top: u32`, `left: u32`, `bottom: u32`, `right: u32`, `cut: bool`, `copy?: Option<u64>`, `elsewhere?: bool` | `crates/calc-skin/src/workbook.rs` |
 | `CustomWorkbookProperty` | `name: String`, `kind: WorkbookPropertyKind`, `value: String` | `crates/calc-skin/src/workbook_properties.rs` |
 | `DataBar` | `fraction: f32`, `rgb: [u8; _]`, `gradient: bool`, `axis?: Option<f32>`, `axis_rgb?: Option<[u8; _]>`, `negative?: bool`, `border?: Option<[u8; _]>`, `right_to_left?: bool` | `crates/calc-skin/src/workbook.rs` |
 | `DebugFacts` | `available: bool`, `stopped?: Option<DebugStop>` | `crates/calc-skin/src/surface.rs` |

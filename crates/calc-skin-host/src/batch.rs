@@ -668,8 +668,6 @@ fn plan_range_transfer(
     };
     let held = state.session(); let host = held.host();
     let excel = |reason| Refusal::Excel { reason };
-    calc_host::check_destination(host, destination, mode)
-        .map_err(|error| excel(error.to_string()))?;
     let paste = if contents.is_none() {
         host.prepare_range_drag(moving, destination, cut)
     } else {
@@ -1787,7 +1785,6 @@ fn prepare_one(
                         .map_err(excel)?;
                     areas.push(plan.target());
                     edits.extend(plan.into_edits(host).map_err(excel)?);
-                    warnings.push("Flash Fill writes literal text.".into());
                 }
                 ModelChange::SetColumnsHidden { sheet, bands, hidden }
                 | ModelChange::SetRowsHidden { sheet, bands, hidden } => {

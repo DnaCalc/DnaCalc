@@ -21,11 +21,10 @@ pub struct Output {
     pub rows: Vec<Vec<String>>,
 }
 
-/// A browser read or paste event. Only the originating page can supply a local
-/// copy identity. A rejected table cannot fall through to its plain text.
+/// A browser read or paste event. `copy` is the number in a table that a page of DNA Calc wrote. A rejected table cannot fall through to its plain text.
 pub enum Input {
     Text(String),
-    Table { rows: Vec<Vec<String>>, styles: TableStyles, local_copy: Option<u64> },
+    Table { rows: Vec<Vec<String>>, styles: TableStyles, copy: Option<u64> },
     Rejected(String),
 }
 
@@ -33,8 +32,8 @@ impl Input {
     fn args(self) -> serde_json::Value {
         match self {
             Self::Text(text) => serde_json::json!({ TEXT_ARG: text }),
-            Self::Table { rows, styles, local_copy } => serde_json::json!({
-                TABLE_ARG: rows, STYLES_ARG: styles, COPY_ARG: local_copy,
+            Self::Table { rows, styles, copy } => serde_json::json!({
+                TABLE_ARG: rows, STYLES_ARG: styles, COPY_ARG: copy,
             }),
             Self::Rejected(reason) => serde_json::json!({ ERROR_ARG: reason }),
         }
@@ -70,6 +69,12 @@ impl Default for System {
 /// workbook, and Ctrl+V runs Paste directly.
 pub fn attach(session: Session, bridge: Bridge) {
     session.local::<System>().bridge.set_value(Some(bridge));
+}
+
+/// Numbers the page's copies from `first` on, so that no two pages give a copy the same number: a table on the system
+/// clipboard tells by its number who wrote it.
+pub fn number_copies_from(session: Session, first: u64) {
+    paste_special::number_copies_from(session, first);
 }
 
 fn bridge(session: Session) -> Option<Bridge> {

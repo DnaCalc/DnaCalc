@@ -63,6 +63,8 @@ struct ShowAs<'a> {
     /// The base field's items inside each outer item, where a sort by a value gives each an order of its own.
     inside: BTreeMap<Vec<usize>, Vec<usize>>,
     item: BaseItem,
+    /// The table has fields on the columns.
+    crossed: bool,
 }
 enum BaseItem {
     Previous,
@@ -81,7 +83,7 @@ impl<'a> ShowAs<'a> {
             (None, None | Some("normal")) => return Ok(None),
             (None, Some(show)) => show,
         };
-        let mut show = ShowAs { measure, kind, base: None, inside: BTreeMap::new(), item: BaseItem::Previous };
+        let mut show = ShowAs { measure, kind, base: None, inside: BTreeMap::new(), item: BaseItem::Previous, crossed: columns.iter().any(|level| level.field.is_some()) };
         match kind {
             "percentOfTotal" | "percentOfRow" | "percentOfCol" | "percentOfParentRow" | "percentOfParentCol" | "index" => return Ok(Some(show)),
             "difference" | "percent" | "percentDiff" | "runTotal" | "percentOfParent" | "percentOfRunningTotal" | "rankAscending" | "rankDescending" => {}
@@ -130,14 +132,25 @@ impl<'a> ShowAs<'a> {
                 _ => None,
             }
         };
-        let number = |down: &[usize], across: &[usize]| result(kind, down, across);
+        let error = |kind: &str, down: &[usize], across: &[usize]| {
+            match totals.get(&(down.to_vec(), across.to_vec(), self.measure))?.result(kind).core_ref() {
+                calc_value::CoreRef::Error(error) => Some(error),
+                _ => None,
+            }
+        };
+        let unread = std::cell::Cell::new(false);
+        let number = |down: &[usize], across: &[usize]| {
+            unread.set(unread.get() || error(kind, down, across).is_some());
+            result(kind, down, across)
+        };
         let finite = |number: f64| Ok(Some(if number.is_finite() { CalcValue::number(number) } else { CalcValue::error(WorksheetErrorCode::Num) }));
         let divided = |part: f64, whole: f64| {
             if whole == 0.0 { Ok(Some(CalcValue::error(WorksheetErrorCode::Div0))) } else { finite(part / whole) }
         };
-        // A share of a zero grand total is an error, also where the part itself is missing.
+        // A share of a zero total is an error, also where the part itself is missing.
         let share = |part: Option<f64>, whole: Option<f64>| match whole {
-            None => Err("A share of a missing total is not modelled"),
+            // A filter left no record, or every value is an empty cell (Excel 16.0.20729, every-layout.tsv).
+            None => divided(0.0, 0.0),
             Some(whole) if whole != 0.0 && part.is_none() => finite(0.0),
             Some(whole) => divided(part.unwrap_or(0.0), whole),
         };
@@ -149,18 +162,29 @@ impl<'a> ShowAs<'a> {
         let above = |path: &[usize]| path[..path.len().saturating_sub(1)].to_vec();
         // The part is what the chosen subtotal gives, the whole what the value field gives.
         let own = result(function.unwrap_or(kind), down, across);
-        match self.kind {
-            "percentOfTotal" => return share(own, number(&[], &[])),
-            "percentOfRow" => return share(own, number(down, &[])),
-            "percentOfCol" => return share(own, number(&[], across)),
-            "percentOfParentRow" => return of_parent(own, number(&above(down), across)),
-            "percentOfParentCol" => return of_parent(own, number(down, &above(across))),
-            "index" => return match (own, number(&[], &[]), number(down, &[]), number(&[], across)) {
+        // An error stays what it is, but has no rank (Excel 16.0.20729, every-layout.tsv).
+        let own_error = error(function.unwrap_or(kind), down, across);
+        const OVER_ERROR: &str = "A value shown as a calculation over an error is not modelled";
+        let shared = match self.kind {
+            "percentOfTotal" | "percentOfRow" | "percentOfCol" | "percentOfParentRow" | "percentOfParentCol" | "index" if own_error.is_some() => {
+                return Ok(own_error.map(CalcValue::error));
+            }
+            "percentOfTotal" => Some(share(own, number(&[], &[]))),
+            "percentOfRow" => Some(share(own, number(down, &[]))),
+            "percentOfCol" => Some(share(own, number(&[], across))),
+            "percentOfParentRow" => Some(of_parent(own, number(&above(down), across))),
+            // Without column fields there is no parent (Excel 16.0.20729, every-layout.tsv).
+            "percentOfParentCol" if !self.crossed => return Ok(None),
+            "percentOfParentCol" => Some(of_parent(own, number(down, &above(across)))),
+            "index" => Some(match (own, number(&[], &[]), number(down, &[]), number(&[], across)) {
                 (_, Some(_), Some(row), Some(column)) if row == 0.0 || column == 0.0 => divided(0.0, 0.0),
                 (own, Some(all), Some(row), Some(column)) => finite(own.unwrap_or(0.0) * all / row / column),
                 _ => Err("An index over a missing total is not modelled"),
-            },
-            _ => {}
+            }),
+            _ => None,
+        };
+        if let Some(shared) = shared {
+            return if unread.get() { Err(OVER_ERROR) } else { shared };
         }
         let Some((on_rows, depth, shown)) = &self.base else { return Ok(None) };
         let path = if *on_rows { down } else { across };
@@ -180,16 +204,26 @@ impl<'a> ShowAs<'a> {
         // A running total follows the order shown (Excel 16.0.20729, dc-2y7n7).
         let shown = self.inside.get(&path[..*depth]).unwrap_or(shown);
         let Some(place) = shown.iter().position(|&group| group == here) else { return Ok(None) };
-        match self.kind {
+        let shown_as = match self.kind {
+            "percentOfParent" if own_error.is_some() => return Ok(own_error.map(CalcValue::error)),
             "percentOfParent" => of_parent(own, along(&path[..=*depth])),
             "runTotal" | "percentOfRunningTotal" => {
                 let values = |groups: &[usize]| groups.iter().filter_map(|&group| instead(group)).collect::<Vec<_>>();
                 let sum = |values: &[f64]| values.iter().fold(0.0, |sum, value| sum + value);
                 let so_far = values(&shown[..=place]);
+                if unread.get() {
+                    return if own_error.is_some() { Ok(own_error.map(CalcValue::error)) } else { Err(OVER_ERROR) };
+                }
                 if self.kind == "runTotal" {
                     return finite(sum(&so_far));
                 }
-                let whole = sum(&values(shown));
+                // The whole is what the value field gives over all items, which for an average or a maximum is no sum
+                // of theirs (Excel 16.0.20729, every-layout.tsv).
+                let whole = match kind {
+                    "sum" | "count" | "countNums" => sum(&values(shown)),
+                    _ if path.len() == depth + 1 => along(&path[..*depth]).ok_or("A share of a missing total is not modelled")?,
+                    _ => return Err("A running share inside another field is only modelled for sums and counts"),
+                };
                 // Over a zero total nothing shows before the first item that is not zero itself.
                 if whole == 0.0 && so_far.iter().all(|&value| value == 0.0) {
                     return Ok(None);
@@ -204,7 +238,7 @@ impl<'a> ShowAs<'a> {
                     .collect();
                 before.sort_by(f64::total_cmp);
                 before.dedup();
-                finite(before.len() as f64 + 1.0)
+                return finite(before.len() as f64 + 1.0);
             }
             _ => {
                 // The item before or after is one that has a line under the same items of the other fields (Excel
@@ -225,15 +259,24 @@ impl<'a> ShowAs<'a> {
                     return Ok(None);
                 }
                 let base = base.unwrap_or(here);
+                // The item has no line beside these items of the outer fields (Excel 16.0.20729, every-layout.tsv).
+                if matches!(self.item, BaseItem::At(_)) && !has_line(&base) {
+                    return Ok(Some(CalcValue::error(WorksheetErrorCode::NA)));
+                }
+                if own_error.is_some() {
+                    return Ok(own_error.map(CalcValue::error));
+                }
                 match (self.kind, own, instead(base)) {
                     ("difference", own, base) => finite(own.unwrap_or(0.0) - base.unwrap_or(0.0)),
+                    // An empty cell is #NULL!, and a filled one beside an empty one shows nothing.
                     (_, None, _) if base != here => Ok(Some(CalcValue::error(WorksheetErrorCode::Null))),
                     (_, _, None) | (_, None, _) => Ok(None),
                     ("percent", Some(own), Some(base)) => divided(own, base),
                     (_, Some(own), Some(base)) => divided(own - base, base),
                 }
             }
-        }
+        };
+        if unread.get() { Err(OVER_ERROR) } else { shown_as }
     }
 }
 
@@ -335,6 +378,10 @@ impl Walker<'_> {
                 self.walk(path, source, measure)?;
                 if here.subtotal && here.field.is_some() && divided && !on_top {
                     let label = label_text(&here.groups[group])?;
+                    // Repeated labels stand beside the subtotals of the fields inside too (Excel 16.0.20729, every-layout.tsv).
+                    let around: Vec<_> = path[..level].iter().copied().enumerate()
+                        .filter(|&(at, _)| levels[at].repeats && levels[at].place != here.place)
+                        .collect();
                     let measures: Vec<_> = if values_inside { (0..self.captions.len()).map(Some).collect() } else { vec![measure] };
                     // Two or more stand below the items, whatever the place of the automatic one (M1 of dc-8wp).
                     for (&(_, kind, name, function), &measure) in here.chosen.iter().flat_map(|chosen| measures.iter().map(move |measure| (chosen, measure))) {
@@ -343,7 +390,7 @@ impl Walker<'_> {
                         let of = measure.filter(|_| values_inside).map(|measure| format!(" of {}", self.sources[measure])).unwrap_or_default();
                         self.lines.push(Line {
                             item,
-                            labels: Vec::new(),
+                            labels: around.clone(),
                             caption: Some((here.place, format!("{label} {name}{of}"))),
                             shows: Some((source.clone(), measure)),
                             function: Some(function),
@@ -355,7 +402,7 @@ impl Walker<'_> {
                         let of = if values_inside { measure.map_or("Total", |measure| &self.captions[measure]) } else { "Total" };
                         self.lines.push(Line {
                             item,
-                            labels: Vec::new(),
+                            labels: around.clone(),
                             caption: Some((here.place, format!("{label} {of}"))),
                             shows: Some((source.clone(), measure)),
                             function: None,
@@ -505,8 +552,8 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
     let bad = |why: &str| refusal(&table.part, why);
     let on = |name: &str, default: bool| truthy(table.attributes.get(name), default);
     if table.fields.len() != cache.fields.len()
-        // The classic layout is measured with fields on both axes and one value field, where it is the ordinary one.
-        || on("gridDropZones", false) && (table.data_fields.len() != 1 || table.row_fields.is_empty() || table.column_fields.is_empty())
+        // The classic layout is measured with one value field and fields on the rows.
+        || on("gridDropZones", false) && (table.data_fields.len() != 1 || table.row_fields.is_empty())
         || !cache.calculated_items.is_empty()
         || table.fields.iter().any(|field| field.items.iter().any(|item| item.calculated))
         || table.data_fields.iter().any(|data| {
@@ -750,17 +797,14 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
     let mut shows = table.data_fields.iter().enumerate()
         .map(|(measure, data)| ShowAs::of(table, data, measure, &rows, &columns))
         .collect::<Result<Vec<_>, _>>()?;
-    let erroneous = |measure: usize| totals.iter().any(|((.., at), total)| {
-        *at == measure && matches!(total.result(&table.data_fields[measure].subtotal).core_ref(), calc_value::CoreRef::Error(_))
-    });
-    if shows.iter().enumerate().any(|(measure, show)| show.is_some() && erroneous(measure)) {
-        return Err(bad("Errors in values that are shown as a calculation are not modelled"));
-    }
     let row_lines = lines(&mut shows, &rows, &row_paths, false, &totals, table, &captions, cache, on("rowGrandTotals", true))?;
     let column_lines = lines(&mut shows, &columns, &column_paths, true, &totals, table, &captions, cache, on("colGrandTotals", true))?;
 
     let source_columns = columns.iter().any(|level| level.field.is_some());
-    let header = if source_columns { columns.len() as u32 + 1 } else { 1 };
+    // Without column fields the classic layout has the name of the values on a line of its own (Excel 16.0.20729,
+    // every-layout.tsv); with them it is the ordinary one.
+    let classic = on("gridDropZones", false) && !source_columns;
+    let header = if source_columns { columns.len() as u32 + 1 } else { 1 + u32::from(classic) };
     let width = match rows.last() {
         Some(level) => level.place + 1,
         None => u32::from(source_columns && captions.len() == 1),
@@ -796,7 +840,10 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
         }
     }
     if let [caption] = captions.as_slice() {
-        if source_columns && !rows.is_empty() {
+        if classic {
+            cells.insert((0, 0), plain_text(caption));
+            cells.insert((1, width), plain_text("Total"));
+        } else if source_columns && !rows.is_empty() {
             cells.insert((0, 0), plain_text(caption));
         } else if !source_columns {
             cells.insert((0, width), plain_text(caption));
@@ -854,12 +901,18 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
                 }
             } else if let Some(total) = totals.get(&(down.clone(), across.clone(), measure)) {
                 let kind = function.unwrap_or(&data.subtotal);
-                if function.is_some() && (total.source_error().is_some() || !total.supports(kind)
+                // Every chosen subtotal of values with an error is that error, a count too (Excel 16.0.20729, every-layout.tsv).
+                let chosen_error = total.source_error().filter(|_| function.is_some());
+                if chosen_error.is_none() && function.is_some() && (!total.supports(kind)
                     || !total.supports_grouped_product(kind) || total.variance_overflows(kind))
                 {
                     return Err(bad("This input for a chosen subtotal is not modelled"));
                 }
-                let error = common_error.or_else(|| total.source_error().filter(|_| crossed)).filter(|_| down.is_empty());
+                // A chosen maximum or minimum of empty cells is one too (Excel 16.0.20729, every-layout.tsv).
+                if matches!(function, Some("max" | "min")) && total.is_empty() {
+                    continue;
+                }
+                let error = common_error.or_else(|| total.source_error().filter(|_| crossed)).filter(|_| down.is_empty()).or(chosen_error);
                 cells.insert(at, error.map_or_else(|| total.result(kind), CalcValue::error));
             } else if let Some(shown) = super::render::empty_cell(table, function.unwrap_or(&data.subtotal)) {
                 cells.insert(at, shown);
@@ -881,7 +934,7 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
     next.area = GridArea::new(first, at(height - 1, breadth - 1)?).map_err(|_| bad("Invalid pivot output area"))?;
     next.collapsed = false;
     for (name, value) in [
-        ("firstHeaderRow", u32::from(source_columns || columns.is_empty())),
+        ("firstHeaderRow", if classic { header } else { u32::from(source_columns || columns.is_empty()) }),
         ("firstDataRow", header),
         ("firstDataCol", width),
     ] {

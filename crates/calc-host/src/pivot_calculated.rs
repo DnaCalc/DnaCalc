@@ -29,11 +29,15 @@ pub(crate) const WRONG_FORMULA: &str = FormulaIssue::Wrong.text();
 /// Excel's words where a field can't take a calculated item (16.0.20729, dc-2y7n7).
 const NO_ROOM: &str = "The item cannot be added or modified. There may not be enough memory, the maximum number of items allowed in a field may have been reached, or if a Visual Basic macro is performing the operation, the macro may be incorrect. Simplify the PivotTable report or check the macro for errors, and then try the operation again.";
 pub(crate) const ONE_VALUE_EACH: &str = "Multiple data fields of the same field are not supported when a PivotTable report has calculated items.";
-pub(crate) use calc_engine::pivot::NO_AVERAGES;
+/// Excel's words for calculated items beside ranges or periods of any field, groups made by hand, and chosen subtotals
+/// (16.0.20729, every-layout.tsv).
+pub(crate) const GROUPED: &str = "This PivotTable report field is grouped. You cannot add a calculated item to a grouped field. To ungroup the field, make sure it is in the row or column area, select one of the items of the grouped field, click the Ungroup button in the Group group on the Analyze tab, and then insert the calculated item. After inserted, you can group the items of the field again.";
+const GROUP_ITEMS: &str = "Group item names are not supported in calculated item formulas.";
+pub(crate) use calc_engine::pivot::{NO_AVERAGES, NO_CHOSEN_SUBTOTALS};
 
 /// The words of Excel's own refusals, which a macro gets as they are.
 pub(crate) fn is_told(reason: &str) -> bool {
-    [NO_ROOM, ONE_VALUE_EACH, NO_AVERAGES].contains(&reason) || FormulaIssue::ITEM_WORDS.contains(&reason)
+    [NO_ROOM, ONE_VALUE_EACH, NO_AVERAGES, NO_CHOSEN_SUBTOTALS, GROUPED, GROUP_ITEMS].contains(&reason) || FormulaIssue::ITEM_WORDS.contains(&reason)
 }
 
 fn fail(why: &str) -> String {
@@ -81,6 +85,9 @@ pub(crate) fn items_fit(table: &PivotTable, cache: &PivotCache) -> Result<(), St
     }
     if table.data_fields.iter().any(|data| matches!(data.subtotal.as_str(), "average" | "stdDev" | "stdDevp" | "var" | "varp")) {
         return Err(NO_AVERAGES.into());
+    }
+    if calc_engine::pivot::has_chosen_subtotals(table) {
+        return Err(NO_CHOSEN_SUBTOTALS.into());
     }
     let mut seen = BTreeSet::new();
     if table.data_fields.iter().all(|data| seen.insert(data.field)) { Ok(()) } else { Err(ONE_VALUE_EACH.into()) }
@@ -286,10 +293,16 @@ fn apply(state: &mut PivotState, cache: &mut PivotCache, part: &str, edit: &Pivo
         }
         PivotCalculatedEdit::AddItem { field, name, formula } => {
             let own = cache.fields.get(*field).ok_or_else(|| fail("Invalid pivot field"))?;
-            let is_base = cache.fields.iter().any(|other| other.group.as_ref().and_then(|group| group.base()) == Some(*field));
-            if own.group.is_some() || is_base {
-                return Err(fail("A calculated item of a grouped field is not modelled"));
+            if cache.fields.iter().filter_map(|field| field.group.as_ref()).any(|group| group.range.is_some()) {
+                return Err(GROUPED.into());
             }
+            if own.group.as_ref().is_some_and(|group| group.discrete.is_some()) {
+                return Err(GROUP_ITEMS.into());
+            }
+            // Beside groups made by hand the item stands in one of its own.
+            let groups: Vec<usize> = (0..cache.fields.len()).filter(|&at| {
+                cache.fields[at].group.as_ref().is_some_and(|group| group.discrete.is_some() && group.base() == Some(*field))
+            }).collect();
             if is_calculated(cache, *field) || own.items.is_empty() {
                 return Err(NO_ROOM.into());
             }
@@ -304,6 +317,21 @@ fn apply(state: &mut PivotState, cache: &mut PivotCache, part: &str, edit: &Pivo
             own.formula_items.push(item);
             own.shared_items = Some(item + 1);
             cache.calculated_items.push(PivotCalculatedItem { formula, field: *field as u32, item });
+            for at in groups {
+                let place = cache.fields[at].items.len() as u32;
+                cache.fields[at].items.push(PivotItem::Text(name.clone()));
+                if let Some(members) = cache.fields[at].group.as_mut().and_then(|group| group.discrete.as_mut()) {
+                    members.push(place);
+                }
+                for table in tables(state, cache.id) {
+                    let Some(field) = table.fields.get_mut(at) else { continue };
+                    if let Some(last) = field.items.iter().rposition(|item| item.kind == "data") {
+                        field.items.insert(last + 1, PivotFieldItem {
+                            index: Some(place), kind: "data".into(), hidden: false, missing: false, calculated: false, collapsed: false, caption: None,
+                        });
+                    }
+                }
+            }
             for table in tables(state, cache.id) {
                 let Some(field) = table.fields.get_mut(*field) else { continue };
                 if let Some(last) = field.items.iter().rposition(|item| item.kind == "data") {

@@ -116,6 +116,7 @@
 #![warn(missing_docs)]
 
 mod actions;
+mod between_books;
 mod runtime;
 pub mod automation;
 pub mod c_api_commands;
@@ -265,7 +266,7 @@ pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesV
 pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch, dispatch_slice};
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
 pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination, keep_locks, shows_date};
-pub use shown::{shown_formula, shown_formula_text};
+pub use shown::{shown_formula, shown_formula_text, shown_name};
 pub use entry_format::{entered, shows_percent, EntryRoute, TypedEntry};
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};
 pub use history::{Irreversible, IrreversibleReason, Selection};

@@ -347,6 +347,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "ModelChange", variant: "OrderPivotFormulas", minor: 92, feature: None },
     Added { family: "ModelChange", variant: "ListPivotFormulas", minor: 92, feature: None },
     Added { family: "ModelChange", variant: "ShowPivotPage", minor: 92, feature: None },
+    Added { family: "Operation", variant: "PasteCut", minor: 95, feature: None },
     Added { family: "FillHandleChoice", variant: "Days", minor: 94, feature: None },
     Added { family: "FillHandleChoice", variant: "Weekdays", minor: 94, feature: None },
     Added { family: "FillHandleChoice", variant: "Months", minor: 94, feature: None },

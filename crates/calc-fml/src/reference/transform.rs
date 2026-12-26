@@ -457,7 +457,96 @@ pub fn transform_formula(
     edit: &StructuralEdit,
     catalog: &dyn ReferenceCatalog,
 ) -> Option<String> {
-    transform(text, at, edit, catalog, false)
+    transform(text, at, Some(edit), catalog, false, None)
+}
+
+/// A qualifier as a formula writes it: `Data!`, `First:Last!`, `[1]Data!` or `[1]!` (an empty sheet).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WrittenQualifier {
+    /// The workbook it names, `None` for the formula's own.
+    pub book: Option<crate::reference::ExternalBookRef>,
+    /// The worksheet, or the first of a run of worksheets.
+    pub sheet: String,
+    /// The last worksheet of a run.
+    pub last: Option<String>,
+}
+
+impl WrittenQualifier {
+    fn of(token: &Token) -> Option<Self> {
+        let text = match token.kind() {
+            TokenKind::BracketedQualifier | TokenKind::Identifier => token.text().trim_end_matches('!').to_owned(),
+            TokenKind::QuotedIdentifier => unquoted(token.text()),
+            _ => return None,
+        };
+        let (book, sheets) = match text.split_once('[').and_then(|(folder, rest)| Some((folder, rest.split_once(']')?))) {
+            Some((folder, (book, sheets))) => (Some(match book.parse::<u32>() {
+                Ok(number) if folder.is_empty() => crate::reference::ExternalBookRef::Number(number),
+                _ => crate::reference::ExternalBookRef::File(book.to_owned()),
+            }), sheets.to_owned()),
+            None => (None, text),
+        };
+        let (sheet, last) = match sheets.split_once(':') {
+            Some((first, last)) => (first.to_owned(), Some(last.to_owned())),
+            None => (sheets, None),
+        };
+        Some(Self { book, sheet, last })
+    }
+
+    /// As a formula writes it that names its workbook `book`: a link's number or a file name (`None`: the formula's own
+    /// workbook). Without `!`.
+    pub fn written(&self, book: Option<&str>) -> String {
+        let plain = |name: &str| name.is_empty() || plain_qualifier_identifier(name);
+        let sheets = self.last.as_ref().map_or_else(|| self.sheet.clone(), |last| format!("{}:{last}", self.sheet));
+        match book {
+            Some(book) if plain(&self.sheet) && self.last.as_deref().is_none_or(plain)
+                && (book.bytes().all(|unit| unit.is_ascii_digit()) || plain(book)) => format!("[{book}]{sheets}"),
+            Some(book) => format!("'[{}]{}'", book.replace('\'', "''"), sheets.replace('\'', "''")),
+            None => match &self.last {
+                Some(last) => format_sheet_span_qualifier(&self.sheet, last),
+                None => format_sheet_qualifier(&self.sheet),
+            },
+        }
+    }
+}
+
+/// How the formulas of another workbook name what they read there: each qualifier as the formula has it, with the one
+/// it gets, without `!`.
+pub type Qualify<'a> = &'a dyn Fn(&WrittenQualifier) -> String;
+
+/// The formula `text` of the cell `at` as another workbook holds it: every qualifier as `qualify` gives it. `moving` is
+/// the cut that takes the cell there, whose sheets are named as that workbook names them.
+pub fn transform_for_workbook(
+    text: &str,
+    at: CellKey,
+    moving: Option<&StructuralEdit>,
+    catalog: &dyn ReferenceCatalog,
+    qualify: Qualify<'_>,
+) -> Option<String> {
+    transform(text, at, moving, catalog, false, Some(qualify))
+}
+
+/// [`transform_for_workbook`] for what a defined name refers to.
+pub fn transform_name_for_workbook(
+    text: &str,
+    sheet: SheetId,
+    moving: Option<&StructuralEdit>,
+    catalog: &dyn ReferenceCatalog,
+    qualify: Qualify<'_>,
+) -> Option<String> {
+    let a1 = CellKey::new(sheet, 1, 1).expect("A1 lies on the grid");
+    transform(text, a1, moving, catalog, true, Some(qualify))
+}
+
+/// `Sheet!` as a qualifier needs it; the name of a sheet of another workbook has it in front: `[1]Sheet`, `[Book2.xlsx]Sheet`.
+pub fn sheet_qualifier(name: &str) -> String {
+    // The name of a worksheet has no brackets.
+    match name.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
+        Some((book, sheet)) => {
+            let own = WrittenQualifier { book: None, sheet: sheet.to_owned(), last: None };
+            format!("{}!", own.written(Some(book)))
+        }
+        None => format!("{}!", format_sheet_qualifier(name)),
+    }
 }
 
 /// The text `edit` leaves of a defined name's formula `text` (as a file stores it, without `=`,
@@ -471,15 +560,16 @@ pub fn transform_name(
     catalog: &dyn ReferenceCatalog,
 ) -> Option<String> {
     let a1 = CellKey::new(sheet, 1, 1).expect("A1 lies on the grid");
-    transform(text, a1, edit, catalog, true)
+    transform(text, a1, Some(edit), catalog, true, None)
 }
 
 fn transform(
     text: &str,
     at: CellKey,
-    edit: &StructuralEdit,
+    edit: Option<&StructuralEdit>,
     catalog: &dyn ReferenceCatalog,
     name: bool,
+    qualify: Option<Qualify<'_>>,
 ) -> Option<String> {
     let source = format!("={text}");
     let tree = crate::parse_formula(&source);
@@ -489,12 +579,13 @@ fn transform(
     let units: Vec<u16> = source.encode_utf16().collect();
     let mut replacements: Vec<(TextSpan, String)> = Vec::new();
     match edit {
-        StructuralEdit::MoveCells {
+        None => {}
+        Some(edit @ StructuralEdit::MoveCells {
             area,
             to,
             source_name,
             target_name,
-        } => {
+        }) => {
             let anchor = FormulaAnchor::new(at);
             // A formula moves with the cells when its cell is one of them; a name never moves.
             let moving = !name && area.contains(at) && area.sheet() != to.sheet();
@@ -503,11 +594,12 @@ fn transform(
                 source_sheet: area.sheet(),
                 target: Rect::of(target_area(*area, *to)?),
                 target_sheet: to.sheet(),
-                source_qualifier: format!("{}!", format_sheet_qualifier(source_name)),
-                target_qualifier: format!("{}!", format_sheet_qualifier(target_name)),
+                source_qualifier: sheet_qualifier(source_name),
+                target_qualifier: sheet_qualifier(target_name),
                 moving,
+                from_outside: source_name.starts_with('['),
             };
-            for site in bind_references(&tree, ReferenceNotation::A1, anchor, catalog) {
+            for site in bind_references(&tree, ReferenceNotation::A1, anchor, catalog).into_iter().chain(linked_sites(tree.root(), anchor, catalog)) {
                 if name && !matches!(name_ends(&site, &units, edit), NameEnds::Absolute) {
                     continue;
                 }
@@ -516,11 +608,11 @@ fn transform(
                 }
             }
         }
-        StructuralEdit::Insert { .. }
+        Some(edit @ (StructuralEdit::Insert { .. }
         | StructuralEdit::Delete { .. }
-        | StructuralEdit::ShiftCells { .. } => {
+        | StructuralEdit::ShiftCells { .. })) => {
             let anchor = FormulaAnchor::new(at);
-            for site in bind_references(&tree, ReferenceNotation::A1, anchor, catalog) {
+            for site in bind_references(&tree, ReferenceNotation::A1, anchor, catalog).into_iter().chain(linked_sites(tree.root(), anchor, catalog)) {
                 if name {
                     match name_ends(&site, &units, edit) {
                         NameEnds::Absolute => {}
@@ -538,7 +630,7 @@ fn transform(
                 }
             }
         }
-        StructuralEdit::RenameSheet { sheet, name } => {
+        Some(StructuralEdit::RenameSheet { sheet, name }) => {
             sheet_span_tokens(tree.root(), &mut |first, last| {
                 let renamed = |token: &Token| {
                     let written = unquoted(token.text());
@@ -575,7 +667,7 @@ fn transform(
                 }
             });
         }
-        StructuralEdit::CopySheet { sheet, name } => {
+        Some(StructuralEdit::CopySheet { sheet, name }) => {
             let copied = |part: &str| catalog.sheet_named(part) == Some(*sheet);
             let mut lost = |span: TextSpan| {
                 let bang = usize::from(units.get(span.end()) == Some(&u16::from(b'!')));
@@ -598,12 +690,21 @@ fn transform(
             });
             replacements.extend(named);
         }
-        StructuralEdit::RemoveSheet { sheet, order } => {
+        Some(StructuralEdit::RemoveSheet { sheet, order }) => {
             sheet_removal(tree.root(), *sheet, order, catalog, &mut replacements);
         }
-        StructuralEdit::MoveSheet { sheet, order, to } => {
+        Some(StructuralEdit::MoveSheet { sheet, order, to }) => {
             sheet_move(tree.root(), *sheet, order, *to, catalog, &mut replacements);
         }
+    }
+    if let Some(qualify) = qualify {
+        let mut named = Vec::new();
+        written_qualifiers(tree.root(), &mut |span, written| {
+            named.push((span, qualify(&written)));
+        });
+        // A reference that followed the cut is written whole.
+        named.retain(|(span, _)| !replacements.iter().any(|(held, _)| held.start <= span.start && span.end() <= held.end()));
+        replacements.extend(named);
     }
     if replacements.is_empty() {
         return None;
@@ -970,6 +1071,14 @@ impl Rect {
         }
     }
 
+    fn is_rows(self) -> bool {
+        (self.left, self.right) == (1, MAX_COLUMNS)
+    }
+
+    fn is_columns(self) -> bool {
+        (self.top, self.bottom) == (1, MAX_ROWS)
+    }
+
     fn within(self, other: Rect) -> bool {
         other.top <= self.top
             && self.bottom <= other.bottom
@@ -1049,6 +1158,8 @@ struct Move {
     target_qualifier: String,
     /// The formula is in a moved cell and moves to another sheet with it.
     moving: bool,
+    /// The cells come from another workbook.
+    from_outside: bool,
 }
 
 /// What a move (cut and paste, dc-gf0) does to one reference, as Excel 16.0.20430 did it
@@ -1069,6 +1180,8 @@ struct Move {
 ///   leaves such a range as written.
 /// - A formula that moves to another sheet keeps reading the cells it read: each unqualified
 ///   reference that does not follow the move takes the source sheet's qualifier (`=Data!D1`).
+/// - Whole columns follow, are lost or lose a band when whole columns move, and whole rows when whole rows do
+///   (`=SUM(A:A)` after column A moved to E is `=SUM(E:E)`); a move of less leaves them as written.
 fn move_site(
     site: &ReferenceSite,
     units: &[u16],
@@ -1102,8 +1215,18 @@ fn move_site(
         ReferenceShape::Cell(_) | ReferenceShape::Area { .. } => {
             Rect::of(operand.instantiate(anchor).ok()?)
         }
+        ReferenceShape::Rows { .. } if mv.source.is_rows() => Rect::of(operand.instantiate(anchor).ok()?),
+        ReferenceShape::Columns { .. } if mv.source.is_columns() => Rect::of(operand.instantiate(anchor).ok()?),
         ReferenceShape::Deleted | ReferenceShape::Rows { .. } | ReferenceShape::Columns { .. } => {
             return unchanged();
+        }
+    };
+    let end_text = |end: &str, row: u32, column: u32| {
+        let absolute = if end.starts_with('$') { "$" } else { "" };
+        match operand.shape {
+            ReferenceShape::Rows { .. } => format!("{absolute}{row}"),
+            ReferenceShape::Columns { .. } => format!("{absolute}{}", column_letters(column)),
+            _ => cell_text(end, row, column),
         }
     };
     let cell = matches!(operand.shape, ReferenceShape::Cell(_));
@@ -1126,8 +1249,8 @@ fn move_site(
         };
         Some(format!(
             "{qualifier}{first_qualifier}{}{operator}{last_qualifier}{}",
-            cell_text(first_text, area.top, area.left),
-            cell_text(last_text, area.bottom, area.right)
+            end_text(first_text, area.top, area.left),
+            end_text(last_text, area.bottom, area.right)
         ))
     };
     let cross = mv.source_sheet != mv.target_sheet;
@@ -1155,7 +1278,8 @@ fn move_site(
     if sheet == mv.target_sheet && rect.within(mv.target) {
         return Some(format!("{kept_qualifier}#REF!"));
     }
-    let gone = if sheet == mv.target_sheet && rect.meets(mv.target) {
+    // A range stays as it is under cells from another workbook (Excel 16.0.20729, 26 December 2026).
+    let gone = if sheet == mv.target_sheet && rect.meets(mv.target) && !mv.from_outside {
         Some(mv.target)
     } else if cross && sheet == mv.source_sheet && rect.meets(mv.source) {
         Some(mv.source)
@@ -1218,6 +1342,76 @@ pub fn relocated(text: &str, from: CellKey, to: CellKey, catalog: &dyn Reference
     convert_notation_impl(text, (from, to), a1, a1, None, catalog, Placing::Formula)
 }
 
+/// [`relocated`] for a copy of the cells `source` that is pasted transposed: a relative reference keeps its distance
+/// from the formula with rows and columns exchanged, `=F1*2` in F2 pasted at C3 is `=B3*2`. One with a `$` stays as it
+/// is unless it reads some of the copied cells, which it then follows: `=SUM($G$9:$I$10)` in J10 of H9:J12 is
+/// `=SUM($M$19:$N$21)` at M20. `G:G` becomes the row its cells land in, `$D17:$XFD17` (Excel 16.0.20729, 174 answers of
+/// 26 December 2026).
+pub fn relocated_transposed(
+    text: &str, source: GridArea, from: CellKey, to: CellKey, catalog: &dyn ReferenceCatalog,
+) -> Option<String> {
+    let a1 = ReferenceNotation::A1;
+    convert_notation_impl(text, (from, to), a1, a1, None, catalog, Placing::Transposed(source))
+}
+
+/// `shape` of the formula in `from` as its transposed copy in `to` has it; `reads_copied` tells whether it reads some
+/// of the copied cells.
+fn transposed(shape: ReferenceShape, from: CellKey, to: CellKey, reads_copied: bool) -> ReferenceShape {
+    let relative = |axis| matches!(axis, AxisRef::Relative(_));
+    let row = |axis: AxisRef| i64::from(to.column()) + axis.at(from.row()) - i64::from(from.row());
+    let column = |axis: AxisRef| i64::from(to.row()) + axis.at(from.column()) - i64::from(from.column());
+    // The same place, with a `$` where the exchanged row or column had one.
+    let place = |at: i64, was: AxisRef, anchor: u32, limit: u32| {
+        let at = u32::try_from(at).ok().filter(|at| (1..=limit).contains(at))?;
+        Some(if relative(was) { AxisRef::Relative(at as i32 - anchor as i32) } else { AxisRef::Absolute(at) })
+    };
+    let as_column = |axis| place(row(axis), axis, to.column(), MAX_COLUMNS);
+    let as_row = |axis| place(column(axis), axis, to.row(), MAX_ROWS);
+    let cell = |cell: super::CellRef| Some(super::CellRef { row: as_row(cell.column)?, column: as_column(cell.row)? });
+    let moves = |axes: &[AxisRef]| axes.iter().all(|&axis| relative(axis));
+    let turned = match shape {
+        ReferenceShape::Cell(at) if reads_copied || moves(&[at.row, at.column]) => cell(at).map(ReferenceShape::Cell),
+        ReferenceShape::Area { first, last }
+            if reads_copied || moves(&[first.row, first.column, last.row, last.column]) =>
+        {
+            cell(first).zip(cell(last)).map(|(first, last)| ReferenceShape::Area { first, last })
+        }
+        // The first row and column of a whole one move along, its last are the sheet's edge again.
+        ReferenceShape::Columns { first, last } if moves(&[first, last]) => (|| {
+            let left = place(row(AxisRef::Absolute(1)), AxisRef::Absolute(1), to.column(), MAX_COLUMNS)?;
+            Some(ReferenceShape::Area {
+                first: super::CellRef { row: as_row(first)?, column: left },
+                last: super::CellRef { row: as_row(last)?, column: AxisRef::Absolute(MAX_COLUMNS) },
+            })
+        })(),
+        ReferenceShape::Rows { first, last } if moves(&[first, last]) => (|| {
+            let top = place(column(AxisRef::Absolute(1)), AxisRef::Absolute(1), to.row(), MAX_ROWS)?;
+            Some(ReferenceShape::Area {
+                first: super::CellRef { row: top, column: as_column(first)? },
+                last: super::CellRef { row: AxisRef::Absolute(MAX_ROWS), column: as_column(last)? },
+            })
+        })(),
+        // It names the same cells from where it is now.
+        kept => {
+            let stay = |axis: AxisRef, from: u32, to: u32| match axis {
+                AxisRef::Relative(offset) => AxisRef::Relative(offset + from as i32 - to as i32),
+                fixed => fixed,
+            };
+            let row = |axis| stay(axis, from.row(), to.row());
+            let column = |axis| stay(axis, from.column(), to.column());
+            let cell = |cell: super::CellRef| super::CellRef { row: row(cell.row), column: column(cell.column) };
+            Some(match kept {
+                ReferenceShape::Cell(at) => ReferenceShape::Cell(cell(at)),
+                ReferenceShape::Area { first, last } => ReferenceShape::Area { first: cell(first), last: cell(last) },
+                ReferenceShape::Rows { first, last } => ReferenceShape::Rows { first: row(first), last: row(last) },
+                ReferenceShape::Columns { first, last } => ReferenceShape::Columns { first: column(first), last: column(last) },
+                ReferenceShape::Deleted => ReferenceShape::Deleted,
+            })
+        }
+    };
+    turned.unwrap_or(ReferenceShape::Deleted)
+}
+
 /// Spell an invariant R1C1 name definition as the document stores it in A1 notation.
 /// Relative coordinates wrap from A1, as they do when a defined name is evaluated.
 pub fn convert_defined_name_r1c1(
@@ -1252,6 +1446,8 @@ enum Placing {
     /// A formula's: an offset that leaves the grid is `#REF!`, and a reference that does not
     /// bind is left as written.
     Formula,
+    /// The same with rows and columns exchanged ([`relocated_transposed`]), for a copy of these cells.
+    Transposed(GridArea),
     /// A defined name's: offsets wrap round the grid's edge, and a reference that does not bind
     /// refuses the conversion.
     Name,
@@ -1278,7 +1474,7 @@ fn convert_notation_impl(
     if placing == Placing::Entry && crate::eval::check_entry_in(&tree, from).is_err() {
         return None;
     }
-    if from == to && reference_type.is_none() && at == placed {
+    if from == to && reference_type.is_none() && at == placed && !matches!(placing, Placing::Transposed(_)) {
         return Some(text.to_owned());
     }
     let units: Vec<u16> = source.encode_utf16().collect();
@@ -1325,12 +1521,20 @@ fn convert_notation_impl(
             }
             shape => shape,
         };
+        let shape = match placing {
+            Placing::Transposed(source) => {
+                let copied = site.binding.as_ref().ok().and_then(|operand| operand.instantiate(anchor).ok());
+                let copied = copied.is_some_and(|area| area.intersection(source).is_some());
+                transposed(shape, at, placed, copied)
+            }
+            _ => shape,
+        };
         let shape = reference_type.map_or(shape, |reference_type| {
             change_reference_type(shape, at, reference_type).unwrap_or(ReferenceShape::Deleted)
         });
         let body = match to {
             ReferenceNotation::R1C1 => r1c1_text(shape),
-            ReferenceNotation::A1 => a1_text(shape, placed, placing != Placing::Formula),
+            ReferenceNotation::A1 => a1_text(shape, placed, matches!(placing, Placing::Name | Placing::Entry)),
         };
         let body = match body.split_once(':').and_then(|(first, last)| ordered_ends(first, last)) {
             Some((first, last)) if to == ReferenceNotation::A1 && placing != Placing::Name => {
@@ -1711,6 +1915,46 @@ pub fn column_letters(mut column: u32) -> String {
         column = (column - 1) / 26;
     }
     letters.iter().rev().collect()
+}
+
+/// The references to other workbooks in the tree under `root`, each bound to the sheet its link holds.
+fn linked_sites(root: &SyntaxNode, anchor: FormulaAnchor, catalog: &dyn ReferenceCatalog) -> Vec<ReferenceSite> {
+    let mut sites = Vec::new();
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        if let Some(operand) = super::bind::external_operand(node, ReferenceNotation::A1, anchor) {
+            if let Some(sheet) = catalog.external_sheet(&operand.book, &operand.sheet) {
+                sites.push(ReferenceSite {
+                    span: node.span(),
+                    binding: Ok(super::ReferenceOperand { sheet: SheetTarget::Sheet(sheet), shape: operand.shape }),
+                    structured: false,
+                    this_row: false,
+                });
+            }
+            continue;
+        }
+        pending.extend(node.child_nodes());
+    }
+    sites
+}
+
+/// Shows `visit` each qualifier in the tree under `root` and where it stands, without its `!`.
+fn written_qualifiers(root: &SyntaxNode, visit: &mut dyn FnMut(TextSpan, WrittenQualifier)) {
+    sheet_span_tokens(root, &mut |first, last| {
+        let (Some(from), Some(to)) = (WrittenQualifier::of(first), WrittenQualifier::of(last)) else { return };
+        visit(TextSpan::covering(first.span(), last.span()), WrittenQualifier { last: Some(to.sheet), ..from });
+    });
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        if node.kind() == SyntaxKind::QualifiedReferenceExpr
+            && let Some(SyntaxChild::Token(token)) = node.children().first()
+            && let Some(written) = WrittenQualifier::of(token)
+        {
+            let bang = usize::from(token.text().ends_with('!'));
+            visit(TextSpan::new(token.span().start, token.span().len - bang), written);
+        }
+        pending.extend(node.child_nodes());
+    }
 }
 
 /// Shows `visit` each qualifier token naming one sheet in the tree under `root`: the qualifier of
@@ -2103,6 +2347,34 @@ mod tests {
         ] {
             assert_eq!(format_workbook_sheet_qualifier("Book1", sheet), qualifier);
         }
+    }
+
+    /// What Excel 16.0.20729 wrote for 31 formulas in J10 pasted transposed: alone at M20 and D30, on another sheet,
+    /// and as a part of H9:J12, at N22 and P21 (26 December 2026; names are left as they are).
+    #[test]
+    fn transposed_copies_read_what_excels_do() {
+        let ids = [SheetId::from_parts(1, 1), SheetId::from_parts(2, 1)];
+        let sheets = Sheets(vec![("Data", ids[0]), ("Other", ids[1])]);
+        let at = |sheet: usize, row, column| CellKey::new(ids[sheet], row, column).unwrap();
+        let (one, block) = (GridArea::cell(at(0, 10, 10)), GridArea::new(at(0, 9, 8), at(0, 12, 10)).unwrap());
+        let mut wrong = String::new();
+        for line in include_str!("../../tests/fixtures/transposed.tsv").lines() {
+            let [case, asked, answer] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("{line}") };
+            let (formula, place) = asked.split_once(" to ").unwrap_or((asked, ""));
+            let places = match (case, place) {
+                ("one", "M20") => vec![(one, at(0, 10, 10), at(0, 20, 13))],
+                ("one", "D30") => vec![(one, at(0, 10, 10), at(0, 30, 4))],
+                ("other sheet", _) => vec![(one, at(0, 10, 10), at(1, 20, 13))],
+                _ => vec![(block, at(0, 10, 10), at(0, 22, 14)), (block, at(0, 12, 9), at(0, 21, 16))],
+            };
+            let ours: Vec<String> = places.into_iter()
+                .map(|(source, from, to)| relocated_transposed(&formula[1..], source, from, to, &sheets))
+                .map(|text| format!("={}", text.unwrap_or_default())).collect();
+            if ours.join("|") != answer {
+                wrong += &format!("{line}\there {}\n", ours.join("|"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong}");
     }
 
     struct Sheets(Vec<(&'static str, SheetId)>);
@@ -2633,6 +2905,36 @@ mod tests {
         assert_eq!(transform_name("Sheet1!B$2", one, &edit, &catalog), None);
         assert_eq!(edit.cell(at(one, 3, 2)), Some(at(one, 6, 5)));
         assert_eq!(edit.cell(at(one, 1, 1)), Some(at(one, 1, 1)));
+    }
+
+    /// dc-2y7n7: whole columns that move take the references to them along.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn references_to_whole_columns_follow_whole_columns() {
+        let (catalog, one, two) = fixture();
+        let at = |sheet, row, column| CellKey::new(sheet, row, column).unwrap();
+        let edit = |last: (u32, u32), to: CellKey| StructuralEdit::MoveCells {
+            area: GridArea::new(at(one, 1, 1), at(one, last.0, last.1)).unwrap(),
+            to,
+            source_name: "Sheet1".to_owned(),
+            target_name: if to.sheet() == one { "Sheet1".to_owned() } else { "Sheet2".to_owned() },
+        };
+        let moved = |text: &str, edit: &StructuralEdit| transform_formula(text, at(one, 9, 9), edit, &catalog);
+        // Columns A and B go to E and F.
+        let columns = edit((MAX_ROWS, 2), at(one, 1, 5));
+        for (text, wanted) in [
+            ("SUM(A:A)", Some("SUM(E:E)")),
+            ("SUM($A:B)", Some("SUM($E:F)")),
+            ("SUM(A1:A5000)", Some("SUM(E1:E5000)")),
+            ("SUM(A:C)", None),
+            ("SUM(E:E)", Some("SUM(#REF!)")),
+            ("SUM(D:F)", Some("SUM(D:D)")),
+            ("SUM(2:3)", None),
+        ] {
+            assert_eq!(moved(text, &columns).as_deref(), wanted, "{text}");
+        }
+        assert_eq!(moved("SUM(A:A)", &edit((MAX_ROWS, 2), at(two, 1, 5))).as_deref(), Some("SUM(Sheet2!E:E)"));
+        assert_eq!(moved("SUM(1:$2)", &edit((2, MAX_COLUMNS), at(one, 7, 1))).as_deref(), Some("SUM(7:$8)"));
     }
 
     /// dc-p1ef1.16: only a reference that lies wholly within the columns of the cells that move follows them. The answers

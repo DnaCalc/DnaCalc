@@ -2035,23 +2035,23 @@ fn dc_rp33q__a_page_takes_over_a_macros_copy_and_pastes_it() {
     let workbook = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
     let marked = area(at(2, 2), at(3, 3));
     assert!(commit(2, paste(4, at(8, 2))).is_err(), "it is not the page's yet");
-    page.run(Operation::TakeMarkedCopy { workbook, copy: 4, from: area(at(2, 2), at(2, 2)) }).unwrap_err();
-    page.run(Operation::TakeMarkedCopy { workbook, copy: 4, from: marked }).unwrap();
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 4, from: area(at(2, 2), at(2, 2)), elsewhere: false }).unwrap_err();
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 4, from: marked, elsewhere: false }).unwrap();
     assert_eq!((named(&page), named(&second)), (Some(Some(Some(4))), None));
     assert!(matches!(com(&runtime, &session, "CutCopyMode", None), AutoValue::I4(1)));
     commit(3, paste(4, at(8, 2))).unwrap();
     assert_eq!(value(8, 2), copied);
 
     // The second page takes it from the first, which hears that.
-    second.run(Operation::TakeMarkedCopy { workbook, copy: 9, from: marked }).unwrap();
+    second.run(Operation::TakeMarkedCopy { workbook, copy: 9, from: marked, elsewhere: false }).unwrap();
     assert_eq!((named(&page), named(&second)), (Some(Some(None)), Some(Some(Some(9)))));
     assert!(commit(4, paste(4, at(9, 2))).is_err());
 
     // Nothing to take once it is cleared, and never a cut.
     com(&runtime, &session, "CutCopyMode", Some(AutoValue::Bool(false)));
-    page.run(Operation::TakeMarkedCopy { workbook, copy: 10, from: marked }).unwrap_err();
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 10, from: marked, elsewhere: false }).unwrap_err();
     second.run(Operation::CutCells { workbook, copy: 10, from: marked }).unwrap();
-    page.run(Operation::TakeMarkedCopy { workbook, copy: 11, from: marked }).unwrap_err();
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 11, from: marked, elsewhere: false }).unwrap_err();
 }
 
 /// dc-20efh: a page's copy and cut are the application's. Each connection knows its own by number, Esc ends the mark
@@ -2059,7 +2059,7 @@ fn dc_rp33q__a_page_takes_over_a_macros_copy_and_pastes_it() {
 #[test]
 fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
     use calc_object_model::AutoValue;
-    let Joined { runtime, session, host, page, .. } = joined(SOURCE);
+    let Joined { runtime, session, workbook: adopted, host, page } = joined(SOURCE);
     let second = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
     second.welcome().unwrap();
     told(&page);
@@ -2080,12 +2080,12 @@ fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
     page.run(Operation::ClearCopyMark { workbook }).unwrap();
     assert!(matches!(mode(), AutoValue::I4(0)));
     assert_eq!((marked(&page), marked(&second)), (Some(None), Some(None)));
-    assert!(runtime.page_copy().is_some(), "the page can paste its copy again");
+    assert!(runtime.page_copy(adopted).is_some(), "the page can paste its copy again");
 
     page.run(Operation::CutCells { workbook, copy: 2, from: area }).unwrap();
     assert!(matches!(mode(), AutoValue::I4(2)));
     assert_eq!(marked(&page), Some(Some((4, 5, true, Some(2)))));
-    assert!(runtime.page_copy().is_none(), "a cut is moved, not pasted from a snapshot");
+    assert!(runtime.page_copy(adopted).is_none(), "a cut is moved, not pasted from a snapshot");
     let stamp = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
     let edit = Batch {
         id: "1".into(),
@@ -2249,4 +2249,109 @@ End Sub
     assert_eq!(book.shown(3), 6.0);
     book.open(calc_host::blank_package());
     assert_eq!(book.shown(2), 22.0);
+}
+
+/// dc-mlgfi: what one window copies, another workbook's window pastes with its formulas, links, formats and Undo; what it
+/// cuts moves, and both workbooks read it where it went. Each workbook takes back its own part.
+#[test]
+fn dc_mlgfi__a_window_pastes_what_the_window_of_another_workbook_copied_or_cut() {
+    let runtime = HostRuntime::new();
+    let open = |name: &str| {
+        let bytes = calc_host::blank_package();
+        let session = HostSession::open_named(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(), name).unwrap();
+        let session = Rc::new(RefCell::new(session));
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
+        (session, host, page)
+    };
+    let (first, _first_host, one) = open("one.xlsx");
+    let (second, _second_host, two) = open("two.xlsx");
+    let stamp = |page: &calc_skin_host::Connection| page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let sheet = |session: &Rc<RefCell<HostSession>>| calc_skin::grid::Sheet::of(session.borrow().host().sheets()[0].id());
+    let (from, to) = (sheet(&first), sheet(&second));
+    let at = |sheet: calc_skin::grid::Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let numbers = std::cell::Cell::new(0);
+    let commit = |page: &calc_skin_host::Connection, change: ModelChange| {
+        numbers.set(numbers.get() + 1);
+        let stamp = stamp(page);
+        page.commit(Batch {
+            id: numbers.get().to_string(),
+            workbook: Some(stamp.workbook),
+            base: Some(stamp.model),
+            expects: Vec::new(),
+            selection_seq: None,
+            label: None,
+            changes: vec![Change::Model(change)],
+        })
+    };
+    let mark = |page: &calc_skin_host::Connection| told(page).into_iter().filter_map(|(_, mark)| mark).next_back().flatten();
+    let formula = |session: &Rc<RefCell<HostSession>>, row, column| {
+        let session = session.borrow();
+        let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, column).unwrap();
+        calc_host::shown_formula(session.host().model(), at)
+    };
+    let text = |page: &calc_skin_host::Connection, sheet, row: u32, column: u32| {
+        let interest = calc_skin::Interest::Area(calc_skin::grid::Area(at(sheet, row, column), at(sheet, row, column)));
+        let answer = page.ask(WorkbookQuery::Cells { interest }, BUDGET).unwrap();
+        (answer.body["cells"][0]["text"].as_str().unwrap_or_default().to_owned(), answer.body["cells"][0]["style"].clone())
+    };
+    for (row, column, entry) in [(1, 1, "4"), (2, 1, "=A1*2"), (3, 1, "=Sheet1!A1+1"), (5, 5, "=A2+1")] {
+        commit(&one, ModelChange::Enter { at: at(from, row, column), text: entry.into(), over: false }).unwrap();
+    }
+    commit(&two, ModelChange::Enter { at: at(to, 9, 9), text: "=C4*10".into(), over: false }).unwrap();
+    let area = |sheet, top, left, bottom, right| calc_skin::grid::Area(at(sheet, top, left), at(sheet, bottom, right));
+
+    // A copy: the other window hears of it, takes it over, and pastes everything.
+    let source = area(from, 1, 1, 3, 1);
+    one.run(Operation::CopyCells { workbook: stamp(&one).workbook, copy: 1, from: source }).unwrap();
+    let heard = mark(&two).expect("the other window hears of the copy");
+    assert!(heard.elsewhere && !heard.cut, "{heard:?}");
+    assert!(mark(&one).is_some_and(|mark| !mark.elsewhere));
+    let there = stamp(&two).workbook;
+    two.run(Operation::TakeMarkedCopy { workbook: there, copy: 1, from: source, elsewhere: false }).unwrap_err();
+    two.run(Operation::TakeMarkedCopy { workbook: there, copy: 1, from: source, elsewhere: true }).unwrap();
+    let contents = |part| PasteContents::Special { part, transpose: false, skip_blanks: false, arithmetic: None };
+    let target = area(to, 3, 3, 3, 3);
+    commit(&two, ModelChange::PasteCopied { copy: 1, to: target, contents: contents(PastePart::All) }).unwrap();
+    assert_eq!(formula(&second, 4, 3).as_deref(), Some("=C3*2"));
+    assert_eq!(formula(&second, 5, 3).as_deref(), Some("=[one.xlsx]Sheet1!C3+1"));
+    assert_eq!((text(&two, to, 4, 3).0.as_str(), text(&two, to, 9, 9).0.as_str()), ("8", "80"));
+    // The same copy once more, and the first window can still paste it at home.
+    commit(&two, ModelChange::PasteCopied { copy: 1, to: area(to, 3, 5, 3, 5), contents: contents(PastePart::Values) }).unwrap();
+    assert_eq!((formula(&second, 4, 5), text(&two, to, 4, 5).0.as_str()), (None, "8"));
+    commit(&one, ModelChange::PasteCopied { copy: 1, to: area(from, 1, 2, 1, 2), contents: contents(PastePart::All) }).unwrap();
+    assert_eq!(formula(&first, 2, 2).as_deref(), Some("=B1*2"));
+    commit(&two, ModelChange::PasteCopied { copy: 1, to: area(to, 3, 6, 3, 6), contents: PasteContents::Link }).unwrap();
+    assert_eq!(formula(&second, 4, 6).as_deref(), Some("=[one.xlsx]Sheet1!A2"));
+    assert_eq!(text(&two, to, 4, 6).0, "8");
+    // The link follows its workbook.
+    commit(&one, ModelChange::Enter { at: at(from, 1, 1), text: "6".into(), over: true }).unwrap();
+    mark(&two);
+    assert_eq!(text(&two, to, 4, 6).0, "12");
+    for _ in 0..3 {
+        two.run(Operation::Undo).unwrap();
+    }
+    assert_eq!(formula(&second, 4, 3), None);
+
+    // A cut moves: both workbooks read the cells where they are now.
+    let source = area(from, 1, 1, 2, 1);
+    one.run(Operation::CutCells { workbook: stamp(&one).workbook, copy: 2, from: source }).unwrap();
+    assert!(mark(&two).is_some_and(|mark| mark.elsewhere && mark.cut));
+    two.run(Operation::PasteCut { workbook: there, to: target }).unwrap();
+    assert_eq!(formula(&second, 4, 3).as_deref(), Some("=C3*2"));
+    assert_eq!((text(&two, to, 4, 3).0.as_str(), text(&two, to, 9, 9).0.as_str()), ("12", "#REF!"));
+    assert_eq!((mark(&one), mark(&two)), (None, None));
+    assert_eq!((formula(&first, 2, 1), text(&one, from, 1, 1).0.as_str()), (None, ""));
+    assert_eq!(formula(&first, 5, 5).as_deref(), Some("=[two.xlsx]Sheet1!C4+1"));
+    assert_eq!(formula(&first, 3, 1).as_deref(), Some("=[two.xlsx]Sheet1!C3+1"));
+    assert_eq!((text(&one, from, 5, 5).0.as_str(), text(&one, from, 3, 1).0.as_str()), ("13", "7"));
+    two.run(Operation::PasteCut { workbook: there, to: target }).unwrap_err();
+    // Each window takes back what happened in its workbook.
+    two.run(Operation::Undo).unwrap();
+    assert_eq!((formula(&second, 4, 3), formula(&second, 9, 9).as_deref()), (None, Some("=C4*10")));
+    one.run(Operation::Undo).unwrap();
+    assert_eq!((formula(&first, 2, 1).as_deref(), formula(&first, 5, 5).as_deref()), (Some("=A1*2"), Some("=A2+1")));
+    assert_eq!(text(&one, from, 5, 5).0, "13");
 }

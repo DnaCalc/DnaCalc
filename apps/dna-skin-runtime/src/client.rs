@@ -38,8 +38,12 @@ pub const PAGE_BUDGET: Budget = Budget {
 };
 
 /// The budget of a request whose answer holds drawn charts. Drawing takes a slow or busy computer longer than
-/// [`PAGE_BUDGET`] allows, and a refused answer is not asked for again, so the charts would stay away.
-pub const DRAWING_BUDGET: Budget = Budget { millis: 2_000, ..PAGE_BUDGET };
+/// [`PAGE_BUDGET`] allows, and a refused answer is not asked for again, so the charts would stay away. The objects of a
+/// worksheet are one answer, so a hundred sparklines over a year of weeks must fit as well.
+pub const DRAWING_BUDGET: Budget = Budget { cells: 1 << 20, nodes: 65_536, edges: 65_536, bytes: 32 * 1024 * 1024, millis: 5_000 };
+
+/// The budget of a list of what a whole column or field holds, which a person opened and waits for.
+pub const LIST_BUDGET: Budget = Budget { cells: 1 << 21, nodes: 1 << 21, edges: 65_536, bytes: 64 * 1024 * 1024, millis: 30_000 };
 
 /// A watch the page holds, valid from the call that made it. The host's identity for it arrives
 /// later and never leaves the client.
@@ -2846,7 +2850,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn status_and_the_copy_mark_tell_a_clear_from_no_update_and_end_with_their_owner() {
-        let mark = |copy| CopyMarkArea { sheet: Sheet(0, 0), top: 2, left: 2, bottom: 3, right: 3, cut: false, copy };
+        let mark = |copy| CopyMarkArea { sheet: Sheet(0, 0), top: 2, left: 2, bottom: 3, right: 3, cut: false, copy, elsewhere: false };
         let mut client = opened();
         let told = client.deliver(frame(
             stamp(1, 0),

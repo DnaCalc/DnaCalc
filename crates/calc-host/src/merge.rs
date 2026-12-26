@@ -211,7 +211,10 @@ impl HostState {
         let to = plan.target();
         let shape = snapshot.shape();
         let from = shape.compact();
-        let same_sheet = from.sheet() == to.sheet();
+        // Worksheets of two workbooks can have the same identity.
+        let own = snapshot.is_of(self);
+        let cut = cut && own;
+        let same_sheet = own && from.sheet() == to.sheet();
         let mut original = if same_sheet || cut { self.merged_areas(from.sheet()) } else { Vec::new() };
         let mut moved = Vec::new();
         let (height, width) = if transpose {

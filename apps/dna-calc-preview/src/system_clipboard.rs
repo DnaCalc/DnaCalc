@@ -9,15 +9,13 @@ use std::rc::Rc;
 use wasm_bindgen_futures::spawn_local;
 
 pub fn install(session: Session) {
-    let identity = Rc::new(session_nonce());
-    let writer = identity.clone();
-    let reader = identity.clone();
+    let identity = session_nonce();
+    system_clipboard::number_copies_from(session, js_sys::Date::now() as u64 * 1000);
     system_clipboard::attach(session, Bridge {
-        write: Rc::new(move |output, done| write(output, &writer, done)),
+        write: Rc::new(move |output, done| write(output, &identity, done)),
         read: Some(Rc::new(move |done| {
-            let reader = reader.clone();
             spawn_local(async move {
-                done(read_system().await.ok().map(|(text, html)| decode(text, &html, &reader)));
+                done(read_system().await.ok().map(|(text, html)| decode(text, &html)));
             });
         })),
     });
@@ -31,20 +29,18 @@ pub fn install(session: Session) {
         };
         let html = data.get_data("text/html").unwrap_or_default();
         let text = data.get_data("text/plain").unwrap_or_default();
-        if system_clipboard::paste_event(session, decode(text, &html, &identity)) {
+        if system_clipboard::paste_event(session, decode(text, &html)) {
             event.prevent_default();
         }
     });
     on_cleanup(move || paste.remove());
 }
 
-fn decode(text: String, html: &str, identity: &str) -> Input {
+fn decode(text: String, html: &str) -> Input {
     match decode_html(html) {
         Ok(Some(table)) => {
-            let local_copy = table.token
-                .filter(|(source, _)| !identity.is_empty() && source == identity)
-                .map(|(_, id)| id);
-            Input::Table { rows: table.rows, styles: table.styles, local_copy }
+            // Another window of the program can have copied the cells. Its page numbers its copies apart from ours.
+            Input::Table { rows: table.rows, styles: table.styles, copy: table.token.map(|(_, id)| id) }
         }
         Ok(None) if text.is_empty() && !html.is_empty() => Input::Rejected("The clipboard HTML has no table".into()),
         Ok(None) => Input::Text(text),

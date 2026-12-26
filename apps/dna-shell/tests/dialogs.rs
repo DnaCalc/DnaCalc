@@ -849,7 +849,7 @@ fn shift_f4_repeats_the_last_find_with_its_options() {
 
 /// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
 #[test]
-fn find_walks_the_matches_and_replace_all_goes_through_the_review_seam() {
+fn find_walks_the_matches_and_replace_all_changes_them_at_once() {
     use dna_kit::dialogs::find_replace;
     let page = Page::open();
     let session = page.session;
@@ -902,12 +902,8 @@ fn find_walks_the_matches_and_replace_all_goes_through_the_review_seam() {
     page.settle();
     assert_eq!(page.shown(page.at(1, 1)), "sum");
     assert_eq!(session.active(), Some(page.at(3, 2)));
-    // Replace All is reviewed before it changes anything.
+    // Replace All changes them at once, as Excel does, and says how many.
     dialog::press(session, "find.replace-all");
-    page.settle();
-    assert!(matches!(session.seam(), dna_kit::Seam::Review(_)));
-    assert_eq!(page.shown(page.at(3, 2)), "subtotal");
-    session.command("edit.apply-review").unwrap();
     page.settle();
     assert_eq!((page.shown(page.at(3, 2)), page.shown(page.at(5, 1))), ("subsum".into(), "sum".into()));
     // One Undo takes Replace All back; another takes Replace back.
@@ -946,11 +942,7 @@ fn replace_all_wildcards_rewrites_the_excel_match_spans_in_one_edit() {
         let before = session.stamp().unwrap().model;
         dialog::press(session, "find.replace-all");
         page.settle();
-        assert!(matches!(session.seam(), dna_kit::Seam::Review(_)), "{}", session.notice());
-        assert_eq!(values(), original);
-        session.command("edit.apply-review").unwrap();
-        page.settle();
-        assert_eq!(values(), expected);
+        assert_eq!(values(), expected, "{}", session.notice());
         assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
         session.command("edit.undo").unwrap();
         page.settle();
@@ -966,8 +958,6 @@ fn replace_all_wildcards_rewrites_the_excel_match_spans_in_one_edit() {
     set(&page, "find.replace-with", Value::Text("[R]".into()));
     set(&page, "find.entire", Value::Flag(Some(false)));
     dialog::press(session, "find.replace-all");
-    page.settle();
-    session.command("edit.apply-review").unwrap();
     page.settle();
     assert_eq!(page.shown(page.at(2, 1)), "[R]", "a trailing star takes the remaining text");
     assert_eq!(values(), original);

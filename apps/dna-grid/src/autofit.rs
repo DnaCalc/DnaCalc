@@ -19,8 +19,8 @@ pub(crate) struct GridElement(pub NodeRef<Div>);
 pub(crate) fn automatic_rows(session: Session, grid: NodeRef<Div>) {
     use leptos::{prelude::*, wasm_bindgen::closure::Closure};
     let samples = session.following_with_budget::<query::AutomaticRowContents>(calc_skin::Budget {
-        cells: 65_536,
-        millis: 500,
+        cells: dna_kit::LIST_BUDGET.cells,
+        millis: 2_000,
         ..dna_kit::PAGE_BUDGET
     });
     let fonts = document().fonts();
@@ -105,7 +105,7 @@ pub(crate) fn serve_macros(session: Session, grid: NodeRef<Div>) {
             let refused = Refusal::NotModelled { owner, what: "Measuring separate texts".into() };
             return answer(session, id, SurfaceAnswer::Refused(refused));
         };
-        let budget = calc_skin::Budget { cells: 65_536, millis: 500, ..dna_kit::PAGE_BUDGET };
+        let budget = dna_kit::LIST_BUDGET;
         session.ask_once_with_budget(query::AutoFitContentsFor { area, rows, bands: Vec::new() }, budget, move |result| {
             let sizes = result.and_then(|contents| {
                 if contents.body.samples.is_empty() {
@@ -208,12 +208,13 @@ fn fit_next(session: Session, mut fit: Fit, mut changes: Vec<Change>) {
     };
     let on = |at: Key| Key(sheet.0, sheet.1, at.2, at.3);
     let area = Area(on(fit.area.0), on(fit.area.1));
-    session.ask_in_turn(
+    session.ask_in_turn_with_budget(
         query::AutoFitContentsFor {
             area,
             rows: fit.rows,
             bands: fit.bands.clone(),
         },
+        dna_kit::LIST_BUDGET,
         move |result| {
             if session.stamp() != Some(fit.stamp)
                 || session.view() != fit.view

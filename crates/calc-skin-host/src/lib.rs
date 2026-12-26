@@ -374,7 +374,7 @@ impl State {
                 self.status_seq += 1;
             }
             if let RuntimeEvent::CopyMark(mark) = &entry.event {
-                self.copy_mark = mark.filter(|mark| mark.workbook == self.workbook);
+                self.copy_mark = *mark;
                 self.copy_mark_seq += 1;
                 marked = Some(*mark);
             }
@@ -390,7 +390,7 @@ impl State {
             }
         }
         // A macro can mark the very cells the page did.
-        let held = self.runtime.page_copy_id();
+        let held = self.runtime.page_copy_id_of(self.workbook);
         if marked.is_some_and(|now| self.page_mark.is_some_and(|page| page.area != now || held != Some(page.copy))) {
             self.page_mark = None;
         }
@@ -767,7 +767,7 @@ impl SkinHost {
         };
         let feed = runtime.subscribe();
         let status = runtime.status_bar();
-        let copy_mark = runtime.marked_copy().filter(|mark| mark.workbook == workbook);
+        let copy_mark = runtime.marked_copy();
         Some(Self {
             next_connection: Cell::new(1),
             offer: RefCell::default(),
@@ -1219,8 +1219,18 @@ fn dispatch(state: &mut State, intent: SkinIntent) -> Result<Stamp, Refusal> {
 /// What a page's Copy left on the runtime's clipboard (the one owner of the marked copy): `None` once anything cleared it
 /// or a macro's own `Range.Copy` replaced it.
 fn copied_cells(state: &State) -> Option<CopiedCells> {
-    let (page, snapshots) = state.runtime.page_copy()?;
-    Some(CopiedCells { workbook: WorkbookId(page.workbook), id: page.id, snapshots })
+    let (page, snapshots) = state.runtime.page_copy(state.workbook)?;
+    Some(CopiedCells { workbook: state.stamp().workbook, id: page.id, snapshots })
+}
+
+impl State {
+    /// Whether `batch` pastes cells that were copied in another workbook.
+    fn pastes_from_elsewhere(&self, batch: &Batch) -> bool {
+        batch.changes.iter().any(|change| matches!(change, Change::Model(ModelChange::PasteCopied { .. })))
+            && copied_cells(self).is_some_and(|copied| {
+                copied.snapshots.iter().any(|snapshot| !snapshot.is_of(self.session().host()))
+            })
+    }
 }
 
 fn capture_copy(state: &State, areas: &[GridArea]) -> Result<Vec<CopySnapshot>, Refusal> {
@@ -1233,10 +1243,13 @@ fn capture_copy(state: &State, areas: &[GridArea]) -> Result<Vec<CopySnapshot>, 
     }
     // Recovery replays the explicit sheets, independently of the current selection.
     let per_sheet = cell_format::areas_per_sheet(areas, None)?;
-    for area in &areas[..per_sheet] {
-        batch::check_group_size(*area, areas.len())?;
+    let mut copies = Vec::new();
+    for ranges in areas.chunks(per_sheet) {
+        let copy = capture(ranges)?;
+        batch::check_group_size(copy.area(), areas.len())?;
+        copies.push(copy);
     }
-    areas.chunks(per_sheet).map(capture).collect()
+    Ok(copies)
 }
 
 pub struct Connection {
@@ -2218,7 +2231,7 @@ impl WorkbookPort for Connection {
                 state.copied_objects = Some((self.id, copy, objects));
                 return Ok(before);
             }
-            Operation::TakeMarkedCopy { workbook, copy, from } => {
+            Operation::TakeMarkedCopy { workbook, copy, from, elsewhere } => {
                 if workbook != before.workbook {
                     return Err(Refusal::StaleSelection);
                 }
@@ -2227,10 +2240,10 @@ impl WorkbookPort for Connection {
                 let bounds = (area.sheet(), area.first().row(), area.first().column(), area.last().row(), area.last().column());
                 let marked = state.runtime.marked_copy().filter(|mark| {
                     !mark.cut
-                        && mark.workbook == state.workbook
+                        && (mark.workbook != state.workbook) == elsewhere
                         && (mark.sheet, mark.top, mark.left, mark.bottom, mark.right) == bounds
                 });
-                let page = calc_host::automation::PageCopy { workbook: workbook.0, id: copy, areas: vec![area] };
+                let page = calc_host::automation::PageCopy { workbook: state.workbook, id: copy, areas: vec![area] };
                 if marked.is_none() || !state.runtime.give_copy_to_page(page) {
                     return Err(invalid("The copied cells are no longer marked. Copy them again."));
                 }
@@ -2241,6 +2254,31 @@ impl WorkbookPort for Connection {
                 }
                 self.local.borrow_mut().last_copy_mark = None;
                 return Ok(before);
+            }
+            Operation::PasteCut { workbook, to } => {
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                let to = grid_area(to)?;
+                let entry = HistoryEntry {
+                    id: EntryId(0),
+                    at: before,
+                    label: "Cut and Paste".into(),
+                    origin: self.origin.clone(),
+                    kind: ChangeKind::Model,
+                    targets: vec![Target::Source(batch::source_area(to))],
+                    cells_touched: to.cell_count(),
+                    reversibility: Reversibility::Reversible,
+                    group: None,
+                    proposal_unit: None,
+                    unreviewed: self.policy == WritePolicy::ApplyThenReview,
+                };
+                let runtime = Rc::clone(&state.runtime);
+                let receipt = runtime.paste_cut_of_another(state.workbook, to, entry).map_err(|reason| Refusal::Excel { reason })?;
+                let pending = receipt.committed.as_ref().map_or_else(Vec::new, |commit| commit.pending().to_vec());
+                state.record_calculation(before, receipt.recalc.as_ref());
+                state.record_touch(before, None, pending);
+                return Ok(state.stamp());
             }
             operation @ (Operation::CopyCells { .. } | Operation::CopyAreas { .. } | Operation::CutCells { .. }) => {
                 let cut = matches!(operation, Operation::CutCells { .. });
@@ -2254,16 +2292,17 @@ impl WorkbookPort for Connection {
                     return Err(Refusal::StaleSelection);
                 }
                 let areas = from.into_iter().map(grid_area).collect::<Result<Vec<_>, _>>()?;
-                if let Some((previous, _)) = state.runtime.page_copy().filter(|(page, _)| page.workbook == workbook.0) {
+                if let Some((previous, _)) = state.runtime.page_copy(state.workbook) {
                     if copy == previous.id && areas == previous.areas {
                         return Ok(before);
                     }
-                    if copy <= previous.id {
+                    // Each page counts on its own.
+                    if copy <= previous.id && state.page_mark.is_none_or(|mark| mark.connection == self.id) {
                         return Err(invalid("The clipboard request has expired."));
                     }
                 }
                 let snapshots = capture_copy(&state, &areas)?;
-                let page = calc_host::automation::PageCopy { workbook: workbook.0, id: copy, areas };
+                let page = calc_host::automation::PageCopy { workbook: state.workbook, id: copy, areas };
                 let mark = calc_host::automation::MarkedCopy::from_page(state.workbook, snapshots, page, cut)
                     .ok_or_else(|| invalid("Select cells to copy."))?;
                 // What other faces did first is taken in first, so it cannot end this mark.
@@ -2408,7 +2447,9 @@ impl WorkbookPort for Connection {
         }
         if local.last_copy_mark != Some(state.copy_mark_seq) {
             local.last_copy_mark = Some(state.copy_mark_seq);
-            let copy = state.page_mark.filter(|mark| mark.connection == self.id).map(|mark| mark.copy);
+            let own = state.page_mark.filter(|mark| mark.connection == self.id).map(|mark| mark.copy);
+            let elsewhere = state.copy_mark.is_some_and(|mark| mark.workbook != state.workbook) && own.is_none();
+            let copy = if elsewhere { state.runtime.page_copy_id() } else { own };
             events.push(Event::CopyMark {
                 mark: state.copy_mark.map(|m| CopyMarkArea {
                     sheet: Sheet::of(m.sheet),
@@ -2418,6 +2459,7 @@ impl WorkbookPort for Connection {
                     right: m.right,
                     cut: m.cut,
                     copy,
+                    elsewhere,
                 }),
             });
         }
@@ -2991,7 +3033,7 @@ impl Connection {
         state.page_mark = None;
         state.copied_objects = None;
         let replaced = state.workbook;
-        if state.runtime.page_copy().is_some()
+        if state.runtime.page_copy(replaced).is_some()
             || state.runtime.marked_copy().is_some_and(|mark| mark.workbook == replaced)
         {
             let _ = state.runtime.execute_app(calc_host::automation::Actor::User, calc_host::automation::AppCommand::ClearMark);
@@ -3125,8 +3167,12 @@ impl Connection {
             WorkbookRequest::Commit(batch) => {
                 let sheets = batch::changes_sheets(&batch);
                 let before = self.host.borrow().stamp();
+                let elsewhere = self.host.borrow().pastes_from_elsewhere(&batch);
                 let stamp = self.commit(batch)?;
-                self.host.borrow_mut().journals(before, stamp);
+                // The journal alone cannot bring back what another workbook held.
+                if !elsewhere {
+                    self.host.borrow_mut().journals(before, stamp);
+                }
                 match sheets.then(|| self.receipt(stamp)).flatten() {
                     Some(receipt) => WorkbookReply::Receipt(receipt),
                     None => WorkbookReply::Stamp(stamp),
