@@ -374,6 +374,19 @@ impl EventSource {
         })
     }
 
+    /// The source of an object without a module of its own, a chart in a worksheet, when a `WithEvents` variable holds it.
+    pub fn heard(model: Rc<dyn ObjectModel>, target: ObjectRef) -> Option<Self> {
+        let hub = projection::EventHub::of(&model, &target)?;
+        let object = projection::wrap_object(model.clone(), target, None);
+        Some(Self { hub, object, model, standalone: None, name: None })
+    }
+
+    /// An event whose arguments are whole numbers, as those of a chart are.
+    pub fn numbers_event(&self, name: &str, numbers: &[i32], max_steps: u64) -> Result<(), String> {
+        let mut args: Vec<_> = numbers.iter().map(|number| api::Value::Variant(api::Variant::from_i32(*number))).collect();
+        self.raise(name, &mut args, None, max_steps, next_lease())
+    }
+
     fn new_standalone(interface: &str, name: &str) -> Self {
         let name_cell = Rc::new(RefCell::new(name.to_owned()));
         let standalone = Rc::new(invocation_model::InvocationModel::with_document_name(

@@ -2703,6 +2703,8 @@ impl WorkbookEventObserver for ApplicationEventSource {
                 ApplicationEvent::SheetBeforeDoubleClick { target: &at }
             }
             E::BeforeRightClick { ref areas } => ApplicationEvent::SheetBeforeRightClick { target: areas },
+            // The application has no event of a chart.
+            E::Chart { .. } => return Ok(()),
             E::FollowHyperlink { at } => ApplicationEvent::SheetFollowHyperlink { at },
             E::NewSheet { sheet } => ApplicationEvent::WorkbookNewSheet { sheet },
             E::SheetActivate { sheet } => ApplicationEvent::SheetActivation { sheet, active: true },
@@ -2759,7 +2761,7 @@ impl AutomationObserver {
                 // A chart sheet has events of another interface.
                 let mut told = match self.model.worksheet_object(sheet) {
                     Ok(worksheet) if self.model.sheet_object(sheet)? == worksheet => self.events.raise(&worksheet, "DocEvents", own, &[]),
-                    _ => Ok(()),
+                    _ => self.events.raise(&self.model.sheet_object(sheet)?, "ChartEvents", own, &[]),
                 };
                 let args = [AutoValue::Object(self.model.sheet_object(sheet)?)];
                 for (source, interface) in [(self.model.workbook_object()?, "WorkbookEvents"), (self.model.application(), "AppEvents")] {
@@ -2966,6 +2968,13 @@ impl WorkbookEventObserver for AutomationObserver {
             crate::DocumentEvent::SheetDeactivate { sheet } => return self.sheet_shown(session, sheet, "Deactivate", "SheetDeactivate"),
             crate::DocumentEvent::BeforeDoubleClick { at } => {
                 return self.before_click(session, &[GridArea::cell(at)], ["BeforeDoubleClick", "SheetBeforeDoubleClick"], cancel);
+            }
+            crate::DocumentEvent::Chart { sheet, ref part, event } => {
+                return self.model.with_event_session(session, false, || {
+                    let (name, args) = event.parts();
+                    let args: Vec<_> = args.iter().map(|value| AutoValue::I4(*value)).collect();
+                    self.events.raise(&self.model.event_chart(sheet, part)?, "ChartEvents", name, &args)
+                }).map_err(|error: AutoError| error.description());
             }
             crate::DocumentEvent::FollowHyperlink { at } => {
                 return self.link_followed(session, at).map_err(|error| error.description());

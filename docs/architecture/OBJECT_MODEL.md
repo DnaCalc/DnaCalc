@@ -1064,6 +1064,21 @@ selects. The one place for it is `selected_drawing` in the application's state, 
 `ChartArea`, as a click on its area does in Excel; that part is not measured. A range that is selected again after a chart
 raises no `SelectionChange` when its cells are the ones selected before.
 
+### 10zs. Events of charts (26 Dec 2026)
+
+`Activate`, `Deactivate`, `Select` and `Resize` reach a `WithEvents` variable that holds a chart, the module of a chart sheet, and
+a listener in an add-in (`ChartEvents`). In the workbook's own project only: a variable of another project hears nothing yet. The
+other events of `ChartEvents` are refused by name when the variable is set, and in the module of a chart sheet.
+
+- `HostSession::notify_active_chart` is the one place that tells them. Excel tells the active chart `Deactivate` and `Activate`
+  each time a macro selects it or a part of it, also when it was active already. `Select` follows when the part is another one
+  than the last one of that chart; a chart that was never active had none, so its first `Activate` is followed by `Select 2,0,0`.
+- A handler finds the new selection in `Selection`. `SelectionChange` of the sheet comes before `Deactivate` of the chart. Between
+  two sheets the chart hears between `SheetDeactivate` and `SheetActivate`.
+- `Chart.Deselect` changes nothing that a macro can see. `Resize` comes after a new width or height.
+- Not done: Excel makes a chart active again when its sheet comes back, `Calculate` and `SeriesChange`, and the events of the mouse.
+- `Select` names a part by `XlChartItem` and two numbers (`chart_item`, automation/chart_elements.rs).
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

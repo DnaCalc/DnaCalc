@@ -405,6 +405,7 @@ impl Module {
                 if native.parameter_types.iter().any(|ty| {
                     !matches!(ty, calcvba_com::TypeLibParamType::Boolean
                         | calcvba_com::TypeLibParamType::Object
+                        | calcvba_com::TypeLibParamType::Long
                         | calcvba_com::TypeLibParamType::ByRefBoolean)
                 }) {
                     return Err(Error::UnsupportedSignature(format!(

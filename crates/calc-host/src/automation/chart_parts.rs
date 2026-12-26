@@ -150,6 +150,15 @@ impl WorkbookAutomation {
         on("ChartObject", "Delete", Method, |m, t, c| {
             no_args(c)?;
             let name = m.chart_name_of(t)?;
+            // The active chart hears that it is left while it is still there (Excel 16.0.20729).
+            let (part, (_, sheet, _)) = (Self::chart_token(t)?, Self::report_key(t)?);
+            m.with_write(|session| {
+                m.guard_drawing_objects(session, sheet)?;
+                if session.selected_chart().is_some_and(|(on, active)| on == sheet && active == part) {
+                    m.runtime().select_no_object(session);
+                }
+                Ok(AutoValue::Empty)
+            })?;
             m.delete_drawing(t, c, &AutoValue::text(&name))?;
             Ok(AutoValue::Bool(true))
         });
