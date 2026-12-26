@@ -562,6 +562,9 @@ pub struct MacroHistory {
 /// Hears where the workbook's file is and what it holds now.
 pub type FileWritten = Rc<dyn Fn(&str, &[u8])>;
 
+/// Gives those of the asked requests that have returned, each once.
+pub type AsyncSource = std::rc::Rc<dyn Fn(&[u64]) -> Vec<(u64, calc_doc_model::value::CalcValue)>>;
+
 /// One open workbook as skins see it: the host, its undo history, the selection, the
 /// subscriptions and the intent log.
 pub struct HostSession {
@@ -579,6 +582,7 @@ pub struct HostSession {
     /// The links to other workbooks, and what was last read of those that are open.
     pub(crate) followed: crate::linked_books::Followed,
     recalc_budget: WorkBudget,
+    async_source: Option<AsyncSource>,
     pub(crate) host: HostState,
     sheet_keys: BTreeSet<crate::SheetKey>,
     /// Formulas that the running command entered under Manual calculation ([`Self::show_entered`]).
@@ -987,6 +991,7 @@ impl HostSession {
             link_folders: BTreeMap::new(),
             followed: Default::default(),
             recalc_budget: WorkBudget::UNLIMITED,
+            async_source: None,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             unshown: Vec::new(),
             owed: BTreeMap::new(),
@@ -1117,6 +1122,36 @@ impl HostSession {
             );
         }
         disposition
+    }
+
+    /// Where the returns of asynchronous add-in functions come from, for a call that waits for them.
+    pub fn set_async_source(&mut self, source: AsyncSource) {
+        self.async_source = Some(source);
+    }
+
+    /// Wait until an asynchronous function that this workbook waits for has returned. `false` when there is none, or
+    /// when none returned in a minute.
+    pub(crate) fn await_async_returns(&mut self) -> bool {
+        let Some(source) = self.async_source.clone() else { return false };
+        let requests: Vec<u64> = self.host.pending_async().iter().map(|token| token.request).collect();
+        if requests.is_empty() {
+            return false;
+        }
+        let began = std::time::Instant::now();
+        while began.elapsed().as_secs() < 60 {
+            let returned = source(&requests);
+            if !returned.is_empty() {
+                let waiting = self.host.pending_async();
+                for (request, value) in returned {
+                    if let Some(token) = waiting.iter().find(|token| token.request == request) {
+                        self.host.complete_async(token, value);
+                    }
+                }
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        false
     }
 
     /// Delivers a provider’s result to the calculation identified by its async token.
@@ -3577,14 +3612,18 @@ impl HostSession {
     /// typed or pasted into a cell, so the engine spills its result. A formula whose text the
     /// parser does not read is left as typed, for the edit to refuse.
     pub(crate) fn authored(&self, edit: CellEdit) -> CellEdit {
-        Self::authored_with_names(&self.host.model, edit, &BTreeMap::new(), &mut Default::default())
+        Self::authored_with_names(&self.host.model, &self.host.functions, edit, &BTreeMap::new(), &mut Default::default())
     }
 
     fn authored_edits(&self, edits: Vec<CellEdit>) -> Vec<CellEdit> {
-        Self::authored_edits_in(&self.host.model, edits)
+        Self::authored_edits_in(&self.host.model, &self.host.functions, edits)
     }
 
-    fn authored_edits_in(model: &calc_doc_model::ModelRoot, edits: Vec<CellEdit>) -> Vec<CellEdit> {
+    fn authored_edits_in(
+        model: &calc_doc_model::ModelRoot,
+        functions: &calc_fml::CallableTable,
+        edits: Vec<CellEdit>,
+    ) -> Vec<CellEdit> {
         let mut pending =
             BTreeMap::<calc_doc_model::value::NameKey, std::collections::VecDeque<String>>::new();
         for edit in &edits {
@@ -3638,12 +3677,13 @@ impl HostSession {
         let mut as_written = HashMap::new();
         edits
             .into_iter()
-            .map(|edit| Self::authored_with_names(model, edit, &names, &mut as_written))
+            .map(|edit| Self::authored_with_names(model, functions, edit, &names, &mut as_written))
             .collect()
     }
 
     fn authored_with_names(
         model: &calc_doc_model::ModelRoot,
+        functions: &calc_fml::CallableTable,
         edit: CellEdit,
         names: &BTreeMap<calc_doc_model::value::NameKey, Option<String>>,
         // The formulas that are stored as they are written, by what their copies share, and whether they are dynamic.
@@ -3736,7 +3776,8 @@ impl HostSession {
             Some((text, dynamic))
         };
         let stored = |formula: &FormulaText, at| {
-            crate::shown::stored_references(model, at, formula).unwrap_or_else(|| formula.clone())
+            let written = crate::shown::stored_references(model, at, formula).unwrap_or_else(|| formula.clone());
+            crate::shown::stored_add_in_calls(functions, &written).unwrap_or(written)
         };
         match edit {
             CellEdit::Set {
@@ -4095,7 +4136,7 @@ impl HostSession {
         // Each unit's Undo restores the selection the unit before it left, not the group's first.
         let mut running = self.shown();
         for unit in units {
-            let mut edits = Self::authored_edits_in(&model, unit.edits);
+            let mut edits = Self::authored_edits_in(&model, &self.host.functions, unit.edits);
             crate::command::as_displayed(&self.host, &all, &mut edits);
             let inverse = inverse(&model, &Way::of(&self.host), &edits)
                 .map_err(IntentError::Irreversible)?;

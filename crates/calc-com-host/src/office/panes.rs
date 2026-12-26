@@ -3,7 +3,7 @@
 use super::*;
 use crate::interfaces::ICustomTaskPaneConsumer;
 use crate::pane_sizes::{Follows, PanePlace, Sized};
-use windows::core::IUnknown;
+use windows::core::{IUnknown, Interface};
 
 /// The program's side of the panes. It must not call the add-in or the object model back from within a call.
 pub trait TaskPanes {
@@ -31,6 +31,18 @@ pub(super) struct PaneData {
     place: Cell<Sized>,
     /// The add-in whose factory made it.
     owner: u64,
+}
+
+/// The caller holds `held` references on `control`. A control that gave back more than it took, as PyXLL's does when its
+/// window goes, gets the missing ones again: without them it would end while the caller still holds it.
+fn keep_owned(control: &IUnknown, held: u32) {
+    let count = unsafe {
+        (control.vtable().AddRef)(control.as_raw());
+        (control.vtable().Release)(control.as_raw())
+    };
+    for _ in count..held {
+        std::mem::forget(control.clone());
+    }
 }
 
 impl Office {
@@ -186,12 +198,30 @@ impl Office {
         let key = Self::key(node);
         node.deleted.set(true);
         self.nodes.borrow_mut().remove(&key);
-        // The program lets go of the control first, while the reference here keeps it alive.
-        let data = node.pane.take();
+        if let Some(data) = node.pane.take() {
+            self.end_window(key, &data);
+        }
+    }
+
+    /// The program lets go of the control first, while the references here keep it alive.
+    fn end_window(&self, key: u64, data: &PaneData) {
+        let spare = data.control.clone();
         if let Some(panes) = self.panes.borrow().clone() {
             panes.delete(key);
         }
-        drop(data);
+        keep_owned(&spare, 2);
+    }
+
+    /// The program ends: the windows of all panes go while the add-ins still run, since what an XLL has in one ends with
+    /// it. The panes themselves stay for the closing code of COM add-ins.
+    pub(crate) fn end_pane_windows(&self) {
+        let nodes: Vec<_> = self.nodes.borrow().values().cloned().collect();
+        for node in nodes {
+            let data = node.pane.borrow().clone();
+            if let Some(data) = data {
+                self.end_window(Self::key(&node), &data);
+            }
+        }
     }
 
     /// The add-in `owner` is gone, and its panes with it.

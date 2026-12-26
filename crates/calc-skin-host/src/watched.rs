@@ -18,7 +18,7 @@ pub(crate) fn watched(host: &HostState) -> Result<WatchedCells, Refusal> {
         at: Key::of(at),
         name: calc_host::name_of_cell(host, at),
         value: calc_host::shown_text(host, held),
-        formula: calc_host::shown_formula(host.model(), at),
+        formula: host.shown_formula(at),
     }).collect();
     Ok(WatchedCells { cells })
 }

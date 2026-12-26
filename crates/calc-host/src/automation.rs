@@ -178,6 +178,17 @@ pub enum InputBoxAnswer {
 
 /// The application supplies access, never a copied value reader. `None` means no admitted
 /// worksheet invocation; `Some(Err(..))` must never fall back to the command route.
+/// `[Book1]Sheet1!A1` or `'[Book1]Sheet 1'!A1` as the workbook named `own` has it, without its name. `None` where the
+/// text does not name that workbook.
+fn without_book(text: &str, own: &str) -> Option<String> {
+    let text = text.trim_start();
+    let (quote, rest) = text.strip_prefix('\'').map_or(("", text), |rest| ("'", rest));
+    let (book, rest) = rest.strip_prefix('[')?.split_once(']')?;
+    // A structured reference has no sheet after it.
+    let named = rest.contains('!') && calc_value::workbook_names_equal(&book.replace("''", "'"), own);
+    named.then(|| format!("{quote}{rest}"))
+}
+
 pub trait AutomationHost: ApplicationHost {
     /// Whether the code that calls runs at the level Guarded, also where the object model has a level of its own.
     fn runs_guarded(&self) -> bool {
@@ -1318,6 +1329,7 @@ impl WorkbookAutomation {
                     let areas = ranges.iter().flat_map(|range| range.areas().iter().copied()).collect();
                     return ReferenceLike::from_areas(areas).map_err(|_| AutoError::excel(1004, ""));
                 }
+                let text = without_book(&text, book_name(&self.book_full_name(meta))).map_or(text, Into::into);
                 let at = sheet
                     .and_then(|sheet| CellKey::new(sheet, 1, 1).ok())
                     .or_else(|| match access {
@@ -1638,14 +1650,19 @@ impl WorkbookAutomation {
                         "Application.ThisCell has no cell in an add-in function",
                     ));
                 }
-                Access::Invocation(context) => context.caller(),
+                // An array formula entered over a range calls from all of its cells.
+                Access::Invocation(context) => context.caller_area(),
                 _ if !this_cell && SHAPE_CALLER.is_set() => {
                     return Ok(SHAPE_CALLER.with(AutoValue::text));
                 }
-                _ => self.invocation.get(),
+                Access::Session(session, _) => self.invocation.get().map(|at| {
+                    let array = session.host().model().array_containing(at);
+                    let array = array.filter(|array| !this_cell && array.kind() == calc_doc_model::ArrayKind::Legacy);
+                    array.map_or(GridArea::cell(at), |array| array.area())
+                }),
             };
             match caller {
-                Some(at) => self.acquire(access, &ReferenceLike::cell(at), RangeAxis::Cells),
+                Some(area) => self.acquire(access, &ReferenceLike::area(area), RangeAxis::Cells),
                 None => Ok(AutoValue::Error(2023)),
             }
         })
@@ -2115,7 +2132,8 @@ impl WorkbookAutomation {
             if matches!(call.arg(0), AutoValue::Bool(_)) {
                 return Err(AutoError::excel(1004, ""));
             }
-            if !matches!(call.arg(0), AutoValue::Missing | AutoValue::Empty) {
+            // 10 is xlRangeValueDefault.
+            if !matches!(call.arg(0), AutoValue::Missing | AutoValue::Empty | AutoValue::I4(10)) {
                 return Err(AutoError::not_modelled(
                     "Range.Value RangeValueDataType",
                     "dc-1nbp.6",

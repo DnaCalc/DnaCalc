@@ -7903,9 +7903,10 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         /// The C API's statuses "failed" and "a cell is not calculated yet".
         const FAILED: i32 = 32;
         const UNCALCED: i32 = 64;
-        let mut host = ReaderHost { shared: self.run.reader };
         let without = || (FAILED, format!("dc-9x1fr: macro function {function} needs a workbook"));
-        let facts = host.workbook_facts().ok_or_else(without)?;
+        // Not a fact that the formula rests on: Excel does not calculate it again when the answer changes, and a function
+        // that draws a plot beside its cell would otherwise run again after each step of drawing it.
+        let facts = self.run.reader.unrecorded_workbook_facts().ok_or_else(without)?;
         let view = self.run.user_view.clone();
         let mut waits = false;
         let answer = facts.information(function, operands, home, view, &mut |cell| {
@@ -8076,6 +8077,12 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
     }
     fn caller(&self) -> Option<CellKey> {
         self.run.reader.caller()
+    }
+    fn caller_area(&self) -> Option<calc_func::value::GridArea> {
+        let at = self.run.reader.caller()?;
+        // An array entered over other cells is a formula entered again, so this is no fact to record.
+        let array = self.run.reader.unrecorded_workbook_facts().and_then(|facts| facts.array_area(at));
+        Some(array.unwrap_or(calc_func::value::GridArea::cell(at)))
     }
     fn environment(&self) -> Option<calc_func::locale::CalcEnvironment> {
         self.run.reader.environment()
@@ -8385,6 +8392,17 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         arguments: &[CalcValue],
         owner: &'static str,
     ) -> Result<CalcValue, String> {
+        // `WorksheetFunction.RTD` in a function: the calling formula reads the topic, as with a typed RTD().
+        if name.eq_ignore_ascii_case("RTD") {
+            let mut values = Vec::with_capacity(arguments.len());
+            for argument in arguments {
+                values.push(match argument.as_reference() {
+                    Some(reference) => self.argument_values_of(reference)?,
+                    None => argument.clone(),
+                });
+            }
+            return calc_func::read_rtd_call(self, &values, true).map(|read| read.value);
+        }
         let target = calc_func::catalogue()
             .resolve_surface(calc_func::Notation::Call, &name.to_ascii_uppercase())
             .map_err(|_| self.refuse_by("an unknown worksheet callback", owner))?;

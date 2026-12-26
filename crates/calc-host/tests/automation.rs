@@ -385,6 +385,45 @@ fn dc_17spk_12_formula_array_enters_a_fixed_extent() {
     assert_eq!(array.area().last(), last);
 }
 
+/// The address of `Application.Caller`, as the running function reads it.
+struct CallerProbe(std::rc::Weak<WorkbookAutomation>);
+impl std::fmt::Debug for CallerProbe {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CallerProbe")
+    }
+}
+impl UserFunction for CallerProbe {
+    fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
+        panic!("invocation required")
+    }
+    fn call_with_context(&self, _: &[CalcValue], context: &mut dyn UserFunctionContext) -> Result<CalcValue, String> {
+        let loan = Loan(RefCell::new(context));
+        INVOCATION.set(&loan, || {
+            let model = self.0.upgrade().unwrap();
+            let caller = obj(invoke(&model, &model.application(), "Caller", vec![]).unwrap());
+            Ok(CalcValue::text(calc_value::ExcelText::from_interop_assignment(&text(&model, &caller, "Address"))))
+        })
+    }
+}
+
+/// A function in an array formula is called from all cells of the array (Microsoft's reference on Application.Caller).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_function_in_an_array_formula_is_called_from_the_whole_array() {
+    let (host, model, _) = blank_report();
+    let mut functions = CallableTable::new();
+    functions.register("CallerProbe", Rc::new(CallerProbe(Rc::downgrade(&model)))).unwrap();
+    host.session.borrow_mut().set_user_functions(functions);
+    model.context_changed(&host.session.borrow());
+    let source = || vec![AutoValue::text("=CallerProbe()")];
+    invoke_kind(&model, &range(&model, "B2:C4"), "FormulaArray", InvokeKind::Put, source()).unwrap();
+    invoke_kind(&model, &range(&model, "E2"), "Formula", InvokeKind::Put, source()).unwrap();
+    invoke_kind(&model, &model.application(), "CalculateFull", InvokeKind::Method, vec![]).unwrap();
+    for (cell, area) in [("B2", "$B$2:$C$4"), ("C4", "$B$2:$C$4"), ("E2", "$E$2")] {
+        assert_eq!(text(&model, &range(&model, cell), "Value2"), area, "{cell}");
+    }
+}
+
 /// Columns with a sheet at both ends, entered through Formula2 in E7 (Excel 16.0.20625, dc-qm205; the sheet
 /// is Data there).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -2330,6 +2369,12 @@ impl UserFunction for Probe {
                 Err(AutoError::Excel { number: 1004, .. })
             ));
             assert_eq!(text(&model, &caller, "Address"), "$E$20");
+            // The function reads the formula of its own cell and of others.
+            let own = invoke(&model, &caller, "Formula", vec![]).unwrap();
+            assert!(own.as_text().is_some_and(|text| text.starts_with('=') && text.to_uppercase().contains("PROBE()")), "{own:?}");
+            let other = range(&model, "A3");
+            assert_eq!(text(&model, &other, "Formula"), "45322");
+            model.released(&other);
             let read = range(&model, "A10");
             assert!(matches!(
                 invoke_kind(

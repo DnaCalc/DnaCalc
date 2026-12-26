@@ -474,7 +474,7 @@ fn com_add_ins_load_when_their_person_admits_them() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_com_add_in_is_a_file_off_windows() {
-    let (folder, level) = (folder("com"), MacroSecurity::Unguarded);
+    let (folder, level) = (folder("com-file"), MacroSecurity::Unguarded);
     let program = Program::start(&folder, level);
     assert_eq!(program.list().way(AddinKind::Com), Some(&AddinWay::Browse));
     let library = folder.join("AddIn.dll");

@@ -226,3 +226,40 @@ int32_t client_early_range(void* iface, int slot, const Helpers* h, const uint16
     h->free_bstr(a.u.bstr);
     return hr;
 }
+
+/* What `For Each` does: ask the object that _NewEnum gave for its IEnumVARIANT, and take items, `step` at a time, until
+   there are no more. Then a clone of the enumerator at its start has to give the same first item's type. */
+typedef struct IEnumVARIANT IEnumVARIANT;
+typedef struct {
+    int32_t (*QueryInterface)(IEnumVARIANT*, const GUID*, void**);
+    uint32_t (*AddRef)(IEnumVARIANT*);
+    uint32_t (*Release)(IEnumVARIANT*);
+    int32_t (*Next)(IEnumVARIANT*, uint32_t, VARIANT*, uint32_t*);
+    int32_t (*Skip)(IEnumVARIANT*, uint32_t);
+    int32_t (*Reset)(IEnumVARIANT*);
+    int32_t (*Clone)(IEnumVARIANT*, IEnumVARIANT**);
+} IEnumVARIANTVtbl;
+struct IEnumVARIANT { const IEnumVARIANTVtbl* v; };
+int32_t client_each(IDispatch* unknown, uint32_t step, VARIANT* out, uint32_t* count) {
+    static const GUID iid = { 0x20404, 0, 0, { 0xC0, 0, 0, 0, 0, 0, 0, 0x46 } };
+    IEnumVARIANT *items, *clone;
+    int32_t hr = unknown->v->QueryInterface(unknown, &iid, (void**)&items);
+    if (hr) return hr;
+    *count = 0;
+    uint32_t given;
+    do {
+        hr = items->v->Next(items, step, out + *count, &given);
+        *count += given;
+    } while (!hr);
+    if (hr != 1) return hr;
+    if (items->v->Reset(items) || items->v->Clone(items, &clone)) return -1;
+    items->v->Release(items);
+    VARIANT first;
+    hr = clone->v->Next(clone, 1, &first, 0);
+    if (!hr && first.vt != out[0].vt) hr = -1;
+    if (!hr) first.u.disp->v->Release(first.u.disp);
+    if (!hr && clone->v->Skip(clone, *count - 1)) hr = -1;
+    if (!hr && clone->v->Next(clone, 1, &first, 0) != 1) hr = -1;
+    clone->v->Release(clone);
+    return hr;
+}

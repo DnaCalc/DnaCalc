@@ -377,6 +377,29 @@ fn query_fields(package: &Package, out: &mut Changes, xml: &XmlPart, table: &Tab
     let container = parts::root_child(&container, "tableColumns", "tableColumn", &columns, &["extLst"])?;
     parts::root_child(xml, "table", "tableColumns", &container, &["tableStyleInfo", "extLst"])
 }
+/// The table as one that no query fills. The query's part goes.
+fn without_query(package: &Package, out: &mut Changes, xml: &XmlPart, part: &str) -> Result<Vec<u8>, SaveRefusal> {
+    let links: Vec<_> = package.relationships_of(Some(part)).into_iter().flat_map(|links| links.items())
+        .filter(|link| crate::queries::is_query(link)).cloned().collect();
+    parts::remove_relationship_ids(package, out, part, &links.iter().map(|link| link.id.clone()).collect())?;
+    for gone in links.iter().filter_map(|link| link.resolved.as_ref()) {
+        super::controls_edit::remove_part(package, out, gone)?;
+    }
+    let mut splice = Splice::new(xml.bytes());
+    let mut reader = Reader::new(xml);
+    while let Some((event, span)) = reader.next()? {
+        let XmlEvent::Start(element) = event else { continue };
+        let gone: &[(&str, Option<&str>)] = match element.name.local.as_str() {
+            "table" => &[("tableType", None), ("connectionId", None)],
+            "tableColumn" => &[("queryTableFieldId", None)],
+            _ => continue,
+        };
+        let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
+        splice.replace(span, &tag.rebuilt(gone, tag.is_empty()));
+    }
+    Ok(splice.finish())
+}
+
 fn style(xml: &XmlPart, table: &Table) -> Result<Vec<u8>, SaveRefusal> {
     let old = super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, "tableStyleInfo"))?
         .into_iter()
@@ -503,6 +526,9 @@ pub(super) fn finish(
         }
         if matches!(table.source, Some(TableSource::Query { .. })) && old.is_none_or(|t| t.columns.len() != table.columns.len() || t.column_ids != table.column_ids) {
             xml = xml.with_bytes(query_fields(package, out, &xml, table)?);
+        }
+        if table.source.is_none() && old.is_some_and(|t| matches!(t.source, Some(TableSource::Query { .. }))) {
+            xml = xml.with_bytes(without_query(package, out, &xml, &table.part)?);
         }
         parts::put_part(package, out, &table.part, xml.bytes().to_vec());
         parts::ensure_content_type(

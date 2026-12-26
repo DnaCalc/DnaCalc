@@ -365,3 +365,14 @@ MenuBar
 MenuBars
 Menus
 Menu
+# Publishing, web options, export converters and the smaller objects beside them (dc-3zb90).
+PublishObjects
+PublishObject
+WebOptions
+DefaultWebOptions
+ChartView
+CellControl
+Action
+Actions
+FileExportConverters
+FileExportConverter

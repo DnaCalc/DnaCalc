@@ -134,6 +134,7 @@ fn foreign_checks(descriptor: &Descriptor, out_dir: &std::path::Path) {
 pub fn write() {
     for file in [
         "excel.json",
+        "excel.direct.json",
         "office.json",
         "addin-designer.json",
         "accessibility.json",
@@ -152,7 +153,7 @@ pub fn write() {
     let mut sysv_shapes = BTreeSet::new();
     let mut sysv_layouts = Vec::new();
     for (id, ty) in descriptor.types() {
-        let Some(slots) = ty.vtable_slots else {
+        let Some(slots) = descriptor.vtable_slots(id) else {
             continue;
         };
         let members: Option<Vec<_>> = (7..slots)
