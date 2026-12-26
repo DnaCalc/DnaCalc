@@ -142,9 +142,11 @@ fn sentence(update: &News) -> String {
         ),
         _ if update.forbidden => format!("This is DNA Calc {}. Updates are switched off on this computer.", update.current),
         _ if update.looking && update.wanted => "Looking for a newer DNA Calc…".into(),
-        _ if update.problem.is_some() && update.wanted => {
-            "DNA Calc could not look for a newer version. Is this computer connected to the Internet?".into()
-        }
+        _ if update.problem.is_some() && update.wanted => match update.problem.as_deref().unwrap_or_default() {
+            "offline" => "DNA Calc could not look for a newer version. Is this computer connected to the Internet?",
+            "unsigned" => "What was offered as a newer version is not signed by the makers of DNA Calc, so it was left alone.",
+            _ => "DNA Calc could not look for a newer version just now. Try again later.",
+        }.into(),
         _ if update.wanted => format!("DNA Calc {} is the newest version.", update.current),
         _ if update.off => format!("This is DNA Calc {}. It does not look for newer versions by itself.", update.current),
         _ => format!("This is DNA Calc {}. It looks for newer versions by itself, and installs one only when you say so.", update.current),
@@ -216,6 +218,9 @@ mod tests {
         assert!(says("").contains("only when you say so"));
         assert!(says(",\"wanted\":true").contains("0.2.0 is the newest"));
         assert!(says(",\"wanted\":true,\"looking\":true").starts_with("Looking"));
+        assert!(says(",\"wanted\":true,\"problem\":\"offline\"").contains("Internet"));
+        assert!(says(",\"wanted\":true,\"problem\":\"unsigned\"").contains("not signed"));
+        assert!(says(",\"wanted\":true,\"problem\":\"other\"").contains("Try again later"));
         assert!(says(",\"version\":\"0.3.0\",\"ready\":true,\"off\":true").contains("0.3.0 is ready"));
         assert!(says(",\"version\":\"0.3.0\",\"ready\":true,\"when_closed\":true").contains("when you close"));
         assert!(says(",\"version\":\"0.3.0\"").contains("cannot change"));
