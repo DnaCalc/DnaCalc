@@ -537,6 +537,22 @@ pub struct FormatProfile {
 }
 
 impl FormatProfile {
+    /// The names of the months in this region, January first, as a date shows them.
+    pub fn month_names(&self, abbreviated: bool) -> [String; 12] {
+        std::array::from_fn(|month| crate::format::month_name(self, month as i64 + 1, abbreviated, None))
+    }
+
+    /// The names of the days of the week in this region, Sunday first, as a date shows them.
+    pub fn weekday_names(&self, abbreviated: bool) -> [String; 7] {
+        std::array::from_fn(|day| crate::format::weekday_name(self, day, abbreviated, None))
+    }
+
+    /// What this region's language writes for AM and PM.
+    pub fn day_halves(&self) -> [&'static str; 2] {
+        let key = self.id.excel_lcid().map(u32::from);
+        [true, false].map(|am| crate::format::tagged_designator(key, am).unwrap_or(if am { "AM" } else { "PM" }))
+    }
+
     /// Whether digits before the last three are grouped in pairs: 12,34,567 under en-IN.
     pub fn groups_in_pairs(&self) -> bool {
         self.id == LocaleId::EnIn
