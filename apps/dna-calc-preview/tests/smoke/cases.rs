@@ -27604,6 +27604,67 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-mlgfi: formulas and formats go along, the link names the workbook, and a cut moves.
+    Case {
+        name: "Ctrl+C, Ctrl+X and Ctrl+V carry formulas and formats from one workbook to another",
+        actions: &[
+            Action::Window(1600, 1000),
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "4"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "4")),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "=A1*2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "8")),
+            Action::Click("[data-cell=A3]"),
+            Action::Into("formula-bar", "=Sheet1!A1+1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "5")),
+            Action::Click("[data-cell=A2]"),
+            Action::KeyChord("\u{e009}", "b"),
+            Action::Wait(Check::Js("A2 is bold", "+getComputedStyle(document.querySelector('[data-cell=A2]')).fontWeight >= 600")),
+            Action::Drag("[data-cell=A1]", "[data-cell=A3]"),
+            Action::KeyChord("\u{e009}", "c"),
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='file.new']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.new']"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Book2")),
+            Action::Wait(Check::Text("[data-cell=A2]", "")),
+            Action::Click("[data-cell=C3]"),
+            Action::KeyChord("\u{e009}", "v"),
+            Action::Wait(Check::Text("[data-cell=C4]", "8")),
+            Action::Wait(Check::Text("[data-cell=C5]", "1")),
+            Action::Wait(Check::Js("C4 is bold", "+getComputedStyle(document.querySelector('[data-cell=C4]')).fontWeight >= 600")),
+            Action::Click("[data-cell=C5]"),
+            Action::Wait(Check::Value("formula-bar", "=[Book1]Sheet1!C3+1")),
+            Action::Click("[data-cell=C4]"),
+            Action::Wait(Check::Value("formula-bar", "=C3*2")),
+            // The two cells go back as a cut.
+            Action::Drag("[data-cell=C3]", "[data-cell=C4]"),
+            Action::KeyChord("\u{e009}", "x"),
+            Action::Ribbon("w", &["TabView.GroupWindow.WindowSwitchWindowsMenuExcel"]),
+            Action::Wait(Check::Js("both workbooks are listed", "(() => { \
+                const entries = [...document.querySelectorAll('.dna-bar-menu[data-gallery=windows] [data-node]')]; \
+                if (entries.map(entry => entry.innerText.trim()).join() !== '1 Book1,2 Book2') return false; \
+                entries[0].id = 'the-first'; return true; })()")),
+            Action::Click("#the-first"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Book1")),
+            Action::Click("[data-cell=E6]"),
+            Action::KeyChord("\u{e009}", "v"),
+            Action::Wait(Check::Text("[data-cell=E7]", "8")),
+            Action::Click("[data-cell=E7]"),
+            Action::Wait(Check::Value("formula-bar", "=E6*2")),
+            Action::Ribbon("w", &["TabView.GroupWindow.WindowSwitchWindowsMenuExcel"]),
+            Action::Wait(Check::Js("both workbooks are listed again", "(() => { \
+                const entries = [...document.querySelectorAll('.dna-bar-menu[data-gallery=windows] [data-node]')]; \
+                if (entries.length !== 2) return false; entries[1].id = 'the-second'; return true; })()")),
+            Action::Click("#the-second"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Book2")),
+            Action::Wait(Check::Text("[data-cell=C4]", "")),
+        ],
+        checks: &[Check::Text("[data-cell=C3]", ""), Check::Text("[data-cell=C5]", "1"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27616,7 +27677,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 713;
+const DIALOG_CASES: usize = 714;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32261,4 +32322,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("pivot-calculated", 710),
     dialog_single_case("pivot-slicers", 711),
     dialog_single_case("pivot-calculated-items", 712),
+    dialog_single_case("between-workbooks", 713),
 ];

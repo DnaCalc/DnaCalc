@@ -2850,7 +2850,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn status_and_the_copy_mark_tell_a_clear_from_no_update_and_end_with_their_owner() {
-        let mark = |copy| CopyMarkArea { sheet: Sheet(0, 0), top: 2, left: 2, bottom: 3, right: 3, cut: false, copy };
+        let mark = |copy| CopyMarkArea { sheet: Sheet(0, 0), top: 2, left: 2, bottom: 3, right: 3, cut: false, copy, elsewhere: false };
         let mut client = opened();
         let told = client.deliver(frame(
             stamp(1, 0),
