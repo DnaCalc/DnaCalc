@@ -543,7 +543,9 @@ impl WorkbookAutomation {
         }));
         handlers.on("PivotField", "Position", Put, Self::put_position);
         handlers.on("PivotField", "Function", Get, |m, t, c| m.read_value(t, c, |look| {
-            FUNCTIONS.iter().find(|(_, token)| *token == look.subtotal).map(|(number, _)| AutoValue::I4(*number)).ok_or_else(|| unable(c, "PivotField"))
+            // A count of the numbers reads back as 11, though it is set with -4113 (Excel 16.0.20729).
+            FUNCTIONS.iter().find(|(_, token)| *token == look.subtotal)
+                .map(|(number, _)| AutoValue::I4(if *number == -4113 { 11 } else { *number })).ok_or_else(|| unable(c, "PivotField"))
         }));
         handlers.on("PivotField", "Function", Put, |m, t, c| {
             let subtotal = function(one_number(c)?).ok_or_else(|| unable(c, "PivotField"))?;
