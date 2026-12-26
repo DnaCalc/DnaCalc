@@ -115,21 +115,5 @@ impl WorkbookAutomation {
                 })
             });
         }
-        for member in ["DefaultTableStyle", "DefaultPivotTableStyle"] {
-            handlers.on("Workbook", member, Get, |m, t, c| {
-                no_args(c)?;
-                m.with_target(t, |access, meta| {
-                    let styles = Self::session_of(access, c)?.host().styles();
-                    let held = styles.table_styles.as_ref();
-                    let (held, own) = if c.member.name == "DefaultTableStyle" {
-                        (held.and_then(|held| held.default_table_style.as_deref()), "TableStyleMedium2")
-                    } else {
-                        (held.and_then(|held| held.default_pivot_style.as_deref()), "PivotStyleLight16")
-                    };
-                    let part = calc_object_model::BookPart::TableStyle(held.unwrap_or(own).to_owned());
-                    Ok(AutoValue::Object(object("TableStyle", ObjectKey::BookPart { workbook: meta.workbook, part })))
-                })
-            });
-        }
     }
 }

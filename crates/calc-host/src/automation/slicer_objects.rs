@@ -15,7 +15,7 @@ use calc_object_model::{BookPart, ReportItem, SlicerPlace};
 const SLICERS: &str = "dc-3zb90";
 const EMU: f64 = 12_700.0;
 
-const SLICER_STYLES: [&str; 14] = [
+pub(super) const SLICER_STYLES: [&str; 14] = [
     "SlicerStyleLight1", "SlicerStyleLight2", "SlicerStyleLight3", "SlicerStyleLight4", "SlicerStyleLight5", "SlicerStyleLight6",
     "SlicerStyleOther1", "SlicerStyleOther2",
     "SlicerStyleDark1", "SlicerStyleDark2", "SlicerStyleDark3", "SlicerStyleDark4", "SlicerStyleDark5", "SlicerStyleDark6",

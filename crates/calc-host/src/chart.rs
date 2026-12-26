@@ -257,6 +257,8 @@ pub struct SeriesView {
     pub labels: Option<calc_doc_model::ChartLabels>,
     /// Source value labels indexed by point when formatting is available.
     pub label_values: Vec<Option<String>>,
+    /// The same for each point whose labels have a number format of their own.
+    pub formatted_values: Vec<Option<String>>,
 }
 
 /// One plot of a chart.
@@ -536,6 +538,21 @@ impl HostState {
         include: impl Fn(&calc_doc_model::Chart) -> bool,
         include_unplotted: bool,
     ) -> (Vec<ChartView>, usize) {
+        self.charts_drawn(sheet, self.model().definitions().charts(sheet), include, include_unplotted)
+    }
+
+    /// A chart of the sheet as it would be drawn if it were `chart`.
+    pub fn chart_drawn_as(&self, sheet: SheetId, chart: &calc_doc_model::Chart) -> Option<ChartView> {
+        self.charts_drawn(sheet, std::slice::from_ref(chart), |_| true, false).0.pop()
+    }
+
+    fn charts_drawn(
+        &self,
+        sheet: SheetId,
+        held: &[calc_doc_model::Chart],
+        include: impl Fn(&calc_doc_model::Chart) -> bool,
+        include_unplotted: bool,
+    ) -> (Vec<ChartView>, usize) {
         // A sheet this session made has no loaded part and nothing unread (dc-oxh8w.23).
         let no_charts = calc_doc_model::SheetCharts::default();
         let read = match self.loaded.sheet(sheet) {
@@ -543,6 +560,8 @@ impl HostState {
             None if self.model().sheet_by_id(sheet).is_some() => &no_charts,
             None => return (Vec::new(), 0),
         };
+        let format_profile = self.entry_environment().profile.unwrap_or_else(|| calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs));
+        let date_system = if self.declared_date1904() { calc_func::locale::DateSystem::System1904 } else { calc_func::locale::DateSystem::System1900 };
         let theme = self.theme_colours();
         let palette: Vec<String> = (0..6)
             .map(|i| self.theme_accent(i).expect("six theme accents"))
@@ -639,13 +658,7 @@ impl HostState {
         let mut views = Vec::new();
         let mut unread = read.unread;
         let layouts = self.chart_source_layouts(true);
-        for chart in self
-            .model()
-            .definitions()
-            .charts(sheet)
-            .iter()
-            .filter(|chart| include(chart))
-        {
+        for chart in held.iter().filter(|chart| include(chart)) {
             let Some(place) = self.frame_place(sheet, &chart.anchor, chart.edit_as.as_deref(), chart.made)
             else {
                 // Its cells were deleted: Excel deletes the chart with them.
@@ -800,6 +813,9 @@ impl HostState {
                                     .fill
                                     .as_deref()
                                     .or(series.paint.fill.as_deref())
+                                    // A style gives a line its color as that of its outline.
+                                    .or_else(|| matches!(plot.kind.as_str(), "lineChart" | "scatterChart")
+                                        .then(|| series.line.color.as_deref().or(series.paint.line.as_deref())).flatten())
                                     .and_then(|fill| {
                                         if fill.len() == 6
                                             && fill.chars().all(|c| c.is_ascii_hexdigit())
@@ -880,6 +896,15 @@ impl HostState {
                                 } else {
                                     Vec::new()
                                 };
+                                let formatted_values = labels.as_ref().map_or_else(Vec::new, |labels| {
+                                    let format_of = |j: usize| {
+                                        let own = labels.points.iter().find(|(at, _)| *at as usize == j).map_or(labels, |(_, own)| own);
+                                        own.number_format.as_ref().filter(|(_, linked)| !linked).map(|(code, _)| code.as_str())
+                                    };
+                                    values.iter().enumerate().map(|(j, value)| {
+                                        calc_func::cell_text(&format_profile, date_system, &CalcValue::number((*value)?), format_of(j)?).ok()
+                                    }).collect()
+                                });
                                 // A custom amount (dc-zjsg.6) as its cells hold it now, in its data's cache.
                                 let error_bars: Vec<_> = series
                                     .error_bars
@@ -958,6 +983,7 @@ impl HostState {
                                         .map(|(at, percent)| (at.map(|at| at as usize), f64::from(*percent) / 100.)).collect(),
                                     labels,
                                     label_values,
+                                    formatted_values,
                                     error_bars,
                                     trendlines,
                                     sizes,
@@ -1061,14 +1087,8 @@ impl HostState {
                         axis
                     })
                     .collect(),
-                format_profile: self.entry_environment().profile.unwrap_or_else(|| {
-                    calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs)
-                }),
-                date_system: if self.declared_date1904() {
-                    calc_func::locale::DateSystem::System1904
-                } else {
-                    calc_func::locale::DateSystem::System1900
-                },
+                format_profile: format_profile.clone(),
+                date_system,
             });
         }
         (views, unread)
@@ -1954,6 +1974,51 @@ pub(crate) fn prepare_series(
         .iter_mut()
         .find(|c| c.part == part)
         .ok_or("The chart is unavailable")?;
+    if remove {
+        let p = chart.plots.get_mut(plot as usize).ok_or("The chart plot is unavailable")?;
+        series_can_change(p)?;
+        let index = series.ok_or("Select a series to remove")?;
+        let i = p.series.iter().position(|s| s.index == index).ok_or("The series changed; reopen its controls")?;
+        if p.series.len() == 1 {
+            return Err("Keep at least one series in a chart plot (dc-zjsg)".into());
+        }
+        p.series.remove(i);
+    } else {
+        put_series(host, sheet, chart, plot as usize, series, name, categories, values)?;
+    }
+    host.loaded()
+        .check_chart_properties(sheet, chart)
+        .map_err(|e| e.to_string())?;
+    if charts == host.model().definitions().charts(sheet) {
+        return Ok(Vec::new());
+    }
+    Ok(vec![crate::CellEdit::Charts { sheet, charts }])
+}
+
+/// Whether a series of this plot can be changed, or one added to it.
+fn series_can_change(plot: &calc_doc_model::ChartPlot) -> Result<(), String> {
+    if !matches!(
+        plot.kind.as_str(),
+        "barChart" | "lineChart" | "areaChart" | "pieChart" | "doughnutChart" | "scatterChart" | "radarChart"
+    ) {
+        return Err("Editing series of this chart type is not modelled (dc-zjsg)".into());
+    }
+    Ok(())
+}
+
+/// Changes the series with the number `series` of the plot, or gives the plot a new one. What is `None` stays. Returns
+/// the series' number.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn put_series(
+    host: &HostState,
+    sheet: SheetId,
+    chart: &mut calc_doc_model::Chart,
+    plot: usize,
+    series: Option<u32>,
+    name: Option<String>,
+    categories: Option<crate::ChartSeriesSource>,
+    values: Option<crate::ChartSeriesSource>,
+) -> Result<u32, String> {
     let next = chart
         .plots
         .iter()
@@ -1965,7 +2030,7 @@ pub(crate) fn prepare_series(
                 .definitions()
                 .charts(sheet)
                 .iter()
-                .filter(|c| c.part == part)
+                .filter(|c| c.part == chart.part)
                 .flat_map(|c| &c.plots)
                 .flat_map(|p| &p.series)
                 .map(|s| s.index),
@@ -1979,14 +2044,9 @@ pub(crate) fn prepare_series(
     let mut issued = false;
     let p = chart
         .plots
-        .get_mut(plot as usize)
+        .get_mut(plot)
         .ok_or("The chart plot is unavailable")?;
-    if !matches!(
-        p.kind.as_str(),
-        "barChart" | "lineChart" | "areaChart" | "pieChart" | "doughnutChart" | "scatterChart"
-    ) {
-        return Err("Editing series of this chart type is not modelled (dc-zjsg)".into());
-    }
+    series_can_change(p)?;
     let position = series
         .map(|index| {
             p.series
@@ -1995,100 +2055,144 @@ pub(crate) fn prepare_series(
                 .ok_or("The series changed; reopen its controls")
         })
         .transpose()?;
-    if remove {
-        let i = position.ok_or("Select a series to remove")?;
-        if p.series.len() == 1 {
-            return Err("Keep at least one series in a chart plot (dc-zjsg)".into());
+    if position.is_none() && total >= 255 {
+        return Err("A chart can have at most 255 series (dc-zjsg)".into());
+    }
+    let mut changed = position.map(|i| p.series[i].clone()).unwrap_or_else(|| {
+        issued = issue.is_some();
+        // It is drawn as the series before it.
+        let last = p.series.last();
+        calc_doc_model::ChartSeries {
+            index: next,
+            unique_id: issue,
+            smooth: last.is_some_and(|last| last.smooth),
+            invert: last.is_some_and(|last| last.invert),
+            marker: last.and_then(|last| last.marker.clone()).filter(|marker| marker.symbol.as_deref() == Some("none")),
+            ..Default::default()
         }
-        p.series.remove(i);
-    } else {
-        if position.is_none() && total >= 255 {
-            return Err("A chart can have at most 255 series (dc-zjsg)".into());
-        }
-        let mut changed = position.map(|i| p.series[i].clone()).unwrap_or_else(|| {
-            issued = issue.is_some();
-            // It is drawn as the series before it.
-            let last = p.series.last();
-            calc_doc_model::ChartSeries {
-                index: next,
-                unique_id: issue,
-                smooth: last.is_some_and(|last| last.smooth),
-                invert: last.is_some_and(|last| last.invert),
-                marker: last.and_then(|last| last.marker.clone()).filter(|marker| marker.symbol.as_deref() == Some("none")),
-                ..Default::default()
-            }
-        });
-        let origin = CellKey::new(sheet, 1, 1).unwrap();
-        let range = |text: &str, numeric: bool, single: bool| {
-            range_data(host, origin, text, numeric, single)
-        };
-        let source_data = |source: crate::ChartSeriesSource, numeric| match source {
-            crate::ChartSeriesSource::Reference(text) => range(&text, numeric, false),
-            crate::ChartSeriesSource::Literal(data) => {
-                if data.formula.is_some()
-                    || data.cache.is_empty()
-                    || data.cache.len() > crate::validation::LIST_LIMIT
-                    || numeric && !data.numeric
-                    || data.cache.iter().flatten().any(|point| {
-                        if data.numeric {
-                            point != "#N/A" && !point.parse::<f64>().is_ok_and(f64::is_finite)
-                        } else {
-                            !valid_series_text(point)
-                        }
-                    })
-                {
-                    return Err("Unsupported chart series literal (dc-piw0)".into());
-                }
-                Ok(data)
-            }
-        };
-        if let Some(text) = name {
-            if !valid_series_text(&text) {
-                return Err("The series name contains unsupported text or exceeds 32,767 UTF-16 units (dc-zjsg)".into());
-            }
-            changed.name = if text.is_empty() {
-                None
-            } else if text.starts_with('=') {
-                Some(range(&text, false, true)?)
-            } else {
-                Some(ChartData {
-                    cache: vec![Some(text)],
-                    ..Default::default()
+    });
+    let origin = CellKey::new(sheet, 1, 1).unwrap();
+    let range = |text: &str, numeric: bool, single: bool| {
+        range_data(host, origin, text, numeric, single)
+    };
+    let source_data = |source: crate::ChartSeriesSource, numeric| match source {
+        crate::ChartSeriesSource::Reference(text) => range(&text, numeric, false),
+        crate::ChartSeriesSource::Literal(data) => {
+            if data.formula.is_some()
+                || data.cache.is_empty()
+                || data.cache.len() > crate::validation::LIST_LIMIT
+                || numeric && !data.numeric
+                || data.cache.iter().flatten().any(|point| {
+                    if data.numeric {
+                        point != "#N/A" && !point.parse::<f64>().is_ok_and(f64::is_finite)
+                    } else {
+                        !valid_series_text(point)
+                    }
                 })
-            };
-        }
-        if let Some(source) = categories {
-            let next = match source {
-                crate::ChartSeriesSource::Reference(text) if text.trim().is_empty() => None,
-                source => Some(source_data(source, p.kind == "scatterChart")?),
-            };
-            if next.as_ref().map(|data| &data.formula) != changed.categories.as_ref().map(|data| &data.formula) {
-                changed.outer_levels = Vec::new();
+            {
+                return Err("Unsupported chart series literal (dc-piw0)".into());
             }
-            changed.categories = next;
+            Ok(data)
         }
-        if let Some(source) = values {
-            changed.values = Some(source_data(source, true)?);
+    };
+    if let Some(text) = name {
+        if !valid_series_text(&text) {
+            return Err("The series name contains unsupported text or exceeds 32,767 UTF-16 units (dc-zjsg)".into());
         }
-        if changed.values.is_none() {
-            return Err("Choose a values range for the new series (dc-zjsg)".into());
-        }
-        if let Some(i) = position {
-            p.series[i] = changed;
+        changed.name = if text.is_empty() {
+            None
+        } else if text.starts_with('=') {
+            Some(range(&text, false, true)?)
         } else {
-            p.series.push(changed);
+            Some(ChartData {
+                cache: vec![Some(text)],
+                ..Default::default()
+            })
+        };
+    }
+    if let Some(source) = categories {
+        let next = match source {
+            crate::ChartSeriesSource::Reference(text) if text.trim().is_empty() => None,
+            source => Some(source_data(source, p.kind == "scatterChart")?),
+        };
+        if next.as_ref().map(|data| &data.formula) != changed.categories.as_ref().map(|data| &data.formula) {
+            changed.outer_levels = Vec::new();
         }
+        changed.categories = next;
+    }
+    if let Some(source) = values {
+        changed.values = Some(source_data(source, true)?);
+    }
+    if changed.values.is_none() {
+        return Err("Choose a values range for the new series (dc-zjsg)".into());
+    }
+    let index = changed.index;
+    if let Some(i) = position {
+        p.series[i] = changed;
+    } else {
+        p.series.push(changed);
     }
     if issued {
         chart.unique_next += 1;
     }
-    host.loaded()
-        .check_chart_properties(sheet, chart)
-        .map_err(|e| e.to_string())?;
-    if charts == host.model().definitions().charts(sheet) {
-        return Ok(Vec::new());
+    Ok(index)
+}
+
+/// The parts of `=SERIES(name, categories, values, order)`, split at the commas outside quotes and brackets.
+pub(crate) fn series_arguments(formula: &str) -> Option<Vec<String>> {
+    let text = formula.trim().strip_prefix('=')?.trim();
+    let inner = text.get(..6).filter(|name| name.eq_ignore_ascii_case("SERIES")).and_then(|_| text[6..].trim().strip_prefix('('))?.strip_suffix(')')?;
+    let (mut parts, mut depth, mut quote) = (vec![String::new()], 0_i32, None);
+    for c in inner.chars() {
+        match (quote, c) {
+            (Some(open), _) if open == c => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '(' | '{') => depth += 1,
+            (None, ')' | '}') => depth -= 1,
+            (None, ',') if depth == 0 => {
+                parts.push(String::new());
+                continue;
+            }
+            _ => {}
+        }
+        parts.last_mut()?.push(c);
     }
-    Ok(vec![crate::CellEdit::Charts { sheet, charts }])
+    (quote.is_none() && depth == 0).then(|| parts.into_iter().map(|part| part.trim().to_owned()).collect())
+}
+
+/// A reference, or an array constant such as `{1,2,3}`, of a series formula.
+pub(crate) fn source_of_text(text: &str, numbers: bool) -> Result<Option<crate::ChartSeriesSource>, String> {
+    let bad = || "The reference is not valid. References for values and labels must be one row or one column of cells, or values between braces.".to_owned();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let Some(inner) = text.strip_prefix('{') else {
+        return Ok(Some(crate::ChartSeriesSource::Reference(text.to_owned())));
+    };
+    let items = series_arguments(&format!("=SERIES({})", inner.strip_suffix('}').ok_or_else(bad)?)).ok_or_else(bad)?;
+    let words = items.iter().any(|item| item.starts_with('"'));
+    if words && numbers {
+        return Err(bad());
+    }
+    let item = |text: &String| match text.strip_prefix('"').and_then(|text| text.strip_suffix('"')) {
+        Some(text) => Ok(Some(text.replace("\"\"", "\""))),
+        // `#N/A` in the place of a number is a point without one.
+        None if numbers && text.eq_ignore_ascii_case("#N/A") => Ok(Some("#N/A".to_owned())),
+        None if words || text.parse::<f64>().is_ok_and(f64::is_finite) => Ok(Some(text.clone())),
+        None => Err(bad()),
+    };
+    let cache = items.iter().map(item).collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(crate::ChartSeriesSource::Literal(calc_doc_model::ChartData { cache, numeric: !words, ..Default::default() })))
+}
+
+/// The name that a `SERIES` formula gives, as [`put_series`] takes it: `="Words"` is the name itself.
+pub(crate) fn name_of_text(text: &str) -> Result<String, String> {
+    match text.strip_prefix('"').and_then(|text| text.strip_suffix('"')) {
+        Some(words) if words.starts_with('=') => Err("The name of a series cannot begin with an equals sign.".into()),
+        Some(words) => Ok(words.replace("\"\"", "\"")),
+        None if text.is_empty() => Ok(String::new()),
+        None => Ok(format!("={text}")),
+    }
 }
 
 fn valid_series_text(text: &str) -> bool {
@@ -2931,7 +3035,7 @@ pub fn scatter_scale_ranges(plot: &PlotView, xlog: bool, ylog: bool) -> ((f64, f
     };
     (extent(true, xlog), extent(false, ylog))
 }
-fn validate_axis_view(
+pub(crate) fn validate_axis_view(
     host: &HostState,
     sheet: SheetId,
     part: &str,
@@ -3317,6 +3421,12 @@ pub(crate) fn cell_a1(at: CellKey) -> String {
 }
 /// `=SERIES(name, categories, values, order)` over the references and literals the series holds, the `number`th of its chart.
 pub(crate) fn series_formula(series: &calc_doc_model::ChartSeries, number: usize) -> String {
+    let [name, categories, values] = series_texts(series);
+    format!("=SERIES({name},{categories},{values},{number})")
+}
+
+/// The name, the categories and the values of a series as its `SERIES` formula has them.
+pub fn series_texts(series: &calc_doc_model::ChartSeries) -> [String; 3] {
     let part = |source: Option<&calc_doc_model::ChartData>, named: bool| {
         let Some(data) = source else {
             return String::new();
@@ -3345,13 +3455,7 @@ pub(crate) fn series_formula(series: &calc_doc_model::ChartSeries, number: usize
             .map(|points| if named { points.join(",") } else { format!("{{{}}}", points.join(",")) })
             .unwrap_or_default()
     };
-    format!(
-        "=SERIES({},{},{},{})",
-        part(series.name.as_ref(), true),
-        part(series.categories.as_ref(), false),
-        part(series.values.as_ref(), false),
-        number
-    )
+    [part(series.name.as_ref(), true), part(series.categories.as_ref(), false), part(series.values.as_ref(), false)]
 }
 /// A sheet name as Excel writes it in a formula: quoted only when it has to be.
 pub(crate) fn excel_reference(canonical: &str) -> String {
@@ -3524,6 +3628,64 @@ fn interface_axis(axis: &mut ChartAxis) {
     if axis.major_gridlines.is_some() {
         axis.major_gridlines = Some(line(INTERFACE_GRID));
     }
+}
+
+fn of_2016(chart: &calc_doc_model::Chart) -> bool {
+    chart.plots.iter().any(|plot| plot.kind.starts_with("cx:"))
+}
+
+/// Whether the chart has no style on record and the texts of a chart made on the page.
+pub(crate) fn page_look(chart: &calc_doc_model::Chart) -> bool {
+    chart.looks.style == 0
+        && (of_2016(chart) || chart.text_style.size == Some(900) && chart.text_style.color.as_deref() == Some(INTERFACE_AXIS))
+}
+
+/// The chart with the fills and lines it had when it was made on the page. The arrangement stays, and what has none.
+pub(crate) fn as_made(chart: &calc_doc_model::Chart) -> calc_doc_model::Chart {
+    let mut made = chart.clone();
+    let modern = of_2016(chart);
+    if let Some(title) = made.element_text.get_mut("title") {
+        let color = (!modern).then(|| INTERFACE_AXIS.to_owned());
+        *title = calc_doc_model::ChartTextStyle { size: Some(1400), bold: Some(false), color, ..Default::default() };
+    }
+    (made.area_fill, made.area_paint) = Default::default();
+    made.area_border = calc_doc_model::ChartBorder { color: Some(INTERFACE_GRID.into()), width: Some(INTERFACE_HAIRLINE), ..Default::default() };
+    (made.plot_fill, made.plot_paint, made.plot_border) = Default::default();
+    for axis in &mut made.axes {
+        (axis.paint, axis.line_color, axis.line_hidden, axis.major_gridline_color) = Default::default();
+        if modern {
+            axis.major_gridlines = axis.major_gridlines.as_ref().map(|_| Default::default());
+            axis.minor_gridlines = axis.minor_gridlines.as_ref().map(|_| Default::default());
+            continue;
+        }
+        let ticks = (axis.major_tick.take(), axis.minor_tick.take());
+        interface_axis(axis);
+        (axis.major_tick, axis.minor_tick) = ticks;
+        axis.minor_gridlines = axis.minor_gridlines.as_ref().map(|_| gridline_look(true));
+    }
+    made.data_table = made.data_table.as_ref().map(|table| calc_doc_model::ChartDataTable { paint: gridline_look(false), ..table.clone() });
+    for plot in &mut made.plots {
+        let kind = plot.kind.clone();
+        for series in &mut plot.series {
+            let bare = matches!(kind.as_str(), "scatterChart" | "stockChart") && series.paint.no_line;
+            (series.fill, series.line, series.paint) = Default::default();
+            series.points.clear();
+            series.marker.iter_mut().for_each(|marker| marker.paint = Default::default());
+            series.paint.no_line = bare;
+            match kind.as_str() {
+                "pieChart" | "doughnutChart" => {
+                    let (color, width) = (Some("FFFFFF".to_owned()), Some(INTERFACE_SLICE));
+                    (series.line.color, series.line.width) = (color.clone(), width);
+                    (series.paint.line, series.paint.width) = (color, width);
+                }
+                "lineChart" => (series.line.width, series.paint.width) = (Some(INTERFACE_LINE), Some(INTERFACE_LINE)),
+                "stockChart" => series.paint.width = Some(INTERFACE_LINE),
+                "bubbleChart" => interface_points(&kind, series),
+                _ => {}
+            }
+        }
+    }
+    made
 }
 
 /// The look of gridlines the page adds to a chart: those of a new chart, and fainter minor ones.

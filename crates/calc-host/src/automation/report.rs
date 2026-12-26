@@ -794,6 +794,9 @@ impl WorkbookAutomation {
             CellKey::new(area.sheet(), area.last().row() + rows, area.last().column())
                 .map_err(|_| AutoError::excel(1004, ""))
         };
+        let filter = self.read_host(target, |s, _, _| {
+            crate::tables::sheet_filter(s.host(), area, insert_header).map_err(|reason| AutoError::excel(1004, &reason))
+        })?;
         if insert_header {
             let top_row = GridArea::new(
                 area.first(),
@@ -801,6 +804,11 @@ impl WorkbookAutomation {
                     .map_err(|_| AutoError::excel(1004, ""))?,
             )
             .unwrap();
+            if filter == crate::tables::SheetFilter::Goes {
+                self.command(call, |s| {
+                    Ok(WorkbookCommand::AutoFilter { sheet: area.sheet(), revision: s.host().revision().get(), change: crate::FilterChange::Remove })
+                })?;
+            }
             self.command(call, |_| {
                 Ok(WorkbookCommand::ShiftCells {
                     area: top_row,
@@ -1077,7 +1085,16 @@ impl WorkbookAutomation {
     }
     fn table_put_style(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let part = Self::table_part(target)?;
-        let style = text_arg(call.args.last().ok_or_else(geometry::bad_count)?)?;
+        let style = match call.args.last().ok_or_else(geometry::bad_count)? {
+            AutoValue::Object(ObjectRef { key: ObjectKey::BookPart { part: calc_object_model::BookPart::TableStyle(name), .. }, .. }) => name.clone(),
+            other => text_arg(other)?,
+        };
+        let mut known = style.is_empty().then(String::new);
+        self.read_host(target, |session, _, _| {
+            known = known.take().or_else(|| super::table_styles::known(session.host().styles(), &style).filter(|style| session.host().has_table_style(style)));
+            Ok(AutoValue::Empty)
+        })?;
+        let style = known.ok_or_else(|| AutoError::excel(450, "Wrong number of arguments or invalid property assignment"))?;
         self.table_options(call, &part, |o| o.style = style.clone())
     }
     fn table_child(

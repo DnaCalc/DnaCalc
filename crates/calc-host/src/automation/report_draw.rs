@@ -1855,7 +1855,7 @@ impl WorkbookAutomation {
             1 => ("straightConnector1", None),
             2 => ("bentConnector3", Some("Elbow Connector")),
             3 => ("curvedConnector3", Some("Curved Connector")),
-            _ => return Err(AutoError::excel(-2147024809, "The specified value is out of range.")),
+            _ => return Err(AutoError::excel(1004, "The specified value is out of range.")),
         };
         self.add_shape(
             target,
@@ -2542,10 +2542,9 @@ impl WorkbookAutomation {
     pub(super) fn connector_end_site(&self, t: &ObjectRef, c: &Call<'_>) -> Reply {
         self.connector_end_state(t, c, false, Self::site_of)
     }
-    /// The 1-based connection site an end is glued to; an unglued end has none.
+    /// The 1-based connection site an end is glued to; an unglued end reads -1 (Excel 16.0.20729).
     fn site_of(end: Option<calc_doc_model::ShapeConnection>) -> Result<AutoValue, AutoError> {
-        end.map(|e| AutoValue::I4(e.site as i32 + 1))
-            .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))
+        Ok(AutoValue::I4(end.map_or(-1, |e| e.site as i32 + 1)))
     }
     fn connector_end_shape(&self, target: &ObjectRef, call: &Call<'_>, begin: bool) -> Reply {
         no_args(call)?;

@@ -81,7 +81,7 @@ pub(crate) fn choices(items: Vec<InventoryItem>, sheet: Sheet) -> StyleChoices {
     StyleChoices {
         chosen: None,
         styles: names
-            .map(|(name, _)| StyleChoice { label: name.clone(), name, heading: String::new(), samples: Vec::new() })
+            .map(|(name, _)| StyleChoice { label: name.clone(), name, heading: String::new(), samples: Vec::new(), picture: None })
             .collect(),
     }
 }

@@ -1,7 +1,8 @@
 //! Arrange on Page Layout and on the Shape Format and Picture Format tabs, and the colors of a shape.
 
 use calc_skin::grid::Sheet;
-use calc_skin::{DrawingEdit, FormatColor, ModelChange, ObjectFrame, ObjectRect};
+use calc_skin::{ChartEdit, ChartLook, DrawingEdit, FormatColor, ModelChange, ObjectFrame, ObjectRect};
+use dna_kit::charts::{ActiveChart, chosen_part};
 use dna_kit::commands::{Args, StateBinding};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
@@ -89,7 +90,23 @@ fn chosen(session: Session) -> Result<(Sheet, Vec<String>), String> {
     Ok((sheet, names.to_vec()))
 }
 
+/// What a chart takes of these edits.
+fn look(edit: &DrawingEdit) -> Option<ChartLook> {
+    Some(match edit {
+        DrawingEdit::Fill(color) => ChartLook::Fill(*color),
+        DrawingEdit::Outline(color) => ChartLook::Outline(*color),
+        DrawingEdit::OutlineWidth(quarters) => ChartLook::OutlineWidth(*quarters),
+        DrawingEdit::OutlineDash(dash) => ChartLook::OutlineDash(*dash),
+        _ => return None,
+    })
+}
+
 fn change(session: Session, label: &str, change: DrawingEdit) -> Result<(), String> {
+    // The colors and lines of a chart are those of the part that is chosen in it.
+    if session.local::<ActiveChart>().0.with_untracked(Option::is_some) && let Some(look) = look(&change) {
+        let part = untrack(|| chosen_part(session));
+        return charts::design(session, label, |_| ChartEdit::Look { part, look });
+    }
     let (sheet, names) = chosen(session)?;
     let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
     session.submit(model_batch(stamp, label, ModelChange::ChangeDrawings { sheet, names, change }));
@@ -140,6 +157,11 @@ fn nudged(rects: &[ObjectRect], dx: f64, dy: f64) -> Vec<ObjectRect> {
 }
 
 fn nudge(session: Session, label: &str, dx: f64, dy: f64) -> Result<(), String> {
+    // In a chart that is selected alone the arrow keys go through its parts: up and right to the next, down and left to
+    // the one before (Microsoft's "Keyboard shortcuts in Excel", charts). With Ctrl they move it as they do any object.
+    if dx.abs().max(dy.abs()) == NUDGE && super::chart_parts::step(session, dx > 0.0 || dy < 0.0, dx != 0.0) {
+        return Ok(());
+    }
     let (sheet, names) = chosen(session)?;
     let places: Vec<(String, ObjectFrame)> = session.mounted::<Drawn>().0.with_value(|drawn| {
         let held: Vec<_> = names.iter().filter_map(|name| Some((name, drawn.rect(sheet, name)?))).collect();

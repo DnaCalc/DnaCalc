@@ -5,7 +5,7 @@ use crate::{
     load::MAIN_NAMESPACE,
     xml::{XmlElement, XmlEvent, XmlPart},
 };
-use calc_doc_model::{Alignment, Border, CellFormat, Fill, Font, StyleColor, StyleTable};
+use calc_doc_model::{Alignment, Border, CellFormat, Fill, Font, StyleColor, StyleTable, TableStyles};
 
 pub(super) const RELATIONSHIP: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
@@ -609,6 +609,44 @@ fn amend(root: &mut Node, local: &str, before: &[CellFormat], after: &[CellForma
     root.set_child(local, Some(collection));
 }
 
+/// The workbook's own table styles. One that did not change keeps its record, with what the model does not read of it.
+fn table_styles(root: &mut Node, before: Option<&TableStyles>, after: Option<&TableStyles>) {
+    if before == after {
+        return;
+    }
+    let (none, prefix) = (TableStyles::default(), root.prefix());
+    let (before, after) = (before.unwrap_or(&none), after.unwrap_or(&none));
+    let mut collection = root.child("tableStyles").cloned().unwrap_or_else(|| Node::new(&prefix, "tableStyles"));
+    let held = collection.records("tableStyle");
+    collection.children.iter_mut().filter(|child| child.2.as_ref().is_some_and(|node| node.main && node.local == "tableStyle")).for_each(|child| child.2 = None);
+    for style in &after.custom {
+        let kept = before.custom.iter().position(|old| old == style).and_then(|at| held.get(at)).cloned();
+        collection.added.push(kept.unwrap_or_else(|| {
+            let mut node = Node::new(&prefix, "tableStyle");
+            node.attr("name", Some(style.name.clone()));
+            for (name, on) in [("pivot", style.pivot), ("table", style.table)] {
+                node.attr(name, (!on).then(|| "0".into()));
+            }
+            node.attr("count", Some(style.elements.len().to_string()));
+            for element in &style.elements {
+                let mut part = Node::new(&prefix, "tableStyleElement");
+                part.attr("type", Some(element.region.clone()));
+                part.attr("size", (element.size > 1).then(|| element.size.to_string()));
+                part.attr("dxfId", element.format.map(|format| format.to_string()));
+                node.added.push(part);
+            }
+            node
+        }));
+    }
+    collection.attr("count", Some(after.custom.len().to_string()));
+    for (name, value) in [("defaultTableStyle", &after.default_table_style), ("defaultPivotStyle", &after.default_pivot_style)] {
+        if value.is_some() {
+            collection.attr(name, value.clone());
+        }
+    }
+    root.set_child("tableStyles", Some(collection));
+}
+
 /// The complements of the workbook's feature property bags that new checkboxes name.
 #[derive(Clone, Copy, Default)]
 pub(super) struct NewCheckboxes {
@@ -802,6 +840,7 @@ pub(super) fn rewrite(
         collection.attr("count", Some(count.to_string()));
         root.set_child("cellStyles", Some(collection));
     }
+    table_styles(&mut root, before.table_styles.as_ref(), after.table_styles.as_ref());
     let parents = root
         .child("cellStyleXfs")
         .map(|c| c.records("xf"))

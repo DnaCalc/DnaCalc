@@ -971,3 +971,27 @@ fn small_member_questions() {
         assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
+
+/// Table styles made by a macro, ranges that people may change on a protected sheet, the texts about a table, workbooks
+/// from a number, and formats pasted from merged cells.
+#[test]
+fn table_style_questions() {
+    let code = include_str!("fixtures/table-styles/StyleQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/table-styles/excel.tsv"), include_str!("fixtures/table-styles/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskStyles", "style-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Ends and kinds of connectors, points of freeform shapes, checkboxes in cells, more of DisplayFormat, and the names of
+/// the built-in styles.
+#[test]
+fn connector_questions() {
+    let code = include_str!("fixtures/connectors/ConnectorQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/connectors/excel.tsv"), include_str!("fixtures/connectors/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskConnectors", "connector-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}

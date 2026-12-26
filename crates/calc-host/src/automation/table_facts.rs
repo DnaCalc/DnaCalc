@@ -47,6 +47,39 @@ impl WorkbookAutomation {
             s.table_area_reply(t, |table| table.insert_row.then(|| Self::table_row_cells(table, 0)).flatten())
         });
         handlers.on("ListObject", "Resize", Method, Self::table_resize);
+        for member in ["Comment", "AlternativeText", "Summary"] {
+            handlers.on("ListObject", member, Get, |m, t, c| {
+                m.table(t, c, |table| {
+                    let words = &table.words;
+                    AutoValue::text(match c.member.name.as_str() {
+                        "Comment" => &words.comment,
+                        "AlternativeText" => &words.title,
+                        _ => &words.description,
+                    })
+                })
+            });
+            handlers.on("ListObject", member, Put, |m, t, c| {
+                let [value] = c.args.as_slice() else { return Err(geometry::bad_count()) };
+                let text = value.as_text().ok_or_else(geometry::type_mismatch)?;
+                // The comment is a name's comment, of at most 255 letters.
+                if c.member.name == "Comment" && text.encode_utf16().count() > 255 {
+                    return Err(AutoError::excel(5, "Invalid procedure call or argument"));
+                }
+                let part = Self::table_part(t)?;
+                m.command(c, |session| {
+                    let words = session.host().model().definitions().tables().iter().find(|table| table.part == part)
+                        .ok_or_else(|| AutoError::excel(424, "Object required"))?.words.clone();
+                    let calc_doc_model::TableWords { mut comment, mut title, mut description } = words;
+                    *match c.member.name.as_str() {
+                        "Comment" => &mut comment,
+                        "AlternativeText" => &mut title,
+                        _ => &mut description,
+                    } = text.clone();
+                    let change = TableChange::Words { part: part.clone(), comment, title, description };
+                    Ok(WorkbookCommand::Table { revision: session.host().revision().get(), change })
+                })
+            });
+        }
         for (member, read, set) in SWITCHES {
             let _ = (read, set);
             handlers.on("ListObject", member, Get, |m, t, c| {

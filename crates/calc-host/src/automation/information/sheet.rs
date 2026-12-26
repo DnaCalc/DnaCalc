@@ -207,8 +207,9 @@ impl Asking<'_> {
                 }
             }
             52 => across(["left", "right", "top", "bottom", "header", "footer"].map(|side| number(crate::print_members::margin_inches(&setup, side)))),
-            // Excel says portrait of a chart sheet that is not active, also of one whose page is landscape.
-            53 if chart && self.active_sheet()? != sheet => Ok(number(1)),
+            // PageSetup.Orientation says landscape of a chart sheet without a page setup, and Excel 16.0.20729 says portrait
+            // here, until a macro reads that property. Which macros have read it is not kept.
+            53 if chart && !setup.sections.contains_key("pageSetup") => Ok(number(1)),
             53 => value("Orientation"),
             54 | 55 => {
                 let field = if item == 54 { "oddHeader" } else { "oddFooter" };

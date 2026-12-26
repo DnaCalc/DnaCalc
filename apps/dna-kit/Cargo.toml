@@ -17,6 +17,7 @@ dna-ext-sdk = { path = "../dna-ext-sdk" }
 dna-forms = { path = "../dna-forms" }
 dna-skin-runtime = { path = "../dna-skin-runtime" }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
+serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 web-sys = { version = "=0.3.94", features = ["AbortSignal", "Clipboard", "CssStyleDeclaration", "DomRect", "Document", "Element", "Event", "EventInit", "EventTarget", "Headers", "HtmlElement", "HtmlIFrameElement", "HtmlTextAreaElement", "KeyboardEvent", "KeyboardEventInit", "Location", "MessageChannel", "MessageEvent", "MessagePort", "Navigator", "Node", "NodeList", "PointerEvent", "RequestCredentials", "RequestInit", "ResizeObserver", "Response", "Storage", "Window"] }
 

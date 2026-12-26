@@ -34,7 +34,7 @@ pub(crate) fn object(drawing: &NewDrawing) -> Result<NewObject, Refusal> {
 
 /// A color of the workbook's theme by its DrawingML name. A lighter or darker one is stated as Excel's palette does,
 /// by its luminance.
-fn color(color: FormatColor) -> Result<ShapeColour, Refusal> {
+pub(crate) fn color(color: FormatColor) -> Result<ShapeColour, Refusal> {
     const NAMES: [&str; 12] = ["bg1", "tx1", "bg2", "tx2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
     Ok(match color {
         FormatColor::Automatic => return Err(excel("Choose a color.")),
@@ -50,6 +50,20 @@ fn color(color: FormatColor) -> Result<ShapeColour, Refusal> {
             }
         }
     })
+}
+
+/// The name DrawingML gives a preset dash.
+pub(crate) fn dash_name(dash: LineDash) -> &'static str {
+    match dash {
+        LineDash::Solid => "solid",
+        LineDash::SysDot => "sysDot",
+        LineDash::SysDash => "sysDash",
+        LineDash::Dash => "dash",
+        LineDash::DashDot => "dashDot",
+        LineDash::LgDash => "lgDash",
+        LineDash::LgDashDot => "lgDashDot",
+        LineDash::LgDashDotDot => "lgDashDotDot",
+    }
 }
 
 pub(crate) fn change(edit: &DrawingEdit) -> Result<DrawingChange, Refusal> {
@@ -69,16 +83,7 @@ pub(crate) fn change(edit: &DrawingEdit) -> Result<DrawingChange, Refusal> {
         DrawingEdit::Fill(wanted) => DrawingChange::Fill(shown(wanted)?),
         DrawingEdit::Outline(wanted) => DrawingChange::Outline(shown(wanted)?),
         DrawingEdit::OutlineWidth(quarters) => DrawingChange::OutlineWidth(f64::from(*quarters) / 4.0),
-        DrawingEdit::OutlineDash(dash) => DrawingChange::OutlineDash(match dash {
-            LineDash::Solid => "solid",
-            LineDash::SysDot => "sysDot",
-            LineDash::SysDash => "sysDash",
-            LineDash::Dash => "dash",
-            LineDash::DashDot => "dashDot",
-            LineDash::LgDash => "lgDash",
-            LineDash::LgDashDot => "lgDashDot",
-            LineDash::LgDashDotDot => "lgDashDotDot",
-        }),
+        DrawingEdit::OutlineDash(dash) => DrawingChange::OutlineDash(dash_name(*dash)),
         DrawingEdit::Arrows { start, end } => DrawingChange::Arrows { start: *start, end: *end },
     })
 }

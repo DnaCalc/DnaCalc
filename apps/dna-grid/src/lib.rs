@@ -42,6 +42,7 @@ mod places;
 mod styles;
 mod tables;
 mod charts;
+mod chart_buttons;
 mod chart_parts;
 mod chart_ranges;
 mod checkboxes;
@@ -1429,7 +1430,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
 /// Close a worksheet gesture through the shell's Escape command.
 pub fn cancel_interaction(session: Session) -> bool {
     if axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
-        || range_drop::cancel(session) || range_drag::cancel_active(session) || object_drag::cancel(session) || chart_ranges::cancel(session) || chart_parts::cancel(session) || open_notes::cancel(session) || object_draw::cancel(session)
+        || range_drop::cancel(session) || range_drag::cancel_active(session) || object_drag::cancel(session) || chart_ranges::cancel(session) || chart_buttons::cancel(session) || chart_parts::cancel(session) || open_notes::cancel(session) || object_draw::cancel(session)
         || object_select::cancel(session)
         || column_entries::cancel(session) || object_menu::cancel(session)
         || cell_menu::escape(session) || border_pen::cancel(session)

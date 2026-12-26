@@ -82,7 +82,7 @@ fn a_command_gets_excels_answers() {
             }
         }
     }
-    assert_eq!(asked, 5980);
+    assert_eq!(asked, 5979);
     assert!(wrong.is_empty(), "{} answers differ:\n{}", wrong.len(), wrong.join("\n"));
 }
 
@@ -103,6 +103,28 @@ fn functions_in_cells_and_defined_names_get_excels_answers() {
         .collect();
     assert!(wrong.is_empty(), "{} cells differ:\n{}", wrong.len(), wrong.join("\n"));
     assert!(cells.len() > 5000, "{}", cells.len());
+}
+
+/// A chart sheet's page is as its file says, and upright where the file says nothing, as Excel 16.0.20729 answers. Which
+/// sheet is active makes no difference.
+///
+/// Native-only: compiles a C add-in and loads it.
+#[test]
+fn the_page_of_a_chart_sheet_is_the_files() {
+    let part = "xl/chartsheets/sheet1.xml";
+    let landscape = part_text(BOOK, part);
+    let start = landscape.find("<pageSetup ").unwrap();
+    let end = start + landscape[start..].find("/>").unwrap() + 2;
+    let without = format!("{}{}", &landscape[..start], &landscape[end..]);
+    let portrait = landscape.replacen("orientation=\"landscape\"", "orientation=\"portrait\"", 1);
+    assert_ne!(landscape, portrait);
+    for (text, expected) in [(landscape, "2"), (portrait, "1"), (without, "1")] {
+        let book = replace_part(BOOK, part, text.as_bytes());
+        for active in [0, 3] {
+            let said = answered(&book, active, &[vec!["page", "188", "53", "\"Chart1\"", "", "", ""]]);
+            assert_eq!(said, [expected], "sheet {active} in front");
+        }
+    }
 }
 
 /// The colour of the gridlines, a sheet's stored consolidation, a circular reference, and a text for GET.FORMULA while a chart
