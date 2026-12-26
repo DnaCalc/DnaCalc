@@ -255,6 +255,8 @@ impl AnchorIndex {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Bindings {
     slots: Vec<Option<(NodeId, Binding)>>,
+    /// How many slots hold one.
+    held: usize,
     /// Slots whose current binding can spill, in the same order as `iter`.
     /// Range reads inspect these producers rather than every scalar formula.
     spill_slots: BTreeSet<u32>,
@@ -368,7 +370,9 @@ impl Bindings {
         } else {
             self.week_slots.remove(&node.slot());
         }
-        self.slots[slot] = Some((node, binding));
+        if self.slots[slot].replace((node, binding)).is_none() {
+            self.held += 1;
+        }
     }
 
     pub(crate) fn remove(&mut self, node: &NodeId) {
@@ -380,7 +384,12 @@ impl Bindings {
             }
             self.week_slots.remove(&node.slot());
             *entry = None;
+            self.held -= 1;
         }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.held
     }
 }
 
@@ -431,6 +440,11 @@ pub struct EngineState {
     /// The file cache a formula had when its recalculation was refused: kept for Save only, as the cell's cache with
     /// its file provenance, and the values its array filled. It is never read as calculated (dc-e6b0j).
     pub(crate) refused_file_caches: BTreeMap<NodeId, (FileCached, Option<Spill>)>,
+    /// The formulas an edit has changed an input of since the file's values were read
+    /// ([`EngineState::changed_since_opening`]).
+    pub(crate) changed_inputs: BTreeSet<NodeId>,
+    /// The cells edits have changed while some formula wasn't bound yet.
+    pub(crate) early_edits: Vec<GridArea>,
     /// Topic to the nodes whose published result stamp read it (dc-snz.23.2). Entries are added
     /// when a result is published and verified against the current stamp when used, so a node
     /// that no longer reads the topic is dropped lazily and never dirtied.
@@ -833,6 +847,8 @@ impl EngineState {
             contract: self.contract.clone(),
             certificate_watch: self.certificate_watch.clone(),
             refused_file_caches: self.refused_file_caches.clone(),
+            changed_inputs: self.changed_inputs.clone(),
+            early_edits: self.early_edits.clone(),
             rtd_readers: self.rtd_readers.clone(),
             certificate_candidates: self.certificate_candidates.clone(),
             certificate_context: self.certificate_context,
@@ -1042,6 +1058,8 @@ impl EngineState {
             contract: crate::contract::ContractState::new(),
             certificate_watch: BTreeSet::new(),
             refused_file_caches: BTreeMap::new(),
+            changed_inputs: BTreeSet::new(),
+            early_edits: Vec::new(),
             rtd_readers: BTreeMap::new(),
             certificate_candidates: BTreeSet::new(),
             certificate_context: None,
@@ -1596,6 +1614,52 @@ impl EngineState {
         array.moved_to(anchor)
     }
 
+    /// The formulas whose value in the file no longer stands, for Save: an edit since the file was opened has changed
+    /// something they read. Every other formula that can't be calculated waits for nothing (dc-pk2h0).
+    pub fn changed_since_opening(&self, inputs: &ModelRoot) -> BTreeSet<CellKey> {
+        let anchors = |state: &Self, nodes: &mut dyn Iterator<Item = NodeId>| {
+            nodes.filter_map(|node| state.node(node).map(|record| record.anchor())).collect()
+        };
+        if self.early_edits.is_empty() {
+            return anchors(self, &mut self.changed_inputs.iter().copied());
+        }
+        let bound = (self.bindings.len() < self.by_anchor.len()).then(|| crate::recalc::bound_copy(self, inputs));
+        let state = bound.as_ref().unwrap_or(self);
+        let mut roots = self.changed_inputs.clone();
+        for area in &self.early_edits {
+            state.index.dependents_of_area(inputs, *area, &mut roots);
+        }
+        anchors(state, &mut crate::recalc::edit_closure(state, inputs, roots).members().iter().copied())
+    }
+
+    /// Records the formulas an edit reaches that still show the file's values. What a formula reads is known once it
+    /// is bound, by the first calculation: until then the cells an edit changes are kept (`areas`), or, where it
+    /// changes more than cells (`None`), every formula counts as reached.
+    pub(crate) fn inputs_changed(&mut self, reached: Vec<NodeId>, areas: Option<Vec<GridArea>>) {
+        let unbound = self.bindings.len() < self.by_anchor.len();
+        let every = unbound && areas.is_none();
+        if unbound {
+            for area in areas.into_iter().flatten() {
+                if !self.early_edits.contains(&area) {
+                    self.early_edits.push(area);
+                }
+            }
+        }
+        let every = self.by_anchor.values().filter(|_| every);
+        let from_file: Vec<NodeId> = reached
+            .iter()
+            .chain(every)
+            .filter(|node| {
+                matches!(
+                    self.results.of(**node),
+                    Some(FormulaResult::FileCached(_) | FormulaResult::NotModeled { .. })
+                )
+            })
+            .copied()
+            .collect();
+        self.changed_inputs.extend(from_file);
+    }
+
     /// A local obligation, including Manual range demand retained for the next command.
     /// Transitive stale readers are additionally reported by `stale`.
     pub fn calculation_required_at(&self, at: CellKey) -> bool {
@@ -2015,6 +2079,9 @@ impl EngineState {
             if self.entered.contains(&old.id()) {
                 state.entered.insert(node);
             }
+            if self.changed_inputs.contains(&old.id()) {
+                state.changed_inputs.insert(node);
+            }
             if let Some(result) = self.results.of(old.id()) {
                 state
                     .results
@@ -2377,6 +2444,7 @@ impl EngineState {
             self.volatile.remove(&node);
             self.entered.remove(&node);
             self.refused_file_caches.remove(&node);
+            self.changed_inputs.remove(&node);
             self.subtotal_cells.remove(&record.anchor);
             self.pending.remove(&node);
             self.range_redemand.remove(&node);
@@ -2466,7 +2534,10 @@ impl EngineState {
                     if let Some(spill) = cached.and_then(|spill| spill.moved_to(at)) {
                         cached_arrays.insert(spill);
                     }
+                    // The formula stays the same one, so a value of the file that a save keeps goes with it.
+                    let from_file = self.refused_file_caches.remove(&node);
                     self.unbind_node(node);
+                    self.refused_file_caches.extend(from_file.map(|cache| (node, cache)));
                     anchors.insert(node, at);
                 }
             }

@@ -2598,6 +2598,39 @@ pub fn load_preserving_sheet_ids(
     sheet_ids: &mut IdAllocator<SheetId>,
     existing: &std::collections::BTreeMap<SheetKey, SheetId>,
 ) -> Result<LoadedWorkbook, LoadError> {
+    let refused = match load_as_it_is(document, sheet_ids, existing) {
+        Err(refused) => refused,
+        loaded => return loaded,
+    };
+    // A workbook in a form that Excel reads as another one is loaded, and saved, as that one.
+    match in_usual_form(document) {
+        Some(document) => load_as_it_is(&document, sheet_ids, existing).map_err(|_| refused),
+        None => Err(refused),
+    }
+}
+
+/// The document [`crate::usual_form`] makes of a refused one.
+fn in_usual_form(document: &OpenedDocument) -> Option<OpenedDocument> {
+    let package = document.package();
+    if document.legacy_source().is_some() || package.original_binary().is_some() {
+        return None;
+    }
+    let relationships = package.relationships_of(None)?;
+    let workbook = relationships.items().iter().find(|item| item.kind == OFFICE_DOCUMENT)?.resolved.as_deref()?;
+    let bytes = crate::MemorySource::new(crate::usual_form::of(package, workbook).ok()??);
+    let bytes = match package.source().name() {
+        Some(name) => bytes.named(name),
+        None => bytes,
+    };
+    let rewritten = Package::open(Arc::new(bytes), &crate::OpenPolicy::default()).ok()?;
+    Some(OpenedDocument::of(rewritten.with_encryption(package.encryption().cloned())))
+}
+
+fn load_as_it_is(
+    document: &OpenedDocument,
+    sheet_ids: &mut IdAllocator<SheetId>,
+    existing: &std::collections::BTreeMap<SheetKey, SheetId>,
+) -> Result<LoadedWorkbook, LoadError> {
     let package = document.package();
     let workbook = {
         let detail = |detail| LoadError::Workbook { detail };
