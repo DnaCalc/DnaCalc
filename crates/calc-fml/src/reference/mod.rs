@@ -25,6 +25,7 @@
 //! Anything that holds sheets and cells can implement them, a calculation engine or a small
 //! fixture alike.
 
+mod alike;
 mod apply_names;
 mod bind;
 mod notation;
@@ -35,6 +36,7 @@ mod text;
 mod transform;
 mod written;
 
+pub use alike::{Relocator, written_alike_key};
 pub use apply_names::{apply_names, named_area};
 pub use bind::{
     CellFormula,

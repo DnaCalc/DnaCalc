@@ -1715,11 +1715,12 @@ fn copy_edits_from(
         let between = crate::between_books::Between::new(host, to.sheet(), source_model, &snapshot.book, from.sheet());
         if arrives { between.cut(named_from, to.first()) } else { between }
     });
+    let copies = std::cell::RefCell::new(calc_fml::reference::Relocator::default());
     let relocate = |root: &_, formula: &_, source, target| {
         if transpose {
             calc_engine::relocate_formula_transposed(root, formula, from, source, target)
         } else {
-            calc_engine::relocate_formula(root, formula, source, target)
+            calc_engine::relocate_formula_among(&mut copies.borrow_mut(), root, formula, source, target)
         }
     };
     let placed_formula = |source: CellKey, target: CellKey, formula: &calc_doc_model::FormulaText| {
