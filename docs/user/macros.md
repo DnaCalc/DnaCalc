@@ -158,6 +158,15 @@ writes macros can put code into any workbook you have open.
 
 At Unguarded all of these are allowed, changing VBA code only after you [allow that too](#macros-that-change-macros). Some still need Windows: on Linux and in the browser there is no Word to start.
 
+## Macros that press keys
+
+At Unguarded a macro can press keys for you with `SendKeys`, as `Application.SendKeys "{F5}C7~"` does. In Excel such keys go to the
+window in front, whichever program it belongs to. DNA Calc presses them only in its own window: in the cells, in its dialogs, and in the
+questions and forms that macros show. It presses none in **Macro security** or the **Add-ins** window, so no macro can allow itself more.
+
+The keys are pressed when the macro ends, or when it asks you something: keys sent just before a `MsgBox` answer it. A run without a
+window, such as `dnacalc run`, gives an error.
+
 ## Windows compatibility
 
 This is a choice of DNA Calc on Linux. Most macros were written for Windows: they look for files on `C:` and may call functions that are

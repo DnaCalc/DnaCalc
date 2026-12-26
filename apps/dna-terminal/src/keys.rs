@@ -119,6 +119,13 @@ impl Window {
         }
     }
 
+    /// The keys that a macro sent.
+    pub(crate) fn press_sent(&self, keys: Vec<calc_skin::PressedKey>) {
+        for calc_skin::PressedKey { key, ctrl, alt, shift } in keys {
+            self.key(&KeyInput { key, ctrl, alt, shift, meta: false, alt_graph: false, composing: false });
+        }
+    }
+
     fn key(&self, input: &KeyInput) {
         if let Some(ask) = self.view(|view| view.ask.clone()) {
             return self.answer_key(ask, input);
