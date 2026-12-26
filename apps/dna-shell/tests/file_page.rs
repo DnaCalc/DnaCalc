@@ -177,6 +177,26 @@ fn dc_wunvo__a_browser_page_downloads_a_copy_and_says_that_it_cannot_save() {
     assert_eq!(done.asked.take(), ["choose"]);
 }
 
+/// The "Run a macro" panel stands beside the worksheet, so the keys of the workbook's file work from its field. A dialog
+/// keeps them, as Excel's do.
+#[test]
+fn the_files_keys_work_from_a_field_beside_the_worksheet() {
+    let (page, done) = start(true);
+    enter(&page, "7");
+    let saves = || done.asked.take().into_iter().filter(|asked| *asked == files::SAVE).count();
+    assert!(page.press("Ctrl+S", Focus::Stage));
+    assert_eq!(saves(), 1);
+    for focus in [Focus::ActionField, Focus::Field] {
+        assert!(page.press("Ctrl+S", focus));
+        assert_eq!(saves(), 1, "{focus:?}");
+        for text in ["Ctrl+Z", "Ctrl+V", "Ctrl+A", "s", "Enter"] {
+            assert!(!page.press(text, focus), "{text} is the field's");
+        }
+    }
+    assert!(!page.press("Ctrl+S", Focus::Dialog));
+    assert_eq!(saves(), 0);
+}
+
 /// Native-only: mounts the shell on the real workbook service.
 #[test]
 fn dc_wunvo__in_the_programs_window_the_program_does_the_file_work() {

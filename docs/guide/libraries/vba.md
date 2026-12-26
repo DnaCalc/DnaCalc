@@ -21,7 +21,7 @@ DnaWorkbookClose book
 
 A value is a `Double`, `String`, `Boolean`, `Empty` or an error such as `CVErr(2007)`. More than one is an array from `(1, 1)`. Leave
 an argument out as in `DnaCall("PMT", r, n, pv, , 1)`. `DnaUseProcessor 3`, before anything else, gives the last bits of AMD's
-processors on every machine.
+processors on every machine, and `DnaUseExcelVersion 2611` the answers of that version of Excel.
 
 ## Through COM, on Windows
 

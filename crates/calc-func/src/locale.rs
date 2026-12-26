@@ -1802,6 +1802,8 @@ pub struct CalcEnvironment {
     /// Workbook CompatibilityVersion, independent of locale and numeric mode. Workbooks
     /// without the setting use 1. Unsupported explicit versions remain observable to functions.
     pub compatibility_version: u32,
+    /// The version of Excel whose answers the functions give.
+    pub excel_version: crate::ExcelVersion,
     /// Host locale settings, when supplied for this calculation.
     pub profile: Option<FormatProfile>,
     /// Clock value for this calculation as a 1900-system serial, whatever the workbook's date
@@ -1815,6 +1817,7 @@ impl CalcEnvironment {
         CalcEnvironment {
             date_system,
             compatibility_version: 1,
+            excel_version: crate::ExcelVersion::NEWEST,
             profile: None,
             now: None,
         }

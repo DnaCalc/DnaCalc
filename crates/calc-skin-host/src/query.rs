@@ -1680,6 +1680,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     calc_host::CalcMode::Manual => calc_skin::CalculationMode::Manual,
                 }),
                 processor: Some(processor(state)),
+                excel_version: Some(calc_skin::ExcelVersionFacts {
+                    in_use: state.runtime.excel_version().name(),
+                    known: calc_func::ExcelVersion::known().rev().map(calc_func::ExcelVersion::name).collect(),
+                }),
                 table_typing: Some({
                     let typing = held.table_typing();
                     calc_skin::TableTyping { grow: typing.grow, fill: typing.fill }

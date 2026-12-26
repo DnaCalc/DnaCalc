@@ -1143,6 +1143,8 @@ pub enum ContextFacility {
     /// The sheet's transition formula evaluation option ("Lotus evaluation"): text counts as 0 and
     /// logicals are numbers.
     LotusEvaluation,
+    /// The version of Excel whose answers the calculation gives: a version changed what the entry answers.
+    ExcelVersion,
 }
 
 /// Data for a worksheet function whose executable kernel is attached by the caller.

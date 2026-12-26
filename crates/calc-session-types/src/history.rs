@@ -191,7 +191,7 @@ pub enum FillHandleChoice {
     Series,
     FormatsOnly,
     WithoutFormatting,
-    /// Continue dates day by day (Excel's xlFillDays). This and the next three are new in 1.93.
+    /// Continue dates day by day (Excel's xlFillDays). This and the next three are new in 1.94.
     Days,
     /// Continue dates over the weekdays (xlFillWeekdays).
     Weekdays,
