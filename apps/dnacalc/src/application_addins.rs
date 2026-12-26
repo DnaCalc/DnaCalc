@@ -41,7 +41,10 @@ pub(crate) struct ApplicationAddins {
     /// xlfRtd), started with the first native add-in.
     #[cfg(target_os = "linux")]
     rtd: Option<std::rc::Rc<calc_addin_host::RtdClient>>,
-    functions: CallableTable,
+    functions: std::cell::RefCell<CallableTable>,
+    /// What the native add-ins had registered when `functions` was made, as numbers and uses.
+    #[cfg(target_os = "linux")]
+    registered: std::cell::RefCell<Option<Vec<(u64, u32)>>>,
     level: MacroSecurity,
     windows_compatibility: bool,
     /// What Windows compatibility could not give an add-in, by its file.
@@ -154,7 +157,9 @@ impl ApplicationAddins {
             native: None,
             #[cfg(target_os = "linux")]
             rtd: None,
-            functions,
+            functions: std::cell::RefCell::new(functions),
+            #[cfg(target_os = "linux")]
+            registered: Default::default(),
             level,
             windows_compatibility,
             notes: Vec::new(),
@@ -165,20 +170,43 @@ impl ApplicationAddins {
         Ok(addins)
     }
 
-    pub(crate) fn functions(&self) -> &CallableTable {
-        &self.functions
+    pub(crate) fn functions(&self) -> CallableTable {
+        self.functions.borrow().clone()
+    }
+
+    /// Take up what the native add-ins have registered since the last time. Whether there was something.
+    pub(crate) fn registered_again(&self) -> Result<bool, String> {
+        #[cfg(target_os = "linux")]
+        if let Some(host) = &self.native {
+            let now: Vec<_> = host.registrations().into_iter().map(|own| (own.id, own.use_count)).collect();
+            if self.registered.borrow().as_ref() == Some(&now) {
+                return Ok(false);
+            }
+            let mut functions = self.office.functions().clone();
+            functions.add_from(&host.callables_for_policy(self.level)?)?;
+            self.functions.replace(functions);
+            self.registered.replace(Some(now));
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     /// Let the native add-ins' opening and closing code reach the commands (`xlc...`) that need no workbook.
     pub(crate) fn serve_opening(&self, runtime: &std::rc::Rc<calc_host::automation::HostRuntime>) {
         #[cfg(target_os = "linux")]
         if let Some(host) = &self.native {
+            let of_functions = runtime.clone();
             let runtime = std::rc::Rc::downgrade(runtime);
             host.native().set_opening_handler(std::rc::Rc::new(move |command, operands| match runtime.upgrade() {
                 Some(runtime) => calc_host::c_api_macros::opening_xlc(&runtime, command, operands),
                 // xlretFailed
                 None => Err((32, "no workbook is open".into())),
             }));
+            of_functions.set_addin_calls(host.calls());
+            host.serve_function_objects(|lend| {
+                let functions = calc_skin_host::AddinFunctions::follow(&of_functions, lend);
+                std::rc::Rc::new(move |operands| functions.call(operands))
+            });
         }
         #[cfg(not(target_os = "linux"))]
         let _ = runtime;
@@ -255,7 +283,7 @@ impl ApplicationAddins {
                     )),
                 };
             }
-            self.functions = functions;
+            self.functions.replace(functions);
         }
         #[cfg(not(target_os = "linux"))]
         let _ = (path, document);

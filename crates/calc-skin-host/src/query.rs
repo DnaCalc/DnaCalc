@@ -3043,25 +3043,36 @@ fn fit_samples(
             continue;
         }
         let look = conditional.look(host, at);
-        let aligned = host.cell_alignment(at).is_some_and(|alignment| {
-            (!rows && alignment.wrap_text) || alignment.shrink_to_fit
-                || alignment.text_rotation.as_deref().is_some_and(|rotation| rotation != "0")
-                || rows && alignment.indent.as_deref().is_some_and(|indent| indent != "0")
+        let alignment = host.cell_alignment(at);
+        let rotated = alignment.is_some_and(|alignment| alignment.text_rotation.as_deref().is_some_and(|rotation| rotation != "0"));
+        let unlike = rotated || alignment.is_some_and(|alignment| {
+            alignment.shrink_to_fit || rows && alignment.indent.as_deref().is_some_and(|indent| indent != "0")
                 || matches!(alignment.horizontal.as_deref(), Some("fill" | "justify" | "distributed"))
-        });
-        if aligned || (!wrap && cell.text.contains('\n'))
+        }) || (!wrap && cell.text.contains('\n'))
             || crate::cell_format::has_unmeasured_font(host, cell.style)
             || matches!(cell.shown.value, RawValue::Other { .. })
             || look.as_ref().is_some_and(|look| {
                 look.bold.is_some() || look.italic.is_some() || look.number_format.is_some()
                     || look.icon.as_ref().is_some_and(|icon| !icon.show_value)
-            })
-        {
-            if automatic {
-                continue;
-            }
-            return Err(unsupported(&format!("{label} for this cell's display format")));
+            });
+        // A row that nobody fitted keeps its height for a cell that is not measured to the pixel.
+        if automatic && unlike {
+            continue;
         }
+        if rotated {
+            // Turned text asks for hardly any width; the height it needs is not measured.
+            if rows {
+                return Err(unsupported(&format!("{label} for turned text")));
+            }
+            continue;
+        }
+        // Without wrapping, a line break inside a text shows no second line.
+        let wraps = alignment.is_some_and(|alignment| alignment.wrap_text || matches!(alignment.horizontal.as_deref(), Some("justify" | "distributed")));
+        if !wrap && !(wraps && !rows) {
+            cell.text = cell.text.replace(['\r', '\n'], "");
+        }
+        // A column keeps wrapped text as it wraps now, so it gets no wider for it.
+        let column_wrap = !rows && wraps && matches!(cell.shown.value, RawValue::Text(_));
         // Excel 16.0 widens a header with a filter arrow by 12 points, a centred one by 24, and covers the end of one
         // at the right (dc-l3q7i).
         let button = calc_host::filter_header_area(host, at).is_some() || pivot_arrows.contains(&at);
@@ -3079,7 +3090,7 @@ fn fit_samples(
             font: cell.font_effects,
             face: cell.face,
             borders: cell.borders,
-            wrap_width: wrap.then(|| metrics.width(at.column())),
+            wrap_width: (wrap || column_wrap).then(|| metrics.width(at.column())),
             icon: !rows && look.is_some_and(|look| look.icon.is_some()),
             // Excel's step of indent is nine pixels.
             arrow: if rows { None } else {

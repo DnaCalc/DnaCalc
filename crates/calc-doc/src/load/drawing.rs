@@ -1257,6 +1257,11 @@ fn text_body(body: &Node) -> ShapeBody {
         read.anchor = properties.attribute("anchor").map(str::to_owned);
         read.wrap = properties.attribute("wrap").map(str::to_owned);
         read.vertical_overflow = properties.attribute("vertOverflow").map(str::to_owned);
+        read.fit = match () {
+            () if properties.child("spAutoFit").is_some() => calc_doc_model::ShapeFit::Shape,
+            () if properties.child("normAutofit").is_some() => calc_doc_model::ShapeFit::Text,
+            () => calc_doc_model::ShapeFit::None,
+        };
         read.horizontal_overflow = properties.attribute("horzOverflow").map(str::to_owned);
     }
     let paragraphs = || body.children.iter().filter(|p| p.local == "p");

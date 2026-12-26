@@ -293,6 +293,7 @@ pub(crate) fn prepare(
             pattern_color: format.pattern_color.map(fill_color),
             tint: tint(format.fill_color),
             pattern_tint: tint(format.pattern_color),
+            gradient: None,
         });
     use calc_skin::NumberFormatShortcut;
     let regional = match format.number_shortcut {

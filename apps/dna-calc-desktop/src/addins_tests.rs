@@ -846,8 +846,11 @@ fn a_vba_add_in_has_its_ribbon_and_its_entries_of_the_cell_menu() {
     program.host.follow_active_workbook();
     let page = RibbonPage::open(&program);
     program.browse(&file, MacroSecurity::Unguarded);
-    page.until("its entries", |page| page.find("Again 1").is_some());
-    assert!(page.find("Run 0").is_some() || page.find("Run 1").is_some(), "{:#?}", page.shown);
+    page.until("its entries", |page| page.find("Recent").is_some());
+    assert!(page.find("Run 0").is_some(), "the menu is not asked for before it opens: {:#?}", page.shown);
+    // The page says that the menu opens.
+    page.press("Recent", Invocation::Click);
+    page.until("the menu", |page| page.find("Again 1").is_some());
 
     page.press("Again 1", Invocation::Click);
     assert_eq!(program.shown(1), "again/T");
@@ -856,16 +859,7 @@ fn a_vba_add_in_has_its_ribbon_and_its_entries_of_the_cell_menu() {
     assert_eq!(program.shown(1), "pressed True");
     page.until("the mark", |page| page.find("Follow").unwrap().0.props.get("pressed") == Some(&SurfaceValue::Boolean(true)));
 
-    // The page says that the cell menu opens.
-    let menu = page.shown.borrow().iter().find_map(|(id, (incarnation, revision, controls))| {
-        let menu = controls.iter().find(|control| control.kind == "contextMenu")?;
-        assert_eq!((menu.id.as_str(), menu.children.len()), ("ContextMenuCell", 3));
-        Some((menu.action.clone().unwrap(), *id, *incarnation, *revision))
-    });
-    let (action, id, incarnation, revision) = menu.unwrap();
-    let input = calc_skin::SurfaceInput::Invoke { action, how: Invocation::Click };
-    let request = calc_skin::WorkbookRequest::SurfaceInput { id, incarnation, revision, input };
-    page.page.handle(calc_skin::Packet { envelope: calc_skin::Envelope::new(8, calc_skin::Message::WorkbookRequest(request)), bytes: None });
+    page.press("Recent", Invocation::Click);
     page.until("the menu filled again", |page| page.find("Again 2").is_some());
 
     program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
@@ -1016,6 +1010,25 @@ fn a_python_add_in_has_its_ribbon() {
 
     let id = program.list().addins.into_iter().find(|addin| addin.label == "Ribbon").unwrap().id;
     program.ask(AddinCommand::Unload { id }, level).unwrap();
+    page.until("the unloading", |page| page.shown.borrow().is_empty());
+}
+
+/// Native-only: xlOil's own test add-in in C++ has its tab, whose buttons run C++, and shows its pane, which is empty in Excel too.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD"]
+fn a_cpp_add_in_with_xloil_has_its_ribbon_and_pane() {
+    let built = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD"));
+    let level = MacroSecurity::Unguarded;
+    let program = Program::start(&folder("cpp-ribbon"), level);
+    let page = RibbonPage::open(&program);
+    program.browse(&built.join("TestAddin.xll"), level);
+    page.until("its tab", |page| page.find("ConBold").is_some());
+    page.until("its pane", |page| page.panes.borrow().values().any(|(_, _, title)| title == "xloil"));
+    page.press("ConBold", calc_skin::Invocation::Click);
+    page.press("Combo Box", calc_skin::Invocation::Text("Item 2".into()));
+
+    program.ask(AddinCommand::Unload { id: program.only().id }, level).unwrap();
     page.until("the unloading", |page| page.shown.borrow().is_empty());
 }
 

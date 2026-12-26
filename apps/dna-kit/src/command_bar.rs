@@ -568,6 +568,17 @@ fn bar_view(
     let counted = StoredValue::new(false);
     on_cleanup(move || session.bar_gone(counted.try_get_value().unwrap_or(false)));
     let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, taken, passed: StoredValue::new(None), invoke, choose, leave: Callback::new(move |()| give_back()), counted };
+    // An add-in fills some of its menus when they open.
+    Effect::new(move |was: Option<Vec<String>>| {
+        let tree = shown.get();
+        let now: Vec<String> = nav.with(|nav| nav.open_path(&tree).into_iter().map(str::to_owned).collect());
+        for id in now.iter().filter(|id| was.as_ref().is_none_or(|was| !was.contains(id))) {
+            if let Some(node) = find(&tree, id) {
+                crate::addin_ribbon::fill(session, node);
+            }
+        }
+        now
+    });
 
     let focus_node = move |id: &str| {
         let node = root.get_untracked()

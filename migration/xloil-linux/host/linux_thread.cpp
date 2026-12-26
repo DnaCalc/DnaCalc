@@ -62,6 +62,12 @@ namespace
     std::lock_guard lock(theLock);
     static bool started = (std::thread(ringWhenDue).detach(), true);
     theQueue.emplace(Clock::now() + std::chrono::milliseconds(wait), std::move(item));
+    // The host looks for macros to run as soon as an add-in is open, which the other thread may be too late for.
+    if (!wait && theAddin && !theBellRang)
+    {
+      theBellRang = true;
+      thePost(reinterpret_cast<const char16_t*>(xloil::macroName(L"RunQueue").c_str()));
+    }
     theQueueChanged.notify_one();
   }
 }

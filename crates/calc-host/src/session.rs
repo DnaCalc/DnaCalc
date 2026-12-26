@@ -650,6 +650,19 @@ enum CellEntry<'a> {
     Literal(CellInput),
 }
 
+/// Told of the workbook before each step of its calculation, and of `None` after it.
+pub type CalculationWatch = Rc<dyn Fn(Option<&HostSession>)>;
+
+thread_local! {
+    static CALCULATIONS: RefCell<Option<CalculationWatch>> = const { RefCell::new(None) };
+}
+
+/// Tell `watch` of every workbook of this thread that calculates, in place of an earlier one: a function that a cell
+/// calls does not say which workbook it is in.
+pub fn watch_calculations(watch: CalculationWatch) {
+    CALCULATIONS.set(Some(watch));
+}
+
 impl HostSession {
     /// Toggles the native worksheet view's gridlines without editing the authored model.
     pub fn toggle_gridlines(&mut self, sheet: SheetId) -> Result<(), IntentError> {
@@ -4778,7 +4791,14 @@ impl HostSession {
             .values()
             .flat_map(|subscription| self.interest_areas(&subscription.interest))
             .collect();
+        let watch = CALCULATIONS.with_borrow(Clone::clone);
+        if let Some(watch) = &watch {
+            watch(Some(self));
+        }
         let progress = step(&mut self.host, budget, observer);
+        if let Some(watch) = &watch {
+            watch(None);
+        }
         let cause = match &progress {
             HostProgress::Current | HostProgress::Manual | HostProgress::Cancelled => None,
             HostProgress::Calculating { .. } | HostProgress::Waiting { .. } => None,

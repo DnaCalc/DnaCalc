@@ -258,6 +258,8 @@ pub struct FormatPatch {
     pub indent_step: Option<i16>,
     /// Automatically indent distributed text as Excel's `Range.AddIndent` does.
     pub justify_last_line: Option<bool>,
+    /// The direction of the text: 1 from left to right, 2 from right to left, 0 by the text itself.
+    pub reading_order: Option<u8>,
     /// Font family name.
     pub font_name: Option<String>,
     /// The theme font it follows: `major`, `minor` or `none`. The font's name becomes that font's.
@@ -319,6 +321,8 @@ pub struct InteriorPatch {
     pub tint: Option<FiniteNumber>,
     /// Tint of the pattern colour, from -1 to 1.
     pub pattern_tint: Option<FiniteNumber>,
+    /// A gradient in place of the pattern.
+    pub gradient: Option<calc_doc_model::GradientFill>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 /// A fill colour choice.
@@ -406,6 +410,13 @@ pub(crate) fn color(value: &str) -> Result<Option<StyleColor>, String> {
     }))
 }
 impl FormatPatch {
+    /// Whether it says something of the font.
+    fn names_font(&self) -> bool {
+        self.font_name.is_some() || self.font_scheme.is_some() || self.font_size.is_some() || self.bold.is_some() || self.italic.is_some()
+            || self.underline.is_some() || self.underline_style.is_some() || self.strike.is_some() || self.superscript.is_some() || self.subscript.is_some()
+            || self.font_color.is_some() || self.font_color_indexed.is_some() || self.font_color_theme.is_some() || self.font_tint.is_some()
+    }
+
     /// Check that the patch can be applied using the supported cell-format values.
     pub fn validate(&self) -> Result<(), String> {
         if self.number_format.as_ref().is_some_and(|s| {
@@ -461,7 +472,7 @@ impl FormatPatch {
         if self
             .underline_style
             .as_deref()
-            .is_some_and(|v| !matches!(v, "none" | "single" | "double" | "doubleAccounting"))
+            .is_some_and(|v| !matches!(v, "none" | "single" | "double" | "singleAccounting" | "doubleAccounting"))
         {
             return Err("Choose an underline style".into());
         }
@@ -757,6 +768,9 @@ pub fn patched_style(
     if let Some(v) = patch.justify_last_line {
         a.justify_last_line = v;
     }
+    if let Some(v) = patch.reading_order {
+        a.reading_order = Some(v).filter(|order| *order != 0);
+    }
     if a != before {
         xf.alignment = Some(a);
         xf.apply_alignment = true;
@@ -881,6 +895,13 @@ pub fn patched_style(
             xf.apply_border = true;
         }
     }
+    // What a person or a macro gave a cell with a named style is the cell's own, also where the style says the same: it
+    // stays when the style is changed (Excel 16.0.20729).
+    if patch.style.is_none() && xf.xf_id.is_some_and(|id| id != 0) {
+        xf.apply_number_format |= patch.number_format.is_some();
+        xf.apply_font |= patch.names_font();
+        xf.apply_fill |= patch.fill.is_some() || patch.interior.is_some();
+    }
     if xf == original {
         return Ok(index);
     }
@@ -962,7 +983,14 @@ pub(crate) fn apply_color_tint(color: Option<&mut StyleColor>, tint: FiniteNumbe
 }
 
 pub(crate) fn interior_fill(before: &Fill, patch: &InteriorPatch) -> Result<Fill, String> {
+    if let Some(gradient) = &patch.gradient {
+        return Ok(Fill { gradient: Some(gradient.clone()), ..Fill::default() });
+    }
     let mut fill = before.clone();
+    // A pattern or a plain color takes the place of a gradient.
+    if patch.pattern.is_some() || patch.color.is_some() || patch.pattern_color.is_some() {
+        fill.gradient = None;
+    }
     let kind = |f: &Fill| f.pattern_type.clone().unwrap_or_else(|| "none".into());
     if let Some(pattern) = &patch.pattern {
         let old = kind(&fill);
@@ -981,9 +1009,6 @@ pub(crate) fn interior_fill(before: &Fill, patch: &InteriorPatch) -> Result<Fill
     }
     if let Some(c) = &patch.color {
         // A new colour, theme or RGB, drops the old tint, as Excel does (mac1-answers-2 steps 10 and 25).
-        if matches!(c, FillColor::Theme(_)) && fill.gradient.is_some() {
-            return Err("ThemeColor on a gradient fill".into());
-        }
         let c = c.style()?;
         match kind(&fill).as_str() {
             "none" => {
@@ -1003,10 +1028,8 @@ pub(crate) fn interior_fill(before: &Fill, patch: &InteriorPatch) -> Result<Fill
             _ => fill.fg_color = c.style()?,
         }
     }
-    if let Some(tint) = patch.tint {
-        if fill.gradient.is_some() {
-            return Err("TintAndShade on a gradient fill".into());
-        }
+    if let Some(tint) = patch.tint.filter(|_| fill.gradient.is_none()) {
+        // A gradient has its colors in its stops; the tint of the fill says nothing (Excel 16.0.20729).
         let color = match kind(&fill).as_str() {
             "solid" => fill.fg_color.as_mut(),
             "none" => None,
@@ -1014,10 +1037,7 @@ pub(crate) fn interior_fill(before: &Fill, patch: &InteriorPatch) -> Result<Fill
         };
         apply_color_tint(color, tint)?;
     }
-    if let Some(tint) = patch.pattern_tint {
-        if fill.gradient.is_some() {
-            return Err("PatternTintAndShade on a gradient fill".into());
-        }
+    if let Some(tint) = patch.pattern_tint.filter(|_| fill.gradient.is_none()) {
         let color = match kind(&fill).as_str() {
             "solid" => fill.bg_color.as_mut(),
             "none" => None,
@@ -1462,17 +1482,23 @@ pub(crate) fn prepare_clear_formats(
     Ok(edits)
 }
 
+/// The place of the style `name` in `table`, which gets the built-in one where it does not hold it yet.
+pub(crate) fn use_cell_style(host: &HostState, table: &mut StyleTable, name: &str) -> Option<usize> {
+    let fonts = table.fonts.len();
+    let index = calc_doc::cell_styles::use_cell_style(table, name)?;
+    // A font of the theme's headings is stated by its name too.
+    for font in table.fonts.iter_mut().skip(fonts).filter(|font| font.scheme.as_deref() == Some("major")) {
+        font.name = Some(host.theme_typeface(Some("+mj-lt")));
+    }
+    Some(index)
+}
+
 /// Gives the cells of `areas` the cell style `name`, the workbook's own or a built-in one, which the
 /// workbook holds from then on.
 pub fn prepare_cell_style(host: &HostState, areas: &[GridArea], name: &str) -> Result<Vec<CellEdit>, String> {
     let mut table = (**host.styles()).clone();
     defaults(&mut table);
-    let fonts = table.fonts.len();
-    let index = calc_doc::cell_styles::use_cell_style(&mut table, name).ok_or("The workbook has no such cell style.")?;
-    // A font of the theme's headings is stated by its name too.
-    for font in table.fonts.iter_mut().skip(fonts).filter(|font| font.scheme.as_deref() == Some("major")) {
-        font.name = Some(host.theme_typeface(Some("+mj-lt")));
-    }
+    let index = use_cell_style(host, &mut table, name).ok_or("The workbook has no such cell style.")?;
     let patch = FormatPatch { style: Some(table.cell_styles[index].xf_id), ..Default::default() };
     with_rounded_constants(host, areas, prepare_groups_on(host, [(areas, &patch)], Some(table), false)?)
 }
