@@ -27,6 +27,7 @@ pub(super) struct Window {
     /// The name and content of the file, or the copy, that the workbook began as: the page's journal starts there.
     pub(super) opened: RefCell<Option<(String, Vec<u8>)>>,
     pub(super) title: RefCell<String>,
+    pub(super) macros: super::macro_tools::WindowMacros,
 }
 
 impl Window {
@@ -63,6 +64,7 @@ impl Window {
             given: RefCell::default(),
             opened: RefCell::default(),
             title: RefCell::default(),
+            macros: super::macro_tools::WindowMacros::new(options.edit_macros),
         })
     }
 

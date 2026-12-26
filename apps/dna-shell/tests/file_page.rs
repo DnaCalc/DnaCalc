@@ -244,3 +244,16 @@ fn dc_c6urd__every_view_saves_and_opens_the_file_page() {
         assert!(run(&page, files::PAGE));
     }
 }
+
+#[test]
+fn alt_f11_asks_the_program_for_the_code_editor_and_a_browser_says_why_not() {
+    let (page, done) = start(true);
+    assert!(page.press("Alt+F11", dna_kit::Focus::Stage));
+    assert_eq!(done.asked.take(), ["macros.edit"]);
+    dna_kit::macro_editor::hear(page.session, r#"{"stopped":true}"#).unwrap();
+    assert!(leptos::prelude::untrack(|| dna_kit::macro_editor::stopped(page.session)));
+
+    let (page, done) = start(false);
+    assert!(!run(&page, dna_kit::macro_editor::EDIT));
+    assert!(done.asked.take().is_empty());
+}

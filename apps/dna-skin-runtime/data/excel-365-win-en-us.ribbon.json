@@ -4992,10 +4992,7 @@
   },
   "VisualBasic": {
    "kind": "button",
-   "missing": {
-    "owner": "dc-dwftw",
-    "reason": "This isn't built yet"
-   }
+   "command": "macros.edit"
   },
   "MacroPlay": {
    "kind": "button",
