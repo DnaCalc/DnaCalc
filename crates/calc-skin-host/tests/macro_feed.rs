@@ -2093,6 +2093,58 @@ fn dc_rp33q__a_page_takes_over_a_macros_copy_and_pastes_it() {
     page.run(Operation::TakeMarkedCopy { workbook, copy: 11, from: marked, elsewhere: false }).unwrap_err();
 }
 
+/// dc-hnxds: what a macro copied in one workbook, the window of another one pastes, and its Undo takes it back.
+///
+/// Native-only: macros run on a thread of their own.
+#[test]
+fn dc_hnxds__a_page_pastes_what_a_macro_copied_in_another_workbook() {
+    let Joined { runtime, session, page, .. } = joined(SOURCE);
+    let other = HostSession::open_named(
+        Arc::new(MemorySource::new(calc_host::blank_package())), &OpenPolicy::default(), HostOptions::default(), "other.xlsx",
+    ).unwrap();
+    let other = Rc::new(RefCell::new(other));
+    let issued = runtime.adopt(other.clone());
+    let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
+    let second = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    second.welcome().unwrap();
+    let sheet = |session: &Rc<RefCell<HostSession>>| calc_skin::grid::Sheet::of(session.borrow().host().sheets()[0].id());
+    let at = |sheet: calc_skin::grid::Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let commit = |page: &calc_skin_host::Connection, id: &str, change| {
+        let stamp = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        page.commit(Batch {
+            id: id.into(),
+            workbook: Some(stamp.workbook),
+            base: Some(stamp.model),
+            expects: Vec::new(),
+            selection_seq: None,
+            label: None,
+            changes: vec![Change::Model(change)],
+        })
+    };
+    let (from, to) = (sheet(&session), sheet(&other));
+    commit(&page, "1", ModelChange::Enter { at: at(from, 2, 2), text: "=1+1".into(), over: false }).unwrap();
+    run_fill(&page);
+    let mark = told(&second).into_iter().filter_map(|(_, mark)| mark).next_back().flatten().expect("the other window hears of the copy");
+    assert!(mark.elsewhere && !mark.cut);
+    let workbook = second.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+    let marked = calc_skin::grid::Area(at(from, 2, 2), at(from, 3, 3));
+    second.run(Operation::TakeMarkedCopy { workbook, copy: 7, from: marked, elsewhere: true }).unwrap();
+    let target = calc_skin::grid::Area(at(to, 8, 2), at(to, 8, 2));
+    let contents = PasteContents::Special { part: PastePart::All, transpose: false, skip_blanks: false, arithmetic: None };
+    commit(&second, "2", ModelChange::PasteCopied { copy: 7, to: target, contents }).unwrap();
+    let shown = |session: &Rc<RefCell<HostSession>>, row, column| {
+        let session = session.borrow();
+        let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, column).unwrap();
+        calc_host::search::entry_text(session.host().model().cell(at))
+    };
+    for (row, column) in [(2, 2), (2, 3), (3, 2), (3, 3)] {
+        assert_eq!(shown(&other, row + 6, column), shown(&session, row, column));
+    }
+    assert_ne!(shown(&other, 8, 2), "");
+    second.run(Operation::Undo).unwrap();
+    assert_eq!(shown(&other, 8, 2), "");
+}
+
 /// dc-20efh: a page's copy and cut are the application's. Each connection knows its own by number, Esc ends the mark
 /// for every face and keeps the page's copy, and an edit ends a cut.
 #[test]
