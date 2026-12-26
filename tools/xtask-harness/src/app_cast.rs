@@ -833,6 +833,7 @@ fn cast_chart(
         lang: None,
         kept_formulas: Vec::new(),
         unique_next: 3,
+        element_place: Default::default(),
         title: Some(title.into()),
         title_formula: None,
         auto_title_deleted: false,

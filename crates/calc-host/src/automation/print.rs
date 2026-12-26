@@ -341,7 +341,7 @@ impl WorkbookAutomation {
 
     /// Dispatch one `PageSetupChange` as the Automation ingress; a change that changes nothing is
     /// not an error in Excel.
-    fn print_change(
+    pub(super) fn print_change(
         &self,
         sheet: SheetId,
         label: String,

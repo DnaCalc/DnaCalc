@@ -53,6 +53,11 @@ fn hex(text: &str) -> Color {
 }
 
 /// The image of a `data:` URL that holds SVG.
+/// An image that is an SVG document, in `place`.
+pub(crate) fn picture(fonts: &Fonts, url: &str, place: Rect, clip: Rect, gray: bool) -> Option<Item> {
+    art(fonts, &data(url)?, place, None, clip, gray)
+}
+
 fn data(url: &str) -> Option<String> {
     let encoded = url.strip_prefix("data:image/svg+xml;base64,")?;
     String::from_utf8(base64::engine::general_purpose::STANDARD.decode(encoded).ok()?).ok()

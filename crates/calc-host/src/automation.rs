@@ -83,6 +83,7 @@ mod excel4;
 mod mutation;
 mod navigation;
 mod ownership;
+mod header_pictures;
 mod pictures;
 mod pivot_macros;
 mod pivot_calculated_members;
@@ -614,6 +615,7 @@ impl WorkbookAutomation {
         Self::register_small_objects(&mut handlers);
         Self::register_drawing_facts(&mut handlers);
         Self::register_pictures(&mut handlers);
+        Self::register_header_pictures(&mut handlers);
         Self::register_built_in_dialogs(&mut handlers);
         Self::register_chart_parts(&mut handlers);
         Self::register_chart_elements(&mut handlers);
