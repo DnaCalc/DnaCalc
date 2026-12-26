@@ -1,6 +1,5 @@
 //! The product site's discovery index and checks against the served build inventory.
 
-use super::downloads::PREVIEW_NOTES;
 use super::{CONTENT_HOST, write, write_nested};
 use pulldown_cmark::{Event, Options, Parser, Tag};
 use std::collections::{BTreeMap, BTreeSet};
@@ -276,11 +275,7 @@ impl Served {
         for (path, text) in &self.text {
             if let Some(stem) = path.strip_suffix(".md") {
                 editions += 1;
-                let html = if path == PREVIEW_NOTES.1 {
-                    PREVIEW_NOTES.0.to_owned()
-                } else {
-                    format!("{stem}.html")
-                };
+                let html = format!("{stem}.html");
                 if path != SKILL && !self.paths.contains(&html) {
                     failures.push(format!("{path}: no served HTML edition {html}"));
                 }
@@ -293,11 +288,7 @@ impl Served {
                 }
             } else if let Some(stem) = path.strip_suffix(".html") {
                 pages += 1;
-                let edition = if path == PREVIEW_NOTES.0 {
-                    PREVIEW_NOTES.1.to_owned()
-                } else {
-                    format!("{stem}.md")
-                };
+                let edition = format!("{stem}.md");
                 let mut alternates = Vec::new();
                 let mut described_by = Vec::new();
                 for tag in tags(text).filter(|tag| tag.starts_with("link ")) {
