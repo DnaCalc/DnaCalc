@@ -55,3 +55,13 @@ ActiveWorkbook.Colors(5) = RGB(4, 4, 4)
 ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\palette.xlsm"
 Set b = Workbooks.Open(ThisWorkbook.Path & "\palette.xlsm")
 r = b.Colors(5)
+# theme_applied_from_a_workbook | 255/Georgia/255/1004
+Dim b As Workbook, p: p = ThisWorkbook.Path & "\source.xlsm"
+Range("A1").Interior.ThemeColor = xlThemeColorAccent1
+ActiveWorkbook.Theme.ThemeColorScheme.Colors(msoThemeAccent1).RGB = vbRed
+ActiveWorkbook.Theme.ThemeFontScheme.MinorFont(msoThemeLatin).Name = "Georgia"
+ActiveWorkbook.SaveCopyAs p
+Set b = Workbooks.Add: b.Worksheets(1).Range("A1").Interior.ThemeColor = xlThemeColorAccent1
+b.ApplyTheme p
+r = b.Theme.ThemeColorScheme.Colors(5).RGB & "/" & b.Theme.ThemeFontScheme.MinorFont(1).Name & "/" & b.Worksheets(1).Range("A1").Interior.Color
+On Error Resume Next: b.ApplyTheme "C:\nothere.thmx": r = r & "/" & Err.Number

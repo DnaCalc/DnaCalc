@@ -362,6 +362,49 @@ enum Drawn {
     Chart(String),
 }
 
+impl HostRuntime {
+    /// A person selected these drawing objects of the sheet, so that `Selection` and `ActiveChart` are what they see. A chart is
+    /// open by then, as after a click in Excel: its area is the selection.
+    pub fn select_objects(&self, session: &HostSession, workbook: u64, sheet: SheetId, names: &[String]) {
+        let mut found: Vec<_> = names.iter().filter_map(|name| WorkbookAutomation::drawing_named(session, sheet, name)).collect();
+        let (class, item) = match found.len() {
+            0 => return,
+            1 => found.remove(0),
+            _ => ("DrawingObjects", ReportItem::ShapeRange(found.into_iter().map(|(_, item)| match item {
+                ReportItem::ChartArea(part) => ReportItem::ChartShape(part),
+                item => item,
+            }).collect())),
+        };
+        session.set_selected_chart(match &item {
+            ReportItem::ChartArea(part) => Some((sheet, part.clone())),
+            _ => None,
+        });
+        if let AutoValue::Object(chosen) = report(workbook, sheet, class, item) {
+            *self.app.selected_drawing.borrow_mut() = Some((workbook, sheet, chosen));
+        }
+    }
+
+    /// A person went back to the cells.
+    pub fn select_no_object(&self, session: &HostSession) {
+        session.set_selected_chart(None);
+        self.app.selected_drawing.borrow_mut().take();
+    }
+
+    /// The names of the drawing objects that are selected on the sheet in front, by a person or a macro.
+    pub fn selected_objects(&self, session: &HostSession, workbook: u64) -> Option<(SheetId, Vec<String>)> {
+        if let Some((sheet, part)) = session.selected_chart() {
+            return Some((sheet, vec![WorkbookAutomation::name_of_drawing(session, sheet, &ReportItem::ChartShape(part))?]));
+        }
+        let ObjectKey::Report { sheet, item, .. } = WorkbookAutomation::chosen_drawing(self, session, workbook)?.key else { return None };
+        let items = match item {
+            ReportItem::ShapeRange(items) => items,
+            item => vec![item],
+        };
+        let names = items.iter().map(|item| WorkbookAutomation::name_of_drawing(session, sheet, item)).collect::<Option<Vec<_>>>()?;
+        (!names.is_empty()).then_some((sheet, names))
+    }
+}
+
 impl WorkbookAutomation {
     pub(super) fn register_drawing_facts(handlers: &mut Handlers<Self>) {
         let descriptor = Descriptor::get();
@@ -1599,11 +1642,16 @@ impl WorkbookAutomation {
 
     /// The drawing object a macro selected, while its sheet is the active one.
     pub(super) fn selected_drawing(&self, session: &HostSession, workbook: u64) -> Option<ObjectRef> {
-        let held = self.runtime().app.selected_drawing.borrow().clone();
+        Self::chosen_drawing(&self.runtime(), session, workbook)
+    }
+
+    fn chosen_drawing(runtime: &HostRuntime, session: &HostSession, workbook: u64) -> Option<ObjectRef> {
+        let held = runtime.app.selected_drawing.borrow().clone();
         let (book, sheet, object) = held?;
         let there = match &object.key {
             ObjectKey::Report { item: ReportItem::Shape(id), .. } => session.host().shapes_beside(sheet, *id).iter().any(|shape| shape.id == *id),
             ObjectKey::Report { item: ReportItem::FormControl(id), .. } => Self::control_of(session, sheet, *id).is_ok(),
+            ObjectKey::Report { item: ReportItem::OleObject(name), .. } => session.host().shapes(sheet).iter().any(|shape| shape.name == *name),
             ObjectKey::Report { item: ReportItem::ShapeRange(items), .. } => items.iter().all(|item| Self::drawing_class(session, sheet, item).is_ok()),
             ObjectKey::Report { item: ReportItem::ChartArea(part), .. } => {
                 session.selected_chart().is_some_and(|(at, selected)| at == sheet && selected == *part)
@@ -1616,6 +1664,35 @@ impl WorkbookAutomation {
             _ => false,
         };
         (book == workbook && there && Self::session_active_sheet(session) == Some(sheet)).then_some(object)
+    }
+
+    /// The object of a macro that the drawing object `name` of the sheet is, and the interface it has when it is selected.
+    fn drawing_named(session: &HostSession, sheet: SheetId, name: &str) -> Option<(&'static str, ReportItem)> {
+        let definitions = session.host().model().definitions();
+        if let Some(chart) = definitions.charts(sheet).iter().find(|chart| chart.name == name) {
+            return Some(("ChartArea", ReportItem::ChartArea(chart.part.clone())));
+        }
+        if let Some(shape) = session.host().shapes(sheet).iter().find(|shape| shape.name == name) {
+            if matches!(shape.kept.as_deref(), Some("ActiveX control" | "OLE object")) {
+                return Some(("OLEObject", ReportItem::OleObject(name.to_owned())));
+            }
+            let item = ReportItem::Shape(shape.id);
+            return Some((Self::drawing_class(session, sheet, &item).ok()?, item));
+        }
+        let item = ReportItem::FormControl(definitions.controls(sheet).iter().find(|control| control.name == name)?.id);
+        Some((Self::drawing_class(session, sheet, &item).ok()?, item))
+    }
+
+    fn name_of_drawing(session: &HostSession, sheet: SheetId, item: &ReportItem) -> Option<String> {
+        let definitions = session.host().model().definitions();
+        let name = match item {
+            ReportItem::Shape(id) => session.host().shapes(sheet).iter().find(|shape| shape.id == *id)?.name.clone(),
+            ReportItem::FormControl(id) => definitions.controls(sheet).iter().find(|control| control.id == *id)?.name.clone(),
+            ReportItem::ChartShape(part) => definitions.charts(sheet).iter().find(|chart| chart.part == *part)?.name.clone(),
+            ReportItem::OleObject(name) => name.clone(),
+            _ => return None,
+        };
+        (!name.is_empty()).then_some(name)
     }
 
     pub(super) fn ranged(&self, target: &ObjectRef) -> Result<Vec<ObjectRef>, AutoError> {

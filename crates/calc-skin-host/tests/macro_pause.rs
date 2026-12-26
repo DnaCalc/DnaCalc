@@ -241,6 +241,14 @@ impl Bench {
         };
         self.send(WorkbookRequest::Run(Operation::RunMacro { approval: review.approval.unwrap() }))
     }
+    /// Runs a macro that waits for nothing.
+    fn runs(&self, procedure: &str) {
+        match self.start(procedure).1 {
+            Some(Message::WorkbookReply(WorkbookReply::MacroRun(run))) => assert_eq!(run.error, None, "{procedure}"),
+            other => panic!("{procedure}: {other:?}"),
+        }
+        self.settle();
+    }
     fn packets(&self) -> Vec<(u64, Message)> {
         let packets = self.page.next_packets().unwrap();
         packets.into_iter().map(|packet| (packet.envelope.request, packet.envelope.message)).collect()
@@ -1432,7 +1440,7 @@ Private Sub App_SheetBeforeRightClick(ByVal Sh As Object, ByVal Target As Range,
 End Sub
 ");
     let WorkbookReply::Answer(answer) = bench.summary().unwrap() else { panic!() };
-    assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks { double: true, right: true });
+    assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks { double: true, right: true, links: false });
     let click = |rows: (u32, u32), right: bool| {
         let Sheet(slot, generation) = bench.sheet();
         bench.packets();
@@ -1491,6 +1499,132 @@ End Sub
     let quiet = Bench::trusted(LOG, ASKS, BOOK);
     let WorkbookReply::Answer(answer) = quiet.summary().unwrap() else { panic!() };
     assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks::default());
+}
+
+/// What a person selected on the sheet is what a macro finds in `Selection` and `ActiveChart`, and what a macro selects is
+/// selected on the page.
+#[test]
+fn a_macro_and_the_page_select_the_same_objects() {
+    let bench = Bench::trusted(&format!("{LOG}Public Sub Make()
+ Range(\"A1\").Value2 = 1
+ Dim box As Object
+ Set box = ActiveSheet.Shapes.AddShape(1, 10, 10, 60, 30)
+ box.Name = \"Box\"
+ Set box = ActiveSheet.Shapes.AddTextbox(1, 100, 10, 60, 30)
+ box.Name = \"Words\"
+ Set box = ActiveSheet.ChartObjects.Add(10, 60, 200, 100)
+ box.Name = \"Picture of it\"
+ box.Chart.SetSourceData Range(\"A1\")
+ Range(\"A1\").Select
+End Sub
+Public Sub Tell()
+ Dim said As String
+ said = TypeName(Selection)
+ If TypeName(Selection) <> \"Range\" Then
+  If ActiveChart Is Nothing Then said = said & \" \" & Selection.ShapeRange.Count
+ End If
+ If Not ActiveChart Is Nothing Then said = said & \" \" & ActiveChart.Parent.Name
+ Note said
+End Sub
+Public Sub Chart()
+ ActiveSheet.ChartObjects(1).Activate
+End Sub
+Public Sub Both()
+ ActiveSheet.Shapes.Range(Array(\"Box\", \"Words\")).Select
+End Sub
+Public Sub Cells1()
+ Range(\"B2\").Select
+End Sub
+"), "", "");
+    let watcher = bench.host.connect(Origin::User { view: ViewId("other".into()) }, WritePolicy::Commit);
+    watcher.welcome().unwrap();
+    let last = RefCell::new(None);
+    let shown = || {
+        while let Some(frame) = watcher.next_frame().unwrap() {
+            for event in frame.events {
+                if let Event::Selection { selection, .. } = event {
+                    last.replace(Some(selection.target));
+                }
+            }
+        }
+        last.borrow().clone().expect("a selection")
+    };
+    bench.runs("Make");
+    let sheet = bench.sheet();
+    let active = Some(Key(sheet.0, sheet.1, 1, 1));
+    let clicks = Cell::new(0);
+    let select = |target: SourceRef| {
+        clicks.set(clicks.get() + 1);
+        let selection = Selection { seq: 0, target, active, grouped: Vec::new(), item: None };
+        WorkbookPort::select(&bench.page, selection, clicks.get()).unwrap();
+    };
+    let object = |name: &str| SourceRef::Object { sheet, name: name.into() };
+    let both = SourceRef::Objects { sheet, names: vec!["Box".into(), "Words".into()] };
+    let cells = SourceRef::Cells { sheet, areas: vec![Area(active.unwrap(), active.unwrap())] };
+    for target in [object("Box"), object("Words"), object("Picture of it"), both.clone(), cells] {
+        select(target.clone());
+        bench.runs("Tell");
+        assert_eq!(shown(), target);
+    }
+    assert_eq!(bench.column(4), ["Rectangle 1", "TextBox 1", "ChartArea Picture of it", "DrawingObjects 2", "Range"]);
+    bench.runs("Chart");
+    assert_eq!(shown(), object("Picture of it"));
+    bench.runs("Both");
+    assert_eq!(shown(), both);
+    bench.runs("Cells1");
+    assert!(matches!(shown(), SourceRef::Cells { .. }));
+}
+
+/// The sheet, the workbook and the application hear of the followed link of a cell, and not of any other cell.
+#[test]
+fn macros_hear_of_a_followed_link() {
+    let bench = Bench::trusted(&format!("{LOG}Public Sub Follow()
+ Range(\"D1:D9\").ClearContents
+ Range(\"B2\").Hyperlinks(1).Follow
+ Note Selection.Address(0, 0)
+End Sub
+"), "Private Sub Worksheet_FollowHyperlink(ByVal Target As Hyperlink)
+ Note \"sheet \" & Target.SubAddress & \" \" & Target.Range.Address(0, 0)
+End Sub
+", "Private WithEvents App As Application
+Private Sub Workbook_Open()
+ Set App = Application
+End Sub
+Private Sub Workbook_SheetFollowHyperlink(ByVal Sh As Object, ByVal Target As Hyperlink)
+ Note \"book \" & Sh.Name & \" \" & Target.TextToDisplay
+End Sub
+Private Sub App_SheetFollowHyperlink(ByVal Sh As Object, ByVal Target As Hyperlink)
+ Note \"app \" & Target.Name
+End Sub
+");
+    let WorkbookReply::Answer(answer) = bench.summary().unwrap() else { panic!() };
+    assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks { links: true, ..HeardClicks::default() });
+    let at = {
+        let mut session = bench.session.borrow_mut();
+        let sheet = session.host().sheets()[0].id();
+        let at = CellKey::new(sheet, 2, 2).unwrap();
+        let link = calc_doc_model::ReviewLink {
+            area: calc_host::value::GridArea::cell(at),
+            location: Some("Cases!D1".into()),
+            display: Some("There".into()),
+            source: None,
+            target: None,
+            tooltip: None,
+        };
+        session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::ReviewLinks { sheet, links: vec![link] }] });
+        at
+    };
+    let follow = |at: CellKey| {
+        let workbook = bench.session.borrow().host().skin_stamp().workbook;
+        bench.ask(WorkbookRequest::TellLinkFollowed { workbook, at: Key::of(at) }).unwrap();
+        bench.settle();
+    };
+    follow(at);
+    follow(CellKey::new(at.sheet(), 5, 5).unwrap());
+    assert_eq!(bench.column(4), ["sheet Cases!D1 B2", "book Cases ", "app There"]);
+    bench.runs("Follow");
+    assert_eq!(bench.column(4), ["sheet Cases!D1 B2", "book Cases ", "app There", "D1"]);
+    assert!(bench.failures().is_empty(), "{:?}", bench.failures());
 }
 
 /// Three `Application` variables, the one set last first. The second clears a variable and then asks: it goes
