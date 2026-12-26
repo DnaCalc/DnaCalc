@@ -86,3 +86,7 @@ Dim a As Shape, b As Shape, g: Set a = ActiveSheet.Shapes.AddShape(1, 5, 5, 40, 
 Set g = ActiveSheet.Shapes.Range(Array(a.Name, b.Name)).Group: r = r & "/" & ActiveSheet.GroupObjects.Count
 With ActiveSheet.GroupObjects(1): r = r & "/" & (.Name = g.Name) & "/" & .Left & "/" & .Width & "/" & .Visible & "/" & .Placement & "/" & .ShapeRange.Count: End With
 ActiveSheet.GroupObjects.Delete: r = r & "/" & ActiveSheet.GroupObjects.Count
+
+# look picked up from a range | 255/255
+Dim a As Shape, b As Shape: Set a = ActiveSheet.Shapes.AddShape(1, 5, 5, 40, 20): Set b = ActiveSheet.Shapes.AddShape(1, 50, 5, 40, 20): a.Fill.ForeColor.RGB = vbRed
+ActiveSheet.Shapes.Range(Array(a.Name)).PickUp: b.Apply: r = b.Fill.ForeColor.RGB & "/" & a.Fill.ForeColor.RGB

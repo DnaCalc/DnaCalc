@@ -3794,7 +3794,7 @@ fn worksheet(
                                 && session.mode() == InputMode::Ready
                             {
                                 if let Some(stamp) = worksheet_window.with_untracked(|shown| shown.as_ref().map(|shown| shown.stamp(session))) {
-                                    hyperlinks::follow(session, stamp, link);
+                                    hyperlinks::follow(session, stamp, link, Some(key));
                                 }
                                 return;
                             }

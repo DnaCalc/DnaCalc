@@ -73,6 +73,11 @@ pub enum DocumentEvent {
         /// What is selected by then: the cell under the pointer, or the selection around it.
         areas: Vec<GridArea>,
     },
+    /// A person followed the link of a cell; its page or place is already shown.
+    FollowHyperlink {
+        /// The cell with the link.
+        at: CellKey,
+    },
     /// A worksheet or chart sheet was added.
     NewSheet {
         /// The new sheet.
@@ -141,6 +146,10 @@ pub trait WorkbookEventHandler {
     }
     /// Whether [`Self::document_event`] has a handler of double clicks, or of right clicks.
     fn hears_clicks(&self, _right: bool) -> bool {
+        true
+    }
+    /// Whether [`Self::document_event`] has a handler of followed links.
+    fn hears_links(&self) -> bool {
         true
     }
     /// Tell the project's own listeners to the application that a calculation ended.
@@ -224,6 +233,10 @@ pub trait WorkbookEventObserver {
     }
     /// Whether [`Self::document_event`] may do something at a double click, or at a right click.
     fn hears_clicks(&self, _right: bool) -> bool {
+        false
+    }
+    /// Whether [`Self::document_event`] may do something when a link is followed.
+    fn hears_links(&self) -> bool {
         false
     }
     /// Observe a document event after the owning handler and take part in cancellation.
@@ -1219,6 +1232,20 @@ impl HostSession {
         self.workbook_events_enabled()
             && (self.workbook_events.owner.as_ref().is_some_and(|owner| owner.hears_clicks(right))
                 || self.workbook_events.observers.values().any(|observer| observer.hears_clicks(right)))
+    }
+
+    /// Tell the macros and add-ins that a person followed the link of the cell `at`. `=HYPERLINK()` tells nobody, as in Excel.
+    pub fn notify_hyperlink_followed(&mut self, at: CellKey) {
+        if self.host.model().definitions().review_links(at.sheet()).iter().any(|link| link.area.contains(at)) {
+            self.notify_document_event(DocumentEvent::FollowHyperlink { at });
+        }
+    }
+
+    /// Whether a macro or an add-in listens to followed links. An add-in that may listen counts.
+    pub fn hears_links(&self) -> bool {
+        self.workbook_events_enabled()
+            && (self.workbook_events.owner.as_ref().is_some_and(|owner| owner.hears_links())
+                || self.workbook_events.observers.values().any(|observer| observer.hears_links()))
     }
 
     /// A person pressed Print. Build the print snapshot after this event returns unless cancelled.

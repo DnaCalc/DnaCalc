@@ -1654,6 +1654,16 @@ impl Session {
         });
     }
 
+    /// The link of the cell `at` was followed: a macro or an add-in that listens hears of it.
+    pub fn link_followed(self, at: Key) {
+        if untrack(|| self.summary()).is_some_and(|summary| summary.heard_clicks.links) {
+            self.update(|client| {
+                client.tell_link_followed(at);
+                Changes::default()
+            });
+        }
+    }
+
     /// Keep subsequent worksheet input in order while a command obtains the
     /// value it needs to submit its edit. A view switch or Open cancels the read.
     pub fn before_next_input<T>(self, complete: impl FnOnce(T) + 'static) -> impl FnOnce(T) + 'static {

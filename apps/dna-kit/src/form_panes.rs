@@ -12,11 +12,11 @@
 //! closes it are the add-in's to answer.
 
 use crate::Session;
-use crate::office_panes::{POINTS, edge};
+use crate::office_panes::{POINTS, edge_of};
 use crate::pane_form::{KeyInput, ready, watched};
-use crate::pane_place::{PanePlace, follow_native};
+use crate::pane_place::{Dock, Edges, PanePlace, edges, follow_native};
 use crate::pane_web::{Content, WebPage};
-use calc_skin::{Pane, SurfaceBody, SurfaceId, SurfaceInput};
+use calc_skin::{Pane, PaneOutcome, SurfaceBody, SurfaceId, SurfaceInput};
 use dna_forms::{Form, FormView, Handle, Kind, Place, wire};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
@@ -32,6 +32,7 @@ pub fn mount(session: Session) -> impl IntoView {
         });
         panes.collect::<Vec<_>>()
     });
+    let edges = edges();
     view! {
         <For each=move || panes.with(|panes| panes.iter().map(|(id, ..)| *id).collect::<Vec<_>>()) key=|id| *id
             children=move |id| {
@@ -41,12 +42,12 @@ pub fn mount(session: Session) -> impl IntoView {
                 });
                 let open = |(_, Pane { size, .. }, modal): &(_, _, _)| (*size, *modal);
                 let (size, modal) = untrack(|| panes.with(|panes| panes.iter().find(|(open, ..)| *open == id).map(open))).unwrap_or_default();
-                pane(session, id, title, f64::from(size) / POINTS, modal)
+                pane(session, id, edges, title, f64::from(size) / POINTS, modal)
             }/>
     }
 }
 
-fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64, modal: bool) -> AnyView {
+fn pane(session: Session, id: SurfaceId, edges: Edges, title: Memo<String>, width: f64, modal: bool) -> AnyView {
     let ready = ready();
     let (width, sizing) = (RwSignal::new(width), RwSignal::new(None));
     let (form, failed) = (RwSignal::new(None::<Form>), RwSignal::new(None::<String>));
@@ -71,7 +72,7 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64, modal:
         sent.update_value(|sent| *sent += 1);
         post(json!({ "number": sent.get_value(), "event": event }));
     };
-    let place = PanePlace::new(width, sizing, Callback::new(tell));
+    let place = PanePlace::new(id, edges, width, sizing, Callback::new(tell));
     let show_web = move |id: &str, content: Result<Content, String>| {
         let control = id.to_owned();
         let said = move |text: Option<String>| match text {
@@ -165,12 +166,16 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64, modal:
     follow_native(filled, native, tell);
     view! {
         <aside class="dna-office-pane" class:is-sizing=move || sizing.get().is_some() aria-label=title
-            data-dnacalc="add-in-pane" hidden=move || place.hidden() data-floating=move || place.floating().then_some("")
-            style:width=move || format!("{}px", width.get()) style:height=move || place.height()
-            style:transform=move || place.moved()>
-            {edge(session, id, width, sizing)}
+            data-dnacalc="add-in-pane" hidden=move || place.hidden() data-floating=move || place.floating().then_some("") data-dock=move || place.dock().name()
+            style:width=move || place.width() style:height=move || place.height() style:left=move || place.inset(Dock::Left)
+            style:top=move || place.inset(Dock::Top) style:bottom=move || place.inset(Dock::Bottom)>
+            {edge_of("office-pane-edge", Signal::derive(move || place.dock()), width, sizing, move || {
+                if !place.dock().flat() {
+                    session.surface_input(id, SurfaceInput::Pane(PaneOutcome::Resized { size: (width.get_untracked() * POINTS) as f32 }), |_| {});
+                }
+            })}
             <header on:pointerdown=move |event| place.take(&event) on:pointermove=move |event| place.drag(&event)
-                on:pointerup=move |_| place.leave() on:pointercancel=move |_| place.leave()>
+                on:pointerup=move |event| place.drop(&event) on:pointercancel=move |_| place.leave() on:dblclick=move |_| place.turn()>
                 <h2>{title}</h2>
                 <button type="button" aria-label="Close the pane" data-dnacalc="add-in-pane-close" on:click=close>"×"</button>
             </header>
@@ -197,6 +202,11 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64, modal:
                         }
                     }/>
             </div>
+            <Show when=move || place.floating()>
+                <div class="dna-office-pane-corner" data-dnacalc="add-in-pane-corner" on:pointerdown=move |event| place.take_corner(&event)
+                    on:pointermove=move |event| place.drag_corner(&event) on:pointerup=move |_| place.drop_corner()
+                    on:pointercancel=move |_| place.drop_corner()></div>
+            </Show>
         </aside>
     }
     .into_any()

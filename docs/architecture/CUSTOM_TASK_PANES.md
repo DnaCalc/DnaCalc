@@ -17,13 +17,16 @@ In both the page draws the frame: the title, the cross, the edge that sizes it. 
 `xlDnaPane` (`crates/calc-xll-abi/include/xlcall.h`), and what CreateCTP asks for, come to the same place
 (`crates/calc-skin-host/src/form_panes.rs`, `apps/dna-kit/src/form_panes.rs`).
 
-- Docked at the right or floating. Left, top and bottom are shown at the right for now, and `DockPosition` says so.
+- Docked at the left, top, right or bottom, or floating. The person drags the title away from the edge and to another, or double
+  clicks it to float the pane and to put it back, and sizes a floating pane by its right edge and lower right corner.
+  `DockPositionRestrict` holds for the person, not for the add-in. Panes at the top and bottom go over the whole width. The formula
+  bar and the sheet tabs stay outside, where Excel has a pane beside its formula bar.
 - The person's cross hides the pane: `Visible` is False then and `VisibleStateChange` fires. The add-in shows it again.
 - In the Windows app `Width` and `Height` are pixels at 100 % scaling, with Excel's own rules, measured in Excel 16.0.20729 on 26 December
   2026 (`crates/calc-com-host/src/pane_sizes.rs`): a new pane says 0 by 0, and is 216 wide when it is first shown. At a side
   `Width` can be set, 80 at least, and `Height` is what the window gives and can't be set; at the top or bottom the other
-  way round. A pane keeps its depth when it goes to another edge. A floating pane starts at 216 by 242. That a docked pane is
-  at most 70 % of the window is a guess from one window (976 of 1,397).
+  way round. A pane keeps its depth when it goes to another edge. A floating pane starts at 216 by 242. A docked pane
+  is at most 976 wide on a screen of 1,920, whatever the window; that this is half the screen and 16 is a guess from one screen.
 - Off Windows they are in points still. A pane at the side has no height there: reading it gives 0 and setting it fails.
 
 ## WebView2 off Windows

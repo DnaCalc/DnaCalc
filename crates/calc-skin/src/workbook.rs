@@ -688,6 +688,9 @@ pub struct ColorPalette {
 pub struct HeardClicks {
     pub double: bool,
     pub right: bool,
+    /// Followed links ([`crate::WorkbookRequest::TellLinkFollowed`]). New in 1.97.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub links: bool,
 }
 
 impl HeardClicks {

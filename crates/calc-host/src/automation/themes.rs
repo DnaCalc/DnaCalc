@@ -107,6 +107,21 @@ impl WorkbookAutomation {
             theme.fonts[usize::from(!heading)] = name;
             m.put_theme(theme)
         });
+        // The colors and typefaces of the file. DNA Calc keeps the effects of the workbook's own theme.
+        handlers.on("Workbook", "ApplyTheme", Method, |m, t, c| {
+            let [path] = c.args.as_slice() else { return Err(geometry::bad_count()) };
+            let path = path.as_text().ok_or_else(geometry::type_mismatch)?;
+            let failed = || AutoError::excel(1004, "Method 'ApplyTheme' of object '_Workbook' failed");
+            let held = m.theme_of(t)?;
+            let bytes = m.read_file(&path).ok_or_else(failed)?.map_err(|_| failed())?;
+            let mut theme = calc_doc::theme_file(&bytes).filter(|theme| theme.colors.iter().all(|color| !color.is_empty())).ok_or_else(failed)?;
+            for (font, held) in theme.fonts.iter_mut().zip(held.fonts) {
+                if font.is_empty() {
+                    *font = held;
+                }
+            }
+            m.put_theme(theme)
+        });
         for class in ["ThemeColorScheme", "ThemeFontScheme"] {
             handlers.on(class, "Load", Method, |m, t, c| {
                 let path = c.arg(0).as_text().unwrap_or_default();

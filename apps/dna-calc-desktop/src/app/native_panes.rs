@@ -11,7 +11,8 @@ use std::rc::Rc;
 
 /// `MsoCTPDockPosition`, in its order.
 const DOCKS: [&str; 5] = ["left", "top", "right", "bottom", "floating"];
-const FLOATING: i32 = 4;
+/// Whose height is the window's to give.
+const SIDES: [i32; 2] = [0, 2];
 
 struct Shown {
     /// The outermost window that it is in: the one that was active when the add-in made it, as in Excel.
@@ -41,6 +42,13 @@ impl NativePanes {
         Self { root, open: RefCell::default(), gone: RefCell::default(), tall: Cell::default() }
     }
 
+    fn active(&self) -> usize {
+        match crate::automation::ACTIVE_WINDOW.load(std::sync::atomic::Ordering::SeqCst) {
+            0 => self.root,
+            active => active,
+        }
+    }
+
     /// Bring the frames in the page of `host`, in the outermost window `root`, and the windows together. Whether the page
     /// has something to hear.
     fn follow(&self, host: &SkinHost, root: usize, projection: &Projection) -> bool {
@@ -63,7 +71,7 @@ impl NativePanes {
                     let place: Vec<i32> = event["rect"].as_array().into_iter().flatten().filter_map(|side| Some(side.as_f64()? as i32)).collect();
                     shows.push((pane.window.clone(), place.try_into().ok()));
                     let tall = event["pane"].as_f64().map(|tall| tall.round() as i32);
-                    if let (Some(tall), Some((_, window))) = (tall.filter(|_| pane.place.dock != FLOATING), inside(root)) {
+                    if let (Some(tall), Some((_, window))) = (tall.filter(|_| SIDES.contains(&pane.place.dock)), inside(root)) {
                         self.tall.set(Some((tall, window)));
                     }
                 } else if event["event"] == "placed" {
@@ -119,10 +127,7 @@ fn read(event: &Value, place: &mut PanePlace) {
 
 impl TaskPanes for NativePanes {
     fn create(&self, pane: u64, control: &str, title: &str, place: PanePlace) -> Result<IUnknown, i32> {
-        let root = match crate::automation::ACTIVE_WINDOW.load(std::sync::atomic::Ordering::SeqCst) {
-            0 => self.root,
-            active => active,
-        };
+        let root = self.active();
         let window = {
             // Making the control runs the add-in's code.
             let _screen = calc_xll_abi::AddinScreen::addin();
@@ -143,12 +148,13 @@ impl TaskPanes for NativePanes {
         }
     }
 
+    fn screen(&self) -> Option<i32> {
+        let (width, scale) = calc_platform_desktop::screen_width(self.active())?;
+        Some((f64::from(width) / scale).round() as i32)
+    }
+
     fn room(&self) -> Option<(i32, i32)> {
-        let root = match crate::automation::ACTIVE_WINDOW.load(std::sync::atomic::Ordering::SeqCst) {
-            0 => self.root,
-            active => active,
-        };
-        let (width, height) = inside(root)?;
+        let (width, height) = inside(self.active())?;
         // Until the page has laid one out, the height of the window's inside.
         let bars = self.tall.get().map_or(0, |(tall, window)| window - tall);
         Some((width, (height - bars).max(0)))
