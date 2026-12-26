@@ -79,6 +79,9 @@ impl WorkbookAutomation {
         if let ObjectKey::Style { index, .. } = target.key {
             return self.style_interior_get(target, call, index);
         }
+        if let ObjectKey::ShownFormat(_) = target.key {
+            return self.shown_format(target, call);
+        }
         let member = call.member.name.as_str();
         if member == "TintAndShade" {
             return self.read_format(target, call, AutoValue::R4, |host, style| {
@@ -100,6 +103,9 @@ impl WorkbookAutomation {
         }
         if let ObjectKey::Style { index, .. } = target.key {
             return self.style_interior_put(target, call, index);
+        }
+        if let ObjectKey::ShownFormat(_) = target.key {
+            return Err(format_error());
         }
         self.put_format(target, call, || {
             Ok(FormatPatch {

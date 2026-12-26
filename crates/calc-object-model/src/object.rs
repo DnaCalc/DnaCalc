@@ -185,6 +185,8 @@ pub enum ObjectKey {
     Range(StoredReference),
     /// A formatting object over a tracked range. Its interface names the formatting component.
     RangeFormat(StoredReference),
+    /// The interior or font of cells as they show, with their conditional formats (`Range.DisplayFormat`).
+    ShownFormat(StoredReference),
     /// A `Borders` collection (edge 0) or one `Border` (an `XlBordersIndex` from 5 through 12) of a tracked range.
     RangeEdge {
         /// Tracked source reference.
@@ -486,6 +488,16 @@ pub enum VisualPart {
     BarPoint(bool),
     /// The line around a data bar.
     BarBorder,
+    /// The color of that line.
+    BorderColor,
+    /// The color of a data bar's axis.
+    AxisColor,
+    /// How a data bar shows values below zero.
+    Negative,
+    /// The color of the bars below zero.
+    NegativeColor,
+    /// The color of the line around them.
+    NegativeBorder,
 }
 
 /// The kinds of Forms control, each with a collection of its own on `Worksheet` (`Buttons`, `CheckBoxes`, …).

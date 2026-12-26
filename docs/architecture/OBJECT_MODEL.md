@@ -825,6 +825,20 @@ them. Text with a line feed that a macro enters turns `WrapText` on.
   given to its single labels too. A chart's data table keeps its font and lines (`table_changes`).
 - `Series.FormulaR1C1` converts each reference of the formula and leaves texts and array constants alone.
 
+## 10za. Conditional formats as recorded, DisplayFormat and Range.PrintOut (dc-3zb90)
+
+- A data bar is rewritten whole when a macro changes one of its parts (`BarRule`, `VisualRule::DataBarAt`): thresholds,
+  lengths, colors with theme and tint, and the Excel 2010 extension (fill, line, axis, values below zero, direction). A bar of
+  Excel 2007 gets the extension when a part is set that only the extension has; until then it looks the same.
+- Because the rule brings all of its extension along, a worksheet with such a bar takes inserted and deleted rows, and the bar is
+  copied, cleared and deleted like any rule (`has_unheld_extension` names the rules that still can't be). Formulas for the ends of
+  a bar stand twice in the file and move in both places (`with_formulas`).
+- `FormatCondition.Modify`, `DateOperator`, `Text` and `TextOperator` put another test in the place of the rule, which keeps its
+  priority and format.
+- `DisplayFormat` gives what a rule gives the cell, else the cell's own (`shown.rs`, key `ShownFormat`). Its borders are refused
+  where a rule may reach the cells.
+- `Range.PrintOut` and `PrintPreview` ask the page for the cells (`Service::Print`, `Service::Preview`), as Print Selection does.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

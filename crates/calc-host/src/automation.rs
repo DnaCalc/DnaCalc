@@ -209,7 +209,7 @@ pub trait AutomationHost: ApplicationHost {
 
     /// Print or preview a worksheet on the page that runs the macro. `begin` raises BeforePrint and says
     /// whether the job goes on. It is called again when a handler of the event waited. `None` when no page runs the macro.
-    fn print_worksheet(&self, _sheet: SheetId, _preview: bool, _begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
+    fn print_worksheet(&self, _sheet: SheetId, _areas: &[GridArea], _preview: bool, _begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
         None
     }
 
@@ -1895,6 +1895,7 @@ impl WorkbookAutomation {
             let (held, axis) = match &target.key {
                 ObjectKey::Range(held)
                 | ObjectKey::RangeFormat(held)
+                | ObjectKey::ShownFormat(held)
                 | ObjectKey::Characters { reference: held, .. }
                 | ObjectKey::RangeEdge {
                     reference: held, ..
@@ -2340,6 +2341,7 @@ impl ObjectModel for WorkbookAutomation {
         }
         if let ObjectKey::Range(reference)
         | ObjectKey::RangeFormat(reference)
+        | ObjectKey::ShownFormat(reference)
         | ObjectKey::Characters { reference, .. }
         | ObjectKey::RangeEdge { reference, .. }
         | ObjectKey::RangeView { reference, .. }

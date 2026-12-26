@@ -1829,6 +1829,7 @@ pub(super) fn book_of(target: &ObjectRef) -> BookOf<'_> {
         | ObjectKey::Report { workbook: id, .. } => BookOf::Id(*id),
         ObjectKey::Range(reference)
         | ObjectKey::RangeFormat(reference)
+        | ObjectKey::ShownFormat(reference)
         | ObjectKey::RangeEdge { reference, .. }
         | ObjectKey::RangeView { reference, .. }
         | ObjectKey::Characters { reference, .. }
