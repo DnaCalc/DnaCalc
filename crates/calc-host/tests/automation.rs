@@ -2330,6 +2330,12 @@ impl UserFunction for Probe {
                 Err(AutoError::Excel { number: 1004, .. })
             ));
             assert_eq!(text(&model, &caller, "Address"), "$E$20");
+            // The function reads its own cell's formula, and no other cell's.
+            let own = invoke(&model, &caller, "Formula", vec![]).unwrap();
+            assert!(own.as_text().is_some_and(|text| text.starts_with('=') && text.to_uppercase().contains("PROBE()")), "{own:?}");
+            let other = range(&model, "A3");
+            assert!(matches!(invoke(&model, &other, "Formula", vec![]), Err(AutoError::NotModelled { .. })));
+            model.released(&other);
             let read = range(&model, "A10");
             assert!(matches!(
                 invoke_kind(

@@ -136,7 +136,11 @@ impl XllFunction {
         self.invoke_inline_as(arguments, context, false)
     }
     pub(crate) fn invoke_run(&self, arguments: &[CalcValue]) -> Result<(CalcValue, bool), String> {
-        match self.start_inline(arguments, None, true)? {
+        let ran = self.start_inline(arguments, None, true)?;
+        if let NativeReturn::Value(value, kind) = &ran {
+            calc_xll_abi::log(|| format!("run -> operand type {kind:#x}, {value:?}"));
+        }
+        match ran {
             NativeReturn::Value(value, kind) => Ok((value, kind == XL_INT)),
             NativeReturn::Pending(_) => {
                 Err("dc-snz.23: async Application.Run has no admitted continuation".into())
@@ -825,9 +829,31 @@ fn marshal(
                 matches!(kind, WideStringInPlace | WideCountedStringInPlace),
             )? as u64
         }
-        Fp12 => arena.fp12(value)? as u64,
+        Fp12 => arena.fp12(&all_numbers(value)?)? as u64,
         _ => return Err(format!("dc-snz.2: argument ABI {kind:?} not modelled")),
     })
+}
+
+/// The numbers of an array argument (`K%`), as Excel gives them to a registered function: a blank cell is 0, TRUE is 1 and
+/// the text "7" is 7. Other text and errors make the call `#VALUE!`.
+fn all_numbers(value: &CalcValue) -> Result<CalcValue, String> {
+    let number = |value: &CalcValue| {
+        if value.is_empty() {
+            return Ok(CalcValue::number(0.));
+        }
+        if value.as_number().is_some() {
+            return Ok(value.clone());
+        }
+        if value.is_missing() || value.as_error().is_some() {
+            return Err("FP12 requires numbers".to_owned());
+        }
+        coerce(value.clone(), XL_NUM).map_err(|_| "FP12 requires numbers".to_owned())
+    };
+    let Some(array) = value.as_array() else { return number(value) };
+    let shape = array.shape();
+    let cells = (0..shape.rows).flat_map(|r| (0..shape.cols).map(move |c| (r, c)));
+    let numbers = cells.map(|(r, c)| number(array.get(r, c).unwrap())).collect::<Result<Vec<_>, _>>()?;
+    Ok(CalcValue::array(calc_value::CalcArray::new(shape, numbers).ok_or("invalid FP12 shape")?))
 }
 
 #[cfg(test)]
@@ -835,6 +861,22 @@ mod tests {
     use super::*;
     use crate::native::{Module, Registration, RegistrationInfo};
     use std::rc::Rc;
+
+    /// Measured in Excel 16.0.20729 with a function registered `QK%`.
+    #[test]
+    fn number_arrays_take_blanks_logicals_and_numeric_text() {
+        let text = |text: &str| CalcValue::text(calc_value::ExcelText::from_interop_assignment(text));
+        let shape = calc_value::ArrayShape { rows: 1, cols: 4 };
+        let row = |last: CalcValue| {
+            let cells = vec![CalcValue::empty(), CalcValue::logical(true), text("7"), last];
+            CalcValue::array(calc_value::CalcArray::new(shape, cells).unwrap())
+        };
+        let numbers = all_numbers(&row(CalcValue::number(5.))).unwrap();
+        let numbers: Vec<_> = (0..4).map(|c| numbers.as_array().unwrap().get(0, c).unwrap().as_number().unwrap()).collect();
+        assert_eq!(numbers, [0., 1., 7., 5.]);
+        assert!(all_numbers(&row(text("x"))).is_err());
+        assert!(all_numbers(&CalcValue::missing()).is_err());
+    }
 
     /// Native-only: dc-xiqbe.2. A reference argument on the caller's sheet is passed as XL_SREF
     /// only when xlSheetNm can name that sheet; otherwise as XL_REF carrying the sheet identity.

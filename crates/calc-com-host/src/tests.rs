@@ -1064,9 +1064,13 @@ fn borrowed_client_objects_release_after_success_and_conversion_failure() {
         }
         .into();
         let foreign = VARIANT::from(provider.cast::<IDispatch>().unwrap());
-        let invalid = values::tagged(VT_I8, VARIANT_0_0_0 { llVal: 7 });
+        let invalid = values::tagged(VT_DECIMAL, VARIANT_0_0_0 { llVal: 7 });
+        // A 64-bit whole number is a Long where it fits.
+        let long = |value| values::from_variant(&projection.state, &values::tagged(VT_I8, VARIANT_0_0_0 { llVal: value })).unwrap();
+        assert!(matches!(long(-7), AutoValue::I4(-7)));
+        assert!(matches!(long(1 << 40), AutoValue::R8(value) if value == (1_i64 << 40) as f64));
         let args = if fail {
-            // Invoke converts raw arguments in DISPPARAMS order: foreign first, then bad I8.
+            // Invoke converts raw arguments in DISPPARAMS order: foreign first, then the bad Decimal.
             vec![invalid, foreign]
         } else {
             let nested =
@@ -1113,7 +1117,7 @@ fn borrowed_client_objects_release_on_the_early_bound_route() {
         .into();
         let foreign = VARIANT::from(provider.cast::<IDispatch>().unwrap());
         let optional = if fail {
-            values::tagged(VT_I8, VARIANT_0_0_0 { llVal: 7 })
+            values::tagged(VT_DECIMAL, VARIANT_0_0_0 { llVal: 7 })
         } else {
             values::to_variant(&projection.state, &AutoValue::Missing).unwrap()
         };

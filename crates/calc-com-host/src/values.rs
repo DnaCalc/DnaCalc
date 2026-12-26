@@ -230,6 +230,9 @@ pub(crate) fn from_variant(
             VT_UI2 => AutoValue::I4(i32::from(data.uiVal)),
             VT_UI4 | VT_UINT if data.ulVal <= i32::MAX as u32 => AutoValue::I4(data.ulVal as i32),
             VT_UI4 | VT_UINT => AutoValue::R8(f64::from(data.ulVal)),
+            // A 64-bit program's sizes and counts (PyXLL's Range.Resize).
+            VT_I8 => whole(data.llVal),
+            VT_UI8 => i64::try_from(data.ullVal).map_or(AutoValue::R8(data.ullVal as f64), whole),
             VT_R4 => AutoValue::R4(data.fltVal),
             VT_R8 => AutoValue::R8(data.dblVal),
             VT_CY => AutoValue::Currency(data.cyVal.int64),
@@ -252,9 +255,17 @@ pub(crate) fn from_variant(
                     "dc-1nbp.6",
                 ));
             }
-            _ => return mismatch(),
+            kind => {
+                calc_xll_abi::log(|| format!("argument of VARIANT type {:#x} refused", kind.0));
+                return mismatch();
+            }
         })
     }
+}
+
+/// A 64-bit whole number: a Long where it fits, else a Double.
+fn whole(value: i64) -> AutoValue {
+    i32::try_from(value).map_or(AutoValue::R8(value as f64), AutoValue::I4)
 }
 
 pub(crate) unsafe fn from_array(

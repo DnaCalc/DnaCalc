@@ -182,6 +182,11 @@ impl WorkbookAutomation {
         self.with_range(target, |access, _, range, _| {
             no_args(call)?;
             let area = range.areas()[0];
+            if let Access::Invocation(context) = access
+                && let Some(own) = own_formula(&mut **context, area, call, r1c1)
+            {
+                return Ok(own);
+            }
             let cells = Self::session_cells(access, area, "Range.Formula")?;
             let local = call.member.name.ends_with("Local");
             if local && let Access::Session(session, _) = access {
@@ -681,6 +686,36 @@ pub(super) fn formula_entry_text(input: Option<&CellInput>, own: &[String]) -> S
         Some(CellInput::Formula(_)) => normalise_formula(&crate::search::entry_text(input), own),
         other => constant_entry_text(other),
     }
+}
+
+/// The formula of the cell that calls the running function, as PyXLL reads it for a function that is calculated again when
+/// the workbook opens. It cannot change while it runs; what other cells hold stays refused.
+fn own_formula(
+    context: &mut dyn calc_func::UserFunctionContext,
+    area: GridArea,
+    call: &Call<'_>,
+    r1c1: bool,
+) -> Option<AutoValue> {
+    let at = context.caller()?;
+    if area != GridArea::cell(at) || call.member.name.ends_with("Local") {
+        return None;
+    }
+    let reference = CalcValue::reference(ReferenceLike::cell(at));
+    // GET.FORMULA is the R1C1 form; item 6 of GET.CELL is what the formula bar shows.
+    let answer = if r1c1 {
+        context.information(calc_xll_values::XLF_GET_FORMULA, &[reference], Some(at.sheet()))
+    } else {
+        // The bar is in the R1C1 form when the person chose that.
+        let workspace = context.information(calc_xll_values::XLF_GET_WORKSPACE, &[CalcValue::number(4.)], None);
+        if workspace.ok()?.as_logical()? {
+            return None;
+        }
+        context.information(calc_xll_values::XLF_GET_CELL, &[CalcValue::number(6.), reference], Some(at.sheet()))
+    };
+    let text = answer.ok()?.as_text()?.to_string_lossy();
+    // The bar shows `@` where Range.Formula has none.
+    let same = text.starts_with('=') && (call.member.name.starts_with("Formula2") || !text.contains('@'));
+    same.then(|| AutoValue::text(&text))
 }
 
 fn access_model<'a>(access: &'a Access<'_>) -> Option<&'a calc_doc_model::ModelRoot> {
