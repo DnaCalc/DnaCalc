@@ -315,6 +315,7 @@ pub unsafe fn dispatch(
     result: *mut XlOper12,
 ) -> i32 {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+        let (call, operands_as_given) = (function, args);
         // The operands of Excel4 are XLOPERs behind these pointers.
         let old = function > 0 && function & OLD_CALL != 0;
         let function = if old { function & !OLD_CALL } else { function };
@@ -340,7 +341,7 @@ pub unsafe fn dispatch(
             // second reference to a frame this callback still holds. `enter` lends it again.
             let ptr = active.replace(std::ptr::null_mut());
             if ptr.is_null() {
-                return FAILED;
+                return from_a_macro(call, count, operands_as_given, result);
             }
             let _restore = FrameGuard(ptr, Some(calc_xll_abi::AddinScreen::program()));
             let frame = &mut *ptr;
@@ -371,6 +372,57 @@ pub unsafe fn dispatch(
         })
     }))
     .unwrap_or(FAILED)
+}
+
+thread_local! { static HOST: std::cell::RefCell<std::rc::Weak<std::cell::RefCell<crate::native::State>>> = const { std::cell::RefCell::new(std::rc::Weak::new()) }; }
+/// `state` is that of the add-ins that this thread's VBA calls.
+pub(crate) fn serve_macros(state: &Shared) {
+    HOST.with(|own| own.replace(Rc::downgrade(state)));
+}
+
+/// VBA called an add-in's library with a `Declare`. "From within an XLL command that Excel has called directly or via VBA",
+/// says Microsoft: such a call has the rights of a command, on the workbook whose macro runs, or of a worksheet function when
+/// a formula called the VBA.
+unsafe fn from_a_macro(call: i32, count: i32, args: *const *mut XlOper12, result: *mut XlOper12) -> i32 {
+    let Some(state) = HOST.with(|own| own.borrow().upgrade()) else { return FAILED };
+    let running = {
+        let Ok(state) = state.try_borrow() else { return FAILED };
+        // Which add-in calls isn't told. It matters to `xlGetName` and to registering, for more than one.
+        let module = state.modules.first().cloned();
+        let unsure = state.modules.len() > 1 && matches!(call & !OLD_CALL, XL_GET_NAME | XLF_REGISTER | XLF_UNREGISTER);
+        state.vba.clone().zip(module.filter(|_| !unsure))
+    };
+    // What xlfCall answers would live as long as the function that called it, whose end isn't seen here.
+    let Some((running, module)) = running.filter(|_| call & !OLD_CALL != XLF_CALL) else { return FAILED };
+    let mut status = None;
+    let in_a_formula = (running.formula)(&mut |context| {
+        let mut frame = Frame::free_only(state.clone(), module.clone(), module.clone(), Some(context));
+        frame.kind = FrameKind::Entry;
+        // SAFETY: as below.
+        let _guard = unsafe { enter(&mut frame) };
+        status = Some(unsafe { dispatch(call, count, args, result) });
+    });
+    if in_a_formula {
+        return status.unwrap_or(FAILED);
+    }
+    let workbook = (running.workbook)();
+    if workbook.is_none() && call & !OLD_CALL != XL_FREE_FN {
+        return FAILED;
+    }
+    struct Before(Shared, Option<Rc<dyn calc_xll_values::MacroWorkbook>>);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            self.0.borrow_mut().workbook = self.1.take();
+        }
+    }
+    let mut frame = Frame::lifecycle(state.clone(), module);
+    frame.kind = FrameKind::Macro;
+    frame.began = workbook.as_ref().and_then(|own| own.active_sheet());
+    let before = std::mem::replace(&mut state.borrow_mut().workbook, workbook);
+    let _before = Before(state, before);
+    // SAFETY: the frame outlives the guard, and nothing else uses it.
+    let _guard = unsafe { enter(&mut frame) };
+    unsafe { dispatch(call, count, args, result) }
 }
 
 /// One `Excel4` callback of the active frame: `XLOPER`s behind the pointers, the answers of `Excel12`.
@@ -828,6 +880,10 @@ fn measured_denial(frame: &Frame<'_>, function: i32) -> Option<i32> {
 /// [`calc_xll_values::leads_nowhere`] for a call from this frame.
 fn measured_value(frame: &Frame<'_>, function: i32, args: &[*mut XlOper12]) -> Option<Result<CalcValue, i32>> {
     if !calc_xll_values::may_lead_nowhere(function) {
+        return None;
+    }
+    // Excel takes only the sheet's number from it, and an add-in may leave its table unset (xlOil does).
+    if function == XL_SHEET_NM && args.iter().any(|own| unsafe { std::ptr::read_unaligned(*own) }.xltype & TYPE_MASK == XL_REF) {
         return None;
     }
     let state = frame.state.borrow();
@@ -2327,6 +2383,8 @@ mod tests {
             assert_eq!(unsafe { found.value.reference.sheet }, host.state.borrow_mut().sheets.encode(other), "{wanted}");
         }
 
+        // xlOil gives the sheet's number and leaves the rest of the reference unset.
+        id.value.reference.table = std::ptr::without_provenance_mut(8);
         let mut name = XlOper12::default();
         assert_eq!(call(XL_SHEET_NM, &mut [id], &mut name), SUCCESS);
         assert_eq!(name.xltype, XL_STR);

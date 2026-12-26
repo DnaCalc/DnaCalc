@@ -20,7 +20,7 @@
 typedef long long LPARAM; typedef unsigned long long WPARAM; typedef long long LRESULT; typedef int HRESULT;
 #define DNACALC_HRESULT
  typedef uint16_t USHORT;
-typedef uint32_t DWORD; typedef int BOOL; typedef uint8_t BYTE; typedef uint16_t WORD; typedef uint32_t UINT32;
+typedef uint32_t DWORD; typedef int BOOL; typedef uint8_t BYTE; typedef uint16_t WORD; typedef uint32_t UINT32; typedef unsigned UINT;
 typedef void* HANDLE; typedef void* HWND; typedef void* HMODULE; typedef void* HINSTANCE; typedef void* HKEY; typedef void* LPVOID; typedef void* PVOID;
 typedef const void* LPCVOID; typedef DWORD* LPDWORD; typedef DWORD* PDWORD; typedef BYTE* PBYTE; typedef int LONG; typedef int32_t NTSTATUS;
 typedef wchar_t TCHAR; typedef wchar_t* LPTSTR; typedef const wchar_t* LPCTSTR; typedef wchar_t WCHAR;
@@ -67,6 +67,7 @@ typedef int (*WNDENUMPROC)(HWND, LPARAM); typedef void* HMENU; typedef LRESULT (
 #define _In_opt_
 #define _Inout_
 #define _Outptr_
+#define DNACALC_GUID
 typedef struct _GUID { uint32_t Data1; uint16_t Data2; uint16_t Data3; uint8_t Data4[8]; } GUID;
 struct WIN32_FIND_DATA { DWORD dwFileAttributes; wchar_t cFileName[MAX_PATH]; };
 

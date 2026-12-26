@@ -423,8 +423,8 @@ impl SpreadsheetHost {
         let outside = com.clone().or_else(|| (offers_portable_classes && has_mounted_files).then(|| base.clone()));
         let model_id = projection::register_model(model, outside);
         let declares = native_dynlink.as_ref().unwrap_or(&base);
-        let portable_declare = (cfg!(any(target_os = "linux", target_os = "macos")) && !declares.policy().windows_faithful)
-            .then(|| super::portable_declare::PortableDeclare(declares.clone()));
+        let portable_declare = cfg!(any(target_os = "linux", target_os = "macos"))
+            .then(|| super::portable_declare::PortableDeclare::new(declares.clone()));
         let refuses_files = context.files().is_some_and(crate::files::FileSession::needs_unguarded)
             && context.policy() == Some(crate::policy::PolicyMode::Safe);
         Self {

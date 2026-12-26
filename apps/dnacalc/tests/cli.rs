@@ -2571,6 +2571,53 @@ fn xloils_own_test_workbooks_calculate_as_in_excel() {
     assert_eq!(json!(told), json!(["OK", "Pythian"]), "{report}");
 }
 
+/// Native-only: xlOil writes a VBA module into a workbook whose Python file has functions, so that only this workbook has them. Its
+/// VBA calls xlOil's library back.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD"]
+fn xloils_functions_of_one_workbook() {
+    let addin = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit/xlOil.xll");
+    let at = PathBuf::from(temp("xloil-one-workbook"));
+    std::fs::create_dir_all(&at).unwrap();
+    std::fs::write(at.join("xlOil.ini"), "[Addin]\nPlugins=[\"xlOil_Python\"]\n[xlOil_Python]\nWorkbookModule=\"*.py\"\n").unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migration/xloil-linux/tests/one_workbook.py");
+    let book = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dna-calc-preview/tests/fixtures/diff.xlsx");
+    for name in ["own", "saved"] {
+        std::fs::copy(&source, at.join(name).with_extension("py")).unwrap();
+    }
+    std::fs::copy(book, at.join("own.xlsx")).unwrap();
+    let run = |book: &str, more: &[&str]| -> Value {
+        let ran = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+            .env_remove("PYTHONPATH")
+            .env("XLOIL_SETTINGS_DIR", &at)
+            .args(["run", at.join(book).to_str().unwrap(), "--macro", "fillCells"])
+            .args(["Z1", "Z2", "Z3", "Z4", "Z5", "Z6", "Z7", "Z8"])
+            .args(["--json", "--macro-level", "unguarded", "--addin", addin.to_str().unwrap()])
+            .args(more)
+            .output()
+            .unwrap();
+        serde_json::from_slice(&ran.stdout).unwrap_or_else(|_| panic!("{ran:?}"))
+    };
+    let shown = |report: &Value| -> (Vec<Value>, String) {
+        let cells = report["cells"].as_array().unwrap_or_else(|| panic!("{report}"));
+        (cells.iter().map(|cell| cell["value"]["value"].clone()).collect(), cells[0]["formula"].as_str().unwrap().to_owned())
+    };
+    let expected = |module: &str| json!([12.0, 47.0, "Hello Zo\u{eb}", 15.0, "$AB$1:$AC$2", "7.0", "no good", module]);
+    let saved = at.join("saved.xlsm");
+    let access = ["--macro-code-access", "--out", saved.to_str().unwrap()];
+    // A saved workbook brings the module of its last session, which xlOil writes again.
+    for book in ["own.xlsx", "saved.xlsm"] {
+        let report = run(book, if book == "own.xlsx" { &access } else { &access[..1] });
+        assert_eq!(report["invocation"]["entry"], "xlOil__linked__.fillCells", "{report}");
+        let (values, formula) = shown(&report);
+        assert_eq!((json!(values), formula.as_str()), (expected("xlOil__linked__"), "addUp(AB1:AC2)"), "{book}");
+    }
+    // Without the person's leave to write macro code they are the add-in's own.
+    let (values, formula) = shown(&run("own.xlsx", &[]));
+    assert_eq!((json!(values), formula.as_str()), (expected("no access"), "_xll.addUp(AB1:AC2)"));
+}
+
 /// Native-only: an add-in with xlOil that uses Excel's classes through `thisApp().com()` as on Windows, built by `xloil-c++` with clang.
 #[cfg(target_os = "linux")]
 #[test]

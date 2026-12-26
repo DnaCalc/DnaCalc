@@ -34,7 +34,7 @@ pub use calc_func::{RtdConnection, RtdConnector, RtdLease, TopicKey};
 pub use calc_xll_abi::error_number;
 pub use callbacks::{dispatch, md_callback12, post_macro12};
 pub use calc_xll_values::{LATER_WORKSHEET_FUNCTIONS, MacroWorkbook, RegistrationDocs};
-pub use native::{AsyncReturn, RegistrationInfo, ShownWorkbook, XllHost};
+pub use native::{AsyncReturn, RegistrationInfo, RunningVba, ShownWorkbook, XllHost};
 
 /// The handle of the running program: `Application.Hinstance`, and what `xlGetInst` gives an add-in.
 pub fn program_instance() -> usize {

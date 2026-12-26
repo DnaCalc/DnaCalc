@@ -36,7 +36,7 @@ g++ $COMMON $LINKFLAGS -o $OUT/xloil_plugin_test.xll $HERE/python/driver/xloil_p
 KIT=$OUT/kit; rm -rf $KIT; mkdir -p $KIT/lib/python
 g++ $COMMON $LINKFLAGS -s -o $KIT/xlOil.xll $HERE/python/driver/xloil_addin.cpp $OUT/wlibc16.o $OUT/wstring_inst.o \
   -L$OUT -lxloil_host -lxloil_core '-Wl,-rpath,$ORIGIN/lib' -Wl,--no-undefined 2>&1 | head -20
-for lib in core host python; do strip --strip-unneeded -o $KIT/lib/libxloil_$lib.so $OUT/libxloil_$lib.so; done
+for lib in libxloil libxloil_core libxloil_host libxloil_python; do strip --strip-unneeded -o $KIT/lib/$lib.so $OUT/$lib.so; done
 for lib in Functions Utils SQL; do strip --strip-unneeded -o $KIT/lib/xlOil_$lib.so $OUT/xlOil_$lib.so; done
 cp -r $R/libs/xlOil_Python/Package/xloil $KIT/lib/python/
 python3 "$HERE/../linux-licences.py" mark "$HERE/xlOil-0.22.1-linux-shim.patch" libs/xlOil_Python/Package/xloil "$KIT/lib/python/xloil"

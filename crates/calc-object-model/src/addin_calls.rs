@@ -7,7 +7,8 @@
 //! 2. the member's name, in any case; `""` with `release`;
 //! 3. `get`, `put`, `call` or `release` ([`InvokeKind::Get`] also finds a method, as Automation does), or `listen`,
 //!    `event` or `cancel` ([`crate::addin_events`]), `describe` or `constant` ([`described`], [`constant`]), or `message` with a text, a title and the number of `MsgBox`'s buttons,
-//!    which shows a message box where the program has a window ([`AddinObjects::shows_messages`]);
+//!    which shows a message box where the program has a window ([`AddinObjects::shows_messages`]), or `runs` of a workbook:
+//!    whether VBA that the add-in writes into it runs and may call the add-in ([`ObjectModel::runs_written_code`]);
 //! 4. the types of the arguments, separated by spaces, or `""` when each is what it looks like;
 //! 5. the arguments, up to the last one given. A `put` ends with the assigned value. `release` takes numbers of
 //!    objects that the add-in does not use any more.
@@ -134,6 +135,9 @@ impl AddinObjects {
         }
         if how == "describe" {
             return described(&target, name).map(|text| AutoValue::Text(ExcelText::from_interop_assignment(&text))).ok_or_else(|| no_member(&target, name));
+        }
+        if how == "runs" {
+            return Ok(AutoValue::Bool(model.runs_written_code(&target)));
         }
         let mut types = types.split_ascii_whitespace();
         let args = given
