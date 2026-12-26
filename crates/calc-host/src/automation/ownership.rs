@@ -67,7 +67,7 @@ impl WorkbookAutomation {
                 let (class, collection) = match part {
                     BookPart::Xml(XmlPlace::Part(_)) => ("CustomXMLParts", BookPart::Xml(XmlPlace::Parts(None))),
                     BookPart::Xml(_) => return self.xml_parent(target),
-                    BookPart::Connection(_) if class_name(target) == "TextConnection" => ("WorkbookConnection", part.clone()),
+                    BookPart::Connection(_) if matches!(class_name(target), "TextConnection" | "OLEDBConnection" | "ODBCConnection" | "Ranges") => ("WorkbookConnection", part.clone()),
                     BookPart::TableStyle(_) => ("TableStyles", BookPart::TableStyles),
                     BookPart::Slicers(place) => match super::slicer_objects::parent_of(place) {
                         Some((class, place)) => (class, BookPart::Slicers(place)),
@@ -78,6 +78,7 @@ impl WorkbookAutomation {
                         None => return self.book_parent(target, *workbook),
                     },
                     BookPart::IconSet(_) => ("IconSets", BookPart::IconSets),
+                    BookPart::Icon(set, _) => ("IconSet", BookPart::IconSet(*set)),
                     BookPart::Query(_) => ("Queries", BookPart::Queries),
                     _ => return self.book_parent(target, *workbook),
                 };
@@ -247,6 +248,9 @@ impl WorkbookAutomation {
             // Tables, filters and sorting.
             Item::ListColumns(part) | Item::ListColumn(part, _) | Item::ListRows(part) | Item::ListRow(part, _)
             | Item::AutoFilter(Some(part)) | Item::Sort(SortPlace::Table(part)) => ("ListObject", Item::ListObject(part.clone())),
+            // The color a filter or a sort key looks for.
+            Item::Filter(..) if class != "Filter" => ("Filter", item.clone()),
+            Item::SortField(..) if class != "SortField" => ("SortField", item.clone()),
             Item::Filters(of) | Item::Filter(of, _) => ("AutoFilter", Item::AutoFilter(of.clone())),
             Item::Sort(SortPlace::Filter) => ("AutoFilter", Item::AutoFilter(None)),
             Item::SortFields(place) => sorted(place),

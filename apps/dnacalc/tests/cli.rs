@@ -431,6 +431,85 @@ End Function"#,
     assert_eq!(pages("nothing.pdf"), Some(1));
 }
 
+/// The usual macro for a range in a mail (dc-3zb90): the cells go into a workbook of their own, are published as a web
+/// page, and the macro reads the page back as the body of the message.
+#[test]
+fn a_macro_turns_a_range_into_html() {
+    let folder = PathBuf::from(temp("macro-html"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let book = dialog_workbook(
+        "macro-html.xlsm",
+        r##"Public Function RangeAsHtml(ByVal folder As String) As String
+ Dim cells As Range, book As Workbook, files As Object, stream As Object, page As String, text As String
+ Set cells = ActiveSheet.Range("B2:E6")
+ cells.Rows(1).Value = Array("Item", "Price", "Ready", "Day")
+ cells.Rows(1).Font.Bold = True
+ cells.Rows(1).Interior.Color = RGB(31, 78, 121)
+ cells.Rows(1).Font.Color = vbWhite
+ cells.Rows(2).Value = Array("Pears & <plums>", 1234.5, True, DateSerial(2026, 12, 26))
+ cells.Rows(3).Value = Array("Hidden", 1, False, "")
+ cells.Range("B2").NumberFormat = "#,##0.00"
+ cells.Range("D2").NumberFormat = "yyyy-mm-dd"
+ cells.Range("A4").Value = "Together"
+ cells.Range("A4:B5").Merge
+ cells.Range("C4").Value = "each " & ChrW(8364)
+ cells.Range("D4").Value = -7.25
+ cells.Range("D4").NumberFormat = "0.00;[Red]-0.00"
+ cells.Range("A1:D5").Borders.LineStyle = xlContinuous
+ page = folder & "range.htm"
+ cells.Copy
+ Set book = Workbooks.Add(1)
+ With book.Sheets(1)
+  .Cells(1).PasteSpecial Paste:=8
+  .Cells(1).PasteSpecial xlPasteValues, , False, False
+  .Cells(1).PasteSpecial xlPasteFormats, , False, False
+  .Cells(1).Select
+  Application.CutCopyMode = False
+  .Rows(3).Hidden = True
+ End With
+ With book.PublishObjects.Add(SourceType:=xlSourceRange, Filename:=page, Sheet:=book.Sheets(1).Name, _
+   Source:=book.Sheets(1).UsedRange.Address, HtmlType:=xlHtmlStatic)
+  .Publish (True)
+ End With
+ Set files = CreateObject("Scripting.FileSystemObject")
+ Set stream = files.GetFile(page).OpenAsTextStream(1, -2)
+ text = stream.ReadAll
+ stream.Close
+ RangeAsHtml = Replace(text, "align=center x:publishsource=", "align=left x:publishsource=")
+ book.Close SaveChanges:=False
+End Function"##,
+    );
+    let (report, code, _) = dnacalc(&[
+        "run", &book, "--macro", "RangeAsHtml", "--arg", &format!("{}/", folder.display()), "--macro-level", "unguarded", "--json",
+    ]);
+    let page = report["result"]["value"].as_str().unwrap_or_default().replace("\r\n", "\n");
+    assert_eq!(code, 0, "{report}");
+    std::fs::write(folder.join("seen.htm"), &page).unwrap();
+    for part in [
+        "align=left x:publishsource=", ">Item</td>", ">Pears &amp; &lt;plums&gt;</td>", ">1,234.50</td>", ">TRUE</td>", ">2026-12-26</td>",
+        ">each &#8364;</td>", "color:#FF0000;", " colspan=2 rowspan=2 ", " align=right", "background:#1F4E79;", "color:#FFFFFF;", "border-left:.5pt solid",
+    ] {
+        assert!(page.contains(part), "{part} is missing in\n{page}");
+    }
+    assert!(!page.contains(">Hidden<"), "a hidden row is left out");
+}
+
+/// `Workbook.PublishObjects` and `Workbook.WebOptions` as Excel answers them (dc-3zb90). Saving a workbook as a web page is
+/// left out, because DNA Calc has no such format.
+#[test]
+fn published_objects_answer_as_in_excel() {
+    let folder = PathBuf::from(temp("macro-publish"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let code = include_str!("../../../crates/calc-host-vba/tests/fixtures/filter-sort/SmallMemberQuestions.bas").replace("\r\n", "\n");
+    let code = code.split_once("Option Explicit").expect("the code follows its header").1;
+    let code: String = code.lines().filter(|line| !line.contains("small-book.htm")).fold(String::new(), |all, line| all + line + "\n");
+    let book = dialog_workbook("macro-publish.xlsm", &code.replace("ThisWorkbook.path & Application.PathSeparator", &format!("\"{}/\"", folder.display())));
+    let (report, exit, _) = dnacalc(&["run", &book, "--macro", "AskPublish", "--macro-level", "unguarded", "--json"]);
+    assert_eq!(exit, 0, "{report}");
+    let ours = std::fs::read_to_string(folder.join("publish-questions.tsv")).unwrap().replace("\r\n", "\n");
+    assert_eq!(ours, include_str!("../../../crates/calc-host-vba/tests/fixtures/filter-sort/publish.tsv"));
+}
+
 /// A picture of a turned shape, pasted into a chart and exported, and a chart as a page of its own (dc-3zb90).
 #[test]
 fn a_macro_takes_pictures_of_shapes_and_charts() {

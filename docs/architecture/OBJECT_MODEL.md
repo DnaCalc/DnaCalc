@@ -1135,6 +1135,53 @@ Excel 16.0.20729 answered 26 December (`calc-host-vba/tests/fixtures/sheets-betw
 - A new chart sheet never stands behind the last sheet, and its number counts the chart sheets there are.
 - Excel shows a table of another workbook as `Book!Table[Column]`; here the formula has its cells.
 
+### 10zw. Connections with databases and pages (26 Dec 2026)
+
+`WorkbookConnection.OLEDBConnection` and `ODBCConnection`, `Connections.Add` and `Add2`, query tables of databases and web
+pages, and the query of a table (`ListObject.QueryTable`, `SourceType`, `Unlink`): `automation/query_tables/connections.rs`.
+Settings are read, set and saved. Nothing here opens a database or a page, so `Refresh` is refused by name. Excel 16.0.20729's
+answers: `calc-host-vba/tests/fixtures/connections/`. What one would not guess:
+
+- `Connections` lists by name, whatever the order in the file. `Add2` takes only `OLEDB;` and `ODBC;` (error 5 otherwise).
+- `EnableRefresh` is False, and cannot be set, for a connection that no query of the workbook uses.
+- `Connection =` with the other kind's text changes the kind, and an object of the old kind is gone. A password is dropped
+  unless `SavePassword` is on.
+- A query of a database or a page that never brought anything is not saved, nor the connection made for it.
+- `Ranges` leaves out tables. A table's query has no `Name` and no `FieldNames`.
+- With `ServerCredentialsMethod = 3` Excel writes `credentials="prompt"` and then refuses its own file. It is refused here.
+- When a connection is deleted, the table that its query filled stays as a plain table.
+
+### 10zx. Filters and sorting by color, icon and date (26 Dec 2026)
+
+`Range.AutoFilter` with every `XlAutoFilterOperator`, `Filter.Operator`, `Count` and `Criteria1`, and `SortField.SortOnValue`,
+`SetIcon` and `DataOption`: `automation/autofilter.rs`, `table_facts.rs`, `sort_object.rs`. Excel 16.0.20729's answers:
+`calc-host-vba/tests/fixtures/filter-sort/`; `known.txt` there lists what still differs. What one would not guess:
+
+- Black that somebody chose is a font color of its own. The automatic color, which filter 13 keeps, is what a cell has
+  before anybody colors it, the text color of the theme included. A sort by font color without a color looks for black.
+- `Criteria1` is an `Interior` for a fill, a plain number for a font color, and Empty for "no icon". A filter for no fill
+  answers operator 12, and one for the automatic font color 13.
+- After a filter by dates (`Criteria2:=Array(2, "3/15/2025")`) `Operator` is 0 and both criteria are errors. True dates
+  are taken as well as texts. `Array("=")` as `Criteria1` lets the blank cells through too.
+- `-1` as a color is white. A refused filter says "AutoFilter method of Range class failed".
+- `SetIcon` works only on a key that sorts by icon.
+- Which texts count as numbers when sorting follows the region, so two of the answers differ from ours.
+
+### 10zy. Small members, and cells as web pages (26 Dec 2026)
+
+`automation/small_members.rs`, `more_members.rs` and `web_publishing.rs`; the page is written by
+`calc-page-export/src/web_page.rs`, so publishing works in `dnacalc` and the desktop app, not in a browser.
+Mail macros publish a range, read the page back and put it in a message. Its `div` carries
+`align=center x:publishsource=`, which those macros replace.
+
+- `MemoryFree`, `MemoryUsed` and `MemoryTotal` are type mismatches in Excel, and so here.
+- `PublishObjects.Add` looks for the sheet, the cells and the folder at once. `PublishObjects(1)` counts sheets before
+  cells, whatever was added first. The parent of an item is the workbook.
+- `Goto` without a range goes back to what was selected before the last `Goto`, when that one's range is still selected.
+- Without an input method for Asian languages Excel passes over `Validation.IMEMode`. Here it is kept and saved.
+- `RangeFromPoint` gave the cell under a shape that the same macro had just added. Here it gives the shape.
+- `Workbooks.Add(1)` makes a workbook of one sheet. Copy, Paste and Paste Special by macro keep merged cells.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

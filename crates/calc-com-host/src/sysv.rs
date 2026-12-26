@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sys_safe_array_destroy(array: *mut SafeArray) {
 unsafe fn clear_element(v: &mut Variant) {
     match v.vt {
         VT_BSTR => unsafe { sys_free_string(v.value[0] as *mut u16) },
-        VT_DISPATCH if v.value[0] != 0 => unsafe {
+        VT_DISPATCH | VT_UNKNOWN if v.value[0] != 0 => unsafe {
             // Ours or the client's own object: either way the variant owns one reference.
             release_foreign(v.value[0] as *mut c_void);
         },
@@ -428,6 +428,17 @@ pub(crate) enum Raw {
 }
 fn guard(f: impl FnOnce() -> i32) -> i32 {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(E_UNEXPECTED)
+}
+/// The getter `D` where it returns its object directly: null for none, as there is no place for an error.
+unsafe extern "C" fn sdirect<const D: i32>(this: *mut Wrapper) -> *mut c_void {
+    let mut result = Variant::EMPTY;
+    let none = DispParams { rgvarg: ptr::null_mut(), rgdispid_named_args: ptr::null_mut(), c_args: 0, c_named_args: 0 };
+    let status = unsafe { invoke(this, D, &IID_NULL, 0, DISPATCH_PROPERTYGET, &none, &mut result, ptr::null_mut(), ptr::null_mut()) };
+    if status == S_OK && result.vt == VT_DISPATCH {
+        return result.value[0] as *mut c_void;
+    }
+    unsafe { clear_element(&mut result) };
+    ptr::null_mut()
 }
 include!(concat!(env!("OUT_DIR"), "/sysv_vtables.rs"));
 
@@ -852,7 +863,7 @@ fn to_variant(projection: &Rc<SysvProjection>, value: AutoValue) -> Result<Varia
 unsafe fn free_variant(v: &mut Variant, projection: &Rc<SysvProjection>) {
     let _ = projection;
     match v.vt {
-        VT_BSTR | VT_DISPATCH => unsafe { clear_element(v) },
+        VT_BSTR | VT_DISPATCH | VT_UNKNOWN => unsafe { clear_element(v) },
         vt if vt == VT_ARRAY | VT_VARIANT => unsafe { clear_element(v) },
         _ => {}
     }
@@ -943,6 +954,14 @@ unsafe fn invoke_inner(
         }
         return DISP_E_MEMBERNOTFOUND;
     };
+    if member.dispid == NEW_ENUM && let Some(items) = unsafe { enumerator(this, 1) } {
+        if output.is_null() {
+            unsafe { items_release(items.cast()) };
+        } else {
+            unsafe { output.write(Variant::of(VT_UNKNOWN, items as u64)) };
+        }
+        return S_OK;
+    }
     let _scope = projection.arg_scope();
     let mut between = None;
     let result = (|| {
@@ -1021,6 +1040,207 @@ unsafe fn invoke_inner(
             fail(&e, exception)
         }
     }
+}
+
+// ---- `For Each` -------------------------------------------------------------------------------
+
+/// The dispatch identifier of `_NewEnum` in every type library.
+const NEW_ENUM: i32 = -4;
+const S_FALSE: i32 = 1;
+const VT_UNKNOWN: u16 = 13;
+const IID_IENUMVARIANT: Guid =
+    Guid { data1: 0x20404, data2: 0, data3: 0, data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46] };
+
+/// An `IEnumVARIANT` over a collection's own `Count` and `Item`, as `enumeration.rs` is for Windows: each item is asked
+/// for when the client comes to it, and a range of several areas gives the cells of each in turn.
+#[repr(C)]
+struct Items {
+    vtable: *const *const c_void,
+    references: Cell<u32>,
+    /// Holds one reference.
+    collection: *mut Wrapper,
+    /// The number of the next item, from 1.
+    next: Cell<i32>,
+}
+static ITEMS: Table = Table([
+    items_query as *const c_void,
+    items_add_ref as *const c_void,
+    items_release as *const c_void,
+    items_next as *const c_void,
+    items_skip as *const c_void,
+    items_reset as *const c_void,
+    items_clone as *const c_void,
+]);
+
+/// The enumerator of `collection`, with one reference; `None` for an object without the members that it needs.
+unsafe fn enumerator(collection: *mut Wrapper, next: i32) -> Option<*mut c_void> {
+    let interface = unsafe { &*collection }.target.interface;
+    getter(interface, "Item")?;
+    getter(interface, "CountLarge").or_else(|| getter(interface, "Count"))?;
+    unsafe { add_ref(collection) };
+    let items = Items { vtable: ITEMS.0.as_ptr(), references: Cell::new(1), collection, next: Cell::new(next) };
+    Some(Box::into_raw(Box::new(items)) as *mut c_void)
+}
+fn getter(interface: InterfaceId, name: &str) -> Option<&'static Member> {
+    let d = Descriptor::get();
+    [InvokeKind::Get, InvokeKind::Method].into_iter().find_map(|kind| d.member(interface, name, kind))
+}
+
+/// An object that is released with this.
+struct Held<'a>(&'a SysvProjection, ObjectRef);
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.0.model.released(&self.1);
+    }
+}
+
+impl SysvProjection {
+    fn ask(&self, target: &ObjectRef, name: &str, index: Option<i32>) -> Result<AutoValue, AutoError> {
+        let member = getter(target.interface, name).ok_or(AutoError::Status(DISP_E_MEMBERNOTFOUND))?;
+        let mut args = vec![AutoValue::Missing; member.arguments().count()];
+        if let (Some(index), Some(first)) = (index, args.first_mut()) {
+            *first = AutoValue::I4(index);
+        }
+        self.model.invoke(target, &Call { interface: target.interface, member, args, lcid: 0 })
+    }
+    fn ask_object(&self, target: &ObjectRef, name: &str, index: Option<i32>) -> Result<Held<'_>, AutoError> {
+        match self.ask(target, name, index)? {
+            AutoValue::Object(object) => Ok(Held(self, object)),
+            _ => Err(AutoError::Status(DISP_E_TYPEMISMATCH)),
+        }
+    }
+    fn count(&self, target: &ObjectRef) -> Result<f64, AutoError> {
+        let large = getter(target.interface, "CountLarge").is_some();
+        number(&self.ask(target, if large { "CountLarge" } else { "Count" }, None)?)
+    }
+    /// The item with this number, from 1; `None` behind the last one.
+    fn item(&self, collection: &ObjectRef, wanted: i32) -> Result<Option<AutoValue>, AutoError> {
+        if getter(collection.interface, "Areas").is_some() {
+            let areas = self.ask_object(collection, "Areas", None)?;
+            let count = self.count(&areas.1)? as i32;
+            if count > 1 {
+                let mut before = 0.0;
+                for area in 1..=count {
+                    let area = self.ask_object(&areas.1, "Item", Some(area))?;
+                    let cells = self.count(&area.1)?;
+                    if f64::from(wanted) <= before + cells {
+                        return self.ask(&area.1, "Item", Some((f64::from(wanted) - before) as i32)).map(Some);
+                    }
+                    before += cells;
+                }
+                return Ok(None);
+            }
+        }
+        let there = f64::from(wanted) <= self.count(collection)?;
+        there.then(|| self.ask(collection, "Item", Some(wanted))).transpose()
+    }
+}
+
+impl Items {
+    /// The next item, and on to the one after it; the HRESULT when there is none.
+    fn take(&self) -> Result<AutoValue, i32> {
+        let collection = unsafe { &*self.collection };
+        match collection.projection.item(&collection.target, self.next.get()) {
+            Ok(Some(item)) => {
+                self.next.set(self.next.get() + 1);
+                Ok(item)
+            }
+            Ok(None) => Err(S_FALSE),
+            Err(why) => {
+                collection.projection.model.record_refusal(&why);
+                Err(fail(&why, ptr::null_mut()))
+            }
+        }
+    }
+}
+unsafe extern "C" fn items_query(this: *mut Items, iid: *const Guid, out: *mut *mut c_void) -> i32 {
+    if iid.is_null() || out.is_null() {
+        return E_POINTER;
+    }
+    let known = [IID_IUNKNOWN, IID_IENUMVARIANT].contains(unsafe { &*iid });
+    unsafe { *out = if known { this as *mut c_void } else { ptr::null_mut() } };
+    if !known {
+        return E_NOINTERFACE;
+    }
+    unsafe { items_add_ref(this) };
+    S_OK
+}
+unsafe extern "C" fn items_add_ref(this: *mut Items) -> u32 {
+    let items = unsafe { &*this };
+    items.references.set(items.references.get() + 1);
+    items.references.get()
+}
+unsafe extern "C" fn items_release(this: *mut Items) -> u32 {
+    let items = unsafe { &*this };
+    let left = items.references.get().saturating_sub(1);
+    items.references.set(left);
+    if left == 0 {
+        let items = unsafe { Box::from_raw(this) };
+        unsafe { release(items.collection) };
+    }
+    left
+}
+unsafe extern "C" fn items_next(this: *mut Items, wanted: u32, out: *mut Variant, given: *mut u32) -> i32 {
+    if !given.is_null() {
+        unsafe { *given = 0 };
+    }
+    if out.is_null() || given.is_null() && wanted != 1 {
+        return E_POINTER;
+    }
+    guard(|| {
+        let items = unsafe { &*this };
+        let projection = unsafe { &(*items.collection).projection };
+        for place in 0..wanted as usize {
+            let item = items.take().and_then(|item| {
+                to_variant(projection, item.clone()).map_err(|why| {
+                    release_result(projection, &item);
+                    fail(&why, ptr::null_mut())
+                })
+            });
+            match item {
+                Ok(item) => unsafe { out.add(place).write(item) },
+                Err(S_FALSE) => return S_FALSE,
+                Err(why) => {
+                    // Nothing is given with an error, so the client has nothing to release.
+                    for earlier in 0..place {
+                        unsafe { free_variant(&mut *out.add(earlier), projection) };
+                    }
+                    if !given.is_null() {
+                        unsafe { *given = 0 };
+                    }
+                    return why;
+                }
+            }
+            if !given.is_null() {
+                unsafe { *given = place as u32 + 1 };
+            }
+        }
+        S_OK
+    })
+}
+unsafe extern "C" fn items_skip(this: *mut Items, count: u32) -> i32 {
+    guard(|| {
+        let items = unsafe { &*this };
+        for _ in 0..count {
+            match items.take() {
+                Ok(item) => release_result(unsafe { &(*items.collection).projection }, &item),
+                Err(why) => return why,
+            }
+        }
+        S_OK
+    })
+}
+unsafe extern "C" fn items_reset(this: *mut Items) -> i32 {
+    unsafe { &*this }.next.set(1);
+    S_OK
+}
+unsafe extern "C" fn items_clone(this: *mut Items, out: *mut *mut c_void) -> i32 {
+    if out.is_null() {
+        return E_POINTER;
+    }
+    let items = unsafe { &*this };
+    unsafe { *out = enumerator(items.collection, items.next.get()).unwrap_or_default() };
+    S_OK
 }
 
 /// Number of an `AutoValue` the way a by-reference scalar out parameter takes it.
@@ -1163,6 +1383,16 @@ unsafe fn decode_slot(this: *mut Wrapper, interface: InterfaceId, slot: u16, raw
     let Some(member) = Descriptor::get().member_by_slot(interface, slot) else {
         return E_UNEXPECTED;
     };
+    // `_NewEnum` has only its result.
+    if member.dispid == NEW_ENUM && let Some(items) = unsafe { enumerator(this, 1) } {
+        let place = member.params.iter().zip(raw).find(|(param, _)| param.has(ParamFlag::Retval));
+        if let Some((_, &Raw::Word(place))) = place && place != 0 {
+            unsafe { (place as *mut *mut c_void).write(items) };
+            return S_OK;
+        }
+        unsafe { items_release(items.cast()) };
+        return E_POINTER;
+    }
     let _scope = projection.arg_scope();
     let result = (|| {
         let mut args = Vec::new();
@@ -2052,6 +2282,89 @@ mod tests {
             sys_safe_array_destroy(got.value[0] as *mut SafeArray);
             release(range as *mut Wrapper);
             release(app as *mut Wrapper);
+        }
+        assert_eq!(projection.live_wrappers(), 0);
+    }
+
+    /// Native-only: a C client goes over a collection, and over every area of a range, by `_NewEnum` and IEnumVARIANT.
+    #[test]
+    fn c_client_goes_over_collections_and_over_every_area() {
+        let handle = client();
+        type Invoke = unsafe extern "C" fn(*mut c_void, *const std::ffi::c_char, i32, *mut Variant, u32, *mut Variant, *const Helpers, *mut i32) -> i32;
+        type Each = unsafe extern "C" fn(*mut c_void, u32, *mut Variant, *mut u32) -> i32;
+        let invoke: Invoke = unsafe { std::mem::transmute(symbol(handle, "client_invoke")) };
+        let each: Each = unsafe { std::mem::transmute(symbol(handle, "client_each")) };
+        let (_host, _model, projection) = real_session();
+        let get = |object: *mut c_void, name: &str, args: &mut [Variant]| {
+            let name = std::ffi::CString::new(name).unwrap();
+            let (mut out, mut scode) = (Variant::EMPTY, 0);
+            let hr = unsafe { invoke(object, name.as_ptr(), 0, args.as_mut_ptr(), args.len() as u32, &mut out, &HELPERS, &mut scode) };
+            assert_eq!(hr, 0, "{name:?} {scode:x}");
+            out
+        };
+        let app = projection.application();
+        let units: Vec<u16> = "A1:B2,D1:E2".encode_utf16().collect();
+        let mut arg = [Variant::of(VT_BSTR, unsafe { sys_alloc_string_len(units.as_ptr(), units.len() as u32) } as u64)];
+        let mut range = get(app, "Range", &mut arg);
+        unsafe { clear_variant(&projection, &mut arg[0]) };
+        let mut books = get(app, "Workbooks", &mut []);
+        for (collection, count) in [(&range, 8), (&books, 1)] {
+            let mut items = get(collection.value[0] as *mut c_void, "_NewEnum", &mut []);
+            assert_eq!(items.vt, VT_UNKNOWN);
+            let (mut found, mut given) = ([Variant::EMPTY; 9], 0);
+            assert_eq!(unsafe { each(items.value[0] as *mut c_void, 3, found.as_mut_ptr(), &mut given) }, 0);
+            assert_eq!(given, count);
+            for (index, item) in found[..count as usize].iter_mut().enumerate() {
+                assert_eq!(item.vt, VT_DISPATCH);
+                if count == 8 {
+                    let object = item.value[0] as *mut c_void;
+                    let at = (get(object, "Row", &mut []).value[0], get(object, "Column", &mut []).value[0]);
+                    assert_eq!(at, ([1, 1, 2, 2, 1, 1, 2, 2][index], [1, 2, 1, 2, 4, 5, 4, 5][index]));
+                }
+                unsafe { clear_variant(&projection, item) };
+            }
+            unsafe { clear_variant(&projection, &mut items) };
+        }
+        unsafe {
+            clear_variant(&projection, &mut range);
+            clear_variant(&projection, &mut books);
+            release(app as *mut Wrapper);
+        }
+        assert_eq!(projection.live_wrappers(), 0, "no wrapper leaked");
+    }
+
+    /// Native-only: the typed interface of a document property, whose `Parent` returns its object and no HRESULT.
+    #[test]
+    fn a_document_property_has_its_typed_interface() {
+        let (_host, model, projection) = real_session();
+        let d = Descriptor::get();
+        let app = model.application();
+        let get = |target: &ObjectRef, name: &str, args: Vec<AutoValue>| {
+            let member = d.member(target.interface, name, InvokeKind::Get).unwrap();
+            match model.invoke(target, &Call { interface: target.interface, member, args, lcid: 0 }).unwrap() {
+                AutoValue::Object(object) => object,
+                other => panic!("{name}: {other:?}"),
+            }
+        };
+        let book = get(&app, "ActiveWorkbook", vec![]);
+        let all = get(&book, "BuiltinDocumentProperties", vec![]);
+        let author = projection.wrap(get(&all, "Item", vec![AutoValue::text("Author")]));
+        let mut typed = ptr::null_mut();
+        assert_eq!(unsafe { query_interface(author as *mut Wrapper, &guid_of("DocumentProperty"), &mut typed) }, S_OK);
+        let slot = |member: &str| slot_of("DocumentProperty", member, InvokeKind::Get) as usize;
+        let table = unsafe { *(typed as *const *const *const c_void) };
+        let name: unsafe extern "C" fn(*mut c_void, i32, *mut *mut u16) -> i32 = unsafe { std::mem::transmute(*table.add(slot("Name"))) };
+        let mut text = ptr::null_mut();
+        assert_eq!(unsafe { name(typed, 0, &mut text) }, S_OK);
+        assert_eq!(bstr_text(text).to_string_lossy(), "Author");
+        unsafe { sys_free_string(text) };
+        let parent: unsafe extern "C" fn(*mut c_void) -> *mut c_void = unsafe { std::mem::transmute(*table.add(slot("Parent"))) };
+        let parent = unsafe { parent(typed) };
+        assert!(is_ours(parent));
+        unsafe {
+            release(parent as *mut Wrapper);
+            release(typed as *mut Wrapper);
+            release(author as *mut Wrapper);
         }
         assert_eq!(projection.live_wrappers(), 0);
     }

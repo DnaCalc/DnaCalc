@@ -3755,6 +3755,7 @@ fn input_editors_follow_linked_controls_and_excel_validation() {
                     error: None,
                     prompt_title: None,
                     prompt: None,
+                    ime_mode: None,
                     formula2: None,
                 }],
             }],
@@ -3825,7 +3826,7 @@ fn dc_w8t2e__a_validation_choice_is_typed_or_copied_as_in_excel() {
     let rule = |areas: Vec<(u32, u32, u32, u32)>, source: &str| calc_doc_model::Validation {
         areas, kind: "list".into(), in_cell_dropdown: true, show_error: true, error_style: "stop".into(),
         formula1: Some(source.into()), authored_copy: false, source: None, operator: "between".into(),
-        allow_blank: false, show_input: false, error_title: None, error: None, prompt_title: None, prompt: None,
+        allow_blank: false, show_input: false, error_title: None, error: None, prompt_title: None, prompt: None, ime_mode: None,
         formula2: None,
     };
     host.with_session(SelectionCause::History, |session| {
@@ -7306,6 +7307,94 @@ fn dc_sei2d__chart_design_changes_a_new_chart_and_one_the_file_holds() {
         port(&host).run(Operation::Undo).unwrap();
         assert_eq!(chart(&host, sheet).data.plots[0].series.len(), 2);
     }
+}
+
+/// Each part that a person can choose in a chart goes alone, comes back with Undo, and its picture says which part is
+/// which.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_6__one_part_of_a_chart_is_taken_away_or_written_in() {
+    use base64::Engine as _;
+    use calc_skin::ChartPart as Part;
+    let (host, sheet) = workbook();
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let connection = port(&host);
+    let stamp = || connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let rows = [["Month", "North", "South"], ["Jan", "10", "20"], ["Feb", "30", "40"], ["Mar", "5", "6"]];
+    let cells = rows.iter().enumerate().flat_map(|(row, texts)| texts.iter().enumerate().map(move |(column, text)| (row as u32 + 1, column as u32 + 1, *text)));
+    let mut data = batch(1, cells.map(|(row, column, text)| enter(at(row, column), text)).collect());
+    let now = stamp();
+    (data.workbook, data.base) = (Some(now.workbook), Some(now.model));
+    connection.commit(data).unwrap();
+    while host.advance() {}
+    let number = std::cell::Cell::new(1);
+    let run = |change: ModelChange| {
+        number.set(number.get() + 1);
+        let done = connection.commit(revised(number.get(), stamp(), change));
+        while host.advance() {}
+        done
+    };
+    run(ModelChange::InsertChart { selected: Area(at(1, 1), at(4, 3)), chart: ChartChoice::Line, shown: Area(at(6, 1), at(30, 12)) }).unwrap();
+    let chart = || read_objects(&connection, sheet).charts.remove(0);
+    let facts = || *chart().design.unwrap();
+    let picture = || {
+        let url = chart().image.data_url;
+        String::from_utf8(base64::engine::general_purpose::STANDARD.decode(url.split_once("base64,").unwrap().1).unwrap()).unwrap()
+    };
+    let SourceRef::Object { name, .. } = chart().source else { panic!("a chart is an object") };
+    let edit = |change| run(ModelChange::ChangeChart { sheet, name: name.clone(), change });
+    edit(ChartEdit::Title(Some("Sales".into()))).unwrap();
+    edit(ChartEdit::Labels(Some(LabelPlace::Above))).unwrap();
+    edit(ChartEdit::ErrorBars(Some(calc_skin::ErrorBars::Percentage))).unwrap();
+    edit(ChartEdit::UpDownBars(true)).unwrap();
+    edit(ChartEdit::DataTable(Some(true))).unwrap();
+    for forward in [None, Some("2".to_owned())] {
+        let line = calc_skin::Trendline { series: 1, kind: calc_skin::TrendlineKind::Linear, forward, backward: None, intercept: None };
+        edit(ChartEdit::Trendline(Some(line))).unwrap();
+    }
+    let axes = facts().axes;
+    assert_eq!(axes.iter().map(|axis| axis.name.as_str()).collect::<Vec<_>>(), ["Horizontal (Category) Axis", "Vertical (Value) Axis"]);
+    let (flat, upright) = (axes[0].id, axes[1].id);
+    edit(ChartEdit::Text { part: Part::AxisTitle(upright), text: "Tons".into() }).unwrap();
+    edit(ChartEdit::Text { part: Part::Title, text: "Sales by month".into() }).unwrap();
+    assert_eq!((facts().title.as_deref(), facts().axes[1].title.as_deref()), (Some("Sales by month"), Some("Tons")));
+    assert_eq!(facts().series.iter().map(|series| series.drawn).collect::<Vec<_>>(), [Some(0), Some(1)]);
+
+    let whole = picture();
+    // What of the picture goes with each part.
+    let parts = [
+        (Part::Title, "data-chart-text=\"title\"".to_owned()),
+        (Part::Legend, "data-place=\"legend\"".into()),
+        (Part::LegendEntry(1), "data-entry=\"1\"".into()),
+        (Part::DataTable, "chart-data-table".into()),
+        (Part::AxisTitle(upright), format!("data-place=\"axis-title:{upright}\"")),
+        (Part::Axis(upright), format!("data-chart-text=\"axis:{upright}\"")),
+        (Part::Gridlines { axis: upright, minor: false }, format!("chart-gridline\" data-axis=\"{upright}\" data-minor=\"false\"")),
+        (Part::Labels(1), "chart-value-label\" data-series=\"1\"".into()),
+        (Part::ErrorBars(0), "chart-error-bar\" data-series=\"0\"".into()),
+        (Part::Trendline { series: 1, line: 1 }, "chart-trendline\" data-series=\"1\" data-line=\"1\"".into()),
+        (Part::UpDownBars, "chart-up-down-bar".into()),
+        (Part::Series(1), "data-series=\"1\"".into()),
+        (Part::Point { series: 0, point: 2 }, "data-series=\"1\"".into()),
+    ];
+    for (part, mark) in parts {
+        assert!(whole.contains(&mark), "{part:?} is marked as {mark}: {whole}");
+        edit(ChartEdit::Remove(part)).unwrap_or_else(|refused| panic!("{part:?}: {refused:?}"));
+        // The names of an axis that is gone stay in the picture and are not seen.
+        assert!(picture().split('<').all(|tag| !tag.contains(&mark) || tag.contains("visibility=\"hidden\"")), "{part:?}");
+        connection.run(Operation::Undo).unwrap();
+        while host.advance() {}
+        assert_eq!(picture(), whole, "{part:?} comes back");
+    }
+    // A point goes with its series, and the other one stays.
+    edit(ChartEdit::Remove(Part::Point { series: 0, point: 2 })).unwrap();
+    assert_eq!(facts().series.iter().map(|series| series.name.as_str()).collect::<Vec<_>>(), ["South"]);
+    assert!(edit(ChartEdit::Remove(Part::PlotArea)).is_err());
+    assert!(edit(ChartEdit::Remove(Part::Series(1))).is_err());
+    assert!(edit(ChartEdit::Text { part: Part::Axis(flat), text: "No".into() }).is_err());
+    // An empty text takes the title away.
+    edit(ChartEdit::Text { part: Part::AxisTitle(upright), text: String::new() }).unwrap();
+    assert_eq!(facts().axes[1].title, None);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -11817,7 +11906,7 @@ fn dc_38964__a_table_takes_in_the_row_typed_under_it_and_rows_inserted_with_its_
     let host = jobs();
     let custom = |areas: Vec<(u32, u32, u32, u32)>, formula: &str| calc_doc_model::Validation {
         authored_copy: true, source: None, areas, kind: "custom".into(), operator: "between".into(), allow_blank: true, show_input: true,
-        show_error: true, in_cell_dropdown: true, error_style: "stop".into(), error_title: None, error: None, prompt_title: None, prompt: None,
+        show_error: true, in_cell_dropdown: true, error_style: "stop".into(), error_title: None, error: None, prompt_title: None, prompt: None, ime_mode: None,
         formula1: Some(formula.into()), formula2: None,
     };
     host.with_session(SelectionCause::Open, |session| {

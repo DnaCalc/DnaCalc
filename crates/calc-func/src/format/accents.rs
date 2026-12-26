@@ -152,7 +152,8 @@ mod tests {
 
     const EXCEL: &str = include_str!("accents_excel.tsv");
 
-    #[test]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_characters_of_the_first_plane_are_the_tokens_excel_takes_them_for() {
         let mut excel = HashMap::new();
         for line in EXCEL.lines().filter_map(|line| line.strip_prefix("T\t")) {
@@ -174,7 +175,8 @@ mod tests {
         assert!(different.is_empty() && excel.len() > 400, "{} of {}: {different:?}", different.len(), excel.len());
     }
 
-    #[test]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn codes_with_such_characters_colons_and_the_buddhist_year_write_as_in_excel() {
         let profile = format_profile(LocaleId::EnZa).with_separators(".", "\u{a0}").unwrap();
         let mut wrong = Vec::new();

@@ -281,7 +281,7 @@
 .dna-sheet-painted > [data-colour=error] { color: var(--dna-red-ink); }
 .dna-sheet-painted > [data-colour=frozen] { color: var(--dna-ink-2); }
 .dna-sheet-reach { position: absolute; inline-size: 1px; block-size: 1px; visibility: hidden; }
-.dna-sheet-objects, .dna-sheet-selection, .dna-pivot-frames { position: absolute; overflow: hidden; pointer-events: none; z-index: 2; }
+.dna-sheet-objects, .dna-sheet-selection, .dna-pivot-frames, .dna-chart-ranges { position: absolute; overflow: hidden; pointer-events: none; z-index: 2; }
 /* The selection (selection_layer): Excel darkens every selected cell but the active one, text and grid lines too. */
 .dna-sheet-selection > * { position: absolute; box-sizing: border-box; }
 .dna-selection-shade { background: var(--dna-selection-shade, color-mix(in srgb, var(--dna-ink) 22%, transparent)); }
@@ -289,10 +289,10 @@
 .dna-selection-inside { border: 0 solid var(--dna-paper); }
 .dna-selection-handle { background: var(--dna-accent-ink); box-shadow: -1px -1px var(--dna-paper); }
 /* Pinned drawings stay above their own pane's sticky cells. */
-:is(.dna-sheet-objects, .dna-sheet-selection, .dna-pivot-frames):is([data-object-pane="corner"], [data-object-pane="top"], [data-object-pane="left"]) {
+:is(.dna-sheet-objects, .dna-sheet-selection, .dna-pivot-frames, .dna-chart-ranges):is([data-object-pane="corner"], [data-object-pane="top"], [data-object-pane="left"]) {
     z-index: 7;
 }
-:is(.dna-sheet-objects, .dna-sheet-selection, .dna-pivot-frames)[data-object-pane="corner"] { z-index: 9; }
+:is(.dna-sheet-objects, .dna-sheet-selection, .dna-pivot-frames, .dna-chart-ranges)[data-object-pane="corner"] { z-index: 9; }
 .dna-pivot-frame { position: absolute; box-sizing: border-box; overflow: hidden; border: 1px solid #a6a6a6; background: var(--dna-paper); }
 .dna-pivot-frame-body {
     box-sizing: border-box; padding: 29px 5px 0; transform-origin: 0 0;
@@ -371,6 +371,21 @@
 .dna-draw-line { position: absolute; pointer-events: none; }
 .dna-draw-line > svg { position: absolute; inline-size: 100%; block-size: 100%; overflow: visible; stroke: var(--dna-accent-ink); }
 .dna-shape-entry { position: absolute; box-sizing: border-box; margin: 0; padding: 0.3rem 0.6rem; border: 1px dashed var(--dna-accent-ink); background: var(--dna-paper); color: var(--dna-ink); font-family: inherit; resize: none; pointer-events: auto; }
+/* The parts of the selected chart: a second drawing of it that is not seen and takes the clicks, and what is chosen. */
+.dna-chart-parts { position: absolute; pointer-events: auto; touch-action: none; }
+.dna-chart-parts-drawing { position: absolute; inset: 0; opacity: 0; }
+.dna-chart-parts-drawing svg { display: block; }
+.dna-chart-parts-drawing svg * { pointer-events: none; }
+.dna-chart-parts-drawing :is([data-chart-text], [data-series], [data-dnacalc]) { pointer-events: visiblePainted; }
+.dna-chart-parts-drawing :is(line, [fill="none"]):is([data-series], [data-dnacalc]) { pointer-events: stroke; stroke-width: 7px; }
+/* The cells of the selected chart: its values blue, its categories purple, the names of its series red, as in Excel. */
+.dna-chart-range { position: absolute; box-sizing: border-box; border: 2px solid #4472c4; background: color-mix(in srgb, #4472c4 10%, transparent); }
+.dna-chart-range[data-range=categories] { border-color: #7030a0; background: color-mix(in srgb, #7030a0 10%, transparent); }
+.dna-chart-range[data-range=names] { border-color: #c00000; background: color-mix(in srgb, #c00000 10%, transparent); }
+.dna-chart-range-handle { position: absolute; inline-size: 8px; block-size: 8px; margin: -4px 0 0 -4px; background: #4472c4; box-shadow: 0 0 0 1px var(--dna-paper); cursor: nwse-resize; pointer-events: auto; touch-action: none; }
+.dna-chart-chosen { position: absolute; border: 1px solid #7f7f7f; pointer-events: none; }
+.dna-chart-dot { position: absolute; inline-size: 7px; block-size: 7px; margin: -3.5px 0 0 -3.5px; border: 1px solid #595959; border-radius: 50%; background: #fff; pointer-events: none; }
+.dna-chart-title-entry { position: absolute; outline: none; box-sizing: border-box; margin: 0; padding: 2px 4px; border: 1px solid var(--dna-accent-ink); background: var(--dna-paper); color: var(--dna-ink); font-family: Calibri, Carlito, sans-serif; text-align: center; resize: none; overflow: hidden; pointer-events: auto; }
 .dna-object-outline { position: absolute; outline: 1px dashed var(--dna-accent-ink); pointer-events: none; }
 .dna-slicer { position: absolute; pointer-events: none; }
 .dna-slicer-list { overflow: hidden auto; scrollbar-width: thin; pointer-events: auto; }

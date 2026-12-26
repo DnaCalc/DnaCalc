@@ -54,6 +54,34 @@ pub fn page_exporter() -> Option<PageExporter> {
     EXPORTER.get().copied()
 }
 
+/// Cells as a web page (`PublishObject.Publish`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WebPage {
+    /// The cells.
+    pub cells: GridArea,
+    /// What names the part of the page that holds them, and the number at the end of it.
+    pub id: String,
+    /// The number that keeps the page's styles apart from those of other pages.
+    pub number: u32,
+    /// The heading above the cells; none where it is empty.
+    pub title: String,
+}
+
+/// Gives the bytes of the page.
+pub type WebPageWriter = fn(&HostSession, &WebPage) -> Result<Vec<u8>, String>;
+
+static WEB_PAGES: std::sync::OnceLock<WebPageWriter> = std::sync::OnceLock::new();
+
+/// Install the writer; the first installation stays.
+pub fn set_web_page_writer(writer: WebPageWriter) {
+    let _ = WEB_PAGES.set(writer);
+}
+
+/// The installed writer, if any.
+pub fn web_page_writer() -> Option<WebPageWriter> {
+    WEB_PAGES.get().copied()
+}
+
 /// A picture of cells for `Range.CopyPicture`, or of an object.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CellPicture {

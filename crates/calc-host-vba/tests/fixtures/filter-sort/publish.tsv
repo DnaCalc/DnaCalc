@@ -1,0 +1,21 @@
+PublishObjects	0 PublishObjects
+Add	PublishObject 1
+DivID	String True
+SourceType	4
+Sheet	Sheet1
+Source	$A$1:$D$5
+Filename	small-range.htm
+HtmlType	0
+Title	
+AutoRepublish	False
+Publish	small-range.htm
+Title put	A title
+sheet	small-sheet.htm  1
+empty with a hidden column	small-f.htm
+no such sheet	PublishObject error 1004 Application-defined or object-defined error
+no such range	 error 1004 Application-defined or object-defined error
+no such folder	done error 1004 Application-defined or object-defined error
+Item	 Workbook Workbook
+Delete	2
+Delete all	0
+WebOptions	WebOptions 1252 True True True True False False 4 96 4 _files

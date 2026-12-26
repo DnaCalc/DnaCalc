@@ -1533,7 +1533,8 @@ impl WorkbookAutomation {
                     id
                 }
                 other => match template_kind(other) {
-                    Some(-4167) => self.make_workbook(|| factory.add_worksheet())?,
+                    // 1 is the number of a worksheet from before these names; the usual macro for a range in a mail has it.
+                    Some(-4167 | 1) => self.make_workbook(|| factory.add_worksheet())?,
                     Some(-4109 | 3 | 4) => {
                         return Err(AutoError::not_modelled(
                             "Workbooks.Add of a chart or macro-sheet workbook",

@@ -82,6 +82,8 @@ mod book_settings;
 mod themes;
 mod query_tables;
 mod everyday;
+mod small_members;
+pub(crate) mod web_publishing;
 mod threads;
 mod shape_links;
 mod note_shapes;
@@ -432,6 +434,9 @@ pub(super) struct BookState {
     /// The rows an in-place `AdvancedFilter` hid, by sheet, with the sheet's row and column insertions and deletions
     /// counted then (dc-hduqd): FilterMode and ShowAllData read it; a structural edit since drops it.
     in_place: HashMap<SheetId, (usize, std::collections::BTreeSet<u32>)>,
+    /// The last Consolidate on each sheet: XlConsolidationFunction, the sources, and whether the top row, the left column
+    /// and links were asked for.
+    consolidated: HashMap<SheetId, (i32, Vec<String>, [bool; 3])>,
     /// Stable handles for `ObjectKey::Style { index }`: each entry is `(xf_id, folded_name)` so
     /// deleting an earlier style neither shifts live handles nor aliases a deleted handle.
     style_handles: Vec<(u32, String)>,
@@ -717,6 +722,8 @@ impl WorkbookAutomation {
         Self::register_shape_looks(&mut handlers);
         Self::register_shape_styles(&mut handlers);
         Self::register_everyday(&mut handlers);
+        Self::register_small_members(&mut handlers);
+        Self::register_web_publishing(&mut handlers);
         Self::register_threads(&mut handlers);
         Self::register_drawing_objects(&mut handlers);
         Self::register_sheet_controls(&mut handlers);

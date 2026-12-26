@@ -163,6 +163,7 @@ fn list(book: &mut HostSession, formula: &str, areas: Vec<(u32, u32, u32, u32)>)
         error: None,
         prompt_title: None,
         prompt: None,
+        ime_mode: None,
         formula1: Some(formula.into()),
         formula2: None,
     };
@@ -575,4 +576,25 @@ fn dc_971p_40__broken_rules_of_a_file_do_not_stop_the_program() {
     let filter = again(&mut book);
     let filter = filter.host().model().definitions().auto_filter(sheet(&filter)).unwrap().area;
     assert_eq!((filter.first().column(), filter.last().column()), (2, 3));
+}
+
+/// What a macro or a dialog changes of a validation rule that came with the file is saved, not the file's own rule.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_3zb90__a_changed_validation_of_the_file_is_saved_as_changed() {
+    let rule = r#"<dataValidations count="1"><dataValidation type="whole" showErrorMessage="1" errorTitle="Old" imeMode="hiragana" sqref="A1:A2"><formula1>1</formula1><formula2>9</formula2></dataValidation></dataValidations>"#;
+    let mut book = book(rule);
+    let held = |book: &HostSession| book.host().model().definitions().validations(sheet(book))[0].clone();
+    assert_eq!(held(&book).ime_mode.as_deref(), Some("hiragana"));
+    let change = |book: &mut HostSession, change: &dyn Fn(&mut Validation)| {
+        let mut rule = held(book);
+        change(&mut rule);
+        let sheet = sheet(book);
+        edit(book, vec![CellEdit::Validations { sheet, rules: vec![rule] }]);
+        *book = again(book);
+    };
+    change(&mut book, &|rule| (rule.error_title, rule.ime_mode) = (Some("New".into()), None));
+    assert_eq!((held(&book).error_title.as_deref(), held(&book).ime_mode, held(&book).formula2.as_deref()), (Some("New"), None, Some("9")));
+    change(&mut book, &|rule| (rule.operator, rule.formula2) = ("greaterThan".into(), None));
+    assert_eq!((held(&book).operator.as_str(), held(&book).formula1.as_deref(), held(&book).formula2), ("greaterThan", Some("1"), None));
 }

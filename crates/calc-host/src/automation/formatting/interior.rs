@@ -81,6 +81,9 @@ impl WorkbookAutomation {
         target: &ObjectRef,
         call: &Call<'_>,
     ) -> Reply {
+        if let Some(value) = self.sought_color(target, call)? {
+            return Ok(value);
+        }
         if super::conditions::is_condition_part(target) {
             return self.condition_interior_get(target, call);
         }
@@ -114,6 +117,9 @@ impl WorkbookAutomation {
         target: &ObjectRef,
         call: &Call<'_>,
     ) -> Reply {
+        if let Some(value) = self.sought_color(target, call)? {
+            return Ok(value);
+        }
         if super::conditions::is_condition_part(target) {
             return self.condition_interior_put(target, call);
         }

@@ -8,6 +8,7 @@ use crate::{
 pub(super) mod auto_format;
 pub(in crate::automation) mod borders;
 mod condition_rules;
+pub(super) use condition_rules::ICON_SETS;
 mod conditions;
 pub(super) mod font;
 mod gradient;

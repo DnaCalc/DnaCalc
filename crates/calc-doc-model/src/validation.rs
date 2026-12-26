@@ -24,6 +24,8 @@ pub struct Validation {
     pub error: Option<String>,
     pub prompt_title: Option<String>,
     pub prompt: Option<String>,
+    /// The input method for East Asian text the cell asks for, where it asks for one: `hiragana`, `off` and so on.
+    pub ime_mode: Option<String>,
     /// The formulas, as written (a literal list as `"a,b,c"` with its quotes).
     pub formula1: Option<String>,
     pub formula2: Option<String>,

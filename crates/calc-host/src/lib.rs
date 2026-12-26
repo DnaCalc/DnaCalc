@@ -202,7 +202,7 @@ pub mod picture_size;
 mod object_copy;
 pub use object_copy::{ChartDestination, ObjectCopy};
 pub use drawing_edit::{DrawingChange, NewObject};
-pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
+pub use chart_design::{ChartDesign, ChartPiece, ObjectsChange, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
 mod chart_source;
 mod command;
 mod domain;
@@ -223,7 +223,7 @@ mod flash_fill;
 mod paste;
 pub mod search;
 pub use actions::{
-    ChartSeriesSource, ConditionalChange, PivotValueField, SheetChange, SortKey, SortOptions,
+    ChartSeriesSource, ConditionalChange, PivotValueField, SheetChange, SortKey, SortMark, SortOptions,
     StyleChange, WorkbookCommand, conditional_fill, prepare_axis_sizes, prepare_column_visibility, prepare_default_column_width,
     prepare_row_visibility, prepare_sort_on_top, prepare_sort_rows, stored_axis_size,
 };

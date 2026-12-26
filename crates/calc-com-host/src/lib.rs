@@ -46,6 +46,32 @@ mod layout_tests {
         }
     }
 
+    /// Native-only: a member's object is asked for the interface that the member declares, so without that one the call fails.
+    #[test]
+    fn every_object_that_a_member_returns_has_its_typed_interface() {
+        use calc_object_model::descriptor::TypeRef;
+        let descriptor = Descriptor::get();
+        let mut missing = std::collections::BTreeMap::new();
+        for (id, ty) in descriptor.types() {
+            for member in descriptor.members(id) {
+                let declared = member.retval().map_or_else(|| TypeRef::parse(&member.ret), |param| param.type_ref());
+                let mut result = declared.underlying();
+                while let TypeRef::Pointer(inner) = result {
+                    result = inner.underlying();
+                }
+                let TypeRef::Named(name) = result else { continue };
+                let Some(own) = descriptor.id(&name) else { continue };
+                let own = descriptor.default_interface(own);
+                if !GENERATED_LAYOUTS.iter().any(|(index, _)| *index == own.0) {
+                    missing.entry(name).or_insert_with(|| format!("{}.{}", ty.name, member.name));
+                }
+            }
+        }
+        // Two event sources of the VBA editor.
+        missing.retain(|name, _| !["CommandBarEvents", "ReferencesEvents"].contains(&name.as_str()));
+        assert!(missing.is_empty(), "{missing:#?}");
+    }
+
     /// Native-only: checks the native COM build generator against the committed descriptor.
     #[test]
     fn every_generated_layout_has_exactly_the_described_slots() {
@@ -74,6 +100,8 @@ mod layout_tests {
             "CommandBarPopup",
             "_CommandBarButton",
             "IAccessible",
+            "DocumentProperties",
+            "DocumentProperty",
         ] {
             let id = descriptor.id(name).unwrap();
             assert!(

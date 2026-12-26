@@ -3,8 +3,9 @@
 use super::range_facts::{RANGES, failed};
 use super::report::report;
 use super::*;
-use crate::{SessionCommand, SortKey, SortOptions, WorkbookCommand};
-use calc_object_model::{ReportItem, SortPlace};
+use crate::{SessionCommand, SortKey, SortMark, SortOptions, WorkbookCommand};
+use calc_object_model::{BookPart, ReportItem, SortPlace};
+use super::formatting::ICON_SETS;
 
 /// Excel's own custom lists, in the order `OrderCustom` counts them.
 pub(super) const BUILT_IN_ORDERS: [&str; 4] = [
@@ -26,6 +27,28 @@ struct Field {
     order: i32,
     custom: Option<String>,
     option: i32,
+    /// The color it puts first, as `RRGGBB`; None before any is given, empty for the automatic font color.
+    color: Option<String>,
+    /// The icon it puts first: its set and its place there, both from one.
+    icon: Option<(u8, u8)>,
+}
+
+impl Field {
+    /// The color or icon it puts first, None where it compares values.
+    fn mark(&self) -> Option<SortMark> {
+        let color = || self.color.as_ref().map(|color| format!("#{color}"));
+        Some(match self.on {
+            1 => SortMark::Fill(color()),
+            2 => SortMark::Font(match self.color.as_deref() {
+                Some("") => None,
+                // Before a color is given it is black.
+                None => Some("#000000".into()),
+                Some(color) => Some(format!("#{color}")),
+            }),
+            3 => SortMark::Icon(self.icon.map(|(set, icon)| (ICON_SETS[usize::from(set) - 1].to_owned(), usize::from(icon) - 1))),
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -59,6 +82,10 @@ impl SortState {
 
 fn wrong(member: &str, class: &str) -> AutoError {
     AutoError::excel(1004, format!("Unable to set the {member} property of the {class} class"))
+}
+
+fn undefined() -> AutoError {
+    AutoError::excel(1004, "Application-defined or object-defined error")
 }
 
 fn is_range(value: &AutoValue) -> bool {
@@ -191,6 +218,33 @@ impl WorkbookAutomation {
                 m.with_sort(t, move |held| *held = sort)
             });
         }
+        // What it looks for: an object with the color, or the icon.
+        handlers.on("SortField", "SortOnValue", Get, |m, t, c| {
+            no_args(c)?;
+            let (workbook, sheet, item) = Self::report_key(t)?;
+            let sort = m.sort_state(t)?;
+            let field = &sort.fields[Self::sort_field(t, &sort)?];
+            match field.on {
+                1 => Ok(report(workbook, sheet, "Interior", item)),
+                2 => Ok(report(workbook, sheet, "Font", item)),
+                3 => match field.icon {
+                    Some((set, icon)) => Ok(AutoValue::Object(object("Icon", ObjectKey::BookPart { workbook, part: BookPart::Icon(set, icon) }))),
+                    None => Ok(AutoValue::Empty),
+                },
+                _ => Err(undefined()),
+            }
+        });
+        handlers.on("SortField", "SetIcon", Method, |m, t, c| {
+            let [AutoValue::Object(ObjectRef { key: ObjectKey::BookPart { part: BookPart::Icon(set, icon), .. }, .. })] = c.args.as_slice() else {
+                return Err(geometry::type_mismatch());
+            };
+            let sort = m.sort_state(t)?;
+            let at = Self::sort_field(t, &sort)?;
+            if sort.fields[at].on != 3 {
+                return Err(undefined());
+            }
+            m.with_sort(t, |sort| sort.fields[at].icon = Some((*set, *icon)))
+        });
         handlers.on("SortField", "ModifyKey", Method, |m, t, c| {
             let [AutoValue::Object(key)] = c.args.as_slice() else { return Err(geometry::type_mismatch()) };
             let mut sort = m.sort_state(t)?;
@@ -247,6 +301,46 @@ impl WorkbookAutomation {
         sort.fields.iter().position(|field| field.id == id).ok_or_else(|| AutoError::excel(424, "Object required"))
     }
 
+    /// The color a sort key or a filter looks for, which programs reach as the fill or the font of `SortOnValue` and
+    /// `Criteria1`. None for every other fill and font.
+    pub(super) fn sought_color(&self, target: &ObjectRef, call: &Call<'_>) -> Result<Option<AutoValue>, AutoError> {
+        let ObjectKey::Report { item, .. } = &target.key else { return Ok(None) };
+        let class = if super::ownership::class_name(target) == "Font" { "Font" } else { "Interior" };
+        let member = call.member.name.as_str();
+        let writes = call.member.invoke == InvokeKind::Put;
+        let color = match item {
+            ReportItem::SortField(..) => {
+                let sort = self.sort_state(target)?;
+                let at = Self::sort_field(target, &sort)?;
+                if writes {
+                    let color = match (member, call.arg(0)) {
+                        ("Color", value) => Some(super::chart_elements::color_text(value)?),
+                        ("ColorIndex", value) => match geometry::integer(value)? {
+                            -4142 | -4105 | 0 => (class == "Font").then(String::new),
+                            index => Some(super::chart_elements::palette_color(index).ok_or_else(|| wrong(member, class))?),
+                        },
+                        _ => return Err(AutoError::not_modelled(format!("SortField.SortOnValue.{member}"), RANGES)),
+                    };
+                    return self.with_sort(target, |sort| sort.fields[at].color = color).map(Some);
+                }
+                let color = sort.fields[at].color.clone().or_else(|| (class == "Font").then(|| "000000".to_owned()));
+                color.filter(|color| !color.is_empty())
+            }
+            ReportItem::Filter(..) if !writes => self.color_of_filter(target)?,
+            ReportItem::Filter(..) => return Err(wrong(member, class)),
+            _ => return Ok(None),
+        };
+        // What a cell without a fill or a font color of its own answers.
+        let (none, black_or_white) = if class == "Font" { (-4105, 0) } else { (-4142, 0xFF_FF_FF) };
+        Ok(Some(AutoValue::I4(match (member, color) {
+            ("Color", color) => color.as_deref().and_then(super::chart_format::bgr).unwrap_or(black_or_white),
+            ("ColorIndex", Some(color)) => super::chart_format::palette_index(&color)?,
+            ("ColorIndex", None) => none,
+            ("Pattern", color) => if color.is_some() { 1 } else { -4142 },
+            _ => return Err(AutoError::not_modelled(format!("{member} of the color a sort or filter looks for"), RANGES)),
+        })))
+    }
+
     /// `SortFields.Add(Key, SortOn, Order, CustomOrder, DataOption)`; `Add2` has a SubField more, for data types.
     fn sort_field_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.is_empty() || call.args.len() > 6 {
@@ -272,7 +366,7 @@ impl WorkbookAutomation {
         }
         sort.next += 1;
         let id = sort.next;
-        sort.fields.push(Field { id, key: self.keep_range(key)?, on, order, custom, option });
+        sort.fields.push(Field { id, key: self.keep_range(key)?, on, order, custom, option, color: None, icon: None });
         self.with_sort(target, move |held| *held = sort)?;
         let (workbook, sheet, place) = Self::sort_home(target)?;
         Ok(report(workbook, sheet, "SortField", ReportItem::SortField(place, id)))
@@ -285,11 +379,11 @@ impl WorkbookAutomation {
         let (_, sheet, place) = Self::sort_home(target)?;
         let sort = self.sort_state(target)?;
         let across = sort.orientation == 2;
-        if across && (sort.match_case || sort.fields.iter().any(|field| field.custom.is_some())) {
-            return refuse("from left to right with a custom list or upper case");
+        if across && (sort.match_case || sort.fields.iter().any(|field| field.custom.is_some() || field.on != 0 || field.option != 0)) {
+            return refuse("from left to right with a color, a custom list, upper case or text as numbers");
         }
-        if sort.method != 1 || sort.fields.iter().any(|field| field.on != 0 || field.option != 0) {
-            return refuse("by color, icon, stroke count or text as numbers");
+        if sort.method != 1 {
+            return refuse("by stroke count");
         }
         let area_of = |range: &ObjectRef| {
             let mut area = None;
@@ -349,7 +443,12 @@ impl WorkbookAutomation {
                 keys,
                 header,
                 revision: host.revision().get(),
-                options: SortOptions { case_sensitive: sort.match_case, custom_orders: sort.fields.iter().map(custom).collect() },
+                options: SortOptions {
+                    case_sensitive: sort.match_case,
+                    custom_orders: sort.fields.iter().map(custom).collect(),
+                    marks: sort.fields.iter().map(Field::mark).collect(),
+                    texts_as_numbers: sort.fields.iter().map(|field| field.option == 1).collect(),
+                },
             }))
         })
     }

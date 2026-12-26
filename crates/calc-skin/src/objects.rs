@@ -103,6 +103,18 @@ pub struct ChartFacts {
     /// The table of the numbers under it, or none where its kind cannot have one. New in 1.58.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_table: Option<DataTableFacts>,
+    /// Its axes that are drawn. New in 1.98.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub axes: Vec<ChartAxisName>,
+}
+
+/// An axis as [`crate::ChartPart`] names it. New in 1.98.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartAxisName {
+    pub id: u32,
+    /// As Excel lists it: `Horizontal (Category) Axis`, `Secondary Vertical (Value) Axis`.
+    pub name: String,
+    pub title: Option<String>,
 }
 
 /// The data table of a chart. New in 1.58.
@@ -127,7 +139,7 @@ pub enum ErrorBarFacts {
 }
 
 /// One series of a chart as Change Chart Type > Combo lists it. New in 1.52.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChartSeriesFacts {
     pub name: String,
     /// How it is drawn, where a combination chart can have that.
@@ -135,6 +147,19 @@ pub struct ChartSeriesFacts {
     /// How many trendlines it has, or none where it cannot have any. New in 1.58.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trendlines: Option<u32>,
+    /// Its place among the series as they are drawn, plot after plot (`data-series` in the picture). New in 1.98.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn: Option<u32>,
+    /// `=SERIES(…)` as the formula bar shows it. New in 1.98.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub formula: String,
+    /// The cells of its name, of its categories and of its values, each where these are one range. New in 1.98.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_cells: Option<Area>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category_cells: Option<Area>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value_cells: Option<Area>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
