@@ -334,7 +334,14 @@ impl WorkbookAutomation {
                 name: name.clone(),
                 place: side.map(|_| rect.map(Points::new)),
             })
-        })
+        })?;
+        if matches!(side, Some((Side::Width | Side::Height, _))) {
+            self.with_write(|session| {
+                session.notify_document_event(crate::DocumentEvent::Chart { sheet, part: part.clone(), event: crate::ChartEvent::Resize });
+                Ok(AutoValue::Empty)
+            })?;
+        }
+        Ok(AutoValue::Empty)
     }
     /// A chart's rectangle in points (left, top, width, height) from its anchor.
     pub(super) fn chart_rectangle(
@@ -469,6 +476,7 @@ impl WorkbookAutomation {
             }
             if was_selected && session.set_selected_chart(None) {
                 self.runtime().announce_selection(self.actor(), meta.workbook);
+                session.notify_active_chart(None, false);
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)
@@ -481,18 +489,30 @@ impl WorkbookAutomation {
         if !call.arg(0).is_missing() && !geometry::boolean(call.arg(0))? {
             return Err(AutoError::not_modelled("ChartObject.Select Replace:=False", "dc-oxh8w.3"));
         }
-        self.select_embedded_chart(target, false)
+        self.select_embedded_chart(target, false, None)
     }
 
     pub(super) fn chart_object_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.select_embedded_chart(target, true)
+        self.select_embedded_chart(target, true, None)
     }
 
-    fn select_embedded_chart(&self, target: &ObjectRef, activate: bool) -> Reply {
+    /// The chart, as the source of an event.
+    pub fn event_chart(&self, sheet: SheetId, part: &str) -> Result<ObjectRef, AutoError> {
+        match report(self.workbook_identity()?, sheet, "Chart", ReportItem::Chart(part.to_owned())) {
+            AutoValue::Object(chart) => Ok(chart),
+            _ => unreachable!("a chart is an object"),
+        }
+    }
+
+    /// Makes the chart of `target` the active one. `chosen` is the part of it that is selected then, and how its `Select`
+    /// event names that; without it the chart object is.
+    pub(super) fn select_embedded_chart(&self, target: &ObjectRef, activate: bool, chosen: Option<(&ObjectRef, Option<[i32; 3]>)>) -> Reply {
         let part = Self::chart_token(target)?;
-        self.runtime().app.selected_drawing.borrow_mut().take();
         let (workbook, sheet, _) = Self::report_key(target)?;
+        let element = chosen.and_then(|(_, element)| element);
+        // The handlers find it selected.
+        let choose = || *self.runtime().app.selected_drawing.borrow_mut() = chosen.map(|(object, _)| (workbook, sheet, object.clone()));
         self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
@@ -513,10 +533,12 @@ impl WorkbookAutomation {
                 }
                 self.activate_in_session(session, sheet, "ChartObject", "Activate")?;
             }
+            choose();
             if session.set_selected_chart(Some((sheet, part.clone()))) {
                 self.runtime().announce_selection(self.actor(), workbook);
                 self.context_changed(session);
             }
+            session.notify_active_chart(element, true);
             Ok(if activate { AutoValue::Empty } else { AutoValue::Bool(true) })
         })
     }

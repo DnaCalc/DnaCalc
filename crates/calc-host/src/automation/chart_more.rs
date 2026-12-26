@@ -93,14 +93,10 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.real_chart(t, |_| AutoValue::Empty)
         });
+        // The chart stays the active one, and Selection what it was (Excel 16.0.20729).
         on("Chart", "Deselect", Method, |m, t, c| {
             no_args(c)?;
             m.real_chart(t, |_| ())?;
-            m.with_write(|session| {
-                session.set_selected_chart(None);
-                Ok(AutoValue::Empty)
-            })?;
-            m.runtime().app.selected_drawing.borrow_mut().take();
             Ok(AutoValue::Empty)
         });
         on("Chart", "ApplyDataLabels", Method, |m, t, c| {

@@ -1394,8 +1394,11 @@ impl Connection {
                 *area = calc_skin::grid::expand_for_merges(*area, merges.iter().copied());
             }
         }
+        if objects.is_some() {
+            state.session_mut().hold_chart_events(true);
+        }
         // A page's own gesture is a runtime command like any other face's (HOST_LAYERS 4.10, 5.5).
-        state
+        let selected = state
             .runtime
             .execute_view(
                 calc_host::automation::Actor::User,
@@ -1405,12 +1408,17 @@ impl Connection {
                     selection: HostSelection { active: Some(active), areas },
                 },
             )
-            .map_err(|error| Refusal::Excel { reason: error.description() })?;
+            .map_err(|error| Refusal::Excel { reason: error.description() });
         if let Some((sheet, names)) = objects
+            && selected.is_ok()
             && state.runtime.active_window(state.workbook) == state.window_number()
         {
-            state.runtime.select_objects(&state.session(), state.workbook, sheet.id(), names);
+            state.runtime.select_objects(&mut state.session_mut(), state.workbook, sheet.id(), names);
         }
+        if objects.is_some() {
+            state.session_mut().hold_chart_events(false);
+        }
+        selected?;
         state.update_selection(cause);
         if objects.is_some() {
             state.object_selection = Some(target);
@@ -1510,7 +1518,7 @@ impl WorkbookPort for Connection {
                 // Object selection overlays the window's cells. They already
                 // contain the right areas and active cell, even after Tab.
                 if state.object_selection.is_some() {
-                    state.runtime.select_no_object(&state.session());
+                    state.runtime.select_no_object(&mut state.session_mut());
                     state.update_selection(SelectionCause::Open);
                 }
                 return Ok(());

@@ -4943,6 +4943,7 @@ impl HostSession {
                     self.notify_workbook_selection_changed(sheet, &target);
                 }
             }
+            self.notify_active_chart(None, false);
         }
         Ok(())
     }

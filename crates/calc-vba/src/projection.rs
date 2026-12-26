@@ -157,7 +157,7 @@ impl EventHub {
         hub
     }
 
-    fn of(model: &Rc<dyn ObjectModel>, object: &ObjectRef) -> Option<Rc<Self>> {
+    pub(crate) fn of(model: &Rc<dyn ObjectModel>, object: &ObjectRef) -> Option<Rc<Self>> {
         let model = Rc::downgrade(model);
         EVENT_HUBS.with(|hubs| {
             let hubs = hubs.borrow();
@@ -192,6 +192,8 @@ impl EventHub {
 
 struct Subscription {
     hub: Weak<EventHub>,
+    /// The hub of a chart, which lives as long as somebody listens to the chart.
+    _kept: Option<Rc<EventHub>>,
     id: u64,
 }
 
@@ -1287,6 +1289,8 @@ impl HostObjectServices for ModelObject {
         let hub = EventHub::of(&self.model, &self.object).filter(|_| {
             !application || !crate::runtime::spreadsheet::worksheet_function_call_active()
         });
+        let of_a_chart = Descriptor::get().ty(self.object.interface).name == "_Chart";
+        let hub = hub.or_else(|| of_a_chart.then(|| EventHub::new(&self.model, &self.object)));
         let Some(hub) = hub else {
             let err = AutoError::not_modelled(
                 "spreadsheet WithEvents subscriptions are not modelled",
@@ -1308,7 +1312,13 @@ impl HostObjectServices for ModelObject {
             crate::events::record_event_refusal(err.description());
             return Err(438);
         }
+        if of_a_chart && descriptor::is_undelivered_document_event("Chart", &descriptor.name) {
+            let err = AutoError::not_modelled(format!("ChartEvents.{}", descriptor.name), "dc-3zb90");
+            crate::events::record_event_refusal(err.description());
+            return Err(438);
+        }
         let (host_type, event_interface) = match iface_name.as_str() {
+            "_Chart" => ("Chart", "ChartEvents"),
             "_Worksheet" => ("Worksheet", "DocEvents"),
             "_Workbook" => ("Workbook", "WorkbookEvents"),
             "_Application" => ("Application", "AppEvents"),
@@ -1324,6 +1334,7 @@ impl HostObjectServices for ModelObject {
                             match (want, got) {
                                 (descriptor::EventShape::Object, EventParameter::Object(_))
                                 | (descriptor::EventShape::Boolean, EventParameter::Boolean)
+                                | (descriptor::EventShape::Long, EventParameter::Long)
                                 | (
                                     descriptor::EventShape::BooleanByRef,
                                     EventParameter::BooleanByRef,
@@ -1343,6 +1354,7 @@ impl HostObjectServices for ModelObject {
             .insert(id, (descriptor.clone(), callback));
         Ok(EventSubscription::new(Subscription {
             hub: Rc::downgrade(&hub),
+            _kept: of_a_chart.then_some(hub),
             id,
         }))
     }

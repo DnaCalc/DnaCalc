@@ -1439,7 +1439,7 @@ fn prepare_project_compiled(
         }
         let source = EventSource::for_object(automation.clone(), obj)?;
         owner.project.attach_document(&module, &source)?;
-        if kind == ModuleKind::Worksheet {
+        if matches!(kind, ModuleKind::Worksheet | ModuleKind::Chart) {
             owner.sheets.insert(sheet, source);
         }
     }
@@ -1576,6 +1576,13 @@ impl WorkbookEvents {
                 let told = if right { ApplicationEvent::SheetBeforeRightClick { target } } else { ApplicationEvent::SheetBeforeDoubleClick { target } };
                 tell(session, told, &mut cancel)?;
             }
+            E::Chart { sheet, ref part, event } => {
+                let chart = self.automation.event_chart(sheet, part).map_err(|error| error.description())?;
+                if let Some(source) = EventSource::heard(self.automation.clone(), chart) {
+                    let (name, numbers) = event.parts();
+                    self.lend(session, || source.numbers_event(name, numbers, steps))?;
+                }
+            }
             E::FollowHyperlink { at } => {
                 let link = |session: &calc_host::HostSession| {
                     self.automation.event_hyperlink(session, at).map_err(|error| error.description())
@@ -1612,6 +1619,11 @@ impl WorkbookEvents {
                     self.lend(session, || {
                         source.plain_model(own, steps)
                     })?;
+                } else if let Some(source) = self.automation.sheet_object(sheet).ok()
+                    .and_then(|sheet| EventSource::heard(self.automation.clone(), sheet))
+                {
+                    // A chart sheet that a macro made has no module.
+                    self.lend(session, || source.plain_model(own, steps))?;
                 }
                 if self.events_on(session)
                     && let Some(book) = &self.book

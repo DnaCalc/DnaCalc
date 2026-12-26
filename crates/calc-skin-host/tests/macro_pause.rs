@@ -1501,6 +1501,155 @@ End Sub
     assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks::default());
 }
 
+/// What the listeners of two charts hear while a macro activates and selects them and their parts, as Excel 16.0.20729 told it
+/// (object-model-coverage, chart-events). What a handler finds selected stands in brackets.
+#[test]
+fn a_chart_tells_its_listeners_what_excel_does() {
+    let bench = Bench::trusted("Public heard As String
+Public Sub Hear(ByVal what As String)
+ heard = heard & what & \"; \"
+End Sub
+Public Function Chosen() As String
+ Chosen = TypeName(Selection)
+ If Chosen = \"Range\" Then Chosen = Chosen & \" \" & Selection.Address(0, 0)
+ If Not ActiveChart Is Nothing Then Chosen = Chosen & \" in \" & ActiveChart.ChartTitle.Text
+End Function
+Private Sub Note(ByVal what As String)
+ Static row As Long
+ row = row + 1
+ Application.EnableEvents = False
+ Cells(row, 8).Value2 = \"[\" & Trim(what) & \"]\"
+ Application.EnableEvents = True
+End Sub
+Private Function Added(ByVal title As String, ByVal left As Double) As Chart
+ With ActiveSheet.ChartObjects.Add(left, 80, 240, 150)
+  .Name = title
+  Set Added = .Chart
+ End With
+ Added.ChartType = 51
+ Added.SetSourceData Range(\"A1:C4\")
+ Added.HasTitle = True
+ Added.ChartTitle.Text = title
+ Added.HasLegend = True
+End Function
+Public Sub Steps()
+ Dim s As Worksheet, one As Chart, two As Chart
+ Set s = ActiveSheet
+ s.Range(\"A1:C4\").Value2 = 3
+ Set one = Added(\"One\", 200)
+ Set two = Added(\"Two\", 460)
+ s.Shapes.AddShape(1, 10, 80, 60, 30).Name = \"Box\"
+ s.Range(\"A1\").Select
+ Set ThisWorkbook.One = one
+ Set ThisWorkbook.Two = two
+ heard = \"\"
+ s.ChartObjects(1).Activate: Note heard: heard = \"\"
+ s.ChartObjects(1).Activate: Note heard: heard = \"\"
+ s.ChartObjects(2).Activate: Note heard: heard = \"\"
+ s.Range(\"B2\").Select: Note heard: heard = \"\"
+ s.ChartObjects(1).Select: Note heard: heard = \"\"
+ s.ChartObjects(1).Activate: Note heard: heard = \"\"
+ s.Shapes(\"Box\").Select: Note heard: heard = \"\"
+ s.Range(\"B2\").Activate: Note heard: heard = \"\"
+ one.ChartArea.Select: Note heard: heard = \"\"
+ s.ChartObjects(1).Activate: Note heard: heard = \"\"
+ one.PlotArea.Select: Note heard: heard = \"\"
+ one.ChartTitle.Select: Note heard: heard = \"\"
+ one.Legend.Select: Note heard: heard = \"\"
+ one.Axes(1).Select: Note heard: heard = \"\"
+ one.Axes(2).Select: Note heard: heard = \"\"
+ one.Axes(2).MajorGridlines.Select: Note heard: heard = \"\"
+ one.SeriesCollection(2).Select: Note heard: heard = \"\"
+ one.SeriesCollection(2).Points(3).Select: Note heard: heard = \"\"
+ one.Deselect: Note heard: heard = \"\"
+ s.Range(\"A1\").Select: Note heard: heard = \"\"
+ s.ChartObjects(1).Width = 260: Note heard: heard = \"\"
+ one.ChartArea.Height = 140: Note heard: heard = \"\"
+ s.ChartObjects(1).Activate: Note heard: heard = \"\"
+ s.Range(\"A1\").Select: Note heard: heard = \"\"
+ s.ChartObjects(1).Activate: Note heard: heard = \"\"
+ s.ChartObjects(1).Visible = False: Note heard: heard = \"\"
+ s.ChartObjects(1).Visible = True: Note heard: heard = \"\"
+ s.ChartObjects(1).Activate: Note heard: heard = \"\"
+ Application.EnableEvents = False: s.Range(\"A1\").Select: Application.EnableEvents = True: Note heard: heard = \"\"
+ s.ChartObjects(2).Activate: Note heard: heard = \"\"
+ s.ChartObjects(2).Delete: Note heard: heard = \"\"
+ s.Range(\"A1\").Select: Note heard: heard = \"\"
+End Sub
+", "Private Sub Worksheet_SelectionChange(ByVal Target As Range)
+ Hear \"Sh.SelectionChange \" & Target.Address(0, 0)
+End Sub
+", "Public WithEvents One As Chart
+Public WithEvents Two As Chart
+Private Sub One_Activate()
+ Hear \"One.Activate [\" & Chosen() & \"]\"
+End Sub
+Private Sub One_Deactivate()
+ Hear \"One.Deactivate [\" & Chosen() & \"]\"
+End Sub
+Private Sub One_Select(ByVal ElementID As Long, ByVal Arg1 As Long, ByVal Arg2 As Long)
+ Hear \"One.Select \" & ElementID & \",\" & Arg1 & \",\" & Arg2
+End Sub
+Private Sub One_Resize()
+ Hear \"One.Resize\"
+End Sub
+Private Sub Two_Activate()
+ Hear \"Two.Activate [\" & Chosen() & \"]\"
+End Sub
+Private Sub Two_Deactivate()
+ Hear \"Two.Deactivate [\" & Chosen() & \"]\"
+End Sub
+Private Sub Two_Select(ByVal ElementID As Long, ByVal Arg1 As Long, ByVal Arg2 As Long)
+ Hear \"Two.Select \" & ElementID & \",\" & Arg1 & \",\" & Arg2
+End Sub
+Private Sub Two_Resize()
+ Hear \"Two.Resize\"
+End Sub
+");
+    bench.runs("Steps");
+    let heard: Vec<_> = (1..=32).map(|row| bench.cell(row, 8)).collect();
+    let excel = [
+        "One.Activate [ChartObject in One]; One.Select 2,0,0;",
+        "One.Deactivate [ChartObject in One]; One.Activate [ChartObject in One];",
+        "One.Deactivate [ChartObject in Two]; Two.Activate [ChartObject in Two]; Two.Select 2,0,0;",
+        "Sh.SelectionChange B2; Two.Deactivate [Range B2];",
+        "One.Activate [ChartObject in One];",
+        "One.Deactivate [ChartObject in One]; One.Activate [ChartObject in One];",
+        "One.Deactivate [Rectangle];",
+        "",
+        "One.Activate [ChartArea in One];",
+        "One.Deactivate [ChartObject in One]; One.Activate [ChartObject in One];",
+        "One.Deactivate [PlotArea in One]; One.Activate [PlotArea in One]; One.Select 19,0,0;",
+        "One.Deactivate [ChartTitle in One]; One.Activate [ChartTitle in One]; One.Select 4,0,0;",
+        "One.Deactivate [Legend in One]; One.Activate [Legend in One]; One.Select 24,0,0;",
+        "One.Deactivate [Axis in One]; One.Activate [Axis in One]; One.Select 21,1,1;",
+        "One.Deactivate [Axis in One]; One.Activate [Axis in One]; One.Select 21,1,2;",
+        "One.Deactivate [Gridlines in One]; One.Activate [Gridlines in One]; One.Select 15,1,2;",
+        "One.Deactivate [Series in One]; One.Activate [Series in One]; One.Select 3,2,-1;",
+        "One.Deactivate [Point in One]; One.Activate [Point in One]; One.Select 3,2,3;",
+        "",
+        "Sh.SelectionChange A1; One.Deactivate [Range A1];",
+        "One.Resize;",
+        "One.Resize;",
+        "One.Activate [ChartObject in One]; One.Select 2,0,0;",
+        "One.Deactivate [Range A1];",
+        "One.Activate [ChartObject in One];",
+        "One.Deactivate [Range A1];",
+        "",
+        "One.Activate [ChartObject in One];",
+        "",
+        "Two.Activate [ChartObject in Two];",
+        "Two.Deactivate [Range A1];",
+        "",
+    ];
+    let differing: Vec<_> = heard.iter().zip(excel).enumerate()
+        .filter(|(_, (ours, excel))| **ours != format!("[{excel}]"))
+        .map(|(step, (ours, excel))| format!("step {}: {ours} for {excel}", step + 1))
+        .collect();
+    assert!(differing.is_empty(), "{}", differing.join("\n"));
+    assert!(bench.failures().is_empty(), "{:?}", bench.failures());
+}
+
 /// What a person selected on the sheet is what a macro finds in `Selection` and `ActiveChart`, and what a macro selects is
 /// selected on the page.
 #[test]

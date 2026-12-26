@@ -312,26 +312,7 @@ impl WorkbookAutomation {
             let host = Self::session_of(access, call)?.host();
             let area = range.areas()[0];
             let sheet = area.sheet();
-            let layouts = host.model().definitions().visible_axis_layouts_for(sheet);
-            // The size of a run of rows or columns, visiting only those that have a format of their own.
-            let length = |axis: crate::Axis, first: u32, last: u32| -> f64 {
-                if first > last {
-                    return 0.0;
-                }
-                let size = |format| match axis {
-                    crate::Axis::Rows => host.row_points_of(sheet, format),
-                    crate::Axis::Columns => host.column_points_of(sheet, format),
-                };
-                let (mut own, mut count) = (0.0, 0u32);
-                for (_, format) in layouts.bands(sheet, axis).skip_while(|(index, _)| *index < first)
-                    .take_while(|(index, _)| *index <= last)
-                {
-                    own += size(format);
-                    count += 1;
-                }
-                let rest = last - first + 1 - count;
-                own + if rest == 0 { 0.0 } else { f64::from(rest) * size(layouts.get(sheet, axis, 0)) }
-            };
+            let length = |axis, first, last| run_points(host, sheet, axis, first, last);
             let (first, last) = (area.first(), area.last());
             Ok(AutoValue::R8(match side {
                 0 => length(crate::Axis::Columns, 1, first.column() - 1),
@@ -412,4 +393,23 @@ fn array_cells(host: &HostState, area: GridArea) -> u64 {
 
 fn spill_cells(host: &HostState, area: GridArea) -> u64 {
     host.engine.spills().map(|spill| shared(area, spill.area())).sum()
+}
+
+/// The size in points of a run of rows or columns, visiting only those that have a format of their own.
+pub(super) fn run_points(host: &crate::HostState, sheet: calc_value::SheetId, axis: crate::Axis, first: u32, last: u32) -> f64 {
+    if first > last {
+        return 0.0;
+    }
+    let layouts = host.model().definitions().visible_axis_layouts_for(sheet);
+    let size = |format| match axis {
+        crate::Axis::Rows => host.row_points_of(sheet, format),
+        crate::Axis::Columns => host.column_points_of(sheet, format),
+    };
+    let (mut own, mut count) = (0.0, 0u32);
+    for (_, format) in layouts.bands(sheet, axis).skip_while(|(index, _)| *index < first).take_while(|(index, _)| *index <= last) {
+        own += size(format);
+        count += 1;
+    }
+    let rest = last - first + 1 - count;
+    own + if rest == 0 { 0.0 } else { f64::from(rest) * size(layouts.get(sheet, axis, 0)) }
 }

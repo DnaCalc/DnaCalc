@@ -78,6 +78,15 @@ pub enum DocumentEvent {
         /// The cell with the link.
         at: CellKey,
     },
+    /// Something happened to a chart of a worksheet. (dc-3zb90)
+    Chart {
+        /// Its sheet.
+        sheet: SheetId,
+        /// Its part.
+        part: String,
+        /// What happened.
+        event: ChartEvent,
+    },
     /// A worksheet or chart sheet was added.
     NewSheet {
         /// The new sheet.
@@ -112,6 +121,34 @@ pub enum DocumentEvent {
         told: bool,
     },
 }
+
+/// An event of a chart ([`DocumentEvent::Chart`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChartEvent {
+    /// It became the chart that a person or a macro works on.
+    Activate,
+    /// It was that chart until now.
+    Deactivate,
+    /// Another part of it is selected: its `XlChartItem` and the two numbers that say which one.
+    Select([i32; 3]),
+    /// It has another size.
+    Resize,
+}
+
+impl ChartEvent {
+    /// The name of the event, and its arguments.
+    pub fn parts(&self) -> (&'static str, &[i32]) {
+        match self {
+            Self::Activate => ("Activate", &[]),
+            Self::Deactivate => ("Deactivate", &[]),
+            Self::Select(element) => ("Select", element),
+            Self::Resize => ("Resize", &[]),
+        }
+    }
+}
+
+/// `xlChartArea`, which is selected in a chart that was never worked on.
+const CHART_AREA: [i32; 3] = [2, 0, 0];
 
 /// One registered owner. It supplies runtime-wired document sources, not handler names.
 /// The session lends exclusive authority during each synchronous callback. A nested
@@ -504,6 +541,11 @@ pub(crate) struct WorkbookEventState {
     print_cancelled: bool,
     /// The click told last, once its handlers have ended, and whether one of them cancelled it.
     click: Option<(DocumentEvent, bool)>,
+    /// The active chart as the handlers know it, and the part that was last selected in each chart.
+    active_chart: Option<(SheetId, String)>,
+    chart_elements: BTreeMap<(SheetId, String), [i32; 3]>,
+    /// A person selects a chart, which takes more than one step: the handlers hear of the outcome.
+    charts_wait: bool,
     /// An event of the running host call waits, so the call's later events queue behind it.
     holding: bool,
     /// The waiting events with those behind them: one queue for each host call that raised them, innermost first.
@@ -535,6 +577,9 @@ impl Default for WorkbookEventState {
             automation_print: false,
             print_cancelled: false,
             click: None,
+            active_chart: None,
+            chart_elements: BTreeMap::new(),
+            charts_wait: false,
             holding: false,
             paused: Vec::new(),
         }
@@ -1134,6 +1179,10 @@ impl HostSession {
 
     /// Raise a document event, calling the owning handler before the observers.
     pub(crate) fn notify_document_event(&mut self, event: DocumentEvent) -> bool {
+        // The active chart of the sheet that was left hears of it before the next sheet does.
+        if matches!(event, DocumentEvent::SheetActivate { .. }) {
+            self.notify_active_chart(None, false);
+        }
         if !matches!(event, DocumentEvent::BeforeClose | DocumentEvent::BeforePrint) {
             self.notify(Notice::Document(event));
             return false;
@@ -1152,6 +1201,33 @@ impl HostSession {
             |observer, session| observer.document_event(session, &event, &mut cancel),
         );
         cancel
+    }
+
+    /// Tell the charts when another one is active than before, or, with `again`, that a macro selected in the active one.
+    /// `element` is what is selected in it. Excel tells the active chart each time that it is left and entered (16.0.20729).
+    pub(crate) fn notify_active_chart(&mut self, element: Option<[i32; 3]>, again: bool) {
+        if self.workbook_events.charts_wait {
+            return;
+        }
+        let now = self.selected_chart();
+        if now == self.workbook_events.active_chart && !(again && now.is_some()) {
+            return;
+        }
+        if let Some((sheet, part)) = std::mem::replace(&mut self.workbook_events.active_chart, now.clone()) {
+            self.notify_document_event(DocumentEvent::Chart { sheet, part, event: ChartEvent::Deactivate });
+        }
+        let Some((sheet, part)) = now else { return };
+        self.notify_document_event(DocumentEvent::Chart { sheet, part: part.clone(), event: ChartEvent::Activate });
+        let element = element.unwrap_or(CHART_AREA);
+        if self.workbook_events.chart_elements.insert((sheet, part.clone()), element) != Some(element) {
+            self.notify_document_event(DocumentEvent::Chart { sheet, part, event: ChartEvent::Select(element) });
+        }
+    }
+
+    /// While `wait`, the charts hear nothing. Afterwards they hear which one is active.
+    pub fn hold_chart_events(&mut self, wait: bool) {
+        self.workbook_events.charts_wait = wait;
+        self.notify_active_chart(None, false);
     }
 
     /// The sheet a person sees, a worksheet or a chart sheet.
