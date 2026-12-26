@@ -91,7 +91,7 @@ never lift a level silently.
 | `Environ`, `GetSetting`, `SaveSetting` (`env`, `settings`) | n/a | refused | allowed |
 | `Declare`, `AddressOf` to native code (`ffi`) | n/a | refused, except entries the engine implements | allowed |
 | `CreateObject`, `GetObject`, `New` of an outside class (`com.activate`) | n/a | origins (a)-(c) only; (d) gets 429 | allowed |
-| `SendKeys` (`ui.keys`) | n/a | refused | allowed |
+| `SendKeys` (`ui.keys`) | n/a | refused | allowed, in DNA Calc's own window, but never in Macro security or Add-ins |
 | `Workbooks.Open` of a URL, `FollowHyperlink`, XMLHTTP (`network`) | n/a | refused until a projected class exists | allowed |
 | `VBProject`, `VBComponents.Import` (`project.write`) | n/a | refused | allowed once the person turned on access to macro code (off by default, as in Excel) |
 | `RegisterXLL`, `Application.Run` of an unloaded add-in | refused | refused | allowed |

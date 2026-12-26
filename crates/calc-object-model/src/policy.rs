@@ -98,7 +98,7 @@ impl HostKind {
             Need::WindowsPath | Need::FileAttributes | Need::Environment | Need::Settings => {
                 [Native, Shim, Shim, Shim, Shim, Shim, Shim]
             }
-            Need::Process | Need::Xll | Need::OsCom | Need::Keys | Need::Dde | Need::Mail => {
+            Need::Process | Need::Xll | Need::OsCom | Need::Dde | Need::Mail => {
                 [Native, Reject, Reject, Reject, Reject, Reject, Reject]
             }
             Need::NativeLibrary => [Native, Native, Native, Native, Reject, Reject, Reject],
@@ -106,6 +106,8 @@ impl HostKind {
                 Replace, Replace, Replace, Replace, Replace, Replace, Replace,
             ],
             Need::Network => [Native, Native, Native, Native, Native, Mediated, Reject],
+            // DNA Calc's own window presses them; no other program gets them.
+            Need::Keys => [Host, Host, Host, Reject, Host, Host, Reject],
             Need::Dialog => [Host, Host, Host, Reject, Host, Reject, Reject],
             Need::Forms => [Native, Replace, Replace, Reject, Replace, Replace, Reject],
             Need::FileDialog => [Host, Host, Host, Reject, Host, Mediated, Reject],
@@ -197,11 +199,11 @@ pub fn check_availability(
         return Ok(());
     };
     let route = match capability {
-        Need::Xll | Need::OsCom | Need::Process | Need::Keys | Need::Dde | Need::Mail => {
+        Need::Xll | Need::OsCom | Need::Process | Need::Dde | Need::Mail => {
             Some("DNA Calc on Windows")
         }
         Need::NativeLibrary => Some("native DNA Calc"),
-        Need::Dialog | Need::Forms | Need::FileDialog | Need::Print => Some("DNA Calc desktop"),
+        Need::Keys | Need::Dialog | Need::Forms | Need::FileDialog | Need::Print => Some("DNA Calc desktop"),
         _ => None,
     };
     Err(Unavailable { capability, route })

@@ -8,6 +8,7 @@ use crate::{
 };
 use calc_object_model::{AutoError, AutoValue};
 use calc_value::CalcValue;
+use calc_xll_abi::AddinScreen;
 use calc_xll_host::{RtdNotices, RtdServerObject, RtdServerSource, rtd::RefreshColumn};
 use std::{ptr, sync::Arc};
 use windows::{
@@ -153,6 +154,7 @@ impl RtdServerSource for ComServers {
             .ok_or(REGDB_E_CLASSNOTREG.0)?;
         let wide: Vec<_> = clsid.encode_utf16().chain(Some(0)).collect();
         let clsid = unsafe { CLSIDFromString(PCWSTR(wide.as_ptr())) }.map_err(|e| e.code().0)?;
+        let _screen = AddinScreen::addin();
         let object = unsafe {
             CoCreateInstance::<_, IRtdServer>(
                 &clsid,
@@ -176,6 +178,7 @@ impl ComServer {
 }
 impl RtdServerObject for ComServer {
     fn server_start(&mut self, notices: &Arc<RtdNotices>) -> std::result::Result<i32, i32> {
+        let _screen = AddinScreen::addin();
         let sink: IRTDUpdateEvent = UpdateSink {
             notices: notices.clone(),
         }
@@ -191,6 +194,7 @@ impl RtdServerObject for ComServer {
         topic: i32,
         strings: &[String],
     ) -> std::result::Result<std::result::Result<CalcValue, i32>, i32> {
+        let _screen = AddinScreen::addin();
         let mut array = unsafe { SafeArrayCreateVector(VT_VARIANT, 0, strings.len() as u32) };
         let owned = values::ArrayOwner::new(array).map_err(code)?;
         for (i, text) in strings.iter().enumerate() {
@@ -211,6 +215,7 @@ impl RtdServerObject for ComServer {
         Ok(flatten(&initial).map_err(code))
     }
     fn refresh_data(&mut self) -> std::result::Result<Vec<RefreshColumn>, i32> {
+        let _screen = AddinScreen::addin();
         let mut count = 0;
         let mut array = ptr::null_mut();
         let result = unsafe { self.object.RefreshData(&mut count, &mut array) }.ok();
@@ -261,11 +266,13 @@ impl RtdServerObject for ComServer {
         Ok(columns)
     }
     fn disconnect_data(&mut self, topic: i32) -> std::result::Result<(), i32> {
+        let _screen = AddinScreen::addin();
         unsafe { self.object.DisconnectData(topic) }
             .ok()
             .map_err(|e| e.code().0)
     }
     fn heartbeat(&mut self) -> std::result::Result<i32, i32> {
+        let _screen = AddinScreen::addin();
         let mut alive = 0;
         unsafe { self.object.Heartbeat(&mut alive) }
             .ok()
@@ -273,6 +280,7 @@ impl RtdServerObject for ComServer {
         Ok(alive)
     }
     fn server_terminate(&mut self) -> std::result::Result<(), i32> {
+        let _screen = AddinScreen::addin();
         unsafe { self.object.ServerTerminate() }
             .ok()
             .map_err(|e| e.code().0)

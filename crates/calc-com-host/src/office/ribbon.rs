@@ -151,6 +151,7 @@ impl Office {
     fn ribbon_invoke(&self, data: &Addin, name: &str, mut arguments: Vec<VARIANT>) -> Result<VARIANT> {
         let generation = data.generation.get();
         let _lease = data.lease.borrow().clone();
+        let _screen = calc_xll_abi::AddinScreen::addin();
         // The ribbon of a VSTO add-in is an object of its own.
         let receiver: IDispatch = match data.loader.borrow().clone() {
             Some(loader) => vsto::offered::<IRibbonExtensibility>(&loader).and_then(|ribbon| ribbon.cast()),

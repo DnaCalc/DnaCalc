@@ -13,6 +13,8 @@ use std::sync::LazyLock;
 
 type Reply = Result<AutoValue, AutoError>;
 const BAR_LIST: u64 = 1;
+/// The owner of what an add-in made, or of its macro: it belongs to no workbook, and stays when one closes.
+pub const NO_WORKBOOK: u64 = 0;
 /// The Cell context menu commands that filter using the active cell.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SelectedCellFilter {

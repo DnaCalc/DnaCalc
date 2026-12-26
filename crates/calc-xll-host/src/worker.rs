@@ -39,6 +39,8 @@ impl Pool {
                 std::thread::Builder::new()
                     .name(format!("xll-calculation-{index}"))
                     .spawn(move || {
+                        // Once for the thread, not for each call.
+                        let _screen = calc_xll_abi::AddinScreen::addin();
                         loop {
                             let job = receiver.lock().unwrap().recv();
                             match job {

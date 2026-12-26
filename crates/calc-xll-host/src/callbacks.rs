@@ -108,7 +108,8 @@ impl CallbackReply {
     }
 }
 thread_local! { static FRAME:Cell<*mut Frame<'static>>=const{Cell::new(std::ptr::null_mut())}; }
-pub(crate) struct FrameGuard(*mut Frame<'static>);
+/// The second goes back after the first: how the windows are scaled that the code makes.
+pub(crate) struct FrameGuard(*mut Frame<'static>, #[allow(dead_code, reason = "held for its drop")] Option<calc_xll_abi::AddinScreen>);
 impl Drop for FrameGuard {
     fn drop(&mut self) {
         FRAME.with(|f| f.set(self.0));
@@ -122,7 +123,7 @@ impl Drop for FrameGuard {
 /// this function, for as long as that code runs.
 pub(crate) unsafe fn enter(frame: &mut Frame<'_>) -> FrameGuard {
     let ptr = frame as *mut Frame<'_> as *mut Frame<'static>;
-    FrameGuard(FRAME.with(|f| f.replace(ptr)))
+    FrameGuard(FRAME.with(|f| f.replace(ptr)), Some(calc_xll_abi::AddinScreen::addin()))
 }
 
 /// Borrow the same invocation used by the Excel C API. Temporarily withdraw the frame
@@ -155,7 +156,7 @@ pub(crate) fn try_with_workbook_context<T>(
             return Ok(None);
         };
         active.set(std::ptr::null_mut());
-        let _restore = FrameGuard(pointer);
+        let _restore = FrameGuard(pointer, None);
         call(context).map(Some)
     })
 }
@@ -325,7 +326,7 @@ pub unsafe fn dispatch(
             if ptr.is_null() {
                 return FAILED;
             }
-            let _restore = FrameGuard(ptr);
+            let _restore = FrameGuard(ptr, Some(calc_xll_abi::AddinScreen::program()));
             let frame = &mut *ptr;
             let status = serve(frame, function, args, result);
             if let Some((calls, dropped)) = &mut frame.stage {
