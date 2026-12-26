@@ -2813,6 +2813,46 @@ fn prepare_one(
                         pivot_cache = Some(table.cache_id);
                     }
                 }
+                ModelChange::CalculatePivotItems { at, .. } | ModelChange::OrderPivotFormulas { at, .. } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change the calculated items of a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let host = held.host();
+                    let table = crate::pivot_facts::table_at(host, at).ok_or_else(|| invalid("Select a cell of a PivotTable"))?;
+                    let planned = match change {
+                        ModelChange::CalculatePivotItems { field, items, .. } => {
+                            let items: Vec<_> = items.iter().map(|item| calc_host::PivotCalculatedField { name: item.name.clone(), formula: item.formula.clone() }).collect();
+                            calc_host::prepare_pivot_calculated_items(host, table, *field as usize, &items)
+                        }
+                        ModelChange::OrderPivotFormulas { order, .. } => calc_host::prepare_pivot_solve_order(host, table, order),
+                        _ => unreachable!("matched above"),
+                    };
+                    edits.extend(planned.map_err(|reason| Refusal::Excel { reason })?);
+                    areas.push(GridArea::cell(at));
+                    pivot_cache = Some(table.cache_id);
+                }
+                ModelChange::ListPivotFormulas { at } | ModelChange::ShowPivotPage { at, .. } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Add one worksheet at a time."));
+                    }
+                    let at = cell(*at)?;
+                    let session = state.session();
+                    let plan = match change {
+                        ModelChange::ShowPivotPage { field, item, .. } => {
+                            let before = session.selection().active.map_or(at.sheet(), |active| active.sheet());
+                            session.prepare_pivot_filter_page(at, *field, *item, before)
+                        }
+                        _ => session.prepare_pivot_formula_list(at, at.sheet(), &[]),
+                    }.map_err(|reason| Refusal::Excel { reason })?;
+                    inserted = Some((Sheet::of(plan.sheet), plan.name));
+                    show = Some(plan.sheet);
+                    selection = Some(calc_host::Selection { active: Some(plan.selected.first()), areas: vec![plan.selected] });
+                    edits.extend(plan.edits);
+                }
                 ModelChange::InsertPivot { to, .. } | ModelChange::InsertPivotFrom { to, .. } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -3718,6 +3758,8 @@ pub(crate) fn changes_sheets(batch: &Batch) -> bool {
             | ModelChange::InsertWorksheetAfter { .. }
             | ModelChange::CopySheet { .. }
             | ModelChange::ShowPivotDetail { .. }
+            | ModelChange::ListPivotFormulas { .. }
+            | ModelChange::ShowPivotPage { .. }
             | ModelChange::InsertPivot { to: None, .. }
             | ModelChange::InsertPivotFrom { to: None, .. }
             | ModelChange::MovePivotToNewSheet { .. }

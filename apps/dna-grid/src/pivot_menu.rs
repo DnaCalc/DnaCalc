@@ -14,6 +14,7 @@ use super::cell_menu::Entry;
 use super::{contains_cell, model_batch, pivot_detail};
 
 pub(super) const REFRESH: &str = "calc.refresh-pivot";
+const FORMULAS: &str = "grid.pivot-list-formulas";
 const FIELD_LIST: &str = "grid.pivot-field-list";
 const NUMBER_FORMAT: &str = "grid.pivot-number-format";
 const DETAILS: &str = "grid.pivot-show-details";
@@ -281,6 +282,14 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
             let facts = table(session).ok_or("Select a cell of a PivotTable.")?;
             let stamp = session.stamp().ok_or("Open the workbook first.")?;
             session.submit(model_batch(stamp, "Delete PivotTable", ModelChange::DeletePivot { at: facts.area.0 }));
+            Ok(())
+        })
+        .when("mode:ready && writable")
+        .state(StateBinding::Pivot(PivotState::Any)),
+        ViewCommand::new(view, FORMULAS, "List Formulas", &[], move |_| {
+            let facts = table(session).ok_or("Select a cell of a PivotTable.")?;
+            let stamp = session.stamp().ok_or("Open the workbook first.")?;
+            session.submit(model_batch(stamp, "List Formulas", ModelChange::ListPivotFormulas { at: facts.area.0 }));
             Ok(())
         })
         .when("mode:ready && writable")

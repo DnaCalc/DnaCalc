@@ -670,7 +670,7 @@ pub(crate) fn invalidated(
         }
         WorkbookQuery::ReferenceOperands { .. } => authored,
         WorkbookQuery::DataEdge { .. } | WorkbookQuery::ColumnEntries { .. } | WorkbookQuery::PivotItems { .. }
-        | WorkbookQuery::Pivot { .. } | WorkbookQuery::PivotCell { .. } | WorkbookQuery::PivotValue { .. } | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotColumns | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
+        | WorkbookQuery::Pivot { .. } | WorkbookQuery::PivotItemFormulas { .. } | WorkbookQuery::PivotPages { .. } | WorkbookQuery::PivotCell { .. } | WorkbookQuery::PivotValue { .. } | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotColumns | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
         WorkbookQuery::ExpressionTree { .. }
         | WorkbookQuery::TrialFor { .. }
         | WorkbookQuery::EvaluateDraftPart { .. } => {
@@ -1779,6 +1779,20 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let at = cell(*at)?;
             checked_sheet(host, Sheet::of(at.sheet()))?;
             query::PivotItemsAt::encode(&pivot_items(host, at, *field, &mut meter)?)?
+        }
+        WorkbookQuery::PivotItemFormulas { at } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            let formulas = crate::pivot_facts::item_formulas(host, at).map_err(|reason| Refusal::Excel { reason })?;
+            meter.charge_bytes(&formulas)?;
+            query::PivotItemFormulasAt::encode(&formulas)?
+        }
+        WorkbookQuery::PivotPages { at } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            let pages = crate::pivot_facts::pages(host, at);
+            meter.charge_bytes(&pages)?;
+            query::PivotPagesAt::encode(&pages)?
         }
         WorkbookQuery::Pivot { at } => {
             let at = cell(*at)?;

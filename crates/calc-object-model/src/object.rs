@@ -400,6 +400,17 @@ pub enum PivotFieldSet {
     Calculated,
 }
 
+/// Which items of a field a list holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[expect(missing_docs, reason = "the names are Excel's")]
+pub enum PivotItemSet {
+    All,
+    Visible,
+    Hidden,
+    /// `PivotField.CalculatedItems`.
+    Calculated,
+}
+
 /// A field of a PivotTable, by its number from zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PivotFieldKey {
@@ -578,7 +589,7 @@ pub enum ReportItem {
     PivotField(String, PivotFieldKey),
     /// The items of the source field with that number.
     /// All items of a field, or only those that show or that do not.
-    PivotItems(String, u32, Option<bool>),
+    PivotItems(String, u32, PivotItemSet),
     /// One of them, by its number in the cache, which it keeps when it moves. `None` is "(All)", which a report filter shows.
     PivotItem(String, u32, Option<u32>),
     /// The filters by labels, dates and values of the source field with that number.

@@ -116,6 +116,7 @@ mod pivot_forms;
 mod pivot_styles;
 
 #[path = "pivot_slicers.rs"]
+mod pivot_calculated_items;
 mod pivot_slicers;
 
 #[path = "pivot_m5.rs"]

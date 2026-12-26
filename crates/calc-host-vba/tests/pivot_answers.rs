@@ -980,3 +980,150 @@ Price -4135 A5=Row Labels;B5=Sum of Price;A6=East;B6=40;A7=West;B7=75;A8=Grand T
 1004 Application-defined or object-defined error / 1004 Application-defined or object-defined error / ";
     assert_eq!(run_at(None, PARTS, CALCULATED, calc_vba::Backend::Jit), expected);
 }
+
+/// Excel's answers about calculated items, asked as its own script did.
+const ITEM_PARTS: &str = r##"
+Private Function Written(ByVal sheet As Object) As String
+ Dim cell
+ For Each cell In sheet.UsedRange.Cells
+  If cell.Formula <> "" Then Written = Written & ";" & cell.Address(False, False) & "=" & cell.Formula
+ Next
+ Written = sheet.Name & " " & sheet.Index & ": " & Mid(Written, 2)
+End Function
+Private Function Sheets(ByVal tables As Boolean) As String
+ Dim i, k, t
+ For i = 1 To book.Worksheets.Count
+  If tables Then
+   Sheets = Sheets & " | " & book.Worksheets(i).Name & ": "
+   For k = 1 To book.Worksheets(i).PivotTables().Count
+    Set t = book.Worksheets(i).PivotTables(k)
+    t.TableRange2.EntireColumn.ColumnWidth = 30
+    Sheets = Sheets & t.Name & " " & Shown(t)
+   Next
+  Else
+   Sheets = Sheets & "," & book.Worksheets(i).Name
+  End If
+ Next
+ Sheets = Mid(Sheets, IIf(tables, 4, 2))
+End Function
+Private Sub AddItem(ByVal field As String, ByVal name As String, ByVal formula As String)
+ pt.PivotFields(field).CalculatedItems().Add name, formula, True
+End Sub
+Private Function Place(ByVal item As Object) As String
+ On Error Resume Next
+ Place = "#N/A"
+ Place = CStr(item.Position)
+ If Place Like "Error*" Then Place = "#N/A"
+End Function
+Private Sub Made(ByVal step As String, Optional ByVal answer As String = "")
+ Dim field, i, item, text
+ If Err.Number <> 0 Then Say step, "result", Failed() Else Say step, "result", Trim("ok " & answer)
+ pt.TableRange2.EntireColumn.ColumnWidth = 30
+ Say step, "cells", Shown(pt)
+ Say step, "calculated", Listed(pt.CalculatedFields())
+ For Each field In Array("Region", "Product", "Quarter")
+  text = ""
+  For i = 1 To pt.PivotFields(field).PivotItems().Count
+   Set item = pt.PivotFields(field).PivotItems(i)
+   text = text & " " & item.Name & "@" & Place(item)
+   If item.IsCalculated Then text = text & "{" & item.Formula & "}"
+  Next
+  Say step, "items " & field, Mid(text, 2)
+  Say step, "calculated items " & field, Listed(pt.PivotFields(field).CalculatedItems())
+ Next
+End Sub
+"##;
+
+/// Each case has a workbook of its own.
+const ITEM_CASES: &str = r##" Start "add", plain: pt.PivotFields("Region").Orientation = 1: pt.PivotFields("Quarter").Orientation = 2: AddValue "Amount"
+ AddItem "Region", "EastWest", "=East+West": Made "added"
+ Set f = pt.PivotFields("Region").CalculatedItems().Item(1)
+ For Each m In Split("Name Caption SourceName Formula StandardFormula IsCalculated Visible ShowDetail RecordCount Position")
+  Say "added", "Region item 1 " & m, One(f, m)
+ Next
+ Say "added", "Region item 1 ParentShowDetail", "#N/A"
+ AddItem "Region", "East", "=West": Made "name in use"
+ AddItem "Region", "Amount", "=West": Made "name of a field"
+ AddItem "Region", "Bad", "=Nowhere*2": Made "unknown item"
+ AddItem "Region", "Other", "=East*Q1": Made "item of another field"
+ AddItem "Region", "Named", "=Region[East]*2": Made "item by its field"
+ AddItem "Region", "First", "=Region[1]": Made "item by place"
+ AddItem "Region", "Before", "=Region[-1]": Made "item by distance"
+ AddItem "Region", "Cell", "=A1": Made "a cell"
+ AddItem "Region", "Hundred", "=100": Made "a number"
+ AddItem "Region", "Most", "=MAX(East,West,North)": Made "functions"
+ pt.PivotFields("Region").CalculatedItems("EastWest").Formula = "=East-West": Made "other formula"
+ pt.PivotFields("Region").CalculatedItems("EastWest").Formula = "=East+": Made "wrong formula"
+ pt.PivotFields("Region").CalculatedItems("EastWest").Name = "Gap": Made "other name"
+ pt.PivotFields("Region").PivotItems("Gap").Visible = False: Made "hidden"
+ pt.PivotFields("Region").PivotItems("Gap").Visible = True: Made "shown"
+ pt.PivotFields("Region").PivotItems("West").Visible = False: Made "item it uses hidden"
+ pt.PivotFields("Region").ClearAllFilters: Made "all shown"
+ pt.PivotFields("Region").CalculatedItems("Hundred").Delete: Made "deleted"
+ pt.PivotFields("Region").PivotItems("East").Delete: Made "a source item deleted"
+
+ Start "inner", plain: pt.PivotFields("Region").Orientation = 1: pt.PivotFields("Product").Orientation = 1: AddValue "Amount"
+ AddItem "Product", "Both", "=Nuts+Bolts": Made "in the inner field"
+ AddItem "Region", "EastWest", "=East+West": Made "also in the outer field"
+ pt.RowAxisLayout 1: Made "tabular"
+ pt.DataFields(1).Function = -4112: Made "count"
+ pt.DataFields(1).Function = -4136: Made "max"
+ pt.DataFields(1).Function = -4157: pt.DataFields(1).Calculation = 8: Made "percent of total"
+
+ Start "cross", plain: pt.PivotFields("Region").Orientation = 1: pt.PivotFields("Quarter").Orientation = 2: AddValue "Amount"
+ AddItem "Region", "Share", "=East/West": AddItem "Quarter", "Half", "=Q1+Q2": Made "rows first"
+
+ Start "cross2", plain: pt.PivotFields("Region").Orientation = 1: pt.PivotFields("Quarter").Orientation = 2: AddValue "Amount"
+ AddItem "Quarter", "Half", "=Q1+Q2": AddItem "Region", "Share", "=East/West": Made "columns first"
+ pt.DataFields(1).Function = -4106: Made "average refused"
+ AddField "Price", "=Amount/Qty": AddValue "Price": Made "a calculated field too"
+
+ Start "with", plain: pt.PivotFields("Region").Orientation = 1: pt.PivotFields("Quarter").Orientation = 2: AddValue "Amount": AddItem "Region", "EastWest", "=East+West"
+ pt.PivotFields("Region").AutoSort 2, "Region": Made "sorted down"
+ pt.PivotFields("Region").AutoSort 1, pt.DataFields(1).Name: Made "sorted by value"
+ pt.PivotFields("Region").AutoSort -4135, "Region": pt.PivotFields("Region").PivotItems("EastWest").Position = 1: Made "by hand"
+ pt.PivotFields("Region").PivotFilters.Add2 9, pt.DataFields(1), 45#: Made "value filter"
+ pt.PivotFields("Region").ClearAllFilters: pt.PivotFields("Region").PivotFilters.Add2 21, , "st": Made "label filter"
+ pt.PivotFields("Region").ClearAllFilters: pt.PivotFields("Region").Orientation = 2: Made "to the columns"
+ pt.PivotFields("Region").Orientation = 3: Made "to the filters"
+ pt.PivotFields("Region").Orientation = 0: Made "off the table"
+ pt.PivotFields("Region").Orientation = 1: Made "back"
+ data.Range("D2").Value2 = 11#: pt.PivotCache().Refresh: Made "refresh with other numbers"
+ data.Range("A3").Value2 = "East": data.Range("A6").Value2 = "East": pt.PivotCache().Refresh: Made "an item leaves the data"
+ pt.PivotFields("Region").DataRange.Cells(1, 1).Resize(2, 1).Group: Made "group by hand", "True"
+ AddValue "Amount": Made "the same field twice as a value"
+ pt.DataBodyRange.Cells(1, 1).ShowDetail = True: Made "details", book.ActiveSheet.UsedRange.Address()
+
+ Start "page", plain: pt.PivotFields("Product").Orientation = 1: AddValue "Amount": pt.PivotFields("Region").Orientation = 3
+ AddItem "Region", "EastWest", "=East+West": Made "item in a report filter"
+
+ Start "averaged", plain: pt.PivotFields("Region").Orientation = 1: AddValue "Amount": pt.DataFields(1).Function = -4106
+ AddItem "Region", "EastWest", "=East+West": Made "item over an average"
+
+ Start "lists", plain: pt.PivotFields("Region").Orientation = 1: pt.PivotFields("Quarter").Orientation = 2: AddValue "Amount"
+ AddField "Price", "=Amount/Qty": AddItem "Region", "EastWest", "=East+West": AddItem "Quarter", "Half", "=Q1+Q2"
+ pt.ListFormulas: Made "ListFormulas", Written(book.ActiveSheet)
+
+ Start "pages", plain: pt.PivotFields("Region").Orientation = 1: AddValue "Amount": pt.PivotFields("Product").Orientation = 3
+ pt.ShowPages "Product": Made "ShowPages", Sheets(True)
+ pt.ShowPages "Product": Made "ShowPages again", Sheets(False)
+"##;
+
+/// Native-only: the macros run in the native backend.
+#[test]
+fn dc_2y7n7__calculated_items_are_the_same_as_in_excel() {
+    let excel: Vec<&str> = include_str!("fixtures/pivot-answers/calculated-items.tsv").lines().skip(1).collect();
+    let parts = format!("{PARTS}{CALCULATED_PARTS}{ITEM_PARTS}");
+    let said: String = ITEM_CASES.split("\n\n")
+        .map(|case| run_at(None, &parts, &format!("{CALCULATED_START}{case}\n r = said"), calc_vba::Backend::Jit) + "\n").collect();
+    compare(&excel, &said.replace("\n\n", "\n"));
+
+    // An item may have an empty name, and is counted.
+    let case = r#" Start "none", plain: pt.PivotFields("Region").Orientation = 1: AddValue "Amount"
+ AddItem "Region", "", "=West": Made "no name"
+ r = said"#;
+    let said = run_at(None, &parts, &format!("{CALCULATED_START}{case}"), calc_vba::Backend::Jit);
+    for line in ["result\tok", "items Region\tEast@1 North@2 South@3 West@4 @5{=West}", "calculated items Region\t1:"] {
+        assert!(said.lines().any(|own| own.trim_end() == format!("none\tno name\t{line}")), "{line}\n{said}");
+    }
+}
