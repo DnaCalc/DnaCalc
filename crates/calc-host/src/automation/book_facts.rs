@@ -395,7 +395,10 @@ impl WorkbookAutomation {
     fn change_sheet(&self, target: &ObjectRef, call: &Call<'_>, edit: impl Fn(SheetId) -> CellEdit) -> Reply {
         let ObjectKey::Report { sheet, .. } = target.key else { return Err(geometry::type_mismatch()) };
         self.mutate_with_owner(target, call, RANGES, |session, _| {
-            self.guard_edit_as(session, sheet, crate::ProtectedEdit::Sheet, refused)?;
+            // Protection leaves the tab of a chart sheet as it is to change.
+            if !crate::chart::is_chart_sheet(session.host(), sheet) {
+                self.guard_edit_as(session, sheet, crate::ProtectedEdit::Sheet, refused)?;
+            }
             Ok(SessionCommand::Edit { edits: vec![edit(sheet)] })
         })
     }

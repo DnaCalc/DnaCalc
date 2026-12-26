@@ -1,0 +1,5 @@
+sheets	String Sheet1,Sheet of a chart,Sheet of a chart (2), active Sheet of a chart (2)
+sheets again	String Sheet of a chart (3),Sheet1,Sheet of a chart,Sheet of a chart (2), active Sheet of a chart (3)
+embedded once more	Double 2
+all ChartTitle.Text	error -2147467259
+a person only ChartTitle.Text	error -2147467259

@@ -1083,6 +1083,58 @@ other events of `ChartEvents` are refused by name when the variable is set, and 
 - Not done: Excel makes a chart active again when its sheet comes back, `Calculate` and `SeriesChange`, and the events of the mouse.
 - `Select` names a part by `XlChartItem` and two numbers (`chart_item`, automation/chart_elements.rs).
 
+### 10zt. Chart sheets and protection (26 Dec 2026)
+
+A chart sheet answers as a sheet: it is copied, moved, protected, hidden and named, and a `Chart` may be the Before or
+After of any sheet. `calc-host-vba/tests/fixtures/chart-sheets` holds the questions and Excel's answers, which the test
+`chart_sheet_questions` replays; `known.txt` lists the five of 421 that differ. What one would not guess:
+
+- `UserInterfaceOnly` stays with the sheet. A later `Protect` that leaves it out takes it over from the last one, also
+  after an `Unprotect` (`AppState::person_only`). It is not saved.
+- `UserInterfaceOnly` does not open a chart. While drawing objects are protected, a macro is refused every setting of a
+  chart with -2147467259 (type, titles, legend, scales, the colors of `Interior`), but `SetSourceData`, what `Format`
+  gives, `Name` and `Tab.Color` work. `Shape.Duplicate` and the caption of a button are refused too.
+- Under full protection a macro still moves, colors, names, hides and shows shapes. New ones are 1004; deleting one and
+  changing its text are -2147024809. A control that writes to a locked cell leaves the cell alone, without an error.
+- The page of a chart has no gridlines, headings, order or titles: `PageSetup` answers `CVErr(2042)` for them, and 1004
+  for the fit to pages and the print area. A chart on a worksheet has a `PageSetup` as well (`ReportItem::ChartPage`).
+  Excel takes every value and keeps the direction, the scale and the headers. Ours last until the workbook closes, and
+  nothing prints by them.
+
+The rules are in `automation/protection.rs` (`guard_objects`), one place for every shape and chart member.
+
+### 10zu. The texts of Power Query (26 Dec 2026)
+
+`Workbook.Queries` lists, adds, renames, changes and deletes the queries of the `DataMashup` item, and saves them with the
+workbook (`calc-doc` `mashup.rs`, after [MS-QDEFF]). Nothing here runs one: `Refresh` is refused by name. The test
+`workbook_query_questions` replays Excel's answers.
+
+- All queries are one text, a section of M. A formula that is not M would make every query unreadable to Excel, so Excel
+  holds it as `#!"..."` and `Formula` gives the text back. `mashup/language.rs` reads the grammar of M to tell the two
+  apart, and to find what a renamed query is called in the formulas of the others.
+- Names count capital letters. Only a point and a quotation mark are not allowed in them.
+- Excel shows no queries at all when the element `Package` of `Config/Package.xml` stands in a namespace, or when the
+  metadata of a query has no entries (`FillEnabled`, `QueryID` and the like).
+- Excel writes the item in UTF-16. A workbook whose queries nobody changed keeps the item byte for byte. After a change
+  the sealed privacy settings no longer fit the package, and Excel asks for them anew.
+
+### 10zv. Sheets that go to another open workbook (26 Dec 2026)
+
+`Copy` and `Move` take a sheet of another open workbook as Before or After (`automation/sheets_between.rs`). The workbook
+of the anchor makes the copy: formulas that read other sheets become links to the workbook they came from, styles are added
+to the target's own, and a table keeps its name where that is free. After a move, what read the sheet reads it in its new
+workbook. A copy to a new workbook links to the workbook of the sheets left behind in the same way. Refused by name: a sheet
+with a PivotTable, and a move out of a macro-enabled workbook (dc-2g5fn).
+
+Excel 16.0.20729 answered 26 December (`calc-host-vba/tests/fixtures/sheets-between-books/`; `known.txt` has what differs):
+
+- Every workbook name that reads the copied sheet comes along, used or not, with the names these use. A name that the target
+  has with another meaning stays; the copied sheet then has the source's meaning as a name of its own.
+- Sheets copied together read each other in the target. The first of them becomes active.
+- Moving the last sheet closes its workbook in Excel; here it is refused.
+- A new chart sheet never stands behind the last sheet, and its number counts the chart sheets there are.
+- Excel shows a table of another workbook as `Book!Table[Column]`; here the formula has its cells.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

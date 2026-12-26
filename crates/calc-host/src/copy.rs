@@ -1262,7 +1262,7 @@ fn restore_styles(
 /// record the target already holds is used again; a new one has no source, because the target's own part never
 /// held it. A named style is found by its name, and one the target lacks leaves its cells in Normal with their
 /// looks, which the cell format holds itself.
-fn styles_of_another_book(
+pub(crate) fn styles_of_another_book(
     before: &calc_doc_model::StyleTable,
     after: &calc_doc_model::StyleTable,
     used: &dyn Fn(u32) -> bool,
@@ -1312,7 +1312,7 @@ fn styles_of_another_book(
         format
     };
     // A cell style of the same name is the target's own; one that it lacks comes along with the cells that have it.
-    let mut named = |id: u32, table: &mut calc_doc_model::StyleTable| -> Option<u32> {
+    let named = |id: u32, table: &mut calc_doc_model::StyleTable| -> Option<u32> {
         let style = before.cell_styles.iter().find(|style| style.xf_id == id)?;
         if let Some(held) = table.cell_styles.iter().find(|held| held.name.eq_ignore_ascii_case(&style.name)) {
             return Some(held.xf_id);

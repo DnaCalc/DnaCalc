@@ -107,13 +107,16 @@ pub(crate) fn read_charts(
             return read;
         }
     };
-    for Frame { name, description, anchor, id, edit_as, hidden, prints, locked } in frames {
+    for Frame { name, macro_name, description, anchor, id, edit_as, hidden, prints, locked } in frames {
         let chart = related(package, &drawing, Some(&id), CHART)
             .and_then(|part| read_chart(package, &part, name, anchor, budget).ok())
             .map(|mut chart| {
                 chart.edit_as = edit_as;
                 chart.hidden = hidden;
                 chart.description = description;
+                if !macro_name.is_empty() {
+                    chart.settings.insert("frame/macro".to_owned(), macro_name);
+                }
                 (chart.prints, chart.locked) = (prints, locked);
                 chart.shapes = super::drawing::chart_shapes(package, &chart.part);
                 chart
@@ -124,13 +127,16 @@ pub(crate) fn read_charts(
         }
     }
     // Excel 2016's charts, after the others (dc-zjsg.6).
-    for Frame { name, description, anchor, id, edit_as, hidden, prints, locked } in super::chartex::frames(package, &drawing) {
+    for Frame { name, macro_name, description, anchor, id, edit_as, hidden, prints, locked } in super::chartex::frames(package, &drawing) {
         match related(package, &drawing, Some(&id), super::chartex::CHARTEX)
             .and_then(|part| super::chartex::read(package, &part, name, anchor, budget))
             .map(|mut chart| {
                 chart.edit_as = edit_as;
                 chart.hidden = hidden;
                 chart.description = description;
+                if !macro_name.is_empty() {
+                    chart.settings.insert("frame/macro".to_owned(), macro_name);
+                }
                 (chart.prints, chart.locked) = (prints, locked);
                 chart
             })
@@ -149,6 +155,8 @@ fn number(text: &str) -> i64 {
 /// A chart's frame in a drawing part.
 pub(super) struct Frame {
     pub name: String,
+    /// The macro a click runs, or nothing.
+    pub macro_name: String,
     pub description: Option<String>,
     pub anchor: ChartAnchor,
     /// The relationship that leads to the chart part.
@@ -209,6 +217,7 @@ fn read_drawing(
         let mut unsupported = false;
         let (mut prints, mut locked) = (true, true);
         let mut description = None;
+        let mut macro_name = String::new();
         loop {
             match events.next()? {
                 Some(XmlEvent::Start(child)) => {
@@ -225,7 +234,10 @@ fn read_drawing(
                         (prints, locked) = (flag("fPrintsWithSheet"), flag("fLocksWithSheet"));
                     }
                     match local.as_str() {
-                        "graphicFrame" => frame = true,
+                        "graphicFrame" => {
+                            frame = true;
+                            macro_name = child.attribute("macro").unwrap_or_default().to_owned();
+                        }
                         "cNvPr" if frame => {
                             name = child.attribute("name").unwrap_or_default().to_owned();
                             description = child.attribute("descr").map(str::to_owned);
@@ -286,7 +298,7 @@ fn read_drawing(
                 height,
             },
         };
-        frames.push(Frame { name, description, anchor, id, edit_as, hidden, prints, locked });
+        frames.push(Frame { name, macro_name, description, anchor, id, edit_as, hidden, prints, locked });
     }
     Ok((frames, other_objects))
 }

@@ -510,6 +510,26 @@ fn stored_elsewhere(host: &HostState, sheet: SheetId, shape: &mut Shape, whole_s
     shape.children.iter_mut().try_for_each(|child| stored_elsewhere(host, sheet, child, whole_sheet))
 }
 
+/// The object for the file of another workbook, which holds nothing of it: it is written as it is known to be. Its macro
+/// stays one of the workbook `book`, or is one of the workbook it comes to.
+pub(crate) fn without_file(shape: &mut Shape, book: Option<&str>) {
+    (shape.copy_of, shape.copy_from, shape.source_part) = (None, None, None);
+    macro_of_book(&mut shape.macro_name, book);
+    shape.children.iter_mut().for_each(|child| without_file(child, book));
+}
+
+/// The macro that an object of `book` runs, as another workbook names it. Without `book` it is one of that workbook's own.
+pub(crate) fn macro_of_book(name: &mut Option<String>, book: Option<&str>) {
+    let Some(name) = name.as_mut().filter(|name| !name.is_empty()) else { return };
+    let own = name.strip_prefix("[0]!").unwrap_or(name);
+    if !own.contains('!') {
+        *name = match book {
+            Some(book) => format!("'{}'!{own}", crate::linked_books::split(book).1.replace('\'', "''")),
+            None => format!("[0]!{own}"),
+        };
+    }
+}
+
 /// The objects of `sheet` for a copy of the whole sheet: each keeps its name, its place and its number.
 pub(crate) fn for_sheet_copy(host: &HostState, sheet: SheetId) -> Result<Vec<Shape>, String> {
     let mut shapes = Frame::new(host, sheet).current(host, host.shapes(sheet));
@@ -1664,16 +1684,17 @@ pub(crate) fn prepare(
     }
     // A worksheet added since the file was opened has no loaded part; the save writes it from the model.
     let source = host.loaded().sheet(sheet);
-    if source.is_none() && host.model().sheet_by_id(sheet).is_none_or(|s| s.kind() != calc_doc_model::SheetKind::Worksheet) {
+    let (chart, change) = crate::chart_shapes::within(change)?;
+    // The shapes of a chart may be on a chart sheet too.
+    if source.is_none() && host.model().sheet_by_id(sheet).is_none_or(|s| chart.is_none() && s.kind() != calc_doc_model::SheetKind::Worksheet) {
         return Err(refusal("Drawing objects need an editable worksheet"));
     }
-    if source.is_some_and(|source| source.is_macro_sheet()) || host.protection_refuses(sheet, crate::ProtectedEdit::Objects).unwrap_or(true) {
+    if source.is_some_and(|source| source.is_macro_sheet()) || host.objects_are_protected(sheet) {
         return Err(refusal("Drawing objects need an editable worksheet"));
     }
     if host.loaded().workbook_part().ends_with(".bin") {
         return Err(refusal("Save as XLSX and reopen before adding shapes"));
     }
-    let (chart, change) = crate::chart_shapes::within(change)?;
     if let Some(part) = chart {
         return crate::chart_shapes::prepare(host, sheet, &part, change);
     }

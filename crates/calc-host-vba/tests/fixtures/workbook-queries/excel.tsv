@@ -1,0 +1,132 @@
+new count	Long 0
+Queries.Parent	String Workbook
+Queries.Creator	Long 1480803660
+FastCombine	Boolean False
+add plain	String done
+ its name	String Plain
+ its formula	String let\r\n    Source = "a;b" // said; so\r\nin\r\n    Source
+ its description	String 
+add described	String done
+ its name	String Two words
+ its formula	String 1 + 1
+ its description	String Says "this"\r\nand that
+add with line feeds	String done
+ its name	String Feeds
+ its formula	String let\n Source = 1\nin\n Source
+ its description	String 
+add with spaces around	String done
+ its name	String Spaces
+ its formula	String 2
+ its description	String 
+add again	error -2147024809
+add again in small letters	String done
+ its name	String plain
+ its formula	String 2
+ its description	String 
+add with a point	error -2147024809
+add with spaces around its name	String done
+ its name	String  C 
+ its formula	String 2
+ its description	String 
+add with a quotation mark	error -2147024809
+add without a name	error -2147024809
+add without a formula	String done
+ its name	String Empty
+ its formula	String 
+ its description	String 
+add with an open bracket	String done
+ its name	String Open
+ its formula	String (2
+ its description	String 
+add with a wrong text	String done
+ its name	String Wrong
+ its formula	String let in
+ its description	String 
+add of words	String done
+ its name	String Words
+ its formula	String this is not a formula
+ its description	String 
+add with a semicolon	String done
+ its name	String Semi
+ its formula	String 1; shared Other = 2
+ its description	String 
+add with a name that is a word of the language	String done
+ its name	String let
+ its formula	String 2
+ its description	String 
+add with a name of other letters	String done
+ its name	String Größe & más
+ its formula	String 2
+ its description	String 
+add that reads another	String done
+ its name	String Reads
+ its formula	String Plain & #"Two words"
+ its description	String 
+added count	Long 14
+added Plain	String let\r\n    Source = "a;b" // said; so\r\nin\r\n    Source | 
+added Two words	String 1 + 1 | Says "this"\r\nand that
+added Feeds	String let\n Source = 1\nin\n Source | 
+added Spaces	String 2 | 
+added plain	String 2 | 
+added  C 	String 2 | 
+added Empty	String  | 
+added Open	String (2 | 
+added Wrong	String let in | 
+added Words	String this is not a formula | 
+added Semi	String 1; shared Other = 2 | 
+added let	String 2 | 
+added Größe & más	String 2 | 
+added Reads	String Plain & #"Two words" | 
+by a name in other letters	error -2147319765
+by place	String Plain
+Item	String Two words
+place 0	error -2147352565
+place 99	error -2147352565
+no such name	error -2147319765
+the same object	Boolean False
+WorkbookQuery.Parent	String Queries
+Name = Renamed	String Renamed
+the other object's name	String Renamed
+Name = Feeds	error -2147467259
+Name = A.B	error -2147024809
+renamed count	Long 14
+renamed Renamed	String let\r\n    Source = "a;b" // said; so\r\nin\r\n    Source | 
+renamed Two words	String 1 + 1 | Says "this"\r\nand that
+renamed Feeds	String let\n Source = 1\nin\n Source | 
+renamed Spaces	String 2 | 
+renamed plain	String 2 | 
+renamed  C 	String 2 | 
+renamed Empty	String  | 
+renamed Open	String (2 | 
+renamed Wrong	String let in | 
+renamed Words	String this is not a formula | 
+renamed Semi	String 1; shared Other = 2 | 
+renamed let	String 2 | 
+renamed Größe & más	String 2 | 
+renamed Reads	String Renamed & #"Two words" | 
+Formula = 5	String 5
+Formula = (5	String (5
+Description = New	String New
+Delete	String done
+Delete True	String done
+Delete a held one	String done
+name of a deleted one	error -2147319765
+FastCombine = True	Boolean True
+CustomXMLParts.Count	Long 4
+Connections.Count	Long 0
+SaveAs	String done
+open again	String done
+opened count	Long 11
+opened Renamed	String (5 | New
+opened plain	String 2 | 
+opened  C 	String 2 | 
+opened Empty	String  | 
+opened Open	String (2 | 
+opened Wrong	String let in | 
+opened Words	String this is not a formula | 
+opened Semi	String 1; shared Other = 2 | 
+opened let	String 2 | 
+opened Größe & más	String 2 | 
+opened Reads	String Renamed & #"Two words" | 
+FastCombine, opened	Boolean True
+CustomXMLParts.Count, opened	Long 4

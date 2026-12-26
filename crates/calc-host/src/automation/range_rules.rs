@@ -156,8 +156,7 @@ impl WorkbookAutomation {
         });
         handlers.on("Comment", "Delete", Method, |m, t, c| {
             no_args(c)?;
-            m.edit_range(t, c, |model, session, range| {
-                model.guard_edit_as(session, range.sheet(), crate::ProtectedEdit::Objects, refused)?;
+            m.edit_range(t, c, |_, session, range| {
                 crate::prepare_clear(session.host(), range, crate::ClearWhat::Notes)
                     .map_err(|why| AutoError::not_modelled(format!("Comment.Delete: {why}"), RANGES))
             })
@@ -429,9 +428,8 @@ impl WorkbookAutomation {
         call: &Call<'_>,
         change: impl Fn(&crate::HostState, &mut ReviewNote) -> Result<(), AutoError>,
     ) -> Reply {
-        self.edit_range(target, call, |model, session, range| {
+        self.edit_range(target, call, |_, session, range| {
             let at = range.areas()[0].first();
-            model.guard_edit_as(session, at.sheet(), crate::ProtectedEdit::Objects, refused)?;
             let mut notes = session.host().model().definitions().review_notes(at.sheet()).to_vec();
             let note = notes.iter_mut().find(|note| note.at == at && is_note(note)).ok_or_else(refused)?;
             if !note.editable {
@@ -445,6 +443,7 @@ impl WorkbookAutomation {
         })
     }
 
+    /// A new note. A macro may change and take away one of a protected sheet, but add none (mvf1).
     fn put_note(&self, target: &ObjectRef, call: &Call<'_>, text: &str) -> Reply {
         let author = self.runtime().app.user_name.borrow().clone();
         self.edit_range(target, call, |model, session, range| {

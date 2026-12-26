@@ -57,6 +57,7 @@ fn anchor_frame(anchor: &Node, out: &mut Vec<super::chart::Frame>) {
             if let Some(id) = id {
                 out.push(super::chart::Frame {
                     name: name.to_owned(),
+                    macro_name: object.attribute("macro").unwrap_or_default().to_owned(),
                     description: cnv.and_then(|c| c.attribute("descr")).map(str::to_owned),
                     anchor: place,
                     id: id.to_owned(),

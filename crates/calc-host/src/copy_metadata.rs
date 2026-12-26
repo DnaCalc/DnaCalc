@@ -864,6 +864,7 @@ pub(crate) fn append(
 /// The notes and threaded comments of `source`, at the same cells of the sheet `added` that a copy makes,
 /// under identities of their own.
 pub(crate) fn copy_sheet_notes(
+    own: &HostState,
     host: &HostState,
     source: SheetId,
     added: SheetId,
@@ -884,7 +885,7 @@ pub(crate) fn copy_sheet_notes(
         .expect("both corners are on one sheet")
     };
     append_notes(
-        host,
+        own,
         host.model(),
         &CopyShape::rectangle(area(source)),
         area(added),
