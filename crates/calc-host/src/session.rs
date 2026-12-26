@@ -591,7 +591,7 @@ pub struct HostSession {
     replacing: BTreeSet<CellKey>,
     /// The running command moved cells, perhaps into a spill ([`Self::spills_over_content`]).
     moved: bool,
-    history: History,
+    pub(crate) history: History,
     /// The selection and each sheet's remembered one: the window record's once a runtime adopts the session (dc-gfac4).
     view: RefCell<crate::runtime::window_table::SelectionCell>,
     subscriptions: BTreeMap<SubscriptionId, Subscription>,
@@ -4405,6 +4405,21 @@ impl HostSession {
         Ok(())
     }
 
+    /// Commits `edits` that are no step of the person's. Whether they were committed.
+    pub(crate) fn commit_unrecorded(&mut self, edits: &[CellEdit]) -> bool {
+        let mut receipt = IntentReceipt {
+            ingress: CommandIngress::Automation,
+            seq: self.next_seq,
+            parent: self.active_command.get().map(|command| command.seq),
+            error: None,
+            committed: None,
+            recalc: None,
+            revision: self.host.revision(),
+            deltas: 0,
+        };
+        self.commit_moves(edits, &[], None, &mut receipt).is_ok()
+    }
+
     fn after_commit(
         &mut self,
         receipt: &mut IntentReceipt,
@@ -4572,6 +4587,9 @@ impl HostSession {
             return Err(IntentError::Workbook(
                 "The macro checkpoint is no longer the last workbook change.".into(),
             ));
+        }
+        if self.links_behind() {
+            self.follow_links();
         }
         let mut step = self.history.pop_undo().ok_or(IntentError::NothingToUndo)?;
         self.pivot_fit = None;
@@ -4741,6 +4759,9 @@ impl HostSession {
             return Err(IntentError::Workbook(
                 "Workbook history is unavailable during a macro run.".into(),
             ));
+        }
+        if self.links_behind() {
+            self.follow_links();
         }
         let mut step = self.history.pop_redo().ok_or(IntentError::NothingToRedo)?;
         // The formulas may have been calculated since the step was undone.

@@ -597,7 +597,7 @@ fn transform(
                 source_qualifier: sheet_qualifier(source_name),
                 target_qualifier: sheet_qualifier(target_name),
                 moving,
-                from_outside: source_name.starts_with('['),
+                from_outside: source_name.starts_with('[') && !target_name.starts_with('['),
             };
             for site in bind_references(&tree, ReferenceNotation::A1, anchor, catalog).into_iter().chain(linked_sites(tree.root(), anchor, catalog)) {
                 if name && !matches!(name_ends(&site, &units, edit), NameEnds::Absolute) {
