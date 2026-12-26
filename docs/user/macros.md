@@ -110,7 +110,8 @@ The folder has a project file (`.basproj`) and a file for each module.
 - A project locked with a password for viewing is not written out. A workbook without macros has nothing to open yet.
 
 **Debugging** is off until you ask for it, because macros run slower with it. Search for the command **Let the code editor debug macros, or
-stop that**. DNA Calc then says the number of its process; attach your editor's debugger to that number. While a macro is stopped, DNA Calc
+stop that**. DNA Calc then says the number of its process; attach your editor's debugger to that number. The debugger is the
+program `calcvba-cli`: take the one that belongs to your version of DNA Calc, because another may not find it. While a macro is stopped, DNA Calc
 says so above the sheet, and the workbook waits until you go on or end the macro in the editor. The same command turns debugging off.
 Set breakpoints in the module files (`.bas`) of the folder. For the code of a worksheet, a form or a class, set them in the module that the
 debugger itself lists under the workbook's project, because the file has extra lines above the code. When an edit of yours comes into the
