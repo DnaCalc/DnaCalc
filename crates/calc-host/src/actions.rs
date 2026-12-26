@@ -2382,7 +2382,7 @@ pub(crate) fn conditional_edits(
         ConditionalChange::Replace(change) => {
             let held = index.and_then(|index| rules.get(index as usize)).ok_or("Select a rule first")?;
             let parsed = crate::conditional_rule(held)?;
-            if parsed.extension_id.is_some() {
+            if parsed.has_unheld_extension() {
                 return Err("Editing extension-backed rules is unavailable; the imported rule is preserved (dc-971p)".into());
             }
             replaced = Some((held.priority, held.stop, parsed.dxf));
@@ -2499,7 +2499,7 @@ pub(crate) fn conditional_edits(
                 rule.authored |= rule.priority != rank;
                 rule.priority = rank;
                 retained.push(rule);
-            } else if crate::conditional_rule(&rule)?.extension_id.is_some() {
+            } else if crate::conditional_rule(&rule)?.has_unheld_extension() {
                 return Err("Removing extension-backed rules is unavailable; the imported rule is preserved (dc-971p)".into());
             }
         }
@@ -2518,7 +2518,7 @@ pub(crate) fn conditional_edits(
                 format,
             } => {
                 let areas = ranges(&applies)?;
-                if parsed.extension_id.is_some() {
+                if parsed.has_unheld_extension() {
                     return Err("Editing extension-backed rules is unavailable; the imported rule is preserved (dc-971p)".into());
                 }
                 let mut formulas = formulas;
@@ -2566,7 +2566,7 @@ pub(crate) fn conditional_edits(
                 staged_styles = Some(set_rule_format(host, sheet, &mut rules, i, parsed.dxf, *dxf)?);
             }
             ConditionalChange::Remove => {
-                if parsed.extension_id.is_some() {
+                if parsed.has_unheld_extension() {
                     return Err("Removing extension-backed rules is unavailable; the imported rule is preserved (dc-971p)".into());
                 }
                 rules.remove(i);

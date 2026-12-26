@@ -315,7 +315,7 @@ impl WorkbookAutomation {
     pub(super) fn interior_color(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if matches!(
             target.key,
-            ObjectKey::RangeFormat(_) | ObjectKey::Style { .. }
+            ObjectKey::RangeFormat(_) | ObjectKey::ShownFormat(_) | ObjectKey::Style { .. }
         ) || super::formatting::is_condition_part(target)
         {
             return self.range_interior_get(target, call);
@@ -333,7 +333,7 @@ impl WorkbookAutomation {
     pub(super) fn interior_put_color(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if matches!(
             target.key,
-            ObjectKey::RangeFormat(_) | ObjectKey::Style { .. }
+            ObjectKey::RangeFormat(_) | ObjectKey::ShownFormat(_) | ObjectKey::Style { .. }
         ) || super::formatting::is_condition_part(target)
         {
             return self.range_interior_put(target, call);

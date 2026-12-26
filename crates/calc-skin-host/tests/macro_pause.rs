@@ -761,6 +761,24 @@ End Sub
     assert!(!bench.runtime.macro_waits() && !bench.session.borrow().events_wait());
 }
 
+/// `Range.PrintOut` asks for the pages of its cells, and `PrintPreview` for a look at them (dc-3zb90).
+#[test]
+fn a_macro_prints_the_cells_of_a_range() {
+    let bench = Bench::trusted("Public Sub PrintCells()\n Range(\"B2:C3,E5\").PrintOut\n Range(\"A1\").PrintPreview\nEnd Sub\n", "", "");
+    let (run, reply) = bench.start("PrintCells");
+    assert!(reply.is_none(), "{reply:?}");
+    let corners = |areas: &[Area]| areas.iter().map(|area| (area.0.2, area.0.3, area.1.2, area.1.3)).collect::<Vec<_>>();
+    let print = bench.prompt();
+    let SurfaceBody::Service(Service::Print { areas, copies: 1, .. }) = &print.body else { panic!("{print:?}") };
+    assert_eq!(corners(areas), [(2, 2, 3, 3), (5, 5, 5, 5)]);
+    bench.answer(&print, SurfaceAnswer::Service(ServiceOutcome::Printed { pages: 2 })).unwrap();
+    let preview = bench.prompt();
+    let SurfaceBody::Service(Service::Preview { areas, .. }) = &preview.body else { panic!("{preview:?}") };
+    assert_eq!(corners(areas), [(1, 1, 1, 1)]);
+    bench.answer(&preview, SurfaceAnswer::Service(ServiceOutcome::Cancelled)).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+}
+
 /// A handler asks, twice, whether the macro may print.
 #[test]
 fn a_prompt_in_before_print_decides_what_a_macro_prints() {
