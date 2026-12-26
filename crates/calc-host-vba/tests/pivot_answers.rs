@@ -1236,3 +1236,32 @@ fn dc_2y7n7__what_was_open_about_calculated_items_is_the_same_as_in_excel() {
         .map(|case| run_at(None, &parts, &format!("{CALCULATED_START}{case}\n r = said"), calc_vba::Backend::Jit) + "\n").collect();
     compare(&excel, &said.replace("\n\n", "\n"));
 }
+
+/// `every-layout.txt` holds steps that Excel's script and this test read alike: a new workbook for each case, fields,
+/// calculations, filters, subtotals, groups and cuts, and after each `ask` every PivotTable's cells.
+fn every_layout(chosen: &str) -> String {
+    let steps = include_str!("fixtures/pivot-answers/every-layout.txt");
+    let rows = |name: &str| steps.lines().find_map(|line| line.strip_prefix(&format!("data | {name} | "))).unwrap();
+    let mut cases: Vec<String> = Vec::new();
+    for line in steps.lines().filter(|line| !line.starts_with("data | ")) {
+        if let Some((name, data)) = line.strip_prefix("case | ").and_then(|case| case.split_once(" | ")) {
+            cases.push(format!(" Act \"case | {name} | {}\"\n", rows(data)));
+        } else {
+            cases.last_mut().unwrap().push_str(&format!(" Act \"{line}\"\n"));
+        }
+    }
+    let cases: Vec<String> = cases.into_iter().filter(|case| case.contains(chosen)).collect();
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = cases.chunks(cases.len().div_ceil(4).max(1)).map(|cases| scope.spawn(move || {
+            cases.iter().map(|case| {
+                run_at(None, include_str!("fixtures/pivot-answers/every-layout.bas"), &format!("{case} r = said"), calc_vba::Backend::Jit)
+            }).collect::<String>()
+        })).collect();
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    })
+}
+
+#[test]
+fn every_layout_probe() {
+    std::fs::write("/tmp/el/ours.tsv", every_layout(&std::env::var("CASE").unwrap_or_default())).unwrap();
+}

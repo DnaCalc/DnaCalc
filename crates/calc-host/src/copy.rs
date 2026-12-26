@@ -1858,12 +1858,13 @@ fn copy_edits_from(
             &mut edits,
         )?;
     }
-    // The pivot draws its own cells; the ordinary cut moves the others.
+    // The pivots draw their own cells; the ordinary cut moves the others.
     if let Some(moved) = pivot {
+        let goes_to = |at: CellKey| moved.areas.iter().any(|(_, to)| to.contains(at));
         edits.retain(|edit| match edit {
-            CellEdit::Set { at, .. } => !moved.to.contains(*at),
-            CellEdit::SetFormat { at, .. } => !moved.to.contains(*at) && !moved.from.contains(*at),
-            CellEdit::Clear { area } => !moved.to.contains(area.first()),
+            CellEdit::Set { at, .. } => !goes_to(*at),
+            CellEdit::SetFormat { at, .. } => !goes_to(*at) && !moved.areas.iter().any(|(from, _)| from.contains(*at)),
+            CellEdit::Clear { area } => !goes_to(area.first()),
             _ => true,
         });
         let styled = |edits: &[CellEdit]| edits.iter().any(|edit| matches!(edit, CellEdit::Styles(_)));

@@ -1,0 +1,1584 @@
+data | plain | East,Nuts,Q1,10,1,4;West,Bolts,Q1,20,2,5;East,Bolts,Q2,30,3,6;North,Nuts,Q2,40,4,7;West,Nuts,Q2,55,0,8;East,Nuts,Q2,7,5,2;South,Bolts,Q1,9,0,3
+data | ties | East,Nuts,Q1,10,1,4;West,Nuts,Q1,10,2,5;North,Nuts,Q1,5,3,6;South,Nuts,Q2,0,4,7;East,Bolts,Q2,0,0,8;West,Bolts,Q2,20,5,2;North,Bolts,Q2,-5,0,3;South,Bolts,Q1,10,1,1
+data | zeros | East,Nuts,Q1,5,1,4;East,Bolts,Q1,-5,2,5;West,Nuts,Q1,0,3,6;North,Nuts,Q2,10,4,7;South,Bolts,Q2,-10,0,8;North,Bolts,Q1,0,5,2
+data | errors | East,Nuts,Q1,10,1,4;West,Bolts,Q1,=1/0,2,5;East,Bolts,Q2,30,3,6;North,Nuts,Q2,40,4,7;West,Nuts,Q2,55,0,8;South,Bolts,Q1,9,0,3
+data | texts | East,Nuts,Q1,10,1,4;West,Bolts,Q1,none,2,5;East,Bolts,Q2,30,3,6;North,Nuts,Q2,,4,7;West,Nuts,Q2,55,0,8;South,Bolts,Q1,some,0,3
+case | r plain | plain
+rows | Region
+value | Amount | 0
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 3 | Region | West
+ask | percent of West
+calc | 1 | 3 | Region | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Region | (next)
+ask | percent of (next)
+calc | 1 | 4 | Region | West
+ask | percent difference West
+calc | 1 | 4 | Region | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Region | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+calc | 1 | 15 | Region | 
+ask | rank down
+case | r ties | ties
+rows | Region
+value | Amount | 0
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 3 | Region | West
+ask | percent of West
+calc | 1 | 3 | Region | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Region | (next)
+ask | percent of (next)
+calc | 1 | 4 | Region | West
+ask | percent difference West
+calc | 1 | 4 | Region | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Region | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+calc | 1 | 15 | Region | 
+ask | rank down
+case | r zeros | zeros
+rows | Region
+value | Amount | 0
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 3 | Region | West
+ask | percent of West
+calc | 1 | 3 | Region | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Region | (next)
+ask | percent of (next)
+calc | 1 | 4 | Region | West
+ask | percent difference West
+calc | 1 | 4 | Region | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Region | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+calc | 1 | 15 | Region | 
+ask | rank down
+case | r errors | errors
+rows | Region
+value | Amount | 0
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 3 | Region | West
+ask | percent of West
+calc | 1 | 3 | Region | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Region | (next)
+ask | percent of (next)
+calc | 1 | 4 | Region | West
+ask | percent difference West
+calc | 1 | 4 | Region | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Region | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+calc | 1 | 15 | Region | 
+ask | rank down
+case | rq plain | plain
+rows | Region
+cols | Quarter
+value | Amount | 0
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 3 | Region | West
+ask | percent of West
+calc | 1 | 3 | Region | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Region | (next)
+ask | percent of (next)
+calc | 1 | 4 | Region | West
+ask | percent difference West
+calc | 1 | 4 | Region | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Region | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+calc | 1 | 15 | Region | 
+ask | rank down
+case | rq ties | ties
+rows | Region
+cols | Quarter
+value | Amount | 0
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 3 | Region | West
+ask | percent of West
+calc | 1 | 3 | Region | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Region | (next)
+ask | percent of (next)
+calc | 1 | 4 | Region | West
+ask | percent difference West
+calc | 1 | 4 | Region | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Region | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+calc | 1 | 15 | Region | 
+ask | rank down
+case | rq zeros | zeros
+rows | Region
+cols | Quarter
+value | Amount | 0
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 3 | Region | West
+ask | percent of West
+calc | 1 | 3 | Region | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Region | (next)
+ask | percent of (next)
+calc | 1 | 4 | Region | West
+ask | percent difference West
+calc | 1 | 4 | Region | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Region | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+calc | 1 | 15 | Region | 
+ask | rank down
+case | rq errors | errors
+rows | Region
+cols | Quarter
+value | Amount | 0
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 3 | Region | West
+ask | percent of West
+calc | 1 | 3 | Region | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Region | (next)
+ask | percent of (next)
+calc | 1 | 4 | Region | West
+ask | percent difference West
+calc | 1 | 4 | Region | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Region | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+calc | 1 | 15 | Region | 
+ask | rank down
+case | qbase plain | plain
+rows | Region
+cols | Quarter
+value | Amount | 0
+calc | 1 | 2 | Quarter | Q1
+ask | difference Q1
+calc | 1 | 2 | Quarter | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Quarter | (next)
+ask | difference (next)
+calc | 1 | 3 | Quarter | Q1
+ask | percent of Q1
+calc | 1 | 3 | Quarter | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Quarter | (next)
+ask | percent of (next)
+calc | 1 | 4 | Quarter | Q1
+ask | percent difference Q1
+calc | 1 | 4 | Quarter | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Quarter | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Quarter | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Quarter | 
+ask | percent of parent
+calc | 1 | 13 | Quarter | 
+ask | percent running total
+calc | 1 | 14 | Quarter | 
+ask | rank up
+calc | 1 | 15 | Quarter | 
+ask | rank down
+case | qbase ties | ties
+rows | Region
+cols | Quarter
+value | Amount | 0
+calc | 1 | 2 | Quarter | Q1
+ask | difference Q1
+calc | 1 | 2 | Quarter | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Quarter | (next)
+ask | difference (next)
+calc | 1 | 3 | Quarter | Q1
+ask | percent of Q1
+calc | 1 | 3 | Quarter | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Quarter | (next)
+ask | percent of (next)
+calc | 1 | 4 | Quarter | Q1
+ask | percent difference Q1
+calc | 1 | 4 | Quarter | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Quarter | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Quarter | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Quarter | 
+ask | percent of parent
+calc | 1 | 13 | Quarter | 
+ask | percent running total
+calc | 1 | 14 | Quarter | 
+ask | rank up
+calc | 1 | 15 | Quarter | 
+ask | rank down
+case | qbase zeros | zeros
+rows | Region
+cols | Quarter
+value | Amount | 0
+calc | 1 | 2 | Quarter | Q1
+ask | difference Q1
+calc | 1 | 2 | Quarter | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Quarter | (next)
+ask | difference (next)
+calc | 1 | 3 | Quarter | Q1
+ask | percent of Q1
+calc | 1 | 3 | Quarter | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Quarter | (next)
+ask | percent of (next)
+calc | 1 | 4 | Quarter | Q1
+ask | percent difference Q1
+calc | 1 | 4 | Quarter | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Quarter | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Quarter | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Quarter | 
+ask | percent of parent
+calc | 1 | 13 | Quarter | 
+ask | percent running total
+calc | 1 | 14 | Quarter | 
+ask | rank up
+calc | 1 | 15 | Quarter | 
+ask | rank down
+case | qbase errors | errors
+rows | Region
+cols | Quarter
+value | Amount | 0
+calc | 1 | 2 | Quarter | Q1
+ask | difference Q1
+calc | 1 | 2 | Quarter | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Quarter | (next)
+ask | difference (next)
+calc | 1 | 3 | Quarter | Q1
+ask | percent of Q1
+calc | 1 | 3 | Quarter | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Quarter | (next)
+ask | percent of (next)
+calc | 1 | 4 | Quarter | Q1
+ask | percent difference Q1
+calc | 1 | 4 | Quarter | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Quarter | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Quarter | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Quarter | 
+ask | percent of parent
+calc | 1 | 13 | Quarter | 
+ask | percent running total
+calc | 1 | 14 | Quarter | 
+ask | rank up
+calc | 1 | 15 | Quarter | 
+ask | rank down
+case | rp plain | plain
+rows | Region,Product
+value | Amount | 0
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 3 | Region | West
+ask | percent of West
+calc | 1 | 3 | Region | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Region | (next)
+ask | percent of (next)
+calc | 1 | 4 | Region | West
+ask | percent difference West
+calc | 1 | 4 | Region | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Region | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+calc | 1 | 15 | Region | 
+ask | rank down
+case | rp ties | ties
+rows | Region,Product
+value | Amount | 0
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 3 | Region | West
+ask | percent of West
+calc | 1 | 3 | Region | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Region | (next)
+ask | percent of (next)
+calc | 1 | 4 | Region | West
+ask | percent difference West
+calc | 1 | 4 | Region | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Region | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+calc | 1 | 15 | Region | 
+ask | rank down
+case | rp zeros | zeros
+rows | Region,Product
+value | Amount | 0
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 3 | Region | West
+ask | percent of West
+calc | 1 | 3 | Region | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Region | (next)
+ask | percent of (next)
+calc | 1 | 4 | Region | West
+ask | percent difference West
+calc | 1 | 4 | Region | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Region | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+calc | 1 | 15 | Region | 
+ask | rank down
+case | rp errors | errors
+rows | Region,Product
+value | Amount | 0
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 3 | Region | West
+ask | percent of West
+calc | 1 | 3 | Region | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Region | (next)
+ask | percent of (next)
+calc | 1 | 4 | Region | West
+ask | percent difference West
+calc | 1 | 4 | Region | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Region | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+calc | 1 | 15 | Region | 
+ask | rank down
+case | rpin plain | plain
+rows | Region,Product
+value | Amount | 0
+calc | 1 | 2 | Product | Nuts
+ask | difference Nuts
+calc | 1 | 2 | Product | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Product | (next)
+ask | difference (next)
+calc | 1 | 3 | Product | Nuts
+ask | percent of Nuts
+calc | 1 | 3 | Product | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Product | (next)
+ask | percent of (next)
+calc | 1 | 4 | Product | Nuts
+ask | percent difference Nuts
+calc | 1 | 4 | Product | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Product | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Product | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Product | 
+ask | percent of parent
+calc | 1 | 13 | Product | 
+ask | percent running total
+calc | 1 | 14 | Product | 
+ask | rank up
+calc | 1 | 15 | Product | 
+ask | rank down
+case | rpin ties | ties
+rows | Region,Product
+value | Amount | 0
+calc | 1 | 2 | Product | Nuts
+ask | difference Nuts
+calc | 1 | 2 | Product | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Product | (next)
+ask | difference (next)
+calc | 1 | 3 | Product | Nuts
+ask | percent of Nuts
+calc | 1 | 3 | Product | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Product | (next)
+ask | percent of (next)
+calc | 1 | 4 | Product | Nuts
+ask | percent difference Nuts
+calc | 1 | 4 | Product | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Product | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Product | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Product | 
+ask | percent of parent
+calc | 1 | 13 | Product | 
+ask | percent running total
+calc | 1 | 14 | Product | 
+ask | rank up
+calc | 1 | 15 | Product | 
+ask | rank down
+case | rpin zeros | zeros
+rows | Region,Product
+value | Amount | 0
+calc | 1 | 2 | Product | Nuts
+ask | difference Nuts
+calc | 1 | 2 | Product | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Product | (next)
+ask | difference (next)
+calc | 1 | 3 | Product | Nuts
+ask | percent of Nuts
+calc | 1 | 3 | Product | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Product | (next)
+ask | percent of (next)
+calc | 1 | 4 | Product | Nuts
+ask | percent difference Nuts
+calc | 1 | 4 | Product | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Product | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Product | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Product | 
+ask | percent of parent
+calc | 1 | 13 | Product | 
+ask | percent running total
+calc | 1 | 14 | Product | 
+ask | rank up
+calc | 1 | 15 | Product | 
+ask | rank down
+case | rpin errors | errors
+rows | Region,Product
+value | Amount | 0
+calc | 1 | 2 | Product | Nuts
+ask | difference Nuts
+calc | 1 | 2 | Product | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Product | (next)
+ask | difference (next)
+calc | 1 | 3 | Product | Nuts
+ask | percent of Nuts
+calc | 1 | 3 | Product | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Product | (next)
+ask | percent of (next)
+calc | 1 | 4 | Product | Nuts
+ask | percent difference Nuts
+calc | 1 | 4 | Product | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Product | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Product | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Product | 
+ask | percent of parent
+calc | 1 | 13 | Product | 
+ask | percent running total
+calc | 1 | 14 | Product | 
+ask | rank up
+calc | 1 | 15 | Product | 
+ask | rank down
+case | rpq plain | plain
+rows | Region,Product
+cols | Quarter
+value | Amount | 0
+calc | 1 | 2 | Product | Nuts
+ask | difference Nuts
+calc | 1 | 2 | Product | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Product | (next)
+ask | difference (next)
+calc | 1 | 3 | Product | Nuts
+ask | percent of Nuts
+calc | 1 | 3 | Product | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Product | (next)
+ask | percent of (next)
+calc | 1 | 4 | Product | Nuts
+ask | percent difference Nuts
+calc | 1 | 4 | Product | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Product | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Product | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Product | 
+ask | percent of parent
+calc | 1 | 13 | Product | 
+ask | percent running total
+calc | 1 | 14 | Product | 
+ask | rank up
+calc | 1 | 15 | Product | 
+ask | rank down
+case | rpq ties | ties
+rows | Region,Product
+cols | Quarter
+value | Amount | 0
+calc | 1 | 2 | Product | Nuts
+ask | difference Nuts
+calc | 1 | 2 | Product | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Product | (next)
+ask | difference (next)
+calc | 1 | 3 | Product | Nuts
+ask | percent of Nuts
+calc | 1 | 3 | Product | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Product | (next)
+ask | percent of (next)
+calc | 1 | 4 | Product | Nuts
+ask | percent difference Nuts
+calc | 1 | 4 | Product | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Product | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Product | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Product | 
+ask | percent of parent
+calc | 1 | 13 | Product | 
+ask | percent running total
+calc | 1 | 14 | Product | 
+ask | rank up
+calc | 1 | 15 | Product | 
+ask | rank down
+case | rqp plain | plain
+rows | Region
+cols | Quarter,Product
+value | Amount | 0
+calc | 1 | 2 | Product | Nuts
+ask | difference Nuts
+calc | 1 | 2 | Product | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Product | (next)
+ask | difference (next)
+calc | 1 | 3 | Product | Nuts
+ask | percent of Nuts
+calc | 1 | 3 | Product | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Product | (next)
+ask | percent of (next)
+calc | 1 | 4 | Product | Nuts
+ask | percent difference Nuts
+calc | 1 | 4 | Product | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Product | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Product | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Product | 
+ask | percent of parent
+calc | 1 | 13 | Product | 
+ask | percent running total
+calc | 1 | 14 | Product | 
+ask | rank up
+calc | 1 | 15 | Product | 
+ask | rank down
+case | rqp ties | ties
+rows | Region
+cols | Quarter,Product
+value | Amount | 0
+calc | 1 | 2 | Product | Nuts
+ask | difference Nuts
+calc | 1 | 2 | Product | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Product | (next)
+ask | difference (next)
+calc | 1 | 3 | Product | Nuts
+ask | percent of Nuts
+calc | 1 | 3 | Product | (previous)
+ask | percent of (previous)
+calc | 1 | 3 | Product | (next)
+ask | percent of (next)
+calc | 1 | 4 | Product | Nuts
+ask | percent difference Nuts
+calc | 1 | 4 | Product | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Product | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Product | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Product | 
+ask | percent of parent
+calc | 1 | 13 | Product | 
+ask | percent running total
+calc | 1 | 14 | Product | 
+ask | rank up
+calc | 1 | 15 | Product | 
+ask | rank down
+case | function count | ties
+rows | Region
+cols | Quarter
+value | Amount | -4112
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+case | function average | ties
+rows | Region
+cols | Quarter
+value | Amount | -4106
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+case | function max | ties
+rows | Region
+cols | Quarter
+value | Amount | -4136
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+case | function product | ties
+rows | Region
+cols | Quarter
+value | Amount | -4149
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+case | function stdev | ties
+rows | Region
+cols | Quarter
+value | Amount | -4155
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+case | texts | texts
+rows | Region
+cols | Quarter
+value | Amount | -4157
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 4 | Region | West
+ask | percent difference West
+calc | 1 | 4 | Region | (previous)
+ask | percent difference (previous)
+calc | 1 | 4 | Region | (next)
+ask | percent difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 14 | Region | 
+ask | rank up
+case | parent layout 0 | plain
+rows | Region,Product
+value | Amount | 0
+layout | 0
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 14 | Region | 
+ask | rank up
+case | parent layout 1 | plain
+rows | Region,Product
+value | Amount | 0
+layout | 1
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 14 | Region | 
+ask | rank up
+case | parent layout 2 | plain
+rows | Region,Product
+value | Amount | 0
+layout | 2
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 14 | Region | 
+ask | rank up
+case | hidden | ties
+rows | Region,Product
+cols | Quarter
+value | Amount | 0
+hide | Region | East
+calc | 1 | 2 | Region | West
+ask | difference West
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 10 |  | 
+ask | percent of parent row
+calc | 1 | 11 |  | 
+ask | percent of parent column
+calc | 1 | 12 | Region | 
+ask | percent of parent
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+hide | Region | West
+ask | base item hidden
+calc | 1 | 2 | Region | West
+ask | difference from the hidden item
+case | several values on columns | plain
+rows | Region
+cols | Quarter
+value | Amount | 0
+value | Qty | 0
+value | Net Cost | 0
+calc | 1 | 8 |  | 
+calc | 2 | -4143 |  | 
+ask | 8 beside -4143
+calc | 1 | 5 | Region | 
+calc | 2 | 8 |  | 
+ask | 5 beside 8
+calc | 1 | 6 |  | 
+calc | 2 | 7 |  | 
+ask | 6 beside 7
+calc | 1 | 14 | Region | 
+calc | 2 | 2 | Region | West
+ask | 14 beside 2
+calc | 1 | 10 |  | 
+calc | 2 | 11 |  | 
+ask | 10 beside 11
+calc | 1 | 9 |  | 
+calc | 2 | 13 | Region | 
+ask | 9 beside 13
+case | several values on rows | plain
+rows | Region
+cols | Quarter
+value | Amount | 0
+value | Qty | 0
+value | Net Cost | 0
+valuesrows
+calc | 1 | 8 |  | 
+calc | 2 | -4143 |  | 
+ask | 8 beside -4143
+calc | 1 | 5 | Region | 
+calc | 2 | 8 |  | 
+ask | 5 beside 8
+calc | 1 | 6 |  | 
+calc | 2 | 7 |  | 
+ask | 6 beside 7
+calc | 1 | 14 | Region | 
+calc | 2 | 2 | Region | West
+ask | 14 beside 2
+calc | 1 | 10 |  | 
+calc | 2 | 11 |  | 
+ask | 10 beside 11
+calc | 1 | 9 |  | 
+calc | 2 | 13 | Region | 
+ask | 9 beside 13
+case | several values two fields | plain
+rows | Region,Product
+value | Amount | 0
+value | Amount | 0
+calc | 1 | 8 |  | 
+calc | 2 | 5 | Region | 
+ask | 8 beside 5
+calc | 1 | 10 |  | 
+calc | 2 | 12 | Region | 
+ask | 10 beside 12
+calc | 1 | 14 | Region | 
+calc | 2 | 15 | Region | 
+ask | 14 beside 15
+case | sorted | ties
+rows | Region,Product
+cols | Quarter
+value | Amount | 0
+sort | Region | 2 | 1
+ask | down by value
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 13 | Region | 
+ask | percent running total
+calc | 1 | 14 | Region | 
+ask | rank up
+sort | Product | 1 | 1
+ask | inner up by value
+case | filtered | ties
+rows | Region,Product
+value | Amount | 0
+valuefilter | Region | 1 | 1 | 2
+ask | top filter 1 2
+clear | Region
+valuefilter | Region | 2 | 1 | 2
+ask | top filter 2 2
+clear | Region
+valuefilter | Region | 3 | 1 | 50
+ask | top filter 3 50
+clear | Region
+valuefilter | Region | 5 | 1 | 15
+ask | top filter 5 15
+clear | Region
+valuefilter | Region | 6 | 1 | 15
+ask | top filter 6 15
+clear | Region
+calc | 1 | 8 |  | 
+valuefilter | Region | 9 | 1 | 10
+ask | above 10 as percent of total
+clear | Region
+valuefilter | Region | 9 | 1 | 1000
+ask | a filter that leaves nothing
+clear | Region
+labelfilter | Region | 15 | Nowhere
+ask | a label filter that leaves nothing
+refresh
+ask | refreshed while empty
+case | empty page | plain
+rows | Region
+cols | Quarter
+pages | Product
+value | Amount | 0
+labelfilter | Region | 15 | South
+page | Product | Nuts
+ask | page and label leave nothing
+case | subtotals plain | plain
+rows | Region,Product,Quarter
+value | Amount | 0
+subtotals | Region | 2,4
+ask | Region 2,4
+subtotals | Region | 3,5,6
+ask | Region 3,5,6
+subtotals | Region | 7,8,9,10,11,12
+ask | Region 7,8,9,10,11,12
+subtotals | Region | 
+ask | Region 
+subtotals | Product | 2,3
+ask | Product too
+layout | 1
+ask | tabular
+subtotals | Region | 2,4
+layout | 2
+ask | outline
+case | subtotals errors | errors
+rows | Region,Product,Quarter
+value | Amount | 0
+subtotals | Region | 2,4
+ask | Region 2,4
+subtotals | Region | 3,5,6
+ask | Region 3,5,6
+subtotals | Region | 7,8,9,10,11,12
+ask | Region 7,8,9,10,11,12
+subtotals | Region | 
+ask | Region 
+subtotals | Product | 2,3
+ask | Product too
+layout | 1
+ask | tabular
+subtotals | Region | 2,4
+layout | 2
+ask | outline
+case | subtotals texts | texts
+rows | Region,Product,Quarter
+value | Amount | 0
+subtotals | Region | 2,4
+ask | Region 2,4
+subtotals | Region | 3,5,6
+ask | Region 3,5,6
+subtotals | Region | 7,8,9,10,11,12
+ask | Region 7,8,9,10,11,12
+subtotals | Region | 
+ask | Region 
+subtotals | Product | 2,3
+ask | Product too
+layout | 1
+ask | tabular
+subtotals | Region | 2,4
+layout | 2
+ask | outline
+case | subtotals in columns | plain
+rows | Region
+cols | Quarter,Product
+value | Amount | 0
+subtotals | Quarter | 2,4
+ask | Quarter 2,4
+subtotals | Quarter | 3,5
+ask | Quarter 3,5
+subtotals | Quarter | 
+ask | Quarter 
+case | places | plain
+rows | Region,Product,Quarter
+value | Amount | 0
+layout | 2
+bottom | Region
+ask | outer at the bottom
+blank | Product
+ask | blank rows inside
+blank | Region
+ask | blank rows outside too
+form | Product | 0
+ask | inner field tabular
+repeat | Region
+ask | labels repeated
+mergelabels
+ask | merged labels
+classic
+ask | classic layout
+case | no data | plain
+rows | Region,Product
+cols | Quarter
+value | Amount | 0
+showall | Product
+ask | items without data
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 14 | Region | 
+ask | rank up
+labelfilter | Product | 15 | Nuts
+ask | filtered beside items without data
+case | items with subtotals | plain
+rows | Region,Product
+value | Amount | 0
+item | Product | Both | =Nuts+Bolts
+subtotals | Region | 2,4
+ask | inner item, outer sum and average
+subtotals | Region | 3,7,11
+ask | count, numbers, var
+case | items with subtotals 2 | plain
+rows | Region,Product
+value | Amount | 0
+subtotals | Region | 2,4
+item | Product | Both | =Nuts+Bolts
+ask | item after the subtotals
+item | Region | EastWest | =East+West
+ask | outer item too
+case | items with a group | plain
+rows | Region,Qty
+value | Amount | 0
+item | Region | EastWest | =East+West
+numgroup | Qty | 0 | 6 | 2
+ask | numbers grouped beside an item
+case | group first | plain
+rows | Region,Qty
+value | Amount | 0
+numgroup | Qty | 0 | 6 | 2
+ask | grouped
+item | Region | EastWest | =East+West
+ask | item beside a group
+item | Qty | Low | ='0-2'*2
+ask | item in the grouped field
+case | hand group first | plain
+rows | Region
+value | Amount | 0
+handgroup | Region | 1 | 2
+ask | grouped by hand
+item | Region | EastWest | =East+West
+ask | item in the base field
+item | Region2 | Twice | =Group1*2
+ask | item in the group field
+case | items with sorts and calcs | plain
+rows | Region
+cols | Quarter
+value | Amount | 0
+item | Region | EastWest | =East+West
+calc | 1 | 2 | Region | EastWest
+ask | difference EastWest
+calc | 1 | 2 | Region | (previous)
+ask | difference (previous)
+calc | 1 | 2 | Region | (next)
+ask | difference (next)
+calc | 1 | 5 | Region | 
+ask | running total
+calc | 1 | 6 |  | 
+ask | percent of row
+calc | 1 | 7 |  | 
+ask | percent of column
+calc | 1 | 8 |  | 
+ask | percent of total
+calc | 1 | 9 |  | 
+ask | index
+calc | 1 | 14 | Region | 
+ask | rank up
+calc | 1 | -4143 |  | 
+sort | Region | 2 | 1
+ask | sorted
+delitem | Region | EastWest
+ask | deleted while sorted
+case | cut both | plain
+rows | Region
+value | Amount | 0
+second | R5C5
+ask | two tables
+cut | A5:F10 | A20
+ask | cut and pasted below
+refresh
+ask | refreshed
+case | cut over itself | plain
+rows | Region
+value | Amount | 0
+second | R5C5
+ask | two tables
+cut | A5:F10 | A7
+ask | down by two rows
+cut | A7:F12 | C7
+ask | right by two columns
+case | cut with a cell | plain
+rows | Region
+value | Amount | 0
+second | R5C5
+ask | two tables
+write | C5 | beside
+write | A22 | under
+cut | A4:F11 | A20
+ask | with a cell between and one under it
+case | cut to a sheet | plain
+rows | Region
+value | Amount | 0
+second | R5C5
+ask | two tables
+cut | A5:F10 | Data!J3
+ask | to another sheet
+case | cut with filters | plain
+rows | Region
+pages | Product
+value | Amount | 0
+second | R5C5
+cut | A3:F10 | A20
+ask | one has a report filter
+cut | A22:F27 | A30
+ask | without its filter
+case | move | plain
+rows | Region
+value | Amount | 0
+second | R5C5
+cut | A5:B10 | E5
+ask | one onto the other
+cut | A5:B10 | D7
+ask | one partly onto the other
