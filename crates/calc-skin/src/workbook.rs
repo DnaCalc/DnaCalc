@@ -993,6 +993,30 @@ pub struct AutoFitSample {
     /// The CSS pixels to add to the text's width for a filter arrow in the cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arrow: Option<u32>,
+    /// How the text is turned; its sizes then come from [`crate::TurnedText`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<TextTurn>,
+    /// Superscript or subscript, which is smaller and asks for a higher row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<CellScript>,
+    /// The CSS pixels of a row of one line, where Excel was asked for the font.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<f64>,
+}
+
+/// How a cell's text is turned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextTurn {
+    /// From -90 to 90, or 255 for letters below each other.
+    pub degrees: i16,
+    /// The cell holds a number, which asks for two pixels more of the row.
+    pub number: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CellScript {
+    Super,
+    Sub,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

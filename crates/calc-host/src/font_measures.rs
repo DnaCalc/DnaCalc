@@ -45,6 +45,30 @@ const MEASURES: [(&str, [(u8, f32); 7]); 35] = [
     ("Gulim", [(6, 10.5), (6, 11.25), (7, 12.), (8, 13.5), (9, 14.25), (10, 17.25), (11, 18.75)]),
 ];
 
+/// The heights of a row in points for larger letters of 18, 20 and 24 points (Excel 16.0.20729).
+const LARGER: [(&str, [f32; 3]); 10] = [
+    ("Aptos Narrow", [24., 26.25, 31.5]),
+    ("Calibri", [23.25, 26.25, 31.5]),
+    ("Arial", [23.25, 25.5, 30.]),
+    ("Times New Roman", [23.25, 26.25, 30.75]),
+    ("Courier New", [24., 26.25, 31.5]),
+    ("Verdana", [22.5, 24.75, 29.25]),
+    ("Tahoma", [22.5, 25.5, 30.]),
+    ("Segoe UI", [26.25, 30.75, 37.5]),
+    ("Cambria", [22.5, 25.5, 30.]),
+    ("Consolas", [23.25, 26.25, 30.75]),
+];
+
+/// The height in points of a row with one line in the font, where Excel was asked for it.
+pub fn row_points(name: &str, size: f64) -> Option<f64> {
+    // Beside a smaller Normal font, letters of 12 points take 21 pixels in every font, also where that font as the Normal
+    // one gives rows of 20.
+    measured(name, size).map(|(_, height)| if size == 12. { height.max(15.75) } else { height }).or_else(|| {
+        let at = [18., 20., 24.].iter().position(|held| *held == size)?;
+        LARGER.iter().find(|(held, _)| held.eq_ignore_ascii_case(name)).map(|(_, heights)| f64::from(heights[at]))
+    })
+}
+
 /// The widest digit in pixels at 96 DPI and the height of a row in points, where Excel was asked for the font.
 pub(crate) fn measured(name: &str, size: f64) -> Option<(f64, f64)> {
     let name = if name == "游ゴシック" { "Yu Gothic" } else { name };

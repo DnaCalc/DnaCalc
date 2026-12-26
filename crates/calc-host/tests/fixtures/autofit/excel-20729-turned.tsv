@@ -1,0 +1,463 @@
+text	degrees	number	column	row
+H	90	False	26	20
+HH	90	False	26	25
+HHHH	90	False	26	43
+HHHHHHHH	90	False	26	79
+HHHHHHHHHHHHHHHH	90	False	26	154
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	90	False	26	303
+i	90	False	26	20
+iiii	90	False	26	23
+iiiiiiiiiiiiiiii	90	False	26	71
+Quarter 1	90	False	26	64
+Hello World	90	False	26	79
+W	90	False	26	20
+gjpq	90	False	26	34
+two words here	90	False	26	101
+1	90	True	26	20
+12	90	True	26	21
+1234	90	True	26	35
+12345678	90	True	26	63
+1.5	90	True	26	25
+1234.5	90	True	26	46
+-5	90	True	26	20
+H	-90	False	26	20
+HH	-90	False	26	25
+HHHH	-90	False	26	43
+HHHHHHHH	-90	False	26	79
+HHHHHHHHHHHHHHHH	-90	False	26	154
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	-90	False	26	303
+i	-90	False	26	20
+iiii	-90	False	26	23
+iiiiiiiiiiiiiiii	-90	False	26	71
+Quarter 1	-90	False	26	64
+Hello World	-90	False	26	79
+W	-90	False	26	20
+gjpq	-90	False	26	34
+two words here	-90	False	26	101
+1	-90	True	26	20
+12	-90	True	26	21
+1234	-90	True	26	35
+12345678	-90	True	26	63
+1.5	-90	True	26	25
+1234.5	-90	True	26	46
+-5	-90	True	26	20
+H	89	False	27	20
+HH	89	False	27	23
+HHHH	89	False	28	41
+HHHHHHHH	89	False	28	77
+HHHHHHHHHHHHHHHH	89	False	30	149
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	89	False	32	293
+i	89	False	27	20
+iiii	89	False	27	21
+iiiiiiiiiiiiiiii	89	False	28	69
+Quarter 1	89	False	28	62
+Hello World	89	False	28	77
+W	89	False	27	20
+gjpq	89	False	27	32
+two words here	89	False	29	98
+1	89	True	27	20
+12	89	True	27	21
+1234	89	True	27	35
+12345678	89	True	28	63
+1.5	89	True	27	25
+1234.5	89	True	28	46
+-5	89	True	27	20
+H	80	False	28	20
+HH	80	False	30	26
+HHHH	80	False	33	44
+HHHHHHHH	80	False	39	79
+HHHHHHHHHHHHHHHH	80	False	52	150
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	80	False	77	292
+i	80	False	27	20
+iiii	80	False	29	24
+iiiiiiiiiiiiiiii	80	False	38	72
+Quarter 1	80	False	37	65
+Hello World	80	False	39	79
+W	80	False	29	20
+gjpq	80	False	31	35
+two words here	80	False	43	100
+1	80	True	28	20
+12	80	True	29	24
+1234	80	True	32	38
+12345678	80	True	36	66
+1.5	80	True	30	28
+1234.5	80	True	33	49
+-5	80	True	29	22
+H	75	False	29	20
+HH	75	False	31	28
+HHHH	75	False	36	45
+HHHHHHHH	75	False	45	80
+HHHHHHHHHHHHHHHH	75	False	64	149
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	75	False	102	288
+i	75	False	27	20
+iiii	75	False	30	26
+iiiiiiiiiiiiiiii	75	False	43	72
+Quarter 1	75	False	41	65
+Hello World	75	False	45	80
+W	75	False	29	22
+gjpq	75	False	33	36
+two words here	75	False	50	100
+1	75	True	28	20
+12	75	True	30	26
+1234	75	True	34	39
+12345678	75	True	41	66
+1.5	75	True	31	30
+1234.5	75	True	36	50
+-5	75	True	29	24
+H	60	False	29	23
+HH	60	False	33	31
+HHHH	60	False	42	46
+HHHHHHHH	60	False	60	77
+HHHHHHHHHHHHHHHH	60	False	97	140
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	60	False	171	264
+i	60	False	26	20
+iiii	60	False	32	29
+iiiiiiiiiiiiiiii	60	False	56	70
+Quarter 1	60	False	53	64
+Hello World	60	False	60	77
+W	60	False	30	25
+gjpq	60	False	38	38
+two words here	60	False	71	96
+1	60	True	28	23
+12	60	True	31	29
+1234	60	True	38	41
+12345678	60	True	52	65
+1.5	60	True	33	33
+1234.5	60	True	44	51
+-5	60	True	30	27
+H	50	False	28	25
+HH	50	False	34	32
+HHHH	50	False	45	45
+HHHHHHHH	50	False	69	73
+HHHHHHHHHHHHHHHH	50	False	116	128
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	50	False	212	238
+i	50	False	25	21
+iiii	50	False	33	30
+iiiiiiiiiiiiiiii	50	False	63	67
+Quarter 1	50	False	59	62
+Hello World	50	False	69	73
+W	50	False	30	27
+gjpq	50	False	40	39
+two words here	50	False	82	89
+1	50	True	27	25
+12	50	True	31	31
+1234	50	True	40	41
+12345678	50	True	58	63
+1.5	50	True	34	34
+1234.5	50	True	47	50
+-5	50	True	30	29
+H	45	False	28	24
+HH	45	False	34	30
+HHHH	45	False	47	43
+HHHHHHHH	45	False	72	68
+HHHHHHHHHHHHHHHH	45	False	125	119
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	45	False	230	221
+i	45	False	24	20
+iiii	45	False	32	28
+iiiiiiiiiiiiiiii	45	False	66	62
+Quarter 1	45	False	61	57
+Hello World	45	False	72	68
+W	45	False	30	26
+gjpq	45	False	40	36
+two words here	45	False	87	83
+1	45	True	26	24
+12	45	True	31	29
+1234	45	True	41	39
+12345678	45	True	61	59
+1.5	45	True	34	32
+1234.5	45	True	49	47
+-5	45	True	30	28
+H	40	False	27	24
+HH	40	False	34	30
+HHHH	40	False	47	41
+HHHHHHHH	40	False	75	65
+HHHHHHHHHHHHHHHH	40	False	132	111
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	40	False	246	203
+i	40	False	23	21
+iiii	40	False	32	29
+iiiiiiiiiiiiiiii	40	False	69	59
+Quarter 1	40	False	64	55
+Hello World	40	False	75	65
+W	40	False	29	26
+gjpq	40	False	41	36
+two words here	40	False	92	78
+1	40	True	25	25
+12	40	True	31	29
+1234	40	True	41	38
+12345678	40	True	63	56
+1.5	40	True	34	32
+1234.5	40	True	50	45
+-5	40	True	29	28
+H	30	False	25	25
+HH	30	False	33	29
+HHHH	30	False	48	38
+HHHHHHHH	30	False	79	56
+HHHHHHHHHHHHHHHH	30	False	144	92
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	30	False	273	164
+i	30	False	20	22
+iiii	30	False	31	28
+iiiiiiiiiiiiiiii	30	False	72	52
+Quarter 1	30	False	66	49
+Hello World	30	False	79	56
+W	30	False	27	26
+gjpq	30	False	40	34
+two words here	30	False	99	67
+1	30	True	23	26
+12	30	True	29	29
+1234	30	True	41	36
+12345678	30	True	65	50
+1.5	30	True	33	31
+1234.5	30	True	51	42
+-5	30	True	27	28
+H	20	False	22	25
+HH	20	False	31	28
+HHHH	20	False	48	34
+HHHHHHHH	20	False	81	46
+HHHHHHHHHHHHHHHH	20	False	152	71
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	20	False	291	120
+i	20	False	18	23
+iiii	20	False	29	27
+iiiiiiiiiiiiiiii	20	False	74	44
+Quarter 1	20	False	67	41
+Hello World	20	False	81	46
+W	20	False	25	26
+gjpq	20	False	39	31
+two words here	20	False	102	54
+1	20	True	20	26
+12	20	True	27	29
+1234	20	True	40	33
+12345678	20	True	66	43
+1.5	20	True	31	30
+1234.5	20	True	50	37
+-5	20	True	25	28
+H	15	False	21	25
+HH	15	False	30	27
+HHHH	15	False	47	32
+HHHHHHHH	15	False	82	41
+HHHHHHHHHHHHHHHH	15	False	154	60
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	15	False	298	97
+i	15	False	16	23
+iiii	15	False	28	26
+iiiiiiiiiiiiiiii	15	False	74	39
+Quarter 1	15	False	67	37
+Hello World	15	False	82	41
+W	15	False	24	25
+gjpq	15	False	38	29
+two words here	15	False	103	46
+1	15	True	19	26
+12	15	True	26	28
+1234	15	True	39	32
+12345678	15	True	66	39
+1.5	15	True	30	29
+1234.5	15	True	50	34
+-5	15	True	24	27
+H	10	False	19	22
+HH	10	False	28	24
+HHHH	10	False	46	27
+HHHHHHHH	10	False	81	33
+HHHHHHHHHHHHHHHH	10	False	155	46
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	10	False	302	71
+i	10	False	14	21
+iiii	10	False	26	23
+iiiiiiiiiiiiiiii	10	False	74	32
+Quarter 1	10	False	67	31
+Hello World	10	False	81	33
+W	10	False	22	23
+gjpq	10	False	37	25
+two words here	10	False	103	37
+1	10	True	17	24
+12	10	True	24	25
+1234	10	True	38	28
+12345678	10	True	66	32
+1.5	10	True	28	26
+1234.5	10	True	49	29
+-5	10	True	22	25
+H	5	False	18	22
+HH	5	False	27	22
+HHHH	5	False	45	24
+HHHHHHHH	5	False	80	27
+HHHHHHHHHHHHHHHH	5	False	155	33
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	5	False	304	46
+i	5	False	13	21
+iiii	5	False	25	22
+iiiiiiiiiiiiiiii	5	False	72	27
+Quarter 1	5	False	66	26
+Hello World	5	False	80	27
+W	5	False	21	22
+gjpq	5	False	36	23
+two words here	5	False	102	29
+1	5	True	16	24
+12	5	True	23	24
+1234	5	True	37	25
+12345678	5	True	65	28
+1.5	5	True	27	24
+1234.5	5	True	48	26
+-5	5	True	21	24
+H	3	False	17	21
+HH	3	False	26	22
+HHHH	3	False	44	23
+HHHHHHHH	3	False	80	25
+HHHHHHHHHHHHHHHH	3	False	155	29
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	3	False	304	36
+i	3	False	12	21
+iiii	3	False	24	22
+iiiiiiiiiiiiiiii	3	False	72	24
+Quarter 1	3	False	65	24
+Hello World	3	False	80	25
+W	3	False	20	22
+gjpq	3	False	35	22
+two words here	3	False	102	26
+1	3	True	15	23
+12	3	True	22	24
+1234	3	True	36	24
+12345678	3	True	64	26
+1.5	3	True	26	24
+1234.5	3	True	47	25
+-5	3	True	20	24
+H	2	False	17	21
+HH	2	False	26	22
+HHHH	2	False	44	22
+HHHHHHHH	2	False	80	24
+HHHHHHHHHHHHHHHH	2	False	155	26
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	2	False	304	31
+i	2	False	12	21
+iiii	2	False	24	22
+iiiiiiiiiiiiiiii	2	False	72	23
+Quarter 1	2	False	65	23
+Hello World	2	False	80	24
+W	2	False	20	21
+gjpq	2	False	35	22
+two words here	2	False	102	24
+1	2	True	15	23
+12	2	True	22	23
+1234	2	True	36	24
+12345678	2	True	64	25
+1.5	2	True	26	24
+1234.5	2	True	47	24
+-5	2	True	20	23
+H	1	False	16	21
+HH	1	False	25	21
+HHHH	1	False	43	22
+HHHHHHHH	1	False	79	22
+HHHHHHHHHHHHHHHH	1	False	154	24
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	1	False	303	26
+i	1	False	11	21
+iiii	1	False	23	21
+iiiiiiiiiiiiiiii	1	False	71	22
+Quarter 1	1	False	64	22
+Hello World	1	False	79	22
+W	1	False	19	21
+gjpq	1	False	34	21
+two words here	1	False	101	23
+1	1	True	14	23
+12	1	True	21	23
+1234	1	True	35	23
+12345678	1	True	63	24
+1.5	1	True	25	23
+1234.5	1	True	46	24
+-5	1	True	19	23
+H	-1	False	16	21
+HH	-1	False	25	21
+HHHH	-1	False	43	22
+HHHHHHHH	-1	False	79	22
+HHHHHHHHHHHHHHHH	-1	False	154	24
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	-1	False	303	26
+i	-1	False	11	21
+iiii	-1	False	23	21
+iiiiiiiiiiiiiiii	-1	False	71	22
+Quarter 1	-1	False	64	22
+Hello World	-1	False	79	22
+W	-1	False	19	21
+gjpq	-1	False	34	21
+two words here	-1	False	101	23
+1	-1	True	14	23
+12	-1	True	21	23
+1234	-1	True	35	23
+12345678	-1	True	63	24
+1.5	-1	True	25	23
+1234.5	-1	True	46	24
+-5	-1	True	19	23
+H	-30	False	25	25
+HH	-30	False	33	29
+HHHH	-30	False	48	38
+HHHHHHHH	-30	False	79	56
+HHHHHHHHHHHHHHHH	-30	False	144	92
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	-30	False	273	164
+i	-30	False	20	22
+iiii	-30	False	31	28
+iiiiiiiiiiiiiiii	-30	False	72	52
+Quarter 1	-30	False	66	49
+Hello World	-30	False	79	56
+W	-30	False	27	26
+gjpq	-30	False	40	34
+two words here	-30	False	99	67
+1	-30	True	23	26
+12	-30	True	29	29
+1234	-30	True	41	36
+12345678	-30	True	65	50
+1.5	-30	True	33	31
+1234.5	-30	True	51	42
+-5	-30	True	27	28
+H	-45	False	28	24
+HH	-45	False	34	30
+HHHH	-45	False	47	43
+HHHHHHHH	-45	False	72	68
+HHHHHHHHHHHHHHHH	-45	False	125	119
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	-45	False	230	221
+i	-45	False	24	20
+iiii	-45	False	32	28
+iiiiiiiiiiiiiiii	-45	False	66	62
+Quarter 1	-45	False	61	57
+Hello World	-45	False	72	68
+W	-45	False	30	26
+gjpq	-45	False	40	36
+two words here	-45	False	87	83
+1	-45	True	26	24
+12	-45	True	31	29
+1234	-45	True	41	39
+12345678	-45	True	61	59
+1.5	-45	True	34	32
+1234.5	-45	True	49	47
+-5	-45	True	30	28
+H	-60	False	29	23
+HH	-60	False	33	31
+HHHH	-60	False	42	46
+HHHHHHHH	-60	False	60	77
+HHHHHHHHHHHHHHHH	-60	False	97	140
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	-60	False	171	264
+i	-60	False	26	20
+iiii	-60	False	32	29
+iiiiiiiiiiiiiiii	-60	False	56	70
+Quarter 1	-60	False	53	64
+Hello World	-60	False	60	77
+W	-60	False	30	25
+gjpq	-60	False	38	38
+two words here	-60	False	71	96
+1	-60	True	28	23
+12	-60	True	31	29
+1234	-60	True	38	41
+12345678	-60	True	52	65
+1.5	-60	True	33	33
+1234.5	-60	True	44	51
+-5	-60	True	30	27
+H	255	False	25	22
+HH	255	False	25	42
+HHHH	255	False	25	82
+HHHHHHHH	255	False	25	162
+HHHHHHHHHHHHHHHH	255	False	25	322
+HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH	255	False	25	546
+i	255	False	25	22
+iiii	255	False	25	82
+iiiiiiiiiiiiiiii	255	False	25	322
+Quarter 1	255	False	25	182
+Hello World	255	False	25	222
+W	255	False	25	22
+gjpq	255	False	25	82
+two words here	255	False	25	282
+1	255	True	25	22
+12	255	True	25	42
+1234	255	True	25	82
+12345678	255	True	25	162
+1.5	255	True	25	62
+1234.5	255	True	25	122
+-5	255	True	25	42

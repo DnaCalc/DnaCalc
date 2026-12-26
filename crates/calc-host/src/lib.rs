@@ -239,6 +239,7 @@ mod entry;
 mod entry_format;
 mod facts;
 mod font_measures;
+pub use font_measures::row_points;
 mod goal_seek;
 mod query;
 mod history;
