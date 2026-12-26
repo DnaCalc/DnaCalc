@@ -1336,6 +1336,17 @@ pub(crate) fn walk_span(
     SpanSummary { versions, observed }
 }
 
+/// A formula of `region`, other than `except`, that this recalculation has still to calculate.
+pub(crate) fn pending_in(
+    state: &EngineState,
+    progress: &Progress,
+    region: GridArea,
+    except: NodeId,
+) -> Option<NodeId> {
+    span_nodes_at(state, progress, region)
+        .find(|node| *node != except && progress.is_scheduled(*node) && !progress.is_evaluated(*node))
+}
+
 fn span_nodes_at(
     state: &EngineState,
     progress: &Progress,
