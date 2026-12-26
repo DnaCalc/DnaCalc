@@ -374,7 +374,7 @@ pub struct WorkbookAutomation {
     policy: calc_object_model::policy::PolicyChecker,
     host: Rc<dyn AutomationHost>,
     fallback: ValuesOnly<Rc<dyn AutomationHost>>,
-    handlers: Handlers<Self>,
+    handlers: &'static Handlers<Self>,
     scope: RefCell<Option<Scope>>,
     /// Tracker identities are interned. Every acquired wrapper owns one reference; views own
     /// their own acquisition too. The model drops its lease when the projection releases it.
@@ -500,6 +500,28 @@ impl WorkbookAutomation {
     ) -> Self {
         let profile = host.host_profile();
         let policy = policy.with_default_provisions(move |need| profile.provision(need));
+        let fallback = ValuesOnly::new(host.clone());
+        Self {
+            runtime: Rc::downgrade(&HostRuntime::thread_default()),
+            handlers: Self::member_table(fallback.handlers()),
+            fallback,
+            policy,
+            host,
+            scope: RefCell::new(None),
+            lease_owner: std::cell::Cell::new(None),
+            actor: std::cell::Cell::new(Actor::Face),
+            grant: std::cell::Cell::new(crate::runtime::Grant::default()),
+            invocation: std::cell::Cell::new(None),
+            level: Rc::new(std::cell::Cell::new(calc_object_model::policy::MacroSecurity::Unguarded)),
+        }
+    }
+    /// The members this profile answers. They are the same for every workbook, so they are looked up in the descriptor
+    /// once for the program: each open workbook has a profile of its own, and so has each project.
+    fn member_table(fallback: &Handlers<ValuesOnly<Rc<dyn AutomationHost>>>) -> &'static Handlers<Self> {
+        static TABLE: std::sync::OnceLock<Handlers<WorkbookAutomation>> = std::sync::OnceLock::new();
+        TABLE.get_or_init(|| Self::register_members(fallback))
+    }
+    fn register_members(fallback: &Handlers<ValuesOnly<Rc<dyn AutomationHost>>>) -> Handlers<Self> {
         let mut handlers = Handlers::new();
         handlers.on(
             "Application",
@@ -683,25 +705,12 @@ impl WorkbookAutomation {
             InvokeKind::Put,
             Self::put_events,
         );
-        let fallback = ValuesOnly::new(host.clone());
-        Self::register_ownership(&mut handlers, fallback.handlers());
-        Self {
-            runtime: Rc::downgrade(&HostRuntime::thread_default()),
-            fallback,
-            policy,
-            host,
-            handlers,
-            scope: RefCell::new(None),
-            lease_owner: std::cell::Cell::new(None),
-            actor: std::cell::Cell::new(Actor::Face),
-            grant: std::cell::Cell::new(crate::runtime::Grant::default()),
-            invocation: std::cell::Cell::new(None),
-            level: Rc::new(std::cell::Cell::new(calc_object_model::policy::MacroSecurity::Unguarded)),
-        }
+        Self::register_ownership(&mut handlers, fallback);
+        handlers
     }
     /// Read the workbook profile's registered member handlers.
     pub fn handlers(&self) -> &Handlers<Self> {
-        &self.handlers
+        self.handlers
     }
     /// The workbook profile includes values-only fallback members.
     pub fn coverage(&self) -> String {

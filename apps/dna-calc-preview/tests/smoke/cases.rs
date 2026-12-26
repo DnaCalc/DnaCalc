@@ -27616,6 +27616,66 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Text("[data-cell=B21]", "9")],
     },
+    // dc-2y7n7: the numbers are those of Excel's own answers for these workbooks.
+    Case {
+        name: "Calculated items are added, put in another order and listed, and each item of a report filter gets a sheet",
+        actions: &[
+            Action::Window(2200, 1000),
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/pivot/calculated-items/cross-rows-first.xlsx"),
+            Action::Wait(Check::Text("[data-cell=A11]", "Share")),
+            Action::Click("[data-cell=A11]"),
+            Action::Ribbon("pivot-table", &[
+                "TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableCalculations.PivotTableFormulasMenu",
+                "TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableCalculations.PivotTableFormulasMenu.PivotTableSolveOrder",
+            ]),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-solve-order'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='pivot-order.down']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=D11]", "0.626666667")),
+            Action::Ribbon("pivot-table", &[
+                "TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableCalculations.PivotTableFormulasMenu",
+                "TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableCalculations.PivotTableFormulasMenu.PivotTableCalculatedItem",
+            ]),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-calculated-item'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='pivot-calculated.name']", "Formula1")),
+            Action::Into("[data-field='pivot-calculated.name']", "Both"),
+            Action::Choose("[data-field='pivot-calculated.fields']", "East"),
+            Action::Click("[data-field='pivot-calculated.insert']"),
+            Action::Wait(Check::Value("[data-field='pivot-calculated.formula']", "=East")),
+            Action::Into("[data-field='pivot-calculated.formula']", "=East+West"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=A12]", "Both")),
+            Action::Wait(Check::Text("[data-cell=C12]", "92")),
+            Action::Ribbon("pivot-table", &[
+                "TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableCalculations.PivotTableFormulasMenu",
+                "TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableCalculations.PivotTableFormulasMenu.PivotTableListFormulas",
+            ]),
+            Action::WaitWorkbook(Check::Text("[data-cell=A4]", "Calculated Item")),
+            Action::Wait(Check::Text("[data-cell=B8]", "Both")),
+            Action::Wait(Check::Text("[data-cell=C8]", "=East+West")),
+            Action::Wait(Check::Js("the first column is as wide as its texts", "document.querySelector('[data-cell=A4]').getBoundingClientRect().width > 90")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A12]", "Both")),
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/pivot/calculated-items/pages-ShowPages.xlsx"),
+            Action::Wait(Check::Text("[data-cell=B1]", "Bolts")),
+            Action::Click("[data-cell=A4]"),
+            Action::Ribbon("pivot-table", &[
+                "TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableOptions.PivotTableOptionsMenu",
+                "TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableOptions.PivotTableOptionsMenu.PivotTableShowPages",
+            ]),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-filter-pages'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Js("the new sheets stand in the order of the items", r#"[...document.querySelectorAll('.dna-book-sheets button, [data-sheet-tab]')].map(tab => tab.textContent.trim()).join().includes('Data,Bolts (2),Nuts (2),Bolts,Nuts,Out')"#)),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B7]", "59"),
+            Check::Text("mode", "Ready"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27628,7 +27688,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 712;
+const DIALOG_CASES: usize = 713;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32272,4 +32332,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("add-in-function-help", 709),
     dialog_single_case("pivot-calculated", 710),
     dialog_single_case("pivot-slicers", 711),
+    dialog_single_case("pivot-calculated-items", 712),
 ];

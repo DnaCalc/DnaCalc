@@ -76,6 +76,31 @@ typedef int RW;
 typedef int COL;
 typedef size_t IDSHEET;
 
+/* Excel 2003's reference, and the arrays of numbers of the types K and K%. */
+typedef struct xlref {
+    WORD rwFirst;
+    WORD rwLast;
+    BYTE colFirst;
+    BYTE colLast;
+} XLREF, *LPXLREF;
+
+typedef struct xlmref {
+    WORD count;
+    XLREF reftbl[1];
+} XLMREF, *LPXLMREF;
+
+typedef struct _FP {
+    unsigned short rows;
+    unsigned short columns;
+    double array[1];
+} FP;
+
+typedef struct _FP12 {
+    int rows;
+    int columns;
+    double array[1];
+} FP12;
+
 typedef struct xlref12 {
     RW rwFirst;
     RW rwLast;
@@ -129,12 +154,51 @@ typedef struct xloper12 {
     DWORD xltype;
 } XLOPER12, *LPXLOPER12;
 
-/* An array of numbers by itself: what a function gets for K%, row by row in as many numbers as array really has. */
-typedef struct _FP12 {
-    INT32 rows;
-    INT32 columns;
-    double array[1];
-} FP12;
+/* The value of Excel 2003 and before. DNA Calc takes XLOPER12 only: this is for sources that convert between the two. */
+typedef struct xloper {
+    union {
+        double num;
+        LPSTR str;
+#if defined(__cplusplus) || (defined(__STDC_VERSION__) && __STDC_VERSION__ > 201710L)
+        WORD xbool;
+#else
+        WORD bool;
+#endif
+        WORD err;
+        short w;
+        struct {
+            WORD count;
+            XLREF ref;
+        } sref;
+        struct {
+            XLMREF *lpmref;
+            IDSHEET idSheet;
+        } mref;
+        struct {
+            struct xloper *lparray;
+            WORD rows;
+            WORD columns;
+        } array;
+        struct {
+            union {
+                short level;
+                short tbctrl;
+                IDSHEET idSheet;
+            } valflow;
+            WORD rw;
+            BYTE col;
+            BYTE xlflow;
+        } flow;
+        struct {
+            union {
+                BYTE *lpbData;
+                HANDLE hdata;
+            } h;
+            LONG cbData;
+        } bigdata;
+    } val;
+    WORD xltype;
+} XLOPER, *LPXLOPER;
 
 /* xltype values */
 #define xltypeNum 0x0001
@@ -174,6 +238,17 @@ typedef struct _FP12 {
 #define xlretNotThreadSafe 128
 #define xlretInvAsynchronous 256
 #define xlretInvArrayFunction 512
+#define xlretInvAsynchronousContext 256
+#define xlretNotClusterSafe 512
+
+/* what xlEventRegister takes, and the kinds of an xltypeFlow */
+#define xleventCalculationEnded 1
+#define xleventCalculationCanceled 2
+#define xlflowHalt 1
+#define xlflowGoto 2
+#define xlflowRestart 8
+#define xlflowPause 16
+#define xlflowResume 64
 
 /* function number flags and the callbacks every XLL uses */
 #define xlCommand 0x8000
@@ -371,6 +446,7 @@ typedef struct _FP12 {
 #define xlfCaller 89
 #define xlfDeref 90
 #define xlfWindows 91
+#define xlfSeries 92
 #define xlfDocuments 93
 #define xlfActiveCell 94
 #define xlfSelection 95
@@ -755,6 +831,119 @@ typedef struct _FP12 {
 #define xlfSumifs 482
 #define xlfAverageif 483
 #define xlfAverageifs 484
+/* The worksheet functions of Excel 2010 and 2013. */
+#define xlfAggregate 485
+#define xlfBinom_dist 486
+#define xlfBinom_inv 487
+#define xlfConfidence_norm 488
+#define xlfConfidence_t 489
+#define xlfChisq_test 490
+#define xlfF_test 491
+#define xlfCovariance_p 492
+#define xlfCovariance_s 493
+#define xlfExpon_dist 494
+#define xlfGamma_dist 495
+#define xlfGamma_inv 496
+#define xlfMode_mult 497
+#define xlfMode_sngl 498
+#define xlfNorm_dist 499
+#define xlfNorm_inv 500
+#define xlfPercentile_exc 501
+#define xlfPercentile_inc 502
+#define xlfPercentrank_exc 503
+#define xlfPercentrank_inc 504
+#define xlfPoisson_dist 505
+#define xlfQuartile_exc 506
+#define xlfQuartile_inc 507
+#define xlfRank_avg 508
+#define xlfRank_eq 509
+#define xlfStdev_s 510
+#define xlfStdev_p 511
+#define xlfT_dist 512
+#define xlfT_dist_2t 513
+#define xlfT_dist_rt 514
+#define xlfT_inv 515
+#define xlfT_inv_2t 516
+#define xlfVar_s 517
+#define xlfVar_p 518
+#define xlfWeibull_dist 519
+#define xlfNetworkdays_intl 520
+#define xlfWorkday_intl 521
+#define xlfEcma_ceiling 522
+#define xlfIso_ceiling 523
+#define xlfBeta_dist 525
+#define xlfBeta_inv 526
+#define xlfChisq_dist 527
+#define xlfChisq_dist_rt 528
+#define xlfChisq_inv 529
+#define xlfChisq_inv_rt 530
+#define xlfF_dist 531
+#define xlfF_dist_rt 532
+#define xlfF_inv 533
+#define xlfF_inv_rt 534
+#define xlfHypgeom_dist 535
+#define xlfLognorm_dist 536
+#define xlfLognorm_inv 537
+#define xlfNegbinom_dist 538
+#define xlfNorm_s_dist 539
+#define xlfNorm_s_inv 540
+#define xlfT_test 541
+#define xlfZ_test 542
+#define xlfErf_precise 543
+#define xlfErfc_precise 544
+#define xlfGammaln_precise 545
+#define xlfCeiling_precise 546
+#define xlfFloor_precise 547
+#define xlfAcot 548
+#define xlfAcoth 549
+#define xlfCot 550
+#define xlfCoth 551
+#define xlfCsc 552
+#define xlfCsch 553
+#define xlfSec 554
+#define xlfSech 555
+#define xlfImtan 556
+#define xlfImcot 557
+#define xlfImcsc 558
+#define xlfImcsch 559
+#define xlfImsec 560
+#define xlfImsech 561
+#define xlfBitand 562
+#define xlfBitor 563
+#define xlfBitxor 564
+#define xlfBitlshift 565
+#define xlfBitrshift 566
+#define xlfPermutationa 567
+#define xlfCombina 568
+#define xlfXor 569
+#define xlfPduration 570
+#define xlfBase 571
+#define xlfDecimal 572
+#define xlfDays 573
+#define xlfBinom_dist_range 574
+#define xlfGamma 575
+#define xlfSkew_p 576
+#define xlfGauss 577
+#define xlfPhi 578
+#define xlfRri 579
+#define xlfUnichar 580
+#define xlfUnicode 581
+#define xlfMunit 582
+#define xlfArabic 583
+#define xlfIsoweeknum 584
+#define xlfNumbervalue 585
+#define xlfSheet 586
+#define xlfSheets 587
+#define xlfFormulatext 588
+#define xlfIsformula 589
+#define xlfIfna 590
+#define xlfCeiling_math 591
+#define xlfFloor_math 592
+#define xlfImsinh 593
+#define xlfImcosh 594
+#define xlfFilterxml 595
+#define xlfWebservice 596
+#define xlfEncodeurl 597
 #define xlcBeep (0 | xlCommand)
 #define xlcOpen (1 | xlCommand)
 #define xlcOpenLinks (2 | xlCommand)
@@ -1167,6 +1356,10 @@ typedef struct _FP12 {
  */
 int __cdecl Excel12v(int xlfn, LPXLOPER12 operRes, int count, LPXLOPER12 opers[]);
 int __cdecl Excel12(int xlfn, LPXLOPER12 operRes, int count, ...);
+/* Excel 2003's: always xlretFailed in DNA Calc. XLCallVer is 0x0C00, for the C API of Excel 2007 and later. */
+int __cdecl Excel4(int xlfn, LPXLOPER operRes, int count, ...);
+int __stdcall Excel4v(int xlfn, LPXLOPER operRes, int count, LPXLOPER opers[]);
+int __stdcall XLCallVer(void);
 
 #if !defined(_WIN32) && !defined(__wasm__)
 typedef int (*DnaCalcMdCallBack12)(int xlfn, int count, LPXLOPER12 *opers, LPXLOPER12 result);

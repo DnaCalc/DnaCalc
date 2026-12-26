@@ -233,6 +233,25 @@ pub fn prepare_plain_workbook(
     )
 }
 
+/// Reads the object model and the types that every project asks for, on a thread of its own. The first workbook then
+/// opens as fast as later ones: a program that will open one calls this as it starts. If the workbook comes first, it
+/// waits for what is under way or does it itself.
+pub fn read_object_model_ahead() {
+    let read = || {
+        let source = std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package()));
+        let Ok(session) = HostSession::open(source, &calc_host::OpenPolicy::default(), calc_host::HostOptions::default()) else {
+            return;
+        };
+        let runtime = calc_host::automation::HostRuntime::new();
+        let session = Rc::new(RefCell::new(session));
+        let placement = crate::Placement::in_runtime(&runtime, runtime.adopt(session.clone()));
+        // Only what it leaves in the program's memory counts: whoever needs a project hears what is wrong with it.
+        drop(prepare_plain_workbook(&placement, session.borrow().host(), "Book1", 1, None));
+    };
+    // With no thread to spare, the first workbook does it.
+    drop(std::thread::Builder::new().name("object-model".into()).stack_size(8 << 20).spawn(read));
+}
+
 /// How `Workbooks.Add` and `Workbooks.Open` build workbooks.
 pub struct ApplicationOptions {
     pub max_steps: u64,
