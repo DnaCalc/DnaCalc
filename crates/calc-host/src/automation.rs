@@ -1071,6 +1071,7 @@ impl WorkbookAutomation {
             | ObjectKey::SheetGroup { workbook: id, .. }
             | ObjectKey::PivotCache { workbook: id, .. }
             | ObjectKey::Style { workbook: id, .. }
+            | ObjectKey::StyleEdge { workbook: id, .. }
             | ObjectKey::BookPart { workbook: id, .. }
             | ObjectKey::Name { workbook: id, .. } => Some(id),
             ObjectKey::Worksheet { workbook, sheet } => {

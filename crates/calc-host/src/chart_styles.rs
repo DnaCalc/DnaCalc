@@ -605,6 +605,7 @@ pub fn clear(chart: &mut Chart) {
         for (now, held) in now.series.iter_mut().zip(held.series) {
             now.labels = held.labels.map(|labels| ChartLabels {
                 text: now.labels.as_ref().map(|own| own.text.clone()).unwrap_or_default(),
+                paint: Default::default(),
                 ..labels
             });
         }

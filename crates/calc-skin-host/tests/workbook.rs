@@ -3309,8 +3309,8 @@ fn dc_sei2d__refresh_all_has_every_pivot_table_read_its_source() {
     connection.run(Operation::RefreshAll { workbook }).unwrap();
     while host.advance() {}
     assert_eq!([compare(13), compare(18)], [PivotFreshness::Current; 2]);
+    // The newest PivotTable is the first of its worksheet, so the older one was read last.
     connection.run(Operation::Undo).unwrap();
-    // The newest PivotTable of a sheet is its first, so the older one was refreshed last.
     assert_eq!([compare(13), compare(18)], [PivotFreshness::Stale, PivotFreshness::Current]);
 }
 

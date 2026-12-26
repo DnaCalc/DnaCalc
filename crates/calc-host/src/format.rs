@@ -18,6 +18,7 @@ pub(crate) fn builtin_formats(options: &crate::HostOptions) -> BTreeMap<u32, Str
         codes.insert(21, "hh:mm:ss".to_owned());
     }
     if let Some(profile) = &options.locale {
+        codes.extend(accounting(profile));
         let date = profile.short_date_pattern.to_ascii_lowercase();
         codes.insert(14, date.clone());
         let hour = if options.time_leading_zero { "hh" } else { "h" };
@@ -30,6 +31,30 @@ pub(crate) fn builtin_formats(options: &crate::HostOptions) -> BTreeMap<u32, Str
         }
     }
     codes
+}
+
+/// The formats 41 to 44 of the Comma and Currency styles, which a file often names without their codes.
+fn accounting(profile: &crate::FormatProfile) -> [(u32, String); 4] {
+    use calc_func::locale::{CurrencyNegativePattern, CurrencyPlacement, CurrencySpacing, LocaleId};
+    let symbol = profile.currency_symbol;
+    let symbol = if symbol != "R" && symbol.chars().any(char::is_alphanumeric) { format!("\"{symbol}\"") } else { symbol.to_owned() };
+    let space = if profile.currency_spacing == CurrencySpacing::None { "" } else { " " };
+    let (before, after) = match profile.currency_placement {
+        CurrencyPlacement::Before => (format!("{symbol}{space}"), String::new()),
+        CurrencyPlacement::After => (String::new(), format!("{space}{symbol}")),
+    };
+    let parentheses = profile.id == LocaleId::EnUs || profile.currency_negative_pattern == CurrencyNegativePattern::Parentheses;
+    let code = |digits: &str, places: &str, before: &str, after: &str| if parentheses {
+        format!("_({before}* {digits}{after}_);_({before}* ({digits}){after};_({before}* \"-\"{places}{after}_);_(@_)")
+    } else {
+        format!("_-{before}* {digits}{after}_-;-{before}* {digits}{after}_-;_-{before}* \"-\"{places}{after}_-;_-@_-")
+    };
+    [
+        (41, code("#,##0", "", "", "")),
+        (42, code("#,##0", "", &before, &after)),
+        (43, code("#,##0.00", "??", "", "")),
+        (44, code("#,##0.00", "??", &before, &after)),
+    ]
 }
 
 #[cfg(test)]
@@ -671,14 +696,15 @@ pub fn patched_style(
             quote_prefix: original.quote_prefix,
             checkbox: original.checkbox,
             pivot_button: false,
-            ..base
+            ..base.clone()
         };
-        xf.apply_number_format = xf.number_format_id.is_some();
-        xf.apply_font = xf.font_id.is_some();
-        xf.apply_fill = xf.fill_id.is_some();
-        xf.apply_border = xf.border_id.is_some();
-        xf.apply_alignment = xf.alignment.is_some();
-        xf.apply_protection = xf.protection.is_some();
+        // What comes from the style follows it when the style is changed (dc-lj4j5).
+        xf.apply_number_format = !base.apply_number_format && xf.number_format_id.is_some();
+        xf.apply_font = !base.apply_font && xf.font_id.is_some();
+        xf.apply_fill = !base.apply_fill && xf.fill_id.is_some();
+        xf.apply_border = !base.apply_border && xf.border_id.is_some();
+        xf.apply_alignment = !base.apply_alignment && xf.alignment.is_some();
+        xf.apply_protection = !base.apply_protection && xf.protection.is_some();
     }
     let parent = xf
         .xf_id
