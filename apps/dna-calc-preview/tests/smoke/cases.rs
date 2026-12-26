@@ -27668,7 +27668,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dialog='pivot-filter-pages'][data-dialog-ready='true']", true)),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("dialog")),
-            Action::WaitWorkbook(Check::Js("the new sheets stand in the order of the items", r#"[...document.querySelectorAll('[role=tab]')].map(tab => tab.textContent.trim()).join().includes('Data,Bolts (2),Nuts (2),Bolts,Nuts,Out')"#)),
+            Action::WaitWorkbook(Check::Js("the new sheets stand in the order of the items", r#"[...document.querySelectorAll('.dna-book-sheets button, [data-sheet-tab]')].map(tab => tab.textContent.trim()).join().includes('Data,Bolts (2),Nuts (2),Bolts,Nuts,Out')"#)),
         ],
         checks: &[
             Check::Text("[data-cell=B7]", "59"),
