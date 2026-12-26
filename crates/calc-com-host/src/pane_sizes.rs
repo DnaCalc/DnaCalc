@@ -18,8 +18,8 @@ const LEAST: i32 = 80;
 
 /// Where a pane is. `dock` is `MsoCTPDockPosition` and `restrict` `MsoCTPDockPositionRestrict`.
 ///
-/// `width` is the depth of a docked pane, also at the top or bottom, and 0 before it has one. `height` is that of the
-/// floating pane.
+/// `width` is the depth of a pane at the left or right, `height` that of one at the top or bottom, 0 before it has one. The
+/// other is not the pane's to say then.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PanePlace {
     pub visible: bool,
@@ -86,14 +86,16 @@ impl Sized {
         self.settle();
     }
 
-    pub fn set_width(&mut self, width: i32, room: Option<(i32, i32)>) -> Result<(), Follows> {
+    /// `screen` is how wide the screen is.
+    pub fn set_width(&mut self, width: i32, screen: Option<i32>) -> Result<(), Follows> {
         if self.floats() {
             self.floating.0 = width.max(0);
         } else if self.flat() {
             return Err(Follows);
         } else {
-            // 976 of a window 1,397 wide. That it is this share of any window is a guess.
-            let most = room.map_or(i32::MAX, |room| (room.0 * 7 / 10).max(LEAST));
+            // Excel answers 976 in windows from 584 to 1,920 wide, on a screen 1,920 wide. The control is then 960 wide.
+            // That this is half the screen and a frame of 16 is a guess from that one screen.
+            let most = screen.map_or(i32::MAX, |screen| (screen / 2 + 16).max(LEAST));
             self.depth = width.clamp(LEAST, most);
         }
         self.settle();
@@ -118,14 +120,14 @@ impl Sized {
         if self.floats() {
             self.floating = (place.width, place.height);
         } else {
-            self.depth = place.width;
+            self.depth = if self.flat() { place.height } else { place.width };
         }
         self.show(place.visible);
     }
 
     fn settle(&mut self) {
         self.place.width = if self.floats() { self.floating.0 } else { self.depth };
-        self.place.height = self.floating.1;
+        self.place.height = if self.flat() { self.depth } else { self.floating.1 };
     }
 }
 
@@ -136,42 +138,42 @@ mod tests {
     /// The PC's file pane-sizes-excel.txt, in its order. Its window was 1,397 by 683.
     #[test]
     fn dc_3s093_a_pane_has_the_sizes_that_excel_gives_it() {
-        let room = Some((1397, 683));
+        let (room, screen) = (Some((1397, 683)), Some(1920));
         let mut pane = Sized::new();
         assert_eq!((pane.size(room), pane.place.visible, pane.place.dock), ((0, 0), false, DOCK_RIGHT));
         pane.show(true);
         assert_eq!(pane.size(room), (216, 683));
         for (set, width) in [(200, 200), (400, 400), (50, 80), (0, 80), (-5, 80), (300, 300)] {
-            pane.set_width(set, room).unwrap();
+            pane.set_width(set, screen).unwrap();
             assert_eq!(pane.size(room), (width, 683));
         }
-        // Excel: 976.
-        pane.set_width(5000, room).unwrap();
-        assert_eq!(pane.size(room).0, 977);
+        pane.set_width(5000, screen).unwrap();
+        assert_eq!(pane.size(room).0, 976);
+        pane.set_width(5000, screen).unwrap();
+        assert_eq!(pane.size(Some((784, 683))).0, 976);
         assert_eq!(pane.set_height(200), Err(Follows));
         pane.dock(DOCK_LEFT);
-        pane.set_width(350, room).unwrap();
+        pane.set_width(350, screen).unwrap();
         assert_eq!(pane.set_height(180), Err(Follows));
         pane.dock(DOCK_TOP);
         assert_eq!(pane.size(room), (1397, 350));
-        assert_eq!(pane.set_width(350, room), Err(Follows));
+        assert_eq!(pane.set_width(350, screen), Err(Follows));
         pane.set_height(180).unwrap();
         assert_eq!(pane.size(room), (1397, 180));
         pane.dock(DOCK_RIGHT);
         assert_eq!(pane.size(room), (180, 683));
-        pane.set_width(350, room).unwrap();
+        pane.set_width(350, screen).unwrap();
         pane.dock(DOCK_BOTTOM);
         assert_eq!(pane.size(room), (1397, 350));
-        // The page is told the depth, for an edge that it does not have.
-        assert_eq!(pane.place.width, 350);
+        assert_eq!(pane.place.height, 350);
         pane.set_height(180).unwrap();
         pane.dock(DOCK_FLOATING);
         assert_eq!(pane.size(room), (216, 242));
-        pane.set_width(350, room).unwrap();
+        pane.set_width(350, screen).unwrap();
         assert_eq!(pane.size(room), (350, 242));
         pane.set_height(180).unwrap();
         pane.show(false);
-        pane.set_width(250, room).unwrap();
+        pane.set_width(250, screen).unwrap();
         assert_eq!(pane.size(room), (250, 180));
         assert_eq!(pane.place, PanePlace { visible: false, dock: DOCK_FLOATING, restrict: 0, width: 250, height: 180 });
     }
@@ -179,11 +181,15 @@ mod tests {
     #[test]
     fn a_width_set_before_the_pane_is_shown_stays_and_so_does_the_persons() {
         let mut pane = Sized::new();
-        pane.set_width(320, Some((1397, 683))).unwrap();
+        pane.set_width(320, Some(1920)).unwrap();
         pane.show(true);
         assert_eq!(pane.size(Some((1397, 683))), (320, 683));
         pane.put(PanePlace { width: 410, ..pane.place });
         assert_eq!(pane.size(None), (410, 0));
+        pane.dock(DOCK_TOP);
+        pane.put(PanePlace { width: 0, height: 120, ..pane.place });
+        assert_eq!(pane.size(Some((900, 500))), (900, 120));
+        pane.put(PanePlace { width: 410, height: 120, dock: DOCK_RIGHT, ..pane.place });
         pane.dock(DOCK_FLOATING);
         pane.put(PanePlace { width: 300, height: 200, ..pane.place });
         pane.dock(DOCK_RIGHT);

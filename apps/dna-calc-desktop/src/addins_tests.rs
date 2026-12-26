@@ -656,7 +656,7 @@ fn a_native_add_ins_commands_edit_the_workbook_and_show_panes() {
 
     program.browse(&library, level);
     let loaded = program.only();
-    assert_eq!(loaded.features.commands, ["FillSquares", "OrdersEvent", "ShowOrders", "ShowWeb", "WebEvent"], "{loaded:?}");
+    assert_eq!(loaded.features.commands, ["DockOrders", "FillSquares", "OrdersEvent", "ShowOrders", "ShowWeb", "WebEvent"], "{loaded:?}");
     let run = |command: &str| {
         program.addins().desk.ask_run(loaded.id.clone(), command.into(), program.host.workbook()).unwrap();
         program.settle();
@@ -1546,6 +1546,8 @@ fn a_com_add_in_has_a_task_pane() {
     page.until("its pane", |page| page.panes.borrow().len() == 1);
     // Its properties, then what each event found.
     page.until("its start", |page| page.program.shown_at(1, 1) == "Prices 0 300 0 False PriceControl");
+    // Excel's sizes: new, too narrow, at the top, floating.
+    assert_eq!(program.shown_at(6, 1), "sizes 0 0, 80, 0 80, 216 242");
     assert_eq!(program.shown_at(2, 1), "shown True");
     assert_eq!(program.shown_at(4, 1), "The ActiveX control Shell.Explorer.2 is refused.");
 
@@ -1559,6 +1561,16 @@ fn a_com_add_in_has_a_task_pane() {
     post(json!({ "ready": true }));
     post(json!({ "number": 1, "event": { "event": "pressed", "id": "tea" } }));
     page.until("what the button writes", |page| page.program.shown_at(3, 1) == "tea");
+
+    // The person moves it and makes it wider, closes it, which only hides it, and the add-in shows it again.
+    let placed = |number: u32, visible: bool| json!({ "number": number, "event": { "event": "placed", "visible": visible, "dock": "right", "width": 300, "height": 300 } });
+    post(placed(2, true));
+    page.until("where the person put it", |page| page.program.shown_at(5, 1) == "moved 2 400 0");
+    post(placed(3, false));
+    page.until("hidden by the person", |page| page.program.shown_at(2, 1) == "shown False");
+    page.press("Pane", Invocation::Click);
+    page.until("back", |page| page.program.shown_at(2, 1) == "shown True");
+    assert_eq!(page.panes.borrow().len(), 1);
 
     page.press("Pane", Invocation::Click);
     page.until("hidden", |page| page.panes.borrow().is_empty() && page.program.shown_at(2, 1) == "shown False");

@@ -164,25 +164,45 @@ EXPORT int __stdcall ShowOrders(void) {
     return Excel12(xlDnaPane, &answer, 4, &parts[0], &parts[1], &parts[2], &parts[3]) == xlretSuccess;
 }
 
+/* Each run docks the pane "Orders" at the next side. */
+EXPORT int __stdcall DockOrders(void) {
+    static const wchar_t *const places[] = {
+        L"place:{\"dock\":\"left\",\"width\":150}", L"place:{\"dock\":\"top\",\"height\":90}", L"place:{\"dock\":\"bottom\"}",
+        L"place:{\"dock\":\"right\",\"width\":150}"};
+    static int next = 0;
+    XCHAR buffers[3][32], json[100];
+    XLOPER12 parts[4], answer;
+    parts[0] = text(L"Orders", buffers[0]);
+    parts[1] = text(L"Orders", buffers[1]);
+    parts[2] = text(places[next++ % 4], json);
+    parts[3] = text(L"OrdersEvent", buffers[2]);
+    return Excel12(xlDnaPane, &answer, 4, &parts[0], &parts[1], &parts[2], &parts[3]) == xlretSuccess;
+}
+
 /* DNA Calc runs this after each thing the person does in the pane. A click on Save writes how many there were into
- * G5 and shows it in the form. */
+ * G5 and shows it in the form. Where the person has put the pane goes into G8. */
 EXPORT int __stdcall OrdersEvent(void) {
     XCHAR buffer[32];
     XLOPER12 name = text(L"Orders", buffer), event, sheet, target, value;
-    XLMREF12 area = {1, {{4, 4, 6, 6}}};
+    XLMREF12 area = {1, {{4, 4, 6, 6}}}, placed = {1, {{7, 7, 6, 6}}};
     int more = 1;
+    if (Excel12(xlSheetId, &sheet, 0) != xlretSuccess) return 0;
+    target.xltype = xltypeRef;
+    target.val.mref.idSheet = sheet.val.mref.idSheet;
     while (more && Excel12(xlDnaPane, &event, 1, &name) == xlretSuccess) {
         XCHAR at;
         more = event.val.str[0] > 0;
         /* {"event":"pressed","id":"save"} */
-        for (at = 1; at + 7 <= event.val.str[0]; at++)
+        for (at = 1; at + 7 <= event.val.str[0]; at++) {
             if (!memcmp(event.val.str + at, L"pressed", 7 * sizeof(wchar_t))) presses++;
+            /* {"event":"placed","visible":true,"dock":"left",...} */
+            if (memcmp(event.val.str + at, L"\"placed", 7 * sizeof(wchar_t))) continue;
+            target.val.mref.lpmref = &placed;
+            Excel12(xlSet, 0, 2, &target, &event);
+        }
         Excel12(xlFree, 0, 1, &event);
     }
-    if (Excel12(xlSheetId, &sheet, 0) != xlretSuccess) return 0;
-    target.xltype = xltypeRef;
     target.val.mref.lpmref = &area;
-    target.val.mref.idSheet = sheet.val.mref.idSheet;
     value = number(presses);
     return Excel12(xlSet, 0, 2, &target, &value) == xlretSuccess && ShowOrders();
 }
@@ -261,6 +281,7 @@ EXPORT int __stdcall xlAutoOpen(void) {
          register_function(&file, L"Twice", L">BX", L"PAGE.TWICE", L"value") &&
          register_kind(&file, L"FillSquares", L"J", L"FillSquares", L"", 2) &&
          register_kind(&file, L"ShowOrders", L"J", L"ShowOrders", L"", 2) &&
+         register_kind(&file, L"DockOrders", L"J", L"DockOrders", L"", 2) &&
          register_kind(&file, L"OrdersEvent", L"J", L"OrdersEvent", L"", 2) &&
          register_kind(&file, L"ShowWeb", L"J", L"ShowWeb", L"", 2) &&
          register_kind(&file, L"WebEvent", L"J", L"WebEvent", L"", 2);

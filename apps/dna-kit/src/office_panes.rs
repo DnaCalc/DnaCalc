@@ -5,6 +5,7 @@
 //! it the add-in's files with one end of a channel, and passes on what each side posts, without reading it.
 
 use crate::Session;
+use crate::pane_place::Dock;
 use calc_skin::{Pane, PaneOutcome, SurfaceBody, SurfaceId, SurfaceInput};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::{JsCast, JsValue, closure::Closure};
@@ -15,7 +16,7 @@ use web_sys::{HtmlIFrameElement, KeyboardEvent, MessageChannel, MessageEvent, Me
 
 /// Points in a CSS pixel.
 pub(crate) const POINTS: f64 = 0.75;
-const NARROWEST: f64 = 160.0;
+const NARROWEST: f64 = 80.0;
 const WIDEST: f64 = 1200.0;
 /// How far an arrow key moves the pane's edge.
 const STEP: f64 = 16.0;
@@ -102,25 +103,38 @@ pub(crate) fn edge(session: Session, id: SurfaceId, width: RwSignal<f64>, sizing
 pub fn pane_edge(
     name: &'static str, width: RwSignal<f64>, sizing: RwSignal<Option<(f64, f64)>>, settle: impl Fn() + Copy + 'static,
 ) -> impl IntoView {
+    edge_of(name, Signal::stored(Dock::Right), width, sizing, settle)
+}
+
+/// The same for a pane at any side. `size` is its height at the top and bottom, and its width elsewhere.
+pub(crate) fn edge_of(
+    name: &'static str, side: Signal<Dock>, size: RwSignal<f64>, sizing: RwSignal<Option<(f64, f64)>>, settle: impl Fn() + Copy + 'static,
+) -> impl IntoView {
     let edge = NodeRef::<leptos::html::Div>::new();
     // A narrow window can show the pane narrower than it was asked to be. A change starts from what is seen.
     let seen = move || {
-        let asked = width.get_untracked();
-        edge.get_untracked().and_then(|edge| edge.parent_element()).map(|pane| pane.get_bounding_client_rect().width())
+        let asked = size.get_untracked();
+        edge.get_untracked().and_then(|edge| edge.parent_element()).map(|pane| pane.get_bounding_client_rect())
+            .map(|pane| if side.get_untracked().flat() { pane.height() } else { pane.width() })
             .filter(|seen| *seen > 0.0).map_or(asked, |seen| seen.min(asked))
     };
+    let along = move |event: &PointerEvent| f64::from(if side.get_untracked().flat() { event.client_y() } else { event.client_x() });
+    // The pane grows to the left at the right, and up at the bottom.
+    let back = move || matches!(side.get_untracked(), Dock::Right | Dock::Bottom);
     view! {
-        <div class="dna-office-pane-edge" role="separator" aria-orientation="vertical" aria-label="Width of the pane"
-            aria-valuenow=move || width.get().round().to_string() aria-valuemin=NARROWEST.to_string()
+        <div class="dna-office-pane-edge" role="separator" aria-orientation=move || if side.get().flat() { "horizontal" } else { "vertical" }
+            aria-label=move || if side.get().flat() { "Height of the pane" } else { "Width of the pane" } data-side=move || side.get().name()
+            aria-valuenow=move || size.get().round().to_string() aria-valuemin=NARROWEST.to_string()
             aria-valuemax=WIDEST.to_string() tabindex="0" data-dnacalc=name node_ref=edge
             on:pointerdown=move |event: PointerEvent| {
                 if let Some(edge) = edge.get_untracked() {
                     let _ = edge.set_pointer_capture(event.pointer_id());
                 }
-                sizing.set(Some((f64::from(event.client_x()), seen())));
+                sizing.set(Some((along(&event), seen())));
             }
             on:pointermove=move |event: PointerEvent| if let Some((from, was)) = sizing.get_untracked() {
-                width.set((was + from - f64::from(event.client_x())).clamp(NARROWEST, WIDEST));
+                let by = along(&event) - from;
+                size.set((was + if back() { -by } else { by }).clamp(NARROWEST, WIDEST));
             }
             on:pointerup=move |_| if sizing.get_untracked().is_some() {
                 sizing.set(None);
@@ -128,14 +142,14 @@ pub fn pane_edge(
             }
             on:pointercancel=move |_| sizing.set(None)
             on:keydown=move |event: KeyboardEvent| {
-                let by = match event.key().as_str() {
-                    "ArrowLeft" => STEP,
-                    "ArrowRight" => -STEP,
+                let by = match (event.key().as_str(), side.get_untracked().flat()) {
+                    ("ArrowLeft", false) | ("ArrowUp", true) => -STEP,
+                    ("ArrowRight", false) | ("ArrowDown", true) => STEP,
                     _ => return,
                 };
                 event.prevent_default();
                 event.stop_propagation();
-                width.set((seen() + by).clamp(NARROWEST, WIDEST));
+                size.set((seen() + if back() { -by } else { by }).clamp(NARROWEST, WIDEST));
                 settle();
             }></div>
     }

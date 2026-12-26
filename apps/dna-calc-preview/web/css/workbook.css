@@ -1194,6 +1194,9 @@
 .dna-book-stage {
     display: grid;
     grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto;
+    position: relative;
+    /* The room of add-ins' panes at these edges (dna-kit pane_place.rs). */
+    padding: var(--dna-panes-top, 0px) 0 var(--dna-panes-bottom, 0px) var(--dna-panes-left, 0px);
 }
 .dna-book-work { display: flex; min-width: 0; min-height: 0; }
 /* One view with its own look. Two stand side by side, and one above the other in a narrow window. */
@@ -1294,6 +1297,9 @@
 .dna-office-pane.is-sizing iframe { pointer-events: none; }
 .dna-office-pane.is-sizing, .dna-office-pane header { user-select: none; -webkit-user-select: none; }
 .dna-office-pane-edge { position: absolute; z-index: 1; inset-block: 0; inset-inline-start: -3px; width: 6px; cursor: ew-resize; touch-action: none; }
+.dna-office-pane-edge:is([data-side=left], [data-side=floating]) { inset-inline: auto -3px; }
+.dna-office-pane-edge:is([data-side=top], [data-side=bottom]) { inset: auto 0 -3px; width: auto; height: 6px; cursor: ns-resize; }
+.dna-office-pane-edge[data-side=bottom] { inset-block: -3px auto; }
 .dna-office-pane-edge:focus-visible { background: var(--dna-accent-ink); }
 .dna-office-pane-form { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; }
 .dna-office-pane-form[hidden], .dna-office-pane-web[hidden] { display: none; }
@@ -1302,14 +1308,21 @@
 .dna-office-pane[data-floating] {
     position: fixed;
     z-index: 30;
-    inset-block-start: 9rem;
-    inset-inline-end: 3rem;
-    max-height: calc(100vh - 10rem);
+    max-width: 100vw;
+    max-height: 100vh;
+    /* Outside a window of the add-in's own, for the edge and the corner. */
+    padding: 0 4px 6px 0;
     border: 1px solid var(--dna-line);
     background: var(--dna-paper);
     box-shadow: 0 6px 24px rgb(0 0 0 / 0.25);
 }
 .dna-office-pane[data-floating] header { cursor: move; touch-action: none; }
+.dna-office-pane-corner { position: absolute; z-index: 2; inset: auto 0 0 auto; width: 10px; height: 10px; cursor: nwse-resize; touch-action: none; }
+.dna-office-pane[data-dnacalc=add-in-pane]:not([data-floating]) { max-width: none; }
+.dna-office-pane[data-dock=left] { position: absolute; z-index: 1; inset-block: var(--dna-panes-top, 0px) var(--dna-panes-bottom, 0px); border-inline: 0 solid var(--dna-line); border-inline-end-width: 1px; }
+.dna-office-pane:is([data-dock=top], [data-dock=bottom])[data-dnacalc=add-in-pane] { position: absolute; z-index: 1; inset-inline: 0; max-width: none; border: 0 solid var(--dna-line); }
+.dna-office-pane[data-dock=top] { border-block-end-width: 1px !important; }
+.dna-office-pane[data-dock=bottom] { border-block-start-width: 1px !important; }
 .dna-dock-controls { display: flex; justify-content: flex-end; gap: var(--dna-gap-1); padding: var(--dna-gap-1); }
 .dna-book-dock-right .dna-inspector-dock {
     box-sizing: border-box;
