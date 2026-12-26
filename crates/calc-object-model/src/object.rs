@@ -810,6 +810,8 @@ pub enum ReportItem {
     OleObjects,
     /// An ActiveX control or embedded object of the worksheet, by its name.
     OleObject(String),
+    /// The same for a control that an add-in put on the sheet, by the number of its shape: its name can change.
+    PlacedControl(u32),
     /// The text frame of the shape identified by its drawing ID.
     TextFrame2(u32),
     /// The text range of the shape identified by its drawing ID.

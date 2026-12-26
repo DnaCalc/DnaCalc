@@ -16,7 +16,7 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::core::{GUID, HSTRING, IUnknown, Interface, PCWSTR};
 use windows_sys::Win32::{
     Foundation::*,
-    Graphics::Gdi::{COLOR_3DFACE, COLOR_BTNTEXT, COLOR_WINDOW, HBRUSH, SYS_COLOR_INDEX},
+    Graphics::Gdi::{COLOR_3DFACE, COLOR_BTNTEXT, COLOR_WINDOW, CreateRectRgn, HBRUSH, SYS_COLOR_INDEX, SetWindowRgn},
     System::LibraryLoader::{
         GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
     },
@@ -46,6 +46,8 @@ pub struct TaskPane {
     /// ATL's side of the control.
     container: Option<IUnknown>,
     shown: Cell<Option<[i32; 4]>>,
+    /// The part of the window that shows, from its corner: left, top, right and bottom. `None` for all of it.
+    seen: Cell<Option<[i32; 4]>>,
 }
 
 /// Until it drops, windows of this thread are made as Office makes those of its panes.
@@ -139,6 +141,7 @@ impl TaskPane {
             control,
             container: None,
             shown: Cell::new(None),
+            seen: Cell::new(None),
         };
         let mut container = std::ptr::null_mut();
         let attached = unsafe { attach(pane.control.as_raw(), window, &mut container) };
@@ -160,6 +163,18 @@ impl TaskPane {
 
     pub fn control(&self) -> IUnknown {
         self.control.clone()
+    }
+
+    /// Shows only the part `seen` of the control's window: left, top, right and bottom from its corner.
+    pub fn clip(&self, seen: Option<[i32; 4]>) {
+        if self.seen.replace(seen) == seen {
+            return;
+        }
+        unsafe {
+            let region = seen.map_or(std::ptr::null_mut(), |[left, top, right, bottom]| CreateRectRgn(left, top, right, bottom));
+            // The region is the window's own from here on.
+            SetWindowRgn(self.window, region, 1);
+        }
     }
 
     /// Puts the control at `place`: left, top, width and height in pixels of the outermost window's inside, or out of

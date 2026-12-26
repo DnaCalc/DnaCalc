@@ -68,15 +68,19 @@ fn flatten<'a>(shapes: &'a [Shape], out: &mut BTreeMap<u32, &'a Shape>) {
 /// object changed outside its editable geometry, visibility, name, text, fill and outline is refused, as is any edit of a
 /// kept object (an equation, ink, SmartArt, OLE object: it stays as stored).
 pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<StoredPlan<'a>, SaveRefusal> {
+    // What an add-in's control stands on lives as long as the program.
+    let saved = |all: &'a [Shape]| all.iter().filter(|shape| shape.control.is_none());
     let mut originals = BTreeMap::new();
-    flatten(original, &mut originals);
+    for shape in saved(original) {
+        flatten(std::slice::from_ref(shape), &mut originals);
+    }
     let sources = originals.clone();
-    let top: BTreeMap<u32, &Shape> = original.iter().map(|s| (s.id, s)).collect();
+    let top: BTreeMap<u32, &Shape> = saved(original).map(|s| (s.id, s)).collect();
     let mut edits = BTreeMap::new();
     let mut new = Vec::new();
     let mut order = Vec::new();
     let mut kept_ids = BTreeSet::new();
-    for now in shapes {
+    for now in saved(shapes) {
         match top.get(&now.id) {
             Some(stored) if stored.kind == now.kind && !kept_ids.contains(&now.id) => {
                 kept_ids.insert(now.id);
@@ -95,7 +99,7 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
             }
         }
     }
-    for stored in original {
+    for stored in saved(original) {
         if !kept_ids.contains(&stored.id) {
             if stored.kept.is_some() {
                 return Err(refuse("Removing a kept drawing object is not modelled"));
@@ -104,7 +108,7 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
         }
     }
     // The order is the plain one when the stored objects keep theirs and every new one comes after them.
-    let stored_order: Vec<u32> = original.iter().map(|s| s.id).filter(|id| kept_ids.contains(id)).collect();
+    let stored_order: Vec<u32> = saved(original).map(|s| s.id).filter(|id| kept_ids.contains(id)).collect();
     let plain: Vec<Slot> = stored_order.iter().map(|&id| Slot::Stored(id)).chain((0..new.len()).map(Slot::New)).collect();
     let layout = (order != plain).then_some(order);
     let mut found: BTreeMap<u32, usize> = BTreeMap::new();

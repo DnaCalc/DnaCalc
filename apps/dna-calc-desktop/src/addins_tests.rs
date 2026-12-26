@@ -44,7 +44,7 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// The program as its window runs it, without the window: one workbook, the file the person chooses next, and the
-/// COM add-ins it was asked to connect.
+/// COM add-ins it was asked to connect or that got a press.
 struct Program {
     #[cfg(windows)]
     _shell: calc_platform_desktop::Shell,
@@ -81,7 +81,8 @@ impl AddinProgram for Program {
         Ok(())
     }
     fn press_com(&self, progid: &str, press: &RibbonPress) -> Result<(), String> {
-        Err(format!("{progid}: {press:?}"))
+        self.connected.borrow_mut().push((format!("{progid} {}", press.control), true));
+        Ok(())
     }
     fn run_command(&self, addin: &str, command: &str, workbook: WorkbookId) -> Result<(), String> {
         run_on(&self.native, &self.macros, &self.host, addin, command, workbook)
@@ -800,6 +801,28 @@ fn a_recompiled_xll_has_buttons_on_the_ribbon() {
     assert_eq!(page.text("Day", "text").as_deref(), Some("Tuesday"));
     page.press("Say it", Invocation::Click);
     assert_eq!(program.shown(1), "from the menu");
+
+    // On Windows an XLL can bring a COM add-in, whose ribbon stands beside its own.
+    let xml = br#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs><tab id="t" label="From COM">
+        <group id="g" label="Work"><button id="mine" label="Ask COM" onAction="Go"/></group></tab></tabs></ribbon>
+        <contextMenus><contextMenu idMso="ContextMenuCell"><button id="entry" label="Cell entry" onAction="Go"/></contextMenu></contextMenus></customUI>"#;
+    let of_com = |file: &Path| crate::addins::XllComRibbon {
+        file: file.into(),
+        progid: "Own.Ribbon".into(),
+        ribbon: calc_doc::RibbonDocument::parse(&calc_doc::XmlPart::from_bytes("ribbon", xml.to_vec())).unwrap(),
+        wrong: Vec::new(),
+    };
+    program.addins.as_ref().unwrap().set_xll_com_ribbons(vec![of_com(&library)]);
+    page.tick();
+    assert!(page.find("Go again").is_some() && page.find("Ask COM").is_some() && page.find("Cell entry").is_some());
+    page.press("Go again", Invocation::Click);
+    page.tick();
+    assert!(page.find("Cell entry").is_some(), "a press of the XLL's own button keeps the others");
+    page.press("Cell entry", Invocation::Click);
+    assert_eq!(program.connected.take(), [("Own.Ribbon entry".to_owned(), true)]);
+    program.addins.as_ref().unwrap().set_xll_com_ribbons(Vec::new());
+    page.tick();
+    assert!(page.find("Ask COM").is_none());
 
     program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
     page.tick();

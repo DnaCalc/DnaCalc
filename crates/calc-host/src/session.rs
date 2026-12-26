@@ -1319,7 +1319,7 @@ impl HostSession {
         self.view.borrow().borrow().chart
     }
 
-    pub(crate) fn selected_sheet(&self) -> Option<SheetId> {
+    pub fn selected_sheet(&self) -> Option<SheetId> {
         self.view.borrow().borrow().sheet()
     }
 

@@ -30,6 +30,8 @@
 #[cfg(target_arch = "wasm32")]
 compile_error!("dnacalc is native-only");
 
+#[cfg(windows)]
+mod addin_objects;
 mod application_addins;
 mod cells;
 #[cfg(all(test, target_os = "linux"))]
@@ -104,7 +106,7 @@ workbook options: --json  one JSON document on stdout;  --macro-level off|guarde
                          Office manifests use local resources relative to the manifest. For a script,
                          use Namespace.js or Namespace.mjs beside Namespace.json.
                          Office add-ins require --macro-level guarded or unguarded.
-                         Native Linux add-ins (.xll or .so) require --macro-level unguarded.
+                         Native add-ins (.xll, on Linux also .so) require --macro-level unguarded.
          --wait <seconds>  how long a calculation waits for a native add-in's asynchronous functions, and for its live
                          data while a cell that reads it shows #N/A or #GETTING_DATA (default 30). \"waiting\" in
                          the report counts the cells that got no answer. After an add-in's command it is how long

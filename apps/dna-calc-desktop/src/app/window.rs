@@ -144,6 +144,8 @@ fn page(
     #[cfg(target_os = "linux")]
     super::host_desktop::before_the_page(&web)?;
     web.add_script(include_str!("../../../dna-calc-preview/web/desktop-bridge.js"))?;
+    #[cfg(windows)]
+    web.add_script(include_str!("../sheet-controls.js"))?;
     #[cfg(not(windows))]
     web.draw_characters(super::characters::draw);
     if let Some(folder) = &options.save_dir {

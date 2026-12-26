@@ -128,6 +128,8 @@ mod chart_points;
 mod chart_settings;
 mod drawing_facts;
 mod drawing_objects;
+mod sheet_controls;
+pub use sheet_controls::PlacedControl;
 pub(crate) mod freeforms;
 mod chart_layouts;
 mod chart_styles;
@@ -181,12 +183,17 @@ pub enum InputBoxAnswer {
 /// `[Book1]Sheet1!A1` or `'[Book1]Sheet 1'!A1` as the workbook named `own` has it, without its name. `None` where the
 /// text does not name that workbook.
 fn without_book(text: &str, own: &str) -> Option<String> {
+    let (book, rest) = book_in_address(text)?;
+    calc_value::workbook_names_equal(&book, own).then_some(rest)
+}
+
+/// The workbook that an address such as `'[Book 2]Sheet1'!A1` names, and the address in it.
+fn book_in_address(text: &str) -> Option<(String, String)> {
     let text = text.trim_start();
     let (quote, rest) = text.strip_prefix('\'').map_or(("", text), |rest| ("'", rest));
     let (book, rest) = rest.strip_prefix('[')?.split_once(']')?;
     // A structured reference has no sheet after it.
-    let named = rest.contains('!') && calc_value::workbook_names_equal(&book.replace("''", "'"), own);
-    named.then(|| format!("{quote}{rest}"))
+    rest.contains('!').then(|| (book.replace("''", "'"), format!("{quote}{rest}")))
 }
 
 pub trait AutomationHost: ApplicationHost {
@@ -712,6 +719,7 @@ impl WorkbookAutomation {
         Self::register_everyday(&mut handlers);
         Self::register_threads(&mut handlers);
         Self::register_drawing_objects(&mut handlers);
+        Self::register_sheet_controls(&mut handlers);
         Self::register_chart_layouts(&mut handlers);
         Self::register_chart_styles(&mut handlers);
         Self::register_object_sets(&mut handlers);
@@ -1621,6 +1629,11 @@ impl WorkbookAutomation {
                 && !self.owns_range(second)
             {
                 return Err(AutoError::excel(1004, ""));
+            }
+        } else if let Some(book) = call.arg(0).as_text().and_then(|text| self.book_named_in(&text)) {
+            // `Range("[Other]Sheet1!A1")` is that workbook's, whichever is active.
+            if let Some(routed) = self.call_other_book(book, target, call) {
+                return routed;
             }
         } else if let Some(routed) = self.active_book_call(target, call) {
             return routed;

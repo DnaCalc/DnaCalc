@@ -22,6 +22,8 @@ mod classic_com;
 mod com;
 #[cfg(windows)]
 mod native_panes;
+#[cfg(windows)]
+mod sheet_controls;
 #[cfg(not(windows))]
 #[path = "app/no_com.rs"]
 mod com;
@@ -755,12 +757,18 @@ impl App {
             }
             return;
         }
+        #[cfg(windows)]
+        if let Some(places) = message.strip_prefix("desktop:sheet-controls:") {
+            return self.com.sheet_controls.placed(window.shell.hwnd(), places);
+        }
         // Classic's page asks the program to open or save its file (dc-7e5b6).
         if let Some(command) = message.strip_prefix("desktop:") {
             return self.desktop_command(command);
         }
         if is_skin_handshake(message) {
             note("the page connects");
+            #[cfg(windows)]
+            self.com.page_connects();
             // A page that loads again gets an empty workbook, and the one it had goes.
             let had = window.workbook.get();
             let given = window.given.take();
@@ -1022,6 +1030,8 @@ impl App {
         }
         #[cfg(windows)]
         self.follow_native_panes();
+        #[cfg(windows)]
+        self.follow_sheet_controls();
     }
 }
 

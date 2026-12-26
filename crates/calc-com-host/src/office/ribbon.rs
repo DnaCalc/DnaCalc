@@ -21,6 +21,8 @@ pub(super) struct Provided {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ComRibbon {
     pub progid: String,
+    /// The loaded XLL that brought the add-in. The list of COM add-ins is without it ([`Office::listed`]).
+    pub xll: Option<std::path::PathBuf>,
     pub ribbon: RibbonDocument,
     /// What its callbacks failed at. Their controls are off.
     pub errors: Vec<String>,
@@ -242,6 +244,7 @@ impl Office {
             return Ok(Vec::new());
         }
         self.ribbons()?;
+        let state = self.state()?;
         let mut ribbons = Vec::new();
         for (node, data) in self.ribbon_addins()? {
             self.initialize_ribbon(&node, &data)?;
@@ -249,7 +252,11 @@ impl Office {
             let (ribbon, errors) = provided.live.snapshot(&mut |question| self.ribbon_answer(&node, &data, &provided, question));
             // Its answers can have ended it.
             if data.connected.get() {
-                ribbons.push(ComRibbon { progid: data.progid.clone(), ribbon, errors });
+                let xll = match &data.server {
+                    Server::InProcess(path) if Self::is_xll(&state, &data.server) => Some(path.clone()),
+                    _ => None,
+                };
+                ribbons.push(ComRibbon { progid: data.progid.clone(), xll, ribbon, errors });
             }
         }
         Ok(ribbons)

@@ -134,7 +134,7 @@ impl Book {
                 break;
             }
             let run = |workbook| self.addins.run_queued_macros(workbook);
-            self.addin_macros.run_unseen(&self.macro_runtime, session, self.level, "an add-in's macro", run).map_err(fail)?;
+            self.run_lent(session, self.level, "an add-in's macro", run).map_err(fail)?;
             if self.addins.registered_again().map_err(fail)? {
                 session.set_user_functions(self.all_functions()?);
             }
@@ -167,6 +167,14 @@ impl Book {
     /// Run what the native add-ins queued while they opened: only now is there a workbook to look at, and xlOil then
     /// loads the Python file that belongs to it.
     fn start_addins(&self, level: MacroSecurity) -> Result<(), Failure> {
+        #[cfg(windows)]
+        if self.addins.native_loaded() {
+            let own = self.session.borrow().host().skin_stamp().workbook.0;
+            if self.macro_runtime.session_of(own).is_none() {
+                self.macro_runtime.adopt(self.session.clone());
+            }
+            self.addins.bind_workbook(&self.macro_runtime, &self.session, own).map_err(fail)?;
+        }
         if !self.addins.has_queued_macros() {
             return Ok(());
         }
@@ -180,6 +188,24 @@ impl Book {
         Ok(())
     }
 
+    /// Run an add-in's code with `session` lent to it. On Windows its calls over COM go to the same objects as those of
+    /// the C API, so these get the session.
+    fn run_lent(
+        &self,
+        session: &mut HostSession,
+        level: MacroSecurity,
+        name: &str,
+        run: impl FnOnce(Rc<dyn calc_host::c_api_macros::MacroWorkbook>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        #[cfg(windows)]
+        if let Some(bound) = self.addins.objects_of(session.host().skin_stamp().workbook.0) {
+            return session.with_addin_history(name, |session| {
+                bound.model.with_event_session(session, false, || run(bound.for_a_command()))
+            });
+        }
+        self.addin_macros.run_unseen(&self.macro_runtime, session, level, name, run)
+    }
+
     /// Run a command of an add-in, or what add-ins queued, on the workbook in front.
     fn run_on_front(&self, level: MacroSecurity, name: &str, queued: bool) -> Result<(), String> {
         let own = self.session.borrow().host().skin_stamp().workbook.0;
@@ -190,7 +216,7 @@ impl Book {
         let front = self.macro_runtime.active_workbook().and_then(|front| self.macro_runtime.session_of(front));
         let front = front.unwrap_or_else(|| self.session.clone());
         let mut session = front.borrow_mut();
-        self.addin_macros.run_unseen(&self.macro_runtime, &mut session, level, name, |workbook| {
+        self.run_lent(&mut session, level, name, |workbook| {
             if queued {
                 self.addins.run_queued_macros(workbook)
             } else {
