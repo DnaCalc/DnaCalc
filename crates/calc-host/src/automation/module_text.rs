@@ -461,14 +461,14 @@ mod tests {
             ("for i=1TO 3:  cells( i,1 ).value=i :next", "For i = 1 To 3: Cells(i, 1).value = i: Next"),
             ("PUBLIC CONST abc$=\"x\"", "Public Const abc$ = \"x\""),
             ("    a = b _", "    a = b _"),
-            ("  + c", "  + c"),
+            ("  + c", "  +c"),
             ("' x=1", "' x=1"),
             ("Dim x      As Long   ' note", "Dim x      As Long   ' note"),
             ("y=-1:z=a-1", "y = -1: z = a - 1"),
             ("Call Go(Type:=1,Name:=\"b\"\"c\")", "Call Go(Type:=1, Name:=\"b\"\"c\")"),
             ("Sheets(1).Range(\"A1\").Value=#1/2/2020#", "Sheets(1).Range(\"A1\").Value = #1/2/2020#"),
             ("Open f For Output As #1", "Open f For Output As #1"),
-            ("Print #1,x&\"a\"", "Print #1, x & \"a\""),
+            ("Print #1,x &\"a\"", "Print #1, x & \"a\""),
             ("If(a)Then b=1E-5", "If (a) Then b = 1E-5"),
             ("Private Sub Worksheet_Change(ByVal Target As Range)", "Private Sub Worksheet_Change(ByVal Target As Range)"),
             ("#If VBA7 Then", "#If VBA7 Then"),
@@ -478,6 +478,10 @@ mod tests {
             tidy(&mut lines);
             assert_eq!(lines[0], own, "{given}");
         }
+        // The sign that begins a line stands between two values only where the line before goes on after one.
+        let mut lines = ["a=b _".to_owned(), "  +c".to_owned()];
+        tidy(&mut lines);
+        assert_eq!(lines, ["a = b _", "  + c"]);
     }
 
     #[test]

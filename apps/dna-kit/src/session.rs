@@ -133,6 +133,9 @@ struct Inner {
     macro_view: RefCell<Option<Rc<dyn Fn(ViewRequest)>>>,
     /// What the last click does by itself, while its macro may wait at a question.
     waiting_click: RefCell<Option<Box<dyn FnOnce()>>>,
+    /// Keys that macros sent and the page has yet to press.
+    sent_keys: RefCell<VecDeque<calc_skin::PressedKey>>,
+    pressing: Cell<bool>,
     alt_tap: Cell<bool>,
     /// The letter or digit that is held with Alt. It is a command or nothing, never text.
     alt_letter: RefCell<Option<String>>,
@@ -148,6 +151,11 @@ struct StateWatches {
     format: Watch<query::CellFormatFor>,
     permissions: Watch<query::EditPermissionsFor>,
 }
+
+/// The dialogs that take the keys of a macro: what the macro shows itself, and DNA Calc's own but those that say what
+/// macros and add-ins may do.
+const PRESSED: &str = "[data-dnacalc=macro-prompt], [data-dnacalc=add-in-dialog], \
+    [data-dialog]:not([data-dialog=macro-security]):not([data-dialog=add-ins])";
 
 /// The element with the keyboard, when it is in what `selector` finds.
 fn focused_in(selector: &str) -> Option<leptos::web_sys::HtmlElement> {
@@ -301,6 +309,8 @@ impl Session {
                 type_ahead: TypeAhead::default(),
                 macro_view: RefCell::new(None),
                 waiting_click: RefCell::new(None),
+                sent_keys: RefCell::default(),
+                pressing: Cell::new(false),
                 alt_tap: Cell::new(false),
                 alt_letter: RefCell::default(),
                 editor_selection: RefCell::new(None),
@@ -416,6 +426,7 @@ impl Session {
             self.follow_macro(request);
         }
         self.replay_type_ahead(&inner);
+        self.press_sent_keys();
     }
 
     fn replay_type_ahead(self, inner: &Inner) {
@@ -797,9 +808,63 @@ impl Session {
             }
             return;
         }
+        if let ViewRequest::PressKeys { keys } = request {
+            self.inner().sent_keys.borrow_mut().extend(keys);
+            self.press_sent_keys();
+            return;
+        }
         let handle = self.inner().macro_view.borrow().clone();
         if let Some(handle) = handle {
             handle(request);
+        }
+    }
+
+    /// Presses what macros sent, one key at a time: a key may open a dialog that the next one is for.
+    fn press_sent_keys(self) {
+        let inner = self.inner();
+        if inner.sent_keys.borrow().is_empty() || inner.pressing.replace(true) {
+            return;
+        }
+        set_timeout(move || self.press_sent_key(0), std::time::Duration::ZERO);
+    }
+
+    fn press_sent_key(self, tries: u32) {
+        /// A dialog that has just opened gets the keyboard within this many looks.
+        const LOOKS: u32 = 100;
+        use leptos::wasm_bindgen::JsCast;
+        let inner = self.inner();
+        let dialog = document().query_selector_all("dialog[open]").ok()
+            .and_then(|open| (0..open.length()).rev().filter_map(|at| open.item(at)?.dyn_into::<leptos::web_sys::Element>().ok())
+                .find(|dialog| dialog.matches(":modal").unwrap_or(false) || focused_in("dialog[open]").is_some_and(|own| dialog.contains(Some(&own)))));
+        let Some(key) = inner.sent_keys.borrow().front().cloned() else {
+            inner.pressing.set(false);
+            return;
+        };
+        let input = KeyInput { key: key.key, ctrl: key.ctrl, alt: key.alt, shift: key.shift, meta: false, alt_graph: false, composing: false };
+        let again = move |tries, wait| set_timeout(move || self.press_sent_key(tries), std::time::Duration::from_millis(wait));
+        if let Some(dialog) = dialog {
+            // What a macro may do is the person's to say: no macro presses keys there.
+            if !dialog.matches(PRESSED).unwrap_or(false) {
+                inner.sent_keys.borrow_mut().clear();
+                inner.pressing.set(false);
+            } else if let Some(element) = focused_in("dialog[open]").filter(|own| dialog.contains(Some(own))) {
+                inner.sent_keys.borrow_mut().pop_front();
+                crate::page_key::press(&element, &input);
+                again(0, 0);
+            } else if tries < LOOKS {
+                again(tries + 1, 20);
+            } else {
+                inner.pressing.set(false);
+            }
+        } else if self.peek(|client| !matches!(client.seam(), Seam::Idle)) {
+            // The macro still runs. The next change of the client looks again.
+            inner.pressing.set(false);
+        } else if self.awaiting_input() || self.editor_opens() || !inner.type_ahead.pending.borrow().is_empty() {
+            again(tries + 1, 20);
+        } else {
+            inner.sent_keys.borrow_mut().pop_front();
+            self.key_in_turn(input);
+            again(0, 0);
         }
     }
 

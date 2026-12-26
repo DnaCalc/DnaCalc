@@ -229,6 +229,7 @@ impl State {
             cNamedArgs: named.len() as u32,
         };
         let mut first = None;
+        let _screen = calc_xll_abi::AddinScreen::addin();
         for sink in snapshot {
             let mut exception = EXCEPINFO::default();
             let result = unsafe {

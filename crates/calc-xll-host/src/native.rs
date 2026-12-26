@@ -234,7 +234,8 @@ impl XllHost {
                 registration.uses.set(uses);
             }
             return Err(format!(
-                "xlAutoOpen returned zero: {}",
+                "xlAutoOpen returned zero: {}. The add-in says only that it could not start. One made with Excel-DNA can \
+                 name a version of .NET in its .dna file that is not installed here",
                 module.path.display()
             ));
         }

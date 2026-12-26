@@ -100,8 +100,12 @@ pub mod in_process;
 mod interfaces;
 #[cfg(windows)]
 mod office;
+#[cfg(any(windows, test))]
+mod pane_sizes;
 #[cfg(windows)]
-pub use office::{PanePlace, TaskPanes};
+pub use office::TaskPanes;
+#[cfg(windows)]
+pub use pane_sizes::PanePlace;
 #[cfg(windows)]
 /// What holds the control that a [`TaskPanes`] made.
 pub use windows::core::IUnknown;

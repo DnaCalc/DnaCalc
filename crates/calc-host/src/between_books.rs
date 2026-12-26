@@ -120,16 +120,8 @@ impl<'a> Between<'a> {
             if !now.contains('[') && !folded.contains(&calc_value::fold_workbook_name(&table.display_name)) {
                 continue;
             }
-            let info = calc_fml::reference::TableInfo {
-                name: table.display_name.clone(),
-                sheet: table.sheet,
-                area: table.area,
-                header_rows: table.header_rows,
-                totals_rows: table.totals_rows,
-                columns: table.columns.clone(),
-            };
             let sheet = format!("{}!", calc_fml::reference::format_sheet_qualifier(&sheet_name(self.source, table.sheet)));
-            if let Ok(Some(text)) = calc_fml::reference::table_as_range(now, &info, at, &sheet) {
+            if let Ok(Some(text)) = calc_fml::reference::table_as_range(now, &table_info(table), at, &sheet) {
                 next = Some(text);
             }
         }
@@ -186,8 +178,63 @@ pub(crate) fn cut_leaves(host: &HostState, area: GridArea, target: &ModelRoot, f
     let edit = moving(area, sheet_name(host.model(), area.sheet()), to.first(), format!("[{}]{name}", split(full).1));
     let reference = calc_value::ReferenceLike::from_areas(vec![area]).map_err(|_| "The cut cells are not a range")?;
     let mut edits = crate::prepare_clear(host, &reference, crate::ClearWhat::All)?;
+    let after = tables_leave(host, area, &edit, &mut edits)?;
     crate::copy::move_outside_references(host, area, to, &edit, host.model().definitions(), &mut edits)?;
+    edits.extend(after);
     Ok(edits)
+}
+
+/// The tables in `area` go with its cells. What reads them by their names reads their cells where these are now. Gives the
+/// edits that stand after those of the other formulas.
+fn tables_leave(host: &HostState, area: GridArea, moving: &StructuralEdit, edits: &mut Vec<CellEdit>) -> Result<Vec<CellEdit>, String> {
+    let model = host.model();
+    let (gone, kept): (Vec<_>, Vec<_>) = model.definitions().tables().iter().cloned().partition(|table| area.contains(table.area.first()));
+    let mut after = Vec::new();
+    if gone.is_empty() {
+        return Ok(after);
+    }
+    for table in &gone {
+        if table.axis_opaque || table.source.is_some() {
+            return Err("This table can't be cut into another workbook. Copy it, and delete it afterwards.".to_owned());
+        }
+        after.extend(crate::tables::pivots_follow(host, table, None)?);
+    }
+    let cells = |text: &str, at: Option<CellKey>| {
+        gone.iter().fold(None, |now: Option<String>, table| {
+            let sheet = format!("{}!", calc_fml::reference::format_sheet_qualifier(&sheet_name(model, table.sheet)));
+            calc_fml::reference::table_as_range(now.as_deref().unwrap_or(text), &table_info(table), at, &sheet).ok().flatten().or(now)
+        })
+    };
+    for sheet in model.sheets() {
+        for (at, input) in model.sheet_cells(sheet.id()).into_iter().flatten().filter(|(at, _)| !area.contains(*at)) {
+            let calc_doc_model::CellInput::Formula(formula) = input else { continue };
+            let Some(text) = cells(&formula.text().to_string_lossy(), Some(at)) else { continue };
+            let formula = formula.rewritten(calc_value::ExcelText::from_utf16_code_units(text.encode_utf16().collect())).map_err(|why| why.to_string())?;
+            let formula = calc_engine::move_references(model, &formula, at, moving).unwrap_or(formula);
+            match model.definitions().array_containing(at).filter(|array| array.anchor() == at) {
+                Some(array) => after.push(CellEdit::SetArray { array: *array, formula }),
+                None => edits.push(CellEdit::Set { at, input: calc_doc_model::CellInput::Formula(formula) }),
+            }
+        }
+    }
+    for name in model.definitions().names() {
+        let Some(formula) = cells(&name.formula, None) else { continue };
+        let formula = calc_engine::move_name(model, &formula, name.scope, moving).unwrap_or(formula);
+        after.push(CellEdit::SetName { name: name.name.clone(), scope: name.scope, formula: Some(formula) });
+    }
+    after.push(CellEdit::Tables(kept));
+    Ok(after)
+}
+
+fn table_info(table: &calc_doc_model::Table) -> calc_fml::reference::TableInfo {
+    calc_fml::reference::TableInfo {
+        name: table.display_name.clone(),
+        sheet: table.sheet,
+        area: table.area,
+        header_rows: table.header_rows,
+        totals_rows: table.totals_rows,
+        columns: table.columns.clone(),
+    }
 }
 
 /// What is left to do in the workbook of the cut cells once they have come to another one.
@@ -210,8 +257,9 @@ impl Leaving {
             if host.protection_refuses(area.sheet(), crate::ProtectedEdit::Cells(&[area])).unwrap_or(true) {
                 return Err("The cut cells are on a protected sheet.".to_owned());
             }
-            if host.model().definitions().tables().iter().any(|table| table.area.intersection(area).is_some()) {
-                return Err("A table can't be cut into another workbook yet. Copy it, and delete it afterwards.".to_owned());
+            let part = |table: &calc_doc_model::Table| table.area.intersection(area).is_some_and(|held| held != table.area);
+            if host.model().definitions().tables().iter().any(part) {
+                return Err("Cut the whole table, with its headers, to move it to another workbook.".to_owned());
             }
             if crate::pivot::stands_in(host, area) {
                 return Err("A PivotTable can't be cut into another workbook yet.".to_owned());

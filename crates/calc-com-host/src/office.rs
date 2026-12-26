@@ -12,7 +12,7 @@ use crate::{
     values::{self, Objects, status},
 };
 use calc_object_model::{AutoError, AutoValue, Call, Handlers, InvokeKind, ObjectKey, ObjectRef};
-use calc_object_model::command_bars::CommandBars;
+use calc_object_model::command_bars::{CommandBars, NO_WORKBOOK};
 use calc_value::ExcelText;
 use std::{
     cell::{Cell, RefCell},
@@ -32,7 +32,7 @@ use windows::{
 mod panes;
 mod ribbon;
 mod vsto;
-pub use panes::{PanePlace, TaskPanes};
+pub use panes::TaskPanes;
 pub use ribbon::ComRibbon;
 
 type Result<T> = std::result::Result<T, AutoError>;
@@ -310,10 +310,13 @@ impl Office {
                 model.application(),
                 target,
                 call,
-                None,
+                Some(NO_WORKBOOK),
             );
         }
-        if let ObjectKey::Host(_) = target.key {
+        // A deleted pane answers in its own way.
+        if let ObjectKey::Host(_) = target.key
+            && target.interface != id(Role::Pane.interface())
+        {
             self.node(target)?;
         }
         self.handlers.dispatch(self, target, call, "dc-snz.2")
@@ -591,6 +594,7 @@ impl Office {
                 .checked_add(1)
                 .ok_or(AutoError::Status(E_UNEXPECTED.0))?,
         );
+        let _screen = calc_xll_abi::AddinScreen::addin();
         data.transition.set(true);
         data.disconnecting.set(!connect);
         let _transition = Transition(data.clone());
@@ -893,6 +897,7 @@ impl Office {
                 continue;
             }
             let _lease = data.lease.borrow().clone();
+            let _screen = calc_xll_abi::AddinScreen::addin();
             let result = Self::extension(&data).and_then(|extension| {
                 Self::custom(|array| unsafe { extension.OnStartupComplete(array) })
             });
@@ -945,6 +950,7 @@ impl Office {
             }
             let generation = data.generation.get();
             let _lease = data.lease.borrow().clone();
+            let _screen = calc_xll_abi::AddinScreen::addin();
             let ribbon = Self::offered::<IRibbonExtensibility>(&data)?;
             if generation != data.generation.get() || !data.connected.get() {
                 return failure(E_ABORT);

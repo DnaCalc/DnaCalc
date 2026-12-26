@@ -990,7 +990,7 @@ pub(crate) fn table_has_name(table: &Table, name: &str) -> bool {
 }
 /// The PivotTables that name `table` as their data, when it is called `name` from now on, or with `None` when it is a
 /// table no more: they read its cells then. `None` where there are none.
-fn pivots_follow(host: &HostState, table: &Table, name: Option<&str>) -> Result<Option<CellEdit>, String> {
+pub(crate) fn pivots_follow(host: &HostState, table: &Table, name: Option<&str>) -> Result<Option<CellEdit>, String> {
     let mut pivots = (**host.model().definitions().pivots()).clone();
     let mut changed = false;
     for cache in pivots.caches.caches.values_mut() {
@@ -1014,6 +1014,131 @@ fn pivots_follow(host: &HostState, table: &Table, name: Option<&str>) -> Result<
         changed = true;
     }
     Ok(changed.then(|| CellEdit::Pivots(std::sync::Arc::new(pivots))))
+}
+/// What the copy `id` of the table `name` is called: `Table1` gives `Table13` and then `Table14` (Excel 16.0.20729).
+pub(crate) fn name_of_copy(host: &HostState, tables: &[Table], id: u32, name: &str) -> String {
+    (id + 1..).map(|number| format!("{name}{number}"))
+        .find(|name| !tables.iter().any(|table| table_has_name(table, name)) && !crate::sheet_copy::names_hold(host, name))
+        .expect("a free name")
+}
+/// A table that a copy makes of one that it holds whole.
+#[derive(Clone)]
+pub(crate) struct CopiedTable {
+    /// The name that formulas know the copied one by.
+    pub(crate) old: String,
+    /// The first cells of the two under their headers, to place the formulas of the columns.
+    from: CellKey,
+    /// The table to be, whose formulas are still those of the copied one.
+    pub(crate) table: Table,
+}
+impl CopiedTable {
+    /// The table with its formulas placed by `placed`, from a cell of the copied table to the same one of this.
+    pub(crate) fn placed(mut self, placed: &dyn Fn(CellKey, CellKey, &FormulaText) -> Option<FormulaText>) -> Option<Table> {
+        let top = self.table.area.first().row() + self.table.header_rows;
+        let bottom = self.table.area.last().row();
+        for (totals, formulas) in [(false, &mut self.table.column_formulas), (true, &mut self.table.totals_formulas)] {
+            for (index, source) in formulas.iter_mut().enumerate() {
+                let Some(text) = source else { continue };
+                let row = if totals { bottom } else { top };
+                let from = CellKey::new(self.from.sheet(), self.from.row() + row - top, self.from.column() + index as u32).ok()?;
+                let to = CellKey::new(self.table.sheet, row, self.table.area.first().column() + index as u32).ok()?;
+                let formula = formula_text(text.trim_start_matches('=')).ok()?;
+                *text = placed(from, to, &formula)?.text().to_string_lossy();
+            }
+        }
+        Some(self.table)
+    }
+}
+/// The tables that a copy of `shape` to `to` makes: one for each that it holds from the header to the last row, with its
+/// style, its total row and its columns' formulas. Those copied in part stay cells (Excel 16.0.20729, 26 December 2026).
+pub(crate) fn copied(host: &HostState, source: &calc_doc_model::ModelRoot, shape: &crate::copy::CopyShape, to: GridArea) -> Vec<CopiedTable> {
+    let foreign = !source.same_lineage(host.model());
+    let mut all = host.model().definitions().tables().to_vec();
+    let mut copies = Vec::new();
+    let from = shape.compact();
+    let (height, width) = (from.row_count(), from.column_count());
+    for old in source.definitions().tables() {
+        // What the host does not read of a table stays with that table.
+        if old.axis_opaque || old.filter.as_ref().is_some_and(|filter| filter.unsupported) {
+            continue;
+        }
+        let Some(held) = shape.project(old.area).filter(|held| held.cell_count() == old.area.cell_count()) else { continue };
+        for row in (to.first().row()..=to.last().row()).step_by(height as usize) {
+            for column in (to.first().column()..=to.last().column()).step_by(width as usize) {
+                let at = |cell: CellKey| CellKey::new(to.sheet(), row + cell.row() - from.first().row(), column + cell.column() - from.first().column());
+                let (Ok(first), Ok(last)) = (at(held.first()), at(held.last())) else { continue };
+                let Ok(area) = GridArea::new(first, last) else { continue };
+                if all.iter().any(|table| table.area.intersection(area).is_some()) {
+                    continue;
+                }
+                let id = host.next_table_id(&all);
+                let free = |name: &str| !all.iter().any(|table| table_has_name(table, name)) && !crate::sheet_copy::names_hold(host, name);
+                let named = |name: &str| if free(name) { name.to_owned() } else { name_of_copy(host, &all, id, name) };
+                let reserved: Vec<_> = all.iter().map(|table| table.part.clone()).collect();
+                let data_end = CellKey::new(area.sheet(), last.row() - old.totals_rows, last.column()).ok();
+                let filtered = data_end.and_then(|last| GridArea::new(first, last).ok());
+                let mut table = Table {
+                    id,
+                    name: named(&old.name),
+                    display_name: named(&old.display_name),
+                    part: host.loaded().available_part_name("tables/dnaTable", "xml", &reserved),
+                    sheet: area.sheet(),
+                    area,
+                    filter: old.filter.as_ref().and(filtered).map(AutoFilter::new),
+                    sorted: Vec::new(),
+                    source: None,
+                    ..old.clone()
+                };
+                if foreign {
+                    table.column_formats = vec![None; table.columns.len()];
+                    let known = |name: &String| name.starts_with("TableStyle") || host.styles().table_styles.iter().flat_map(|styles| &styles.custom).any(|style| style.name == *name);
+                    table.style.name = table.style.name.filter(known);
+                }
+                all.push(table.clone());
+                let from = CellKey::new(old.sheet, old.area.first().row() + old.header_rows, old.area.first().column());
+                copies.extend(from.ok().map(|from| CopiedTable { old: old.display_name.clone(), from, table }));
+            }
+        }
+    }
+    copies
+}
+/// The tables that a cut takes from `from` to `to` in one workbook: each that it holds whole keeps its name, its style and
+/// its total row (Excel 16.0.20729, 26 December 2026). On another worksheet it is a new part of the file.
+pub(crate) fn cut(host: &HostState, from: GridArea, to: GridArea) -> Result<Vec<CopiedTable>, String> {
+    let definitions = host.model().definitions();
+    let mut all = definitions.tables().to_vec();
+    let mut moved = Vec::new();
+    for old in definitions.tables().iter().filter(|table| from.intersection(table.area) == Some(table.area)) {
+        let elsewhere = to.sheet() != old.sheet;
+        if old.axis_opaque || old.filter.as_ref().is_some_and(|filter| filter.unsupported) {
+            return Err("This table has records of its file that DNA Calc doesn't read, so it can't be moved. Copy its cells instead.".to_owned());
+        }
+        if old.filter.as_ref().is_some_and(|filter| !filter.columns.is_empty()) {
+            return Err("Clear the filter of this table before moving it.".to_owned());
+        }
+        if elsewhere && old.source.is_some() {
+            return Err("A table that a query fills can't be moved to another worksheet yet.".to_owned());
+        }
+        if elsewhere && crate::slicers::slicers(host).any(|(_, _, slicer)| slicer.table == old.id) {
+            return Err("Delete the slicers of this table before moving it to another worksheet.".to_owned());
+        }
+        let area = crate::copy_metadata::map_area(old.area, from, to.first(), false);
+        let mut table = Table { sheet: area.sheet(), area, ..old.clone() };
+        if old.filter.is_some() {
+            let last = CellKey::new(area.sheet(), area.last().row() - old.totals_rows, area.last().column());
+            let filtered = last.ok().and_then(|last| GridArea::new(area.first(), last).ok()).ok_or("The table's filter can't be moved")?;
+            table.filter = Some(AutoFilter::new(filtered));
+        }
+        if elsewhere {
+            table.id = host.next_table_id(&all);
+            let reserved: Vec<_> = all.iter().map(|table| table.part.clone()).collect();
+            table.part = host.loaded().available_part_name("tables/dnaTable", "xml", &reserved);
+            all.push(table.clone());
+        }
+        let first = CellKey::new(old.sheet, old.area.first().row() + old.header_rows, old.area.first().column());
+        moved.extend(first.ok().map(|from| CopiedTable { old: old.display_name.clone(), from, table }));
+    }
+    Ok(moved)
 }
 /// A new table over `area` in the style Excel gives one, with a header row and filter buttons.
 pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: String, columns: Vec<String>) -> Table {
@@ -2698,14 +2823,13 @@ pub(crate) fn validate(host: &HostState, tables: &[Table], merges: &BTreeMap<cra
                 !matches!(
                     f.as_str(),
                     "average" | "countNums" | "count" | "max" | "min" | "stdDev" | "sum" | "var"
-                )
+                ) && !(f == "custom" && table.totals_formulas.iter().any(Option::is_some))
             }) {
                 return Err(refusal("New tables need supported total functions"));
             }
             if table.name.is_empty()
-                || table.opaque
+                || table.opaque != table.column_formulas.iter().any(Option::is_some)
                 || table.axis_opaque
-                || table.column_formulas.iter().any(Option::is_some)
                 || table.id == 0
                 || host
                     .model()

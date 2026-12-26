@@ -886,8 +886,9 @@ fn values_only_checks_local_host_availability_before_not_modelled() {
     #[cfg(windows)]
     {
         assert!(!matches!(xll, Err(AutoError::NotAvailableHere { .. })), "{xll:?}");
-        assert!(!matches!(keys, Err(AutoError::NotAvailableHere { .. })), "{keys:?}");
     }
+    // The window of DNA Calc presses them on every platform.
+    assert!(!matches!(keys, Err(AutoError::NotAvailableHere { .. })), "{keys:?}");
     #[cfg(not(windows))]
     {
         assert!(
@@ -900,17 +901,6 @@ fn values_only_checks_local_host_availability_before_not_modelled() {
                 })
             ),
             "{xll:?}"
-        );
-        assert!(
-            matches!(
-                keys,
-                Err(AutoError::NotAvailableHere {
-                    capability: calc_object_model::descriptor::Need::Keys,
-                    route: Some("DNA Calc on Windows"),
-                    ..
-                })
-            ),
-            "{keys:?}"
         );
     }
 }

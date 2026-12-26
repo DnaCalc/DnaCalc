@@ -93,6 +93,9 @@ pub struct ExternalBook {
     pub folder: Option<String>,
     /// The link holds all cells of its sheets, not only the ones that formulas read: a save leaves out the others.
     pub whole: bool,
+    /// Which state of the open workbook the formulas are written for, as the session counts them; 0 when none is known.
+    /// Not in a file.
+    pub positions: u64,
 }
 
 impl ExternalBook {

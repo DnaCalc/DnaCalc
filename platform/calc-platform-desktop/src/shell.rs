@@ -486,6 +486,13 @@ impl Shell {
     }
 }
 
+/// The width and height of the inside of the window `hwnd` in its own pixels, and how many of them a CSS pixel has.
+pub fn window_inside(hwnd: usize) -> Option<(i32, i32, f64)> {
+    let (width, height) = client_size(hwnd as HWND)?;
+    let dots = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd as HWND) };
+    (dots != 0).then(|| (width, height, f64::from(dots) / 96.))
+}
+
 /// Sets the title of the window `hwnd` (a handle as [`Shell::hwnd`] gives it), from a closure that
 /// cannot hold the shell.
 pub fn set_window_title(hwnd: usize, title: &str) {

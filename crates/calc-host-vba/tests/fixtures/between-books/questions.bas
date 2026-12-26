@@ -244,3 +244,98 @@ Public Function AskLinks() As String
     b.Close False
     AskLinks = Out
 End Function
+
+Private Sub TellTables(b As Object, label As String)
+    Dim w As Object, t As Object, c As Object, all As String, i As Long
+    For Each w In b.Worksheets
+        For i = 1 To w.ListObjects.Count
+            Set t = w.ListObjects(i)
+            If all <> "" Then all = all & " ; "
+            all = all & w.Name & "!" & t.Name & "=" & t.Range.Address(False, False) & " style " & t.TableStyle.Name & " totals " & t.ShowTotals & " filter " & t.ShowAutoFilter
+        Next
+    Next
+    Out = Out & "tables" & vbTab & label & vbTab & all & vbLf
+    all = ""
+    For Each w In b.Worksheets
+        For Each c In w.UsedRange.Cells
+            If c.HasFormula Then
+                If all <> "" Then all = all & " ; "
+                all = all & w.Name & "!" & c.Address(False, False) & " " & c.Formula2
+            End If
+        Next
+    Next
+    Out = Out & "tables" & vbTab & label & ", formulas" & vbTab & all & vbLf
+End Sub
+
+Public Function AskTableCopies() As String
+    Dim b As Object, s As Object, o As Object, t As Object, r As Long
+    Set b = Workbooks.Add
+    Set s = b.Worksheets(1): s.Name = "Data"
+    Set o = b.Worksheets.Add(, s): o.Name = "Other"
+    s.Range("A1").Value2 = "Item": s.Range("B1").Value2 = "Price": s.Range("C1").Value2 = "Double"
+    For r = 2 To 4
+        s.Range("A" & r).Value2 = "x" & r
+        s.Range("B" & r).Value2 = CDbl(r)
+    Next
+    Set t = s.ListObjects.Add(1, s.Range("A1:C4"), , 1)
+    t.Name = "Goods"
+    s.Range("C2").Formula2 = "=[@Price]*2"
+    s.Range("C3").Formula2 = "=[@Price]*2"
+    s.Range("C4").Formula2 = "=[@Price]*2"
+    t.TableStyle = "TableStyleMedium4"
+    t.ShowTotals = True
+    s.Range("E1").Formula2 = "=SUM(Goods[Price])": TellTables b, "before"
+    s.Range("A1:C5").Copy s.Range("H1"): TellTables b, "whole table with totals copied to H1"
+    s.Range("A1:C4").Copy s.Range("L1"): TellTables b, "without the totals to L1"
+    s.Range("A2:C4").Copy s.Range("P1"): TellTables b, "the rows only to P1"
+    s.Range("A1:D6").Copy o.Range("A1"): TellTables b, "and cells around it to Other!A1"
+    s.Range("A1:C5").Copy
+    s.Range("T1").PasteSpecial -4163: TellTables b, "values to T1"
+    s.Range("T8").PasteSpecial -4122: TellTables b, "formats to T8"
+    s.Range("X1").PasteSpecial -4123: TellTables b, "formulas to X1"
+    s.Columns(1).Resize(, 3).Copy o.Columns(8): TellTables b, "whole columns A:C to Other!H"
+    s.Range("A1:C5").Cut o.Range("A20"): TellTables b, "cut to Other!A20"
+    b.Close False
+    AskTableCopies = Out
+End Function
+
+Private Sub TellBoth(a As Object, z As Object, label As String)
+    Dim c As Object, all As String
+    For Each c In z.Worksheets(1).Range("A1:A8").Cells
+        all = all & c.Formula2 & "=" & c.Text & " ; "
+    Next
+    Out = Out & label & ": " & Replace(Replace(all, a.Name, "Source"), z.Name, "Goal") & "Rate " & Replace(z.Names("Rate").RefersTo, a.Name, "Source") & vbLf
+End Sub
+
+' Not asked in Excel: every kind of change in the source workbook, one after the other.
+Public Function AskFollowing() As String
+    Dim a As Object, z As Object, s As Object, o As Object, t As Object, r As Long
+    Set a = Workbooks.Add
+    Set z = Workbooks.Add
+    Set s = a.Worksheets(1): s.Name = "Data"
+    Set o = a.Worksheets.Add(, s): o.Name = "Other One"
+    For r = 1 To 6
+        s.Cells(r, 1).Value2 = r
+        o.Cells(r, 2).Value2 = r * 10
+    Next
+    Set t = z.Worksheets(1)
+    t.Range("A1").Formula2 = "=[" & a.Name & "]Data!A3"
+    t.Range("A2").Formula2 = "=SUM([" & a.Name & "]Data!$A$2:$A$4)"
+    t.Range("A3").Formula2 = "='[" & a.Name & "]Other One'!B3+A1"
+    t.Range("A4").Formula2 = "=SUM([" & a.Name & "]Data!A:A)"
+    z.Names.Add "Rate", "='[" & a.Name & "]Other One'!$B$2"
+    t.Range("A5").Formula2 = "=Rate"
+    TellBoth a, z, "before"
+    s.Rows(1).Insert: TellBoth a, z, "row inserted"
+    s.Rows(4).Delete: TellBoth a, z, "the read row deleted"
+    s.Columns(1).Insert: TellBoth a, z, "column inserted"
+    o.Name = "It's new": TellBoth a, z, "renamed"
+    o.Range("B2").Cut o.Range("D5"): TellBoth a, z, "cell moved"
+    o.Range("B3").Cut s.Range("F9"): TellBoth a, z, "cell moved to the other sheet"
+    o.Range("D1:D2").Insert -4121: TellBoth a, z, "cells inserted"
+    t.Range("A6").Formula2 = "=[" & a.Name & "]Data!B2": TellBoth a, z, "another formula"
+    s.Rows(1).Insert: TellBoth a, z, "and one more row"
+    a.Close False
+    z.Close False
+    AskFollowing = Out
+End Function
