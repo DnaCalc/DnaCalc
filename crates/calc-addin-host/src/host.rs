@@ -21,6 +21,9 @@ pub struct Document<'a> {
     pub sheets: &'a [(SheetId, &'a str)],
 }
 
+/// Gives the call of the worksheet function that runs to its argument, once. `Ok(false)` when none runs.
+pub type LendInvocation = Rc<dyn Fn(&mut dyn FnMut(&mut dyn calc_func::UserFunctionContext)) -> Result<bool, String>>;
+
 /// Everything an application has loaded from add-ins, and the host objects they run against.
 ///
 /// Create it with the application's [`Shell`]: it answers the add-ins' `WM_GETOBJECT` on that
@@ -86,6 +89,23 @@ use calc_platform_desktop::pump_pending;
 /// No message loop to pump without the Windows shell.
 #[cfg(not(windows))]
 fn pump_pending() {}
+
+/// As `built_for_linux`, on a Mac: a library for this Mac's processor alone, or one that holds several.
+#[cfg(target_os = "macos")]
+fn built_for_mac(path: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let mut magic = [0; 4];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .map_err(|why| format!("{}: {why}", path.display()))?;
+    let built = match &magic {
+        [0xcf, 0xfa, 0xed, 0xfe] | [0xca, 0xfe, 0xba, 0xbe] => return Ok(()),
+        [b'M', b'Z', ..] => "is built for Windows",
+        b"\x7fELF" => "is built for Linux",
+        _ => "is no add-in that a Mac can load",
+    };
+    Err(format!("{} {built}. An add-in has to be built again for the Mac.", path.display()))
+}
 
 /// What a person can do about a file that `dlopen` would only call an invalid header: above all the same add-in's
 /// Windows build.
@@ -210,6 +230,8 @@ impl AddinHost {
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
         #[cfg(target_os = "linux")]
         built_for_linux(path)?;
+        #[cfg(target_os = "macos")]
+        built_for_mac(path)?;
         self.load_file(path)?;
         self.keep(path);
         Ok(())
@@ -710,6 +732,27 @@ impl AddinHost {
     /// status line, outstanding calls, teardown.
     pub fn native(&self) -> &XllHost {
         &self.native
+    }
+
+    /// Calls what an add-in registered under a name, a command or a function. `None` when none has that name.
+    pub fn calls(&self) -> Rc<dyn Fn(&str, &[CalcValue]) -> Option<Result<CalcValue, String>>> {
+        let native = Rc::downgrade(&self.native);
+        Rc::new(move |name, arguments| native.upgrade().filter(|native| native.knows(name)).map(|native| native.run(name, arguments)))
+    }
+
+    /// Let the add-ins' worksheet functions read Excel's objects (`xlDnaObject`). `answer` gets the way to the call of
+    /// the function that runs, and gives what answers.
+    pub fn serve_function_objects(&self, answer: impl FnOnce(LendInvocation) -> Rc<calc_xll_host::FunctionObjectHandler>) {
+        let native = Rc::downgrade(&self.native);
+        let lend: LendInvocation = Rc::new(move |call| {
+            let Some(native) = native.upgrade() else { return Ok(false) };
+            let ran = native.try_with_workbook_context(|context| {
+                call(context);
+                Ok(())
+            })?;
+            Ok(ran.is_some())
+        });
+        self.native.set_function_object_handler(answer(lend));
     }
 
     /// A weak observer can deliver session events without keeping the native host alive.

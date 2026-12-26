@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleName</key><string>DNA Calc</string>
+  <key>CFBundleDisplayName</key><string>DNA Calc</string>
+  <key>CFBundleIdentifier</key><string>com.dnakode.dnacalc</string>
+  <key>CFBundleExecutable</key><string>dna-calc-desktop</string>
+  <key>CFBundleIconFile</key><string>DNA Calc</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Excel workbook</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>org.openxmlformats.spreadsheetml.sheet</string>
+        <string>org.openxmlformats.spreadsheetml.sheet.macroenabled</string>
+        <string>org.openxmlformats.spreadsheetml.template</string>
+        <string>org.openxmlformats.spreadsheetml.template.macroenabled</string>
+        <string>com.microsoft.excel.sheet.binary.macroenabled</string>
+        <string>com.microsoft.excel.xls</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

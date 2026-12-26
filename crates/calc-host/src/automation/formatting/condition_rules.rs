@@ -11,6 +11,18 @@ use calc_object_model::{BookPart, ReportItem, VisualPart};
 
 const OWNER: &str = "dc-jiaqa";
 
+/// A choice that an enumeration does not have.
+fn no_choice() -> AutoError {
+    AutoError::excel(5, "Invalid procedure call or argument")
+}
+
+/// The icons of each set from the lowest value to the highest, as XlIcon numbers them.
+const ICONS: [&[i32]; 20] = [
+    &[3, 2, 1], &[6, 5, 4], &[9, 8, 7], &[12, 11, 10], &[16, 15, 14], &[18, 17, 10], &[21, 20, 19], &[24, 23, 22],
+    &[3, 26, 25, 1], &[6, 28, 27, 4], &[32, 31, 30, 29], &[38, 39, 40, 41], &[13, 12, 11, 10], &[3, 26, 2, 25, 1],
+    &[6, 28, 5, 27, 4], &[37, 38, 39, 40, 41], &[36, 35, 34, 33, 32], &[44, 43, 42], &[47, 46, 45], &[52, 51, 50, 49, 48],
+];
+
 /// The class of a rule of that kind.
 pub(super) fn class_of(kind: &str) -> &'static str {
     match kind {
@@ -32,6 +44,7 @@ const ICON_SETS: [&str; 20] = [
 ];
 
 /// A rule on a cell's text, blanks or errors: its kind, the text and the formula over the first cell `at`.
+/// A `text` that begins with an equals sign names the cell that holds the words.
 pub(super) fn text_rule(kind: i32, at: &str, text: &AutoValue, how: &AutoValue) -> Result<(&'static str, String, String), AutoError> {
     Ok(match kind {
         10 => ("containsBlanks", String::new(), format!("LEN(TRIM({at}))=0")),
@@ -39,20 +52,33 @@ pub(super) fn text_rule(kind: i32, at: &str, text: &AutoValue, how: &AutoValue) 
         16 => ("containsErrors", String::new(), format!("ISERROR({at})")),
         17 => ("notContainsErrors", String::new(), format!("NOT(ISERROR({at}))")),
         _ => {
-            let text = text_of(text)?.filter(|text| !text.is_empty()).ok_or_else(refused)?;
-            let quoted = text.replace('"', "\"\"");
+            let text = text_of(text)?.unwrap_or_default();
+            let (text, sought) = match text.strip_prefix('=') {
+                Some(formula) => (String::new(), formula.to_owned()),
+                None => (text.clone(), format!("\"{}\"", text.replace('"', "\"\""))),
+            };
             // XlContainsOperator.
             let operator = if how.is_missing() { 0 } else { geometry::integer(how).map_err(|_| refused())? };
             let (kind, formula) = match operator {
-                0 => ("containsText", format!("NOT(ISERROR(SEARCH(\"{quoted}\",{at})))")),
-                1 => ("notContainsText", format!("ISERROR(SEARCH(\"{quoted}\",{at}))")),
-                2 => ("beginsWith", format!("LEFT({at},LEN(\"{quoted}\"))=\"{quoted}\"")),
-                3 => ("endsWith", format!("RIGHT({at},LEN(\"{quoted}\"))=\"{quoted}\"")),
+                0 => ("containsText", format!("NOT(ISERROR(SEARCH({sought},{at})))")),
+                1 => ("notContainsText", format!("ISERROR(SEARCH({sought},{at}))")),
+                2 => ("beginsWith", format!("LEFT({at},LEN({sought}))={sought}")),
+                3 => ("endsWith", format!("RIGHT({at},LEN({sought}))={sought}")),
                 _ => return Err(refused()),
             };
             (kind, text, formula)
         }
     })
+}
+
+/// The formula in which a text rule over the first cell `at` holds the words it looks for.
+fn sought_words(formula: &str, at: &str) -> Option<String> {
+    let of = |start: &str, end: &str| {
+        let from = formula.find(start)? + start.len();
+        let to = formula[from..].rfind(end)? + from;
+        Some(formula[from..to].to_owned())
+    };
+    of("SEARCH(", &format!(",{at})")).or_else(|| of(",LEN(", "))="))
 }
 
 /// The first cell of a rule, as its formulas name it.
@@ -82,7 +108,7 @@ const PERIODS: [&str; 10] =
 
 /// A rule on the dates of a period, as [`text_rule`].
 pub(super) fn period_rule(period: &AutoValue, at: &str) -> Result<(&'static str, String, String), AutoError> {
-    let period = usize::try_from(geometry::integer(period).map_err(|_| refused())?).ok().and_then(|at| PERIODS.get(at)).ok_or_else(refused)?;
+    let period = usize::try_from(geometry::integer(period).map_err(|_| refused())?).ok().and_then(|at| PERIODS.get(at)).ok_or_else(no_choice)?;
     Ok(("timePeriod", (*period).to_owned(), calc_doc::period_formula(period, at)))
 }
 
@@ -105,8 +131,25 @@ fn threshold(kind: i64, value: &str) -> Result<VisualThreshold, AutoError> {
         5 => VisualThreshold::Percentile(value.into()),
         6 | 7 => VisualThreshold::Automatic,
         4 => VisualThreshold::Formula(value.into()),
-        _ => return Err(refused()),
+        _ => return Err(no_choice()),
     })
+}
+
+/// The value of an end of a scale, bar or icon set that is not a formula and not a number: a text.
+fn as_formula(session: &HostSession, sheet: SheetId, value: &str) -> Result<String, AutoError> {
+    let Some(formula) = value.strip_prefix('=') else {
+        return Ok(if value.parse::<f64>().is_ok() { value.to_owned() } else { format!("\"{}\"", value.replace('"', "\"\"")) });
+    };
+    // Only references that stay the same for every cell.
+    let corner = |at| CellKey::new(sheet, at, at).map_err(|_| refused());
+    if copied(session, formula, corner(1)?, corner(2)?)? == formula { Ok(formula.to_owned()) } else { Err(refused()) }
+}
+
+/// The formula as a copy of it from one cell to another has it.
+fn copied(session: &HostSession, formula: &str, from: CellKey, to: CellKey) -> Result<String, AutoError> {
+    let held = crate::FormulaText::new(crate::value::ExcelText::from_utf16_code_units(formula.encode_utf16().collect())).map_err(|_| refused())?;
+    let moved = calc_engine::relocate_formula(session.host().model(), &held, from, to).ok_or_else(refused)?;
+    Ok(moved.text().to_string_lossy().trim_start_matches('=').to_owned())
 }
 
 fn threshold_kind(held: &Threshold, automatic: Option<i32>) -> i32 {
@@ -192,6 +235,7 @@ fn extended(look: &mut BarRule) -> &mut BarExtension {
         axis_color: None,
         negative: None,
         border: None,
+        hidden_border: None,
         negative_border: None,
         right_to_left: false,
         left_to_right: false,
@@ -204,12 +248,13 @@ fn part_color(visual: &Visual, part: VisualPart) -> Option<&StyleColor> {
         (Visual::Scale(points), VisualPart::Color(at)) => points.get(usize::from(at)).map(|(_, color)| color),
         (Visual::Bar(look), VisualPart::BarColor) => Some(&look.color),
         (Visual::Bar(look), part) => {
-            let held = look.extension.as_ref()?;
+            let held = look.extension.as_ref();
+            let line = held.and_then(|held| held.border.as_ref().or(held.hidden_border.as_ref()));
             match part {
-                VisualPart::BorderColor => held.border.as_ref(),
-                VisualPart::AxisColor => held.axis_color.as_ref(),
-                VisualPart::NegativeColor => held.negative.as_ref(),
-                VisualPart::NegativeBorder => held.negative_border.as_ref(),
+                VisualPart::BorderColor => line,
+                VisualPart::AxisColor => held?.axis_color.as_ref(),
+                VisualPart::NegativeColor => held.and_then(|held| held.negative.as_ref()).or(Some(&look.color)),
+                VisualPart::NegativeBorder => held.and_then(|held| held.negative_border.as_ref()).or(line),
                 _ => None,
             }
         }
@@ -224,10 +269,13 @@ fn set_part_color(visual: &mut Visual, part: VisualPart, color: StyleColor) -> R
         (Visual::Bar(look), part) => {
             let held = extended(look);
             *match part {
+                // The color of a line does not draw it.
+                VisualPart::BorderColor if held.border.is_none() => &mut held.hidden_border,
                 VisualPart::BorderColor => &mut held.border,
                 VisualPart::AxisColor => &mut held.axis_color,
-                VisualPart::NegativeColor => &mut held.negative,
-                VisualPart::NegativeBorder => &mut held.negative_border,
+                // While the bars below zero look like the others, they take no color.
+                VisualPart::NegativeColor if held.negative.is_some() => &mut held.negative,
+                VisualPart::NegativeBorder if held.negative_border.is_some() => &mut held.negative_border,
                 _ => return Err(refused()),
             } = Some(color);
         }
@@ -288,7 +336,7 @@ impl WorkbookAutomation {
                 m.change_visual(t, |visual| {
                     let Visual::Bar(look) = visual else { return Err(refused()) };
                     let own = look.color.clone();
-                    let red = || Some(style_rgb([255, 0, 0]));
+                    let black = || style_rgb([0, 0, 0]);
                     match (c.member.name.as_str(), choice) {
                         ("BarFillType", 0 | 1) => {
                             extended(look);
@@ -303,20 +351,26 @@ impl WorkbookAutomation {
                         }
                         ("Type", 0) => {
                             let held = extended(look);
-                            (held.border, held.negative_border) = (None, None);
+                            held.hidden_border = held.border.take().or(held.hidden_border.take());
+                            held.negative_border = None;
                         }
-                        ("Type", 1) => { extended(look).border.get_or_insert(own); }
+                        ("Type", 1) => {
+                            let held = extended(look);
+                            let line = held.hidden_border.take().unwrap_or_else(black);
+                            held.border.get_or_insert(line);
+                        }
                         ("ColorType", 1) => extended(look).negative = None,
                         ("ColorType", 0) => {
                             let held = extended(look);
-                            held.negative = held.negative.take().or_else(red);
+                            held.negative.get_or_insert(own);
                         }
                         ("BorderColorType", 1) => extended(look).negative_border = None,
                         ("BorderColorType", 0) => {
                             let held = extended(look);
-                            held.negative_border = held.negative_border.take().or_else(red);
+                            let line = held.border.clone().or(held.hidden_border.clone()).unwrap_or_else(black);
+                            held.negative_border.get_or_insert(line);
                         }
-                        _ => return Err(refused()),
+                        _ => return Err(no_choice()),
                     }
                     Ok(())
                 })
@@ -396,6 +450,21 @@ impl WorkbookAutomation {
                 handlers.on(class, member, Put, Self::put_rule_criterion);
             }
         }
+        handlers.on("IconCriterion", "Icon", Get, Self::rule_criterion);
+        for class in ["Top10", "AboveAverage"] {
+            // Only the rules of a PivotTable count by its groups.
+            handlers.on(class, "CalcFor", Get, |_, _, c| format_arity(c, 0).map(|()| AutoValue::I4(0)));
+            handlers.on(class, "CalcFor", Put, |_, _, _| Err(no_choice()));
+        }
+        for class in ["ColorScale", "Databar", "IconSetCondition"] {
+            handlers.on(class, "Formula", Get, |m, t, c| {
+                format_arity(c, 0)?;
+                let index = condition_index(t)?;
+                let source = m.read_host(t, |session, sheet, _| Ok(rule_at(session, sheet, index)?.0))?;
+                source.formulas.first().map(|formula| AutoValue::text(&format!("={formula}"))).ok_or_else(refused)
+            });
+        }
+        handlers.on("IconSetCondition", "PercentileValues", Get, |_, _, c| format_arity(c, 0).map(|()| AutoValue::Bool(false)));
         handlers.on("IconCriterion", "Operator", Get, Self::rule_criterion);
         handlers.on("IconCriterion", "Operator", Put, Self::put_rule_criterion);
         handlers.on("ColorScaleCriterion", "FormatColor", Get, |m, t, c| {
@@ -409,7 +478,11 @@ impl WorkbookAutomation {
         handlers.on("ConditionValue", "Modify", Method, |m, t, c| {
             let ReportItem::ConditionVisual(_, VisualPart::BarPoint(high)) = Self::report_key(t)?.2 else { return Err(refused()) };
             let kind = geometry::integer(c.arg(0))?;
-            let point = threshold(kind, &text_of(c.arg(1))?.unwrap_or_else(|| "0".into()))?;
+            let point = threshold(kind, &m.as_formula(t, &text_of(c.arg(1))?.unwrap_or_else(|| "0".into()))?)?;
+            // Each end has its own automatic value, and the lowest value is not the highest.
+            if matches!((kind, high), (2 | 7, false) | (1 | 6, true)) {
+                return Err(refused());
+            }
             m.change_visual(t, |visual| {
                 if let Visual::Bar(look) = visual {
                     if point == VisualThreshold::Automatic {
@@ -429,7 +502,7 @@ impl WorkbookAutomation {
                     let color = part_color(&visual, part);
                     Ok(match c.member.name.as_str() {
                         "Color" => AutoValue::I4(color_bgr(session.host(), color, 0)?),
-                        "ColorIndex" => AutoValue::I4(color_index(session.host(), color)?),
+                        "ColorIndex" => AutoValue::I4(if color.is_some() { color_index(session.host(), color)? } else { 1 }),
                         "TintAndShade" => AutoValue::R8(color.and_then(|color| color.tint.as_deref()?.trim().parse().ok()).unwrap_or(0.0)),
                         _ => AutoValue::I4(color.and_then(|color| color.theme.as_deref()?.trim().parse::<i32>().ok()).map_or(0, |at| at + 1)),
                     })
@@ -450,10 +523,7 @@ impl WorkbookAutomation {
                             color = style_rgb(rgb_of(rgb));
                         }
                         "TintAndShade" => {
-                            let tint = super::super::report_draw::number(value)?;
-                            if !(-1.0..=1.0).contains(&tint) {
-                                return Err(refused());
-                            }
+                            let tint = tint_value(c).map_err(|_| no_choice())?;
                             // A part without a color of its own takes no tint.
                             let Some(held) = part_color(visual, part) else { return Ok(()) };
                             color = StyleColor { tint: (tint != 0.0).then(|| tint.to_string()), ..held.clone() };
@@ -461,14 +531,14 @@ impl WorkbookAutomation {
                         "ColorIndex" => {
                             let index = geometry::integer(value).map_err(|_| refused())?;
                             if !(1..=56).contains(&index) {
-                                return Err(refused());
+                                return Err(AutoError::excel(9, "Subscript out of range"));
                             }
                             color.indexed = Some((index + 7).to_string());
                         }
                         _ => {
                             let index = geometry::integer(value).map_err(|_| refused())?;
                             if !(1..=12).contains(&index) {
-                                return Err(refused());
+                                return Err(AutoError::excel(9, "Subscript out of range"));
                             }
                             color.theme = Some((index - 1).to_string());
                         }
@@ -556,6 +626,11 @@ impl WorkbookAutomation {
         Ok(report(workbook, sheet, class, ReportItem::ConditionVisual(index, part)))
     }
 
+    /// What an end of a scale, bar or icon set takes: a number, a text or a formula with fixed references.
+    fn as_formula(&self, target: &ObjectRef, value: &str) -> Result<String, AutoError> {
+        self.read_host(target, |session, sheet, _| as_formula(session, sheet, value))
+    }
+
     fn visual(&self, target: &ObjectRef) -> Result<Visual, AutoError> {
         let index = condition_index(target)?;
         self.read_host(target, |session, sheet, _| Visual::of(&rule_at(session, sheet, index)?.1))
@@ -603,7 +678,7 @@ impl WorkbookAutomation {
             }
             "DateOperator" => {
                 let period = rule.time_period.as_deref().and_then(|held| PERIODS.iter().position(|name| *name == held));
-                AutoValue::I4(period.ok_or_else(refused)? as i32)
+                AutoValue::I4(period.ok_or_else(if rule.time_period.is_none() && rule.text.is_some() { no_choice } else { refused })? as i32)
             }
             "ReverseOrder" => icons(&|icons| AutoValue::Bool(icons.reverse))?,
             "ShowIconOnly" => icons(&|icons| AutoValue::Bool(!icons.show_value))?,
@@ -633,14 +708,17 @@ impl WorkbookAutomation {
             return self.change_visual(target, |visual| {
                 let Visual::Bar(look) = visual else { return Err(refused()) };
                 match (member, number) {
+                    ("PercentMin" | "PercentMax", at) if !(0..=100).contains(&at) => return Err(no_choice()),
+                    ("PercentMin", at) if at > i64::from(look.lengths.1) => return Err(no_choice()),
+                    ("PercentMax", at) if at < i64::from(look.lengths.0) => return Err(no_choice()),
                     ("Direction", -5002) if look.extension.is_none() => {}
                     ("Direction", -5004..=-5002) => {
                         let held = extended(look);
                         (held.right_to_left, held.left_to_right) = (number == -5004, number == -5003);
                     }
-                    ("PercentMin", 0..=100) => look.lengths.0 = number as u32,
-                    ("PercentMax", 0..=100) => look.lengths.1 = number as u32,
-                    _ => return Err(refused()),
+                    ("PercentMin", _) => look.lengths.0 = number as u32,
+                    ("PercentMax", _) => look.lengths.1 = number as u32,
+                    _ => return Err(no_choice()),
                 }
                 Ok(())
             });
@@ -748,10 +826,36 @@ impl WorkbookAutomation {
                 "endsWith" => 3,
                 _ => return Err(refused()),
             };
-            let text = AutoValue::text(rule.text.as_deref().unwrap_or_default());
-            if call.member.name == "Text" { text_rule(9, &at, call.arg(0), &AutoValue::I4(held))? } else { text_rule(9, &at, &text, call.arg(0))? }
+            if call.member.name == "Text" {
+                let words = self.words_at(&source.areas, call.arg(0))?;
+                text_rule(9, &at, &words, &AutoValue::I4(held))?
+            } else {
+                let words = match rule.text.as_deref() {
+                    Some(text) if !text.is_empty() => text.to_owned(),
+                    _ => source.formulas.first().and_then(|formula| sought_words(formula, &at)).map_or_else(String::new, |held| format!("={held}")),
+                };
+                text_rule(9, &at, &AutoValue::text(&words), call.arg(0))?
+            }
         };
         self.replace_rule(target, |applies| new_condition(kind, applies, vec![formula.clone()], operator.clone()))
+    }
+
+    /// The words a text rule looks for. A formula in their place counts from the active cell, unlike the formulas of the
+    /// other rules (Excel 16.0.20729: `=B1` for B3:B9 with A1 active looks for C3).
+    pub(super) fn words_at(&self, areas: &[calc_doc_model::value::GridArea], words: &AutoValue) -> Result<AutoValue, AutoError> {
+        let text = text_of(words)?.unwrap_or_default();
+        let Some(formula) = text.strip_prefix('=') else { return Ok(AutoValue::text(&text)) };
+        let active = self.xl_selected(false)?.areas()[0].first();
+        let first = areas.first().ok_or_else(refused)?.first();
+        let mut moved = None;
+        self.with_access(|access| {
+            if let Access::Session(session, _) = access {
+                moved = copied(session, formula, active, first).ok();
+            }
+            Ok(())
+        })?;
+        let moved = moved.ok_or_else(refused)?;
+        Ok(AutoValue::text(&format!("={moved}")))
     }
 
     /// `FormatCondition.Modify`: another test in the place of the rule, which keeps its format and its priority.
@@ -761,10 +865,16 @@ impl WorkbookAutomation {
         let at = first_cell(&source.areas)?;
         // Modify has no text operator beside its text and no period.
         let kind = geometry::integer(call.arg(0)).map_err(|_| refused())? as i32;
-        let (kind, operator, formulas) = super::conditions::condition_of(kind, &at, call)?.ok_or_else(|| {
-            AutoError::not_modelled(format!("{} to a rule of another class", call.label()), OWNER)
-        })?;
-        self.replace_rule(target, |applies| new_condition(kind, applies, formulas.clone(), operator.clone()))
+        // Excel changes nothing for the kinds that it has other methods for, and says nothing of it (16.0.20729).
+        if !matches!(kind, 1 | 2) {
+            return if super::conditions::is_kind(kind) { Ok(AutoValue::Empty) } else { Err(no_choice()) };
+        }
+        let (kind, operator, formulas) = super::conditions::condition_of(kind, &at, call)?.ok_or_else(refused)?;
+        self.replace_rule(target, |applies| new_condition(kind, applies, formulas.clone(), operator.clone()))?;
+        // The rule now stands after the others and stops at the first that holds.
+        let last = object("FormatCondition", target.key.clone());
+        self.invoke_named(&last, "StopIfTrue", InvokeKind::Put, &[AutoValue::Bool(true)])?;
+        self.invoke_named(&last, "SetLastPriority", InvokeKind::Method, &[])
     }
 
     fn rule_criterion(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -786,10 +896,20 @@ impl WorkbookAutomation {
         let held = thresholds.get(at).ok_or_else(refused)?;
         Ok(match call.member.name.as_str() {
             "Index" => AutoValue::I4(at as i32 + 1),
+            "Icon" => {
+                let icons = rule.icon_set.as_ref().ok_or_else(refused)?;
+                let own = ICON_SETS.iter().position(|name| *name == icons.name).map(|set| ICONS[set]).ok_or_else(refused)?;
+                let place = if icons.reverse { own.len().checked_sub(at + 1) } else { Some(at) };
+                AutoValue::I4(*place.and_then(|place| own.get(place)).ok_or_else(refused)?)
+            }
             "Type" => AutoValue::I4(threshold_kind(held, automatic)),
             // xlGreaterEqual 7, xlGreater 5.
             "Operator" => AutoValue::I4(if held.gte { 7 } else { 5 }),
-            _ => threshold_value(held),
+            // An end of a data bar answers its number as a text.
+            _ => match (part, &held.value) {
+                (VisualPart::BarPoint(_), Some(text)) => AutoValue::text(&format!("={text}")),
+                _ => threshold_value(held),
+            },
         })
     }
 
@@ -798,7 +918,9 @@ impl WorkbookAutomation {
         let ReportItem::ConditionVisual(_, VisualPart::Criterion(at)) = Self::report_key(target)?.2 else { return Err(refused()) };
         let member = call.member.name.as_str();
         let value = call.arg(0);
+        let written = if member == "Value" { self.as_formula(target, &text_of(value)?.ok_or_else(refused)?)? } else { String::new() };
         self.change_visual(target, |visual| {
+            let scale = matches!(visual, Visual::Scale(_));
             let (point, includes) = match visual {
                 Visual::Scale(points) => (&mut points.get_mut(usize::from(at)).ok_or_else(refused)?.0, None),
                 Visual::Icons { thresholds, .. } => {
@@ -809,7 +931,9 @@ impl WorkbookAutomation {
             };
             match member {
                 // Only a data bar has automatic ends.
-                "Type" if matches!(geometry::integer(value)?, 6 | 7) => return Err(refused()),
+                "Type" if matches!(geometry::integer(value)?, 6 | 7) => return Err(no_choice()),
+                // The first criterion is not the highest value, the last not the lowest.
+                "Type" if scale && matches!((at, geometry::integer(value)?), (0, 2) | (1.., 1)) => return Err(no_choice()),
                 "Type" => {
                     let kept = match &*point {
                         VisualThreshold::Number(value) | VisualThreshold::Percent(value) | VisualThreshold::Percentile(value)
@@ -819,9 +943,12 @@ impl WorkbookAutomation {
                     *point = threshold(geometry::integer(value)?, &kept)?;
                 }
                 "Value" => {
-                    let text = text_of(value)?.ok_or_else(refused)?;
-                    let text = text.strip_prefix('=').map(str::to_owned).unwrap_or(text);
+                    let text = written;
+                    let number = !matches!(value, AutoValue::Text(_));
                     match point {
+                        // A number does not take the place of a formula, which goes on counting.
+                        VisualThreshold::Number(held) | VisualThreshold::Percent(held) | VisualThreshold::Percentile(held)
+                        | VisualThreshold::Formula(held) if number && held.parse::<f64>().is_err() => {}
                         VisualThreshold::Number(held) | VisualThreshold::Percent(held) | VisualThreshold::Percentile(held)
                         | VisualThreshold::Formula(held) => *held = text,
                         // The lowest and the highest value take none.

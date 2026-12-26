@@ -10,7 +10,7 @@
 use calc_host::shape_colour::{self, Resolved, resolve, scheme, style_line_weight};
 use calc_host::{LineEnd, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeShadow as FileShadow};
 use calc_skin::{
-    DrawnChild, DrawnMath, DrawnPicture, DrawnShape, ShapeArrow, ShapeGradient, ShapeParagraph, ShapeParagraphRun,
+    DrawnChild, DrawnEffects, DrawnMath, DrawnPicture, DrawnReflection, DrawnShape, ShapeArrow, ShapeGradient, ShapeParagraph, ShapeParagraphRun,
     ShapePattern, ShapeShadow, ShapeStroke, ShapeText, drawn_geometry,
 };
 
@@ -58,6 +58,24 @@ fn gradient(g: &calc_host::ShapeGradient, theme: &[String]) -> Option<ShapeGradi
         path: g.path.clone(),
         focus,
     })
+}
+
+/// The other effects with their lengths in pixels; `None` for a shape without one.
+fn effects(held: &calc_host::ShapeEffects, theme: &[String]) -> Option<DrawnEffects> {
+    let pixels = |length: i64| length as f64 / EMU_PER_PIXEL;
+    let share = |part: i64| part as f64 / 100_000.0;
+    let drawn = DrawnEffects {
+        glow: held.glow.as_ref().and_then(|glow| Some((pixels(glow.radius), css(&glow.colour, theme)?))),
+        soft_edge: held.soft_edge.map(pixels),
+        reflection: held.reflection.map(|mirror| DrawnReflection {
+            start: share(mirror.start),
+            end: share(mirror.end),
+            size: share(mirror.size),
+            distance: pixels(mirror.distance),
+            blur: pixels(mirror.blur),
+        }),
+    };
+    (drawn != DrawnEffects::default()).then_some(drawn)
 }
 
 /// An outer shadow with its lengths in pixels; `None` for a colour not resolved.
@@ -337,6 +355,7 @@ pub fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShap
         id: shape.id,
         picture,
         shadow: shape.shadow.as_ref().and_then(|s| shadow(s, theme)),
+        effects: effects(&shape.effects, theme),
     })
 }
 

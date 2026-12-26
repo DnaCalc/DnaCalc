@@ -137,6 +137,8 @@ impl Bar {
             Some(state) if node.kind != NodeKind::Menu => nodes::appearance(node, &move |_| Some(state.clone())),
             _ => nodes::appearance(node, &|id| self.reads(&CommandId::from(id))),
         };
+        // An add-in can switch a menu off, whatever is in it.
+        look.enabled &= node.kind != NodeKind::Menu || node.args["enabled"] != json!(false);
         if let Some(checked) = self.checked.with_value(|of| of(node)) {
             look.checked = Reading::Known(checked);
         }
@@ -192,6 +194,17 @@ struct Chosen {
     last: RwSignal<BTreeMap<String, Value>>,
     taken: RwSignal<BTreeMap<String, String>>,
 }
+
+/// The open menus of a bar down to one that an add-in fills when it opens. Its answer draws the ribbon anew, and
+/// the menus then open again in the bar with this name.
+#[derive(Clone, Default)]
+struct OpenLate {
+    bar: String,
+    path: Vec<String>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct KeptOpen(StoredValue<Option<OpenLate>>);
 
 /// The theme colors of the workbook as this window last read them.
 #[derive(Clone, Copy, Default)]
@@ -568,6 +581,30 @@ fn bar_view(
     let counted = StoredValue::new(false);
     on_cleanup(move || session.bar_gone(counted.try_get_value().unwrap_or(false)));
     let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, taken, passed: StoredValue::new(None), invoke, choose, leave: Callback::new(move |()| give_back()), counted };
+    // An add-in fills some of its menus when they open.
+    let KeptOpen(late) = session.local::<KeptOpen>();
+    let named = StoredValue::new(id.clone());
+    let kept_here = move || late.with_value(|late| late.as_ref().filter(|late| named.with_value(|name| *name == late.bar)).map(|late| late.path.clone()));
+    Effect::new(move |was: Option<Vec<String>>| {
+        let tree = shown.get();
+        let now: Vec<String> = nav.with(|nav| nav.open_path(&tree).into_iter().map(str::to_owned).collect());
+        let filled = kept_here();
+        if now.is_empty() {
+            if filled.is_some() && was.is_some_and(|was| !was.is_empty()) {
+                late.set_value(None);
+            }
+            return now;
+        }
+        let opened: Vec<_> = now.iter().filter(|id| was.as_ref().is_none_or(|was| !was.contains(id)))
+            .filter(|id| filled.as_ref().is_none_or(|filled| !filled.contains(id))).filter_map(|id| find(&tree, id)).collect();
+        if filled.is_some() || opened.iter().any(|node| crate::addin_ribbon::fills(node)) {
+            late.set_value(Some(OpenLate { bar: named.get_value(), path: now.clone() }));
+        }
+        for node in opened {
+            crate::addin_ribbon::fill(session, node);
+        }
+        now
+    });
 
     let focus_node = move |id: &str| {
         let node = root.get_untracked()
@@ -605,6 +642,22 @@ fn bar_view(
             }
         });
     };
+    // The bar was drawn anew by what an add-in put in its open menu.
+    Effect::new(move |done: Option<bool>| {
+        if root.get().is_none() || done == Some(true) {
+            return done == Some(true);
+        }
+        if let Some(last) = kept_here().and_then(|path| path.last().cloned()) {
+            let tree = shown.get_untracked();
+            let there = nav.try_update(|nav| nav.focus_node(&tree, &last) && nav.descend(&tree)) == Some(true);
+            if !there {
+                late.set_value(None);
+            } else if document().active_element().is_none_or(|active| active.tag_name() == "BODY") {
+                focus_current();
+            }
+        }
+        true
+    });
     // Opens the menu with this letter, or puts the keys on the first menu.
     let open_letter = move |letter: Option<char>| {
         let tree = shown.get_untracked();
@@ -1460,7 +1513,7 @@ pub fn ribbon_with(
                 // Excel's arrow at the end of the ribbon.
                 <button type="button" class="dna-ribbon-fold" data-command=FOLD_RIBBON aria-keyshortcuts="Control+F1"
                     aria-label=move || if folded.get() { "Expand the Ribbon" } else { "Collapse the Ribbon" }
-                    title=move || if folded.get() { "Expand the Ribbon (Ctrl+F1)" } else { "Collapse the Ribbon (Ctrl+F1)" }
+                    title=move || format!("{} the Ribbon ({})", if folded.get() { "Expand" } else { "Collapse" }, if crate::mac::on_mac() { "\u{2318}F1" } else { "Ctrl+F1" })
                     aria-expanded=move || (!folded.get()).to_string()
                     disabled=move || session.mode().editing()
                     on:mousedown=move |event| event.prevent_default()
@@ -1475,7 +1528,10 @@ pub fn ribbon_with(
                 let tab = every().into_iter().map(|(tab, _)| tab).find(|tab| tab.id == id)?;
                 let groups = ribbon_groups(&tab.items);
                 let plan = fit::Plan::of(&group_keys(&tab.items), steps.with_value(|steps| steps.get(&tab.id).cloned()).as_deref());
-                let flyout = RwSignal::new(None::<usize>);
+                let bar = format!("{}/{}", mount.get_value(), tab.id);
+                // A narrow group stays open while an add-in fills a menu in it.
+                let kept = session.local::<KeptOpen>().0.with_value(|late| late.as_ref()?.bar.strip_prefix(&bar)?.strip_prefix('/')?.parse().ok());
+                let flyout = RwSignal::new(kept);
                 let away = window_event_listener(leptos::ev::pointerdown, move |event| {
                     if flyout.get_untracked().is_some() && !in_flyout(element(event.target()).as_ref()) {
                         flyout.set(None);
@@ -1489,7 +1545,6 @@ pub fn ribbon_with(
                     }
                     close
                 });
-                let bar = format!("{}/{}", mount.get_value(), tab.id);
                 let room = Room { plan: StoredValue::new(plan), width: width.into(), low: low.into(), flyout, toolbar: false };
                 Some(view! {
                     <div class="dna-ribbon-panel" role="tabpanel" aria-label=tab.label.clone()

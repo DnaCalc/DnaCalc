@@ -24,6 +24,7 @@ pub mod dock;
 mod extension;
 pub mod files;
 pub mod fill_lists;
+pub mod excel_version;
 pub mod processor;
 pub mod report;
 pub mod table_typing;
@@ -35,6 +36,7 @@ mod pane_place;
 mod pane_web;
 pub mod formula_bar;
 pub mod live_tree;
+pub mod mac;
 pub mod functions;
 pub mod macro_editor;
 pub mod name_box;
@@ -65,7 +67,7 @@ pub use view::{
 };
 /// The runtime types a view meets through the session, so a view crate needs no second import.
 pub use dna_skin_runtime::Live;
-pub use dna_skin_runtime::client::{DRAWING_BUDGET, EditSession, EditSurface, PAGE_BUDGET, Seam, Watch, refusal_text};
+pub use dna_skin_runtime::client::{DRAWING_BUDGET, EditSession, EditSurface, LIST_BUDGET, PAGE_BUDGET, Seam, Watch, refusal_text};
 pub use dna_skin_runtime::commands::{self, InputMode, Invocation, KeyInput};
 /// The command surface of an Office build as data: tabs, groups, key tips and Office identifiers.
 pub use dna_skin_runtime::ribbon;

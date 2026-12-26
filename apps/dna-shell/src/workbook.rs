@@ -795,7 +795,8 @@ fn focus_of(event: &leptos::ev::KeyboardEvent) -> Focus {
         return Focus::Editor;
     }
     if element.closest("[data-dna-action-field]").ok().flatten().is_some() {
-        return Focus::ActionField;
+        // Every dialog element here blocks the workbook; what lets one work on beside it is a section.
+        return if element.closest("dialog").ok().flatten().is_some() { Focus::Dialog } else { Focus::ActionField };
     }
     if element.has_attribute("data-key-tip") {
         return Focus::KeyTip;
@@ -934,7 +935,7 @@ fn command_button(session: Session, id: &'static str, label: &'static str) -> im
             session
                 .chords_for(&command)
                 .first()
-                .map(ToString::to_string)
+                .map(dna_kit::mac::shown)
                 .unwrap_or_default()
         }
     };
@@ -1027,7 +1028,7 @@ fn shortcut_help(session: Session) -> impl IntoView {
                     session.view();
                     session.mode();
                     session.search("").into_iter().filter_map(|spec| {
-                        let keys = session.chords_for(&spec.id).iter().map(ToString::to_string)
+                        let keys = session.chords_for(&spec.id).iter().map(dna_kit::mac::shown)
                             .collect::<Vec<_>>().join(" / ");
                         (!keys.is_empty()).then(|| view! {
                             <dt>{spec.label.to_string()}</dt>
@@ -1049,6 +1050,7 @@ pub fn workbook(
     chrome.studio.follow_workbook(session);
     chrome.studio.follow_file_skin(session);
     dna_kit::processor::restore(session);
+    dna_kit::excel_version::restore(session);
     dna_kit::table_typing::restore(session);
     let frame = NodeRef::<leptos::html::Div>::new();
     // The chrome wears the look of the view with the focus.
@@ -1291,7 +1293,7 @@ pub fn workbook(
                 {quick_access::bar(session, dna_skin_runtime::qat::QatPosition::Above)}
                 {update::button(session)}
                 {view_menu::view(session)}
-                <button type="button" data-command="shell.search" on:click=move |_| { let _ = session.command("shell.search"); }>"Go to" <kbd>"Alt+Q"</kbd></button>
+                <button type="button" data-command="shell.search" on:click=move |_| { let _ = session.command("shell.search"); }>"Go to" {(!dna_kit::mac::on_mac()).then(|| view! { <kbd>"Alt+Q"</kbd> })}</button>
                 {command_button(session, "shell.help", "Help")}
                 {chrome.proposals.opener(session)}
                 {chrome.studio.banner(session)}

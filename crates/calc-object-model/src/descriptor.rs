@@ -1,7 +1,7 @@
 //! The interface descriptor: one source of interface facts for every projection.
 //!
 //! `descriptor/*.json` is written by `tools/com-descriptor` from the installed type libraries
-//! (Excel 16.0, Office 2.8, Add-in Designer 1.0; the source file version is recorded in each
+//! (Excel 16.0, Office 2.8, Add-in Designer 1.0, VBIDE 5.3; the source file version is recorded in each
 //! file). Names and ABI facts only: no documentation strings. To advertise another interface,
 //! add its name to `descriptor/<library>.interfaces.txt` and regenerate; never hand-edit the JSON.
 
@@ -484,20 +484,17 @@ pub struct Guid {
 impl Guid {
     /// Parse the GUID's hexadecimal fields, with optional braces and hyphens.
     pub fn parse(text: &str) -> Option<Guid> {
-        let hex: String = text.chars().filter(|c| c.is_ascii_hexdigit()).collect();
-        if hex.len() != 32 {
-            return None;
+        let mut value = 0u128;
+        let mut digits = 0;
+        for digit in text.chars().filter_map(|c| c.to_digit(16)) {
+            value = value << 4 | u128::from(digit);
+            digits += 1;
         }
-        let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
-        let mut data4 = [0u8; 8];
-        for (k, slot) in data4.iter_mut().enumerate() {
-            *slot = byte(16 + 2 * k)?;
-        }
-        Some(Guid {
-            data1: u32::from_str_radix(&hex[0..8], 16).ok()?,
-            data2: u16::from_str_radix(&hex[8..12], 16).ok()?,
-            data3: u16::from_str_radix(&hex[12..16], 16).ok()?,
-            data4,
+        (digits == 32).then_some(Guid {
+            data1: (value >> 96) as u32,
+            data2: (value >> 80) as u16,
+            data3: (value >> 64) as u16,
+            data4: (value as u64).to_be_bytes(),
         })
     }
 }
@@ -543,6 +540,7 @@ const OFFICE: &[u8] = include_bytes!("../descriptor/office.json");
 const ADDIN_DESIGNER: &[u8] = include_bytes!("../descriptor/addin-designer.json");
 const ACCESSIBILITY: &[u8] = include_bytes!("../descriptor/accessibility.json");
 const MSFORMS: &[u8] = include_bytes!("../descriptor/msforms.json");
+const VBIDE: &[u8] = include_bytes!("../descriptor/vbide.json");
 
 const REACH: &[u8] = include_bytes!("../descriptor/reach.json");
 const NEEDS: &[u8] = include_bytes!("../descriptor/needs.json");
@@ -557,7 +555,7 @@ struct Overlay<T> {
 }
 
 impl Descriptor {
-    /// The committed descriptor (Excel, Office, Add-in Designer, Accessibility, MSForms), parsed once.
+    /// The committed descriptor (Excel, Office, Add-in Designer, Accessibility, MSForms, VBIDE), parsed once.
     pub fn get() -> &'static Descriptor {
         static DESCRIPTOR: OnceLock<Descriptor> = OnceLock::new();
         DESCRIPTOR.get_or_init(|| {
@@ -570,6 +568,7 @@ impl Descriptor {
                 text(ADDIN_DESIGNER),
                 text(ACCESSIBILITY),
                 text(MSFORMS),
+                text(VBIDE),
             ])
             .expect("committed object-model descriptor is valid JSON");
             let reach = descriptor.load_overlay(REACH, "reach", |member, values| member.reach = values)

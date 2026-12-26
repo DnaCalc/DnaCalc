@@ -66,7 +66,7 @@ pub mod sparkline;
 pub mod preset_geometry;
 pub use sparkline::{Sparkline, SparklineGroup};
 pub use drawing::{
-    CrossFilter, CustomGeometry, PivotSlicer, PivotSlicerItem, Slicer, DrawingNode, DrawingSource, ControlFont, ControlList, ControlLook, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, PictureMedia, ShapePattern, ShapeStyle, ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeFill, ShapeGradient, ShapeKind, ShapeLine, ShapeLink, ShapeShadow, ShapePicture, ShapeTextRun, SheetShapes, file_macro,
+    CrossFilter, CustomGeometry, PivotSlicer, PivotSlicerItem, ShapeEffects, ShapeGlow, ShapeReflection, Slicer, ThemeFormats, DrawingNode, DrawingSource, ControlFont, ControlList, ControlLook, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, PictureMedia, ShapePattern, ShapeStyle, ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeFill, ShapeFit, ShapeGradient, ShapeKind, ShapeLine, ShapeLink, ShapeShadow, ShapePicture, ShapeTextRun, SheetShapes, file_macro,
 };
 mod cells;
 mod validation;
@@ -141,7 +141,7 @@ pub use structural::{
 };
 pub use style::{
     Alignment, Border, BorderEdge, CellFormat, CellStyle, CustomTableStyle, DifferentialFormat, Fill, Font,
-    GradientFill, GradientStop, NumberFormat, Protection, RichText, TextRun, StyleColor, StyleRun, StyleRuns,
+    GradientFill, GradientStop, NumberFormat, Protection, RichText, TextRun, StyleColor, StyleRun, StyleRuns, ThemeLooks,
     StyleSources, StyleTable, TableStyleElement, TableStyles, WorkbookColors, builtin_number_format,
     style_intersection,
 };

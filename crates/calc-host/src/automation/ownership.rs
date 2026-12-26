@@ -73,6 +73,10 @@ impl WorkbookAutomation {
                         Some((class, place)) => (class, BookPart::Slicers(place)),
                         None => return self.slicer_parent(target, call),
                     },
+                    BookPart::Theme(place) => match super::themes::parent_of(place) {
+                        Some((class, place)) => (class, BookPart::Theme(place)),
+                        None => return self.book_parent(target, *workbook),
+                    },
                     BookPart::IconSet(_) => ("IconSets", BookPart::IconSets),
                     _ => return self.book_parent(target, *workbook),
                 };
@@ -96,6 +100,17 @@ impl WorkbookAutomation {
             ObjectKey::RangeEdge { reference, .. } if class_name(target) == "Error" => self.with_range(target, |_, _, _, _| {
                 Ok(AutoValue::Object(object("Errors", ObjectKey::RangeEdge { reference: reference.clone(), edge: 0 })))
             }),
+            // A color stop belongs to the stops, those to the gradient, and that to the interior.
+            ObjectKey::RangeEdge { reference, .. } if matches!(class_name(target), "ColorStop" | "ColorStops" | "LinearGradient" | "RectangularGradient") => {
+                let interior = object("Interior", ObjectKey::RangeFormat(reference.clone()));
+                match class_name(target) {
+                    "ColorStop" => self.with_range(target, |_, _, _, _| {
+                        Ok(AutoValue::Object(object("ColorStops", ObjectKey::RangeEdge { reference: reference.clone(), edge: 0 })))
+                    }),
+                    "ColorStops" => self.invoke_named(&interior, "Gradient", InvokeKind::Get, &[]),
+                    _ => self.with_range(target, |_, _, _, _| Ok(AutoValue::Object(interior.clone()))),
+                }
+            }
             ObjectKey::RangeFormat(reference) if class_name(target) == "Hyperlinks" => {
                 self.invoke_named(&object("Range", ObjectKey::Range(reference.clone())), "Worksheet", InvokeKind::Get, &[])
             }
@@ -188,6 +203,7 @@ impl WorkbookAutomation {
             Item::ChartBorder(part, plot) => painted(part, if *plot { &Paint::Plot } else { &Paint::Area }),
             Item::ChartPaint(part, paint, level) => match level {
                 PaintLevel::Interior | PaintLevel::Format => painted(part, paint),
+                PaintLevel::Line if class == "Border" => painted(part, paint),
                 PaintLevel::Fill | PaintLevel::Line | PaintLevel::Shadow => ("ChartFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Format)),
                 PaintLevel::ForeColor | PaintLevel::Stops => ("FillFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Fill)),
                 PaintLevel::LineColor => ("LineFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Line)),
@@ -214,8 +230,9 @@ impl WorkbookAutomation {
             Item::ColorFormat(id, false) => ("FillFormat", Item::FillFormat(*id)),
             Item::ColorFormat(id, true) => ("LineFormat", Item::LineFormat(*id)),
             Item::ShapeLook(id, part) => match part {
-                ShapeLook::Shadow | ShapeLook::Picture | ShapeLook::Group | ShapeLook::Nodes => ("Shape", Item::Shape(*id)),
+                ShapeLook::Shadow | ShapeLook::Glow | ShapeLook::SoftEdge | ShapeLook::Reflection | ShapeLook::Picture | ShapeLook::Group | ShapeLook::Nodes => ("Shape", Item::Shape(*id)),
                 ShapeLook::ShadowColour => ("ShadowFormat", Item::ShapeLook(*id, ShapeLook::Shadow)),
+                ShapeLook::GlowColour => ("GlowFormat", Item::ShapeLook(*id, ShapeLook::Glow)),
                 ShapeLook::BackColour | ShapeLook::Stops => ("FillFormat", Item::FillFormat(*id)),
                 ShapeLook::Node(_) => ("ShapeNodes", Item::ShapeLook(*id, ShapeLook::Nodes)),
                 ShapeLook::Stop(_) => ("GradientStops", Item::ShapeLook(*id, ShapeLook::Stops)),
@@ -236,6 +253,10 @@ impl WorkbookAutomation {
 
             // PivotTables.
             Item::PivotFields(part, _) | Item::PivotField(part, _) => ("PivotTable", Item::PivotTable(part.clone())),
+            Item::PivotCell(part, _) => ("PivotTable", Item::PivotTable(part.clone())),
+            Item::PivotItemList(part, at, _) => ("PivotCell", Item::PivotCell(part.clone(), *at)),
+            Item::PivotLine(part, ..) => ("PivotTable", Item::PivotTable(part.clone())),
+            Item::PivotItem(part, super::pivot_macros::VALUE_ITEMS, _) => ("PivotField", Item::PivotField(part.clone(), PivotFieldKey::Values)),
             Item::PivotItems(part, field, _) | Item::PivotItem(part, field, _) | Item::PivotFilters(part, field) | Item::PivotFilter(part, field, _) => {
                 ("PivotField", Item::PivotField(part.clone(), PivotFieldKey::Source(*field)))
             }

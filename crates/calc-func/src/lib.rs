@@ -64,8 +64,11 @@ mod coerce;
 mod cube;
 mod decimal;
 mod declared;
+mod excel_version;
+pub use excel_version::ExcelVersion;
 mod fetch;
 mod file_prefix;
+mod fill_line;
 mod float_status;
 pub use float_status::FloatStatus;
 mod format;
@@ -78,6 +81,8 @@ mod number_text;
 mod number_words;
 mod ported;
 pub use ported::address::{name_character, sheet_name_needs_quotes};
+pub use fill_line::{FillAsk, FillLine, FillShown, FillValue};
+pub use ported::regression_forecast_family::FillTrend;
 mod processor;
 pub use processor::{Processor, ProcessorUnavailable};
 pub mod trace;
@@ -106,7 +111,7 @@ pub use fetch::{
 };
 pub use calc_catalogue::file_call_name;
 pub use file_prefix::FilePrefix;
-pub use import::{TextFields, text_file_rows, windows_1252, 
+pub use import::{TextFields, text_file_rows, windows_1252, windows_1252_text,
     IMPORT_FUNCTIONS, IMPORT_PROVIDER, ImportFunction, ImportKind, ImportRoute,
     local_comma_query_values,
 };

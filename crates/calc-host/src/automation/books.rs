@@ -34,6 +34,10 @@ pub trait BookRunner {
     fn project(&self) -> Option<Rc<dyn std::any::Any>> {
         None
     }
+    /// [`Self::project`], also of a workbook that lends its session only while its macro runs.
+    fn running_project(&self) -> Option<Rc<dyn std::any::Any>> {
+        self.project()
+    }
     /// Whether `request` names a public procedure of this workbook (`Application.Run` of a bare name).
     fn knows(&self, request: &str) -> bool;
     /// Save the public function's argument descriptions in this workbook.
@@ -68,8 +72,109 @@ pub trait BookRunner {
 /// Reads a file with the rights of the macro that names it. `None` where that caller has no files of its own.
 pub type ReadFile<'a> = &'a dyn Fn(&str) -> Option<Result<Vec<u8>, AutoError>>;
 
+/// The session of a workbook whose macros start anew.
+pub enum Renewed<'a> {
+    Free(Rc<RefCell<crate::HostSession>>),
+    /// The workbook's own macro is running.
+    Lent(&'a mut crate::HostSession),
+}
+
+/// What macros changed in the macros of one open workbook.
+#[derive(Clone, Default)]
+pub struct ChangedCode {
+    /// Every change counts it up.
+    pub revision: u64,
+    /// The names of the changed modules, in lower case.
+    pub modules: std::collections::BTreeSet<String>,
+    /// A module that hears events is among them.
+    pub events: bool,
+    /// The workbook had no macros before: all it has were written by a macro.
+    pub written: bool,
+    /// Changed since the macros were last made to run.
+    pub waits: bool,
+    /// What runs the changed modules while the project before them is running.
+    pub beside: Option<Rc<dyn std::any::Any>>,
+    /// Why the changed macros don't run.
+    pub failed: Option<String>,
+}
+
+impl HostRuntime {
+    /// How often macros have changed the macros of open workbook `id`.
+    pub fn code_revision(&self, id: u64) -> u64 {
+        self.app.changed_code.borrow().get(&id).map_or(0, |changed| changed.revision)
+    }
+    /// Whether macros wrote all the code that open workbook `id` has.
+    pub fn code_is_written(&self, id: u64) -> bool {
+        self.app.changed_code.borrow().get(&id).is_some_and(|changed| changed.written)
+    }
+    /// The macros of open workbook `id` have started anew as they are now.
+    pub fn code_renewed(&self, id: u64) {
+        if let Some(changed) = self.app.changed_code.borrow_mut().get_mut(&id) {
+            *changed = ChangedCode { revision: changed.revision, written: changed.written, ..Default::default() };
+        }
+    }
+    /// Whether two projects of open workbook `id` run, one of them with code that a macro changed since.
+    pub(super) fn runs_beside(&self, id: u64) -> bool {
+        self.app.changed_code.borrow().get(&id).is_some_and(|changed| changed.beside.is_some())
+    }
+    /// What runs a procedure of `module` of open workbook `id` in place of the running project, whose code is older. An error says why
+    /// the changed code doesn't run.
+    pub fn renewed_code(&self, id: u64, module: Option<&str>) -> Result<Option<Rc<dyn std::any::Any>>, String> {
+        let changed = self.app.changed_code.borrow();
+        let Some(changed) = changed.get(&id) else { return Ok(None) };
+        // The running project keeps the modules that are as it knows them.
+        if module.is_some_and(|module| !changed.modules.contains(&module.to_ascii_lowercase())) {
+            return Ok(None);
+        }
+        match &changed.failed {
+            Some(why) => Err(why.clone()),
+            None => Ok(changed.beside.clone()),
+        }
+    }
+}
+
+impl WorkbookAutomation {
+    /// Makes the macros that a macro has changed run, as VBA compiles changed code when something asks for it.
+    pub(super) fn run_changed_code(&self) {
+        let runtime = self.runtime();
+        if !runtime.app.code_waits.replace(false) {
+            return;
+        }
+        let Ok(factory) = self.factory() else { return };
+        let waiting: Vec<(u64, ChangedCode)> = runtime.app.changed_code.borrow_mut().iter_mut()
+            .filter_map(|(id, changed)| std::mem::take(&mut changed.waits).then(|| (*id, changed.clone())))
+            .collect();
+        for (id, changed) in waiting {
+            let free = runtime.session_of(id).filter(|session| session.try_borrow_mut().is_ok());
+            let renewed = match free {
+                Some(session) => factory.renew(id, Renewed::Free(session), &changed),
+                None => {
+                    let renew = |session: &mut crate::HostSession| factory.renew(id, Renewed::Lent(session), &changed);
+                    if self.workbook_identity().is_ok_and(|own| own == id) {
+                        self.with_lent_session(renew)
+                    } else {
+                        runtime.automation_of(id).and_then(|model| model.with_lent_session(renew))
+                    }
+                    .unwrap_or_else(|| Err("The workbook is busy.".into()))
+                }
+            };
+            if let Some(now) = runtime.app.changed_code.borrow_mut().get_mut(&id) {
+                (now.beside, now.failed) = match renewed {
+                    Ok(beside) => (beside, None),
+                    Err(why) => (None, Some(why)),
+                };
+            }
+        }
+    }
+}
+
 /// Makes new workbooks for `Workbooks.Add` and `Workbooks.Open`; the host installs one.
 pub trait BookFactory {
+    /// Makes the macros of open workbook `id` run as they are now, after a macro changed them. A workbook that is lent to
+    /// its own running macro keeps that project; what runs beside it is the answer.
+    fn renew(&self, _id: u64, _session: Renewed<'_>, _changed: &ChangedCode) -> Result<Option<Rc<dyn std::any::Any>>, String> {
+        Ok(None)
+    }
     /// A new blank workbook, registered and active. Returns its workbook identity.
     fn add(&self) -> Result<u64, AutoError>;
     /// A workbook of one worksheet, as `Workbooks.Add xlWBATWorksheet` makes it: Excel names those `Sheet1`, `Sheet2`.
@@ -80,7 +185,16 @@ pub trait BookFactory {
     /// optional open password (ww21: ignored for unencrypted files). Returns its workbook identity.
     ///
     /// Here and below `read` reads a file as the caller may, or says that the caller has no files of its own.
-    fn open(&self, path: &str, read: ReadFile<'_>, read_only: bool, password: Option<&str>) -> Result<u64, AutoError>;
+    /// `place` is where the program finds the file, by which it knows the workbook's macro security.
+    ///
+    /// The workbook hears that it is open from [`Self::tell_opened`], once it has its name and place.
+    fn open(
+        &self, path: &str, place: Option<&str>, read: ReadFile<'_>, read_only: bool, password: Option<&str>,
+    ) -> Result<u64, AutoError>;
+    /// Tell workbook `id`, which [`Self::open`] or [`Self::open_text`] made, that it is open. Its own macros run now.
+    fn tell_opened(&self, id: u64) -> Told;
+    /// The workbook that the call being made opened, when it waited for that workbook's macros and goes on now.
+    fn goes_on_with(&self) -> Option<u64>;
     /// The text file at `path` as a workbook (`Workbooks.OpenText`).
     fn open_text(&self, _path: &str, _read: ReadFile<'_>, _layout: &crate::text_file::TextLayout) -> Result<u64, AutoError> {
         Err(AutoError::not_modelled("Workbooks.OpenText in this host", "dc-oxh8w.75"))
@@ -89,6 +203,22 @@ pub trait BookFactory {
     fn add_from(&self, path: &str, read: ReadFile<'_>) -> Result<u64, AutoError>;
     /// A new workbook (named `BookN`, no macros) from package bytes: `Worksheet.Copy` to a new workbook.
     fn add_package(&self, bytes: Vec<u8>) -> Result<u64, AutoError>;
+}
+
+/// Who opened a workbook or made it new.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MadeBy {
+    Person,
+    /// A macro, an add-in or an outside program.
+    Code,
+}
+
+/// How far a workbook got that heard that it is open.
+pub enum Told {
+    Ended,
+    /// Its macros run before `Workbooks.Open` returns: the call fails with this for now, and is made again when they
+    /// have ended.
+    Later(AutoError),
 }
 
 /// See [`WorkbookAutomation::locate_book`].
@@ -126,6 +256,8 @@ struct Books {
     read_only: Vec<u64>,
     /// Workbooks whose file is a text file, and its format.
     text_files: Vec<(u64, crate::text_file::TextFormat)>,
+    /// Workbooks that have closed. An object model of one can still answer for the application.
+    closed: std::collections::BTreeSet<u64>,
     factory: Option<Rc<dyn BookFactory>>,
 }
 
@@ -152,7 +284,9 @@ pub struct HostRuntime {
     pub(crate) domain: RefCell<crate::CalculationDomain>,
     /// What the open workbooks publish to each other: each one's own VBA project, under its full name (dc-snz.9).
     pub(crate) open_providers: Rc<crate::open_books::OpenProviders>,
-    workbook_made: RefCell<Option<Rc<dyn Fn(u64)>>>,
+    workbook_made: RefCell<Option<Rc<dyn Fn(u64, MadeBy)>>>,
+    /// The workbooks whose `Workbooks.Open` waits for their macros, each with the workbook that was active before.
+    opening: RefCell<Vec<(u64, Option<u64>)>>,
     /// The one table of tracked `Range` leases, keyed by the workbook that holds them (HOST_LAYERS 5.4).
     pub(crate) leases: RefCell<std::collections::HashMap<(u64, StoredReference), super::RangeLeases>>,
     /// What each open workbook keeps for the callers of it (HOST_LAYERS 5.4): one record per workbook, however many
@@ -206,6 +340,7 @@ impl HostRuntime {
                 history: Vec::new(),
                 read_only: Vec::new(),
                 text_files: Vec::new(),
+                closed: Default::default(),
                 factory: None,
             }),
             app: Default::default(),
@@ -216,6 +351,7 @@ impl HostRuntime {
             domain: Default::default(),
             open_providers: Default::default(),
             workbook_made: RefCell::default(),
+            opening: RefCell::default(),
             leases: Default::default(),
             book_state: Default::default(),
             scopes: Default::default(),
@@ -265,16 +401,19 @@ impl HostRuntime {
     pub(crate) fn text_file(&self, id: u64) -> Option<crate::text_file::TextFormat> {
         self.books.borrow().text_files.iter().find(|(other, _)| *other == id).map(|(_, format)| *format)
     }
-    /// `hear` runs for each workbook that `Workbooks.Add` or `Open` makes, before any event of it, so that add-ins hear
-    /// all of them.
-    pub fn on_workbook_made(&self, hear: Rc<dyn Fn(u64)>) {
+    /// `hear` runs for each workbook that a person, `Workbooks.Add` or `Open` opens or makes, before any event of it, so
+    /// that add-ins hear all of them. One of a person it announces itself.
+    pub fn on_workbook_made(&self, hear: Rc<dyn Fn(u64, MadeBy)>) {
         self.workbook_made.replace(Some(hear));
     }
     /// `Workbooks.Add` or `Open` made workbook `id`.
     pub fn tell_workbook_made(&self, id: u64) {
+        self.tell_made(id, MadeBy::Code);
+    }
+    fn tell_made(&self, id: u64, by: MadeBy) {
         let hear = self.workbook_made.borrow().clone();
         if let Some(hear) = hear {
-            hear(id);
+            hear(id, by);
         }
     }
     /// Whether the call that is opening a workbook in this runtime runs with `Application.EnableEvents` on.
@@ -390,7 +529,7 @@ impl HostRuntime {
         drop(replaced);
     }
     /// Run `call` while `handle` answers for the open workbook `id`, whose session it holds.
-    fn standing_in<T>(&self, id: u64, handle: &Rc<dyn crate::runtime::BookHandle>, call: impl FnOnce() -> T) -> T {
+    pub(super) fn standing_in<T>(&self, id: u64, handle: &Rc<dyn crate::runtime::BookHandle>, call: impl FnOnce() -> T) -> T {
         /// Gives the workbook its own object model back, also when the call panics.
         struct Back<'a>(&'a HostRuntime, u64, Option<std::rc::Weak<dyn crate::runtime::BookHandle>>);
         impl Drop for Back<'_> {
@@ -485,6 +624,26 @@ impl HostRuntime {
         self.tell_switched(before, false);
     }
 
+    /// A person opened workbook `id` or made it new: as in Excel it is the active one when the add-ins hear of it, and
+    /// then come the events of the switch. `tell`: nothing else will tell the other workbooks' macros that it is open,
+    /// as it has none of its own that start later.
+    pub fn person_opened(&self, id: u64, tell: bool) {
+        let before = self.active_workbook();
+        self.activate_workbook(id);
+        self.tell_made(id, MadeBy::Person);
+        if tell
+            && let Some(session) = self.session_of(id)
+            && let Ok(mut session) = session.try_borrow_mut()
+        {
+            if session.file_location().is_some() || has_file_extension(session.file_full_name()) {
+                session.notify_workbook_open();
+            } else {
+                session.notify_new_workbook();
+            }
+        }
+        self.tell_switched(before, false);
+    }
+
     /// Tells the workbook left and the one entered, when the active one is no longer `before`.
     fn tell_switched(&self, before: Option<u64>, told: bool) {
         let after = self.active_workbook();
@@ -501,6 +660,11 @@ impl HostRuntime {
     pub fn project_of(&self, id: u64) -> Option<Rc<dyn std::any::Any>> {
         let runner = self.books.borrow().entries.iter().find(|entry| entry.id == id)?.runner.clone()?;
         runner.project()
+    }
+
+    /// [`Self::project_of`], also of a workbook that lends its session only while its macro runs.
+    pub fn running_project_of(&self, id: u64) -> Option<Rc<dyn std::any::Any>> {
+        self.macro_runner(id)?.running_project()
     }
 
     /// Whether an open workbook has the file name `name`.
@@ -539,6 +703,7 @@ impl HostRuntime {
         books.history.retain(|other| *other != id);
         books.read_only.retain(|other| *other != id);
         books.text_files.retain(|(other, _)| *other != id);
+        books.closed.insert(id);
         if books.active == id {
             books.active = books.history.first().copied().unwrap_or(0);
         }
@@ -705,6 +870,11 @@ impl HostRuntime {
         self.app.macro_waits.set(true);
     }
 
+    /// The code that waited has ended, and the macro that it held up goes on.
+    pub fn go_on_with_macro(&self) {
+        self.app.macro_waits.set(false);
+    }
+
     /// Whether a macro of this application is paused at a prompt. Until it goes on, the application is modal, as
     /// Excel is: no workbook of it takes an edit, a command or another macro.
     pub fn macro_waits(&self) -> bool {
@@ -829,6 +999,13 @@ impl HostRuntime {
                 true
             }
             None => false,
+        }
+    }
+    /// The scopes of workbook `id` go by the events switch `session` from now on, when what they went by is gone.
+    pub(super) fn name_scope(&self, id: u64, session: &Rc<()>) {
+        let mut scopes = self.scopes.borrow_mut();
+        if let Some(set) = scopes.iter_mut().find(|set| set.id == id && set.session.strong_count() <= 1) {
+            set.session = Rc::downgrade(session);
         }
     }
     /// A scope of workbook `id` is gone; the last one takes the workbook's leases and record with it.
@@ -990,8 +1167,11 @@ impl WorkbookAutomation {
     /// another one reaches the workbook through this model.
     pub fn run_macro(self: &Rc<Self>, name: &str, arguments: &[AutoValue]) -> Reply {
         let (runtime, own) = (self.runtime(), self.workbook_identity()?);
-        let (id, runner, request) = macro_owner(self.open_books()?, runtime.active_workbook(), name)?;
         let given = given_arguments(arguments);
+        let (id, runner, request) = match macro_owner(self.open_books()?, runtime.active_workbook(), name) {
+            Ok(found) => found,
+            Err(why) => return self.run_of_addin(name, given)?.ok_or(why),
+        };
         if id != own {
             let handle: Rc<dyn crate::runtime::BookHandle> = self.clone();
             return runtime.standing_in(own, &handle, || runner.run(name, &request, given));
@@ -1005,6 +1185,25 @@ impl WorkbookAutomation {
             (Some(reply), _) => reply,
             (None, Some(Err(why))) => Err(why),
             (None, _) => Err(super::busy()),
+        }
+    }
+    /// `Application.Run` of what an add-in registered. `None` when no add-in has `name`.
+    fn run_of_addin(&self, name: &str, given: &[AutoValue]) -> Result<Option<AutoValue>, AutoError> {
+        let arguments = given.iter().map(|value| self.addin_argument(value)).collect::<Result<Vec<_>, _>>()?;
+        let Some(answer) = self.runtime().call_addin(name, &arguments) else { return Ok(None) };
+        let answer = answer.map_err(|why| AutoError::excel(1004, why))?;
+        match answer.as_reference() {
+            Some(cells) => self.with_access(|mut access| self.acquire(&mut access, cells, super::RangeAxis::Cells)),
+            None => calc_object_model::profile::worksheet_function::from_calc(&answer),
+        }
+        .map(Some)
+    }
+    fn addin_argument(&self, value: &AutoValue) -> Result<CalcValue, AutoError> {
+        match value {
+            AutoValue::Object(ObjectRef { key: ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. }, .. }) => {
+                self.with_access(|mut access| self.resolve(&mut access, held)).map(CalcValue::reference)
+            }
+            _ => calc_object_model::profile::worksheet_function::to_calc(value),
         }
     }
     /// Add this workbook to the application's open workbooks (once). The first one open is active.
@@ -1054,7 +1253,8 @@ impl WorkbookAutomation {
                 })
                 .collect()
         });
-        if let Some(meta) = meta.filter(|meta| !listed.iter().any(|b| b.id == meta.workbook)) {
+        let closed = |id: &u64| self.runtime().with_books(|books| books.borrow().closed.contains(id));
+        if let Some(meta) = meta.filter(|meta| !listed.iter().any(|b| b.id == meta.workbook) && !closed(&meta.workbook)) {
             listed.push(Listed {
                 id: meta.workbook,
                 automation: None,
@@ -1348,12 +1548,21 @@ impl WorkbookAutomation {
             };
             let (read_only, password) = open_options(call)?;
             let factory = self.factory()?;
+            if let Some(id) = factory.goes_on_with() {
+                return Ok(Self::book_object(id));
+            }
+            let before = self.runtime().active_workbook();
             let path = self.full_path(&path.to_string_lossy());
+            let place = self.host.workbook_files().map(|files| files.program_path(path.clone()));
             let id = self.make_workbook(|| {
-                factory.open(&path, &|path| self.read_file(path), read_only, password.as_deref())
+                factory.open(&path, place.as_deref(), &|path| self.read_file(path), read_only, password.as_deref())
             })?;
             self.opened_from(id, path);
             set_book_read_only(id, read_only);
+            if let Told::Later(error) = factory.tell_opened(id) {
+                self.runtime().opening.borrow_mut().push((id, before));
+                return Err(error);
+            }
             Ok(Self::book_object(id))
         })
     }
@@ -1369,6 +1578,7 @@ impl WorkbookAutomation {
             })?;
             self.opened_from(id, path);
             set_book_read_only(id, false);
+            factory.tell_opened(id);
             Ok(AutoValue::Empty)
         })
     }
@@ -1408,8 +1618,17 @@ impl WorkbookAutomation {
     /// entered. `told`: the workbook it opened has raised its own events already.
     pub(super) fn switching(&self, told: bool, change: impl FnOnce() -> Reply) -> Reply {
         let runtime = self.runtime();
-        let before = runtime.active_workbook();
+        let mut before = runtime.active_workbook();
         let reply = change()?;
+        // `Workbooks.Open` that waited for the workbook's macros: the switch began before them.
+        if let AutoValue::Object(book) = &reply
+            && let ObjectKey::Workbook(id) = &book.key
+        {
+            let mut opening = runtime.opening.borrow_mut();
+            if let Some(at) = opening.iter().rposition(|(opened, _)| opened == id) {
+                before = opening.remove(at).1;
+            }
+        }
         runtime.tell_switched(before, told);
         Ok(reply)
     }
@@ -1858,6 +2077,7 @@ pub(super) fn book_of(target: &ObjectRef) -> BookOf<'_> {
         | ObjectKey::Worksheets(id)
         | ObjectKey::Charts(id)
         | ObjectKey::DialogSheets(id)
+        | ObjectKey::MacroSheets(id)
         | ObjectKey::Names(id)
         | ObjectKey::Styles(id)
         | ObjectKey::BookWindow { workbook: id, .. }

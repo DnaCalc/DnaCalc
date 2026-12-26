@@ -172,6 +172,9 @@ impl Bench {
         Self::with_file(carrier, package(module, sheet, workbook), runtime)
     }
     fn with_file(carrier: calc_skin_host::MacroCarrier, file: Vec<u8>, runtime: Rc<HostRuntime>) -> Self {
+        Self::at_level(MacroSecurity::Guarded, carrier, file, runtime)
+    }
+    fn at_level(level: MacroSecurity, carrier: calc_skin_host::MacroCarrier, file: Vec<u8>, runtime: Rc<HostRuntime>) -> Self {
         let blank = HostSession::open(
             Arc::new(MemorySource::new(calc_host::blank_package())),
             &OpenPolicy::default(),
@@ -180,7 +183,7 @@ impl Bench {
         let session = Rc::new(RefCell::new(blank));
         let issued = runtime.adopt(session.clone());
         let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
-        let policy = MacroPolicy::pinned_for_serve(MacroSecurity::Guarded);
+        let policy = MacroPolicy::pinned_for_serve(level);
         host.start_file_macros(carrier, policy, calc_skin_host::FileOrigin::Unknown).unwrap();
         let page = connect(&host);
         let bench = Self { runtime, session, host, page, next: Cell::new(1) };
@@ -1204,6 +1207,39 @@ fn a_file_a_macro_writes_goes_to_the_page_that_named_it() {
     bench.answer(&prompt, SurfaceAnswer::Cancelled).unwrap();
 }
 
+/// A macro changes the workbook's own macros: the window runs them as they are now.
+#[test]
+fn macros_that_a_macro_changed_run_in_the_window() {
+    let module = "Public Sub Report()
+ Range(\"A1\").Value = \"before\"
+End Sub
+Public Sub Rewrite()
+ Dim m As Object, s As Long
+ Set m = ThisWorkbook.VBProject.VBComponents(\"Module1\").CodeModule
+ m.ReplaceLine 2, \" Range(\"\"A1\"\").Value = \"\"after\"\"\"
+ Set m = ThisWorkbook.VBProject.VBComponents(\"Sheet1\").CodeModule
+ s = m.CreateEventProc(\"Change\", \"Worksheet\")
+ m.InsertLines s + 1, \" If Target.Column = 4 Then Target.Offset(0, 1).Value = \"\"heard\"\"\"
+End Sub
+";
+    let bench = Bench::at_level(MacroSecurity::Unguarded, calc_skin_host::MacroCarrier::Desktop, package(module, "", ""), HostRuntime::new());
+    let run = |name| match bench.start(name).1 {
+        Some(Message::WorkbookReply(WorkbookReply::MacroRun(run))) => run.error,
+        other => panic!("{name}: {other:?}"),
+    };
+    let error = run("Rewrite");
+    assert!(matches!(&error, Some(Refusal::Excel { reason }) if reason.contains("not trusted")), "{error:?}");
+
+    bench.runtime.set_macro_code_access(true);
+    for (name, shown) in [("Report", "before"), ("Rewrite", "before"), ("Report", "after")] {
+        assert_eq!(run(name), None, "{name}");
+        assert_eq!(bench.cell(1, 1), shown, "{name}");
+    }
+    bench.enter(2, 4, "1").unwrap();
+    assert_eq!(bench.cell(2, 5), "heard");
+    assert!(bench.failures().is_empty(), "{:?}", bench.failures());
+}
+
 #[test]
 fn deleting_a_sheet_with_a_value_asks_unless_alerts_are_off() {
     let bench = Bench::trusted(FILES, "", "");
@@ -1911,6 +1947,44 @@ End Sub
     assert_eq!(bench.column(4), ["twice", "twice"]);
 }
 
+/// An add-in's command puts a picture file on the sheet and saves the workbook: it has the computer's files, with the
+/// person's rights. `True` is good for an `MsoTriState`, as in Automation. Native-only: a page has no files.
+#[test]
+fn an_add_ins_command_has_the_computers_files() {
+    use calc_host::value::{CalcValue, ExcelText};
+    let bench = Bench::trusted("", "", "");
+    let folder = std::env::temp_dir().join(format!("dna-calc-addin-files-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let picture = folder.join("dot.gif");
+    let dot = b"GIF89a\x01\0\x01\0\x80\0\0\xff\0\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+    std::fs::write(&picture, dot).unwrap();
+    let text = |text: &str| CalcValue::text(ExcelText::from_interop_assignment(text));
+    let number = CalcValue::number;
+    let file = |name: &str| text(folder.join(name).to_str().unwrap());
+    calc_skin_host::AddinMacros::default()
+        .run_unseen(&bench.runtime, &mut bench.session.borrow_mut(), MacroSecurity::Unguarded, "Report", |workbook| {
+            let ask = |target: &CalcValue, member: &str, how: &str, given: &[CalcValue]| -> Vec<CalcValue> {
+                let call = [&[target.clone(), text(member), text(how), text("")], given].concat();
+                workbook.object(&call).as_array().unwrap().iter_row_major().cloned().collect()
+            };
+            let get = |target: &CalcValue, member: &str| ask(target, member, "get", &[])[1].clone();
+            let shapes = get(&get(&number(0.), "ActiveSheet"), "Shapes");
+            let put = |name: &str| {
+                let (no, yes) = (CalcValue::logical(false), CalcValue::logical(true));
+                ask(&shapes, "AddPicture2", "call", &[file(name), no, yes, number(9.), number(8.), number(30.), number(20.), number(0.)])
+            };
+            assert_eq!(put("dot.gif")[0], text("o:Shape"));
+            assert_eq!(get(&shapes, "Count"), number(1.));
+            assert_eq!(put("none.gif")[3], text("The specified file wasn't found."));
+            let book = get(&number(0.), "ActiveWorkbook");
+            assert_eq!(ask(&book, "SaveCopyAs", "call", &[file("copy.xlsx")])[0], text("v"));
+            Ok(())
+        })
+        .unwrap();
+    assert!(std::fs::read(folder.join("copy.xlsx")).unwrap().starts_with(b"PK"));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// Entries that a macro adds with `CommandBars` reach the page's right-click menus and its Add-ins tab, run their macros
 /// once and go with their workbook. A menu that the macro opens itself closes with its choice (dc-1r82v).
 #[test]
@@ -1944,7 +2018,7 @@ End Sub
   .Caption = \"&Stamp this\": .Tag = \"stamp\": .OnAction = \"Chosen\": .FaceId = 19
  End With
  With Application.CommandBars(\"Cell\").Controls.Add(Type:=10, Temporary:=True)
-  .Caption = \"More\": .BeginGroup = True
+  .Caption = \"More\": .BeginGroup = True: Application.CommandBars(\"Cell\").Controls(3).BeginGroup = True
   With .Controls.Add(1)
    .Caption = \"Ask\": .Tag = \"deep\": .OnAction = \"Asks\": .State = -1
   End With
@@ -2025,7 +2099,7 @@ End Sub
     assert_eq!(first.remove("ribbon").unwrap(), "tab  [group Menu Commands [menu Prices [button Change]], \
          group Custom Toolbars [button Row Height...541 is 541, comboBox Region=North [item North, item South], dropDown Month [item May, item June]]]");
     assert_eq!(first.remove("ContextMenuCell").unwrap(),
-        "contextMenu  [button Stamp this19, separator , menu More [toggleButton Ask, button Nothing off]]");
+        "contextMenu  [button Stamp this19, separator , menu More [toggleButton Ask, button Nothing off], separator ]");
     assert!(first.is_empty(), "{first:?}");
     press("Stamp this");
     assert_eq!(bench.column(4), ["stamp &Stamp this A1"]);
@@ -2043,7 +2117,7 @@ End Sub
 
     press("Change");
     let next = menus();
-    assert_eq!(next["ContextMenuCell"], "contextMenu  [separator , menu More [toggleButton Ask, button Nothing off]]");
+    assert_eq!(next["ContextMenuCell"], "contextMenu  [separator , menu More [toggleButton Ask, button Nothing off], separator ]");
     assert_eq!(next["ContextMenuWorkbookPly"], "contextMenu  off");
     assert_eq!(next["ShowPopup"], "contextMenu Mine [button Picked]");
     press("Picked");

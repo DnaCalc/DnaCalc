@@ -215,6 +215,17 @@ pub fn pivot_detail(host: &HostState, at: CellKey) -> Result<PivotDetail, Detail
     Ok(PivotDetail { heading, columns, dates, rows })
 }
 
+/// The first columns of a new worksheet with these widths, in digits of the Normal font.
+pub(crate) fn fitted_columns(host: &HostState, sheet: SheetId, widths: impl Iterator<Item = f64>) -> Result<Vec<CellEdit>, String> {
+    let mut edits = Vec::new();
+    for (column, width) in widths.enumerate() {
+        let stored = calc_value::stored_axis_size_with_digit_width(false, width, host.default_digit_px() as u32).map_err(|error| error.to_string())?;
+        let format = AxisFormat::new(stored, false, true).ok_or("A column has an invalid width")?.with_best_fit(true);
+        edits.extend(AxisFormatEdit::new(sheet, Axis::Columns, column as u32 + 1, format).map(CellEdit::AxisFormat));
+    }
+    Ok(edits)
+}
+
 impl HostSession {
     /// Plan the sheet with the rows behind the PivotTable value at `at`, left of the PivotTable's sheet. `widths` are
     /// the widths of its columns in digits of the Normal font; a column without one keeps the ordinary width.
@@ -272,14 +283,7 @@ impl HostSession {
             }
         }
         edits.extend(formats.into_iter().map(|(at, format)| CellEdit::SetFormat { at, format: Some(format) }));
-        for (column, width) in widths.iter().enumerate().take(detail.columns.len()) {
-            let stored = calc_value::stored_axis_size_with_digit_width(false, *width, host.default_digit_px() as u32)
-                .map_err(refused)?;
-            let format = AxisFormat::new(stored, false, true)
-                .ok_or_else(|| refused("A column has an invalid width"))?
-                .with_best_fit(true);
-            edits.extend(AxisFormatEdit::new(sheet, Axis::Columns, column as u32 + 1, format).map(CellEdit::AxisFormat));
-        }
+        edits.extend(fitted_columns(host, sheet, widths.iter().copied().take(detail.columns.len())).map_err(refused)?);
         let mut tables = host.model().definitions().tables().to_vec();
         let table = crate::tables::created(host, &tables, area, crate::tables::free_name(&tables), detail.columns);
         tables.push(table);

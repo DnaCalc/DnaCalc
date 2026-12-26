@@ -723,8 +723,7 @@ fn a_macro_moves_cells_beside_a_rule() {
     }
 }
 
-/// `Range(cell, cell.End(xlDown))` reaches the last row where nothing stands under the cell. Copying it works, and one
-/// cell is not taken for a whole column.
+/// `Range(cell, cell.End(xlDown))` reaches the last row where nothing stands under the cell. Copying it works.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_macro_copies_down_to_the_last_row() {
@@ -740,8 +739,15 @@ fn a_macro_copies_down_to_the_last_row() {
         let (mut session, owner) = in_a_new_book(module, backend);
         let down = owner.run_procedure(&mut session, "Down", &[]);
         assert_eq!(down.outcome, Outcome::Success(ProcedureResult::Text("88 1004".into())), "{down:?}");
-        assert!(matches!(owner.run_procedure(&mut session, "Fill", &[]).outcome, Outcome::Refused { .. }));
-        assert!(cell(&session, 1, 3).is_none());
+    }
+    // One cell fills a whole column. Once is enough for a million cells.
+    for backend in backends().into_iter().take(1) {
+        let (mut session, owner) = in_a_new_book(module, backend);
+        owner.run_procedure(&mut session, "Down", &[]);
+        let fill = owner.run_procedure(&mut session, "Fill", &[]);
+        assert_eq!(fill.outcome, Outcome::Success(ProcedureResult::Empty), "{fill:?}");
+        assert_eq!(cell(&session, 1, 3), cell(&session, 2, 1));
+        assert_eq!(cell(&session, 1_048_576, 3), cell(&session, 2, 1));
     }
 }
 
@@ -864,7 +870,7 @@ Public Sub HidesTwo()
     Dim n As Long, i As Long
     On Error Resume Next
     For i = 1 To 3
-        n = ActiveWorkbook.XmlMaps.Count
+        n = ActiveWorkbook.Research.Count
         n = ActiveWorkbook.Queries.Count
     Next
 End Sub
@@ -879,7 +885,7 @@ End Sub
     for backend in backends() {
         let (mut session, owner) = project_with(source, calc_macro_security::VbaPolicy::Guarded, backend);
         let run = owner.run_procedure(&mut session, "HidesTwo", &[]);
-        assert_eq!(run.missing, ["_Workbook.XmlMaps", "_Workbook.Queries"], "{backend:?}: {run:?}");
+        assert_eq!(run.missing, ["_Workbook.Research", "_Workbook.Queries"], "{backend:?}: {run:?}");
         let run = owner.run_procedure(&mut session, "NotInExcel", &[]);
         assert!(run.missing.is_empty(), "{backend:?}: {run:?}");
     }

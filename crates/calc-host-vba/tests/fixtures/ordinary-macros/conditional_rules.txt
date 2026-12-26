@@ -16,7 +16,7 @@ r = r & "/" & d.NegativeBarFormat.ColorType & "/" & d.BarBorder.Type & "/" & d.N
 # bar_solid_keeps_the_rest | 0/-5004/20/80/False/255
 Dim d: Set d = Range("A1:A5").FormatConditions.AddDatabar: d.BarFillType = xlDataBarFillSolid: d.Direction = xlRTL: d.PercentMin = 20: d.PercentMax = 80: d.BarColor.Color = 255: d.ShowValue = False
 r = d.BarFillType & "/" & d.Direction & "/" & d.PercentMin & "/" & d.PercentMax & "/" & d.ShowValue & "/" & d.BarColor.Color
-# bar_theme_color | 5/0.4
+# bar_theme_color | 5/0.399975585192419
 Dim d: Set d = Range("A1:A5").FormatConditions.AddDatabar: d.BarColor.ThemeColor = xlThemeColorAccent1: d.BarColor.TintAndShade = 0.4: r = d.BarColor.ThemeColor & "/" & d.BarColor.TintAndShade
 # bar_ends_by_formula | 4/=$F$1/0/=$F$2
 Dim d: Range("F1").Value = 2: Range("F2").Value = 9: Set d = Range("A1:A5").FormatConditions.AddDatabar: d.MinPoint.Modify xlConditionValueFormula, "=$F$1": d.MaxPoint.Modify xlConditionValueNumber, "=$F$2"
@@ -41,9 +41,9 @@ End With
 Range("A1").Value = "bird": With Range("A1:A5").FormatConditions.Add(xlTextString, String:="x", TextOperator:=xlContains)
 .Interior.Color = 255: .Text = "b": .TextOperator = xlBeginsWith: r = .Text & "/" & .TextOperator & "/" & Range("A1").DisplayFormat.Interior.Color
 End With
-# scope | False/0
+# scope | False/5/1004
 With Range("A1:A5").FormatConditions.AddTop10
-.ScopeType = xlSelectionScope: r = .PTCondition & "/" & .ScopeType
+r = .PTCondition: On Error Resume Next: Dim s: s = .ScopeType: r = r & "/" & Err.Number: Err.Clear: .ScopeType = xlSelectionScope: r = r & "/" & Err.Number
 End With
 # bar_saved_and_opened | 0/1/20/$F$1/4/255/1/1/1
 Dim d, p, w: p = Environ("TEMP") & "\bars.xlsx": Application.DisplayAlerts = False: ActiveSheet.Copy: Set w = ActiveWorkbook: Set d = w.Sheets(1).Range("A1:A5").FormatConditions.AddDatabar

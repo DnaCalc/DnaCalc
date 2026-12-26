@@ -2095,7 +2095,13 @@ pub(super) fn evaluate(
     // #N/A, one value against six, `=FORECAST.ETS(A1,{1;2;3;4;5;6},{1;2;3;4;5;6},A4,1,1)` #DIV/0!;
     // over {3;1;4;1;5;9} and {1;2;3;4;5;6}, A1 and its negative forecast what target 6 does).
     let target = if offset == 1 { Some(beyond_every_number(num_as_stored(site, args, 0)?)) } else { None };
+    // Values or times left out are #VALUE!, whatever the other one is and before the options are read, an omitted value
+    // a formula gives too (Excel 16.0.20729, functions-missing-arguments, 88 answers; no earlier build was asked).
+    // An empty cell or an empty text in their place is one value.
     for index in [offset, offset + 1] {
+        if args[index].is_missing() {
+            return fail(WorksheetErrorCode::Value);
+        }
         if args[index].callable_value().is_none()
             && let CoreRef::Error(code) = args[index].core_ref()
         {

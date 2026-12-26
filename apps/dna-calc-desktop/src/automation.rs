@@ -71,6 +71,9 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
             window => window as isize,
         }
     }
+    fn hinstance(&self) -> isize {
+        calc_xll_host::program_instance() as isize
+    }
     fn run(
         &self,
         name: &str,
@@ -123,40 +126,9 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
         })
     }
 }
-/// The files of this computer, for an add-in's own code and for programs that reach DNA Calc over COM: both run with the
-/// person's rights already.
-struct ComputerFiles;
-
-impl calc_host::automation::WorkbookFiles for ComputerFiles {
-    fn full_path(&self, path: &str) -> String {
-        std::path::absolute(path).map_or_else(|_| path.to_owned(), |full| full.display().to_string())
-    }
-    fn exists(&self, path: &str) -> bool {
-        std::path::Path::new(path).exists()
-    }
-    fn read(&self, path: &str) -> Option<Result<Vec<u8>, calc_object_model::AutoError>> {
-        Some(std::fs::read(path).map_err(|why| {
-            let text = match why.kind() {
-                std::io::ErrorKind::NotFound => {
-                    format!("Sorry, we couldn't find {path}. Is it possible it was moved, renamed or deleted?")
-                }
-                _ => format!("Cannot read {path}: {why}"),
-            };
-            calc_object_model::AutoError::excel(1004, text)
-        }))
-    }
-    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), calc_object_model::AutoError> {
-        std::fs::write(path, bytes)
-            .map_err(|why| calc_object_model::AutoError::excel(1004, format!("Cannot write {path}: {why}")))
-    }
-    fn of_program(&self) -> bool {
-        true
-    }
-}
-
 impl calc_host::automation::AutomationHost for DesktopAutomationHost {
     fn workbook_files(&self) -> Option<&dyn calc_host::automation::WorkbookFiles> {
-        Some(&ComputerFiles)
+        Some(&calc_skin_host::ComputerFiles)
     }
     fn with_invocation(
         &self,
@@ -250,30 +222,39 @@ pub(crate) fn bind_automation(
     Ok((model, observer))
 }
 
-/// A workbook that a macro or an outside program is making: the add-ins hear its events from the first one on. Their
-/// calls go on to the workbook they are bound to until the program binds this one.
+/// A workbook that `by` is making or opening: the add-ins hear its events from the first one on. Their calls go on to the
+/// workbook they are bound to until the program binds this one.
 pub(crate) fn hear_new_workbook(
     addins: &AddinHost,
     runtime: &Rc<calc_host::automation::HostRuntime>,
     workbook: u64,
+    by: calc_host::automation::MadeBy,
 ) -> Result<Bound, String> {
     let session = runtime.session_of(workbook).ok_or("the workbook has closed")?;
     let model = object_model(addins, SessionAccess::Session(Rc::downgrade(&session)), runtime, workbook)?;
-    let observer = model.observer_from_start(addins.projection_handle());
-    session.try_borrow_mut().map_err(|_| "the workbook is busy")?.set_workbook_event_observer(Some(observer.clone()));
+    let events = addins.projection_handle();
+    let person = by == calc_host::automation::MadeBy::Person;
+    let observer = if person { model.observer_after_open(events.clone()) } else { model.observer_from_start(events.clone()) };
+    let mut held = session.try_borrow_mut().map_err(|_| "the workbook is busy")?;
+    held.set_workbook_event_observer(Some(observer.clone()));
+    if person && held.workbook_events_enabled() && let Err(why) = model.announce(&mut held, events.as_ref()) {
+        eprintln!("dna-calc-desktop: an add-in could not be told of the workbook: {}", why.description());
+    }
+    drop(held);
     Ok((model, observer))
 }
 
-/// A person opened the workbook or made it new, and it is the active one.
-pub(crate) fn announce_workbook(addins: &AddinHost, bound: &Bound, session: &mut calc_host::HostSession) {
+/// A person opened the workbook or made it new, or the program started with it. It is not `active` when a window beside
+/// the active one shows it.
+pub(crate) fn announce_workbook(addins: &AddinHost, bound: &Bound, session: &mut calc_host::HostSession, active: bool) {
     let (model, observer) = bound;
     if !session.workbook_events_enabled() {
         return;
     }
     let events = addins.projection_handle();
     let opened = model.announce(session, events.as_ref()).map_err(|why| why.description());
-    let active = calc_host::DocumentEvent::WorkbookActivation { active: true, told: true };
-    if let Err(why) = opened.and_then(|()| observer.document_event(session, &active, &mut false)) {
+    let activated = if active { model.announce_active(session, observer.as_ref()) } else { Ok(()) };
+    if let Err(why) = opened.and(activated) {
         eprintln!("dna-calc-desktop: an add-in could not be told of the workbook: {why}");
     }
 }

@@ -249,6 +249,8 @@ struct App {
     /// The default macro security, or the level the program was started with (dc-15dk), and the
     /// per-user folder the person's choice is stored in (never a level the flag or the variable pins).
     macro_policy: Cell<calc_macro_security::MacroPolicy>,
+    /// Whether macros may read and change macro code, as it is stored.
+    macro_code_access: Cell<bool>,
     settings: PathBuf,
     /// What the person chose for single workbooks.
     chosen_workbooks: Rc<crate::workbooks::ChosenWorkbooks>,
@@ -267,6 +269,9 @@ struct App {
     /// What the pages and the workbooks' forms tell each other, and the window that shows each open form.
     forms: RefCell<Option<Rc<calc_vba::calcforms::MessageLink>>>,
     form_homes: RefCell<std::collections::BTreeMap<u64, std::rc::Weak<Window>>>,
+    /// What Finder and the menu bar asked for and the page has not been told yet.
+    #[cfg(target_os = "macos")]
+    asked: RefCell<VecDeque<calc_platform_desktop::Asked>>,
 }
 
 /// The mark on the page's messages about UserForms, both ways (desktop-bridge.js).
@@ -533,13 +538,29 @@ impl App {
     fn form_message(&self, message: &str) {
         let Some(link) = self.forms.borrow().clone() else { return };
         let served = link.take(message.to_owned()).and_then(|input| {
-            if input { self.with_shown_host(|host| host.form_input_came()).transpose() } else { Ok(None) }
+            if input { self.form_input_came() } else { Ok(()) }
         });
-        match served {
-            Ok(Some(_)) => self.post_primary_packets(),
-            Ok(None) => {}
-            Err(why) => eprintln!("dna-calc-desktop: UserForm: {why}"),
+        if let Err(why) = served {
+            eprintln!("dna-calc-desktop: UserForm: {why}");
         }
+    }
+
+    /// The input goes to the workbook of the window it came from. When that one runs nothing that takes it, the macro
+    /// that waits for the form is another workbook's.
+    fn form_input_came(&self) -> Result<(), String> {
+        let from = self.window();
+        let others = self.open_windows().into_iter().filter(|window| !Rc::ptr_eq(window, &from));
+        for window in std::iter::once(from.clone()).chain(others) {
+            let _for = self.serving(&window);
+            let taken = self.with_shown_host(|host| host.form_input_came()).transpose()?;
+            if taken.is_some() {
+                self.post_primary_packets();
+            }
+            if taken == Some(true) {
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// The page's messages held while VBA was stopped or held the thread, once the stopped call returned, in order.
@@ -767,6 +788,7 @@ impl App {
             if let Some(policy) = policy.filter(|policy| *policy != self.macro_policy.get()) {
                 self.store_macro_policy(policy);
             }
+            self.keep_macro_code_access();
             self.follow_shown_workbook();
             self.sync_classic_automation();
             return;
@@ -782,6 +804,16 @@ impl App {
         }
         if let Err(why) = persist_macro_policy(&self.settings, previous, now) {
             eprintln!("dna-calc-desktop: the macro security level is not stored: {why}");
+        }
+    }
+
+    /// Stores whether macros may read and change macro code, once the person changed it.
+    fn keep_macro_code_access(&self) {
+        let allowed = calc_host::automation::HostRuntime::thread_default().macro_code_access();
+        if self.macro_code_access.replace(allowed) != allowed
+            && let Err(why) = calc_platform_desktop::macro_security::save_code_access(&self.settings, allowed)
+        {
+            eprintln!("dna-calc-desktop: the choice about macro code is not stored: {why}");
         }
     }
 
@@ -838,6 +870,8 @@ impl App {
         self.deliver_held();
         self.serve_macro_files();
         self.serve_addins();
+        #[cfg(target_os = "macos")]
+        self.do_what_was_asked();
     }
 
     /// Native returns, RTD, calculation and the windows' sizes, once per tick.
@@ -918,7 +952,16 @@ impl App {
         for (channel, control, bytes) in carrier.tick(elapsed, Duration::from_millis(6)) {
             self.post_to(channel, &control, bytes.as_deref());
         }
+        let connected = carrier.primary().is_some();
         drop(carrier);
+        // The macros of a workbook that opened into this new window can show their forms now, in opening order.
+        let earlier_loads = self.open_windows().iter().take_while(|open| !std::ptr::eq(Rc::as_ptr(open), window))
+            .any(|open| open.given.borrow().is_some());
+        if connected && !earlier_loads && !HOLDING.get() && !self.in_vba_break()
+            && self.with_shown_host(|host| host.start_with_page()).unwrap_or(false)
+        {
+            self.post_primary_packets();
+        }
         #[cfg(windows)]
         self.follow_native_panes();
     }
@@ -978,6 +1021,8 @@ Open the download page now?"
     // The browser's processes start beside what the program does next.
     let browser = Window::begin(&shell, &o);
     note("browser asked for");
+    // Each workbook gets an object model for macros as it opens.
+    calc_host_vba::read_object_model_ahead();
     // The provisional workbook, which COM clients and the add-ins see until Classic's page connects:
     // with the desktop's fetch route, add-ins and RTD, as each workbook Classic opens has them.
     let macro_policy =
@@ -985,6 +1030,7 @@ Open the download page now?"
     let fetch = Rc::new(ThreadedFetch::new());
     let runtime = calc_host::automation::HostRuntime::thread_default();
     runtime.show_file_dialogs();
+    runtime.set_macro_code_access(calc_platform_desktop::macro_security::code_access(&settings));
     let mut session = calc_host::HostSession::open(
         std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
         &calc_host::OpenPolicy::default(),
@@ -1033,6 +1079,14 @@ Open the download page now?"
             let runtime = opening.upgrade().ok_or((calc_xll_abi::FAILED, "DNA Calc is closing".to_owned()))?;
             calc_host::c_api_macros::opening_xlc(&runtime, command, operands)
         }));
+        #[cfg(not(windows))]
+        {
+            runtime.set_addin_calls(set.calls());
+            set.serve_function_objects(|lend| {
+                let functions = calc_skin_host::AddinFunctions::follow(&runtime, lend);
+                Rc::new(move |operands| functions.call(operands))
+            });
+        }
         com::admit(&set, &crate::addins::com_admission_at_start(macro_policy))?;
         for xll in &o.xlls {
             let level = macro_policy.level();
@@ -1092,6 +1146,7 @@ Open the download page now?"
         opening: RefCell::new(opening),
         prepared: RefCell::default(),
         macro_policy: Cell::new(macro_policy),
+        macro_code_access: Cell::new(runtime.macro_code_access()),
         chosen_workbooks: Rc::new(crate::workbooks::ChosenWorkbooks::read(&settings, o.windows_compatibility)),
         settings,
         debug_vba: Cell::new(o.debug_vba),
@@ -1102,6 +1157,8 @@ Open the download page now?"
         updates: Rc::new(updates),
         forms: RefCell::default(),
         form_homes: RefCell::default(),
+        #[cfg(target_os = "macos")]
+        asked: RefCell::default(),
     });
     {
         let weak = Rc::downgrade(&app);
@@ -1119,7 +1176,15 @@ Open the download page now?"
     #[cfg(windows)]
     app.hear_new_workbooks();
     #[cfg(windows)]
-    app.addin_list.desk.runs_commands_with(Rc::new(manage_addins::Commands(Rc::downgrade(&app))));
+    {
+        app.addin_list.desk.runs_commands_with(Rc::new(manage_addins::Commands(Rc::downgrade(&app))));
+        let weak = Rc::downgrade(&app);
+        app.com.objects.shows_messages(Rc::new(move |text, title, buttons| {
+            let app = weak.upgrade()?;
+            let _others = app.asking();
+            ask_for_addin(app.window().frame, text, title, buttons)
+        }));
+    }
     app.connect(&window)?;
     if window.web.is_some() {
         app.connect_forms();

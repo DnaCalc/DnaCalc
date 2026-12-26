@@ -389,7 +389,7 @@ pub mod host_facts {
     7 "GETPIVOTDATA" (2, 254) [R "data_field", R "pivot_table", V "field1", V "item1"] groups (2, 2, 0);
         traits lift_computed_array, take_reference_array; context [NumericMode, Cells, NumberSeparators, Host]; ;
     8 "TRANSPOSE" (1, 1) [R "array" ~ AggregateAlwaysIntersectReference + kept_references] traits value_error_references; three_d (None, None, Some(&[])); context [NumericMode, Cells]; ;
-    9 "FIELDVALUE" (2, 2) [V "value" ~ SingleValue, V "field_name" ~ SingleValue] context [NumericMode]; ;
+    9 "FIELDVALUE" (2, 2) [V "value" ~ SingleValue, V "field_name" ~ SingleValue] context [NumericMode, ExcelVersion]; ;
     }
 }
 
@@ -455,7 +455,7 @@ pub mod dates {
     pub const SECOND: FunctionId = FunctionId::new(CODE, 8);
     data_family! {
         code: CODE;
-    1 "DATE" (3, 3) [V "year", V "month", V "day"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators, LotusEvaluation]; ;
+    1 "DATE" (3, 3) [V "year", V "month", V "day"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators, LotusEvaluation, ExcelVersion]; ;
     2 "TIME" (3, 3) [V "hour", V "minute", V "second"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
     3 "YEAR" (1, 1) [V "serial_number"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
     4 "MONTH" (1, 1) [V "serial_number"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
@@ -568,18 +568,18 @@ pub mod database {
     // The field takes a reference whole: an error held in its cell names the column whose label
     // is that error, where an error given directly is the result (Excel 16.0.20625, sweep280
     // dbf: DSUM(A1:D4,B1,F1:F2) with =1/0 in B1 sums column B, DSUM(A1:D4,1/0,F1:F2) is #DIV/0!).
-    1 "DAVERAGE" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Cells, NumberSeparators, Host, Callables]; ;
-    2 "DCOUNT" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Cells, NumberSeparators, Host, Callables]; ;
-    3 "DCOUNTA" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Cells, NumberSeparators, Host, Callables]; ;
-    4 "DGET" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Cells, NumberSeparators, Host, Callables]; ;
-    5 "DMAX" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Cells, NumberSeparators, Host, Callables]; ;
-    6 "DMIN" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Cells, NumberSeparators, Host, Callables]; ;
-    7 "DPRODUCT" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Cells, NumberSeparators, Host, Callables]; ;
-    8 "DSTDEV" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Cells, NumberSeparators, Host, Callables]; ;
-    9 "DSTDEVP" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Cells, NumberSeparators, Host, Callables]; ;
-    10 "DSUM" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Cells, NumberSeparators, Host, Callables]; ;
-    11 "DVAR" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Cells, NumberSeparators, Host, Callables]; ;
-    12 "DVARP" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Cells, NumberSeparators, Host, Callables]; ;
+    1 "DAVERAGE" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells, NumberSeparators, Host, Callables]; ;
+    2 "DCOUNT" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells, NumberSeparators, Host, Callables]; ;
+    3 "DCOUNTA" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells, NumberSeparators, Host, Callables]; ;
+    4 "DGET" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells, NumberSeparators, Host, Callables]; ;
+    5 "DMAX" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells, NumberSeparators, Host, Callables]; ;
+    6 "DMIN" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells, NumberSeparators, Host, Callables]; ;
+    7 "DPRODUCT" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells, NumberSeparators, Host, Callables]; ;
+    8 "DSTDEV" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells, NumberSeparators, Host, Callables]; ;
+    9 "DSTDEVP" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells, NumberSeparators, Host, Callables]; ;
+    10 "DSUM" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells, NumberSeparators, Host, Callables]; ;
+    11 "DVAR" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells, NumberSeparators, Host, Callables]; ;
+    12 "DVARP" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references, computed_criteria; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells, NumberSeparators, Host, Callables]; ;
     }
 }
 

@@ -9,7 +9,7 @@ use super::shape_looks::{style_fill, text_colour};
 use super::*;
 use crate::{CellEdit, ControlUse, Points, SessionCommand, ShapeChange, ShapeOrder, WorkbookCommand};
 use InvokeKind::{Get, Method, Put};
-use calc_doc_model::{ChartAnchor, ControlFont, ControlList, ControlLook, FormControl, Shape, ShapeBody, ShapeColour, ShapeKind};
+use calc_doc_model::{ChartAnchor, ControlFont, ControlList, ControlLook, FormControl, Shape, ShapeBody, ShapeColour, ShapeFit, ShapeKind};
 use calc_object_model::{ControlClass, Handler, ReportItem};
 
 const SHAPES: &str = "dc-zjsg";
@@ -667,24 +667,64 @@ impl WorkbookAutomation {
                 }
                 m.shape_body(t, |_, _| Ok(AutoValue::I4(1)))
             });
-            // A shape keeps its size: 0 (msoAutoSizeNone), or False in the older frame.
+            // msoAutoSizeNone, msoAutoSizeShapeToFitText and msoAutoSizeTextToFitShape; the older frame knows the first two.
             on(frame, "AutoSize", Get, |m, t, c| {
                 no_args(c)?;
                 if let Drawn::Control(id) = Self::drawn(t)? {
                     return m.read_host(t, |session, sheet, _| Self::control_of(session, sheet, id).map(|_| AutoValue::Bool(false)));
                 }
-                m.shape_body(t, |_, _| Ok(if t.interface == Descriptor::get().id("TextFrame").unwrap_or(t.interface) { AutoValue::Bool(false) } else { AutoValue::I4(0) }))
+                let older = t.interface == Descriptor::get().id("TextFrame").unwrap_or(t.interface);
+                m.shape_body(t, |shape, body| Ok(match body.fit {
+                    ShapeFit::Shape if older && shape.kind == ShapeKind::Shape && shape.text.is_none() => return Err(AutoError::excel(1004, "")),
+                    fit if older => AutoValue::Bool(fit == ShapeFit::Shape),
+                    ShapeFit::None => AutoValue::I4(0),
+                    ShapeFit::Shape => AutoValue::I4(1),
+                    ShapeFit::Text => AutoValue::I4(2),
+                }))
             });
             on(frame, "AutoSize", Put, |m, t, c| {
-                if truth(one(c)?)? {
-                    return Err(AutoError::not_modelled(format!("{} that fits the text", c.label()), SHAPES));
-                }
+                let older = t.interface == Descriptor::get().id("TextFrame").unwrap_or(t.interface);
+                let fit = if older {
+                    if truth(one(c)?)? { ShapeFit::Shape } else { ShapeFit::None }
+                } else {
+                    match geometry::integer(one(c)?)? {
+                        0 => ShapeFit::None,
+                        1 => ShapeFit::Shape,
+                        2 => ShapeFit::Text,
+                        _ => return Err(out_of_range()),
+                    }
+                };
                 if let Drawn::Control(id) = Self::drawn(t)? {
+                    if fit != ShapeFit::None {
+                        return Err(AutoError::not_modelled(format!("{} of a control that fits the text", c.label()), SHAPES));
+                    }
                     return m.read_host(t, |session, sheet, _| Self::control_of(session, sheet, id).map(|_| AutoValue::Empty));
                 }
-                m.shape_body(t, |_, _| Ok(AutoValue::Empty))
+                m.change_body(t, c, |_, body| {
+                    // The older frame also stops breaking the lines, and breaks them again (Excel 16.0.20729).
+                    if older && (fit == ShapeFit::Shape || fit != body.fit) {
+                        body.wrap = Some(if fit == ShapeFit::Shape { "none" } else { "square" }.into());
+                    }
+                    body.fit = fit;
+                    Ok(())
+                })
             });
         }
+        on("TextFrame", "AutoMargins", Get, |m, t, c| {
+            no_args(c)?;
+            m.shape_body(t, |_, body| {
+                Ok(AutoValue::Bool([body.left_inset, body.top_inset, body.right_inset, body.bottom_inset].iter().all(Option::is_none)))
+            })
+        });
+        on("TextFrame", "AutoMargins", Put, |m, t, c| {
+            let usual = truth(one(c)?)?;
+            m.change_body(t, c, |_, body| {
+                if usual {
+                    (body.left_inset, body.top_inset, body.right_inset, body.bottom_inset) = (None, None, None, None);
+                }
+                Ok(())
+            })
+        });
         for member in ["HorizontalAlignment", "VerticalAlignment"] {
             on("TextFrame", member, Get, Self::frame_alignment);
             on("TextFrame", member, Put, Self::frame_put_alignment);
@@ -761,7 +801,7 @@ impl WorkbookAutomation {
         on("FillFormat", "Visible", Get, |m, t, c| {
             no_args(c)?;
             m.read_host(t, |session, sheet, item| match item {
-                ReportItem::FillFormat(id) => Ok(tri(Self::shape_of(session, sheet, *id)?.fill != calc_doc_model::ShapeFill::None)),
+                ReportItem::FillFormat(id) => Ok(tri(super::shape_looks::filled(&Self::shape_of(session, sheet, *id)?))),
                 _ => Ok(tri(true)),
             })
         });
@@ -771,10 +811,14 @@ impl WorkbookAutomation {
             let ReportItem::FillFormat(id) = item else {
                 return if on { Ok(AutoValue::Empty) } else { Err(AutoError::not_modelled("FillFormat.Visible = msoFalse of text or of a chart", SHAPES)) };
             };
-            let fill = m.read_host(t, |session, sheet, _| Ok(Self::shape_of(session, sheet, id)?.fill))?;
+            let (filled, styled) = m.read_host(t, |session, sheet, _| {
+                let shape = Self::shape_of(session, sheet, id)?;
+                Ok((super::shape_looks::filled(&shape), shape.style.as_ref().is_none_or(|style| style.fill.index != 0)))
+            })?;
             let none = calc_doc_model::ShapeFill::None;
-            let fill = match (on, fill == none) {
-                (true, true) => calc_doc_model::ShapeFill::Style,
+            let fill = match (on, !filled) {
+                (true, true) if styled => calc_doc_model::ShapeFill::Style,
+                (true, true) => calc_doc_model::ShapeFill::Solid(calc_doc_model::ShapeColour::Scheme("lt1".into())),
                 (false, false) => none,
                 _ => return Ok(AutoValue::Empty),
             };
@@ -798,7 +842,11 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.read_host(t, |session, sheet, item| {
                 let ReportItem::FillFormat(id) = item else { return Ok(AutoValue::R4(0.0)) };
-                Ok(AutoValue::R4(match Self::shape_of(session, sheet, *id)?.fill {
+                let shape = Self::shape_of(session, sheet, *id)?;
+                if !super::shape_looks::filled(&shape) {
+                    return Ok(AutoValue::R4(1.0));
+                }
+                Ok(AutoValue::R4(match shape.fill {
                     calc_doc_model::ShapeFill::Solid(colour) => transparency(&colour) as f32,
                     _ => 0.0,
                 }))
@@ -831,8 +879,11 @@ impl WorkbookAutomation {
                 return m.chart_line_get(t, c);
             }
             no_args(c)?;
-            m.read_host(t, |session, sheet, _| {
-                let line = Self::shape_of(session, sheet, Self::shape_id_of(t)?)?.line;
+            m.look_read(t, |shape| {
+                let line = &shape.line;
+                if line.hidden && line.dash.is_none() {
+                    return Ok(AutoValue::I4(-2));
+                }
                 let dash = line.dash.as_deref().unwrap_or("solid");
                 DASHES.iter().find(|(_, name)| *name == dash).map(|(number, _)| AutoValue::I4(*number))
                     .ok_or_else(|| AutoError::not_modelled(format!("LineFormat.DashStyle {dash}"), SHAPES))
@@ -1541,7 +1592,7 @@ impl WorkbookAutomation {
         })
     }
 
-    fn change_body(
+    pub(in crate::automation) fn change_body(
         &self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&Shape, &mut ShapeBody) -> Result<(), AutoError>,
     ) -> Reply {
         let id = Self::shape_only(target)?;

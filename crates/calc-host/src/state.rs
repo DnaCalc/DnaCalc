@@ -19,6 +19,9 @@ pub struct HostOptions {
     /// [`calc_func::Processor::numeric_mode`] gives the one that calculates as a processor's maker.
     /// A saved file does not hold it, and values read from a file stand until they are recalculated.
     pub numeric: NumericMode,
+    /// The version of Excel whose answers the workbook's functions give, for as long as it is open. A saved
+    /// file does not hold it either.
+    pub excel_version: calc_func::ExcelVersion,
     /// The most formula cells an edit may leave the workbook holding when it adds formula cells:
     /// an edit that adds more formula cells than it removes and leaves more than this is refused
     /// before anything commits ([`crate::CommandError::FormulaBudget`]). An edit that adds none
@@ -40,12 +43,13 @@ pub struct HostOptions {
 }
 
 impl HostOptions {
-    /// Only what the application's workbooks share, the regional settings and whose processor they
-    /// calculate as, the others at their defaults: what another workbook of the same application
+    /// Only what the application's workbooks share, the regional settings, whose processor they
+    /// calculate as and which version of Excel, the others at their defaults: what another workbook of the same application
     /// opens with.
     pub fn regional(&self) -> HostOptions {
         HostOptions {
             numeric: self.numeric.clone(),
+            excel_version: self.excel_version,
             locale: self.locale,
             time_leading_zero: self.time_leading_zero,
             ..HostOptions::default()
@@ -520,6 +524,10 @@ impl HostState {
     pub fn user_function_descriptors(&self) -> Vec<calc_fml::CallableDescriptor> {
         self.functions.descriptors().cloned().collect()
     }
+    /// The registrations of [`Self::set_user_functions`].
+    pub fn user_functions(&self) -> &calc_fml::CallableTable {
+        &self.base_functions
+    }
     /// Replaces user-function registrations while preserving the host’s installed service routes.
     pub fn set_user_functions(&mut self, functions: calc_fml::CallableTable) {
         self.base_functions = functions.clone();
@@ -651,6 +659,7 @@ impl HostState {
     ) {
         register.publish(book, full_name, self.project_functions.as_ref());
         register.set_worksheets(book, self.worksheet_count());
+        register.set_links(book, self.model.definitions().external_books().next().is_some());
         *self.open_books.borrow_mut() = Some((register, book));
     }
 
@@ -663,6 +672,14 @@ impl HostState {
     pub(crate) fn open_worksheets(&self) -> u32 {
         let others = self.open_books.borrow().as_ref().map_or(0, |(register, book)| register.other_worksheets(*book));
         self.worksheet_count() + others
+    }
+
+    /// Where the workbook's file is, or its name while it has none.
+    pub(crate) fn full_name(&self) -> String {
+        match &self.file {
+            Some(file) => format!("{}{}", file.folder.as_deref().unwrap_or_default(), file.name),
+            None => self.model.definitions().workbook_name().unwrap_or("Book1").to_owned(),
+        }
     }
 
     /// Publish this workbook's own VBA project to the other open workbooks under `full_name`
@@ -1008,17 +1025,34 @@ impl HostState {
         &self,
         policy: &calc_doc::VbaReadPolicy,
     ) -> Result<Option<calc_doc::VbaProjectPart>, calc_doc::VbaReadError> {
-        let part = self.loaded.vba_project(policy)?;
         let Some(edited) = &self.vba_project else {
-            return Ok(part);
+            return self.loaded.vba_project(policy);
         };
         if edited.len() > policy.max_project_bytes {
             return Err(calc_doc::VbaReadError::Limit("project bytes"));
         }
-        Ok(part.map(|part| calc_doc::VbaProjectPart {
-            part: part.part,
-            bytes: edited.to_vec(),
-        }))
+        let part = self.loaded.vba_project_part()?.unwrap_or("xl/vbaProject.bin").to_owned();
+        Ok(Some(calc_doc::VbaProjectPart { part, bytes: edited.to_vec() }))
+    }
+
+    /// Whether the workbook has a VBA project: the file's, or one that was made since.
+    pub fn has_vba_project(&self) -> bool {
+        self.vba_project.is_some() || self.loaded.has_vba_project()
+    }
+
+    /// The names of the modules of the workbook (`None`) and its sheets, as the file or a change since has them.
+    pub fn vba_document_names(&self) -> Result<Vec<(String, Option<SheetId>)>, calc_doc::VbaReadError> {
+        let mut names = self.loaded.vba_document_names()?;
+        let book = self.settings.attributes.get("codeName").cloned().flatten();
+        for (name, sheet) in book.map(|name| (name, None)).into_iter()
+            .chain(self.settings.code_names.iter().map(|(id, name)| (name.clone(), Some(*id))))
+        {
+            match names.iter_mut().find(|(_, own)| *own == sheet) {
+                Some(own) => own.0 = name,
+                None => names.push((name, sheet)),
+            }
+        }
+        Ok(names)
     }
 
     /// The sheet the workbook was saved on.
@@ -1083,6 +1117,7 @@ impl HostState {
     pub fn entry_environment(&self) -> CalcEnvironment {
         CalcEnvironment {
             compatibility_version: self.loaded.compatibility_version(),
+            excel_version: self.options.excel_version,
             date_system: if self.declared_date1904() {
                 FmlDateSystem::System1904
             } else {
@@ -1091,6 +1126,12 @@ impl HostState {
             profile: self.options.locale,
             now: self.clock,
         }
+    }
+
+    /// Answers as `version` of Excel from the next recalculation on. The caller has every formula calculated.
+    pub(crate) fn set_excel_version(&mut self, version: calc_func::ExcelVersion) {
+        self.options.excel_version = version;
+        self.engine.set_environment(Some(self.entry_environment()));
     }
 
     /// Sets the clock NOW and TODAY read, as a 1900-system serial date and time. The evaluator

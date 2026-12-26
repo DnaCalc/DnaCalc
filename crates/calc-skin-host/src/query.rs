@@ -255,6 +255,9 @@ fn pivot_detail(host: &HostState, at: CellKey, meter: &mut QueryWork) -> Result<
             wrap_width: None,
             icon: false,
             arrow: None,
+            turn: None,
+            script: None,
+            line: None,
         }).collect(),
     };
     let headers = detail.columns.iter().zip(1..).map(|(name, band)| (band, name.clone())).collect();
@@ -483,7 +486,7 @@ fn bound_input(state: &State, bound: &Bound) -> Result<query::BoundInputFacts, R
                     .is_ok()
             });
             Ok(query::BoundInputFacts {
-                input: constant.unwrap_or_else(|| format!("={}", definition.formula.trim_start_matches('='))),
+                input: constant.unwrap_or_else(|| calc_host::shown_name(host.model(), &definition.formula)),
                 writable,
             })
         }
@@ -670,7 +673,7 @@ pub(crate) fn invalidated(
         }
         WorkbookQuery::ReferenceOperands { .. } => authored,
         WorkbookQuery::DataEdge { .. } | WorkbookQuery::ColumnEntries { .. } | WorkbookQuery::PivotItems { .. }
-        | WorkbookQuery::Pivot { .. } | WorkbookQuery::PivotCell { .. } | WorkbookQuery::PivotValue { .. } | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotColumns | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
+        | WorkbookQuery::Pivot { .. } | WorkbookQuery::PivotItemFormulas { .. } | WorkbookQuery::PivotPages { .. } | WorkbookQuery::PivotCell { .. } | WorkbookQuery::PivotValue { .. } | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotColumns | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
         WorkbookQuery::ExpressionTree { .. }
         | WorkbookQuery::TrialFor { .. }
         | WorkbookQuery::EvaluateDraftPart { .. } => {
@@ -1508,6 +1511,8 @@ fn show_cell_with(
     let conditional_fill = look.and_then(|look| look.fill.as_ref()).and_then(channels);
     let general_number = matches!(value, RawValue::Number { .. })
         && number_format.is_none_or(|code| code.eq_ignore_ascii_case("general"));
+    let entered_date = !formula && matches!(value, RawValue::Number { .. })
+        && number_format.is_some_and(calc_host::shows_date);
     let mut alignment_shown = alignment.map(crate::cell_format::grid_alignment).unwrap_or_default();
     // Excel puts a number under the Text format at the left, like text (16.0.20625, dc-a5pyx).
     if alignment_shown.horizontal == calc_skin::HorizontalAlignment::General
@@ -1534,6 +1539,7 @@ fn show_cell_with(
         borders,
         alignment: alignment_shown,
         general_number,
+        entered_date,
         wrap_text: alignment.is_some_and(|alignment| alignment.wrap_text),
         font_effects,
         face: crate::cell_format::cell_face(host, style).map(Box::new),
@@ -1674,6 +1680,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     calc_host::CalcMode::Manual => calc_skin::CalculationMode::Manual,
                 }),
                 processor: Some(processor(state)),
+                excel_version: Some(calc_skin::ExcelVersionFacts {
+                    in_use: state.runtime.excel_version().name(),
+                    known: calc_func::ExcelVersion::known().rev().map(calc_func::ExcelVersion::name).collect(),
+                }),
                 table_typing: Some({
                     let typing = held.table_typing();
                     calc_skin::TableTyping { grow: typing.grow, fill: typing.fill }
@@ -1780,6 +1790,20 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let at = cell(*at)?;
             checked_sheet(host, Sheet::of(at.sheet()))?;
             query::PivotItemsAt::encode(&pivot_items(host, at, *field, &mut meter)?)?
+        }
+        WorkbookQuery::PivotItemFormulas { at } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            let formulas = crate::pivot_facts::item_formulas(host, at).map_err(|reason| Refusal::Excel { reason })?;
+            meter.charge_bytes(&formulas)?;
+            query::PivotItemFormulasAt::encode(&formulas)?
+        }
+        WorkbookQuery::PivotPages { at } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            let pages = crate::pivot_facts::pages(host, at);
+            meter.charge_bytes(&pages)?;
+            query::PivotPagesAt::encode(&pages)?
         }
         WorkbookQuery::Pivot { at } => {
             let at = cell(*at)?;
@@ -2436,6 +2460,7 @@ pub fn print_pages(session: &HostSession, sheet: calc_host::value::SheetId, part
     let scope = match part {
         PagePart::Sheet => PrintScope::Sheet,
         PagePart::IgnoreArea => PrintScope::IgnoreArea,
+        PagePart::Object(object) => return object_as_page(session, sheet, object).map(|(print, _)| print),
         PagePart::Areas(cells) => {
             areas = cells.iter().copied().map(Area::of).collect();
             PrintScope::Selection(&areas)
@@ -2448,6 +2473,38 @@ pub fn print_pages(session: &HostSession, sheet: calc_host::value::SheetId, part
 /// shows the grid lines where the window shows them; otherwise they are there where the sheet prints them.
 pub fn cells_as_page(session: &HostSession, cells: calc_host::value::GridArea, screen: bool) -> Result<WorksheetPrint, Refusal> {
     print_part(session, &SheetControls::default(), Sheet::of(cells.sheet()), PrintScope::Picture(Area::of(cells), screen))
+}
+
+/// One object of a sheet on a page of its cells, without the cells and the other objects; and its box in pixels from the
+/// page's corner, with its rotation.
+pub fn object_as_page(
+    session: &HostSession, sheet: calc_host::value::SheetId, object: &calc_host::page_export::PagedObject,
+) -> Result<(WorksheetPrint, calc_skin::ObjectRect), Refusal> {
+    use calc_host::page_export::PagedObject;
+    use calc_host::value::{MAX_COLUMNS, MAX_ROWS};
+    let host = session.host();
+    let layout = worksheet_metrics(&geometry_with_plan(host, sheet, None));
+    let missing = || Refusal::Excel { reason: "The object was not found.".into() };
+    let (place, turned) = match object {
+        PagedObject::Shape(id) => {
+            let shape = host.shapes(sheet).iter().find(|shape| shape.id == *id).ok_or_else(missing)?;
+            (host.frame_place(sheet, &shape.anchor, shape.edit_as.as_deref(), shape.made), shape.rotation)
+        }
+        PagedObject::Chart(name) => {
+            let chart = host.model().definitions().charts(sheet).iter().find(|chart| chart.name == *name).ok_or_else(missing)?;
+            (host.frame_place(sheet, &chart.anchor, chart.edit_as.as_deref(), chart.made), 0)
+        }
+    };
+    let degrees = turned as f64 / 60_000.;
+    let bounds = crate::objects::frame(place.ok_or_else(missing)?).rect(&layout, 1.).unturned(degrees).turned_extent(degrees);
+    let end = |start: f64, size: f64| (start + size - 1e-6).max(start);
+    let (left, right) = (layout.col_at(bounds.x.max(0.), MAX_COLUMNS), layout.col_at(end(bounds.x, bounds.width).max(0.), MAX_COLUMNS));
+    let (top, bottom) = (layout.row_at(bounds.y.max(0.), MAX_ROWS), layout.row_at(end(bounds.y, bounds.height).max(0.), MAX_ROWS));
+    let sheet = Sheet::of(sheet);
+    let area = Area(Key(sheet.0, sheet.1, top, left), Key(sheet.0, sheet.1, bottom, right));
+    let print = print_part(session, &SheetControls::default(), sheet, PrintScope::Object(area, object))?;
+    let place = calc_skin::ObjectRect { x: bounds.x - layout.col_start(left), y: bounds.y - layout.row_start(top), ..bounds };
+    Ok((print, place))
 }
 
 fn print_part(session: &HostSession, controls: &SheetControls, sheet: Sheet, scope: PrintScope<'_>) -> Result<WorksheetPrint, Refusal> {
@@ -2466,6 +2523,8 @@ enum PrintScope<'a> {
     Selection(&'a [Area]),
     /// The cells of [`cells_as_page`], and whether they look as on the screen.
     Picture(Area, bool),
+    /// The object of [`object_as_page`] over these cells.
+    Object(Area, &'a calc_host::page_export::PagedObject),
 }
 
 /// The plan of [`cells_as_page`].
@@ -2492,7 +2551,7 @@ fn print_plan(
 ) -> Result<calc_skin::print::PrintPlan, Refusal> {
     let layout = calc_host::print_plan::print_geometry(host, id);
     match scope {
-        PrintScope::Picture(area, _) => Ok(picture_plan(host, id, area)),
+        PrintScope::Picture(area, _) | PrintScope::Object(area, _) => Ok(picture_plan(host, id, area)),
         PrintScope::Selection(areas) => {
             if areas.is_empty() || areas.len() > calc_skin::print::MAX_PRINT_PAGES {
                 return Err(invalid("Choose between 1 and 200 worksheet areas to print."));
@@ -2566,12 +2625,18 @@ fn print_preview(
         settings = Default::default();
         settings.sections.entry("printOptions".into()).or_default().insert("gridLines".into(), if lines { "1" } else { "0" }.into());
     }
+    let alone = if let PrintScope::Object(_, object) = scope {
+        settings = Default::default();
+        Some(object)
+    } else {
+        None
+    };
     let comments = settings.get("pageSetup", "cellComments").unwrap_or("none");
     if comments != "none" && host.loaded().sheet(id).is_some_and(|source| !source.review().unsupported.is_empty()) {
         return Err(unavailable("dc-971p.57", "Printing unread review fields"));
     }
     let explicit = match scope {
-        PrintScope::Selection(_) | PrintScope::Picture(..) => true,
+        PrintScope::Selection(_) | PrintScope::Picture(..) | PrintScope::Object(..) => true,
         PrintScope::Sheet => calc_host::print_name(host, id, "_xlnm.Print_Area").is_some_and(|area| !area.is_empty()),
         PrintScope::IgnoreArea => false,
     };
@@ -2586,7 +2651,16 @@ fn print_preview(
         (Vec::new(), Vec::new(), Vec::new())
     } else {
         host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
-        let objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), controls, meter)?;
+        let mut objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), controls, meter)?;
+        if let Some(object) = alone {
+            use calc_host::page_export::PagedObject;
+            objects.charts.retain(|chart| matches!((object, &chart.source), (PagedObject::Chart(wanted), SourceRef::Object { name, .. }) if wanted == name));
+            objects.drawings.retain(|drawing| *object == PagedObject::Shape(drawing.id));
+            objects.controls.clear();
+            if objects.charts.is_empty() && objects.drawings.is_empty() {
+                return Err(unavailable("dc-3zb90", "A picture of this object"));
+            }
+        }
         if objects.unread_charts + objects.unread_drawings > 0 {
             return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
         }
@@ -2646,7 +2720,7 @@ fn print_preview(
             return Err(unavailable("dc-971p.57", &format!("Printing worksheet object {}", drawing.name)));
         }
     }
-    let areas = plan.pages.iter().flat_map(|page| &page.regions)
+    let areas = plan.pages.iter().flat_map(|page| &page.regions).filter(|_| alone.is_none())
         .map(|region| grid_area(region.area)).collect::<Result<Vec<_>, _>>()?;
     let count = areas.iter().fold(0u64, |count, area| count.saturating_add(area.cell_count()));
     if count > budget.cells.min(limits.cells) {
@@ -2906,7 +2980,7 @@ fn fit_contents(
         return Err(unsupported(&format!("{label} in this worksheet display")));
     }
     let metrics = fit_metrics(&geometry);
-    let visible = |at: CellKey| metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0;
+    let visible = |at: CellKey| !rows || metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0;
     let normal_line = geometry.normal_face.as_ref().map_or(20., calc_skin::CellFace::line);
     let merges = host.merged_areas(sheet);
     let keys = if automatic {
@@ -2964,21 +3038,26 @@ fn pivot_columns(
         Err(Refusal::NotModelled { .. }) => return Ok(None),
         Err(refused) => return Err(refused),
     };
-    // Of the texts drawn alike only the longest can decide.
+    keep_longest(&mut contents.samples, 8);
+    Ok((!contents.samples.is_empty()).then(|| calc_skin::PivotColumns { sheet: Sheet::of(sheet), contents }))
+}
+
+/// Leaves the `most` longest of each column's texts that are drawn alike: only the longest can decide its width.
+fn keep_longest(samples: &mut Vec<AutoFitSample>, most: usize) {
     let length = |sample: &AutoFitSample| {
         sample.text.bytes().map(|ch| calc_skin::normal_label_advance(ch).unwrap_or(8)).sum::<i32>() + sample.arrow.unwrap_or(0) as i32
     };
-    contents.samples.sort_by_key(|sample| (sample.band, std::cmp::Reverse(length(sample))));
+    samples.sort_by_cached_key(|sample| (sample.band, std::cmp::Reverse(length(sample))));
     let mut kept: Vec<AutoFitSample> = Vec::new();
-    for sample in contents.samples {
+    for sample in samples.drain(..) {
         let alike = kept.iter().rev().take_while(|other| other.band == sample.band)
-            .filter(|other| other.font == sample.font && other.face == sample.face).count();
-        if alike < 8 {
+            .filter(|other| other.font == sample.font && other.face == sample.face && other.icon == sample.icon && other.wrap_width == sample.wrap_width)
+            .take(most).count();
+        if alike < most {
             kept.push(sample);
         }
     }
-    contents.samples = kept;
-    Ok((!contents.samples.is_empty()).then(|| calc_skin::PivotColumns { sheet: Sheet::of(sheet), contents }))
+    *samples = kept;
 }
 
 /// What stands before the text of a PivotTable's label at `at`.
@@ -3001,6 +3080,7 @@ fn fit_samples(
 ) -> Result<AutoFitContents, Refusal> {
     let geometry = geometry(host, sheet);
     let metrics = fit_metrics(&geometry);
+    let usual_width = fit_metrics(&WorksheetGeometry { columns: Vec::new(), ..geometry.clone() }).width(1);
     let merges = host.merged_areas(sheet);
     let normal_line = geometry.normal_face.as_ref().map_or(20., calc_skin::CellFace::line);
     let unsupported = |what: &str| unavailable("dc-s2xup", what);
@@ -3010,13 +3090,21 @@ fn fit_samples(
     let conditional = host.conditional_formats(sheet);
     let pivot_arrows: Vec<_> = calc_host::pivot_arrows(host, sheet).into_iter().map(|arrow| arrow.at).collect();
     let styles = host.table_looks(sheet);
+    /// The page measures up to so many texts, of longer columns this many of each kind.
+    const MANY_TEXTS: usize = 4_096;
+    const LONGEST: usize = 64;
     let mut samples = Vec::new();
+    let mut sorted_at = 2 * MANY_TEXTS;
     for projected in projection.cells() {
         let at = projected.at();
         // A PivotTable's bold labels are wider.
         let dress = styles.look(host, at).filter(|look| matches!(look, calc_host::StyleLook::Over(_)));
-        let mut cell = show_cell_with(host, projected, dress.as_ref(), None);
-        if cell.text.is_empty() {
+        let look = conditional.look(host, at);
+        // A column is as wide as the bold letters or the number format of a conditional format want it.
+        let mut cell = show_cell_with(host, projected, dress.as_ref(), look.as_ref().filter(|_| !rows));
+        // A cell that shows its icon alone asks for no width.
+        let icon_alone = !rows && look.as_ref().and_then(|look| look.icon.as_ref()).is_some_and(|icon| !icon.show_value);
+        if cell.text.is_empty() || icon_alone {
             continue;
         }
         // Merged cells give their row one line's height, whether they wrap or hold several lines (dc-l3q7i).
@@ -3024,30 +3112,45 @@ fn fit_samples(
         if merged {
             cell.text = cell.text.replace(['\r', '\n'], " ");
         }
-        let wrap = rows && !merged && cell.wrap_text && matches!(cell.shown.value, RawValue::Text(_));
+        let spread = host.cell_alignment(at).is_some_and(|alignment| matches!(alignment.horizontal.as_deref(), Some("justify" | "distributed")));
+        let wrap = rows && !merged && (cell.wrap_text || spread) && matches!(cell.shown.value, RawValue::Text(_));
         if automatic && !wrap && !cell.face.as_ref().is_some_and(|face| face.line() > normal_line) {
             continue;
         }
-        let look = conditional.look(host, at);
-        let aligned = host.cell_alignment(at).is_some_and(|alignment| {
-            (!rows && alignment.wrap_text) || alignment.shrink_to_fit
-                || alignment.text_rotation.as_deref().is_some_and(|rotation| rotation != "0")
-                || rows && alignment.indent.as_deref().is_some_and(|indent| indent != "0")
+        let alignment = host.cell_alignment(at);
+        let number = matches!(cell.shown.value, RawValue::Number { .. });
+        // The file counts 1 to 90 upwards, 91 to 180 downwards, and says 255 for letters below each other.
+        let turn = alignment.and_then(|alignment| alignment.text_rotation.as_deref()?.trim().parse::<i16>().ok())
+            .filter(|rotation| !merged && (1..=180).contains(rotation) || *rotation == 255 && !merged)
+            .map(|rotation| calc_skin::TextTurn { degrees: if (91..=180).contains(&rotation) { 90 - rotation } else { rotation }, number });
+        let unlike = turn.is_some() || alignment.is_some_and(|alignment| {
+            alignment.shrink_to_fit || rows && alignment.indent.as_deref().is_some_and(|indent| indent != "0")
                 || matches!(alignment.horizontal.as_deref(), Some("fill" | "justify" | "distributed"))
-        });
-        if aligned || (!wrap && cell.text.contains('\n'))
+        }) || (!wrap && cell.text.contains('\n'))
             || crate::cell_format::has_unmeasured_font(host, cell.style)
             || matches!(cell.shown.value, RawValue::Other { .. })
             || look.as_ref().is_some_and(|look| {
                 look.bold.is_some() || look.italic.is_some() || look.number_format.is_some()
                     || look.icon.as_ref().is_some_and(|icon| !icon.show_value)
-            })
-        {
-            if automatic {
-                continue;
-            }
-            return Err(unsupported(&format!("{label} for this cell's display format")));
+            });
+        // A row that nobody fitted keeps its height for a cell that is not measured to the pixel.
+        if automatic && unlike {
+            continue;
         }
+        // Without wrapping, a line break inside a text shows no second line.
+        let wraps = alignment.is_some_and(|alignment| alignment.wrap_text || matches!(alignment.horizontal.as_deref(), Some("justify" | "distributed")));
+        let mut controls = 0;
+        if turn.is_none() && !wrap && !(wraps && !rows) {
+            // It takes the six pixels of a character that no font has, and so does a tab.
+            controls = cell.text.chars().filter(|character| matches!(character, '\n' | '\t')).count() as u32;
+            cell.text = cell.text.replace(['\r', '\n', '\t'], "");
+        }
+        // Excel gives a number with decimals in General three pixels more, unless its cell wraps.
+        let general = number && !wraps && turn.is_none() && cell.text.contains(['.', ','])
+            && host.number_format(at).is_none_or(|format| format.eq_ignore_ascii_case("General"))
+            && look.as_ref().is_none_or(|look| look.number_format.is_none());
+        // A column keeps wrapped text as it wraps now, so it gets no wider for it.
+        let column_wrap = !rows && wraps && turn.is_none() && matches!(cell.shown.value, RawValue::Text(_));
         // Excel 16.0 widens a header with a filter arrow by 12 points, a centred one by 24, and covers the end of one
         // at the right (dc-l3q7i).
         let button = calc_host::filter_header_area(host, at).is_some() || pivot_arrows.contains(&at);
@@ -3065,17 +3168,35 @@ fn fit_samples(
             font: cell.font_effects,
             face: cell.face,
             borders: cell.borders,
-            wrap_width: wrap.then(|| metrics.width(at.column())),
+            // In a narrower column than the sheet's usual one, Excel wraps for fitting as in the usual one (16.0.20729).
+            wrap_width: (wrap && turn.is_none() || column_wrap).then(|| {
+                let width = metrics.width(at.column());
+                if rows { width } else { width.max(usual_width) }
+            }),
             icon: !rows && look.is_some_and(|look| look.icon.is_some()),
             // Excel's step of indent is nine pixels.
             arrow: if rows { None } else {
                 let indent = host.cell_alignment(at).and_then(|alignment| alignment.indent.as_deref()?.parse::<u32>().ok()).unwrap_or(0);
                 let button = expander(host, at).map_or(0, |_| calc_skin::PivotExpander::room(indent));
-                Some(arrow.unwrap_or(0) + 9 * indent + button).filter(|pixels| *pixels > 0)
+                let general = if general { 3 } else { 0 };
+                Some(arrow.unwrap_or(0) + 9 * indent + button + general + 6 * controls).filter(|pixels| *pixels > 0)
             },
+            turn,
+            script: crate::cell_format::script(host, cell.style),
+            line: crate::cell_format::measured_line(host, cell.style),
         };
-        meter.charge_bytes(&sample)?;
         samples.push(sample);
+        // A column of a long list is measured by its longest texts.
+        if !rows && samples.len() == sorted_at {
+            keep_longest(&mut samples, LONGEST);
+            sorted_at = samples.len() + MANY_TEXTS;
+        }
+    }
+    if !rows && samples.len() > MANY_TEXTS {
+        keep_longest(&mut samples, LONGEST);
+    }
+    for sample in &samples {
+        meter.charge_bytes(sample)?;
     }
     Ok(AutoFitContents { default_row_height: geometry.default_row_height, normal_face: geometry.normal_face, samples })
 }

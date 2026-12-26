@@ -186,11 +186,17 @@ impl Making<'_> {
             } else {
                 held.flat_map(|menu| &menu.children).filter_map(|child| self.node(child)).collect()
             };
-            if node.children.is_empty() && kind == NodeKind::Menu {
-                return None;
+            if kind == NodeKind::Menu {
+                if flag(control, "enabled") == Some(false) {
+                    node.args = json!({ "enabled": false });
+                }
+                self.fills(control, &mut node);
+                if node.children.is_empty() {
+                    return None;
+                }
             }
         }
-        if let Some(ActionToken(token)) = &face.action {
+        if let Some(ActionToken(token)) = face.action.as_ref().filter(|_| kind != NodeKind::Menu) {
             let how = match face.kind.as_str() {
                 "toggleButton" | "checkBox" => "toggle",
                 "dropDown" => "select",
@@ -221,6 +227,19 @@ impl Making<'_> {
         Some(node)
     }
 
+    /// A menu that its add-in fills when it opens says what the page presses then ([`fill`]).
+    fn fills(&self, control: &ContributedControl, node: &mut CommandNode) {
+        let Some(ActionToken(token)) = &control.action else { return };
+        node.args["fills"] = json!({ "surface": self.of.surface.0, "control": token });
+        if node.children.is_empty() {
+            let mut waits = CommandNode::of(&format!("{}-waits", node.id), NodeKind::Button, "…");
+            // Off itself, but with a command, so that the menu can open.
+            waits.command = Some(PRESS.into());
+            waits.args = json!({ "enabled": false, "tip": "The add-in is filling this menu." });
+            node.children.push(waits);
+        }
+    }
+
     /// A control as an entry of a menu: what holds others opens them beside it.
     fn entry(&self, control: &ContributedControl) -> Option<CommandNode> {
         let id = || format!("{}-{}", self.prefix, plain(&control.id));
@@ -233,6 +252,7 @@ impl Making<'_> {
                 let mut node = menu(text(control, "label").unwrap_or(&control.id));
                 node.icon = self.icon(control);
                 node.children = control.children.iter().filter_map(|child| self.entry(child)).collect();
+                self.fills(control, &mut node);
                 Some(node)
             }
             "splitButton" => {
@@ -508,6 +528,18 @@ fn press(session: Session, args: &Value) -> Result<(), String> {
     let input = SurfaceInput::Invoke { action: ActionToken(control.into()), how };
     session.surface_input(SurfaceId(surface), input, move |taken| if let Err(why) = taken { session.refuse(why) });
     Ok(())
+}
+
+/// Whether an add-in fills the menu of `node` when it opens.
+pub(crate) fn fills(node: &CommandNode) -> bool {
+    node.args["fills"].is_object()
+}
+
+/// The menu of `node` opens: where its add-in fills it, it does so now.
+pub(crate) fn fill(session: Session, node: &CommandNode) {
+    if fills(node) {
+        let _ = press(session, &node.args["fills"]);
+    }
 }
 
 pub fn commands(session: Session) -> Vec<ViewCommand> {

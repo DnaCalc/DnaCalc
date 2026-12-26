@@ -8,7 +8,7 @@
 use super::{SaveRefusal, text::attribute_value};
 use calc_doc_model::{
     CustomGeometry, GeometryCommand, GeometryPoint,
-    ChartAnchor, DrawingPoint, LineEnd, Shape, ShapeColour, ShapeFill, ShapeGradient, ShapeKind, ShapeShadow,
+    ChartAnchor, DrawingPoint, LineEnd, Shape, ShapeColour, ShapeEffects, ShapeFill, ShapeGradient, ShapeKind, ShapeShadow, ShapeStyle,
     ShapeLine, ShapeLink,
 };
 use std::collections::BTreeMap;
@@ -98,12 +98,74 @@ pub(super) fn colour(c: &ShapeColour, out: &mut Vec<u8>) -> Result<(), &'static 
     Ok(())
 }
 
-/// `a:effectLst` with the shape's outer shadow.
-fn effects(shadow: &ShapeShadow, out: &mut Vec<u8>) -> Result<(), &'static str> {
+/// `a:effectLst` with the shape's effects, when it has one of its own.
+fn effects(shape: &Shape, out: &mut Vec<u8>) -> Result<(), &'static str> {
+    if shape.shadow.is_none() && shape.effects == ShapeEffects::default() {
+        return Ok(());
+    }
     out.extend(b"<a:effectLst>");
-    outer_shadow(shadow, out)?;
+    // In the order of the schema.
+    for name in ["glow", "outerShdw", "reflection", "softEdge"] {
+        effect(name, shape, out)?;
+    }
     out.extend(b"</a:effectLst>");
     Ok(())
+}
+
+/// The element `name` of an `a:effectLst`, when the shape has that effect.
+pub(super) fn effect(name: &str, shape: &Shape, out: &mut Vec<u8>) -> Result<(), &'static str> {
+    let effects = &shape.effects;
+    match name {
+        "glow" => {
+            if let Some(glow) = &effects.glow {
+                out.extend(format!("<a:glow rad=\"{}\">", glow.radius).as_bytes());
+                colour(&glow.colour, out)?;
+                out.extend(b"</a:glow>");
+            }
+        }
+        "outerShdw" => {
+            if let Some(shadow) = &shape.shadow {
+                outer_shadow(shadow, out)?;
+            }
+        }
+        "reflection" => {
+            if let Some(held) = effects.reflection {
+                let end = if held.end == 0 { String::new() } else { format!(" endA=\"{}\"", held.end) };
+                let distance = if held.distance == 0 { String::new() } else { format!(" dist=\"{}\"", held.distance) };
+                out.extend(
+                    format!(
+                        "<a:reflection blurRad=\"{}\" stA=\"{}\"{end} endPos=\"{}\"{distance} dir=\"5400000\" sy=\"-100000\" algn=\"bl\" rotWithShape=\"0\"/>",
+                        held.blur, held.start, held.size
+                    )
+                    .as_bytes(),
+                );
+            }
+        }
+        _ => {
+            if let Some(radius) = effects.soft_edge {
+                out.extend(format!("<a:softEdge rad=\"{radius}\"/>").as_bytes());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `xdr:style`: the theme's formats a shape uses, by number, each with its color.
+pub(super) fn style_element(style: &ShapeStyle) -> Result<Vec<u8>, &'static str> {
+    let mut out = b"<xdr:style>".to_vec();
+    let references = [("lnRef", &style.line), ("fillRef", &style.fill), ("effectRef", &style.effect)];
+    for (name, held) in references {
+        out.extend(format!("<a:{name} idx=\"{}\">", held.index).as_bytes());
+        match &held.colour {
+            Some(own) => colour(own, &mut out)?,
+            None => out.extend(b"<a:scrgbClr r=\"0\" g=\"0\" b=\"0\"/>"),
+        }
+        out.extend(format!("</a:{name}>").as_bytes());
+    }
+    out.extend(b"<a:fontRef idx=\"minor\">");
+    colour(style.font.as_ref().unwrap_or(&ShapeColour::Scheme("dk1".into())), &mut out)?;
+    out.extend(b"</a:fontRef></xdr:style>");
+    Ok(out)
 }
 
 pub(super) fn outer_shadow(shadow: &ShapeShadow, out: &mut Vec<u8>) -> Result<(), &'static str> {
@@ -563,9 +625,7 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
             .as_bytes(),
         );
         fill(&shape.fill, out).map_err(fail)?;
-        if let Some(shadow) = &shape.shadow {
-            effects(shadow, out).map_err(fail)?;
-        }
+        effects(shape, out).map_err(fail)?;
         out.extend(b"</xdr:grpSpPr>");
         for child in &shape.children {
             object(child, remap, media, stored, out)?;
@@ -600,9 +660,7 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
     } else {
         line(&shape.line, &mut properties).map_err(fail)?;
     }
-    if let Some(shadow) = &shape.shadow {
-        effects(shadow, &mut properties).map_err(fail)?;
-    }
+    effects(shape, &mut properties).map_err(fail)?;
     properties.extend(b"</xdr:spPr>");
     let stated = identity(shape, remap);
     let mut name = Vec::new();
@@ -653,7 +711,10 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
         }
         out.extend(b"</xdr:cNvCxnSpPr></xdr:nvCxnSpPr>");
         out.extend(&properties);
-        out.extend(b"<xdr:style><a:lnRef idx=\"2\"><a:schemeClr val=\"accent1\"/></a:lnRef><a:fillRef idx=\"0\"><a:schemeClr val=\"accent1\"/></a:fillRef><a:effectRef idx=\"1\"><a:schemeClr val=\"accent1\"/></a:effectRef><a:fontRef idx=\"minor\"><a:schemeClr val=\"tx1\"/></a:fontRef></xdr:style>");
+        match &shape.style {
+            Some(style) => out.extend(style_element(style).map_err(fail)?),
+            None => out.extend(b"<xdr:style><a:lnRef idx=\"2\"><a:schemeClr val=\"accent1\"/></a:lnRef><a:fillRef idx=\"0\"><a:schemeClr val=\"accent1\"/></a:fillRef><a:effectRef idx=\"1\"><a:schemeClr val=\"accent1\"/></a:effectRef><a:fontRef idx=\"minor\"><a:schemeClr val=\"tx1\"/></a:fontRef></xdr:style>"),
+        }
         out.extend(b"</xdr:cxnSp>");
     } else {
         out.extend(
@@ -664,7 +725,9 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
             .as_bytes(),
         );
         out.extend(&properties);
-        if text_box {
+        if let Some(style) = &shape.style {
+            out.extend(style_element(style).map_err(fail)?);
+        } else if text_box {
             out.extend(b"<xdr:style><a:lnRef idx=\"0\"><a:scrgbClr r=\"0\" g=\"0\" b=\"0\"/></a:lnRef><a:fillRef idx=\"0\"><a:scrgbClr r=\"0\" g=\"0\" b=\"0\"/></a:fillRef><a:effectRef idx=\"0\"><a:scrgbClr r=\"0\" g=\"0\" b=\"0\"/></a:effectRef><a:fontRef idx=\"minor\"><a:schemeClr val=\"dk1\"/></a:fontRef></xdr:style>");
         } else {
             out.extend(b"<xdr:style><a:lnRef idx=\"2\"><a:schemeClr val=\"accent1\"><a:shade val=\"15000\"/></a:schemeClr></a:lnRef><a:fillRef idx=\"1\"><a:schemeClr val=\"accent1\"/></a:fillRef><a:effectRef idx=\"0\"><a:schemeClr val=\"accent1\"/></a:effectRef><a:fontRef idx=\"minor\"><a:schemeClr val=\"lt1\"/></a:fontRef></xdr:style>");
@@ -688,11 +751,16 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
         }
         out.extend(
             format!(
-                "<xdr:txBody><a:bodyPr vertOverflow=\"{}\" horzOverflow=\"{}\"{}{body_attributes} rtlCol=\"0\" anchor=\"{}\"/><a:lstStyle/>",
+                "<xdr:txBody><a:bodyPr vertOverflow=\"{}\" horzOverflow=\"{}\"{}{body_attributes} rtlCol=\"0\" anchor=\"{}\"{}<a:lstStyle/>",
                 attribute_text(body.vertical_overflow.as_deref().unwrap_or("clip")),
                 attribute_text(body.horizontal_overflow.as_deref().unwrap_or("clip")),
                 if text_box { " vert=\"horz\"" } else { "" },
                 attribute_text(body.anchor.as_deref().unwrap_or("t")),
+                match body.fit {
+                    calc_doc_model::ShapeFit::None => "/>",
+                    calc_doc_model::ShapeFit::Shape => "><a:spAutoFit/></a:bodyPr>",
+                    calc_doc_model::ShapeFit::Text => "><a:normAutofit/></a:bodyPr>",
+                },
             )
             .as_bytes(),
         );

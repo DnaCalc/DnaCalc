@@ -9,13 +9,14 @@ This is the portable way: what this page says works stays so. If you only want t
 | You write in | You need | Example |
 |---|---|---|
 | C or C++, Excel's C API | a C compiler and our `xlcall.h` | [first.c](../guide/linux/addins/c/first.c) |
+| C++ with [xlOil](https://github.com/cunnane/xlOil) | g++ 11 or later, and one folder | [FirstAddin.cpp](../../migration/xloil-linux/cpp/FirstAddin.cpp) |
 | C#, Visual Basic, F# with [Excel-DNA](https://excel-dna.net) | the .NET SDK 10 and two packages | [csharp](../guide/linux/addins/csharp) |
 | Python with [xlOil](https://github.com/cunnane/xlOil) | Python 3 with numpy, and one folder; no compiler | [Prices.py](../guide/linux/addins/python/Prices.py) |
 
 An add-in in JavaScript, or one that must run in the web page too, is another way: [LINUX.md](../guide/LINUX.md#4-add-ins)
 and [ADDIN_PANES.md](ADDIN_PANES.md).
 
-State on 25 December 2026: 64-bit Intel and AMD only. The Linux versions of Excel-DNA and xlOil are ours, made from their public sources. They are
+State on 26 December 2026: 64-bit Intel and AMD only. The Linux versions of Excel-DNA and xlOil are ours, made from their public sources. They are
 **experimental**: downloads on DNA Calc's own GitHub page, not releases of the two projects, and not in NuGet or PyPI.
 
 ## 1. Get the libraries
@@ -62,9 +63,42 @@ cc -shared -fPIC -fshort-wchar -I../../../../../crates/calc-xll-abi/include \
 
 - `-fshort-wchar` is needed: Excel's characters have 16 bits. `L"..."` is then right, but the C library's `wcslen`, `wprintf` and their
   like are wrong, because they expect 32 bits. Use `xlcall_wcslen`, or loops of your own.
-- Our `xlcall.h` has Microsoft's names and layouts, so most sources need no change. `WinMain`, `DllMain`, the registry and
-  `MessageBox` do.
+- Our `xlcall.h` has Microsoft's names and layouts, so most sources need no change.
+- A source that includes `<windows.h>` compiles too, with `-I../../../../../crates/calc-xll-abi/include/linux` first. That `windows.h` has the
+  types, texts, memory and clock that add-ins use, and they answer as on Windows. It has no windows, dialog boxes, registry or
+  `MessageBox`, so the compiler shows you each place to change. `xlcAlert` shows a message on both systems.
+- `DllMain` compiles and is never called. Do its work in `xlAutoOpen`.
+- C sources need `-std=gnu17` with a compiler of 2025 or later: `XLOPER` has a member called `bool`, which is a word of C since C23.
+- Microsoft's own `XLCALL.CPP` is replaced by our `xlcall.c`; a source that includes `<xlcall.cpp>` gets ours from the same folder.
+- Two habits work only with Microsoft's compiler for Windows, and compile here without a word. A `va_list` is not an array of pointers, and the
+  arguments of a function don't lie behind one another in memory (`&px1 + i`). Both crash or give wrong answers on Linux. Copy the arguments into
+  an array first: `rgpx[i] = va_arg(list, LPXLOPER12)`, or `LPXLOPER12 rgpx[] = {px1, px2, px3}`.
+- `Excel4` and the old `XLOPER` compile, and every call answers `xlretFailed`, on Windows as well. Use `Excel12`.
 - Leave out `-fshort-wchar` and `XLOPER12` strings are wrong without a message from the compiler. That is the first thing to check when text looks broken.
+
+**Excel's objects in C++.** Code that writes `sheet->Range[L"A1"]->NumberFormat = L"0.00"`, with the classes that Visual C++ makes by `#import`, keeps that
+code. In place of the `#import` lines it includes our `excel_classes.h`: all of Excel's and Office's classes and constants under the same names,
+with `_variant_t`, `_bstr_t`, `SAFEARRAY`, the `...Ptr` types and `_com_error`. The example fills a table, sorts it, adds a chart and reads it back:
+[objects.cpp](../guide/linux/addins/cpp/objects.cpp).
+
+```sh
+cargo xtask object-library --cpp excel-cpp        # in a clone of this repository; migration/linux-addins.sh packs the same as excel-cpp.tar.gz
+abi=crates/calc-xll-abi/include
+cc -fPIC -fshort-wchar -I$abi -c $abi/xlcall.c
+clang++ -std=c++17 -shared -fPIC -fshort-wchar -fdeclspec -I$abi -Iexcel-cpp \
+   -o objects.xll docs/guide/linux/addins/cpp/objects.cpp excel-cpp/excel_com.cpp xlcall.o
+```
+
+- Properties need clang with `-fdeclspec`, or Visual C++. With g++ write the functions behind them: `sheet->GetRange(L"A1")->PutNumberFormat(L"0.00")`.
+- `DnaCalcApplication()` gives the `Application` of the running DNA Calc, in a command, an event or, to read, a worksheet function.
+- A member that DNA Calc doesn't have compiles, and throws a `_com_error` that names it when it is called.
+- An optional argument that you leave out is left out. Visual C++ passes the type library's default there. Give the ones that matter, on both systems.
+- There are no events and no `CreateInstance`, and collections have `Count` and `Item`, without `_NewEnum`.
+
+The samples of Microsoft's Excel 2013 SDK were built this way in December 2026. `EXAMPLE.C` needs no change. `FRAMEWRK.C`, with its handy `Excel12f` and
+`TempStr12`, needs an array in place of its two `va_list` casts. `GENERIC.C` needs an array in `FuncSum`, and its native dialog box left out.
+File names are the other thing: Linux tells `FRAMEWRK.H` from `framewrk.h`. What they do that DNA Calc doesn't have: toolbars
+(`xlfAddToolbar`), `xlfDialogBox`, and functions that take or return the old `XLOPER` (types `P` and `R`). For the rest, their functions and commands answer as in Excel 16.0.20729, compared there.
 
 ### C# with Excel-DNA
 
@@ -82,6 +116,25 @@ ls bin/Release/net10.0/packed/FirstAddIn.xll       # one file with everything bu
   commands and panes. A member that DNA Calc doesn't have isn't in it, so the compiler tells you, not the user.
 - Native libraries of a NuGet package (SQLite, for one) must lie beside the add-in; [Data](../../crates/calc-form-pane/dotnet/Data) shows it.
 - Who uses the add-in needs the .NET runtime 10, not the SDK.
+
+### C++ with xlOil
+
+xlOil's C++ library makes functions, commands, ribbons and events shorter to write than the C API does. The same source is an add-in for Excel when it is built with
+xlOil on Windows.
+
+```sh
+# The folder for C++ is not among the downloads yet. Section 1 says how to build it.
+mkdir ~/xloil-cpp && tar -xzf ~/linux-addins/packages/xloil-cpp-*.tar.gz -C ~/xloil-cpp --strip-components=1
+~/xloil-cpp/xloil-c++ ~/xloil-cpp/FirstAddin.cpp -o ~/my-addin/FirstAddin.xll
+```
+
+- `xloil-c++` is a script that calls g++ (11 or later) with what xlOil needs. Give it as many files and options as you like.
+- The add-in needs the folder `lib`. It looks beside itself first, so copy `lib` there when you give the add-in away.
+- `thisApp().com().Range[L"A1"]->NumberFormat = L"0.00"` compiles as on Windows with clang: `CXX=clang++ ~/xloil-cpp/xloil-c++ ...`, and
+  `#include <xlOil/ExcelTypeLib.h>`. With g++ write `thisApp().com().GetRange(L"A1")->PutNumberFormat(L"0.00")`. What differs from Windows is under
+  "Excel's objects in C++" above.
+- An add-in that you have already: build it with `xloil-c++` and change what the compiler names. Files that use the Windows API need their own
+  Linux part.
 
 ### Python with xlOil
 
@@ -120,7 +173,9 @@ tasks hand over (default 0). A streaming function gives its first value.
 | Functions that keep changing | our `DnaCalcRtd*` exports ([rtd.rs](../../crates/calc-xll-host/src/rtd.rs)) | `Observe`, `ExcelRtdServer`, `XlCall.RTD`, Rx | `async def` with `yield`, `xlo.RtdServer` |
 | [Help while a formula is typed](ADDIN_INTELLISENSE.md) | `xlfRegister`'s descriptions, or `<name>.IntelliSense.xml` beside the `.xll` | `ExcelFunction`, `ExcelArgument` | the docstring |
 | The calling cell | `xlfCaller` | `XlCall.xlfCaller` | `xlo.Caller()` |
-| Commands that change the workbook | `xlSet`, `xlc...`: [C_API_COMMANDS.md](C_API_COMMANDS.md) | the same, and `Application`, `Workbook`, `Range` ... | `xlo.app()`, `active_workbook()`, `Range` ... |
+| Commands that change the workbook | `xlSet`, `xlc...`: [C_API_COMMANDS.md](C_API_COMMANDS.md); C++: `excel_classes.h` | the same, and `Application`, `Workbook`, `Range` ... | `xlo.app()`, `active_workbook()`, `Range` ... |
+| Files through Excel's objects: `Workbooks.Open`, `SaveAs`, `Shapes.AddPicture2`, with Linux paths | `excel_classes.h`, `xlDnaObject` | `Application` ... | `xlo.app().to_com()` |
+| A picture beside the cell that calculates | | | `xlo.insert_cell_image`; return a matplotlib figure or a PIL image after `import xloil.matplotlib` or `xloil.pillow` |
 | Work handed over by another thread | | `ExcelAsyncUtil.QueueAsMacro` | `xlo.excel_callback` |
 | [Events](#events) of the workbook and its sheets | | `Application`, `Workbook` and `Worksheet` events | `xlo.event` |
 | Tabs and buttons on the ribbon | [`xlDnaRibbon`](#the-ribbon), `xlfAddMenu`, `xlfAddCommand` | `ExcelRibbon`, `MenuName`, `MenuText` | `xlo.ExcelGUI` |
@@ -137,8 +192,8 @@ An add-in hears of what a person, a macro or another add-in does in the workbook
 | | Excel-DNA | xlOil |
 |---|---|---|
 | Cells written, calculated, selected | `SheetChange`, `SheetCalculate`, `SheetSelectionChange`, `AfterCalculate` | the same names |
-| A workbook opened or made new | `WorkbookOpen`, `NewWorkbook` | the same names |
-| Asked first, and can be stopped | `WorkbookBeforeSave`, `WorkbookBeforeClose`, `WorkbookBeforePrint`, `SheetBeforeDoubleClick`, `SheetBeforeRightClick` | the same names, without the right click |
+| A workbook opened, made new, shown or left | `WorkbookOpen`, `NewWorkbook`, `WorkbookActivate`, `WorkbookDeactivate` | the same names |
+| Asked first, and can be stopped | `WorkbookBeforeSave`, `WorkbookBeforeClose`, `WorkbookBeforePrint`, `SheetBeforeDoubleClick`, `SheetBeforeRightClick` | the same names |
 | Afterwards | `WorkbookAfterSave`, `WorkbookNewSheet`, `SheetActivate`, `SheetDeactivate`, `WindowActivate`, `WindowDeactivate` | the same names, without the two of windows |
 
 `Workbook` and `Worksheet` have theirs in C#: `BeforeSave`, `NewSheet`, `Activate` and so on. Listen in a macro, which `ExcelAsyncUtil.QueueAsMacro` gives in
@@ -178,7 +233,8 @@ describes `xlDnaRibbon`, and [ribbon_addin.c](../../crates/calc-xll-host/tests/f
 All 19 can be called by their C API numbers (`xlfGetCell` and so on). 13 give real answers: `GET.CELL`, `GET.WORKBOOK`, `GET.DOCUMENT`,
 `GET.WORKSPACE`, `GET.WINDOW`, `GET.OBJECT`, `GET.NAME`, `GET.DEF`, `GET.FORMULA`, `GET.NOTE`, `GET.PIVOT.TABLE`, `GET.PIVOT.FIELD` and
 `GET.PIVOT.ITEM`. `GET.BAR` gives only the number of the active menu bar, and `GET.LINK.INFO` is `#VALUE!`, as in Excel for a workbook
-without DDE links. `GET.CHART.ITEM`, `GET.TOOL`, `GET.TOOLBAR` and `GET.MOVIE` are always refused. `DOCUMENTS`, `WINDOWS`, `NAMES`,
+without DDE links. `GET.CHART.ITEM`, `GET.TOOL` and `GET.MOVIE` are always refused, and so is `GET.TOOLBAR`, but for a toolbar
+by name in a command: `#VALUE!`, as in Excel when there is none of that name. `DOCUMENTS`, `WINDOWS`, `NAMES`,
 `LINKS` and `TEXTREF` answer too. A command may ask them, and a worksheet function that is a macro type (`#` in its type text, `IsMacroType = true` in
 Excel-DNA). Any other worksheet function gets `xlretInvXlfn`, as in Excel. A formula in a defined name may use them too.
 
@@ -209,17 +265,16 @@ to the computer or to what is refused. Not counted as equal are 152 questions to
 |---|---|
 | The registry | read a settings file beside the add-in, or under `$XDG_CONFIG_HOME` |
 | `[DllImport]` of Windows libraries, `Declare` | .NET's own classes, or a Linux library |
-| COM: `CreateObject`, `to_com()`, `win32com`, COM servers, RTD servers registered in Windows | a class of the add-in itself; `ExcelRtdServer` and `xlo.RtdServer` need no COM here |
+| COM: `CreateObject`, `win32com`, COM servers, RTD servers registered in Windows | a class of the add-in itself; `ExcelRtdServer` and `xlo.RtdServer` need no COM here |
 | `Marshal.ReleaseComObject` | `if (Marshal.IsComObject(x)) Marshal.ReleaseComObject(x);`, right on Windows too: off Windows nothing is a COM object |
 | Command bars through `Application.CommandBars` | the ribbon, or `MenuText` |
 | xlOil: `attach_pane` with a Qt or Tk window | the ribbon and commands |
 | WinForms, in panes and dialog boxes | the same form with our controls: [PORTING_FORMS.md](PORTING_FORMS.md) |
 | WPF | a web page pane, or our controls |
-| Excel's objects inside a worksheet function, `Range` as its parameter | take the values as the argument. In Excel this is discouraged too |
-| `Application.Run` of an add-in's command, from an add-in | call your own method |
-| Events of a right click, of a sheet about to be deleted, of a workbook that is activated or has closed | a button on the ribbon |
+| Changing the workbook from a worksheet function. Reading Excel's objects there works with xlOil, in a function that isn't thread-safe; with Excel-DNA it hasn't been tried | a command, as in Excel |
+| Events of a sheet about to be deleted, of a workbook that has closed | a button on the ribbon |
 | Events that can be stopped, in the web page and in `dnacalc serve` | the app |
-| xlOil: functions that belong to one workbook, `xlo.linked_workbook`, status bar, pictures in cells | functions of the add-in |
+| xlOil: a workbook's own functions are seen by all workbooks while it is open | names that say where they belong |
 
 A call that isn't there gives an error in the cell or an exception that names it. None pretends to work. Report the name at
 <https://github.com/DnaCalc/DnaCalc/issues>.
@@ -244,7 +299,7 @@ changes the workbook happens in a command.
 ## 7. How we know
 
 `migration/linux-addins.sh test` loads all of this in the program and compares the results: Excel-DNA's test add-in and 28 samples, xlOil's functions, live
-data, commands and events, and the first add-ins of this page. It is step 7 of
+data, commands and events, xlOil's own test workbooks and unit tests, and the first add-ins of this page. It is step 7 of
 DNA Calc's nightly build (`tools/xtask/src/nightly.rs`), from the night of 25 December 2026. All three kinds were also tried together in the app's own window. In a
 comparison of 26 cells of one Excel-DNA library with Excel for Windows on 23 December 2026, 21 were equal to the last bit; the others need the registry, a Windows library,
 COM, or are functions that answer later.

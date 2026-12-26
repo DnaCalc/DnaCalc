@@ -116,6 +116,7 @@
 #![warn(missing_docs)]
 
 mod actions;
+mod between_books;
 mod runtime;
 pub mod automation;
 pub mod c_api_commands;
@@ -204,6 +205,7 @@ pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_
 mod chart_source;
 mod command;
 mod domain;
+mod linked_books;
 mod open_books;
 pub use domain::{CalculationDomain, DomainError, DomainProgress, DomainSaveId, DomainWorkbookId};
 mod envelope;
@@ -238,6 +240,8 @@ mod copy;
 mod entry;
 mod entry_format;
 mod facts;
+mod font_measures;
+pub use font_measures::row_points;
 mod goal_seek;
 mod query;
 mod history;
@@ -261,8 +265,8 @@ pub mod validation;
 pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView};
 pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch, dispatch_slice};
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
-pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination, keep_locks};
-pub use shown::{shown_formula, shown_formula_text};
+pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination, keep_locks, shows_date};
+pub use shown::{shown_formula, shown_formula_text, shown_name};
 pub use entry_format::{entered, shows_percent, EntryRoute, TypedEntry};
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};
 pub use history::{Irreversible, IrreversibleReason, Selection};
@@ -288,9 +292,9 @@ pub use save_calculation::{
     begin_calculated_save,
 };
 pub use session::{
-    BeforePaste, CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, FileWritten, HostDelta, HostSession,
+    BeforePaste, CalculationWatch, CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, FileWritten, HostDelta, HostSession,
     INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, MacroHistory, ReplayOutcome,
-    SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay,
+    SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay, watch_calculations,
 };
 pub use session_command::SessionCommand;
 pub use state::{HostOptions, HostState, OpenFailure, OpenReport, PreparedWorkbook, RecalcContext};
@@ -380,7 +384,7 @@ mod sparklines;
 pub use calc_doc_model::{
     ChartAnchor, ChartErrorBars, ChartLabels, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
     GeometryCommand, GeometryPath, LineEnd, PictureMedia, Shape, ShapeBody, ShapeColour, ShapeFill,
-    ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeShadow, ShapeStyle,
+    ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeEffects, ShapeShadow, ShapeStyle,
     ShapeStyleRef, ShapeTextRun, Sparkline, SparklineGroup,
 };
 pub use shapes::{DrawingItem, Points, ShapeChange, ShapeOrder, shape_layers};
@@ -402,11 +406,13 @@ mod pivot_expand;
 mod pivot_calculated;
 mod pivot_groups;
 mod pivot_items;
+mod pivot_sheets;
+pub use pivot_sheets::pivot_filter_pages;
 mod pivot_filter;
 mod pivot_style;
 pub use pivot_cell::{PivotCell, PivotCellSort, PivotValueSort, pivot_cell, pivot_value_sorts, prepare_pivot_sort_across, prepare_pivot_sort_from};
 pub use calc_doc_model::pivot_groups::GroupUnit;
-pub use pivot_calculated::{PivotCalculatedEdit, PivotCalculatedField, prepare_pivot_calculated, prepare_pivot_calculated_fields};
+pub use pivot_calculated::{PivotCalculatedEdit, PivotCalculatedField, PivotItemFormulas, pivot_item_formulas, prepare_pivot_calculated, prepare_pivot_calculated_fields, prepare_pivot_calculated_items, prepare_pivot_solve_order};
 pub use pivot_groups::{PivotGroupEdit, PivotGrouping, PivotRanges, pivot_grouping, prepare_pivot_group, pivot_bound_text, typed_pivot_bound};
 pub use pivot_items::{PivotItemEdit, PivotItemLabel, PivotItemMove, pivot_item_label, prepare_pivot_items};
 pub use pivot_expand::{PivotButton, PivotLabel, pivot_button, pivot_label, prepare_pivot_expand, prepare_pivot_inner_field};

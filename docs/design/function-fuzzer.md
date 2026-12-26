@@ -175,6 +175,23 @@ is `hourly.log` beside it.
 - Excel is asked through its documented interfaces only.
 - When our own code does not end a call within 60 seconds, the program shows the call and ends.
 
+## After a new version of Excel
+
+Excel updates by itself, and an update can change an answer: 16.0.20729 passes on an error given to FIELDVALUE, where
+16.0.20625 answered #FIELD!. So a fixed set of questions is asked again soon after each new version. It is these sets in
+`tools/xtask-harness/cell-context/`: `functions-after-the-update` (errors and arguments left out, 379 functions),
+`functions-numbers-after-the-update` (ordinary numbers and texts), `functions-missing-arguments`, `functions-text-after-the-update`, `functions-text-round-2` and `functions-text-round-3`.
+
+1. Copy each set to a folder of its own, since the answers are written beside it. Excel must have the region and the
+   separators of the earlier answers (en-ZA, a point, a space).
+2. `cargo xtask cells ask SET.json --excel --keep NAME-BUILD` for each, with the new build in the name.
+3. `cargo xtask cells versions SET.answers.json` holds the answers against every kept answer of another build. It
+   compares only the same formula over the same cells, under the same region and separators.
+4. A difference is a candidate. It is a change of version when both answers were read more than once and nothing else
+   explains them: the clock, the settings, other cells on the sheet, a fault of the service.
+
+A changed answer keeps both rules; `docs/design/excel-versions.md` says how.
+
 ## What it replaced
 
 Taken out on 23 December 2026 (dc-ztvv.26.134). The last commit that holds them is a908c95e7. Their results (visit

@@ -246,7 +246,7 @@ fn sort_color(session: Session, at: Key, by: CellFilter) {
     close(session);
     let change = ModelChange::SortOnTop { selected: Area(at, at), at, by };
     match Target::selection(session) {
-        Ok(target) => session.submit_for_review(target.batch("Sort by Color", change)),
+        Ok(target) => session.submit(target.batch("Sort by Color", change)),
         Err(reason) => session.refuse(Refusal::Invalid { reason }),
     }
 }

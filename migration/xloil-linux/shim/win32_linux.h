@@ -17,14 +17,18 @@
 #include <dirent.h>
 #include <string>
 
-typedef long long LPARAM; typedef unsigned long long WPARAM; typedef long long LRESULT; typedef long HRESULT; typedef uint16_t USHORT;
+typedef long long LPARAM; typedef unsigned long long WPARAM; typedef long long LRESULT; typedef int HRESULT;
+#define DNACALC_HRESULT
+ typedef uint16_t USHORT;
 typedef uint32_t DWORD; typedef int BOOL; typedef uint8_t BYTE; typedef uint16_t WORD; typedef uint32_t UINT32;
 typedef void* HANDLE; typedef void* HWND; typedef void* HMODULE; typedef void* HINSTANCE; typedef void* HKEY; typedef void* LPVOID; typedef void* PVOID;
-typedef const void* LPCVOID; typedef DWORD* LPDWORD; typedef DWORD* PDWORD; typedef BYTE* PBYTE; typedef long LONG; typedef int32_t NTSTATUS;
+typedef const void* LPCVOID; typedef DWORD* LPDWORD; typedef DWORD* PDWORD; typedef BYTE* PBYTE; typedef int LONG; typedef int32_t NTSTATUS;
 typedef wchar_t TCHAR; typedef wchar_t* LPTSTR; typedef const wchar_t* LPCTSTR; typedef wchar_t WCHAR;
 typedef void* FARPROC_; typedef void* (*FARPROC)();
 typedef intptr_t INT_PTR; typedef uintptr_t UINT_PTR;
-typedef int (*WNDENUMPROC)(HWND, LPARAM);
+typedef int (*WNDENUMPROC)(HWND, LPARAM); typedef void* HMENU; typedef LRESULT (*WNDPROC)(HWND, unsigned, WPARAM, LPARAM);
+#define _WINDOWS_
+#define DLL_PROCESS_ATTACH 1
 #define CALLBACK
 #define WINAPI
 #define TRUE 1
@@ -156,7 +160,16 @@ inline DWORD GetEnvironmentVariableA(const char* n, char* buf, DWORD cap)
 }
 inline DWORD GetEnvironmentVariableW(const wchar_t* n, wchar_t* buf, DWORD cap)
 {
-  const char* v = getenv(xl_utf8(n).c_str()); if (!v) return 0;
+  const auto name = xl_utf8(n);
+  const char* v = getenv(name.c_str());
+  // Where xlOil's settings are and add-ins keep their own files: ~/.config, as linux_plugins.cpp says.
+  std::string config;
+  if (!v && name == "APPDATA")
+  {
+    const char* home = getenv("HOME");
+    if ((v = getenv("XDG_CONFIG_HOME")) == nullptr && home) { config = std::string(home) + "/.config"; v = config.c_str(); }
+  }
+  if (!v) return 0;
   size_t need = xl_from_utf8(v, strlen(v), nullptr, 0);
   if (need + 1 > cap) return (DWORD)need + 1;
   xl_from_utf8(v, strlen(v), buf, cap); buf[need] = 0; return (DWORD)need;

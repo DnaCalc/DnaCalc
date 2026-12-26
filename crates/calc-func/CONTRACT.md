@@ -9,6 +9,9 @@ CalcFunc owns worksheet-function semantics. It shares CalcCatalogue declarations
   values and unavailable evaluation behavior is a typed fault (`src/call.rs:615`).
 - `Processor` chooses whose last bits a calculation has: the machine's, or a software model of Intel's or AMD's
   processors. It gives the `NumericMode` that travels with the evaluation services (`src/processor.rs`, dc-vnkxi).
+- `ExcelVersion`, in the calculation's environment, chooses the version of Excel whose answers the functions give, the
+  newest known by default. `src/excel_version.rs` has the one list of changes between versions
+  (docs/design/excel-versions.md).
 - The crate has no formula parser or dependency graph. Resumable function entries attach a start kernel
   to the same invocation route (`src/call.rs`, dc-kapl.2.2).
 - A function reads its numbers through `Read` (`src/catalogue/kit.rs`, dc-6tn5f). Arguments convert in turn and

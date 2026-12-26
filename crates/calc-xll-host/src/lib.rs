@@ -29,8 +29,13 @@ pub use calc_func::UserCallableIdentity as RtdProvider;
 pub use calc_func::{RtdConnection, RtdConnector, RtdLease, TopicKey};
 pub use calc_xll_abi::error_number;
 pub use callbacks::{dispatch, md_callback12, post_macro12};
-pub use calc_xll_values::{MacroWorkbook, RegistrationDocs};
+pub use calc_xll_values::{LATER_WORKSHEET_FUNCTIONS, MacroWorkbook, RegistrationDocs};
 pub use native::{AsyncReturn, RegistrationInfo, XllHost};
+
+/// The handle of the running program: `Application.Hinstance`, and what `xlGetInst` gives an add-in.
+pub fn program_instance() -> usize {
+    sys::process_instance()
+}
 pub use rtd::{RtdClient, RtdInput, RtdNotices, RtdServerObject, RtdServerSource, RtdServers};
 pub use stage::{ArgumentCrossing, CallOutcome, CallTrace, CallbackCrossing, ResultRelease};
 /// Where XLC_MESSAGE status text goes: the composition root implements it over the runtime's
@@ -44,6 +49,8 @@ pub type XlSetHandler =
 /// The owning workbook dispatch for a registered macro's measured Excel command callbacks.
 pub type XlcHandler =
     dyn Fn(i32, &[calc_value::CalcValue]) -> Result<Option<calc_value::CalcValue>, (i32, String)>;
+/// What answers a worksheet function's `xlDnaObject`. `None` when it knows no workbook that calculates.
+pub type FunctionObjectHandler = dyn Fn(&[calc_value::CalcValue]) -> Option<calc_value::CalcValue>;
 /// What calculates the worksheet functions that a registered macro calls (`xlfSum`), by their names.
 pub type WorksheetHandler =
     dyn Fn(&str, &[calc_value::CalcValue]) -> Result<calc_value::CalcValue, String>;

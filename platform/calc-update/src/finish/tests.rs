@@ -187,7 +187,7 @@ fn a_lock_that_is_let_go_is_free_at_once() {
     std::thread::scope(|threads| {
         threads.spawn(|| {
             while !done.load(std::sync::atomic::Ordering::Relaxed) {
-                Command::new("/bin/true").status().unwrap();
+                Command::new("true").status().unwrap();
             }
         });
         let taken = (0..20_000).filter(|_| lock_file(&path).unwrap().try_lock().is_err()).count();

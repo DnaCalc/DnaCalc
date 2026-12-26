@@ -27,7 +27,7 @@ use serde::ser::{self, Serialize};
 /// The contract's major version. Sides with different majors do not talk.
 pub const CONTRACT_MAJOR: u32 = 1;
 /// The contract's minor version. Two sides use the lesser of their minors.
-pub const CONTRACT_MINOR: u32 = 91;
+pub const CONTRACT_MINOR: u32 = 95;
 
 /// A named, optional family of messages introduced after 1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -341,6 +341,18 @@ pub const ADDED: &[Added] = &[
     Added { family: "WorkbookRequest", variant: "TellClick", minor: 91, feature: None },
     Added { family: "WorkbookReply", variant: "Clicked", minor: 91, feature: None },
     Added { family: "ViewRequest", variant: "FinishClick", minor: 91, feature: None },
+    Added { family: "WorkbookQuery", variant: "PivotItemFormulas", minor: 92, feature: None },
+    Added { family: "WorkbookQuery", variant: "PivotPages", minor: 92, feature: None },
+    Added { family: "ModelChange", variant: "CalculatePivotItems", minor: 92, feature: None },
+    Added { family: "ModelChange", variant: "OrderPivotFormulas", minor: 92, feature: None },
+    Added { family: "ModelChange", variant: "ListPivotFormulas", minor: 92, feature: None },
+    Added { family: "ModelChange", variant: "ShowPivotPage", minor: 92, feature: None },
+    Added { family: "Operation", variant: "PasteCut", minor: 95, feature: None },
+    Added { family: "FillHandleChoice", variant: "Days", minor: 94, feature: None },
+    Added { family: "FillHandleChoice", variant: "Weekdays", minor: 94, feature: None },
+    Added { family: "FillHandleChoice", variant: "Months", minor: 94, feature: None },
+    Added { family: "FillHandleChoice", variant: "Years", minor: 94, feature: None },
+    Added { family: "Operation", variant: "SetExcelVersion", minor: 93, feature: None },
     Added { family: "PivotItemEdit", variant: "*", minor: 83, feature: None },
     Added { family: "PivotItemMove", variant: "*", minor: 83, feature: None },
     Added { family: "ModelChange", variant: "GroupPivotItems", minor: 85, feature: None },
@@ -350,6 +362,8 @@ pub const ADDED: &[Added] = &[
     Added { family: "WorkbookQuery", variant: "Functions", minor: 88, feature: None },
     Added { family: "FunctionSource", variant: "*", minor: 88, feature: None },
     Added { family: "TextScript", variant: "*", minor: 85, feature: None },
+    Added { family: "CellScript", variant: "*", minor: 92, feature: None },
+    Added { family: "Operation", variant: "SetMacroCodeAccess", minor: 95, feature: None },
     Added { family: "FileKind", variant: "Folder", minor: 85, feature: Some(crate::SURFACES) },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),

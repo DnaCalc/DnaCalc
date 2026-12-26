@@ -153,6 +153,19 @@ pub(crate) fn run_at(locale: Option<calc_host::FormatProfile>, parts: &str, body
 
 /// The same in a workbook with these sheets.
 fn run_book(locale: Option<calc_host::FormatProfile>, sheets: &[&str], parts: &str, body: &str, backend: calc_vba::Backend) -> String {
+    run_level(locale, sheets, parts, body, backend, calc_macro_security::VbaPolicy::Full, false)
+}
+
+/// Macros that may read and change the macros of the open workbooks.
+pub(crate) fn run_on_code(parts: &str, body: &str, backend: calc_vba::Backend) -> String {
+    let locale = calc_host::FormatProfile::for_culture("en-ZA");
+    run_level(locale, &["Data", "Results", "Spare"], parts, body, backend, calc_macro_security::VbaPolicy::Full, true)
+}
+
+fn run_level(
+    locale: Option<calc_host::FormatProfile>, sheets: &[&str], parts: &str, body: &str, backend: calc_vba::Backend,
+    level: calc_macro_security::VbaPolicy, macro_code: bool,
+) -> String {
     let module = format!(
         "{parts}\nPrivate Function Body() As Variant\n Dim r As Variant\n{body}\n Body = r\nEnd Function\n\
          Public Function Answer() As String\n Dim r As Variant\n r = Body()\n If IsNull(r) Then Answer = \"Null\" Else Answer = CStr(r)\nEnd Function\n",
@@ -166,11 +179,14 @@ fn run_book(locale: Option<calc_host::FormatProfile>, sheets: &[&str], parts: &s
     let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).file_session();
     files.write(name, &bytes).unwrap();
     assert_eq!(files.read(name).as_ref(), Ok(&bytes));
+    // A workbook that Excel saved, with a link to C:\Work\DnaCalc\cw-ceng\ylr\ylr-source.xlsx.
+    files.write(r"C:\Users\Browser\Documents\linked.xlsx", include_bytes!("../../calc-host/tests/fixtures/dc_ylr/oracle.xlsx")).unwrap();
     let options = HostOptions { locale, ..HostOptions::default() };
     let runtime = calc_host::automation::HostRuntime::new();
     runtime.set_regional_options(&options);
+    runtime.set_macro_code_access(macro_code);
     let placement = calc_host_vba::Placement::new_book_in(&runtime).with_files(files.clone());
-    let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Full);
+    let grant = calc_host_vba::ProjectGrant::trust_all("test", level);
     let store = files.clone();
     calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
         max_steps: 2_000_000,
@@ -222,6 +238,38 @@ fn all_run_with(seed: &str, cases: &str) {
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Macros that write macros, in both engines.
+#[test]
+fn macros_write_macros() {
+    let mut wrong = Vec::new();
+    for case in include_str!("fixtures/ordinary-macros/macro_code.txt").trim_start_matches("# ").split("\n# ") {
+        let (head, body) = case.split_once('\n').expect("a case has a body");
+        let (name, expected) = head.split_once(" | ").expect("a case has a result");
+        for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+            let answer = run_on_code(include_str!("fixtures/ordinary-macros/macro_code.bas"), body, backend);
+            if answer.trim_end() != expected.trim_end() {
+                wrong.push(format!("{name} in {backend:?}: {answer}, expected {expected}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Excel's default: no macro reaches macro code. A Guarded one never does, whatever the person chose.
+#[test]
+fn macro_code_is_closed_unless_the_person_opens_it() {
+    use calc_macro_security::VbaPolicy::{Full, Guarded};
+    let body = "On Error Resume Next\nr = ActiveWorkbook.VBProject.VBComponents.Count\nr = r & Err.Number & \" \" & Err.Description";
+    for (level, allowed, answer) in [
+        (Full, true, "40 "),
+        (Full, false, "1004 Programmatic access to Visual Basic Project is not trusted"),
+        (Guarded, true, "1004 Programmatic access to Visual Basic Project is not trusted"),
+    ] {
+        let given = run_level(None, &["Data"], "", body, calc_vba::Backend::Interpreter, level, allowed);
+        assert_eq!(given, answer, "{level:?} {allowed}");
+    }
 }
 
 /// A question of SheetObjectQuestions.bas as Excel ran it: in a workbook of one sheet, its error its answer.
@@ -454,6 +502,18 @@ fn application_events() {
     all_run(include_str!("fixtures/ordinary-macros/application_events.txt"));
 }
 
+/// What Excel 16.0.20729 answers of features that nobody uses here, and passwords to open (dc-3zb90).
+#[test]
+fn plain_facts() {
+    all_run(include_str!("fixtures/ordinary-macros/plain_facts.txt"));
+}
+
+/// Links to other workbooks (dc-3zb90): their values are read again.
+#[test]
+fn links() {
+    all_run(include_str!("fixtures/ordinary-macros/links.txt"));
+}
+
 /// Cell styles that are changed while cells have them (dc-lj4j5), also in a file that is saved and opened again.
 #[test]
 fn style_changes() {
@@ -464,6 +524,29 @@ fn style_changes() {
 #[test]
 fn conditional_rules() {
     all_run(include_str!("fixtures/ordinary-macros/conditional_rules.txt"));
+}
+
+/// The colors and typefaces of the workbook's theme (dc-3zb90).
+#[test]
+fn themes() {
+    all_run(include_str!("fixtures/ordinary-macros/themes.txt"));
+}
+
+/// Shapes that have the size of their text (dc-3zb90). The sizes are near Excel's, not measured in it.
+#[test]
+fn text_fit() {
+    all_run(include_str!("fixtures/ordinary-macros/text_fit.txt"));
+}
+
+/// Cells filled with a gradient, as the macro recorder writes it (dc-3zb90).
+#[test]
+fn clearing() {
+    all_run(include_str!("fixtures/ordinary-macros/clearing.txt"));
+}
+
+#[test]
+fn gradients() {
+    all_run(include_str!("fixtures/ordinary-macros/gradients.txt"));
 }
 
 /// What is behind and around data labels, and the looks of a data table, also saved and opened again (dc-3zb90).
@@ -488,6 +571,12 @@ fn workbook_settings() {
 #[test]
 fn sheet_objects() {
     all_run(include_str!("fixtures/ordinary-macros/sheet_objects.txt"));
+}
+
+/// What Excel 16.0.20729 answers of the settings of a chart's parts (dc-3zb90).
+#[test]
+fn chart_parts() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_parts.txt"));
 }
 
 /// What Excel 16.0.20729 answered on 25 December 2026 to questions about titles, axes and legends (dc-3zb90).

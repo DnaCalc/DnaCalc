@@ -138,6 +138,7 @@ fn rewritable(stored: &Shape, now: &Shape) -> bool {
     (same.child_offset, same.child_extent) = (stored.child_offset, stored.child_extent);
     (same.flip_horizontal, same.flip_vertical) = (stored.flip_horizontal, stored.flip_vertical);
     (same.fill, same.line, same.shadow) = (stored.fill.clone(), stored.line.clone(), stored.shadow.clone());
+    (same.style, same.effects) = (stored.style.clone(), stored.effects.clone());
     (same.text, same.body) = (stored.text.clone(), stored.body.clone());
     (same.name, same.description, same.title) = (stored.name.clone(), stored.description.clone(), stored.title.clone());
     same.link = stored.link.clone();
@@ -386,19 +387,16 @@ fn object_patches(
     if fill_changed {
         shapes::fill(&now.fill, &mut fill_bytes).map_err(refuse)?;
     }
-    let shadow_bytes = match &now.shadow {
-        _ if now.shadow == stored.shadow => None,
-        Some(shadow) => {
-            let mut bytes = Vec::new();
-            shapes::outer_shadow(shadow, &mut bytes).map_err(refuse)?;
-            Some(bytes)
-        }
-        // An empty list also puts aside the effect of the object's style.
-        None => Some(Vec::new()),
-    };
     let effects_el = ix.child(props, "effectLst");
-    let new_effects = |bytes: Vec<u8>| [b"<a:effectLst>".as_slice(), &bytes, b"</a:effectLst>"].concat();
-    let line_bytes = if line_changed {
+    let effects_bytes = if (&now.shadow, &now.effects) == (&stored.shadow, &stored.effects) {
+        None
+    } else {
+        Some(effects_element(ix, effects_el, stored, now)?)
+    };
+    let line_bytes = if line_changed && now.line == ShapeLine::default() {
+        // Back to the outline of the object's style.
+        Some(Vec::new())
+    } else if line_changed {
         Some(line_element(ix, props, &now.line)?)
     } else {
         None
@@ -411,7 +409,7 @@ fn object_patches(
         }
         body.extend(&fill_bytes);
         body.extend(line_bytes.unwrap_or_default());
-        body.extend(shadow_bytes.map(new_effects).unwrap_or_default());
+        body.extend(effects_bytes.unwrap_or_default());
         body.extend(format!("</{}>", p.name).as_bytes());
         out.push(((p.start, p.end), body));
     } else {
@@ -435,22 +433,12 @@ fn object_patches(
                 None => new_line = bytes,
             }
         }
-        if let Some(bytes) = shadow_bytes {
+        if let Some(bytes) = effects_bytes {
             match (effects_el, ln) {
-                (Some(list), _) if ix.els[list].empty() => {
-                    out.push(((ix.els[list].start, ix.els[list].end), new_effects(bytes)));
-                }
-                (Some(list), _) => {
-                    let place = ix.child(list, "outerShdw").map(|held| (ix.els[held].start, ix.els[held].end)).unwrap_or_else(|| {
-                        let next = ix.children(list).find(|&c| matches!(ix.els[c].local.as_str(), "prstShdw" | "reflection" | "softEdge"));
-                        let at = next.map_or(ix.els[list].close(), |next| ix.els[next].start);
-                        (at, at)
-                    });
-                    out.push((place, bytes));
-                }
+                (Some(list), _) => out.push(((ix.els[list].start, ix.els[list].end), bytes)),
                 // After the outline, or what stands in for it.
-                (None, Some(ln)) => out.push(((ix.els[ln].end, ix.els[ln].end), new_effects(bytes))),
-                (None, None) => new_line.extend(new_effects(bytes)),
+                (None, Some(ln)) => out.push(((ix.els[ln].end, ix.els[ln].end), bytes)),
+                (None, None) => new_line.extend(bytes),
             }
         }
         match fill_el {
@@ -509,6 +497,15 @@ fn object_patches(
             out.push(((e.start, e.tag_end), with_attributes(&tag, &wanted).into_bytes()));
         }
     }
+    if now.style != stored.style {
+        let bytes = now.style.as_ref().map_or(Ok(Vec::new()), shapes::style_element).map_err(refuse)?;
+        let place = match (ix.child(at, "style"), ix.child(at, "spPr")) {
+            (Some(held), _) => (ix.els[held].start, ix.els[held].end),
+            (None, Some(properties)) => (ix.els[properties].end, ix.els[properties].end),
+            (None, None) => return Err(refuse("The stored object has no properties to follow with a style")),
+        };
+        out.push((place, bytes));
+    }
     if now.lock_aspect != stored.lock_aspect {
         lock_patch(ix, at, now.lock_aspect, out)?;
     }
@@ -563,6 +560,33 @@ fn object_patches(
         glue_patches(ix, at, now, remap, out)?;
     }
     Ok(())
+}
+
+/// The object's `a:effectLst` as `now` has it, in the schema's order: an effect that changed is written anew, the others,
+/// also those the model doesn't hold, stay as the file has them. An empty list puts the effects of the object's style aside.
+fn effects_element(ix: &Index<'_>, list: Option<usize>, stored: &Shape, now: &Shape) -> Result<Vec<u8>, SaveRefusal> {
+    if now.shadow.is_none() && now.effects == Default::default() && now.style != stored.style {
+        return Ok(Vec::new());
+    }
+    let mut out = b"<a:effectLst>".to_vec();
+    for name in ["blur", "fillOverlay", "glow", "innerShdw", "outerShdw", "prstShdw", "reflection", "softEdge"] {
+        let same = match name {
+            "glow" => now.effects.glow == stored.effects.glow,
+            "outerShdw" => now.shadow == stored.shadow,
+            "reflection" => now.effects.reflection == stored.effects.reflection,
+            "softEdge" => now.effects.soft_edge == stored.effects.soft_edge,
+            _ => true,
+        };
+        if same {
+            if let Some(held) = list.and_then(|list| ix.child(list, name)) {
+                out.extend(ix.bytes(held));
+            }
+        } else {
+            shapes::effect(name, now, &mut out).map_err(refuse)?;
+        }
+    }
+    out.extend(b"</a:effectLst>");
+    Ok(out)
 }
 
 /// A connector's ends (`a:stCxn`, `a:endCxn` in its `xdr:cNvCxnSpPr`) written as `now` states them: an end it no

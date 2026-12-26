@@ -99,6 +99,8 @@ pub struct BarExtension {
     pub negative: Option<StyleColor>,
     /// The line around the bar, for a bar with one.
     pub border: Option<StyleColor>,
+    /// The color its line gets once it is drawn, for a bar without one.
+    pub hidden_border: Option<StyleColor>,
     /// The line around the bars below zero; `None` when they have the bar's own.
     pub negative_border: Option<StyleColor>,
     /// Whether the bars run from right to left.
@@ -219,6 +221,7 @@ impl DataBarExtension {
                 axis_color: None,
                 negative: None,
                 border: None,
+                hidden_border: None,
                 negative_border: None,
                 right_to_left: element.attribute("direction") == Some("rightToLeft"),
                 left_to_right: element.attribute("direction") == Some("leftToRight"),
@@ -243,6 +246,7 @@ impl DataBarExtension {
             "axisColor" => self.more.axis_color = Some(color(element)),
             "negativeFillColor" => self.more.negative = Some(color(element)),
             "borderColor" if self.bordered => self.more.border = Some(color(element)),
+            "borderColor" => self.more.hidden_border = Some(color(element)),
             "negativeBorderColor" if self.bordered && !self.same_border => {
                 self.more.negative_border = Some(color(element));
             }

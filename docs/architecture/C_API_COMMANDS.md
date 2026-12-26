@@ -123,6 +123,7 @@ the Windows host's own dispatch; this section lists what the portable translatio
 | 54, 55 | `EDIT.DELETE`, `INSERT` (omitted or 1 to 4) | `Range.Delete`, `Range.Insert`, or the entire row or column | supported cell shifts and whole axes, omitted INSERT with CutCopyMode off |
 | 61 | `DEFINE.NAME` | `Names.Add` (RefersToR1C1) | invariant R1C1 formulas |
 | 110 | `DELETE.NAME` | `Names.Item` then `Name.Delete` | refused by the member |
+| 95 | `WORKSPACE` (the scroll bars, its fourth operand) | `Window.DisplayVerticalScrollBar`, `DisplayHorizontalScrollBar` | yes |
 | 96, 97 | `FORMULA`, `FORMULA.FILL` | `Range.FormulaR1C1` (new) | yes |
 | 109 | `SELECT` | `Range.Select` | refused by the member |
 | 122 | `MESSAGE` | `Application.StatusBar` (new) | yes |

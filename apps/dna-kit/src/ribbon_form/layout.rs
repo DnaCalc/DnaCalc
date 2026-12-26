@@ -124,7 +124,8 @@ fn is_field(node: &CommandNode) -> bool {
 /// A box for names is wider than one for numbers.
 fn is_wide(node: &CommandNode) -> bool {
     let names = |text: &str| text.chars().count() > 5;
-    node.choices.iter().any(|choice| names(&choice.label)) || node.choices.is_empty() && names(&node.label)
+    let words = |text: &str| names(text) || text.chars().count() > 3 && text.chars().all(char::is_alphabetic);
+    node.choices.iter().any(|choice| words(&choice.label)) || node.choices.is_empty() && names(&node.label)
 }
 
 /// A button's width by what it shows, as `CalcFormsExtra.RibbonButton` draws it.

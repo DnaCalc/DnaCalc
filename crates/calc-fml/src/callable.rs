@@ -661,6 +661,19 @@ impl CallableTable {
         Ok(())
     }
 
+    /// [`Self::add_from`] for the functions of the workbook's own project: one of a name that is here already takes its
+    /// place in this workbook. A cell that calls a name finds the workbook's function before an add-in's,
+    /// as Excel 16.0.20729 does.
+    pub fn put_over(&mut self, own: &CallableTable) -> Result<(), String> {
+        for key in own.entries.keys() {
+            if let Some(old) = self.entries.remove(key) {
+                self.slots[old.handle.slot as usize] = None;
+                self.descriptors.remove(key);
+            }
+        }
+        self.add_from(own)
+    }
+
     /// Adds the workbook's own registrations of `other` (no provider) under `provider`, the path
     /// a host opened the providing file from: a workbook-qualified call whose link names that file
     /// (`[2]!AddFunc(2)` with a link to `file:///C:\...\probe.xlam`) binds them. Excel ran such a
@@ -1369,6 +1382,23 @@ mod tests {
         assert_eq!(destination.conflicts_with(&clash), probe.add_from(&clash));
         assert!(destination.conflicts_with(&clash).is_err());
         assert_eq!(destination.conflicts_with(&apart), Ok(()));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_workbooks_function_takes_the_place_of_an_add_ins() {
+        let mut table = CallableTable::new();
+        table.register("Twice", Rc::new(Twice)).unwrap();
+        table.register("Other", Rc::new(Twice)).unwrap();
+        let (addins, other) = (table.bind(None, "Twice").unwrap(), table.bind(None, "Other"));
+        let mut own = CallableTable::new();
+        own.register("TWICE", Rc::new(Twice)).unwrap();
+
+        table.put_over(&own).unwrap();
+
+        assert!(table.resolve(addins).is_none());
+        assert!(table.resolve(table.bind(None, "Twice").unwrap()).is_some());
+        assert_eq!(table.bind(None, "Other"), other);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

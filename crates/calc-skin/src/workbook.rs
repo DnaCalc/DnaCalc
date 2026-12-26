@@ -248,6 +248,11 @@ pub enum WorkbookQuery {
     ColumnEntries { at: Key, use_validation: bool },
     /// The list of the PivotTable arrow at `at`: the items of `field`, or of the arrow's first field. New in 1.38.
     PivotItems { at: Key, #[serde(default)] field: Option<u32> },
+    /// The calculated items of the PivotTable at `at`, with the items of the row or column field whose label is there.
+    /// New in 1.92.
+    PivotItemFormulas { at: Key },
+    /// The report filters of the PivotTable at `at`, with their items. New in 1.92.
+    PivotPages { at: Key },
     /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.40.
     PivotDetail { at: Key },
     /// The texts whose widths decide the columns of the PivotTables that the last change laid out; nothing once
@@ -753,6 +758,9 @@ pub struct WorkbookSummary {
     /// Whose processor's last digits the application calculates. New in 1.67.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processor: Option<ProcessorFacts>,
+    /// The version of Excel whose answers the application gives. New in 1.93.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excel_version: Option<ExcelVersionFacts>,
     /// What tables do by themselves after an entry. New in 1.75.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table_typing: Option<TableTyping>,
@@ -809,6 +817,14 @@ pub struct ProcessorFacts {
     pub in_use: Processor,
     /// Whether [`Processor::This`] can be chosen: not in a browser, which does not reach those instructions.
     pub this_available: bool,
+}
+
+/// The Excel version choice of the application now, each version by the name Microsoft gives it: 2611. New in 1.93.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExcelVersionFacts {
+    pub in_use: u32,
+    /// The versions that can be chosen, newest first. The first is the default.
+    pub known: Vec<u32>,
 }
 
 /// Authored changes compared with the open workbook.
@@ -988,6 +1004,30 @@ pub struct AutoFitSample {
     /// The CSS pixels to add to the text's width for a filter arrow in the cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arrow: Option<u32>,
+    /// How the text is turned; its sizes then come from [`crate::TurnedText`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<TextTurn>,
+    /// Superscript or subscript, which is smaller and asks for a higher row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<CellScript>,
+    /// The CSS pixels of a row of one line, where Excel was asked for the font.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<f64>,
+}
+
+/// How a cell's text is turned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextTurn {
+    /// From -90 to 90, or 255 for letters below each other.
+    pub degrees: i16,
+    /// The cell holds a number, which asks for two pixels more of the row.
+    pub number: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CellScript {
+    Super,
+    Sub,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1027,6 +1067,10 @@ pub struct WorkbookCell {
     /// Only General may shorten a number to fewer decimals or scientific notation.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub general_number: bool,
+    /// The number is entered, not calculated, and its format shows it as a date, so the fill handle can continue it by
+    /// days, weekdays, months or years. New in 1.94.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub entered_date: bool,
     /// The worksheet's authored Wrap Text setting.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wrap_text: bool,
@@ -2194,6 +2238,16 @@ pub enum ModelChange {
     /// Add, change and delete calculated fields of the PivotTable at `at`, in this order. It shows the sum of each new
     /// one. New in 1.89.
     CalculatePivotFields { at: Key, fields: Vec<crate::PivotCalculatedField> },
+    /// Add, change and delete calculated items of `field` of the PivotTable at `at`, in this order. New in 1.92.
+    CalculatePivotItems { at: Key, field: u32, items: Vec<crate::PivotCalculatedField> },
+    /// Work out the calculated items of the PivotTable at `at` in this order, by their places in
+    /// `PivotItemFormulas::order`; one that is left out goes. New in 1.92.
+    OrderPivotFormulas { at: Key, order: Vec<u32> },
+    /// List the calculated fields and items of the PivotTable at `at` on a new sheet beside it. New in 1.92.
+    ListPivotFormulas { at: Key },
+    /// Put a copy of the PivotTable at `at` on a new sheet left of the active one, where its report filter `field` shows
+    /// the item at the position `item` (`PivotPages::items`) alone. New in 1.92.
+    ShowPivotPage { at: Key, field: u32, item: u32 },
     /// Put a source field (`PivotLabel::fields`) under the PivotTable label at `at`, as the innermost field of the
     /// rows or columns, and show its items under that label only. New in 1.40.
     AddPivotInnerField { at: Key, field: u32 },
@@ -3212,6 +3266,9 @@ pub enum Operation {
     Revert(EntryId),
     /// The default: the level of what the person has not decided about. On a page, that of its workbooks.
     SetMacroSecurity(crate::MacroSecurity),
+    /// Whether Unguarded macros and add-ins may read and change macro code (`Workbook.VBProject`), on this computer.
+    /// New in 1.95.
+    SetMacroCodeAccess(bool),
     /// Let the macros of this file run, as far as the program allows. [`Operation::SetWorkbookMacros`] says how far.
     EnableFileMacros { workbook: WorkbookId },
     /// The person's own level for this workbook, one of [`crate::FileMacros::levels`], or `None` for the default. The
@@ -3257,6 +3314,9 @@ pub enum Operation {
     /// Calculate as this processor in every workbook of the application, open now or later. No file keeps it.
     /// New in 1.67.
     SetProcessor(Processor),
+    /// Give the answers of this version of Excel, one of [`ExcelVersionFacts::known`], in every workbook of the
+    /// application, open now or later. No file keeps it. New in 1.93.
+    SetExcelVersion(u32),
     /// What tables do by themselves after an entry. No file keeps it, and it leaves no step to undo. New in 1.75.
     SetTableTyping(TableTyping),
     /// Data > Refresh All: every PivotTable reads its source again. New in 1.59.
@@ -3301,7 +3361,17 @@ pub enum Operation {
     /// Take over the copy someone else marked (a macro's `Range.Copy`, another page's Copy), numbered with this
     /// page's copies, so that [`ModelChange::PasteCopied`] can paste it as it was copied. `from` is the marked area
     /// the page was told; refused when something else, or nothing, is marked by now.
-    TakeMarkedCopy { workbook: WorkbookId, copy: u64, from: Area },
+    TakeMarkedCopy {
+        workbook: WorkbookId,
+        copy: u64,
+        from: Area,
+        /// The marked cells are in another open workbook. New in 1.95.
+        #[serde(default)]
+        elsewhere: bool,
+    },
+    /// Move the cells marked as cut in another open workbook here, from the first cell of `to` on. Both workbooks change,
+    /// each with a step of its own to undo.
+    PasteCut { workbook: WorkbookId, to: Area },
     /// End the marked copy or cut, whoever made it. The page can still paste its own last copy.
     ClearCopyMark { workbook: WorkbookId },
     /// Pin the current publication for these page bindings without editing the workbook.
@@ -3375,15 +3445,19 @@ impl Operation {
             | Operation::CopyCells { .. }
             | Operation::CopyAreas { .. }
             | Operation::CopyObjects { .. }
-            | Operation::TakeMarkedCopy { .. } => true,
+            | Operation::TakeMarkedCopy { elsewhere: false, .. } => true,
+            // The other workbook is not there in a recovered one.
+            Operation::TakeMarkedCopy { elsewhere: true, .. } | Operation::PasteCut { .. } => false,
             // These change the workbook in ways a second run would not repeat exactly.
             Operation::EnableFileMacros { .. } | Operation::SetWorkbookMacros { .. } | Operation::RunMacro { .. } | Operation::PressMacroKey { .. } | Operation::ControlInput { .. } | Operation::UseObject { .. } | Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::ChangeEditRange { .. } | Operation::UnlockRange { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
             // These leave the workbook as it is.
             Operation::SetMacroSecurity(_)
+            | Operation::SetMacroCodeAccess(_)
             | Operation::SetWindowsCompatibility { .. }
             | Operation::SwitchWorkbook { .. }
             | Operation::CloseWorkbook { .. }
             | Operation::SetProcessor(_)
+            | Operation::SetExcelVersion(_)
             | Operation::SetTableTyping(_)
             | Operation::Propose(_)
             | Operation::Say { .. }
@@ -3428,6 +3502,10 @@ pub struct CopyMarkArea {
     /// The number this connection gave the copy or cut, when it made it. `None` for anyone else's.
     #[serde(default)]
     pub copy: Option<u64>,
+    /// The cells are in another open workbook, whose page numbered them `copy` (`None` when a macro marked them).
+    /// `sheet` is that workbook's. New in 1.95.
+    #[serde(default)]
+    pub elsewhere: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

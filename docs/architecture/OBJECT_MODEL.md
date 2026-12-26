@@ -833,11 +833,189 @@ them. Text with a line feed that a macro enters turns `WrapText` on.
 - Because the rule brings all of its extension along, a worksheet with such a bar takes inserted and deleted rows, and the bar is
   copied, cleared and deleted like any rule (`has_unheld_extension` names the rules that still can't be). Formulas for the ends of
   a bar stand twice in the file and move in both places (`with_formulas`).
-- `FormatCondition.Modify`, `DateOperator`, `Text` and `TextOperator` put another test in the place of the rule, which keeps its
-  priority and format.
+- `DateOperator`, `Text` and `TextOperator` put another test in the place of the rule, which keeps its priority and format.
+  `FormatCondition.Modify` keeps the format, but the rule goes last.
 - `DisplayFormat` gives what a rule gives the cell, else the cell's own (`shown.rs`, key `ShownFormat`). Its borders are refused
   where a rule may reach the cells.
 - `Range.PrintOut` and `PrintPreview` ask the page for the cells (`Service::Print`, `Service::Preview`), as Print Selection does.
+
+## 10zb. Gradient fills of cells (dc-3zb90)
+
+- `Interior.Pattern` 4000 and 4001 fill the cells with a gradient; `Interior.Gradient` is its `LinearGradient` or
+  `RectangularGradient`, with `ColorStops` in the order of their places (`formatting/gradient.rs`, objects by `RangeEdge` with the
+  stop's number). A change reads the gradient of the first cell and gives every cell of the range the result
+  (`InteriorPatch::gradient`). A color or a pattern takes the gradient's place.
+- Compared with Excel in 10ze. `Style.Interior.Gradient` is refused.
+
+## 10zc. The workbook's theme (dc-3zb90)
+
+- `Workbook.Theme` gives `ThemeColorScheme` and `ThemeFontScheme` (`automation/themes.rs`). A change is `StyleChange::Theme`: the
+  style table holds the theme that took the place of the file's (`StyleTable::theme`), so Undo and the page follow it, and
+  `HostState::theme_colours` and `theme_typeface` answer from it for cells, charts and shapes alike. Fonts with a `scheme` get the
+  new typeface.
+- A save writes only the colors and typefaces that differ (`save/theme_part.rs`), or a theme of its own in a workbook without one.
+- `Load` reads a color or font scheme from a file. Refused: typefaces for East Asian and complex scripts, `ApplyTheme`, effects.
+- Not yet compared with Excel: the errors, and whether cells follow a changed typeface at once.
+
+## 10zd. The palette, macro sheets, and shapes that fit their text (dc-3zb90)
+
+- `Workbook.Colors` reads and changes the 56 colors that `ColorIndex` names, one or all, and `ResetColors` takes the workbook's own
+  away (`StyleChange::Palette`). The file has the eight basic colors before them.
+- Macro sheets of Excel 4 are in `Sheets` and `Excel4MacroSheets`, not in `Worksheets`, and have `Type` 3.
+- `TextFrame.AutoSize` and `TextFrame2.AutoSize` 1 give a shape the size of its text (`ShapeBody::fit`, `a:spAutoFit`), again after
+  every change of the shape (`fit_shapes` in shapes.rs). A shape that breaks its lines keeps its width. The sizes come from widths
+  and line heights of common typefaces, not from the fonts. Text that fits its shape is
+  read and kept, not made.
+
+## 10ze. Formats against Excel's answers of 26 December (dc-3zb90)
+
+- `calc-host-vba/tests/format_answers.rs` asks what Excel 16.0.20729 was asked, in the region South Africa: conditional formats (771
+  lines), cell styles (32), fills and automatic formats (1,924). What still differs stands in the `.known.txt` files beside the
+  answers. Most of it is widths and heights that depend on a font's own measures.
+- `Range.AutoFormat` applies the formats of `auto_formats.txt`, made from Excel's answers: each names the look of the
+  heading, the first and last column, the body and the total by the place of the cell (`formatting/auto_format.rs`).
+- The width of a column in points follows the Normal font: `font_measures.rs` holds the digit width and row height that Excel uses
+  for common typefaces and sizes. Another Normal font changes the standard width and the heights of rows without their own.
+- `ColorIndex` of a color outside the palette is the nearest by hue, saturation and brightness among the colors that Fill Color
+  offers (`color_index` in interior.rs). `Color` of a font, a fill and a border is a Double.
+- Tints are held in 32,767ths, so 0.4 reads back as 0.399975585192419.
+- A text rule may have a formula in place of the text. It counts from the active cell, while the formulas of the other rules and of
+  data validation count from the first cell of the range.
+- Properties that a rule doesn't have, such as `Operator` of an expression, are error 1004; a value out of its choices is error 5.
+- `NumberFormatLocal` changes the separators of the code to those of the region (`format_code_separators`); languages with their own
+  letters for dates are refused where the code has letters.
+
+## 10zf. AutoFit, Clear and tables without a range (dc-igr0p, dc-oxh8w, dc-3zb90)
+
+- `Columns.AutoFit` measures every cell that has a width of its own, also shrunk, indented, raised, justified and filled ones and
+  those that a conditional format makes bold (`fit_samples` in calc-skin-host query.rs). Wrapped text keeps the breaks it has at the
+  present width. Turned text doesn't widen a column here yet, and rows with turned text are refused.
+- `Range.Clear` takes tables that lie in it whole along, and keeps the headings of a table that it covers in part
+  (`clear_range` in mutation.rs). A range with sparklines is refused.
+- `ListObjects.Add` without a range takes the selection, or the region around the active cell when only one cell is selected.
+- Questions for Excel about these are written (FitClearQuestions) and not answered yet.
+
+## 10zg. Shape styles and effects (dc-3zb90)
+
+- A style preset (`ShapeStyle` 1 to 77, 10001 to 10042 for lines) is a reference to the fills, lines and effects of the
+  workbook's theme with a color. `calc_doc_model::ThemeFormats::dress` gives a shape what its style says and the shape does
+  not, for drawing and for what the members answer; the file keeps the reference. A workbook without a theme part uses
+  `load/office_formats.xml`.
+- Glow, soft edges and reflections are `Shape.effects`, with their XML in calc-doc `save/shapes.rs`. The page draws them as
+  SVG filters (`DrawnEffects`).
+- `PickUp` keeps the look of a shape for `Apply`, without the text; it lasts for the session.
+- A shadow's offset is held as distance and direction, so Excel answers 2.079952 where a macro may expect 2.08.
+- Not there: 3-D settings (`ThreeD`), the effects of text, `SetShapesDefaultProperties`.
+
+## 10zh. The parts of charts against Excel's answers (dc-3zb90)
+
+- Excel answered 6,889 questions about 22 kinds of charts on 26 December. Most members answer for every kind, also where the
+  kind has no use for them (a column chart has a `SplitType`). `automation/chart_settings.rs` holds those.
+- What the file has an element for but nothing is drawn by is text in `Chart.settings` and `ChartPlot.settings`, by the
+  element's name; `save/chart/details.rs` writes it. A setting that the kind of plot has no element for lasts until the
+  workbook is closed, as in Excel.
+- `Select` works for series, points, labels, legend entries and keys, trendlines and error bars; `Selection` is that object.
+- A `LegendKey` is the series, point or trendline it stands for.
+- Labels turn (`Orientation`), also a single one. `xlVertical` (letters below each other) is refused.
+- 5,259 answers are equal. Refused: a shadow of a series, a point or labels; fonts, size and place of legend entries and keys;
+  `PictureType` and the pictures of columns. Series lines are saved, not drawn. `Rotation` and the like of a flat chart are not saved.
+
+### 10zi. AutoFit, turned text, and what Clear takes along (26 Dec 2026)
+
+Excel 16.0.20729 answered 171 questions about AutoFit and Clear and 1,571 about turned text, decimals and fonts.
+`calc-grid-draw/src/fit.rs` measures for programs, `apps/dna-grid/src/autofit.rs` for the page; both use
+`TurnedText` in `calc-session-types/src/metrics.rs`. The 462 sizes in Aptos Narrow 11 are a test
+(`excel-20729-turned.tsv`) and all equal to the pixel.
+
+- `d` is the pixels of a digit in the cell's font and `q` is `d / 4` rounded up. The margin beside a text is `2q + 3`
+  pixels. A long text gets a pixel more for every four digits of the Normal font after the second.
+- Turned by an angle from 1 to 89 degrees, with `ink` the text without a margin and `line` the pixels of a row: the
+  width is `round(ink cos + line sin)` with the margin and the pixels of a long text; the height is
+  `round(ink sin + line cos) + 1 + 2 round(q sin)`, and 2 more for a number.
+- At 90 degrees the column is `line + 2q + 2` wide and the row as high as the upright text is wide. Letters below each
+  other: `line + 2q + 1` wide, a line for each letter and 2 pixels high.
+- A number with decimals in General is 3 pixels wider than its characters. A line break or a tab in a cell that does not
+  wrap takes 6. An indent is 9 pixels a level.
+- Columns are fitted to the texts of hidden rows too, and a hidden column that is fitted shows again. In a column
+  narrower than the usual width, a wrapped text is measured as in the usual one.
+- Superscript, subscript and the accountant's underlines make the row higher (16.5, 18 and 17.25 points for 11 points).
+  Rows grow by themselves for them and for turned text (`row_growth.rs`, which estimates the width of letters from
+  Aptos Narrow).
+- `Clear` takes the filter of a list that is cleared whole and the sparklines of its cells; headings of a table that is
+  cleared in part get their usual names. `Cells.ClearContents` takes the tables.
+- `ListObjects.Add` without a range uses what is selected on that sheet, also when another one is in front, and the first
+  of several areas. One column of nothing but text has no heading.
+- Not as in Excel: wrapped text that is also turned (Excel wraps it at the height of the row), and letters of sizes and
+  fonts that are not installed here.
+
+### 10zj. The cells of PivotTables (26 Dec 2026)
+
+`Range.PivotCell`, `PivotField`, `PivotItem`, `PivotTable` and `LocationInTable` are in `automation/pivot_cells.rs`, with the
+row and column lines of a cell. Excel 16.0.20729 answered for every cell of twelve layouts; `format_answers.rs` replays them
+(`fixtures/format-answers/pivot-cells`), and all of them are equal. What one would not guess:
+
+- `Range.PivotTable` answers only inside the table and its filters, `PivotCell` as well, else error 1004.
+- A cell's `PivotCellType` says what stands there, `LocationInTable` where: the caption of values on columns is a
+  `xlPivotCellPivotField` at `xlColumnHeader`.
+- `RowItems` and `ColumnItems` hold the items from the outermost field to the cell's own, none for a grand total.
+
+### 10zk. Features that nobody uses here, and passwords (26 Dec 2026)
+
+`automation/plain_facts.rs` is a table of what Excel answers for shared workbooks, mailers, document servers and the like in a
+workbook that has none of them. Setting one to the value it has is let through; another value is refused by name. A workbook
+gets a password to open with `SaveAs` or `Workbook.Password`, and `Workbooks.Open` takes one. The file is encrypted as Excel
+does it (AES-256, 100,000 rounds). `Workbook.Password` reads as eight stars, whatever it is.
+
+### 10zl. Links to other workbooks (dc-z273c, 26 Dec 2026)
+
+A formula that names a workbook by its file (`='[Prices.xlsx]Sheet1'!A1`) makes a link, whoever enters it. The formula is held
+with the link's number, as in a file, and shown as Excel shows it: `[Prices.xlsx]Sheet1!A1` while that workbook is open,
+`'C:\Data\[Prices.xlsx]Sheet1'!A1` while it is closed (`shown::book_names`).
+
+- The values of a link are no part of what was authored: `ModelRoot::with_external_books` replaces them within a revision, so
+  they are not undone, and following them leaves the workbook saved. `Workbook.UpdateLink` marks it as changed.
+- `linked_books.rs` takes them in. While the source is open they follow: a macro's call on the linked workbook, and each
+  picture a page takes, first look whether the source has another revision or other results (`links_behind`). A link that came
+  with a file does so only where the workbook's formulas may reach outside.
+- A closed workbook is read when a macro that may read files enters the formula, and by `UpdateLink` and `ChangeLink`. Where
+  nothing is known of it, the formula gives #REF!, as in Excel once the person closes its file window.
+- A link made here holds whole sheets while the workbook is open; a save writes the cells that formulas read
+  (`trim_links`, `calc-doc save/external_links.rs`).
+
+Not there yet: a person's formula to a closed file asks for no file; names of another workbook (`[Book.xlsx]!Rate`) make no
+link; FORMULATEXT shows the link's number.
+
+### 10zm. Pictures of shapes, and a chart as a page (26 Dec 2026)
+
+`CopyPicture` of a Shape, a Picture or a group, and `Chart.ExportAsFixedFormat`, draw one object alone: `PagePart::Object`
+(calc-host page_export.rs) names it, `object_as_page` (calc-skin-host query.rs) makes a page that holds only it, and
+calc-page-export draws it. A turned shape's picture is as large as its corners reach. A chart's PDF is one landscape page with
+margins of 0.7 and 0.75 inches, and the chart keeps its proportions; how Excel fits it on the page has not been asked.
+
+### 10zn. The macros of a workbook, and the VBA editor (26 Dec 2026)
+
+`Workbook.VBProject` and `Application.VBE` give the objects of the library VBIDE: the project with its components, code
+modules, properties, references, and the editor's windows and panes. The types are in `descriptor/vbide.json`, the handlers in
+calc-host `automation/macro_code.rs`, and what a module's text says (procedures, declarations, Excel's spacing of entered
+code) in `automation/module_text.rs`. Where VBIDE and Excel both have a type of one name (`Window`), a handler is registered
+with `Handlers::on_in`.
+
+- **Who may.** A macro at the level Unguarded, and only after the person allowed it (`HostRuntime::set_macro_code_access`, from
+  `Operation::SetMacroCodeAccess` or `dnacalc run --macro-code-access`). Everything else gets Excel's error 1004,
+  "Programmatic access to Visual Basic Project is not trusted". The setting belongs to the program, as in Excel, not to a workbook.
+- **What is changed.** An `OpenCode` for each workbook holds the project as calcvba-office reads it. A change is made on a copy,
+  written as the bytes of `vbaProject.bin` and put into the workbook, so a save has it and a change that fails changes nothing.
+  A workbook without macros gets its first project this way, with a code name for each sheet. A copied sheet or a new one gets
+  its module when the project is next asked for.
+- **When changed code runs.** `ChangedCode` (automation/books.rs) notes the changed modules. The next call that is not a read
+  prepares the project again (`BookFactory::renew`), as VBA compiles changed code only when something asks for it. A
+  workbook whose macros are not running takes the new project whole, and its module variables start empty. A workbook whose own
+  macro is running keeps that project and its variables: only the changed modules run in a second project beside it, until
+  the macro ends. A file whose macros the person has not allowed does not get to run through a change.
+- **Not there.** UserForms can't be added, imported or exported this way; the values of a document module's properties that are
+  objects; the editor's own menus. `CodePanes` lists every module, where Excel counts those that were opened.
+
+Tests: `macro_code` in calc-host-vba tests/format_answers.rs replays Excel's answers, `macros_write_macros` runs whole macros.
 
 ## 11. Open items
 

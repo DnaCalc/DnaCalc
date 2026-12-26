@@ -388,12 +388,16 @@ impl WorkbookAutomation {
         let choice = match optional_number(call.arg(1), 0)? {
             0 => None,
             1 => Some(FillHandleChoice::Copy),
-            2 | 5 => Some(FillHandleChoice::Series),
+            2 => Some(FillHandleChoice::Series),
             3 => Some(FillHandleChoice::FormatsOnly),
             4 => Some(FillHandleChoice::WithoutFormatting),
+            5 => Some(FillHandleChoice::Days),
+            6 => Some(FillHandleChoice::Weekdays),
+            7 => Some(FillHandleChoice::Months),
+            8 => Some(FillHandleChoice::Years),
             9 => Some(FillHandleChoice::LinearTrend),
             10 => Some(FillHandleChoice::GrowthTrend),
-            6..=8 | 11 => return Err(AutoError::not_modelled("Range.AutoFill Type", RANGES)),
+            11 => return Err(AutoError::not_modelled("Range.AutoFill Type", RANGES)),
             _ => return Err(failed("Range", "AutoFill")),
         };
         let AutoValue::Object(ObjectRef {

@@ -49,6 +49,7 @@ fn dc_971p__format_cells_is_atomic_undoable_and_round_trips_styles() {
             vertical: Some("center".into()),
             wrap: Some(true),
             shrink: Some(true),
+            reading_order: None,
             rotation: Some(-30),
             indent: Some(2),
             indent_step: None,
@@ -13888,7 +13889,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
         ("E6", 2.),
         ("F6", 5.),
         ("E7", 3.),
-        ("F7", 67.),
+        ("F7", 13.),
         ("C2", 13.),
     ] {
         assert_eq!(
@@ -13904,7 +13905,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
     }
     assert_eq!(
         calc_host::search::entry_text(book.host().model().cell(at(sheet, "F7"))),
-        "=D6+$B6+F$1+$D$1"
+        "=E5+E$6+$E7+$D$1"
     );
     assert_eq!(
         book.host().cell_style(at(sheet, "E5")),
@@ -13932,7 +13933,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
     let rs = reopened.host().sheets()[0].id();
     assert_eq!(
         calc_host::search::entry_text(reopened.host().model().cell(at(rs, "F7"))),
-        "=D6+$B6+F$1+$D$1"
+        "=E5+E$6+$E7+$D$1"
     );
     assert!(matches!(
         session_value(&reopened, at(rs, "F7")),
@@ -13941,7 +13942,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
     assert!(reopened.dispatch(SkinIntent::Recalculate).accepted());
     assert_eq!(
         session_calculated(&reopened, at(rs, "F7")),
-        Some(CalcValue::number(67.))
+        Some(CalcValue::number(13.))
     );
     assert_eq!(reopened.host().number_format(at(rs, "F6")), Some("0.00"));
     assert_eq!(
@@ -13953,7 +13954,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
     assert!(replayed.mismatches.is_empty(), "{replayed:?}");
     assert_eq!(
         session_calculated(&twin, at(sheet, "F7")),
-        Some(CalcValue::number(67.))
+        Some(CalcValue::number(13.))
     );
     // Excel 16.0.20625 refuses cells pasted transposed over themselves (engine case paste-transposed-over-itself).
     let overlap = prepare_paste_oriented(

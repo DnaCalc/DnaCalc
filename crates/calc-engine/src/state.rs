@@ -2132,6 +2132,32 @@ impl EngineState {
         self.mark_all_pending();
     }
 
+    /// The links to other workbooks changed, or what the sheets `sheets` of them hold: the formulas that read those are
+    /// calculated again.
+    pub fn external_books_changed(&mut self, inputs: &ModelRoot, sheets: &std::collections::BTreeSet<SheetId>) {
+        for (number, book) in inputs.definitions().external_books() {
+            self.link_targets.insert(number, link_target(book));
+        }
+        let reads = |prerequisite: &crate::Prerequisite| match prerequisite {
+            crate::Prerequisite::Cell(cell) => sheets.contains(&cell.sheet()),
+            crate::Prerequisite::Area(area) => sheets.contains(&area.sheet()),
+            crate::Prerequisite::AxisValue(interval) => sheets.contains(&interval.area().sheet()),
+            crate::Prerequisite::SheetSpan(span) => sheets.contains(&span.target().sheet()),
+            crate::Prerequisite::Name(_) => false,
+        };
+        let readers: Vec<NodeId> = self
+            .nodes()
+            .filter(|node| node.prerequisites().into_iter().flatten().chain(node.dynamic_prerequisites()).any(reads))
+            .map(|node| node.id())
+            .collect();
+        if !readers.is_empty() {
+            // What reads those in turn is looked at again as well.
+            self.certificate_context = None;
+        }
+        self.contract.invalidate(readers.iter().copied());
+        self.pending.extend(readers);
+    }
+
     /// Sets the host's facts about the workbook's file, formats and views and the application
     /// that CELL and INFO read (dc-uar). Nothing is made pending: those functions are volatile,
     /// so every recalculation calculates them and reads the facts set last.

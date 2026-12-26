@@ -240,6 +240,8 @@ pub enum SkinIntent {
     SetCalculateBeforeSave(bool),
     /// Calculates under this numeric mode from now on, and every formula again when it is another one.
     SetNumericMode(calc_doc_model::value::NumericMode),
+    /// Answers as this version of Excel from now on, and calculates every formula again when it is another one.
+    SetExcelVersion(calc_func::ExcelVersion),
     /// Sets `Workbook.PrecisionAsDisplayed` to false.
     SetFullPrecision,
     /// Enables `Workbook.PrecisionAsDisplayed` and rounds the workbook's numeric inputs.
@@ -500,6 +502,8 @@ pub struct SkinMove {
 struct PivotFit {
     step: u64,
     parts: Vec<String>,
+    /// Cells that are no PivotTable's: those of a new sheet with lists.
+    listed: Vec<CellKey>,
     before: BeforePaste,
 }
 
@@ -570,6 +574,8 @@ pub struct HostSession {
     /// The folder that a link's relative address belongs to, for the links that were there before the workbook moved to
     /// another folder. The model and the file it was opened from keep each address as it was.
     link_folders: BTreeMap<String, std::path::PathBuf>,
+    /// The links to other workbooks, and what was last read of those that are open.
+    pub(crate) followed: crate::linked_books::Followed,
     recalc_budget: WorkBudget,
     pub(crate) host: HostState,
     sheet_keys: BTreeSet<crate::SheetKey>,
@@ -646,6 +652,19 @@ enum CellEntry<'a> {
     /// What a program put through a formula property, read as US English unless `regional`.
     Program { text: &'a str, form: FormulaForm, regional: bool },
     Literal(CellInput),
+}
+
+/// Told of the workbook before each step of its calculation, and of `None` after it.
+pub type CalculationWatch = Rc<dyn Fn(Option<&HostSession>)>;
+
+thread_local! {
+    static CALCULATIONS: RefCell<Option<CalculationWatch>> = const { RefCell::new(None) };
+}
+
+/// Tell `watch` of every workbook of this thread that calculates, in place of an earlier one: a function that a cell
+/// calls does not say which workbook it is in.
+pub fn watch_calculations(watch: CalculationWatch) {
+    CALCULATIONS.set(Some(watch));
 }
 
 impl HostSession {
@@ -954,6 +973,7 @@ impl HostSession {
             file_written: None,
             file_folder: None,
             link_folders: BTreeMap::new(),
+            followed: Default::default(),
             recalc_budget: WorkBudget::UNLIMITED,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             unshown: Vec::new(),
@@ -1098,7 +1118,7 @@ impl HostSession {
 
     /// Drops the calculation in progress, whose formulas may read the name, folder or directory that is about to
     /// change. It isn't the person's Cancel: under automatic calculation what is left to calculate still is.
-    fn stop_calculation_for_new_context(&mut self) {
+    pub(crate) fn stop_calculation_for_new_context(&mut self) {
         let cancelled = self.host.calculation_cancelled;
         let endings = self.host.calculation_endings;
         self.cancel_calculation();
@@ -1589,6 +1609,24 @@ impl HostSession {
         self.host.vba_project = Some(project.into());
     }
 
+    /// Sets the VBA project that a macro wrote, with the names of the modules of the workbook (`None`) and its sheets. The
+    /// workbook need not have had one.
+    pub(crate) fn set_vba_project_with(&mut self, project: Arc<[u8]>, documents: &[(String, Option<SheetId>)]) {
+        let settings = Arc::make_mut(&mut self.host.settings);
+        for (name, sheet) in documents {
+            match sheet {
+                None => {
+                    settings.attributes.insert("codeName", Some(name.clone()));
+                }
+                Some(sheet) => {
+                    settings.code_names.insert(*sheet, name.clone());
+                }
+            }
+        }
+        self.host.vba_project = Some(project);
+        self.set_saved(false);
+    }
+
     /// Sets the state that the next save writes for an ActiveX control, by the part that holds it
     /// ([`calc_doc::SheetActiveXControl::data_part`]). Like [`Self::set_vba_project`] it makes no revision and no Undo step.
     pub fn set_active_x_state(&mut self, part: String, state: Vec<u8>) {
@@ -1714,6 +1752,7 @@ impl HostSession {
         policy: &SavePolicy,
         context: crate::ExcelSaveContext<'_>,
     ) -> Result<crate::OrdinarySave, SaveFailed> {
+        self.trim_links();
         let save_copy = context.operation == crate::SaveOperation::SaveCopyAs;
         let demand = self.normalize_save_context(context)?;
         let mut policy = policy.clone();
@@ -2101,7 +2140,16 @@ impl HostSession {
     /// (Autofit column widths on update).
     pub fn pivot_cells_to_fit(&self) -> std::collections::BTreeMap<SheetId, Vec<CellKey>> {
         let fit = self.pivot_fit.as_ref().filter(|fit| fit.step == self.history.step() && !self.history.macro_running());
-        fit.map(|fit| crate::pivot::fitted_cells(&self.host, &fit.parts)).unwrap_or_default()
+        let mut cells = fit.map(|fit| crate::pivot::fitted_cells(&self.host, &fit.parts)).unwrap_or_default();
+        for at in fit.into_iter().flat_map(|fit| &fit.listed) {
+            cells.entry(at.sheet()).or_insert_with(Vec::new).push(*at);
+        }
+        cells
+    }
+
+    /// Have the columns of `listed`, cells of the sheet that the last step made, fitted too. `before` is the workbook before it.
+    pub(crate) fn fit_listed(&mut self, listed: Vec<CellKey>, before: BeforePaste) {
+        self.pivot_fit = Some(PivotFit { step: self.history.step(), parts: Vec::new(), listed, before });
     }
 
     /// Make the widths just set for [`Self::pivot_cells_to_fit`] part of the step that laid out the PivotTables.
@@ -2238,6 +2286,7 @@ impl HostSession {
             }
             return receipt;
         }
+        self.link_entered(&intent);
         let seq = self.next_seq;
         self.next_seq = self
             .next_seq
@@ -2616,6 +2665,15 @@ impl HostSession {
                 if self.host.options.numeric != mode {
                     self.host.revoke_calculation_handles();
                     self.host.options.numeric = mode;
+                    calculate_full(&mut self.host);
+                    self.recalculate(&mut receipt);
+                }
+                Ok(())
+            }
+            SkinIntent::SetExcelVersion(version) => {
+                if self.host.options.excel_version != version {
+                    self.host.revoke_calculation_handles();
+                    self.host.set_excel_version(version);
                     calculate_full(&mut self.host);
                     self.recalculate(&mut receipt);
                 }
@@ -3601,7 +3659,10 @@ impl HostSession {
                 }
                 None
             };
-            let links = model.definitions().external_file_names();
+            let mut links = model.definitions().external_file_names();
+            if let Some(own) = model.definitions().workbook_name() {
+                links.push((0, own.rsplit(['/', '\\']).next().unwrap_or(own).to_owned()));
+            }
             let form = calc_doc::file_form_with_lookup(formula, &lookup, &links).ok()?;
             let dynamic = if formula.is_form_explicit() {
                 formula.form() == calc_doc_model::FormulaForm::Dynamic
@@ -3657,7 +3718,10 @@ impl HostSession {
             }
             CellEdit::SetName { name, scope, formula: Some(formula) } => {
                 let (equals, text) = formula.strip_prefix('=').map_or(("", formula.as_str()), |text| ("=", text));
-                let written = crate::shown::written_references(model, text).map(|text| format!("{equals}{text}"));
+                let numbered = crate::between_books::with_link_numbers(model, text, scope);
+                let text = numbered.as_deref().unwrap_or(text);
+                let written = crate::shown::written_references(model, text).map(|text| format!("{equals}{text}"))
+                    .or_else(|| Some(format!("{equals}{}", numbered.as_deref()?)));
                 CellEdit::SetName { name, scope, formula: Some(written.unwrap_or(formula)) }
             }
             edit => edit,
@@ -4263,7 +4327,7 @@ impl HostSession {
             let step = self.history.step();
             match &mut self.pivot_fit {
                 Some(fit) if fit.step == step => fit.parts.extend(laid_out),
-                fit => *fit = Some(PivotFit { step, parts: laid_out, before }),
+                fit => *fit = Some(PivotFit { step, parts: laid_out, listed: Vec::new(), before }),
             }
         }
         self.after_commit(receipt, undo_entry);
@@ -4767,7 +4831,14 @@ impl HostSession {
             .values()
             .flat_map(|subscription| self.interest_areas(&subscription.interest))
             .collect();
+        let watch = CALCULATIONS.with_borrow(Clone::clone);
+        if let Some(watch) = &watch {
+            watch(Some(self));
+        }
         let progress = step(&mut self.host, budget, observer);
+        if let Some(watch) = &watch {
+            watch(None);
+        }
         let cause = match &progress {
             HostProgress::Current | HostProgress::Manual | HostProgress::Cancelled => None,
             HostProgress::Calculating { .. } | HostProgress::Waiting { .. } => None,
@@ -5070,7 +5141,7 @@ impl HostSession {
     }
 
     /// Delivers each subscription's changed cells; the number of deltas delivered.
-    fn deliver_changes(&mut self, cause: DeltaCause, refresh_all: bool) -> usize {
+    pub(crate) fn deliver_changes(&mut self, cause: DeltaCause, refresh_all: bool) -> usize {
         self.notify_workbook_context();
         // Rule appearance may depend on unchanged cells and statistics over an entire range, and
         // only inside the rule's areas. Reuse each bounded subscription's reset when its interest

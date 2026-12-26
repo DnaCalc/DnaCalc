@@ -125,8 +125,9 @@ impl WorkbookAutomation {
 
         handlers.on("Worksheet", "Type", Get, |m, t, c| {
             no_args(c)?;
-            // xlWorksheet.
-            m.with_target(t, |_, _| Ok(AutoValue::I4(-4167)))
+            let ObjectKey::Worksheet { sheet, .. } = t.key else { return Err(geometry::type_mismatch()) };
+            // xlExcel4MacroSheet and xlWorksheet.
+            m.with_target(t, |_, meta| Ok(AutoValue::I4(if meta.macro_sheets.contains(&sheet) { 3 } else { -4167 })))
         });
         handlers.on("Worksheet", "Next", Get, |m, t, c| m.sheet_beside(t, c, 1));
         handlers.on("Worksheet", "Previous", Get, |m, t, c| m.sheet_beside(t, c, -1));
@@ -332,8 +333,11 @@ impl WorkbookAutomation {
     /// The name of the module of the workbook or sheet: "" where the file has none, as for a sheet a macro added.
     fn code_name(&self, target: &ObjectRef, call: &Call<'_>, of: Option<SheetId>) -> Reply {
         no_args(call)?;
-        self.with_target(target, |access, _| {
-            let names = Self::session_of(access, call)?.host().loaded().vba_document_names()
+        self.with_target(target, |access, meta| {
+            if let Some(name) = self.seen_code_name(meta.workbook, of) {
+                return Ok(AutoValue::text(&name));
+            }
+            let names = Self::session_of(access, call)?.host().vba_document_names()
                 .map_err(|why| AutoError::not_modelled(format!("{}: {why}", call.label()), RANGES))?;
             Ok(AutoValue::text(names.iter().find(|(_, sheet)| *sheet == of).map_or("", |(name, _)| name.as_str())))
         })

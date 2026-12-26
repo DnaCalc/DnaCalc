@@ -2,7 +2,7 @@
 //! to the rest of the program by a number, as on Windows; the number of a window that has closed finds nothing.
 use super::main_thread;
 use objc2::{
-    DefinedClass, MainThreadOnly, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
     runtime::{NSObject, NSObjectProtocol, ProtocolObject},
     sel,
@@ -11,10 +11,11 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationTerminateReply, NSBackingStoreType,
     NSMenu, NSMenuItem, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
-use objc2_foundation::{NSNotification, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSArray, NSNotification, NSPoint, NSRect, NSSize, NSString, NSURL};
 use std::{
     cell::{Cell, RefCell},
     ffi::c_void,
+    path::PathBuf,
     rc::Rc,
 };
 
@@ -24,8 +25,37 @@ pub type CloseHandler = Rc<dyn Fn() -> bool>;
 /// The window as the page's view gets it.
 pub(in crate::window) type Window = Retained<NSWindow>;
 
+/// What the person asked of the program outside its page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// To open this file: a double-click in Finder, or a file dropped on the Dock's icon.
+    Open(PathBuf),
+    /// To run this command of the page: an item of the File menu.
+    Command(&'static str),
+    /// To end: Quit from the menu, the Dock or the system.
+    Quit,
+}
+
+/// The File menu: each item's title, the page's command, and its key with Cmd (a capital has Shift too). The page has
+/// the key first, and the menu when the page leaves it.
+const FILE_MENU: [(&str, &str, &str); 5] = [
+    ("New", "file.new", "n"),
+    ("Open\u{2026}", "file.open", "o"),
+    ("Save", "file.save", "s"),
+    ("Save As\u{2026}", "file.save-as", "S"),
+    ("Print\u{2026}", "file.print", "p"),
+];
+
 thread_local! {
     static WINDOWS: RefCell<Vec<Window>> = const { RefCell::new(Vec::new()) };
+    static ASKED: RefCell<Vec<Asked>> = const { RefCell::new(Vec::new()) };
+    /// Answers for the application and its menus. The system only borrows it, and it outlives every window.
+    static PROGRAM: RefCell<Option<Retained<Delegate>>> = const { RefCell::new(None) };
+}
+
+/// What the person asked for since the last call, oldest first. It can come before the page is ready.
+pub fn take_asked() -> Vec<Asked> {
+    ASKED.take()
 }
 
 fn number(window: &NSWindow) -> usize {
@@ -81,35 +111,62 @@ define_class!(
     }
 
     unsafe impl NSApplicationDelegate for Delegate {
-        /// Quit from the menu, the Dock or the system closes the window, and with it the program: AppKit's own way out
-        /// ends the process on the spot.
+        /// The program closes its windows one after the other, with the question about changes: AppKit's own way out ends
+        /// the process on the spot.
         #[unsafe(method(applicationShouldTerminate:))]
         fn should_terminate(&self, _: &NSApplication) -> NSApplicationTerminateReply {
-            for window in WINDOWS.with_borrow(Clone::clone) {
-                window.performClose(None);
-            }
+            ASKED.with_borrow_mut(|asked| asked.push(Asked::Quit));
+            super::wake();
             NSApplicationTerminateReply::TerminateCancel
+        }
+
+        #[unsafe(method(application:openURLs:))]
+        fn open_urls(&self, _: &NSApplication, urls: &NSArray<NSURL>) {
+            let files = urls.iter().filter(|url| url.isFileURL()).filter_map(|url| super::path_of(&url));
+            ASKED.with_borrow_mut(|asked| asked.extend(files.map(Asked::Open)));
+        }
+    }
+
+    impl Delegate {
+        #[unsafe(method(fileCommand:))]
+        fn file_command(&self, item: &NSMenuItem) {
+            if let Some((_, command, _)) = usize::try_from(item.tag()).ok().and_then(|at| FILE_MENU.get(at)) {
+                ASKED.with_borrow_mut(|asked| asked.push(Asked::Command(command)));
+            }
         }
     }
 );
+
+impl Delegate {
+    fn new(first: MainThreadMarker) -> Retained<Self> {
+        let delegate = Self::alloc(first).set_ivars(Answers::default());
+        // SAFETY: NSObject's own initializer.
+        unsafe { msg_send![super(delegate), init] }
+    }
+}
 
 /// The application's window, owned by the program's first thread.
 pub struct Shell {
     window: Window,
     delegate: Retained<Delegate>,
+    /// The upper left corner that [`Self::step_from`] gave it; else it shows in the middle.
+    corner: Cell<Option<NSPoint>>,
 }
 
 impl Shell {
     /// The window, hidden, titled `title`.
     pub fn new(title: &str) -> Result<Self, String> {
-        let first = objc2::MainThreadMarker::new().ok_or("the window belongs to the first thread of the program")?;
+        let first = MainThreadMarker::new().ok_or("the window belongs to the first thread of the program")?;
         let app = NSApplication::sharedApplication(first);
         app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
-        let delegate = Delegate::alloc(first).set_ivars(Answers::default());
-        // SAFETY: NSObject's own initializer.
-        let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
-        app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-        app.setMainMenu(Some(&menu_bar(title)));
+        if PROGRAM.with_borrow(Option::is_none) {
+            let program = Delegate::new(first);
+            app.setDelegate(Some(ProtocolObject::from_ref(&*program)));
+            app.setMainMenu(Some(&menu_bar(title, &program)));
+            PROGRAM.set(Some(program));
+            app.finishLaunching();
+        }
+        let delegate = Delegate::new(first);
         let style = NSWindowStyleMask::Titled
             | NSWindowStyleMask::Closable
             | NSWindowStyleMask::Miniaturizable
@@ -126,9 +183,8 @@ impl Shell {
         window.setTitle(&NSString::from_str(title));
         window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         window.center();
-        app.finishLaunching();
         WINDOWS.with_borrow_mut(|windows| windows.push(window.clone()));
-        Ok(Self { window, delegate })
+        Ok(Self { window, delegate, corner: Cell::new(None) })
     }
 
     /// Sets (or with `None` clears) what decides whether the window may close.
@@ -154,7 +210,10 @@ impl Shell {
     /// Sizes the window and shows it.
     pub fn show(&self, width: i32, height: i32) {
         self.size(width, height);
-        self.window.center();
+        match self.corner.get() {
+            Some(corner) => self.window.setFrameTopLeftPoint(corner),
+            None => self.window.center(),
+        }
         show_window(self.hwnd(), true);
     }
 
@@ -173,7 +232,7 @@ impl Drop for Shell {
 
 /// The menus that a Mac program has to have for its keys to work: Cmd+C and the others of the Edit menu reach the page
 /// through it, and Cmd+Q the program.
-fn menu_bar(title: &str) -> Retained<NSMenu> {
+fn menu_bar(title: &str, delegate: &Delegate) -> Retained<NSMenu> {
     let first = main_thread();
     let item = |menu: &NSMenu, title: &str, action, key: &str| {
         // SAFETY: each action is one that the first responder or the application has.
@@ -184,6 +243,7 @@ fn menu_bar(title: &str) -> Retained<NSMenu> {
         let menu = NSMenu::initWithTitle(NSMenu::alloc(first), &NSString::from_str(name));
         fill(&menu);
         let holder = NSMenuItem::new(first);
+        holder.setTitle(&NSString::from_str(name));
         holder.setSubmenu(Some(&menu));
         bar.addItem(&holder);
     };
@@ -193,6 +253,18 @@ fn menu_bar(title: &str) -> Retained<NSMenu> {
         item(menu, &format!("Hide {title}"), Some(sel!(hide:)), "h");
         menu.addItem(&NSMenuItem::separatorItem(first));
         item(menu, &format!("Quit {title}"), Some(sel!(terminate:)), "q");
+    });
+    add("File", &|menu| {
+        for (at, (title, _, key)) in FILE_MENU.iter().enumerate() {
+            // SAFETY: the delegate has this action, and lives as long as the program.
+            unsafe {
+                let item = menu.addItemWithTitle_action_keyEquivalent(
+                    &NSString::from_str(title), Some(sel!(fileCommand:)), &NSString::from_str(key),
+                );
+                item.setTarget(Some(delegate));
+                item.setTag(at as isize);
+            }
+        }
     });
     add("Edit", &|menu| {
         item(menu, "Cut", Some(sel!(cut:)), "x");
@@ -225,7 +297,7 @@ impl Shell {
         if let Some(other) = window_of(other) {
             let frame = other.frame();
             let corner = NSPoint::new(frame.origin.x + 24.0, frame.origin.y + frame.size.height - 24.0);
-            self.window.setFrameTopLeftPoint(corner);
+            self.corner.set(Some(corner));
         }
     }
 }

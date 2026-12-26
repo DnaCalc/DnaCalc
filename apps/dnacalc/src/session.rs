@@ -5,8 +5,8 @@ use calc_host_vba::VbaAddins;
 use calc_host::automation::HostRuntime;
 use calc_host::value::{CalcValue, CellKey, CoreValue};
 use calc_host::{
-    CalcMode, CalcScope, EvalSelection, HostOptions, HostProgress, HostSession, MemorySource,
-    OpenPolicy, PreparedWorkbook, ProjectedCell, ProjectedValue, ProjectionRequest, SavePolicy,
+    CalcMode, CalcScope, CallableTable, EvalSelection, HostOptions, HostProgress, HostSession, MemorySource,
+    OpenPolicy, PreparedWorkbook, ProjectedCell, ProjectedValue, ProjectionRequest, SaveFormat, SavePolicy,
     Selection, SheetVisibility, SkinIntent,
 };
 use calc_macro_security::{MacroSecurity, VbaPolicy};
@@ -36,6 +36,7 @@ pub(crate) struct Book {
     addin_macros: calc_skin_host::AddinMacros,
     /// The add-ins' commands that a key, a time or a calculation is to run.
     asked: Rc<AskedCommands>,
+    level: MacroSecurity,
 }
 
 /// The commands of the loaded add-ins. One that is to run waits until [`Book::run_asked_commands`].
@@ -95,7 +96,9 @@ fn settle(addins: &ApplicationAddins, wait: Option<Duration>, session: &mut Host
         }
         let calls = session.host().pending_async();
         let came = addins.poll(!calls.is_empty());
-        if came.is_empty() && (!calls.is_empty() || !session.has_pending_calculation()) {
+        // Thousands of clocks always have news, and their cells may never all be answered at once.
+        let late = Instant::now() >= end && calls.is_empty() && !session.has_pending_calculation();
+        if (late || came.is_empty()) && (!calls.is_empty() || !session.has_pending_calculation()) {
             let waiting = calls.len() + unanswered(session, addins.live_cells());
             addins.tell_calculations(|| session.take_calculation_endings());
             if waiting == 0 || Instant::now() >= end {
@@ -124,39 +127,76 @@ impl Book {
     /// [`recalculate_with`] this workbook's add-ins.
     pub(crate) fn recalculate(&self, session: &mut HostSession) -> Result<(), Failure> {
         self.waiting.set(recalculate_with(&self.addins, self.wait, session)?);
+        // What a function asked to have done after the calculation, as xlOil does to register the functions of a file that
+        // a cell loads. A cell that calls one is calculated now.
+        for _ in 0..8 {
+            if !self.addins.has_queued_macros() {
+                break;
+            }
+            let run = |workbook| self.addins.run_queued_macros(workbook);
+            self.addin_macros.run_unseen(&self.macro_runtime, session, self.level, "an add-in's macro", run).map_err(fail)?;
+            if self.addins.registered_again().map_err(fail)? {
+                session.set_user_functions(self.all_functions()?);
+            }
+            self.waiting.set(settle(&self.addins, self.wait, session)?);
+        }
         Ok(())
+    }
+
+    /// The functions of the project and of every add-in, as they are now.
+    fn all_functions(&self) -> Result<CallableTable, Failure> {
+        let functions = beside_the_project(self.project.as_ref(), &self.addins)?;
+        self.vba_addins.functions(&functions).map_err(fail)
     }
 
     /// Run a native add-in's command on the workbook in front, and the macros that it queued.
     pub(crate) fn run_addin_command(&self, level: MacroSecurity, name: &str) -> Result<(), Failure> {
-        let own = self.session.borrow().host().skin_stamp().workbook.0;
-        if self.macro_runtime.active_workbook().is_none() || self.macro_runtime.session_of(own).is_none() {
-            self.macro_runtime.adopt(self.session.clone());
-        }
-        let run = |name: &str, queued: bool| {
-            // An earlier command may have brought another workbook to the front.
-            let front = self.macro_runtime.active_workbook().and_then(|front| self.macro_runtime.session_of(front));
-            let front = front.unwrap_or_else(|| self.session.clone());
-            let mut session = front.borrow_mut();
-            self.addin_macros.run_unseen(&self.macro_runtime, &mut session, level, name, |workbook| {
-                if queued {
-                    self.addins.run_queued_macros(workbook)
-                } else {
-                    self.addins.run_command_on(name, workbook)
-                }
-            })
-        };
-        run(name, false).map_err(|why| fail(format!("{name}: {why}")))?;
+        self.run_on_front(level, name, false).map_err(|why| fail(format!("{name}: {why}")))?;
         let end = Instant::now() + self.wait.unwrap_or_default();
         loop {
             while self.addins.has_queued_macros() {
-                run("an add-in's macro", true).map_err(fail)?;
+                self.run_on_front(level, "an add-in's macro", true).map_err(fail)?;
             }
             if Instant::now() >= end {
                 return Ok(());
             }
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    /// Run what the native add-ins queued while they opened: only now is there a workbook to look at, and xlOil then
+    /// loads the Python file that belongs to it.
+    fn start_addins(&self, level: MacroSecurity) -> Result<(), Failure> {
+        if !self.addins.has_queued_macros() {
+            return Ok(());
+        }
+        while self.addins.has_queued_macros() {
+            self.run_on_front(level, "an add-in's macro", true).map_err(fail)?;
+        }
+        if self.addins.registered_again().map_err(fail)? {
+            let functions = self.all_functions()?;
+            self.session.borrow_mut().set_user_functions(functions);
+        }
+        Ok(())
+    }
+
+    /// Run a command of an add-in, or what add-ins queued, on the workbook in front.
+    fn run_on_front(&self, level: MacroSecurity, name: &str, queued: bool) -> Result<(), String> {
+        let own = self.session.borrow().host().skin_stamp().workbook.0;
+        if self.macro_runtime.active_workbook().is_none() || self.macro_runtime.session_of(own).is_none() {
+            self.macro_runtime.adopt(self.session.clone());
+        }
+        // An earlier command may have brought another workbook to the front.
+        let front = self.macro_runtime.active_workbook().and_then(|front| self.macro_runtime.session_of(front));
+        let front = front.unwrap_or_else(|| self.session.clone());
+        let mut session = front.borrow_mut();
+        self.addin_macros.run_unseen(&self.macro_runtime, &mut session, level, name, |workbook| {
+            if queued {
+                self.addins.run_queued_macros(workbook)
+            } else {
+                self.addins.run_command_on(name, workbook)
+            }
+        })
     }
 
     /// Name in `report` the commands of Excel that an add-in called and DNA Calc does not have yet.
@@ -282,7 +322,7 @@ pub(crate) fn open_with_native(cli: &Cli) -> Result<(HostSession, Rc<Application
     let addins = load_addins(cli, &session)?;
     connect(&addins, &mut session);
     if addins.native_loaded() {
-        session.set_user_functions(addins.functions().clone());
+        session.set_user_functions(addins.functions());
     }
     Ok((session, addins))
 }
@@ -359,6 +399,7 @@ fn finish_open(
         .unwrap_or(false);
     let runtime = HostRuntime::new();
     // The run ends after the macro anyway.
+    runtime.set_macro_code_access(cli.macro_code_access);
     runtime.let_macros_quit();
     if cli.run_open || addins.native_loaded() {
         runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
@@ -436,13 +477,7 @@ fn finish_open(
                 macros["reason"] = json!("macro security is Off: the file's VBA project does not run");
             }
         }
-        let mut functions = if let Some(project) = &project {
-            let mut functions = project.functions();
-            functions.add_from(addins.functions()).map_err(fail)?;
-            functions
-        } else {
-            addins.functions().clone()
-        };
+        let mut functions = beside_the_project(project.as_ref(), &addins)?;
         let mut vba_addins = VbaAddins::default();
         let has_vba_addins = cli.addins.iter().any(|path| vba_path(path));
         if has_vba_addins || (cli.run_open && project.is_some()) {
@@ -472,7 +507,7 @@ fn finish_open(
         drop(held);
         (macros, project, vba_addins)
     };
-    Ok(Book {
+    let book = Book {
         session,
         macros,
         project,
@@ -483,7 +518,18 @@ fn finish_open(
         waiting: Cell::new(0),
         addin_macros: Default::default(),
         asked,
-    })
+        level: cli.level,
+    };
+    book.start_addins(cli.level)?;
+    Ok(book)
+}
+
+/// The functions of the workbook's own project and of the add-ins that are no VBA.
+fn beside_the_project(project: Option<&Rc<calc_host_vba::WorkbookEvents>>, addins: &ApplicationAddins) -> Result<CallableTable, Failure> {
+    let Some(project) = project else { return Ok(addins.functions()) };
+    let mut functions = addins.functions();
+    functions.put_over(&project.functions()).map_err(fail)?;
+    Ok(functions)
 }
 
 /// What the JIT does not compile, one entry for each refused procedure.
@@ -542,18 +588,39 @@ pub(crate) fn drain(session: &mut HostSession) -> Result<(), Failure> {
 
 /// The workbook saved as `.xlsx`/`.xlsm` bytes.
 pub(crate) fn save(session: &mut HostSession, source: &str, path: &str) -> Result<usize, Failure> {
-    let source = std::path::absolute(source).map_err(|e| fail(format!("cannot resolve {source}: {e}")))?;
-    let destination = std::path::absolute(path).map_err(|e| fail(format!("cannot resolve {path}: {e}")))?;
+    // Through every link in the path, as the session has its workbook's folder: a Mac's /tmp is /private/tmp. On Windows
+    // the session keeps the folder as it was given, and the resolved path (`\\?\C:\`) would seem to be on another drive.
+    let whole = |path: &str| {
+        let resolved = if cfg!(windows) { None } else { calc_host_vba::macro_files::canonical_host_path(path) };
+        resolved.map_or_else(|| std::path::absolute(path), Ok).map_err(|e| fail(format!("cannot resolve {path}: {e}")))
+    };
+    let (source, destination) = (whole(source)?, whole(path)?);
     let relocation = session.relocation_to(&destination.to_string_lossy()).or_else(|| source.parent().zip(destination.parent()).and_then(|(from, to)| {
         calc_host::SaveRelocation::between(from, to)
     }));
-    let policy = SavePolicy { relocation, ..Default::default() };
+    // The name says which kind of file is written: Excel opens no other kind under it. An .xlsx or .xltx holds no
+    // macros, as in Excel, and `saved` tells the person so.
+    let format = SaveFormat::of_file(path).unwrap_or_default();
+    let policy = SavePolicy { relocation, format, drop_macros: true, ..Default::default() };
     let mut bytes: Vec<u8> = Vec::new();
     session
         .save(&policy, &mut bytes)
         .map_err(|e| fail(format!("the save was refused: {e}")))?;
     std::fs::write(path, &bytes).map_err(|e| fail(format!("cannot write {path}: {e}")))?;
     Ok(bytes.len())
+}
+
+/// [`save`] for a command's report. Macros that the new file cannot hold are named there and on the error stream.
+pub(crate) fn saved(session: &mut HostSession, source: &str, path: &str) -> Result<Value, Failure> {
+    let macros_left_out = session.host().has_vba_project()
+        && matches!(SaveFormat::of_file(path), Some(SaveFormat::Spreadsheet(format)) if !format.macro_enabled());
+    let bytes = save(session, source, path)?;
+    let mut report = json!({"path": path, "bytes": bytes});
+    if macros_left_out {
+        report["macros_left_out"] = json!(true);
+        eprintln!("dnacalc: {path} was saved without the workbook's macros, which this kind of file cannot hold. Save to a name ending in .xlsm to keep them.");
+    }
+    Ok(report)
 }
 
 fn sheet_name(session: &HostSession, cell: CellKey) -> String {

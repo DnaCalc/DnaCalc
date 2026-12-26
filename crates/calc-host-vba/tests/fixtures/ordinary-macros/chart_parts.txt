@@ -1,0 +1,26 @@
+# chart_turns | 40/1004 40/1004 15/200/1004 200/False
+Dim c As Object, s As Object, g As Object, b As Workbook, p, i, j: Set c = Plot(xlColumnClustered): On Error Resume Next: c.Rotation = 40: r = c.Rotation: c.Rotation = 400: r = r & "/" & Err.Number & " " & c.Rotation: Err.Clear: c.Elevation = 25: r = r & "/" & Err.Number & " " & c.Elevation: Err.Clear: c.DepthPercent = 200: r = r & "/" & c.DepthPercent: c.DepthPercent = 5: r = r & "/" & Err.Number & " " & c.DepthPercent: c.AutoScaling = False: r = r & "/" & c.AutoScaling
+
+# chart_protects | True/False/True/False
+Dim c As Object, s As Object, g As Object, b As Workbook, p, i, j: Set c = Plot(xlColumnClustered): c.ProtectData = True: r = c.ProtectData: c.ProtectData = False: r = r & "/" & c.ProtectData: c.ProtectSelection = True: r = r & "/" & c.ProtectSelection: c.ProtectGoalSeek = True: r = r & "/" & c.ProtectGoalSeek
+
+# chart_object_enabled | True
+Dim c As Object, s As Object, g As Object, b As Workbook, p, i, j: Set c = Plot(xlColumnClustered): c.Parent.Enabled = False: r = c.Parent.Enabled
+
+# group_split | True/True/3 25/2 12/50/5 50
+Dim c As Object, s As Object, g As Object, b As Workbook, p, i, j: Set c = Plot(xlColumnClustered): Set g = c.ChartGroups(1): g.HasSeriesLines = True: r = g.HasSeriesLines: g.ShowNegativeBubbles = True: r = r & "/" & g.ShowNegativeBubbles: g.SplitType = 3: g.SplitValue = 25: r = r & "/" & g.SplitType & " " & g.SplitValue: g.SplitType = 2: g.SplitValue = 12: r = r & "/" & g.SplitType & " " & g.SplitValue: g.SecondPlotSize = 50: r = r & "/" & g.SecondPlotSize: On Error Resume Next: g.SecondPlotSize = 4: r = r & "/" & Err.Number & " " & g.SecondPlotSize
+
+# series_invert_color | 255/5
+Dim c As Object, s As Object, g As Object, b As Workbook, p, i, j: Set c = Plot(xlColumnClustered): Set s = c.SeriesCollection(1): s.InvertIfNegative = True: s.InvertColor = 255: r = s.InvertColor: s.InvertColorIndex = 5: r = r & "/" & s.InvertColorIndex
+
+# point_border | 255/4/-4138/-4115/-4142/3
+Dim c As Object, s As Object, g As Object, b As Workbook, p, i, j: Set c = Plot(xlColumnClustered): Set s = c.SeriesCollection(1).Points(1).Border: s.Color = 255: r = s.Color: s.Weight = 4: r = r & "/" & s.Weight: s.Weight = -4138: r = r & "/" & s.Weight: s.LineStyle = -4115: r = r & "/" & s.LineStyle: s.LineStyle = -4142: r = r & "/" & s.LineStyle: s.ColorIndex = 3: r = r & "/" & s.ColorIndex
+
+# labels_turned | 45/-4171/-4128/440 -4128/1
+Dim c As Object, s As Object, g As Object, b As Workbook, p, i, j: Set c = Plot(xlColumnClustered): c.SeriesCollection(1).HasDataLabels = True: Set s = c.SeriesCollection(1).DataLabels: s.Orientation = 45: r = s.Orientation: s.Orientation = -4171: r = r & "/" & s.Orientation: s.Orientation = -4128: r = r & "/" & s.Orientation: On Error Resume Next: s.Orientation = 100: r = r & "/" & Err.Number & " " & s.Orientation & "/" & s.Separator
+
+# legend_key_of_columns | 5
+Dim c As Object, s As Object, g As Object, b As Workbook, p, i, j: Set c = Plot(xlColumnClustered): c.HasLegend = True: r = c.Legend.LegendEntries(1).LegendKey.MarkerSize
+
+# chart_settings_saved | True/True/255/30/255 4
+Dim c As Object, s As Object, g As Object, b As Workbook, p, i, j: p = ThisWorkbook.Path & "\dna_parts.xlsx": Set b = Workbooks.Add: b.Worksheets(1).Range("A1:B1").Value = Array("Part", "North"): For i = 2 To 5: b.Worksheets(1).Cells(i, 1).Value = "P" & i: b.Worksheets(1).Cells(i, 2).Value = i - 3: Next: Set c = b.Worksheets(1).ChartObjects.Add(10, 10, 300, 200).Chart: c.ChartType = xlColumnClustered: c.SetSourceData b.Worksheets(1).Range("A1:B5"): c.ProtectData = True: Set g = c.ChartGroups(1): g.HasSeriesLines = True: Set s = c.SeriesCollection(1): s.InvertIfNegative = True: s.InvertColor = 255: s.HasDataLabels = True: s.DataLabels.Orientation = 30: s.Points(1).Border.Color = 255: s.Points(1).Border.Weight = 4: Application.DisplayAlerts = False: b.SaveAs p, 51: b.Close False: Application.DisplayAlerts = True: Set b = Workbooks.Open(p): Set c = b.Worksheets(1).ChartObjects(1).Chart: Set g = c.ChartGroups(1): Set s = c.SeriesCollection(1): r = c.ProtectData & "/" & g.HasSeriesLines & "/" & s.InvertColor & "/" & s.DataLabels.Orientation & "/" & s.Points(1).Border.Color & " " & s.Points(1).Border.Weight: b.Close False

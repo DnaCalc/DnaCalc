@@ -164,6 +164,7 @@ pub fn resolved(set: &Value, case: &Value) -> Value {
         out["sheets"] = layout["sheets"].clone();
         out["names"] = layout["names"].clone();
     }
+    out["excel_build"] = set["capture_provenance"]["excel_build"].clone();
     out
 }
 
@@ -317,6 +318,13 @@ fn processor(name: &Value) -> Result<calc_func::Processor, String> {
     known.into_iter().find(|p| format!("{p:?}") == name).ok_or_else(|| format!("{name}: not a processor"))
 }
 
+/// The version of Excel a case answers as: that of the build that answered it (`16.0.20625.20232`), and the newest when
+/// it names none or one that DNA Calc does not know.
+fn excel_version(build: &Value) -> calc_func::ExcelVersion {
+    let number = build.as_str().and_then(|build| build.split('.').find_map(|part| part.parse().ok().filter(|n| *n > 1000)));
+    calc_func::ExcelVersion::known().find(|version| Some(version.build()) == number).unwrap_or_default()
+}
+
 /// Lay out a case's sheets, constants, names, formula cells and hidden axes in a new workbook, as
 /// Touchstone's worker does for a sheet case (`_CASE`).
 pub fn lay_out(
@@ -334,6 +342,7 @@ pub fn lay_out(
             calc_mode: Some(CalcMode::Manual),
             locale,
             numeric: processor(&case["processor"])?.numeric_mode().map_err(|e| e.to_string())?,
+            excel_version: excel_version(&case["excel_build"]),
             ..HostOptions::default()
         },
     )
@@ -1078,6 +1087,15 @@ fn run_on_this_thread(args: &[String]) -> ExitCode {
             }
         };
     }
+    if args.first().is_some_and(|verb| verb == "versions") {
+        return match crate::cell_versions::run(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("xtask cells versions: {e}\n{}", crate::cell_versions::USAGE);
+                ExitCode::from(2)
+            }
+        };
+    }
     if args.first().is_some_and(|verb| verb == "book") {
         return match crate::cell_book::run(&args[1..]) {
             Ok(()) => ExitCode::SUCCESS,
@@ -1319,6 +1337,20 @@ mod tests {
             address("'My Sheet'!C3"),
             Some(("My Sheet".to_owned(), (3, 3)))
         );
+    }
+
+    #[test]
+    fn a_case_is_calculated_as_the_excel_that_answered_it() {
+        let value = |build: Value| {
+            let set = json!({"capture_provenance": {"excel_build": build}, "layouts": {"d": {"sheets": [{"name": "D", "cells": {}}], "names": {}}}});
+            let case = json!({"layout": "d", "at": "D!A1", "formula": "=FIELDVALUE(NA(),\"x\")"});
+            evaluate(&resolved(&set, &case), None, None).unwrap()["value"].clone()
+        };
+        assert_eq!(value(json!("16.0.20625.20232")), "error:Field");
+        assert_eq!(value(json!("20430")), "error:Field");
+        assert_eq!(value(json!("16.0.20729.20116")), "error:NA");
+        assert_eq!(value(json!("16.0.99999.20000")), "error:NA");
+        assert_eq!(value(Value::Null), "error:NA");
     }
 
     #[test]

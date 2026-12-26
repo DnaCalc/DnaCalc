@@ -1,7 +1,8 @@
 # DNA Calc on the Mac: how to build it, what is missing, in which order
 
 Written 2026-12-24, for a person or an agent who sits at a Mac and knows nothing of this project's history.
-Nobody has run DNA Calc on a Mac yet. The code for it was written and checked on Linux.
+The code for it was first written and checked on Linux. It ran on a Mac for the first time on 2026-12-25, on one machine; what was seen
+there, and what nobody has tried yet, is in [section 7](#7-results).
 
 The work has two halves that do not wait for each other:
 
@@ -52,8 +53,8 @@ There are two programs to bring to the Mac:
 
 | Program | What it is | Mac state |
 |---|---|---|
-| `dnacalc` (`apps/dnacalc`) | A command line program. `dnacalc serve` also shows the full application in your browser | No window code needed. Never built on a Mac |
-| `dna-calc-desktop` (`apps/dna-calc-desktop`) | The application with its own window. Runs on Windows and Linux | A first version of its Mac window is written. It passes the compiler's type check and has never been linked or started |
+| `dnacalc` (`apps/dnacalc`) | A command line program. `dnacalc serve` also shows the full application in your browser | Runs: 1,436 of 1,436 formulas of the workbook of step 1 match. `serve` is untried in a browser |
+| `dna-calc-desktop` (`apps/dna-calc-desktop`) | The application with its own window. Runs on Windows and Linux | Runs in its own window. Steps 5 to 7 say what it still needs |
 
 **How the window program works.** The user interface is one web page (Rust compiled to WebAssembly, in
 `apps/dna-calc-preview`). The window holds a web view that shows this page. The workbook is not in the page: it is in the
@@ -126,8 +127,10 @@ Linux is the reference: the Mac must give the same count of matches and no other
 
 - None that the type check finds: every crate of `dnacalc` and of the window program passes it. (It found one in CalcVBA,
   repaired since.) Linking and running will find more; begin a new line here for each.
-- `crates/calc-xll-host/src/sys/unix.rs` answers "unknown" on a Mac where Linux reads `/proc` or `dl_iterate_phdr`. That is
-  enough for step 1; step 6 fills it in.
+- Apple's `tan` is one unit in the last place low where our test took the system's answer as its reference. The test now
+  names the exact bits; our own `tan` had them all along.
+- A Mac's temporary folder is behind a link (`/var` is `/private/var`), so two spellings of one path differ. `dnacalc` compares
+  full paths now when it saves.
 
 ### Step 2: the numbers and the tests
 
@@ -138,6 +141,11 @@ cargo test -p dnacalc
 
 - **The numbers must match to the last bit.** A difference in the last bit is a real error. [Section 4](#4-the-numbers-on-an-m-processor)
   is about this and has the order to go in.
+- One test of `xtask-harness` needs Python with Pillow and NumPy, and a Mac has no program named `python`. Give it one of its own:
+  `python3 -m venv ~/paint-python && ~/paint-python/bin/pip install pillow numpy`, then
+  `export DNACALC_PAINT_PYTHON=~/paint-python/bin/python` before `cargo xtask check`.
+- Seen to fail now and then: `a_missed_clock_is_asked_again_as_another_question` (2 of 6 runs: a fast machine gives the same time twice) and
+  `one_run_at_a_time_works_in_a_folder` (once). Two tests of `site::marketing` need a commit that a shallow clone lacks.
 - A test that asserts what only Linux does fails here for that reason. Give it the Mac's branch
   (`#[cfg(target_os = "macos")]`) with what is right for the Mac. Never switch a test off to get past it.
 - `cargo xtask check` must pass at the end. It is written for Windows and Linux; repair what it assumes.
@@ -192,13 +200,17 @@ In order of how soon a person misses it:
    `meta: false`. The page can tell from `navigator.platform` once, at its start. Also search for `ctrl_key()` without
    `meta_key()` beside it. Menu and key tip texts that say Ctrl should then say the Cmd sign.
    Cut, copy, paste and select all already go through the Edit menu that `mac/shell.rs` makes.
+   *Done: `apps/dna-kit/src/mac.rs`. Ctrl works too, as before.*
 2. **Opening a file from Finder.** Finder does not pass a file as an argument; it sends the event
    `application:openURLs:`. Handle it in `Delegate` in `mac/shell.rs`, give it a handler as `set_close_handler` has, and
    in `apps/dna-calc-desktop/src/app.rs` treat it as `--open`. It can arrive before the page is ready: keep it until then.
+   *Done, and tested by calling the handler (`platform/calc-platform-desktop/tests/mac_loop.rs`). A double-click in Finder itself is untried.*
 3. **The menu bar.** Now: the application menu, Edit, Window. File (New, Open, Save, Save As, Print) is missing; its items should run
    the page's own commands. Do not move the ribbon into it.
+   *Done.*
 4. **Alt and Option.** Excel's Alt key tips clash with Option, which types characters on a Mac. Leave the key tips off
    on a Mac until someone decides otherwise, and see that Option still types.
+   *Done in code and in a unit test; not tried by hand with each keyboard layout.*
 5. **Trackpad, Retina and dark mode.** Smooth scrolling, pinch, sharp text on a screen of scale 2, and the window moved
    between two screens of different scale.
 6. **Input methods.** Japanese or Chinese input in a cell and in the formula bar; press and hold for accents.
@@ -213,17 +225,22 @@ say Linux today:
 | What | Where | What to do |
 |---|---|---|
 | `Declare` into native libraries | `crates/calc-vba/src/runtime/spreadsheet.rs`, the three `target_os = "linux"` | Allow the Mac; `foo.dll` in a workbook looks for `libfoo.dylib` |
-| Add-ins in C, built for the Mac | `crates/calc-xll-host/src/sys/unix.rs`; the `cfg`s in `apps/dnacalc/src/{application_addins,lib,mounts,cells}.rs` | The Mac has no `dl_iterate_phdr`: list loaded libraries with `_dyld_image_count` and `_dyld_get_image_name`, stack limits with `pthread_get_stackaddr_np` |
+| Add-ins in C, built for the Mac | `crates/calc-xll-host/src/sys/unix.rs`; the `cfg`s in `apps/dnacalc/src/{application_addins,lib,mounts,cells}.rs` | The Mac has no `dl_iterate_phdr`: list loaded libraries with `_dyld_image_count` and `_dyld_get_image_name`, stack limits with `pthread_get_stackaddr_np`. *`unix.rs` is done, and its tests pass on a Mac. `dnacalc` still refuses these add-ins on a Mac* |
 | COM objects inside the process | `crates/calc-com-host/src/sysv.rs` (Intel's calling convention only) | Write the ARM one, or leave it refused; no add-in needs it yet |
 | VBA's compiler to machine code (JIT) | `calcvba-jit/src/native.rs` in the CalcVBA repository: three places take "System V" to mean "not Windows" | Apple's ARM convention is neither. On ARM, DNA Calc uses the interpreter, so this is only about speed. The memory must come from `mmap` with `MAP_JIT` in a signed program |
 | Office Add-ins, and all add-in managing | A thread of its own works on this for Linux | Take over what it did; Linux and Mac follow one rule |
 
 Windows' own `.xll` and `.dll` files, COM add-ins and RTD servers never run on a Mac. They are refused with a message.
 
+**To decide: files from the internet.** Windows marks a downloaded file with a `Zone.Identifier` stream, and its macros stay blocked until
+the person unblocks it. A Mac marks it with the attribute `com.apple.quarantine` instead, which `platform/calc-platform-desktop/src/origin.rs`
+does not read. So a downloaded workbook counts as a local one: its macros don't run by themselves, but one click enables them. Programs
+in Apple's sandbox put the same mark on files they only saved, so blocking on it would also stop some of a person's own files.
+
 ### Step 7: package and sign
 
-Nothing is written for this yet. `deploy/linux/package-desktop.sh` is the model: it builds the page block and the
-program, collects the licences and packs them. Make `deploy/mac/package.sh` that builds:
+`deploy/mac/package.sh` does this, with the local signature. `deploy/linux/package-desktop.sh` was its model: it builds the page
+block and the program, collects the licences and packs them. It makes:
 
 ```
 DNA Calc.app/Contents/
@@ -441,7 +458,7 @@ Checked in the source on 2026-12-24. Look here first when bits differ.
 | On ARM | In our code |
 |---|---|
 | **Fused multiply-add.** C compilers may join `a*b+c` into one step on ARM, with one rounding | Rust never does so by itself. `mul_add` is written out only where Excel's own runtime uses it (`crt_libm.rs`, `crt_pow.rs`, `double_double.rs`) and gives the same bits everywhere |
-| **The system's mathematics library.** Apple's `sin`, `exp`, `log`, `pow` have other last bits than Linux' or Windows' | No worksheet function returns one. `f64::sin` places new moons and the like in `format/calendars.rs`, `exp` and `ln_1p` serve a limit with a wide margin in `depreciation_family.rs`. Outside functions: the Fill command's growth series (`crates/calc-host/src/copy.rs`) and the axes of charts (`chart.rs`) use them, so a filled growth series can differ in the last bit |
+| **The system's mathematics library.** Apple's `sin`, `exp`, `log`, `pow` have other last bits than Linux' or Windows' | No worksheet function returns one. `f64::sin` places new moons and the like in `format/calendars.rs`, `exp` and `ln_1p` serve a limit with a wide margin in `depreciation_family.rs`. Outside functions the axes of charts (`chart.rs`) and trendlines (`trendline.rs`) use them, which nothing stores in a cell. (The fill handle's trends did until 26 December 2026.) |
 | **NaN.** ARM makes a NaN with a positive sign, x86 a negative one | No cell holds a NaN. It matters only to code that looks at a NaN's bits |
 | **Very small numbers.** Some systems flush them to 0 | macOS does not by default. The tests hold recorded answers down there |
 | **A number too large for an integer** | Rust gives the largest integer on both |
@@ -512,5 +529,12 @@ Add a line for each step you did: date, macOS version, Mac model, commit, what y
 | 2026-12-24 | section 4, steps 1 and 2 | Linux, emulated ARM | see history | all tests pass; 52,409 questions, no bit differs |
 | 2026-12-24 | type check (section 6) | Linux | see history | `dna-calc-desktop` with its window and `dnacalc` with its tests pass |
 | 2026-12-25 | type check (section 6) | Linux | ed2c9da14 | the same two pass |
+| 2026-12-26 | step 1 | Mac with M3 Ultra, macOS 27.3 | 71f699463, with changes | `dnacalc diff` of the workbook there: 1,436 of 1,436 match, none refused |
+| 2026-12-25 | step 2 | Mac with M3 Ultra, macOS 27.3 | bc1ca910d, with changes | the first run of all tests, without the window: 8,150 pass, 19 fail, 29 left out. Thirteen of the 19 are repaired, their tests rerun; the other six are not about the Mac |
+| 2026-12-26 | step 2 | Mac with M3 Ultra, macOS 27.3 | 71f699463, with changes | `cargo xtask check` passes: 3,006 pass, none fails, 17 left out. A run before it had three failures: the Python of step 2 was missing, and two tests that fail now and then. The whole set of tests was not run again |
+| 2026-12-25 | step 4 | Mac with M3 Ultra, macOS 27.3 | bc1ca910d, with changes | 1, 2, 4 and 6 work, and Save and Save As. The window stayed blank at the very first start and at none of the 16 after it; the cause is not known. Not tried: 5 (copy to TextEdit), 7, 8 (print) |
+| 2026-12-26 | step 4 | Mac with M3 Ultra, macOS 27.3 | a5d8dbbf5, with changes | two workbooks, each in its own window: File, New; closing the newer one; Quit with a change asks, Cancel keeps both, Don't Save ends the program |
+| 2026-12-26 | step 5 | Mac with M3 Ultra, macOS 27.3 | a5d8dbbf5, with changes | 1 to 4 written, in a pull request of its own. Not tried: a double-click in Finder, trackpad, two screens, input methods |
+| 2026-12-26 | step 7 | Mac with M3 Ultra, macOS 27.3 | a5d8dbbf5, with changes | `deploy/mac/package.sh`, in a pull request of its own, makes the program and a disk image of 83 MB, with the local signature. That build starts and quits; the one of the day before, from bc1ca910d, also calculated, ran the form of step 4 and saved. Not tried: any other Mac |
 
 The project's own work item is dc-17spk.23. Commit messages of its own people begin with it; yours need not.

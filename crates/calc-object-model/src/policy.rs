@@ -271,6 +271,11 @@ impl PolicyChecker {
         self
     }
 
+    /// The level that the calling code runs at.
+    pub fn level(&self) -> MacroSecurity {
+        (self.level)()
+    }
+
     /// Check the member's required facilities before consulting execution policy.
     pub fn check(&self, call: &Call<'_>) -> Result<(), AutoError> {
         let reach = &call.member.reach;

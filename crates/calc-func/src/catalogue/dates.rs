@@ -329,17 +329,18 @@ ported_shared_family! {
     1 date_fn |s, a, sv| {
         let system = system(s)?;
         let [y, m, d] = read(s, a)?.judged()?;
+        let version = sv.excel_version();
         // On a sheet with the Lotus evaluation option a month or day outside the calendar's is no date of a
         // neighbouring month (Excel 16.0.20625.20232, 2026-12-24: days 0 and 32, months 0 and 13, 31 November
         // and 29 February 2026 are #NUM!, 29 February 2024 and 31 January a date).
         if sv.lotus_evaluation() {
-            let next = |m, d| k::date(y, m, d, DateSystem::System1900);
+            let next = |m, d| k::date(y, m, d, DateSystem::System1900, version);
             let days = || Some(next(m + 1.0, 1.0).ok()? - next(m, 1.0).ok()?);
             if !((1.0..13.0).contains(&m) && d >= 1.0 && days().is_none_or(|days| d < days + 1.0)) {
                 return fail(W::Num);
             }
         }
-        out(s, k::date(y, m, d, system))
+        out(s, k::date(y, m, d, system, version))
     }
     2 time_fn |s, a, sv| {
         let [h, m, sec] = read(s, a)?.judged()?;

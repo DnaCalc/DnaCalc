@@ -35,6 +35,7 @@ const NO_COMBINE: Combine = Combine {
         skip_blanks: false,
     },
     column_widths: false,
+    link: false,
 };
 
 /// What Paste Special does on top of the paste plan.
@@ -43,6 +44,8 @@ struct Combine {
     options: PasteCellOptions,
     /// xlPasteColumnWidths: only the source columns' widths are pasted.
     column_widths: bool,
+    /// The cells read the copied ones.
+    link: bool,
 }
 
 /// What the last Copy or Cut left.
@@ -51,6 +54,8 @@ pub(crate) struct Clip {
     cut: bool,
     /// Set when a page's Copy left it: the page's token for pasting it back.
     page: Option<PageCopy>,
+    /// The tokens of the pages of other workbooks that took it over, one for each.
+    lent: Vec<PageCopy>,
     /// What is marked. `None` once a person ended the mark with Esc: the page can still paste its own copy, and
     /// `CutCopyMode` reads False.
     marked: Option<MarkedArea>,
@@ -71,14 +76,23 @@ impl Clip {
     pub(crate) fn page(&self) -> Option<&PageCopy> {
         self.page.as_ref()
     }
+    pub(crate) fn page_of(&self, workbook: u64) -> Option<&PageCopy> {
+        self.page.iter().chain(&self.lent).find(|page| page.workbook == workbook)
+    }
+    /// `page` can paste it from now on. A page of the workbook with the cells takes the place of the one that had it.
     pub(crate) fn give_to(&mut self, page: PageCopy) {
-        self.page = Some(page);
+        if self.marked.is_some_and(|mark| mark.workbook == page.workbook) {
+            self.page = Some(page);
+        } else {
+            self.lent.retain(|held| held.workbook != page.workbook);
+            self.lent.push(page);
+        }
     }
     pub(crate) fn snapshots(&self) -> Rc<[CopySnapshot]> {
         Rc::clone(&self.snapshots)
     }
     pub(crate) fn from_page(snapshots: Vec<CopySnapshot>, page: PageCopy, cut: bool) -> Self {
-        Self { snapshots: snapshots.into(), cut, page: Some(page), marked: None }
+        Self { snapshots: snapshots.into(), cut, page: Some(page), lent: Vec::new(), marked: None }
     }
     pub(crate) fn marked(&self) -> Option<MarkedArea> {
         self.marked
@@ -170,7 +184,7 @@ impl WorkbookAutomation {
                 ));
             };
             let snapshot =
-                CopySnapshot::capture(session.host(), copied_part(session, range.areas()[0])).map_err(|e| {
+                CopySnapshot::capture(session.host(), range.areas()[0]).map_err(|e| {
                     AutoError::excel(
                         1004,
                         format!(
@@ -179,7 +193,7 @@ impl WorkbookAutomation {
                         ),
                     )
                 })?;
-            let clip = Clip { snapshots: Rc::from([snapshot]), cut, page: None, marked: None };
+            let clip = Clip { snapshots: Rc::from([snapshot]), cut, page: None, lent: Vec::new(), marked: None };
             let marked = MarkedCopy::new(self.workbook_identity()?, range.areas()[0], clip);
             self.runtime().execute_app(self.actor(), AppCommand::MarkCopy(marked))?;
             Ok(AutoValue::Bool(true))
@@ -243,7 +257,7 @@ impl WorkbookAutomation {
                 arithmetic,
                 skip_blanks: flag(2)?,
             },
-            column_widths: false,
+            ..NO_COMBINE
         };
         let transpose = flag(3)?;
         if paste == XL_PASTE_COLUMN_WIDTHS {
@@ -305,7 +319,11 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         if matches!(call.arg(1), AutoValue::Bool(true)) {
-            return Err(AutoError::not_modelled("Worksheet.Paste Link", OWNER));
+            // A link goes to the selection only.
+            if !matches!(call.arg(0), AutoValue::Missing | AutoValue::Empty) {
+                return Err(AutoError::excel(1004, "Paste method of Worksheet class failed"));
+            }
+            return self.paste_clip(target, call, PasteMode::All, false, true, Combine { link: true, ..NO_COMBINE });
         }
         let at = match call.arg(0) {
             AutoValue::Object(destination) => {
@@ -344,6 +362,8 @@ impl WorkbookAutomation {
     ) -> Reply {
         let member = call.label().to_string();
         let mut cut = false;
+        // What the workbook of cells cut in another one does afterwards.
+        let leaving = std::cell::RefCell::new(None);
         let intent = |session: &HostSession, range: Option<ReferenceLike>| {
             let runtime = self.runtime();
             let clipboard = runtime.app.clipboard.borrow();
@@ -369,14 +389,20 @@ impl WorkbookAutomation {
                 }
                 range.areas()[0]
             };
+            // Whole columns go as such; the cells from one down to the last row, as many as there are.
             let to = pasted_part("PasteSpecial", marked.area(), snapshot.area(), to)?;
             // The paste writes its destination, and a Cut also clears its source.
             self.guard_area(
                 session,
                 Self::written_area(snapshot.area(), to, transpose),
             )?;
-            if clip.cut {
+            let own = snapshot.is_of(session.host());
+            if clip.cut && own {
                 self.guard_area(session, snapshot.area())?;
+            }
+            if clip.cut && !own {
+                let ready = crate::between_books::Leaving::new(&runtime, snapshot, session.host(), to.first());
+                *leaving.borrow_mut() = Some(ready.map_err(|why| AutoError::excel(1004, format!("{member} failed: {why}")))?);
             }
             cut = clip.cut;
             if combine.column_widths {
@@ -389,12 +415,12 @@ impl WorkbookAutomation {
                 self.guard_area(session, target)?;
                 return Ok(SessionCommand::Edit { edits });
             }
+            if combine.link && clip.cut {
+                return Err(AutoError::excel(1004, "Paste method of Worksheet class failed"));
+            }
             let plan = prepare_paste_oriented(
                 session.host(),
-                PasteSource::Snapshot {
-                    snapshot,
-                    cut: clip.cut,
-                },
+                if combine.link { PasteSource::Link(snapshot) } else { PasteSource::Snapshot { snapshot, cut: clip.cut } },
                 to,
                 mode,
                 transpose,
@@ -419,6 +445,9 @@ impl WorkbookAutomation {
         };
         let fills = !matches!(mode, PasteMode::Formats | PasteMode::Validation | PasteMode::Comments);
         self.mutate_table_pasting(target, call, fills, intent)?;
+        if let Some(leaving) = leaving.take() {
+            leaving.finish(crate::CommandIngress::Automation).map_err(|why| AutoError::excel(1004, format!("{member} failed: {why}")))?;
+        }
         if cut {
             // A pasted Cut is spent; a Copy stays for further pastes.
             self.runtime().execute_app(self.actor(), AppCommand::ClearMark)?;

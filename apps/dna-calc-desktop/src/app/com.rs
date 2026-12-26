@@ -28,9 +28,9 @@ pub(super) struct Com {
     /// The object models of the open workbooks that are not on show, by the runtime's identity: a COM client may hold
     /// objects of any of them, and hears their events.
     pub(super) kept: RefCell<BTreeMap<u64, (Rc<WorkbookAutomation>, Rc<dyn calc_host::WorkbookEventObserver>)>>,
-    /// What the object model last saw of Classic's workbook (the workbook on show and its sheets), to follow an open
-    /// or a renamed sheet.
-    pub(super) seen: RefCell<Option<(calc_skin::WorkbookId, Vec<String>)>>,
+    /// What the object models last saw of each open workbook (what it shows and its sheets), by the runtime's identity, to
+    /// follow an open or a renamed sheet.
+    pub(super) seen: RefCell<BTreeMap<u64, (calc_skin::WorkbookId, Vec<String>)>>,
     /// The objects that add-ins keep from one command to the next, where they use no COM.
     pub(super) objects: Rc<calc_object_model::addin_calls::AddinObjects>,
     /// Which COM add-ins were admitted, and the object model's revision, when their list was read.
@@ -83,7 +83,7 @@ impl Com {
 
     /// The workbook has another name or place: [`App::sync_classic_automation`] reads it again.
     pub(super) fn workbook_renamed(&self) {
-        self.seen.replace(None);
+        self.seen.borrow_mut().clear();
     }
 }
 
@@ -176,12 +176,13 @@ impl App {
         }
     }
 
-    pub(super) fn start_com_addins_when_workbook_ready(&self) {
+    /// Whether they started now.
+    pub(super) fn start_com_addins_when_workbook_ready(&self) -> bool {
         if self.opening.borrow().is_some() || !self.com.start_addins.get() {
-            return;
+            return false;
         }
         // An add-in that is loading asks again at a later tick.
-        let Ok(projection) = self.addins.try_borrow().map(|addins| addins.projection_handle()) else { return };
+        let Ok(projection) = self.addins.try_borrow().map(|addins| addins.projection_handle()) else { return false };
         self.com.start_addins.set(false);
         self.admit_com_addins();
         self.com.ribbon_busy.set(true);
@@ -194,6 +195,7 @@ impl App {
             Err(why) => eprintln!("dna-calc-desktop: COM add-in discovery: {why}"),
         }
         self.com.ribbon_busy.set(false);
+        true
     }
 
     /// Give the page what the COM add-ins have on the ribbon and in its context menus, where that changed.
@@ -260,9 +262,18 @@ impl App {
         self.com.listed.replace(Some((admission, projection.ribbon_revision())));
     }
 
-    /// No XLL's commands are on the list here, so none is asked for.
-    pub(super) fn run_addin_command(&self, _: &str, command: &str, _: calc_skin::WorkbookId) -> Result<(), String> {
-        Err(format!("This program cannot run {command} from the Add-ins window."))
+    /// A command of an XLL that a person chose, from its menu or in the Add-ins window.
+    pub(super) fn run_addin_command(&self, _: &str, command: &str, workbook: calc_skin::WorkbookId) -> Result<(), String> {
+        if self.with_shown_host(|host| host.workbook()) != Some(workbook) {
+            return Err("The workbook it was asked for is closed.".into());
+        }
+        if HostRuntime::thread_default().macro_waits() {
+            return Err("A macro is waiting. Run the command when it has ended.".into());
+        }
+        self.sync_classic_automation();
+        let ran = self.run_xll_command(command);
+        self.post_primary_packets();
+        ran
     }
 
     pub(super) fn forget_addin(&self, _: &str) {}

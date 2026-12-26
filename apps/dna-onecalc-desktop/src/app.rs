@@ -903,6 +903,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             user_data: &user_data,
             browser_args,
             look,
+            host: "dnacalc.app",
         },
     )?;
 

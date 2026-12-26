@@ -204,7 +204,7 @@ pub(super) fn press(session: Session, target: &SourceRef, grip: Grip, locked: bo
     let SourceRef::Object { sheet, name } = target else { return };
     let ready = matches!(session.mode(), InputMode::Ready | InputMode::Object);
     let allowed = || session.command_state(&CommandId::new(PLACE)).is_some_and(|state| state.enabled);
-    if event.button() != 0 || event.ctrl_key() || !ready || !allowed() {
+    if event.button() != 0 || dna_kit::mac::control_held(&event) || !ready || !allowed() {
         return;
     }
     let element = event.current_target().and_then(|element| element.dyn_into::<leptos::web_sys::Element>().ok());

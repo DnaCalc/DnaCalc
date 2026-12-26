@@ -431,9 +431,22 @@ impl HostState {
     pub fn theme_colours(&self) -> &[String] {
         static OFFICE: std::sync::LazyLock<Vec<String>> =
             std::sync::LazyLock::new(|| OFFICE_THEME.iter().map(|&rgb| rgb.to_owned()).collect());
+        if let Some(theme) = &self.styles().theme {
+            return &theme.colors;
+        }
         match self.loaded.theme_colors() {
             [] => &OFFICE,
             own => own,
+        }
+    }
+
+    /// The colors and typefaces of the theme, as a change of one of them begins.
+    pub(crate) fn theme_looks(&self) -> calc_doc_model::ThemeLooks {
+        let office = OFFICE_THEME.iter().map(|&rgb| rgb.to_owned());
+        let own = self.theme_colours();
+        calc_doc_model::ThemeLooks {
+            colors: office.enumerate().map(|(at, office)| own.get(at).filter(|rgb| rgb.len() == 6).cloned().unwrap_or(office)).collect(),
+            fonts: [self.theme_typeface(Some("+mj-lt")), self.theme_typeface(None)],
         }
     }
 
@@ -445,12 +458,17 @@ impl HostState {
             Some(name) if !name.is_empty() && !name.starts_with("+mn") => return name.to_owned(),
             _ => false,
         };
-        let own = &self.loaded.theme_fonts()[usize::from(!heading)];
+        let own = &self.styles().theme.as_ref().map_or_else(|| self.loaded.theme_fonts(), |theme| &theme.fonts)[usize::from(!heading)];
         if own.is_empty() {
             if heading { "Aptos Display" } else { "Aptos Narrow" }.to_owned()
         } else {
             own.clone()
         }
+    }
+
+    /// The fills and shadows of the theme, for a shape's style.
+    pub fn theme_formats(&self) -> &calc_doc_model::ThemeFormats {
+        self.loaded.theme_formats()
     }
 
     /// The widths in EMU of the theme's line styles, for a shape's `a:lnRef` (dc-zjsg.2).
@@ -1152,9 +1170,10 @@ impl HostState {
         Some(if still { link.clone() } else { self.moved_reference(self.model(), link, sheet) })
     }
 
-    /// The shape as it shows: a shape with the text of a cell has that cell's text, and so has one in a group.
+    /// The shape as it shows: with the text of the cell it is linked to and the fill and shadow its style takes from the
+    /// theme, and so for one in a group.
     pub fn shown_shape<'a>(&self, sheet: SheetId, shape: &'a calc_doc_model::Shape) -> std::borrow::Cow<'a, calc_doc_model::Shape> {
-        if !shape.shows_a_cell() {
+        if !shape.shows_a_cell() && !shape.is_styled() {
             return std::borrow::Cow::Borrowed(shape);
         }
         let mut shown = shape.clone();
@@ -1168,6 +1187,7 @@ impl HostState {
         {
             shown.text = Some(text.split('\n').map(str::to_owned).collect());
         }
+        self.theme_formats().dress(&mut shown);
         std::borrow::Cow::Owned(shown)
     }
 
@@ -4372,6 +4392,7 @@ pub(crate) fn assemble(
         shapes: Vec::new(),
         edit_as: None,
         kept_formulas: Vec::new(),
+        settings: Default::default(),
         looks: calc_doc_model::ChartLooks { titled, title_bold: macro_made && !modern, na_as_blank: true, ..Default::default() },
         part,
         name,

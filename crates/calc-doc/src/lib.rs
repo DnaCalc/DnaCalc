@@ -98,7 +98,7 @@ mod alternate_styles;
 mod blank;
 mod book_settings;
 mod queries;
-pub use book_settings::{BookSettings, names_book};
+pub use book_settings::{BookPassword, BookSettings, names_book};
 pub use queries::{Attributes, Connection, Queries, QueryTable, TextColumn};
 mod custom_xml;
 pub use custom_xml::{CustomXmlItem, CustomXmlPart};
@@ -144,7 +144,7 @@ pub use error::{OpenError, PartReadError, UnsafeName};
 pub use load::{
     BarAxis, BarExtension, CalcMode, CellError, Chart, ChartAnchor, ChartData, ChartPlot,
     ChartSeries, ColorScale, ColumnSpan, ConditionalFormat, ConditionalRule, CustomProperty,
-    DataBar, DateSystem, DisplayObjects, DocumentProperties, DrawingPoint, EditRange,
+    DataBar, DateSystem, DisplayObjects, DocumentProperties, theme_file, DrawingPoint, EditRange,
     FORMULA_MAX_UTF16_CODE_UNITS, FileProtection, FormulaRecord, IconSet, LayoutWarning, LoadError,
     LoadRepair, LoadedSheet, LoadedWorkbook, PropertiesError, PropertiesOfFile, PropertyKind, ReviewLink, ReviewNote,
     RowFormat, SharedFormula, SheetActiveXControl, SheetCharts, SheetGeometry, SheetReview,
@@ -159,7 +159,7 @@ pub use opc::{
 pub use policy::{OpenPolicy, PackageLimits};
 pub use office_ui::{CUSTOM_UI_2006, CUSTOM_UI_2009, OfficeUi, UiElement, UiId, UiPlace};
 pub use calc_xml::{
-    LiveRibbon, RibbonAnswer, RibbonArgument, RibbonDocument, RibbonElement, RibbonInput, RibbonKind, RibbonQuestion,
+    LiveRibbon, RIBBON_FILLS, RibbonAnswer, RibbonArgument, RibbonDocument, RibbonElement, RibbonInput, RibbonKind, RibbonQuestion,
 };
 pub use save::file_form::{
     FileForm, FileFormError, file_form, file_form_with_links, file_form_with_lookup,

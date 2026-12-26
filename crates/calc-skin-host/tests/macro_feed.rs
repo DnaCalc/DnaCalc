@@ -7,7 +7,7 @@
 use calc_host::automation::{HostRuntime, RuntimeEvent};
 use calc_host::portability::{HostKind, HostProfile};
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
-use calc_skin::grid::Key;
+use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::Query;
 use calc_skin::*;
 use calc_skin_host::SkinHost;
@@ -651,11 +651,11 @@ End Sub
     let id = left[1].0;
     assert!(!host.before_other_closes(id));
     let xlsx = calc_host::SpreadsheetFormat::Xlsx;
-    let failed = host.save_other_as(id, "/books/Five.xlsx", xlsx, |_| Err("the disk is full".into()));
+    let failed = host.save_other_as(id, "/books/Five.xlsx", xlsx, false, |_| Err("the disk is full".into()));
     assert_eq!(failed, Err("the disk is full".into()));
     assert!(host.other_files()[1].1.unsaved, "a failed write leaves the workbook changed");
     let mut saved = Vec::new();
-    let wrote = host.save_other_as(id, "/books/Five.xlsx", xlsx, |bytes| {
+    let wrote = host.save_other_as(id, "/books/Five.xlsx", xlsx, false, |bytes| {
         saved = bytes.to_vec();
         Ok(())
     });
@@ -911,6 +911,45 @@ End Sub
     assert_eq!(books(), "A.xlsx *C.xlsx", "only an unused empty workbook gives way");
 }
 
+/// Whoever listens to the application hears of a workbook that a person makes or opens as Excel tells of it, and can read
+/// it from the first event on, before it has its window (dc-r2cxw).
+#[test]
+fn dc_r2cxw__a_workbook_that_a_person_opens_can_be_read_in_its_events() {
+    use calc_host_vba::FileOrigin;
+    let heard = |event: &str, more: &str| {
+        format!("Private Sub App_{event}(ByVal Wb As Workbook{more})\n    Application.StatusBar = Application.StatusBar & \"{event} \" & Wb.Name & \" of \" & Workbooks.Count & \", \" & ActiveWorkbook.Name & \"; \"\nEnd Sub\n")
+    };
+    let window = ", ByVal Wn As Window";
+    let listener = ["NewWorkbook", "WorkbookOpen", "WorkbookDeactivate", "WorkbookActivate"].map(|event| heard(event, "")).concat()
+        + &["WindowDeactivate", "WindowActivate"].map(|event| heard(event, window)).concat();
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", "Public Sub Unused()\nEnd Sub\n"),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", &format!("Private WithEvents App As Application\nPrivate Sub Workbook_Open()\n    Set App = Application\nEnd Sub\n{listener}")),
+    ]));
+    let source = Arc::new(MemorySource::new(bytes));
+    let host = SkinHost::new(HostSession::open_named(source, &OpenPolicy::default(), HostOptions::default(), "First.xlsm").unwrap());
+    host.keep_to_own_window(&Default::default());
+    let policy = MacroPolicy::stored(MacroSecurity::Guarded);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, FileOrigin::Local).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let runtime = host.runtime();
+    let told = |name: &str, how: &str, count: i32, left: &str| {
+        let ask = WorkbookRequest::Open { name: name.into() };
+        let answer = page.handle(Packet { envelope: Envelope::new(7, Message::WorkbookRequest(ask)), bytes: Some(calc_host::blank_package()) });
+        assert!(matches!(answer.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{answer:?}");
+        let of = [(how, name), ("WindowDeactivate", left), ("WorkbookDeactivate", left), ("WorkbookActivate", name), ("WindowActivate", name)];
+        let expected = of.map(|(event, book)| format!("{event} {book} of {count}, {name}; ")).concat();
+        let status = runtime.status_bar().unwrap_or_default();
+        assert!(status.ends_with(&expected), "{status}");
+        assert_eq!(status.matches(&format!("{how} {name}")).count(), 1);
+    };
+    told("second.xlsx", "WorkbookOpen", 2, "First.xlsm");
+    told("Book1", "NewWorkbook", 3, "second.xlsx");
+}
+
 /// A program with a window for each workbook: one that a person or a macro opens waits for its window, which has the
 /// program's functions and default macro security; each window lists them all, and stays on its own.
 #[test]
@@ -974,6 +1013,8 @@ End Sub
     assert_eq!(waiting, [runtime.active_workbook().unwrap()]);
     let second = first.beside(waiting[0]).unwrap();
     let two = connect(&second);
+    assert!(!second.file_macros_enabled(), "its macros wait for the page");
+    assert!(second.start_with_page() && !second.start_with_page());
     assert_eq!(second.file().unwrap().location.as_deref(), Some("/one/B.xlsm"));
     assert!(second.file_macros_enabled());
     assert_eq!(second.take_opened().unwrap(), ("B.xlsm".to_owned(), counts.clone()));
@@ -1021,6 +1062,91 @@ End Sub
     let kept = open(&four, "C.xlsx", calc_host::blank_package()).unwrap();
     assert_eq!(kept, fourth.workbook_id().unwrap());
     assert_eq!(listed(&four), "A.xlsx! B.xlsm *C.xlsx");
+}
+
+/// `Workbooks.Open` returns when the opened workbook's own opening macro has ended (Excel 16.0.20729 answers the same). A
+/// form of that macro shows in the page of the workbook whose macro opens it, one at a time.
+#[test]
+fn dc_gun61__a_macro_waits_for_the_form_of_a_workbook_that_it_opens() {
+    use calc_host::automation::HostRuntime;
+    let folder = std::env::temp_dir().join(format!("dna-calc-opened-forms-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(folder).unwrap();
+    let form_book = concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/dnacalc/tests/fixtures/userforms/controls.xlsm");
+    for name in ["One.xlsm", "Two.xlsm"] {
+        std::fs::copy(form_book, folder.join(name)).unwrap();
+    }
+    let opener = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", r#"Public Sub Both()
+    Workbooks.Open ThisWorkbook.Path & Application.PathSeparator & "One.xlsm"
+    ThisWorkbook.Worksheets(1).Range("A1").Value2 = Workbooks("One.xlsm").Worksheets(1).Range("B1").Value2
+    Workbooks.Open ThisWorkbook.Path & Application.PathSeparator & "Two.xlsm"
+    ThisWorkbook.Worksheets(1).Range("A2").Value2 = ActiveWorkbook.Name & ActiveWorkbook.Worksheets(1).Range("B1").Value2
+End Sub
+"#),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", ""),
+    ]));
+    let mut session = HostSession::open_named(
+        Arc::new(MemorySource::new(opener)), &OpenPolicy::default(), HostOptions::default(), "Opener.xlsm",
+    ).unwrap();
+    session.set_file_location(folder.join("Opener.xlsm").to_string_lossy().into_owned());
+    let runtime = HostRuntime::new();
+    let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
+    let first = SkinHost::attach(runtime.clone(), workbook, false, HostProfile::new(HostKind::local())).unwrap();
+    first.remember_choices(Rc::new(Files(Kept::default())), None);
+    first.start_file_macros(
+        calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(MacroSecurity::Unguarded), calc_host_vba::FileOrigin::Local,
+    ).unwrap();
+    first.keep_to_own_window(&Rc::default());
+    let sent = Rc::new(RefCell::new(Vec::<serde_json::Value>::new()));
+    let link = calc_vba::calcforms::MessageLink::start({
+        let sent = sent.clone();
+        move |message| sent.borrow_mut().push(serde_json::from_str(&message).unwrap())
+    });
+    let forms = |part: &str| -> Vec<u64> {
+        sent.borrow().iter().filter_map(|message| message.get(part)).filter_map(|of| of.get("form").unwrap_or(of).as_u64()).collect()
+    };
+    let page = first.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let ask = WorkbookRequest::ReviewMacro { procedure: Some("Module1.Both".into()) };
+    let Message::WorkbookReply(WorkbookReply::MacroReview(review)) = request(&page, 2, ask) else { panic!() };
+    // A carrier that can get the reply later.
+    let run = WorkbookRequest::Run(Operation::RunMacro { approval: review.approval.unwrap() });
+    let packet = Packet { envelope: Envelope::new(3, Message::WorkbookRequest(run)), bytes: None };
+    assert!(page.handle_later(packet).is_none());
+
+    let cell = |row: u32| {
+        let Sheet(slot, generation) = first.with_session(SelectionCause::Open, |book| Sheet::of(book.host().sheets()[0].id()));
+        let at = Key(slot, generation, row, 1);
+        let query = query::Cells { interest: Interest::Area(Area(at, at)) };
+        let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+        let answer = query::Cells::decode(page.ask(query.request(), budget).unwrap()).unwrap();
+        answer.body.cells.first().map(|cell| cell.shown.value.display()).unwrap_or_default()
+    };
+    for at in 0..2 {
+        assert!(runtime.macro_waits());
+        assert_eq!((forms("open").len(), first.without_window()), (at + 1, None));
+        assert_eq!((cell(1), cell(2)), (if at == 1 { "after" } else { "" }.to_owned(), String::new()));
+        let form = forms("open")[at];
+        assert!(link.take(serde_json::json!({ "form": form, "event": "close" }).to_string()).unwrap());
+        assert!(first.form_input_came().unwrap());
+        assert!(forms("close").contains(&form));
+    }
+    assert!(!runtime.macro_waits());
+    assert_eq!((cell(1), cell(2)), ("after".to_owned(), "Two.xlsmafter".to_owned()));
+
+    let waiting = first.without_window().unwrap();
+    assert_eq!(waiting.len(), 2);
+    let failures = |host: &SkinHost| host.with_session(SelectionCause::Open, |book| book.workbook_event_failures().failures.len());
+    for id in waiting {
+        let window = first.beside(id).unwrap();
+        assert!(window.file_macros_enabled() && !window.start_with_page(), "its opening macro has run");
+        assert_eq!(failures(&window), 0);
+    }
+    assert_eq!(forms("open").len(), 2);
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 /// The page's journal brings back what the person typed. What a macro did when it heard of that needs a copy.
@@ -1239,28 +1365,99 @@ End Function
     assert_eq!(said[1][1..], ["B first A1/B first A1/Sheet3/First of A", "Sheet3/3/A first A1"]);
 }
 
+/// A workbook that opens another as it opens itself, which opens a third with a form: each waits for the next, and hears
+/// what it did. The one left hears that it is left.
+#[test]
+fn dc_gun61__workbooks_that_open_each_other_wait_for_each_other() {
+    let folder = std::env::temp_dir().join(format!("dna-calc-opened-chain-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(folder).unwrap();
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/dnacalc/tests/fixtures/userforms/controls.xlsm"), folder.join("Last.xlsm"),
+    ).unwrap();
+    let book = |next: &str| vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", ""),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", &format!(r#"Private Sub Workbook_Open()
+    Dim opened As Workbook
+    Set opened = Workbooks.Open(ThisWorkbook.Path & Application.PathSeparator & "{next}")
+    ThisWorkbook.Worksheets(1).Range("B1").Value2 = "after " & opened.Name & " " & opened.Worksheets(1).Range("B1").Value2
+End Sub
+Private Sub Workbook_Deactivate()
+    ThisWorkbook.Worksheets(1).Range("B2").Value2 = "left"
+End Sub
+"#)),
+    ]));
+    std::fs::write(folder.join("Middle.xlsm"), book("Last.xlsm")).unwrap();
+    let mut session = HostSession::open_named(
+        Arc::new(MemorySource::new(book("Middle.xlsm"))), &OpenPolicy::default(), HostOptions::default(), "First.xlsm",
+    ).unwrap();
+    session.set_file_location(folder.join("First.xlsm").to_string_lossy().into_owned());
+    let runtime = HostRuntime::new();
+    let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
+    let host = SkinHost::attach(runtime.clone(), workbook, false, HostProfile::new(HostKind::local())).unwrap();
+    let sent = Rc::new(RefCell::new(Vec::<serde_json::Value>::new()));
+    let link = calc_vba::calcforms::MessageLink::start({
+        let sent = sent.clone();
+        move |message| sent.borrow_mut().push(serde_json::from_str(&message).unwrap())
+    });
+    host.remember_choices(Rc::new(Files(Kept::default())), None);
+    host.keep_to_own_window(&Rc::default());
+    host.start_file_macros(
+        calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(MacroSecurity::Unguarded), calc_host_vba::FileOrigin::Local,
+    ).unwrap();
+    host.show_waiting_prompt();
+    assert!(runtime.macro_waits());
+    assert_eq!(runtime.open_workbook_ids().len(), 3);
+    let form = sent.borrow().iter().find_map(|message| message.get("open").map(|open| open["form"].clone())).expect("a form");
+    assert!(link.take(serde_json::json!({ "form": form, "event": "close" }).to_string()).unwrap());
+    assert!(host.form_input_came().unwrap());
+    assert!(!runtime.macro_waits());
+    let texts = |id: u64| {
+        let session = runtime.session_of(id).unwrap();
+        let session = session.borrow();
+        assert!(session.workbook_event_failures().failures.is_empty(), "{:?}", session.workbook_event_failures().failures);
+        let sheet = session.host().sheets()[0].id();
+        [1, 2].map(|row| {
+            match session.host().model().cell(calc_host::value::CellKey::new(sheet, row, 2).unwrap()) {
+                Some(calc_host::CellInput::Text(text)) => text.text().to_string_lossy(),
+                other => format!("{other:?}"),
+            }
+        })
+    };
+    let ids = runtime.open_workbook_ids();
+    let (first, middle) = (texts(ids[0]), texts(ids[1]));
+    assert_eq!(first, ["after Middle.xlsm after Last.xlsm after", "left"]);
+    assert_eq!(middle, ["after Last.xlsm after", "left"]);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// The choices kept for each workbook, with its file on this computer.
+struct Files(Kept);
+impl calc_skin_host::WorkbookChoices for Files {
+    fn windows_compatibility(&self) -> calc_skin_host::WindowsCompatibility {
+        self.0.windows_compatibility()
+    }
+    fn read(&self, workbook: &str) -> calc_skin_host::WorkbookChoice {
+        self.0.read(workbook)
+    }
+    fn keep(&self, workbook: &str, choice: &calc_skin_host::WorkbookChoice) -> Result<(), String> {
+        self.0.keep(workbook, choice)
+    }
+    fn file(&self, workbook: &str) -> (calc_host_vba::FileOrigin, Option<Vec<u8>>) {
+        use calc_host_vba::FileOrigin;
+        let origin = if workbook.contains("download") { FileOrigin::Zone(3) } else { FileOrigin::Local };
+        (origin, std::fs::read(workbook).ok())
+    }
+}
+
 /// A workbook that a macro opens has the level of its own file, not the level of the workbook that opened it, and its macros
 /// run as it comes on show. A lower default ends the macros of workbooks that are not on show.
 #[test]
 fn dc_o1yy3__each_open_workbook_keeps_its_own_macro_security() {
     use calc_host_vba::FileOrigin;
     use MacroSecurity::{Guarded, Off, Unguarded};
-    struct Files(Kept);
-    impl calc_skin_host::WorkbookChoices for Files {
-        fn windows_compatibility(&self) -> calc_skin_host::WindowsCompatibility {
-            self.0.windows_compatibility()
-        }
-        fn read(&self, workbook: &str) -> calc_skin_host::WorkbookChoice {
-            self.0.read(workbook)
-        }
-        fn keep(&self, workbook: &str, choice: &calc_skin_host::WorkbookChoice) -> Result<(), String> {
-            self.0.keep(workbook, choice)
-        }
-        fn file(&self, workbook: &str) -> (FileOrigin, Option<Vec<u8>>) {
-            let origin = if workbook.contains("download") { FileOrigin::Zone(3) } else { FileOrigin::Local };
-            (origin, std::fs::read(workbook).ok())
-        }
-    }
     let folder = std::env::temp_dir().join(format!("dna-calc-own-levels-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let folder = std::fs::canonicalize(folder).unwrap();
@@ -1877,23 +2074,23 @@ fn dc_rp33q__a_page_takes_over_a_macros_copy_and_pastes_it() {
     let workbook = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
     let marked = area(at(2, 2), at(3, 3));
     assert!(commit(2, paste(4, at(8, 2))).is_err(), "it is not the page's yet");
-    page.run(Operation::TakeMarkedCopy { workbook, copy: 4, from: area(at(2, 2), at(2, 2)) }).unwrap_err();
-    page.run(Operation::TakeMarkedCopy { workbook, copy: 4, from: marked }).unwrap();
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 4, from: area(at(2, 2), at(2, 2)), elsewhere: false }).unwrap_err();
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 4, from: marked, elsewhere: false }).unwrap();
     assert_eq!((named(&page), named(&second)), (Some(Some(Some(4))), None));
     assert!(matches!(com(&runtime, &session, "CutCopyMode", None), AutoValue::I4(1)));
     commit(3, paste(4, at(8, 2))).unwrap();
     assert_eq!(value(8, 2), copied);
 
     // The second page takes it from the first, which hears that.
-    second.run(Operation::TakeMarkedCopy { workbook, copy: 9, from: marked }).unwrap();
+    second.run(Operation::TakeMarkedCopy { workbook, copy: 9, from: marked, elsewhere: false }).unwrap();
     assert_eq!((named(&page), named(&second)), (Some(Some(None)), Some(Some(Some(9)))));
     assert!(commit(4, paste(4, at(9, 2))).is_err());
 
     // Nothing to take once it is cleared, and never a cut.
     com(&runtime, &session, "CutCopyMode", Some(AutoValue::Bool(false)));
-    page.run(Operation::TakeMarkedCopy { workbook, copy: 10, from: marked }).unwrap_err();
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 10, from: marked, elsewhere: false }).unwrap_err();
     second.run(Operation::CutCells { workbook, copy: 10, from: marked }).unwrap();
-    page.run(Operation::TakeMarkedCopy { workbook, copy: 11, from: marked }).unwrap_err();
+    page.run(Operation::TakeMarkedCopy { workbook, copy: 11, from: marked, elsewhere: false }).unwrap_err();
 }
 
 /// dc-20efh: a page's copy and cut are the application's. Each connection knows its own by number, Esc ends the mark
@@ -1901,7 +2098,7 @@ fn dc_rp33q__a_page_takes_over_a_macros_copy_and_pastes_it() {
 #[test]
 fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
     use calc_object_model::AutoValue;
-    let Joined { runtime, session, host, page, .. } = joined(SOURCE);
+    let Joined { runtime, session, workbook: adopted, host, page } = joined(SOURCE);
     let second = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
     second.welcome().unwrap();
     told(&page);
@@ -1922,12 +2119,12 @@ fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
     page.run(Operation::ClearCopyMark { workbook }).unwrap();
     assert!(matches!(mode(), AutoValue::I4(0)));
     assert_eq!((marked(&page), marked(&second)), (Some(None), Some(None)));
-    assert!(runtime.page_copy().is_some(), "the page can paste its copy again");
+    assert!(runtime.page_copy(adopted).is_some(), "the page can paste its copy again");
 
     page.run(Operation::CutCells { workbook, copy: 2, from: area }).unwrap();
     assert!(matches!(mode(), AutoValue::I4(2)));
     assert_eq!(marked(&page), Some(Some((4, 5, true, Some(2)))));
-    assert!(runtime.page_copy().is_none(), "a cut is moved, not pasted from a snapshot");
+    assert!(runtime.page_copy(adopted).is_none(), "a cut is moved, not pasted from a snapshot");
     let stamp = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
     let edit = Batch {
         id: "1".into(),
@@ -2091,4 +2288,109 @@ End Sub
     assert_eq!(book.shown(3), 6.0);
     book.open(calc_host::blank_package());
     assert_eq!(book.shown(2), 22.0);
+}
+
+/// dc-mlgfi: what one window copies, another workbook's window pastes with its formulas, links, formats and Undo; what it
+/// cuts moves, and both workbooks read it where it went. Each workbook takes back its own part.
+#[test]
+fn dc_mlgfi__a_window_pastes_what_the_window_of_another_workbook_copied_or_cut() {
+    let runtime = HostRuntime::new();
+    let open = |name: &str| {
+        let bytes = calc_host::blank_package();
+        let session = HostSession::open_named(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(), name).unwrap();
+        let session = Rc::new(RefCell::new(session));
+        let issued = runtime.adopt(session.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
+        (session, host, page)
+    };
+    let (first, _first_host, one) = open("one.xlsx");
+    let (second, _second_host, two) = open("two.xlsx");
+    let stamp = |page: &calc_skin_host::Connection| page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let sheet = |session: &Rc<RefCell<HostSession>>| calc_skin::grid::Sheet::of(session.borrow().host().sheets()[0].id());
+    let (from, to) = (sheet(&first), sheet(&second));
+    let at = |sheet: calc_skin::grid::Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let numbers = std::cell::Cell::new(0);
+    let commit = |page: &calc_skin_host::Connection, change: ModelChange| {
+        numbers.set(numbers.get() + 1);
+        let stamp = stamp(page);
+        page.commit(Batch {
+            id: numbers.get().to_string(),
+            workbook: Some(stamp.workbook),
+            base: Some(stamp.model),
+            expects: Vec::new(),
+            selection_seq: None,
+            label: None,
+            changes: vec![Change::Model(change)],
+        })
+    };
+    let mark = |page: &calc_skin_host::Connection| told(page).into_iter().filter_map(|(_, mark)| mark).next_back().flatten();
+    let formula = |session: &Rc<RefCell<HostSession>>, row, column| {
+        let session = session.borrow();
+        let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, column).unwrap();
+        calc_host::shown_formula(session.host().model(), at)
+    };
+    let text = |page: &calc_skin_host::Connection, sheet, row: u32, column: u32| {
+        let interest = calc_skin::Interest::Area(calc_skin::grid::Area(at(sheet, row, column), at(sheet, row, column)));
+        let answer = page.ask(WorkbookQuery::Cells { interest }, BUDGET).unwrap();
+        (answer.body["cells"][0]["text"].as_str().unwrap_or_default().to_owned(), answer.body["cells"][0]["style"].clone())
+    };
+    for (row, column, entry) in [(1, 1, "4"), (2, 1, "=A1*2"), (3, 1, "=Sheet1!A1+1"), (5, 5, "=A2+1")] {
+        commit(&one, ModelChange::Enter { at: at(from, row, column), text: entry.into(), over: false }).unwrap();
+    }
+    commit(&two, ModelChange::Enter { at: at(to, 9, 9), text: "=C4*10".into(), over: false }).unwrap();
+    let area = |sheet, top, left, bottom, right| calc_skin::grid::Area(at(sheet, top, left), at(sheet, bottom, right));
+
+    // A copy: the other window hears of it, takes it over, and pastes everything.
+    let source = area(from, 1, 1, 3, 1);
+    one.run(Operation::CopyCells { workbook: stamp(&one).workbook, copy: 1, from: source }).unwrap();
+    let heard = mark(&two).expect("the other window hears of the copy");
+    assert!(heard.elsewhere && !heard.cut, "{heard:?}");
+    assert!(mark(&one).is_some_and(|mark| !mark.elsewhere));
+    let there = stamp(&two).workbook;
+    two.run(Operation::TakeMarkedCopy { workbook: there, copy: 1, from: source, elsewhere: false }).unwrap_err();
+    two.run(Operation::TakeMarkedCopy { workbook: there, copy: 1, from: source, elsewhere: true }).unwrap();
+    let contents = |part| PasteContents::Special { part, transpose: false, skip_blanks: false, arithmetic: None };
+    let target = area(to, 3, 3, 3, 3);
+    commit(&two, ModelChange::PasteCopied { copy: 1, to: target, contents: contents(PastePart::All) }).unwrap();
+    assert_eq!(formula(&second, 4, 3).as_deref(), Some("=C3*2"));
+    assert_eq!(formula(&second, 5, 3).as_deref(), Some("=[one.xlsx]Sheet1!C3+1"));
+    assert_eq!((text(&two, to, 4, 3).0.as_str(), text(&two, to, 9, 9).0.as_str()), ("8", "80"));
+    // The same copy once more, and the first window can still paste it at home.
+    commit(&two, ModelChange::PasteCopied { copy: 1, to: area(to, 3, 5, 3, 5), contents: contents(PastePart::Values) }).unwrap();
+    assert_eq!((formula(&second, 4, 5), text(&two, to, 4, 5).0.as_str()), (None, "8"));
+    commit(&one, ModelChange::PasteCopied { copy: 1, to: area(from, 1, 2, 1, 2), contents: contents(PastePart::All) }).unwrap();
+    assert_eq!(formula(&first, 2, 2).as_deref(), Some("=B1*2"));
+    commit(&two, ModelChange::PasteCopied { copy: 1, to: area(to, 3, 6, 3, 6), contents: PasteContents::Link }).unwrap();
+    assert_eq!(formula(&second, 4, 6).as_deref(), Some("=[one.xlsx]Sheet1!A2"));
+    assert_eq!(text(&two, to, 4, 6).0, "8");
+    // The link follows its workbook.
+    commit(&one, ModelChange::Enter { at: at(from, 1, 1), text: "6".into(), over: true }).unwrap();
+    mark(&two);
+    assert_eq!(text(&two, to, 4, 6).0, "12");
+    for _ in 0..3 {
+        two.run(Operation::Undo).unwrap();
+    }
+    assert_eq!(formula(&second, 4, 3), None);
+
+    // A cut moves: both workbooks read the cells where they are now.
+    let source = area(from, 1, 1, 2, 1);
+    one.run(Operation::CutCells { workbook: stamp(&one).workbook, copy: 2, from: source }).unwrap();
+    assert!(mark(&two).is_some_and(|mark| mark.elsewhere && mark.cut));
+    two.run(Operation::PasteCut { workbook: there, to: target }).unwrap();
+    assert_eq!(formula(&second, 4, 3).as_deref(), Some("=C3*2"));
+    assert_eq!((text(&two, to, 4, 3).0.as_str(), text(&two, to, 9, 9).0.as_str()), ("12", "#REF!"));
+    assert_eq!((mark(&one), mark(&two)), (None, None));
+    assert_eq!((formula(&first, 2, 1), text(&one, from, 1, 1).0.as_str()), (None, ""));
+    assert_eq!(formula(&first, 5, 5).as_deref(), Some("=[two.xlsx]Sheet1!C4+1"));
+    assert_eq!(formula(&first, 3, 1).as_deref(), Some("=[two.xlsx]Sheet1!C3+1"));
+    assert_eq!((text(&one, from, 5, 5).0.as_str(), text(&one, from, 3, 1).0.as_str()), ("13", "7"));
+    two.run(Operation::PasteCut { workbook: there, to: target }).unwrap_err();
+    // Each window takes back what happened in its workbook.
+    two.run(Operation::Undo).unwrap();
+    assert_eq!((formula(&second, 4, 3), formula(&second, 9, 9).as_deref()), (None, Some("=C4*10")));
+    one.run(Operation::Undo).unwrap();
+    assert_eq!((formula(&first, 2, 1).as_deref(), formula(&first, 5, 5).as_deref()), (Some("=A1*2"), Some("=A2+1")));
+    assert_eq!(text(&one, from, 5, 5).0, "13");
 }

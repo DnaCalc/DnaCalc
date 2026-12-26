@@ -245,6 +245,7 @@ fn linked(src: &EngineState, model: &Arc<ModelRoot>, expr: &str) -> (CalcValue, 
                 .map(|i| ((1, i), CachedValue::Number(FiniteNumber::new(77.).unwrap())))
                 .collect(),
         }],
+        ..ExternalBook::default()
     };
     let r = root(
         vec![entries[0].clone()],
@@ -456,6 +457,7 @@ fn a_data_table_says_that_it_read_a_cached_link() {
             blanks: Default::default(),
             cells: [((1, 1), CachedValue::Number(FiniteNumber::new(77.).unwrap()))].into(),
         }],
+        ..ExternalBook::default()
     };
     // Read by the formula itself, by one it reads and that the input changes, by one it reads and that the
     // input leaves alone, and by the cell the input is taken from.
@@ -614,6 +616,7 @@ fn an_undone_link_change_does_not_keep_the_other_workbook() {
             blanks: Default::default(),
             cells: Default::default(),
         }],
+        ..ExternalBook::default()
     };
     let old = root(
         vec![entries[0].clone()],

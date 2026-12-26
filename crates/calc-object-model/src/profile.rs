@@ -13,6 +13,10 @@ pub mod worksheet_function;
 pub trait ApplicationHost {
     /// The main window handle (Application.Hwnd).
     fn hwnd(&self) -> isize;
+    /// The handle of the program itself (Application.Hinstance), which only Windows gives.
+    fn hinstance(&self) -> isize {
+        0
+    }
     /// Application.Run of a registered command or function, arguments in order.
     fn run(&self, name: &str, args: &[AutoValue]) -> Result<AutoValue, AutoError>;
     /// The application's one EnableEvents switch (the session's in DNA Calc).

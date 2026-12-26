@@ -6,7 +6,7 @@ use calc_skin::{FileMacros, MacroPolicy, WorkbookId};
 use calc_skin::{
     Capability, MacroDenial, MacroReview, MacroRun, MacroSecurity, Origin, Refusal, SURFACES, SelectionCause, Stamp,
 };
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 /// Who carries the workbook, which decides how far its page may let the file's VBA reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,7 +47,22 @@ pub(super) struct MacroSession {
     pub(super) edited: bool,
     /// The calculation after opening waits for the project's own code to end.
     pub(super) recalculate: bool,
+    /// Whether the file's project starts at once, or waits for the page of its workbook's new window.
+    start: Start,
     pub(super) epoch: u64,
+    /// How often macros had changed this workbook's macros when its project was last prepared.
+    pub(super) code_revision: u64,
+}
+
+/// When the project of a workbook that comes on show starts.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Start {
+    #[default]
+    AtOnce,
+    /// The window's page is not there yet, and could show no form or question of the workbook's opening macros.
+    WithPage,
+    /// The same, and nobody told the add-ins of the workbook, which its project does as it starts.
+    WithPageAndTells,
 }
 
 impl MacroSession {
@@ -62,6 +77,7 @@ impl MacroSession {
 
     pub(super) fn set_policy(&mut self, policy: MacroPolicy) {
         self.policy = policy;
+        self.choices.default.set(Some(policy.for_any_file()));
     }
 
     pub(super) fn carrier(&self) -> Option<MacroCarrier> {
@@ -138,6 +154,16 @@ impl MacroSession {
     }
 
     /// For another open workbook, of which nothing is known yet.
+    /// A window's macros before its page is there: the workbook's own start with it ([`SkinHost::start_with_page`]).
+    pub(super) fn beside_without_page(&self) -> Self {
+        Self { start: Start::WithPage, ..self.beside() }
+    }
+
+    /// Whether the open workbook's project waits for the page.
+    fn waits_for_page(&self) -> bool {
+        self.start != Start::AtOnce && self.has_project && self.project.is_none() && self.runs_on_open().is_some()
+    }
+
     pub(super) fn beside(&self) -> Self {
         Self {
             carrier: self.carrier,
@@ -174,10 +200,10 @@ impl SkinHost {
             return Err(Refusal::PolicyRefused);
         }
         state.macros.carrier = Some(carrier);
-        state.macros.policy = policy;
+        state.macros.set_policy(policy);
         let choice = {
             let session = state.session();
-            let has_project = session.host().loaded().has_vba_project();
+            let has_project = session.host().has_vba_project();
             state.choice_for(session.file_location(), origin, has_project, state.macros.choices.file.clone())
         };
         let level = choice.policy.level();
@@ -198,6 +224,30 @@ impl SkinHost {
     pub fn stage_desktop_file(&self, name: String, path: String, bytes: Vec<u8>, origin: FileOrigin) {
         self.state.borrow_mut().macros.pending = Some(NativeFile { name, path, bytes, origin });
     }
+
+    /// The page of a window made with [`SkinHost::beside`] is there: the macros start that its workbook runs as it opens.
+    /// They wait until no other macro does, so the program calls this once per tick, and its workbook becomes the active one. Whether they started now.
+    pub fn start_with_page(&self) -> bool {
+        {
+            let Ok(mut state) = self.state.try_borrow_mut() else { return false };
+            if state.macros.start == Start::AtOnce || state.runtime.macro_waits() || state.session.try_borrow_mut().is_err() {
+                return false;
+            }
+            let waited = state.macros.waits_for_page();
+            let start = std::mem::take(&mut state.macros.start);
+            if !waited {
+                return false;
+            }
+            // A workbook is the active one while it opens, also when a macro opened another after it.
+            state.runtime.switch_workbook(state.workbook);
+            state.run_as_opened();
+            if start == Start::WithPageAndTells {
+                state.announce_workbook();
+            }
+        }
+        self.show_waiting_prompt();
+        true
+    }
 }
 
 impl State {
@@ -205,7 +255,7 @@ impl State {
         self.stop_project();
         self.macros.edited = false;
         self.macros.origin = origin;
-        let has_project = self.session().host().loaded().has_vba_project();
+        let has_project = self.session().host().has_vba_project();
         self.macros.has_project = has_project;
         self.hold_what_is_saved();
         self.macros.files = self.macros.page().then(Default::default);
@@ -213,14 +263,18 @@ impl State {
         self.open_scope();
         self.session_mut().set_macros_disabled(true);
         self.run_as_opened();
-        self.announce_workbook();
+        if self.macros.waits_for_page() {
+            self.macros.start = Start::WithPageAndTells;
+        } else {
+            self.announce_workbook();
+        }
     }
 
     /// A workbook that a macro opened or made comes on show for the first time. Its own level holds from now on, and its
     /// file's macros run as when a person opens it.
     pub(super) fn take_in_opened_by_macro(&mut self, project: Option<Rc<WorkbookEvents>>) {
         let place = self.session().file_location().map(str::to_owned);
-        let has_project = self.session().host().loaded().has_vba_project();
+        let has_project = self.session().host().has_vba_project();
         let (origin, file) = place.as_deref().map_or((FileOrigin::Local, None), |place| self.macros.choices.opened_file(place));
         let file = file.filter(|_| has_project).map(|file| crate::file_fingerprint(&file));
         let choice = self.choice_for(place.as_deref(), origin, has_project, file);
@@ -234,7 +288,7 @@ impl State {
         self.prepare_file_session();
         if let Some(project) = project.filter(|project| project.runs_file_project()) {
             self.macros.installed = true;
-            self.macros.grant = Some(ProjectGrant::trust_all(self.macros.policy.trust_source(), VbaPolicy::Guarded));
+            self.macros.grant = project.grant().cloned();
             self.macros.project = Some(project);
         } else if has_project {
             self.session_mut().set_macros_disabled(true);
@@ -251,7 +305,7 @@ impl State {
 
     /// Runs the file's project when the level in force says so. What goes wrong is in the workbook's macro status.
     fn run_as_opened(&mut self) {
-        if self.macros.has_project && let Some(level) = self.macros.runs_on_open() {
+        if self.macros.start == Start::AtOnce && self.macros.has_project && let Some(level) = self.macros.runs_on_open() {
             let grant = ProjectGrant::trust_all(self.macros.policy.trust_source(), level);
             if let Err(why) = self.install_file_macros(grant) {
                 self.macros.error = Some(why);
@@ -347,6 +401,23 @@ impl State {
         }
     }
 
+    /// [`Self::open_scope`] for workbook `id`, which a person opened and which isn't on show yet. Then it gets one of its
+    /// own in this one's place.
+    pub(crate) fn scope_of_opened(&self, id: u64, session: &Rc<RefCell<calc_host::HostSession>>) {
+        if !self.has_scope() {
+            return;
+        }
+        let plain = {
+            let held = session.borrow();
+            let placement = calc_host_vba::Placement::in_runtime(&self.runtime, id);
+            calc_host_vba::prepare_plain_workbook(&placement, held.host(), held.file_full_name(), MACRO_STEPS, None)
+        };
+        if let Ok(plain) = plain {
+            plain.adopt_shared(session.clone(), false);
+            plain.wait_for_page();
+        }
+    }
+
     /// The runtime reaches this workbook through `project` from now on.
     fn set_scope(&mut self, project: Rc<WorkbookEvents>) {
         if self.has_scope() {
@@ -385,7 +456,7 @@ impl State {
             ).map_err(|why| why.to_string())?.ok_or("This workbook has no VBA project.")?
         };
         let mut functions = self.external_functions.clone().unwrap_or_default();
-        functions.add_from(&project.functions())?;
+        functions.put_over(&project.functions())?;
         // The prompts of its events go to the page, the first of them as it opens.
         project.wait_for_page();
         self.macros.project = Some(project.clone());
@@ -523,7 +594,17 @@ impl Connection {
         self.check_write(state)
     }
 
+    /// The person's word on macros that read and change macro code.
+    pub(super) fn allow_macro_code(&self, state: &State, allowed: bool) -> Result<(), Refusal> {
+        if !matches!(self.origin, Origin::User { .. }) || !modes(state).contains(&MacroSecurity::Unguarded) {
+            return Err(Refusal::PolicyRefused);
+        }
+        state.runtime.set_macro_code_access(allowed);
+        Ok(())
+    }
+
     pub(super) fn review_macro(&self, procedure: Option<String>) -> Result<MacroReview, Refusal> {
+        self.host.borrow_mut().follow_changed_code();
         let state = self.host.borrow();
         if !matches!(self.origin, Origin::User { .. }) {
             return Err(Refusal::PolicyRefused);
@@ -553,6 +634,7 @@ impl Connection {
             grants: Vec::new(),
             blocked: None,
             approval: None,
+            code_access: modes(&state).contains(&MacroSecurity::Unguarded).then(|| state.runtime.macro_code_access()),
         };
         let Some(procedure) = procedure else {
             return Ok(review);
@@ -713,6 +795,7 @@ impl State {
         // An output needs a carrier that can display and deliver the file. No export is
         // delivered by the skin carrier as a side effect of confirming a macro review.
         let outputs = project.take_output_files();
+        self.follow_changed_code();
         self.record_macro_changes(before, &result.entry);
         let error = match result.outcome {
             Outcome::Success(_) if outputs.is_empty() => None,
@@ -776,6 +859,37 @@ impl RunningProject {
 }
 
 impl State {
+    /// Runs the workbook's macros as they are now, after a macro changed them (`Workbook.VBProject`).
+    pub(super) fn follow_changed_code(&mut self) {
+        let revision = self.runtime.code_revision(self.workbook);
+        if revision == self.macros.code_revision || self.macros.debugging || self.runtime.macro_waits() {
+            return;
+        }
+        self.macros.code_revision = revision;
+        let has_project = self.session().host().has_vba_project();
+        self.macros.has_project = has_project;
+        self.macros.epoch += 1;
+        let grant = match &self.macros.grant {
+            Some(grant) if self.macros.installed => grant.clone(),
+            None if self.macros.has_project && self.runtime.code_is_written(self.workbook) => {
+                let Some(policy) = self.macros.runs_on_open().filter(|_| !self.macros.page()) else { return };
+                ProjectGrant::trust_all(self.macros.policy.trust_source(), policy)
+            }
+            _ => {
+                // The page runs one macro at a time, each from the project as it is.
+                self.macros.project = None;
+                return;
+            }
+        };
+        let started = self.prepare_file_project(&grant, false).and_then(|project| self.replace_file_project(project));
+        self.macros.error = started.err();
+        if self.macros.error.is_none() {
+            self.macros.grant = Some(grant);
+            self.macros.installed = true;
+            self.runtime.code_renewed(self.workbook);
+        }
+    }
+
     /// The file's project as it now stands (with the edits the debugger took), compiled to run or,
     /// with `debug`, for the VBA debugger (VM3 with a source map).
     fn prepare_file_project(&self, grant: &ProjectGrant, debug: bool) -> Result<Rc<WorkbookEvents>, String> {
@@ -796,7 +910,7 @@ impl State {
     /// application's add-ins'. No event is raised and nothing recalculates.
     fn replace_file_project(&mut self, project: Rc<WorkbookEvents>) -> Result<(), String> {
         let mut functions = self.external_functions.clone().unwrap_or_default();
-        functions.add_from(&project.functions())?;
+        functions.put_over(&project.functions())?;
         project.wait_for_page();
         self.macros.project = Some(project.clone());
         self.set_scope(project.clone());

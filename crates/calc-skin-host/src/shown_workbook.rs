@@ -303,16 +303,20 @@ impl State {
         origin: FileOrigin,
         file: (String, Vec<u8>),
     ) -> surfaces::Settled {
-        let id = self.runtime.adopt(Rc::new(RefCell::new(session)));
+        let tell = self.macros.desktop() && !session.host().loaded().has_vba_project();
+        let session = Rc::new(RefCell::new(session));
+        let id = self.runtime.adopt(session.clone());
+        // Whoever hears of it can read it at once.
+        self.scope_of_opened(id, &session);
         let mut opened = Opened { clock, choice, origin, file: None };
         if let Some(windows) = self.shelf.siblings() {
             opened.file = Some(file);
             // The program makes its window, and the workbook's macros start with that.
             windows.hand_over(id, opened);
-            self.runtime.switch_workbook(id);
+            self.runtime.person_opened(id, tell);
             return Vec::new();
         }
-        self.runtime.switch_workbook(id);
+        self.runtime.person_opened(id, tell);
         self.show(id, Some(opened))
     }
 
@@ -366,6 +370,18 @@ impl State {
         let settled = self.show(id, None);
         // What waited for an answer on the workbook that left is told once the state is free.
         self.surface_settled.extend(settled);
+    }
+
+    /// Takes in what the open workbooks show that the one on show is linked to (dc-z273c), and has what reads it calculated.
+    pub(crate) fn follow_linked_books(&mut self) {
+        let Some(session) = self.runtime.session_of(self.workbook) else { return };
+        let Ok(mut session) = session.try_borrow_mut() else { return };
+        if session.links_behind() && session.follow_links() && session.host().calc_mode() != calc_host::CalcMode::Manual {
+            session.dispatch(calc_host::SkinIntent::Calculate {
+                scope: calc_host::CalcScope::Workbook,
+                selection: calc_host::EvalSelection::DirtyAndVolatile,
+            });
+        }
     }
 
     /// Puts open workbook `id` on show and sets aside what the window knows of the one that leaves.
@@ -445,7 +461,7 @@ impl State {
         *self.dependency_atlas.get_mut() = None;
         self.page_mark = None;
         self.copied_objects = None;
-        self.copy_mark = self.runtime.marked_copy().filter(|mark| mark.workbook == id);
+        self.copy_mark = self.runtime.marked_copy();
         self.copy_mark_seq += 1;
         self.controls.due = true;
         self.update_selection(SelectionCause::Open);
@@ -499,7 +515,7 @@ impl State {
         }
         self.shelf.given = self.shelf.functions;
         if let Some(mut functions) = self.external_functions.clone() {
-            let added = self.macros.installed_functions().map_or(Ok(()), |own| functions.add_from(&own));
+            let added = self.macros.installed_functions().map_or(Ok(()), |own| functions.put_over(&own));
             match added {
                 Ok(()) => { self.session_mut().set_user_functions(functions); }
                 Err(why) => eprintln!("The add-ins' functions are not in this workbook: {why}"),

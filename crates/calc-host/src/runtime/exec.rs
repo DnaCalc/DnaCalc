@@ -65,6 +65,49 @@ impl ViewCommand {
     }
 }
 
+/// An open workbook, seen from another one.
+pub(crate) struct OpenBook {
+    pub(crate) id: u64,
+    runtime: Rc<HostRuntime>,
+}
+
+impl OpenBook {
+    /// What `see` finds in the workbook. A running macro or event may hold its session; then it is what that one lends.
+    /// `None` while a change of the workbook is under way.
+    pub(crate) fn look<T>(&self, see: impl FnOnce(&crate::HostSession) -> T) -> Option<T> {
+        if let Some(session) = self.runtime.session_of(self.id)
+            && let Ok(session) = session.try_borrow()
+        {
+            return Some(see(&session));
+        }
+        self.lent(|session| see(session))
+    }
+
+    /// The same, for a change.
+    pub(crate) fn change<T>(&self, make: impl FnOnce(&mut crate::HostSession) -> T) -> Option<T> {
+        if let Some(session) = self.runtime.session_of(self.id)
+            && let Ok(mut session) = session.try_borrow_mut()
+        {
+            return Some(make(&mut session));
+        }
+        self.lent(make)
+    }
+
+    fn lent<T>(&self, make: impl FnOnce(&mut crate::HostSession) -> T) -> Option<T> {
+        let (mut make, mut made) = (Some(make), None);
+        for book in self.runtime.live_automations().iter().filter(|book| book.book_identity().is_ok_and(|id| id == self.id)) {
+            let lent = book.with_loaned_session(&mut |session| {
+                made = make.take().map(|make| make(session));
+                Ok(())
+            });
+            if lent.is_some() {
+                break;
+            }
+        }
+        made
+    }
+}
+
 impl HostRuntime {
     /// Hold a shared handle to workbook `workbook`'s session, so runtime commands can reach it.
     pub(crate) fn adopt_session(&self, workbook: u64, session: Rc<RefCell<crate::HostSession>>) {
@@ -141,7 +184,7 @@ impl HostRuntime {
     }
 
     /// The open workbooks but `id`, each with its session.
-    fn workbooks_beside(&self, id: u64) -> Vec<(crate::DomainWorkbookId, Rc<RefCell<crate::HostSession>>)> {
+    pub(crate) fn workbooks_beside(&self, id: u64) -> Vec<(crate::DomainWorkbookId, Rc<RefCell<crate::HostSession>>)> {
         let domain = self.domain.borrow();
         let own = crate::DomainWorkbookId::of_book(id);
         let others = domain.workbook_ids().filter(|other| *other != own);
@@ -162,6 +205,12 @@ impl HostRuntime {
     pub(crate) fn sessions(&self) -> Vec<Rc<RefCell<crate::HostSession>>> {
         let domain = self.domain.borrow();
         domain.workbook_ids().filter_map(|id| domain.shared(id)).collect()
+    }
+
+    /// The open workbooks but `own`, also those that run a macro now.
+    pub(crate) fn open_beside(self: &Rc<Self>, own: Option<u64>) -> Vec<OpenBook> {
+        let others = self.held_workbook_ids().into_iter().filter(|id| Some(*id) != own);
+        others.map(|id| OpenBook { id, runtime: self.clone() }).collect()
     }
 
     /// Gives the workbooks beside `id` what an application command gave that one: `Application.Calculate` and its Full
@@ -187,6 +236,17 @@ impl HostRuntime {
         self.app.regional.borrow().clone()
     }
 
+    /// Whether macros and add-ins may read and change macro code (`Workbook.VBProject`): off until a person allows it, as
+    /// Excel's "Trust access to the VBA project object model". Guarded macros never may.
+    pub fn set_macro_code_access(&self, allowed: bool) {
+        self.app.macro_code_access.set(allowed);
+    }
+
+    /// Whether [`Self::set_macro_code_access`] allowed it.
+    pub fn macro_code_access(&self) -> bool {
+        self.app.macro_code_access.get()
+    }
+
     /// Set the regional settings before any workbook is open, for a host that loads add-ins first.
     pub fn set_regional_options(&self, options: &crate::HostOptions) {
         self.app.regional.replace(options.regional());
@@ -203,17 +263,34 @@ impl HostRuntime {
     pub fn set_processor(&self, processor: Processor) -> Result<Vec<u64>, ProcessorUnavailable> {
         let numeric = processor.numeric_mode()?;
         self.app.regional.borrow_mut().numeric = numeric.clone();
+        Ok(self.tell_workbooks(|| crate::SessionCommand::SetNumericMode(numeric.clone())))
+    }
+
+    /// The version of Excel whose answers the application's workbooks give.
+    pub fn excel_version(&self) -> calc_func::ExcelVersion {
+        self.app.regional.borrow().excel_version
+    }
+
+    /// Answer as `version` of Excel in every workbook of the application, as [`HostRuntime::set_processor`] does for
+    /// a processor.
+    pub fn set_excel_version(&self, version: calc_func::ExcelVersion) -> Vec<u64> {
+        self.app.regional.borrow_mut().excel_version = version;
+        self.tell_workbooks(|| crate::SessionCommand::SetExcelVersion(version))
+    }
+
+    /// Gives every open workbook a command, except those whose session is in use, whose identities it answers.
+    fn tell_workbooks(&self, command: impl Fn() -> crate::SessionCommand) -> Vec<u64> {
         let mut in_use = Vec::new();
         for id in self.open_workbook_ids() {
             let Some(session) = self.session_of(id) else { continue };
             match session.try_borrow_mut() {
                 Ok(mut session) => {
-                    session.execute(crate::SessionCommand::SetNumericMode(numeric.clone()));
+                    session.execute(command());
                 }
                 Err(_) => in_use.push(id),
             }
         }
-        Ok(in_use)
+        in_use
     }
 
     /// The shared session of workbook `workbook`, for a face that attaches to it (the skin host, HOST_LAYERS 4.10).

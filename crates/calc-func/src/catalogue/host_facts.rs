@@ -13,8 +13,9 @@
 //! is one: calc-doc's reader leaves a workbook cell holding a linked data type unloaded, so a
 //! formula reading it is refused before FIELDVALUE runs. Measured in Excel 16.0.20430 through COM
 //! on 2026-10-25 (`Range.Formula2`, read through ERROR.TYPE; the catalogue oracle's dcb1l_language
-//! rows): FIELDVALUE of a number, a text, a logical, an error (`NA()`), a blank cell or a LAMBDA is
-//! #FIELD! whatever the field name, and an error given as the field name is the result
+//! rows): FIELDVALUE of a number, a text, a logical, a blank cell or a LAMBDA is
+//! #FIELD! whatever the field name, an error given as the field name is the result, and so is an
+//! error given as the value since Excel 16.0.20729 (it was #FIELD! up to 16.0.20625)
 //! (`FIELDVALUE(1/0,NA())` is #N/A); arrays at either argument lift in a dynamic-array formula,
 //! and a legacy formula intersects them first, wherever the call is (CalcFml's legacy places).
 
@@ -22,6 +23,7 @@ use super::kit::{fail, grid, text_arg};
 use crate::call::EvalServices;
 use crate::call::{CalculationMode, CellFormatFacts, HorizontalAlignment, WorkbookFacts};
 use crate::coerce;
+use crate::excel_version::{Change, ExcelVersion};
 use crate::format::cell_info;
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::LocaleId;
@@ -464,14 +466,17 @@ fn info(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
 }
 
 /// FIELDVALUE: #FIELD!, since no value the model holds is a linked data type (see the module
-/// documentation), or the error given as the field name: the value is not read, an error there
-/// too, and an omitted value or field is no field (Excel 16.0.20625, sweep280 cfr2 N11 and whole
-/// r7 arr1: `=FIELDVALUE(1/0,"price")`, `=FIELDVALUE(,"price")`, `=FIELDVALUE(3,)` and
-/// `=FIELDVALUE(,)` are #FIELD!, `=FIELDVALUE(#N/A,#DIV/0!)` #DIV/0!).
-fn fieldvalue(a: &[CalcValue]) -> Step<CalcValue> {
+/// documentation), or the error given as the field name, and else the error given as the value. An
+/// omitted value or field is no field (Excel 16.0.20625, sweep280 cfr2 N11 and whole r7 arr1:
+/// `=FIELDVALUE(,"price")`, `=FIELDVALUE(3,)` and `=FIELDVALUE(,)` are #FIELD!,
+/// `=FIELDVALUE(#N/A,#DIV/0!)` #DIV/0!). An error given as the value is the result since 16.0.20729
+/// (functions-missing-arguments, 90 answers: `=FIELDVALUE(1/0,"a")` and `=FIELDVALUE(E1,)` with 1/0
+/// in E1 are #DIV/0!), and #FIELD! before ([`Change::FieldValueError`]).
+fn fieldvalue(a: &[CalcValue], version: ExcelVersion) -> Step<CalcValue> {
     match a[1].core_ref() {
         CoreRef::Error(code) => fail(code),
-        _ => fail(WorksheetErrorCode::Field),
+        _ if a[0].callable_value().is_some() || !version.has(Change::FieldValueError) => fail(WorksheetErrorCode::Field),
+        _ => fail(a[0].as_error().unwrap_or(WorksheetErrorCode::Field)),
     }
 }
 
@@ -834,7 +839,7 @@ ported_shared_family! {
     // dc-b1l, Excel 16.0.20430, 2026-10-27: ROWS(FIELDVALUE({1,2;3,4},"x"))
     // is read back with @ before the array, as is a range at the same place;
     // ROWS(A1:A3*1) lifts the range instead.
-    9 fieldvalue_fn |s, a, sv| { fieldvalue(a) }
+    9 fieldvalue_fn |s, a, sv| { fieldvalue(a, sv.excel_version()) }
 }
 
 #[cfg(test)]

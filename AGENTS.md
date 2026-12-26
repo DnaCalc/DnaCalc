@@ -146,7 +146,9 @@ command or document, look for the one that already exists and extend it. There i
   --pending`, which captures every pending sheet of every oracle, one Excel session per sheet,
   and writes the section captures (commit them). The same holds for every other oracle workbook
   and its `oracle.capture.json`. The Excel build, worker version and saved package a capture
-  records are provenance, never a condition;
+  records are provenance, never a condition of whether the capture is valid. The build does say which version of
+  Excel an answer belongs to: where a version changed an answer, the function follows the version the calculation names
+  and both answers are kept (docs/design/excel-versions.md);
 - new numeric research questions go in a separate new workbook, written by the same generator
   and read by the same capture route. Never add them to a captured workbook: CELL, SHEETS and
   INFO can depend on its sheet positions or full sheet list. Preserve existing capture keys;

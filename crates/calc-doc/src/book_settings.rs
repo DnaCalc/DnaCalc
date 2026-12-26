@@ -12,6 +12,16 @@ use crate::xml::XmlEvent;
 /// The end of the relationship type between a sheet and the part with the value of one of its custom properties.
 const CUSTOM_PROPERTY: &str = "/customProperty";
 
+/// The password that opens a workbook. It stays out of any debug output.
+#[derive(Clone, PartialEq, Eq)]
+pub struct BookPassword(pub String);
+
+impl std::fmt::Debug for BookPassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("BookPassword")
+    }
+}
+
 /// What a macro set since the file was opened, or what the file says.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BookSettings {
@@ -19,8 +29,12 @@ pub struct BookSettings {
     pub attributes: BTreeMap<&'static str, Option<String>>,
     /// `fileSharing readOnlyRecommended`.
     pub read_only_recommended: Option<bool>,
+    /// The password that opens the file: `None` leaves the file's own, an empty one leaves the workbook unencrypted.
+    pub password: Option<BookPassword>,
     /// The custom properties of the sheets, each a name and a text, in their order.
     pub sheets: BTreeMap<SheetId, Vec<(String, String)>>,
+    /// The names of the sheets' modules in the VBA project, where they changed. The workbook's is the attribute `codeName`.
+    pub code_names: BTreeMap<SheetId, String>,
     /// The other workbooks, by the numbers formulas give them, whose links were broken. A save leaves out each one that
     /// no formula names any more, and numbers the others anew.
     pub broken_links: BTreeSet<u32>,

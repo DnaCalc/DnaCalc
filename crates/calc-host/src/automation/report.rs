@@ -693,6 +693,32 @@ impl WorkbookAutomation {
             ))
         })
     }
+    /// The list that Excel looks for when no range is named: the selected cells, or the cells around a single one.
+    fn list_range(&self, sheet: SheetId) -> Result<ReferenceLike, AutoError> {
+        let mut selected = self.xl_selected(true)?;
+        if selected.sheet() != sheet {
+            // Another sheet is in front: what was selected on this one last counts (Excel 16.0.20729).
+            self.with_access(|access| {
+                if let Access::Session(session, _) = access {
+                    selected = ReferenceLike::from_areas(session.selection_on(sheet).areas).map_err(|_| AutoError::excel(1004, ""))?;
+                }
+                Ok(())
+            })?;
+        }
+        // Of several areas Excel takes the first.
+        if selected.areas()[0].cell_count() > 1 {
+            return ReferenceLike::from_areas(vec![selected.areas()[0]]).map_err(|_| AutoError::excel(1004, ""));
+        }
+        let mut around = None;
+        self.with_access(|access| {
+            if let Access::Session(session, _) = access {
+                around = Some(crate::filter::current_region_of(session.host(), selected.areas()[0].first()));
+            }
+            Ok(())
+        })?;
+        ReferenceLike::from_areas(around.into_iter().collect()).map_err(|_| AutoError::excel(1004, ""))
+    }
+
     /// `ListObjects.Add(SourceType, Source, LinkSource, XlListObjectHasHeaders, Destination,
     /// TableStyleName)`: a range source with headers (xlYes). The first table gets Excel's default
     /// name `Table1`, the next free one after it (excel-answers.md Q1: table names are workbook-wide).
@@ -716,7 +742,11 @@ impl WorkbookAutomation {
             AutoValue::Missing => XL_GUESS,
             other => geometry::integer(other)?,
         };
-        let range = self.source_range(target, call.arg(1), sheet)?;
+        let range = if call.arg(1).is_missing() {
+            self.list_range(sheet)?
+        } else {
+            self.source_range(target, call.arg(1), sheet)?
+        };
         if range.area_count() != 1 {
             return Err(AutoError::excel(1004, ""));
         }
@@ -744,7 +774,15 @@ impl WorkbookAutomation {
                         .and_then(|at| model.cell(at))
                         .is_some_and(|cell| matches!(cell, crate::CellInput::Text(_)))
                 });
-                if headers == XL_GUESS && !text_first_row {
+                // Text above nothing but text is no heading.
+                let other_below = (area.first().row() + 1..=area.last().row().min(area.first().row() + 50)).any(|row| {
+                    (area.first().column()..=area.last().column()).any(|column| {
+                        CellKey::new(sheet, row, column).ok().and_then(|at| model.cell(at))
+                            .is_some_and(|cell| !matches!(cell, crate::CellInput::Text(_)))
+                    })
+                });
+                let one_kind = area.column_count() == 1 && area.row_count() > 1 && !other_below;
+                if headers == XL_GUESS && (!text_first_row || one_kind) {
                     insert_header = true;
                 }
             }

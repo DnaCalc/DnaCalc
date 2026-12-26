@@ -191,6 +191,14 @@ pub enum FillHandleChoice {
     Series,
     FormatsOnly,
     WithoutFormatting,
+    /// Continue dates day by day (Excel's xlFillDays). This and the next three are new in 1.94.
+    Days,
+    /// Continue dates over the weekdays (xlFillWeekdays).
+    Weekdays,
+    /// Continue dates month by month (xlFillMonths).
+    Months,
+    /// Continue dates year by year (xlFillYears).
+    Years,
     /// Fit a straight line to the seeds and continue it (Excel's xlLinearTrend).
     LinearTrend,
     /// Fit an exponential curve to the seeds and continue it (Excel's xlGrowthTrend).

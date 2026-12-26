@@ -198,11 +198,12 @@ fn open_for(session: Session, stamp: Stamp, (at, from): (Key, Key), (x, y): (i32
         ask_pivot(session, request, None, x, y);
         return Ok(());
     }
-    session.ask_in_turn(
+    session.ask_in_turn_with_budget(
         query::ColumnEntries {
             at,
             use_validation: true,
         },
+        dna_kit::LIST_BUDGET,
         move |result| {
             if picker.pending.try_get_untracked().flatten() != Some(request) {
                 return;
@@ -248,7 +249,7 @@ fn list_takes_keys(session: Session) {
 /// Show the items of `field`, or of the arrow's first field.
 fn ask_pivot(session: Session, request: Request, field: Option<u32>, x: i32, y: i32) {
     let picker = session.mounted::<Picker>();
-    session.ask_in_turn(query::PivotItemsAt { at: request.at, field }, move |result| {
+    session.ask_in_turn_with_budget(query::PivotItemsAt { at: request.at, field }, dna_kit::LIST_BUDGET, move |result| {
         if picker.pending.try_get_untracked().flatten() != Some(request) {
             return;
         }

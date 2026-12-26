@@ -22,6 +22,14 @@ pub enum ShapeLook {
     Shadow,
     /// `Shape.Shadow.ForeColor` (`ColorFormat`).
     ShadowColour,
+    /// `Shape.Glow` (`GlowFormat`).
+    Glow,
+    /// `Shape.Glow.Color` (`ColorFormat`).
+    GlowColour,
+    /// `Shape.SoftEdge` (`SoftEdgeFormat`).
+    SoftEdge,
+    /// `Shape.Reflection` (`ReflectionFormat`).
+    Reflection,
     /// `Shape.Fill.BackColor` (`ColorFormat`).
     BackColour,
     /// `Shape.Fill.GradientStops`.
@@ -164,6 +172,8 @@ pub enum ObjectKey {
     Charts(u64),
     /// The DialogSheets collection of a workbook, containing its loaded dialog sheets.
     DialogSheets(u64),
+    /// The macro sheets of a workbook in the language of Excel 4 (`Excel4MacroSheets`).
+    MacroSheets(u64),
     /// Some sheets of a workbook chosen together, as `Worksheets(Array("A", "B"))` gives (dc-oxh8w.43).
     SheetGroup {
         /// Host identity of the containing workbook.
@@ -407,6 +417,17 @@ pub enum PivotFieldSet {
     Calculated,
 }
 
+/// Which items of a field a list holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[expect(missing_docs, reason = "the names are Excel's")]
+pub enum PivotItemSet {
+    All,
+    Visible,
+    Hidden,
+    /// `PivotField.CalculatedItems`.
+    Calculated,
+}
+
 /// A field of a PivotTable, by its number from zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PivotFieldKey {
@@ -416,6 +437,23 @@ pub enum PivotFieldKey {
     Data(u32),
     /// Values, which stands for the value fields where there are several.
     Values,
+}
+
+/// Something in a workbook's theme. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ThemePlace {
+    /// `OfficeTheme`.
+    Theme,
+    /// `ThemeColorScheme`.
+    Colors,
+    /// One of its `ThemeColor`s, by `MsoThemeColorSchemeIndex`.
+    Color(u8),
+    /// `ThemeFontScheme`.
+    Fonts,
+    /// The `ThemeFonts` of headings (`true`) or of text.
+    Faces(bool),
+    /// One of them, by `MsoFontLanguageIndex`.
+    Face(bool, u8),
 }
 
 /// A part of a workbook that an [`ObjectKey::BookPart`] denotes.
@@ -436,6 +474,8 @@ pub enum BookPart {
     TableStyles,
     /// One of them, by its name.
     TableStyle(String),
+    /// `Workbook.Theme` or something in it. (dc-3zb90)
+    Theme(ThemePlace),
     /// `BuiltinDocumentProperties` (`false`) or `CustomDocumentProperties`.
     Properties(bool),
     /// One of them, by its place from zero.
@@ -444,10 +484,50 @@ pub enum BookPart {
     Xml(XmlPlace),
     /// `Workbook.SlicerCaches` or something in it. (dc-3zb90)
     Slicers(SlicerPlace),
+    /// A list of that class with nothing in it, since DNA Calc makes none of what it would hold. (dc-3zb90)
+    Nothing(&'static str),
     /// `Workbook.IconSets`.
     IconSets,
     /// One of them, by its `XlIconSet` number.
     IconSet(u8),
+    /// `Workbook.VBProject` or something in it, or `Application.VBE`. (dc-oxh8w.41)
+    Code(CodePlace),
+}
+
+/// The macros of a workbook as macros see them (the library VBIDE). A module goes by a number of its own, because its name
+/// can change while a macro holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum CodePlace {
+    /// `Application.VBE`.
+    Editor,
+    /// `VBE.VBProjects`.
+    Projects,
+    /// `Workbook.VBProject`.
+    Project,
+    /// `VBProject.VBComponents`.
+    Components,
+    /// A `VBComponent`.
+    Component(u32),
+    /// Its `CodeModule`.
+    Module(u32),
+    /// Its `Properties`.
+    Properties(u32),
+    /// One of them, by its name.
+    Property(u32, String),
+    /// `VBProject.References`.
+    References,
+    /// One of them, by its name.
+    Reference(String),
+    /// `VBE.CodePanes`.
+    Panes,
+    /// The `CodePane` of a module.
+    Pane(u32),
+    /// `VBE.Windows`.
+    Windows,
+    /// `VBE.Addins`.
+    Tools,
+    /// The editor's window, or that of a module.
+    Window(Option<u32>),
 }
 
 /// `SlicerCaches` and the objects in it. A cache goes by its name, and an item by its value: `None` is the empty cells'.
@@ -595,9 +675,16 @@ pub enum ReportItem {
     PivotField(String, PivotFieldKey),
     /// The items of the source field with that number.
     /// All items of a field, or only those that show or that do not.
-    PivotItems(String, u32, Option<bool>),
+    PivotItems(String, u32, PivotItemSet),
     /// One of them, by its number in the cache, which it keeps when it moves. `None` is "(All)", which a report filter shows.
     PivotItem(String, u32, Option<u32>),
+    /// `Range.PivotCell`: what the cell is in its PivotTable. (dc-3zb90)
+    PivotCell(String, CellKey),
+    /// Its `RowItems`, or its `ColumnItems` (`true`).
+    PivotItemList(String, CellKey, bool),
+    /// The line of the rows, or of the columns (`true`), that the cell is on: its place from zero, or `None` for the line
+    /// with the names of the fields.
+    PivotLine(String, bool, Option<u32>),
     /// The filters by labels, dates and values of the source field with that number.
     PivotFilters(String, u32),
     /// One of them, by its number in the table.

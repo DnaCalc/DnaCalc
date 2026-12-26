@@ -256,7 +256,10 @@ impl MacroWorkbook for AddinWorkbook {
     }
     fn command(&self, function: i32, operands: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)> {
         if function == ALERT {
-            return alert(operands, |text, title, buttons| {
+            // The SDK's Example sample shows what a cell holds by giving ALERT the reference.
+            let read = |operand: &CalcValue| operand.as_reference().map_or_else(|| Ok(operand.clone()), |own| self.read(own));
+            let operands = operands.iter().map(read).collect::<Result<Vec<_>, _>>().map_err(|why| (calc_xll_values::FAILED, why))?;
+            return alert(&operands, |text, title, buttons| {
                 self.objects.message(text, title, buttons).or_else(|| self.model.runtime().show_message(text, title, buttons))
             }).map(Some);
         }
@@ -277,6 +280,11 @@ impl MacroWorkbook for AddinWorkbook {
     fn worksheet(&self, name: &str, operands: &[CalcValue]) -> Result<CalcValue, String> {
         let (model, mark, operands) = self.addressed(operands)?;
         let answer = self.lent(&model, || model.xl_worksheet(name, &operands))?.map_err(|why| why.description())?;
+        Ok(outward(answer, mark))
+    }
+    fn evaluate(&self, expression: &str) -> Result<CalcValue, String> {
+        let (model, mark) = self.front()?;
+        let answer = self.lent(&model, || model.xl_evaluate(expression))?.map_err(|why| why.description())?;
         Ok(outward(answer, mark))
     }
     fn look(&self, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
@@ -534,7 +542,7 @@ pub fn measured_xlc(
             "CALCULATE.DOCUMENT" | "CALCULATE.NOW" | "CANCEL.COPY" | "CLEAR" | "COLUMN.WIDTH" | "COPY" | "CUT" | "DEFINE.NAME"
             | "DELETE.NAME" | "ECHO" | "EDIT.DELETE" | "FILE.CLOSE" | "FORMAT.NUMBER" | "FORMULA" | "FORMULA.ARRAY" | "FORMULA.GOTO"
             | "INSERT" | "NEW" | "OPTIONS.CALCULATION" | "PASTE" | "PASTE.SPECIAL" | "ROW.HEIGHT" | "SELECT" | "SELECT.SPECIAL"
-            | "WORKBOOK.ACTIVATE" | "WORKBOOK.INSERT" | "WORKBOOK.NAME" | "WORKBOOK.SELECT",
+            | "WORKBOOK.ACTIVATE" | "WORKBOOK.INSERT" | "WORKBOOK.NAME" | "WORKBOOK.SELECT" | "WORKSPACE",
             0,
             _,
         ) => {}

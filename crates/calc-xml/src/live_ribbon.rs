@@ -3,7 +3,7 @@
 
 use crate::{RibbonDocument, RibbonElement, RibbonKind};
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A question to one of the add-in's callbacks.
 #[derive(Clone, Copy, Debug)]
@@ -83,8 +83,13 @@ pub struct LiveRibbon {
     pictures: RefCell<BTreeMap<String, Option<String>>>,
     /// What the person set, by control, where the add-in is not asked.
     set: RefCell<BTreeMap<String, (&'static str, String)>>,
+    /// The dynamic menus that the person has opened since the add-in last asked to be asked again.
+    opened: RefCell<BTreeSet<String>>,
     revision: Cell<u64>,
 }
+
+/// On a dynamic menu of [`LiveRibbon::snapshot`]: the add-in fills it when it opens, which it hasn't yet.
+pub const FILLS: &str = "fillsOnOpen";
 
 fn is_off(element: &RibbonElement, name: &str) -> bool {
     matches!(element.attribute(name), Some("false" | "0"))
@@ -106,7 +111,7 @@ fn getter_of(attribute: &str) -> Option<&'static str> {
 
 impl LiveRibbon {
     pub fn new(definition: RibbonDocument) -> Self {
-        Self { definition, answers: RefCell::default(), pictures: RefCell::default(), set: RefCell::default(), revision: Cell::new(0) }
+        Self { definition, answers: RefCell::default(), pictures: RefCell::default(), set: RefCell::default(), opened: RefCell::default(), revision: Cell::new(0) }
     }
 
     /// The ribbon as the add-in's XML declares it.
@@ -127,16 +132,21 @@ impl LiveRibbon {
     pub fn invalidate(&self, id: Option<&str>) {
         self.changed();
         self.answers.borrow_mut().retain(|(known, ..), _| id.is_some_and(|id| known != id));
+        self.opened.borrow_mut().retain(|known| id.is_some_and(|id| known != id));
     }
 
-    /// A menu is about to open: what asks for its content each time (`invalidateContentOnDrop`) is asked again. `menu`
-    /// is the id of the context menu or of the menu itself. Gives whether anything is.
+    /// A menu is about to open. A dynamic menu gets its content now, as in Excel, and not before: an add-in may be
+    /// ready for the question only then. What asks for its content each time (`invalidateContentOnDrop`) is asked again.
+    /// `menu` is the id of the context menu or of the menu itself. Gives whether anything is asked.
     pub fn opens(&self, shown: &RibbonDocument, menu: &str) -> bool {
         fn within(element: &RibbonElement, found: bool, menu: &str, asked: &mut Vec<String>) {
-            let found = found || element.id() == Some(menu);
-            if found && is_on(element, "invalidateContentOnDrop") {
+            let own = element.id() == Some(menu);
+            let dynamic = element.kind == RibbonKind::DynamicMenu;
+            if own && dynamic && is_on(element, FILLS) || (own || found && !dynamic) && is_on(element, "invalidateContentOnDrop") {
                 asked.extend(element.id().map(str::to_owned));
             }
+            // A dynamic menu in this one opens by itself.
+            let found = own || found && !dynamic;
             element.children.iter().for_each(|child| within(child, found, menu, asked));
         }
         let mut asked = Vec::new();
@@ -145,6 +155,7 @@ impl LiveRibbon {
             return false;
         }
         let list = ["getContent", "getItemCount", "getItemID", "getItemLabel"];
+        self.opened.borrow_mut().extend(asked.iter().cloned());
         self.answers.borrow_mut().retain(|(known, getter, _), _| !(list.contains(getter) && asked.contains(known)));
         self.changed();
         true
@@ -248,6 +259,13 @@ impl LiveRibbon {
     }
 
     fn content(&self, element: &mut RibbonElement, id: &str, ask: &mut AskRibbon<'_>) -> Result<(), String> {
+        if element.attribute("getContent").is_none_or(str::is_empty) {
+            return Ok(());
+        }
+        if !self.opened.borrow().contains(id) {
+            element.set_attribute(FILLS, "true".into());
+            return Ok(());
+        }
         if let Some(xml) = self.answer(element, id, "getContent", None, ask)?.filter(|xml| !xml.trim().is_empty()) {
             element.children = RibbonElement::parse_menu(&xml)?.children;
         }
@@ -341,6 +359,12 @@ mod tests {
         };
         let (shown, errors) = ribbon.snapshot(&mut ask);
         assert!(errors.is_empty(), "{errors:?}");
+        // The add-in is asked for a menu only when that opens.
+        assert_eq!(told(&shown.root), "(((Go 1 Follow Recent Fixed)))");
+        assert_eq!(ribbon.snapshot(&mut ask).0, shown);
+        assert!(!ribbon.opens(&shown, "ContextMenuCell"));
+        assert!(ribbon.opens(&shown, "recent"));
+        let (shown, _) = ribbon.snapshot(&mut ask);
         assert_eq!(told(&shown.root), "(((Go 1 Follow Recent(Run 3 More(Go 4)) Fixed)))");
         assert_eq!(ribbon.snapshot(&mut ask).0, shown);
 
@@ -349,12 +373,15 @@ mod tests {
         assert_eq!((toggled.callback.as_str(), toggled.arguments), ("On", vec![RibbonArgument::Bool(true)]));
         assert_eq!(told(&ribbon.snapshot(&mut ask).0.root), "(((Go 1 Follow+ Recent(Run 3 More(Go 4)) Fixed)))");
 
-        assert!(ribbon.opens(&shown, "ContextMenuCell") && !ribbon.opens(&shown, "fixed"));
-        assert_eq!(told(&ribbon.snapshot(&mut ask).0.root), "(((Go 1 Follow+ Recent(Run 6 More(Go 4)) Fixed)))");
+        assert!(ribbon.opens(&shown, "recent") && ribbon.opens(&shown, "fixed"));
+        let (shown, _) = ribbon.snapshot(&mut ask);
+        assert_eq!(told(&shown.root), "(((Go 1 Follow+ Recent(Run 5 More(Go 4)) Fixed)))");
+        // The second is asked once, the first each time.
+        assert!(!ribbon.opens(&shown, "fixed"));
         ribbon.invalidate(Some("go"));
-        assert_eq!(told(&ribbon.snapshot(&mut ask).0.root), "(((Go 7 Follow+ Recent(Run 6 More(Go 4)) Fixed)))");
+        assert_eq!(told(&ribbon.snapshot(&mut ask).0.root), "(((Go 7 Follow+ Recent(Run 5 More(Go 4)) Fixed)))");
         ribbon.invalidate(None);
-        assert_eq!(told(&ribbon.snapshot(&mut ask).0.root), "(((Go 8 Follow Recent(Run 10 More(Go 11)) Fixed)))");
+        assert_eq!(told(&ribbon.snapshot(&mut ask).0.root), "(((Go 8 Follow Recent Fixed)))");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

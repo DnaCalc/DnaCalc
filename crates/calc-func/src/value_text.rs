@@ -323,6 +323,9 @@ fn read_text(
             // Excel 16.0.20625 (lane fxo4, Touchstone 2026-12-12): these spaces are in no number,
             // date or time form ("12" & c & "34" and c & "12" are #VALUE!).
             Ok('\u{0085}' | '\u{1680}' | '\u{2028}' | '\u{205f}') if measured_digits => beyond = true,
+            // The digits of the measured scripts read as digits in the other regions too ("١٢٣" is 123 in six of
+            // them, Excel 16.0.20729).
+            Ok(c) if decimal_digit(c).is_some() => text.extend(decimal_digit(c)),
             // A digit of another script or a space other than ASCII's: what Excel reads is not modelled, but beside a
             // character that no number holds ("１.農業者") the text is no number.
             Ok(c) if c.is_numeric() || c.is_whitespace() => unread = true,
@@ -404,7 +407,6 @@ fn read_text(
 fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<(f64, EntryFormat)>, Unread> {
     let bytes = text.as_bytes();
     let currency = context.profile.map_or("", |profile| profile.currency_symbol).as_bytes();
-    let host = context.profile.is_some_and(measured_host_reader);
     // en-ZA (dc-agp44). Application reports NBSP for the system group
     // mark. Numeric input uses International's ASCII space, including
     // when splitting a mixed fraction. An NBSP in the text stays invalid.
@@ -484,14 +486,10 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<(f64, EntryFor
                 && bytes[at..].starts_with(group)
                 && bytes.get(at + group.len()).is_some_and(u8::is_ascii_digit) =>
             {
-                // Excel 20625 en-ZA (dc-3k5n): leading zeros alone cannot
-                // start a group with either measured ASCII separator.
-                // "0,123" fails, "01,000" is 1000. In "0 123/2" the
-                // fraction reader already ended the whole part.
-                if (group == b" " || (group == b"," && host))
-                    && group_run.is_none()
-                    && digits.bytes().all(|d| d == b'0')
-                {
+                // Excel 20625 en-ZA (dc-3k5n): leading zeros alone cannot start a group: "0,123" fails,
+                // "01,000" is 1000. In "0 123/2" the fraction reader already ended the whole part.
+                // "0.908" is no number in de-DE and tr-TR either (Excel 16.0.20729).
+                if group_run.is_none() && digits.bytes().all(|d| d == b'0') {
                     return Ok(None);
                 }
                 if group_run.is_some_and(|run| run < inner_group) {
@@ -590,7 +588,7 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<(f64, EntryFor
     if at != bytes.len() {
         return Ok(None);
     }
-    if has_currency && percent && host {
+    if has_currency && percent && context.profile.is_some_and(measured_host_reader) {
         return Err(Unread::Rejected);
     }
     let scale = exponent - fraction_digits - if percent { 2 } else { 0 };
@@ -1110,9 +1108,10 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<(i64, EntryFormat
             serial_1900(year?, d.value as i64, m.value as i64).map(day_month)
         } else if short(m_alone)
             && (1..=12).contains(&(m_alone.value as i64))
-            && (y.value as i64 != 0 || month_first)
+            && (y.value as i64 != 0 || profile.short_date_order == DateComponentOrder::Mdy)
         {
-            // "0/5" and "00/5" fail before the year expands, while "00/5/1" is in 2000.
+            // "0/5" and "00/5" fail before the year expands, while "00/5/1" is in 2000. "08-00" is August
+            // 2000 in US English alone (Excel 16.0.20729: es-CL, de-DE, tr-TR and fr-FR read no such date).
             serial_1900(year_of(y)?, m_alone.value as i64, 1).map(month_year)
         } else {
             Err(Unread::Rejected)

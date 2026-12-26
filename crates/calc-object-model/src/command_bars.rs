@@ -118,6 +118,8 @@ struct Entry {
     /// A macro hid it or turned it off, whatever Excel shows of it by itself.
     hidden: bool,
     off: bool,
+    /// A macro began a group at Excel's own entry, which had none.
+    lined: bool,
     priority: i32,
     help: (ExcelText, i32),
     begin_group: bool,
@@ -154,6 +156,7 @@ impl Entry {
             enabled: true,
             hidden: false,
             off: false,
+            lined: false,
             priority: 3,
             help: (words(""), 0),
             begin_group: false,
@@ -167,7 +170,7 @@ impl Entry {
 
     /// A macro turned Excel's own entry off, or hid it.
     fn turned(&self) -> bool {
-        self.builtin && (self.hidden || self.off)
+        self.builtin && (self.hidden || self.off || self.lined)
     }
 
     /// Is as Excel has it: its caption, its number, its picture.
@@ -387,6 +390,7 @@ impl State {
         // What Excel shows of it by itself depends on the cell, so what a macro hid or turned off comes back.
         entry.visible |= std::mem::take(&mut entry.hidden);
         entry.enabled |= std::mem::take(&mut entry.off);
+        entry.begin_group &= !std::mem::take(&mut entry.lined);
     }
 
     fn remove(&mut self, token: u64) {
@@ -564,8 +568,12 @@ pub struct ShortcutMenu {
 pub struct TurnedEntry {
     /// Its number.
     pub id: i32,
-    /// It is there, and greyed.
+    /// It is there.
     pub visible: bool,
+    /// It is greyed.
+    pub off: bool,
+    /// A line stands before it, which Excel doesn't have there.
+    pub line: bool,
 }
 
 /// One of Excel's own controls.
@@ -1018,8 +1026,9 @@ impl CommandBars {
                         return Ok(AutoValue::Bool(*flag));
                     }
                     let on = crate::geometry::boolean(call.arg(0))?;
-                    *flag = on;
+                    let was = std::mem::replace(flag, on);
                     match name {
+                        "BeginGroup" if entry.builtin => entry.lined = on && (entry.lined || !was),
                         "Visible" => entry.hidden = !on,
                         "Enabled" => entry.off = !on,
                         _ => {}
@@ -1077,7 +1086,7 @@ impl State {
             }
             let own = bar.controls.map_or(&[][..], |controls| &state.entries[&controls].children);
             let turned: Vec<_> = own.iter().map(|child| &state.entries[child]).filter(|child| child.turned())
-                .filter_map(|child| Some(TurnedEntry { id: child.builtin_id?, visible: child.visible })).collect();
+                .filter_map(|child| Some(TurnedEntry { id: child.builtin_id?, visible: !child.hidden, off: child.off, line: child.lined })).collect();
             let items = state.visible_children(token);
             (!bar.enabled || !turned.is_empty() || !items.is_empty()).then(|| ShortcutMenu {
                 name: bar.caption.to_string_lossy(),
@@ -1359,7 +1368,12 @@ fn missing(value: &AutoValue) -> bool {
 }
 
 fn unmodelled(call: &Call<'_>) -> AutoError {
-    AutoError::not_modelled(call.label(), "dc-gvj4p")
+    // A control's name says more than the member does.
+    let what = match call.arg(0).as_text().filter(|_| call.member.name.ends_with("Mso")) {
+        Some(id) => format!("CommandBars.{}(\"{id}\")", call.member.name),
+        None => call.label(),
+    };
+    AutoError::not_modelled(what, "dc-1r82v")
 }
 
 #[cfg(test)]

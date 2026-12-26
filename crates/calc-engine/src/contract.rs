@@ -1459,7 +1459,7 @@ pub(crate) fn producer_version_at(
 }
 
 /// [`producer_version_at`] for the `blanks` read in `region`: only a formula whose spill could reach
-/// one of them counts, as in [`producer_pending_at`] and in the readers a recalculation reaches. A
+/// one of them counts, as in [`producer_pending_in`] and in the readers a recalculation reaches. A
 /// volatile formula that could fill other cells of the region alone is calculated by every
 /// recalculation, and without this it left the reader's result out of date each time (dc-v3ikr.26).
 pub(crate) fn blank_producer_version_at(
@@ -1543,27 +1543,6 @@ pub(crate) fn reservation_producer_version_at(
         _ if inputs.cells(region).is_some_and(|mut cells| cells.any(|(at, _)| Some(at) != own)) => 0,
         version => version,
     }
-}
-
-pub(crate) fn producer_pending_at(
-    state: &EngineState,
-    inputs: &ModelRoot,
-    progress: &Progress,
-    region: GridArea,
-    blanks: &[BlankRun],
-    except: NodeId,
-    cut: Option<&RequirementCut>,
-) -> usize {
-    producer_pending_in(
-        state,
-        inputs,
-        progress,
-        region,
-        blanks,
-        except,
-        cut,
-        &|_| true,
-    )
 }
 
 pub(crate) fn producer_pending_in(
@@ -1677,6 +1656,7 @@ pub(crate) fn certificate_valid(
         None,
         state.volatile_input_version,
         &|_| false,
+        &|_| false,
     )
 }
 
@@ -1723,6 +1703,8 @@ pub(crate) fn certificate_valid_at(
     volatile_inputs: u64,
     // A read of a connection's provisional value the owner admits at the end of this step.
     provisional: &dyn Fn(&calc_fml::RtdRead) -> bool,
+    // An unfinished formula that may still fill an empty cell read here, when that is no fault yet.
+    awaited: &dyn Fn(CellKey) -> bool,
 ) -> bool {
     reads_stand_at(state, inputs, progress, stamp, facts, cut, volatile_inputs, provisional, false)
 }
@@ -1827,7 +1809,7 @@ fn reads_stand_at(
                         )
                     }
                 && (proof.kind == AbsenceKind::SpillReservation
-                    || producer_pending_at(
+                    || producer_pending_in(
                         state,
                         inputs,
                         progress,
@@ -1835,6 +1817,7 @@ fn reads_stand_at(
                         &proof.blanks,
                         target.node,
                         cut,
+                        &|at| !awaited(at),
                     ) == if proof.cached.is_some() {
                         proof.pending_producers
                     } else {

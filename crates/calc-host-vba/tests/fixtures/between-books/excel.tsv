@@ -1,0 +1,307 @@
+copy	paste	done	
+copy	after	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b1 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; B4 {=B3*2} {10} {b1 c65535 nGeneral sNormal} ; C4 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; B5 {=#REF!+1} {Error 2023} {b0 c16777215 n0.000" kg" sNormal} ; B6 {='[Source]Other One'!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {=SUM('[Source]Other One'!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal} ; C7 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; C8 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B9 {=Mine+Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B10 {=[Source]Data!#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B11 {=SUM(B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; C11 {=VLOOKUP(20,'[Source]Other One'!$A$1:$A$5,1,FALSE)} {20} {b0 c16777215 nGeneral sNormal} ; D11 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B13 {=INDIRECT("A3")} {0} {b0 c16777215 nGeneral sNormal} ; B14 {=$A$4+#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal}
+copy	after	note C3	A note
+copy	after	validation D5	3 =$A$1:$A$3
+copy	after	condition D8	2 =D8>$A$1
+copy	after	link D3	https://example.com/|
+copy	after	name Goal Fixed	=0.5
+copy	after	name Goal Target!Mine	=Target!$A$1
+copy	after	name Goal Rate	='[Source]Other One'!$A$1
+copy	after	links Goal	Source
+copy	width	8.43	
+copy	source	Source!Data	A1 {1} {1} {b0 c16777215 nGeneral sNormal} ; F1 {5} {5} {b0 c16777215 nGeneral sNormal} ; G1 {text} {text} {b1 c16777215 nGeneral sNormal} ; H1 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; J1 {=F1+1} {6} {b0 c16777215 nGeneral sNormal} ; A2 {2} {2} {b0 c16777215 nGeneral sNormal} ; F2 {=F1*2} {10} {b1 c65535 nGeneral sNormal} ; G2 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; J2 {=SUM(F1:F3)} {17} {b0 c16777215 nGeneral sNormal} ; A3 {3} {3} {b0 c16777215 nGeneral sNormal} ; F3 {=A1+1} {2} {b0 c16777215 n0.000" kg" sNormal} ; J3 {=SUM(F1:J1)} {11} {b0 c16777215 nGeneral sNormal} ; A4 {4} {4} {b0 c16777215 nGeneral sNormal} ; F4 {='Other One'!A2} {20} {b0 c13561798 nGeneral sGood} ; H4 {100} {100} {b0 c16777215 nGeneral sNormal} ; J4 {=INDEX(F:F,2)} {10} {b0 c16777215 nGeneral sNormal} ; A5 {5} {5} {b0 c16777215 nGeneral sNormal} ; F5 {=SUM('Other One'!A1:A3)} {60} {b0 c16777215 nGeneral sNormal} ; G5 {=A1:A2*2} {2} {b0 c16777215 nGeneral sNormal} ; F6 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; G6 {=A1:A2*2} {4} {b0 c16777215 nGeneral sNormal} ; F7 {=Mine+Fixed} {1.5} {b0 c16777215 nGeneral sNormal} ; F8 {=Data!A2} {2} {b0 c16777215 nGeneral sNormal} ; F9 {=SUM(F1:F2)} {15} {b0 c16777215 nGeneral sNormal} ; G9 {=VLOOKUP(20,'Other One'!$A$1:$A$5,1,FALSE)} {20} {b0 c16777215 nGeneral sNormal} ; H9 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; F11 {=INDIRECT("A3")} {3} {b0 c16777215 nGeneral sNormal} ; F12 {=$A$4+A$5} {9} {b0 c16777215 nGeneral sNormal}
+copy	source	note G1	A note
+copy	source	validation H2	3 ='Other One'!$A$1:$A$3
+copy	source	validation H3	3 =$A$1:$A$3
+copy	source	condition H4:H5	2 =H4>'Other One'!$A$1
+copy	source	condition H6	2 =H6>$A$1
+copy	source	link H1	https://example.com/|
+copy	source	Source!Other One	A1 {10} {10} {b0 c16777215 nGeneral sNormal} ; C1 {=Data!F2} {10} {b0 c16777215 nGeneral sNormal} ; A2 {20} {20} {b0 c16777215 nGeneral sNormal} ; A3 {30} {30} {b0 c16777215 nGeneral sNormal} ; A4 {40} {40} {b0 c16777215 nGeneral sNormal} ; A5 {50} {50} {b0 c16777215 nGeneral sNormal}
+copy	source	name Source Fixed	=0.5
+copy	source	name Source Data!Mine	=Data!$A$1
+copy	source	name Source Part	=Data!$F$1:$F$20
+copy	source	name Source Rate	='Other One'!$A$1
+copy	source	name Source Taken	=Data!$F$1
+copy	source changed	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b1 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; B4 {=B3*2} {10} {b1 c65535 nGeneral sNormal} ; C4 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; B5 {=#REF!+1} {Error 2023} {b0 c16777215 n0.000" kg" sNormal} ; B6 {='[Source]Other One'!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {=SUM('[Source]Other One'!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal} ; C7 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; C8 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B9 {=Mine+Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B10 {=[Source]Data!#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B11 {=SUM(B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; C11 {=VLOOKUP(20,'[Source]Other One'!$A$1:$A$5,1,FALSE)} {Error 2042} {b0 c16777215 nGeneral sNormal} ; D11 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B13 {=INDIRECT("A3")} {0} {b0 c16777215 nGeneral sNormal} ; B14 {=$A$4+#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal}
+copy	source changed	note C3	A note
+copy	source changed	validation D5	3 =$A$1:$A$3
+copy	source changed	condition D8	2 =D8>$A$1
+copy	source changed	link D3	https://example.com/|
+copy	source changed	name Goal Fixed	=0.5
+copy	source changed	name Goal Target!Mine	=Target!$A$1
+copy	source changed	name Goal Rate	='[Source]Other One'!$A$1
+copy	source changed	links Goal	Source
+copy	source sheet renamed, row inserted	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b1 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; B4 {=B3*2} {10} {b1 c65535 nGeneral sNormal} ; C4 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; B5 {=#REF!+1} {Error 2023} {b0 c16777215 n0.000" kg" sNormal} ; B6 {=[Source]Renamed!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {=SUM([Source]Renamed!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal} ; C7 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; C8 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B9 {=Mine+Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B10 {=[Source]Data!#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B11 {=SUM(B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; C11 {=VLOOKUP(20,[Source]Renamed!$A$2:$A$6,1,FALSE)} {Error 2042} {b0 c16777215 nGeneral sNormal} ; D11 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B12 {=SUM(Data:[Source]Renamed!#REF!)} {Error 2029} {b0 c16777215 nGeneral sNormal} ; B13 {=INDIRECT("A3")} {0} {b0 c16777215 nGeneral sNormal} ; B14 {=$A$4+#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal}
+copy	source sheet renamed, row inserted	note C3	A note
+copy	source sheet renamed, row inserted	validation D5	3 =$A$1:$A$3
+copy	source sheet renamed, row inserted	condition D8	2 =D8>$A$1
+copy	source sheet renamed, row inserted	link D3	https://example.com/|
+copy	source sheet renamed, row inserted	name Goal Fixed	=0.5
+copy	source sheet renamed, row inserted	name Goal Target!Mine	=Target!$A$1
+copy	source sheet renamed, row inserted	name Goal Rate	=[Source]Renamed!$A$2
+copy	source sheet renamed, row inserted	links Goal	Source
+copy	source saved	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b1 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; B4 {=B3*2} {10} {b1 c65535 nGeneral sNormal} ; C4 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; B5 {=#REF!+1} {Error 2023} {b0 c16777215 n0.000" kg" sNormal} ; B6 {=[Source]Renamed!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {=SUM([Source]Renamed!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal} ; C7 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; C8 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B9 {=Mine+Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B10 {=[Source]Data!#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B11 {=SUM(B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; C11 {=VLOOKUP(20,[Source]Renamed!$A$2:$A$6,1,FALSE)} {Error 2042} {b0 c16777215 nGeneral sNormal} ; D11 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B12 {=SUM(Data:[Source]Renamed!#REF!)} {Error 2029} {b0 c16777215 nGeneral sNormal} ; B13 {=INDIRECT("A3")} {0} {b0 c16777215 nGeneral sNormal} ; B14 {=$A$4+#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal}
+copy	source saved	note C3	A note
+copy	source saved	validation D5	3 =$A$1:$A$3
+copy	source saved	condition D8	2 =D8>$A$1
+copy	source saved	link D3	https://example.com/|
+copy	source saved	name Goal Fixed	=0.5
+copy	source saved	name Goal Target!Mine	=Target!$A$1
+copy	source saved	name Goal Rate	=[Source]Renamed!$A$2
+copy	source saved	links Goal	Source
+copy	both saved	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b1 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; B4 {=B3*2} {10} {b1 c65535 nGeneral sNormal} ; C4 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; B5 {=#REF!+1} {Error 2023} {b0 c16777215 n0.000" kg" sNormal} ; B6 {=[Source]Renamed!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {=SUM([Source]Renamed!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal} ; C7 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; C8 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B9 {=Mine+Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B10 {=[Source]Data!#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B11 {=SUM(B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; C11 {=VLOOKUP(20,[Source]Renamed!$A$2:$A$6,1,FALSE)} {Error 2042} {b0 c16777215 nGeneral sNormal} ; D11 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B12 {=SUM(Data:[Source]Renamed!#REF!)} {Error 2029} {b0 c16777215 nGeneral sNormal} ; B13 {=INDIRECT("A3")} {0} {b0 c16777215 nGeneral sNormal} ; B14 {=$A$4+#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal}
+copy	both saved	note C3	A note
+copy	both saved	validation D5	3 =$A$1:$A$3
+copy	both saved	condition D8	2 =D8>$A$1
+copy	both saved	link D3	https://example.com/|
+copy	both saved	name Goal Fixed	=0.5
+copy	both saved	name Goal Target!Mine	=Target!$A$1
+copy	both saved	name Goal Rate	=[Source]Renamed!$A$2
+copy	both saved	links Goal	Source
+copy	source closed	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b1 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; B4 {=B3*2} {10} {b1 c65535 nGeneral sNormal} ; C4 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; B5 {=#REF!+1} {Error 2023} {b0 c16777215 n0.000" kg" sNormal} ; B6 {='[Source]Renamed'!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {=SUM('[Source]Renamed'!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal} ; C7 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; C8 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B9 {=Mine+Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B10 {='[Source]Data'!#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B11 {=SUM(B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; C11 {=VLOOKUP(20,'[Source]Renamed'!$A$2:$A$6,1,FALSE)} {Error 2042} {b0 c16777215 nGeneral sNormal} ; D11 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B13 {=INDIRECT("A3")} {0} {b0 c16777215 nGeneral sNormal} ; B14 {=$A$4+#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal}
+copy	source closed	note C3	A note
+copy	source closed	validation D5	3 =$A$1:$A$3
+copy	source closed	condition D8	2 =D8>$A$1
+copy	source closed	link D3	https://example.com/|
+copy	source closed	name Goal Fixed	=0.5
+copy	source closed	name Goal Target!Mine	=Target!$A$1
+copy	source closed	name Goal Rate	='[Source]Renamed'!$A$2
+copy	source closed	links Goal	Source
+copy to saved	paste	done	
+copy to saved	after	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b1 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; B4 {=B3*2} {10} {b1 c65535 nGeneral sNormal} ; C4 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; B5 {=#REF!+1} {Error 2023} {b0 c16777215 n0.000" kg" sNormal} ; B6 {='[Source]Other One'!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {=SUM('[Source]Other One'!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal} ; C7 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; C8 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B9 {=Mine+Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B10 {=[Source]Data!#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B11 {=SUM(B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; C11 {=VLOOKUP(20,'[Source]Other One'!$A$1:$A$5,1,FALSE)} {20} {b0 c16777215 nGeneral sNormal} ; D11 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B13 {=INDIRECT("A3")} {0} {b0 c16777215 nGeneral sNormal} ; B14 {=$A$4+#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal}
+copy to saved	after	note C3	A note
+copy to saved	after	validation D5	3 =$A$1:$A$3
+copy to saved	after	condition D8	2 =D8>$A$1
+copy to saved	after	link D3	https://example.com/|
+copy to saved	after	name Goal Fixed	=0.5
+copy to saved	after	name Goal Target!Mine	=Target!$A$1
+copy to saved	after	name Goal Rate	='[Source]Other One'!$A$1
+copy to saved	after	links Goal	Source
+copy where the names exist	paste	done	
+copy where the names exist	after	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b1 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; B4 {=B3*2} {10} {b1 c65535 nGeneral sNormal} ; C4 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; B5 {=#REF!+1} {Error 2023} {b0 c16777215 n0.000" kg" sNormal} ; B6 {='[Source]Other One'!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {=SUM('[Source]Other One'!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal} ; C7 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B8 {=Rate*2} {14} {b0 c16777215 nGeneral sNormal} ; C8 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B9 {=Mine+Fixed} {8.5} {b0 c16777215 nGeneral sNormal} ; B10 {=[Source]Data!#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B11 {=SUM(B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; C11 {=VLOOKUP(20,'[Source]Other One'!$A$1:$A$5,1,FALSE)} {20} {b0 c16777215 nGeneral sNormal} ; D11 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B13 {=INDIRECT("A3")} {0} {b0 c16777215 nGeneral sNormal} ; B14 {=$A$4+#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal}
+copy where the names exist	after	note C3	A note
+copy where the names exist	after	validation D5	3 =$A$1:$A$3
+copy where the names exist	after	condition D8	2 =D8>$A$1
+copy where the names exist	after	link D3	https://example.com/|
+copy where the names exist	after	Goal!Other One	A2 {5} {5} {b0 c16777215 nGeneral sNormal}
+copy where the names exist	after	name Goal Fixed	=0.5
+copy where the names exist	after	name Goal Mine	=8
+copy where the names exist	after	name Goal Rate	=7
+copy where the names exist	after	links Goal	Source
+special values	paste	done	
+special values	after	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b0 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sNormal} ; B4 {10} {10} {b0 c16777215 nGeneral sNormal} ; C4 {1} {1} {b0 c16777215 nGeneral sNormal} ; B5 {2} {2} {b0 c16777215 nGeneral sNormal} ; C5 {2} {2} {b0 c16777215 nGeneral sNormal} ; B6 {20} {20} {b0 c16777215 nGeneral sNormal} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {60} {60} {b0 c16777215 nGeneral sNormal} ; C7 {2} {2} {b0 c16777215 nGeneral sNormal} ; B8 {20} {20} {b0 c16777215 nGeneral sNormal} ; C8 {4} {4} {b0 c16777215 nGeneral sNormal} ; B9 {1.5} {1.5} {b0 c16777215 nGeneral sNormal} ; B10 {2} {2} {b0 c16777215 nGeneral sNormal} ; B11 {15} {15} {b0 c16777215 nGeneral sNormal} ; C11 {20} {20} {b0 c16777215 nGeneral sNormal} ; D11 {0.5} {0.5} {b0 c16777215 nGeneral sNormal} ; B13 {3} {3} {b0 c16777215 nGeneral sNormal} ; B14 {9} {9} {b0 c16777215 nGeneral sNormal}
+special values	width	8.43	
+special formulas	paste	done	
+special formulas	after	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b0 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sNormal} ; B4 {=B3*2} {10} {b0 c16777215 nGeneral sNormal} ; C4 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; B5 {=#REF!+1} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B6 {='[Source]Other One'!#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {=SUM('[Source]Other One'!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal} ; C7 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; C8 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B9 {=Mine+Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B10 {=[Source]Data!#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B11 {=SUM(B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; C11 {=VLOOKUP(20,'[Source]Other One'!$A$1:$A$5,1,FALSE)} {20} {b0 c16777215 nGeneral sNormal} ; D11 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B13 {=INDIRECT("A3")} {0} {b0 c16777215 nGeneral sNormal} ; B14 {=$A$4+#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal}
+special formulas	after	name Goal Fixed	=0.5
+special formulas	after	name Goal Target!Mine	=Target!$A$1
+special formulas	after	name Goal Rate	='[Source]Other One'!$A$1
+special formulas	after	links Goal	Source
+special formulas	width	8.43	
+special formats	paste	done	
+special formats	after	Goal!Target	C3 {} {} {b1 c16777215 nGeneral sNormal} ; D3 {} {} {b0 c16777215 nGeneral sHyperlink} ; B4 {} {} {b1 c65535 nGeneral sNormal} ; B5 {} {} {b0 c16777215 n0.000" kg" sNormal} ; B6 {} {} {b0 c13561798 nGeneral sGood}
+special formats	after	condition D8	2 =D8>$A$1
+special formats	width	8.43	
+special notes	paste	done	
+special notes	after	Goal!Target	
+special notes	after	note C3	A note
+special notes	width	8.43	
+special validation	paste	done	
+special validation	after	Goal!Target	
+special validation	after	validation D5	3 =$A$1:$A$3
+special validation	width	8.43	
+special no borders	paste	done	
+special no borders	after	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b1 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; B4 {=B3*2} {10} {b1 c65535 nGeneral sNormal} ; C4 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; B5 {=#REF!+1} {Error 2023} {b0 c16777215 n0.000" kg" sNormal} ; B6 {='[Source]Other One'!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {=SUM('[Source]Other One'!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal} ; C7 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; C8 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B9 {=Mine+Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B10 {=[Source]Data!#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B11 {=SUM(B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; C11 {=VLOOKUP(20,'[Source]Other One'!$A$1:$A$5,1,FALSE)} {20} {b0 c16777215 nGeneral sNormal} ; D11 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B13 {=INDIRECT("A3")} {0} {b0 c16777215 nGeneral sNormal} ; B14 {=$A$4+#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal}
+special no borders	after	note C3	A note
+special no borders	after	validation D5	3 =$A$1:$A$3
+special no borders	after	condition D8	2 =D8>$A$1
+special no borders	after	link D3	https://example.com/|
+special no borders	after	name Goal Fixed	=0.5
+special no borders	after	name Goal Target!Mine	=Target!$A$1
+special no borders	after	name Goal Rate	='[Source]Other One'!$A$1
+special no borders	after	links Goal	Source
+special no borders	width	8.43	
+special widths	paste	done	
+special widths	after	Goal!Target	
+special widths	width	22	
+special formulas and formats	paste	done	
+special formulas and formats	after	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b0 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sNormal} ; B4 {=B3*2} {10} {b0 c16777215 nGeneral sNormal} ; C4 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; B5 {=#REF!+1} {Error 2023} {b0 c16777215 n0.000" kg" sNormal} ; B6 {='[Source]Other One'!#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {=SUM('[Source]Other One'!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal} ; C7 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; C8 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B9 {=Mine+Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B10 {=[Source]Data!#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B11 {=SUM(B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; C11 {=VLOOKUP(20,'[Source]Other One'!$A$1:$A$5,1,FALSE)} {20} {b0 c16777215 nGeneral sNormal} ; D11 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B13 {=INDIRECT("A3")} {0} {b0 c16777215 nGeneral sNormal} ; B14 {=$A$4+#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal}
+special formulas and formats	after	name Goal Fixed	=0.5
+special formulas and formats	after	name Goal Target!Mine	=Target!$A$1
+special formulas and formats	after	name Goal Rate	='[Source]Other One'!$A$1
+special formulas and formats	after	links Goal	Source
+special formulas and formats	width	8.43	
+special values and formats	paste	done	
+special values and formats	after	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b0 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sNormal} ; B4 {10} {10} {b0 c16777215 nGeneral sNormal} ; C4 {1} {1} {b0 c16777215 nGeneral sNormal} ; B5 {2} {2} {b0 c16777215 n0.000" kg" sNormal} ; C5 {2} {2} {b0 c16777215 nGeneral sNormal} ; B6 {20} {20} {b0 c16777215 nGeneral sNormal} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {60} {60} {b0 c16777215 nGeneral sNormal} ; C7 {2} {2} {b0 c16777215 nGeneral sNormal} ; B8 {20} {20} {b0 c16777215 nGeneral sNormal} ; C8 {4} {4} {b0 c16777215 nGeneral sNormal} ; B9 {1.5} {1.5} {b0 c16777215 nGeneral sNormal} ; B10 {2} {2} {b0 c16777215 nGeneral sNormal} ; B11 {15} {15} {b0 c16777215 nGeneral sNormal} ; C11 {20} {20} {b0 c16777215 nGeneral sNormal} ; D11 {0.5} {0.5} {b0 c16777215 nGeneral sNormal} ; B13 {3} {3} {b0 c16777215 nGeneral sNormal} ; B14 {9} {9} {b0 c16777215 nGeneral sNormal}
+special values and formats	width	8.43	
+special source theme	paste	done	
+special source theme	after	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b1 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; B4 {=B3*2} {10} {b1 c65535 nGeneral sNormal} ; C4 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; B5 {=#REF!+1} {Error 2023} {b0 c16777215 n0.000" kg" sNormal} ; B6 {='[Source]Other One'!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {=SUM('[Source]Other One'!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal} ; C7 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; C8 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B9 {=Mine+Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B10 {=[Source]Data!#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal} ; B11 {=SUM(B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; C11 {=VLOOKUP(20,'[Source]Other One'!$A$1:$A$5,1,FALSE)} {20} {b0 c16777215 nGeneral sNormal} ; D11 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B13 {=INDIRECT("A3")} {0} {b0 c16777215 nGeneral sNormal} ; B14 {=$A$4+#REF!} {Error 2023} {b0 c16777215 nGeneral sNormal}
+special source theme	after	note C3	A note
+special source theme	after	validation D5	3 =$A$1:$A$3
+special source theme	after	condition D8	2 =D8>$A$1
+special source theme	after	link D3	https://example.com/|
+special source theme	after	name Goal Fixed	=0.5
+special source theme	after	name Goal Target!Mine	=Target!$A$1
+special source theme	after	name Goal Rate	='[Source]Other One'!$A$1
+special source theme	after	links Goal	Source
+special source theme	width	8.43	
+special transposed	paste	done	
+special transposed	after	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {=B3*2} {10} {b1 c65535 nGeneral sNormal} ; D3 {=#REF!+1} {Error 2023} {b0 c16777215 n0.000" kg" sNormal} ; E3 {='[Source]Other One'!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood}
+special transposed	after	links Goal	Source
+special add	paste	done	
+special add	after	Goal!Target	B3 {1005} {1005} {b0 c16777215 nGeneral sNormal} ; B4 {=1000+(B3*2)} {3010} {b1 c65535 nGeneral sNormal} ; B5 {=1000+(#REF!+1)} {Error 2023} {b0 c16777215 n0.000" kg" sNormal} ; B6 {=1000+('[Source]Other One'!#REF!)} {Error 2023} {b0 c13561798 nGeneral sGood}
+special add	after	links Goal	Source
+link one	paste	done	
+link one	after	Goal!Target	B3 {=[Source]Data!$F$2} {10} {b0 c16777215 nGeneral sNormal}
+link one	after	links Goal	Source
+link many	paste	done	
+link many	after	Goal!Target	B3 {=[Source]Data!F1} {5} {b0 c16777215 nGeneral sNormal} ; C3 {=[Source]Data!G1} {text} {b0 c16777215 nGeneral sNormal} ; B4 {=[Source]Data!F2} {10} {b0 c16777215 nGeneral sNormal} ; C4 {=[Source]Data!G2} {1} {b0 c16777215 nGeneral sNormal} ; B5 {=[Source]Data!F3} {2} {b0 c16777215 nGeneral sNormal} ; C5 {=[Source]Data!G3} {2} {b0 c16777215 nGeneral sNormal}
+link many	after	links Goal	Source
+cut	cut	done	
+cut	after	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; C3 {text} {text} {b1 c16777215 nGeneral sNormal} ; D3 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; B4 {=B3*2} {10} {b1 c65535 nGeneral sNormal} ; C4 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; B5 {=[Source]Data!A1+1} {2} {b0 c16777215 n0.000" kg" sNormal} ; B6 {='[Source]Other One'!A2} {20} {b0 c13561798 nGeneral sGood} ; D6 {100} {100} {b0 c16777215 nGeneral sNormal} ; B7 {=SUM('[Source]Other One'!A1:A3)} {60} {b0 c16777215 nGeneral sNormal} ; C7 {=[Source]Data!A1:A2*2} {2} {b0 c16777215 nGeneral sNormal} ; B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; C8 {=[Source]Data!A1:A2*2} {4} {b0 c16777215 nGeneral sNormal} ; B9 {=Mine+Fixed} {1.5} {b0 c16777215 nGeneral sNormal} ; B10 {=[Source]Data!A2} {2} {b0 c16777215 nGeneral sNormal} ; B11 {=SUM(B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; C11 {=VLOOKUP(20,'[Source]Other One'!$A$1:$A$5,1,FALSE)} {20} {b0 c16777215 nGeneral sNormal} ; D11 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; B13 {=INDIRECT("A3")} {0} {b0 c16777215 nGeneral sNormal} ; B14 {=[Source]Data!$A$4+[Source]Data!A$5} {9} {b0 c16777215 nGeneral sNormal}
+cut	after	note C3	A note
+cut	after	validation D5	3 =$A$1:$A$3
+cut	after	condition D8	2 =D8>$A$1
+cut	after	link D3	https://example.com/|
+cut	after	name Goal Fixed	=0.5
+cut	after	name Goal Target!Mine	=[Source]Data!$A$1
+cut	after	name Goal Rate	='[Source]Other One'!$A$1
+cut	after	links Goal	Source
+cut	source	Source!Data	A1 {1} {1} {b0 c16777215 nGeneral sNormal} ; J1 {=[Goal]Target!B3+1} {6} {b0 c16777215 nGeneral sNormal} ; A2 {2} {2} {b0 c16777215 nGeneral sNormal} ; J2 {=SUM([Goal]Target!B3:B5)} {17} {b0 c16777215 nGeneral sNormal} ; A3 {3} {3} {b0 c16777215 nGeneral sNormal} ; J3 {=SUM(I1:J1)} {6} {b0 c16777215 nGeneral sNormal} ; A4 {4} {4} {b0 c16777215 nGeneral sNormal} ; J4 {=INDEX(F:F,2)} {0} {b0 c16777215 nGeneral sNormal} ; A5 {5} {5} {b0 c16777215 nGeneral sNormal}
+cut	source	Source!Other One	A1 {10} {10} {b0 c16777215 nGeneral sNormal} ; C1 {=[Goal]Target!B4} {10} {b0 c16777215 nGeneral sNormal} ; A2 {20} {20} {b0 c16777215 nGeneral sNormal} ; A3 {30} {30} {b0 c16777215 nGeneral sNormal} ; A4 {40} {40} {b0 c16777215 nGeneral sNormal} ; A5 {50} {50} {b0 c16777215 nGeneral sNormal}
+cut	source	name Source Fixed	=0.5
+cut	source	name Source Data!Mine	=Data!$A$1
+cut	source	name Source Part	=Data!$F$13:$F$20
+cut	source	name Source Rate	='Other One'!$A$1
+cut	source	name Source Taken	=[Goal]Target!$B$3
+cut	source	links Source	Goal
+cut	width	8.43	22
+cut one column	cut	done	
+cut one column	after	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; B4 {=B3*2} {10} {b1 c65535 nGeneral sNormal} ; B5 {=[Source]Data!A1+1} {2} {b0 c16777215 n0.000" kg" sNormal}
+cut one column	after	links Goal	Source
+cut one column	source	Source!Data	A1 {1} {1} {b0 c16777215 nGeneral sNormal} ; G1 {text} {text} {b1 c16777215 nGeneral sNormal} ; H1 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; J1 {=[Goal]Target!B3+1} {6} {b0 c16777215 nGeneral sNormal} ; A2 {2} {2} {b0 c16777215 nGeneral sNormal} ; G2 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; J2 {=SUM([Goal]Target!B3:B5)} {17} {b0 c16777215 nGeneral sNormal} ; A3 {3} {3} {b0 c16777215 nGeneral sNormal} ; J3 {=SUM(G1:J1)} {6} {b0 c16777215 nGeneral sNormal} ; A4 {4} {4} {b0 c16777215 nGeneral sNormal} ; F4 {='Other One'!A2} {20} {b0 c13561798 nGeneral sGood} ; H4 {100} {100} {b0 c16777215 nGeneral sNormal} ; J4 {=INDEX(F:F,2)} {0} {b0 c16777215 nGeneral sNormal} ; A5 {5} {5} {b0 c16777215 nGeneral sNormal} ; F5 {=SUM('Other One'!A1:A3)} {60} {b0 c16777215 nGeneral sNormal} ; G5 {=A1:A2*2} {2} {b0 c16777215 nGeneral sNormal} ; F6 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; G6 {=A1:A2*2} {4} {b0 c16777215 nGeneral sNormal} ; F7 {=Mine+Fixed} {1.5} {b0 c16777215 nGeneral sNormal} ; F8 {=Data!A2} {2} {b0 c16777215 nGeneral sNormal} ; F9 {=SUM([Goal]Target!B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; G9 {=VLOOKUP(20,'Other One'!$A$1:$A$5,1,FALSE)} {20} {b0 c16777215 nGeneral sNormal} ; H9 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; F11 {=INDIRECT("A3")} {3} {b0 c16777215 nGeneral sNormal} ; F12 {=$A$4+A$5} {9} {b0 c16777215 nGeneral sNormal}
+cut one column	source	note G1	A note
+cut one column	source	validation H2	3 ='Other One'!$A$1:$A$3
+cut one column	source	validation H3	3 =$A$1:$A$3
+cut one column	source	condition H4:H5	2 =H4>'Other One'!$A$1
+cut one column	source	condition H6	2 =H6>$A$1
+cut one column	source	link H1	https://example.com/|
+cut one column	source	Source!Other One	A1 {10} {10} {b0 c16777215 nGeneral sNormal} ; C1 {=[Goal]Target!B4} {10} {b0 c16777215 nGeneral sNormal} ; A2 {20} {20} {b0 c16777215 nGeneral sNormal} ; A3 {30} {30} {b0 c16777215 nGeneral sNormal} ; A4 {40} {40} {b0 c16777215 nGeneral sNormal} ; A5 {50} {50} {b0 c16777215 nGeneral sNormal}
+cut one column	source	name Source Fixed	=0.5
+cut one column	source	name Source Data!Mine	=Data!$A$1
+cut one column	source	name Source Part	=Data!$F$4:$F$20
+cut one column	source	name Source Rate	='Other One'!$A$1
+cut one column	source	name Source Taken	=[Goal]Target!$B$3
+cut one column	source	links Source	Goal
+cut over cells that are read	cut	done	
+cut over cells that are read	after	Goal!Target	D1 {=#REF!*2} {Error 2023} {b0 c16777215 nGeneral sNormal} ; D2 {=SUM(B3:B9)} {15} {b0 c16777215 nGeneral sNormal} ; B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; B4 {=B3*2} {10} {b1 c65535 nGeneral sNormal}
+cut over cells that are read	after	name Goal Over	=Target!#REF!
+cut over cells that are read	source	Source!Data	A1 {1} {1} {b0 c16777215 nGeneral sNormal} ; G1 {text} {text} {b1 c16777215 nGeneral sNormal} ; H1 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; J1 {=[Goal]Target!B3+1} {6} {b0 c16777215 nGeneral sNormal} ; A2 {2} {2} {b0 c16777215 nGeneral sNormal} ; G2 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; J2 {=SUM(F3:F3)} {2} {b0 c16777215 nGeneral sNormal} ; A3 {3} {3} {b0 c16777215 nGeneral sNormal} ; F3 {=A1+1} {2} {b0 c16777215 n0.000" kg" sNormal} ; J3 {=SUM(G1:J1)} {6} {b0 c16777215 nGeneral sNormal} ; A4 {4} {4} {b0 c16777215 nGeneral sNormal} ; F4 {='Other One'!A2} {20} {b0 c13561798 nGeneral sGood} ; H4 {100} {100} {b0 c16777215 nGeneral sNormal} ; J4 {=INDEX(F:F,2)} {0} {b0 c16777215 nGeneral sNormal} ; A5 {5} {5} {b0 c16777215 nGeneral sNormal} ; F5 {=SUM('Other One'!A1:A3)} {60} {b0 c16777215 nGeneral sNormal} ; G5 {=A1:A2*2} {2} {b0 c16777215 nGeneral sNormal} ; F6 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; G6 {=A1:A2*2} {4} {b0 c16777215 nGeneral sNormal} ; F7 {=Mine+Fixed} {1.5} {b0 c16777215 nGeneral sNormal} ; F8 {=Data!A2} {2} {b0 c16777215 nGeneral sNormal} ; F9 {=SUM([Goal]Target!B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; G9 {=VLOOKUP(20,'Other One'!$A$1:$A$5,1,FALSE)} {20} {b0 c16777215 nGeneral sNormal} ; H9 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; F11 {=INDIRECT("A3")} {3} {b0 c16777215 nGeneral sNormal} ; F12 {=$A$4+A$5} {9} {b0 c16777215 nGeneral sNormal}
+cut over cells that are read	source	note G1	A note
+cut over cells that are read	source	validation H2	3 ='Other One'!$A$1:$A$3
+cut over cells that are read	source	validation H3	3 =$A$1:$A$3
+cut over cells that are read	source	condition H4:H5	2 =H4>'Other One'!$A$1
+cut over cells that are read	source	condition H6	2 =H6>$A$1
+cut over cells that are read	source	link H1	https://example.com/|
+cut over cells that are read	source	Source!Other One	A1 {10} {10} {b0 c16777215 nGeneral sNormal} ; C1 {=[Goal]Target!B4} {10} {b0 c16777215 nGeneral sNormal} ; A2 {20} {20} {b0 c16777215 nGeneral sNormal} ; A3 {30} {30} {b0 c16777215 nGeneral sNormal} ; A4 {40} {40} {b0 c16777215 nGeneral sNormal} ; A5 {50} {50} {b0 c16777215 nGeneral sNormal}
+cut over cells that are read	source	name Source Fixed	=0.5
+cut over cells that are read	source	name Source Data!Mine	=Data!$A$1
+cut over cells that are read	source	name Source Part	=Data!$F$3:$F$20
+cut over cells that are read	source	name Source Rate	='Other One'!$A$1
+cut over cells that are read	source	name Source Taken	=[Goal]Target!$B$3
+cut over cells that are read	source	links Source	Goal
+cut through the clipboard	paste	done	
+cut through the clipboard	after	Goal!Target	B3 {5} {5} {b0 c16777215 nGeneral sNormal} ; B4 {=B3*2} {10} {b1 c65535 nGeneral sNormal} ; B5 {=[Source]Data!A1+1} {2} {b0 c16777215 n0.000" kg" sNormal}
+cut through the clipboard	after	links Goal	Source
+cut through the clipboard	source	Source!Data	A1 {1} {1} {b0 c16777215 nGeneral sNormal} ; G1 {text} {text} {b1 c16777215 nGeneral sNormal} ; H1 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; J1 {=[Goal]Target!B3+1} {6} {b0 c16777215 nGeneral sNormal} ; A2 {2} {2} {b0 c16777215 nGeneral sNormal} ; G2 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; J2 {=SUM([Goal]Target!B3:B5)} {17} {b0 c16777215 nGeneral sNormal} ; A3 {3} {3} {b0 c16777215 nGeneral sNormal} ; J3 {=SUM(G1:J1)} {6} {b0 c16777215 nGeneral sNormal} ; A4 {4} {4} {b0 c16777215 nGeneral sNormal} ; F4 {='Other One'!A2} {20} {b0 c13561798 nGeneral sGood} ; H4 {100} {100} {b0 c16777215 nGeneral sNormal} ; J4 {=INDEX(F:F,2)} {0} {b0 c16777215 nGeneral sNormal} ; A5 {5} {5} {b0 c16777215 nGeneral sNormal} ; F5 {=SUM('Other One'!A1:A3)} {60} {b0 c16777215 nGeneral sNormal} ; G5 {=A1:A2*2} {2} {b0 c16777215 nGeneral sNormal} ; F6 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; G6 {=A1:A2*2} {4} {b0 c16777215 nGeneral sNormal} ; F7 {=Mine+Fixed} {1.5} {b0 c16777215 nGeneral sNormal} ; F8 {=Data!A2} {2} {b0 c16777215 nGeneral sNormal} ; F9 {=SUM([Goal]Target!B3:B4)} {15} {b0 c16777215 nGeneral sNormal} ; G9 {=VLOOKUP(20,'Other One'!$A$1:$A$5,1,FALSE)} {20} {b0 c16777215 nGeneral sNormal} ; H9 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; F11 {=INDIRECT("A3")} {3} {b0 c16777215 nGeneral sNormal} ; F12 {=$A$4+A$5} {9} {b0 c16777215 nGeneral sNormal}
+cut through the clipboard	source	note G1	A note
+cut through the clipboard	source	validation H2	3 ='Other One'!$A$1:$A$3
+cut through the clipboard	source	validation H3	3 =$A$1:$A$3
+cut through the clipboard	source	condition H4:H5	2 =H4>'Other One'!$A$1
+cut through the clipboard	source	condition H6	2 =H6>$A$1
+cut through the clipboard	source	link H1	https://example.com/|
+cut through the clipboard	source	Source!Other One	A1 {10} {10} {b0 c16777215 nGeneral sNormal} ; C1 {=[Goal]Target!B4} {10} {b0 c16777215 nGeneral sNormal} ; A2 {20} {20} {b0 c16777215 nGeneral sNormal} ; A3 {30} {30} {b0 c16777215 nGeneral sNormal} ; A4 {40} {40} {b0 c16777215 nGeneral sNormal} ; A5 {50} {50} {b0 c16777215 nGeneral sNormal}
+cut through the clipboard	source	name Source Fixed	=0.5
+cut through the clipboard	source	name Source Data!Mine	=Data!$A$1
+cut through the clipboard	source	name Source Part	=Data!$F$4:$F$20
+cut through the clipboard	source	name Source Rate	='Other One'!$A$1
+cut through the clipboard	source	name Source Taken	=[Goal]Target!$B$3
+cut through the clipboard	source	links Source	Goal
+cut through the clipboard	CutCopyMode	0	
+cut back	back	done	
+cut back	after	Goal!Target	
+cut back	source	Source!Data	A1 {1} {1} {b0 c16777215 nGeneral sNormal} ; F1 {5} {5} {b0 c16777215 nGeneral sNormal} ; G1 {text} {text} {b1 c16777215 nGeneral sNormal} ; H1 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; J1 {=Data!F1+1} {6} {b0 c16777215 nGeneral sNormal} ; A2 {2} {2} {b0 c16777215 nGeneral sNormal} ; F2 {=F1*2} {10} {b1 c65535 nGeneral sNormal} ; G2 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; J2 {=SUM(Data!F1:F3)} {17} {b0 c16777215 nGeneral sNormal} ; A3 {3} {3} {b0 c16777215 nGeneral sNormal} ; F3 {=Data!A1+1} {2} {b0 c16777215 n0.000" kg" sNormal} ; J3 {=SUM(G1:J1)} {6} {b0 c16777215 nGeneral sNormal} ; A4 {4} {4} {b0 c16777215 nGeneral sNormal} ; F4 {='Other One'!A2} {20} {b0 c13561798 nGeneral sGood} ; H4 {100} {100} {b0 c16777215 nGeneral sNormal} ; J4 {=INDEX(F:F,2)} {10} {b0 c16777215 nGeneral sNormal} ; A5 {5} {5} {b0 c16777215 nGeneral sNormal} ; F5 {=SUM('Other One'!A1:A3)} {60} {b0 c16777215 nGeneral sNormal} ; G5 {=A1:A2*2} {2} {b0 c16777215 nGeneral sNormal} ; F6 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; G6 {=A1:A2*2} {4} {b0 c16777215 nGeneral sNormal} ; F7 {=Mine+Fixed} {1.5} {b0 c16777215 nGeneral sNormal} ; F8 {=Data!A2} {2} {b0 c16777215 nGeneral sNormal} ; F9 {=SUM(Data!F1:F2)} {15} {b0 c16777215 nGeneral sNormal} ; G9 {=VLOOKUP(20,'Other One'!$A$1:$A$5,1,FALSE)} {20} {b0 c16777215 nGeneral sNormal} ; H9 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; F11 {=INDIRECT("A3")} {3} {b0 c16777215 nGeneral sNormal} ; F12 {=$A$4+A$5} {9} {b0 c16777215 nGeneral sNormal}
+cut back	source	note G1	A note
+cut back	source	validation H2	3 ='Other One'!$A$1:$A$3
+cut back	source	validation H3	3 =$A$1:$A$3
+cut back	source	condition H4:H5	2 =H4>'Other One'!$A$1
+cut back	source	condition H6	2 =H6>$A$1
+cut back	source	link H1	https://example.com/|
+cut back	source	Source!Other One	A1 {10} {10} {b0 c16777215 nGeneral sNormal} ; C1 {=Data!F2} {10} {b0 c16777215 nGeneral sNormal} ; A2 {20} {20} {b0 c16777215 nGeneral sNormal} ; A3 {30} {30} {b0 c16777215 nGeneral sNormal} ; A4 {40} {40} {b0 c16777215 nGeneral sNormal} ; A5 {50} {50} {b0 c16777215 nGeneral sNormal}
+cut back	source	name Source Fixed	=0.5
+cut back	source	name Source Data!Mine	=Data!$A$1
+cut back	source	name Source Part	=Data!$F$4:$F$20
+cut back	source	name Source Rate	='Other One'!$A$1
+cut back	source	name Source Taken	=Data!$F$1
+cut a table	paste formulas on it	done	
+cut a table	formulas	Goal!Target	H1 {=SUM(Source!Goods[Price])} {3} {b0 c16777215 nGeneral sNormal} ; H2 {=Source!Goods[[#Headers],[Item]]} {Item} {b0 c16777215 nGeneral sNormal}
+cut a table	formulas	links Goal	Source
+cut a table	paste the table	done	
+cut a table	after copy	Goal!Target	H1 {=SUM(Source!Goods[Price])} {3} {b0 c16777215 nGeneral sNormal} ; H2 {=Source!Goods[[#Headers],[Item]]} {Item} {b0 c16777215 nGeneral sNormal} ; B3 {Item} {Item} {b0 c16777215 nGeneral sNormal} ; C3 {Price} {Price} {b0 c16777215 nGeneral sNormal} ; B4 {x} {x} {b0 c16777215 nGeneral sNormal} ; C4 {3} {3} {b0 c16777215 nGeneral sNormal}
+cut a table	after copy	table Goods	B3:C5
+cut a table	after copy	links Goal	Source
+cut a table	cut the table	done	
+cut a table	after	Goal!Target	H1 {=SUM(Goods3[Price])} {3} {b0 c16777215 nGeneral sNormal} ; H2 {=Goods3[[#Headers],[Item]]} {Item} {b0 c16777215 nGeneral sNormal} ; B3 {Item} {Item} {b0 c16777215 nGeneral sNormal} ; C3 {Price} {Price} {b0 c16777215 nGeneral sNormal} ; B4 {x} {x} {b0 c16777215 nGeneral sNormal} ; C4 {3} {3} {b0 c16777215 nGeneral sNormal} ; B12 {Item} {Item} {b0 c16777215 nGeneral sNormal} ; C12 {Price} {Price} {b0 c16777215 nGeneral sNormal} ; B13 {x} {x} {b0 c16777215 nGeneral sNormal} ; C13 {3} {3} {b0 c16777215 nGeneral sNormal}
+cut a table	after	table Goods	B3:C5
+cut a table	after	table Goods3	B12:C14
+cut a table	source	Source!Data	A1 {1} {1} {b0 c16777215 nGeneral sNormal} ; F1 {5} {5} {b0 c16777215 nGeneral sNormal} ; G1 {text} {text} {b1 c16777215 nGeneral sNormal} ; H1 {site} {site} {b0 c16777215 nGeneral sHyperlink} ; J1 {=F1+1} {6} {b0 c16777215 nGeneral sNormal} ; A2 {2} {2} {b0 c16777215 nGeneral sNormal} ; F2 {=F1*2} {10} {b1 c65535 nGeneral sNormal} ; G2 {=SEQUENCE(2)} {1} {b0 c16777215 nGeneral sNormal} ; J2 {=SUM(F1:F3)} {17} {b0 c16777215 nGeneral sNormal} ; A3 {3} {3} {b0 c16777215 nGeneral sNormal} ; F3 {=A1+1} {2} {b0 c16777215 n0.000" kg" sNormal} ; J3 {=SUM(F1:J1)} {11} {b0 c16777215 nGeneral sNormal} ; A4 {4} {4} {b0 c16777215 nGeneral sNormal} ; F4 {='Other One'!A2} {20} {b0 c13561798 nGeneral sGood} ; H4 {100} {100} {b0 c16777215 nGeneral sNormal} ; J4 {=INDEX(F:F,2)} {10} {b0 c16777215 nGeneral sNormal} ; A5 {5} {5} {b0 c16777215 nGeneral sNormal} ; F5 {=SUM('Other One'!A1:A3)} {60} {b0 c16777215 nGeneral sNormal} ; G5 {=A1:A2*2} {2} {b0 c16777215 nGeneral sNormal} ; F6 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal} ; G6 {=A1:A2*2} {4} {b0 c16777215 nGeneral sNormal} ; F7 {=Mine+Fixed} {1.5} {b0 c16777215 nGeneral sNormal} ; F8 {=Data!A2} {2} {b0 c16777215 nGeneral sNormal} ; F9 {=SUM(F1:F2)} {15} {b0 c16777215 nGeneral sNormal} ; G9 {=VLOOKUP(20,'Other One'!$A$1:$A$5,1,FALSE)} {20} {b0 c16777215 nGeneral sNormal} ; H9 {=Fixed} {0.5} {b0 c16777215 nGeneral sNormal} ; F11 {=INDIRECT("A3")} {3} {b0 c16777215 nGeneral sNormal} ; F12 {=$A$4+A$5} {9} {b0 c16777215 nGeneral sNormal}
+cut a table	source	note G1	A note
+cut a table	source	validation H2	3 ='Other One'!$A$1:$A$3
+cut a table	source	validation H3	3 =$A$1:$A$3
+cut a table	source	condition H4:H5	2 =H4>'Other One'!$A$1
+cut a table	source	condition H6	2 =H6>$A$1
+cut a table	source	link H1	https://example.com/|
+cut a table	source	Source!Other One	A1 {10} {10} {b0 c16777215 nGeneral sNormal} ; C1 {=Data!F2} {10} {b0 c16777215 nGeneral sNormal} ; H1 {=SUM(Goal!Goods3[Price])} {3} {b0 c16777215 nGeneral sNormal} ; A2 {20} {20} {b0 c16777215 nGeneral sNormal} ; H2 {=Goal!Goods3[[#Headers],[Item]]} {Item} {b0 c16777215 nGeneral sNormal} ; A3 {30} {30} {b0 c16777215 nGeneral sNormal} ; A4 {40} {40} {b0 c16777215 nGeneral sNormal} ; A5 {50} {50} {b0 c16777215 nGeneral sNormal}
+cut a table	source	name Source Fixed	=0.5
+cut a table	source	name Source Data!Mine	=Data!$A$1
+cut a table	source	name Source Part	=Data!$F$1:$F$20
+cut a table	source	name Source Rate	='Other One'!$A$1
+cut a table	source	name Source Taken	=Data!$F$1
+cut a table	source	links Source	Goal
+whole column	copy	done	
+whole column	width	22	=B1*2
+whole column	cut	done	
+whole column	cut	=D1*2	=[Goal]Target!D1+1 =INDEX([Goal]Target!D:D,2)
+hyperlinks	copied to D1	A1=https://example.com/a| ; A2=https://example.com/b| ; D1=https://example.com/a|
+hyperlinks	copied to D3:D5	A1=https://example.com/a| ; A2=https://example.com/b| ; D1=https://example.com/a| ; D3:D5=https://example.com/a|
+hyperlinks	with a plain cell to F1	A1=https://example.com/a| ; A2=https://example.com/b| ; D1=https://example.com/a| ; D3:D5=https://example.com/a| ; F1=https://example.com/a|
+hyperlinks	a plain cell on D1	A1=https://example.com/a| ; A2=https://example.com/b| ; D3:D5=https://example.com/a| ; F1=https://example.com/a|
+hyperlinks	another link on D3	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special -4163 on H1	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	H1 cleared	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special -4123 on H1	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	H1 cleared	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special -4122 on H1	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	H1 cleared	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special 7 on H1	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b| ; H1=https://example.com/a|
+hyperlinks	H1 cleared	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special 11 on H1	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	H1 cleared	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special 12 on H1	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	H1 cleared	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special 13 on H1	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b| ; H1=https://example.com/a|
+hyperlinks	H1 cleared	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special 6 on H1	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	H1 cleared	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special -4144 on H1	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	H1 cleared	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special -4163 of a plain cell on D4	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special -4123 of a plain cell on D4	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special -4122 of a plain cell on D4	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special 7 of a plain cell on D4	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special 11 of a plain cell on D4	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	special 12 of a plain cell on D4	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b|
+hyperlinks	fill handle over B1	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b| ; B1=https://example.com/a|
+hyperlinks	fill down A2:A4	A1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b| ; B1=https://example.com/a| ; A3:A4=https://example.com/b|
+hyperlinks	cut A1 to J1	J1=https://example.com/a| ; A2=https://example.com/b| ; F1=https://example.com/a| ; D3=https://example.com/b| ; B1=https://example.com/a| ; A3:A4=https://example.com/b|
+hyperlinks	an empty cell cut onto A2	J1=https://example.com/a| ; F1=https://example.com/a| ; D3=https://example.com/b| ; B1=https://example.com/a| ; A3:A4=https://example.com/b|

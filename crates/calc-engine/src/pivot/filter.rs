@@ -46,9 +46,6 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
     if records::show_all_mode(&plain) || records::show_all_rows_mode(&plain) {
         return Err(bad("Filtering a field that shows its items without data is not modelled"));
     }
-    if !cache.calculated_items.is_empty() {
-        return Err(bad("Filtering a PivotTable with calculated items is not modelled"));
-    }
     let folded = one_spelling(table, cache);
     let cache = folded.as_ref().unwrap_or(cache);
     let full = render::layout(&plain, cache)?;
@@ -58,6 +55,7 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
     listed.fields.clone_from(&full.table.fields);
     let Passed { marks, emptied } = pass(&listed, cache, snapshot)?;
     let on = |fields: &[i32], field: u32| axis_fields(fields).any(|on| on == field as usize);
+    let by_labels = matches!(emptied, Some(Emptied::Labels));
     let (base, rows, columns) = match emptied {
         None => return left(table, cache, &plain, &full, &marks),
         // A label or date filter that leaves nothing takes the items of both axes away.
@@ -74,6 +72,12 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
     }
     if columns {
         empty = without_columns(table, empty)?;
+    }
+    // The share of the grand total is then one of nothing, but not after a value filter (Excel 16.0.20729, every-layout.tsv).
+    if by_labels && let [data] = table.data_fields.as_slice()
+        && data.attributes.get("showDataAs").is_some_and(|show| show == "percentOfTotal")
+    {
+        empty.cells.insert(empty.table.area.last(), CalcValue::error(calc_value::WorksheetErrorCode::Div0));
     }
     empty.table.filters = table.filters.clone();
     Ok(empty)
@@ -266,6 +270,9 @@ pub(super) fn passing(
     cache: &PivotCache,
     snapshot: &PivotSnapshot,
 ) -> Result<Vec<bool>, PivotIssue> {
+    if !cache.calculated_items.is_empty() && active(table).next().is_some() {
+        return Err(refusal(&table.part, "The rows behind a value of a filtered PivotTable with calculated items are not modelled"));
+    }
     pass(table, cache, snapshot).map(|passed| passed.marks)
 }
 

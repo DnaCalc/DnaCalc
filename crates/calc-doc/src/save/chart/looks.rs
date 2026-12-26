@@ -49,6 +49,10 @@ pub(super) fn retain_plot(before: &ChartPlot, retained: &mut ChartPlot) -> Resul
     if matches!(before.kind.as_str(), "pieChart" | "doughnutChart") {
         retained.first_slice = before.first_slice;
     }
+    if before.kind == "bubbleChart" {
+        (retained.bubble_scale, retained.bubble_width) = (before.bubble_scale, before.bubble_width);
+    }
+    retained.settings.clone_from(&before.settings);
     if before.kind == "doughnutChart" && before.hole != retained.hole {
         if !(10..=90).contains(&retained.hole) {
             return Err("Use a hole from 10 to 90 percent");
@@ -82,6 +86,12 @@ pub(super) fn retain_series(kind: &str, before: &ChartSeries, retained: &mut Cha
     }
     if matches!(kind, "barChart" | "bubbleChart") {
         retained.invert = before.invert;
+        if kind == "barChart" {
+            if retained.invert_color.as_deref().is_some_and(|color| !colour::known(color)) {
+                return Err("This color below zero is not modelled (dc-zjsg)");
+            }
+            retained.invert_color.clone_from(&before.invert_color);
+        }
     }
     if matches!(kind, "pieChart" | "doughnutChart") {
         retained.exploded.clone_from(&before.exploded);
