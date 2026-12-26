@@ -1460,7 +1460,7 @@ pub fn ribbon_with(
                 // Excel's arrow at the end of the ribbon.
                 <button type="button" class="dna-ribbon-fold" data-command=FOLD_RIBBON aria-keyshortcuts="Control+F1"
                     aria-label=move || if folded.get() { "Expand the Ribbon" } else { "Collapse the Ribbon" }
-                    title=move || if folded.get() { "Expand the Ribbon (Ctrl+F1)" } else { "Collapse the Ribbon (Ctrl+F1)" }
+                    title=move || format!("{} the Ribbon ({})", if folded.get() { "Expand" } else { "Collapse" }, if crate::mac::on_mac() { "\u{2318}F1" } else { "Ctrl+F1" })
                     aria-expanded=move || (!folded.get()).to_string()
                     disabled=move || session.mode().editing()
                     on:mousedown=move |event| event.prevent_default()

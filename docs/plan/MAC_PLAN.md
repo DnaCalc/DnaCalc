@@ -192,13 +192,17 @@ In order of how soon a person misses it:
    `meta: false`. The page can tell from `navigator.platform` once, at its start. Also search for `ctrl_key()` without
    `meta_key()` beside it. Menu and key tip texts that say Ctrl should then say the Cmd sign.
    Cut, copy, paste and select all already go through the Edit menu that `mac/shell.rs` makes.
+   *Done: `apps/dna-kit/src/mac.rs`. Ctrl works too, as before.*
 2. **Opening a file from Finder.** Finder does not pass a file as an argument; it sends the event
    `application:openURLs:`. Handle it in `Delegate` in `mac/shell.rs`, give it a handler as `set_close_handler` has, and
    in `apps/dna-calc-desktop/src/app.rs` treat it as `--open`. It can arrive before the page is ready: keep it until then.
+   *Done, and tested by calling the handler (`platform/calc-platform-desktop/tests/mac_loop.rs`). A double-click in Finder itself is untried.*
 3. **The menu bar.** Now: the application menu, Edit, Window. File (New, Open, Save, Save As, Print) is missing; its items should run
    the page's own commands. Do not move the ribbon into it.
+   *Done.*
 4. **Alt and Option.** Excel's Alt key tips clash with Option, which types characters on a Mac. Leave the key tips off
    on a Mac until someone decides otherwise, and see that Option still types.
+   *Done in code and in a unit test; not tried by hand with each keyboard layout.*
 5. **Trackpad, Retina and dark mode.** Smooth scrolling, pinch, sharp text on a screen of scale 2, and the window moved
    between two screens of different scale.
 6. **Input methods.** Japanese or Chinese input in a cell and in the formula bar; press and hold for accents.

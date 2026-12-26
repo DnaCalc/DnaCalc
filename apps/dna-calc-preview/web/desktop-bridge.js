@@ -280,6 +280,8 @@
     var UPDATE_MARK = DESKTOP_MARK + "update:";
     // What the program did about the workbook's macros in a code editor (dna_kit::macro_editor::hear, as JSON).
     var MACROS_MARK = DESKTOP_MARK + "macros:";
+    // A command of the page that the person chose in the program's own menu bar (a Mac's File menu).
+    var RUN_MARK = DESKTOP_MARK + "run:";
     host.addEventListener("message", function (event) {
       var data = event.data;
       if (typeof data !== "string") { return; }
@@ -295,6 +297,10 @@
       }
       if (data.startsWith(MACROS_MARK)) {
         window.dispatchEvent(new CustomEvent("dnacalc-desktop-macros", { detail: data.slice(MACROS_MARK.length) }));
+        return;
+      }
+      if (data.startsWith(RUN_MARK)) {
+        window.dispatchEvent(new CustomEvent("dnacalc-desktop-run", { detail: data.slice(RUN_MARK.length) }));
         return;
       }
       if (hostDesktop && data.startsWith(LOOK_MARK)) {

@@ -2961,7 +2961,7 @@ impl Session {
         result
     }
 
-    pub(crate) fn command_error(self, error: &CommandError) -> String {
+    pub fn command_error(self, error: &CommandError) -> String {
         match error {
             CommandError::Unknown(id) => format!("There is no command {id}."),
             CommandError::NotNow(id) => {
@@ -3294,9 +3294,9 @@ mod tests {
     }
 }
 
-/// A key press of the page, with no DOM type.
+/// A key press of the page, with no DOM type. On a Mac Cmd is what Ctrl is elsewhere (docs/plan/MAC_PLAN.md, step 5).
 pub fn key_input(event: &leptos::ev::KeyboardEvent) -> KeyInput {
-    KeyInput {
+    let input = KeyInput {
         key: event.key(),
         ctrl: event.ctrl_key(),
         alt: event.alt_key(),
@@ -3304,5 +3304,6 @@ pub fn key_input(event: &leptos::ev::KeyboardEvent) -> KeyInput {
         meta: event.meta_key(),
         alt_graph: event.get_modifier_state("AltGraph"),
         composing: event.is_composing(),
-    }
+    };
+    if crate::mac::on_mac() { crate::mac::keys(input) } else { input }
 }

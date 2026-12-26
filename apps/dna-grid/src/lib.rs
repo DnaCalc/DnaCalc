@@ -2753,7 +2753,7 @@ fn worksheet(
                 if let (Some(excerpt), Some(viewport)) = (excerpt, focus.get_untracked())
                     && !event.shift_key() && !event.alt_key() && !event.meta_key()
                     && worksheet_window.with_untracked(|shown| shown.as_ref().and_then(|shown| shown.geometry.as_ref())
-                        .is_some_and(|geometry| excerpt.key(&event.key(), event.ctrl_key(), &viewport, geometry)))
+                        .is_some_and(|geometry| excerpt.key(&event.key(), event.ctrl_key() || dna_kit::mac::on_mac() && event.meta_key(), &viewport, geometry)))
                 {
                     event.prevent_default();
                     event.stop_propagation();
@@ -3776,7 +3776,7 @@ fn worksheet(
                                 return;
                             }
                             if editable && preferences::cell_dragging(session).enabled()
-                                && !event.ctrl_key() && selected_border(session, drawn, &event).is_some()
+                                && !dna_kit::mac::control_held(&event) && selected_border(session, drawn, &event).is_some()
                             {
                                 return;
                             }
@@ -3797,7 +3797,7 @@ fn worksheet(
                             let Some(CellHit { key, drawn, on_checkbox, on_button, .. }) = hit(&event) else { return };
                             // Its two clicks have ticked and cleared the checkbox, or used the button of a label.
                             if editable && !on_checkbox && on_button.is_none() && session.mode() != InputMode::Point {
-                                if let Some(direction) = selected_border(session, drawn, &event).filter(|_| !event.ctrl_key()) {
+                                if let Some(direction) = selected_border(session, drawn, &event).filter(|_| !dna_kit::mac::control_held(&event)) {
                                     let _ = session.run(&Invocation {
                                         command: CommandId::new(data_edge_command(direction, event.shift_key())),
                                         args: serde_json::Value::Null,
