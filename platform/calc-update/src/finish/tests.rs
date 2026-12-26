@@ -89,7 +89,10 @@ impl Try {
         place.check(&|url, most| {
             let name = url.strip_prefix(SITE).unwrap();
             self.asked.borrow_mut().push(name.to_owned());
-            self.site.get(name).filter(|bytes| bytes.len() as u64 <= most).cloned().ok_or_else(|| "404".to_owned())
+            match self.site.get(name) {
+                Some(bytes) if bytes.len() as u64 > most => Err("too long".to_owned()),
+                found => Ok(found.cloned()),
+            }
         })
     }
 
@@ -249,6 +252,13 @@ fn nothing_is_taken_that_the_signature_does_not_cover() {
             it.sign(serde_json::from_str(&list.replace(from, to)).unwrap());
         });
     }
+}
+
+/// Native-only: before a first release is out the site has no list, and that is no trouble.
+#[test]
+fn a_site_without_a_list_has_no_update() {
+    let it = Try::new("no-list");
+    assert_eq!(it.check(&it.place(1)), Ok(Found::Nothing));
 }
 
 /// Native-only: an older release, signed as it is, is not an update.
