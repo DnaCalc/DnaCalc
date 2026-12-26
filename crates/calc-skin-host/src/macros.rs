@@ -6,7 +6,7 @@ use calc_skin::{FileMacros, MacroPolicy, WorkbookId};
 use calc_skin::{
     Capability, MacroDenial, MacroReview, MacroRun, MacroSecurity, Origin, Refusal, SURFACES, SelectionCause, Stamp,
 };
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 /// Who carries the workbook, which decides how far its page may let the file's VBA reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -398,6 +398,23 @@ impl State {
         match plain {
             Ok(plain) => self.set_scope(plain),
             Err(why) => self.macros.error = Some(why),
+        }
+    }
+
+    /// [`Self::open_scope`] for workbook `id`, which a person opened and which isn't on show yet. Then it gets one of its
+    /// own in this one's place.
+    pub(crate) fn scope_of_opened(&self, id: u64, session: &Rc<RefCell<calc_host::HostSession>>) {
+        if !self.has_scope() {
+            return;
+        }
+        let plain = {
+            let held = session.borrow();
+            let placement = calc_host_vba::Placement::in_runtime(&self.runtime, id);
+            calc_host_vba::prepare_plain_workbook(&placement, held.host(), held.file_full_name(), MACRO_STEPS, None)
+        };
+        if let Ok(plain) = plain {
+            plain.adopt_shared(session.clone(), false);
+            plain.wait_for_page();
         }
     }
 

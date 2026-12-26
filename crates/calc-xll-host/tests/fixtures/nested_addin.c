@@ -47,11 +47,10 @@ EXPORT LPXLOPER12 __stdcall NestedInner(void) {
     result->val.num = Excel12(xlfSum, &sum, 2, &x, &y) == xlretSuccess ? sum.val.num : -2000.0;
     return result;
 }
-/* The result has an error number that doesn't exist: the host can't read it. */
+/* The result has a type that doesn't exist: the host can't read it. */
 EXPORT LPXLOPER12 __stdcall NestedUnreadable(void) {
     LPXLOPER12 result = (LPXLOPER12)calloc(1, sizeof(XLOPER12));
-    result->xltype = xltypeErr | xlbitDLLFree;
-    result->val.err = 99;
+    result->xltype = 0x20 | xlbitDLLFree;
     return result;
 }
 /* A counted text with a length no text has, and only one character behind it. */

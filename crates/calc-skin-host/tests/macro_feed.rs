@@ -911,6 +911,45 @@ End Sub
     assert_eq!(books(), "A.xlsx *C.xlsx", "only an unused empty workbook gives way");
 }
 
+/// Whoever listens to the application hears of a workbook that a person makes or opens as Excel tells of it, and can read
+/// it from the first event on, before it has its window (dc-r2cxw).
+#[test]
+fn dc_r2cxw__a_workbook_that_a_person_opens_can_be_read_in_its_events() {
+    use calc_host_vba::FileOrigin;
+    let heard = |event: &str, more: &str| {
+        format!("Private Sub App_{event}(ByVal Wb As Workbook{more})\n    Application.StatusBar = Application.StatusBar & \"{event} \" & Wb.Name & \" of \" & Workbooks.Count & \", \" & ActiveWorkbook.Name & \"; \"\nEnd Sub\n")
+    };
+    let window = ", ByVal Wn As Window";
+    let listener = ["NewWorkbook", "WorkbookOpen", "WorkbookDeactivate", "WorkbookActivate"].map(|event| heard(event, "")).concat()
+        + &["WindowDeactivate", "WindowActivate"].map(|event| heard(event, window)).concat();
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", "Public Sub Unused()\nEnd Sub\n"),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", &format!("Private WithEvents App As Application\nPrivate Sub Workbook_Open()\n    Set App = Application\nEnd Sub\n{listener}")),
+    ]));
+    let source = Arc::new(MemorySource::new(bytes));
+    let host = SkinHost::new(HostSession::open_named(source, &OpenPolicy::default(), HostOptions::default(), "First.xlsm").unwrap());
+    host.keep_to_own_window(&Default::default());
+    let policy = MacroPolicy::stored(MacroSecurity::Guarded);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, FileOrigin::Local).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let runtime = host.runtime();
+    let told = |name: &str, how: &str, count: i32, left: &str| {
+        let ask = WorkbookRequest::Open { name: name.into() };
+        let answer = page.handle(Packet { envelope: Envelope::new(7, Message::WorkbookRequest(ask)), bytes: Some(calc_host::blank_package()) });
+        assert!(matches!(answer.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{answer:?}");
+        let of = [(how, name), ("WindowDeactivate", left), ("WorkbookDeactivate", left), ("WorkbookActivate", name), ("WindowActivate", name)];
+        let expected = of.map(|(event, book)| format!("{event} {book} of {count}, {name}; ")).concat();
+        let status = runtime.status_bar().unwrap_or_default();
+        assert!(status.ends_with(&expected), "{status}");
+        assert_eq!(status.matches(&format!("{how} {name}")).count(), 1);
+    };
+    told("second.xlsx", "WorkbookOpen", 2, "First.xlsm");
+    told("Book1", "NewWorkbook", 3, "second.xlsx");
+}
+
 /// A program with a window for each workbook: one that a person or a macro opens waits for its window, which has the
 /// program's functions and default macro security; each window lists them all, and stays on its own.
 #[test]

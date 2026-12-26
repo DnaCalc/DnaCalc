@@ -303,16 +303,20 @@ impl State {
         origin: FileOrigin,
         file: (String, Vec<u8>),
     ) -> surfaces::Settled {
-        let id = self.runtime.adopt(Rc::new(RefCell::new(session)));
+        let tell = self.macros.desktop() && !session.host().loaded().has_vba_project();
+        let session = Rc::new(RefCell::new(session));
+        let id = self.runtime.adopt(session.clone());
+        // Whoever hears of it can read it at once.
+        self.scope_of_opened(id, &session);
         let mut opened = Opened { clock, choice, origin, file: None };
         if let Some(windows) = self.shelf.siblings() {
             opened.file = Some(file);
             // The program makes its window, and the workbook's macros start with that.
             windows.hand_over(id, opened);
-            self.runtime.person_opened(id);
+            self.runtime.person_opened(id, tell);
             return Vec::new();
         }
-        self.runtime.person_opened(id);
+        self.runtime.person_opened(id, tell);
         self.show(id, Some(opened))
     }
 
