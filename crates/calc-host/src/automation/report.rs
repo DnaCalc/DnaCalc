@@ -695,12 +695,19 @@ impl WorkbookAutomation {
     }
     /// The list that Excel looks for when no range is named: the selected cells, or the cells around a single one.
     fn list_range(&self, sheet: SheetId) -> Result<ReferenceLike, AutoError> {
-        let selected = self.xl_selected(true)?;
+        let mut selected = self.xl_selected(true)?;
         if selected.sheet() != sheet {
-            return Err(AutoError::excel(1004, ""));
+            // Another sheet is in front: what was selected on this one last counts (Excel 16.0.20729).
+            self.with_access(|access| {
+                if let Access::Session(session, _) = access {
+                    selected = ReferenceLike::from_areas(session.selection_on(sheet).areas).map_err(|_| AutoError::excel(1004, ""))?;
+                }
+                Ok(())
+            })?;
         }
-        if selected.area_count() != 1 || selected.areas()[0].cell_count() > 1 {
-            return Ok(selected);
+        // Of several areas Excel takes the first.
+        if selected.areas()[0].cell_count() > 1 {
+            return ReferenceLike::from_areas(vec![selected.areas()[0]]).map_err(|_| AutoError::excel(1004, ""));
         }
         let mut around = None;
         self.with_access(|access| {
@@ -767,7 +774,15 @@ impl WorkbookAutomation {
                         .and_then(|at| model.cell(at))
                         .is_some_and(|cell| matches!(cell, crate::CellInput::Text(_)))
                 });
-                if headers == XL_GUESS && !text_first_row {
+                // Text above nothing but text is no heading.
+                let other_below = (area.first().row() + 1..=area.last().row().min(area.first().row() + 50)).any(|row| {
+                    (area.first().column()..=area.last().column()).any(|column| {
+                        CellKey::new(sheet, row, column).ok().and_then(|at| model.cell(at))
+                            .is_some_and(|cell| !matches!(cell, crate::CellInput::Text(_)))
+                    })
+                });
+                let one_kind = area.column_count() == 1 && area.row_count() > 1 && !other_below;
+                if headers == XL_GUESS && (!text_first_row || one_kind) {
                     insert_header = true;
                 }
             }
