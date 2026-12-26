@@ -92,6 +92,11 @@ impl MacroSession {
             .map(|file| (file.path, file.origin))
     }
 
+    /// Where the file is that the program read for this opening, when it did.
+    pub(super) fn file_place(&self, name: &str, bytes: &[u8]) -> Option<&str> {
+        self.pending.as_ref().filter(|file| file.name == name && file.bytes == bytes).map(|file| file.path.as_str())
+    }
+
     pub(super) fn desktop(&self) -> bool {
         self.carrier == Some(MacroCarrier::Desktop)
     }
@@ -124,12 +129,22 @@ impl MacroSession {
     /// Changes to what this window knows of the macros of the workbook it shows next: `held` from when it last showed it.
     /// The program's default macro security stays. Answers what it knew of the workbook that leaves.
     pub(super) fn change_workbook(&mut self, held: Option<Self>) -> Self {
-        let mut now = held.unwrap_or_else(|| Self { choices: self.choices.beside(), ..Self::default() });
+        let mut now = held.unwrap_or_else(|| self.beside());
         now.carrier = self.carrier;
         now.policy = now.policy.under(self.policy);
         now.pending = self.pending.take();
         now.epoch = self.epoch.max(now.epoch) + 1;
         std::mem::replace(self, now)
+    }
+
+    /// For another open workbook, of which nothing is known yet.
+    pub(super) fn beside(&self) -> Self {
+        Self {
+            carrier: self.carrier,
+            policy: self.policy.for_any_file(),
+            choices: self.choices.beside(),
+            ..Self::default()
+        }
     }
 
     fn reset_project(&mut self) {
@@ -308,10 +323,16 @@ impl State {
         }
     }
 
-    /// Give a page's workbook a VBA scope of its own in the runtime, before any project of its file runs, so an
-    /// add-in's macro finds it as `ActiveWorkbook` (dc-5rokn). The scope holds none of the file's code.
+    /// Whether other workbooks' macros reach this one through the runtime: in a page, and in a program whose window
+    /// shows one of several.
+    fn has_scope(&self) -> bool {
+        self.macros.page() || self.macros.desktop() && self.shelf.knows_others()
+    }
+
+    /// Give the workbook a VBA scope of its own in the runtime, before any project of its file runs, so the macros of an
+    /// add-in or of another workbook find it (dc-5rokn). The scope holds none of the file's code.
     fn open_scope(&mut self) {
-        if !self.macros.page() {
+        if !self.has_scope() {
             return;
         }
         let plain = {
@@ -328,7 +349,7 @@ impl State {
 
     /// The runtime reaches this workbook through `project` from now on.
     fn set_scope(&mut self, project: Rc<WorkbookEvents>) {
-        if self.macros.page() {
+        if self.has_scope() {
             project.adopt_shared(self.session.clone(), false);
             project.wait_for_page();
             self.macros.scope = Some(project);
@@ -840,6 +861,52 @@ impl SkinHost {
         calc_host_vba::take_debugger_edit(&mut state.session_mut(), module, code).map_err(|why| why.to_string())?;
         state.macros.edited = true;
         Ok(())
+    }
+
+    /// Writes the workbook's VBA project as it now stands to the new folder `folder`, for an editor:
+    /// its `.basproj` file, or `None` without a project. It reads the project only, so it needs no
+    /// permission to run macros.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn export_macros(&self, folder: &std::path::Path) -> Result<Option<std::path::PathBuf>, String> {
+        let state = self.state.try_borrow().map_err(|_| "The workbook is busy".to_owned())?;
+        let held = state.session();
+        calc_host_vba::export_file_project(held.host(), folder).map_err(|why| why.to_string())
+    }
+
+    /// Takes the text an editor gives a module's file in the folder [`Self::export_macros`] wrote
+    /// into the workbook's VBA project (`calc_host_vba::take_editor_text`). The workbook has changes
+    /// to save; the running macros are the old ones until [`Self::restart_macros`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn take_macro_text(&self, module: &str, text: &str) -> Result<(), String> {
+        let mut state = self.state.try_borrow_mut().map_err(|_| "The workbook is busy".to_owned())?;
+        calc_host_vba::take_editor_text(&mut state.session_mut(), module, text).map_err(|why| why.to_string())?;
+        state.macros.edited = true;
+        Ok(())
+    }
+
+    /// Takes the whole project in that folder, by its `.basproj` file, after an editor changed which
+    /// modules it has (`calc_host_vba::take_project_folder`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn take_macro_folder(&self, basproj: &std::path::Path) -> Result<(), String> {
+        let mut state = self.state.try_borrow_mut().map_err(|_| "The workbook is busy".to_owned())?;
+        calc_host_vba::take_project_folder(&mut state.session_mut(), basproj).map_err(|why| why.to_string())?;
+        state.macros.edited = true;
+        Ok(())
+    }
+
+    /// After an editor's edits ([`Self::take_macro_text`]): the project is compiled again and
+    /// installed, when the person let the file's macros run. It gives no permission itself. As after
+    /// the VBE's Reset, module-level and Static variables start empty; no event is raised and
+    /// nothing recalculates. Not while debugging, where the debugger takes edits.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn restart_macros(&self) -> Result<(), String> {
+        let mut state = self.state.try_borrow_mut().map_err(|_| "The workbook is busy".to_owned())?;
+        if state.macros.debugging || !state.macros.installed {
+            return Ok(());
+        }
+        let grant = state.macros.grant.clone().ok_or("the project has no grant")?;
+        let project = state.prepare_file_project(&grant, false)?;
+        state.replace_file_project(project)
     }
 
     /// The file's project, when one runs: the program asks it where VBA stopped.

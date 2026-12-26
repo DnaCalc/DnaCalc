@@ -70,6 +70,7 @@ members = [
     "platform/calc-platform-desktop",
     "platform/calc-oracle-excel",
     "platform/calc-xll-shim",
+    "platform/calc-update",
     "tools/calc-verdict",
     "tools/com-descriptor",
     "tools/small-copy",
@@ -104,6 +105,10 @@ opt-level = 2
 opt-level = 3
 debug-assertions = false
 overflow-checks = false
+
+# Making an update's patch compares two programs of some 200 MB byte by byte.
+[profile.dev.package.calc-update]
+opt-level = 3
 
 # The browser bundles of DNA OneCalc and DNA Calc (`cargo xtask app bundle`): release code
 # optimised for speed (opt-level 3), with link-time optimisation in one codegen unit. Speed over

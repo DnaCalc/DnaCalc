@@ -102,6 +102,9 @@ struct BreakLine {
     partial: bool,
 }
 
+/// The attributes of `pageSetup` that hold `PrintQuality`.
+const QUALITIES: [&str; 2] = ["horizontalDpi", "verticalDpi"];
+
 impl WorkbookAutomation {
     pub(super) fn register_print(handlers: &mut Handlers<Self>) -> Vec<String> {
         let mut pending = Vec::new();
@@ -133,6 +136,71 @@ impl WorkbookAutomation {
             on("PageSetup", member, Get, Self::page_setup_get);
             on("PageSetup", member, Put, Self::page_setup_put);
         }
+        for page in ["FirstPage", "EvenPage"] {
+            on("PageSetup", page, Get, |m, t, c| {
+                no_args(c)?;
+                m.collection(t, "Page", ReportItem::HeaderPage(c.member.name == "FirstPage"))
+            });
+        }
+        for place in print_members::HEADER_PLACES {
+            on("Page", place, Get, |m, t, c| {
+                no_args(c)?;
+                let ReportItem::HeaderPage(first) = Self::report_key(t)?.2 else {
+                    return Err(AutoError::not_modelled(format!("{} of one of the printed pages", c.label()), "dc-3zb90"));
+                };
+                let at = print_members::HEADER_PLACES.iter().position(|name| *name == c.member.name).unwrap_or(0);
+                m.collection(t, "HeaderFooter", ReportItem::HeaderText(first, at as u8))
+            });
+        }
+        on("HeaderFooter", "Text", Get, |m, t, c| {
+            no_args(c)?;
+            let member = Self::header_member(t)?;
+            m.read_host(t, |s, sheet, _| print_members::read(s.host(), sheet, &member).map(|v| to_auto(v, &member)).ok_or_else(refused))
+        });
+        on("HeaderFooter", "Text", Put, |m, t, c| {
+            if c.args.len() != 1 {
+                return Err(geometry::bad_count());
+            }
+            let (_, sheet, _) = Self::report_key(t)?;
+            let (member, value) = (Self::header_member(t)?, from_auto(c.arg(0))?);
+            m.print_change(sheet, c.label(), |s| print_members::write(s.host(), sheet, &member, &value).map_err(error))
+        });
+        on("PageSetup", "PrintQuality", Get, |m, t, c| {
+            let side = Self::quality_side(c.args.first())?;
+            m.read_host(t, |s, sheet, _| {
+                let setup = s.host().model().definitions().page_setup(sheet);
+                let dpi = |name| setup.get("pageSetup", name).and_then(|dpi| dpi.parse().ok()).unwrap_or(600);
+                let both = QUALITIES.map(|name| AutoValue::I4(dpi(name)));
+                match side {
+                    Some(side) => Ok(both[side].clone()),
+                    None => Ok(AutoValue::Array(Box::new(AutoArray::vector(1, both.into())))),
+                }
+            })
+        });
+        on("PageSetup", "PrintQuality", Put, |m, t, c| {
+            let (sides, value) = match c.args.as_slice() {
+                [value] => (0..2, value),
+                [side, value] => match Self::quality_side(Some(side))? {
+                    Some(side) => (side..side + 1, value),
+                    None => (0..2, value),
+                },
+                _ => return Err(geometry::bad_count()),
+            };
+            let (_, sheet, _) = Self::report_key(t)?;
+            let given = |side: usize| match value {
+                AutoValue::Array(both) => both.values.get(side).ok_or_else(refused),
+                value => Ok(value),
+            };
+            let mut attributes = Vec::new();
+            for side in sides {
+                let dpi = geometry::integer(given(side)?)?;
+                if !(1..=9600).contains(&dpi) {
+                    return Err(refused());
+                }
+                attributes.push(("pageSetup".to_owned(), QUALITIES[side].to_owned(), Some(dpi.to_string())));
+            }
+            m.print_change(sheet, c.label(), |_| Ok(PageSetupChange { attributes: attributes.clone(), ..Default::default() }))
+        });
         on("Range", "PageBreak", Get, Self::range_page_break);
         on("Range", "PageBreak", Put, Self::range_put_page_break);
         on("PageSetup", "Pages", Get, Self::page_setup_pages);
@@ -151,6 +219,23 @@ impl WorkbookAutomation {
             on(one, "Delete", Method, Self::break_delete);
         }
         pending
+    }
+
+    /// The text of a first or even page that `target` stands for, as `print_members` names it.
+    fn header_member(target: &ObjectRef) -> Result<String, AutoError> {
+        let ReportItem::HeaderText(first, at) = Self::report_key(target)?.2 else { return Err(geometry::type_mismatch()) };
+        Ok(format!("{}.{}", if first { "FirstPage" } else { "EvenPage" }, print_members::HEADER_PLACES[usize::from(at)]))
+    }
+
+    /// `PrintQuality(1)` is the horizontal one and 2 the vertical one; without an index it is both.
+    fn quality_side(index: Option<&AutoValue>) -> Result<Option<usize>, AutoError> {
+        match index {
+            None | Some(AutoValue::Missing | AutoValue::Empty) => Ok(None),
+            Some(index) => match geometry::integer(index)? {
+                side @ 1..=2 => Ok(Some(side as usize - 1)),
+                _ => Err(refused()),
+            },
+        }
     }
 
     /// The printing members the committed descriptor does not describe yet.

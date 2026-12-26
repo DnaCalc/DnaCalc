@@ -82,7 +82,7 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
              and in .gitattributes: *.xls[xmb] diff=dnacalc
   set    <book> <cell> <text> [<cell> <text>]... [--out <file>]   enter cells as typed, recalculate, save with --out
   run    <book> --open [<cell>...] [--out <file>]   open with macros and report event failures and selected cells
-         --select <cell>, --enter <cell> <text>, --key <Excel key>, --calculate   actions after --open, in argument order
+         --select <cell>, --enter <cell> <text>, --key <Excel key>, --click <[Sheet!]button, shape or Module.Proc>, --calculate   actions after --open, in argument order
   run    <book> --macro <Module.Proc> [--arg <value>]... [--out <file>]   run a public VBA Sub or Function of the file's project
   run    <book> --macro <Command> --addin <file> [<cell>...] [--out <file>]   run a command that a native add-in registered
          --vba-backend vm3|jit  explicitly select the file project's VBA execution engine (default vm3)
@@ -119,7 +119,8 @@ workbook options: --json  one JSON document on stdout;  --macro-level off|guarde
                           Each [[mount]] has windows, host and optional mode (read or read-write).
          NOW and TODAY read this machine's clock (UTC)
 A cell is A1 or Sheet1!A1 (the first sheet when unqualified).
-exit: 0 done (diff: all cells matched), 1 done with differing or refused cells, 2 usage or refusal";
+exit: 0 done (diff: all cells matched), 1 done with differing or refused cells, 2 usage or refusal
+for an AI agent: https://dnacalc.com/SKILL.md";
 
 /// A refusal or usage error: the message and the exit code.
 pub(crate) struct Failure {
@@ -140,6 +141,8 @@ pub(crate) enum RunAction {
     Select(String),
     Enter(String, String),
     Key(String),
+    /// The macro of a button on the active sheet.
+    Click(String),
     Calculate,
 }
 
@@ -236,6 +239,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
                 cli.run_actions.push(RunAction::Enter(value("a cell")?, value("cell text")?));
             }
             "--key" if cli.command == "run" => cli.run_actions.push(RunAction::Key(value("an Excel key")?)),
+            "--click" if cli.command == "run" => cli.run_actions.push(RunAction::Click(value("a button, shape or Module.Proc")?)),
             "--calculate" if cli.command == "run" => cli.run_actions.push(RunAction::Calculate),
             "--macro" => cli.macro_name = Some(value("Module.Proc")?),
             "--vba-backend" if cli.command == "run" => {

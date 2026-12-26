@@ -86,6 +86,7 @@ pub(crate) fn load_vba(
             .and_then(|files| files.name_of(&canonical))
             .unwrap_or_else(|| calc_host_vba::excel_path(&canonical)),
         bytes: std::fs::read(&canonical).map_err(|why| failed(why.to_string()))?,
+        function_info: calc_addin_host::function_info_beside(path),
     };
     let by = format!("add-in load at {}", level.key());
     let grant = calc_host_vba::ProjectGrant::trust_all(&by, policy);
@@ -166,6 +167,21 @@ impl ApplicationAddins {
 
     pub(crate) fn functions(&self) -> &CallableTable {
         &self.functions
+    }
+
+    /// Let the native add-ins' opening and closing code reach the commands (`xlc...`) that need no workbook.
+    pub(crate) fn serve_opening(&self, runtime: &std::rc::Rc<calc_host::automation::HostRuntime>) {
+        #[cfg(target_os = "linux")]
+        if let Some(host) = &self.native {
+            let runtime = std::rc::Rc::downgrade(runtime);
+            host.native().set_opening_handler(std::rc::Rc::new(move |command, operands| match runtime.upgrade() {
+                Some(runtime) => calc_host::c_api_macros::opening_xlc(&runtime, command, operands),
+                // xlretFailed
+                None => Err((32, "no workbook is open".into())),
+            }));
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = runtime;
     }
 
     /// What in the add-ins will not work, by file.

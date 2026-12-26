@@ -118,6 +118,7 @@ tasks hand over (default 0). A streaming function gives its first value.
 | Functions with numbers, text, arrays, optional arguments, spilled results | yes | yes | yes |
 | Functions that answer later | `xlAsyncReturn` | `ExcelAsyncUtil.Run`, `RunTask`, `ExcelAsyncHandle` | `async def` |
 | Functions that keep changing | our `DnaCalcRtd*` exports ([rtd.rs](../../crates/calc-xll-host/src/rtd.rs)) | `Observe`, `ExcelRtdServer`, `XlCall.RTD`, Rx | `async def` with `yield`, `xlo.RtdServer` |
+| [Help while a formula is typed](ADDIN_INTELLISENSE.md) | `xlfRegister`'s descriptions, or `<name>.IntelliSense.xml` beside the `.xll` | `ExcelFunction`, `ExcelArgument` | the docstring |
 | The calling cell | `xlfCaller` | `XlCall.xlfCaller` | `xlo.Caller()` |
 | Commands that change the workbook | `xlSet`, `xlc...`: [C_API_COMMANDS.md](C_API_COMMANDS.md) | the same, and `Application`, `Workbook`, `Range` ... | `xlo.app()`, `active_workbook()`, `Range` ... |
 | Work handed over by another thread | | `ExcelAsyncUtil.QueueAsMacro` | `xlo.excel_callback` |

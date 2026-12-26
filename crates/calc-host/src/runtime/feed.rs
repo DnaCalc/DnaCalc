@@ -45,15 +45,6 @@ pub enum AppCommand {
     SetScreenUpdating(bool),
     /// `Application.DisplayAlerts`.
     SetDisplayAlerts(bool),
-    /// Register an Excel key against a workbook procedure.
-    SetShortcut {
-        /// Identity of the workbook registering the shortcut.
-        workbook: u64,
-        /// Canonical Excel key spelling.
-        key: String,
-        /// The procedure name, suppression, or restoration of the original shortcut.
-        procedure: Option<String>,
-    },
     /// Mark what `Range.Copy` or `Range.Cut` left on the clipboard (the marching ants).
     MarkCopy(MarkedCopy),
     /// `Application.CutCopyMode = False`, or a pasted cut: nothing is marked any more.
@@ -118,6 +109,14 @@ pub struct MarkedArea {
     pub right: u32,
     /// Whether it was a cut.
     pub cut: bool,
+}
+
+impl MarkedArea {
+    /// The marked cells.
+    pub fn area(&self) -> calc_value::GridArea {
+        let corner = |row, column| calc_value::CellKey::new(self.sheet, row, column).expect("a marked cell");
+        calc_value::GridArea::new(corner(self.top, self.left), corner(self.bottom, self.right)).expect("one sheet")
+    }
 }
 
 /// One change of application state, as the feed carries it.
@@ -327,20 +326,10 @@ impl HostRuntime {
                 .then_some(RuntimeEvent::ScreenUpdating(enabled)),
             AppCommand::SetDisplayAlerts(enabled) => (self.app.display_alerts.replace(enabled) != enabled)
                 .then_some(RuntimeEvent::DisplayAlerts(enabled)),
-            AppCommand::SetShortcut { workbook, key, procedure } => {
-                let mut bindings = self.app.shortcut_bindings.borrow_mut();
-                let changed = match procedure {
-                    Some(procedure) => bindings.insert(key, (workbook, procedure)).is_none(),
-                    None => bindings.remove(&key).is_some(),
-                };
-                if changed {
-                    self.note_shortcuts_changed();
-                }
-                None
-            }
             AppCommand::MarkCopy(MarkedCopy { area, mut clip }) => {
                 clip.mark(area);
                 *self.app.clipboard.borrow_mut() = Some(clip);
+                self.app.copied_objects.borrow_mut().take();
                 Some(RuntimeEvent::CopyMark(Some(area)))
             }
             AppCommand::ClearMark => self

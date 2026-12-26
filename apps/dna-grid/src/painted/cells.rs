@@ -505,6 +505,7 @@ impl Sheet<'_> {
     fn text(&self, list: &mut List, cell: &WorkbookCell, at: Bounds, merged: bool, room: Option<&alignment::Overflow>) -> Option<()> {
         if borders::art(Some(cell)).is_some_and(|art| matches!(art, FillArt::Gradient { shape, .. } if straight(shape).is_none()))
             || matches!(cell.shown.provenance, Provenance::Refused { .. })
+            || !cell.pieces.is_empty()
         {
             return None;
         }

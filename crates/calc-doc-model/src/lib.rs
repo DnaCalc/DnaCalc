@@ -56,7 +56,7 @@
 mod axis_layout;
 mod cache;
 mod chart;
-pub use chart::{ChartDataTable, ChartMarker, ChartPaint};
+pub use chart::{ChartDataTable, ChartMarker, ChartPaint, ChartShape, ChartShapeEnd};
 pub use chart::{
     Binning, Chart, ChartAnchor, ChartBorder, ChartAxis, ChartData, ChartPlot, ChartErrorBars, ChartGradient, ChartLabels, ChartBlanks, ChartLooks, ChartSeries, MovedPoint, ChartTextStyle, ChartTrendline, DrawingPoint,
     SheetCharts,
@@ -66,7 +66,7 @@ pub mod sparkline;
 pub mod preset_geometry;
 pub use sparkline::{Sparkline, SparklineGroup};
 pub use drawing::{
-    CrossFilter, CustomGeometry, Slicer, DrawingNode, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, PictureMedia, ShapePattern, ShapeStyle, ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeFill, ShapeGradient, ShapeKind, ShapeLine, ShapeShadow, ShapePicture, ShapeTextRun, SheetShapes, file_macro,
+    CrossFilter, CustomGeometry, Slicer, DrawingNode, DrawingSource, ControlFont, ControlList, ControlLook, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, PictureMedia, ShapePattern, ShapeStyle, ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeFill, ShapeGradient, ShapeKind, ShapeLine, ShapeLink, ShapeShadow, ShapePicture, ShapeTextRun, SheetShapes, file_macro,
 };
 mod cells;
 mod validation;
@@ -141,7 +141,7 @@ pub use structural::{
 };
 pub use style::{
     Alignment, Border, BorderEdge, CellFormat, CellStyle, CustomTableStyle, DifferentialFormat, Fill, Font,
-    GradientFill, GradientStop, NumberFormat, Protection, StyleColor, StyleRun, StyleRuns,
+    GradientFill, GradientStop, NumberFormat, Protection, RichText, TextRun, StyleColor, StyleRun, StyleRuns,
     StyleSources, StyleTable, TableStyleElement, TableStyles, WorkbookColors, builtin_number_format,
     style_intersection,
 };
@@ -154,3 +154,4 @@ mod page_setup;
 pub use page_setup::{HEADER_FIELDS, PAGE_SECTIONS, PageBreak, PageSetup};
 
 pub mod pivot;
+pub mod pivot_groups;

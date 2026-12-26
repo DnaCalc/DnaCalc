@@ -1011,6 +1011,24 @@ End Sub
 Public Sub NameOnly()
  Range(\"A1\").Value2 = Application.GetSaveAsFilename
 End Sub
+Public Sub PickFolder()
+ Dim name As String
+ With Application.FileDialog(4)
+  .Title = \"Which folder?\"
+  .InitialFileName = \"C:\\Data\\\"
+  Range(\"A1\").Value2 = .Show
+  If .SelectedItems.Count = 0 Then Exit Sub
+  Range(\"A2\").Value2 = Mid$(.SelectedItems(1), InStrRev(.SelectedItems(1), \"\\\") + 1)
+  name = Dir(.SelectedItems(1) & \"\\*.csv\")
+  Do While name <> \"\"
+   Range(\"A3\").Value2 = Range(\"A3\").Value2 & name & \" \"
+   name = Dir
+  Loop
+ End With
+End Sub
+Public Sub PathOf()
+ Range(\"A1\").Value2 = Application.GetOpenFilename(\"Text,*.txt\")
+End Sub
 Public Sub DropSheets()
  Dim book As Workbook, home As Worksheet
  Set home = ActiveSheet
@@ -1094,6 +1112,49 @@ fn a_macro_reads_and_writes_only_the_files_the_person_grants() {
     let refused = Refusal::NotAvailableHere { capability: Capability::Vba, route: None };
     bench.answer(&bench.prompt(), SurfaceAnswer::Refused(refused)).unwrap();
     assert!(bench.finished(run).unwrap().error.is_some());
+}
+
+#[test]
+fn a_macro_reads_the_folder_the_person_chooses() {
+    let bench = Bench::trusted(FILES, "", "");
+    let (run, _) = bench.start("PickFolder");
+    let prompt = bench.prompt();
+    assert!(matches!(&prompt.body, SurfaceBody::FilePrompt(FilePrompt { kind: FileKind::Folder, title: Some(title), .. })
+        if title == "Which folder?"), "{prompt:?}");
+    for bad in ["a.csv", "Data//a.csv", "Data/../a.csv", "/Data/a.csv"] {
+        assert!(bench.grant(&prompt, bad, Some(b"")).is_err(), "{bad}");
+    }
+    let files = ["Data/a.csv", "Data/b.csv", "Data/c.txt", "Data/old/d.csv"].map(|name| bench.grant(&prompt, name, Some(b"1")).unwrap());
+    bench.answer(&prompt, SurfaceAnswer::Files(files.to_vec())).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.column(1), ["-1", "Data", "a.csv b.csv "]);
+}
+
+/// A program with file dialogs of its own shows them, and the macro gets the computer's paths (dc-4bn74).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_programs_own_dialog_gives_a_macro_real_paths() {
+    let runtime = HostRuntime::new();
+    runtime.show_file_dialogs();
+    let bench = Bench::carried(calc_skin_host::MacroCarrier::Desktop, FILES, "", "", runtime);
+    assert!(bench.host.wanted_files().is_none());
+    let path = std::env::temp_dir().join("chosen.txt").to_string_lossy().into_owned();
+    let (run, _) = bench.start("PathOf");
+    let wanted = bench.host.wanted_files().unwrap();
+    assert!(!wanted.save && !wanted.folder && wanted.types[0].patterns == ["*.txt"], "{wanted:?}");
+    assert!(bench.host.wanted_files().is_none(), "it is asked for once");
+    assert!(bench.runtime.macro_waits());
+    assert!(bench.host.choose_files(Some(vec![path.clone()])));
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cell(1, 1), path);
+
+    let (run, _) = bench.start("PickFolder");
+    let wanted = bench.host.wanted_files().unwrap();
+    assert_eq!((wanted.folder, wanted.title.as_deref(), wanted.suggested.as_deref()), (true, Some("Which folder?"), Some("C:\\Data\\")));
+    assert!(bench.host.choose_files(None));
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cell(1, 1), "0");
+    assert!(!bench.host.choose_files(None), "nothing waits");
 }
 
 #[test]
@@ -1557,7 +1618,8 @@ fn a_person_uses_the_form_controls_on_a_sheet() {
 #[test]
 fn a_click_runs_the_macro_of_an_object() {
     let source = "Sub Clicked()\n Dim Answer As Long\n Answer = MsgBox(\"Go on?\", vbYesNo)\n Range(\"A1\").Value2 = Application.Caller\n Range(\"A2\").Value2 = Answer\nEnd Sub\n\
-        Sub Quick()\n Range(\"A3\").Value2 = Application.Caller\nEnd Sub\n";
+        Sub Quick()\n Range(\"A3\").Value2 = Application.Caller\nEnd Sub\n\
+        Sub Named(ByVal Row As Long, Text As String)\n Cells(Row, 1).Value2 = Text & Application.Caller\n End\nEnd Sub\n";
     let bench = Bench::trusted(source, "", "");
     let sheet = bench.sheet().id();
     let at = |column, row| calc_doc_model::DrawingPoint { column, column_offset: 0, row, row_offset: 0 };
@@ -1582,8 +1644,13 @@ fn a_click_runs_the_macro_of_an_object() {
         flat: false,
         macro_name: Some(assigned.into()),
         prints: true,
+        locked: true,
+        disabled: false,
+        look: Default::default(),
+        list: Default::default(),
     };
-    let controls = vec![control(1, "Go", "Button", "[0]!Clicked"), control(3, "Tick", "CheckBox", "Quick"), control(5, "Lost", "Button", "[0]!Gone")];
+    let controls = vec![control(1, "Go", "Button", "[0]!Clicked"), control(3, "Tick", "CheckBox", "Quick"), control(5, "Lost", "Button", "[0]!Gone"),
+        control(7, "Add", "Button", "[0]!'Named 4, \"by \"'"), control(9, "Few", "Button", "[0]!'Named 4'"), control(11, "Kept", "Button", "[0]!_xludf.Quick")];
     let edit = calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Controls { sheet, controls }] };
     assert!(bench.session.borrow_mut().dispatch(edit).accepted());
 
@@ -1594,7 +1661,39 @@ fn a_click_runs_the_macro_of_an_object() {
     bench.use_object("Tick", ObjectUse::Press).unwrap();
     assert_eq!(bench.cell(3, 1), "Tick");
     assert!(bench.form_control("Tick").starts_with("Checked"));
-    assert!(matches!(bench.use_object("Lost", ObjectUse::Press), Err(Refusal::Excel { .. })));
+    for lost in ["Lost", "Few"] {
+        assert!(matches!(bench.use_object(lost, ObjectUse::Press), Err(Refusal::Excel { .. })));
+    }
+    // The macro ends with End, which is no failure.
+    bench.use_object("Add", ObjectUse::Press).unwrap();
+    assert_eq!(bench.cell(4, 1), "by Add");
+    // Excel's file format marks a macro whose name could be a later function's.
+    bench.use_object("Kept", ObjectUse::Press).unwrap();
+    assert_eq!(bench.cell(3, 1), "Kept");
+    assert_eq!(bench.failures(), Vec::<String>::new());
+}
+
+/// An object inside a group runs its own macro, and what a click on the group's other objects runs is the group's.
+#[test]
+fn a_click_runs_the_macro_of_an_object_in_a_group() {
+    let source = "Sub Draw()\n Dim Number\n For Number = 1 To 2\n ActiveSheet.Shapes.AddShape(1, 10, 40 * Number, 50, 20).Name = \"Part\" & Number\n Next\n\
+         ActiveSheet.Shapes(\"Part2\").OnAction = \"Clicked\"\n\
+         ActiveSheet.Shapes.Range(Array(\"Part1\", \"Part2\")).Group.Name = \"Both\"\nEnd Sub\n\
+        Sub Clicked()\n Range(\"A1\").Value2 = Application.Caller\nEnd Sub\n";
+    let bench = Bench::trusted(source, "", "");
+    bench.start("Draw");
+    bench.settle();
+    let sheet = bench.sheet();
+    let query = query::Objects { sheet };
+    let answer = query::Objects::decode(WorkbookPort::ask(&bench.page, query.request(), BUDGET).unwrap()).unwrap();
+    let group = answer.body.drawings.into_iter().find(|drawing| drawing.name == "Both").expect("the group");
+    assert!(!group.has_macro);
+    let runs: Vec<_> = group.appearance.unwrap().children.iter().map(|child| child.runs).collect();
+    let [None, Some(object)] = runs[..] else { panic!("{runs:?}") };
+    let workbook = bench.session.borrow().host().skin_stamp().workbook;
+    bench.ask(WorkbookRequest::Run(Operation::UseObject { workbook, sheet, object, how: ObjectUse::Press })).unwrap();
+    bench.settle();
+    assert_eq!(bench.cell(1, 1), "Part2");
     assert_eq!(bench.failures(), Vec::<String>::new());
 }
 

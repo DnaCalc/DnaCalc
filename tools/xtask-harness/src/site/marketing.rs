@@ -151,7 +151,6 @@ const NAV: &[(&str, &str)] = &[
     ("/automation/", "Automation"),
     ("/engine/", "Engine"),
     ("/platforms/", "Platforms"),
-    ("/agents/", "Agents"),
     ("/onecalc/", "Formula Explorer"),
     ("/developers/", "Developers"),
     ("/handbook/", "Handbook"),
@@ -374,7 +373,7 @@ impl Layout<'_> {
 </div></header>
 <main class="site-main" id="main">{contents}</main>
 <footer class="site-footer"><div class="site-footer-inner"><span>DNA Calc · Excel workbooks, without Excel</span>
-<a href="/desktop/">Windows</a><a href="/web/">Browser</a><a href="/play/">Playground</a><a href="/about/">About</a><a href="/licence/">Licence</a><a href="/status/">Status</a><a href="/build.json">Build record</a>
+<a href="/desktop/">Windows</a><a href="/web/">Browser</a><a href="/play/">Playground</a><a href="/about/">About</a><a href="/licence/">Licence</a><a href="/status/">Status</a><a href="/build.json">Build record</a><a href="/agents/">For agents</a>
 </div></footer>
 </body>
 </html>
@@ -539,6 +538,12 @@ pub(super) fn build(
     for (section, label, url, description) in [
         (
             Section::Developers,
+            "Skill for agents",
+            "/SKILL.md",
+            "Start here if you are an AI agent: what DNA Calc is, which tool does what, and where a request belongs.",
+        ),
+        (
+            Section::Developers,
             "Formula links",
             "/developers/calcfunc/#links",
             "Open any formula with #f=; inputs and settings travel after the # and are never sent to a server.",
@@ -622,6 +627,7 @@ pub(super) fn build(
         Some((&layout, &mut index)),
     )?;
     index.write(output)?;
+    llms::write_skill(output, &source(root, llms::SKILL_SOURCE)?)?;
     println!(
         "SITE CONTENT {} pages, {posts} blog posts",
         PAGES_BY_ROUTE.len()
@@ -965,7 +971,7 @@ fn build_guides(
             Some(if place.is_empty() { route.to_owned() } else { format!("{route}#{place}") })
         })
         .map_err(|e| format!("{path}: {e}"))?;
-        let html = markdown(&guide);
+        let html = with_heading_ids(&markdown(&guide));
         let body = if route == "/help/" { html } else { format!(r#"<p><a href="/help/">Help</a></p>{html}"#) };
         let edition = format!("{route}index.md");
         write_doc(route, &title, &body, Some((&edition, &guide)))?;
@@ -996,6 +1002,32 @@ fn build_guides(
         }
     }
     Ok(())
+}
+
+/// Gives every section heading without an id the one its Markdown links use: "Windows compatibility" is at
+/// `#windows-compatibility`, as on GitHub.
+fn with_heading_ids(html: &str) -> String {
+    let mut out = String::with_capacity(html.len() + 256);
+    let mut rest = html;
+    while let Some(at) = rest.find("<h2>").into_iter().chain(rest.find("<h3>")).min() {
+        let (open, inside) = (&rest[at..at + 3], &rest[at + 4..]);
+        let title = inside.find("</h").map_or("", |end| &inside[..end]);
+        let mut id = String::new();
+        let mut skip = false; // inside a tag or an entity
+        for ch in title.chars() {
+            match ch {
+                '<' | '&' => skip = true,
+                '>' | ';' if skip => skip = false,
+                _ if skip => {}
+                ' ' => id.push('-'),
+                _ if ch.is_alphanumeric() || ch == '-' || ch == '_' => id.extend(ch.to_lowercase()),
+                _ => {}
+            }
+        }
+        let _ = write!(out, "{}{open} id=\"{id}\">", &rest[..at]);
+        rest = inside;
+    }
+    out + rest
 }
 
 fn markdown_doc(root: &Path, path: &str) -> Result<(String, String), String> {
@@ -1657,7 +1689,8 @@ mod tests {
                 for pillar in ["views", "automation", "engine", "platforms", "agents"] {
                     assert!(home.contains(&format!(r#"href="/{pillar}/""#)), "{pillar}");
                     let page = source(&dir, &format!("{pillar}/index.html"))?;
-                    assert!(page.contains(r#"aria-current="page""#), "{pillar}");
+                    // The page for agents is in the footer and out of the menu (owner, 2026-12-25).
+                    assert_eq!(page.contains(r#"aria-current="page""#), pillar != "agents", "{pillar}");
                 }
                 let status_page = source(&dir, "status/index.html")?;
                 assert!(status_page.contains("<h2>What the function fuzzer has asked Excel</h2>"));
@@ -1672,10 +1705,30 @@ mod tests {
                 assert!(help.contains(r#"href="/help/macros/""#) && !help.contains(r#"href="macros.md""#));
                 assert!(source(&dir, "help/macros/index.html")?.contains(r#"href="/help/add-ins/""#));
                 assert!(source(&dir, "help/add-ins/index.md")?.contains("](/help/macros/)"));
+                for &(file, route, _) in HELP {
+                    let text = source(&dir, &format!("{}index.md", &route[1..]))?;
+                    for link in text.split("](").skip(1).filter_map(|part| part.split_once(')')).map(|(link, _)| link) {
+                        let Some((page, place)) = link.split_once('#') else { continue };
+                        let page = if page.is_empty() { route } else { page };
+                        if page.starts_with("/help/") {
+                            let html = source(&dir, &format!("{}index.html", &page[1..]))?;
+                            assert!(html.contains(&format!(r#" id="{place}""#)), "{file}: {link} leads nowhere");
+                        }
+                    }
+                }
                 let automation = source(&dir, "automation/index.html")?;
                 for level in calc_skin::MacroSecurity::ALL {
                     assert!(automation.contains(level.meaning()), "{}", level.label());
                 }
+                let skill = source(&dir, "SKILL.md")?;
+                let skills: serde_json::Value =
+                    serde_json::from_str(&source(&dir, ".well-known/agent-skills/index.json")?).expect("the skills index");
+                assert_eq!(skills["skills"][0]["name"], "dnacalc");
+                assert_eq!(skills["skills"][0]["url"], "/SKILL.md");
+                assert_eq!(
+                    skills["skills"][0]["digest"],
+                    format!("sha256:{}", calc_verdict::sha256_hex(skill.as_bytes()))
+                );
                 let guide = source(&dir, "help/classic-grid/index.html")?;
                 assert!(guide.contains("<table>"));
                 let index = source(&dir, "llms.txt")?;

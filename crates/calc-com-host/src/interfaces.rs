@@ -9,6 +9,8 @@ use windows::{
     core::{HRESULT, interface},
 };
 
+use windows::core::{IUnknown, IUnknown_Vtbl};
+
 #[interface("B65AD801-ABAF-11D0-BB8B-00A0C90F2744")]
 pub(crate) unsafe trait IDTExtensibility2: IDispatch {
     pub(crate) fn OnConnection(
@@ -30,6 +32,12 @@ pub(crate) unsafe trait IRibbonExtensibility: IDispatch {
 #[interface("000C033E-0000-0000-C000-000000000046")]
 pub(crate) unsafe trait ICustomTaskPaneConsumer: IDispatch {
     pub(crate) fn CTPFactoryAvailable(&self, factory: *mut c_void) -> HRESULT;
+}
+/// The loader of VSTO add-ins ([`crate::office`]'s vsto).
+#[interface("B9CEAB65-331C-4713-8410-DDDAF8EC191A")]
+pub(crate) unsafe trait IManagedAddin: IUnknown {
+    pub(crate) fn Load(&self, manifest: *const u16, application: *mut c_void) -> HRESULT;
+    pub(crate) fn Unload(&self) -> HRESULT;
 }
 #[interface("EC0E6191-DB51-11D3-8F3E-00C04F3651B8")]
 pub(crate) unsafe trait IRtdServer: IDispatch {

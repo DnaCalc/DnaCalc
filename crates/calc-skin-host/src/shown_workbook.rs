@@ -3,7 +3,9 @@
 //! what their sessions hold themselves (cells, selection, undo), waits on the [`Shelf`] until they come back.
 
 use crate::macros::MacroSession;
-use crate::{SkinHost, State, agent, comparison, invalid, proposal, snapshot, surfaces};
+use crate::own_windows::OwnWindows;
+use crate::workbook_choices::ChoiceForFile;
+use crate::{FileOrigin, SkinHost, State, agent, comparison, invalid, proposal, snapshot, surfaces};
 use calc_host::{HostSession, SpreadsheetFormat};
 use calc_skin::{MacroSecurity, OpenWorkbook, OpenWorkbooks, ProposalId, Refusal, SelectionCause, Stamp, WorkbookId};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
@@ -12,12 +14,47 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 #[derive(Default)]
 pub(crate) struct Shelf {
     held: BTreeMap<u64, Held>,
-    /// The window shows whichever workbook is the application's active one.
-    follows: bool,
+    shows: Shows,
     /// Counts the changes of the program's add-in functions and RTD client, which a workbook takes in as it is shown.
     functions: u64,
     /// The `functions` that the workbook on show has.
     given: u64,
+    /// The empty workbook that stands there because nothing else was open. A file that opens takes its place while
+    /// nobody has used it, as in Excel.
+    starter: Option<u64>,
+    /// The workbook as this window got it, until the program asks.
+    opened: Option<(String, Vec<u8>)>,
+}
+
+/// Which of the open workbooks a window shows.
+#[derive(Default)]
+enum Shows {
+    /// Its one workbook; the window knows of no other.
+    #[default]
+    Own,
+    /// Whichever is the application's active one.
+    Active,
+    /// Its own, while the other open workbooks have windows of theirs.
+    Beside(Rc<OwnWindows>),
+}
+
+/// Where a workbook that a person opens goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// In the place of the workbook on show.
+    Shown,
+    /// In the place of this open workbook: the same file, unchanged.
+    Of(u64),
+    Beside,
+}
+
+/// A workbook that a person opened, on its way into the window.
+pub(crate) struct Opened {
+    clock: Option<Rc<calc_host::ModelClock>>,
+    choice: ChoiceForFile,
+    origin: FileOrigin,
+    /// Its name and content, for a window of its own.
+    file: Option<(String, Vec<u8>)>,
 }
 
 /// What the window knows about a workbook that is not on show.
@@ -49,8 +86,44 @@ impl Shelf {
         self.given = self.functions;
     }
 
+    /// Counts the changes of the program's functions.
+    pub(crate) fn functions(&self) -> u64 {
+        self.functions
+    }
+
+    /// The window shows whichever workbook is the application's active one.
     pub(crate) fn follows(&self) -> bool {
-        self.follows
+        matches!(self.shows, Shows::Active)
+    }
+
+    /// The window knows of the other open workbooks, and one that opens goes beside them.
+    pub(crate) fn knows_others(&self) -> bool {
+        !matches!(self.shows, Shows::Own)
+    }
+
+    pub(crate) fn siblings(&self) -> Option<Rc<OwnWindows>> {
+        match &self.shows {
+            Shows::Beside(siblings) => Some(siblings.clone()),
+            Shows::Own | Shows::Active => None,
+        }
+    }
+
+    pub(crate) fn keep_to_own_window(&mut self, siblings: Rc<OwnWindows>) {
+        self.shows = Shows::Beside(siblings);
+        // What the program has loaded by now is new to this window's workbook.
+        self.functions += 1;
+    }
+
+    pub(crate) fn keep_opened(&mut self, opened: Option<(String, Vec<u8>)>) {
+        self.opened = opened;
+    }
+
+    pub(crate) fn has_opened(&self) -> bool {
+        self.opened.is_some()
+    }
+
+    pub(crate) fn take_opened(&mut self) -> Option<(String, Vec<u8>)> {
+        self.opened.take()
     }
 
     pub(crate) fn of(&self, id: u64) -> Option<&Held> {
@@ -72,13 +145,22 @@ impl SkinHost {
     /// add-in or a COM client. The one on show is made the active one first. For the program's one window.
     pub fn follow_active_workbook(&self) {
         let mut state = self.state.borrow_mut();
-        state.shelf.follows = true;
+        state.shelf.shows = Shows::Active;
         state.runtime.activate_workbook(state.workbook);
+        state.take_as_starter();
     }
 
     /// The runtime's identity of the workbook on show; `None` while a request is being served.
     pub fn shown_workbook(&self) -> Option<u64> {
         Some(self.state.try_borrow().ok()?.workbook)
+    }
+
+    /// Closes the workbook on show without saving it and shows the one that was active before it. The program has asked
+    /// about its changes. Fails for the only open workbook, which closes with its window.
+    pub fn close_shown_workbook(&self) -> Result<(), Refusal> {
+        let mut state = self.state.try_borrow_mut().map_err(|_| invalid("The workbook is busy."))?;
+        let shown = state.stamp().workbook;
+        state.close_workbook(shown)
     }
 
     /// Whether the window has shown workbook `id` and may show it again.
@@ -93,6 +175,7 @@ impl State {
         let mut open = self.runtime.open_workbook_ids();
         // A workbook without macros may not be registered with the application's object model.
         open.extend(self.shelf.held.keys().copied().chain([self.workbook]));
+        open.extend(self.shelf.siblings().map(|windows| windows.workbooks()).unwrap_or_default());
         open.sort_unstable();
         open.dedup();
         open.retain(|id| *id == self.workbook || !self.runtime.is_addin(*id) && self.runtime.session_of(*id).is_some());
@@ -105,11 +188,16 @@ impl State {
             if id == self.workbook {
                 return Some(self.own_entry());
             }
+            if let Some(entry) = self.shelf.siblings().and_then(|windows| windows.showing(id, |other| {
+                other.session.try_borrow().is_ok().then(|| other.own_entry())
+            })) {
+                return entry;
+            }
             // One that a running macro holds is listed again when the macro lets go.
             self.runtime.session_of(id)?.try_borrow().ok()
                 .map(|session| entry(&session, self.shelf.of(id).is_some_and(|held| held.changed(&session))))
         };
-        let workbooks = match self.shelf.follows {
+        let workbooks = match self.shelf.knows_others() {
             true => self.open_workbooks().into_iter().filter_map(of).collect(),
             false => vec![self.own_entry()],
         };
@@ -118,7 +206,7 @@ impl State {
 
     /// The open workbooks beside the one on show that still calculate.
     pub(crate) fn calculating_beside(&self) -> Option<Rc<RefCell<HostSession>>> {
-        if !self.shelf.follows {
+        if !self.shelf.follows() {
             return None;
         }
         let others = self.open_workbooks().into_iter().filter(|id| *id != self.workbook);
@@ -126,7 +214,7 @@ impl State {
             .find(|session| session.try_borrow_mut().is_ok_and(|session| session.has_pending_calculation()))
     }
 
-    fn own_entry(&self) -> OpenWorkbook {
+    pub(crate) fn own_entry(&self) -> OpenWorkbook {
         let session = self.session();
         entry(&session, self.macros.edited || session.host().skin_stamp().model != self.saved_at.model)
     }
@@ -136,24 +224,130 @@ impl State {
         if self.stamp().workbook == workbook {
             return Ok(());
         }
-        let wanted = self.open_workbooks().into_iter().find(|id| {
-            self.runtime.session_of(*id).is_some_and(|session| {
-                session.try_borrow().is_ok_and(|session| session.host().skin_stamp().workbook == workbook)
-            })
+        self.go_to(self.open_id(workbook)?)
+    }
+
+    /// The runtime's identity of open workbook `workbook`, in a window that shows any of them.
+    fn open_id(&self, workbook: WorkbookId) -> Result<u64, Refusal> {
+        let is = |id: &u64| self.runtime.session_of(*id).is_some_and(|session| {
+            session.try_borrow().is_ok_and(|session| session.host().skin_stamp().workbook == workbook)
         });
-        let id = wanted.filter(|_| self.shelf.follows).ok_or_else(|| invalid("This workbook is no longer open."))?;
+        self.open_workbooks().into_iter().find(is).filter(|_| self.shelf.knows_others())
+            .ok_or_else(|| invalid("This workbook is no longer open."))
+    }
+
+    pub(crate) fn go_to(&mut self, id: u64) -> Result<(), Refusal> {
+        self.no_macro_waits()?;
+        self.runtime.switch_workbook(id);
+        self.follow_active_workbook();
+        Ok(())
+    }
+
+    pub(crate) fn no_macro_waits(&self) -> Result<(), Refusal> {
         if self.waiting_macro.is_some() || self.runtime.macro_waits() {
             return Err(invalid("A macro is running."));
         }
+        Ok(())
+    }
+
+    /// The workbook on show is the one a file replaces, when it is new, empty and unused.
+    pub(crate) fn take_as_starter(&mut self) {
+        let own = self.own_entry();
+        let new = !own.unsaved && !own.name.contains('.') && self.session().file_location().is_none();
+        self.shelf.starter = new.then_some(self.workbook);
+    }
+
+    /// Where the workbook `name` goes that a person opens. Excel has no two open workbooks with one name.
+    pub(crate) fn place_for(&self, name: &str, bytes: &[u8]) -> Result<Place, Refusal> {
+        if !self.shelf.knows_others() {
+            return Ok(Place::Shown);
+        }
+        self.no_macro_waits()?;
+        let place = self.macros.file_place(name, bytes);
+        for id in self.open_workbooks() {
+            let Some(session) = self.runtime.session_of(id) else { continue };
+            let Ok(session) = session.try_borrow() else { continue };
+            let held = self.shelf.of(id);
+            let entry = match held {
+                Some(held) => entry(&session, held.changed(&session)),
+                None if id == self.workbook => self.own_entry(),
+                None => entry(&session, false),
+            };
+            if !entry.name.eq_ignore_ascii_case(name) {
+                continue;
+            }
+            if place.zip(session.file_location()).is_some_and(|(new, open)| !new.eq_ignore_ascii_case(open)) {
+                return Err(invalid(&format!("Another workbook with the name {name} is open. Close it first.")));
+            }
+            if self.shelf.siblings().is_some() && id != self.workbook {
+                // Its window comes forward, as it is.
+                return Ok(Place::Of(id));
+            }
+            if entry.unsaved {
+                return Err(invalid(&format!("{name} is already open and has changes. Close it first to open the file again.")));
+            }
+            return Ok(if id == self.workbook { Place::Shown } else { Place::Of(id) });
+        }
+        let new = name == format!("Book{}", self.new_books);
+        let gives_way = !new && self.shelf.starter == Some(self.workbook) && !self.own_entry().unsaved;
+        Ok(if gives_way { Place::Shown } else { Place::Beside })
+    }
+
+    /// A workbook that a person opened comes on show beside the others.
+    pub(crate) fn show_opened(
+        &mut self,
+        session: HostSession,
+        clock: Option<Rc<calc_host::ModelClock>>,
+        choice: ChoiceForFile,
+        origin: FileOrigin,
+        file: (String, Vec<u8>),
+    ) -> surfaces::Settled {
+        let id = self.runtime.adopt(Rc::new(RefCell::new(session)));
+        let mut opened = Opened { clock, choice, origin, file: None };
+        if let Some(windows) = self.shelf.siblings() {
+            opened.file = Some(file);
+            // The program makes its window, and the workbook's macros start with that.
+            windows.hand_over(id, opened);
+            self.runtime.switch_workbook(id);
+            return Vec::new();
+        }
         self.runtime.switch_workbook(id);
-        self.follow_active_workbook();
+        self.show(id, Some(opened))
+    }
+
+    /// Whether an empty workbook takes the place of `workbook` when it closes: it is the only one this window can show.
+    pub(crate) fn closes_last(&self, workbook: WorkbookId) -> bool {
+        self.stamp().workbook == workbook
+            && (self.shelf.siblings().is_some() || self.shelf.follows() && self.open_workbooks().len() == 1)
+    }
+
+    /// Closes an open workbook without saving it, as a person agreed to.
+    pub(crate) fn close_workbook(&mut self, workbook: WorkbookId) -> Result<(), Refusal> {
+        self.no_macro_waits()?;
+        let (closes, open) = (self.open_id(workbook)?, self.open_workbooks());
+        if closes == self.workbook {
+            let next = self.runtime.workbook_before(closes, |id| open.contains(&id))
+                .or_else(|| open.iter().copied().rev().find(|id| *id != closes))
+                .ok_or_else(|| invalid("This is the only open workbook."))?;
+            self.go_to(next)?;
+            if self.workbook != next {
+                return Err(invalid("A macro is using the other open workbook."));
+            }
+        }
+        self.runtime.detach_workbook(closes);
+        drop(self.shelf.held.remove(&closes));
+        if open.len() == 2 {
+            self.take_as_starter();
+        }
+        // The list of open workbooks is another one.
+        self.save_revision += 1;
         Ok(())
     }
 
     /// The workbook this window should show now, when that is not the one it shows.
     pub(crate) fn should_show(&self) -> Option<u64> {
         // A macro that waits belongs to the workbook on show; the window goes along when it ends.
-        if !self.shelf.follows || self.waiting_macro.is_some() || self.runtime.macro_waits() {
+        if !self.shelf.follows() || self.waiting_macro.is_some() || self.runtime.macro_waits() {
             return None;
         }
         let open = |id: &u64| self.runtime.session_of(*id).is_some_and(|session| session.try_borrow_mut().is_ok());
@@ -168,13 +362,13 @@ impl State {
     /// Shows the application's active workbook, when the window goes along with it.
     pub(crate) fn follow_active_workbook(&mut self) {
         let Some(id) = self.should_show() else { return };
-        let settled = self.show(id);
+        let settled = self.show(id, None);
         // What waited for an answer on the workbook that left is told once the state is free.
         self.surface_settled.extend(settled);
     }
 
     /// Puts open workbook `id` on show and sets aside what the window knows of the one that leaves.
-    fn show(&mut self, id: u64) -> surfaces::Settled {
+    fn show(&mut self, id: u64, opened: Option<Opened>) -> surfaces::Settled {
         let Some(session) = self.runtime.session_of(id) else { return Vec::new() };
         let left = self.workbook;
         let held = self.shelf.held.remove(&id);
@@ -228,8 +422,8 @@ impl State {
         // Those that closed meanwhile.
         let runtime = self.runtime.clone();
         self.shelf.held.retain(|id, _| runtime.session_of(*id).is_some());
-        if first {
-            self.first_shown(project);
+        if opened.is_some() || first {
+            self.take_in(opened, project);
         } else {
             // The default can have changed meanwhile.
             self.follow_level(ran_at);
@@ -253,6 +447,17 @@ impl State {
         self.controls.due = true;
         self.update_selection(SelectionCause::Open);
         self.surfaces.replace_workbook()
+    }
+
+    /// The workbook just came on show for the first time: a person `opened` it, or a macro opened or made it.
+    pub(crate) fn take_in(&mut self, opened: Option<Opened>, project: Option<Rc<calc_host_vba::WorkbookEvents>>) {
+        let Some(Opened { clock, choice, origin, file }) = opened else { return self.first_shown(project) };
+        self.clock = clock;
+        self.shelf.opened = file;
+        // It opened with the program's functions.
+        self.shelf.given = self.shelf.functions;
+        self.take_choice(choice);
+        self.open_file_macros(origin);
     }
 
     /// A workbook that a macro opened or made comes on show for the first time: it gets what each workbook opened in
@@ -285,7 +490,7 @@ impl State {
     }
 
     /// The program's add-in functions and RTD client, when they changed since this workbook got them.
-    fn take_in_functions(&mut self) {
+    pub(crate) fn take_in_functions(&mut self) {
         if self.shelf.given == self.shelf.functions {
             return;
         }

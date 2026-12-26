@@ -41,6 +41,8 @@ pub mod loopback;
 pub mod macro_security;
 pub mod origin;
 pub mod page_origin;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod start_look;
 pub mod start_time;
 pub mod surrogate;
 #[cfg(windows)]
@@ -64,6 +66,7 @@ mod window;
 #[cfg(windows)]
 pub mod winhttp;
 
+pub use start_look::StartLook;
 pub use bridge::{SEPARATOR, base64, proposed_name, split_message, unbase64};
 #[cfg(all(unix, feature = "window"))]
 pub use window::*;
@@ -74,8 +77,8 @@ pub use winhttp as http;
 pub use background::{Background, WM_BACKGROUND};
 #[cfg(windows)]
 pub use shell::{
-    CloseHandler, ObjectHandler, Placement, Shell, client_size, placement_of, pump_pending,
-    pump_window_messages, set_window_title, show_window, window_visible,
+    CloseHandler, ObjectHandler, Placement, Shell, client_size, dark_system, enable_window, placement_of, pump_pending,
+    pump_window_messages, set_window_title, show_window, window_active, window_visible,
 };
 #[cfg(windows)]
 pub use task_pane::TaskPane;
@@ -83,7 +86,7 @@ pub use task_pane::TaskPane;
 pub use timer_watch::TimerWatch;
 #[cfg(windows)]
 pub use webview::{
-    RUNTIME_DOWNLOAD, ThreadMessage, ThreadTimer, WebView, WebViewOptions, per_monitor_dpi_aware, run_message_loop,
+    RUNTIME_DOWNLOAD, StartingWebView, ThreadMessage, ThreadTimer, WebView, WebViewOptions, per_monitor_dpi_aware, run_message_loop,
     runtime_version,
 };
 

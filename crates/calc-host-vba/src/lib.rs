@@ -67,7 +67,7 @@ pub struct WorkbookEvents {
     waiting_macro: std::cell::RefCell<Option<(DialogQuestion, PausedMacro)>>,
 }
 
-pub use command::{
+pub use command::{shown_shape, 
     Denial, InvocationKind, InvocationRecord, MacroProgress, Outcome, PausedMacro, PausedPrompt, ProcedureArg, ProcedureEntry,
     ProcedureKind, ProcedureResult,
 };
@@ -96,11 +96,13 @@ struct VbaAutomationHost {
     view_requests: std::cell::RefCell<Option<Vec<calc_skin::ViewRequest>>>,
     /// Whether `Application.DisplayAlerts` was on when the running command began.
     alerts_were_on: Cell<bool>,
+    /// Whether the project's macros run at the level Guarded.
+    guarded: bool,
     worksheet_controls: BTreeMap<SheetId, Vec<String>>,
 }
 
 impl VbaAutomationHost {
-    fn new(worksheet_controls: BTreeMap<SheetId, Vec<String>>, default_file_path: Option<String>) -> Self {
+    fn new(worksheet_controls: BTreeMap<SheetId, Vec<String>>, default_file_path: Option<String>, guarded: bool) -> Self {
         Self {
             events_enabled: Cell::new(true),
             default_file_path,
@@ -108,6 +110,7 @@ impl VbaAutomationHost {
             files: Default::default(),
             view_requests: Default::default(),
             alerts_were_on: Cell::new(false),
+            guarded,
             worksheet_controls,
         }
     }
@@ -128,6 +131,22 @@ impl ApplicationHost for VbaAutomationHost {
     }
     fn set_events_enabled(&self, enabled: bool) {
         self.events_enabled.set(enabled);
+    }
+    /// The changes to open workbooks are discarded unasked only where the macros have full rights.
+    fn quit(&self) -> Result<(), AutoError> {
+        let owner = self.owner.borrow().upgrade();
+        let runtime = owner.as_ref().map(|owner| owner.automation.runtime());
+        match runtime.is_some_and(|runtime| runtime.ask_to_quit(self.guarded || runtime.display_alerts())) {
+            true => Ok(()),
+            false => Err(AutoError::not_modelled("_Application.Quit in a page", "dc-4ov5z")),
+        }
+    }
+    fn close_after_macro(&self, workbook: u64, ask: bool) -> Result<(), AutoError> {
+        let owner = self.owner.borrow().upgrade();
+        match owner.is_some_and(|owner| owner.automation.runtime().ask_to_close(workbook, self.guarded || ask)) {
+            true => Ok(()),
+            false => Err(AutoError::not_modelled("Workbook.Close of the workbook whose macro is running, in a page", "dc-oxh8w.75")),
+        }
     }
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), AutoError> {
         if let Some(owner) = self.owner.borrow().upgrade().filter(|owner| owner.project.has_mounted_files()) {
@@ -242,6 +261,10 @@ impl AutomationHost for VbaAutomationHost {
     fn pick_files(&self, dialog: &calc_object_model::FileDialog) -> Result<Option<Vec<String>>, AutoError> {
         match calc_vba::dialog::pick_files(dialog) {
             Some(Ok(DialogReply::Files(paths))) => return Ok(Some(paths)),
+            Some(Ok(DialogReply::OwnFiles(paths))) => {
+                let paths = paths.iter().map(|path| self.translate_picked_path(path)).collect::<Result<_, _>>();
+                return paths.map(Some).map_err(|reason| AutoError::excel(1004, reason));
+            }
             Some(Ok(DialogReply::Cancelled)) => return Ok(None),
             Some(Ok(_)) => return Err(AutoError::excel(1004, "The answer is not a file")),
             // The run waits here, or its caller is told why the dialog cannot be shown.
@@ -260,7 +283,12 @@ impl AutomationHost for VbaAutomationHost {
             None => Err(AutoError::NotAvailableHere {
                 capability: calc_object_model::descriptor::Need::FileDialog,
                 route: Some("DNA Calc desktop"),
-                subject: if dialog.save { "_Application.GetSaveAsFilename" } else { "_Application.GetOpenFilename" }.into(),
+                subject: match (dialog.folder, dialog.save) {
+                    (true, _) => "FileDialog.Show",
+                    (false, true) => "_Application.GetSaveAsFilename",
+                    (false, false) => "_Application.GetOpenFilename",
+                }
+                .into(),
             }),
         }
     }
@@ -450,6 +478,68 @@ pub fn take_debugger_edit(
         .map_err(FileProjectError::Project)?;
     session.set_vba_project(changed);
     // The new project makes the controls on the sheets again, from how they are now.
+    session.keep_controls();
+    Ok(())
+}
+
+/// Writes the workbook's VBA project as it now stands to a new folder for an editor
+/// ([`calc_vba::OfficeProject::export_folder`]). `None`: the workbook has no project. Nothing is
+/// compiled or run.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn export_file_project(
+    host: &HostState,
+    folder: &std::path::Path,
+) -> Result<Option<std::path::PathBuf>, FileProjectError> {
+    read_file_project(host, calc_vba::read_office_project)?
+        .map(|(project, _)| project.export_folder(folder).map_err(FileProjectError::Project))
+        .transpose()
+}
+
+/// Takes the text an editor gives a module's exported file ([`export_file_project`]) into the
+/// workbook's VBA project, as [`take_debugger_edit`] takes the module's code. The lines above the
+/// code that only the file has (`VERSION`, a form's design) and the `Attribute` lines are left out:
+/// the module keeps its own.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn take_editor_text(
+    session: &mut calc_host::HostSession,
+    name: &str,
+    text: &str,
+) -> Result<(), FileProjectError> {
+    let is = |line: &str, word: &str| line.trim_start().get(..word.len()).is_some_and(|start| start.eq_ignore_ascii_case(word));
+    let code = if is(text, "VERSION ") {
+        let mut at = 0;
+        for line in text.split_inclusive('\n') {
+            if is(line, "Attribute VB_") {
+                break;
+            }
+            at += line.len();
+        }
+        if at == text.len() {
+            return Err(FileProjectError::Project(format!("the file of {name} has no Attribute VB_Name line")));
+        }
+        &text[at..]
+    } else {
+        text
+    };
+    take_debugger_edit(session, name, &calc_vba::debug::file_code(code))
+}
+
+/// Takes the project in a folder that [`export_file_project`] wrote, as its files now are, into the
+/// workbook in place of its own: an editor added, renamed or removed a module. Nothing is compiled
+/// or run.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn take_project_folder(
+    session: &mut calc_host::HostSession,
+    basproj: &std::path::Path,
+) -> Result<(), FileProjectError> {
+    let Some((project, _)) = read_file_project(session.host(), calc_vba::read_office_project)? else {
+        return Err(FileProjectError::Project("the workbook has no VBA project".to_owned()));
+    };
+    let changed = project
+        .read_folder(basproj)
+        .and_then(|changed| changed.to_blob())
+        .map_err(FileProjectError::Project)?;
+    session.set_vba_project(changed);
     session.keep_controls();
     Ok(())
 }
@@ -1244,7 +1334,9 @@ fn prepare_project_compiled(
         None => placement.context.clone(),
     };
     let default_directory = context.files().and_then(files::FileSession::default_directory);
-    let application = Rc::new(VbaAutomationHost::new(worksheet_controls, default_directory));
+    let application = Rc::new(VbaAutomationHost::new(
+        worksheet_controls, default_directory, context.policy() == Some(calc_vba::policy::PolicyMode::Safe),
+    ));
     use calc_host::automation::{Actor, CallerContext, FileOrigin as ModelOrigin, Grant};
     let automation = if let Some(grant) = &grant
         && host.loaded().spreadsheet_format() == calc_host::SpreadsheetFormat::Xlam

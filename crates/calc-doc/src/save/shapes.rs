@@ -7,8 +7,9 @@
 
 use super::{SaveRefusal, text::attribute_value};
 use calc_doc_model::{
+    CustomGeometry, GeometryCommand, GeometryPoint,
     ChartAnchor, DrawingPoint, LineEnd, Shape, ShapeColour, ShapeFill, ShapeGradient, ShapeKind, ShapeShadow,
-    ShapeLine,
+    ShapeLine, ShapeLink,
 };
 use std::collections::BTreeMap;
 
@@ -64,7 +65,7 @@ fn valid_point(p: &DrawingPoint) -> bool {
 }
 
 /// The colour element: `a:srgbClr` or `a:schemeClr`, with the modifiers a modified colour carries as its children.
-fn colour(c: &ShapeColour, out: &mut Vec<u8>) -> Result<(), &'static str> {
+pub(super) fn colour(c: &ShapeColour, out: &mut Vec<u8>) -> Result<(), &'static str> {
     let (base, modifiers): (&ShapeColour, &[(String, i64)]) = match c {
         ShapeColour::Modified(base, modifiers) => (base, modifiers),
         other => (other, &[]),
@@ -99,12 +100,19 @@ fn colour(c: &ShapeColour, out: &mut Vec<u8>) -> Result<(), &'static str> {
 
 /// `a:effectLst` with the shape's outer shadow.
 fn effects(shadow: &ShapeShadow, out: &mut Vec<u8>) -> Result<(), &'static str> {
+    out.extend(b"<a:effectLst>");
+    outer_shadow(shadow, out)?;
+    out.extend(b"</a:effectLst>");
+    Ok(())
+}
+
+pub(super) fn outer_shadow(shadow: &ShapeShadow, out: &mut Vec<u8>) -> Result<(), &'static str> {
     if shadow.blur < 0 || shadow.distance < 0 {
         return Err("Use a non-negative shadow blur and distance");
     }
     out.extend(
         format!(
-            "<a:effectLst><a:outerShdw blurRad=\"{}\" dist=\"{}\" dir=\"{}\"",
+            "<a:outerShdw blurRad=\"{}\" dist=\"{}\" dir=\"{}\"",
             shadow.blur, shadow.distance, shadow.direction
         )
         .as_bytes(),
@@ -123,7 +131,7 @@ fn effects(shadow: &ShapeShadow, out: &mut Vec<u8>) -> Result<(), &'static str> 
     }
     out.extend(format!(" rotWithShape=\"{}\">", u8::from(shadow.rotate_with_shape)).as_bytes());
     colour(&shadow.colour, out)?;
-    out.extend(b"</a:outerShdw></a:effectLst>");
+    out.extend(b"</a:outerShdw>");
     Ok(())
 }
 
@@ -267,6 +275,36 @@ const SLICER: &str = crate::load::slicers::FRAME;
 /// The relationship ids of an authored picture's image and SVG parts, by the shape's written id.
 pub(crate) type MediaRels = BTreeMap<u32, (String, Option<String>, Option<String>)>;
 
+/// How the objects are named where they are written: the identity each gets, where its own is taken, and the drawing's
+/// relationship for each target of a link.
+#[derive(Default)]
+pub(crate) struct Names {
+    pub(crate) ids: BTreeMap<u32, u32>,
+    pub(crate) links: BTreeMap<String, String>,
+}
+
+impl std::ops::Deref for Names {
+    type Target = BTreeMap<u32, u32>;
+    fn deref(&self) -> &Self::Target {
+        &self.ids
+    }
+}
+
+impl Names {
+    /// The `a:hlinkClick` of a link.
+    pub(crate) fn link(&self, link: &ShapeLink) -> Option<Vec<u8>> {
+        let mut out = format!("<a:hlinkClick xmlns:a=\"{A}\" xmlns:r=\"{REL}\" r:id=\"{}\"", self.links.get(&link.target())?).into_bytes();
+        if let Some(tip) = &link.tip {
+            out.extend(b" tooltip=");
+            attribute_value(tip, &mut out);
+        }
+        out.extend(b"/>");
+        Some(out)
+    }
+}
+
+const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
 /// What every object, a group's children too, must state to be written.
 fn check(shape: &Shape) -> Result<(), SaveRefusal> {
     let fail = |detail: &str| refuse(shape, detail);
@@ -314,7 +352,7 @@ fn check_tree(shape: &Shape) -> Result<(), SaveRefusal> {
 /// What a new object that is a stored one writes for its element (`None`: written from the model).
 pub(crate) type StoredElement<'a> = dyn Fn(&Shape) -> Option<Result<Vec<u8>, SaveRefusal>> + 'a;
 
-pub(crate) fn frame(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: &StoredElement<'_>) -> Result<Vec<u8>, SaveRefusal> {
+pub(crate) fn frame(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElement<'_>) -> Result<Vec<u8>, SaveRefusal> {
     let fail = |detail: &str| refuse(shape, detail);
     let element = stored(shape).transpose()?;
     if element.is_none() {
@@ -385,13 +423,73 @@ pub(crate) fn frame(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels
         Some(element) => out.extend(element),
         None => object(shape, remap, media, stored, &mut out)?,
     }
-    out.extend(b"<xdr:clientData/>");
+    out.extend(super::chart::create::client_data(shape.locked, shape.prints).as_bytes());
     out.extend(format!("</xdr:{edit_as}>").as_bytes());
     Ok(out)
 }
 
+/// The element of a new object that lies in a chart, whose drawing has the same elements in a namespace of its own.
+pub(crate) fn in_chart(shape: &Shape, media: &MediaRels) -> Result<Vec<u8>, SaveRefusal> {
+    check(shape)?;
+    let mut out = Vec::new();
+    object(shape, &Names::default(), media, &|_| None, &mut out)?;
+    let text = String::from_utf8(out).expect("the writer writes UTF-8");
+    Ok(text.replace("<xdr:", "<cdr:").replace("</xdr:", "</cdr:").into_bytes())
+}
+
 /// One object's element (`xdr:sp`, `xdr:cxnSp` or `xdr:grpSp`), a group's children inside it.
-fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: &StoredElement<'_>, out: &mut Vec<u8>) -> Result<(), SaveRefusal> {
+/// `a:custGeom`: a shape's own paths, with its guides and the places where connectors hold on.
+fn own_geometry(geometry: &CustomGeometry) -> String {
+    let quoted = |text: &str| {
+        let mut out = Vec::new();
+        attribute_value(text, &mut out);
+        String::from_utf8(out).expect("attributes are UTF-8")
+    };
+    let list = |name: &str, guides: &[(String, String)]| {
+        let guides: String = guides.iter().map(|(name, formula)| format!("<a:gd name={} fmla={}/>", quoted(name), quoted(formula))).collect();
+        if guides.is_empty() { format!("<a:{name}/>") } else { format!("<a:{name}>{guides}</a:{name}>") }
+    };
+    let point = |(x, y): &GeometryPoint| format!("<a:pt x={} y={}/>", quoted(x), quoted(y));
+    let sites: String = geometry.sites.iter()
+        .map(|(x, y)| format!("<a:cxn ang=\"0\"><a:pos x={} y={}/></a:cxn>", quoted(x), quoted(y))).collect();
+    let sites = if sites.is_empty() { "<a:cxnLst/>".to_owned() } else { format!("<a:cxnLst>{sites}</a:cxnLst>") };
+    let [l, t, r, b] = geometry.text_rect.clone().unwrap_or_else(|| ["l", "t", "r", "b"].map(str::to_owned)).map(|side| quoted(&side));
+    let mut paths = String::new();
+    for path in &geometry.paths {
+        paths.push_str("<a:path");
+        for (name, side) in [("w", path.width), ("h", path.height)] {
+            if let Some(side) = side {
+                paths.push_str(&format!(" {name}=\"{side}\""));
+            }
+        }
+        if let Some(fill) = &path.fill {
+            paths.push_str(&format!(" fill={}", quoted(fill)));
+        }
+        if !path.stroke {
+            paths.push_str(" stroke=\"0\"");
+        }
+        paths.push('>');
+        for command in &path.commands {
+            paths.push_str(&match command {
+                GeometryCommand::Move(to) => format!("<a:moveTo>{}</a:moveTo>", point(to)),
+                GeometryCommand::Line(to) => format!("<a:lnTo>{}</a:lnTo>", point(to)),
+                GeometryCommand::Arc([w, h, from, sweep]) => {
+                    format!("<a:arcTo wR={} hR={} stAng={} swAng={}/>", quoted(w), quoted(h), quoted(from), quoted(sweep))
+                }
+                GeometryCommand::Quad(points) => format!("<a:quadBezTo>{}</a:quadBezTo>", points.iter().map(point).collect::<String>()),
+                GeometryCommand::Cubic(points) => format!("<a:cubicBezTo>{}</a:cubicBezTo>", points.iter().map(point).collect::<String>()),
+                GeometryCommand::Close => "<a:close/>".to_owned(),
+            });
+        }
+        paths.push_str("</a:path>");
+    }
+    format!(
+        "<a:custGeom>{}{}<a:ahLst/>{sites}<a:rect l={l} t={t} r={r} b={b}/><a:pathLst>{paths}</a:pathLst></a:custGeom>",
+        list("avLst", &geometry.adjust), list("gdLst", &geometry.guides),
+    )
+}
+
+fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElement<'_>, out: &mut Vec<u8>) -> Result<(), SaveRefusal> {
     if let Some(element) = stored(shape) {
         out.extend(element?);
         return Ok(());
@@ -402,6 +500,9 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
     let mut macro_name = Vec::new();
     attribute_value(&calc_doc_model::file_macro(shape.macro_name.as_deref().unwrap_or_default()), &mut macro_name);
     let macro_name = String::from_utf8(macro_name).expect("attributes are UTF-8");
+    let mut link = Vec::new();
+    attribute_value(shape.text_link.as_deref().unwrap_or_default(), &mut link);
+    let link = String::from_utf8(link).expect("attributes are UTF-8");
     let mut xfrm = String::from("<a:xfrm");
     if shape.rotation != 0 {
         xfrm.push_str(&format!(" rot=\"{}\"", shape.rotation));
@@ -430,10 +531,10 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
             attribute_value(text, &mut out);
             String::from_utf8(out).expect("names are UTF-8")
         };
-        let (name, held, stated) = (quoted(&shape.name), quoted(&slicer.name), identity(shape));
+        let (name, held, stated) = (quoted(&shape.name), quoted(&slicer.name), identity(shape, remap));
         out.extend(format!(
             "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:sle15=\"http://schemas.microsoft.com/office/drawing/2012/slicer\">\
-             <mc:Choice Requires=\"sle15\"><xdr:graphicFrame macro={macro_name}><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name={name}{stated}/>\
+             <mc:Choice Requires=\"sle15\"><xdr:graphicFrame macro={macro_name}><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name={name}{stated}\
              <xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm>\
              <a:graphic><a:graphicData uri=\"{SLICER}\"><sle:slicer xmlns:sle=\"{SLICER}\" name={held}/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice>\
              <mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"0\" name=\"\"/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr>\
@@ -447,13 +548,19 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
         let mut name = Vec::new();
         attribute_value(&shape.name, &mut name);
         let name = String::from_utf8(name).expect("names are UTF-8");
-        let stated = identity(shape);
+        let stated = identity(shape, remap);
         out.extend(
             format!(
-                "<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr>{xfrm}</xdr:grpSpPr>"
+                "<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}{}</xdr:nvGrpSpPr><xdr:grpSpPr>{xfrm}",
+                locks("cNvGrpSpPr", "", "grpSpLocks", shape),
             )
             .as_bytes(),
         );
+        fill(&shape.fill, out).map_err(fail)?;
+        if let Some(shadow) = &shape.shadow {
+            effects(shadow, out).map_err(fail)?;
+        }
+        out.extend(b"</xdr:grpSpPr>");
         for child in &shape.children {
             object(child, remap, media, stored, out)?;
         }
@@ -470,8 +577,11 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
         adjust.push_str(&format!("<a:gd name=\"{name}\" fmla=\"val {value}\"/>"));
     }
     let avlst = if adjust.is_empty() { "<a:avLst/>".to_owned() } else { format!("<a:avLst>{adjust}</a:avLst>") };
-    let mut properties =
-        format!("<xdr:spPr>{xfrm}<a:prstGeom prst=\"{geometry}\">{avlst}</a:prstGeom>").into_bytes();
+    let geometry = match &shape.custom_geometry {
+        Some(own) if shape.geometry.is_none() => own_geometry(own),
+        _ => format!("<a:prstGeom prst=\"{geometry}\">{avlst}</a:prstGeom>"),
+    };
+    let mut properties = format!("<xdr:spPr>{xfrm}{geometry}").into_bytes();
     let text_box = shape.kind == ShapeKind::TextBox;
     if text_box && shape.fill == ShapeFill::Style {
         // A text box Excel adds has a white fill and a thin line of the theme's own (Q0).
@@ -488,7 +598,7 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
         effects(shadow, &mut properties).map_err(fail)?;
     }
     properties.extend(b"</xdr:spPr>");
-    let stated = identity(shape);
+    let stated = identity(shape, remap);
     let mut name = Vec::new();
     attribute_value(&shape.name, &mut name);
     let name = String::from_utf8(name).expect("names are UTF-8");
@@ -512,7 +622,8 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
         };
         out.extend(
             format!(
-                "<xdr:pic macro={macro_name}><xdr:nvPicPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill>{blip}{crop}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill>"
+                "<xdr:pic macro={macro_name}><xdr:nvPicPr><xdr:cNvPr id=\"{id}\" name={name}{stated}{}</xdr:nvPicPr><xdr:blipFill>{blip}{crop}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill>",
+                locks("cNvPicPr", "", "picLocks", shape),
             )
             .as_bytes(),
         );
@@ -521,10 +632,13 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
     } else if shape.kind == ShapeKind::Connector {
         out.extend(
             format!(
-                "<xdr:cxnSp macro={macro_name}><xdr:nvCxnSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/><xdr:cNvCxnSpPr>"
+                "<xdr:cxnSp macro={macro_name}><xdr:nvCxnSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}<xdr:cNvCxnSpPr>"
             )
             .as_bytes(),
         );
+        if shape.lock_aspect {
+            out.extend(b"<a:cxnSpLocks noChangeAspect=\"1\"/>");
+        }
         for (tag, end) in [("stCxn", &shape.begin), ("endCxn", &shape.end)] {
             if let Some(end) = end {
                 let glued = remap.get(&end.shape).copied().unwrap_or(end.shape);
@@ -538,8 +652,8 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
     } else {
         out.extend(
             format!(
-                "<xdr:sp macro={macro_name} textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/><xdr:cNvSpPr{}/></xdr:nvSpPr>",
-                if text_box { " txBox=\"1\"" } else { "" }
+                "<xdr:sp macro={macro_name} textlink={link}><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}{}</xdr:nvSpPr>",
+                locks("cNvSpPr", if text_box { " txBox=\"1\"" } else { "" }, "spLocks", shape),
             )
             .as_bytes(),
         );
@@ -703,8 +817,16 @@ fn complete_guides(geometry: &str, own: &[(String, i64)]) -> Vec<(String, i64)> 
     out
 }
 
-/// What an object's `cNvPr` states beside its number and name: its alternative text, and that it is hidden.
-fn identity(shape: &Shape) -> String {
+/// The element `name` (`cNvSpPr` and its like) with `stated`, holding the object's locks if it has any.
+fn locks(name: &str, stated: &str, element: &str, shape: &Shape) -> String {
+    match shape.lock_aspect {
+        true => format!("<xdr:{name}{stated}><a:{element} noChangeAspect=\"1\"/></xdr:{name}>"),
+        false => format!("<xdr:{name}{stated}/>"),
+    }
+}
+
+/// What an object's `cNvPr` states behind its number and name: its alternative text, that it is hidden, and its link.
+fn identity(shape: &Shape, names: &Names) -> String {
     let mut stated = Vec::new();
     if let Some(text) = &shape.description {
         stated.extend(b" descr=");
@@ -712,6 +834,14 @@ fn identity(shape: &Shape) -> String {
     }
     if shape.hidden {
         stated.extend(b" hidden=\"1\"");
+    }
+    if let Some(text) = &shape.title {
+        stated.extend(b" title=");
+        attribute_value(text, &mut stated);
+    }
+    match shape.link.as_ref().and_then(|link| names.link(link)) {
+        Some(link) => stated.extend([b">", link.as_slice(), b"</xdr:cNvPr>"].concat()),
+        None => stated.extend(b"/>"),
     }
     String::from_utf8(stated).expect("descriptions are UTF-8")
 }

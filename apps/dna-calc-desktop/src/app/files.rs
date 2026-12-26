@@ -4,7 +4,7 @@
 //! workbook goes back to the file it came from, as in Excel.
 use super::App;
 use calc_host::SpreadsheetFormat;
-use calc_platform_desktop::dialogs::{self, Buttons, FileFilter};
+use calc_platform_desktop::dialogs::{self, Buttons, FileFilter, FileQuestion, FileUse};
 use std::path::{Path, PathBuf};
 
 /// The title the program's messages carry.
@@ -60,17 +60,36 @@ pub(super) fn busy() -> String {
 impl App {
     /// A command Classic's page asked of the program (`desktop:<command>`).
     pub(super) fn desktop_command(&self, command: &str) {
+        // The page tells its colors: the next start begins with them.
+        if let Some(colors) = command.strip_prefix("look-at-start:") {
+            if let Err(why) = calc_platform_desktop::StartLook::remember(&calc_platform_desktop::folders::page_data(), colors) {
+                eprintln!("dna-calc-desktop: the next start has other colors: {why}");
+            }
+            return;
+        }
         let done = match command {
+            // The page has its files and prepares itself: time for the workbook it is going to ask for.
+            "prepare" => {
+                self.prepare_startup_workbook();
+                Ok(())
+            }
+            command if command.starts_with("update.") => self.update_command(&command[7..]),
             "file.open" => self.open_command(),
             "file.save" => self.save_shown(false).map(drop),
             "file.save-as" => self.save_shown(true).map(drop),
-            // A window that nothing can open in offers this; a changed workbook is asked about as ever.
+            // Close: the workbook on show, and with the last one the window. A changed workbook is asked about as ever.
+            "window.close" if self.own_windows.is_none() && self.with_shown_host(|host| host.other_files().len()).unwrap_or_default() > 0 => {
+                self.close_shown(true)
+            }
             "window.close" => {
-                if self.may_close() {
+                if self.may_close() && self.leave(&self.window()) == super::closing::CloseAnswer::Ends {
                     self.quit.set(true);
                 }
                 Ok(())
             }
+            "macros.edit" => self.edit_macros_command(),
+            "macros.choose-editor" => self.choose_editor_command(),
+            "macros.debug" => self.debug_macros_command(),
             other => Err(format!("DNA Calc has no command {other:?}")),
         };
         if let Err(why) = done {
@@ -108,7 +127,8 @@ impl App {
                 filters.push(save_filter(other));
             }
         }
-        dialogs::save_file_named(self.frame, "Save As", &filters, &file.offered_name(), file.format.extension())
+        let _others = self.asking();
+        dialogs::save_file_named(self.window().frame, "Save As", &filters, &file.offered_name(), file.format.extension())
     }
 
     /// Save of a workbook that is open beside the one on show, for the person who closes the program. `Ok(false)` when
@@ -140,11 +160,12 @@ impl App {
         saved
     }
 
-    /// Open: the program's dialog, then the page opens the chosen workbook (asking first, in the
-    /// page, when the one on show has changes), and the program records where its file is.
+    /// Open: the program's dialog, then the page opens the chosen workbook beside the others, and the program records
+    /// where its file is.
     fn open_command(&self) -> Result<(), String> {
+        let _others = self.asking();
         let Some(path) = dialogs::open_file(
-            self.frame,
+            self.window().frame,
             "Open",
             &[FileFilter {
                 name: "Excel workbooks",
@@ -155,7 +176,8 @@ impl App {
             return Ok(());
         };
         let opened = super::read_open_file(&path)?;
-        let skin = self.skin.try_borrow().map_err(|_| busy())?;
+        let window = self.window();
+        let skin = window.skin.try_borrow().map_err(|_| busy())?;
         let primary = skin.primary().ok_or_else(busy)?;
         primary.host().stage_desktop_file(
             opened.name.clone(), path.to_string_lossy().into_owned(), opened.bytes.clone(), opened.origin,
@@ -165,10 +187,52 @@ impl App {
         Ok(())
     }
 
+    /// Shows the file dialog that a macro waits for (`GetOpenFilename`, `GetSaveAsFilename`, `FileDialog`), and gives the
+    /// macro the paths. Once per tick, because the dialog runs its own message loop and the workbook must be free.
+    pub(super) fn serve_macro_files(&self) {
+        for window in self.open_windows() {
+            let _for = self.serving(&window);
+            let Some(wanted) = self.with_shown_host(|host| host.wanted_files()).flatten() else { continue };
+            let chosen = {
+                let _others = self.asking();
+                ask_for_macro(window.frame, &wanted)
+            };
+            let chosen = chosen.unwrap_or_else(|why| {
+                self.tell(&why);
+                Vec::new()
+            });
+            let paths = chosen.iter().map(|path| path.to_string_lossy().into_owned()).collect::<Vec<_>>();
+            // The dialog's message loop is over, so nothing holds the workbook.
+            self.with_shown_host(|host| host.choose_files((!paths.is_empty()).then_some(paths)));
+            self.post_primary_packets();
+        }
+    }
+
     /// Tells the person something went wrong.
     pub(super) fn tell(&self, why: &str) {
-        dialogs::message(self.frame, TITLE, why, Buttons::Ok, true);
+        let _others = self.asking();
+        dialogs::message(self.window().frame, TITLE, why, Buttons::Ok, true);
     }
+}
+
+/// The program's dialog for what a macro asks.
+fn ask_for_macro(frame: *mut std::ffi::c_void, wanted: &calc_object_model::FileDialog) -> Result<Vec<PathBuf>, String> {
+    let patterns: Vec<_> = wanted.types.iter().map(|kind| kind.patterns.join(";")).collect();
+    let filters: Vec<_> =
+        wanted.types.iter().zip(&patterns).map(|(kind, patterns)| FileFilter { name: &kind.label, patterns }).collect();
+    let (usage, title) = match wanted {
+        wanted if wanted.folder => (FileUse::Folder, "Browse"),
+        wanted if wanted.save => (FileUse::Save, "Save As"),
+        wanted if wanted.multi_select => (FileUse::OpenSeveral, "Open"),
+        _ => (FileUse::Open, "Open"),
+    };
+    dialogs::ask_for_files(frame, &FileQuestion {
+        usage,
+        title: wanted.title.as_deref().unwrap_or(title),
+        filters: &filters,
+        filter: wanted.type_index.max(1) as usize - 1,
+        place: wanted.suggested.as_deref().unwrap_or_default(),
+    })
 }
 
 /// The format a file's extension names.

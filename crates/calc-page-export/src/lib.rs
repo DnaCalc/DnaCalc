@@ -4,8 +4,8 @@
 use calc_func::cell_text;
 use calc_func::locale::DateSystem;
 pub use calc_grid_draw::Fonts;
-use calc_grid_draw::{Clock, DrawingList, PRINTER_DPI, Paper, page, pdf};
-use calc_host::page_export::{PageExport, PagePart, set_page_exporter};
+use calc_grid_draw::{Clock, DrawingList, PRINTER_DPI, Paper, page, pdf, picture};
+use calc_host::page_export::{CellPicture, PageExport, PagePart, set_cell_painter, set_page_exporter};
 use calc_host::value::{CalcValue, SheetId};
 use calc_host::{FormatProfile, HostSession};
 use calc_skin::{Refusal, WorksheetPrint, metrics::GridMetrics};
@@ -90,6 +90,7 @@ static PROGRAM: std::sync::OnceLock<Program> = std::sync::OnceLock::new();
 pub fn install(fonts: fn() -> Result<Fonts, String>, now: fn() -> f64) {
     let _ = PROGRAM.set(Program { fonts, now });
     set_page_exporter(export);
+    set_cell_painter(cells);
 }
 
 thread_local!(static FONTS: RefCell<Option<Fonts>> = const { RefCell::new(None) });
@@ -114,14 +115,38 @@ fn export(session: &HostSession, wanted: &PageExport) -> Result<Vec<u8>, String>
     }
     let profile = session.host().options().locale.clone()
         .unwrap_or_else(|| calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs));
+    with_fonts(program, |fonts| {
+        lay(&printed, fonts, &profile, (program.now)(), PRINTER_DPI, |pages| {
+            pdf::write(&wanted.title, pages.skip(first - 1).take(last + 1 - first))
+        })
+    })
+}
+
+/// Excel's grid lines on the screen.
+const GRID: calc_grid_draw::Color = [212; 3];
+
+/// Cells as a PNG file, for `Range.CopyPicture`.
+fn cells(session: &HostSession, wanted: &CellPicture) -> Result<Vec<u8>, String> {
+    let program = PROGRAM.get().ok_or("This program has no fonts to draw with.")?;
+    let mut print = calc_skin_host::cells_as_page(session, wanted.cells, wanted.screen).map_err(reason_of)?;
+    // The page of a printer starts a little inside its margin.
+    print.plan.margins = [-calc_grid_draw::START * 96. / PRINTER_DPI; 6];
+    let bands = calc_skin::worksheet_metrics(&print.geometry).scaled(PRINTER_DPI / 96.);
+    let clock = Clock { date: String::new(), time: String::new(), note: &|utc| utc.to_owned() };
+    with_fonts(program, |fonts| {
+        let mut paper = Paper::new(&print, &bands, fonts, &clock, f64::from(wanted.dpi));
+        paper.screen_grid = wanted.screen.then_some(GRID);
+        picture::png(&page(&paper, 0)?)
+    })
+}
+
+/// Runs `with` with the fonts of the computer, which are read once.
+fn with_fonts<T>(program: &Program, with: impl FnOnce(&Fonts) -> Result<T, String>) -> Result<T, String> {
     FONTS.with_borrow_mut(|held| {
         if held.is_none() {
             *held = Some((program.fonts)()?);
         }
-        let fonts = held.as_ref().expect("the fonts are held");
-        lay(&printed, fonts, &profile, (program.now)(), PRINTER_DPI, |pages| {
-            pdf::write(&wanted.title, pages.skip(first - 1).take(last + 1 - first))
-        })
+        with(held.as_ref().expect("the fonts are held"))
     })
 }
 

@@ -48,6 +48,9 @@ pub(crate) static USER_CONTROL: std::sync::atomic::AtomicBool = std::sync::atomi
 /// a `-Embedding` start of a build with no page, which has nothing to show (dc-j5c2s).
 pub(crate) static PAGE_IN_WINDOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// The outermost window of the active workbook, once a window beside the first has been active.
+pub(crate) static ACTIVE_WINDOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// Whether the program reads as under the person's control: see [`USER_CONTROL`].
 pub(crate) fn user_control(window: usize) -> bool {
     USER_CONTROL.load(std::sync::atomic::Ordering::SeqCst) || calc_platform_desktop::window_visible(window)
@@ -61,8 +64,12 @@ struct DesktopAutomationHost {
     events: RefCell<Rc<Cell<bool>>>,
 }
 impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
+    /// The window the person works in, as Excel gives it; the program's first until another is active.
     fn hwnd(&self) -> isize {
-        self.application.hwnd()
+        match ACTIVE_WINDOW.load(std::sync::atomic::Ordering::SeqCst) {
+            0 => self.application.hwnd(),
+            window => window as isize,
+        }
     }
     fn run(
         &self,
@@ -91,7 +98,7 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
     /// Application.Visible: whether the program's window shows. A `-Embedding` start is hidden
     /// until a client sets it True (dc-4ov5z).
     fn visible(&self) -> Result<bool, calc_object_model::AutoError> {
-        Ok(calc_platform_desktop::window_visible(self.application.hwnd() as usize))
+        Ok(calc_platform_desktop::window_visible(self.hwnd() as usize))
     }
     fn set_visible(&self, visible: bool) -> Result<(), calc_object_model::AutoError> {
         if visible && !PAGE_IN_WINDOW.load(std::sync::atomic::Ordering::SeqCst) {
@@ -100,11 +107,11 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
                 "dc-j5c2s",
             ));
         }
-        calc_platform_desktop::show_window(self.application.hwnd() as usize, visible);
+        calc_platform_desktop::show_window(self.hwnd() as usize, visible);
         Ok(())
     }
     fn user_control(&self) -> Result<bool, calc_object_model::AutoError> {
-        Ok(user_control(self.application.hwnd() as usize))
+        Ok(user_control(self.hwnd() as usize))
     }
     fn set_user_control(&self, user: bool) -> Result<(), calc_object_model::AutoError> {
         USER_CONTROL.store(user, std::sync::atomic::Ordering::SeqCst);
@@ -116,7 +123,41 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
         })
     }
 }
+/// The files of this computer, for an add-in's own code and for programs that reach DNA Calc over COM: both run with the
+/// person's rights already.
+struct ComputerFiles;
+
+impl calc_host::automation::WorkbookFiles for ComputerFiles {
+    fn full_path(&self, path: &str) -> String {
+        std::path::absolute(path).map_or_else(|_| path.to_owned(), |full| full.display().to_string())
+    }
+    fn exists(&self, path: &str) -> bool {
+        std::path::Path::new(path).exists()
+    }
+    fn read(&self, path: &str) -> Option<Result<Vec<u8>, calc_object_model::AutoError>> {
+        Some(std::fs::read(path).map_err(|why| {
+            let text = match why.kind() {
+                std::io::ErrorKind::NotFound => {
+                    format!("Sorry, we couldn't find {path}. Is it possible it was moved, renamed or deleted?")
+                }
+                _ => format!("Cannot read {path}: {why}"),
+            };
+            calc_object_model::AutoError::excel(1004, text)
+        }))
+    }
+    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), calc_object_model::AutoError> {
+        std::fs::write(path, bytes)
+            .map_err(|why| calc_object_model::AutoError::excel(1004, format!("Cannot write {path}: {why}")))
+    }
+    fn of_program(&self) -> bool {
+        true
+    }
+}
+
 impl calc_host::automation::AutomationHost for DesktopAutomationHost {
+    fn workbook_files(&self) -> Option<&dyn calc_host::automation::WorkbookFiles> {
+        Some(&ComputerFiles)
+    }
     fn with_invocation(
         &self,
         call: &mut dyn FnMut(
@@ -237,9 +278,16 @@ pub(crate) fn attach_automation(
 ) -> Result<(), String> {
     addins.projection_handle().bind_model(model.clone())?;
     let workbook = Rc::downgrade(model);
+    // The workbook that a command of the add-in brought to the front. The sheets the add-in is told of are still those
+    // of `model`, so that a write would go to the wrong workbook. The program binds the new one when the command ends.
+    let moved = Rc::new(std::cell::Cell::new(None));
+    let left = moved.clone();
     addins.native().set_xl_set_handler(Rc::new(move |destination, source| {
         let model = workbook.upgrade()
             .ok_or("dc-17spk.17: xlSet workbook disconnected")?;
+        if left.get().is_some() && left.get() == model.runtime().active_workbook() {
+            return Err("dc-17spk.17: xlSet after another workbook came to the front in one command is not modelled on Windows".into());
+        }
         model.xl_set(destination, source).map_err(|error| error.description())
     }))?;
     let workbook = Rc::downgrade(model);
@@ -247,8 +295,19 @@ pub(crate) fn attach_automation(
         let model = workbook.upgrade().ok_or_else(|| {
             (calc_xll_abi::FAILED, "dc-17spk.17: xlc workbook disconnected".into())
         })?;
-        calc_host::c_api_macros::workbook_xlc(model.as_ref(), function, operands)
+        let front = model.runtime().active_workbook();
+        let ran = calc_host::c_api_macros::workbook_xlc(model.as_ref(), function, operands);
+        let now = model.runtime().active_workbook();
+        if now != front {
+            moved.set(now.filter(|now| model.workbook_identity().ok() != Some(*now)));
+        }
+        ran
     }))?;
+    let workbook = Rc::downgrade(model);
+    addins.native().set_worksheet_handler(Rc::new(move |name, operands| {
+        let model = workbook.upgrade().ok_or("dc-snz.2: the workbook of the add-in's command is closed")?;
+        model.xl_worksheet(name, operands).map_err(|why| why.description())
+    }));
     Ok(())
 }
 
@@ -304,6 +363,86 @@ mod tests {
         host.set_events_enabled(false);
         assert!(!replacement.workbook_events_enabled());
         assert!(!events.get());
+    }
+
+    /// An add-in or another program opens, saves and closes workbooks: the one on show, others, and one that another
+    /// object model answers for, as after the window went to it.
+    #[test]
+    fn a_program_opens_saves_and_closes_workbooks() {
+        use calc_host::automation::{HostRuntime, WorkbookAutomation};
+        use calc_object_model::{AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectModel, ObjectRef};
+        type Reply = Result<AutoValue, AutoError>;
+        let application = calc_com_host::Projection::new(1, Rc::new(calc_xll_host::XllHost::new(1))).unwrap();
+        let runtime = HostRuntime::thread_default();
+        calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+            max_steps: calc_host_vba::MACRO_STEPS, backend: None, loader: None, saver: None, grant: None,
+            context: Default::default(),
+        });
+        let model_of = |session: &Rc<RefCell<calc_host::HostSession>>, workbook: u64| {
+            let events = session.borrow().workbook_events_switch();
+            let model = WorkbookAutomation::with_runtime(Rc::new(DesktopAutomationHost {
+                application: application.application_host(),
+                native: std::rc::Weak::new(),
+                session: SessionAccess::Session(Rc::downgrade(session)),
+                events: RefCell::new(events),
+            }), &runtime);
+            let held = session.borrow();
+            model.context_changed_from_host_in(held.host(), held.file_full_name(), Some(workbook));
+            model
+        };
+        fn call(model: &WorkbookAutomation, on: &ObjectRef, name: &str, kind: InvokeKind, args: Vec<AutoValue>) -> Reply {
+            let member = Descriptor::get().member(on.interface, name, kind).unwrap();
+            model.invoke(on, &Call { interface: on.interface, member, args, lcid: 0 })
+        }
+        fn object(reply: Reply) -> ObjectRef {
+            match reply {
+                Ok(AutoValue::Object(object)) => object,
+                other => panic!("{other:?}"),
+            }
+        }
+        use InvokeKind::{Get, Method, Put};
+        let folder = std::env::temp_dir().join(format!("dna-calc-program-files-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = |name: &str| AutoValue::text(&folder.join(name).display().to_string());
+
+        let first = blank();
+        let first_id = runtime.adopt(first.clone());
+        let model = model_of(&first, first_id);
+        let books = object(call(&model, &model.application(), "Workbooks", Get, vec![]));
+        let made = object(call(&model, &books, "Add", Method, vec![]));
+        let write = |model: &WorkbookAutomation, value: f64| {
+            let cell = object(call(model, &model.application(), "Range", Get, vec![AutoValue::text("B2")]));
+            call(model, &cell, "Value2", Put, vec![AutoValue::R8(value)]).unwrap();
+        };
+        let read = |model: &WorkbookAutomation| {
+            let cell = object(call(model, &model.application(), "Range", Get, vec![AutoValue::text("B2")]));
+            call(model, &cell, "Value2", Get, vec![]).unwrap()
+        };
+        write(&model, 5.0);
+        call(&model, &made, "SaveAs", Method, vec![file("one.xlsx")]).unwrap();
+        assert_eq!(format!("{:?}", call(&model, &made, "Name", Get, vec![]).unwrap()), format!("{:?}", AutoValue::text("one.xlsx")));
+        call(&model, &made, "Close", Method, vec![AutoValue::Bool(false)]).unwrap();
+
+        let opened = object(call(&model, &books, "Open", Method, vec![file("one.xlsx")]));
+        assert_eq!(format!("{:?}", read(&model)), format!("{:?}", AutoValue::R8(5.0)));
+        write(&model, 6.0);
+        call(&model, &opened, "Close", Method, vec![AutoValue::Bool(true)]).unwrap();
+
+        // The window went to the workbook: its own object model answers.
+        let opened = object(call(&model, &books, "Open", Method, vec![file("one.xlsx")]));
+        let shown = runtime.active_workbook().unwrap();
+        let on_show = model_of(&runtime.session_of(shown).unwrap(), shown);
+        assert_eq!(format!("{:?}", read(&on_show)), format!("{:?}", AutoValue::R8(6.0)));
+        write(&on_show, 7.0);
+        call(&on_show, &opened, "Close", Method, vec![AutoValue::Bool(true), file("two.xlsx")]).unwrap();
+        assert_eq!(format!("{:?}", call(&on_show, &books, "Count", Get, vec![]).unwrap()), format!("{:?}", AutoValue::I4(1)));
+        let opened = object(call(&on_show, &books, "Open", Method, vec![file("two.xlsx")]));
+        assert_eq!(format!("{:?}", read(&on_show)), format!("{:?}", AutoValue::R8(7.0)));
+        call(&on_show, &opened, "Close", Method, vec![AutoValue::Bool(false)]).unwrap();
+
+        let gone = call(&model, &books, "Open", Method, vec![file("none.xlsx")]);
+        assert!(matches!(&gone, Err(why) if why.description().contains("couldn't find")), "{gone:?}");
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     /// Native-only: drives the page's session route (the session lent mutably by

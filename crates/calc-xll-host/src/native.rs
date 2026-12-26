@@ -84,6 +84,10 @@ pub(crate) struct State {
     pub status: Option<Rc<dyn crate::StatusSink>>,
     pub xl_set: Option<Rc<crate::XlSetHandler>>,
     pub xlc: Option<Rc<crate::XlcHandler>>,
+    pub worksheet: Option<Rc<crate::WorksheetHandler>>,
+    /// Answers the commands of an add-in that opens or closes, and those that wait for it.
+    pub opening: Option<Rc<crate::XlcHandler>>,
+    pub early: Vec<(i32, Vec<CalcValue>)>,
     pub workbook: Option<Rc<dyn MacroWorkbook>>,
     pub workers: Option<Rc<crate::worker::Pool>>,
     pub pending_async: BTreeMap<usize, crate::callbacks::PendingOwner>,
@@ -149,6 +153,9 @@ impl XllHost {
                 status: None,
                 xl_set: None,
                 xlc: None,
+                worksheet: None,
+                opening: None,
+                early: Vec::new(),
                 workbook: None,
                 workers: Some(Rc::new(crate::worker::Pool::new())),
                 pending_async: BTreeMap::new(),
@@ -578,6 +585,20 @@ impl XllHost {
         state.xl_set = Some(handler);
         Ok(())
     }
+    /// What answers Excel's commands (`xlc...`) that an add-in calls while it opens or closes, such as `xlcOnKey`. Those
+    /// that came before are given to it now.
+    pub fn set_opening_handler(&self, handler: Rc<crate::XlcHandler>) {
+        let early = {
+            let mut state = self.state.borrow_mut();
+            state.opening = Some(handler.clone());
+            std::mem::take(&mut state.early)
+        };
+        for (command, operands) in early {
+            if let Err((_, why)) = handler(command, &operands) {
+                self.state.borrow_mut().refusal(why);
+            }
+        }
+    }
     /// Connect registered macro command callbacks to their owning workbook; a later call
     /// replaces the handler, as [`Self::set_xl_set_handler`] does.
     pub fn set_xlc_handler(&self, handler: Rc<crate::XlcHandler>) -> Result<(), String> {
@@ -587,6 +608,11 @@ impl XllHost {
         }
         state.xlc = Some(handler);
         Ok(())
+    }
+    /// Connect the worksheet functions that registered macros call to their owning workbook, as
+    /// [`Self::set_xlc_handler`] does for commands. Without one they see values only, and no clock.
+    pub fn set_worksheet_handler(&self, handler: Rc<crate::WorksheetHandler>) {
+        self.state.borrow_mut().worksheet = Some(handler);
     }
     /// The workbook registered macros work on while they run, or none. It takes their `xlSet` too, before
     /// [`Self::set_xl_set_handler`]'s handler. Returns the one before.

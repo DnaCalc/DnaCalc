@@ -130,7 +130,7 @@ Private Function Again() As Chart
  Set Again = Workbooks.Open(path).Worksheets("Data").ChartObjects(1).Chart
 End Function
 Private Function P(ByVal rowField As String, ByVal valueField As String) As PivotTable
- Set P = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!A1:E6").CreatePivotTable("Spare!A3", "P")
+ Set P = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!A1:E6").CreatePivotTable("Spare!R3C1", "P")
  P.PivotFields(rowField).Orientation = xlRowField
  P.AddDataField P.PivotFields(valueField)
 End Function
@@ -143,6 +143,11 @@ pub(crate) fn run_with(parts: &str, body: &str, backend: calc_vba::Backend) -> S
 
 /// The same with the regional settings of `culture`.
 fn run_in(culture: &str, parts: &str, body: &str, backend: calc_vba::Backend) -> String {
+    run_at(calc_host::FormatProfile::for_culture(culture), parts, body, backend)
+}
+
+/// The same with these regional settings.
+pub(crate) fn run_at(locale: Option<calc_host::FormatProfile>, parts: &str, body: &str, backend: calc_vba::Backend) -> String {
     let module = format!(
         "{parts}\nPrivate Function Body() As Variant\n Dim r As Variant\n{body}\n Body = r\nEnd Function\n\
          Public Function Answer() As String\n Dim r As Variant\n r = Body()\n If IsNull(r) Then Answer = \"Null\" Else Answer = CStr(r)\nEnd Function\n",
@@ -156,7 +161,7 @@ fn run_in(culture: &str, parts: &str, body: &str, backend: calc_vba::Backend) ->
     let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).file_session();
     files.write(name, &bytes).unwrap();
     assert_eq!(files.read(name).as_ref(), Ok(&bytes));
-    let options = HostOptions { locale: calc_host::FormatProfile::for_culture(culture), ..HostOptions::default() };
+    let options = HostOptions { locale, ..HostOptions::default() };
     let runtime = calc_host::automation::HostRuntime::new();
     runtime.set_regional_options(&options);
     let placement = calc_host_vba::Placement::new_book_in(&runtime).with_files(files.clone());
@@ -195,14 +200,18 @@ fn run_in(culture: &str, parts: &str, body: &str, backend: calc_vba::Backend) ->
 
 /// Every case of a file gives its result in both engines.
 fn all_run(cases: &str) {
+    all_run_with(SEED, cases);
+}
+
+fn all_run_with(seed: &str, cases: &str) {
     let mut wrong = Vec::new();
     for case in cases.split("\n# ") {
         let (head, body) = case.trim_start_matches("# ").split_once('\n').expect("a case has a body");
         let (name, expected) = head.split_once(" | ").expect("a case has a result");
         let (name, culture) = name.split_once(" in ").unwrap_or((name, "en-US"));
         for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
-            let answer = run_in(culture, SEED, body, backend);
-            if !answer.eq_ignore_ascii_case(expected.trim()) {
+            let answer = run_in(culture, seed, body, backend);
+            if !answer.trim_end().eq_ignore_ascii_case(expected.trim()) {
                 wrong.push(format!("{name} in {backend:?}: {answer}, expected {expected}"));
             }
         }
@@ -307,6 +316,18 @@ fn chart_elements() {
     all_run(include_str!("fixtures/ordinary-macros/chart_elements.txt"));
 }
 
+/// Custom properties of sheets, settings of the workbook, hyperlinks and Excel 4.0 expressions (dc-3zb90).
+#[test]
+fn workbook_settings() {
+    all_run(include_str!("fixtures/ordinary-macros/workbook_settings.txt"));
+}
+
+/// Sheets copied with their shapes, tables, buttons and links (dc-3zb90).
+#[test]
+fn sheet_objects() {
+    all_run(include_str!("fixtures/ordinary-macros/sheet_objects.txt"));
+}
+
 /// What Excel 16.0.20729 answered on 25 December 2026 to questions about titles, axes and legends (dc-3zb90).
 #[test]
 fn title_answers() {
@@ -336,4 +357,122 @@ fn copy_from_recordset() {
 #[test]
 fn excel_answers() {
     all_run(include_str!("fixtures/ordinary-macros/excel_answers.txt"));
+}
+
+/// `Range.SparklineGroups` (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn sparklines() {
+    all_run(include_str!("fixtures/ordinary-macros/sparklines.txt"));
+}
+
+/// Text files through `Worksheet.QueryTables`, and `Workbook.Connections` (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn query_tables() {
+    all_run(include_str!("fixtures/ordinary-macros/query_tables.txt"));
+}
+
+/// Shapes that show the text of a cell (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn shapes_of_cells() {
+    all_run(include_str!("fixtures/ordinary-macros/shapes_of_cells.txt"));
+}
+
+/// Theme colours, gradients, shadows, crops and the objects of a group (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn shape_looks() {
+    all_run(include_str!("fixtures/ordinary-macros/shape_looks.txt"));
+}
+
+/// The box of a note as a shape: size, place, fill, font and fit to the text (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn note_shapes() {
+    all_run(include_str!("fixtures/ordinary-macros/note_shapes.txt"));
+}
+
+/// `Application.FindFormat` and `ReplaceFormat` with Find and Replace (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn sought_formats() {
+    all_run(include_str!("fixtures/ordinary-macros/sought_formats.txt"));
+}
+
+/// Members that recorded macros and add-ins use every day (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn everyday() {
+    all_run(include_str!("fixtures/ordinary-macros/everyday.txt"));
+}
+
+/// Threaded comments (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn threads() {
+    all_run(include_str!("fixtures/ordinary-macros/threads.txt"));
+}
+
+/// What `Application.Run` hands to a macro and gives back (dc-oxh8w). Not asked of Excel yet.
+#[test]
+fn run_values() {
+    const RUN: &str = r#"
+Public Function TellKind(v As Variant) As String
+ TellKind = TypeName(v)
+End Function
+Public Function GiveBack(v As Variant) As Variant
+ GiveBack = v
+End Function
+Public Function PlaceOf(cells As Range) As String
+ PlaceOf = cells.Address
+End Function
+Public Function Wider(cells As Range) As Range
+ Set Wider = cells.Resize(cells.Rows.Count + 1, cells.Columns.Count + 1)
+End Function
+Public Function NameOf(o As Object) As String
+ NameOf = o.Name
+End Function
+Public Function SumOf(a() As Double) As Double
+ Dim i As Long
+ For i = LBound(a) To UBound(a): SumOf = SumOf + a(i): Next
+End Function
+Public Function SumAll(v As Variant) As Double
+ Dim one
+ For Each one In v: SumAll = SumAll + one: Next
+End Function
+Public Function Letters() As String()
+ Dim a(1) As String
+ a(0) = "a": a(1) = "b"
+ Letters = a
+End Function
+Public Sub AddTo(c As Collection, ByVal what As String)
+ c.Add what
+End Sub
+Public Function NewList() As Collection
+ Set NewList = New Collection
+ NewList.Add 1
+End Function
+Public Sub Raise(ByRef n As Long)
+ n = n + 1
+End Sub
+Public Function Declared(ByVal d As Double, ByVal n As Long, ByVal b As Boolean) As String
+ Declared = d & " " & n & " " & b
+End Function
+Public Function LeftOut(Optional a As Variant, Optional b As Variant) As String
+ LeftOut = IsMissing(a) & " " & b
+End Function
+Public Function Through(v As Variant) As Variant
+ Through = Application.Run("SumAll", v)
+End Function
+Public Sub DoNothing()
+End Sub
+"#;
+    all_run_with(&format!("{SEED}\n{RUN}"), include_str!("fixtures/ordinary-macros/run_values.txt"));
+}
+
+/// What `Shape.OLEFormat` and `Shape.DrawingObject` give (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn drawing_objects() {
+    all_run(include_str!("fixtures/ordinary-macros/drawing_objects.txt"));
+}
+
+/// What Excel 16.0.20729 answered on cells that move with their rules and merged areas, indexes with fractions, colours as
+/// text, filters on a header row and the names of macros (dc-jiaqa).
+#[test]
+fn moved_cells() {
+    all_run(include_str!("fixtures/ordinary-macros/moved_cells.txt"));
 }

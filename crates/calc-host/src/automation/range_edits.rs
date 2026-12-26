@@ -27,6 +27,27 @@ enum Fill {
     Left,
 }
 
+/// The rectangles of cells given by rows: neighbours in a row, and rows that hold the same columns.
+fn joined(cells: &[CellKey]) -> Vec<GridArea> {
+    let mut areas: Vec<(CellKey, CellKey)> = Vec::new();
+    for &at in cells {
+        match areas.last_mut() {
+            Some((_, last)) if last.row() == at.row() && last.column() + 1 == at.column() => *last = at,
+            _ => areas.push((at, at)),
+        }
+    }
+    let mut joined: Vec<(CellKey, CellKey)> = Vec::new();
+    for (first, last) in areas {
+        let above = joined.iter_mut().rev().take_while(|(_, end)| end.row() + 1 >= first.row())
+            .find(|(start, end)| end.row() + 1 == first.row() && start.column() == first.column() && end.column() == last.column());
+        match above {
+            Some((_, end)) => *end = last,
+            None => joined.push((first, last)),
+        }
+    }
+    joined.into_iter().filter_map(|(first, last)| GridArea::new(first, last).ok()).collect()
+}
+
 impl WorkbookAutomation {
     pub(super) fn register_range_edits(handlers: &mut Handlers<Self>) {
         use InvokeKind::{Get, Method, Put};
@@ -179,11 +200,10 @@ impl WorkbookAutomation {
         if call.args.len() > 9 || call.args.len() < 2 {
             return Err(geometry::bad_count());
         }
-        for (index, what) in [(5, "MatchByte"), (6, "SearchFormat"), (7, "ReplaceFormat")] {
-            if optional_bool(call.arg(index), false)? {
-                return Err(AutoError::not_modelled(format!("Range.Replace {what}"), RANGES));
-            }
+        if optional_bool(call.arg(5), false)? {
+            return Err(AutoError::not_modelled("Range.Replace MatchByte", RANGES));
         }
+        let (with_format, put_format) = (optional_bool(call.arg(6), false)?, optional_bool(call.arg(7), false)?);
         let text = Self::entry_of(call.arg(0))?;
         let replacement = Self::entry_of(call.arg(1))?;
         let mut settings = self.runtime().find_settings();
@@ -199,6 +219,36 @@ impl WorkbookAutomation {
         };
         settings.match_case = optional_bool(call.arg(4), false)?;
         settings.what = Some(text.clone());
+        // A format to look for or to give: the cells are found first, one after another.
+        if with_format || put_format {
+            if text.is_empty() && !(replacement.is_empty() && with_format) {
+                return Err(AutoError::not_modelled("Range.Replace of cells with a format by a text", RANGES));
+            }
+            let cells = self.sought_cells(target, &settings, with_format)?;
+            let areas: Vec<_> = joined(&cells);
+            if !text.is_empty() && !cells.is_empty() {
+                self.edit_range(target, call, |model, session, range| {
+                    model.guard_locked(session, range)?;
+                    let options = crate::search::SearchOptions {
+                        sheet: range.sheet(),
+                        areas: areas.clone(),
+                        text: text.clone(),
+                        case_sensitive: settings.match_case,
+                        whole: settings.whole,
+                        wildcards: true,
+                        formulas: true,
+                        scope: crate::search::SearchScope::Selection,
+                    };
+                    crate::search::replace_edits(session.host(), &options, &replacement, None)
+                        .map_err(|why| AutoError::not_modelled(format!("Range.Replace: {why}"), RANGES))
+                })?;
+            }
+            if put_format {
+                self.give_sought_format(target, &areas)?;
+            }
+            self.runtime().remember_find(settings);
+            return Ok(AutoValue::Bool(true));
+        }
         self.edit_range(target, call, |model, session, range| {
             model.guard_locked(session, range)?;
             let host = session.host();
@@ -422,10 +472,13 @@ impl WorkbookAutomation {
     }
 
     fn group(&self, target: &ObjectRef, call: &Call<'_>, group: bool) -> Reply {
-        if call.args.iter().any(|value| !value.is_missing()) {
-            return Err(AutoError::not_modelled("Range.Group of PivotTable items", "dc-xki2a"));
-        }
         let member = if group { "Group" } else { "Ungroup" };
+        if let Some(done) = self.group_pivot_items(target, call, group)? {
+            return Ok(done);
+        }
+        if call.args.iter().any(|value| !value.is_missing()) {
+            return Err(AutoError::not_modelled("Range.Group with arguments outside a PivotTable", "dc-xki2a"));
+        }
         self.outline(target, call, |_, area| {
             let (axis, first, last) = Self::outline_bands(target, area, member)?;
             let change = if group { OutlineChange::Group { first, last } } else { OutlineChange::Ungroup { first, last } };

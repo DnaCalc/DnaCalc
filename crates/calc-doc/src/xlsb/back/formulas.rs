@@ -46,8 +46,8 @@ impl Formulas<'_> {
         held: Option<(&Tokens, Origin)>,
         place: Place,
     ) -> Written<Tokens> {
-        let text = &deleted_alone(text.to_owned());
-        let says = |tokens: &Tokens| self.text(tokens, origin).as_deref() == Some(text.as_str());
+        let text = &as_read(text.to_owned());
+        let says = |tokens: &Tokens| self.text(tokens, origin).map(as_read).as_deref() == Some(text.as_str());
         if let Some((tokens, from)) = held {
             if says(tokens) {
                 return Ok(tokens.clone());
@@ -155,13 +155,14 @@ impl Formulas<'_> {
 
 /// A formula as an element holds it, without the escapes of its characters.
 pub(super) fn written_in(text: &str) -> String {
-    deleted_alone(String::from_utf16_lossy(&super::units(text)))
+    as_read(String::from_utf16_lossy(&super::units(text)))
 }
 
-/// `text` with a reference to a deleted sheet as `#REF!` alone: SpreadsheetML keeps the address after it (`#REF!A1`).
-pub(super) fn deleted_alone(text: String) -> String {
+/// `text` as its tokens read: a reference to a deleted sheet is `#REF!` alone, where SpreadsheetML keeps the address
+/// after it (`#REF!A1`), and every row of a column is the column (`A$1:A$1048576` is `A:A`), as with a whole row.
+fn as_read(text: String) -> String {
     const ERROR: &str = "#REF!";
-    if !text.contains(ERROR) {
+    if !text.contains(ERROR) && !text.contains("1048576") && !text.contains("XFD") {
         return text;
     }
     let mut out = String::with_capacity(text.len());
@@ -169,12 +170,19 @@ pub(super) fn deleted_alone(text: String) -> String {
     while let Some(c) = rest.chars().next() {
         if quote.is_none() && rest.starts_with(ERROR) {
             out.push_str(ERROR);
-            rest = &rest[ERROR.len()..];
+            // Deleted cells of a deleted sheet say it twice.
+            rest = rest.trim_start_matches(ERROR);
             let end = address_end(rest, true).or_else(|| address_end(rest, false)).unwrap_or(0);
             let corner = |text: &str| corner(text).is_some_and(|corner| corner.row.is_some() || corner.column.is_some());
             if end > 0 && rest[..end].split(':').all(corner) {
                 rest = &rest[end..];
             }
+            continue;
+        }
+        let inside = out.ends_with(|c: char| c == '$' || c == '_' || c == '.' || c == ':' || c.is_alphanumeric());
+        if quote.is_none() && !inside && let Some((whole, end)) = whole(rest) {
+            out.push_str(&whole);
+            rest = &rest[end..];
             continue;
         }
         match quote {
@@ -186,6 +194,28 @@ pub(super) fn deleted_alone(text: String) -> String {
         rest = &rest[c.len_utf8()..];
     }
     out
+}
+
+/// The columns or rows that the area at the start of `text` is all of, and where it ends.
+fn whole(text: &str) -> Option<(String, usize)> {
+    let end = address_end(text, true)?;
+    let (first, last) = text[..end].split_once(':')?;
+    if text[end..].starts_with(['_', '.', '(', ':']) {
+        return None;
+    }
+    let (Some((top, _)), Some((left, _)), Some((bottom, _)), Some((right, _))) =
+        (corner(first)?.row, corner(first)?.column, corner(last)?.row, corner(last)?.column)
+    else {
+        return None;
+    };
+    // Where the row of a corner starts, with its $.
+    let row = |corner: &str| corner.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('$').len();
+    let all = ((top, bottom) == (0, WHOLE.0), (u32::from(left), u32::from(right)) == (0, WHOLE.1));
+    match all {
+        (true, false) => Some((format!("{}:{}", &first[..row(first)], &last[..row(last)]), end)),
+        (false, true) => Some((format!("{}:{}", &first[row(first)..], &last[row(last)..]), end)),
+        _ => None,
+    }
 }
 
 /// Where the address at the start of `text` ends: one corner, or two with a colon.
@@ -258,4 +288,24 @@ pub(super) fn offset(tokens: &mut [u8], row: usize, column: usize, origin: Origi
         tokens[column..column + 2].copy_from_slice(&(word & 0xC000 | away).to_le_bytes());
     }
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn formulas_are_compared_as_their_tokens_read() {
+        for (text, read) in [
+            ("VLOOKUP(H2,A$1:$B$1048576,1,0)", "VLOOKUP(H2,A:$B,1,0)"),
+            ("SUM(Data!$A3:$XFD$4)", "SUM(Data!3:$4)"),
+            ("SUM(B1:C1048576)", "SUM(B:C)"),
+            ("\"A$1:A$1048576\"&'A$1:A$1048576'!B1", "\"A$1:A$1048576\"&'A$1:A$1048576'!B1"),
+            ("$A$1:$XFD$1048576", "$A$1:$XFD$1048576"),
+            ("[2]#REF!$B$5:$L$20+#REF!A1", "[2]#REF!+#REF!"),
+            ("OR(#REF!#REF!=1,A1)", "OR(#REF!=1,A1)"),
+            ("A$1:A$1048575", "A$1:A$1048575"),
+        ] {
+            assert_eq!(super::as_read(text.to_owned()), read, "{text}");
+        }
+    }
 }

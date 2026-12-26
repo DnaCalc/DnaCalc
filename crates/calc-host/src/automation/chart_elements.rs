@@ -72,13 +72,13 @@ fn rgb(color: &Option<String>) -> bool {
     color.as_ref().is_none_or(|color| color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-fn color_text(value: &AutoValue) -> Result<String, AutoError> {
+pub(super) fn color_text(value: &AutoValue) -> Result<String, AutoError> {
     let bgr = u32::try_from(geometry::integer(value)?).ok().filter(|bgr| *bgr <= 0xFF_FF_FF).ok_or_else(out_of_range)?;
     Ok(format!("{:02X}{:02X}{:02X}", bgr & 0xFF, (bgr >> 8) & 0xFF, bgr >> 16))
 }
 
 /// A color of the default palette by its number, as `RRGGBB`.
-fn palette_color(index: i64) -> Option<String> {
+pub(super) fn palette_color(index: i64) -> Option<String> {
     let color = calc_func::DEFAULT_PALETTE.get(usize::try_from(index - 1).ok()?)?;
     Some(color.trim_start_matches('#').to_ascii_uppercase())
 }
@@ -470,6 +470,7 @@ impl WorkbookAutomation {
         let text = self.title_text(target)?;
         let formula = match Self::element_of(target) {
             Some(ChartElement::Title) => self.real_chart(target, |chart| chart.title_formula.clone())?,
+            Some(ChartElement::AxisTitle(kind)) => self.real_chart(target, |chart| axis_of(chart, kind)?.title_formula.clone())?,
             _ => None,
         };
         // A formula that says nothing leaves an empty title (`link_title`).
@@ -490,15 +491,15 @@ impl WorkbookAutomation {
         self.element_shown(target)?;
         let text = text_arg(one(call)?)?;
         match text.strip_prefix('=') {
-            Some(_) if Self::element_of(target) == Some(ChartElement::Title) => self.link_title(target, call, &text)?,
-            Some(_) => return Err(AutoError::not_modelled(format!("{} that shows a cell", call.label()), OWNER)),
+            Some(_) => self.link_title(target, call, &text)?,
             None => return self.invoke_named(&self.titled(target)?, "Text", Put, &[AutoValue::text(&text)]),
         }
         Ok(AutoValue::Empty)
     }
 
-    /// Lets the title show the cell of `=Sheet!A1`, or of the same in R1C1 notation, which Excel's own macros write.
-    pub(super) fn link_title(&self, target: &ObjectRef, call: &Call<'_>, formula: &str) -> Result<(), AutoError> {
+    /// The cell of `=Sheet!A1`, or of the same in R1C1 notation, which Excel's own macros write: as `Sheet!$A$1`, and the
+    /// text it shows.
+    pub(super) fn linked_cell(&self, formula: &str) -> Result<(String, String), AutoError> {
         let bad = || AutoError::excel(1004, "Application-defined or object-defined error");
         let read = |formula: &str| self.invoke_named(&self.application(), "Range", Get, &[AutoValue::text(formula.trim_start_matches('='))]);
         let cell = match read(formula) {
@@ -520,7 +521,20 @@ impl WorkbookAutomation {
         let shown = text_arg(&self.invoke_named(&cell, "Text", Get, &[])?)?;
         let plain = name.chars().enumerate().all(|(at, c)| c.is_alphanumeric() && !(at == 0 && c.is_ascii_digit()) || c == '_');
         let formula = if plain { format!("{name}!{address}") } else { format!("'{}'!{address}", name.replace('\'', "''")) };
+        Ok((formula, shown))
+    }
+
+    /// Lets the title show the cell of `formula`.
+    pub(super) fn link_title(&self, target: &ObjectRef, call: &Call<'_>, formula: &str) -> Result<(), AutoError> {
+        let bad = || AutoError::excel(1004, "Application-defined or object-defined error");
+        let (formula, shown) = self.linked_cell(formula)?;
+        let element = Self::element_of(target);
         self.change_chart(target, call, |chart| {
+            if let Some(ChartElement::AxisTitle(kind)) = element {
+                let axis = super::chart_axes::axis_mut(chart, kind).ok_or_else(bad)?;
+                (axis.title, axis.title_formula) = (Some(shown.clone()), Some(formula.clone()));
+                return Ok(());
+            }
             chart.title = Some(shown.clone());
             chart.title_formula = Some(formula.clone());
             chart.auto_title_deleted = false;

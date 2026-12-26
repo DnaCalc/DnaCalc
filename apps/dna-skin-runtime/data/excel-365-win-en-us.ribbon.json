@@ -2,7 +2,7 @@
  "id": "excel-365-win-en-us",
  "build": "16.0.20625.20232",
  "locale": "en-US",
- "evidence": "The tabs, groups and controls and their order are Microsoft's published list for Excel, Microsoft 365 Current Channel; their captions, key tips, visibility and lines were captured from Excel 16.0.20625.20232, English (US), on 2026-12-22 (both in excel-365.controls.tsv, cargo xtask office-controls, tools/excel-ribbon-capture, dc-xsjc1). This file adds commands, pictures, choices and what the capture does not have. That Excel was customized: Draw was hidden and Developer shown. Draw stays hidden until a clean Excel is seen, and Developer is hidden because Microsoft documents that it is not shown at first. The entries of the Paste gallery and of Freeze Panes and their keys were carried over from the Classic conformance table. An id outside the published list was named by Excel 16.0.20625 through CommandBars.GetLabelMso (dc-1vsn6.4, 2026-12-22). A dna: definition has no confirmed id.",
+ "evidence": "The tabs, groups and controls and their order are Microsoft's published list for Excel, Microsoft 365 Current Channel; their captions, key tips, visibility and lines were captured from Excel 16.0.20625.20232, English (US), on 2026-12-22 (both in excel-365.controls.tsv, cargo xtask office-controls, tools/excel-ribbon-capture, dc-xsjc1). This file adds commands, pictures, choices and what the capture does not have. That Excel was customized: Draw was hidden and Developer shown. Draw stays hidden until a clean Excel is seen, and Developer is hidden because Microsoft documents that it is not shown at first; the desktop app shows it. The entries of the Paste gallery and of Freeze Panes and their keys were carried over from the Classic conformance table. An id outside the published list was named by Excel 16.0.20625 through CommandBars.GetLabelMso (dc-1vsn6.4, 2026-12-22). A dna: definition has no confirmed id.",
  "nodes": {
   "AccountingFormat": {
    "kind": "button",
@@ -435,7 +435,7 @@
    "kind": "button",
    "missing": {
     "owner": "dc-s2xup",
-    "reason": "Not modelled yet"
+    "reason": "This isn't built yet"
    }
   },
   "FillLeft": {
@@ -2064,11 +2064,6 @@
    "kind": "quick-access",
    "label": "Quick Access"
   },
-  "dna:studio.open": {
-   "kind": "button",
-   "label": "Customisation Studio",
-   "command": "studio.open"
-  },
   "dna:tab-color.blue": {
    "kind": "button",
    "label": "Blue",
@@ -2748,11 +2743,11 @@
    "image": "chart-waterfall"
   },
   "ChartTypeMapsInsertGallery": {
-   "kind": "menu",
+   "kind": "gallery",
    "image": "map",
    "missing": {
     "owner": "dc-zjsg.6",
-    "reason": "Not modelled yet"
+    "reason": "This isn't built yet"
    }
   },
   "ChartTypeColumnInsertDialog": {
@@ -2774,13 +2769,6 @@
    "kind": "button",
    "command": "classic.insert-chart",
    "args": "scatter"
-  },
-  "ChartTypeComboInsertDialog": {
-   "kind": "button",
-   "missing": {
-    "owner": "dc-sei2d",
-    "reason": "Not modelled yet"
-   }
   },
   "ShowAllCommentsLegacy": {
    "kind": "toggle",
@@ -2961,6 +2949,26 @@
   "PivotTableFieldSettings": {
    "kind": "button",
    "command": "grid.pivot-field-settings",
+   "state": "pivot"
+  },
+  "PivotTableExpandField": {
+   "kind": "button",
+   "command": "grid.pivot-expand-field",
+   "state": "pivot"
+  },
+  "PivotCollapseField": {
+   "kind": "button",
+   "command": "grid.pivot-collapse-field",
+   "state": "pivot"
+  },
+  "PivotTableGroupSelection": {
+   "kind": "button",
+   "command": "grid.pivot-group",
+   "state": "pivot"
+  },
+  "PivotTableGroupField": {
+   "kind": "button",
+   "command": "grid.pivot-group-field",
    "state": "pivot"
   },
   "PivotTableShowDetails": {
@@ -4729,6 +4737,274 @@
   "ObjectsSelect": {
    "kind": "toggle",
    "command": "grid.select-objects"
+  },
+  "NewPivotChartSplitButton": {
+   "kind": "split",
+   "missing": {
+    "owner": "dc-vw8vq",
+    "reason": "This isn't built yet"
+   }
+  },
+  "PivotChartInsertClassic": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-vw8vq",
+    "reason": "This isn't built yet"
+   }
+  },
+  "HeaderFooterInsert": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-5e154",
+    "reason": "This isn't built yet"
+   }
+  },
+  "ChartInsertGalleryNew": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-vwh9y",
+    "reason": "This isn't built yet"
+   }
+  },
+  "PivotTableSuggestion": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-vwh9y",
+    "reason": "This isn't built yet"
+   }
+  },
+  "SuggestPivot": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-vwh9y",
+    "reason": "This isn't built yet"
+   }
+  },
+  "ThemesGallery": {
+   "kind": "gallery",
+   "missing": {
+    "owner": "dc-e4mdb",
+    "reason": "This isn't built yet"
+   }
+  },
+  "ThemeColorsGallery": {
+   "kind": "gallery",
+   "missing": {
+    "owner": "dc-e4mdb",
+    "reason": "This isn't built yet"
+   }
+  },
+  "ThemeFontsGallery": {
+   "kind": "gallery",
+   "missing": {
+    "owner": "dc-e4mdb",
+    "reason": "This isn't built yet"
+   }
+  },
+  "GetPowerQueryGetTransformDataFromText": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-nko5m",
+    "reason": "This isn't built yet"
+   }
+  },
+  "WorkbookLinks": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-28gmv",
+    "reason": "This isn't built yet"
+   }
+  },
+  "ForecastInsert": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-t6yb6",
+    "reason": "This isn't built yet"
+   }
+  },
+  "Spelling": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-il0ib",
+    "reason": "This isn't built yet"
+   }
+  },
+  "WindowNew": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-g3n7d",
+    "reason": "This isn't built yet"
+   }
+  },
+  "WindowsArrangeAll": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-g3n7d",
+    "reason": "This isn't built yet"
+   }
+  },
+  "WindowHide": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-g3n7d",
+    "reason": "This isn't built yet"
+   }
+  },
+  "WindowUnhide": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-g3n7d",
+    "reason": "This isn't built yet"
+   }
+  },
+  "ViewSideBySide": {
+   "kind": "toggle",
+   "missing": {
+    "owner": "dc-g3n7d",
+    "reason": "This isn't built yet"
+   }
+  },
+  "WindowSideBySideSynchronousScrolling": {
+   "kind": "toggle",
+   "missing": {
+    "owner": "dc-g3n7d",
+    "reason": "This isn't built yet"
+   }
+  },
+  "WindowResetPosition": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-g3n7d",
+    "reason": "This isn't built yet"
+   }
+  },
+  "WindowSplitToggle": {
+   "kind": "toggle",
+   "missing": {
+    "owner": "dc-pvpiy",
+    "reason": "This isn't built yet"
+   }
+  },
+  "ViewCustomViews": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-yw6b7",
+    "reason": "This isn't built yet"
+   }
+  },
+  "ViewRulerExcel": {
+   "kind": "check-box",
+   "missing": {
+    "owner": "dc-ujx9u",
+    "reason": "This isn't built yet"
+   }
+  },
+  "PictureCropTools": {
+   "kind": "split",
+   "missing": {
+    "owner": "dc-4x5g2",
+    "reason": "This isn't built yet"
+   }
+  },
+  "ObjectSizeAndPropertiesDialog": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-4mbai",
+    "reason": "This isn't built yet"
+   }
+  },
+  "ChartStylesGallery": {
+   "kind": "gallery",
+   "missing": {
+    "owner": "dc-4681m",
+    "reason": "This isn't built yet"
+   }
+  },
+  "ChartColorsGallery": {
+   "kind": "gallery",
+   "missing": {
+    "owner": "dc-4681m",
+    "reason": "This isn't built yet"
+   }
+  },
+  "InsertTimeline": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-p1ef1.17",
+    "reason": "This isn't built yet"
+   }
+  },
+  "TimeSlicerCreate": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-p1ef1.17",
+    "reason": "This isn't built yet"
+   }
+  },
+  "SlicerCreate": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-p1ef1.17",
+    "reason": "This isn't built yet"
+   }
+  },
+  "MacroRecord": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-6270q",
+    "reason": "This isn't built yet"
+   }
+  },
+  "MacroRelativeReferences": {
+   "kind": "toggle",
+   "missing": {
+    "owner": "dc-6270q",
+    "reason": "This isn't built yet"
+   }
+  },
+  "ControlsGallery": {
+   "kind": "gallery",
+   "missing": {
+    "owner": "dc-vn8c4",
+    "reason": "This isn't built yet"
+   }
+  },
+  "DesignMode": {
+   "kind": "toggle",
+   "missing": {
+    "owner": "dc-vn8c4",
+    "reason": "This isn't built yet"
+   }
+  },
+  "ControlProperties": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-vn8c4",
+    "reason": "This isn't built yet"
+   }
+  },
+  "ViewCode": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-vn8c4",
+    "reason": "This isn't built yet"
+   }
+  },
+  "VisualBasic": {
+   "kind": "button",
+   "command": "macros.edit"
+  },
+  "MacroPlay": {
+   "kind": "button",
+   "command": "macro.review"
+  },
+  "MacroSecurity": {
+   "kind": "button",
+   "command": "macro.security"
+  },
+  "OfficeFeedbackIcon": {
+   "kind": "button",
+   "command": "report.open"
   }
  },
  "images": {
@@ -4888,7 +5164,13 @@
   "XmlDataRefresh": "refresh",
   "ShapeFillColorPicker": "shape-fill",
   "ShapeOutlineColorPicker": "shape-outline",
-  "OutlineColorPicker": "shape-outline"
+  "OutlineColorPicker": "shape-outline",
+  "VisualBasic": "macro-editor",
+  "MacroSecurity": "macro-security",
+  "MacroRelativeReferences": "macro-relative",
+  "ControlsGallery": "control-insert",
+  "DesignMode": "design-mode",
+  "ViewCode": "view-code"
  },
  "backstage": [
   {
@@ -6802,11 +7084,6 @@
        ]
       }
      ]
-    },
-    {
-     "key": "w-y",
-     "ref": "dna:studio.open",
-     "keytip": "Y"
     }
    ]
   },

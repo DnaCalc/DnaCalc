@@ -12,7 +12,7 @@
 use super::formatting::condition_rule_class;
 use super::report::report;
 use super::*;
-use calc_object_model::{BookPart, ElementFace, Handler, Paint, PaintLevel, PivotFieldKey, ReportItem, SortPlace, VisualPart, XmlPlace};
+use calc_object_model::{BookPart, ElementFace, Handler, NotePart, ThreadPart, Paint, PaintLevel, PivotFieldKey, ReportItem, ShapeLook, SortPlace, SparkPart, SparkPlace, VisualPart, XmlPlace};
 
 const OWNERSHIP: &str = "dc-3zb90";
 
@@ -47,12 +47,12 @@ impl WorkbookAutomation {
         }
     }
 
-    fn owned_application(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(super) fn owned_application(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_app_target(target, |_| self.fallback.application_member(target, call))
     }
 
     /// The creator code of every object of Excel, "XCEL".
-    fn owned_creator(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(super) fn owned_creator(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_app_target(target, |_| {
             no_args(call)?;
             Ok(AutoValue::I4(0x5843_454C))
@@ -67,7 +67,12 @@ impl WorkbookAutomation {
                 let (class, collection) = match part {
                     BookPart::Xml(XmlPlace::Part(_)) => ("CustomXMLParts", BookPart::Xml(XmlPlace::Parts(None))),
                     BookPart::Xml(_) => return self.xml_parent(target),
+                    BookPart::Connection(_) if class_name(target) == "TextConnection" => ("WorkbookConnection", part.clone()),
                     BookPart::TableStyle(_) => ("TableStyles", BookPart::TableStyles),
+                    BookPart::Slicers(place) => match super::slicer_objects::parent_of(place) {
+                        Some((class, place)) => (class, BookPart::Slicers(place)),
+                        None => return self.slicer_parent(target, call),
+                    },
                     BookPart::IconSet(_) => ("IconSets", BookPart::IconSets),
                     _ => return self.book_parent(target, *workbook),
                 };
@@ -106,7 +111,7 @@ impl WorkbookAutomation {
         }
     }
 
-    fn book_parent(&self, target: &ObjectRef, workbook: u64) -> Reply {
+    pub(super) fn book_parent(&self, target: &ObjectRef, workbook: u64) -> Reply {
         self.with_target(target, |_, _| Ok(AutoValue::Object(object("Workbook", ObjectKey::Workbook(workbook)))))
     }
 
@@ -186,12 +191,16 @@ impl WorkbookAutomation {
 
             // Drawings. A shape's frames and formats are held by the shape's key or its number.
             Item::Shape(id) | Item::FormControl(id) => match class {
-                "TextFrame" | "TextFrame2" => ("Shape", item.clone()),
+                "TextFrame" | "TextFrame2" | "OLEFormat" => ("Shape", item.clone()),
                 "Font" if matches!(item, Item::Shape(_)) => ("Characters", item.clone()),
                 "Characters" | "Font" => {
                     (self.read_host(target, |session, sheet, item| Self::drawing_class(session, sheet, item))?, item.clone())
                 }
                 "Font2" | "ParagraphFormat2" => ("TextRange2", Item::TextRange2(*id)),
+                _ if crate::chart_shapes::place_of(*id).is_some() => {
+                    let (part, _) = crate::chart_shapes::place_of(*id).expect("asked above");
+                    ("Chart", Item::Chart(part))
+                }
                 _ => return self.sheet_parent(target, sheet),
             },
             Item::TextFrame2(id) | Item::FillFormat(id) | Item::LineFormat(id) | Item::ConnectorFormat(id) | Item::Adjustments(id) => {
@@ -200,6 +209,13 @@ impl WorkbookAutomation {
             Item::TextRange2(id) => ("TextFrame2", Item::TextFrame2(*id)),
             Item::ColorFormat(id, false) => ("FillFormat", Item::FillFormat(*id)),
             Item::ColorFormat(id, true) => ("LineFormat", Item::LineFormat(*id)),
+            Item::ShapeLook(id, part) => match part {
+                ShapeLook::Shadow | ShapeLook::Picture | ShapeLook::Group => ("Shape", Item::Shape(*id)),
+                ShapeLook::ShadowColour => ("ShadowFormat", Item::ShapeLook(*id, ShapeLook::Shadow)),
+                ShapeLook::BackColour | ShapeLook::Stops => ("FillFormat", Item::FillFormat(*id)),
+                ShapeLook::Stop(_) => ("GradientStops", Item::ShapeLook(*id, ShapeLook::Stops)),
+                ShapeLook::StopColour(at) => ("GradientStop", Item::ShapeLook(*id, ShapeLook::Stop(*at))),
+            },
             Item::ShapeTextColour(id) => match class {
                 "FillFormat" => ("Font2", Item::Shape(*id)),
                 _ => ("FillFormat", item.clone()),
@@ -215,9 +231,47 @@ impl WorkbookAutomation {
 
             // PivotTables.
             Item::PivotFields(part, _) | Item::PivotField(part, _) => ("PivotTable", Item::PivotTable(part.clone())),
-            Item::PivotItems(part, field) | Item::PivotItem(part, field, _) => {
+            Item::PivotItems(part, field, _) | Item::PivotItem(part, field, _) | Item::PivotFilters(part, field) | Item::PivotFilter(part, field, _) => {
                 ("PivotField", Item::PivotField(part.clone(), PivotFieldKey::Source(*field)))
             }
+
+            Item::HeaderPage(_) => ("PageSetup", Item::PageSetup),
+            Item::HeaderText(first, _) => ("Page", Item::HeaderPage(*first)),
+
+            Item::ChartShapes(part) => ("Chart", Item::Chart(part.clone())),
+            Item::ShapeLink(id) => ("Shape", Item::Shape(*id)),
+
+            // Threaded comments.
+            Item::Thread(cell, ThreadPart::Comment) => {
+                return self.with_target(target, |access, _| self.acquire(access, &ReferenceLike::cell(*cell), RangeAxis::Cells));
+            }
+            Item::Thread(cell, _) => ("CommentThreaded", Item::Thread(*cell, ThreadPart::Comment)),
+
+            // The box of a note.
+            Item::Note(cell, part) => match *part {
+                NotePart::Box => return self.sheet_parent(target, sheet),
+                NotePart::Fill | NotePart::Frame => ("Shape", Item::Note(*cell, NotePart::Box)),
+                NotePart::Colour => ("FillFormat", Item::Note(*cell, NotePart::Fill)),
+                NotePart::Characters(..) => ("TextFrame", Item::Note(*cell, NotePart::Frame)),
+                NotePart::Font(from, count) => ("Characters", Item::Note(*cell, NotePart::Characters(from, count))),
+            },
+
+            // Sparklines.
+            Item::Sparklines(place) => {
+                let of = |place| Item::Sparklines(place);
+                match *place {
+                    SparkPlace::One(cell) | SparkPlace::Points(cell) | SparkPlace::Axes(cell) | SparkPlace::Paint(cell, SparkPart::Series) => {
+                        ("SparklineGroup", of(SparkPlace::Group(cell)))
+                    }
+                    SparkPlace::Horizontal(cell) | SparkPlace::Vertical(cell) => ("SparkAxes", of(SparkPlace::Axes(cell))),
+                    SparkPlace::Color(cell, SparkPart::Axis) => ("SparkHorizontalAxis", of(SparkPlace::Horizontal(cell))),
+                    SparkPlace::Color(cell, _) => ("SparkPoints", of(SparkPlace::Points(cell))),
+                    SparkPlace::Paint(cell, part) => ("SparkColor", of(SparkPlace::Color(cell, part))),
+                    SparkPlace::Group(_) => return self.sheet_parent(target, sheet),
+                }
+            }
+
+            Item::QueryTables | Item::QueryTable(_) => return self.sheet_parent(target, sheet),
 
             // Conditional formats: the parts of a rule belong to the rule.
             Item::ConditionVisual(rule, VisualPart::Color(at)) => {
@@ -236,7 +290,7 @@ impl WorkbookAutomation {
     }
 
     /// The worksheet, dialog sheet or chart sheet the object is on.
-    fn sheet_parent(&self, target: &ObjectRef, sheet: SheetId) -> Reply {
+    pub(super) fn sheet_parent(&self, target: &ObjectRef, sheet: SheetId) -> Reply {
         self.with_target(target, |_, meta| Self::project_sheet(meta, sheet))
     }
 }

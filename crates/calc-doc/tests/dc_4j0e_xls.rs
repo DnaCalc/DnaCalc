@@ -1253,6 +1253,7 @@ fn scenarios_survive_conversion_with_exact_changing_cells() {
     records.entries.push(calc_doc::model::WorksheetScenario {
         source_index: None,
         name: "New & _x0041_".into(),
+        comment: Some("second".into()),
         ..scenarios.entries[0].clone()
     });
     let edited = calc_doc::prepare_edit(loaded.model(), &calc_doc::model::OpBatch {
@@ -1309,6 +1310,13 @@ fn scenarios_survive_conversion_with_exact_changing_cells() {
     let [remaining] = records.entries.as_slice() else { panic!("one scenario should survive") };
     assert_eq!(remaining.name, "New & _x0041_");
     assert_eq!(remaining.inputs[1].value.to_string_lossy(), "_x0041_");
+    // A macro may change more of a scenario than its name.
+    let mut records = records.clone();
+    records.entries[0].comment = Some("<changed>".into());
+    records.entries[0].hidden = true;
+    records.entries[0].inputs.truncate(1);
+    let changed = load(&rewrite(&one_left, Some(records.clone())));
+    assert_eq!(changed.model().definitions().scenarios(changed.sheets()[0].id()), Some(&records));
     let removed = rewrite(&one_left, None);
     assert!(!scenario_xml(&removed).contains("<scenarios"));
 

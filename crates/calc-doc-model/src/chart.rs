@@ -316,6 +316,26 @@ pub struct ChartBorder {
     pub width: Option<u32>,
 }
 
+/// A shape in a chart. Its place goes with the size of the chart: millionths of the chart's width and height.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ChartShape {
+    /// The upper left corner.
+    pub from: (i64, i64),
+    pub to: ChartShapeEnd,
+    pub shape: crate::Shape,
+    /// The shape was made since the file was opened.
+    pub made: bool,
+}
+
+/// How far a [`ChartShape`] goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChartShapeEnd {
+    /// The lower right corner (`cdr:relSizeAnchor`), in millionths of the chart.
+    Corner(i64, i64),
+    /// A width and height that the chart's size does not change (`cdr:absSizeAnchor`), in EMU.
+    Size(i64, i64),
+}
+
 /// One chart on a sheet.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Chart {
@@ -334,6 +354,8 @@ pub struct Chart {
     pub hidden: bool,
     /// The anchor's `xdr:clientData fPrintsWithSheet` (true when absent): printed with the sheet.
     pub prints: bool,
+    /// `fLocksWithSheet` beside it (true when absent): the sheet's protection covers the chart.
+    pub locked: bool,
     pub anchor: ChartAnchor,
     /// The shape identity (`xdr:cNvPr id`) a chart this session made is written with: Excel's
     /// default name `Chart N` is its id less one, and the sheet's charts and shapes share one
@@ -386,6 +408,8 @@ pub struct Chart {
     pub element_turn: std::collections::BTreeMap<String, i32>,
     /// The entries that the legend leaves out (`c:legendEntry` with `c:delete`), by their number.
     pub legend_hidden: std::collections::BTreeSet<u32>,
+    /// The shapes and pictures that lie in the chart (`c:userShapes`), from the back to the front.
+    pub shapes: Vec<ChartShape>,
     /// The formulas of the chart's part that no other field holds, in the part's order: the cell an axis title shows,
     /// the range data labels are taken from, the whole range behind a filtered one. Nothing here reads them; they are
     /// held so that every edit that moves references moves these too.
@@ -411,16 +435,18 @@ impl ChartSeries {
 }
 
 impl Chart {
-    /// Every formula of the chart: its title's, those of its series, and those only its part holds.
+    /// Every formula of the chart: those of its title and its axes' titles, those of its series, and those only its part holds.
     pub fn formulas(&self) -> impl Iterator<Item = &String> {
         let series = self.plots.iter().flat_map(|plot| &plot.series).flat_map(ChartSeries::sources);
-        self.title_formula.iter().chain(series.filter_map(|data| data.formula.as_ref())).chain(&self.kept_formulas)
+        let axes = self.axes.iter().filter_map(|axis| axis.title_formula.as_ref());
+        self.title_formula.iter().chain(axes).chain(series.filter_map(|data| data.formula.as_ref())).chain(&self.kept_formulas)
     }
 
     /// [`Chart::formulas`], to change.
     pub fn formulas_mut(&mut self) -> impl Iterator<Item = &mut String> {
         let series = self.plots.iter_mut().flat_map(|plot| &mut plot.series).flat_map(ChartSeries::sources_mut);
-        self.title_formula.iter_mut().chain(series.filter_map(|data| data.formula.as_mut())).chain(&mut self.kept_formulas)
+        let axes = self.axes.iter_mut().filter_map(|axis| axis.title_formula.as_mut());
+        self.title_formula.iter_mut().chain(axes).chain(series.filter_map(|data| data.formula.as_mut())).chain(&mut self.kept_formulas)
     }
 
     /// The series as Excel numbers them, whichever plot draws them: for each number the place of the series counted over
@@ -540,8 +566,10 @@ pub struct ChartAxis {
     pub number_format: Option<String>,
     /// Explicit RGB for the major gridlines, when their line is supported.
     pub major_gridline_color: Option<String>,
-    /// Literal title text, when available.
+    /// The text of the title, when available; of a title that shows a cell, what the file last saw there.
     pub title: Option<String>,
+    /// The cell the title shows.
+    pub title_formula: Option<String>,
     pub minimum: Option<String>,
     pub maximum: Option<String>,
     pub major_unit: Option<String>,

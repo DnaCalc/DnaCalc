@@ -94,7 +94,7 @@ pub use calc_func::{
     UserInvocationFrame, UserReevaluationReason, UserView, AppSettings,
 };
 pub use callable::{
-    CallableBindingProof, CallableBindings, CallableDescriptor, CallableHandle, CallableParameter,
+    CallableBindingProof, CallableBindings, CallableDescriptor, CallableDocs, CallableHandle, CallableParameter,
     CallableProvider, CallableTable,
 };
 

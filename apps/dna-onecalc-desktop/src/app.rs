@@ -876,7 +876,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .data_dir
         .clone()
         .unwrap_or_else(calc_platform_desktop::macro_security::default_folder);
+    let user_data = std::env::var_os("DNACALC_WEBVIEW2_DATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| data_dir.join("WebView2"));
+    let look = calc_platform_desktop::StartLook::of("Formula Explorer", &user_data, calc_platform_desktop::dark_system());
     let shell = Shell::new("DNA Calc - Formula Explorer")?;
+    shell.start_with(look.clone());
     let frame = shell.workbook_hwnd();
     let size = o.size.unwrap_or((1280, 900));
     match (o.size, settings.borrow().window) {
@@ -886,9 +891,6 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         _ => shell.show(size.0, size.1),
     }
-    let user_data = std::env::var_os("DNACALC_WEBVIEW2_DATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| data_dir.join("WebView2"));
     let mut browser_args = String::new();
     if let Some(port) = o.debug_port {
         browser_args.push_str(&format!(
@@ -900,6 +902,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         &WebViewOptions {
             user_data: &user_data,
             browser_args,
+            look,
         },
     )?;
 

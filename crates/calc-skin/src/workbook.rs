@@ -113,6 +113,9 @@ pub enum Capability {
     NativeFileDialogs,
     ExcelClipboardFormats,
     Printing,
+    /// A workbook opens beside the others that are open, and [`Operation::CloseWorkbook`] closes one. Without it the
+    /// workbook that opens takes the place of the one on show. New in 1.84.
+    WorkbooksBeside,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -404,6 +407,8 @@ pub enum WorkbookQuery {
     Properties,
     /// The add-ins of the program. New in 1.45.
     Addins,
+    /// The functions of add-ins, VBA code and LAMBDA names that a formula can call. New in 1.88.
+    Functions,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
     /// workbook states none.
     PageSetup {
@@ -702,6 +707,10 @@ pub struct WorkbookSummary {
     /// What tables do by themselves after an entry. New in 1.75.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table_typing: Option<TableTyping>,
+    /// The keys that macros and add-ins have taken (`Application.OnKey`, `xlcOnKey`), in Excel's spelling: `^+k` is
+    /// Ctrl+Shift+K. New in 1.82.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub macro_keys: Vec<String>,
     pub edited: bool,
     pub layout_edited: bool,
     pub date1904: bool,
@@ -977,6 +986,10 @@ pub struct WorkbookCell {
     /// style's. Excel stands the bottom-aligned text of a row on one baseline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row_face: Option<Box<crate::CellFace>>,
+    /// The stretches of the text that look different from one another, in order and together the whole text. Empty
+    /// for a text with one look, which `font_effects`, `face` and `font_color` tell. New in 1.85.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pieces: Vec<TextPiece>,
     /// The resolved font color after conditional rules. Automatic uses the view's text color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_color: Option<[u8; 3]>,
@@ -1001,6 +1014,30 @@ pub struct WorkbookCell {
     /// A worksheet note or thread, including on an otherwise empty cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<Box<CellReview>>,
+}
+
+/// A stretch of a cell's text with its whole look. New in 1.85.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TextPiece {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "CellFontEffects::is_empty")]
+    pub effects: CellFontEffects,
+    /// The face where it is not the Normal style's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<Box<crate::CellFace>>,
+    /// The font color. Automatic uses the view's text color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// Smaller and above the line, or under it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<TextScript>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextScript {
+    Superscript,
+    Subscript,
 }
 
 /// The data bar and the icon of a cell's conditional formats, and the sparkline in the cell.
@@ -2065,8 +2102,14 @@ pub enum ModelChange {
     /// Order the items of `field` on its axis, from the PivotTable arrow at `at`. New in 1.43.
     SortPivot { at: Key, field: u32, sort: crate::PivotSort },
     /// Sort from a cell of a PivotTable: from a value, the items of its row by the values of its column; from a label,
-    /// the items of its field by their labels. New in 1.64.
-    SortPivotFrom { at: Key, descending: bool },
+    /// the items of its field by their labels. New in 1.64. With `across`, from a value the items of its column by the
+    /// values of its row, which is new in 1.86.
+    SortPivotFrom {
+        at: Key,
+        descending: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        across: bool,
+    },
     /// Filter `field` by its labels or a value field, from the PivotTable arrow at `at`. The rule takes the place of
     /// the field's other filters, unless the table allows several for a field. None clears all the field's filters.
     /// New in 1.47.
@@ -2083,6 +2126,11 @@ pub enum ModelChange {
     ShowPivotDetail { at: Key, widths: Vec<f64> },
     /// Show or hide the items under the PivotTable label at `at`. New in 1.40.
     ExpandPivotItem { at: Key, expand: bool },
+    /// Move, keep or hide the item whose label `at` is, or expand or collapse its whole field. Keep and Hide take the
+    /// labels in `areas`. New in 1.83.
+    ChangePivotItems { at: Key, areas: Vec<Area>, change: crate::PivotItemEdit },
+    /// Group or ungroup the items whose labels are in `areas`, or the whole field of the label at `at`. New in 1.85.
+    GroupPivotItems { at: Key, areas: Vec<Area>, edit: crate::PivotGroupEdit },
     /// Put a source field (`PivotLabel::fields`) under the PivotTable label at `at`, as the innermost field of the
     /// rows or columns, and show its items under that label only. New in 1.40.
     AddPivotInnerField { at: Key, field: u32 },
@@ -2276,10 +2324,18 @@ pub enum ModelChange {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReviewChange {
-    NewNote { author: String, text: String },
+    NewNote {
+        author: String,
+        text: String,
+        /// The note stays open, as under Show All Notes. New in 1.84.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shown: bool,
+    },
     EditNote { text: String },
     /// Leave the note open beside its cell, or close it.
     ShowNote { shown: bool },
+    /// Put the note's box at another place on its worksheet, or give it another size. New in 1.84.
+    PlaceNote { from: NoteCorner, to: NoteCorner },
     Comment { author: String, text: String, timestamp: String, reply: bool },
 }
 
@@ -3103,8 +3159,13 @@ pub enum Operation {
     /// without Windows ([`crate::FileMacros::windows_compatibility`]). It gives no right. New in 1.78.
     SetWindowsCompatibility { workbook: WorkbookId, on: bool },
     RunMacro { approval: u64 },
+    /// The person pressed one of [`WorkbookSummary::macro_keys`]: run its macro when the workbook is ready. New in 1.82.
+    PressMacroKey { key: String },
     /// Show another of the open workbooks ([`WorkbookQuery::OpenWorkbooks`]) in this window. New in 1.80.
     SwitchWorkbook { to: WorkbookId },
+    /// Close an open workbook without saving it. When it is the one on show, the one that was active before it comes on
+    /// show, or an empty new one when no other is open. The page has asked about its changes. New in 1.84.
+    CloseWorkbook { workbook: WorkbookId },
     /// Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. New in 1.61.
     ControlInput { workbook: WorkbookId, sheet: Sheet, control: String, input: crate::ControlInput },
     /// Use the Forms control or the drawing with the id `object`: change its value, then run its macro. New in 1.63.

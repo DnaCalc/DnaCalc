@@ -142,14 +142,8 @@ pub(crate) fn check_copyable(
     if entry.kind() == calc_doc_model::SheetKind::Chart {
         return refuse("a chart in place of cells");
     }
-    if !defs.shapes(source).is_empty() {
-        return refuse("drawing objects");
-    }
-    if !defs.controls(source).is_empty() {
-        return refuse("form controls");
-    }
-    if !defs.sparklines(source).is_empty() {
-        return refuse("sparklines");
+    if crate::shapes::for_sheet_copy(host, source).is_err() {
+        return refuse("SmartArt, an equation, ink, a slicer or another object that cannot be copied");
     }
     if defs.scenarios(source).is_some() {
         return refuse("scenarios");
@@ -161,16 +155,22 @@ pub(crate) fn check_copyable(
         return refuse("cells that could not be read");
     }
     let links = defs.review_links(source);
-    if links.iter().any(|link| link.target.is_none() || link.location.is_some())
+    if links.iter().any(|link| link.target.is_none() && link.location.is_none())
         || !links.is_empty()
             && host.loaded().check_sorted_links(model, source, links).is_err()
     {
-        return refuse("hyperlinks with a subaddress or unread fields");
+        return refuse("hyperlinks with unread fields");
     }
-    if defs.tables().iter().any(|t| t.sheet == source)
-        || defs.auto_filter(source).is_some_and(|f| f.unsupported)
-    {
-        return refuse("tables or an AutoFilter the host does not model");
+    let unread = |filter: &calc_doc_model::AutoFilter| filter.unsupported;
+    if defs.auto_filter(source).is_some_and(unread) {
+        return refuse("an AutoFilter the host does not model");
+    }
+    let tables = || defs.tables().iter().filter(|table| table.sheet == source);
+    if tables().any(|table| table.source.is_some()) {
+        return refuse("a table that a query fills");
+    }
+    if tables().any(|table| table.axis_opaque || table.filter.as_ref().is_some_and(unread)) {
+        return refuse("a table with records the host does not model");
     }
     if defs.conditional_rules(source).iter().any(|rule| {
         calc_doc::conditional_rule(rule).map_or(true, |read| read.extension_id.is_some())
@@ -232,7 +232,17 @@ pub(crate) fn prepare(
     let mut edits = vec![insert];
     let moved = |at: CellKey| CellKey::new(added, at.row(), at.column()).expect("a cell of a sheet");
 
-    let copied = |text: &str| calc_engine::copied_sheet_text(model, text, source, &name);
+    let (tables, renamed) = tables(host, source, added);
+    // A formula names the copy's tables where it named the sheet's own.
+    let of_tables = |text: &str| {
+        renamed.iter().fold(None, |now: Option<String>, (old, new)| {
+            calc_fml::reference::rename_table(now.as_deref().unwrap_or(text), old, new).ok().flatten().or(now)
+        })
+    };
+    let copied = |text: &str| {
+        let moved = calc_engine::copied_sheet_text(model, text, source, &name);
+        of_tables(moved.as_deref().unwrap_or(text)).or(moved)
+    };
     if hidden {
         edits.push(CellEdit::Sheet(SheetEdit::SetVisibility { sheet: added, visibility: entry.visibility() }));
     }
@@ -243,7 +253,11 @@ pub(crate) fn prepare(
     for (at, input) in model.sheet_cells(source).into_iter().flatten() {
         let read = match input {
             CellInput::Formula(formula) => {
-                calc_engine::copied_sheet_formula(model, formula, source, &name).map(CellInput::Formula)
+                let moved = calc_engine::copied_sheet_formula(model, formula, source, &name);
+                let now = moved.as_ref().unwrap_or(formula);
+                let named = of_tables(&now.text().to_string_lossy())
+                    .and_then(|text| now.rewritten(calc_value::ExcelText::from_utf16_code_units(text.encode_utf16().collect())).ok());
+                named.or(moved).map(CellInput::Formula)
             }
             _ => None,
         };
@@ -266,6 +280,17 @@ pub(crate) fn prepare(
     }
     for table in defs.data_tables().iter().filter(|table| table.area().sheet() == source) {
         edits.extend(table.moved(|area| Some(on_sheet(area, added)), |at| Some(moved(at))).map(CellEdit::SetDataTable));
+    }
+    if !tables.is_empty() {
+        let own = tables.into_iter().map(|mut table| {
+            for formula in table.column_formulas.iter_mut().chain(&mut table.totals_formulas).flatten() {
+                if let Some(next) = copied(formula) {
+                    *formula = next;
+                }
+            }
+            table
+        });
+        edits.push(CellEdit::Tables(defs.tables().iter().cloned().chain(own).collect()));
     }
     // The original rich and phonetic text of cells, after the cells it belongs to.
     let texts = defs.text_sources();
@@ -352,6 +377,24 @@ pub(crate) fn prepare(
         }
         edits.push(CellEdit::Charts { sheet: added, charts });
     }
+    let mut shapes = crate::shapes::for_sheet_copy(host, source).map_err(refused)?;
+    // A shape with the text of a cell of the sheet shows the copy's cell.
+    for text in shapes.iter_mut().flat_map(calc_doc_model::Shape::text_links_mut) {
+        if let Some(next) = copied(text) {
+            *text = next;
+        }
+    }
+    if !shapes.is_empty() {
+        edits.push(CellEdit::Shapes { sheet: added, shapes });
+    }
+    let controls = crate::sparklines::controls_for_sheet_copy(host, source, &name);
+    if !controls.is_empty() {
+        edits.push(CellEdit::Controls { sheet: added, controls });
+    }
+    let groups = crate::sparklines::for_sheet_copy(host, source, &name);
+    if !groups.is_empty() {
+        edits.push(CellEdit::Sparklines { sheet: added, groups });
+    }
     let mut links = defs.review_links(source).to_vec();
     if !links.is_empty() {
         for link in &mut links {
@@ -384,6 +427,35 @@ pub(crate) fn prepare(
     }
     let selection = selection_on_copy(session, source, added);
     Ok(SheetCopy { source, sheet: added, name, edits, selection, hidden })
+}
+
+/// The tables of `source` on its copy `added`, and the names that formulas know the old and the new ones by. A copy is
+/// called after its table, with the number that it gets as a table.
+fn tables(host: &HostState, source: SheetId, added: SheetId) -> (Vec<calc_doc_model::Table>, Vec<(String, String)>) {
+    let mut all = host.model().definitions().tables().to_vec();
+    let (mut copies, mut renamed) = (Vec::new(), Vec::new());
+    for own in host.model().definitions().tables().iter().filter(|table| table.sheet == source) {
+        let id = host.next_table_id(&all);
+        let named = |name: &str| (id..).map(|number| format!("{name}{number}"))
+            .find(|name| !all.iter().any(|table| crate::tables::table_has_name(table, name)) && !names_hold(host, name))
+            .expect("a free name");
+        let mut table = own.clone();
+        (table.id, table.sheet, table.area) = (id, added, on_sheet(own.area, added));
+        (table.name, table.display_name) = (named(&own.name), named(&own.display_name));
+        if let Some(filter) = &mut table.filter {
+            filter.area = on_sheet(filter.area, added);
+        }
+        let reserved: Vec<_> = all.iter().map(|table| table.part.clone()).collect();
+        table.part = host.loaded().available_part_name("tables/dnaTable", "xml", &reserved);
+        renamed.push((own.display_name.clone(), table.display_name.clone()));
+        all.push(table.clone());
+        copies.push(table);
+    }
+    (copies, renamed)
+}
+
+fn names_hold(host: &HostState, name: &str) -> bool {
+    host.model().definitions().names().iter().any(|own| calc_value::workbook_names_equal(&own.name, name))
 }
 
 /// Row and column formats become style runs; a cell with a format record keeps one of its own.
@@ -475,6 +547,11 @@ pub(crate) fn finish(session: &mut crate::HostSession, copy: &SheetCopy) {
         host.sheet_protection_saves.insert(copy.sheet, Some(protection));
     }
     host.copy_edit_ranges(copy.source, copy.sheet);
+    if let Ok(held) = host.sheet_custom_properties(copy.source)
+        && !held.is_empty()
+    {
+        Arc::make_mut(&mut host.settings).sheets.insert(copy.sheet, held);
+    }
     session.remember_selection(copy.sheet, copy.selection.clone());
 }
 

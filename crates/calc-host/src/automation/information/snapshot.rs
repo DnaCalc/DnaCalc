@@ -163,7 +163,7 @@ impl ProgramView {
         {
             own.selected_sheets = selection.selected_tabs(active, host.model());
         }
-        let mut ids = runtime.open_workbook_ids();
+        let mut ids = runtime.held_workbook_ids();
         if !ids.contains(&id) {
             ids.push(id);
         }

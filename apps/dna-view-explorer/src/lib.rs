@@ -22,9 +22,10 @@ pub use workbook::install_docked;
 use calc_formula_kernel::assist;
 use calc_skin::{
     ArrayPosition, CalcGeneration, CalcMode, ConditionalRule, ExplorerLink, FormulaAnswer,
-    FormulaQuery, Provenance, ProviderCatalog, ProviderRequirement, Refusal, Shown, TestInput,
-    Trial, TrialValue,
+    FormulaQuery, FunctionList, FunctionSource, Provenance, ProviderCatalog, ProviderRequirement, Refusal,
+    Shown, TestInput, Trial, TrialValue,
 };
+use std::sync::Arc;
 use dna_formula_ui::formula_field::{FormulaAssist, TextBinding};
 use dna_kit::{FormulaContext, FormulaView, Registry};
 use dna_skin_runtime::{Live, RequestState};
@@ -182,6 +183,8 @@ pub(crate) struct Bench {
     pub conditional: RwSignal<Option<ConditionalRule>>,
     pub pinned: RwSignal<Option<(CalcGeneration, ArrayPosition)>>,
     pub provider_catalogue: RwSignal<ProviderCatalog>,
+    /// The functions of the workbook beside the Explorer, which the trial does not calculate with.
+    pub workbook_functions: RwSignal<Option<Arc<FunctionList>>>,
     pub assist: FormulaAssist,
     pub arrival: RwSignal<Arrival>,
     /// A daily puzzle's choice, once the reader made one (`g`).
@@ -235,6 +238,7 @@ impl Bench {
             conditional: RwSignal::new(None),
             pinned: RwSignal::new(None),
             provider_catalogue: RwSignal::new(ProviderCatalog::default()),
+            workbook_functions: RwSignal::new(None),
             assist,
             arrival: RwSignal::new(Arrival::default()),
             choice: RwSignal::new(None),
@@ -285,6 +289,22 @@ impl Bench {
             out.push(("legacy", "Legacy formula".to_owned()));
         }
         out
+    }
+
+    /// The functions of the formula that only the workbook beside the Explorer can calculate.
+    pub(crate) fn only_in_workbook(self) -> Vec<String> {
+        let held = |list: &[String], name: &str| list.iter().any(|one| one.eq_ignore_ascii_case(name));
+        let own: Vec<String> = self.provider_catalogue.with(|info| info.functions.iter().map(|function| function.name.clone()).collect());
+        self.workbook_functions.with(|list| {
+            let Some(list) = list else { return Vec::new() };
+            self.formula.with(|text| rail::functions_in(text)).into_iter()
+                .filter(|(name, _)| !held(&own, name))
+                .filter_map(|(name, _)| list.functions.iter().find(|function| {
+                    function.source != FunctionSource::Name && function.name.eq_ignore_ascii_case(&name)
+                }))
+                .map(|function| function.name.clone())
+                .collect()
+        })
     }
 
     /// The Display disclosure's label: what it holds and its state.
@@ -347,8 +367,16 @@ impl FormulaView for Explorer {
             conditional,
             pinned,
             provider_catalogue,
+            workbook_functions,
             ..
         } = bench;
+        if let Some(functions) = context.workbook_functions {
+            Effect::new(move |_| {
+                let functions = functions.get();
+                assist.set_knows_functions(functions.is_some());
+                workbook_functions.set(functions);
+            });
+        }
         let other = RwSignal::new(String::new());
         let other_result = RwSignal::new(RequestState::<FormulaAnswer>::default());
         let allowance = RwSignal::new("0".to_owned());
@@ -629,16 +657,11 @@ impl FormulaView for Explorer {
                     .filter(|name| !name.is_empty())
                     .collect()
             });
-            assist.scope().set(assist::Scope {
-                names,
-                functions: provider_catalogue.with(|info| {
-                    info.functions
-                        .iter()
-                        .map(|function| function.name.clone())
-                        .collect()
-                }),
-                ..Default::default()
-            });
+            // The trial's own functions first: those it calculates with.
+            let mut list = provider_catalogue.with(|info| providers::described(&info.functions));
+            workbook_functions.with(|held| list.functions.extend(held.iter().flat_map(|held| held.functions.iter().cloned())));
+            let (functions, described) = dna_formula_ui::function_card::functions_in_scope(&list);
+            assist.scope().set(assist::Scope { names, functions, described });
         });
         assist.enable_part_evaluation(move |start, len, done| {
             let trial = snapshot();

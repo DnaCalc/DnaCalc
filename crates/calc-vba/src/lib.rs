@@ -1,6 +1,6 @@
 //! VBA adapter outside calc-func and calc-fml. A loaded module retains one project session.
-//! A load that names no backend uses the interpreter (VM3); the JIT runs only when a load
-//! names it, because it is slower than VM3 on every benchmark (dc-tey4.14).
+//! A load that names no backend uses the JIT where [`default_backend`] has one, and the interpreter
+//! (VM3) elsewhere. A project under the debugger always runs on VM3.
 
 use calc_fml::CallableTable as UserFunctions;
 use calc_func::value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
@@ -25,6 +25,7 @@ pub mod policy;
 pub mod portability;
 mod projection;
 mod recordset;
+pub mod run_values;
 mod runtime;
 pub mod typelib_table;
 mod virtual_fs;
@@ -43,15 +44,15 @@ thread_local! {
     static CODE_CACHE: RefCell<CodeCache> = RefCell::new(CodeCache::new(16,8*1024*1024));
 }
 
-/// The engine of a load that names none. In a browser that is the JIT, where a macro on it can wait
-/// for the page: the browser has JSPI and the load came through `enter_from_page`. The desktop
-/// follows with dc-irxz8.
+/// The engine of a load that names none: the JIT on x86-64 (dc-irxz8), and in a browser where a macro
+/// on it can wait for the page: the browser has JSPI and the load came through `enter_from_page`.
+/// CalcVBA's JIT is not tested on other processors, so those keep the interpreter.
 fn default_backend() -> Backend {
     #[cfg(all(feature = "browser-jit", target_arch = "wasm32"))]
     if calcvba_host::wasm_code::coroutine::available() {
         return Backend::Jit;
     }
-    Backend::Interpreter
+    if cfg!(target_arch = "x86_64") { Backend::Jit } else { Backend::Interpreter }
 }
 
 /// Process-local diagnostics for the current thread's bounded immutable-code cache.
@@ -239,6 +240,8 @@ fn prepare_project(
                 .map(|parameter| calc_fml::CallableParameter {
                     name: parameter.name,
                     description: String::new(),
+                    optional: parameter.optional,
+                    repeats: parameter.param_array,
                 })
                 .collect(),
             ..Default::default()
@@ -1034,7 +1037,8 @@ mod tests {
             load_module_with_backend("Fallback", source, 1000, Backend::Interpreter).unwrap();
         #[cfg(not(target_arch = "wasm32"))]
         let jit = load_module_with_backend("Fallback", source, 1000, Backend::Jit).unwrap();
-        assert!(format!("{selected:?}").contains("Interpreter"));
+        let usual = if cfg!(target_arch = "x86_64") { "Jit" } else { "Interpreter" };
+        assert!(format!("{selected:?}").contains(usual), "{selected:?}");
         for n in 1..=2 {
             let expected = CalcValue::text(ExcelText::from_utf16_code_units(
                 format!("{n}:probe:detail").encode_utf16().collect(),

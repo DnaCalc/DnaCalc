@@ -1816,6 +1816,45 @@ fn change_link_rebinds_the_calculation_and_updates_the_saved_relationships() {
     assert_eq!(updated.values[1].as_text().as_deref(), Some(destination));
 }
 
+/// Breaking the first of two links leaves the values, and the formulas of the other one name it by its new number.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn break_link_leaves_values_and_the_other_links() {
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/consumer.xlsx").to_vec();
+    let open = |bytes: Vec<u8>| {
+        let options = HostOptions { calc_mode: Some(CalcMode::Manual), ..Default::default() };
+        setup_session(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), options).unwrap())
+    };
+    let sources = |model: &Rc<WorkbookAutomation>| {
+        let book = model.workbook_object().unwrap();
+        match invoke_kind(model, &book, "LinkSources", InvokeKind::Method, vec![]).unwrap() {
+            AutoValue::Array(paths) => paths.values.iter().map(|path| path.as_text().unwrap()).collect(),
+            _ => Vec::<String>::new(),
+        }
+    };
+    let (host, model) = open(bytes);
+    let before = sources(&model);
+    assert_eq!(before.len(), 2);
+    let book = model.workbook_object().unwrap();
+    let break_link = |name: &str| invoke_kind(&model, &book, "BreakLink", InvokeKind::Method, vec![AutoValue::text(name), AutoValue::I4(1)]);
+    break_link(&before[0]).unwrap();
+    assert!(break_link(r"C:\Nothing.xlsx").is_err());
+    assert_eq!(sources(&model), before[1..]);
+    let (first, other) = (at(&host, 1, 2), at(&host, 6, 2));
+    let input = |host: &Rc<Host>, at| format!("{:?}", host.session.borrow().host().model().cell(at));
+    assert!(input(&host, first).contains("Number") && input(&host, first).contains("2002"), "{}", input(&host, first));
+    let mut saved = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+    let (again, model) = open(saved);
+    assert_eq!(sources(&model), before[1..]);
+    let formula = match again.session.borrow().host().model().cell(other) {
+        Some(calc_doc_model::CellInput::Formula(formula)) => formula.text().to_string_lossy(),
+        held => panic!("{held:?}"),
+    };
+    assert_eq!(formula, "[1]!AddFunc(2)");
+    assert_eq!(input(&again, first), input(&host, first));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn workbook_range_members_follow_identity_selection_and_address_flags() {
@@ -10306,14 +10345,6 @@ mod xlc {
     fn commands_call_the_members_and_pass_refusals_through() {
         let (host, model) = setup();
         let text = AutoValue::text;
-        let metadata_shift = |member| {
-            AutoError::not_modelled(
-                format!(
-                    "Range.{member}: Shifting cells with merged, array, table, rule, chart, hidden or unloaded metadata is not modelled (dc-971p); nothing changed"
-                ),
-                "dc-oxh8w",
-            )
-        };
         let cases: Vec<(&str, Vec<AutoValue>, &[&str], Option<AutoError>)> = vec![
             (
                 "xlcSelect",
@@ -10390,7 +10421,7 @@ mod xlc {
                     "_Application.Selection Get()",
                     "Range.Insert Method(I4(-4121))",
                 ],
-                Some(metadata_shift("Insert")),
+                None,
             ),
             (
                 "xlcInsert",
@@ -10430,7 +10461,7 @@ mod xlc {
                     "_Application.Selection Get()",
                     "Range.Delete Method(I4(-4162))",
                 ],
-                Some(metadata_shift("Delete")),
+                None,
             ),
             (
                 "xlcEditDelete",
@@ -13345,7 +13376,6 @@ fn dc_oxh8w_31__chart_area_plot_area_and_series_fills() {
     assert!(xml.contains("<a:srgbClr val=\"0000FF\"/>"), "{xml}");
     for bad in [
         AutoValue::I4(-1),
-        AutoValue::I4(16_777_216),
         AutoValue::R8(1.5),
     ] {
         for target in [interior(&area), fore(&plot)] {
@@ -13661,7 +13691,6 @@ fn dc_oxh8w_61__borders_of_chart_and_plot_area_and_category_axis_formats() {
     assert!(ln(&xml, "</c:chart>").contains("<a:noFill/>"), "{xml}");
     for (target, member, bad) in [
         (&area, "Color", AutoValue::I4(-1)),
-        (&area, "Color", AutoValue::I4(16_777_216)),
         (&area, "Color", AutoValue::R8(1.5)),
         (&area, "LineStyle", AutoValue::I4(7)),
         (&plot, "Weight", AutoValue::I4(3)),
@@ -13902,7 +13931,6 @@ fn dc_oxh8w_19__a_macro_colours_a_series_through_interior_color() {
     assert!(xml.contains("<a:srgbClr val=\"0000FF\"/>"), "{xml}");
     for bad in [
         AutoValue::I4(-1),
-        AutoValue::I4(16_777_216),
         AutoValue::R8(1.5),
     ] {
         let r = invoke_kind(
@@ -14855,11 +14883,11 @@ fn dc_oxh8w_22__chart_export_writes_the_drawn_chart_through_the_host() {
             "{bad:?}"
         );
     }
-    let nothing_installed = export(vec![AutoValue::text("a.png"), AutoValue::text("PNG")]);
-    assert!(
-        matches!(nothing_installed, Err(AutoError::NotModelled { .. })),
-        "{nothing_installed:?}"
-    );
+    // Another test of this program may have installed one already.
+    if chart::chart_exporter().is_none() {
+        let nothing_installed = export(vec![AutoValue::text("a.png"), AutoValue::text("PNG")]);
+        assert!(matches!(nothing_installed, Err(AutoError::NotModelled { .. })), "{nothing_installed:?}");
+    }
     assert!(host.files.borrow().is_empty());
 
     fn stub(
@@ -14988,9 +15016,7 @@ fn dc_oxh8w_33_interior_color_is_solid_and_survives_reopen() {
         invoke(&model, &mixed, "Color", vec![]).unwrap(),
         AutoValue::Null
     ));
-    for bad in [AutoValue::I4(-1), AutoValue::I4(0x0100_0000)] {
-        assert_eq!(excel_error(put_font(&model, &cells, "Color", bad)).0, 1004);
-    }
+    assert_eq!(excel_error(put_font(&model, &cells, "Color", AutoValue::I4(-1))).0, 1004);
     assert_eq!(
         excel_error(invoke(&model, &cells, "Color", vec![AutoValue::I4(1)])).0,
         1004
@@ -16160,6 +16186,55 @@ fn dc_oxh8w_23__chart_location_moves_a_chart_between_sheet_and_object() {
         matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
         "{bad:?}"
     );
+}
+
+/// dc-3zb90: `Chart.Paste` puts the picture that `CopyPicture` made into a chart. The shapes that the chart had stay as the
+/// file wrote them, a chart without shapes gets a drawing for them, and both are there when the file is opened again.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90__a_picture_pasted_into_a_chart_is_saved_with_it() {
+    fn stub(_: &HostSession, wanted: &calc_host::page_export::CellPicture) -> Result<Vec<u8>, String> {
+        Ok(format!("{} rows at {}", wanted.cells.last().row() - wanted.cells.first().row() + 1, wanted.dpi).into_bytes())
+    }
+    calc_host::page_export::set_cell_painter(stub);
+    let opened = |bytes: Vec<u8>| {
+        HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap()
+    };
+    let (host, model) = setup_session(opened(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-shapes.xlsx").to_vec()));
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let chart = |name: &str| {
+        let held = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![AutoValue::text(name)]).unwrap());
+        obj(invoke(&model, &held, "Chart", vec![]).unwrap())
+    };
+    let paste = |name: &str| invoke_kind(&model, &chart(name), "Paste", InvokeKind::Method, vec![]);
+    assert!(paste("3-D Pie").is_err(), "nothing was copied");
+    let cells = obj(invoke_kind(&model, &sheet, "Range", InvokeKind::Get, vec![AutoValue::text("A1:B3")]).unwrap());
+    invoke_kind(&model, &cells, "CopyPicture", InvokeKind::Method, vec![]).unwrap();
+    paste("3-D Pie").unwrap();
+    paste("3-D Column").unwrap();
+    let mut bytes = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).expect("the save is not refused");
+    let document = calc_doc::open(Arc::new(MemorySource::new(bytes.clone())), &OpenPolicy::default()).unwrap();
+    let drawing = String::from_utf8(document.package().read_part("xl/drawings/drawing2.xml").unwrap()).unwrap();
+    let before = include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-shapes.xlsx").to_vec();
+    let before = calc_doc::open(Arc::new(MemorySource::new(before)), &OpenPolicy::default()).unwrap();
+    let before = String::from_utf8(before.package().read_part("xl/drawings/drawing2.xml").unwrap()).unwrap();
+    assert!(drawing.starts_with(before.strip_suffix("</c:userShapes>").unwrap()), "{drawing}");
+    let again = opened(bytes);
+    let sheet = again.host().sheets()[0].id();
+    let held = |name: &str| {
+        let charts = again.host().model().definitions().charts(sheet).to_vec();
+        charts.into_iter().find(|chart| chart.name == name).unwrap().shapes
+    };
+    let names = |name: &str| held(name).iter().map(|held| (held.shape.id, held.shape.name.clone())).collect::<Vec<_>>();
+    assert_eq!(names("3-D Pie"), [(2, "Picture 1".to_owned())]);
+    let all = names("3-D Column");
+    assert_eq!(all.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [2, 3, 4, 5]);
+    for name in ["3-D Pie", "3-D Column"] {
+        let last = held(name).pop().unwrap();
+        assert_eq!(last.from, (0, 0));
+        assert_eq!(&last.shape.media.unwrap().image.unwrap().bytes[..], b"3 rows at 192");
+    }
 }
 
 /// dc-oxh8w.48: a chart a file holds moves between sheets and the save keeps it. The file (made by

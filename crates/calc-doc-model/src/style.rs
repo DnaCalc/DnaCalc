@@ -48,6 +48,24 @@ pub struct Font {
     pub other_children: Vec<String>,
 }
 
+/// A stretch of a cell's text with a look of its own, up to where the next one starts.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TextRun {
+    /// Its first UTF-16 code unit in the cell's text.
+    pub start: u32,
+    /// Its font; `None` is the cell's own.
+    pub font: Option<Font>,
+}
+
+/// What a cell's text holds beside its characters.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RichText {
+    /// In the order of their starts, the first at 0. Empty when the text has one look.
+    pub runs: Vec<TextRun>,
+    /// It holds phonetic text (furigana), which no edit writes.
+    pub phonetic: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Fill {
     pub gradient: Option<GradientFill>,

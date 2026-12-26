@@ -337,6 +337,15 @@ fn axis_properties(
     properties
 }
 
+/// A corner of a note's box as a file counts it, from 0.
+fn note_corner(note: Key, corner: calc_skin::NoteCorner) -> Result<[u32; 4], Refusal> {
+    let Key(sheet, generation, row, column) = corner.cell;
+    if (sheet, generation) != (note.0, note.1) || row == 0 || column == 0 {
+        return Err(invalid("Choose a place on the note's own worksheet."));
+    }
+    Ok([column - 1, corner.dx, row - 1, corner.dy])
+}
+
 fn review_action(
     model: &calc_doc_model::ModelRoot,
     at: calc_host::value::CellKey,
@@ -361,11 +370,18 @@ fn review_action(
         Ok(index as u32)
     };
     Ok(match change {
-        ReviewChange::NewNote { author, text } => ReviewAction::Create {
+        // The caller leaves it open.
+        ReviewChange::NewNote { author, text, shown: _ } => ReviewAction::Create {
             parent: None, threaded: false, author: author.clone(), text: text.clone(), timestamp: String::new(),
         },
         ReviewChange::EditNote { text } => ReviewAction::Edit { index: existing(false)?, text: text.clone() },
         ReviewChange::ShowNote { shown } => ReviewAction::Show { index: existing(false)?, shown: *shown },
+        ReviewChange::PlaceNote { from, to } => {
+            let sheet = Key::of(at);
+            let [left, dx, top, dy] = note_corner(sheet, *from)?;
+            let [right, dx2, bottom, dy2] = note_corner(sheet, *to)?;
+            ReviewAction::Place { index: existing(false)?, anchor: [left, dx, top, dy, right, dx2, bottom, dy2] }
+        }
         ReviewChange::Comment { author, text, timestamp, reply } => ReviewAction::Create {
             parent: if *reply { Some(existing(true)?) } else { None },
             threaded: true, author: author.clone(), text: text.clone(), timestamp: timestamp.clone(),
@@ -1158,7 +1174,15 @@ fn prepare_one(
                     let command = calc_host::WorkbookCommand::ReviewAction {
                         at, revision: base.model.0, action,
                     };
-                    edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
+                    let mut prepared = state.session().prepare_workbook_command(command).map_err(refusal)?;
+                    if let calc_skin::ReviewChange::NewNote { shown: true, .. } = change {
+                        for edit in &mut prepared {
+                            if let calc_host::CellEdit::ReviewNotes { notes, .. } = edit {
+                                notes.iter_mut().filter(|note| note.at == at && !note.compatibility).for_each(|note| note.shown = true);
+                            }
+                        }
+                    }
+                    edits.extend(prepared);
                     ranges_with_metadata.push(GridArea::cell(at));
                 }
                 ModelChange::SetCellHyperlink { at, target, display, tooltip } => {
@@ -2685,7 +2709,7 @@ fn prepare_one(
                         pivot_cache = calc_host::pivot_cache_at(host, at);
                     }
                 }
-                ModelChange::SortPivotFrom { at, descending } => {
+                ModelChange::SortPivotFrom { at, descending, across } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Sort the PivotTable in a single workbook change"));
@@ -2694,10 +2718,56 @@ fn prepare_one(
                     let held = state.session();
                     let host = held.host();
                     allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
-                    if let Some(sorted) = calc_host::prepare_pivot_sort_from(host, at, *descending)
+                    let sort = if *across { calc_host::prepare_pivot_sort_across } else { calc_host::prepare_pivot_sort_from };
+                    if let Some(sorted) = sort(host, at, *descending)
                         .map_err(|reason| Refusal::Excel { reason })?
                     {
                         edits.extend(sorted);
+                        areas.push(GridArea::cell(at));
+                        pivot_cache = crate::pivot_facts::table_at(host, at).map(|table| table.cache_id);
+                    }
+                }
+                ModelChange::ChangePivotItems { at, areas: chosen, change } => {
+                    use calc_skin::{PivotItemEdit as Edit, PivotItemMove as Way};
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change the items of a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let chosen = chosen.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+                    let held = state.session();
+                    let host = held.host();
+                    let (needed, change) = match *change {
+                        Edit::Move(way) => (calc_host::ProtectedEdit::PivotFilter, calc_host::PivotItemEdit::Move(match way {
+                            Way::Beginning => calc_host::PivotItemMove::Beginning,
+                            Way::Back => calc_host::PivotItemMove::Back,
+                            Way::Forward => calc_host::PivotItemMove::Forward,
+                            Way::End => calc_host::PivotItemMove::End,
+                        })),
+                        Edit::Keep => (calc_host::ProtectedEdit::PivotFilter, calc_host::PivotItemEdit::Keep),
+                        Edit::Hide => (calc_host::ProtectedEdit::PivotFilter, calc_host::PivotItemEdit::Hide),
+                        Edit::ExpandField(expand) => (calc_host::ProtectedEdit::PivotDetail, calc_host::PivotItemEdit::ExpandField(expand)),
+                    };
+                    allowed(host, GridArea::cell(at), needed)?;
+                    if let Some(changed) = calc_host::prepare_pivot_items(host, at, &chosen, change).map_err(|reason| Refusal::Excel { reason })? {
+                        edits.extend(changed);
+                        areas.push(GridArea::cell(at));
+                        pivot_cache = crate::pivot_facts::table_at(host, at).map(|table| table.cache_id);
+                    }
+                }
+                ModelChange::GroupPivotItems { at, areas: chosen, edit } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Group the items of a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let chosen = chosen.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+                    let held = state.session();
+                    let host = held.host();
+                    allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
+                    let grouped = crate::pivot_facts::grouped(host, at, &chosen, edit).map_err(|reason| Refusal::Excel { reason })?;
+                    if !grouped.is_empty() {
+                        edits.extend(grouped);
                         areas.push(GridArea::cell(at));
                         pivot_cache = crate::pivot_facts::table_at(host, at).map(|table| table.cache_id);
                     }
@@ -3561,6 +3631,8 @@ fn save_scenario(
     records.entries.push(WorksheetScenario {
         source_index: None,
         name: scenario.name.clone(),
+        user: None,
+        comment: None,
         hidden: false,
         // Prevent changes is on for a new scenario (Scenarios.Add: Locked is True when omitted).
         locked: true,

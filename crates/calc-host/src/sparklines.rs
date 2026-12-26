@@ -331,19 +331,15 @@ fn checkbox_state<'a>(control: &'a FormControl, linked: Option<&CalcValue>) -> &
 }
 
 impl HostState {
-    /// The visible Forms checkbox at this drawing identity, if it has an assigned macro.
-    pub fn assigned_forms_checkbox(&self, sheet: SheetId, id: u32) -> Option<&FormControl> {
-        self.model().definitions().controls(sheet).iter().find(|control| {
-            control.id == id && !control.hidden && control.kind == "CheckBox" && control.macro_name.is_some()
-        })
-    }
-
     /// What a person's `used` of the Forms control `id` changes: its linked cell, or its own state where it has none.
     /// `None` for a control that is not there, nothing for one without a value.
     pub fn use_form_control(&self, sheet: SheetId, id: u32, used: ControlUse) -> Option<Vec<crate::CellEdit>> {
         let shown = self.displayed_form_controls(sheet);
         let control = shown.iter().find(|shown| shown.view.control.id == id)?;
         let own = &control.view.control;
+        if own.disabled {
+            return Some(Vec::new());
+        }
         // MS-XLSX 2.6.65 gives the defaults.
         let (min, max) = (own.min.unwrap_or(0), own.max.unwrap_or(100));
         let moved = |by: i64, step: i64| control.value.saturating_add(by.signum() * step).clamp(min, max.max(min));
@@ -354,6 +350,18 @@ impl HostState {
         let state = match (own.kind.as_str(), used) {
             ("CheckBox", ControlUse::Press) => State::Checked(control.checked != "Checked"),
             ("Radio", ControlUse::Press) => State::Number(control.position as i64),
+            // Several may be chosen: the item is added to them or taken from them, and the linked cell stays as it is.
+            ("List", ControlUse::Choose(item)) if own.list.choice.is_some() && (1..=control.view.items.len()).contains(&(item as usize)) => {
+                let mut controls = self.model().definitions().controls(sheet).to_vec();
+                let own = controls.iter_mut().find(|other| other.id == id)?;
+                if own.list.chosen.contains(&item) {
+                    own.list.chosen.retain(|chosen| *chosen != item);
+                } else {
+                    own.list.chosen.push(item);
+                    own.list.chosen.sort_unstable();
+                }
+                return Some(vec![crate::CellEdit::Controls { sheet, controls }]);
+            }
             ("List" | "Drop", ControlUse::Choose(item)) if (1..=control.view.items.len()).contains(&(item as usize)) => {
                 State::Number(i64::from(item))
             }
@@ -487,7 +495,7 @@ impl HostState {
                             })
                             .collect()
                     })
-                    .unwrap_or_default();
+                    .unwrap_or_else(|| control.list.items.clone());
                 FormControlView {
                     control: control.clone(),
                     link,
@@ -860,6 +868,63 @@ fn a1(at: CellKey) -> String {
 /// Where the sparkline `line` of `sheet` is drawn, as `sparklines` resolves it.
 fn cell_of(host: &HostState, sheet: SheetId, line: &calc_doc_model::Sparkline) -> Option<CellKey> {
     host.sparkline_cell(sheet, &line.cell)
+}
+
+/// `area` of a sheet called `name`, as a file writes it.
+fn named_area(name: &str, area: GridArea) -> String {
+    let range = if area.first() == area.last() { a1(area.first()) } else { format!("{}:{}", a1(area.first()), a1(area.last())) };
+    crate::chart::excel_reference(&format!("'{}'!{range}", name.replace('\'', "''")))
+}
+
+/// The sparklines of `sheet` for its copy, which is called `name`: those that show its cells show the copy's.
+pub(crate) fn for_sheet_copy(host: &HostState, sheet: SheetId, name: &str) -> Vec<SparklineGroup> {
+    let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+    let own = |area: Option<GridArea>, text: &str| match area {
+        Some(area) if area.sheet() == sheet => named_area(name, area),
+        _ => text.to_owned(),
+    };
+    let mut groups = host.model().definitions().sparklines(sheet).to_vec();
+    for group in &mut groups {
+        for line in &mut group.sparklines {
+            let (data, cell) = (data_of(host, sheet, line), cell_of(host, sheet, line));
+            line.data = own(data, &line.data);
+            if let Some(cell) = cell {
+                line.cell = a1(cell);
+            }
+        }
+        if let Some(dates) = &mut group.dates {
+            let area = match host.resolve_reference_text(origin, &host.current_reference(dates, sheet)) {
+                crate::ReferenceTarget::Area(area) => Some(area),
+                _ => None,
+            };
+            *dates = own(area, dates);
+        }
+    }
+    groups
+}
+
+/// The form controls of `sheet` for its copy, which is called `name`: the cells of the sheet they name are the copy's.
+pub(crate) fn controls_for_sheet_copy(host: &HostState, sheet: SheetId, name: &str) -> Vec<FormControl> {
+    let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+    let own = |text: &mut Option<String>| {
+        let Some(held) = text else { return };
+        let area = match host.resolve_reference_text(origin, &host.current_reference(held, sheet)) {
+            crate::ReferenceTarget::Area(area) if area.sheet() == sheet => area,
+            _ => return,
+        };
+        let corner = |at: CellKey| format!("${}${}", calc_fml::reference::column_letters(at.column()), at.row());
+        let range = if area.first() == area.last() { corner(area.first()) } else { format!("{}:{}", corner(area.first()), corner(area.last())) };
+        *text = Some(if held.contains('!') { format!("{}!{range}", calc_fml::reference::format_sheet_qualifier(name)) } else { range });
+    };
+    let mut controls = host.model().definitions().controls(sheet).to_vec();
+    for control in &mut controls {
+        if let Some(anchor) = host.current_anchor(sheet, &control.anchor, None, false) {
+            control.anchor = anchor;
+        }
+        own(&mut control.link);
+        own(&mut control.range);
+    }
+    controls
 }
 
 pub(crate) fn prepare(

@@ -97,49 +97,14 @@ pub(super) fn axis_value<'a>(
         .as_ref()
         .filter(|group| group.numeric_items.is_some())
     {
-        let labels = group.numeric_items.as_ref().unwrap();
-        let range = group
-            .range
-            .as_ref()
-            .ok_or_else(|| bad("Missing numeric grouping range"))?;
-        let number = |key: &str| {
-            range
-                .get(key)
-                .and_then(|v| v.parse::<f64>().ok())
-                .filter(|v| v.is_finite() && v.fract() == 0.0 && v.abs() <= 4_503_599_627_370_496.0)
-                .ok_or_else(|| bad("Invalid numeric grouping range"))
+        let labels = group.numeric_items.as_deref().unwrap_or_default();
+        let own = record.get(field).ok_or_else(|| bad("Invalid axis record"))?;
+        let index = match own {
+            PivotItem::Index(item) => group.places.get(*item as usize).copied(),
+            own => group.range().and_then(|range| range.places(std::slice::from_ref(own), labels.len(), 0.)).map(|places| places[0]),
         };
-        let (start, end, step) = (
-            number("startNum")?,
-            number("endNum")?,
-            number("groupInterval")?,
-        );
-        let n = match resolve(cache, record, field)? {
-            PivotItem::Number(value) => value
-                .parse::<f64>()
-                .ok()
-                .filter(|n| n.is_finite() && n.fract() == 0.0)
-                .ok_or_else(|| bad("Noninteger numeric grouping is not modelled"))?,
-            _ => return Err(bad("Nonnumeric numeric-group members are not modelled")),
-        };
-        if step <= 0.0 || start >= end {
-            return Err(bad("Invalid numeric grouping range"));
-        }
-        let groups = (end - start) / step;
-        if !groups.is_finite()
-            || groups.fract() != 0.0
-            || groups > 100_000.0
-            || labels.len() != groups as usize + 2
-        {
-            return Err(bad("Invalid numeric grouping range"));
-        }
-        if n < start || n > end {
-            return Err(bad(
-                "Values outside the fixed numeric grouping range are not modelled",
-            ));
-        }
-        let index = (((n - start) / step).floor() as usize + 1).min(labels.len() - 2);
-        return Ok((&labels[index], index as u32));
+        let index = index.filter(|&index| (index as usize) < labels.len()).ok_or_else(|| bad("A value has no group"))?;
+        return Ok((&labels[index as usize], index));
     }
     let PivotItem::Index(index) = record
         .get(field)
@@ -257,7 +222,7 @@ pub fn label_format(table: &PivotTable, cache: &PivotCache, field: usize) -> Opt
         attributes.get("numFmtId")?.parse::<u32>().ok().filter(|&id| id != 0)
     };
     stated(&table.fields.get(field)?.attributes).or_else(|| {
-        let dated = source.group.is_none() && source.items.iter().any(|item| matches!(item, PivotItem::Date(_)));
+        let dated = !source.is_grouped() && source.items.iter().any(|item| matches!(item, PivotItem::Date(_)));
         stated(&source.attributes).filter(|_| dated)
     })
 }
@@ -267,7 +232,7 @@ pub fn label_format(table: &PivotTable, cache: &PivotCache, field: usize) -> Opt
 /// dc-2y7n7).
 pub fn item_format(table: &PivotTable, cache: &PivotCache, field: usize, shared: u32) -> Option<u32> {
     label_format(table, cache, field).or_else(|| {
-        let source = cache.fields.get(field).filter(|source| source.group.is_none())?;
+        let source = cache.fields.get(field).filter(|source| !source.is_grouped())?;
         let serial = source.items.get(shared as usize)?.date_serial()?;
         Some(if serial.fract() == 0. { SHORT_DATE } else { SHORT_DATE_AND_TIME })
     })
@@ -348,6 +313,7 @@ pub(super) fn field_groups(
     if undecided {
         return Err(bad("The shared comparator cannot order these pivot labels"));
     }
+    let mut calculated = measure.map(|measure| super::formula::Sums::of(table, cache, measure)).transpose()?.flatten();
     let mut groups = Vec::<Group>::new();
     for source in order {
         let record = &snapshot.records[source];
@@ -377,8 +343,16 @@ pub(super) fn field_groups(
             && counts
             && page_allows(table, cache, record)?
         {
-            group.total.push(resolve(cache, record, measure)?)?;
+            match &mut calculated {
+                Some(sums) => sums.add(group.shared, cache, record)?,
+                None => group.total.push(resolve(cache, record, measure)?)?,
+            }
             present.insert(group.shared);
+        }
+    }
+    if let Some(sums) = calculated.filter(|_| field.sort_measure.is_some()) {
+        for group in &mut groups {
+            group.total = sums.total(&group.shared, cache, &snapshot.numeric)?;
         }
     }
     // Grouped fields retain boundary items, and calculated items have no source records.
@@ -386,7 +360,9 @@ pub(super) fn field_groups(
         .group
         .as_ref()
         .is_some_and(|group| group.range.is_some());
-    if grouped || !cache.fields[row].formula_items.is_empty() {
+    // A group whose items have no records any more stays too.
+    let grouped_by_hand = cache.fields[row].group.as_ref().is_some_and(|group| group.discrete.is_some());
+    if grouped || grouped_by_hand || !cache.fields[row].formula_items.is_empty() {
         let mut extras = Vec::new();
         let mut indexes = std::collections::BTreeSet::new();
         for item in field.items.iter().filter(|item| item.kind == "data") {
@@ -411,7 +387,7 @@ pub(super) fn field_groups(
             if unknown || compare(key, key).is_none() {
                 return Err(bad("Grouped items cannot be compared"));
             }
-            if !found && (grouped || cache.fields[row].formula_items.contains(&shared)) {
+            if !found && (grouped || grouped_by_hand || cache.fields[row].formula_items.contains(&shared)) {
                 extras.push(Group {
                     key: key.clone(),
                     shared,
@@ -555,6 +531,10 @@ pub(super) fn field_groups(
                 owner: "dc-8wp.15",
             });
         }
+        // Texts and logical values stand before dates, not after them as with numbers (Excel 16.0.20729, date-with-text).
+        if groups.iter().any(|group| matches!(group.key, PivotItem::Date(_))) {
+            groups.sort_by_key(|group| !matches!(group.key, PivotItem::Text(_) | PivotItem::Boolean(_)));
+        }
         return Ok(groups);
     }
     if sort != "manual" && groups.iter().any(|group| group.caption.is_some()) {
@@ -563,6 +543,12 @@ pub(super) fn field_groups(
             detail: "Sorting renamed pivot items is not modelled".into(),
             owner: "dc-8wp.16",
         });
+    }
+    // Ranges stand in their own order: Jan before Feb, 5-14 before 15-24. What is before the start and after the end follows
+    // the months (apart-months of Excel's answers); for other ranges that is not measured.
+    if grouped {
+        let last = axis_items(cache, row).len().saturating_sub(1) as u32;
+        groups.sort_by_key(|group| (group.shared == 0 || group.shared == last, group.shared));
     }
     match sort {
         "manual" => groups.sort_by_key(|g| (g.old, g.first)),
@@ -605,11 +591,11 @@ pub(super) fn page_field_items(
                 .filter_map(|item| item.index)
                 .collect();
             for record in &snapshot.records {
-                let key = resolve(cache, record, page)?;
+                let key = page_value(cache, record, page)?;
                 let known = matches!(record.get(page), Some(PivotItem::Index(i)) if indices.contains(i))
                     || indices
                         .iter()
-                        .filter_map(|i| cache.fields[page].items.get(*i as usize))
+                        .filter_map(|i| axis_items(cache, page).get(*i as usize))
                         .any(|item| compare(item, key) == Some(Ordering::Equal));
                 if !known {
                     return Err(refusal(
@@ -657,6 +643,13 @@ pub(super) fn page_field_items(
     Ok(())
 }
 
+/// What a report filter compares: the value of a record in the filter's field, or the group it belongs to.
+fn page_value<'a>(cache: &'a PivotCache, record: &'a [PivotItem], field: usize) -> Result<&'a PivotItem, PivotIssue> {
+    match cache.fields.get(field).and_then(|field| field.group.as_ref()) {
+        Some(group) if group.numeric_items.is_some() => axis_value(cache, record, field).map(|(item, _)| item),
+        _ => resolve(cache, record, field),
+    }
+}
 /// Select source records for report-filter fields without changing the shared source snapshot.
 pub(super) fn page_allows(
     table: &PivotTable,
@@ -669,15 +662,14 @@ pub(super) fn page_allows(
             .fields
             .get(index)
             .ok_or_else(|| refusal(&table.part, "Invalid page field"))?;
-        let cache_field = cache
-            .fields
-            .get(index)
-            .ok_or_else(|| refusal(&table.part, "Invalid page cache field"))?;
-        let key = resolve(cache, record, index)?;
+        if index >= cache.fields.len() {
+            return Err(refusal(&table.part, "Invalid page cache field"));
+        }
+        let key = page_value(cache, record, index)?;
         let equal = |item: &PivotFieldItem| -> Result<bool, PivotIssue> {
             let saved = item
                 .index
-                .and_then(|i| cache_field.items.get(i as usize))
+                .and_then(|i| axis_items(cache, index).get(i as usize))
                 .ok_or_else(|| refusal(&table.part, "Invalid page item"))?;
             compare(saved, key)
                 .map(|o| o == Ordering::Equal)

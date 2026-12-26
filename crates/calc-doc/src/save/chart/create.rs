@@ -14,6 +14,7 @@ const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const DRAWING: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
 const IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const HYPERLINK: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 const CHART: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
 const CHARTEX: &str = "http://schemas.microsoft.com/office/2014/relationships/chartEx";
 
@@ -129,6 +130,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     if !valid_text(&chart.name)
         || chart.title.as_deref().is_some_and(|s| !valid_text(s))
         || chart.title_formula.is_some() && (chart.title.is_none() || modern::is_modern(chart))
+        || chart.axes.iter().any(|axis| axis.title_formula.is_some() && (axis.title.is_none() || modern::is_modern(chart)))
         // A chart with a title has not had its automatic title deleted; one without may leave
         // Excel to title a one-series chart with the series' name.
         || chart.auto_title_deleted && chart.title.is_some()
@@ -731,8 +733,8 @@ fn frame(chart: &Chart, id: u32, rel: &str) -> Result<Vec<u8>, SaveRefusal> {
     if modern {
         bytes = modern::alternatives(chart, &String::from_utf8_lossy(&bytes), (width, height)).into_bytes();
     }
-    let prints = if chart.prints { "" } else { " fPrintsWithSheet=\"0\"" };
-    Ok([open.as_bytes(), &bytes, format!("<xdr:clientData{prints}/></xdr:{tag}>").as_bytes()].concat())
+    let client = client_data(chart.locked, chart.prints);
+    Ok([open.as_bytes(), &bytes, format!("{client}</xdr:{tag}>").as_bytes()].concat())
 }
 
 /// Whether a chart sheet would be saved without a chart. Excel does not open such a workbook, nor repair it
@@ -759,6 +761,7 @@ fn empty(part: String) -> Chart {
         ..ChartAxis::default()
     };
     Chart {
+        shapes: Vec::new(),
         edit_as: None,
         looks: calc_doc_model::ChartLooks { na_as_blank: true, ..Default::default() },
         part,
@@ -766,6 +769,7 @@ fn empty(part: String) -> Chart {
         description: None,
         hidden: false,
         prints: true,
+        locked: true,
         anchor: ChartAnchor::Absolute { x: 0, y: 0, width: 9_293_678, height: 6_000_000 },
         drawing_id: Some(2),
         lang: None,
@@ -871,9 +875,11 @@ pub(super) fn finish(
             .iter()
             .copied()
             .zip(kept.iter().copied())
-            .filter(|(old, now)| old.anchor != now.anchor || old.name != now.name || old.hidden != now.hidden || old.description != now.description)
+            .filter(|(old, now)| old.anchor != now.anchor || old.name != now.name || old.hidden != now.hidden || old.description != now.description
+                || old.edit_as != now.edit_as || (old.prints, old.locked) != (now.prints, now.locked))
             .collect();
-        let plan = super::stored::plan(before.definitions().shapes(sheet), after.definitions().shapes(sheet))?;
+        let mut plan = super::stored::plan(before.definitions().shapes(sheet), after.definitions().shapes(sheet))?;
+        plan.sheet_name = after.sheet_by_id(sheet).map(|sheet| sheet.name().text().to_string_lossy());
         if new.is_empty() && plan.is_empty() && chart_anchors.is_empty() && moved_in.is_empty() && removed.is_empty() {
             continue;
         }
@@ -911,6 +917,12 @@ pub(crate) struct Moves<'a> {
     pub(crate) moved_in: &'a [Chart],
     /// The parts that left: their frames go from the drawing.
     pub(crate) removed: &'a [String],
+}
+
+/// The end of an anchor: whether the sheet's protection covers the object, and whether it prints.
+pub(crate) fn client_data(locked: bool, prints: bool) -> String {
+    let off = |on: bool, name: &str| if on { String::new() } else { format!(" {name}=\"0\"") };
+    format!("<xdr:clientData{}{}/>", off(locked, "fLocksWithSheet"), off(prints, "fPrintsWithSheet"))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1010,6 +1022,9 @@ pub(crate) fn add_with(
                     name: (old.name != now.name).then(|| now.name.clone()),
                     hidden: (old.hidden != now.hidden).then_some(now.hidden),
                     description: (old.description != now.description).then(|| now.description.clone().unwrap_or_default()),
+                    edit_as: (old.edit_as != now.edit_as).then(|| now.edit_as.clone()),
+                    prints: (old.prints != now.prints).then_some(now.prints),
+                    locked: (old.locked != now.locked).then_some(now.locked),
                 },
             );
         }
@@ -1035,6 +1050,21 @@ pub(crate) fn add_with(
     let mut xml = distinct(parts::current_part(package, out, &drawing, empty.as_bytes())?);
     let original_xml = xml.with_bytes(xml.bytes().to_vec());
     let shape_edits = plan.map(|p| &p.edits);
+    // The relationships of the objects' links.
+    let mut names = super::super::shapes::Names::default();
+    let mut linked: Vec<&calc_doc_model::Shape> = new_shapes.iter().collect();
+    linked.extend(shape_edits.iter().flat_map(|edits| edits.values()).filter_map(|edit| match edit {
+        super::stored::StoredEdit::Changed(_, now) => Some(*now),
+        super::stored::StoredEdit::Deleted => None,
+    }));
+    while let Some(shape) = linked.pop() {
+        linked.extend(&shape.children);
+        // One copied from another drawing brings its own.
+        let Some(link) = shape.link.as_ref().filter(|_| shape.copy_from.is_none()) else { continue };
+        let mode = if link.address.is_some() { TargetMode::External } else { TargetMode::Internal };
+        let id = parts::ensure_relationship_target(package, out, &drawing, HYPERLINK, &link.target(), mode)?;
+        names.links.insert(link.target(), id);
+    }
     if shape_edits.is_some_and(|e| !e.is_empty()) || !chart_map.is_empty() || !deleted.is_empty() {
         // The model holds anchors as they were before the session's row and column edits, which the save moves the
         // stored part through. With such edits on this sheet the stored objects are edited in the part as the file
@@ -1045,12 +1075,12 @@ pub(crate) fn add_with(
         match moved {
             Some(_) => {
                 let stored = distinct(super::super::strings::read_part(package, &drawing)?);
-                let edited = super::stored::edit_with_charts(&stored, edits, &chart_map, &deleted)?;
+                let edited = super::stored::edit_with_charts(&stored, edits, &chart_map, &deleted, &names)?;
                 let body = moved_part(edited, &drawing, source, structural)?;
                 xml = xml.with_bytes(body);
             }
             None => {
-                let edited = super::stored::edit_with_charts(&xml, edits, &chart_map, &deleted)?;
+                let edited = super::stored::edit_with_charts(&xml, edits, &chart_map, &deleted, &names)?;
                 xml = xml.with_bytes(edited);
             }
         }
@@ -1074,7 +1104,7 @@ pub(crate) fn add_with(
     let mut frames = Vec::new();
     // Authored shapes keep their ids when the drawing leaves them free; one that collides with
     // an id of the drawing is given the next free one, and the connectors glued to it follow.
-    let mut remap: std::collections::BTreeMap<u32, u32> = Default::default();
+    let mut remap = names;
     // A chart a macro made keeps its identity when the drawing leaves it free (its name `Chart N`
     // is that identity less one); the shapes take theirs around it.
     let mut chart_ids: std::collections::BTreeMap<&str, u32> = Default::default();
@@ -1101,7 +1131,7 @@ pub(crate) fn add_with(
             shape.id
         };
         ids.insert(id);
-        remap.insert(shape.id, id);
+        remap.ids.insert(shape.id, id);
     }
     for chart in new {
         let suffix = chart
@@ -1203,7 +1233,31 @@ pub(crate) fn add_with(
     }
     // The pictures' image parts, each with its relationship from the drawing.
     let mut media = super::super::shapes::MediaRels::new();
-    for shape in every.iter().copied().filter(|s| s.kind == calc_doc_model::ShapeKind::Picture) {
+    // Objects copied from another sheet are written from its drawing, with their pictures.
+    let mut elsewhere: std::collections::BTreeMap<u32, Vec<u8>> = Default::default();
+    fn copies<'a>(shapes: &'a [calc_doc_model::Shape], out: &mut Vec<&'a calc_doc_model::Shape>, own: &mut Vec<&'a calc_doc_model::Shape>) {
+        for shape in shapes {
+            if shape.copy_from.is_some() {
+                out.push(shape);
+            } else {
+                own.push(shape);
+                copies(&shape.children, out, own);
+            }
+        }
+    }
+    let (mut from_elsewhere, mut own) = (Vec::new(), Vec::new());
+    copies(new_shapes, &mut from_elsewhere, &mut own);
+    for shape in from_elsewhere {
+        let (Some(from), Some(id)) = (&shape.copy_from, shape.copy_of) else { continue };
+        let mut held = Vec::new();
+        flatten(base.definitions().shapes(from.sheet), &mut held);
+        let stored = held.into_iter().find(|held| held.id == id && held.kind == shape.kind)
+            .ok_or_else(|| invalid(&from.part, "The object that was copied is not in its drawing"))?;
+        let was = base.sheet_by_id(from.sheet).map(|sheet| sheet.name().text().to_string_lossy());
+        let renamed = was.as_deref().zip(plan.and_then(|plan| plan.sheet_name.as_deref())).filter(|_| from.whole_sheet);
+        elsewhere.insert(shape.id, super::stored::from_another_drawing(package, out, &from.part, &drawing, stored, shape, &remap, renamed)?);
+    }
+    for shape in own.into_iter().filter(|s| s.kind == calc_doc_model::ShapeKind::Picture) {
         let Some(picture) = shape.media.as_ref() else { continue };
         let put = |item: &calc_doc_model::PictureMedia, out: &mut Changes| -> Result<String, SaveRefusal> {
             let extension = super::super::shapes::media_extension(&item.content_type)
@@ -1223,6 +1277,9 @@ pub(crate) fn add_with(
     }
     // A new object that is (or holds) a stored one writes the stored element in its new place.
     let stored_element = |shape: &calc_doc_model::Shape| -> Option<Result<Vec<u8>, SaveRefusal>> {
+        if let Some(element) = elsewhere.get(&shape.id).filter(|_| shape.copy_from.is_some()) {
+            return Some(Ok(element.clone()));
+        }
         // A copied slicer has a name of its own in its frame, which is written anew.
         let plan = plan.filter(|_| shape.kind != calc_doc_model::ShapeKind::Slicer)?;
         // A copy of a stored object is written from that object's element; a stored group's copy rewrites each child's
@@ -1328,14 +1385,14 @@ fn moved_part(
     structural: Option<(&super::super::structural::StructuralEdits, &ModelRoot, &ModelRoot)>,
 ) -> Result<Vec<u8>, SaveRefusal> {
     if let Some((edits, before, _)) = structural {
-        for &edit in edits.edits().iter().filter(|e| e.sheet() == source.id()) {
+        for &edit in edits.edits() {
             let xml = crate::xml::XmlPart::new(drawing.to_owned(), bytes, crate::xml::XmlLimits::default());
             let rewrite = super::super::structural::Rewrite {
                 root: before,
                 rewriter: edits.rewriter.as_ref(),
                 change: calc_doc_model::StructuralChange::Axis(edit),
             };
-            bytes = super::super::structural::drawing_pass(&xml, edit, &rewrite)?.unwrap_or_else(|| xml.bytes().to_vec());
+            bytes = super::super::structural::drawing_pass(&xml, source.id(), edit, &rewrite)?.unwrap_or_else(|| xml.bytes().to_vec());
         }
     }
     Ok(bytes)
@@ -1349,7 +1406,7 @@ fn finish_body(
     structural: Option<(&super::super::structural::StructuralEdits, &ModelRoot, &ModelRoot)>,
 ) -> Result<Vec<u8>, SaveRefusal> {
     if let Some((edits, _, after)) = structural {
-        for &edit in edits.edits().iter().filter(|e| e.sheet() == source.id()) {
+        for &edit in edits.edits() {
             let xml = crate::xml::XmlPart::new(
                 drawing.to_owned(),
                 [
@@ -1365,7 +1422,7 @@ fn finish_body(
                 rewriter: edits.rewriter.as_ref(),
                 change: calc_doc_model::StructuralChange::Axis(edit),
             };
-            if let Some(bytes) = super::super::structural::drawing_pass(&xml, edit, &rewrite)? {
+            if let Some(bytes) = super::super::structural::drawing_pass(&xml, source.id(), edit, &rewrite)? {
                 let xml = xml.with_bytes(bytes);
                 let mut r = Reader::new(&xml);
                 match r.expect()? {

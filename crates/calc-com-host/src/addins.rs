@@ -10,6 +10,8 @@ pub struct Registration {
     pub friendly_name: String,
     pub description: String,
     pub load_behavior: u32,
+    /// The manifest of a VSTO add-in, which has no class of its own.
+    pub manifest: Option<String>,
 }
 
 impl Registration {
@@ -111,6 +113,7 @@ mod tests {
             friendly_name: friendly_name.into(),
             description: format!("{friendly_name} description"),
             load_behavior,
+            manifest: None,
         }
     }
 

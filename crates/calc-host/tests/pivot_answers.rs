@@ -369,6 +369,15 @@ fn dc_2y7n7__sort_from_a_cell_orders_its_row_by_the_values_of_its_column() {
     assert_eq!(cells(&book, sheet), excel("q2", "inner by Amount in the first column line, rising"));
     assert_eq!(table(&book).fields[1].sort_at, [(2, 0)]);
 
+    // Sort By Value names both directions of a total, and Left to Right orders the quarters by the values of this row.
+    let ways = |book: &HostSession, name: &str| {
+        calc_host::pivot_value_sorts(book.host(), at(sheet, name)).into_iter().map(|way| (way.across, way.field, way.sorted, way.items.join("/"))).collect::<Vec<_>>()
+    };
+    assert_eq!(ways(&book, "B9"), [(false, 1, Some(false), "Q1".to_owned()), (true, 2, None, "East/Ink".to_owned())]);
+    // The column of the totals stands under no quarter, and names and labels have nothing.
+    assert_eq!(ways(&book, "F9"), [(false, 1, None, String::new())]);
+    assert_eq!((ways(&book, "C7"), ways(&book, "A9")), (Vec::new(), Vec::new()));
+
     // A row of an outer item orders the outer field, the column of totals names no quarter, and the grand total row
     // orders the quarters.
     let cell = from(&mut book, "F8", true);
@@ -379,6 +388,17 @@ fn dc_2y7n7__sort_from_a_cell_orders_its_row_by_the_values_of_its_column() {
     let last = named(CellKey::new(sheet, table(&book).area.last().row(), 2).unwrap());
     assert_eq!(from(&mut book, &last, true).sort, numbers(2, true));
     assert_eq!(["B6", "C6"].map(|name| super::pivot_filters::cell(&book, at(sheet, name))), ["Q2", "Q1"]);
+
+    // Left to Right: the quarters by the values of one row.
+    let quarters = |book: &HostSession| ["B6", "C6"].map(|name| super::pivot_filters::cell(book, at(sheet, name)));
+    for (descending, first) in [(false, "Q1"), (true, "Q2")] {
+        let edits = calc_host::prepare_pivot_sort_across(book.host(), at(sheet, "B7"), descending).unwrap().unwrap();
+        run(&mut book, SkinIntent::Edit { edits });
+        let own: Vec<f64> = ["B7", "C7"].iter().map(|name| super::pivot_filters::cell(&book, at(sheet, name)).parse().unwrap()).collect();
+        assert!(own[0] < own[1] || descending && own[0] > own[1], "{own:?}");
+        assert_eq!(quarters(&book)[0], first);
+        assert_eq!(ways(&book, "B7")[1].2, Some(descending));
+    }
 
     // A label orders its own field by the labels; a total's caption and the headers order nothing.
     let label = from(&mut book, "A7", false);
@@ -393,4 +413,72 @@ fn dc_2y7n7__sort_from_a_cell_orders_its_row_by_the_values_of_its_column() {
         assert_eq!(calc_host::pivot_cell(book.host(), at(sheet, none)), Some(calc_host::PivotCell { value: None, heading: false, label: None, sort: None }), "{none}");
     }
     assert_eq!(calc_host::pivot_cell(book.host(), at(sheet, "J40")), None);
+}
+
+#[test]
+/// Native-only: opens a workbook that Excel saved.
+fn dc_2y7n7_1__a_calculated_field_stands_where_a_value_field_can_and_is_saved() {
+    // `=Amount*1` shows in every layout what Amount shows, and zero where no record falls.
+    let (mut book, sheet) = start();
+    let table_before = table(&book);
+    let edit = |book: &mut HostSession, edit: calc_host::PivotCalculatedEdit| {
+        let table = table(book);
+        let edits = calc_host::prepare_pivot_calculated(book.host(), &table, &edit)?;
+        run(book, SkinIntent::Edit { edits });
+        Ok::<_, String>(())
+    };
+    let add = |name: &str, formula: &str| calc_host::PivotCalculatedEdit::Add { name: name.into(), formula: formula.into() };
+    edit(&mut book, add("Same", "=amount * 1")).unwrap();
+    assert_eq!(cells(&book, sheet).len(), { let (book, sheet) = start(); cells(&book, sheet).len() });
+    let same = table_before.fields.len() as u32;
+    let without = |cells: Vec<String>| cells.into_iter().filter(|cell| !cell.contains("Same") && !cell.contains("Amount") && !cell.ends_with("=0")).collect::<Vec<_>>();
+    for (rows, columns, pages) in [(&[0, 1][..], &[2][..], &[][..]), (&[0], &[], &[2]), (&[1], &[2, 0], &[]), (&[2, 1, 0], &[], &[])] {
+        lay(&mut book, rows, columns, &[(None, 3)], pages);
+        let amount = without(cells(&book, sheet));
+        assert!(amount.len() > 8, "{amount:?}");
+        lay(&mut book, rows, columns, &[(None, same)], pages);
+        assert_eq!(without(cells(&book, sheet)), amount, "{rows:?} {columns:?}");
+    }
+    // Sorts and value filters use its totals.
+    let mut shown = Vec::new();
+    for field in [3, same] {
+        lay(&mut book, &[0, 1], &[], &[(None, field)], &[]);
+        sort(&mut book, 0, true, 0);
+        sort(&mut book, 1, false, 0);
+        let arrow = table(&book).area.first();
+        let condition = calc_doc_model::pivot::PivotCondition { test: calc_doc_model::pivot::PivotTest::Greater, operand: "20".into(), upper: None, whole_days: false };
+        let edits = calc_host::prepare_pivot_rule(book.host(), arrow, 1, Some(PivotRule::Value { measure: 0, condition })).unwrap().unwrap();
+        run(&mut book, SkinIntent::Edit { edits });
+        shown.push(without(cells(&book, sheet)));
+        let edits = calc_host::prepare_pivot_rule(book.host(), arrow, 1, None).unwrap().unwrap();
+        run(&mut book, SkinIntent::Edit { edits });
+    }
+    assert!(shown[0].len() > 6 && shown[0] == shown[1], "{shown:?}");
+
+    // One field uses another; circles, unknown names and names in use refuse, and what is used cannot go.
+    edit(&mut book, add("Unit cost", "='Same'/(Qty+1)")).unwrap();
+    for refused in [add("same", "=1"), add("Region", "=1"), add(" ", "=1"), add("X", "=Nowhere"), add("X", "=A1"), add("X", "=(Qty"), add("X", "")] {
+        assert!(edit(&mut book, refused.clone()).is_err(), "{refused:?}");
+    }
+    let same = same as usize;
+    assert!(edit(&mut book, calc_host::PivotCalculatedEdit::Formula { field: same, formula: "='Unit cost'".into() }).is_err());
+    assert!(edit(&mut book, calc_host::PivotCalculatedEdit::Delete { field: same }).is_err());
+    assert!(edit(&mut book, calc_host::PivotCalculatedEdit::Delete { field: 3 }).is_err());
+    lay(&mut book, &[0], &[2], &[(None, same as u32 + 1)], &[]);
+    let before = cells(&book, sheet);
+    let again = open(&saved(&mut book));
+    assert_eq!(cells(&again, sheet), before);
+    let formula = |book: &HostSession, field: usize| {
+        let pivots = book.host().model().definitions().pivots().clone();
+        pivots.caches.caches[&table(book).cache_id].fields.get(field).and_then(|field| field.attributes.get("formula").cloned())
+    };
+    assert_eq!((formula(&again, same).as_deref(), formula(&again, same + 1).as_deref()), (Some("amount * 1"), Some("'Same'/(Qty+1)")));
+    // A refresh of the saved file reads the records again.
+    let mut again = again;
+    let part = table(&again).part;
+    let revision = again.host().revision().get();
+    run(&mut again, SkinIntent::Command(WorkbookCommand::PivotRefresh { sheet, revision, part }));
+    assert_eq!(cells(&again, sheet), before);
+    edit(&mut again, calc_host::PivotCalculatedEdit::Delete { field: same + 1 }).unwrap();
+    assert!(table(&again).data_fields.is_empty() && formula(&again, same + 1).is_none());
 }

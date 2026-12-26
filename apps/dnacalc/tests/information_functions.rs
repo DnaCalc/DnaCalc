@@ -160,6 +160,30 @@ const COMMANDS_BOOK: &[u8] = include_bytes!("../../../crates/calc-host/tests/fix
 const COMMANDS: &str = include_str!("../../../crates/calc-host/tests/fixtures/information/commands.tsv");
 const COMMANDS_THAT_DIFFER: &str = include_str!("../../../crates/calc-host/tests/fixtures/information/commands-that-differ.txt");
 
+/// The commands that an add-in gives to a key, a time and a calculation while it opens run there, and one that makes a
+/// workbook goes on in that one until it closes. A command can close the workbook that it began with. Its worksheet functions read
+/// the cells and the clock.
+///
+/// Native-only: compiles a C add-in and loads it.
+#[test]
+fn keys_times_and_calculations_run_an_add_ins_commands() {
+    let addin = native_addin::build_from("registered_addin");
+    let book = addin.with_file_name("Home.xlsx");
+    std::fs::write(&book, calc_doc::blank_package()).unwrap();
+    let (report, said) = dnacalc(&[
+        "run", book.to_str().unwrap(), "--open", "A1", "B1", "C1", "A2", "A3", "A4", "A5", "B5", "C5", "A6",
+        "--addin", addin.to_str().unwrap(), "--macro-level", "unguarded",
+        "--key", "^+n", "--key", "^+m", "--key", "^+f", "--key", "^+b", "--key", "^+q",
+        "--enter", "E1", "=1+1", "--enter", "E1", "=1+2", "--json",
+    ]);
+    let shown: Vec<_> = (0..10).map(|at| report["cells"][at]["value"]["value"].clone()).collect();
+    let expected = serde_json::json!([
+        "[Sheet1]Sheet1", 42.0, "[Home.xlsx]Sheet1", 2.0, true, 32.0, 2.5, 34.5, true, "[Home.xlsx]Sheet1",
+    ]);
+    assert_eq!(Value::from(shown), expected, "{said}");
+    assert_eq!(said.matches("xlcGoalSeek").count(), 1, "{said}");
+}
+
 /// Excel's own commands (`xlc...`), each followed by questions that show what it did. All run in one workbook, one after
 /// the other, as Excel was asked.
 ///
@@ -180,7 +204,7 @@ fn commands_do_what_excels_commands_do() {
             }
         }
     }
-    assert_eq!(seen.len(), 279);
+    assert_eq!(seen.len(), 300);
     assert!(different.is_subset(&seen), "a name in the list is no question");
     assert!(wrong.is_empty(), "{} answers are not as expected:\n{}", wrong.len(), wrong.join("\n"));
 }

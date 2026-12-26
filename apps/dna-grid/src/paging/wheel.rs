@@ -98,13 +98,45 @@ pub(in super::super) fn wheel(session: Session, event: &WheelEvent) {
     let before = movement.going.get_value().filter(|going| (going.workbook, going.sheet) == (position.workbook, sheet));
     let offset = (position.columns.offset, position.rows.offset);
     let mut going = before.unwrap_or(Going { workbook: position.workbook, sheet, target: offset, at: offset, then: now(), direct: false });
-    let end = |start: f64, available: f64| (start - available).max(0.0);
-    going.target = (
-        (going.target.0 + x).clamp(0.0, end(position.column_start(super::super::LAST_COLUMN + 1), position.columns.available)),
-        (going.target.1 + y).clamp(0.0, end(position.row_start(super::super::LAST_ROW + 1), position.rows.available)),
-    );
+    going.target = on_sheet(&position, (going.target.0 + x, going.target.1 + y));
     going.direct = x.abs().max(y.abs()) <= SMALL;
     movement.going.set_value(Some(going));
+    movement.go_on(session);
+}
+
+/// `target`, where the view can go (columns, rows).
+fn on_sheet(position: &Position, target: (f64, f64)) -> (f64, f64) {
+    let end = |start: f64, available: f64| (start - available).max(0.0);
+    (
+        target.0.clamp(0.0, end(position.column_start(super::super::LAST_COLUMN + 1), position.columns.available)),
+        target.1.clamp(0.0, end(position.row_start(super::super::LAST_ROW + 1), position.rows.available)),
+    )
+}
+
+/// Moves the view on by so many pixels (columns, rows) for a drag past its edge. While rows are still on their way it
+/// waits for them, so that the view never runs ahead of the pointer.
+pub(in super::super) fn push(session: Session, by: (f64, f64)) {
+    let Some(position) = Position::read(session) else {
+        // Another sheet stands in the grid, to point at: the browser scrolls what is drawn of it.
+        if let Some(grid) = session.mounted::<super::super::autofit::GridElement>().0.get_untracked() {
+            grid.scroll_by_with_x_and_y(by.0, by.1);
+        }
+        return;
+    };
+    let movement = session.mounted::<Movement>();
+    movement.turned.set_value(now());
+    if session.mounted::<Paging>().pending.get_untracked().is_some_and(|page| !page.follow) {
+        return;
+    }
+    let sheet = Sheet(position.at.0, position.at.1);
+    let offset = (position.columns.offset, position.rows.offset);
+    // The view stands on whole pixels; the fraction that is left counts for the next frame.
+    let at = movement.going.get_value()
+        .filter(|going| (going.workbook, going.sheet) == (position.workbook, sheet)
+            && (going.at.0 - offset.0).abs() <= 1.0 && (going.at.1 - offset.1).abs() <= 1.0)
+        .map_or(offset, |going| going.at);
+    let target = on_sheet(&position, (at.0 + by.0, at.1 + by.1));
+    movement.going.set_value(Some(Going { workbook: position.workbook, sheet, target, at, then: now(), direct: true }));
     movement.go_on(session);
 }
 

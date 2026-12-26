@@ -153,3 +153,6 @@ Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10,
 
 # all_labels | True/True/False/;/10/False/2
 Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.ApplyDataLabels 2, False, True, False, True, , , , , ";": With c.SeriesCollection(2).DataLabels: r = .ShowValue & "/" & .ShowSeriesName & "/" & .ShowCategoryName & "/" & .Separator & "/" & .Font.Size & "/" & .ShowLegendKey & "/" & .Position: End With
+
+# axis_title_link | =Data!$B$1/Qty
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): a.HasTitle = True: a.AxisTitle.Formula = "=Data!$B$1": r = a.AxisTitle.Formula & "/" & a.AxisTitle.Text

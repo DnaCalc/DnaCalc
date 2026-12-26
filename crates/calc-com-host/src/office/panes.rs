@@ -67,8 +67,8 @@ impl Office {
     }
 
     /// Give an add-in that has just connected the factory of its panes. Excel-DNA reads it as soon as `Connect` is set.
-    pub(super) fn offer_panes(&self, node: &Node, extension: &IDTExtensibility2) -> Result<()> {
-        let Ok(consumer) = extension.cast::<ICustomTaskPaneConsumer>() else { return Ok(()) };
+    pub(super) fn offer_panes(&self, node: &Node, data: &Addin) -> Result<()> {
+        let Ok(consumer) = Self::offered::<ICustomTaskPaneConsumer>(data)? else { return Ok(()) };
         if self.panes.borrow().is_none() {
             return Ok(());
         }

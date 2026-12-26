@@ -50,19 +50,45 @@ mod browser {
     /// dialog (the bridge's `dnacalc-desktop-open` event: its name and bytes): the same open, and the
     /// same review of an edited workbook, as the file input's.
     fn receive_desktop_opens(window: &web_sys::Window, state: Session) -> Result<(), JsValue> {
+        let file = |event: &web_sys::Event| {
+            let detail = js_sys::Reflect::get(event, &JsValue::from_str("detail")).ok()?;
+            let name = js_sys::Reflect::get(&detail, &JsValue::from_str("name")).ok()?.as_string()?;
+            let bytes = js_sys::Reflect::get(&detail, &JsValue::from_str("bytes")).ok()?;
+            Some((name, js_sys::Uint8Array::new(&bytes).to_vec()))
+        };
+        let opens = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| match file(&event) {
+            Some((name, bytes)) => dna_kit::workbook_open::request(state, name, bytes),
+            None => state.refuse(Refusal::Transport("The program sent no workbook to open".into())),
+        });
+        window.add_event_listener_with_callback("dnacalc-desktop-open", opens.as_ref().unchecked_ref())?;
+        opens.forget();
+        // The file whose workbook the program gave this window as it opened.
         let opened = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
-            let detail = js_sys::Reflect::get(&event, &JsValue::from_str("detail")).unwrap_or(JsValue::NULL);
-            let name = js_sys::Reflect::get(&detail, &JsValue::from_str("name")).ok().and_then(|name| name.as_string());
-            let bytes = js_sys::Reflect::get(&detail, &JsValue::from_str("bytes")).ok();
-            match (name, bytes) {
-                (Some(name), Some(bytes)) => {
-                    dna_kit::workbook_open::request(state, name, js_sys::Uint8Array::new(&bytes).to_vec())
-                }
-                _ => state.refuse(Refusal::Transport("The program sent no workbook to open".into())),
+            if let Some((name, bytes)) = file(&event) {
+                dna_kit::recovery::opened(state, name, bytes);
             }
         });
-        window.add_event_listener_with_callback("dnacalc-desktop-open", opened.as_ref().unchecked_ref())?;
+        window.add_event_listener_with_callback("dnacalc-desktop-opened", opened.as_ref().unchecked_ref())?;
         opened.forget();
+        Ok(())
+    }
+
+    /// The file's name, or its path from the folder that the person chose, which begins with the folder's name.
+    fn place_of(file: &web_sys::File) -> String {
+        let path = js_sys::Reflect::get(file, &"webkitRelativePath".into()).ok().and_then(|path| path.as_string());
+        path.filter(|path| !path.is_empty()).unwrap_or_else(|| file.name())
+    }
+
+    /// What the program did about the macros in a code editor.
+    fn receive_macro_news(window: &web_sys::Window, state: Session) -> Result<(), JsValue> {
+        let hear = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+            let news = js_sys::Reflect::get(&event, &JsValue::from_str("detail")).ok().and_then(|detail| detail.as_string());
+            if let Err(why) = dna_kit::macro_editor::hear(state, &news.unwrap_or_default()) {
+                state.refuse(Refusal::Transport(why));
+            }
+        });
+        window.add_event_listener_with_callback("dnacalc-desktop-macros", hear.as_ref().unchecked_ref())?;
+        hear.forget();
         Ok(())
     }
 
@@ -76,7 +102,7 @@ mod browser {
             let mut read = Vec::new();
             for file in files {
                 match wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
-                    Ok(bytes) => read.push((file.name(), js_sys::Uint8Array::new(&bytes).to_vec())),
+                    Ok(bytes) => read.push((place_of(&file), js_sys::Uint8Array::new(&bytes).to_vec())),
                     Err(_) => return done(Err(format!("Could not read {}", file.name()))),
                 }
             }
@@ -87,6 +113,9 @@ mod browser {
     #[wasm_bindgen(start)]
     pub fn start() -> Result<(), JsValue> {
         let window = web_sys::window().ok_or("No browser window")?;
+        if js_sys::Reflect::has(&window, &"__dnacalcDesktop".into())? {
+            dna_kit::ribbon::RibbonProfile::show_developer();
+        }
         let document = window.document().ok_or("No document")?;
         let root = document
             .get_element_by_id("dna-classic")
@@ -208,6 +237,9 @@ mod browser {
             let desktop = desktop_command(&window);
             if let Some(command) = &desktop {
                 if let Err(error) = receive_desktop_close(&window, state, command.clone()) {
+                    state.refuse(Refusal::Transport(format!("{error:?}")));
+                }
+                if let Err(error) = receive_macro_news(&window, state) {
                     state.refuse(Refusal::Transport(format!("{error:?}")));
                 }
                 if let Err(error) = receive_desktop_opens(&window, state) {

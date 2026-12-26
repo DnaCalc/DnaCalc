@@ -19,6 +19,12 @@ pub fn settings() -> PathBuf {
     folder.unwrap_or_else(|| std::env::temp_dir().join("DnaCalc"))
 }
 
+/// Where newer versions of the program are prepared, beside the page's data: `%LOCALAPPDATA%\DNA Calc\updates`,
+/// `$XDG_DATA_HOME/dnacalc/updates` (`~/.local/share/dnacalc/updates`).
+pub fn updates() -> PathBuf {
+    page_data().with_file_name("updates")
+}
+
 /// The browser profile of DNA Calc's window: what `DNACALC_WEBVIEW2_DATA` names, else
 /// `%LOCALAPPDATA%\DNA Calc\webview2`, `webview` beside a Mac's settings, else `$XDG_DATA_HOME/dnacalc/webview`
 /// (`~/.local/share/dnacalc/webview`).

@@ -60,6 +60,8 @@ struct ShowAs<'a> {
     kind: &'a str,
     /// The base field: whether it is on the rows, its depth among the source fields of its axis, and its shown items.
     base: Option<(bool, usize, Vec<usize>)>,
+    /// The base field's items inside each outer item, where a sort by a value gives each an order of its own.
+    inside: BTreeMap<Vec<usize>, Vec<usize>>,
     item: BaseItem,
 }
 enum BaseItem {
@@ -79,7 +81,7 @@ impl<'a> ShowAs<'a> {
             (None, None | Some("normal")) => return Ok(None),
             (None, Some(show)) => show,
         };
-        let mut show = ShowAs { measure, kind, base: None, item: BaseItem::Previous };
+        let mut show = ShowAs { measure, kind, base: None, inside: BTreeMap::new(), item: BaseItem::Previous };
         match kind {
             "percentOfTotal" | "percentOfRow" | "percentOfCol" | "percentOfParentRow" | "percentOfParentCol" | "index" => return Ok(Some(show)),
             "difference" | "percent" | "percentDiff" | "runTotal" | "percentOfParent" | "percentOfRunningTotal" | "rankAscending" | "rankDescending" => {}
@@ -94,8 +96,8 @@ impl<'a> ShowAs<'a> {
                 .map(|(depth, level)| (on_rows, depth, level))
         });
         let (on_rows, depth, level) = level.ok_or_else(|| bad("The base field of a value calculation is not in the table"))?;
-        if level.sort.is_some() {
-            return Err(bad("A value calculation along an inner field sorted by a value is not modelled"));
+        if level.sort.is_some() && matches!(kind, "difference" | "percent" | "percentDiff") {
+            return Err(bad("A comparison along an inner field sorted by a value is not modelled"));
         }
         let shown: Vec<usize> = (0..level.groups.len()).filter(|&group| !level.groups[group].hidden).collect();
         if matches!(kind, "difference" | "percent" | "percentDiff") {
@@ -175,6 +177,8 @@ impl<'a> ShowAs<'a> {
             path[*depth] = group;
             along(&path)
         };
+        // A running total follows the order shown (Excel 16.0.20729, dc-2y7n7).
+        let shown = self.inside.get(&path[..*depth]).unwrap_or(shown);
         let Some(place) = shown.iter().position(|&group| group == here) else { return Ok(None) };
         match self.kind {
             "percentOfParent" => of_parent(own, along(&path[..=*depth])),
@@ -203,10 +207,18 @@ impl<'a> ShowAs<'a> {
                 finite(before.len() as f64 + 1.0)
             }
             _ => {
+                // The item before or after is one that has a line under the same items of the other fields (Excel
+                // 16.0.20729, dc-2y7n7).
+                let has_line = |group: &usize| {
+                    let mut path = path.to_vec();
+                    path[*depth] = *group;
+                    let key = if *on_rows { (path, Vec::new(), self.measure) } else { (Vec::new(), path, self.measure) };
+                    totals.contains_key(&key)
+                };
                 let base = match self.item {
                     BaseItem::At(group) => Some(group),
-                    BaseItem::Previous => place.checked_sub(1).map(|place| shown[place]),
-                    BaseItem::Next => shown.get(place + 1).copied(),
+                    BaseItem::Previous => shown[..place].iter().copied().rfind(has_line),
+                    BaseItem::Next => shown[place + 1..].iter().copied().find(has_line),
                     BaseItem::Absent(_) => None,
                 };
                 if self.kind != "percent" && base.is_none_or(|base| base == here) {
@@ -350,10 +362,11 @@ impl Walker<'_> {
                     }
                     self.printed = level;
                 }
-                if here.blank_after {
-                    self.lines.push(Line { item: axis_item("blank", 0, vec![place]), labels: Vec::new(), caption: None, shows: None, function: None });
-                    self.printed = level;
-                }
+            }
+            // A collapsed item keeps its blank line (Excel 16.0.20625, dc-2y7n7.1).
+            if here.blank_after {
+                self.lines.push(Line { item: axis_item("blank", 0, vec![place]), labels: Vec::new(), caption: None, shows: None, function: None });
+                self.printed = level;
             }
             if here.field.is_some() {
                 source.pop();
@@ -388,6 +401,7 @@ fn overall(outer: usize, group: usize) -> Vec<usize> {
 
 /// The lines of one axis, with its grand totals.
 fn lines(
+    shows: &mut [Option<ShowAs<'_>>],
     levels: &[Level],
     present: &BTreeSet<Vec<usize>>,
     columns: bool,
@@ -407,6 +421,15 @@ fn lines(
             item: axis_item("data", 0, Vec::new()), labels: Vec::new(), caption: None, shows: Some((Vec::new(), None)), function: None,
         });
         return Ok(walker.lines);
+    }
+    for show in shows.iter_mut().flatten() {
+        let Some(depth) = show.base.as_ref().filter(|(on_rows, ..)| *on_rows != columns).map(|(_, depth, _)| *depth) else { continue };
+        let base = levels.iter().enumerate().filter(|(_, level)| level.field.is_some()).nth(depth);
+        let Some((at, _)) = base.filter(|(_, level)| level.sort.is_some()) else { continue };
+        let outer: BTreeSet<&[usize]> = present.iter().filter(|path| path.len() == depth + 1).map(|path| &path[..depth]).collect();
+        for path in outer {
+            show.inside.insert(path.to_vec(), walker.children(at, path)?);
+        }
     }
     walker.walk(&mut Vec::new(), &mut Vec::new(), None)?;
     // Chosen subtotals of the innermost field stand together at the end, for each of its items over all others.
@@ -484,7 +507,6 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
         // The classic layout is measured with fields on both axes and one value field, where it is the ordinary one.
         || on("gridDropZones", false) && (table.data_fields.len() != 1 || table.row_fields.is_empty() || table.column_fields.is_empty())
         || !cache.calculated_items.is_empty()
-        || cache.fields.iter().any(|field| field.attributes.contains_key("formula"))
         || table.fields.iter().any(|field| field.items.iter().any(|item| item.calculated))
         || table.data_fields.iter().any(|data| {
             data.field as usize >= cache.fields.len()
@@ -612,6 +634,9 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
         return Err(bad("Invalid Values position"));
     }
 
+    let mut calculated = table.data_fields.iter().map(|data| super::formula::Sums::of(table, cache, data.field as usize))
+        .collect::<Result<Vec<_>, _>>()?;
+
     // Each record counts for every item it stands under, on both axes.
     let (mut row_paths, mut column_paths, mut totals) = (BTreeSet::new(), BTreeSet::new(), Totals::new());
     let sorted = |levels: &[Level]| -> Vec<(usize, BTreeMap<u32, usize>)> {
@@ -645,6 +670,14 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
         let apart = rows.last().filter(|level| rows.len() > 1 && !level.chosen.is_empty())
             .and_then(|_| Some(overall(rows.len() - 1, *row.last()?)));
         for (measure, data) in table.data_fields.iter().enumerate() {
+            if let Some(sums) = &mut calculated[measure] {
+                for down in 0..=row.len() {
+                    for across in 0..=column.len() {
+                        sums.add((row[..down].to_vec(), column[..across].to_vec()), cache, record)?;
+                    }
+                }
+                continue;
+            }
             let value = resolve(cache, record, data.field as usize)?;
             if let Some(apart) = &apart {
                 for across in 0..=column.len() {
@@ -661,6 +694,26 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
             return Err(bad("The pivot has too many row and column combinations"));
         }
     }
+    if calculated.iter().any(Option::is_some) {
+        if rows.iter().chain(&columns).any(|level| !level.chosen.is_empty()) {
+            return Err(bad("Chosen subtotals of a calculated field are not modelled"));
+        }
+        if (row_paths.len() as u64 + 1) * (column_paths.len() as u64 + 1) > 1_000_000 {
+            return Err(bad("The pivot has too many row and column combinations"));
+        }
+    }
+    // Every cell reads its own sums, those of subtotals and grand totals too (Excel, m1-calculation calc-field-*).
+    let whole = Vec::new();
+    for (measure, sums) in calculated.iter().enumerate() {
+        let Some(sums) = sums else { continue };
+        for down in row_paths.iter().chain([&whole]) {
+            for across in column_paths.iter().chain([&whole]) {
+                let place = (down.clone(), across.clone());
+                let total = sums.total(&place, cache, &snapshot.numeric)?;
+                totals.insert((place.0, place.1, measure), total);
+            }
+        }
+    }
     let grouped = rows.len() > 1 || !columns.is_empty();
     if totals.iter().any(|((.., measure), total)| {
         let kind = table.data_fields[*measure].subtotal.as_str();
@@ -670,7 +723,7 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
     }) {
         return Err(bad("This numeric input for the value function is not modelled"));
     }
-    let shows = table.data_fields.iter().enumerate()
+    let mut shows = table.data_fields.iter().enumerate()
         .map(|(measure, data)| ShowAs::of(table, data, measure, &rows, &columns))
         .collect::<Result<Vec<_>, _>>()?;
     let erroneous = |measure: usize| totals.iter().any(|((.., at), total)| {
@@ -679,8 +732,8 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
     if shows.iter().enumerate().any(|(measure, show)| show.is_some() && erroneous(measure)) {
         return Err(bad("Errors in values that are shown as a calculation are not modelled"));
     }
-    let row_lines = lines(&rows, &row_paths, false, &totals, table, &captions, cache, on("rowGrandTotals", true))?;
-    let column_lines = lines(&columns, &column_paths, true, &totals, table, &captions, cache, on("colGrandTotals", true))?;
+    let row_lines = lines(&mut shows, &rows, &row_paths, false, &totals, table, &captions, cache, on("rowGrandTotals", true))?;
+    let column_lines = lines(&mut shows, &columns, &column_paths, true, &totals, table, &captions, cache, on("colGrandTotals", true))?;
 
     let source_columns = columns.iter().any(|level| level.field.is_some());
     let header = if source_columns { columns.len() as u32 + 1 } else { 1 };

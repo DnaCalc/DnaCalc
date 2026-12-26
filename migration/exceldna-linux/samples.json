@@ -108,9 +108,9 @@
    "steps": [
     {
      "cell": "A1",
-     "formula": "=httpGetString(\"https://example.com\")",
+     "formula": "=httpGetString(\"https://dnacalc.com/llms.txt\")",
      "first": "#N/A",
-     "until_prefix": "<!doctype html>",
+     "until_prefix": "# DNA Calc",
      "wait_ms": 30000
     }
    ],

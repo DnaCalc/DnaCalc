@@ -14,14 +14,13 @@ mod drawing_edit;
 mod column_filter;
 mod conditional;
 mod find;
+mod functions;
 mod slicers;
 mod special_cells;
 mod comparison;
 mod contributions;
 mod customization;
-mod custom_geometry;
 mod dependencies;
-mod drawn;
 mod effects;
 mod file;
 mod inventory;
@@ -29,12 +28,11 @@ mod hyperlinks;
 mod issues;
 mod macros;
 mod names;
-mod omml;
+mod own_windows;
 mod page_setup;
 mod pace;
 mod palette;
 mod properties;
-mod picture;
 mod pivot_facts;
 mod pivot_rule;
 mod objects;
@@ -75,9 +73,11 @@ pub use addins::{
 };
 pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
+pub use own_windows::OwnWindows;
 pub use pace::Pace;
-pub use query::{autofit_contents, print_pages};
+pub use query::{autofit_contents, cells_as_page, print_pages};
 pub use macros::{MacroCarrier, RunningProject};
+pub use functions::FunctionInfoReader;
 pub use office_addins::{LoadedOfficeAddin, OfficeAddins, OfficeEngine, OfficeGives, join_functions};
 pub use office_connection::OfficeConnection;
 pub use office_panes::OfficePane;
@@ -215,6 +215,9 @@ struct State {
     /// What NOW and TODAY read: the time of day, sampled when a workbook opens and when the person
     /// calculates. Without one the workbook has no time.
     wall_clock: Option<fn() -> Option<f64>>,
+    /// What the file beside the workbook says of its functions, and how the program reads that file.
+    function_info: RefCell<functions::Beside>,
+    function_info_reader: Option<functions::FunctionInfoReader>,
     number_shortcuts: NumberShortcuts,
     /// The surfaces open on this window's views and what each connection has yet to be sent (UI_PLAN U0.02).
     surfaces: surfaces::Surfaces,
@@ -803,6 +806,8 @@ impl SkinHost {
                 shelf: Default::default(),
                 clock: None,
                 wall_clock: None,
+                function_info: RefCell::default(),
+                function_info_reader: None,
                 number_shortcuts: NumberShortcuts::default(),
                 surfaces: Default::default(),
                 panes: Default::default(),
@@ -850,6 +855,8 @@ impl SkinHost {
                 last_look: state.look_revision,
                 last_proposal: 0,
                 last_addins: 0,
+                last_functions: 0,
+                last_keys: 0,
                 last_macro: 0,
                 next_watch: 1,
                 next_publication: 1,
@@ -959,6 +966,23 @@ impl SkinHost {
         taken.map(|()| true)
     }
 
+    /// The file dialog that a macro waits for, in a program that shows its own
+    /// ([`HostRuntime::show_file_dialogs`](calc_host::automation::HostRuntime::show_file_dialogs)). It is given once, and
+    /// the macro waits until [`Self::choose_files`].
+    pub fn wanted_files(&self) -> Option<calc_object_model::FileDialog> {
+        waiting_macro::wanted_files(&self.state)
+    }
+
+    /// The macro that waits for [`Self::wanted_files`] goes on with the paths that the person chose; `None` when they
+    /// cancelled. Whether the page may have news of it.
+    pub fn choose_files(&self, chosen: Option<Vec<String>>) -> bool {
+        let went = waiting_macro::choose_files(&self.state, chosen);
+        if went {
+            self.show_waiting_prompt();
+        }
+        went
+    }
+
     /// The program's keyboard formats apply to each workbook opened on this connection.
     pub fn set_number_shortcuts(&self, shortcuts: NumberShortcuts) {
         self.state.borrow_mut().number_shortcuts = shortcuts;
@@ -970,6 +994,11 @@ impl SkinHost {
         let mut state = self.state.borrow_mut();
         state.wall_clock = Some(source);
         state.session_mut().set_clock(source());
+    }
+
+    /// How this program reads the file that stands beside a workbook and describes its functions.
+    pub fn set_function_info_reader(&self, read: FunctionInfoReader) {
+        self.state.borrow_mut().function_info_reader = Some(read);
     }
 
     /// Adds the local RTD clock for this workbook and subsequent opens on the carrier.
@@ -1106,6 +1135,8 @@ struct Local {
     last_look: u64,
     last_proposal: u64,
     last_addins: u64,
+    last_functions: u64,
+    last_keys: u64,
     last_macro: u64,
     next_watch: u64,
     next_publication: u64,
@@ -1798,6 +1829,19 @@ impl WorkbookPort for Connection {
                 state.switch_to(to)?;
                 return Ok(state.stamp());
             }
+            Operation::CloseWorkbook { workbook } => {
+                if !matches!(self.origin, Origin::User { .. }) || !matches!(self.policy, WritePolicy::Commit) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                if state.closes_last(workbook) {
+                    drop(state);
+                    // A page has no window without a workbook.
+                    let (name, bytes) = self.blank_workbook()?;
+                    return self.open_at(name, bytes, shown_workbook::Place::Shown);
+                }
+                state.close_workbook(workbook)?;
+                return Ok(state.stamp());
+            }
             Operation::SetWindowsCompatibility { workbook, on } => {
                 self.choose_windows_compatibility(&mut state, workbook, on)?;
                 return Ok(state.stamp());
@@ -1829,6 +1873,16 @@ impl WorkbookPort for Connection {
                 }
                 state.sheet_control_input(sheet, &control, input)?;
                 return Ok(state.stamp());
+            }
+            Operation::PressMacroKey { key } => {
+                self.check_write(&state)?;
+                if !matches!(self.origin, Origin::User { .. }) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                if !state.runtime.ask_shortcut(&key) {
+                    return Err(invalid("No macro has this key now."));
+                }
+                return Ok(before);
             }
             Operation::UseObject { workbook, sheet, object, how } => {
                 self.check_write(&state)?;
@@ -2242,6 +2296,9 @@ impl WorkbookPort for Connection {
         let macro_changed = local.last_macro != state.macros.epoch;
         let addins = state.addins.as_ref().map_or(0, |desk| desk.revision());
         let addins_changed = local.last_addins != addins;
+        let functions_changed = local.last_functions != state.shelf.functions();
+        let keys = state.runtime.shortcut_generation();
+        let keys_changed = local.last_keys != keys;
         let proposals_changed = local.last_proposal != state.proposal_revision;
         for (&watch, slot) in &mut local.watches {
             if held && slot.answer.is_some() {
@@ -2257,11 +2314,12 @@ impl WorkbookPort for Connection {
                 ));
             if slot.answer.is_some()
                 && !completed_snapshot
-                && !((chart_changed || macro_changed) && matches!(slot.query, WorkbookQuery::Summary))
+                && !((chart_changed || macro_changed || keys_changed) && matches!(slot.query, WorkbookQuery::Summary))
                 && !(saved && matches!(slot.query, WorkbookQuery::Summary | WorkbookQuery::CloseSummary))
                 && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::AgentChat | WorkbookQuery::Summary))
                 && !(controls_changed && matches!(slot.query, WorkbookQuery::Objects { .. }))
                 && !(addins_changed && matches!(slot.query, WorkbookQuery::Addins))
+                && !((functions_changed || macro_changed) && matches!(slot.query, WorkbookQuery::Functions))
                 && !(baseline_changed && matches!(
                     slot.query,
                     WorkbookQuery::NumericComparison { .. }
@@ -2361,6 +2419,8 @@ impl WorkbookPort for Connection {
         local.last_save = state.save_revision;
         local.last_proposal = state.proposal_revision;
         local.last_addins = addins;
+        local.last_functions = state.shelf.functions();
+        local.last_keys = keys;
         local.last_macro = state.macros.epoch;
         if updates.is_empty() && events.is_empty() && prior == Some(stamp) {
             return Ok(None);
@@ -2597,17 +2657,7 @@ impl Connection {
             return Err(Refusal::PolicyRefused);
         }
         let mut state = self.host.borrow_mut();
-        let shown = {
-            let session = state.session();
-            let name = session.host().model().definitions().workbook_name().unwrap_or("Book1");
-            let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-            stem.strip_prefix("Book").and_then(|number| number.parse::<u32>().ok()).unwrap_or(0)
-        };
-        state.new_books = state.new_books.max(shown).saturating_add(1);
-        while state.runtime.has_workbook_named(&format!("Book{}", state.new_books)) {
-            state.new_books += 1;
-        }
-        Ok((format!("Book{}", state.new_books), calc_host::blank_package()))
+        Ok((state.next_book_name(), calc_host::blank_package()))
     }
 
     fn save_copy(&self, workbook: WorkbookId) -> Result<(String, Vec<u8>), Refusal> {
@@ -2673,7 +2723,9 @@ impl Connection {
             || local.last_look != state.look_revision
             || local.last_macro != state.macros.epoch
             || local.last_proposal != state.proposal_revision
+            || local.last_functions != state.shelf.functions()
             || local.last_addins != state.addins.as_ref().map_or(0, |desk| desk.revision())
+            || local.last_keys != state.runtime.shortcut_generation()
     }
 
     /// What there is to send: surface messages first, which wait for nothing, then one atomic update. A
@@ -2793,6 +2845,18 @@ impl Connection {
         {
             return Err(Refusal::PolicyRefused);
         }
+        let place = self.host.borrow().place_for(&name, &bytes)?;
+        if let shown_workbook::Place::Of(id) = place
+            && self.host.borrow().shelf.siblings().is_some()
+        {
+            let mut state = self.host.borrow_mut();
+            state.go_to(id)?;
+            return Ok(state.stamp());
+        }
+        self.open_at(name, bytes, place)
+    }
+
+    fn open_at(&self, name: String, bytes: Vec<u8>, place: shown_workbook::Place) -> Result<Stamp, Refusal> {
         let (options, use_clock, wall_clock, external_functions, rtd_connector) = {
             let state = self.host.borrow();
             (
@@ -2850,6 +2914,22 @@ impl Connection {
         session.select_default();
         let stamp = session.host().skin_stamp();
         let mut state = self.host.borrow_mut();
+        match place {
+            shown_workbook::Place::Shown => {}
+            // Unchanged, and read again: it takes its own place.
+            shown_workbook::Place::Of(id) => state.go_to(id)?,
+            shown_workbook::Place::Beside => {
+                let settled = state.show_opened(session, clock, choice, origin, (name, bytes));
+                let mut local = self.local.borrow_mut();
+                local.macro_views.clear();
+                local.macro_ended = false;
+                drop(local);
+                let stamp = state.stamp();
+                drop(state);
+                surfaces::run(settled);
+                return Ok(stamp);
+            }
+        }
         // The runtime keeps the workbook's handle and identity, so a COM client or a macro of this
         // workbook goes on reaching the file just opened (dc-7e5b6).
         if !state.runtime.replace_session(state.workbook, session) {
@@ -2887,6 +2967,7 @@ impl Connection {
         drop(local);
         state.take_choice(choice);
         state.open_file_macros(origin);
+        state.take_as_starter();
         // Nothing shown for the workbook that was here stands for the one that is.
         let settled = state.surfaces.replace_workbook();
         let stamp = state.stamp();

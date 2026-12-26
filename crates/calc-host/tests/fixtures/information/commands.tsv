@@ -267,6 +267,27 @@ Play:446 Message "Hello"	32890	"Hello"										status 32 #VALUE!
 Play:447 Message	32890											TRUE
 Play:448 WorkbookName "Other" "Renamed"	33154	"Other"	"Renamed"									TRUE
 Play:449 GetWorkbook 1	268	1										array 1x2 {"[play.xlsx]Play","[play.xlsx]Renamed"}
+Play:462 OnKey "^+{F7}" "InfoList"	32936	"^+{F7}"	"InfoList"									TRUE
+Play:463 OnKey "^+{F7}" ""	32936	"^+{F7}"	""									TRUE
+Play:464 OnKey "^+{F7}"	32936	"^+{F7}"										TRUE
+Play:465 OnKey "{NoKey}" "InfoList"	32936	"{NoKey}"	"InfoList"									status 32 #VALUE!
+Play:466 OnRecalc  "InfoList"	32995		"InfoList"									TRUE
+Play:467 OnRecalc  	32995											TRUE
+Play:468 OnRecalc "Play" "InfoList"	32995	"Play"	"InfoList"									TRUE
+Play:469 OnRecalc "Play"	32995	"Play"										TRUE
+Play:470 OnTime 73050.5 "InfoList"	32916	73050.5	"InfoList"									TRUE
+Play:471 OnTime 73050.5 "InfoList"  FALSE	32916	73050.5	"InfoList"		FALSE							TRUE
+Play:472 OnTime 73050.5 "InfoList"  FALSE	32916	73050.5	"InfoList"		FALSE							status 32 #VALUE!
+Play:473 OnTime "no time" "InfoList"	32916	"no time"	"InfoList"									status 32 #VALUE!
+Play:477 New 1	32887	1										TRUE
+Play:478 Documents	93											array 1x2 {"play.xlsx","Sheet4"}
+Play:479 GetDocument 1	188	1										"[Sheet4]Sheet1"
+Play:480 FileClose FALSE	32912	FALSE										TRUE
+Play:481 Documents	93											array 1x1 {"play.xlsx"}
+Play:482 New 5	32887	5										TRUE
+Play:483 Documents	93											array 1x2 {"play.xlsx","Book2"}
+Play:484 FileClose FALSE	32912	FALSE										TRUE
+Play:485 Documents	93											array 1x1 {"play.xlsx"}
 Names:486 DefineName "Fresh" "=R2C2"	32829	"Fresh"	"=R2C2"									TRUE
 Names:487 GetName "!Fresh"	107	"!Fresh"										"=R2C2"
 Names:488 Names	122											array 1x2 {"Fresh","Rate"}
