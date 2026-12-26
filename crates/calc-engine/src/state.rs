@@ -2095,13 +2095,22 @@ impl EngineState {
                 .checked_add(1)
                 .expect("clock epoch exhausted");
         }
+        self.turn_day(clock);
         self.clock = clock;
+    }
+
+    /// Notes that the clock goes to another day, if it does.
+    fn turn_day(&mut self, clock: Option<f64>) {
+        if self.clock.map(f64::floor) != clock.map(f64::floor) {
+            self.contract.day = self.contract.advance();
+        }
     }
 
     /// Advances only the pass clock. Its readers are volatile; date and locale semantics stay
     /// unchanged, so unrelated formulas keep their calculated results.
     pub fn set_clock(&mut self, clock: Option<f64>) {
         if self.clock != clock {
+            self.turn_day(clock);
             self.clock = clock;
             self.volatile_input_version = self
                 .volatile_input_version

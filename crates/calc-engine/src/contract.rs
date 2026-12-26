@@ -321,6 +321,9 @@ pub struct RequirementState {
     pub required: u64,
     /// Latest requirement version satisfied by the target.
     pub satisfied: u64,
+    /// Latest version that requires evaluation even when nothing the target reads has changed: one
+    /// that did not come from a formula it reads.
+    pub forced: u64,
 }
 
 /// One stamp per span, including formula requirements. These are maxima of globally increasing
@@ -329,7 +332,7 @@ pub struct RequirementState {
 pub struct SpanVersions {
     /// Latest authored change affecting the span.
     pub authored: u64,
-    /// Latest producing pass observed in the span.
+    /// Latest pass in which a formula of the span got another value than before.
     pub value: Option<CalcPassId>,
     /// Latest formula requirement in the span.
     pub required: u64,
@@ -351,6 +354,22 @@ pub struct SpanVersions {
     /// The formulas in the span that are refused. A refusal has no producing pass, so `value`, the latest of the
     /// others, does not show that a formula read as a value was refused afterwards.
     pub refused: u64,
+}
+impl SpanVersions {
+    /// Whether the span holds the values it held at `earlier`, all of them certified. Every change
+    /// of a value comes with a later pass than all before it.
+    pub(crate) fn same_values(&self, earlier: &Self) -> bool {
+        let certified = |span: &Self| {
+            span.pending == 0
+                && span.uncertified == 0
+                && span.boundary_cache == 0
+                && span.imported_cache == 0
+        };
+        certified(self)
+            && certified(earlier)
+            && (self.authored, self.value, self.formulas, self.refused)
+                == (earlier.authored, earlier.value, earlier.formulas, earlier.refused)
+    }
 }
 /// Dependency read over a sheet-qualified region.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -571,6 +590,9 @@ pub struct ResultStamp {
     pub observed: ObservationFrontier,
     /// Origin of the computed value or refusal.
     pub computed_by: ComputationOrigin,
+    /// Pass since which the target has had this value: the producing pass, or an earlier one when
+    /// later evaluations gave the same value.
+    pub value_since: CalcPassId,
     /// Dependencies and input observations of the producing evaluation.
     pub reads: ReadCertificate,
     /// Freshness claim established for the current requirement.
@@ -872,6 +894,8 @@ pub(crate) struct ContractState {
     pub bindings: u64,
     pub coordinates: u64,
     pub facts: u64,
+    /// When the clock last went to another day: a date without its year takes the clock's.
+    pub day: u64,
     pub external_inputs: u64,
     pub external_versions: BTreeMap<calc_fml::TopicKey, (calc_fml::RtdLease, u64)>,
     generations: NodeCut<u64>,
@@ -905,6 +929,7 @@ impl ContractState {
             environment: 1,
             bindings: 1,
             coordinates: 1,
+            day: 0,
             facts: 1,
             external_inputs: 0,
             external_versions: BTreeMap::new(),
@@ -978,12 +1003,24 @@ impl ContractState {
                 value_version: None,
                 required: 1,
                 satisfied: 0,
+                forced: 1,
             })
     }
     pub fn require_at(&mut self, nodes: impl IntoIterator<Item = NodeId>, epoch: u64) {
+        self.require(nodes, epoch, true);
+    }
+    /// Requires `nodes` again only because a formula they read, directly or through others, is
+    /// required: where that changes nothing they read, they may keep their results.
+    pub fn reach_at(&mut self, nodes: impl IntoIterator<Item = NodeId>, epoch: u64) {
+        self.require(nodes, epoch, false);
+    }
+    fn require(&mut self, nodes: impl IntoIterator<Item = NodeId>, epoch: u64, forced: bool) {
         for node in nodes {
             let mut current = self.requirement(node);
             current.required = current.required.max(epoch);
+            if forced {
+                current.forced = current.required;
+            }
             self.requirements.insert(node, current);
             if current.required != current.satisfied {
                 self.demanded.insert(node);
@@ -1024,10 +1061,7 @@ impl ContractState {
                 return;
             }
             current.satisfied = stamp.certification.required;
-            current.value_version = Some(match &stamp.computed_by {
-                ComputationOrigin::Evaluated { root } => root.pass,
-                _ => stamp.certification.pass,
-            });
+            current.value_version = Some(stamp.value_since);
         } else {
             // Existing circular, iteration and table sessions keep their Calculation provenance;
             // no invocation certificate is invented for those boundaries.
@@ -1268,10 +1302,7 @@ pub(crate) fn walk_span(
             observed |= !stamp.reads.observations.is_empty();
             if stamp.certification.required == current.required {
                 current.satisfied = current.required;
-                current.value_version = Some(match &stamp.computed_by {
-                    ComputationOrigin::Evaluated { root } => root.pass,
-                    _ => stamp.certification.pass,
-                });
+                current.value_version = Some(stamp.value_since);
             }
             versions.boundary_cache += u64::from(stamp.reads.uses_boundary_cache);
             versions.imported_cache += u64::from(stamp.reads.uses_imported_cache);
@@ -1668,6 +1699,20 @@ pub(crate) fn name_bindings_valid(
     })
 }
 
+/// Whether everything the evaluation of `stamp` read is what an evaluation in the recalculation of
+/// `progress` and `cut` would read, although the formula is required again (dc-h25d7.9).
+pub(crate) fn reads_unchanged_at(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    progress: &Progress,
+    stamp: &ResultStamp,
+    facts: u64,
+    cut: &RequirementCut,
+    volatile_inputs: u64,
+) -> bool {
+    reads_stand_at(state, inputs, progress, stamp, facts, Some(cut), volatile_inputs, &|_| false, true)
+}
+
 pub(crate) fn certificate_valid_at(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -1678,6 +1723,22 @@ pub(crate) fn certificate_valid_at(
     volatile_inputs: u64,
     // A read of a connection's provisional value the owner admits at the end of this step.
     provisional: &dyn Fn(&calc_fml::RtdRead) -> bool,
+) -> bool {
+    reads_stand_at(state, inputs, progress, stamp, facts, cut, volatile_inputs, provisional, false)
+}
+
+/// [`certificate_valid_at`]; with `values`, only what was read has to stand, not that nothing has
+/// been required again since.
+fn reads_stand_at(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    progress: &Progress,
+    stamp: &ResultStamp,
+    facts: u64,
+    cut: Option<&RequirementCut>,
+    volatile_inputs: u64,
+    provisional: &dyn Fn(&calc_fml::RtdRead) -> bool,
+    values: bool,
 ) -> bool {
     if inputs.revision() != state.revision() {
         return false;
@@ -1698,7 +1759,7 @@ pub(crate) fn certificate_valid_at(
             .node(target.node)
             .is_none_or(|n| n.anchor() != target.locus)
         || target.formula_generation != state.contract.generation(target.node)
-        || stamp.certification.required != required
+        || !values && stamp.certification.required != required
         || stamp.reads.semantic_environment != state.contract.environment
         || stamp
             .reads
@@ -1724,7 +1785,8 @@ pub(crate) fn certificate_valid_at(
         return false;
     }
     stamp.reads.dependencies.iter().all(|read| {
-        shared_span_versions_at(state, progress, read.region, cut, target.node) == read.versions
+        let now = shared_span_versions_at(state, progress, read.region, cut, target.node);
+        if values { now.same_values(&read.versions) } else { now == read.versions }
     }) && stamp
         .reads
         .facts

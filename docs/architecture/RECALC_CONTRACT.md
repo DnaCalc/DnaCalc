@@ -27,7 +27,10 @@ not been measured on, it says so; implementing SliceV1 is not evidence of Excel 
 8. **Save pins one model revision and one result view**; the cache policy is explicit. P06 selects
    `PreservePermittedCaches` for ordinary Manual Save(false). Save/SaveAs pins include admitted BeforeSave edits (8).
 9. **Strict blank reads need an absence proof**; a spill footprint installs as one unit.
-10. **No value-based early cutoff in SliceV1**; all admitted dirty or forced work is discharged.
+10. **A result is kept only when its reads stand** (dc-h25d7.9). Work that is due only because a formula it reads was
+    due may be discharged by certifying the last result again: every value read is the same bit for bit, and the
+    formula is pure (no volatile, user or host call, no circle or iteration). Forced work, and work due for any other
+    reason, is evaluated.
 
 ## 1. Evidence corrections found while reconciling
 

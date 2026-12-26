@@ -175,6 +175,8 @@ impl std::error::Error for PrepareError {}
 pub struct PreparedEngineChange<'s, 'r> {
     state: &'s mut EngineState,
     invalidated: Vec<NodeId>,
+    /// The formulas the edit reaches only through others.
+    reached: Vec<NodeId>,
     regions: Vec<GridArea>,
     certificate_candidates: BTreeSet<NodeId>,
     schema_changed: bool,
@@ -295,6 +297,7 @@ pub fn prepare_edit<'s, 'r>(
         let pivot_results = moved_pivot_results(&state.pivot_results, change);
         return Ok(PreparedEngineChange {
             invalidated,
+            reached: Vec::new(),
             regions: Vec::new(),
             certificate_candidates: BTreeSet::new(),
             schema_changed: true,
@@ -832,9 +835,12 @@ pub fn prepare_edit<'s, 'r>(
     if schema_changed || dimensions_pending.is_some() {
         roots.extend(state.nodes().map(|n| n.id()));
     }
-    let mut invalidated = crate::recalc::edit_closure(state, inputs, roots)
-        .members()
-        .to_vec();
+    let (mut invalidated, reached): (Vec<_>, Vec<_>) =
+        crate::recalc::edit_closure(state, inputs, roots.clone())
+            .members()
+            .iter()
+            .copied()
+            .partition(|node| roots.contains(node));
     invalidated.extend(node_changes.iter().filter_map(|change| {
         if let NodeChange::Added { node, .. } = change {
             Some(*node)
@@ -844,6 +850,7 @@ pub fn prepare_edit<'s, 'r>(
     }));
     Ok(PreparedEngineChange {
         invalidated,
+        reached,
         regions,
         certificate_candidates,
         schema_changed,
@@ -1192,6 +1199,9 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
     state
         .contract
         .require_at(std::mem::take(&mut change.invalidated), epoch);
+    state
+        .contract
+        .reach_at(std::mem::take(&mut change.reached), epoch);
     for region in std::mem::take(&mut change.regions) {
         state.contract.write(region, epoch);
     }

@@ -236,6 +236,25 @@ impl RandomWorkbook {
         self.root = next;
     }
 
+    /// Enters `text` in the cell at `row` and `column` of the first sheet: a formula when it begins with `=`.
+    pub(crate) fn enter(&mut self, row: u32, column: u32, text: &str) {
+        let at = cell(self.sheets[0], row, column);
+        let input = match text.strip_prefix('=') {
+            Some(formula) => {
+                CellInput::Formula(FormulaText::new(ExcelText::from_interop_assignment(formula)).unwrap())
+            }
+            None => CellInput::Number(FiniteNumber::new(text.parse().unwrap()).unwrap()),
+        };
+        self.apply(vec![WorkbookOp::SetCell { at, input }]);
+    }
+
+    /// Empties sheet `sheet`.
+    pub(crate) fn clear(&mut self, sheet: usize) {
+        let id = self.sheets[sheet];
+        let area = GridArea::new(cell(id, 1, 1), cell(id, ROWS, COLUMNS)).unwrap();
+        self.apply(vec![WorkbookOp::Clear { area }]);
+    }
+
     /// One random edit: some cells, or rows or columns inserted or deleted.
     pub(crate) fn edit(&mut self) {
         let sheet = self.draw.below(3) as usize;

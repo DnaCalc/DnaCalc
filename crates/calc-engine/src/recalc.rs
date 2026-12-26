@@ -1689,7 +1689,9 @@ fn begin_with_scope(
             invalidation_areas(state, inputs, node)
         });
         state.certificate_candidates.extend(readers.members().iter().copied());
-        state.contract.invalidate(invalid);
+        // What makes a certificate invalid is looked at again before its result is kept.
+        let epoch = state.contract.advance();
+        state.contract.reach_at(invalid, epoch);
     }
     let demanded = state.contract.demanded.clone();
     let mut unbound: Vec<(NodeId, CellKey, Option<&FormulaText>)> = Vec::new();
@@ -1717,12 +1719,15 @@ fn begin_with_scope(
     // what that reaches is the volatile cone ([`cone_closure`]).
     let unread_arguments = state.callables.any_unread_references();
     let facility_roots = std::mem::take(&mut state.contract.facility_roots);
-    for root in facility_roots {
-        let version = state.contract.requirement(root).required;
-        let members = cone_closure(state, inputs, &BTreeSet::from([root]))
+    // One walk for all of them: each root's own would visit the same formulas again (dc-h25d7.9).
+    if let Some(version) =
+        (facility_roots.iter()).map(|root| state.contract.requirement(*root).required).max()
+    {
+        let members = cone_closure(state, inputs, &facility_roots)
             .members()
             .to_vec();
-        state.contract.require_at(members, version);
+        state.contract.require_at(facility_roots, version);
+        state.contract.reach_at(members, version);
     }
     let volatile_roots: BTreeSet<_> = state
         .volatile
@@ -1741,7 +1746,9 @@ fn begin_with_scope(
         if unread_arguments {
             volatile_cone.extend(members.iter().copied());
         }
-        state.contract.invalidate(members.iter().copied());
+        let epoch = state.contract.advance();
+        state.contract.require_at(volatile_roots.iter().copied(), epoch);
+        state.contract.reach_at(members.iter().copied(), epoch);
         state.pending.extend(members);
     }
     if state
@@ -7749,6 +7756,7 @@ fn stage(
                 done.spill = None;
                 if let Some(mut stamp) = done.result.stamp().cloned() {
                     stamp.completion = TargetCompletion::WorksheetError;
+                    stamp.value_since = work.pass;
                     stamp
                         .reads
                         .absences
@@ -8538,6 +8546,13 @@ fn evaluate_with(
         debug_assert_eq!(local.current_node.get(), Some(node));
     }
     local.reference_wait.set(ReferenceWait::None);
+    if local.activation.is_none()
+        && local.placement.is_none()
+        && observer.is_silent()
+        && let Some(done) = unchanged(state, inputs, shared, node)
+    {
+        return Ok(Attempt::Done(done));
+    }
     let attempt = evaluate_unstamped(state, inputs, shared, local, node, functions, observer)?;
     // Stamp at the slice that actually performed the read. A later slice must never certify
     // an old operand against a newer staged value after the activation resumes.
@@ -8841,7 +8856,14 @@ fn evaluate_with(
         FormulaResult::Calculated { .. } => TargetCompletion::Value,
         _ => TargetCompletion::EngineRefusal,
     };
+    let value_since = match &origin {
+        ComputationOrigin::Evaluated { root } => {
+            same_value_since(state, shared, node, &done).unwrap_or(root.pass)
+        }
+        _ => shared.pass,
+    };
     done.result.set_stamp(ResultStamp {
+        value_since,
         destination: shared.destination,
         target: EvaluationTarget {
             workbook: state.contract.workbook,
@@ -8869,6 +8891,166 @@ fn evaluate_with(
         completion,
     });
     Ok(Attempt::Done(done))
+}
+
+/// Whether results may be kept in this recalculation at all: one of the whole workbook that
+/// calculates what is due, without iteration, displayed precision or anything provisional.
+fn keeps_results(state: &EngineState, shared: &EvalShared<'_>) -> bool {
+    matches!(shared.scope, CalcScope::Workbook)
+        && !shared.selection.forces_all()
+        && shared.selection != EvalSelection::FormulaEntry
+        && shared.iterates.is_none()
+        && shared.below.is_empty()
+        && shared.preliminary.is_empty()
+        && shared.range_refused.is_empty()
+        && !shared.uses_displayed_precision()
+        && !state.displayed_precision
+        && state.published_mode.as_ref() == Some(shared.calculation.mode())
+}
+
+/// The certified result `node` has from an earlier recalculation, of the formula it still holds: one
+/// value in its own cell that no other workbook's saved values went into.
+fn earlier_result<'a>(
+    state: &'a EngineState,
+    shared: &EvalShared<'_>,
+    node: NodeId,
+) -> Option<(&'a CalcValue, &'a Calculation, &'a ResultStamp)> {
+    // A second evaluation in one recalculation compares with the first, which readers may have read.
+    if shared.progress.staged(node).is_some() || shared.evaluations.contains_key(&node) {
+        return None;
+    }
+    let at = live_anchor(state, node);
+    let FormulaResult::Calculated { value, calculation } = state.results.of(node)? else {
+        return None;
+    };
+    let stamp = calculation.stamp()?;
+    (matches!(stamp.computed_by, ComputationOrigin::Evaluated { .. })
+        && stamp.target.locus == at
+        && stamp.target.formula_generation == state.contract.generation(node)
+        && !calculation.held_by_circular_rule()
+        && !calculation.reads_external_links()
+        && state.spills.get(at).is_none()
+        && !state.blocked_spills.contains_key(&at))
+    .then_some((value, calculation, stamp))
+}
+
+/// The pass since which `node` has had the value `done` gives it, when its last recalculation left the same.
+fn same_value_since(
+    state: &EngineState,
+    shared: &EvalShared<'_>,
+    node: NodeId,
+    done: &Done,
+) -> Option<CalcPassId> {
+    let FormulaResult::Calculated { value, calculation } = &done.result else {
+        return None;
+    };
+    if done.spill.is_some()
+        || done.blocked.is_some()
+        || calculation.held_by_circular_rule()
+        || calculation.reads_external_links()
+        || shared.uses_displayed_precision()
+        || state.displayed_precision
+    {
+        return None;
+    }
+    let (before, _, stamp) = earlier_result(state, shared, node)?;
+    let same = match (before.core_ref(), value.core_ref()) {
+        (CoreRef::Number(before), CoreRef::Number(now)) => before.to_bits() == now.to_bits(),
+        (CoreRef::Text(_), CoreRef::Text(_))
+        | (CoreRef::Logical(_), CoreRef::Logical(_))
+        | (CoreRef::Error(_), CoreRef::Error(_)) => true,
+        _ => false,
+    };
+    (same && before == value && before.is_written() == value.is_written()).then_some(stamp.value_since)
+}
+
+/// The result `node` keeps without an evaluation (dc-h25d7.9): it is required only because formulas it
+/// reads were, everything it read is as it was, and its value follows from what it reads. The
+/// result stays the one its evaluation gave, certified for this recalculation.
+fn unchanged(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    shared: &EvalShared<'_>,
+    node: NodeId,
+) -> Option<Done> {
+    #[cfg(test)]
+    if !KEEPING.get() {
+        return None;
+    }
+    let requirement = *shared.requirements.get(&node)?;
+    if requirement.required == requirement.satisfied
+        || requirement.forced > requirement.satisfied
+        || requirement.satisfied <= state.contract.day
+        || state.volatile.contains(&node)
+        || state.entered.contains(&node)
+        || shared.cyclic.contains(&node)
+        || shared.kept.is_some_and(|kept| kept.contains(&node))
+        || !keeps_results(state, shared)
+    {
+        return None;
+    }
+    let Some(Binding::Placed(instance, ArrayRole::Cell)) = state.bindings.get(&node) else {
+        return None;
+    };
+    let (_, _, stamp) = earlier_result(state, shared, node)?;
+    if stamp.certification.required != requirement.satisfied
+        || stamp.reads.legacy_boundary
+        || stamp.reads.uses_boundary_cache
+        || stamp.reads.uses_imported_cache
+        || stamp.reads.external_cache
+        || !stamp.reads.observations.is_empty()
+        || !stamp.reads.external_inputs.is_empty()
+        || !stamp.reads.invocations.is_empty()
+        || !instance.plan().follows_from_reads()
+        || !crate::contract::reads_unchanged_at(
+            state,
+            inputs,
+            shared.progress,
+            stamp,
+            shared.facts_version,
+            shared.requirements,
+            shared.volatile_inputs,
+        )
+    {
+        return None;
+    }
+    let mut stamp = stamp.clone();
+    for read in &mut stamp.reads.dependencies {
+        read.versions = shared_span_versions_at(
+            state,
+            shared.progress,
+            read.region,
+            Some(shared.requirements),
+            node,
+        );
+    }
+    stamp.certification = FreshnessClaim {
+        command: shared.pass.command,
+        pass: shared.pass,
+        frontier: AdmissionFrontier {
+            model: shared.calculation.revision(),
+            external_through: shared.volatile_inputs,
+        },
+        required: requirement.required,
+    };
+    let mut result = state.results.of(node)?.clone();
+    result.set_stamp(stamp);
+    #[cfg(test)]
+    KEPT.set(KEPT.get() + 1);
+    Some(Done {
+        result,
+        spill: None,
+        blocked: None,
+        dynamic: state.node(node)?.dynamic_prerequisites().to_vec(),
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether this thread's recalculations keep results at all.
+    pub(crate) static KEEPING: Cell<bool> = const { Cell::new(true) };
+    /// How many results they kept.
+    pub(crate) static KEPT: Cell<usize> = const { Cell::new(0) };
 }
 
 fn evaluate_unstamped(
@@ -11233,5 +11415,118 @@ mod joined_read_tests {
         join_reads(&mut reads, 4);
         assert_eq!(reads.len(), 5, "the reads before keep their stamps");
         assert_eq!(reads[4], (value, area(5, 1, 9, 1)));
+    }
+}
+
+#[cfg(test)]
+mod kept_result_tests {
+    use super::*;
+    use crate::random_workbook::RandomWorkbook;
+
+    /// The number `formula` in C1 gives, and how many results the calculation kept, after A1 goes from
+    /// `before` to `after` where B1 holds `between`.
+    fn after_edit(before: &str, after: &str, between: &str, formula: &str) -> (u64, usize) {
+        let mut book = RandomWorkbook::new(0, false, false);
+        for row in 1..=crate::random_workbook::ROWS {
+            for column in 1..=crate::random_workbook::COLUMNS {
+                book.enter(row, column, "0");
+            }
+        }
+        for sheet in 1..3 {
+            book.clear(sheet);
+        }
+        book.enter(1, 1, before);
+        book.enter(1, 2, between);
+        book.enter(1, 3, formula);
+        book.calculate(WorkBudget::UNLIMITED, &mut |_, _, _| {});
+        book.enter(1, 1, after);
+        KEPT.set(0);
+        book.calculate(WorkBudget::UNLIMITED, &mut |_, _, _| {});
+        let at = crate::random_workbook::cell(book.sheets[0], 1, 3);
+        let Some(FormulaResult::Calculated { value, .. }) = book.state.result(at) else {
+            panic!("{formula} was not calculated");
+        };
+        (value.as_number().unwrap().to_bits(), KEPT.get())
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn only_a_result_whose_reads_stand_is_kept() {
+        let bits = f64::to_bits;
+        for (formula, value) in [
+            ("=B1+1", 2.0),
+            ("=SUM(B1:B2)", 1.0),
+            ("=COUNTIF(B1:B3,1)", 1.0),
+            ("=MATCH(1,B1:B3,0)", 1.0),
+            ("=SUMIF(B1:B3,1,B1:B3)", 1.0),
+            ("=IF(B1>0,ROW(),5)", 1.0),
+        ] {
+            assert_eq!(after_edit("5", "7", "=SIGN(A1)", formula), (bits(value), 1), "{formula}");
+        }
+        // With another value it is calculated.
+        assert_eq!(after_edit("5", "-7", "=SIGN(A1)", "=B1+1"), (bits(0.0), 0));
+        // So is a formula that reads the edited cell itself, and a volatile one.
+        assert_eq!(after_edit("5", "7", "=SIGN(A1)", "=B1+0*A1").1, 0);
+        assert_eq!(after_edit("5", "7", "=SIGN(A1)", "=B1+0*RAND()").1, 0);
+    }
+
+    /// dc-h25d7.9: over random workbooks and edits, with circles, spills, small steps, several threads
+    /// and a clock that goes to another day, a recalculation that keeps results of formulas nothing
+    /// reached shows what one that evaluates them all shows, and leaves the same cells out of date.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn kept_results_are_what_an_evaluation_gives() {
+        let shown = |book: &RandomWorkbook| -> Vec<String> {
+            (book.state.nodes())
+                .map(|node| {
+                    let at = node.anchor();
+                    let result = book.state.result(at).map(|result| match result {
+                        FormulaResult::Calculated { value, .. } => format!("{value:?}"),
+                        FormulaResult::NotModeled { refusal, .. } => format!("{refusal:?}"),
+                        FormulaResult::FileCached(_) => "file".to_owned(),
+                    });
+                    let spill = book.state.spill(at).map(|spill| format!("{spill:?}"));
+                    format!("{at:?} {result:?} {spill:?}")
+                })
+                .collect()
+        };
+        KEPT.set(0);
+        for seed in 0..16 {
+            let (circles, iterating) = (seed % 5 == 1, seed % 10 == 1);
+            let mut book = RandomWorkbook::new(seed, circles, iterating);
+            let mut plain = RandomWorkbook::new(seed, circles, iterating);
+            if !cfg!(target_arch = "wasm32") && seed % 4 == 0 {
+                for state in [&mut book.state, &mut plain.state] {
+                    state.set_threads(4);
+                    state.set_parallel_minimum(2, 2);
+                }
+            }
+            for round in 0..8 {
+                if round % 3 != 0 {
+                    book.edit();
+                    plain.edit();
+                }
+                for state in [&mut book.state, &mut plain.state] {
+                    state.set_clock(Some(46_000.25 + f64::from(round / 4) + f64::from(round) / 100.0));
+                }
+                let budget = if seed % 4 == 0 {
+                    WorkBudget::UNLIMITED
+                } else {
+                    WorkBudget::evaluations(1 + seed as usize % 3)
+                };
+                book.calculate(budget, &mut |_, _, _| {});
+                KEEPING.set(false);
+                plain.calculate(budget, &mut |_, _, _| {});
+                KEEPING.set(true);
+                assert_eq!(shown(&book), shown(&plain), "seed {seed} round {round}");
+                assert_eq!(
+                    book.state.stale(&book.root),
+                    plain.state.stale(&plain.root),
+                    "seed {seed} round {round}"
+                );
+            }
+        }
+        println!("kept {}", KEPT.get());
+        assert!(KEPT.get() > 500);
     }
 }
