@@ -17,7 +17,7 @@ and its test add-in, built from source for Linux against calc-xll-abi's `xlcall.
 | `host/` | what stands in for xlOil-COM and xlOil-Dynamic, see below. Nothing in it needs Python |
 | `python/host/` | the same for the Python plugin alone: `to_com()` and `ExcelGUI` |
 | `cpp/` | for authors in C++: the compiler script `xloil-c++` and a first add-in |
-| `tests/` | builds and runs xlOil's own unit tests |
+| `tests/` | builds and runs xlOil's own unit tests; `ComTest.cpp` tests `thisApp().com()` |
 | `python/driver/` | the .xll that authors copy (`xloil_addin.cpp`), its two example files, and test add-ins |
 | `env.sh`, `build-core.sh`, `build-host.sh`, `python/build-python.sh` | the build. `XLOIL_WORK` holds the sources, `XLOIL_OUT` the result, `OPT` is `-O1` |
 
@@ -68,7 +68,7 @@ Every use of COM in xlOil and what stands in for it: [COM.md](COM.md).
 | xlOil-Dynamic: machine code for each registered function | `linux_dynamic.cpp`, `gen_stubs.py`: exported functions made beforehand, 256 for each number of arguments up to 8, 32 for each up to 32 |
 | RTD server over COM | `linux_rtd.cpp`: the `DnaCalcRtd*` exports that `calc-xll-host` asks (`src/rtd.rs`). Async and streaming functions and `RtdServer` go through it |
 | Application, Workbook, Worksheet, Range over COM | `linux_app.cpp`: the C API function `xlDnaObject`, in commands and events and, to read, in worksheet functions |
-| Other members of Excel's objects | in C++ `HostObject` (`shim/xloil/HostObject.h`) calls them by name, in Python what `to_com()` gives (`python/host/_host_com.py`). `thisApp().com()` with Excel's type library needs Visual C++ |
+| Other members of Excel's objects | in C++ `HostObject` (`shim/xloil/HostObject.h`) calls them by name, in Python what `to_com()` gives (`python/host/_host_com.py`). `thisApp().com()` has Excel's classes (`excel_classes.h`, made by `cargo xtask object-library --cpp`), with clang as on Windows |
 | `Application.Run` | the same call: macros, commands and functions of any add-in |
 | Functions of one workbook, written into its VBA project | functions of the add-in while that workbook is open. All workbooks see them |
 | Status bar | `Application.StatusBar` |

@@ -17,10 +17,12 @@
 #include <dirent.h>
 #include <string>
 
-typedef long long LPARAM; typedef unsigned long long WPARAM; typedef long long LRESULT; typedef long HRESULT; typedef uint16_t USHORT;
+typedef long long LPARAM; typedef unsigned long long WPARAM; typedef long long LRESULT; typedef int HRESULT;
+#define DNACALC_HRESULT
+ typedef uint16_t USHORT;
 typedef uint32_t DWORD; typedef int BOOL; typedef uint8_t BYTE; typedef uint16_t WORD; typedef uint32_t UINT32;
 typedef void* HANDLE; typedef void* HWND; typedef void* HMODULE; typedef void* HINSTANCE; typedef void* HKEY; typedef void* LPVOID; typedef void* PVOID;
-typedef const void* LPCVOID; typedef DWORD* LPDWORD; typedef DWORD* PDWORD; typedef BYTE* PBYTE; typedef long LONG; typedef int32_t NTSTATUS;
+typedef const void* LPCVOID; typedef DWORD* LPDWORD; typedef DWORD* PDWORD; typedef BYTE* PBYTE; typedef int LONG; typedef int32_t NTSTATUS;
 typedef wchar_t TCHAR; typedef wchar_t* LPTSTR; typedef const wchar_t* LPCTSTR; typedef wchar_t WCHAR;
 typedef void* FARPROC_; typedef void* (*FARPROC)();
 typedef intptr_t INT_PTR; typedef uintptr_t UINT_PTR;
