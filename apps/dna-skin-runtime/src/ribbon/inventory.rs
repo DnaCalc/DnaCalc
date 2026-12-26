@@ -4,8 +4,12 @@
 //! office-controls`), with the caption, the key tip, the visibility and the line in the group that Excel showed.
 //! The profile document says what the list cannot: commands, pictures and the places that are ours. [`complete`] puts the two together by identifier and place, so that a control nobody
 //! described is still there and names who owes it. One whose caption was not captured says so.
+//!
+//! A ribbon shows what works and what is planned. The profile document names each planned control with `missing` and the
+//! tracker item that will build it. Every other control without a command keeps its Office name and its place, for add-ins
+//! and imported settings, and is hidden.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{ContextualSet, ControlDef, ControlKind, Placement, RibbonProfile};
 use crate::nodes::{NodeLine, Unavailable};
@@ -95,7 +99,7 @@ fn define(nodes: &mut BTreeMap<String, ControlDef>, row: &Row<'_>, owner: &str) 
         remember: false,
         missing: (!matches!(kind, ControlKind::Tab | ControlKind::Group | ControlKind::Menu | ControlKind::Label)).then(|| Unavailable {
             owner: owner.to_owned(),
-            reason: "No command is bound to it yet".to_owned(),
+            reason: "DNA Calc does not have it".to_owned(),
         }),
     });
     // The profile states what a check box does; that it is one comes from the list.
@@ -164,6 +168,7 @@ fn places(nodes: &mut BTreeMap<String, ControlDef>, rows: &[Row<'_>], parent: &s
 /// Adds every published tab, contextual tab set, File page and context menu to the profile.
 pub(super) fn complete(profile: &mut RibbonProfile) {
     let nodes = &mut profile.nodes;
+    let planned: BTreeSet<String> = nodes.iter().filter(|(_, def)| def.missing.is_some()).map(|(id, _)| id.clone()).collect();
     let mut stated = std::mem::take(&mut profile.tabs);
     for tab in section(CONTROLS, "tabs") {
         // Home is U2.02's, every other tab U2.03's.
@@ -172,6 +177,7 @@ pub(super) fn complete(profile: &mut RibbonProfile) {
         profile.tabs.extend(places(nodes, &[tab], "", own.into_iter().collect(), owner));
     }
     profile.tabs.append(&mut stated);
+    hide_unplanned(&mut profile.tabs, nodes, &planned);
     one_place_for_each_key(&mut profile.tabs, nodes, &mut Vec::new());
 
     let mut stated = std::mem::take(&mut profile.contextual_sets);
@@ -179,7 +185,8 @@ pub(super) fn complete(profile: &mut RibbonProfile) {
         define(nodes, &set, "dc-sei2d");
         let own = stated.iter().position(|own| own.key == set.id).map(|at| stated.remove(at));
         let own = own.unwrap_or_else(|| ContextualSet { key: set.id.to_owned(), label: set.id.to_owned(), when: None, tabs: Vec::new() });
-        let tabs = places(nodes, &set.children, set.id, own.tabs, "dc-sei2d");
+        let mut tabs = places(nodes, &set.children, set.id, own.tabs, "dc-sei2d");
+        hide_unplanned(&mut tabs, nodes, &planned);
         profile.contextual_sets.push(ContextualSet { tabs, ..own });
     }
     profile.contextual_sets.append(&mut stated);
@@ -213,6 +220,42 @@ pub(super) fn complete(profile: &mut RibbonProfile) {
 fn without_caption(row: &mut Row<'_>) {
     row.caption = None;
     row.children.iter_mut().for_each(without_caption);
+}
+
+/// What stays of some places.
+#[derive(Clone, Copy, Default)]
+struct Kept {
+    /// Something runs.
+    runs: bool,
+    /// Something is planned.
+    planned: bool,
+}
+
+/// Hides each place where nothing runs and nothing is planned, itself or in it, and takes its keys away. A menu with
+/// only planned entries is not worth opening, so it goes too, unless it is planned itself.
+fn hide_unplanned(places: &mut [Placement], nodes: &BTreeMap<String, ControlDef>, planned: &BTreeSet<String>) -> Kept {
+    let mut kept = Kept::default();
+    // A label is there for what follows it.
+    let mut followed = false;
+    for place in places.iter_mut().rev() {
+        let inside = hide_unplanned(&mut place.children, nodes, planned);
+        let does = place.does.as_ref().unwrap_or(&place.def);
+        let own = Kept { runs: inside.runs || nodes[does].command.is_some(), planned: planned.contains(does) };
+        let stays = match nodes[&place.def].kind {
+            ControlKind::Label => std::mem::take(&mut followed),
+            ControlKind::Tab | ControlKind::Group => own.runs || inside.planned,
+            _ => own.runs || own.planned,
+        };
+        if stays {
+            followed |= nodes[&place.def].kind != ControlKind::Label && !place.hidden;
+            kept.runs |= own.runs;
+            kept.planned |= own.planned || inside.planned;
+        } else {
+            place.hidden = true;
+            place.keytip = None;
+        }
+    }
+    kept
 }
 
 /// Excel gives a few places keys that another place beside them has already, and a second press goes on to the

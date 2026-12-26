@@ -163,7 +163,7 @@ impl WorkbookAutomation {
             }
             Ok(AutoValue::Bool(true))
         });
-        for member in ["Left", "Top", "Width", "Height", "Visible", "Placement"] {
+        for member in ["Left", "Top", "Width", "Height", "Visible", "Placement", "PrintObject", "Locked"] {
             on("ChartObjects", member, Put, |m, t, c| {
                 for chart in m.every_chart(t)? {
                     m.invoke_named(&chart, &c.member.name, Put, &c.args)?;

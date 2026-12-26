@@ -304,11 +304,13 @@ impl SheetGeometry {
         if first > last {
             return;
         }
+        let width = number(element, "width");
         self.columns.push(ColumnSpan {
             first,
             last,
-            width: number(element, "width"),
-            hidden: super::manifest::is_true(element.attribute("hidden")),
+            width,
+            // Excel shows a column without a width as one of width 0.
+            hidden: width.is_none() || super::manifest::is_true(element.attribute("hidden")),
             custom_width: super::manifest::is_true(element.attribute("customWidth")),
             best_fit: super::manifest::is_true(element.attribute("bestFit")),
             outline_level: element

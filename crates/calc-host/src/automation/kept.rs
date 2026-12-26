@@ -15,7 +15,9 @@ use Initial::{Flag, Number, Points, Text};
 
 /// The Application properties, with the value Excel starts with. The window is one of 1280 by 960 pixels at 96 dpi.
 const APPLICATION: &[(&str, Initial)] = &[
+    ("ActivePrinter", Text("Microsoft Print to PDF on Ne00:")),
     ("AltStartupPath", Text("")),
+    ("DataEntryMode", Number(-4146)),
     ("CanPlaySounds", Flag(false)),
     ("CanRecordSounds", Flag(false)),
     ("ChartDataPointTrack", Flag(true)),

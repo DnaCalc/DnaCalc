@@ -21,7 +21,7 @@ enum At {
 
 /// Settings that are on or off: the member, the attribute, what the file means without it, and whether the member says
 /// the opposite. An attribute that begins with `:` has no place in the file.
-const FLAGS: [(&str, At, &str, bool, bool); 19] = [
+const FLAGS: [(&str, At, &str, bool, bool); 20] = [
     ("FieldNames", At::Query, "headers", true, false),
     ("RowNumbers", At::Query, "rowNumbers", false, false),
     ("FillAdjacentFormulas", At::Query, "fillFormulas", false, false),
@@ -32,6 +32,8 @@ const FLAGS: [(&str, At, &str, bool, bool); 19] = [
     ("EnableEditing", At::Query, "disableEdit", false, true),
     ("PreserveFormatting", At::Query, "preserveFormatting", true, false),
     ("AdjustColumnWidth", At::Query, "adjustColumnWidth", true, false),
+    // The file says it of the refresh (`preserveSortFilterLayout`); no refresh here sorts or filters.
+    ("PreserveColumnInfo", At::Query, ":preserveColumnInfo", true, false),
     ("SavePassword", At::Connection, "savePassword", false, false),
     ("MaintainConnection", At::Connection, "keepAlive", false, false),
     ("TextFilePromptOnRefresh", At::Text, "prompt", true, false),
@@ -889,6 +891,11 @@ fn text_source(value: &AutoValue) -> Result<String, AutoError> {
 }
 
 fn numbers(values: impl Iterator<Item = i64>) -> AutoValue {
+    let mut values = values.peekable();
+    if values.peek().is_none() {
+        // An array of nothing has no form here; what Excel gives is still to be asked.
+        return AutoValue::Empty;
+    }
     AutoValue::Array(Box::new(AutoArray::vector(1, values.map(|value| AutoValue::I4(value as i32)).collect())))
 }
 

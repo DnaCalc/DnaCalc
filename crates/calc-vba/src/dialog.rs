@@ -128,6 +128,8 @@ pub enum DialogReply {
     Range(String),
     /// The paths of the files granted, in the macro's own file namespace.
     Files(Vec<String>),
+    /// Files or a folder of the computer that the program runs on, chosen in its own dialog, by the computer's paths.
+    OwnFiles(Vec<String>),
     /// The person goes on with what the host asked about.
     Confirmed,
     /// The sizes of the rows or columns measured for `Range.AutoFit`.
@@ -239,7 +241,7 @@ fn ask(
                 DialogReply::Text(text) => Some(DialogAnswer::Text(text.clone())),
                 DialogReply::Value(value) => Some(DialogAnswer::Text(value.as_text().unwrap_or_else(|| format!("{value:?}")))),
                 DialogReply::Range(address) => Some(DialogAnswer::Text(address.clone())),
-                DialogReply::Files(paths) => Some(DialogAnswer::File(Some(paths.join(";")))),
+                DialogReply::Files(paths) | DialogReply::OwnFiles(paths) => Some(DialogAnswer::File(Some(paths.join(";")))),
                 DialogReply::Confirmed => Some(DialogAnswer::Text("confirmed".into())),
                 DialogReply::Cancelled => Some(DialogAnswer::Text(String::new())),
                 DialogReply::Unavailable | DialogReply::Sizes(_) | DialogReply::Printed | DialogReply::TimeReached
@@ -375,7 +377,11 @@ pub fn application_input(question: &DialogQuestion) -> Option<Result<DialogReply
 
 /// A file dialog in a run whose page answers later; `None` where there is no such run.
 pub fn pick_files(dialog: &calc_object_model::FileDialog) -> Option<Result<DialogReply, &'static str>> {
-    let member = if dialog.save { "GetSaveAsFilename" } else { "GetOpenFilename" };
+    let member = match (dialog.folder, dialog.save) {
+        (true, _) => "FileDialog.Show",
+        (false, true) => "GetSaveAsFilename",
+        (false, false) => "GetOpenFilename",
+    };
     let title = Some(dialog.title.clone().unwrap_or_default());
     ask(member, title, |_| Some(DialogQuestion::Files(dialog.clone())))
 }

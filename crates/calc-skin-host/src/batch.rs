@@ -3631,6 +3631,8 @@ fn save_scenario(
     records.entries.push(WorksheetScenario {
         source_index: None,
         name: scenario.name.clone(),
+        user: None,
+        comment: None,
         hidden: false,
         // Prevent changes is on for a new scenario (Scenarios.Add: Locked is True when omitted).
         locked: true,

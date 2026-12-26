@@ -385,15 +385,8 @@ impl<H: ApplicationHost> ValuesOnly<H> {
             return Err(bad_count());
         }
         let name = call.arg(0).as_text().ok_or_else(type_mismatch)?;
-        let mut end = call.args.len();
-        while end > 1
-            && matches!(
-                call.arg(end - 1),
-                AutoValue::Missing | AutoValue::Empty | AutoValue::Null
-            )
-        {
-            end -= 1;
-        }
+        // Empty and Null are values that a macro can want.
+        let end = call.args.iter().rposition(|value| !value.is_missing()).map_or(1, |last| last + 1);
         self.host.run(&name, &call.args[1..end])
     }
 }

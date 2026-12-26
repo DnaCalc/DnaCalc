@@ -9,7 +9,7 @@ use dna_kit::pane_form::{self, Column, KeyInput, mark};
 use dna_kit::{Focus, Live, Session};
 use leptos::prelude::*;
 
-use super::{arranging, studio};
+use super::{arranging, customize, update};
 
 /// The items, in Excel's order, each with the letter Excel's key tips give it.
 const ITEMS: [(&str, &str, &str); 7] = [
@@ -55,7 +55,7 @@ fn options(session: Session) -> Vec<(&'static str, &'static str, &'static str)> 
     let mut found = Vec::new();
     if session.arrangement().is_none_or(|now| now.can_amend()) {
         found.push((arranging::OPEN, "Manage views…", "Which views and tools this window offers, and in which order"));
-        found.push((studio::OPEN, "Colors and spacing…", "The look of the window, as a skin"));
+        found.push((customize::OPEN, "Customize…", "The colors, the ribbon's tabs, the bars and a view of your own"));
     }
     if session.document().is_none() {
         found.push((
@@ -94,6 +94,13 @@ fn options(session: Session) -> Vec<(&'static str, &'static str, &'static str)> 
         "Tell us what's missing…",
         "Send us a short report. You see all of it before it goes",
     ));
+    if update::offered(session) {
+        found.push((
+            update::OPEN,
+            "Updates…",
+            "Whether DNA Calc looks for newer versions of itself",
+        ));
+    }
     found.push((
         "shell.help",
         "Keyboard shortcuts",

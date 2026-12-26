@@ -24,6 +24,12 @@ pub trait ApplicationHost {
     fn quit(&self) -> Result<(), AutoError> {
         Err(AutoError::not_modelled("_Application.Quit", "dc-4ov5z"))
     }
+    /// Workbook.Close of the workbook whose macro runs: it closes after the macro. `ask` is whether the person is asked
+    /// about its changes. The default refuses, naming the bead that owns a host without this (dc-oxh8w.75).
+    fn close_after_macro(&self, workbook: u64, ask: bool) -> Result<(), AutoError> {
+        let _ = (workbook, ask);
+        Err(AutoError::not_modelled("Workbook.Close of the workbook whose macro is running", "dc-oxh8w.75"))
+    }
     /// Application.Visible: whether the application's window shows. The default refuses, naming
     /// the bead that owns a host without one (dc-4ov5z).
     fn visible(&self) -> Result<bool, AutoError> {
@@ -78,6 +84,9 @@ impl<T: ApplicationHost + ?Sized> ApplicationHost for std::rc::Rc<T> {
     }
     fn quit(&self) -> Result<(), AutoError> {
         (**self).quit()
+    }
+    fn close_after_macro(&self, workbook: u64, ask: bool) -> Result<(), AutoError> {
+        (**self).close_after_macro(workbook, ask)
     }
     fn visible(&self) -> Result<bool, AutoError> {
         (**self).visible()

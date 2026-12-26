@@ -1408,6 +1408,7 @@ pub(crate) fn prepare_clear_formats(
     host: &HostState,
     areas: &[GridArea],
 ) -> Result<Vec<CellEdit>, String> {
+    let mut plain = crate::rich_text::plain(host, areas);
     let mut changed = Vec::new();
     for &area in areas {
         if format_regions(host, area)?.iter().any(|run| run.format != 0) {
@@ -1415,7 +1416,7 @@ pub(crate) fn prepare_clear_formats(
         }
     }
     if changed.is_empty() {
-        return Ok(Vec::new());
+        return Ok(plain);
     }
 
     let mut styles = (**host.styles()).clone();
@@ -1431,6 +1432,7 @@ pub(crate) fn prepare_clear_formats(
             });
         }
     }
+    edits.append(&mut plain);
     Ok(edits)
 }
 
@@ -1522,7 +1524,9 @@ fn prepare_group(
     table: &mut StyleTable,
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), String> {
-    restyle(host, areas, table, edits, |table, id| patched_style(table, id, patch))
+    restyle(host, areas, table, edits, |table, id| patched_style(table, id, patch))?;
+    edits.extend(crate::rich_text::format_whole(host, areas, patch)?);
+    Ok(())
 }
 
 /// Gives the cells of `areas` the format that `change` makes of the one each has.

@@ -6,7 +6,7 @@ use calc_host::{ChartCorner, ChartKind, ChartPlace, HostState, LookColor};
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::{
     ChartData, ChartObject, ChartPlotData, ChartPlotKind, ChartSeriesData, DrawingKind,
-    DrawingObject, FormControlObject, ObjectColor, ObjectCorner, ObjectFrame, PictureObject,
+    CaptionFont, CaptionLook, DrawingObject, FormControlObject, ObjectColor, ObjectCorner, ObjectFrame, PictureObject,
     Refusal, SourceRef, SparklineObject, WorksheetObjects,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -138,9 +138,9 @@ pub(crate) fn worksheet_objects(
             }
         }
         if shape.kind != ShapeKind::Picture
-            && let Some(mut appearance) = crate::drawn::drawn(shape, host.theme_colours(), host.theme_line_widths())
+            && let Some(mut appearance) = calc_chart_render::drawn::drawn(shape, host.theme_colours(), host.theme_line_widths())
         {
-            crate::drawn::name_typeface(&mut appearance, &host.theme_typeface(None));
+            calc_chart_render::drawn::name_typeface(&mut appearance, &host.theme_typeface(None));
             meter.charge_payload(serde_json::to_vec(&appearance).map_or(0, |json| json.len() as u64))?;
             object.appearance = Some(Box::new(appearance));
         }
@@ -173,7 +173,7 @@ pub(crate) fn worksheet_objects(
             Ok(FormControlObject {
                 id: control.id,
                 name: control.name,
-                kind: control.kind,
+                kind: control.kind.clone(),
                 frame: host.frame_place(id, &control.anchor, None, false).map(frame),
                 caption: control.caption,
                 linked_cell,
@@ -186,7 +186,22 @@ pub(crate) fn worksheet_objects(
                 min: control.min,
                 max: control.max,
                 increment: control.increment,
-                has_macro: control.macro_name.is_some(),
+                has_macro: control.macro_name.is_some() && !control.disabled,
+                chosen: control.list.choice.is_some().then_some(control.list.chosen),
+                disabled: control.disabled,
+                caption_look: (control.kind == "Button" && control.look != Default::default()).then(|| CaptionLook {
+                    font: control.look.font.map(|font| CaptionFont {
+                        face: font.face,
+                        size: font.size as f64 / 100.0,
+                        bold: font.bold,
+                        italic: font.italic,
+                        underline: font.underline,
+                        strikethrough: font.strike,
+                        color: format!("#{:06X}", font.colour),
+                    }),
+                    across: control.look.across,
+                    down: control.look.down,
+                }),
             })
         })
         .collect::<Result<_, Refusal>>()?;
@@ -301,6 +316,13 @@ fn drawing(
         appearance: None,
         layer: 0,
         has_macro: shape.macro_name.is_some(),
+        link: shape.link.as_ref().filter(|_| shape.macro_name.is_none()).map(|link| Box::new(calc_skin::CellHyperlink {
+            target: match &link.address {
+                Some(address) => calc_skin::HyperlinkTarget::External { address: address.clone(), location: link.location.clone() },
+                None => calc_skin::HyperlinkTarget::Internal(link.location.clone().unwrap_or_default()),
+            },
+            tooltip: link.tip.clone(),
+        })),
         control: None,
         slicer: shape.slicer.as_deref().map(|slicer| crate::slicers::object(host, slicer, meter)).transpose()?.map(Box::new),
     })
@@ -309,7 +331,7 @@ fn drawing(
 fn picture(picture: &ShapePicture, description: Option<String>, meter: &mut QueryWork) -> Result<PictureObject, Refusal> {
     let media = picture.image.as_ref().or(picture.svg.as_ref());
     let mut data_url = None;
-    if let Ok((content_type, bytes)) = crate::picture::source(picture) {
+    if let Ok((content_type, bytes)) = calc_chart_render::picture::source(picture) {
         let prefix = format!("data:{content_type};base64,");
         meter.charge_payload(prefix.len() as u64 + 4 * (bytes.len().div_ceil(3) as u64))?;
         data_url = Some(format!("{prefix}{}", STANDARD.encode(bytes)));

@@ -160,3 +160,14 @@ ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\pt.xlsm": Set wb = Workbooks.Open(
 r = pt.Name & "/" & pt.PageFields(1).Name & "/" & pt.DataFields(1).Name & "/" & pt.PivotCache.RefreshOnFileOpen & "/" & pt.PivotCache.MissingItemsLimit & "/" & pt.GrandTotalName & "/" & pt.TableStyle2 & "/" & pt.PageFields(1).CurrentPage
 pt.PivotCache.RefreshOnFileOpen = False: pt.DisplayContextTooltips = False: wb.Save: wb.Close False
 Set wb = Workbooks.Open(ThisWorkbook.Path & "\pt.xlsm"): Set pt = wb.Worksheets("Spare").PivotTables("P"): r = r & "/" & pt.PivotCache.RefreshOnFileOpen & "/" & Abs(pt.DisplayContextTooltips): wb.Close False
+# shown_items | 1 East 1 West North
+Dim pt As PivotTable, pi: Seed: Range("E6").Value = "East": Set pt = P("Region", "Qty")
+pt.PivotFields("Region").PivotItems("West").Visible = False: pt.PivotFields("Region").PivotItems("East").Visible = True
+With pt.PivotFields("Region"): r = .HiddenItems.Count & " " & .VisibleItems(1).Name & " " & .HiddenItems.Count & " " & .HiddenItems(1).Name
+For Each pi In .VisibleItems: If pi.Name <> "East" Then r = r & " " & pi.Name
+Next: End With
+# other_records | 19/4/Data!R1C1:R3C5/19
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): r = pt.DataBodyRange.Cells(pt.DataBodyRange.Cells.Count).Value
+pt.ChangePivotCache ActiveWorkbook.PivotCaches.Create(SourceType:=xlDatabase, SourceData:="Data!R1C1:R3C5")
+r = r & "/" & pt.DataBodyRange.Cells(pt.DataBodyRange.Cells.Count).Value & "/" & pt.SourceData
+pt.SourceData = "Data!R1C1:R6C5": r = r & "/" & pt.DataBodyRange.Cells(pt.DataBodyRange.Cells.Count).Value

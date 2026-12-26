@@ -3,7 +3,7 @@ use crate::load::manifest::is_true;
 use super::{SaveRefusal, reader::Reader, text::RawTag};
 use crate::{
     load::MAIN_NAMESPACE,
-    xml::{XmlEvent, XmlPart},
+    xml::{XmlElement, XmlEvent, XmlPart},
 };
 use calc_doc_model::value::{MAX_COLUMNS, MAX_ROWS, SheetId};
 use calc_doc_model::{Axis, AxisFormat, AxisLayouts};
@@ -132,6 +132,18 @@ fn data(
     out.extend_from_slice(format!("</{prefix}sheetData>").as_bytes());
     Ok(out)
 }
+/// The width of a column that has none of its own, from the sheet's `sheetFormatPr`: `defaultColWidth`, or the one of
+/// `baseColWidth` characters of 7 pixels, rounded up to 8 pixels (64 of them for Excel's 8 characters).
+pub(super) fn default_width(format: Option<&XmlElement>) -> String {
+    let number = |name| format.and_then(|f| f.attribute(name)).and_then(|text| text.trim().parse::<f64>().ok());
+    let width = number("defaultColWidth").unwrap_or_else(|| {
+        let pixels = ((number("baseColWidth").unwrap_or(8.0) * 7.0 + 5.0) / 8.0).ceil() * 8.0;
+        (pixels / 7.0 * 256.0).trunc() / 256.0
+    });
+    width.to_string()
+}
+
+/// Excel shows a `<col>` without a width as one of width 0, so each that is written gets one.
 fn columns(
     prefix: &str,
     source: &[Option<(usize, usize)>],
@@ -139,6 +151,7 @@ fn columns(
     sheet: SheetId,
     layout: &AxisLayouts,
     styles: Option<&super::styles::SheetStyles>,
+    default_width: &str,
 ) -> Vec<u8> {
     let mut spans: Vec<(u32, u32, Option<(usize, usize)>, AxisFormat, Option<u32>)> = Vec::new();
     for index in 1..=MAX_COLUMNS {
@@ -167,6 +180,7 @@ fn columns(
             |r| RawTag::parse(&xml.bytes()[r.0..r.1]),
         );
         let mut attrs = attributes(format, false);
+        attrs[0].1.get_or_insert_with(|| default_width.to_owned());
         attrs.push(("bestFit", format.best_fit().then(|| "1".to_owned())));
         if let Some(style) = style {
             attrs.push(("style", (style != 0).then(|| style.to_string())));
@@ -192,6 +206,7 @@ fn cols(
     sheet: SheetId,
     layout: &AxisLayouts,
     styles: Option<&super::styles::SheetStyles>,
+    default_width: &str,
 ) -> Result<Vec<u8>, SaveRefusal> {
     let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
     let prefix = String::from_utf8_lossy(tag.prefix());
@@ -221,7 +236,7 @@ fn cols(
         }
     }
     let mut out = tag.rebuilt(&[], false);
-    out.extend(columns(&prefix, &source, xml, sheet, layout, styles));
+    out.extend(columns(&prefix, &source, xml, sheet, layout, styles, default_width));
     out.extend(other);
     out.extend_from_slice(format!("</{prefix}cols>").as_bytes());
     Ok(out)
@@ -244,15 +259,16 @@ pub(super) fn rewrite(
     let default_width = layout
         .default_column_width(sheet)
         .map(|width| width.get().to_string());
+    let mut column_width = default_width.clone().unwrap_or_else(|| self::default_width(None));
     let rows_hidden = layout.rows_hidden_by_default(sheet);
     let mut pending_default = (default_height.is_some() || default_width.is_some() || rows_hidden)
         .then_some((default_height.as_deref(), default_width.as_deref()));
     loop {
         match reader.expect()? {
-            (XmlEvent::Start(child), start)
-                if child.name.is(MAIN_NAMESPACE, "sheetFormatPr")
-                    && (pending_default.is_some() || is_true(child.attribute("zeroHeight")) != rows_hidden) =>
-            {
+            (XmlEvent::Start(child), start) if child.name.is(MAIN_NAMESPACE, "sheetFormatPr") => {
+                if default_width.is_none() {
+                    column_width = self::default_width(Some(&child));
+                }
                 let tag = RawTag::parse(&xml.bytes()[start.0..start.1]);
                 let end = reader.element_end()?;
                 let (height, width) = pending_default.take().unwrap_or_default();
@@ -273,7 +289,7 @@ pub(super) fn rewrite(
                 if let Some((height, width)) = pending_default.take() {
                     out.extend(defaults_tag(&prefix, height, width, rows_hidden));
                 }
-                out.extend(cols(&mut reader, xml, start, sheet, layout, styles)?);
+                out.extend(cols(&mut reader, xml, start, sheet, layout, styles, &column_width)?);
                 have_cols = true;
             }
             (XmlEvent::Start(child), start) if child.name.is(MAIN_NAMESPACE, "sheetData") => {
@@ -285,7 +301,7 @@ pub(super) fn rewrite(
                         || styles.is_some_and(|s| s.columns.iter().any(|(_, _, n)| *n != 0)))
                 {
                     out.extend_from_slice(format!("<{prefix}cols>").as_bytes());
-                    out.extend(columns(&prefix, &[], xml, sheet, layout, styles));
+                    out.extend(columns(&prefix, &[], xml, sheet, layout, styles, &column_width));
                     out.extend_from_slice(format!("</{prefix}cols>").as_bytes());
                 }
                 out.extend(data(&mut reader, xml, start, sheet, layout, styles)?);

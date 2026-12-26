@@ -4,7 +4,8 @@
 //!
 //! Each window has a journal of its own (dc-o1yy3). A window beside the first holds the file `dna-window-N` locked while
 //! its workbook has changes. Such a file that nobody holds is of a window that went without closing: the program opens
-//! that window again, and its page offers what the journal kept.
+//! that window again, and its page offers what the journal kept. The numbers are shared by all DNA Calcs that run: see
+//! [`Number`].
 use std::{
     cell::RefCell,
     fs::File,
@@ -14,8 +15,8 @@ use std::{
 pub(crate) struct DesktopSession {
     profile: PathBuf,
     id: String,
-    /// 1 is the program's first window.
-    window: u32,
+    /// 1 is the first window of the DNA Calc that was started first.
+    number: Number,
     /// The held file that names this window as one to open again.
     held: RefCell<Option<File>>,
 }
@@ -33,14 +34,48 @@ pub(crate) fn lost_windows(profile: &Path) -> Vec<u32> {
     (2..=MOST).filter(lost).collect()
 }
 
-/// A number for a new window beside the first: none that is `taken`, that another DNA Calc holds or that went without
-/// closing.
-pub(crate) fn free_window(profile: &Path, taken: &[u32]) -> u32 {
-    (2..=MOST).find(|window| !taken.contains(window) && !mark(profile, *window).exists()).unwrap_or(MOST + 1)
+/// The number of a window, and with it a journal, that no other open window has, in this DNA Calc or another.
+pub(crate) struct Number {
+    window: u32,
+    /// Locked for as long as the window is open. Only the lock says so, never that the file is there.
+    _open: Option<File>,
+}
+
+impl Number {
+    /// `window`, unless a window that is open has it. On a drive without locks nobody can tell, and it is given.
+    fn claim(profile: &Path, window: u32) -> Option<Self> {
+        let path = profile.join(format!("dna-window-{window}-open"));
+        let open = std::fs::create_dir_all(profile).and_then(|()| File::options().create(true).truncate(false).write(true).open(path));
+        let open = match open {
+            Ok(file) => match file.try_lock() {
+                Err(std::fs::TryLockError::WouldBlock) => return None,
+                _ => Some(file),
+            },
+            Err(_) => None,
+        };
+        Some(Self { window, _open: open })
+    }
+
+    /// The program's first window: 1, or a free number while another DNA Calc runs. With 1 for both, each would offer the
+    /// other's unsaved edits as its own.
+    pub(crate) fn first(profile: &Path) -> Self {
+        Self::claim(profile, 1).unwrap_or_else(|| Self::free(profile, &[]))
+    }
+
+    /// A window beside the first: a number that is not `taken`, not of an open window and not of one that went without closing.
+    pub(crate) fn free(profile: &Path, taken: &[u32]) -> Self {
+        let untouched = |window: &u32| !taken.contains(window) && !mark(profile, *window).exists();
+        (2..=MOST).filter(untouched).find_map(|window| Self::claim(profile, window)).unwrap_or(Self { window: MOST + 1, _open: None })
+    }
+
+    /// The window that went without closing, to be opened again. None when another DNA Calc is quicker.
+    pub(crate) fn again(profile: &Path, window: u32) -> Option<Self> {
+        Self::claim(profile, window)
+    }
 }
 
 impl DesktopSession {
-    pub(crate) fn new(profile: &Path, window: u32) -> Self {
+    pub(crate) fn new(profile: &Path, number: Number) -> Self {
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -48,17 +83,17 @@ impl DesktopSession {
         Self {
             profile: profile.to_owned(),
             id: format!("{}-{stamp}", std::process::id()),
-            window,
+            number,
             held: RefCell::default(),
         }
     }
 
     pub(crate) fn window(&self) -> u32 {
-        self.window
+        self.number.window
     }
 
     fn closed_path(&self) -> PathBuf {
-        match self.window {
+        match self.window() {
             1 => self.profile.join("dna-journal-closed"),
             window => self.profile.join(format!("dna-journal-closed-{window}")),
         }
@@ -68,7 +103,7 @@ impl DesktopSession {
         let closed = std::fs::read_to_string(self.closed_path())
             .ok()
             .filter(|id| id.len() <= 64 && id.bytes().all(|c| c.is_ascii_digit() || c == b'-'));
-        let window = if self.window == 1 { String::new() } else { format!("window.__dnaDesktopWindow='{}';", self.window) };
+        let window = if self.window() == 1 { String::new() } else { format!("window.__dnaDesktopWindow='{}';", self.window()) };
         format!(
             "{window}window.__dnaDesktopSession='{}';window.__dnaDesktopClosed={};",
             self.id,
@@ -78,10 +113,10 @@ impl DesktopSession {
 
     /// The workbook of this window has changes, so that the window has to come back if the program is lost.
     pub(crate) fn has_changes(&self) -> std::io::Result<()> {
-        if self.window == 1 || self.held.borrow().is_some() {
+        if self.window() == 1 || self.held.borrow().is_some() {
             return Ok(());
         }
-        let file = File::create(mark(&self.profile, self.window))?;
+        let file = File::create(mark(&self.profile, self.window()))?;
         // A profile on a drive without locks has the file all the same.
         let _ = file.try_lock();
         *self.held.borrow_mut() = Some(file);
@@ -90,9 +125,9 @@ impl DesktopSession {
 
     pub(crate) fn closed(&self) -> std::io::Result<()> {
         std::fs::write(self.closed_path(), &self.id)?;
-        if self.window != 1 {
+        if self.window() != 1 {
             drop(self.held.take());
-            match std::fs::remove_file(mark(&self.profile, self.window)) {
+            match std::fs::remove_file(mark(&self.profile, self.window())) {
                 Err(why) if why.kind() != std::io::ErrorKind::NotFound => return Err(why),
                 _ => {}
             }
@@ -105,25 +140,43 @@ impl DesktopSession {
 mod tests {
     use super::*;
 
+    fn session(profile: &Path, window: u32) -> DesktopSession {
+        DesktopSession::new(profile, Number { window, _open: None })
+    }
+
+    fn free_window(profile: &Path, taken: &[u32]) -> u32 {
+        Number::free(profile, taken).window
+    }
+
+    /// Native-only: file locks. A second DNA Calc has journals of its own for as long as the first is open.
+    #[test]
+    fn two_programs_never_share_a_journal() {
+        let root = std::env::temp_dir().join(format!("dna-two-programs-{}", std::process::id()));
+        let (first, second) = (Number::first(&root), Number::first(&root));
+        let beside = Number::free(&root, &[]);
+        assert_eq!((first.window, second.window, beside.window), (1, 2, 3));
+        assert!(Number::again(&root, 2).is_none());
+        drop((first, second));
+        assert_eq!(Number::first(&root).window, 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// Native-only: uses a private desktop profile on disk.
     #[test]
     fn only_a_confirmed_close_marks_its_own_session() {
-        let root = std::env::temp_dir().join(format!(
-            "dna-profile-{}",
-            DesktopSession::new(Path::new(""), 1).id
-        ));
+        let root = std::env::temp_dir().join(format!("dna-profile-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
-        let first = DesktopSession::new(&root, 1);
+        let first = session(&root, 1);
         assert!(first.startup_script().contains("__dnaDesktopClosed=null"));
         first.closed().unwrap();
-        let crashed = DesktopSession::new(&root, 1);
+        let crashed = session(&root, 1);
         assert_ne!(first.id, crashed.id);
         assert!(
             crashed
                 .startup_script()
                 .contains(&format!("__dnaDesktopClosed=\"{}\"", first.id))
         );
-        let next = DesktopSession::new(&root, 1);
+        let next = session(&root, 1);
         assert!(!next.startup_script().contains(&crashed.id));
         assert!(next.startup_script().contains(&first.id));
         std::fs::remove_file(first.closed_path()).unwrap();
@@ -138,7 +191,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         assert_eq!(free_window(&root, &[]), 2);
         assert_eq!(free_window(&root, &[2]), 3);
-        let (second, third) = (DesktopSession::new(&root, 2), DesktopSession::new(&root, 3));
+        let (second, third) = (session(&root, 2), session(&root, 3));
         assert!(second.startup_script().contains("__dnaDesktopWindow='2'"));
         assert!(lost_windows(&root).is_empty(), "a window without changes has nothing to bring back");
         second.has_changes().unwrap();

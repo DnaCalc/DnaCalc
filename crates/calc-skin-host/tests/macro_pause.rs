@@ -1011,6 +1011,24 @@ End Sub
 Public Sub NameOnly()
  Range(\"A1\").Value2 = Application.GetSaveAsFilename
 End Sub
+Public Sub PickFolder()
+ Dim name As String
+ With Application.FileDialog(4)
+  .Title = \"Which folder?\"
+  .InitialFileName = \"C:\\Data\\\"
+  Range(\"A1\").Value2 = .Show
+  If .SelectedItems.Count = 0 Then Exit Sub
+  Range(\"A2\").Value2 = Mid$(.SelectedItems(1), InStrRev(.SelectedItems(1), \"\\\") + 1)
+  name = Dir(.SelectedItems(1) & \"\\*.csv\")
+  Do While name <> \"\"
+   Range(\"A3\").Value2 = Range(\"A3\").Value2 & name & \" \"
+   name = Dir
+  Loop
+ End With
+End Sub
+Public Sub PathOf()
+ Range(\"A1\").Value2 = Application.GetOpenFilename(\"Text,*.txt\")
+End Sub
 Public Sub DropSheets()
  Dim book As Workbook, home As Worksheet
  Set home = ActiveSheet
@@ -1094,6 +1112,49 @@ fn a_macro_reads_and_writes_only_the_files_the_person_grants() {
     let refused = Refusal::NotAvailableHere { capability: Capability::Vba, route: None };
     bench.answer(&bench.prompt(), SurfaceAnswer::Refused(refused)).unwrap();
     assert!(bench.finished(run).unwrap().error.is_some());
+}
+
+#[test]
+fn a_macro_reads_the_folder_the_person_chooses() {
+    let bench = Bench::trusted(FILES, "", "");
+    let (run, _) = bench.start("PickFolder");
+    let prompt = bench.prompt();
+    assert!(matches!(&prompt.body, SurfaceBody::FilePrompt(FilePrompt { kind: FileKind::Folder, title: Some(title), .. })
+        if title == "Which folder?"), "{prompt:?}");
+    for bad in ["a.csv", "Data//a.csv", "Data/../a.csv", "/Data/a.csv"] {
+        assert!(bench.grant(&prompt, bad, Some(b"")).is_err(), "{bad}");
+    }
+    let files = ["Data/a.csv", "Data/b.csv", "Data/c.txt", "Data/old/d.csv"].map(|name| bench.grant(&prompt, name, Some(b"1")).unwrap());
+    bench.answer(&prompt, SurfaceAnswer::Files(files.to_vec())).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.column(1), ["-1", "Data", "a.csv b.csv "]);
+}
+
+/// A program with file dialogs of its own shows them, and the macro gets the computer's paths (dc-4bn74).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_programs_own_dialog_gives_a_macro_real_paths() {
+    let runtime = HostRuntime::new();
+    runtime.show_file_dialogs();
+    let bench = Bench::carried(calc_skin_host::MacroCarrier::Desktop, FILES, "", "", runtime);
+    assert!(bench.host.wanted_files().is_none());
+    let path = std::env::temp_dir().join("chosen.txt").to_string_lossy().into_owned();
+    let (run, _) = bench.start("PathOf");
+    let wanted = bench.host.wanted_files().unwrap();
+    assert!(!wanted.save && !wanted.folder && wanted.types[0].patterns == ["*.txt"], "{wanted:?}");
+    assert!(bench.host.wanted_files().is_none(), "it is asked for once");
+    assert!(bench.runtime.macro_waits());
+    assert!(bench.host.choose_files(Some(vec![path.clone()])));
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cell(1, 1), path);
+
+    let (run, _) = bench.start("PickFolder");
+    let wanted = bench.host.wanted_files().unwrap();
+    assert_eq!((wanted.folder, wanted.title.as_deref(), wanted.suggested.as_deref()), (true, Some("Which folder?"), Some("C:\\Data\\")));
+    assert!(bench.host.choose_files(None));
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cell(1, 1), "0");
+    assert!(!bench.host.choose_files(None), "nothing waits");
 }
 
 #[test]
@@ -1583,6 +1644,10 @@ fn a_click_runs_the_macro_of_an_object() {
         flat: false,
         macro_name: Some(assigned.into()),
         prints: true,
+        locked: true,
+        disabled: false,
+        look: Default::default(),
+        list: Default::default(),
     };
     let controls = vec![control(1, "Go", "Button", "[0]!Clicked"), control(3, "Tick", "CheckBox", "Quick"), control(5, "Lost", "Button", "[0]!Gone"),
         control(7, "Add", "Button", "[0]!'Named 4, \"by \"'"), control(9, "Few", "Button", "[0]!'Named 4'"), control(11, "Kept", "Button", "[0]!_xludf.Quick")];

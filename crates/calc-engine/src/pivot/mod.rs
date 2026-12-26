@@ -56,6 +56,12 @@ pub use render::{item_label, item_number, keep_bases};
 use records::{compare, field_groups, page_allows, page_field_items, resolve};
 use render::{Form, label_text, truthy};
 
+/// Whether the formula of a calculated field can be read: only other fields' names, and no circle.
+pub fn read_calculated_field(cache: &PivotCache, field: usize) -> Result<(), PivotIssue> {
+    let anywhere = CellKey::new(calc_value::SheetId::from_parts(0, 1), 1, 1).map_err(|_| refusal(&cache.part, "Invalid cell"))?;
+    formula::FieldFormula::of(cache, field, anywhere).map(|_| ())
+}
+
 /// Calculate a pivot from its retained worksheet records or data-model snapshot.
 pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, PivotIssue> {
     if matches!(

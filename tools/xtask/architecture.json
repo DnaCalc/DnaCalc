@@ -520,6 +520,21 @@
       "reason": "dc-qeeu: the command and its checks have no product normal/build dependencies; linked commands execute the separate harness"
     },
     {
+      "package": "calc-update",
+      "scope": "closure",
+      "forbidden": [
+        "calc-value",
+        "calc-host",
+        "calc-doc",
+        "calc-skin",
+        "calc-platform-desktop",
+        "dna-calc-desktop",
+        "wry",
+        "webview2-com"
+      ],
+      "reason": "APP_UPDATES.md: what replaces the program is small enough to read whole, and knows no product, window or network"
+    },
+    {
       "package": "calc-platform-desktop",
       "scope": "closure",
       "forbidden": [

@@ -55,8 +55,8 @@ impl<'a> Asking<'a> {
             let keys = match set {
                 // Those of the rows, the columns and the report filters, then the values.
                 PivotFieldSet::Visible => [PivotFieldSet::Row, PivotFieldSet::Column, PivotFieldSet::Page, PivotFieldSet::Data]
-                    .into_iter().flat_map(|set| own::fields_in(table, set)).collect(),
-                set => own::fields_in(table, set),
+                    .into_iter().flat_map(|set| own::fields_in(table, cache, set)).collect(),
+                set => own::fields_in(table, cache, set),
             };
             across(keys.into_iter().filter_map(|key| own::name_of(table, cache, key)).map(|name| text(&name)))
         };
@@ -67,7 +67,7 @@ impl<'a> Asking<'a> {
             2 => cache.attributes.get("refreshedDate").and_then(|own| own.parse::<f64>().ok()).map(number)
                 .ok_or_else(|| unmodelled("the date a PivotTable was refreshed")),
             3 => fields(PivotFieldSet::All),
-            4 => Ok(number(own::fields_in(table, PivotFieldSet::All).len() as f64)),
+            4 => Ok(number(own::fields_in(table, cache, PivotFieldSet::All).len() as f64)),
             5 => fields(PivotFieldSet::Visible),
             6 => fields(PivotFieldSet::Hidden),
             7 => fields(PivotFieldSet::Row),

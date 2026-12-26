@@ -191,7 +191,7 @@ fn fit_marks(chart: &mut Chart) {
 }
 
 /// `chart` in place of the one with `part`, checked as the saver writes it.
-fn replaced(host: &HostState, sheet: SheetId, part: &str, chart: Chart) -> Result<Vec<CellEdit>, String> {
+pub(crate) fn replaced(host: &HostState, sheet: SheetId, part: &str, chart: Chart) -> Result<Vec<CellEdit>, String> {
     let mut charts = host.model().definitions().charts(sheet).to_vec();
     let held = charts.iter_mut().find(|held| held.part == part).ok_or("The chart no longer exists.")?;
     if *held == chart {

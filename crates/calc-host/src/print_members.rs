@@ -286,8 +286,7 @@ pub fn read(host: &HostState, sheet: SheetId, member: &str) -> Option<PrintValue
             Some("NA") => 3,
             _ => 0,
         }),
-        "LeftHeader" | "CenterHeader" | "RightHeader" | "LeftFooter" | "CenterFooter"
-        | "RightFooter" => {
+        _ if header_place(member).is_some() => {
             let (field, at) = header_place(member)?;
             let text = s
                 .headers
@@ -320,6 +319,12 @@ pub fn read(host: &HostState, sheet: SheetId, member: &str) -> Option<PrintValue
     })
 }
 
+/// The six texts of a page, as `PageSetup` and `Page` call them.
+pub const HEADER_PLACES: [&str; 6] = ["LeftHeader", "CenterHeader", "RightHeader", "LeftFooter", "CenterFooter", "RightFooter"];
+/// The pages with texts of their own, whose members are read and written as `FirstPage.LeftHeader`.
+const OTHER_PAGES: [(&str, [&str; 2]); 2] =
+    [("FirstPage.", ["firstHeader", "firstFooter"]), ("EvenPage.", ["evenHeader", "evenFooter"])];
+
 fn header_place(member: &str) -> Option<(&'static str, usize)> {
     Some(match member {
         "LeftHeader" => ("oddHeader", 0),
@@ -328,7 +333,11 @@ fn header_place(member: &str) -> Option<(&'static str, usize)> {
         "LeftFooter" => ("oddFooter", 0),
         "CenterFooter" => ("oddFooter", 1),
         "RightFooter" => ("oddFooter", 2),
-        _ => return None,
+        _ => {
+            let (page, [header, footer]) = OTHER_PAGES.iter().find(|(page, _)| member.starts_with(page))?;
+            let at = HEADER_PLACES.iter().position(|name| *name == &member[page.len()..])?;
+            (if at < 3 { header } else { footer }, at % 3)
+        }
     })
 }
 
@@ -533,8 +542,7 @@ pub fn write(
                 _ => return Err(PrintError::Refused),
             }),
         )),
-        "LeftHeader" | "CenterHeader" | "RightHeader" | "LeftFooter" | "CenterFooter"
-        | "RightFooter" => {
+        _ if header_place(member).is_some() => {
             let (field, at) = header_place(member).ok_or(PrintError::Refused)?;
             let text = want_text(value)?;
             let current = host.model().definitions().page_setup(sheet);

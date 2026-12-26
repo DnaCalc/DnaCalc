@@ -38,7 +38,9 @@ static unsafe partial class Native
         string? named = Environment.GetEnvironmentVariable("DNACALC_LIBRARY");
         if (named != null) return NativeLibrary.Load(named);
         // A program finds the package's library by its .deps.json. A PowerShell module has none, so its folders are looked in here.
-        string beside = Path.Combine(Path.GetDirectoryName(assembly.Location) ?? "", "runtimes", RuntimeInformation.RuntimeIdentifier, "native");
+        // Not RuntimeInformation.RuntimeIdentifier: the .NET of a Linux distribution says ubuntu.24.04-x64, not linux-x64.
+        string system = (OperatingSystem.IsWindows() ? "win-" : "linux-") + RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+        string beside = Path.Combine(Path.GetDirectoryName(assembly.Location) ?? "", "runtimes", system, "native");
         foreach (string one in new[] { "dnacalc", "dnacalc_formulas", "dnacalc_functions" })
             if (NativeLibrary.TryLoad(one, assembly, path, out nint library)
                 || NativeLibrary.TryLoad(Path.Combine(beside, OperatingSystem.IsWindows() ? one + ".dll" : $"lib{one}.so"), out library)) return library;

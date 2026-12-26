@@ -83,7 +83,7 @@ fn arrow(end: &Option<LineEnd>) -> Option<ShapeArrow> {
 }
 
 /// Give text without a typeface of its own the theme's, `face`.
-pub(crate) fn name_typeface(shape: &mut DrawnShape, face: &str) {
+pub fn name_typeface(shape: &mut DrawnShape, face: &str) {
     if let Some(text) = &mut shape.text {
         text.face.get_or_insert_with(|| face.to_owned());
     }
@@ -95,7 +95,7 @@ pub(crate) fn name_typeface(shape: &mut DrawnShape, face: &str) {
 /// The object as drawn, with the workbook theme's colours and line style widths (`lines`, EMU). `None` for one
 /// not drawn: a hidden object, or a geometry no definition gives. A group carries its children, each as a box
 /// inside the group's.
-pub(crate) fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShape> {
+pub fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShape> {
     if shape.hidden {
         return None;
     }

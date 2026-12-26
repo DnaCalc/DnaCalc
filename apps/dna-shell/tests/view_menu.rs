@@ -79,7 +79,7 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     assert_eq!(menu(session)["label"], "Grid");
     // The views, what belongs to the workbook, what stands beside a view, and what can be changed, with a line
     // between them and no headings. This workbook has no App, so only the builder is listed.
-    assert_eq!(entries(session), ["*Grid", "Retro Grid", "Notebook", "Model map", "App builder", "Side by side with", "Panels", "Customize"]);
+    assert_eq!(entries(session), ["*Grid", "Retro Grid", "Notebook", "Model map", "App builder", "Side by side with", "Panels", "Customize…"]);
     // The help page for people who know Excel names each view as the menu does.
     let help = std::str::from_utf8(include_bytes!("../../../docs/user/README.md")).unwrap();
     for view in entries(session).iter().map(|entry| entry.trim_start_matches('*')).take_while(|entry| *entry != "App builder") {
@@ -87,10 +87,6 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     }
     assert_eq!(menu(session)["lines"], 3);
     assert_eq!(within(session, "views.panels"), ["Explore formula", "Inspector"]);
-    assert_eq!(
-        within(session, "views.customize"),
-        ["Change Grid itself…", "Make a new view that starts as Grid…", "New view…", "Colors and spacing…", "Manage views…"]
-    );
     // An open panel has its tick in the short list.
     session.command("inspector.dock").unwrap();
     assert_eq!(within(session, "views.panels"), ["Explore formula", "*Inspector"]);
@@ -105,11 +101,9 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     assert_eq!(menu(session)["label"], "Ledger");
     // The person's own order. One view alone is no list, and what the person can do stays.
     arrange::choose(session, Some(chosen(&["app", "classic"]))).unwrap();
-    assert_eq!(entries(session), ["Grid", "*App", "Side by side with", "Customize"]);
-    // An App is changed in its builder, so Customize holds only what is about all views.
-    assert_eq!(within(session, "views.customize"), ["New view…", "Colors and spacing…", "Manage views…"]);
+    assert_eq!(entries(session), ["Grid", "*App", "Side by side with", "Customize…"]);
     arrange::choose(session, Some(chosen(&["app"]))).unwrap();
-    assert_eq!(entries(session), ["Customize"]);
+    assert_eq!(entries(session), ["Customize…"]);
     session.command("studio.new-view").unwrap();
     // A locked window has nothing to choose, and so no menu.
     assert_eq!(menu(start(Some(Arrangement::app_only()), true).session), Value::Null);

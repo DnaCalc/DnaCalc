@@ -1,0 +1,3 @@
+# The public keys whose signatures an installed DNA Calc accepts on an update, one per line, as minisign writes them.
+# The first is in use and the second is the spare. Their secret halves are the owner's alone (deploy/OWNER_STEPS.md).
+# While no key stands here, DNA Calc does not look for updates.

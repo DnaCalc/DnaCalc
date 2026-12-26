@@ -242,7 +242,8 @@ impl HostRuntime {
         self.app.display_alerts.get()
     }
 
-    /// This program ends when a macro calls `Application.Quit`: it looks at [`Self::take_quit`]. A page can't end, so
+    /// This program ends when a macro calls `Application.Quit`, and closes the window of a workbook whose own macro
+    /// closes it: it looks at [`Self::take_quit`] and [`Self::take_close`]. A page can't end, so
     /// there `Quit` stays a refusal.
     pub fn let_macros_quit(&self) {
         self.app.can_quit.set(true);
@@ -260,6 +261,23 @@ impl HostRuntime {
     /// Whether a macro called `Application.Quit` since the last look, and then whether to ask about changed workbooks.
     pub fn take_quit(&self) -> Option<bool> {
         self.app.quit_asked.take()
+    }
+
+    /// `Workbook.Close` of the workbook whose macro runs. It closes after the macro. `ask` is whether the person is asked
+    /// about its changes. `false` when this program has no window to close.
+    pub fn ask_to_close(&self, workbook: u64, ask: bool) -> bool {
+        if self.app.can_quit.get() {
+            let mut asked = self.app.closes_asked.borrow_mut();
+            asked.retain(|(id, _)| *id != workbook);
+            asked.push((workbook, ask));
+        }
+        self.app.can_quit.get()
+    }
+
+    /// The next workbook whose own macro closed it, and whether to ask about its changes.
+    pub fn take_close(&self) -> Option<(u64, bool)> {
+        let mut asked = self.app.closes_asked.borrow_mut();
+        (!asked.is_empty()).then(|| asked.remove(0))
     }
 
     /// Tell every subscriber that `actor` changed workbook `workbook`'s selection.

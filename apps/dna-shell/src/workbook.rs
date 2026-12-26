@@ -22,6 +22,7 @@ mod arrangement;
 mod arranging;
 mod quick_access;
 pub mod bridge;
+mod customize;
 mod document_chrome;
 mod file_page;
 mod host_desktop;
@@ -40,6 +41,7 @@ mod strip_form;
 mod studio;
 mod system_clipboard;
 mod toolbar_menu;
+mod update;
 mod view_menu;
 mod view_requests;
 
@@ -337,9 +339,11 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     session.install(document_chrome::commands(session));
     session.install(vec![dna_kit::page::clock::command(session)]);
     session.install(dna_kit::files::commands(session));
+    session.install(dna_kit::macro_editor::commands(session));
     session.install(dna_kit::workbook_open::commands(session));
     session.install(dna_kit::recovery::commands(session));
     chrome.studio.install(session);
+    session.install(customize::commands(session, chrome.studio));
     registry.install_commands(session);
     view_requests::install(registry, session);
     session.install(host_desktop::commands(session));
@@ -348,6 +352,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     session.install(quick_access::commands(session));
     session.install(dna_kit::dialogs::settings_file::commands(session));
     session.install(suggestion::commands(session));
+    session.install(update::commands(session));
     registry.arrange(session, startup);
     start_check::install(registry, session);
     chrome
@@ -453,6 +458,8 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             // What stood there before the trial is back.
         } else if chrome.studio.escape(session) {
             // Escape discards the temporary skin after the editor and search have closed.
+        } else if customize::close(session) {
+            // The changes in it stay.
         } else if !session.cancel_stage()
             && !chrome.views.with_value(|views| views.iter().any(|view| view.cancel_interaction(session)))
         {
@@ -738,6 +745,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "arranging": arranging::probe(session),
         "file": file_page::probe(session),
         "view_menu": view_menu::probe(session),
+        "customize": customize::probe(session),
         "suggestion": suggestion::probe(session),
         "mode": session.mode().label(),
         "formula": session.entry(),
@@ -1072,7 +1080,9 @@ pub fn workbook(
     // The ribbon's own tabs, and with them what the loaded add-ins have on it.
     let shown_tabs = Memo::new(move |_| {
         let profile = ribbon_profile()?;
-        Some((profile.clone(), dna_kit::command_bar::profile_tabs(&profile)?))
+        let mut tabs = dna_kit::command_bar::profile_tabs(&profile)?;
+        tabs.iter_mut().for_each(toolbar_menu::offer);
+        Some((profile, tabs))
     });
     let addins = Memo::new(move |_| dna_kit::addin_ribbon::shown(session));
     let all_tabs = Memo::new(move |_| shown_tabs.with(|shown| shown.as_ref()
@@ -1110,6 +1120,7 @@ pub fn workbook(
         None => known_names.with(|names| search_text.with(|text| dna_kit::search::marked(lines, names, text))),
     };
     host_desktop::watch_size(session);
+    update::listen(session);
     let formula_bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     let formula_input = formula_bar.field;
     let stage_node = session.local::<sheet_tabs::StageNode>().0;
@@ -1278,6 +1289,7 @@ pub fn workbook(
                 <span class="dna-book-title">{move || session.summary().map(|book| book.name).unwrap_or_default()}</span>
                 <span>{move || session.summary().map(|book| if book.capabilities.read_only { "Read-only" } else if book.edited { "Edited" } else if book.layout_edited { "Layout edited" } else { "Unchanged" }).unwrap_or("")}</span>
                 {quick_access::bar(session, dna_skin_runtime::qat::QatPosition::Above)}
+                {update::button(session)}
                 {view_menu::view(session)}
                 <button type="button" data-command="shell.search" on:click=move |_| { let _ = session.command("shell.search"); }>"Go to" <kbd>"Alt+Q"</kbd></button>
                 {command_button(session, "shell.help", "Help")}
@@ -1299,11 +1311,13 @@ pub fn workbook(
                     // With what the person changed of it, and its key tips with it.
                     let profile = ribbon_profile()?;
                     let of = profile.clone();
+                    let mut sets = dna_kit::command_bar::profile_contextual(&profile);
+                    sets.iter_mut().flat_map(|set| &mut set.tabs).for_each(toolbar_menu::offer);
                     Some(view! {
                         <div class="dna-book-bars dna-deck-ribbon"
                             on:contextmenu=move |event| toolbar_menu::open(session, false, &of, Some(chrome.deck_folded.get_untracked()), &event)>
                             {dna_kit::command_bar::ribbon_with(session, format!("{}/ribbon", session.view().0), all_tabs.into(),
-                                dna_kit::command_bar::profile_contextual(&profile),
+                                sets,
                                 dna_kit::command_bar::profile_steps(&profile),
                                 chrome.deck_folded.into(), Callback::new(move |()| chrome.deck_folded.set(false)))}
                         </div>
@@ -1369,6 +1383,8 @@ pub fn workbook(
                 {dna_kit::recovery::bar(session)}
                 {arrangement::bar(session)}
                 {suggestion::bar(session)}
+                {update::bar(session)}
+                {macros::stop_bar(session)}
                 {chrome.macros.message_bar(session)}
                 {move || {
                     let Live::Ready(history) = session.read(chrome.history) else { return None; };
@@ -1466,6 +1482,7 @@ pub fn workbook(
             <main class="dna-book-stage" tabindex="-1" node_ref=stage_node on:focus=move |_| to_worksheet(stage_node)>
                 <div class="dna-book-work">
                     {stage}
+                    {customize::panel(session, chrome.studio)}
                     {chrome.studio.editor(session)}
                     {chrome.studio.page_drawer(session)}
                     {arranging::panel(session, chrome.studio)}

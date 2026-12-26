@@ -984,6 +984,10 @@ pub struct WorkbookCell {
     /// style's. Excel stands the bottom-aligned text of a row on one baseline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row_face: Option<Box<crate::CellFace>>,
+    /// The stretches of the text that look different from one another, in order and together the whole text. Empty
+    /// for a text with one look, which `font_effects`, `face` and `font_color` tell. New in 1.85.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pieces: Vec<TextPiece>,
     /// The resolved font color after conditional rules. Automatic uses the view's text color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_color: Option<[u8; 3]>,
@@ -1008,6 +1012,30 @@ pub struct WorkbookCell {
     /// A worksheet note or thread, including on an otherwise empty cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<Box<CellReview>>,
+}
+
+/// A stretch of a cell's text with its whole look. New in 1.85.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TextPiece {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "CellFontEffects::is_empty")]
+    pub effects: CellFontEffects,
+    /// The face where it is not the Normal style's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<Box<crate::CellFace>>,
+    /// The font color. Automatic uses the view's text color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// Smaller and above the line, or under it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<TextScript>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextScript {
+    Superscript,
+    Subscript,
 }
 
 /// The data bar and the icon of a cell's conditional formats, and the sparkline in the cell.

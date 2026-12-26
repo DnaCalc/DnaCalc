@@ -165,8 +165,8 @@ fn record(x: &mut Xml, kind: u16, body: &[u8]) -> Read<()> {
             x.empty("dynamicFilter", &attributes);
         }
         BEGIN_CUSTOM => {
-            // MS-XLSB 2.4.40: 0 is AND and 1 is OR, whatever the field's name says.
-            let and = c.u32(WHAT)? == 0;
+            // Excel reads 1 as AND and 0 as OR, as the field's name says and the table of MS-XLSB 2.4.40 does not.
+            let and = c.u32(WHAT)? != 0;
             let attributes = [("and", "1".to_owned())];
             x.open("customFilters", if and { &attributes } else { &[] });
         }

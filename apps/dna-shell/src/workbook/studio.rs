@@ -1,4 +1,4 @@
-//! The workbook shell's temporary skin preview and source editor.
+//! The skin a window has on, a trial of another, and the text of a skin or a view.
 
 use super::{arranging, command_button};
 use dna_kit::ribbon;
@@ -18,16 +18,18 @@ const NAME_VIEW: &str = "studio.name-view";
 pub(super) const EDIT_VIEW: &str = "studio.edit-view";
 pub(super) const COPY_VIEW: &str = "studio.copy-view";
 pub(super) const RENEW_RIBBON: &str = "studio.renew-ribbon";
-const TRY: &str = "studio.try-on";
+pub(super) const TRY: &str = "studio.try-on";
 const SUGGEST: &str = "studio.apply-accessible-colours";
 const TRY_FILE: &str = "studio.try-file";
 const TRY_AGENT: &str = "studio.try-agent";
 const DISCARD_AGENT: &str = "studio.discard-agent";
 const KEEP_FILE: &str = "studio.keep-file";
 const KEEP_ME: &str = "studio.keep-me";
-const CLEAR_PROFILE: &str = "studio.clear-personal-skin";
+pub(super) const CLEAR_PROFILE: &str = "studio.clear-personal-skin";
 #[cfg(target_arch = "wasm32")]
 const PROFILE_STORAGE: &str = "dna.workbook-skin/1";
+#[cfg(target_arch = "wasm32")]
+const COLORS_STORAGE: &str = "dna.workbook-colors/1";
 const DISCARD: &str = "studio.discard";
 const MAKE_VIEW: &str = "studio.make-view";
 const CLOSE: &str = "studio.close";
@@ -76,7 +78,7 @@ fn read_view(source: &str) -> Option<ViewManifest> {
     serde_json::from_str(source).ok()
 }
 
-fn write_view(view: &ViewManifest) -> String {
+pub(super) fn write_view(view: &ViewManifest) -> String {
     serde_json::to_string_pretty(view).expect("a view is plain data")
 }
 
@@ -112,6 +114,8 @@ struct FileSkin {
 #[derive(Clone, Copy)]
 pub(super) struct Studio {
     editor: RwSignal<bool>,
+    /// How wide the panel is, in CSS pixels. It keeps its width while the window is open.
+    width: RwSignal<f64>,
     source: RwSignal<String>,
     fresh: RwSignal<Option<Fresh>>,
     error: RwSignal<Option<String>>,
@@ -120,6 +124,8 @@ pub(super) struct Studio {
     preview: RwSignal<Option<Preview>>,
     kept_file: RwSignal<Option<Preview>>,
     personal: RwSignal<Option<Appearance>>,
+    /// The colors the person chose in Customize. They stand over a kept skin until another skin is kept.
+    colors: RwSignal<Option<Appearance>>,
     /// What was said about the Excel settings file whose changes the view being begun has taken.
     excel_file: RwSignal<Option<Vec<String>>>,
 }
@@ -128,6 +134,7 @@ impl Studio {
     pub(super) fn new() -> Self {
         Self {
             editor: RwSignal::new(false),
+            width: RwSignal::new(512.0),
             source: RwSignal::new(String::new()),
             fresh: RwSignal::new(None),
             error: RwSignal::new(None),
@@ -136,6 +143,7 @@ impl Studio {
             preview: RwSignal::new(None),
             kept_file: RwSignal::new(None),
             personal: RwSignal::new(None),
+            colors: RwSignal::new(None),
             excel_file: RwSignal::new(None),
         }
     }
@@ -146,6 +154,7 @@ impl Studio {
             let workbook = workbook.get();
             if previous.is_none() {
                 self.personal.set(read_profile().ok().flatten());
+                self.colors.set(read_colors().and_then(|base| plain_colors(&base).ok()));
             }
             if previous.flatten() != workbook {
                 self.pages.set(None);
@@ -213,8 +222,13 @@ impl Studio {
 
     pub(super) fn install(self, session: Session) {
         session.install(vec![
-            ViewCommand::global(OPEN, "Customisation Studio", &[], move |_| {
-                self.editor.set(true);
+            ViewCommand::global(OPEN, "Edit colors as text", &[], move |_| {
+                // The button that opens the panel closes it too. Its text stays.
+                if self.editor.get_untracked() {
+                    self.close(session);
+                } else {
+                    self.editor.set(true);
+                }
                 Ok(())
             }),
             ViewCommand::global(NEW_VIEW, "New Custom view", &[], move |invocation| {
@@ -398,11 +412,19 @@ impl Studio {
                 }
                 Ok(())
             }).when("!editing"),
-            ViewCommand::global(CLOSE, "Close Customisation Studio", &[], move |_| {
-                self.editor.set(false);
+            ViewCommand::global(CLOSE, "Close the text", &[], move |_| {
+                self.close(session);
                 Ok(())
             }),
         ]);
+    }
+
+    /// Closes the panel and gives the keys back to the sheet. The text stays for the next time.
+    pub(super) fn close(self, session: Session) {
+        self.editor.set(false);
+        if let Some(stage) = session.local::<super::sheet_tabs::StageNode>().0.get_untracked() {
+            let _ = stage.focus();
+        }
     }
 
     /// Shows a text to edit. It is no longer the view that was being begun.
@@ -551,6 +573,8 @@ impl Studio {
     }
 
     fn accept_file(self, preview: Preview) {
+        self.colors.set(None);
+        let _ = write_colors(None);
         self.kept_file.set(Some(preview.clone()));
         if self
             .preview
@@ -576,6 +600,8 @@ impl Studio {
         }
         write_profile(Some(&preview.appearance.manifest))?;
         self.personal.set(Some(preview.appearance));
+        self.colors.set(None);
+        let _ = write_colors(None);
         self.kept_file.set(None);
         self.preview.set(None);
         self.offer.set(None);
@@ -606,7 +632,7 @@ impl Studio {
 
     pub(super) fn escape(self, session: Session) -> bool {
         if self.editor.get_untracked() {
-            self.editor.set(false);
+            self.close(session);
             return true;
         }
         if self.pages.with_untracked(Option::is_some) {
@@ -647,12 +673,45 @@ impl Studio {
         untrack(|| self.appearance(|skin| (*skin.manifest).clone()))
     }
 
+    /// What a skin says of the colors: the one that is tried on, else the person's plain choice, else a kept one.
+    fn coloring<T>(self, read: impl Fn(&Appearance) -> T) -> Option<T> {
+        self.preview.with(|preview| preview.as_ref().map(|trial| read(&trial.appearance)))
+            .or_else(|| self.colors.with(|colors| colors.as_ref().map(&read)))
+            .or_else(|| self.appearance(read))
+    }
+
     pub(super) fn style(self) -> Option<String> {
-        self.appearance(|skin| skin.style.clone())
+        self.coloring(|skin| skin.style.clone())
     }
 
     pub(super) fn theme(self) -> Option<String> {
-        self.appearance(|skin| skin.manifest.theme.base.clone())
+        self.coloring(|skin| skin.manifest.theme.base.clone())
+    }
+
+    /// The theme the person chose in Customize, or none for the computer's own setting or a kept skin.
+    pub(super) fn colors(self) -> Option<String> {
+        self.colors.with(|colors| colors.as_ref().map(|colors| colors.manifest.theme.base.clone()))
+    }
+
+    /// Chooses the colors of the window, from now on.
+    pub(super) fn choose_colors(self, base: Option<&str>) -> Result<(), String> {
+        if untrack(|| self.trying()) {
+            return Err("Keep or discard the skin you are trying on first.".into());
+        }
+        let colors = base.map(plain_colors).transpose()?;
+        write_colors(base)?;
+        self.colors.set(colors);
+        Ok(())
+    }
+
+    /// The name of the skin that was kept for the workbook or for the person.
+    pub(super) fn kept_skin(self) -> Option<String> {
+        self.kept_file.with(|file| file.as_ref().map(|kept| kept.appearance.manifest.name.clone()))
+            .or_else(|| self.personal.with(|personal| personal.as_ref().map(|skin| skin.manifest.name.clone())))
+    }
+
+    pub(super) fn has_personal_skin(self) -> bool {
+        self.personal.with(Option::is_some)
     }
 
     pub(super) fn density(self) -> Option<String> {
@@ -787,6 +846,7 @@ impl Studio {
 
     pub(super) fn editor(self, session: Session) -> impl IntoView {
         let source_field = NodeRef::<leptos::html::Textarea>::new();
+        let sizing = RwSignal::new(None::<(f64, f64)>);
         let draft = Memo::new(move |_| self.source.with(|source| read_view(source).map(|_| ())));
         Effect::new(move |_| {
             if let Some(field) = source_field.get() {
@@ -795,8 +855,25 @@ impl Studio {
         });
         view! {
             <Show when=move || self.editor.get()>
-                <aside class="dna-book-details dna-skin-studio" data-dnacalc="skin-studio">
-                    <h2>"Customisation Studio"</h2>
+                <aside class="dna-book-details dna-skin-studio" data-dnacalc="skin-studio" aria-label="Edit as text"
+                    class:is-sizing=move || sizing.with(Option::is_some)
+                    style:flex-basis=move || format!("{}px", self.width.get())
+                    on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                        // A text field keeps its keys, so the window never hears Escape from one.
+                        if event.key() == "Escape" && !event.is_composing() {
+                            event.prevent_default();
+                            event.stop_propagation();
+                            self.close(session);
+                        }
+                    }>
+                    {dna_kit::office_panes::pane_edge("studio-edge", self.width, sizing, || {})}
+                    <header>
+                        <h2>{move || if draft.with(Option::is_some) { "View as text" } else { "Colors as text" }}</h2>
+                        <button type="button" data-command=CLOSE on:click=move |_| { let _ = session.command(CLOSE); }>
+                            {move || if self.fresh.with(Option::is_some) { "Cancel" } else { "Close" }}
+                        </button>
+                    </header>
+                    <div class="dna-skin-studio-body">
                     {self.starting_point(session)}
                     {self.view_details(session)}
                     <label>{move || if draft.with(Option::is_some) { "View JSON" } else { "Skin JSON" }}
@@ -826,9 +903,7 @@ impl Studio {
                     {move || self.personal.with(Option::is_some).then(|| {
                         command_button(session, CLEAR_PROFILE, "Clear my saved skin")
                     })}
-                    <button type="button" data-command=CLOSE on:click=move |_| { let _ = session.command(CLOSE); }>
-                        {move || if self.fresh.with(Option::is_some) { "Cancel" } else { "Close" }}
-                    </button>
+                    </div>
                 </aside>
             </Show>
         }
@@ -1010,6 +1085,39 @@ fn contrast_review(report: skin::ThemeReview) -> impl IntoView {
                 <tbody>{rows}</tbody>
             </table>
         </details>
+    }
+}
+
+/// One of the three sets of colors that DNA Calc has, as a skin that says nothing else.
+fn plain_colors(base: &str) -> Result<Appearance, String> {
+    let skin = serde_json::json!({
+        "schema": "dna.skin/1", "id": "colors", "name": "Colors", "level": "workbook",
+        "theme": { "base": base, "density": "working" },
+    });
+    Appearance::parse(&skin.to_string())
+}
+
+fn read_colors() -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    return profile_storage().ok()?.get_item(COLORS_STORAGE).ok()?;
+    #[cfg(not(target_arch = "wasm32"))]
+    None
+}
+
+fn write_colors(base: Option<&str>) -> Result<(), String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let storage = profile_storage()?;
+        return match base {
+            Some(base) => storage.set_item(COLORS_STORAGE, base),
+            None => storage.remove_item(COLORS_STORAGE),
+        }
+        .map_err(|_| "Cannot save the colors".into());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = base;
+        Ok(())
     }
 }
 

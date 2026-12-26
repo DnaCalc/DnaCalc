@@ -297,7 +297,7 @@ impl WorkbookAutomation {
     }
 
     /// Goes to a place in this workbook, or opens another workbook there.
-    fn follow(&self, book: &ObjectRef, address: &str, place: &str) -> Reply {
+    pub(super) fn follow(&self, book: &ObjectRef, address: &str, place: &str) -> Reply {
         let (address, place) = match address.split_once('#') {
             Some((address, inside)) if place.is_empty() => (address, inside),
             _ => (address, place),

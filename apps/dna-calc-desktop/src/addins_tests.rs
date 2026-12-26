@@ -406,9 +406,8 @@ fn an_add_in_keeps_the_macro_security_its_person_chose() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
-/// Native-only: the list of the program's COM add-ins. Each is a program with all rights, so without Unguarded as the
+/// Native-only: the list of the program's COM add-ins, which only Windows fills. Each is a program with all rights, so without Unguarded as the
 /// default each waits for its person. The ones that are gone leave the list, and loading one asks the object model.
-#[cfg(windows)]
 #[test]
 fn com_add_ins_load_when_their_person_admits_them() {
     let folder = folder("com");
@@ -442,8 +441,15 @@ fn com_add_ins_load_when_their_person_admits_them() {
     let chosen = ComAdmission::Chosen { others: false, except: vec!["Sample.Two".into()] };
     assert_eq!((states(&program)[1], program.addins().com_admission(off)), (AddinState::Loaded, chosen));
 
+    // The person can also choose the level of a registered add-in, which has no file to read.
+    program.ask(AddinCommand::MacroSecurity { id: "com:Sample.One".into(), level: Some(MacroSecurity::Off) }, MacroSecurity::Unguarded).unwrap();
+    program.ask(AddinCommand::Load { id: "com:Sample.One".into(), approved: false }, MacroSecurity::Unguarded).unwrap();
+    assert_eq!(states(&program)[0], AddinState::Failed);
+    assert_eq!(program.addins().com_admission(unguarded), ComAdmission::Chosen { others: true, except: vec!["Sample.One".into()] });
+
     program.addins().list_com(None, off);
-    assert!(refused(&program) && program.list().addins.is_empty());
+    assert_eq!(refused(&program), cfg!(windows));
+    assert!(program.list().addins.is_empty());
     std::fs::remove_dir_all(folder).unwrap();
 }
 

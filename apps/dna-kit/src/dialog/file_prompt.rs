@@ -1,4 +1,4 @@
-//! The file dialog a page's macro opens with `GetOpenFilename` or `GetSaveAsFilename` (UI_PLAN U3.04, dc-39cqo).
+//! The file dialog a page's macro opens with `GetOpenFilename`, `GetSaveAsFilename` or a `FileDialog` (UI_PLAN U3.04, dc-39cqo).
 //!
 //! A browser page has no path to give. What the person chooses goes to the host as granted content or a granted
 //! name, and the macro finds it in a file system of its own.
@@ -8,7 +8,7 @@ use super::question::{Button, Field, Question, marks};
 use calc_skin::{FileFilter, FileKind, FilePrompt, GrantedFile, SurfaceAnswer};
 use dna_forms::{Event, Handle, Value};
 use leptos::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// The `accept` list of a file input for a filter's patterns. Empty when it takes every file.
@@ -38,27 +38,35 @@ fn save_name(typed: &str, filter: Option<&FileFilter>) -> String {
     format!("{typed}{}", extension.filter(|rest| ending(rest)).unwrap_or_default())
 }
 
-/// Grants every file, then answers the prompt with what the host granted.
-fn give(asked: Asked, busy: RwSignal<bool>, files: Vec<(String, Option<Vec<u8>>)>) {
+/// Grants every file, then answers the prompt with what the host granted. A file of a `folder` whose name the host refuses
+/// is left out.
+fn give(asked: Asked, busy: RwSignal<bool>, folder: bool, files: Vec<(String, Option<Vec<u8>>)>) {
     if files.is_empty() {
         return;
     }
     busy.set(true);
     asked.error.set(None);
-    let wanted = files.len();
+    let left = Rc::new(Cell::new(files.len()));
     let granted = Rc::new(RefCell::new(Vec::<GrantedFile>::new()));
     for (name, content) in files {
-        let granted = granted.clone();
-        asked.session.grant_file(asked.id, name.clone(), content, move |reply| match reply {
-            Ok(file) => {
-                granted.borrow_mut().push(file);
-                if granted.borrow().len() == wanted {
-                    asked.answer(SurfaceAnswer::Files(granted.take()));
+        let (granted, left) = (granted.clone(), left.clone());
+        asked.session.grant_file(asked.id, name.clone(), content, move |reply| {
+            let refused = match reply {
+                Ok(file) => {
+                    granted.borrow_mut().push(file);
+                    None
                 }
-            }
-            Err(why) => {
-                busy.try_set(false);
-                asked.error.try_set(Some(format!("{name}: {}", crate::refusal_text(why))));
+                Err(why) => Some(why),
+            };
+            left.set(left.get() - 1);
+            let done = left.get() == 0 && !granted.borrow().is_empty();
+            match refused {
+                Some(why) if !folder || left.get() == 0 && !done => {
+                    busy.try_set(false);
+                    asked.error.try_set(Some(format!("{name}: {}", crate::refusal_text(why))));
+                }
+                _ if done && (folder || busy.try_get_untracked() == Some(true)) => asked.answer(SurfaceAnswer::Files(granted.take())),
+                _ => {}
             }
         });
     }
@@ -66,7 +74,8 @@ fn give(asked: Asked, busy: RwSignal<bool>, files: Vec<(String, Option<Vec<u8>>)
 
 pub(super) fn view(asked: Asked, prompt: FilePrompt) -> impl IntoView {
     let FilePrompt { kind, filters, filter_index, suggested_name, multi_select, title } = prompt;
-    let opens = kind == FileKind::Open;
+    let opens = kind != FileKind::SaveAs;
+    let folder = kind == FileKind::Folder;
     let last = filters.len().saturating_sub(1);
     let chosen = RwSignal::new((filter_index.max(1) as usize - 1).min(last));
     let busy = RwSignal::new(false);
@@ -75,16 +84,17 @@ pub(super) fn view(asked: Asked, prompt: FilePrompt) -> impl IntoView {
     // A macro may suggest a whole path; only its last part is a name here.
     let suggested = suggested_name.as_deref().and_then(|name| name.rsplit(['\\', '/']).next()).unwrap_or_default().to_owned();
     let name = RwSignal::new(suggested);
-    let title = title.unwrap_or_else(|| if opens { "Open" } else { "Save As" }.into());
+    let title = title.unwrap_or_else(|| if folder { "Browse" } else if opens { "Open" } else { "Save As" }.into());
     let question = Signal::derive(move || {
         let rows: Vec<String> = filters.with_value(|filters| filters.iter().map(|filter| filter.label.clone()).collect());
-        let kinds = (!rows.is_empty()).then(|| Field {
+        let kinds = (!rows.is_empty() && !folder).then(|| Field {
             label: "File type",
             value: Value::Rows(vec![chosen.get()]),
             rows,
             marks: marks([("data-dnacalc", "file-prompt-type")]),
         });
         let (text, go) = match (opens, multi_select) {
+            _ if folder => ("A macro asks for a folder. It can read only the files in the folder you choose.", choice("choose", "Choose a folder…")),
             (true, true) => ("A macro asks for one or more files. It can read only the files you choose.", choice("choose", "Choose files…")),
             (true, false) => ("A macro asks for a file. It can read only the file you choose.", choice("choose", "Choose a file…")),
             (false, _) => ("A macro asks where to save a file. The browser downloads it under this name when the macro writes it.", choice("ok", "Save")),
@@ -123,20 +133,20 @@ pub(super) fn view(asked: Asked, prompt: FilePrompt) -> impl IntoView {
             if typed.trim().is_empty() {
                 asked.error.set(Some("Type a file name.".into()));
             } else {
-                give(asked, busy, vec![(save_name(&typed, untrack(filter).as_ref()), None)]);
+                give(asked, busy, false, vec![(save_name(&typed, untrack(filter).as_ref()), None)]);
             }
         }
         _ => {}
     };
-    let kind = if opens { "open-file" } else { "save-file" };
+    let kind = if folder { "open-folder" } else if opens { "open-file" } else { "save-file" };
     let drawn = Drawn { kind, position: None, question, handle: Handle::default(), on_event, key: |_: &str| false };
     view! {
         {frame(asked, drawn, cancel)}
         {opens.then(|| view! {
-            <input type="file" hidden=true multiple=multi_select accept=move || accept(filter().as_ref()) node_ref=input
+            <input type="file" hidden=true multiple=multi_select prop:webkitdirectory=folder accept=move || accept(filter().as_ref()) node_ref=input
                 data-dnacalc="file-prompt-input"
                 on:change=move |event| crate::files::read(asked.session, &event, move |read| match read {
-                    Ok(files) => give(asked, busy, files.into_iter().map(|(name, bytes)| (name, Some(bytes))).collect()),
+                    Ok(files) => give(asked, busy, folder, files.into_iter().map(|(name, bytes)| (name, Some(bytes))).collect()),
                     Err(why) => { asked.error.try_set(Some(why)); }
                 })/>
         })}

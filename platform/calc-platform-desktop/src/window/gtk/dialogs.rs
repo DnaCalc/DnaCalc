@@ -1,7 +1,7 @@
 //! The file dialogs and message boxes, GTK's. They block the calling thread until the person answers, as Windows' do,
 //! so an application opens one from a command it handles, never from a pump.
 use super::shell::window_of;
-pub use crate::dialog_choices::{Buttons, FileFilter, Pressed};
+pub use crate::dialog_choices::{Buttons, FileFilter, FileQuestion, FileUse, Pressed};
 use gtk::{ButtonsType, FileChooserAction, MessageType, ResponseType, prelude::*};
 use std::{
     cell::RefCell,
@@ -32,7 +32,10 @@ pub fn save_file(
 pub fn save_file_named(
     owner: *mut c_void, title: &str, filters: &[FileFilter<'_>], name: &str, extension: &str,
 ) -> Result<Option<PathBuf>, String> {
-    let dialog = chooser(owner, title, filters, FileChooserAction::Save, "_Save");
+    save_in(&chooser(owner, title, filters, FileChooserAction::Save, "_Save"), name, extension)
+}
+
+fn save_in(dialog: &gtk::FileChooserDialog, name: &str, extension: &str) -> Result<Option<PathBuf>, String> {
     let name = Path::new(name);
     if let Some(folder) = name.parent().filter(|folder| folder.is_dir()) {
         dialog.set_current_folder(folder);
@@ -47,13 +50,37 @@ pub fn save_file_named(
         }
     });
     loop {
-        let Some(path) = ask(&dialog) else { return Ok(None) };
-        let path = with_extension(path, &chosen_extension(&dialog).unwrap_or_else(|| extension.to_owned()));
-        if !path.exists() || replaces(&dialog, &path) {
+        let Some(path) = ask(dialog) else { return Ok(None) };
+        let path = with_extension(path, &chosen_extension(dialog).unwrap_or_else(|| extension.to_owned()));
+        if !path.exists() || replaces(dialog, &path) {
             return Ok(Some(path));
         }
         dialog.show();
     }
+}
+
+/// What the person chooses for `question`: nothing when they cancel.
+pub fn ask_for_files(owner: *mut c_void, question: &FileQuestion<'_>) -> Result<Vec<PathBuf>, String> {
+    let FileQuestion { usage, title, filters, filter, .. } = *question;
+    let (action, accept) = match usage {
+        FileUse::Open | FileUse::OpenSeveral => (FileChooserAction::Open, "_Open"),
+        FileUse::Save => (FileChooserAction::Save, "_Save"),
+        FileUse::Folder => (FileChooserAction::SelectFolder, "_Select"),
+    };
+    let dialog = chooser(owner, title, filters, action, accept);
+    if let Some(first) = dialog.list_filters().get(filter) {
+        dialog.set_filter(first);
+    }
+    let (folder, name) = question.start();
+    if let Some(folder) = folder {
+        dialog.set_current_folder(folder);
+    }
+    if usage == FileUse::Save {
+        return Ok(save_in(&dialog, name, question.extension())?.into_iter().collect());
+    }
+    dialog.set_select_multiple(usage == FileUse::OpenSeveral);
+    let Some(first) = ask(&dialog) else { return Ok(Vec::new()) };
+    if usage == FileUse::OpenSeveral { Ok(dialog.filenames()) } else { Ok(vec![first]) }
 }
 
 fn with_extension(path: PathBuf, extension: &str) -> PathBuf {

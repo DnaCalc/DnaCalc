@@ -32,6 +32,8 @@
     background: var(--dna-chrome);
     color: var(--dna-chrome-ink);
 }
+/* A newer version waits: the one thing in the title bar that stands out. */
+.dna-workbook .dna-book-mast .dna-update-ready { border-color: currentColor; font-weight: 600; white-space: nowrap; }
 .dna-book-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dna-view-menu { margin-inline-start: auto; }
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { font-weight: 600; }
@@ -1066,7 +1068,7 @@
 .dna-sheet td:has(> .dna-incoming-text) { overflow: visible; }
 .dna-sheet .dna-incoming-text { display: flex; box-sizing: border-box; position: relative; z-index: 1; pointer-events: none; overflow: clip visible; }
 .dna-incoming-text > span { flex: none; line-height: var(--dna-cell-text, 18px); }
-.dna-incoming-text > span::before { content: attr(data-text); }
+.dna-incoming-text > span::before, .dna-incoming-text .dna-text-pieces > [data-text]::before { content: attr(data-text); }
 .dna-sheet .dna-align-fill { text-align: left; }
 .dna-width-probe { position: absolute; width: max-content; visibility: hidden; }
 .dna-sheet .dna-fit-text { display: block; overflow: clip visible; white-space: pre; }
@@ -1522,9 +1524,28 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.dna-skin-studio { flex-basis: min(32rem, 48vw); }
+/* Without a least width of its own it would stay as wide as the form that is drawn in it. */
+.dna-customize { position: relative; flex: 0 0 auto; min-inline-size: 0; max-inline-size: 60vw; min-block-size: 0; }
+.dna-customize.is-sizing { user-select: none; -webkit-user-select: none; }
+.dna-customize > .dna-office-pane-edge { inset-inline-start: 0; }
+.dna-customize > .dna-form-pane { inline-size: 100%; }
+.dna-skin-studio {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    max-inline-size: 60vw;
+    min-block-size: 0;
+    padding-inline: 0;
+    overflow: hidden;
+}
+.dna-skin-studio.is-sizing { user-select: none; -webkit-user-select: none; }
+.dna-skin-studio > .dna-office-pane-edge { inset-inline-start: 0; }
+.dna-skin-studio > header { display: flex; align-items: center; justify-content: space-between; gap: var(--dna-gap-2); padding: var(--dna-gap-2) var(--dna-gap-3); }
+.dna-skin-studio > header h2 { margin: 0; }
+.dna-skin-studio-body { flex: 1 1 auto; min-block-size: 0; overflow: auto; padding: 0 var(--dna-gap-3) var(--dna-gap-3); }
 .dna-skin-studio [data-dnacalc=view-starters] { margin-block-end: var(--dna-gap-2); border: 1px solid var(--dna-line); }
-.dna-skin-studio [data-dnacalc=view-starters] label, .dna-skin-studio > label { display: block; margin-block: 0.25rem; }
+.dna-skin-studio [data-dnacalc=view-starters] label, .dna-skin-studio-body > label { display: block; margin-block: 0.25rem; }
 .dna-skin-studio textarea {
     display: block;
     inline-size: 100%;

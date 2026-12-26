@@ -584,6 +584,9 @@ pub fn pivot_field_is_numeric(cache: &PivotCache, field: usize) -> bool {
     if own.is_grouped() {
         return false;
     }
+    if crate::pivot_calculated::is_calculated(cache, field) {
+        return true;
+    }
     let mut kinds = match &cache.snapshot {
         Some(snapshot) => snapshot.records.iter().filter_map(|record| record.get(field)).filter_map(number).collect::<Vec<_>>(),
         None => own.items.iter().filter_map(number).collect(),

@@ -525,7 +525,7 @@ fn line_stroke(chart: &ChartView, series: &calc_host::chart::SeriesView, color: 
     })
 }
 /// About how wide `text` is, at `pixels` high: enough for the fonts of charts, whose measures the drawing doesn't have.
-fn text_width(text: &str, pixels: f64) -> f64 {
+pub(crate) fn text_width(text: &str, pixels: f64) -> f64 {
     let wide = |c: char| match c {
         'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '\'' | '|' | '!' => 0.3,
         'f' | 'r' | 't' | ' ' | '-' | '(' | ')' | '[' | ']' | '/' => 0.4,
@@ -931,7 +931,13 @@ fn text_colour(svg: String, chart: &ChartView) -> String {
 
 /// The chart's markup, `width` by `height` pixels.
 pub fn chart_svg(chart: &ChartView, width: f64, height: f64) -> String {
-    with_gradients(render_chart(chart, width, height, None))
+    let mut svg = with_gradients(render_chart(chart, width, height, None));
+    if !chart.shapes.is_empty()
+        && let Some(end) = svg.rfind("</svg>")
+    {
+        svg.insert_str(end, &crate::shapes::markup(chart, width, height));
+    }
+    svg
 }
 
 /// Overlay matching line series from a pinned publication on the active chart's axes.
@@ -1014,6 +1020,11 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             paint => format!("#{}", paint.line.as_ref().unwrap_or(&chart.defaults.border)),
         }
     );
+    // Excel leaves a chart that has no series yet blank.
+    if !chart.plots.is_empty() && chart.plots.iter().all(|plot| plot.series.is_empty()) {
+        svg.push_str("</svg>");
+        return svg;
+    }
     let mut top = 10.0;
     // What lies over the plot is drawn after it.
     let mut over = String::new();
@@ -3841,6 +3852,38 @@ mod tests {
         let inclusive = box_stats(&values, true).unwrap();
         assert_eq!((inclusive.q1, inclusive.q3), (3.25, 7.75));
         assert!((exclusive.mean - 8.5).abs() < 1e-12);
+    }
+
+    /// dc-3zb90: what lies in a chart is drawn over it, at its share of the chart's size or in its own.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_shapes_in_a_chart_are_drawn_over_it() {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
+        let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-shapes.xlsx").to_vec();
+        let book = HostSession::open(std::sync::Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let (charts, _) = book.host().charts(book.host().sheets()[0].id());
+        let svg = chart_svg(charts.iter().find(|chart| chart.name == "3-D Column").unwrap(), 400., 200.);
+        let (_, shapes) = svg.split_once("data-dnacalc=\"chart-shapes\"").unwrap();
+        for part in [
+            "translate(40.00 10.00)", ">Target met</tspan>", "#FFF2CC", "translate(200.00 40.00)", "#C00000",
+            "translate(300.00 120.00)", "<svg width=\"40.00\" height=\"20.00\"><image", "data:image/png;base64,",
+        ] {
+            assert!(shapes.contains(part), "no {part}: {shapes}");
+        }
+        assert!(!chart_svg(charts.iter().find(|chart| chart.name == "Radar marker").unwrap(), 400., 200.).contains("chart-shapes"));
+    }
+
+    /// Excel draws nothing but the area of a chart that has no series yet.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_chart_without_series_is_blank() {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
+        let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-shapes.xlsx").to_vec();
+        let book = HostSession::open(std::sync::Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let mut chart = book.host().charts(book.host().sheets()[0].id()).0.into_iter().find(|chart| chart.name == "Radar marker").unwrap();
+        chart.plots.iter_mut().for_each(|plot| plot.series.clear());
+        let svg = chart_svg(&chart, 400., 200.);
+        assert!(svg.contains("<rect") && !svg.contains("<text") && !svg.contains("<path") && !svg.contains("<line"), "{svg}");
     }
 
     /// dc-zjsg.6: charts that leave things out are drawn with Excel's defaults for them. The two workbooks are made by

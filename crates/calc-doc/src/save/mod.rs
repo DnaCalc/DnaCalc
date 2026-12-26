@@ -32,6 +32,7 @@ pub use conditional::{
     VisualRule, VisualThreshold, icon_count, new_conditional_rule, new_visual_rule,
 };
 pub use validation::copied_validation_source;
+mod deleted_sheets;
 mod diff;
 mod book_settings;
 mod custom_xml_parts;
@@ -61,7 +62,6 @@ pub(crate) use sheet::text_sources;
 pub(crate) fn rich_error(code: calc_doc_model::value::WorksheetErrorCode) -> bool {
     array_metadata::rich_error_type(code).is_some()
 }
-pub(crate) use strings::decorated_indices;
 pub(crate) mod structural;
 mod styles;
 mod template_merge;
@@ -1668,6 +1668,9 @@ pub fn prepare_save(
     };
     if policy.format != SaveFormat::Xlsb {
         describe(converted, workbook_part_named(converted)?, policy, &mut changes)?;
+    }
+    if policy.format != SaveFormat::Xlsb {
+        deleted_sheets::write(&mut changes);
     }
     if let Some(settings) = &policy.settings {
         let workbook = workbook_part_named(converted)?;

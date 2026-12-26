@@ -17,7 +17,7 @@ mod analysis;
 pub(crate) mod cache;
 mod colour;
 mod copied;
-mod create;
+pub(crate) mod create;
 mod details;
 mod filter;
 pub(crate) mod formulas;
@@ -26,6 +26,7 @@ mod points;
 mod modern;
 mod stored;
 mod font;
+mod inside;
 mod looks;
 pub(crate) fn check_frames(
     package: &Package,
@@ -134,10 +135,13 @@ pub(crate) fn check_unique_chart_part(base: &ModelRoot, part: &str) -> Result<()
 pub(crate) fn content_changed(before: &Chart, after: &Chart) -> bool {
     let mut same = after.clone();
     same.anchor = before.anchor;
-    // The frame's name, visibility and alternative text are patched into the drawing, not the chart part.
+    // The frame's name, visibility, alternative text and how it follows the cells and prints are patched into the drawing, not the chart part.
     same.name = before.name.clone();
     same.hidden = before.hidden;
+    (same.edit_as, same.prints, same.locked) = (before.edit_as.clone(), before.prints, before.locked);
     same.description = before.description.clone();
+    // The shapes in the chart have a drawing of their own ([`inside`]).
+    same.shapes = before.shapes.clone();
     same != *before
 }
 
@@ -166,6 +170,7 @@ pub(crate) fn valid_anchor_change(before: &Chart, after: &Chart) -> Result<(), S
     }
     Ok(())
 }
+pub(crate) use inside::check as check_inside;
 pub(crate) use create::{render as render_new, without_chart};
 type Patch = ((usize, usize), Vec<u8>);
 
@@ -1045,6 +1050,7 @@ pub(super) fn finish(
         }
     }
     create::finish(package, sheets, before, after, out, structural, caches)?;
+    inside::finish(package, before, after, out)?;
     Ok(())
 }
 

@@ -213,6 +213,12 @@ impl WorkbookAutomation {
             }
             Ok(AutoValue::Empty)
         })?;
+        if let Some(areas) = self.areas_from_the_end(target, if insert { "Insert" } else { "Delete" })? {
+            for area in areas {
+                self.shift_range(&area, call, insert)?;
+            }
+            return Ok(AutoValue::Bool(true));
+        }
         self.mutate_range_guarded(target, call, super::OWNER, guard, |session, range| {
             let area = widened(range.areas()[0])?;
             room.set(Some(area));
@@ -289,6 +295,31 @@ impl WorkbookAutomation {
             self.fill_room(target, call, clip, room)?;
         }
         Ok(AutoValue::Bool(true))
+    }
+
+    /// The areas of a range that has several, the last ones on the sheet first, so that no change moves one that is still
+    /// to come. Excel refuses areas that overlap.
+    fn areas_from_the_end(&self, target: &ObjectRef, member: &str) -> Result<Option<Vec<ObjectRef>>, AutoError> {
+        let mut places = Vec::new();
+        self.with_range(target, |_, _, range, _| {
+            places = range.areas().to_vec();
+            Ok(AutoValue::Empty)
+        })?;
+        if places.len() < 2 {
+            return Ok(None);
+        }
+        if places.iter().enumerate().any(|(index, area)| places[..index].iter().any(|other| other.intersection(*area).is_some())) {
+            return Err(AutoError::excel(1004, format!("{member} method of Range class failed")));
+        }
+        let AutoValue::Object(areas) = self.invoke_named(target, "Areas", InvokeKind::Get, &[])? else {
+            return Err(geometry::type_mismatch());
+        };
+        let mut order: Vec<usize> = (0..places.len()).collect();
+        order.sort_by_key(|index| std::cmp::Reverse((places[*index].first().row(), places[*index].first().column())));
+        order.into_iter().map(|index| match self.invoke_named(&areas, "Item", InvokeKind::Get, &[AutoValue::I4(index as i32 + 1)])? {
+            AutoValue::Object(area) => Ok(area),
+            _ => Err(geometry::type_mismatch()),
+        }).collect::<Result<_, _>>().map(Some)
     }
 
     /// Inserting or deleting cells of a table is a change of its rows or columns, whichever way the shape of the cells
@@ -500,9 +531,6 @@ impl WorkbookAutomation {
         {
             return Err(bad());
         }
-        if orientation == 2 {
-            return refuse("left-to-right orientation");
-        }
         if method != 1 || number(12, 0)? != 0 || number(13, 0)? != 0 || number(14, 0)? != 0 {
             return refuse("SortMethod and DataOption");
         }
@@ -558,6 +586,21 @@ impl WorkbookAutomation {
             self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sort(area), || {
                 AutoError::excel(1004, "Sort method of Range class failed")
             })?;
+            if orientation == 2 {
+                if !custom.is_empty() || case_sensitive {
+                    return Err(AutoError::not_modelled("Range.Sort from left to right with a custom list or upper case", OWNER));
+                }
+                let mut rows = keys.iter().map(|(held, descending)| {
+                    let key = self.resolve(&mut Access::Session(session, false), held)?;
+                    Ok((key.areas()[0].first(), *descending))
+                }).collect::<Result<Vec<_>, AutoError>>()?;
+                if rows.is_empty() {
+                    rows.push((area.first(), order_a == 2));
+                }
+                let edits = crate::sort_columns::prepare(session.host(), area, &rows, header == 1)
+                    .map_err(|why| super::mutation::refused_edit(why, OWNER))?;
+                return Ok(SessionCommand::Edit { edits });
+            }
             let header = match header {
                 0 => guess_sort_header(session.host(), area)?,
                 1 => true,

@@ -37,6 +37,8 @@ fn scenario(
         .map(strings::decode)
         .filter(|text| !text.is_empty() && text.len() <= 255)
         .and_then(|utf16| String::from_utf16(&utf16).ok());
+    let words = |name: &str| element.attribute(name).and_then(|text| String::from_utf16(&strings::decode(text)).ok());
+    let (user, comment) = (words("user"), words("comment"));
     let expected = element
         .attribute("count")
         .map(|count| count.parse::<usize>().ok());
@@ -69,6 +71,8 @@ fn scenario(
     Ok(name.map(|name| WorksheetScenario {
         source_index: Some(source_index),
         name,
+        user,
+        comment,
         hidden: flag(&element, "hidden"),
         locked: flag(&element, "locked"),
         inputs,

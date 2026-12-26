@@ -100,6 +100,7 @@ mod scrollbars;
 mod sparkline;
 mod sparkline_commands;
 pub mod stage;
+mod text_pieces;
 mod trace;
 
 const PAGE_ROWS: u32 = 36;
@@ -3248,7 +3249,11 @@ fn worksheet(
                         let across = if horizontal == H::CenterAcrossSelection && piece.is_none() && !text.is_empty() {
                             alignment::across_width(key, column_segments, &cells, merge_slots, column_width)
                         } else { 0. };
-                        let font = cell.map(|cell| cell.font_effects).unwrap_or_default();
+                        // Parts of the text that look different from one another say it themselves.
+                        let pieces = cell.filter(|cell| !cell.pieces.is_empty() && !displays_formula && !text.is_empty()).map(|cell| {
+                            text_pieces::view(&cell.pieces, normal_face.as_ref(), layout.scale, cell.display_fill().is_some(), false)
+                        });
+                        let font = cell.filter(|_| pieces.is_none()).map(|cell| cell.font_effects).unwrap_or_default();
                         let double = matches!(font.underline, Some(UnderlineStyle::Double | UnderlineStyle::DoubleAccounting));
                         let accounting = matches!(font.underline, Some(UnderlineStyle::SingleAccounting | UnderlineStyle::DoubleAccounting));
                         let separate_strike = (double && font.strikethrough).then_some("line-through");
@@ -3274,22 +3279,24 @@ fn worksheet(
                         let overflows = overflow.as_ref().is_some_and(|room| room.left + room.right > 0.);
                         // Nothing but its text, or nothing at all.
                         let plain_text = text.is_empty() && !turned || !turned && across <= 0. && !wrap && overflow.is_none()
-                            && horizontal != H::Fill && !number && !shrink && separate_strike.is_none() && !stale_text;
+                            && pieces.is_none() && horizontal != H::Fill && !number && !shrink && separate_strike.is_none() && !stale_text;
                         let written = plain_text.then(|| text.clone());
                         let entry = move || if turned {
-                            alignment::turned_text(text, align, stale_text, separate_strike)
+                            alignment::turned_text(pieces.unwrap_or_else(|| text.into_any()), align, stale_text, separate_strike)
                         } else if across > 0. {
-                            alignment::across_text(text, general, across, stale_text, separate_strike)
-                        } else if (horizontal == H::Fill || number || shrink) && !text.is_empty() {
+                            alignment::across_text(text, pieces, general, across, stale_text, separate_strike)
+                        } else if pieces.is_none() && (horizontal == H::Fill || number || shrink) && !text.is_empty() {
                             fitting::fitted(text, general, horizontal == H::Fill, shrink, stale_text, separate_strike)
                         } else if wrap {
                             view! {
                                 <span class="dna-wrapped-text" class:dna-stale-text=stale_text
                                     style:max-block-size=format!("calc({drawn_height} - 1px)")
-                                    style:text-decoration-line=separate_strike>{text}</span>
+                                    style:text-decoration-line=separate_strike>{pieces.map_or_else(|| text.into_any(), text_pieces::flowing)}</span>
                             }.into_any()
                         } else if let Some(room) = &overflow {
-                            alignment::overflow_text(text, room, horizontal, column_width(column), stale_text, separate_strike)
+                            alignment::overflow_text(pieces.unwrap_or_else(|| text.into_any()), room, horizontal, column_width(column), stale_text, separate_strike)
+                        } else if let Some(pieces) = pieces {
+                            pieces
                         } else if separate_strike.is_some() || stale_text {
                             view! { <span class:dna-stale-text=stale_text style:text-decoration-line=separate_strike>{text}</span> }.into_any()
                         } else {

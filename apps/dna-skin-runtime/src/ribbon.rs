@@ -278,6 +278,11 @@ pub struct Resolved {
     pub controls: Vec<Control>,
 }
 
+/// The place of the Developer tab.
+const DEVELOPER: &str = "l";
+
+static DEVELOPER_SHOWN: OnceLock<()> = OnceLock::new();
+
 /// The profiles given to [`RibbonProfile::install`], by name, each with its resolved list.
 fn installed() -> &'static Mutex<BTreeMap<String, (&'static RibbonProfile, &'static Resolved)>> {
     static INSTALLED: OnceLock<Mutex<BTreeMap<String, (&'static RibbonProfile, &'static Resolved)>>> = OnceLock::new();
@@ -288,12 +293,23 @@ impl RibbonProfile {
     /// The built-in Excel profile for Windows, en-US.
     pub fn excel() -> &'static Self {
         static PROFILE: OnceLock<RibbonProfile> = OnceLock::new();
-        PROFILE.get_or_init(|| {
-            let mut profile = serde_json::from_slice(include_bytes!("../data/excel-365-win-en-us.ribbon.json"))
-                .expect("the built-in Excel profile parses");
-            inventory::complete(&mut profile);
-            profile
-        })
+        PROFILE.get_or_init(|| Self::built_in(DEVELOPER_SHOWN.get().is_some()))
+    }
+
+    fn built_in(developer: bool) -> Self {
+        let mut profile: Self = serde_json::from_slice(include_bytes!("../data/excel-365-win-en-us.ribbon.json"))
+            .expect("the built-in Excel profile parses");
+        inventory::complete(&mut profile);
+        if developer && let Some(tab) = profile.tabs.iter_mut().find(|tab| tab.key == DEVELOPER) {
+            tab.hidden = false;
+        }
+        profile
+    }
+
+    /// The Developer tab shows from the start in this program, as in the desktop app. Elsewhere it shows for the person
+    /// who ticks it. Said once, before anything reads the ribbon.
+    pub fn show_developer() {
+        DEVELOPER_SHOWN.get_or_init(|| ());
     }
 
     /// The resolved list of a registered profile, made once for each.
@@ -623,7 +639,7 @@ impl Resolved {
                 let action = match (&control.command, &control.missing, control.kind) {
                     (_, _, ControlKind::QuickAccess) => TipAction::QuickAccess,
                     // The keys of a split open what it holds; only a press runs its own command, if it has one.
-                    (_, _, ControlKind::Split) if control.has_children => TipAction::Group,
+                    (_, _, ControlKind::Split) if control.has_children && self.unbuilt(&control.key).is_none() => TipAction::Group,
                     (_, Some(missing), _) => TipAction::Missing { owner: missing.owner.clone() },
                     (Some(_), _, ControlKind::Combo) => TipAction::Box(control.key.clone()),
                     (Some(command), _, _) if control.has_children => TipAction::CommandGroup(command.clone()),
@@ -642,24 +658,36 @@ impl Resolved {
         for control in &self.controls {
             let on_tab = matches!(control.section, Section::Tabs | Section::Contextual(_));
             let Some(command) = control.command.as_ref().filter(|_| on_tab && control.kind != ControlKind::Combo) else { continue };
-            let mut holders = Vec::new();
-            let mut hidden = control.hidden || control.uncaptioned;
-            let mut at = control;
-            while let Some(holder) = at.parent.as_deref().and_then(|parent| self.control(parent)) {
-                hidden |= holder.hidden;
-                if !holder.uncaptioned && !holder.label.is_empty() {
-                    holders.push(holder.label.as_str());
-                }
-                at = holder;
-            }
-            if !hidden {
-                holders.reverse();
-                leaves.push(Leaf {
-                    label: control.label.clone(), location: holders.join(" > "), command: command.clone(), args: control.args.clone(),
-                });
+            let holders = self.holders(control);
+            if !control.hidden && !control.uncaptioned && holders.iter().all(|holder| !holder.hidden) {
+                leaves.push(Leaf { label: control.label.clone(), location: captions(&holders), command: command.clone(), args: control.args.clone() });
             }
         }
         leaves
+    }
+
+    /// What holds a place, its tab first.
+    fn holders(&self, control: &Control) -> Vec<&Control> {
+        let mut holders = Vec::new();
+        let mut parent = control.parent.as_deref();
+        while let Some(holder) = parent.and_then(|parent| self.control(parent)) {
+            parent = holder.parent.as_deref();
+            holders.push(holder);
+        }
+        holders.reverse();
+        holders
+    }
+
+    /// The name of a place that shows and that nothing runs yet, neither itself nor what it opens, with the captions of
+    /// what holds it: `Insert > Charts > PivotChart`.
+    pub fn unbuilt(&self, place: &str) -> Option<String> {
+        let control = self.control(place).filter(|control| control.missing.is_some() && !control.hidden)?;
+        let opens = self.controls.iter().any(|inside| inside.parent.as_deref() == Some(place) && !inside.hidden);
+        (!opens).then(|| {
+            let mut path = self.holders(control);
+            path.push(control);
+            captions(&path)
+        })
     }
 
     pub fn control(&self, key: &str) -> Option<&Control> {
@@ -784,9 +812,16 @@ impl Resolved {
     }
 }
 
-/// What these tabs are, in short: other tabs have another name.
+fn captions(places: &[&Control]) -> String {
+    let named = places.iter().filter(|place| !place.uncaptioned && !place.label.is_empty());
+    named.map(|place| place.label.as_str()).collect::<Vec<_>>().join(" > ")
+}
+
+/// What these tabs are, in short: other tabs have another name. The Developer tab is left out, because a view goes from
+/// the desktop app, which has it from the start, to a browser, which has not, and that is no other ribbon.
 fn revision(tabs: &[ViewToolbar]) -> String {
-    let text = serde_json::to_string(tabs).expect("plain data");
+    let tabs: Vec<_> = tabs.iter().filter(|tab| tab.id != DEVELOPER).collect();
+    let text = serde_json::to_string(&tabs).expect("plain data");
     // FNV-1a: small, and the same in every build.
     let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
     format!("{hash:016x}")
@@ -942,7 +977,7 @@ mod tests {
         assert_eq!((profile.id.as_str(), profile.locale.as_str()), ("excel-365-win-en-us", "en-US"));
         let resolved = profile.resolve();
         let tips = resolved.tips();
-        assert_eq!(tips.len(), 642);
+        assert_eq!(tips.len(), 492);
 
         // Bold is bound once, in its definition; the tip, the painted node and the Office ID all come from it.
         let bold = resolved.control("h-1").unwrap();
@@ -954,7 +989,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 367);
+        assert_eq!(profile.office_ids().len(), 370);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1126,7 +1161,7 @@ mod tests {
             "PasteValues", "PasteFormulas", "PasteTranspose", "PasteValuesAndNumberFormatting", "PasteFormulasAndNumberFormatting",
             "PasteFormatting", "PasteNoBorders", "PasteLink", "dna:table-style.default", "dna:cell-style.normal", "dna:shapes.all", "dna:margins.normal", "dna:margins.wide", "dna:margins.narrow",
             "dna:page.portrait", "dna:page.landscape", "dna:arrange.rotate-right", "dna:arrange.rotate-left", "dna:arrange.flip-vertical",
-            "dna:arrange.flip-horizontal", "dna:use-name", "dna:circular-reference", "FreezePanes", "FreezeTopRow", "FreezeFirstColumn", "dna:switch-window", "dna:studio.open",
+            "dna:arrange.flip-horizontal", "dna:use-name", "dna:circular-reference", "FreezePanes", "FreezeTopRow", "FreezeFirstColumn", "dna:switch-window",
         ]);
         // A tab set is a section, so its tabs begin the path here.
         let sets: Vec<_> = published["contextual"].iter().filter_map(|path| path.split_once('/').map(|(_, path)| path.to_owned())).collect();
@@ -1182,6 +1217,53 @@ mod tests {
         assert!(found.iter().all(|key| !resolved.control(key).unwrap().uncaptioned));
         // The corner button of the Font group is known as one.
         assert!(resolved.control("h-f-n").unwrap().launcher && !resolved.control("h-1").unwrap().launcher);
+    }
+
+    /// What a person sees works or is planned, and what is planned has a tracker item of its own.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_az15f__the_ribbon_shows_what_works_and_what_is_planned() {
+        let profile = RibbonProfile::built_in(true);
+        let resolved = profile.resolve();
+        let mut unbuilt = BTreeSet::new();
+        fn walk(nodes: &[CommandNode], resolved: &Resolved, unbuilt: &mut BTreeSet<String>) {
+            for node in nodes {
+                if let Some(missing) = &node.unavailable {
+                    assert!(!matches!(missing.owner.as_str(), "dc-coi23" | "dc-sei2d"), "{} is shown, and no item of its own plans it", node.id);
+                    assert_eq!(missing.reason, "This isn't built yet", "{}", node.id);
+                    assert!(resolved.unbuilt(&node.id).is_some_and(|name| name.ends_with(&node.label)), "{}", node.id);
+                    unbuilt.insert(resolved.control(&node.id).unwrap().def.clone());
+                }
+                walk(&node.children, resolved, unbuilt);
+            }
+        }
+        let tabs = profile.snapshot().tabs;
+        let sets = profile.contextual();
+        for tab in tabs.iter().chain(sets.iter().flat_map(|set| &set.tabs)) {
+            walk(&tab.items, &resolved, &mut unbuilt);
+        }
+        // Every planned control is there to be asked for.
+        let planned: BTreeSet<String> = serde_json::from_slice::<RibbonProfile>(include_bytes!("../data/excel-365-win-en-us.ribbon.json")).unwrap()
+            .nodes.into_iter().filter(|(_, def)| def.missing.is_some()).map(|(id, _)| id).collect();
+        assert_eq!(unbuilt, planned);
+        assert_eq!(resolved.unbuilt("TabInsert.GroupInsertChartsExcel.NewPivotChartSplitButton").as_deref(), Some("Insert > Charts > PivotChart"));
+
+        assert!(resolved.tips().contains(&Tip {
+            path: "N S Z".into(), label: "PivotChart".into(), args: Value::Null, hidden: false,
+            action: TipAction::Missing { owner: profile.nodes["NewPivotChartSplitButton"].missing.as_ref().unwrap().owner.clone() },
+        }));
+
+        // A tab with nothing to show stays away and has no keys. Its commands keep their Office names.
+        let names: Vec<_> = tabs.iter().map(|tab| tab.label.as_str()).collect();
+        assert_eq!(names, ["File", "Home", "Insert", "Page Layout", "Formulas", "Data", "Review", "View", "Developer", "Help"]);
+        let gone = resolved.controls.iter().find(|control| control.def == "OfficeScriptsGallery" && control.section == Section::Tabs).unwrap();
+        assert!(gone.hidden && gone.path.is_none() && profile.nodes.contains_key("PowerAutomate"));
+        assert!(!resolved.tips().iter().any(|tip| tip.path.starts_with('U')));
+
+        // In a browser the Developer tab waits to be ticked. A view that goes from one to the other has the same ribbon.
+        let browser = RibbonProfile::built_in(false).snapshot();
+        assert!(!browser.tabs.iter().any(|tab| tab.label == "Developer"));
+        assert_eq!(profile.snapshot().revision, browser.revision);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

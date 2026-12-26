@@ -168,8 +168,9 @@ struct PaintedObject {
     description: String,
     title: String,
     visual: Visual,
-    /// The drawing whose macro a click runs.
+    /// The drawing whose macro a click runs, or whose link it follows.
     runs: Option<u32>,
+    link: Option<Box<calc_skin::CellHyperlink>>,
 }
 
 enum Visual {
@@ -322,12 +323,19 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
             title,
             visual: Visual::Image { url: chart.image.data_url, picture: None },
             runs: None,
+                link: None,
         })
     }).chain(objects.drawings.into_iter().filter_map(|shape| {
         if shape.hidden || control_ids.contains(&shape.id) {
             return None;
         }
-        let runs = shape.has_macro.then_some(shape.id);
+        let link = shape.link.clone();
+        let runs = (shape.has_macro || link.is_some()).then_some(shape.id);
+        // As Excel shows it where the link has no text of its own: where it leads.
+        let tip = link.as_ref().map(|link| link.tooltip.clone().unwrap_or_else(|| match &link.target {
+            calc_skin::HyperlinkTarget::Internal(place) => place.clone(),
+            calc_skin::HyperlinkTarget::External { address, .. } => address.clone(),
+        }));
         if let Some(control) = shape.control {
             return Some((shape.layer, PaintedObject {
                 source: SourceRef::Object { sheet, name: shape.name.clone() },
@@ -336,6 +344,7 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
                 title: shape.name,
                 visual: Visual::Live(control),
                 runs: None,
+                link: None,
             }));
         }
         if let Some(slicer) = shape.slicer {
@@ -346,6 +355,7 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
                 title: shape.name,
                 visual: Visual::Slicer(slicer),
                 runs: None,
+                link: None,
             }));
         }
         if shape.kind != DrawingKind::Picture {
@@ -354,9 +364,10 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
                 source: SourceRef::Object { sheet, name: shape.name.clone() },
                 bounds: shape.frame?,
                 description: shape.description.filter(|text| !text.is_empty()).unwrap_or_else(|| shape.name.clone()),
-                title: shape.name,
+                title: tip.unwrap_or(shape.name),
                 visual: Visual::Shape { drawn: shape.appearance?, images },
                 runs,
+                link,
             }));
         }
         let style = PictureStyle::of(&shape)?;
@@ -367,12 +378,13 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
             source: SourceRef::Object { sheet, name: shape.name.clone() },
             bounds: shape.frame?,
             description,
-            title: shape.name,
+            title: tip.unwrap_or(shape.name),
             visual: Visual::Image {
                 url: data.data_url?,
                 picture: Some(style),
             },
             runs,
+            link,
         }))
     })).collect();
     drawn.sort_by_key(|&(layer, _)| layer);
@@ -385,6 +397,7 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
             title: control.name.clone(),
             visual: Visual::Control(Box::new(control)),
             runs: None,
+                link: None,
         })
     })).collect()
 }
@@ -401,6 +414,9 @@ pub(super) fn control_face(c: &calc_skin::FormControlObject, width: f64, height:
         value: c.value,
         min: c.min.unwrap_or(0),
         max: c.max.unwrap_or(100),
+        look: c.caption_look.as_ref(),
+        chosen: c.chosen.as_deref(),
+        disabled: c.disabled,
     }, width, height, scale)
 }
 
@@ -618,7 +634,7 @@ pub(super) fn layer(
                     }))
                 });
                 let press_target = object.source.clone();
-                // A drawing with a macro is moved once Ctrl+click has selected it, as in Excel.
+                // A drawing with a macro or a link is moved once Ctrl+click has selected it, as in Excel.
                 let runs = object.runs;
                 let held = name.clone();
                 // Within a group the object pressed may have a macro of its own.
@@ -626,6 +642,7 @@ pub(super) fn layer(
                     .is_some_and(|(owner, names)| owner == sheet && names.contains(&held))));
                 let runs_click = runs_now.clone();
                 let used = control.cloned();
+                let link = object.link.clone();
                 let transform = picture.map(PictureStyle::transform)
                     .or_else(|| (shape && object.visual.degrees() != 0.0).then(|| format!("rotate({}deg)", object.visual.degrees())));
                 let inside = match &object.visual {
@@ -706,6 +723,16 @@ pub(super) fn layer(
                         on:dblclick=move |_| super::object_draw::double_click(session, &double_target)
                         on:click=move |event: leptos::ev::MouseEvent| {
                             if object_drag::ends(session) {
+                                return;
+                            }
+                            if !event.ctrl_key()
+                                && pressed_child(&event).is_none()
+                                && runs_click(&event).is_some()
+                                && let Some(link) = &link
+                            {
+                                if let Some(stamp) = session.stamp() {
+                                    super::hyperlinks::follow(session, stamp, link);
+                                }
                                 return;
                             }
                             if !event.ctrl_key() && toggle.is_none() {

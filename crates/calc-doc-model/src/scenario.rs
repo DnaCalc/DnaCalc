@@ -17,6 +17,9 @@ pub struct WorksheetScenario {
     /// Zero-based record index in the opened worksheet, kept through renames and Undo.
     pub source_index: Option<usize>,
     pub name: String,
+    /// Who made it, and what was written about it.
+    pub user: Option<String>,
+    pub comment: Option<String>,
     pub hidden: bool,
     pub locked: bool,
     pub inputs: Vec<ScenarioInput>,

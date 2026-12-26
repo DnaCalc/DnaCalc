@@ -1,0 +1,42 @@
+# what a recorded Replace begins with | 1 North True
+Call Seed
+Application.FindFormat.Clear: Application.ReplaceFormat.Clear
+Cells.Replace What:="West", Replacement:="North", LookAt:=xlPart, SearchOrder:=xlByRows, MatchCase:=False, SearchFormat:=False, ReplaceFormat:=False
+r = "1 " & Range("E2").Value & " " & IsNull(Application.FindFormat.Font.Bold)
+
+# find the next cell of a colour | $B$4 $C$6 Nothing
+Call Seed: Range("B4").Interior.Color = vbYellow: Range("C6").Interior.Color = vbYellow: Range("A3").Interior.Color = vbRed
+Dim c As Range
+Application.FindFormat.Clear: Application.FindFormat.Interior.Color = vbYellow
+Set c = Cells.Find(What:="", SearchFormat:=True)
+r = c.Address
+Set c = Cells.Find(What:="", After:=c, SearchFormat:=True): r = r & " " & c.Address
+Application.FindFormat.Font.Bold = True
+Set c = Cells.Find("", , , , , , , , True)
+r = r & " " & IIf(c Is Nothing, "Nothing", "?")
+
+# text and format together | $A$5 $A$6
+Call Seed: Range("A6").Font.Bold = True: Range("C2").Font.Bold = True
+r = Cells.Find("washer").Address(1, 1)
+Application.FindFormat.Clear: Application.FindFormat.Font.FontStyle = "Bold"
+r = r & " " & Cells.Find("washer", SearchFormat:=True).Address
+
+# colours changed for others | 2 65280 True 16777215 3
+Call Seed: Range("B2:B3").Interior.Color = vbRed: Range("D9").Interior.Color = vbRed: Range("A4").Interior.Color = vbBlue
+Application.FindFormat.Clear: Application.ReplaceFormat.Clear
+Application.FindFormat.Interior.Color = vbRed
+Application.ReplaceFormat.Interior.Color = vbGreen: Application.ReplaceFormat.Font.Bold = True
+Cells.Replace What:="", Replacement:="", SearchFormat:=True, ReplaceFormat:=True
+Dim c, n: For Each c In Range("A1:E9"): If c.Interior.Color = vbGreen Then n = n + 1
+Next
+r = "2 " & Range("B2").Interior.Color & " " & Range("D9").Font.Bold & " " & Range("C2").Interior.Color & " " & n
+
+# text found gets a format | North True False North
+Call Seed: Application.FindFormat.Clear: Application.ReplaceFormat.Clear
+With Application.ReplaceFormat: .Font.Bold = True: .Borders(xlEdgeBottom).LineStyle = xlContinuous: .HorizontalAlignment = xlCenter: End With
+Range("E1:E6").Replace "West", "North", xlWhole, SearchFormat:=False, ReplaceFormat:=True
+r = Range("E3").Value & " " & (Range("E3").Font.Bold And Range("E3").HorizontalAlignment = xlCenter) & " " & Range("E4").Font.Bold & " " & Range("E4").Value
+
+# read back | 255 Null Bold 0.00
+With Application.FindFormat: .Clear: .Interior.Color = 255: .NumberFormat = "0.00": .Font.FontStyle = "Bold"
+r = .Interior.Color & " " & IIf(IsNull(.WrapText), "Null", "?") & " " & .Font.FontStyle & " " & .NumberFormat: .Clear: End With

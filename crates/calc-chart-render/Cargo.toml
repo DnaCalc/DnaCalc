@@ -13,10 +13,12 @@ portability = "portable"
 [dependencies]
 calc-host = { path = "../calc-host" }
 calc-value = { path = "../calc-value" }
+calc-skin = { path = "../calc-skin" }
+base64 = "=0.22.1"
 calc-func = { path = "../calc-func" }
 jpeg-encoder = { version = "0.7.0", default-features = false }
 gif = { version = "0.14.0", default-features = false, features = ["std", "color_quant"] }
-resvg = { version = "0.50.0", default-features = false, features = ["text"] }
+resvg = { version = "0.50.0", default-features = false, features = ["text", "raster-images"] }
 
 [dev-dependencies]
 calc-fml = { path = "../calc-fml" }

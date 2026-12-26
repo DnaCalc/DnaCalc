@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 mod installer;
+mod update;
 const WINDOWS_TARGET: &str = "x86_64-pc-windows-msvc";
 
 pub const USAGE: &str = "usage: cargo xtask package onecalc [--out <dir>] [--no-zip] [--without-calc] [--target x86_64-pc-windows-msvc]\n       cargo xtask package installer [--package <existing package dir>] [--out <dir>] [--wixl <path>]\n       cargo xtask package onecalc-clean-run --package <DNA-OneCalc folder> --work <empty dir> --out <dir> [--fixtures <dir>] [--x5 <X5Native64.xll>]";
@@ -55,6 +56,7 @@ pub fn run(raw: &[String]) -> ExitCode {
     match raw.split_first() {
         Some((command, rest)) if command == "onecalc" => build(rest),
         Some((command, rest)) if command == "installer" => installer::run(rest),
+        Some((command, rest)) if command == "update" || command == "update-check" => update::run(command != "update", rest),
         #[cfg(windows)]
         Some((command, rest)) if command == "onecalc-clean-run" => crate::app::clean::run(rest),
         #[cfg(not(windows))]
@@ -63,10 +65,19 @@ pub fn run(raw: &[String]) -> ExitCode {
             ExitCode::from(2)
         }
         _ => {
-            eprintln!("{USAGE}");
+            eprintln!("{USAGE}\n{}", update::USAGE);
             ExitCode::from(2)
         }
     }
+}
+
+/// The number of commits up to the one being built. A clone without the whole history would count too few, and its program
+/// would take every release for a newer one.
+fn build_number(ws: &Workspace) -> Result<String, String> {
+    if cargo::git(&ws.root, &["rev-parse", "--is-shallow-repository"])?.trim() != "false" {
+        return Err("this clone does not have the whole history, which the build number counts: git fetch --unshallow".into());
+    }
+    Ok(cargo::git(&ws.root, &["rev-list", "--count", "HEAD"])?.trim().to_owned())
 }
 
 fn build(raw: &[String]) -> ExitCode {
@@ -182,7 +193,8 @@ fn package(ws: &Workspace, out: &Path, zip: bool, calc: bool) -> Result<Value, S
     if calc {
         build
             .args(["-p", "dna-calc-desktop"])
-            .env("DNACALC_CALC_PAGE", &calc_block);
+            .env("DNACALC_CALC_PAGE", &calc_block)
+            .env("DNACALC_BUILD", build_number(ws)?);
     }
     let built = cargo::output(&mut build)?;
     if !built.status.success() {

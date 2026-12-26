@@ -590,14 +590,14 @@ impl WorkbookAutomation {
         on("Shape", "Child", Get, |m, t, c| {
             no_args(c)?;
             m.read_host(t, |session, sheet, item| {
-                Ok(tri(matches!(item, ReportItem::Shape(id) if group_of(session.host().shapes(sheet), *id).is_some())))
+                Ok(tri(matches!(item, ReportItem::Shape(id) if group_of(&session.host().shapes_beside(sheet, *id), *id).is_some())))
             })
         });
         on("Shape", "ParentGroup", Get, |m, t, c| {
             no_args(c)?;
             let id = Self::shape_only(t)?;
             let (workbook, sheet, _) = Self::report_key(t)?;
-            let group = m.read_host(t, |session, sheet, _| Ok(group_of(session.host().shapes(sheet), id)))?;
+            let group = m.read_host(t, |session, sheet, _| Ok(group_of(&session.host().shapes_beside(sheet, id), id)))?;
             let group = group.ok_or_else(|| AutoError::excel(-2147024891, "This member can only be accessed for a shape in a group."))?;
             Ok(report(workbook, sheet, "Shape", ReportItem::Shape(group)))
         });

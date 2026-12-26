@@ -340,6 +340,8 @@ pub const ADDED: &[Added] = &[
     Added { family: "PivotGroupEdit", variant: "*", minor: 85, feature: None },
     Added { family: "PivotPeriod", variant: "*", minor: 85, feature: None },
     Added { family: "ReviewChange", variant: "PlaceNote", minor: 84, feature: None },
+    Added { family: "TextScript", variant: "*", minor: 85, feature: None },
+    Added { family: "FileKind", variant: "Folder", minor: 85, feature: Some(crate::SURFACES) },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),
     surface("WorkbookRequest", "SurfaceInput"),

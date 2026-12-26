@@ -523,6 +523,9 @@ pub struct Definitions {
     /// Original rich/phonetic text cell records. Input replacement removes the record;
     /// row movement carries it with the same permutation as the cell input.
     text_sources: BTreeMap<CellKey, std::sync::Arc<[u8]>>,
+    /// The looks of the file's shared strings that have some, by their index. A record of
+    /// `text_sources` may name its string by that index.
+    rich_strings: std::sync::Arc<BTreeMap<u32, crate::RichText>>,
     styles: std::sync::Arc<crate::StyleTable>,
     conditional: BTreeMap<SheetId, Vec<crate::ConditionalRuleSource>>,
     validations: BTreeMap<SheetId, Vec<crate::Validation>>,
@@ -581,6 +584,13 @@ impl Definitions {
     }
     pub fn with_text_sources(mut self, sources: BTreeMap<CellKey, std::sync::Arc<[u8]>>) -> Self {
         self.text_sources = sources;
+        self
+    }
+    pub fn rich_strings(&self) -> &BTreeMap<u32, crate::RichText> {
+        &self.rich_strings
+    }
+    pub fn with_rich_strings(mut self, strings: BTreeMap<u32, crate::RichText>) -> Self {
+        self.rich_strings = std::sync::Arc::new(strings);
         self
     }
     pub fn pivots(&self) -> &std::sync::Arc<crate::pivot::PivotState> {
@@ -1067,6 +1077,7 @@ impl Definitions {
     ) -> Self {
         Definitions {
             text_sources: BTreeMap::new(),
+            rich_strings: Default::default(),
             styles: Default::default(),
             conditional: BTreeMap::new(),
             review: BTreeMap::new(),

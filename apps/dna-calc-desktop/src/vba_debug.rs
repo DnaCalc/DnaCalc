@@ -189,17 +189,18 @@ impl VbaDebugging {
     }
 
     /// After a call into the workbook returned: the edits the run took go into the workbook's VBA
-    /// project. Edits for a workbook the window no longer shows are dropped with it.
-    pub fn settle(&self, window: &SkinHost) -> Result<(), String> {
+    /// project, and whether there were any. Edits for a workbook the window no longer shows are
+    /// dropped with it.
+    pub fn settle(&self, window: &SkinHost) -> Result<bool, String> {
         self.stopped.set(None);
         let edits = std::mem::take(&mut *self.edits.borrow_mut());
-        if !self.debugs(window) {
-            return Ok(());
+        if !self.debugs(window) || edits.is_empty() {
+            return Ok(false);
         }
         for (module, code) in edits {
             window.take_debugger_edit(&module, &code)?;
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Debug VBA off, between calls into the workbook: the agent goes (an attached IDE sees the
@@ -219,7 +220,7 @@ impl VbaDebugging {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{ide, vba_project};
     use calc_host::portability::{HostKind, HostProfile};
@@ -230,10 +231,10 @@ mod tests {
     use std::time::Instant;
 
     /// `Scale` takes its factor from `Three`, which an edit at a stop in `Scale` can change.
-    const UDFS: &str = "Attribute VB_Name = \"Module1\"\nPublic Function Scale(ByVal x As Double) As Double\n    Dim factor As Double\n    factor = Three()\n    Scale = x * factor\nEnd Function\n\nPrivate Function Three() As Double\n    Three = 3\nEnd Function\n";
+    pub(crate) const UDFS: &str = "Attribute VB_Name = \"Module1\"\nPublic Function Scale(ByVal x As Double) As Double\n    Dim factor As Double\n    factor = Three()\n    Scale = x * factor\nEnd Function\n\nPrivate Function Three() As Double\n    Three = 3\nEnd Function\n";
     /// A workbook whose project has a standard module `Module1` (calc-doc's source-ingestion
     /// fixture; its module texts are replaced, nothing of Excel's is read from it).
-    const LOCAL: &[u8] =
+    pub(crate) const LOCAL: &[u8] =
         include_bytes!("../../../crates/calc-doc/tests/fixtures/vba_udf_names/local.xlsm");
 
     /// A process has one rendezvous file: one debug host at a time.
@@ -243,13 +244,13 @@ mod tests {
     const MACROS: &str = "Attribute VB_Name = \"Module1\"\nPublic Sub FirstMacro()\n    Range(\"D1\").Value = 1\n    Stop\n    Range(\"D2\").Value = 2\nEnd Sub\n\nPublic Sub OtherMacro()\n    Range(\"D3\").Value = 3\nEnd Sub\n";
 
     /// Classic's workbook as the program opens it: the file's macros run at the Unguarded level.
-    struct Window {
-        host: SkinHost,
+    pub(crate) struct Window {
+        pub(crate) host: SkinHost,
         session: Rc<RefCell<HostSession>>,
     }
 
     impl Window {
-        fn open(level: MacroSecurity, modules: &[(&str, &str)]) -> Self {
+        pub(crate) fn open(level: MacroSecurity, modules: &[(&str, &str)]) -> Self {
             let bytes = vba_project::replace_sources(LOCAL, modules);
             let session = HostSession::open_named(
                 std::sync::Arc::new(MemorySource::new(bytes)),
@@ -272,7 +273,7 @@ mod tests {
         }
 
         /// An entry as the page makes it, then its calculation, as the carrier's ticks run it.
-        fn enter(&self, row: u32, column: u32, text: &str) {
+        pub(crate) fn enter(&self, row: u32, column: u32, text: &str) {
             let at = self.cell(row, column);
             let receipt = self.host.with_session(SelectionCause::Open, |session| {
                 session.dispatch(SkinIntent::EnterCell { at, text: text.into() })
@@ -289,7 +290,7 @@ mod tests {
         }
 
         /// The value a cell holds: its literal, or what the engine calculated.
-        fn held(&self, row: u32, column: u32) -> Option<f64> {
+        pub(crate) fn held(&self, row: u32, column: u32) -> Option<f64> {
             let at = self.cell(row, column);
             let session = self.session.borrow();
             let page = calc_host::project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap();

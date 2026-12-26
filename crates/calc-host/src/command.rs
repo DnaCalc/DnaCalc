@@ -18,7 +18,8 @@ use std::{convert::Infallible, fmt, ops::ControlFlow};
 /// One edit of a cell-editing command.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CellEdit {
-    /// Replace the rich-text source map keyed by cell.
+    /// The original records of texts with looks of their own, by cell, over those the workbook holds. A
+    /// cell loses its record when it is set or cleared, so set the text first.
     TextSources(std::collections::BTreeMap<CellKey, Arc<[u8]>>),
     /// Replace the workbook’s authored table definitions.
     Tables(Vec<calc_doc_model::Table>),
