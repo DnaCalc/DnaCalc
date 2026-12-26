@@ -20,4 +20,6 @@ missing=$(ldd /usr/bin/dna-calc | grep 'not found' || true)
 dna-calc --version
 dna-calc --desktop
 dnacalc --version
+# Where both programs look for what a Windows add-in needs.
+test -f /usr/share/dna-calc/excel-dna/ExcelDna.Host.Linux.so
 cp "$package" /out/
