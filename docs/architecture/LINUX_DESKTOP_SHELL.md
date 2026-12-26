@@ -47,6 +47,10 @@ started by COM or without a window keeps one window, which shows the active work
 - `Application.Quit` closes the windows one by one, each with its question. Cancel in any of them keeps the program running.
 - Each window's page has a recovery journal under its own number. A locked file `dna-window-N` in the page's folder says that window
   N has changes. If the program is lost the lock goes, and the next start opens that window again with the offer to restore.
+  Once the person restored or discarded it, or there is nothing to restore, only new changes bring the window back.
+- The journal holds the person's own steps. What macros, add-ins and COM clients changed is in none of them, so two seconds after
+  they rest the program gives the page a copy of the workbook, and the journal goes on from there. It makes such a copy at most
+  every 20 seconds, less often for a workbook that takes long to write. What changed after the last copy is lost with the program.
 
 ## What the Windows shell is today
 

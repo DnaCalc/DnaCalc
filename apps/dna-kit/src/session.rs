@@ -584,6 +584,12 @@ impl Session {
         }
     }
 
+    pub(crate) fn journal_kept(self, name: &str, bytes: &[u8], at: Stamp) {
+        if let Some(writer) = self.inner().journal.borrow_mut().as_mut() {
+            writer.kept(name, bytes, at);
+        }
+    }
+
     /// The journal continues the one a recovery wrote.
     pub fn adopt_journal(self) {
         if let Some(writer) = self.inner().journal.borrow_mut().as_mut() {
