@@ -2018,6 +2018,30 @@ fn prepare_one(
                     edits.extend(state.session().prepare_new_slicers(cell(*at)?, columns, cell(*corner)?)
                         .map_err(|reason| Refusal::Excel { reason })?);
                 }
+                ModelChange::ChooseSlicerItems { sheet, slicer, .. } | ModelChange::ConnectSlicer { sheet, slicer, .. } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Use a slicer in one workbook change"));
+                    }
+                    let held = state.session();
+                    let id = crate::query::checked_sheet(held.host(), *sheet)?;
+                    let cache = held.host().shapes(id).iter().find(|shape| shape.id == *slicer).and_then(|shape| shape.slicer.as_ref())
+                        .map(|slicer| slicer.cache.clone()).ok_or_else(|| invalid("The slicer no longer exists"))?;
+                    let changed = match change {
+                        ModelChange::ChooseSlicerItems { items, .. } => calc_host::prepare_slicer_choice(held.host(), &cache, items),
+                        ModelChange::ConnectSlicer { pivots, .. } => {
+                            let parts = pivots.iter().map(|at| calc_host::pivot_part_at(held.host(), cell(*at)?).ok_or_else(|| invalid("The PivotTable no longer exists")))
+                                .collect::<Result<Vec<_>, Refusal>>()?;
+                            held.prepare_slicer_connections(&cache, &parts)
+                        }
+                        _ => unreachable!("one of the two"),
+                    };
+                    edits.extend(changed.map_err(|reason| Refusal::Excel { reason })?);
+                    // A table that is connected or let go may show the same cells.
+                    let shared = held.host().shapes(id).iter().find(|shape| shape.id == *slicer).and_then(|shape| shape.slicer.as_ref()?.pivot.as_ref())
+                        .and_then(|slicer| calc_host::pivots_for_slicer(held.host(), slicer).next());
+                    pivot_cache = shared.map(|table| table.cache_id);
+                }
                 ModelChange::InsertDrawing { sheet, drawing, frame } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

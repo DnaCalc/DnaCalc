@@ -152,6 +152,8 @@ pub use filter::{
 mod clear;
 mod duplicates;
 mod slicers;
+mod pivot_slicers;
+pub use pivot_slicers::{pivot_part_at, pivot_slicer_items, pivot_slicer_tables, pivots_for_slicer, prepare_slicer_choice, prepare_slicer_connection};
 pub use slicers::{SlicerItem, SlicerItems, slicer_items};
 mod special_cells;
 pub mod text_file;

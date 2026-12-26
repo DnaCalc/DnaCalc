@@ -1,0 +1,158 @@
+rows	made	cache Slicer_Region	source Region, filter cleared True, items 4: East[SD] North[SD] South[SD] West[SD]
+rows	made	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Grand Total;B11=39;C11=132;D11=171
+rows	one	cache Slicer_Region	source Region, filter cleared False, items 4: East[SD] North[D] South[D] West[D]
+rows	one	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=Grand Total;B8=10;C8=37;D8=47
+rows	two	cache Slicer_Region	source Region, filter cleared False, items 4: East[SD] North[D] South[D] West[SD]
+rows	two	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=West;B8=20;C8=55;D8=75;A9=Grand Total;B9=30;C9=92;D9=122
+rows	none left	cache Slicer_Region	source Region, filter cleared True, items 4: East[SD] North[SD] South[SD] West[SD]
+rows	none left	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Grand Total;B11=39;C11=132;D11=171
+rows	cleared	cache Slicer_Region	source Region, filter cleared True, items 4: East[SD] North[SD] South[SD] West[SD]
+rows	cleared	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Grand Total;B11=39;C11=132;D11=171
+rows	hidden in the table	cache Slicer_Region	source Region, filter cleared False, items 4: East[SD] North[SD] South[SD] West[D]
+rows	hidden in the table	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=Grand Total;B10=19;C10=77;D10=96
+rows	label filter	cache Slicer_Region	source Region, filter cleared True, items 4: East[SD] North[SD] South[SD] West[SD]
+rows	label filter	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=West;B8=20;C8=55;D8=75;A9=Grand Total;B9=30;C9=92;D9=122
+rows	a click over the label filter	cache Slicer_Region	source Region, filter cleared False, items 4: East[D] North[SD] South[D] West[D]
+rows	a click over the label filter	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Grand Total;A7=Grand Total
+rows	value filter	cache Slicer_Region	source Region, filter cleared True, items 4: East[SD] North[SD] South[SD] West[SD]
+rows	value filter	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=West;B8=20;C8=55;D8=75;A9=Grand Total;B9=30;C9=92;D9=122
+rows	a click over the value filter	cache Slicer_Region	source Region, filter cleared False, items 4: East[D] North[D] South[SD] West[D]
+rows	a click over the value filter	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Grand Total;A7=Grand Total
+rows	table cleared	cache Slicer_Region	source Region, filter cleared True, items 4: East[SD] North[SD] South[SD] West[SD]
+rows	table cleared	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Grand Total;B11=39;C11=132;D11=171
+rows	sorted down in the table	cache Slicer_Region	source Region, filter cleared True, items 4: East[SD] North[SD] South[SD] West[SD]
+rows	sorted down in the table	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=West;B7=20;C7=55;D7=75;A8=South;B8=9;D8=9;A9=North;C9=40;D9=40;A10=East;B10=10;C10=37;D10=47;A11=Grand Total;B11=39;C11=132;D11=171
+rows	by hand in the table	cache Slicer_Region	source Region, filter cleared True, items 4: East[SD] North[SD] South[SD] West[SD]
+rows	by hand in the table	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=West;B7=20;C7=55;D7=75;A8=South;B8=9;D8=9;A9=North;C9=40;D9=40;A10=East;B10=10;C10=37;D10=47;A11=Grand Total;B11=39;C11=132;D11=171
+rows	renamed item	cache Slicer_Region	source Region, filter cleared True, items 4: East[SD] North[SD] South[SD] Far West[SD]
+rows	renamed item	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=Far West;B7=20;C7=55;D7=75;A8=South;B8=9;D8=9;A9=North;C9=40;D9=40;A10=East;B10=10;C10=37;D10=47;A11=Grand Total;B11=39;C11=132;D11=171
+absent	made	cache Slicer_Product	source Product, filter cleared True, items 2: Bolts[SD] Nuts[SD]
+absent	made	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Grand Total;B11=39;C11=132;D11=171
+absent	one	cache Slicer_Product	source Product, filter cleared False, items 2: Bolts[SD] Nuts[D]
+absent	one	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;C7=30;D7=30;A8=South;B8=9;D8=9;A9=West;B9=20;D9=20;A10=Grand Total;B10=29;C10=30;D10=59
+absent	refreshed	cache Slicer_Product	source Product, filter cleared False, items 2: Bolts[SD] Nuts[D]
+absent	refreshed	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;C7=30;D7=30;A8=South;B8=9;D8=9;A9=West;B9=20;D9=20;A10=Grand Total;B10=29;C10=30;D10=59
+absent	comes to the rows	cache Slicer_Product	source Product, filter cleared False, items 2: Bolts[SD] Nuts[D]
+absent	comes to the rows	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;C7=30;D7=30;A8=Bolts;C8=30;D8=30;A9=South;B9=9;D9=9;A10=Bolts;B10=9;D10=9;A11=West;B11=20;D11=20;A12=Bolts;B12=20;D12=20;A13=Grand Total;B13=29;C13=30;D13=59
+absent	leaves again	cache Slicer_Product	source Product, filter cleared False, items 2: Bolts[SD] Nuts[D]
+absent	leaves again	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;C7=30;D7=30;A8=South;B8=9;D8=9;A9=West;B9=20;D9=20;A10=Grand Total;B10=29;C10=30;D10=59
+absent	comes to the filters	cache Slicer_Product	source Product, filter cleared False, items 2: Bolts[SD] Nuts[D]
+absent	comes to the filters	cells PTest	A3=Product;B3=Bolts;A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;C7=30;D7=30;A8=South;B8=9;D8=9;A9=West;B9=20;D9=20;A10=Grand Total;B10=29;C10=30;D10=59
+absent	other choice	cache Slicer_Product	source Product, filter cleared False, items 2: Bolts[D] Nuts[SD]
+absent	other choice	cells PTest	A3=Product;B3=Nuts;A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=7;D7=17;A8=North;C8=40;D8=40;A9=West;C9=55;D9=55;A10=Grand Total;B10=10;C10=102;D10=112
+absent	cleared	cache Slicer_Product	source Product, filter cleared True, items 2: Bolts[SD] Nuts[SD]
+absent	cleared	cells PTest	A3=Product;B3=(All);A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Grand Total;B11=39;C11=132;D11=171
+page	made	cache Slicer_Product	source Product, filter cleared True, items 2: Bolts[SD] Nuts[SD]
+page	made	cells PTest	A3=Product;B3=(All);A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Grand Total;B11=39;C11=132;D11=171
+page	one	cache Slicer_Product	source Product, filter cleared False, items 2: Bolts[SD] Nuts[D]
+page	one	cells PTest	A3=Product;B3=Bolts;A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;C7=30;D7=30;A8=South;B8=9;D8=9;A9=West;B9=20;D9=20;A10=Grand Total;B10=29;C10=30;D10=59
+page	other page	cache Slicer_Product	source Product, filter cleared False, items 2: Bolts[D] Nuts[SD]
+page	other page	cells PTest	A3=Product;B3=Nuts;A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=7;D7=17;A8=North;C8=40;D8=40;A9=West;C9=55;D9=55;A10=Grand Total;B10=10;C10=102;D10=112
+page	all pages	cache Slicer_Product	source Product, filter cleared True, items 2: Bolts[SD] Nuts[SD]
+page	all pages	cells PTest	A3=Product;B3=(All);A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Grand Total;B11=39;C11=132;D11=171
+two	made	cache Slicer_Region	source Region, filter cleared True, items 4: East[SD] North[SD] South[SD] West[SD]
+two	made	cache Slicer_Product	source Product, filter cleared True, items 2: Bolts[SD] Nuts[SD]
+two	made	cache Slicer_Quarter	source Quarter, filter cleared True, items 2: Q1[SD] Q2[SD]
+two	made	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Grand Total;B11=39;C11=132;D11=171
+two	Bolts	cache Slicer_Region	source Region, filter cleared True, items 4: East[SD] South[SD] West[SD] North[S]
+two	Bolts	cache Slicer_Product	source Product, filter cleared False, items 2: Bolts[SD] Nuts[D]
+two	Bolts	cache Slicer_Quarter	source Quarter, filter cleared True, items 2: Q1[SD] Q2[SD]
+two	Bolts	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;C7=30;D7=30;A8=South;B8=9;D8=9;A9=West;B9=20;D9=20;A10=Grand Total;B10=29;C10=30;D10=59
+two	and East	cache Slicer_Region	source Region, filter cleared False, items 4: East[SD] South[D] West[D] North[]
+two	and East	cache Slicer_Product	source Product, filter cleared False, items 2: Bolts[SD] Nuts[D]
+two	and East	cache Slicer_Quarter	source Quarter, filter cleared True, items 2: Q2[SD] Q1[S]
+two	and East	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q2;C6=Grand Total;A7=East;B7=30;C7=30;A8=Grand Total;B8=30;C8=30
+two	without data	cache Slicer_Region	source Region, filter cleared False, items 4: East[D] South[D] West[D] North[S]
+two	without data	cache Slicer_Product	source Product, filter cleared False, items 2: Nuts[D] Bolts[S]
+two	without data	cache Slicer_Quarter	source Quarter, filter cleared True, items 2: Q1[S] Q2[S]
+two	without data	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Grand Total;A7=Grand Total
+two	Region in place	cache Slicer_Region	source Region, filter cleared False, items 4: East[D] South[D] West[D] North[S]
+two	Region in place	cache Slicer_Product	source Product, filter cleared False, items 2: Nuts[D] Bolts[S]
+two	Region in place	cache Slicer_Quarter	source Quarter, filter cleared True, items 2: Q1[S] Q2[S]
+two	Region in place	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Grand Total;A7=Grand Total
+two	Region without a mark	cache Slicer_Region	source Region, filter cleared False, items 4: East[] North[S] South[] West[]
+two	Region without a mark	cache Slicer_Product	source Product, filter cleared False, items 2: Nuts[D] Bolts[S]
+two	Region without a mark	cache Slicer_Quarter	source Quarter, filter cleared True, items 2: Q1[S] Q2[S]
+two	Region without a mark	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Grand Total;A7=Grand Total
+two	Region data first	cache Slicer_Region	source Region, filter cleared False, items 4: East[D] North[S] South[D] West[D]
+two	Region data first	cache Slicer_Product	source Product, filter cleared False, items 2: Nuts[D] Bolts[S]
+two	Region data first	cache Slicer_Quarter	source Quarter, filter cleared True, items 2: Q1[S] Q2[S]
+two	Region data first	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Grand Total;A7=Grand Total
+two	Region down	cache Slicer_Region	source Region, filter cleared False, items 4: West[D] South[D] North[S] East[D]
+two	Region down	cache Slicer_Product	source Product, filter cleared False, items 2: Nuts[D] Bolts[S]
+two	Region down	cache Slicer_Quarter	source Quarter, filter cleared True, items 2: Q1[S] Q2[S]
+two	Region down	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Grand Total;A7=Grand Total
+two	Region up	cache Slicer_Region	source Region, filter cleared False, items 4: East[D] North[S] South[D] West[D]
+two	Region up	cache Slicer_Product	source Product, filter cleared False, items 2: Nuts[D] Bolts[S]
+two	Region up	cache Slicer_Quarter	source Quarter, filter cleared True, items 2: Q1[S] Q2[S]
+two	Region up	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Grand Total;A7=Grand Total
+two	all cleared	cache Slicer_Region	source Region, filter cleared True, items 4: East[SD] North[SD] South[SD] West[SD]
+two	all cleared	cache Slicer_Product	source Product, filter cleared True, items 2: Bolts[SD] Nuts[SD]
+two	all cleared	cache Slicer_Quarter	source Quarter, filter cleared True, items 2: Q1[SD] Q2[SD]
+two	all cleared	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Grand Total;B11=39;C11=132;D11=171
+shared	made	cache Slicer_Region	source Region, filter cleared True, items 4: East[SD] North[SD] South[SD] West[SD]
+shared	made	cells PSecond	A20=Row Labels;B20=Sum of Amount;A21=Bolts;B21=59;A22=Nuts;B22=112;A23=Grand Total;B23=171
+shared	made	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=North;C8=40;D8=40;A9=South;B9=9;D9=9;A10=West;B10=20;C10=55;D10=75;A11=Grand Total;B11=39;C11=132;D11=171
+shared	one table only	cache Slicer_Region	source Region, filter cleared False, items 4: East[SD] North[D] South[D] West[D]
+shared	one table only	cells PSecond	A20=Row Labels;B20=Sum of Amount;A21=Bolts;B21=59;A22=Nuts;B22=112;A23=Grand Total;B23=171
+shared	one table only	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=Grand Total;B8=10;C8=37;D8=47
+shared	second connected	cache Slicer_Region	source Region, filter cleared False, items 4: East[SD] North[D] South[D] West[D]
+shared	second connected	cells PSecond	A20=Row Labels;B20=Sum of Amount;A21=Bolts;B21=30;A22=Nuts;B22=17;A23=Grand Total;B23=47
+shared	second connected	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=Grand Total;B8=10;C8=37;D8=47
+shared	both	cache Slicer_Region	source Region, filter cleared False, items 4: East[D] North[D] South[D] West[SD]
+shared	both	cells PSecond	A20=Row Labels;B20=Sum of Amount;A21=Bolts;B21=20;A22=Nuts;B22=55;A23=Grand Total;B23=75
+shared	both	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=West;B7=20;C7=55;D7=75;A8=Grand Total;B8=20;C8=55;D8=75
+shared	first disconnected	cache Slicer_Region	source Region, filter cleared False, items 4: East[D] North[D] South[D] West[SD]
+shared	first disconnected	cells PSecond	A20=Row Labels;B20=Sum of Amount;A21=Bolts;B21=20;A22=Nuts;B22=55;A23=Grand Total;B23=75
+shared	first disconnected	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=West;B7=20;C7=55;D7=75;A8=Grand Total;B8=20;C8=55;D8=75
+shared	after that	cache Slicer_Region	source Region, filter cleared False, items 4: East[D] North[D] South[SD] West[D]
+shared	after that	cells PSecond	A20=Row Labels;B20=Sum of Amount;A21=Bolts;B21=9;A22=Grand Total;B22=9
+shared	after that	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=West;B7=20;C7=55;D7=75;A8=Grand Total;B8=20;C8=55;D8=75
+refresh	a new region	cache Slicer_Region	source Region, filter cleared False, items 5: Center[D] East[SD] North[D] West[SD] South[]
+refresh	a new region	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=West;B8=20;C8=55;D8=75;A9=Grand Total;B9=30;C9=92;D9=122
+refresh	show gone	cache Slicer_Region	source Region, filter cleared False, items 5: Center[D] East[SD] North[D] West[SD] South[]
+refresh	show gone	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=West;B8=20;C8=55;D8=75;A9=Grand Total;B9=30;C9=92;D9=122
+refresh	hide gone	cache Slicer_Region	source Region, filter cleared False, items 5: Center[D] East[SD] North[D] West[SD] South[]
+refresh	hide gone	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=West;B8=20;C8=55;D8=75;A9=Grand Total;B9=30;C9=92;D9=122
+refresh	the chosen are gone	cache Slicer_Region	source Region, filter cleared True, items 5: Center[SD] North[SD] East[S] South[S] West[S]
+refresh	the chosen are gone	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=North;B7=30;C7=132;D7=162;A8=Center;B8=9;D8=9;A9=Grand Total;B9=39;C9=132;D9=171
+kinds	made	cache Slicer_Region	source Region, filter cleared True, items 4: 9[SD] 10[SD] East[SD] (blank)[SD]
+kinds	made	cache Slicer_Amount	source Amount, filter cleared True, items 4: 2.5[SD] 10[SD] 40[SD] TRUE[SD]
+kinds	made	cache Slicer_Day	source Day, filter cleared True, items 5: 2024-01-15[SD] 2024-02-15[SD] 2024-04-18[SD] 2025-01-15[SD] 2025-02-15[SD]
+kinds	made	cells PTest	A5=Count of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=9;C7=1;D7=1;A8=10;C8=1;D8=1;A9=East;B9=1;C9=1;D9=2;A10=(blank);B10=1;D10=1;A11=Grand Total;B11=2;C11=3;D11=5
+kinds	blank	cache Slicer_Region	source Region, filter cleared False, items 4: 9[D] 10[D] East[D] (blank)[SD]
+kinds	blank	cache Slicer_Amount	source Amount, filter cleared True, items 4: TRUE[SD] 2.5[S] 10[S] 40[S]
+kinds	blank	cache Slicer_Day	source Day, filter cleared True, items 5: 2024-02-15[SD] 2024-01-15[S] 2024-04-18[S] 2025-01-15[S] 2025-02-15[S]
+kinds	blank	cells PTest	A5=Count of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Grand Total;A7=(blank);B7=1;C7=1;A8=Grand Total;B8=1;C8=1
+kinds	a number that is a value too	cache Slicer_Region	source Region, filter cleared True, items 4: 9[SD] East[SD] 10[S] (blank)[S]
+kinds	a number that is a value too	cache Slicer_Amount	source Amount, filter cleared False, items 4: 2.5[D] 10[SD] 40[D] TRUE[D]
+kinds	a number that is a value too	cache Slicer_Day	source Day, filter cleared True, items 5: 2024-01-15[SD] 2025-02-15[SD] 2024-02-15[S] 2024-04-18[S] 2025-01-15[S]
+kinds	a number that is a value too	cells PTest	A5=Count of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=9;C7=1;D7=1;A8=East;B8=1;D8=1;A9=Grand Total;B9=1;C9=1;D9=2
+kinds	a day	cache Slicer_Region	source Region, filter cleared True, items 4: East[SD] 9[S] 10[S] (blank)[S]
+kinds	a day	cache Slicer_Amount	source Amount, filter cleared True, items 4: 10[SD] 2.5[S] 40[S] TRUE[S]
+kinds	a day	cache Slicer_Day	source Day, filter cleared False, items 5: 2024-01-15[SD] 2024-02-15[D] 2024-04-18[D] 2025-01-15[D] 2025-02-15[D]
+kinds	a day	cells PTest	A5=Count of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Grand Total;A7=East;B7=1;C7=1;A8=Grand Total;B8=1;C8=1
+groups	grouped	cells PTest	A5=Row Labels;B5=Sum of Amount;A6=2024;B6=76;A7=Jan;B7=26;A8=Feb;B8=20;A9=Apr;B9=30;A10=2025;B10=95;A11=Jan;B11=40;A12=Feb;B12=55;A13=Grand Total;B13=171
+groups	months	cache Slicer_Day	source Day, filter cleared True, items 6: 2024-01-15[SD] 2024-01-19[SD] 2024-02-15[SD] 2024-04-18[SD] 2025-01-15[SD] 2025-02-15[SD]
+groups	months	cells PTest	A5=Row Labels;B5=Sum of Amount;A6=2024;B6=76;A7=Jan;B7=26;A8=Feb;B8=20;A9=Apr;B9=30;A10=2025;B10=95;A11=Jan;B11=40;A12=Feb;B12=55;A13=Grand Total;B13=171
+groups	one month	cache Slicer_Day	source Day, filter cleared False, items 6: 2024-01-15[SD] 2024-01-19[D] 2024-02-15[D] 2024-04-18[D] 2025-01-15[D] 2025-02-15[D]
+groups	one month	cells PTest	A5=Row Labels;B5=Sum of Amount;A6=2024;B6=19;A7=Jan;B7=19;A8=Grand Total;B8=19
+groups	calculated field	cache Slicer_Day	source Day, filter cleared False, items 6: 2024-01-15[SD] 2024-01-19[D] 2024-02-15[D] 2024-04-18[D] 2025-01-15[D] 2025-02-15[D]
+groups	calculated field	cells PTest	A5=Row Labels;B5=Sum of Amount;A6=2024;B6=19;A7=Jan;B7=19;A8=Grand Total;B8=19
+groups	no such field	cache Slicer_Day	source Day, filter cleared False, items 6: 2024-01-15[SD] 2024-01-19[D] 2024-02-15[D] 2024-04-18[D] 2025-01-15[D] 2025-02-15[D]
+groups	no such field	cells PTest	A5=Row Labels;B5=Sum of Amount;A6=2024;B6=19;A7=Jan;B7=19;A8=Grand Total;B8=19
+gone	a second slicer of the field	cache Slicer_Region	source Region, filter cleared False, items 4: East[SD] North[D] South[D] West[D]
+gone	a second slicer of the field	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=Grand Total;B8=10;C8=37;D8=47
+gone	asked again	cache Slicer_Region	source Region, filter cleared False, items 4: East[SD] North[D] South[D] West[D]
+gone	asked again	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=Grand Total;B8=10;C8=37;D8=47
+gone	slicers deleted	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=Grand Total;B8=10;C8=37;D8=47
+gone	made again	cache Slicer_Region	source Region, filter cleared False, items 4: East[SD] North[D] South[D] West[D]
+gone	made again	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=Grand Total;B8=10;C8=37;D8=47
+gone	sheet copied	cache Slicer_Region	source Region, filter cleared False, items 4: East[SD] North[D] South[D] West[D]
+gone	sheet copied	cache Slicer_Region1	source Region, filter cleared False, items 4: East[SD] North[D] South[D] West[D]
+gone	sheet copied	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=37;D7=47;A8=Grand Total;B8=10;C8=37;D8=47
+gone	on a protected sheet	cache Slicer_Region	source Region, filter cleared False, items 4: East[D] North[D] South[D] West[SD]
+gone	on a protected sheet	cache Slicer_Region1	source Region, filter cleared False, items 4: East[SD] North[D] South[D] West[D]
+gone	on a protected sheet	cells PTest	A5=Sum of Amount;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=West;B7=20;C7=55;D7=75;A8=Grand Total;B8=20;C8=55;D8=75
+gone	table cleared away	cache Slicer_Region	Region tables 0 items 4: East[D] North[D] South[D] West[SD]
+gone	table cleared away	cache Slicer_Region1	Region tables 1 items 4: East[SD] North[D] South[D] West[D]

@@ -5,7 +5,7 @@ use calc_doc::look;
 use calc_doc_model::Slicer;
 use calc_host::HostState;
 use calc_skin::grid::Key;
-use calc_skin::{Refusal, SlicerItem, SlicerItemLook, SlicerLook, SlicerObject};
+use calc_skin::{Refusal, SlicerItem, SlicerItemLook, SlicerLook, SlicerObject, SlicerPivot};
 
 pub(crate) fn object(host: &HostState, slicer: &Slicer, meter: &mut QueryWork) -> Result<SlicerObject, Refusal> {
     let mut shown = SlicerObject {
@@ -16,13 +16,32 @@ pub(crate) fn object(host: &HostState, slicer: &Slicer, meter: &mut QueryWork) -
         look: look(slicer.style.as_deref().unwrap_or("SlicerStyleLight1"), host.theme_colours()),
         ..SlicerObject::default()
     };
+    if let Some(pivot) = &slicer.pivot {
+        match calc_host::pivot_slicer_items(host, slicer) {
+            Ok((items, filtered)) => {
+                meter.work(items.len() as u64, 0, 0)?;
+                shown.filtered = filtered;
+                shown.items = items.into_iter().map(|(at, item)| SlicerItem {
+                    value: item.value, label: item.label, chosen: item.chosen, has_data: item.has_data, item: Some(at),
+                }).collect();
+            }
+            Err(reason) => shown.reason = Some(reason),
+        }
+        shown.pivots = calc_host::pivots_for_slicer(host, pivot).map(|table| SlicerPivot {
+            at: Key::of(table.area.first()),
+            name: table.name.clone(),
+            connected: table.slicers.iter().any(|(_, held)| *held == slicer.cache),
+        }).collect();
+        meter.charge_bytes(&shown)?;
+        return Ok(shown);
+    }
     match calc_host::slicer_items(host, slicer) {
         Ok(listed) => {
             meter.work(listed.items.len() as u64, 0, 0)?;
             shown.header = Some(Key::of(listed.header));
             shown.filtered = listed.filtered;
             shown.items = listed.items.into_iter()
-                .map(|item| SlicerItem { value: item.value, label: item.label, chosen: item.chosen, has_data: item.has_data })
+                .map(|item| SlicerItem { value: item.value, label: item.label, chosen: item.chosen, has_data: item.has_data, item: None })
                 .collect();
         }
         Err(reason) => shown.reason = Some(reason),

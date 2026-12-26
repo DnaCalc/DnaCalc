@@ -212,13 +212,25 @@ pub struct SlicerObject {
     pub row_height: u32,
     /// It can't be moved or sized by hand.
     pub locked: bool,
-    /// The header cell of its column, or none where `reason` says why it shows no buttons.
+    /// The header cell of its column. None for a slicer of PivotTables, and where `reason` says why it shows no buttons.
     pub header: Option<crate::grid::Key>,
     pub items: Vec<SlicerItem>,
     /// The column has a filter.
     pub filtered: bool,
     pub reason: Option<String>,
     pub look: SlicerLook,
+    /// The PivotTables that share the data of a slicer of PivotTables. New in 1.90.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pivots: Vec<SlicerPivot>,
+}
+
+/// A PivotTable that a slicer filters or can filter. New in 1.90.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlicerPivot {
+    /// The first cell of the PivotTable.
+    pub at: crate::grid::Key,
+    pub name: String,
+    pub connected: bool,
 }
 
 /// One button of a slicer.
@@ -231,6 +243,9 @@ pub struct SlicerItem {
     pub chosen: bool,
     /// The filters of the other columns leave rows with it.
     pub has_data: bool,
+    /// Its number for `ModelChange::ChooseSlicerItems`, in a slicer of PivotTables. New in 1.90.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<u32>,
 }
 
 /// The colors of a slicer, as `RRGGBB`.

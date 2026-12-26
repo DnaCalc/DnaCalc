@@ -2707,6 +2707,11 @@
    "command": "classic.insert-slicer",
    "image": "slicer"
   },
+  "SlicerCreate": {
+   "kind": "button",
+   "command": "classic.insert-slicer",
+   "image": "slicer"
+  },
   "TableSlicerInsert": {
    "kind": "button",
    "command": "classic.insert-slicer",
@@ -4942,13 +4947,6 @@
    }
   },
   "TimeSlicerCreate": {
-   "kind": "button",
-   "missing": {
-    "owner": "dc-p1ef1.17",
-    "reason": "This isn't built yet"
-   }
-  },
-  "SlicerCreate": {
    "kind": "button",
    "missing": {
     "owner": "dc-p1ef1.17",

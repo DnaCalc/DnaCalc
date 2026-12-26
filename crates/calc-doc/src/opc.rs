@@ -412,6 +412,17 @@ impl Package {
         })
     }
 
+    /// As [`Self::with_part`], for the content of several parts by their names.
+    pub(crate) fn with_parts(
+        &self,
+        mut contents: std::collections::BTreeMap<String, Vec<u8>>,
+    ) -> Result<Option<Vec<u8>>, OpenError> {
+        rebuilt(self.source(), &self.archive, &[], |entry| {
+            let name = self.part(&entry.name).map(Part::name)?;
+            contents.remove(name)
+        })
+    }
+
     /// The part's content, ready to be read lazily as XML under the package's XML limits.
     pub fn read_xml(&self, name: &str) -> Result<XmlPart, PartReadError> {
         let bytes = self.read_part(name)?;
@@ -547,6 +558,14 @@ impl Package {
                     .map(str::to_owned)
                     .ok_or_else(|| invalid(detail))
             };
+            // Nothing can use a relationship without an Id. Excel opens a workbook with one beside a PivotTable's cache
+            // (16.0.20729.20116, 26 Dec 2026).
+            if element.attribute("Id").is_none() && element.attribute("Type").is_some() {
+                match next()? {
+                    Some(XmlEvent::End(_)) => continue,
+                    _ => return Err(invalid("a Relationship has content")),
+                }
+            }
             let id = required("Id", "a Relationship without Id")?;
             let kind = required("Type", "a Relationship without Type")?;
             let target = required("Target", "a Relationship without Target")?;

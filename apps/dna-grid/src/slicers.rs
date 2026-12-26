@@ -1,4 +1,4 @@
-//! The slicers of tables on the sheet (dc-p1ef1.11): the frame with its header, and over it the buttons that filter.
+//! The slicers of tables and PivotTables on the sheet (dc-p1ef1.11, .17): the frame with its header, and over it the buttons that filter.
 
 use calc_skin::grid::Sheet;
 use calc_skin::{Batch, Change, ModelChange, SlicerItemLook, SlicerObject};
@@ -108,12 +108,26 @@ pub(super) fn markup(slicer: &SlicerObject, scale: f64, printed: bool) -> String
 }
 
 /// Let only these items through, by their places in the list. All of them, or none, clears the filter.
-fn choose(session: Session, slicer: &SlicerObject, chosen: &[bool]) {
-    let (Some(at), Some(stamp)) = (slicer.header, session.stamp()) else { return };
+fn choose(session: Session, sheet: Sheet, id: u32, slicer: &SlicerObject, chosen: &[bool]) {
+    let Some(stamp) = session.stamp() else { return };
     let clear = chosen.iter().all(|chosen| *chosen) || !chosen.iter().any(|chosen| *chosen);
     if clear && !slicer.filtered {
         return;
     }
+    let submit = move |change| session.submit(Batch {
+        id: String::new(),
+        workbook: Some(stamp.workbook),
+        base: Some(stamp.model),
+        expects: Vec::new(),
+        selection_seq: None,
+        label: Some(if clear { "Clear Filter" } else { "Slicer" }.into()),
+        changes: vec![Change::Model(change)],
+    });
+    let Some(at) = slicer.header else {
+        let items = slicer.items.iter().zip(chosen).filter(|(_, chosen)| **chosen && !clear).filter_map(|(item, _)| item.item).collect();
+        submit(ModelChange::ChooseSlicerItems { sheet, slicer: id, items });
+        return;
+    };
     let mut values = Vec::new();
     let mut blank = false;
     for item in slicer.items.iter().zip(chosen).filter_map(|(item, chosen)| chosen.then_some(item)) {
@@ -125,20 +139,12 @@ fn choose(session: Session, slicer: &SlicerObject, chosen: &[bool]) {
     if clear {
         (values, blank) = (Vec::new(), false);
     }
-    session.submit(Batch {
-        id: String::new(),
-        workbook: Some(stamp.workbook),
-        base: Some(stamp.model),
-        expects: Vec::new(),
-        selection_seq: None,
-        label: Some(if clear { "Clear Filter" } else { "Slicer" }.into()),
-        changes: vec![Change::Model(ModelChange::SetColumnFilter { at, values, blank, clear })],
-    });
+    submit(ModelChange::SetColumnFilter { at, values, blank, clear });
 }
 
 /// The buttons of `slicer` over its frame, at `place` in its pane: left, top, width and height.
 pub(super) fn buttons(
-    session: Session, sheet: Sheet, name: &str, slicer: &SlicerObject, scale: f64,
+    session: Session, (sheet, id, name): (Sheet, u32, &str), slicer: &SlicerObject, scale: f64,
     place: impl Fn() -> [f64; 4] + Clone + Send + Sync + 'static, menu: impl Fn(MouseEvent) + 'static,
 ) -> AnyView {
     let kept = session.mounted::<Slicers>();
@@ -166,7 +172,7 @@ pub(super) fn buttons(
                         chosen[index] = true;
                     }
                     if chosen != now {
-                        whole.with_value(|slicer| choose(session, slicer, &chosen));
+                        whole.with_value(|slicer| choose(session, sheet, id, slicer, &chosen));
                     }
                 }>
                 {caption.clone()}
@@ -194,7 +200,7 @@ pub(super) fn buttons(
             </button>
             <button type="button" class="dna-slicer-tool" title="Clear Filter" aria-label="Clear Filter" data-slicer-clear=""
                 disabled=!filtered use:css=icon(8.0)
-                on:click=move |_| whole.with_value(|slicer| choose(session, slicer, &vec![true; slicer.items.len()]))>
+                on:click=move |_| whole.with_value(|slicer| choose(session, sheet, id, slicer, &vec![true; slicer.items.len()]))>
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 2h13L9.500 7.500v6L6.500 11.500v-4z"/><path class="dna-slicer-cross" d="M10 9.500l5 5M15 9.500l-5 5"/></svg>
             </button>
         }

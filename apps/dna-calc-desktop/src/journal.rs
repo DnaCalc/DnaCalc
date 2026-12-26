@@ -6,6 +6,7 @@
 //! its workbook has changes. Such a file that nobody holds is of a window that went without closing: the program opens
 //! that window again, and its page offers what the journal kept. The numbers are shared by all DNA Calcs that run: see
 //! [`Number`].
+use calc_update::Held;
 use std::{
     cell::RefCell,
     fs::File,
@@ -18,7 +19,7 @@ pub(crate) struct DesktopSession {
     /// 1 is the first window of the DNA Calc that was started first.
     number: Number,
     /// The held file that names this window as one to open again.
-    held: RefCell<Option<File>>,
+    held: RefCell<Option<Held>>,
 }
 
 /// More windows than anyone opens; the journals of those above it are not looked for.
@@ -30,7 +31,7 @@ fn mark(profile: &Path, window: u32) -> PathBuf {
 
 /// The windows beside the first that went without closing, by number.
 pub(crate) fn lost_windows(profile: &Path) -> Vec<u32> {
-    let lost = |window: &u32| File::open(mark(profile, *window)).is_ok_and(|file| file.try_lock().is_ok());
+    let lost = |window: &u32| File::open(mark(profile, *window)).map(Held::from).is_ok_and(|file| file.try_lock().is_ok());
     (2..=MOST).filter(lost).collect()
 }
 
@@ -38,14 +39,14 @@ pub(crate) fn lost_windows(profile: &Path) -> Vec<u32> {
 pub(crate) struct Number {
     window: u32,
     /// Locked for as long as the window is open. Only the lock says so, never that the file is there.
-    _open: Option<File>,
+    _open: Option<Held>,
 }
 
 impl Number {
     /// `window`, unless a window that is open has it. On a drive without locks nobody can tell, and it is given.
     fn claim(profile: &Path, window: u32) -> Option<Self> {
         let path = profile.join(format!("dna-window-{window}-open"));
-        let open = std::fs::create_dir_all(profile).and_then(|()| File::options().create(true).truncate(false).write(true).open(path));
+        let open = std::fs::create_dir_all(profile).and_then(|()| File::options().create(true).truncate(false).write(true).open(path)).map(Held::from);
         let open = match open {
             Ok(file) => match file.try_lock() {
                 Err(std::fs::TryLockError::WouldBlock) => return None,
@@ -116,7 +117,7 @@ impl DesktopSession {
         if self.window() == 1 || self.held.borrow().is_some() {
             return Ok(());
         }
-        let file = File::create(mark(&self.profile, self.window()))?;
+        let file = Held::from(File::create(mark(&self.profile, self.window()))?);
         // A profile on a drive without locks has the file all the same.
         let _ = file.try_lock();
         *self.held.borrow_mut() = Some(file);

@@ -1970,6 +1970,8 @@ pub(super) fn plan(
         }
     }
     if pivots_changed {
+        let sliced = model.definitions().all_shapes().flat_map(|(_, shapes)| shapes)
+            .filter_map(|shape| Some(shape.slicer.as_ref()?.pivot.as_ref()?.cache)).collect();
         super::pivot::finish(
             package,
             base.definitions().pivots(),
@@ -1977,6 +1979,7 @@ pub(super) fn plan(
             &mut out,
             workbook_part,
             sheets,
+            &sliced,
         )?;
     }
     if charts_changed {
@@ -1991,7 +1994,7 @@ pub(super) fn plan(
         };
         super::chart::finish(package, base, model, &mut out, &sheets, structural.as_ref(), names.as_ref(), Some(&caches))?;
     }
-    if shapes_changed || tables_changed || sheets_written {
+    if shapes_changed || tables_changed || pivots_changed || sheets_written {
         super::slicers::finish(package, workbook_part, &sheets, base, model, &mut out)?;
     }
     if review_changed {

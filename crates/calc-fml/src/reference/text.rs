@@ -39,8 +39,8 @@
 //! feed is A1).
 //!
 //! A table's name (`Sales`, its data rows) and a structured reference that names its table
-//! (`Sales[Qty]`) name a reference as in a formula, except the formula's own row, which is not
-//! measured.
+//! (`Sales[Qty]`) name a reference as in a formula, the formula's own row (`Sales[@Qty]`) too, which
+//! is no reference in a row outside the table's data.
 //!
 //! Text that names no reference is [`TextReference::Invalid`], INDIRECT's #REF!: text of neither
 //! a reference's nor a defined name's form, a coordinate outside the grid that no name can spell
@@ -231,8 +231,10 @@ fn bind_str(
 /// `Sales[[#Headers],[Qty]]`), `None` when it is none. Saved by Excel (a web workbook of a list of
 /// tables, dc-ztvv): `=SMALL(INDIRECT(B7&"[ID]"),1)` is the least number of the column ID of the
 /// table that B7 names. Its rules are a formula's ([`bind_structured`]); a table, column or part
-/// the workbook does not have is no reference. The formula's own row (`Sales[@Qty]`) is not
-/// measured, and a part with no table name (`[Qty]`) is left to the qualifier's reading.
+/// the workbook does not have is no reference. The formula's own row is the part of it in that row, and no
+/// reference when the row holds none of the table's data, where a formula's `Sales[@Qty]` is #VALUE! (Excel
+/// 16.0.20729, 2026-12-26: `=INDIRECT("T[@A]")` and `=INDIRECT("T[[#This Row],[A]]")` beside the data, the headers
+/// and above and below them). A part with no table name (`[Qty]`) is left to the qualifier's reading.
 fn table_part(
     text: &str,
     anchor: FormulaAnchor,
@@ -243,11 +245,26 @@ fn table_part(
         return None;
     }
     Some(match bind_structured(text, anchor, catalog)? {
-        Ok(bound) if bound.this_row => TextReference::NotModelled,
-        Ok(bound) => operand_area(bound.operand, anchor),
+        Ok(bound) => match operand_area(bound.operand, anchor) {
+            TextReference::Area(area) if bound.this_row => row_of(area, anchor.cell().row()),
+            named => named,
+        },
         Err(BindError::TablesNotModelled) => TextReference::NotModelled,
         Err(_) => TextReference::Invalid,
     })
+}
+
+/// The cells of `area` in `row`: none when the area does not reach that row.
+fn row_of(area: GridArea, row: u32) -> TextReference {
+    let (first, last) = (area.first(), area.last());
+    let cell = |column| CellKey::new(area.sheet(), row, column).ok();
+    if !(first.row()..=last.row()).contains(&row) {
+        return TextReference::Invalid;
+    }
+    cell(first.column())
+        .zip(cell(last.column()))
+        .and_then(|(from, to)| GridArea::new(from, to).ok())
+        .map_or(TextReference::Invalid, TextReference::Area)
 }
 
 /// The area a table's part names: none when the table does not show that part.

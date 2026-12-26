@@ -136,6 +136,7 @@ fn measured(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) ->
             || table.column_fields[0] < 0
             || !truthy(table.attributes.get("compact"), true)
             || !table.page_fields.is_empty()
+            || !table.slicers.is_empty()
             || !table.formats.is_empty()
             || !cache.calculated_items.is_empty()
             || cache
@@ -196,6 +197,11 @@ pub fn cache_items(cache: &PivotCache, field: usize) -> Result<Vec<(u32, String)
     let mut order: Vec<usize> = (0..items.len()).collect();
     order.sort_by(|&a, &b| super::records::compare(&items[a], &items[b]).unwrap_or(std::cmp::Ordering::Equal));
     order.into_iter().map(|at| Ok((at as u32, item_text(&items[at])?))).collect()
+}
+
+/// The value of an item of a field as text. `None` for a date, which needs a number format.
+pub fn cache_text(cache: &PivotCache, field: usize, index: u32) -> Option<String> {
+    item_text(super::records::axis_items(cache, field).get(index as usize)?).ok()
 }
 
 /// The number of the item at `position`, where it is one and has no caption of its own.

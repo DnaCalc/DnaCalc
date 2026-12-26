@@ -1039,27 +1039,10 @@ impl LoadedWorkbook {
         sheet_names::in_workbook(&self.package, &self.workbook_part, names)
     }
 
-    /// Whether a slicer or timeline of the file filters the PivotTable `name`. Neither the model nor the save follows
-    /// one whose PivotTable goes.
-    pub fn slicer_filters(&self, name: &str) -> bool {
-        self.package.parts().iter()
-            .filter(|part| ["/slicercaches/", "/timelinecaches/"].iter().any(|folder| part.name().to_ascii_lowercase().contains(folder)))
-            .any(|part| self.package.read_xml(part.name()).map_or(true, |xml| {
-                let mut reader = xml.reader();
-                loop {
-                    match reader.next_event() {
-                        Ok(Some(XmlEvent::Start(element))) => {
-                            if element.name.local == "pivotTable" && element.attribute("name") == Some(name) {
-                                return true;
-                            }
-                        }
-                        Ok(Some(_)) => {}
-                        Ok(None) => return false,
-                        // What cannot be read may name it.
-                        Err(_) => return true,
-                    }
-                }
-            }))
+    /// Whether a timeline, or a slicer that is not read, filters the PivotTable `name`. Neither the model nor the save
+    /// follows one whose PivotTable goes.
+    pub fn unread_pivot_filter(&self, name: &str) -> bool {
+        slicers::unread_filter(&self.package, name)
     }
 
     /// What the worksheet part of `sheet` holds that no model record carries, in words for "it has ...", so a
@@ -2598,6 +2581,39 @@ pub fn load_preserving_sheet_ids(
     sheet_ids: &mut IdAllocator<SheetId>,
     existing: &std::collections::BTreeMap<SheetKey, SheetId>,
 ) -> Result<LoadedWorkbook, LoadError> {
+    let refused = match load_as_it_is(document, sheet_ids, existing) {
+        Err(refused) => refused,
+        loaded => return loaded,
+    };
+    // A workbook in a form that Excel reads as another one is loaded, and saved, as that one.
+    match in_usual_form(document) {
+        Some(document) => load_as_it_is(&document, sheet_ids, existing).map_err(|_| refused),
+        None => Err(refused),
+    }
+}
+
+/// The document [`crate::usual_form`] makes of a refused one.
+fn in_usual_form(document: &OpenedDocument) -> Option<OpenedDocument> {
+    let package = document.package();
+    if document.legacy_source().is_some() || package.original_binary().is_some() {
+        return None;
+    }
+    let relationships = package.relationships_of(None)?;
+    let workbook = relationships.items().iter().find(|item| item.kind == OFFICE_DOCUMENT)?.resolved.as_deref()?;
+    let bytes = crate::MemorySource::new(crate::usual_form::of(package, workbook).ok()??);
+    let bytes = match package.source().name() {
+        Some(name) => bytes.named(name),
+        None => bytes,
+    };
+    let rewritten = Package::open(Arc::new(bytes), &crate::OpenPolicy::default()).ok()?;
+    Some(OpenedDocument::of(rewritten.with_encryption(package.encryption().cloned())))
+}
+
+fn load_as_it_is(
+    document: &OpenedDocument,
+    sheet_ids: &mut IdAllocator<SheetId>,
+    existing: &std::collections::BTreeMap<SheetKey, SheetId>,
+) -> Result<LoadedWorkbook, LoadError> {
     let package = document.package();
     let workbook = {
         let detail = |detail| LoadError::Workbook { detail };
@@ -2980,14 +2996,17 @@ pub fn load_preserving_sheet_ids(
         }
     }
     let pivot_caches = Arc::new(pivot::read_caches(package, &workbook));
-    let pivot_state = Arc::new(calc_doc_model::pivot::PivotState {
+    let mut pivot_state = calc_doc_model::pivot::PivotState {
         caches: (*pivot_caches).clone(),
         sheets: sheets
             .iter()
             .filter(|s| !s.pivots.tables.is_empty() || !s.pivots.issues.is_empty())
             .map(|s| (s.id, (*s.pivots).clone()))
             .collect(),
-    });
+    };
+    let numbers: Vec<_> = sheets.iter().zip(&declared).map(|(sheet, declared)| (declared.key.get(), sheet.id)).collect();
+    slicers::connect(package, &numbers, &mut pivot_state);
+    let pivot_state = Arc::new(pivot_state);
     let styles = Arc::new(styles);
     let rich_strings = match workbook_part_of(package, &workbook, SHARED_STRINGS)? {
         Some(part) => crate::rich_text::shared(&read_xml(package, &part)?)?,

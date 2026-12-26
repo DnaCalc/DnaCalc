@@ -1140,7 +1140,8 @@ impl WorkbookAutomation {
             read(meta, &PivotCache {
                 id: 0, part: String::new(), records_part: None, record_count: None, source_type: "worksheet".into(), source_connection_id: None,
                 source_sheet, source_range, source_name, source_part: None, calculated_items: Vec::new(), fields: Vec::new(),
-                attributes: Default::default(), unsupported: Vec::new(), snapshot: None,
+                attributes: Default::default(), unsupported: Vec::new(), slicer_id: None,
+                snapshot: None,
             })
         })
     }

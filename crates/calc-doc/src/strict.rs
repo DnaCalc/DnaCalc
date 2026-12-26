@@ -160,7 +160,7 @@ fn rewritten(xml: &XmlPart, date1904: bool) -> Result<Vec<u8>, XmlError> {
             XmlEvent::End(name) => {
                 if let Some((start, text)) = value.take()
                     && let Some(cell) = date
-                    && let Some(serial) = iso_date::serial(&text, date1904)
+                    && let Some(serial) = iso_date::strict_serial(&text, date1904)
                 {
                     tags.entry(cell).or_default().push(("t".to_owned(), None));
                     edits.push(((start, span.0), crate::save::text::number(serial).into_bytes()));

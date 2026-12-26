@@ -24972,6 +24972,34 @@ fn dc_2gup3__spill_and_table_references_are_shown_as_excel_spells_them() {
     }
 }
 
+/// A reference to a table's own row from beside the table: outside the rows of its data it is #VALUE!, and #REF! from
+/// INDIRECT (Excel 16.0.20729, 2026-12-26; a file holds the first spelling, a person types the second).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_ztvv__this_row_of_a_table_from_beside_it() {
+    let mut book = session(&calc_host::blank_package());
+    let (s, _) = create_test_table(&mut book);
+    let error = |code| Some(CalcValue::error(code));
+    let mut wrong = Vec::new();
+    for row in [1, 2, 3, 4, 5] {
+        let inside = [None, Some(5.0), Some(9.0)].get(row - 1).copied().flatten().map(CalcValue::number);
+        for (formula, outside) in [
+            ("=SUM(Sales[[#This Row],[Item]:[Amount]])", calc_host::value::WorksheetErrorCode::Value),
+            ("=SUM(Sales[@[Item]:[Amount]])", calc_host::value::WorksheetErrorCode::Value),
+            ("=INDIRECT(\"Sales[@Amount]\")", calc_host::value::WorksheetErrorCode::Ref),
+            ("=INDIRECT(\"Sales[[#This Row],[Amount]]\")", calc_host::value::WorksheetErrorCode::Ref),
+        ] {
+            let cell = format!("E{row}");
+            enter(&mut book, at(s, &cell), formula);
+            let actual = calculated(book.host(), at(s, &cell));
+            if actual != inside.clone().or(error(outside)) {
+                wrong.push(format!("{cell} {formula}: {actual:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_41__column_rename_rewrites_references_names_and_calculated_metadata() {
@@ -34647,9 +34675,21 @@ fn dc_971p__a_sheet_is_renamed_unless_unread_content_names_it() {
     assert!(outcome(&package(first), rename()).unwrap().contains(r#"name="Plan""#));
     assert!(!outcome(&package(first), calc_host::SheetChange::Remove).unwrap().contains("plan"));
     let second = r#"<hyperlink ref="A1" location="'r&amp;d''s PLAN'!B2" display="there"/>"#;
-    let refused = outcome(&package(second), rename()).unwrap_err();
-    assert!(refused.contains("a hyperlink on the sheet 'Sheet1' names it"), "{refused}");
-    assert!(outcome(&package(second), calc_host::SheetChange::Remove).is_err());
+    // A link keeps the target it has, as in Excel.
+    for change in [rename(), calc_host::SheetChange::Remove] {
+        let mut book = session(&package(second));
+        let sheet = book.host().sheets()[1].id();
+        let command = calc_host::WorkbookCommand::Sheet { sheet: Some(sheet), change };
+        assert!(book.dispatch(SkinIntent::Command(command)).accepted());
+        assert!(part_text(&saved_bytes(&mut book), "xl/worksheets/sheet1.xml").contains(second));
+    }
+    let consolidation = r#"<dataConsolidate><dataRefs count="1"><dataRef ref="A1" sheet="r&amp;d's plan"/></dataRefs></dataConsolidate>"#;
+    let named = package_with_part_from(&package(first), "xl/worksheets/sheet1.xml", |xml| {
+        xml.replace("<hyperlinks>", &format!("{consolidation}<hyperlinks>"))
+    });
+    let refused = outcome(&named, rename()).unwrap_err();
+    assert!(refused.contains("a consolidation on the sheet 'Sheet1' names it"), "{refused}");
+    assert!(outcome(&named, calc_host::SheetChange::Remove).is_err());
 }
 
 /// Some programs write a sheet's AutoFilter range with `$`, which Excel's own files don't have.

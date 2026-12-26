@@ -175,6 +175,24 @@ fn an_update_fetches_the_patches_of_what_changed() {
     assert_eq!(it.check(&it.place(2)), Ok(Found::Nothing), "the program is this release already");
 }
 
+/// Native-only: a program that is just being started has a copy of the locks for a moment, and holds nobody up.
+#[cfg(unix)]
+#[test]
+fn a_lock_that_is_let_go_is_free_at_once() {
+    let it = Try::new("locks");
+    let (path, done) = (it.folder.join("lock"), std::sync::atomic::AtomicBool::new(false));
+    std::thread::scope(|threads| {
+        threads.spawn(|| {
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                Command::new("/bin/true").status().unwrap();
+            }
+        });
+        let taken = (0..20_000).filter(|_| lock_file(&path).unwrap().try_lock().is_err()).count();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(taken, 0);
+    });
+}
+
 /// Native-only: without a patch that fits, or with a damaged one, the whole file comes.
 #[test]
 fn a_changed_program_or_a_bad_patch_takes_the_whole_file() {
@@ -314,7 +332,7 @@ fn an_exchange_that_is_cut_off_is_settled_at_the_next_start() {
 }
 
 /// Another DNA Calc, as this process sees it.
-fn runs_beside(place: &Place, kind: &str) -> fs::File {
+fn runs_beside(place: &Place, kind: &str) -> crate::Held {
     let file = lock_file(&place.state().join("running").join(format!("4000000.{kind}"))).unwrap();
     file.lock().unwrap();
     file
@@ -389,7 +407,9 @@ fn the_new_program_opens_the_files_and_a_bad_one_goes_back() {
         let since = Instant::now();
         let said = loop {
             let said = fs::read_to_string(&opened).unwrap_or_default();
-            if said.contains("Two") || since.elapsed() > QUICK.answer {
+            // One program for each file, and neither waits for the other.
+            let name = if good { "new" } else { "old" };
+            if ["One", "Two"].iter().all(|book| said.contains(&format!("{name} /books/{book}.xlsx\n"))) || since.elapsed() > QUICK.answer {
                 break said;
             }
             sleep(QUICK.look);
