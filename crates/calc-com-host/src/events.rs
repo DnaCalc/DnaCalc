@@ -188,6 +188,7 @@ impl State {
         if !self.source_interfaces(source).contains(&interface) {
             return Err(AutoError::Status(CONNECT_E_NOCONNECTION.0));
         }
+        calc_xll_abi::log(|| format!("event {event}"));
         let member = descriptor
             .member(interface, event, InvokeKind::Method)
             .ok_or(AutoError::Status(DISP_E_MEMBERNOTFOUND.0))?;

@@ -74,6 +74,9 @@ own sample was also tried in the app's window: it loads from the Add-ins window,
 task pane shows its Windows Forms controls, which read a cell and hear each change of the sheet. Microsoft's Data Streamer loads there too. An exception that an add-in leaves
 uncaught on a thread of its own ends the program, as .NET always does, so a member that such a thread may call should not be missing.
 
+With `DNACALC_ADDIN_LOG` naming a file, DNA Calc writes there what the add-ins ask and are told: calls, refusals, events, and the ribbon's
+questions with the add-in's answers. Start there when an add-in loads and its buttons stay grey.
+
 What an add-in hears of workbooks follows Excel 16.0.20729 (dc-r2cxw). At the program's start: OnConnection, OnAddInsUpdate, GetCustomUI,
 OnStartupComplete, then WorkbookOpen, WorkbookActivate and WindowActivate for a file, and nothing for an empty first workbook. Ctrl+N, Workbooks.Add and
 opening a file: NewWorkbook or WorkbookOpen with the new workbook already active, WindowDeactivate and WorkbookDeactivate of the one left, WorkbookActivate,

@@ -221,7 +221,12 @@ impl Office {
             arguments.extend(question.index.map(|index| VARIANT::from(index as i32)));
             self.ribbon_invoke(data, question.callback, arguments)
         };
-        asked().and_then(|said| said_text(&said)).map_err(message)
+        let answer = asked().and_then(|said| said_text(&said)).map_err(message);
+        calc_xll_abi::log(|| {
+            let said: String = format!("{answer:?}").chars().take(160).collect();
+            format!("ribbon {} of {}: {} -> {said}", question.getter, question.id, question.callback)
+        });
+        answer
     }
 
     /// The connected add-ins that have a ribbon.
