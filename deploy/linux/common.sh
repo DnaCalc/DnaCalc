@@ -1,13 +1,19 @@
-# What the packages for Linux share. A script that reads this has set `root` and stands in it.
+# What the packages for Linux and the Mac share. A script that reads this has set `root` and stands in it.
+
+# The full path of a file or folder that is there. (`realpath -e`, which a Mac's own realpath does not know.)
+existing() {
+  [ -e "$1" ] || { echo "ERROR: $1 is not there" >&2; return 1; }
+  realpath "$1"
+}
 
 # The page's block for the executables, built into $1 unless DNACALC_CALC_PAGE names one that is there already.
 page_block() {
   if [ -n "${DNACALC_CALC_PAGE:-}" ]; then
-    realpath -e "$DNACALC_CALC_PAGE"
+    existing "$DNACALC_CALC_PAGE"
     return
   fi
   cargo xtask app bundle classic-preview --out "$1/page" --pack "$1/calc-page.block" >&2 || return
-  realpath -e "$1/calc-page.block"
+  existing "$1/calc-page.block"
 }
 
 # The notices the repository keeps for ported code, then the crate licences of what the executable of package $1
@@ -39,5 +45,5 @@ excel_dna_files() {
     echo "ERROR: no Excel-DNA files in $from. Make them with: migration/linux-addins.sh build exceldna" >&2
     return 1
   fi
-  realpath -e "$from"
+  existing "$from"
 }

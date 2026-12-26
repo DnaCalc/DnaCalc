@@ -222,8 +222,8 @@ Windows' own `.xll` and `.dll` files, COM add-ins and RTD servers never run on a
 
 ### Step 7: package and sign
 
-Nothing is written for this yet. `deploy/linux/package-desktop.sh` is the model: it builds the page block and the
-program, collects the licences and packs them. Make `deploy/mac/package.sh` that builds:
+`deploy/mac/package.sh` does this, with the local signature. `deploy/linux/package-desktop.sh` was its model: it builds the page
+block and the program, collects the licences and packs them. It makes:
 
 ```
 DNA Calc.app/Contents/
