@@ -328,13 +328,13 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
         )));
     }
     let book = session::open_with_answers(cli, Some(answers))?;
-    let own = || book.project.as_ref().is_some_and(|project| project.procedures().iter().any(|own| {
+    let own = || book.project().is_some_and(|project| project.procedures().iter().any(|own| {
         own.name.eq_ignore_ascii_case(name) || format!("{}.{}", own.module, own.name).eq_ignore_ascii_case(name)
     }));
     if let Some(command) = book.addins.command(name).filter(|_| !own()) {
         return run_addin_command(cli, &book, &command);
     }
-    let Some(project) = book.project.clone() else {
+    let Some(project) = book.project() else {
         let why = book.macros["reason"]
             .as_str()
             .unwrap_or("the file has no VBA project")
@@ -359,6 +359,11 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
         "macros": book.macros,
         "invocation": invocation_json(&record),
     });
+    if !cli.positional.is_empty() {
+        let session = book.session.borrow();
+        let at = cli.positional.iter().map(|cell| session::parse_cell(&session, cell)).collect::<Result<_, _>>()?;
+        report["cells"] = session::project(&session, at).iter().map(|cell| cell_json(&session, cell)).collect();
+    }
     let code = match &record.outcome {
         calc_host_vba::Outcome::Success(value) => {
             report["result"] = result_json(value);
@@ -403,7 +408,7 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     let mut clicks = Vec::new();
     let (opened, dialogs) = answers.capture(|| {
         let book = session::open_with_answers(cli, Some(answers))?;
-        if book.project.is_none() && book.vba_addins.is_empty() && !book.addins.native_loaded() {
+        if book.project().is_none() && book.vba_addins.is_empty() && !book.addins.native_loaded() {
             let reason = book.macros["reason"].as_str().unwrap_or("the file has no VBA project");
             return Err(fail(format!("the project was not admitted on open: {reason}")));
         }
@@ -510,7 +515,7 @@ fn run_actions(book: &session::Book, level: calc_macro_security::MacroSecurity, 
                 None
             }
             RunAction::Click(name) => {
-                let Some(project) = &book.project else { return Err(fail("the file has no VBA project")) };
+                let Some(project) = &book.project() else { return Err(fail("the file has no VBA project")) };
                 let mut session = book.session.borrow_mut();
                 let named = name.split_once('!').and_then(|(sheet, name)| {
                     let sheet = session.host().sheets().iter().find(|found| found.name().text().to_string_lossy().to_lowercase() == sheet.to_lowercase())?.id();
@@ -557,7 +562,7 @@ fn run_all(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> {
         return Err(fail("macro security is Off, so the file's VBA project does not run; pass --macro-level guarded or unguarded"));
     }
     let (prepared, first) = session::open_for_entries(cli)?;
-    let Some(project) = first.project.as_ref() else {
+    let Some(project) = first.project() else {
         let why = first.macros["reason"].as_str().unwrap_or("the file has no VBA project").to_owned();
         return Err(fail(format!("no macro was called: {why}")));
     };
@@ -585,7 +590,7 @@ fn run_all(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> {
         }
         let missing = fixture.clone().unwrap_or_default();
         let book = session::reopen_with_addins(cli, &prepared, answers, addins.clone())?;
-        let Some(project) = book.project.clone() else {
+        let Some(project) = book.project() else {
             return Err(fail("the project was not admitted on reopening"));
         };
         let record = project.run_procedure_with_dialog_answers(

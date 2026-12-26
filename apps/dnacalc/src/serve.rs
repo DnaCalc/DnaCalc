@@ -726,6 +726,7 @@ impl Owner {
             agents,
             pace: Default::default(),
         };
+        owner.addins.serve_macros(&owner.macros, &owner.runtime);
         let mut last_tick = std::time::Instant::now();
         loop {
             match rx.recv_timeout(Duration::from_millis(2)) {

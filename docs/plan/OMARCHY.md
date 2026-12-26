@@ -107,4 +107,7 @@ In version 0.2.0 (25 December 2026), which has the same programs as DNA Calc for
 3. Add-ins: Office Add-ins with their panes and ribbon buttons, and add-ins in C, C# and Python built for Linux
    ([LINUX.md](../guide/LINUX.md#4-add-ins)).
 
+In version 0.3.0 (26 December 2026), with the programs of DNA Calc for Linux 0.3.0: Excel-DNA's files in `/usr/share/dna-calc/excel-dna`, for
+add-ins made for Windows, and a program that looks for newer versions but leaves the installing to pacman.
+
 Not started: Vim-style keys, from the work on the terminal version.

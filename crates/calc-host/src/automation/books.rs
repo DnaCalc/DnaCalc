@@ -175,6 +175,10 @@ pub trait BookFactory {
     fn renew(&self, _id: u64, _session: Renewed<'_>, _changed: &ChangedCode) -> Result<Option<Rc<dyn std::any::Any>>, String> {
         Ok(None)
     }
+    /// Whether the macros of open workbook `id` run with every right.
+    fn runs_unguarded(&self, _id: u64) -> bool {
+        false
+    }
     /// A new blank workbook, registered and active. Returns its workbook identity.
     fn add(&self) -> Result<u64, AutoError>;
     /// A workbook of one worksheet, as `Workbooks.Add xlWBATWorksheet` makes it: Excel names those `Sheet1`, `Sheet2`.
@@ -939,6 +943,11 @@ impl HostRuntime {
         let handle = books.entries.iter().rev().find(|entry| entry.id == workbook).and_then(|entry| entry.automation.upgrade());
         drop(books);
         handle?.into_automation()
+    }
+    /// The object model of the workbook whose macro, function or event runs, with the active workbook's before another's.
+    pub fn lent_automation(&self) -> Option<Rc<WorkbookAutomation>> {
+        let active = self.active_workbook().and_then(|active| self.automation_of(active));
+        active.into_iter().chain(self.live_automations().into_iter().filter_map(|own| own.into_automation())).find(|own| own.is_lent())
     }
     /// The object models of the workbooks still alive in this runtime.
     pub(crate) fn live_automations(&self) -> Vec<Rc<dyn crate::runtime::BookHandle>> {
