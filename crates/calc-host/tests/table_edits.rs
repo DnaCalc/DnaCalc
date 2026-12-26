@@ -556,3 +556,43 @@ fn dc_mlgfi__a_copied_table_and_a_cut_one_stay_tables_in_the_saved_file() {
     assert!(after.contains(&"Sales on 1: 10,2 to 12,4 [Item,Amount,Double]".to_owned()), "{after:?}");
     stays(&mut book, before, after, seen);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__a_table_takes_the_place_of_the_filter_buttons_of_its_range() {
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    for (cell, text) in [("A1", "Item"), ("B1", "Amount"), ("A2", "x"), ("B2", "5"), ("A3", "y"), ("B3", "9")] {
+        enter(&mut book, at(sheet, cell), text);
+    }
+    let whole = area(sheet, "A1", "B3");
+    let filter = calc_doc_model::AutoFilter::new(whole);
+    done(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::AutoFilter { sheet, filter: Some(filter) }] }));
+    let seen = |book: &HostSession| {
+        let definitions = book.host().model().definitions();
+        (definitions.auto_filter(book.host().sheets()[0].id()).is_some(), definitions.tables().iter().map(|table| table.filter.is_some()).collect::<Vec<_>>())
+    };
+    let create = |area| Change::Create { area, name: "Sales".into() };
+    // A table over a part of the list would leave the filter half covered.
+    assert!(!table_action(&mut book, create(area(sheet, "A1", "A3"))).accepted());
+    let before = seen(&book);
+    assert_eq!(before, (true, vec![]));
+    done(table_action(&mut book, create(whole)));
+    stays(&mut book, before, (false, vec![true]), seen);
+}
+
+/// A filter that leaves out one of very many values keeps all the others by name.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__a_filter_keeps_more_than_ten_thousand_values() {
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    enter(&mut book, at(sheet, "A1"), "Number");
+    enter(&mut book, at(sheet, "A2"), "7");
+    let mut filter = calc_doc_model::AutoFilter::new(area(sheet, "A1", "A2"));
+    let values: Vec<String> = (1..=12_000).map(|value| value.to_string()).collect();
+    filter.columns.insert(1, calc_doc_model::FilterCriteria::Values { values, blank: false });
+    done(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::AutoFilter { sheet, filter: Some(filter.clone()) }] }));
+    let again = reopened(&mut book);
+    assert_eq!(again.host().model().definitions().auto_filter(again.host().sheets()[0].id()).map(|filter| &filter.columns), Some(&filter.columns));
+}

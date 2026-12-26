@@ -924,6 +924,12 @@ fn total_writes(table: &Table, edits: &mut Vec<CellEdit>, only: Option<usize>) {
         }
     }
 }
+/// Whether the filter buttons of the worksheet go when a table is made over `area`: the table has its own.
+fn gives_way(filter: &calc_doc_model::AutoFilter, area: GridArea) -> bool {
+    !filter.unsupported && filter.columns.is_empty() && filter.filtered_rows.is_empty()
+        && area.contains(filter.area.first()) && area.contains(filter.area.last())
+}
+
 fn bounds(host: &HostState, area: GridArea, part: Option<&str>) -> Result<(), String> {
     bounds_under(host, area, part, crate::ProtectedEdit::Sheet, None)
 }
@@ -956,7 +962,7 @@ fn bounds_under(
             .model()
             .definitions()
             .auto_filter(area.sheet())
-            .is_some_and(|f| f.area.intersection(area).is_some())
+            .is_some_and(|f| f.area.intersection(area).is_some() && !(part.is_none() && gives_way(f, area)))
     {
         return Err(refusal("Table and AutoFilter ranges cannot overlap"));
     }
@@ -1267,6 +1273,9 @@ pub(crate) fn prepare(
             };
             let mut table = created(host, &tables, area, name, columns);
             table.insert_row = header_alone;
+            if host.model().definitions().auto_filter(area.sheet()).is_some_and(|filter| gives_way(filter, area)) {
+                edits.push(CellEdit::AutoFilter { sheet: area.sheet(), filter: None });
+            }
             let mut styles = calc_doc_model::StyleTable::clone(host.styles());
             let (first, last) = (area.first().row() + 1, area.last().row());
             // A header row that comes in moves the data down from where it stands now.

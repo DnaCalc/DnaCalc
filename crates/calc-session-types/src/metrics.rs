@@ -85,6 +85,33 @@ impl Sizes {
         }
     }
 
+    /// The bands from `first` to `last` that show, as runs. Runs with at most `gap` hidden bands between them are one.
+    fn runs(&self, default: f64, first: u32, last: u32, gap: u32) -> Vec<(u32, u32)> {
+        let mut runs: Vec<(u32, u32)> = Vec::new();
+        let mut show = |from: u32, to: u32| match runs.last_mut() {
+            _ if from > to => {}
+            Some(run) if from - run.1 <= gap + 1 => run.1 = to,
+            _ => runs.push((from, to)),
+        };
+        let rest = self.unnamed(default) > 0.0;
+        let mut next = first;
+        for &(at, size) in &self.sized[self.sized.partition_point(|&(at, _)| at < first)..] {
+            if at > last {
+                break;
+            }
+            if rest && size == 0.0 {
+                show(next, at - 1);
+                next = at + 1;
+            } else if !rest && size > 0.0 {
+                show(at, at);
+            }
+        }
+        if rest {
+            show(next, last);
+        }
+        runs
+    }
+
     fn visible(&self, default: f64, index: u32, forward: bool, limit: u32) -> u32 {
         let default = self.unnamed(default);
         let start = index.clamp(1, limit);
@@ -279,6 +306,34 @@ impl GridMetrics {
         self.cols.start(self.col_width, col)
     }
 
+    /// The rows from `first` to `last` that show, as runs. Runs with at most `gap` hidden rows between them are one.
+    pub fn shown_rows(&self, first: u32, last: u32, gap: u32) -> Vec<(u32, u32)> {
+        self.rows.runs(self.row_height, first, last, gap)
+    }
+
+    /// How many of the rows from `first` to `last` show.
+    pub fn count_rows(&self, first: u32, last: u32) -> u64 {
+        self.shown_rows(first, last, 0).iter().map(|&(top, bottom)| u64::from(bottom - top + 1)).sum()
+    }
+
+    /// The last row that a window from `first` to `last` reaches with at most `count` rows that show, and never none.
+    pub fn row_after(&self, first: u32, last: u32, count: u64) -> u32 {
+        let mut left = count.max(1);
+        let mut reached = last;
+        for (top, bottom) in self.shown_rows(first, last, 0) {
+            let run = u64::from(bottom - top + 1);
+            if run > left {
+                return top + left as u32 - 1;
+            }
+            left -= run;
+            reached = bottom;
+            if left == 0 {
+                break;
+            }
+        }
+        if left == 0 { reached } else { last }
+    }
+
     /// A visible band at or beyond `index`, inspecting only stored exceptions.
     pub fn visible_row(&self, index: u32, forward: bool, limit: u32) -> u32 {
         self.rows.visible(self.row_height, index, forward, limit)
@@ -400,7 +455,20 @@ mod tests {
             assert_eq!([0.0, 25.0, 60.0, 79.0, 80.0, 5000.0].map(|y| metrics.row_at(y, END)), [1, 2, 4, 4, 4, 4]);
             assert_eq!((metrics.visible_row(5, true, END), metrics.visible_row(END, false, END)), (4, 4));
             assert_eq!(metrics.row_height, 20.0);
+            assert_eq!(metrics.shown_rows(1, END, 0), [(1, 2), (4, 4)]);
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_2y7n7__only_the_rows_that_show_count_in_a_window() {
+        let rows: Vec<_> = (2..=1000).filter(|row| ![9, 500, 505].contains(row)).map(|row| (row, None, true)).collect();
+        let metrics = sheet_metrics(Some(SheetBands { default_row_height: Some(15.0), rows: &rows, ..Default::default() }));
+        assert_eq!(metrics.shown_rows(1, 1100, 0), [(1, 1), (9, 9), (500, 500), (505, 505), (1001, 1100)]);
+        assert_eq!(metrics.shown_rows(1, 1100, 4), [(1, 1), (9, 9), (500, 505), (1001, 1100)]);
+        assert_eq!((metrics.shown_rows(10, 400, 8), metrics.count_rows(10, 400)), (vec![], 0));
+        assert_eq!((metrics.count_rows(1, 1000), metrics.count_rows(9, 1010)), (4, 13));
+        assert_eq!([1, 2, 4, 5, 14, 104, 500].map(|count| metrics.row_after(1, 1100, count)), [1, 9, 505, 1001, 1010, 1100, 1100]);
     }
 }
 

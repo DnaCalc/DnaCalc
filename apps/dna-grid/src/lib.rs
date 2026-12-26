@@ -2251,8 +2251,10 @@ fn worksheet(
         };
         match geometry { Live::Ready(answer) => Some(answer.body), _ => None }
     });
+    let measures = Memo::new(move |_| geometry.with(|geometry| geometry.as_ref().map(|geometry| std::sync::Arc::new(worksheet_metrics(geometry)))));
     let bands = Memo::new(move |_| {
         let area @ Area(first, last) = page.get()?;
+        let measures = measures.get();
         let (frozen_rows, frozen_columns) = geometry.with(|geometry| geometry.as_ref().map_or((0, 0), |g| {
             (g.frozen_rows.min(PAGE_ROWS), g.frozen_columns.min(PAGE_COLUMNS))
         }));
@@ -2265,10 +2267,15 @@ fn worksheet(
             let block = ((band.0 - 1) / HELD_ROWS * HELD_ROWS + 1, (band.1.div_ceil(HELD_ROWS) * HELD_ROWS).min(LAST_ROW));
             let columns: u64 = column_bands.iter().map(|&(left, right)| u64::from(right - left + 1)).sum();
             let above = if row_bands.len() > 1 { frozen_rows + 1 } else { 1 };
-            if u64::from(block.1 - block.0 + 1 + frozen_rows) * columns <= TABLE_CELLS {
+            let shown = measures.as_ref().map_or(u64::from(block.1 - block.0 + 1), |measures| measures.count_rows(block.0, block.1));
+            if (shown + u64::from(frozen_rows)) * columns <= TABLE_CELLS {
                 *band = (block.0.max(above), block.1);
             }
         }
+        let held_rows = geometry.with(|geometry| match (geometry, &measures) {
+            (Some(geometry), Some(measures)) => rows::to_read(&held_rows, measures, &geometry.merges),
+            _ => held_rows,
+        });
         Some(Bands { area, frozen_rows, frozen_columns, row_bands, held_rows, column_bands })
     });
     let cells = held_cells(session, move || bands.with(|bands| {
