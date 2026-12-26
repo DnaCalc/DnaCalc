@@ -177,6 +177,7 @@ fn mount(session: Session, side: DockSide) -> AnyView {
         return ().into_any();
     }
     let dock: ExplorerDock = session.local();
+    let functions = dna_kit::functions::known_functions(session, move || dock.0.with(|panel| matches!(panel, Panel::Ready(..))));
     Effect::new(move |_| {
         let panel = dock.0.get();
         let workbook = session.stamp().map(|stamp| stamp.workbook);
@@ -227,6 +228,7 @@ fn mount(session: Session, side: DockSide) -> AnyView {
                         link: None,
                         site: false,
                         compact: false,
+                        workbook_functions: Some(functions),
                     })
                 }
                 Panel::Refused(_, reason) => view! { <p role="alert">{refusal_reason(&reason)}</p> }.into_any(),

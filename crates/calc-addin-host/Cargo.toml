@@ -19,6 +19,7 @@ calc-value = { path = "../calc-value" }
 calc-func = { path = "../calc-func" }
 calc-fml = { path = "../calc-fml" }
 calc-vba = { path = "../calc-vba" }
+calc-xll-values = { path = "../calc-xll-values" }
 calc-xll-host = { path = "../calc-xll-host" }
 serde_json = "=1.0.154"
 

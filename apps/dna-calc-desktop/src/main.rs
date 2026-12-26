@@ -371,6 +371,7 @@ fn main() -> std::process::ExitCode {
     }
     #[cfg(all(not(windows), feature = "window"))]
     {
+        calc_addin_host::prepare_process();
         let args: Vec<String> = std::env::args().skip(1).collect();
         if let Some(done) = updates::finishes(&args) {
             return if done.is_ok() { std::process::ExitCode::SUCCESS } else { std::process::ExitCode::FAILURE };

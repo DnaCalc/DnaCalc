@@ -45,13 +45,38 @@ pub use calc_xll_host::{AsyncReturn, RegistrationInfo, RtdProvider, XllHost};
 #[cfg(all(unix, not(target_arch = "wasm32")))]
 pub use calc_xll_host::{AsyncReturn, RegistrationInfo, RtdProvider, XllHost};
 
-/// Must run before this process creates a thread or loads an add-in. Older Excel-DNA releases
-/// run their Excel-only start-up when the process is called `EXCEL.EXE`; this opts a host with
-/// its own name in. (Older releases can ignore it; the executable keeps its own name.)
-#[cfg(windows)]
+/// Must run before this process creates a thread or loads an add-in.
+///
+/// Older Excel-DNA releases run their Excel-only start-up when the process is called `EXCEL.EXE`; the first variable
+/// opts a host with its own name in. (Older releases can ignore it; the executable keeps its own name.) The second one
+/// turns the ExcelDna.IntelliSense display off in every version: DNA Calc shows the same descriptions itself
+/// (docs/architecture/ADDIN_INTELLISENSE.md). A value that the person set stays.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn prepare_process() {
     // SAFETY: the caller runs this single-threaded, at the start of `main`.
-    unsafe { std::env::set_var("EXCELDNA_ASSUME_EXCEL_PROCESS", "1") };
+    unsafe {
+        #[cfg(windows)]
+        std::env::set_var("EXCELDNA_ASSUME_EXCEL_PROCESS", "1");
+        if std::env::var_os("EXCELDNA_INTELLISENSE_DISABLEDVERSIONS").is_none() {
+            std::env::set_var("EXCELDNA_INTELLISENSE_DISABLEDVERSIONS", "*");
+        }
+    }
+}
+
+/// The bytes of the `.intellisense.xml` file that stands beside the add-in or workbook at `path` and describes its
+/// functions, whichever case its name is written in. None when there is none, or it can't be read.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn function_info_beside(path: &str) -> Option<Vec<u8>> {
+    let wanted = calc_xll_values::function_info_file(path);
+    let wanted = std::path::Path::new(&wanted);
+    std::fs::read(wanted).ok().or_else(|| {
+        // Its authors write `Adder.IntelliSense.xml`, and names on Linux keep their case.
+        let name = wanted.file_name()?.to_str()?;
+        let folder = wanted.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+        let entry = std::fs::read_dir(folder).ok()?.flatten()
+            .find(|entry| entry.file_name().to_str().is_some_and(|entry| entry.eq_ignore_ascii_case(name)))?;
+        std::fs::read(entry.path()).ok()
+    })
 }
 
 /// A value as the harnesses' JSON reports show it: numbers, logicals and text as themselves,

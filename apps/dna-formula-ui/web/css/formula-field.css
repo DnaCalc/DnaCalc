@@ -28,16 +28,29 @@
 .oc-trace{margin:8px 0}.oc-trace header{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.oc-trace h2{margin:0;font-size:1rem}
 .oc-trace-steps{list-style:decimal;padding-left:2em;font:13px ui-monospace,Consolas,monospace}.oc-trace-steps li{cursor:pointer;padding:1px 4px}.oc-trace-steps li.oc-depth-1{margin-left:1em}.oc-trace-steps li.oc-depth-2{margin-left:2em}.oc-trace-steps li.oc-depth-3{margin-left:3em}.oc-trace-steps li.oc-depth-4{margin-left:4em}.oc-trace-steps li.oc-depth-5{margin-left:5em}.oc-trace-steps li.oc-depth-6{margin-left:6em}.oc-trace-steps li.oc-depth-7{margin-left:7em}.oc-trace-steps li.oc-depth-8{margin-left:8em}
 .oc-trace-steps li.oc-trace-current{background:var(--dna-amber-soft)}
-/* The completion list and signature help as a pop-up at the caret (anchored_field). */
-.oc-mirror{position:absolute;inset:0;margin:0;padding:8px 10px;box-sizing:border-box;white-space:pre-wrap;word-break:break-all;font:inherit;visibility:hidden;pointer-events:none;z-index:30}
-.oc-anchor{position:relative;display:inline-block;width:0;height:1.5em;vertical-align:top;visibility:visible}
-.oc-pop-down,.oc-sig-up{position:absolute;left:0;visibility:visible;pointer-events:auto;white-space:normal;word-break:normal;min-width:240px;max-width:min(440px,86vw)}
-.oc-pop-down{top:100%}
-.oc-sig-up{bottom:100%}
-.oc-pop-down .oc-pop{margin:2px 0 0;max-height:min(220px,40vh)}
-.oc-sig-up .oc-sig{margin:0 0 2px;box-shadow:0 2px 8px #0002}
-.oc-pop li{touch-action:manipulation}
-@media (max-width:700px){.oc-anchor{position:static}.oc-pop-down,.oc-sig-up{left:0;right:0;max-width:none}}
+/* The completion list and the help card float beside the text they are for (function_card.rs places them). */
+.oc-mirror{position:absolute;inset:0;margin:0;padding:8px 10px;box-sizing:border-box;white-space:pre-wrap;word-break:break-all;font:inherit;visibility:hidden;pointer-events:none;overflow:hidden}
+.oc-anchor{display:inline-block;width:0;height:1em;vertical-align:baseline}
+.oc-measure{position:absolute;visibility:hidden;white-space:pre;pointer-events:none}
+.oc-float{position:fixed;inset:0 auto auto 0;z-index:40;margin:0;padding:0;border:0;overflow:visible;background:none;color:var(--dna-ink);box-sizing:border-box;width:max-content;max-width:min(27rem,calc(100vw - 6px));font:12px/1.45 system-ui,sans-serif;text-align:start;text-indent:0;white-space:normal;word-break:normal;letter-spacing:normal;visibility:visible;pointer-events:none}
+/* A click on the card reaches the cell under it. Its link and the list take their own. */
+.oc-float .oc-pop,.oc-card a{pointer-events:auto}
+.oc-float .oc-pop{margin:0 0 3px;max-height:min(212px,40vh);font:12px/1.45 system-ui,sans-serif;position:relative;overscroll-behavior:contain}
+.oc-float .oc-pop li{touch-action:manipulation;justify-content:flex-start;white-space:nowrap}
+.oc-float .oc-pop li span{flex:none;font-weight:600}
+.oc-float .oc-pop li small{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* The card says the same of the chosen one. */
+.oc-pop:has(+.oc-card) .oc-sel small{visibility:hidden}
+.oc-card{background:var(--dna-paper);border:1px solid var(--dna-ink-3);border-radius:6px;box-shadow:0 4px 12px #0002;padding:5px 9px 6px}
+.oc-card .oc-sig{margin:0;padding:0;background:none;border-radius:0;font:12px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.oc-card .oc-sig strong{color:var(--dna-accent-ink);text-decoration:none;font-weight:700}
+.oc-card p{margin:3px 0 0}
+.oc-card-argument b{color:var(--dna-accent-ink);margin-inline-end:.5em}
+.oc-card-argument i{color:var(--dna-ink-3);margin-inline-end:.5em}
+.oc-card-about{color:var(--dna-ink-2,var(--dna-ink));display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.oc-card footer{display:flex;gap:12px;justify-content:space-between;margin-top:3px;font-size:11px;color:var(--dna-ink-3)}
+.oc-card footer a{color:var(--dna-accent-ink);margin-inline-start:auto}
+.oc-card.oc-err{color:var(--dna-red-ink)}
 
 .oc-ribbon{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:flex-start;margin:8px 0}
 .oc-ribbon-part{display:flex;flex-direction:column;align-items:flex-start;border-bottom:2px solid var(--dna-rule,#8884);padding:2px 6px;cursor:pointer;font:16px ui-monospace,Consolas,monospace}

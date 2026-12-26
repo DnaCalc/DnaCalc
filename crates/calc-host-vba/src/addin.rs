@@ -1,7 +1,7 @@
 //! A file add-in is a workbook project in the application's ordinary VBA runtime.
 
 use crate::{Placement, ProjectGrant, WorkbookEvents, prepare_file_project_with_events, ribbon::AddinRibbon};
-use calc_host::{CallableTable, HostSession, MemorySource, OpenPolicy, SpreadsheetFormat};
+use calc_host::{CallableDocs, CallableTable, HostSession, MemorySource, OpenPolicy, SpreadsheetFormat};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 /// A workbook project prepared for installation as an Excel add-in.
@@ -10,6 +10,8 @@ pub struct VbaAddin {
     events: Rc<WorkbookEvents>,
     session: Rc<RefCell<HostSession>>,
     ribbon: Result<Option<AddinRibbon>, String>,
+    /// What stands beside its code about its functions.
+    docs: Vec<CallableDocs>,
 }
 
 impl VbaAddin {
@@ -42,12 +44,22 @@ impl VbaAddin {
         let ribbon = session.host().loaded().ribbon().map(|definition| {
             definition.map(|definition| AddinRibbon::new(definition, workbook, events.automation.clone()))
         });
-        Ok(Self { runtime: runtime.clone(), events, session: Rc::new(RefCell::new(session)), ribbon })
+        let docs = session.host().function_docs();
+        Ok(Self { runtime: runtime.clone(), events, session: Rc::new(RefCell::new(session)), ribbon, docs })
+    }
+
+    /// Adds what the `.intellisense.xml` file beside the add-in says. What the workbook itself says goes before it.
+    pub fn documented(mut self, mut beside: Vec<CallableDocs>) -> Self {
+        beside.append(&mut self.docs);
+        self.docs = beside;
+        self
     }
 
     /// The add-in's worksheet functions for publication to its consumers.
     pub fn functions(&self) -> CallableTable {
-        self.events.functions()
+        let mut functions = self.events.functions();
+        functions.document(&self.docs);
+        functions
     }
 
     /// The installed workbook's identity and project for a view of its live session.
