@@ -2129,6 +2129,9 @@ pub enum ModelChange {
     ChangePivotItems { at: Key, areas: Vec<Area>, change: crate::PivotItemEdit },
     /// Group or ungroup the items whose labels are in `areas`, or the whole field of the label at `at`. New in 1.85.
     GroupPivotItems { at: Key, areas: Vec<Area>, edit: crate::PivotGroupEdit },
+    /// Add, change and delete calculated fields of the PivotTable at `at`, in this order. It shows the sum of each new
+    /// one. New in 1.88.
+    CalculatePivotFields { at: Key, fields: Vec<crate::PivotCalculatedField> },
     /// Put a source field (`PivotLabel::fields`) under the PivotTable label at `at`, as the innermost field of the
     /// rows or columns, and show its items under that label only. New in 1.40.
     AddPivotInnerField { at: Key, field: u32 },

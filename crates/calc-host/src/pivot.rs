@@ -2103,7 +2103,7 @@ pub(crate) fn relayout_styled(
     relayout(host, before, table, let_through, added, styles, pending, |after, cache| change(changed_table(after, table)?, cache))
 }
 
-fn changed_table<'a>(after: &'a mut PivotState, table: &PivotTable) -> Result<&'a mut PivotTable, String> {
+pub(crate) fn changed_table<'a>(after: &'a mut PivotState, table: &PivotTable) -> Result<&'a mut PivotTable, String> {
     after.sheets.get_mut(&table.area.sheet())
         .and_then(|sheet| sheet.tables.iter_mut().find(|own| own.part == table.part))
         .ok_or_else(|| fail("The selected pivot is unavailable"))
@@ -3182,30 +3182,42 @@ fn layout_value_fields(
                     .cloned()
                     .ok_or_else(|| fail("The value field to keep is unavailable"))?
             }
-            None => PivotDataField {
-                name: None,
-                field: value.field,
-                subtotal: String::new(),
-                extended_show: None,
-                attributes: BTreeMap::from([
-                    ("fld".into(), value.field.to_string()),
-                    ("baseField".into(), "0".into()),
-                    ("baseItem".into(), "0".into()),
-                ]),
-            },
+            None => {
+                fields.push(new_value_field(value.field, &value.subtotal, caption));
+                continue;
+            }
         };
-        data.name = Some(caption.clone());
-        data.attributes.insert("name".into(), caption);
-        data.subtotal = value.subtotal.clone();
-        if value.subtotal == "sum" {
-            data.attributes.remove("subtotal");
-        } else {
-            data.attributes
-                .insert("subtotal".into(), value.subtotal.clone());
-        }
+        set_value(&mut data, &value.subtotal, caption);
         fields.push(data);
     }
     Ok(fields)
+}
+
+pub(crate) fn new_value_field(field: u32, subtotal: &str, caption: String) -> PivotDataField {
+    let mut data = PivotDataField {
+        name: None,
+        field,
+        subtotal: String::new(),
+        extended_show: None,
+        attributes: BTreeMap::from([
+            ("fld".into(), field.to_string()),
+            ("baseField".into(), "0".into()),
+            ("baseItem".into(), "0".into()),
+        ]),
+    };
+    set_value(&mut data, subtotal, caption);
+    data
+}
+
+fn set_value(data: &mut PivotDataField, subtotal: &str, caption: String) {
+    data.name = Some(caption.clone());
+    data.attributes.insert("name".into(), caption);
+    data.subtotal = subtotal.into();
+    if subtotal == "sum" {
+        data.attributes.remove("subtotal");
+    } else {
+        data.attributes.insert("subtotal".into(), subtotal.into());
+    }
 }
 
 pub(crate) fn prepare_create(

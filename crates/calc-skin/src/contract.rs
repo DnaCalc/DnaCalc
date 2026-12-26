@@ -27,7 +27,7 @@ use serde::ser::{self, Serialize};
 /// The contract's major version. Sides with different majors do not talk.
 pub const CONTRACT_MAJOR: u32 = 1;
 /// The contract's minor version. Two sides use the lesser of their minors.
-pub const CONTRACT_MINOR: u32 = 87;
+pub const CONTRACT_MINOR: u32 = 88;
 
 /// A named, optional family of messages introduced after 1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -334,6 +334,8 @@ pub const ADDED: &[Added] = &[
     Added { family: "ModelChange", variant: "InsertSlicers", minor: 81, feature: None },
     Added { family: "Operation", variant: "PressMacroKey", minor: 82, feature: None },
     Added { family: "ModelChange", variant: "ChangePivotItems", minor: 83, feature: None },
+    Added { family: "PivotItemEdit", variant: "to", minor: 88, feature: None },
+    Added { family: "ModelChange", variant: "CalculatePivotFields", minor: 88, feature: None },
     Added { family: "PivotItemEdit", variant: "*", minor: 83, feature: None },
     Added { family: "PivotItemMove", variant: "*", minor: 83, feature: None },
     Added { family: "ModelChange", variant: "GroupPivotItems", minor: 85, feature: None },

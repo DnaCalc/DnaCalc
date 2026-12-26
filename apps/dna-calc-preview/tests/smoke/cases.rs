@@ -27411,6 +27411,71 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-2y7n7: the menu's words and what each entry shows are Excel's, and so are the sums of `=Amount/Qty`.
+    Case {
+        name: "A PivotTable's items open and close down to a field, and Insert Calculated Field adds, changes and deletes one",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/pivot/calculated/two-row-fields.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "two-row-fields.xlsx")),
+            Action::Wait(Check::Text("[data-cell=A9]", "Bolts")),
+            Action::ContextClick("[data-cell=A8]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-expand']"),
+            Action::Wait(Check::Text("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-detail-to-2']", "Expand to \u{201c}Product\u{201d}")),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-detail-to-3']")),
+            Action::Wait(Check::Text("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-detail-to-1']", "Collapse to \u{201c}Region\u{201d}")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-detail-to-1']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A9]", "North")),
+            Action::ContextClick("[data-cell=A8]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-expand']"),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-detail-to-2']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A9]", "Bolts")),
+            // An item with nothing under it closes the one above it.
+            Action::ContextClick("[data-cell=A10]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-expand']"),
+            Action::Wait(Check::Text("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-detail-to-2']", "Collapse to \u{201c}Product\u{201d}")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-collapse-item']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A9]", "North")),
+            // The window starts with a free name; the name of a calculated field brings its formula.
+            Action::Click("[data-cell=A8]"),
+            Action::Ribbon("pivot-table", &[
+                "TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableCalculations.PivotTableFormulasMenu",
+                "TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableCalculations.PivotTableFormulasMenu.PivotTableFieldInsert",
+            ]),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-calculated-field'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='pivot-calculated.name']", "Field1")),
+            Action::Into("[data-field='pivot-calculated.name']", "Net"),
+            Action::Choose("[data-field='pivot-calculated.fields']", "Net Cost"),
+            Action::Click("[data-field='pivot-calculated.insert']"),
+            Action::Wait(Check::Value("[data-field='pivot-calculated.formula']", "='Net Cost'")),
+            Action::Into("[data-field='pivot-calculated.formula']", "=Amount*2"),
+            Action::Click("[data-field='pivot-calculated.add']"),
+            Action::Into("[data-field='pivot-calculated.name']", "Price"),
+            Action::Wait(Check::Value("[data-field='pivot-calculated.formula']", "=Amount/Qty")),
+            Action::Into("[data-field='pivot-calculated.formula']", "=Amount+Qty"),
+            Action::Click("[data-field='pivot-calculated.modify']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=F6]", "Sum of Net")),
+            Action::Wait(Check::Text("[data-cell=F8]", "20")),
+            Action::Wait(Check::Text("[data-cell=D8]", "11")),
+            // Deleting the field takes its value field along.
+            Action::Ribbon("pivot-table", &[
+                "TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableCalculations.PivotTableFormulasMenu",
+                "TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableCalculations.PivotTableFormulasMenu.PivotTableFieldInsert",
+            ]),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-calculated-field'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='pivot-calculated.name']", "Net"),
+            Action::Click("[data-field='pivot-calculated.delete']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=F6]", "Total Sum of Amount")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=D6]", "Sum of Price"),
+            Check::Text("mode", "Ready"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27423,7 +27488,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 708;
+const DIALOG_CASES: usize = 709;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32063,4 +32128,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("customize", 705),
     dialog_single_case("drag-past-the-edge", 706),
     dialog_single_case("ribbon-tell-us", 707),
+    dialog_single_case("pivot-calculated", 708),
 ];

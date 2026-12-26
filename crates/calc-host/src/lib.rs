@@ -397,7 +397,7 @@ mod pivot_filter;
 mod pivot_style;
 pub use pivot_cell::{PivotCell, PivotCellSort, PivotValueSort, pivot_cell, pivot_value_sorts, prepare_pivot_sort_across, prepare_pivot_sort_from};
 pub use calc_doc_model::pivot_groups::GroupUnit;
-pub use pivot_calculated::{PivotCalculatedEdit, prepare_pivot_calculated};
+pub use pivot_calculated::{PivotCalculatedEdit, PivotCalculatedField, prepare_pivot_calculated, prepare_pivot_calculated_fields};
 pub use pivot_groups::{PivotGroupEdit, PivotGrouping, PivotRanges, pivot_grouping, prepare_pivot_group, pivot_bound_text, typed_pivot_bound};
 pub use pivot_items::{PivotItemEdit, PivotItemLabel, PivotItemMove, pivot_item_label, prepare_pivot_items};
 pub use pivot_expand::{PivotButton, PivotLabel, pivot_button, pivot_label, prepare_pivot_expand, prepare_pivot_inner_field};
