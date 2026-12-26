@@ -374,17 +374,31 @@ pub fn paginate(
     paginate_within(settings, geometry, areas, title_rows, title_columns, PrintLimits::PREVIEW)
 }
 
-/// [`paginate`] with the limits of what the plan is for.
-pub fn paginate_within(
-    settings: &PageSettings,
-    geometry: &Geometry,
-    areas: &[Area],
-    title_rows: Option<(u32, u32)>,
-    title_columns: Option<(u32, u32)>,
-    limits: PrintLimits,
-) -> Result<PrintPlan, String> {
-    let m = sheet_metrics(Some(geometry.bands()));
+/// The one page of a chart sheet, which its chart fills between the margins: `layout` gives the cells beneath it.
+pub fn filled_page(settings: &PageSettings, layout: &calc_session_types::metrics::GridMetrics) -> Result<PrintPlan, String> {
     let (paper_width, paper_height) = paper(settings)?;
+    let margins = page_margins(settings)?;
+    let (width, height) = (paper_width - margins[0] - margins[1], paper_height - margins[2] - margins[3]);
+    if width <= 0. || height <= 0. {
+        return Err(fail("Margins leave no printable page"));
+    }
+    let area = Area(
+        calc_session_types::grid::Key(0, 0, 1, 1),
+        calc_session_types::grid::Key(0, 0, layout.row_at(height - 1e-6, 1_048_576), layout.col_at(width - 1e-6, 16_384)),
+    );
+    let number = match settings.flag("pageSetup", "useFirstPageNumber", false) {
+        true => settings.number("pageSetup", "firstPageNumber", 1.) as u32,
+        false => 1,
+    };
+    let page = PrintPage {
+        number, body: area, width, height, offset_x: 0., offset_y: 0., manual_bottom: false, manual_right: false,
+        regions: vec![PrintRegion { area, x: 0., y: 0., width, height }],
+    };
+    Ok(PrintPlan { paper_width, paper_height, margins, scale: 1., pages: vec![page], note_pages: Vec::new(), breaks: Default::default() })
+}
+
+/// The left, right, top, bottom, header and footer margins in pixels.
+fn page_margins(settings: &PageSettings) -> Result<[f64; 6], String> {
     let margins = [
         ("left", 0.7),
         ("right", 0.7),
@@ -397,6 +411,21 @@ pub fn paginate_within(
     if margins.iter().any(|v| *v < 0.) {
         return Err(fail("Margins cannot be negative"));
     }
+    Ok(margins)
+}
+
+/// [`paginate`] with the limits of what the plan is for.
+pub fn paginate_within(
+    settings: &PageSettings,
+    geometry: &Geometry,
+    areas: &[Area],
+    title_rows: Option<(u32, u32)>,
+    title_columns: Option<(u32, u32)>,
+    limits: PrintLimits,
+) -> Result<PrintPlan, String> {
+    let m = sheet_metrics(Some(geometry.bands()));
+    let (paper_width, paper_height) = paper(settings)?;
+    let margins = page_margins(settings)?;
     let width = paper_width - margins[0] - margins[1];
     let height = paper_height - margins[2] - margins[3];
     if width <= 0. || height <= 0. {

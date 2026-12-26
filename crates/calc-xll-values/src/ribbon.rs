@@ -2,6 +2,7 @@
 //! menu bar (`ADD.MENU` and what goes with it), which Excel has shown on the Add-ins tab since 2007.
 
 use crate::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER};
+use crate::toolbars::{Toolbars, is_toolbar_function};
 use calc_value::{CalcValue, ExcelText, WorksheetErrorCode};
 use std::collections::VecDeque;
 
@@ -43,6 +44,7 @@ struct Menu {
 pub struct AddinRibbon {
     ribbon: Option<RibbonText>,
     menus: Vec<Menu>,
+    toolbars: Toolbars,
     events: VecDeque<String>,
     revision: u64,
 }
@@ -52,7 +54,7 @@ fn plain(name: &str) -> String {
     name.replace('&', "").to_lowercase()
 }
 
-fn escaped(text: &str) -> String {
+pub(crate) fn escaped(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
@@ -98,19 +100,23 @@ impl AddinRibbon {
         self.events.push_back(event);
     }
 
-    /// What the add-in shows: its own ribbon, and its menus on the Add-ins tab.
+    /// What the add-in shows: its own ribbon, and its menus and toolbars on the Add-ins tab.
     pub fn texts(&self) -> Vec<RibbonText> {
         let menus = self.menus.iter().filter(|menu| !menu.entries.is_empty()).enumerate().map(|(at, menu)| {
             shown_menu(&format!("menu-{at}"), &menu.name, &menu.entries)
         });
         let menus = menus.collect::<String>();
-        let menus = (!menus.is_empty()).then(|| RibbonText {
+        let group = |id: &str, label: &str, controls: String| {
+            if controls.is_empty() { String::new() } else { format!(r#"<group id="{id}" label="{label}">{controls}</group>"#) }
+        };
+        let groups = group("menu-commands", "Menu Commands", menus) + &group("custom-toolbars", "Custom Toolbars", self.toolbars.controls());
+        let menus = (!groups.is_empty()).then(|| RibbonText {
             xml: format!(
                 concat!(
                     r#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs><tab idMso="TabAddIns">"#,
-                    r#"<group id="menu-commands" label="Menu Commands">{}</group></tab></tabs></ribbon></customUI>"#,
+                    "{}</tab></tabs></ribbon></customUI>",
                 ),
-                menus
+                groups
             ),
             command: None,
         });
@@ -152,8 +158,13 @@ impl AddinRibbon {
         cells.chunks(array.shape().cols).skip(first).map(entry).filter(|entry| !entry.text.is_empty()).collect()
     }
 
-    /// The functions of Excel's menu bar, for the bar of worksheets (1, or 10 as GET.BAR() names it). A menu can be named only by its text.
+    /// The functions of Excel's toolbars, and those of its menu bar, for the bar of worksheets (1, or 10 as GET.BAR() names it). A menu can be named only by its text.
     pub fn menu(&mut self, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
+        if is_toolbar_function(function) {
+            let (answer, changed) = self.toolbars.answer(function, operands)?;
+            self.revision += u64::from(changed);
+            return Ok(answer);
+        }
         let text = |at: usize| operands.get(at).and_then(CalcValue::as_text).map(|text| text.to_string_lossy());
         let missing = |at: usize| operands.get(at).is_none_or(|value| value.is_missing() || value.is_empty());
         let none = || Ok(CalcValue::error(WorksheetErrorCode::NA));
@@ -249,7 +260,7 @@ impl AddinRibbon {
 
 /// Whether [`AddinRibbon::menu`] answers `function`.
 pub fn is_menu_function(function: i32) -> bool {
-    matches!(
+    is_toolbar_function(function) || matches!(
         function,
         XLF_ADD_MENU | XLF_ADD_COMMAND | XLF_ENABLE_COMMAND | XLF_CHECK_COMMAND | XLF_RENAME_COMMAND | XLF_DELETE_MENU | XLF_DELETE_COMMAND | XLF_GET_BAR
     )

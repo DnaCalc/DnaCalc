@@ -20,6 +20,17 @@ pub trait MacroWorkbook {
     fn set(&self, destination: &ReferenceLike, value: Option<&CalcValue>) -> Result<(), String>;
     /// One of Excel's own commands (`xlc...`). `Err` has the status that the add-in gets.
     fn command(&self, function: i32, operands: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)>;
+    /// `xlAbort`: whether the person has pressed Esc since the command began. `keep` says that a later call hears of it too.
+    fn interrupted(&self, keep: bool) -> bool {
+        let _ = keep;
+        false
+    }
+    /// `DIALOG.BOX`: show the dialog box that the table describes, and wait. `lists` gives the values of a name that the
+    /// add-in set.
+    fn dialog(&self, table: &CalcValue, lists: &dyn Fn(&str) -> Option<CalcValue>) -> Result<CalcValue, (i32, String)> {
+        let _ = (table, lists);
+        Err((crate::INVALID_FUNCTION, "dc-yovfx: DIALOG.BOX needs a program with a window that waits".into()))
+    }
     /// `xlfActiveCell`, `xlfSelection` and the information functions (`xlfGetCell` and the others). `Err` has the status that the add-in gets.
     fn look(&self, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)>;
     /// A worksheet function (`xlfSum`, `xlfNow`), which reads the cells its operands refer to.

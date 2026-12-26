@@ -259,7 +259,7 @@ const BLANK: &str = "blank";
 const DATE: &str = "date ";
 const VALUE: &str = "value ";
 
-/// The rows of the list, those under a closed date too.
+/// The rows of the list that show.
 fn rows(draft: &Draft) -> Vec<TreeRow> {
     let entry = |id: &str, text: &str, checked: Option<bool>| TreeRow {
         id: id.into(), text: text.into(), open: true, enabled: true, checked,
@@ -283,12 +283,17 @@ fn rows(draft: &Draft) -> Vec<TreeRow> {
             continue;
         }
         let Node { label, level, children, .. } = &draft.nodes[at];
+        let open_now = draft.is_open(at);
+        let more = !open_now && children.iter().any(|&child| draft.shown(child));
         rows.push(TreeRow {
             level: *level,
-            open: children.is_empty() || draft.is_open(at),
+            open: !more,
+            more,
             ..row(format!("{DATE}{at}"), label, label, draft.node(at))
         });
-        open.extend(children.iter().rev());
+        if open_now {
+            open.extend(children.iter().rev());
+        }
     }
     let values = (0..draft.choices.values.len()).filter(|&index| !draft.is_date(index) && draft.listed(index));
     rows.extend(values.map(|index| row(format!("{VALUE}{index}"), &draft.choices.values[index].0, draft.label(index), Some(draft.chosen(index)))));
@@ -391,6 +396,12 @@ fn form(draft: &Draft) -> Form {
 pub(super) fn view(session: Session, draft: RwSignal<Draft>, leave: Callback<bool>) -> impl IntoView {
     let handle = Handle::default();
     let ready = Memo::new(|_| dna_forms::ready());
+    let early = session.mounted::<super::filter_menu::Menu>().early;
+    Effect::new(move |_| {
+        if early.with(|early| !early.is_empty()) {
+            handle.press(early.try_update_untracked(std::mem::take).unwrap_or_default());
+        }
+    });
     let shown = Memo::new(move |_| draft.with(form));
     let cancel = move || drop(session.command("edit.cancel"));
     let apply = move || drop(session.command(APPLY_FILTER));
@@ -493,19 +504,9 @@ mod tests {
 
     /// The tree as it is drawn: a closed node ends in `+`, an open one is followed by what is under it.
     fn drawn(draft: &Draft) -> String {
-        fn walk(draft: &Draft, nodes: &[usize], out: &mut Vec<String>) {
-            for &node in nodes.iter().filter(|&&node| draft.shown(node)) {
-                let Node { label, children, .. } = &draft.nodes[node];
-                let closed = !children.is_empty() && !draft.is_open(node);
-                out.push(format!("{label}{}", if closed { "+" } else { "" }));
-                if draft.is_open(node) {
-                    walk(draft, children, out);
-                }
-            }
-        }
-        let mut out = Vec::new();
-        walk(draft, &draft.years, &mut out);
-        out.join(" ")
+        let rows = rows(draft);
+        let dates = rows.iter().filter(|row| row.id.starts_with(DATE));
+        dates.map(|row| format!("{}{}", row.text, if row.more { "+" } else { "" })).collect::<Vec<_>>().join(" ")
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -513,6 +514,8 @@ mod tests {
     fn dates_stand_by_year_and_the_search_looks_at_each_level_by_itself() {
         let mut draft = dates();
         assert_eq!(drawn(&draft), "2027+ 2026+ 2025+");
+        draft.open.extend([(draft.years[2], true), (draft.years[1], true), (draft.years[1] + 1, true)]);
+        assert_eq!(drawn(&draft), "2027+ 2026 January 05 06 February+ March+ 2025 February+ March+");
         for (search, tree) in [
             ("feb", "2026 February+ 2025 February+"),
             ("2026", "2026+"),

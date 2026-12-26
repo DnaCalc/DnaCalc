@@ -27811,6 +27811,25 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-cell=A5]"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // The first letter of the search went to the menu when it came at once after E.
+    Case {
+        name: "Classic keeps keys in order through a filter's menu and its search",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Head\u{e007}ab\u{e007}cb\u{e007}cd\u{e007}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A4]", "cd")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}\u{e008}l\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=A1]", "data-filter-header", "true")),
+            Action::Keys("grid", "\u{e00a}\u{e015}\u{e000}ecb\u{e007}"),
+            Action::WaitWorkbook(Check::Js("the row with ab is hidden", "!document.querySelector('[data-cell=A2]')?.getBoundingClientRect().height")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A3]", "cb"),
+            Check::Js("the row with cd is hidden too", "!document.querySelector('[data-cell=A4]')?.getBoundingClientRect().height"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27823,7 +27842,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 716;
+const DIALOG_CASES: usize = 717;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32479,4 +32498,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("excel-version-option", 713),
     dialog_single_case("between-workbooks", 714),
     dialog_single_case("rows-far-apart", 715),
+    dialog_single_case("filter-in-turn", 716),
 ];

@@ -211,10 +211,10 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
         }
         // ww36 cmh1 cases 2–7: automatic sets the pattern colour, and none clears the fill.
         "PatternColorIndex" => match integral_format_arg(call)? {
-            NO_COLOR => patch.pattern = Some("none".into()),
+            NO_COLOR | 0 => patch.pattern = Some("none".into()),
             AUTOMATIC_COLOR => patch.pattern_color = Some(FillColor::Automatic),
             index @ 1..=56 => patch.pattern_color = Some(FillColor::Indexed(index as u8 + 7)),
-            _ => return Err(format_error()),
+            _ => return Err(index_error()),
         },
         "Pattern" => match integral_format_arg(call)? {
             // ww23/ww24: xlAutomatic reads back xlSolid and keeps the cell colour.
@@ -232,10 +232,11 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
             }
         },
         "ColorIndex" => match integral_format_arg(call)? {
-            NO_COLOR => patch.pattern = Some("none".into()),
-            AUTOMATIC_COLOR => patch.pattern = Some("none".into()),
+            // Automatic is a solid fill of the window's color; 0 clears the fill (Excel 16.0.20729, dc-jiaqa).
+            NO_COLOR | 0 => patch.pattern = Some("none".into()),
+            AUTOMATIC_COLOR | -1 => patch.color = Some(FillColor::Automatic),
             index @ 1..=56 => patch.color = Some(FillColor::Indexed(index as u8 + 7)),
-            _ => return Err(format_error()),
+            _ => return Err(index_error()),
         },
         _ => unreachable!("registered interior property"),
     }
@@ -307,7 +308,8 @@ pub(in crate::automation) fn color_index(host: &HostState, color: Option<&StyleC
         .and_then(|index| index.parse::<i32>().ok())
     {
         Some(index @ 8..=63) => return Ok(index - 7),
-        Some(64) => return Ok(AUTOMATIC_COLOR),
+        // The text color and the color of the window.
+        Some(64 | 65) => return Ok(AUTOMATIC_COLOR),
         _ => {}
     }
     if let Some(rgb) = host.resolved_style_color(color) {

@@ -58,6 +58,14 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// [`Self::root`] of a part whose document element is one of `locals`.
+    pub(super) fn root_of(&mut self, locals: &[&str]) -> Result<(XmlElement, (usize, usize)), SaveRefusal> {
+        match self.next()? {
+            Some((XmlEvent::Start(root), span)) if locals.iter().any(|local| root.name.is(MAIN_NAMESPACE, local)) => Ok((root, span)),
+            _ => Err(self.invalid(format!("the document element is not a SpreadsheetML {}", locals.join(" or ")))),
+        }
+    }
+
     /// Reads to the end of the element whose start tag was just read; returns the offset just
     /// past it.
     pub(super) fn element_end(&mut self) -> Result<usize, SaveRefusal> {

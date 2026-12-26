@@ -89,6 +89,12 @@ pub(crate) struct AppState {
     pub asked_splits: RefCell<BTreeMap<(u64, u32, calc_value::SheetId), (u32, u32)>>,
     /// `Application.FileDialog`, by its type.
     pub file_dialogs: RefCell<BTreeMap<i32, crate::automation::small_objects::PickerState>>,
+    /// The sheets that were last protected with `UserInterfaceOnly`, which the next `Protect` keeps where it leaves it out.
+    pub person_only: RefCell<std::collections::BTreeSet<(u64, calc_value::SheetId)>>,
+    /// The queries that macros asked for, by workbook and name; an object holds its place here.
+    pub queries: RefCell<Vec<(u64, String)>>,
+    /// The sheets that one workbook sends to another, while the other takes them in.
+    pub arriving: RefCell<Option<crate::automation::sheets_between::Arriving>>,
     /// The custom XML items a program has opened as trees, by workbook and item ID.
     pub custom_xml: RefCell<BTreeMap<(u64, String), crate::automation::custom_xml::OpenItem>>,
     /// The macros of the workbooks as macros read and change them, and whether a person allows that.
@@ -174,6 +180,9 @@ impl Default for AppState {
             sorts: RefCell::default(),
             asked_splits: RefCell::default(),
             file_dialogs: RefCell::default(),
+            person_only: RefCell::default(),
+            queries: RefCell::default(),
+            arriving: RefCell::default(),
             custom_xml: RefCell::default(),
             macro_code: RefCell::default(),
             macro_code_access: Cell::new(false),

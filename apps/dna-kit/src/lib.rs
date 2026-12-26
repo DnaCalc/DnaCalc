@@ -32,6 +32,7 @@ pub mod workbook_open;
 pub mod worksheet_menu;
 pub mod focus_cell;
 pub mod form_panes;
+pub mod addin_dialog;
 mod pane_place;
 mod pane_web;
 pub mod formula_bar;

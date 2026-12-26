@@ -616,8 +616,8 @@ Public Sub SetGallery(ByVal Name As String, ByVal Items As String)
 End Sub
 
 ' The rows of a tree, one to a line: level, text, the text at the right, and letters for what it is: d off,
-' o with its rows closed, c checked, p some of the rows below checked. List has the plain rows after them, without
-' level and all open. Row is the marked one.
+' o with its rows closed, c checked, p some of the rows below checked, m with rows that are still to come. List has
+' the rows after them that no closed row hides, one to a line as TreeList.AddList takes them. Row is the marked one.
 Public Sub SetTree(ByVal Name As String, ByVal Items As String, ByVal List As String, ByVal Row As Long)
     Dim Tree As CalcFormsExtra.TreeList, Rows() As String, Cells() As String, R As Long, Top As Single
     Set Tree = mForm.ControlByName(Name)

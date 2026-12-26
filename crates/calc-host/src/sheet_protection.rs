@@ -291,6 +291,16 @@ impl HostState {
         })
     }
 
+    pub(crate) fn edited_by_a_program(&self) -> bool {
+        self.editor == Editor::Program
+    }
+
+    /// Whether a person may not change the shapes, pictures and charts of `sheet`. What a macro may do depends on the
+    /// member (`automation/protection.rs`, `guard_objects`).
+    pub(crate) fn objects_are_protected(&self, sheet: SheetId) -> bool {
+        self.editor == Editor::Person && self.held_protection(sheet).is_some_and(|held| held.objects)
+    }
+
     /// What people may select and change on the protected `sheet`: whether objects and scenarios are protected, the
     /// eleven Allow* flags, and whether locked and unlocked cells may not be selected. `None` when its contents are not
     /// protected.
@@ -357,6 +367,10 @@ impl HostState {
         editor: Editor,
         edit: ProtectedEdit<'_>,
     ) -> Result<bool, String> {
+        if matches!(edit, ProtectedEdit::Objects) {
+            // Also where the cells are open, and for a macro under `UserInterfaceOnly` (mvf1: AddComment).
+            return Ok(self.held_protection(sheet).is_some_and(|held| held.objects));
+        }
         let Some(held) = self.sheet_protection(sheet) else {
             return Ok(false);
         };
@@ -385,7 +399,7 @@ impl HostState {
             ProtectedEdit::PivotFilter => Ok(editor == Editor::Program || !held.allows(Allow::UsingPivotTables)),
             ProtectedEdit::PivotDetail => Ok(!held.allows(Allow::UsingPivotTables)),
             ProtectedEdit::Links => Ok(!held.allows(Allow::InsertingHyperlinks)),
-            ProtectedEdit::Objects => Ok(editor == Editor::Program || held.objects),
+            ProtectedEdit::Objects => Ok(held.objects),
             ProtectedEdit::Checked => Ok(editor == Editor::Person),
             ProtectedEdit::Sheet => Ok(true),
         }

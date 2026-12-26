@@ -64,7 +64,7 @@ pub trait BookRunner {
     }
     /// `Worksheet.Copy` into a new workbook: this workbook, made from a copy of another, keeps only
     /// the named sheets.
-    fn keep_sheets(&self, names: Vec<String>) -> Result<(), AutoError>;
+    fn keep_sheets(&self, names: Vec<String>, full_name: String) -> Result<(), AutoError>;
     /// This workbook's share of an `Application.Calculate*` call made from another workbook.
     fn calculate(&self, kind: AppCalculate) -> Result<(), AutoError>;
 }

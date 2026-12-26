@@ -187,6 +187,8 @@ pub struct TreeRow {
     pub enabled: bool,
     /// Whether the rows below it show.
     pub open: bool,
+    /// It is closed, and the rows below it aren't in the tree: they come once [`Event::Expanded`] says that it opened.
+    pub more: bool,
     /// Its check box: `None` where only some of the rows below it are checked.
     pub checked: Option<bool>,
     /// Attributes of the page element that stands for the row.

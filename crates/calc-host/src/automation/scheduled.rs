@@ -38,6 +38,12 @@ impl HostRuntime {
         self.scheduled_macros.pump.replace(Some(Rc::new(pump)));
     }
 
+    /// Let the window answer while a command of an add-in goes on. Whether the person pressed Escape in it meanwhile.
+    pub(crate) fn pump_once(&self) -> bool {
+        let pump = self.scheduled_macros.pump.borrow().clone();
+        pump.is_some_and(|pump| pump())
+    }
+
     /// Hold this thread for `seconds`, as Excel does in `Application.Wait`. A browser's worker cannot. A person who stops
     /// it raises the error of an interrupted macro (Microsoft Learn, Application.EnableCancelKey: error 18).
     #[cfg(not(target_arch = "wasm32"))]

@@ -1695,13 +1695,11 @@ pub(super) fn plan(
             if protection.is_none() && ranges.is_none() {
                 continue;
             }
-            if super::sheets::is_chart_sheet_part(sheet.part().name()) {
-                continue;
-            }
             if sheet.is_macro_sheet() {
                 return Err(SaveRefusal::MacroSheetChanged { part: sheet.part().name().to_owned() });
             }
-            if let Some(kind) = sheet.preserved_kind() {
+            let chart_sheet = super::sheets::is_chart_sheet_part(sheet.part().name());
+            if let Some(kind) = sheet.preserved_kind().filter(|_| !chart_sheet) {
                 return Err(SaveRefusal::PreservedSheetChanged { part: sheet.part().name().to_owned(), kind });
             }
             let original = super::sheets::read_sheet(package, sheet.part().name())?;
@@ -1712,7 +1710,7 @@ pub(super) fn plan(
             if let Some(protection) = protection {
                 xml = xml.with_bytes(super::protection::rewrite(&xml, protection.as_ref())?);
             }
-            if let Some(ranges) = ranges {
+            if let Some(ranges) = ranges.filter(|_| !chart_sheet) {
                 xml = xml.with_bytes(super::protection::rewrite_ranges(&xml, ranges)?);
             }
             out.rewritten.insert(sheet.part().name().to_owned(), xml.bytes().to_vec());
@@ -1875,7 +1873,7 @@ pub(super) fn plan(
                     part: sheet.part().name().into(),
                 });
             }
-            if let Some(kind) = sheet.preserved_kind() {
+            if let Some(kind) = sheet.preserved_kind().filter(|_| !super::sheets::is_chart_sheet_part(sheet.part().name())) {
                 return Err(SaveRefusal::PreservedSheetChanged {
                     part: sheet.part().name().into(),
                     kind,

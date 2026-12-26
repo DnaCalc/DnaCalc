@@ -2559,8 +2559,8 @@ fn print_plan(
             let ranges = areas.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
             calc_host::print_plan::plan_for_areas(host, id, &layout, &ranges, limits)
         }
-        PrintScope::IgnoreArea => calc_host::print_plan::print_areas(host, id, "", &layout, (0, 0))
-            .and_then(|ranges| calc_host::print_plan::plan_for_areas(host, id, &layout, &ranges, limits)),
+        PrintScope::IgnoreArea => calc_host::print_plan::chart_page(host, id, &layout).unwrap_or_else(|| calc_host::print_plan::print_areas(host, id, "", &layout, (0, 0))
+            .and_then(|ranges| calc_host::print_plan::plan_for_areas(host, id, &layout, &ranges, limits))),
         PrintScope::Sheet => calc_host::print_plan::print_plan(host, id, &layout, (0, 0), limits),
     }
     .map_err(|reason| match reason.strip_suffix(" (dc-971p.57)") {
@@ -2643,7 +2643,9 @@ fn print_preview(
     let plan = print_plan(host, id, scope, limits)?;
     let geometry = geometry_with_plan(host, id, Some(&plan));
     let layout = worksheet_metrics(&geometry);
-    let regions = crate::objects::PrintRegions { layout: &layout, plan: &plan, explicit };
+    let chart_sheet = host.model().sheet_by_id(id).is_some_and(|sheet| sheet.kind() == calc_doc_model::SheetKind::Chart);
+    let fills = plan.pages.first().filter(|_| chart_sheet && !explicit).map(|page| (page.width, page.height));
+    let regions = crate::objects::PrintRegions { layout: &layout, plan: &plan, explicit, fills };
     // Draft quality prints the values alone, and hidden objects stay off the paper; objects shown as placeholders print
     // as usual (Excel, dc-971p.57). Do not fetch or render images for pages without them.
     let draft = settings.flag("pageSetup", "draft", false);

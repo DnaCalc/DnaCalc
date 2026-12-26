@@ -71,6 +71,8 @@ mod chart_sheets;
 pub(crate) mod find;
 pub(crate) mod formula;
 pub(crate) mod custom_xml;
+pub(crate) mod sheets_between;
+mod workbook_queries;
 pub(crate) mod macro_code;
 mod module_text;
 mod link_values;
@@ -732,6 +734,7 @@ impl WorkbookAutomation {
         Self::register_pivot_tables(&mut handlers);
         Self::register_pivot_macros(&mut handlers);
         Self::register_custom_xml(&mut handlers);
+        Self::register_workbook_queries(&mut handlers);
         Self::register_macro_code(&mut handlers);
         Self::register_send_keys(&mut handlers);
         // Printing registers likewise (dc-oxh8w.8).
@@ -871,6 +874,33 @@ impl WorkbookAutomation {
         let book = observer.document_event(session, &crate::DocumentEvent::WorkbookActivation { active: true, told: true }, &mut false);
         let window = crate::DocumentEvent::WindowActivation { window, active: true, told: true };
         book.and(observer.document_event(session, &window, &mut false))
+    }
+
+    /// The answer of this workbook to a member of one of its objects.
+    fn answer(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if let Some(answer) = self.sought_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.note_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.shapes_part_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.old_look_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.shape_link_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.chart_fill_member(target, call).or_else(|| self.chart_element_member(target, call)) {
+            return answer;
+        }
+        if let Some(handler) = self.handlers.get(call.interface, call.member) {
+            handler(self, target, call)
+        } else {
+            self.fallback_member(target, call)
+        }
     }
 
     /// Forward this workbook's ordinary session events to the application's VBA subscribers.
@@ -2432,29 +2462,8 @@ impl ObjectModel for WorkbookAutomation {
         if let Some(routed) = self.foreign_call(target, call) {
             return routed;
         }
-        if let Some(answer) = self.sought_member(target, call) {
-            return answer;
-        }
-        if let Some(answer) = self.note_member(target, call) {
-            return answer;
-        }
-        if let Some(answer) = self.shapes_part_member(target, call) {
-            return answer;
-        }
-        if let Some(answer) = self.old_look_member(target, call) {
-            return answer;
-        }
-        if let Some(answer) = self.shape_link_member(target, call) {
-            return answer;
-        }
-        if let Some(answer) = self.chart_fill_member(target, call).or_else(|| self.chart_element_member(target, call)) {
-            return answer;
-        }
-        if let Some(handler) = self.handlers.get(call.interface, call.member) {
-            handler(self, target, call)
-        } else {
-            self.fallback_member(target, call)
-        }
+        self.guard_objects(target, call)?;
+        self.answer(target, call)
     }
     fn invoke_with_observation(
         &self,

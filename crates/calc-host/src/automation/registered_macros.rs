@@ -34,6 +34,7 @@ pub(super) struct RegisteredMacros {
     due: RefCell<VecDeque<(Moment, u64, String)>>,
     /// Keys and command bar buttons that the person pressed, until the program runs their macros.
     pressed: RefCell<VecDeque<Pressed>>,
+    dialog_box: RefCell<Option<crate::c_api_macros::ShowDialog>>,
     message_box: RefCell<Option<calc_object_model::addin_calls::ShowMessage>>,
     missing: RefCell<Missing>,
 }
@@ -167,6 +168,15 @@ impl HostRuntime {
     /// Give the way to show an add-in's message box: its text, its title and `MsgBox`'s number for the buttons.
     pub fn set_message_box(&self, show: calc_object_model::addin_calls::ShowMessage) {
         self.registered_macros.message_box.replace(Some(show));
+    }
+
+    /// Give the way to show a dialog box of an add-in (`DIALOG.BOX`).
+    pub fn set_dialog_box(&self, show: crate::c_api_macros::ShowDialog) {
+        self.registered_macros.dialog_box.replace(Some(show));
+    }
+
+    pub(crate) fn dialog_box(&self) -> Option<crate::c_api_macros::ShowDialog> {
+        self.registered_macros.dialog_box.borrow().clone()
     }
 
     /// Show a message box and wait for its answer. `None` in a program without a window.

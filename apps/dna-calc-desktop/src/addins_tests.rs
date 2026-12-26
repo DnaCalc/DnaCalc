@@ -802,6 +802,63 @@ fn a_recompiled_xll_has_buttons_on_the_ribbon() {
     assert!(page.shown.borrow().is_empty(), "{:?}", page.shown);
 }
 
+/// Native-only: an add-in in C has a toolbar on the Add-ins tab, asks with a dialog box, waits for Escape and asks with
+/// message boxes.
+#[cfg(unix)]
+#[test]
+fn a_recompiled_xll_has_a_toolbar_and_a_dialog_box() {
+    use calc_host::c_api_macros::DialogStep;
+    use calc_skin::Invocation;
+    use std::cell::Cell;
+    let folder = folder("dialog");
+    let library = build(&folder, "crates/calc-xll-host/tests/fixtures/dialog_addin.c");
+    let program = Program::start(&folder, MacroSecurity::Unguarded);
+    let runtime = program.host.runtime();
+    // The events of each dialog box, until it closes.
+    let person = Rc::new(RefCell::new(Vec::<&str>::new()));
+    let events = person.clone();
+    runtime.set_dialog_box(Rc::new(move |form: &str, hear: &mut dyn FnMut(&str) -> DialogStep| {
+        assert!(form.contains(r#""focus":"item3""#) && form.contains("Saute"), "{form}");
+        events.borrow_mut().drain(..).any(|event| hear(event) == DialogStep::Close)
+    }));
+    let cell = |row| match program.shown(row) {
+        own if own.contains("Logical(true)") => "TRUE".to_owned(),
+        own if own.contains("Logical(false)") => "FALSE".to_owned(),
+        own if own.contains("Error(NA)") => "#N/A".to_owned(),
+        own => own,
+    };
+    let page = RibbonPage::open(&program);
+    program.browse(&library, MacroSecurity::Unguarded);
+    page.tick();
+    *person.borrow_mut() = vec![
+        r#"{"event":"changed","id":"item3","value":"Cake"}"#, r#"{"event":"changed","id":"item5","value":"1.5"}"#,
+        r#"{"event":"pressed","id":"item1"}"#, r#"{"event":"changed","id":"item5","value":"40"}"#, r#"{"event":"changed","id":"item7","value":"b3"}"#,
+        r#"{"event":"changed","id":"item11","value":true}"#, r#"{"event":"changed","id":"item17","value":[1]}"#, r#"{"event":"accept"}"#,
+    ];
+    page.press("Order", Invocation::Click);
+    let shown: Vec<_> = [1, 4, 6, 8, 11, 14, 15, 16, 17, 18].map(cell).into();
+    assert_eq!(shown, ["1", "Cake", "40", "R3C2", "1", "TRUE", "2", "3", "Broil", "#N/A"]);
+    *person.borrow_mut() = vec![r#"{"event":"cancel"}"#];
+    page.press("Order", Invocation::Click);
+    assert_eq!(cell(1), "FALSE");
+
+    let pumped = Cell::new(0);
+    runtime.set_wait_pump(move || pumped.replace(pumped.get() + 1) == 3);
+    page.press("Wait for Esc", Invocation::Click);
+    assert_eq!(cell(1), "1110");
+    let asked = Cell::new(0);
+    runtime.set_message_box(Rc::new(move |_, _, buttons| {
+        assert_eq!(buttons, 33);
+        Some(asked.replace(asked.get() + 1) + 1)
+    }));
+    page.press("Ask twice", Invocation::Click);
+    assert_eq!((cell(1), cell(2)), ("TRUE".to_owned(), "FALSE".to_owned()));
+
+    program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
+    page.tick();
+    assert!(page.shown.borrow().is_empty(), "{:?}", page.shown);
+}
+
 /// Native-only: the VBA of an add-in file says what its tab and its entries of the cell menu show, fills a menu each time
 /// it opens, and hears what the person does there.
 #[cfg(unix)]

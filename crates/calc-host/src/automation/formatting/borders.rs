@@ -116,12 +116,7 @@ fn border_change(call: &Call<'_>) -> Result<EdgeChange, AutoError> {
         "ThemeColor" => change.color = Some(FillColor::Theme(super::theme_color_arg(call)?)),
         "TintAndShade" => change.tint = Some(super::tint_arg(call)?),
         _ => {
-            let index = integral_format_arg(call)?;
-            if index == NO_LINE {
-                change.line = Some(EdgeLine::None);
-            } else {
-                change.color = Some(indexed_color(index)?);
-            }
+            change.color = Some(indexed_color(integral_format_arg(call)?)?);
         }
     }
     Ok(change)
@@ -530,10 +525,12 @@ pub(super) fn rgb_color(rgb: i32) -> Result<FillColor, AutoError> {
 
 pub(super) fn indexed_color(index: i32) -> Result<FillColor, AutoError> {
     match index {
-        // The macro recorder writes ColorIndex = 0 for an automatic line.
-        AUTOMATIC_COLOR | 0 => Ok(FillColor::Automatic),
+        // The macro recorder writes ColorIndex = 0 for an automatic line, and xlColorIndexNone takes no line away
+        // (Excel 16.0.20729, dc-jiaqa).
+        AUTOMATIC_COLOR | NO_LINE | 0 => Ok(FillColor::Automatic),
         1..=56 => Ok(FillColor::Indexed(index as u8 + 7)),
-        _ => Err(format_error()),
+        -1 => Err(AutoError::not_modelled("ColorIndex = -1 of a border", OWNER)),
+        _ => Err(super::index_error()),
     }
 }
 

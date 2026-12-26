@@ -17,10 +17,19 @@ const COMMANDS: [&str; 11] = [
     "deleteRows", "sort", "autoFilter", "pivotTables",
 ];
 
-fn element(prefix: &str, protection: &SheetProtectionSave) -> Vec<u8> {
+fn element(prefix: &str, protection: &SheetProtectionSave, chart_sheet: bool) -> Vec<u8> {
     let file = &protection.file;
     let mut out = format!("<{prefix}sheetProtection");
     out += &file.password.attributes();
+    if chart_sheet {
+        for (name, on) in [("content", protection.contents), ("objects", file.objects)] {
+            if on {
+                out += &format!(" {name}=\"1\"");
+            }
+        }
+        out += "/>";
+        return out.into_bytes();
+    }
     for (name, on) in [("sheet", protection.contents), ("objects", file.objects), ("scenarios", file.scenarios)] {
         if on {
             out += &format!(" {name}=\"1\"");
@@ -42,12 +51,12 @@ fn element(prefix: &str, protection: &SheetProtectionSave) -> Vec<u8> {
 
 /// `xml` with its `sheetProtection` replaced by `protection`, or removed when `None`.
 pub(super) fn rewrite(xml: &XmlPart, protection: Option<&SheetProtectionSave>) -> Result<Vec<u8>, SaveRefusal> {
-    replace(xml, "sheetProtection", |prefix| protection.map(|protection| element(prefix, protection)))
+    replace(xml, "sheetProtection", |prefix, chart_sheet| protection.map(|protection| element(prefix, protection, chart_sheet)))
 }
 
 /// `xml` with its `protectedRanges` replaced by `ranges`, or removed when there are none.
 pub(super) fn rewrite_ranges(xml: &XmlPart, ranges: &[crate::EditRange]) -> Result<Vec<u8>, SaveRefusal> {
-    replace(xml, "protectedRanges", |prefix| {
+    replace(xml, "protectedRanges", |prefix, _| {
         // The quotation marks come with the text.
         let quoted = super::controls::quoted;
         let items: String = ranges.iter().map(|range| {
@@ -61,13 +70,15 @@ pub(super) fn rewrite_ranges(xml: &XmlPart, ranges: &[crate::EditRange]) -> Resu
     })
 }
 
-/// `xml` with the worksheet's child `name` replaced by what `make` writes, given the part's prefix.
-fn replace(xml: &XmlPart, name: &str, make: impl FnOnce(&str) -> Option<Vec<u8>>) -> Result<Vec<u8>, SaveRefusal> {
+/// `xml` with the child `name` of the worksheet or chart sheet replaced by what `make` writes, given the part's prefix
+/// and whether it is a chart sheet.
+fn replace(xml: &XmlPart, name: &str, make: impl FnOnce(&str, bool) -> Option<Vec<u8>>) -> Result<Vec<u8>, SaveRefusal> {
     let mut r = Reader::new(xml);
-    let (_, root) = r.root("worksheet")?;
+    let (element, root) = r.root_of(&["worksheet", "chartsheet"])?;
+    let parent = element.name.local.as_str();
     let tag = RawTag::parse(&xml.bytes()[root.0..root.1]);
-    let new = make(&String::from_utf8_lossy(tag.prefix()));
-    let after = super::page_setup::rank("worksheet", name);
+    let new = make(&String::from_utf8_lossy(tag.prefix()), parent == "chartsheet");
+    let after = super::page_setup::rank(parent, name);
     // The byte range of the old element, and where a new one goes when there is none.
     let (mut old, mut insert_at) = (None, None);
     let closing = loop {
@@ -78,7 +89,7 @@ fn replace(xml: &XmlPart, name: &str, make: impl FnOnce(&str) -> Option<Vec<u8>>
                     old = Some((span.0, end));
                 } else if insert_at.is_none()
                     && e.name.namespace.as_deref() == Some(MAIN_NAMESPACE)
-                    && super::page_setup::rank("worksheet", &e.name.local) > after
+                    && super::page_setup::rank(parent, &e.name.local) > after
                 {
                     insert_at = Some(span.0);
                 }

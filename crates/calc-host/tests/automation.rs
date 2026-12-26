@@ -1465,7 +1465,7 @@ fn dc_oxh8w_2_font_color_index_preserves_palette_identity() {
     ));
     assert_eq!(
         excel_error(put_font(&model, &cell, "ColorIndex", AutoValue::I4(57))).0,
-        1004
+        9
     );
     put_font(&model, &cell, "ColorIndex", AutoValue::I4(3)).unwrap();
     let reopened = reopen_formatting(&host);
@@ -15138,10 +15138,10 @@ fn dc_oxh8w_33_interior_color_index_uses_the_palette() {
     assert_eq!(i4(&model, &cell, "ColorIndex"), 3);
     assert_eq!(i4(&model, &cell, "Color"), 255);
     assert_eq!(i4(&model, &cell, "Pattern"), 1);
-    for bad in [0, 57, -4143] {
+    for bad in [57, 100] {
         assert_eq!(
             excel_error(put_font(&model, &cell, "ColorIndex", AutoValue::I4(bad))).0,
-            1004
+            9
         );
     }
     let reopened = reopen_formatting(&host);
@@ -15246,10 +15246,10 @@ fn dc_oxh8w_33_border_edges_read_defaults_and_refuse_bad_indexes() {
     assert_eq!(i4(&model, &edge, "ColorIndex"), -4142);
 }
 
-/// Excel's Border.ColorIndex and Borders.ColorIndex accept xlColorIndexNone.
+/// xlColorIndexNone gives a border's line the automatic color (Excel 16.0.20729, 26 December 2026, dc-jiaqa).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn border_color_index_none_removes_the_line() {
+fn border_color_index_none_keeps_the_line() {
     let (host, model, _) = blank_report();
     let cell = range(&model, "B2");
     let borders = obj(invoke(&model, &cell, "Borders", vec![]).unwrap());
@@ -15257,16 +15257,16 @@ fn border_color_index_none_removes_the_line() {
     put_font(&model, &borders, "ColorIndex", AutoValue::I4(-4142)).unwrap();
     for index in 7..=10 {
         let edge = border(&model, "B2", index);
-        assert_eq!(i4(&model, &edge, "LineStyle"), -4142);
-        assert_eq!(i4(&model, &edge, "ColorIndex"), -4142);
+        assert_eq!(i4(&model, &edge, "LineStyle"), 1);
+        assert_eq!(i4(&model, &edge, "ColorIndex"), -4105);
     }
 
     let edge = border(&model, "C4", 9);
     put_font(&model, &edge, "Color", AutoValue::I4(255)).unwrap();
     put_font(&model, &edge, "ColorIndex", AutoValue::I4(-4142)).unwrap();
     let reopened = reopen_formatting(&host);
-    assert_eq!(i4(&reopened, &border(&reopened, "C4", 9), "LineStyle"), -4142);
-    assert_eq!(i4(&reopened, &border(&reopened, "C5", 8), "LineStyle"), -4142);
+    assert_eq!(i4(&reopened, &border(&reopened, "C4", 9), "LineStyle"), 1);
+    assert_eq!(i4(&reopened, &border(&reopened, "C5", 8), "LineStyle"), 1);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -26187,20 +26187,13 @@ fn dc_xki2a__stored_drawing_only_protection_guards_forms_buttons() {
         invoke(&model, &tab, "ProtectDrawingObjects", vec![]),
         Ok(AutoValue::Bool(true))
     ));
-    let hide = || {
-        invoke_kind(
-            &model,
-            &button,
-            "Visible",
-            InvokeKind::Put,
-            vec![AutoValue::I4(0)],
-        )
-    };
-    assert!(matches!(hide(), Err(AutoError::NotModelled { .. })));
-    assert_eq!(i4(&model, &button, "Visible"), -1);
-    invoke_kind(&model, &tab, "Unprotect", InvokeKind::Method, vec![]).unwrap();
-    hide().unwrap();
+    // A macro hides and shows a button there, but does not take it away (mvf1).
+    let gone = || invoke_kind(&model, &button, "Delete", InvokeKind::Method, vec![]);
+    assert!(matches!(gone(), Err(AutoError::Excel { number: -2147024809, .. })));
+    invoke_kind(&model, &button, "Visible", InvokeKind::Put, vec![AutoValue::I4(0)]).unwrap();
     assert_eq!(i4(&model, &button, "Visible"), 0);
+    invoke_kind(&model, &tab, "Unprotect", InvokeKind::Method, vec![]).unwrap();
+    gone().unwrap();
 }
 
 /// Excel 16.0.20625, mac1 Windows case 64.

@@ -1268,7 +1268,7 @@ dependencies = [
 [[package]]
 name = "calcforms-calcvba-adapter"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=db4a1def1fdde074790c08c83cd5a09c5e7679a1#db4a1def1fdde074790c08c83cd5a09c5e7679a1"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=a4d410e1f6f6ca51f9e3b58ddfda2e8ada14dc40#a4d410e1f6f6ca51f9e3b58ddfda2e8ada14dc40"
 dependencies = [
  "calcforms-formfile",
  "calcforms-pal",
@@ -1285,7 +1285,7 @@ dependencies = [
 [[package]]
 name = "calcforms-formfile"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=db4a1def1fdde074790c08c83cd5a09c5e7679a1#db4a1def1fdde074790c08c83cd5a09c5e7679a1"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=a4d410e1f6f6ca51f9e3b58ddfda2e8ada14dc40#a4d410e1f6f6ca51f9e3b58ddfda2e8ada14dc40"
 dependencies = [
  "cfb",
  "encoding_rs",
@@ -1295,7 +1295,7 @@ dependencies = [
 [[package]]
 name = "calcforms-pal"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=db4a1def1fdde074790c08c83cd5a09c5e7679a1#db4a1def1fdde074790c08c83cd5a09c5e7679a1"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=a4d410e1f6f6ca51f9e3b58ddfda2e8ada14dc40#a4d410e1f6f6ca51f9e3b58ddfda2e8ada14dc40"
 dependencies = [
  "image",
  "serde",
@@ -1304,7 +1304,7 @@ dependencies = [
 [[package]]
 name = "calcforms-pal-win"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=db4a1def1fdde074790c08c83cd5a09c5e7679a1#db4a1def1fdde074790c08c83cd5a09c5e7679a1"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=a4d410e1f6f6ca51f9e3b58ddfda2e8ada14dc40#a4d410e1f6f6ca51f9e3b58ddfda2e8ada14dc40"
 dependencies = [
  "ab_glyph",
  "calcforms-pal",
