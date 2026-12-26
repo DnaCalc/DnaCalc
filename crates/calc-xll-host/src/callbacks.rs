@@ -1744,7 +1744,7 @@ mod tests {
     #[test]
     fn p08_early_execution_requires_an_explicit_compatible_registration_grant() {
         let host = crate::native::XllHost::new(0);
-        let module = Module::loaded(if cfg!(windows) { "kernel32.dll" } else { "libc.so.6" }).unwrap();
+        let module = Module::loaded(if cfg!(windows) { "kernel32.dll" } else if cfg!(target_os = "macos") { "libSystem.B.dylib" } else { "libc.so.6" }).unwrap();
         for (signature, allowed) in [
             ("BB$", true),
             ("BB", false),
@@ -2039,7 +2039,15 @@ mod tests {
     #[test]
     fn cancelled_native_call_keeps_its_module_lease_until_a_late_return() {
         let host = crate::native::XllHost::new(0);
-        let (first, second) = if cfg!(windows) { ("kernel32.dll", "ntdll.dll") } else { ("libc.so.6", "libm.so.6") };
+        let program = std::env::current_exe().unwrap();
+        let (first, second) = if cfg!(windows) {
+            ("kernel32.dll", "ntdll.dll")
+        } else if cfg!(target_os = "macos") {
+            // The first is unloaded by its path, and a Mac's own libraries are not files on the disk.
+            (program.to_str().unwrap(), "libSystem.B.dylib")
+        } else {
+            ("libc.so.6", "libm.so.6")
+        };
         let module = crate::native::Module::loaded(first).unwrap();
         let origin = crate::native::Module::loaded(second).unwrap();
         host.state.borrow_mut().modules.push(module.clone());

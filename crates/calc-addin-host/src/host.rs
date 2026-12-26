@@ -87,6 +87,23 @@ use calc_platform_desktop::pump_pending;
 #[cfg(not(windows))]
 fn pump_pending() {}
 
+/// As `built_for_linux`, on a Mac: a library for this Mac's processor alone, or one that holds several.
+#[cfg(target_os = "macos")]
+fn built_for_mac(path: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let mut magic = [0; 4];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .map_err(|why| format!("{}: {why}", path.display()))?;
+    let built = match &magic {
+        [0xcf, 0xfa, 0xed, 0xfe] | [0xca, 0xfe, 0xba, 0xbe] => return Ok(()),
+        [b'M', b'Z', ..] => "is built for Windows",
+        b"\x7fELF" => "is built for Linux",
+        _ => "is no add-in that a Mac can load",
+    };
+    Err(format!("{} {built}. An add-in has to be built again for the Mac.", path.display()))
+}
+
 /// What a person can do about a file that `dlopen` would only call an invalid header: above all the same add-in's
 /// Windows build.
 #[cfg(target_os = "linux")]
@@ -210,6 +227,8 @@ impl AddinHost {
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
         #[cfg(target_os = "linux")]
         built_for_linux(path)?;
+        #[cfg(target_os = "macos")]
+        built_for_mac(path)?;
         self.load_file(path)?;
         self.keep(path);
         Ok(())

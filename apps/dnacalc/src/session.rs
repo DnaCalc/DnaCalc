@@ -542,8 +542,13 @@ pub(crate) fn drain(session: &mut HostSession) -> Result<(), Failure> {
 
 /// The workbook saved as `.xlsx`/`.xlsm` bytes.
 pub(crate) fn save(session: &mut HostSession, source: &str, path: &str) -> Result<usize, Failure> {
-    let source = std::path::absolute(source).map_err(|e| fail(format!("cannot resolve {source}: {e}")))?;
-    let destination = std::path::absolute(path).map_err(|e| fail(format!("cannot resolve {path}: {e}")))?;
+    // Through every link in the path, as the session has its workbook's folder: a Mac's /tmp is /private/tmp.
+    let whole = |path: &str| {
+        calc_host_vba::macro_files::canonical_host_path(path)
+            .map_or_else(|| std::path::absolute(path), Ok)
+            .map_err(|e| fail(format!("cannot resolve {path}: {e}")))
+    };
+    let (source, destination) = (whole(source)?, whole(path)?);
     let relocation = session.relocation_to(&destination.to_string_lossy()).or_else(|| source.parent().zip(destination.parent()).and_then(|(from, to)| {
         calc_host::SaveRelocation::between(from, to)
     }));

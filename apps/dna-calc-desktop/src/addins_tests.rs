@@ -1195,7 +1195,13 @@ fn a_python_add_in_stops_a_save() {
 /// The help page's table of which add-ins load in this program is what the program offers.
 #[test]
 fn the_help_page_says_which_addins_load_here() {
-    let place = if cfg!(windows) { "Windows app" } else { "Linux app" };
+    let place = if cfg!(windows) {
+        "Windows app"
+    } else if cfg!(target_os = "macos") {
+        "Mac app"
+    } else {
+        "Linux app"
+    };
     let guide = include_str!("../../../docs/user/add-ins.md");
     for route in routes(cfg!(windows)) {
         let loads = !matches!(route.way, AddinWay::Refused { .. });
