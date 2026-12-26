@@ -176,6 +176,7 @@ fn body(question: DialogQuestion, stamp: Stamp) -> SurfaceBody {
         DialogQuestion::Until { .. } => unreachable!("the clock answers, not a page"),
         DialogQuestion::FormInput => unreachable!("the form's window answers"),
         DialogQuestion::NextTurn => unreachable!("the carrier's turn answers"),
+        DialogQuestion::Opening { .. } => unreachable!("the opened workbook's macros answer"),
         DialogQuestion::FitContents { area, rows } => {
             return SurfaceBody::Service(Service::FitContents { job, area: Area::of(area), rows });
         }
@@ -756,14 +757,13 @@ pub(crate) fn show_started(host: &Rc<RefCell<State>>, connection: Option<u64>) {
         let before = state.stamp();
         state.serve_forms(&project, before);
     }
-    let Some((question, paused)) = project.take_prompt() else { return };
+    let Some(procedure) = project.waits_at_prompt() else { return };
     let before = state.stamp();
-    let procedure = paused.procedure();
     let start = MacroStart {
         state: Rc::downgrade(host),
         connection: connection.filter(|connection| state.surfaces.listens(*connection)),
         request: None,
-        project,
+        project: project.clone(),
         run: procedure.clone(),
         procedure,
         history: state.session_mut().begin_macro_history(),
@@ -772,7 +772,8 @@ pub(crate) fn show_started(host: &Rc<RefCell<State>>, connection: Option<u64>) {
         asked_at: before,
         turns: Turns::default(),
     };
-    state.advance_started(start, Some((question, paused)), before);
+    let waiting = project.take_prompt(&mut state.session_mut());
+    state.advance_started(start, waiting, before);
 }
 
 impl Connection {

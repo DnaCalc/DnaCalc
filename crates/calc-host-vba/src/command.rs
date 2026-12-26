@@ -107,6 +107,67 @@ pub struct PausedMacro {
     run: PausedRun,
     /// The object on the sheet whose click started it, for `Application.Caller`.
     caller: Option<String>,
+    /// It opened a workbook, whose own macro is what waits.
+    within: Option<Box<Opening>>,
+}
+
+/// A macro of a workbook that `Workbooks.Open` opened, which waits while the call does.
+struct Opening {
+    runtime: Rc<calc_host::automation::HostRuntime>,
+    workbook: u64,
+    prompt: Option<PausedPrompt>,
+}
+
+/// Given up with the macro that opened the workbook, unless it was answered.
+impl Drop for Opening {
+    fn drop(&mut self) {
+        if self.prompt.take().is_some()
+            && let Some(session) = self.runtime.session_of(self.workbook)
+            && let Ok(mut session) = session.try_borrow_mut()
+        {
+            session.abandon_events();
+        }
+    }
+}
+
+/// What a workbook's code asked, and that code.
+type Asked = (DialogQuestion, PausedPrompt);
+
+/// Run `call` on the session of `workbook`, which another workbook's macro opened. That macro's own `session` is lent, so
+/// that the code in the opened workbook reaches it.
+fn in_opened<T>(
+    events: &WorkbookEvents, session: &mut HostSession, workbook: u64, call: impl FnOnce(&mut HostSession) -> Option<T>,
+) -> Option<T> {
+    let runtime = events.automation.runtime();
+    let asked = events.automation.with_event_session(session, events.file_project, || {
+        // It may have closed itself.
+        let opened = runtime.session_of(workbook)?;
+        let mut opened = opened.try_borrow_mut().ok()?;
+        call(&mut opened)
+    });
+    // Its handler may have held the application, and the macro that opened the workbook goes on now.
+    runtime.go_on_with_macro();
+    asked
+}
+
+/// The workbook opened: its own macros run, up to their first question.
+fn start_opened(events: &WorkbookEvents, session: &mut HostSession, workbook: u64) -> Option<Asked> {
+    let runtime = events.automation.runtime();
+    in_opened(events, session, workbook, |opened| {
+        opened.notify_workbook_open();
+        let project = runtime.project_of(workbook)?.downcast::<WorkbookEvents>().ok()?;
+        project.take_prompt(opened)
+    })
+}
+
+fn answer_opened(events: &WorkbookEvents, session: &mut HostSession, mut opening: Box<Opening>, reply: DialogReply) -> Option<Asked> {
+    in_opened(events, session, opening.workbook, |opened| {
+        let (asked, failed) = opening.prompt.take()?.answer(opened, reply);
+        if let Some(reason) = failed {
+            opened.record_scheduled_macro_failure(reason);
+        }
+        asked
+    })
 }
 
 fn called_by<T>(caller: Option<&str>, call: impl FnOnce() -> T) -> T {
@@ -118,12 +179,29 @@ fn called_by<T>(caller: Option<&str>, call: impl FnOnce() -> T) -> T {
 
 impl PausedMacro {
     /// Answer the prompt on the session the macro began on, and go on to the next one or to the end.
-    pub fn answer(self, session: &mut HostSession, reply: DialogReply) -> MacroProgress {
-        let Self { events, entry, run, caller } = self;
+    pub fn answer(mut self, session: &mut HostSession, reply: DialogReply) -> MacroProgress {
+        if let Some(opening) = self.within.take() {
+            let workbook = opening.workbook;
+            let asked = answer_opened(&self.events, session, opening, reply);
+            return self.after_opened(session, workbook, asked);
+        }
+        let Self { events, entry, run, caller, .. } = self;
         let progress = events.automation.with_event_session(session, events.file_project, || {
             called_by(caller.as_deref(), || run.answer(reply))
         });
         events.macro_progress(session, entry, caller, progress)
+    }
+
+    /// The macros of `workbook`, which this one opened, `asked` something, or have ended: then this one goes on.
+    fn after_opened(mut self, session: &mut HostSession, workbook: u64, asked: Option<Asked>) -> MacroProgress {
+        match asked {
+            Some((question, prompt)) => {
+                let runtime = self.events.automation.runtime();
+                self.within = Some(Box::new(Opening { runtime, workbook, prompt: Some(prompt) }));
+                MacroProgress::Waiting(question, self)
+            }
+            None => self.answer(session, DialogReply::Opened { workbook }),
+        }
     }
 
     /// `Module.Name` as the catalogue spells it.
@@ -135,8 +213,44 @@ impl PausedMacro {
 /// What waits in a project outside a macro the page asked for ([`WorkbookEvents::take_prompt`]): the handler of an
 /// event, or a macro the application started. Dropping it gives the code up.
 pub enum PausedPrompt {
-    Event(Rc<WorkbookEvents>, calc_vba::events::PausedEvent),
+    Event(PausedHandler),
     Macro(PausedMacro),
+}
+
+/// The handler of an event that waits.
+pub struct PausedHandler {
+    events: Rc<WorkbookEvents>,
+    waiting: calc_vba::events::PausedEvent,
+    /// It opened a workbook, whose own macro is what waits.
+    within: Option<Box<Opening>>,
+}
+
+impl PausedHandler {
+    /// Answer its question and go on, to the next question of the project or to the end.
+    fn answer(self, session: &mut HostSession, reply: DialogReply) -> Option<Asked> {
+        let Self { events, mut waiting, within } = self;
+        if let Some(opening) = within {
+            let workbook = opening.workbook;
+            let asked = answer_opened(&events, session, opening, reply);
+            return Self { events, waiting, within: None }.after_opened(session, workbook, asked);
+        }
+        waiting.answer(reply);
+        events.page.waiting.replace(Some(waiting));
+        session.resume_events();
+        events.take_prompt(session)
+    }
+
+    /// As [`PausedMacro::after_opened`].
+    fn after_opened(mut self, session: &mut HostSession, workbook: u64, asked: Option<Asked>) -> Option<Asked> {
+        match asked {
+            Some((question, prompt)) => {
+                let runtime = self.events.automation.runtime();
+                self.within = Some(Box::new(Opening { runtime, workbook, prompt: Some(prompt) }));
+                Some((question, PausedPrompt::Event(self)))
+            }
+            None => self.answer(session, DialogReply::Opened { workbook }),
+        }
+    }
 }
 
 impl PausedPrompt {
@@ -148,16 +262,11 @@ impl PausedPrompt {
         reply: DialogReply,
     ) -> (Option<(DialogQuestion, PausedPrompt)>, Option<String>) {
         match self {
-            Self::Event(events, mut waiting) => {
-                waiting.answer(reply);
-                events.page.waiting.replace(Some(waiting));
-                session.resume_events();
-                (events.take_prompt(), None)
-            }
+            Self::Event(waiting) => (waiting.answer(session, reply), None),
             Self::Macro(paused) => {
                 let events = paused.events.clone();
                 let failed = events.started(paused.answer(session, reply)).err();
-                (events.take_prompt(), failed.map(|error| error.description()))
+                (events.take_prompt(session), failed.map(|error| error.description()))
             }
         }
     }
@@ -165,7 +274,7 @@ impl PausedPrompt {
     /// The macro, or the event whose handler waits.
     pub fn procedure(&self) -> String {
         match self {
-            Self::Event(_, waiting) => waiting.event(),
+            Self::Event(handler) => handler.waiting.event(),
             Self::Macro(paused) => paused.procedure(),
         }
     }
@@ -178,14 +287,28 @@ impl WorkbookEvents {
         self.page.answers.set(true);
     }
 
-    /// The prompt that waits outside a macro the page asked for, once.
-    pub fn take_prompt(self: &Rc<Self>) -> Option<(DialogQuestion, PausedPrompt)> {
+    /// Whether [`Self::take_prompt`] has something to take. The name of the macro or event.
+    pub fn waits_at_prompt(&self) -> Option<String> {
+        if let Some((_, paused)) = &*self.waiting_macro.borrow() {
+            return Some(paused.procedure());
+        }
+        self.page.waiting.borrow().as_ref().map(|waiting| waiting.event())
+    }
+
+    /// The prompt that waits outside a macro the page asked for, once. `None` also when what waited has ended: it waited
+    /// for the macros of a workbook it opened, which run here on `session` lent to them.
+    pub fn take_prompt(self: &Rc<Self>, session: &mut HostSession) -> Option<(DialogQuestion, PausedPrompt)> {
         if let Some((question, paused)) = self.waiting_macro.take() {
             return Some((question, PausedPrompt::Macro(paused)));
         }
         let mut waiting = self.page.waiting.take()?;
         let question = waiting.question()?;
-        Some((question, PausedPrompt::Event(self.clone(), waiting)))
+        let handler = PausedHandler { events: self.clone(), waiting, within: None };
+        if let DialogQuestion::Opening { workbook } = question {
+            let asked = start_opened(self, session, workbook);
+            return handler.after_opened(session, workbook, asked);
+        }
+        Some((question, PausedPrompt::Event(handler)))
     }
 
     /// Run the macro an application command registered (`OnTime`, `OnKey`, `OnUndo`), which may wait for the page.
@@ -466,7 +589,12 @@ impl WorkbookEvents {
     ) -> MacroProgress {
         match progress {
             RunProgress::Waiting(question, run) => {
-                MacroProgress::Waiting(question, PausedMacro { events: self.clone(), entry, run, caller })
+                let paused = PausedMacro { events: self.clone(), entry, run, caller, within: None };
+                if let DialogQuestion::Opening { workbook } = question {
+                    let asked = start_opened(self, session, workbook);
+                    return paused.after_opened(session, workbook, asked);
+                }
+                MacroProgress::Waiting(question, paused)
             }
             RunProgress::Finished(run) => {
                 let kind = if caller.is_some() { InvocationKind::ShapeClick } else { InvocationKind::Command };
