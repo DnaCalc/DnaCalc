@@ -549,6 +549,8 @@ pub struct RecalcWork {
     /// Manual iterative Range targets whose calculation is not established.
     /// They retain their old results and unmet requirements, outside Progress.
     range_refused: BTreeSet<NodeId>,
+    /// Whether a formula of this recalculation got the value it had: only then can a reader keep its result.
+    same_values: bool,
     /// With iteration on, the formulas of the sweep and their values.
     iterates: Sweep,
     /// The formulas the ordering found below a cycle: they take the places of the sweep, and one of
@@ -856,6 +858,7 @@ pub(crate) struct EvalShared<'a> {
     boundary_caches: &'a crate::read::BoundarySnapshot,
     scope: &'a CalcScope,
     range_refused: &'a BTreeSet<NodeId>,
+    same_values: bool,
     pub(crate) calculation: &'a Calculation,
     pub(crate) environment: Option<calc_fml::CalcEnvironment>,
     pub(crate) random_seed: u64,
@@ -964,6 +967,7 @@ macro_rules! shared_of {
             volatile_inputs: $work.volatile_input_version,
             scope: &$work.admission.scope,
             range_refused: &$work.range_refused,
+            same_values: $work.same_values,
             boundary_caches: &$work.boundary_caches,
             calculation: &$work.calculation,
             environment: $work.environment,
@@ -2117,6 +2121,7 @@ fn begin_with_scope(
         iteration,
         cyclic: BTreeSet::new(),
         range_refused,
+        same_values: false,
         iterates: Sweep {
             ranks: if iteration.enabled() {
                 sheet_ranks(inputs)
@@ -7688,6 +7693,7 @@ fn stage(
         return;
     }
     keep_before_stage(state, work, node);
+    work.same_values |= done.result.stamp().is_some_and(|stamp| stamp.value_since != work.pass);
     let at = live_anchor(state, node);
     let before = match work.filled.get(node) {
         Some(filled) => *filled,
@@ -8944,7 +8950,9 @@ fn same_value_since(
     let FormulaResult::Calculated { value, calculation } = &done.result else {
         return None;
     };
-    if done.spill.is_some()
+    // A calculation of everything evaluates every reader too, so none can keep a result by it.
+    if shared.selection.forces_all() && matches!(shared.scope, CalcScope::Workbook)
+        || done.spill.is_some()
         || done.blocked.is_some()
         || calculation.held_by_circular_rule()
         || calculation.reads_external_links()
@@ -8953,7 +8961,10 @@ fn same_value_since(
     {
         return None;
     }
-    let (before, _, stamp) = earlier_result(state, shared, node)?;
+    // The value first: it is what usually differs.
+    let FormulaResult::Calculated { value: before, .. } = state.results.of(node)? else {
+        return None;
+    };
     let same = match (before.core_ref(), value.core_ref()) {
         (CoreRef::Number(before), CoreRef::Number(now)) => before.to_bits() == now.to_bits(),
         (CoreRef::Text(_), CoreRef::Text(_))
@@ -8961,7 +8972,11 @@ fn same_value_since(
         | (CoreRef::Error(_), CoreRef::Error(_)) => true,
         _ => false,
     };
-    (same && before == value && before.is_written() == value.is_written()).then_some(stamp.value_since)
+    if !same || before != value || before.is_written() != value.is_written() {
+        return None;
+    }
+    let (_, _, stamp) = earlier_result(state, shared, node)?;
+    Some(stamp.value_since)
 }
 
 /// The result `node` keeps without an evaluation (dc-h25d7.9): it is required only because formulas it
@@ -8975,6 +8990,9 @@ fn unchanged(
 ) -> Option<Done> {
     #[cfg(test)]
     if !KEEPING.get() {
+        return None;
+    }
+    if !shared.same_values {
         return None;
     }
     let requirement = *shared.requirements.get(&node)?;
@@ -8993,6 +9011,14 @@ fn unchanged(
         return None;
     };
     let (_, _, stamp) = earlier_result(state, shared, node)?;
+    // Most often the first formula read has another value: seen without a look at anything else.
+    if let Some(read) = stamp.reads.dependencies.first()
+        && read.region.first() == read.region.last()
+        && let Some(result) = state.node_at(read.region.first()).and_then(|read| shared.progress.staged(read))
+        && result.stamp().is_some_and(|now| Some(now.value_since) != read.versions.value)
+    {
+        return None;
+    }
     if stamp.certification.required != requirement.satisfied
         || stamp.reads.legacy_boundary
         || stamp.reads.uses_boundary_cache
