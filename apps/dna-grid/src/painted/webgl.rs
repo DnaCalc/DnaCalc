@@ -100,7 +100,7 @@ pub(super) struct Painter {
 }
 
 fn short(out: &mut Vec<u8>, values: [i32; 4]) {
-    values.iter().for_each(|&value| out.extend((value as i16).to_le_bytes()));
+    values.iter().for_each(|&value| out.extend((value.clamp(i16::MIN.into(), i16::MAX.into()) as i16).to_le_bytes()));
 }
 
 impl Painter {
@@ -257,7 +257,7 @@ impl Painter {
         }
         let pixels = pictures.pixels(drawing)?;
         if self.drawings.is_none() {
-            self.drawings = Self::texture(&self.gl, 5, ATLAS, ATLAS);
+            self.drawings = Some(Self::texture(&self.gl, 5, ATLAS, ATLAS)?);
         }
         let at = self.drawn_shelf.room(drawing.width, drawing.height)?;
         self.upload(5, at, (drawing.width, drawing.height), &pixels)?;

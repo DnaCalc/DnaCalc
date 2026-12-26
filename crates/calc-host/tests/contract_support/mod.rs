@@ -28,6 +28,7 @@ fn calculation(calculation: &Calculation) -> String {
         stamp.target.workbook.document = 0;
         stamp.certification.command.domain_incarnation = 0;
         pass(&mut stamp.certification.pass);
+        pass(&mut stamp.value_since);
         for read in &mut stamp.reads.dependencies {
             if let Some(version) = &mut read.versions.value {
                 pass(version);

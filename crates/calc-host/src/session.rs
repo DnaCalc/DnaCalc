@@ -567,6 +567,8 @@ pub type FileWritten = Rc<dyn Fn(&str, &[u8])>;
 pub struct HostSession {
     pub(crate) workbook_events: crate::events::WorkbookEventState,
     file_location: Option<String>,
+    /// The file that a new workbook was made from ([`Self::set_template_location`]).
+    template_location: Option<String>,
     /// Hears of the workbook's file each time it is written ([`Self::on_file_written`]).
     file_written: Option<FileWritten>,
     /// The folder of the workbook's file, kept while Save As gives the workbook its new name.
@@ -886,6 +888,15 @@ impl HostSession {
         self.notify_workbook_context();
     }
 
+    /// This new workbook, which has no file yet, was made from the file at `full_name`: what that file may do holds here.
+    pub fn set_template_location(&mut self, full_name: String) {
+        self.template_location = Some(full_name);
+    }
+
+    pub fn template_location(&self) -> Option<&str> {
+        self.template_location.as_deref()
+    }
+
     /// Publish the workbook's own VBA project to the other workbooks open in the same runtime,
     /// under the workbook's full name (dc-snz.9): a workbook-qualified call whose link names that
     /// file (`[1]!OtherFunc(2)`) binds its functions. `None` publishes none. The host installing
@@ -970,6 +981,7 @@ impl HostSession {
         HostSession {
             workbook_events: crate::events::WorkbookEventState::default(),
             file_location: None,
+            template_location: None,
             file_written: None,
             file_folder: None,
             link_folders: BTreeMap::new(),

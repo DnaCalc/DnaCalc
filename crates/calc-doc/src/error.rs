@@ -108,7 +108,7 @@ pub enum OpenError {
         limit: u64,
     },
     /// The entries together declare more uncompressed bytes than
-    /// [`crate::PackageLimits::max_expanded_bytes`].
+    /// [`crate::PackageLimits::max_expanded_bytes`], or than the ratio allowed for one entry.
     PackageExpansionTooLarge {
         /// Aggregate uncompressed size declared by the archive.
         declared: u64,

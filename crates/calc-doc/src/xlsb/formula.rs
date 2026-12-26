@@ -732,9 +732,8 @@ pub(crate) fn print_marked(
             }
             other => return Err(bad(format!("the token 0x{other:02X}"))),
         }
-        if stack
-            .last()
-            .is_some_and(|item| item.text.len() > MAX_FORMULA_TEXT_BYTES)
+        // Text only grows as it moves down the stack, so all of it is part of the formula.
+        if stack.iter().map(|item| item.text.len()).sum::<usize>() > MAX_FORMULA_TEXT_BYTES
         {
             return Err(bad("a formula whose text exceeds the size limit"));
         }

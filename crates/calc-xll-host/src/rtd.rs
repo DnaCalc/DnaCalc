@@ -851,7 +851,8 @@ impl RtdService for RtdClient {
     }
     fn has_live_servers(&self, module: usize) -> bool {
         let its = |server: &Server| server.object.module().is_none_or(|own| own == module);
-        self.state.borrow().close_failure.is_some()
+        // A server that calls back while the client is at work is a live one.
+        self.state.try_borrow().map_or(true, |state| state.close_failure.is_some())
             || self.servers.try_borrow().map_or(true, |servers| servers.servers.values().any(its))
     }
     fn end_calls(&self, providers: &BTreeSet<RtdProvider>) -> Result<(), String> {
@@ -1158,6 +1159,11 @@ pub struct RtdValue {
     pub length: i32,
     pub reserved2: i32,
 }
+/// The longest text that is taken from a server, far past what a cell can hold.
+const MOST_UNITS: usize = 1 << 24;
+/// The most values that one refresh can bring.
+const MOST_VALUES: usize = 1 << 22;
+
 /// The COM transport's value rule (calc-com-host `values::from_variant`, `flatten`), for a value
 /// that crossed as [`RtdValue`].
 ///
@@ -1190,8 +1196,10 @@ pub unsafe fn rtd_value(value: &RtdValue) -> Result<CalcValue, i32> {
                 Vec::new()
             } else if value.text.is_null() {
                 return Err(E_POINTER);
+            } else if length > MOST_UNITS {
+                return Err(E_INVALIDARG);
             } else {
-                unsafe { std::slice::from_raw_parts(value.text, length) }.to_vec()
+                (0..length).map(|at| unsafe { value.text.add(at).read_unaligned() }).collect()
             };
             Ok(CalcValue::text(
                 calc_value::ExcelText::from_utf16_code_units(units),
@@ -1265,9 +1273,9 @@ struct XllServer {
     module: std::rc::Rc<crate::native::Module>,
     handle: i64,
     entries: Entries,
-    /// Another add-in answers from the same export, of a library they share. Which of them the
+    /// Other add-ins that answer from the same export, of a library they share. Which of them the
     /// server belongs to can't be seen, so all of them stay while it runs.
-    shared: bool,
+    sharing: Vec<std::rc::Rc<crate::native::Module>>,
 }
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
@@ -1284,10 +1292,7 @@ impl RtdServerSource for XllServers {
             // ubs:ignore -- the module doc's fixed ABI; the export comes from the leased module.
             let create: unsafe extern "C" fn(*const u16) -> i64 =
                 unsafe { std::mem::transmute(address) };
-            let handle = unsafe { create(name.as_ptr()) };
-            if handle == 0 {
-                continue;
-            }
+            // All of them before the server is made: one that can't be driven can't be ended either.
             let entry = |name: &str| module.address(name).map_err(|_| E_UNEXPECTED);
             // ubs:ignore -- each export has the module doc's fixed ABI and comes from the leased module.
             let entries = unsafe {
@@ -1300,16 +1305,20 @@ impl RtdServerSource for XllServers {
                     terminate: std::mem::transmute::<usize, _>(entry("DnaCalcRtdServerTerminate")?),
                 }
             };
-            let shared = modules
+            let handle = unsafe { create(name.as_ptr()) };
+            if handle == 0 {
+                continue;
+            }
+            let sharing: Vec<_> = modules
                 .iter()
-                .filter(|other| other.address("DnaCalcRtdCreate") == Ok(address))
-                .count()
-                > 1;
+                .filter(|other| !std::rc::Rc::ptr_eq(other, module) && other.address("DnaCalcRtdCreate") == Ok(address))
+                .cloned()
+                .collect();
             return Ok(Box::new(XllServer {
                 module: module.clone(),
                 handle,
                 entries,
-                shared,
+                sharing,
             }));
         }
         Err(REGDB_E_CLASSNOTREG)
@@ -1322,14 +1331,21 @@ unsafe extern "C" fn collect(
     topic: i32,
     value: *const RtdValue,
 ) -> i32 {
+    if context.is_null() {
+        return E_POINTER;
+    }
     let columns = unsafe { &mut *context.cast::<Vec<RefreshColumn>>() };
+    if columns.len() >= MOST_VALUES {
+        return E_INVALIDARG;
+    }
     columns.push(if status != 0 {
         Err(status)
+    } else if value.is_null() {
+        Err(E_POINTER)
     } else {
-        match unsafe { value.as_ref() } {
-            Some(value) => Ok((topic, unsafe { rtd_value(value) })),
-            None => Err(E_POINTER),
-        }
+        // A server that isn't ours need not align it.
+        let value = unsafe { value.read_unaligned() };
+        Ok((topic, unsafe { rtd_value(&value) }))
     });
     0
 }
@@ -1338,12 +1354,14 @@ fn hresult(code: i32) -> Result<(), i32> {
 }
 impl RtdServerObject for XllServer {
     fn module(&self) -> Option<usize> {
-        (!self.shared).then_some(self.module.handle as usize)
+        self.sharing.is_empty().then_some(self.module.handle as usize)
     }
     fn server_start(&mut self, notices: &Arc<RtdNotices>) -> Result<i32, i32> {
         // An add-in thread may still ring after ServerTerminate. So the table and the notices are
         // leaked on purpose, and the module with that thread's code stays until the process ends.
-        self.module.async_issued.set(true);
+        for module in self.sharing.iter().chain([&self.module]) {
+            module.async_issued.set(true);
+        }
         let events: &'static Events = Box::leak(Box::new(Events {
             context: Arc::into_raw(notices.clone()),
             update_notify: events_update_notify,

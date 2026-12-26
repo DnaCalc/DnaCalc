@@ -938,6 +938,11 @@ impl HostSession {
         }
     }
 
+    /// Whether the change that is told of now is a person's entry into one cell.
+    pub(crate) fn typed_entry(&self) -> bool {
+        self.workbook_events.active_change.as_ref().is_some_and(|change| change.entry.is_some())
+    }
+
     pub(crate) fn take_worksheet_change_undo(&mut self) -> UndoChange {
         let enabled = self.workbook_events_enabled();
         let Some(change) = &mut self.workbook_events.active_change else {

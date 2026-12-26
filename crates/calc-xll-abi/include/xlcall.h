@@ -1358,7 +1358,7 @@ typedef struct xloper {
  */
 int __cdecl Excel12v(int xlfn, LPXLOPER12 operRes, int count, LPXLOPER12 opers[]);
 int __cdecl Excel12(int xlfn, LPXLOPER12 operRes, int count, ...);
-/* Excel 2003's: always xlretFailed in DNA Calc. XLCallVer is 0x0C00, for the C API of Excel 2007 and later. */
+/* Excel 2003's; in WebAssembly always xlretFailed. XLCallVer is 0x0C00, for the C API of Excel 2007 and later. */
 int __cdecl Excel4(int xlfn, LPXLOPER operRes, int count, ...);
 int __stdcall Excel4v(int xlfn, LPXLOPER operRes, int count, LPXLOPER opers[]);
 int __stdcall XLCallVer(void);

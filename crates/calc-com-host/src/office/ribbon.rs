@@ -153,7 +153,7 @@ impl Office {
         let _lease = data.lease.borrow().clone();
         let _screen = calc_xll_abi::AddinScreen::addin();
         // The ribbon of a VSTO add-in is an object of its own.
-        let receiver: IDispatch = match data.loader.borrow().clone() {
+        let receiver: IDispatch = match Self::loader(data) {
             Some(loader) => vsto::offered::<IRibbonExtensibility>(&loader).and_then(|ribbon| ribbon.cast()),
             None => Self::extension(data)?.cast(),
         }

@@ -4,6 +4,7 @@
 //! workbook goes back to the file it came from, as in Excel.
 use super::App;
 use calc_host::SpreadsheetFormat;
+use calc_platform_desktop::write_replacing;
 use calc_platform_desktop::dialogs::{self, Buttons, FileFilter, FileQuestion, FileUse, Pressed};
 use std::path::{Path, PathBuf};
 
@@ -391,22 +392,10 @@ fn save_filter(format: SpreadsheetFormat) -> FileFilter<'static> {
     }
 }
 
-/// Writes `bytes` beside `path` and then puts them in its place, so a failed write leaves the file
-/// that was there.
-fn write_replacing(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".dnacalc-saving");
-    let temporary = PathBuf::from(temporary);
-    std::fs::write(&temporary, bytes).map_err(|why| format!("{}: {why}", path.display()))?;
-    std::fs::rename(&temporary, path).map_err(|why| {
-        let _ = std::fs::remove_file(&temporary);
-        format!("{}: {why}", path.display())
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{SavePlace, ShownFile, choose_place, format_of, write_replacing};
+    use super::{SavePlace, ShownFile, choose_place, format_of};
+    use calc_platform_desktop::write_replacing;
     use calc_host::SpreadsheetFormat;
     use std::path::{Path, PathBuf};
 

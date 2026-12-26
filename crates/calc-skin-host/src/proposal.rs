@@ -7,7 +7,8 @@ use std::{collections::BTreeSet, sync::Arc};
 #[derive(Clone)]
 pub(crate) struct StagedProposal {
     declaration: Proposal,
-    root: Arc<ModelRoot>,
+    /// The workbook as it was offered on, until the person has decided about every unit.
+    root: Option<Arc<ModelRoot>>,
     pub review: ProposalReview,
 }
 
@@ -102,7 +103,7 @@ pub(crate) fn offer(
         id,
         StagedProposal {
             declaration,
-            root,
+            root: Some(root),
             review,
         },
     );
@@ -338,7 +339,7 @@ fn conflict(
         };
         if let Some(areas) = areas {
             for area in areas {
-                for root in [&proposal.root, now] {
+                for root in proposal.root.iter().chain([now]) {
                     cells.extend(root.cells(area).into_iter().flatten().map(|(at, _)| at));
                 }
             }
@@ -353,7 +354,7 @@ fn conflict(
             }
         }
     }
-    let diffs = write_diffs(&proposal.root, now, cells);
+    let diffs = write_diffs(proposal.root.as_ref().unwrap_or(now), now, cells);
     Refusal::Conflict {
         base: proposal.review.at.model,
         conflicts,
@@ -415,6 +416,9 @@ pub(crate) fn decide(
         } else if reject.contains(&unit.id) {
             unit.status = ProposalStatus::Rejected;
         }
+    }
+    if proposal.review.units.iter().all(|unit| unit.status != ProposalStatus::Pending) {
+        proposal.root = None;
     }
     if !accept.is_empty() || !reject.is_empty() {
         crate::agent::decided(state, id, accept, reject);

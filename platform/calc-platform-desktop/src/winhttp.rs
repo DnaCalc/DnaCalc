@@ -42,8 +42,16 @@ fn split(url: &str) -> Option<(bool, String, u16, String)> {
         "http" => false,
         _ => return None,
     };
+    let rest = rest.split('#').next().unwrap_or_default();
+    if rest.chars().any(char::is_control) {
+        return None;
+    }
     let end = rest.find(['/', '?']).unwrap_or(rest.len());
     let (authority, tail) = rest.split_at(end);
+    // A name and password before the host are not sent by this transport.
+    if authority.contains('@') {
+        return None;
+    }
     let path = if tail.starts_with('/') {
         tail.to_owned()
     } else {
@@ -148,6 +156,8 @@ pub fn download(url: &str, most: usize, whole: Duration) -> Option<Response> {
                 break;
             }
             let at = body.len();
+            // One byte past the most tells that there are too many.
+            let available = available.min(1 << 20).min((most.saturating_sub(at) as u32).saturating_add(1));
             body.resize(at + available as usize, 0u8);
             let mut read = 0u32;
             if WinHttpReadData(
@@ -191,7 +201,10 @@ mod tests {
         );
         assert_eq!(split("http://a.test?q"), owned(false, "a.test", 80, "/?q"));
         assert_eq!(split("http://[::1]:81/p"), owned(false, "::1", 81, "/p"));
-        assert_eq!(split("ftp://a.test/"), None);
+        assert_eq!(split("http://a.test/p?q#part"), owned(false, "a.test", 80, "/p?q"));
+        for none in ["ftp://a.test/", "http://me@a.test/", "http://a.test/\r\nHost: b.test"] {
+            assert_eq!(split(none), None, "{none}");
+        }
     }
 
     /// Native-only: a real GET over WinHTTP to a local server returns the status, the `Location`

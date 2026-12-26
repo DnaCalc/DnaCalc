@@ -59,7 +59,11 @@ impl XllType {
             | Self::Int
             | Self::IntPointer => Some(crate::XL_NUM),
             Self::Boolean | Self::BooleanPointer => Some(crate::XL_BOOL),
-            Self::WideString
+            Self::CString
+            | Self::CountedString
+            | Self::CStringInPlace
+            | Self::CountedStringInPlace
+            | Self::WideString
             | Self::WideCountedString
             | Self::WideStringInPlace
             | Self::WideCountedStringInPlace => Some(crate::XL_STR),

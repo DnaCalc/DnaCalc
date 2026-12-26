@@ -4818,6 +4818,7 @@ pub(crate) fn prepare_series_style(
     if !matches!(
         plot.kind.as_str(),
         "barChart" | "lineChart" | "areaChart" | "pieChart" | "doughnutChart" | "scatterChart"
+            | "bar3DChart" | "line3DChart" | "area3DChart" | "pie3DChart"
     ) {
         return Err("Series colours for this chart type are not modelled (dc-zjsg)".into());
     }

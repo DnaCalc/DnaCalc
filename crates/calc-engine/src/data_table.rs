@@ -315,6 +315,8 @@ pub(crate) fn evaluate_cell(
         affected,
         round,
         memo: RefCell::new(BTreeMap::new()),
+        depth: Cell::new(0),
+        deeper: Cell::new(None),
         refused: RefCell::new(None),
         uncomputed: &uncomputed,
         external: &external,
@@ -367,6 +369,11 @@ struct WhatIf<'a> {
     round: &'a dyn Fn(CellKey, CalcValue) -> Result<CalcValue, NotModeled>,
     /// What each affected formula gives under the substitution: `None` while it is being evaluated.
     memo: RefCell<BTreeMap<NodeId, Option<Result<SpillOutcome, NotModeled>>>>,
+    /// The affected formulas being evaluated, each read by the one before it.
+    depth: Cell<usize>,
+    /// The formula at which an evaluation went past [`DEPTH`]: it is evaluated first, and the evaluations that
+    /// stopped there are run again.
+    deeper: Cell<Option<NodeId>>,
     /// The first refusal an affected formula gave, which the table cell is refused with.
     refused: RefCell<Option<NotModeled>>,
     uncomputed: &'a Cell<Option<(CellKey, NodeId)>>,
@@ -392,6 +399,8 @@ struct TableInstrument<'o, 'a> {
     uncomputed: &'o Cell<Option<(CellKey, NodeId)>>,
     /// Set when the evaluation read a formula a circular reference left uncalculated.
     kept_read: Option<&'o Cell<bool>>,
+    /// Set when the evaluation went too deep and is run again.
+    deeper: &'o Cell<Option<NodeId>>,
 }
 
 impl EvaluationObserver for TableInstrument<'_, '_> {
@@ -400,13 +409,20 @@ impl EvaluationObserver for TableInstrument<'_, '_> {
     fn called(&mut self, _call: calc_fml::ExecutedCall) {}
 
     fn returned(&mut self, report: EvaluationReport<'_>) {
-        if self.uncomputed.get().is_some() || self.kept_read.is_some_and(Cell::get) {
+        if self.uncomputed.get().is_some() || self.deeper.get().is_some() || self.kept_read.is_some_and(Cell::get) {
             return;
         }
         let evaluation =
             ObservedEvaluation::for_table_cell(self.observe.calculation, report, self.observe.cell);
         self.observe.observer.evaluated(evaluation);
     }
+}
+
+/// How many affected formulas are evaluated inside each other before the deepest is evaluated on its own.
+const DEPTH: usize = 16;
+
+fn circular() -> NotModeled {
+    refusal("a data table whose substitution reaches a circular reference")
 }
 
 impl WhatIf<'_> {
@@ -444,13 +460,41 @@ impl WhatIf<'_> {
         if let Some(held) = self.memo.borrow().get(&node) {
             return match held {
                 Some(result) => result.clone(),
-                None => Err(refusal(
-                    "a data table whose substitution reaches a circular reference",
-                )),
+                None => Err(circular()),
             };
         }
+        if self.depth.get() == 0 {
+            // A chain of formulas may be thousands long, so it is not followed on the native stack alone.
+            let mut waiting = vec![node];
+            while let Some(&next) = waiting.last() {
+                self.depth.set(1);
+                let result = self.outcome(next);
+                self.depth.set(0);
+                match self.deeper.take() {
+                    Some(deeper) if waiting.contains(&deeper) => return Err(circular()),
+                    Some(deeper) => waiting.push(deeper),
+                    None if waiting.len() == 1 => return result,
+                    None => {
+                        waiting.pop();
+                    }
+                }
+            }
+        }
+        if self.deeper.get().is_some() {
+            return Err(circular());
+        }
+        if self.depth.get() > DEPTH {
+            self.deeper.set(Some(node));
+            return Err(circular());
+        }
         self.memo.borrow_mut().insert(node, None);
+        self.depth.set(self.depth.get() + 1);
         let result = self.evaluate(node);
+        self.depth.set(self.depth.get() - 1);
+        if self.deeper.get().is_some() {
+            self.memo.borrow_mut().remove(&node);
+            return result;
+        }
         if let Err(refused) = &result {
             self.refused
                 .borrow_mut()
@@ -473,7 +517,7 @@ impl WhatIf<'_> {
             }
             None => return Err(refusal("a data table whose formula is not bound")),
         };
-        let mut reader = WhatIfReader { what_if: self };
+        let mut reader = WhatIfReader { what_if: self, denial: Cell::new(None) };
         let mut scratch = EvalScratch::new();
         let catalog = SnapshotCatalog::new(self.inputs);
         // The observer is taken out while the table's formula is evaluated, so the evaluations
@@ -494,6 +538,7 @@ impl WhatIf<'_> {
                 observe,
                 uncomputed: self.uncomputed,
                 kept_read: self.view.kept.map(|(_, read)| read),
+                deeper: &self.deeper,
             });
             let mut host = WorkbookReader::new(self.view, self.uncomputed);
             let mut services = FormulaEvaluationContext::new(
@@ -545,7 +590,7 @@ impl WhatIf<'_> {
             None => value.clone(),
         };
         let outcome = match (role, value.as_array()) {
-            (ArrayRole::LegacyFill(area), _) => SpillOutcome::Fills(crate::spill::fill_of(area, &value)),
+            (ArrayRole::LegacyFill(area), _) => SpillOutcome::Fills(crate::spill::fill_of(area, &value)?),
             (ArrayRole::Spill, Some(array)) if array.cell_count() > 1 => {
                 let (extent, fits) = crate::spill::extent_of(anchor, array.shape());
                 if fits && !self.blocks(anchor, extent) {
@@ -657,11 +702,22 @@ enum Changed {
 /// engine's reader gives it.
 struct WhatIfReader<'w, 'a> {
     what_if: &'w WhatIf<'a>,
+    /// Why the engine's reader refused a cell. Each read has a reader of its own.
+    denial: Cell<Option<calc_fml::ReadDenial>>,
+}
+
+impl WhatIfReader<'_, '_> {
+    fn note(&self, reader: &WorkbookReader<'_>) {
+        self.what_if.note_external(reader);
+        if let Some(denial) = reader.read_denial() {
+            self.denial.set(Some(denial));
+        }
+    }
 }
 
 impl ReferenceReader for WhatIfReader<'_, '_> {
     fn read_denial(&self) -> Option<calc_fml::ReadDenial> {
-        WorkbookReader::new(self.what_if.view, self.what_if.uncomputed).read_denial()
+        self.denial.get().or_else(|| WorkbookReader::new(self.what_if.view, self.what_if.uncomputed).read_denial())
     }
 
     fn read_fact(&mut self, fact: calc_fml::FactRead) {
@@ -679,7 +735,7 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
         let mut base = WorkbookReader::new(what_if.view, what_if.uncomputed);
         if changed.is_empty() {
             base.read_area(request, area, sink);
-            what_if.note_external(&base);
+            self.note(&base);
             return;
         }
         let width = u64::from(area.column_count());
@@ -723,7 +779,7 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
         let mut next = 0u64;
         for (index, change) in changed {
             if plain(next, index, sink).is_break() {
-                what_if.note_external(&base);
+                self.note(&base);
                 return;
             }
             #[cfg(feature = "growth-counts")]
@@ -734,7 +790,7 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
                 Changed::Value(value) => Some(value),
                 Changed::Blank => {
                     if sink(CellRun::Blank(1)).is_break() {
-                        what_if.note_external(&base);
+                        self.note(&base);
                         return;
                     }
                     next = index + 1;
@@ -746,13 +802,13 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
                 None => sink(CellRun::Missing(1)),
             };
             if flow.is_break() {
-                what_if.note_external(&base);
+                self.note(&base);
                 return;
             }
             next = index + 1;
         }
         let _ = plain(next, area.cell_count(), sink);
-        what_if.note_external(&base);
+        self.note(&base);
     }
 
     fn is_dynamic_array(&self, anchor: CellKey) -> Option<bool> {
@@ -770,7 +826,7 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
         }
         let mut reader = WorkbookReader::new(self.what_if.view, self.what_if.uncomputed);
         let extent = reader.spill_extent(anchor);
-        self.what_if.note_external(&reader);
+        self.note(&reader);
         extent
     }
 

@@ -50,6 +50,10 @@ pub const EXCEL_IMAGE: &str = "EXCEL.EXE";
 /// started can hold them) before the run stops reading them.
 const DRAIN: Duration = Duration::from_secs(2);
 
+/// How much of one line, and of the worker's standard error, is kept.
+const MOST_LINE: u64 = 1 << 20;
+const MOST_ERROR_TEXT: u64 = 16 << 20;
+
 /// One worker process to run in isolation.
 #[derive(Clone, Debug)]
 pub struct Worker {
@@ -197,12 +201,14 @@ enum Event {
 
 /// Reads `reader` line by line (lossily, so a stray byte cannot end the protocol), sending each
 /// line and then `Closed`.
+///
+/// A line longer than [`MOST_LINE`] comes in parts: no line of the protocol is.
 fn forward_lines(reader: impl Read, sender: mpsc::Sender<Event>) {
     let mut reader = BufReader::new(reader);
     let mut buffer = Vec::new();
     loop {
         buffer.clear();
-        match reader.read_until(b'\n', &mut buffer) {
+        match Read::by_ref(&mut reader).take(MOST_LINE).read_until(b'\n', &mut buffer) {
             Ok(0) | Err(_) => break,
             Ok(_) => {
                 let line = String::from_utf8_lossy(&buffer)
@@ -297,7 +303,9 @@ pub fn run_isolated(worker: &Worker) -> Result<WorkerRun, CaptureError> {
     let mut stderr = child.stderr.take().expect("stderr is piped");
     thread::spawn(move || {
         let mut bytes = Vec::new();
-        let _ = stderr.read_to_end(&mut bytes);
+        let _ = Read::by_ref(&mut stderr).take(MOST_ERROR_TEXT).read_to_end(&mut bytes);
+        // The rest is read all the same: a worker whose pipe is full would wait.
+        let _ = std::io::copy(&mut stderr, &mut std::io::sink());
         let _ = stderr_sender.send(String::from_utf8_lossy(&bytes).into_owned());
     });
     let collect_stderr = |wait: Duration| {

@@ -325,7 +325,7 @@ fn chosen_cells(
 ) -> Step<Vec<CalcValue>> {
     let reference = args[0].as_reference().expect("a range");
     let first = reference.areas()[0].first();
-    if (rows.len() * cols.len()) as u64 > kit::GRID_LIMIT {
+    if rows.len() as u64 * cols.len() as u64 > kit::GRID_LIMIT {
         return Err(site.not_modelled(Some(0)));
     }
     let mut cells = vec![CalcValue::empty(); rows.len() * cols.len()];

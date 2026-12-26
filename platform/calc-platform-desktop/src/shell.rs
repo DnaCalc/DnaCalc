@@ -202,7 +202,7 @@ unsafe extern "system" fn chain_window(hwnd: HWND, message: u32, w: WPARAM, l: L
     if message == WM_SIZE {
         size_chain_child(hwnd);
     }
-    if message == WM_DPICHANGED {
+    if message == WM_DPICHANGED && l != 0 {
         let frame = unsafe { &*(l as *const RECT) };
         unsafe {
             SetWindowPos(
@@ -558,16 +558,34 @@ pub fn client_size(window: HWND) -> Option<(i32, i32)> {
         .then(|| (rect.right - rect.left, rect.bottom - rect.top))
 }
 
-/// Dispatches every message waiting for this thread.
+/// Dispatches every message waiting for this thread. What is for its own message loop, the program's end and a finished
+/// [`crate::Background`] job, that loop gets afterwards.
 pub fn pump_pending() {
     let mut message: MSG = unsafe { std::mem::zeroed() };
+    let (mut quits, mut finished) = (None, false);
     while unsafe { PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
+        if message.message == WM_QUIT {
+            quits = Some(message.wParam as i32);
+            continue;
+        }
+        if message.hwnd.is_null() && message.message == crate::WM_BACKGROUND {
+            finished = true;
+            continue;
+        }
         if crate::task_pane::takes(&message) {
             continue;
         }
         unsafe {
             TranslateMessage(&message);
             DispatchMessageW(&message);
+        }
+    }
+    unsafe {
+        if finished {
+            PostThreadMessageW(windows_sys::Win32::System::Threading::GetCurrentThreadId(), crate::WM_BACKGROUND, 0, 0);
+        }
+        if let Some(code) = quits {
+            PostQuitMessage(code);
         }
     }
 }

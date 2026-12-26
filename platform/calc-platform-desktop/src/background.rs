@@ -3,6 +3,7 @@
 //! The applications fetch URLs this way: a GET blocks, so it runs on its own thread, and the owning
 //! (UI) thread learns of the finished result by a thread message it already pumps. The package
 //! carries no rule about what the work is; a caller pairs it with the rules it needs.
+use crate::jobs::Jobs;
 use std::{
     fmt,
     sync::{Arc, Mutex},
@@ -18,6 +19,7 @@ pub const WM_BACKGROUND: u32 = WM_APP + 2;
 /// Jobs that run off the calling thread, and the results of those that have finished.
 pub struct Background<T> {
     thread: u32,
+    jobs: Jobs,
     done: Arc<Mutex<Vec<T>>>,
 }
 
@@ -32,15 +34,17 @@ impl<T: Send + 'static> Background<T> {
     pub fn new() -> Self {
         Self {
             thread: unsafe { GetCurrentThreadId() },
+            jobs: Jobs::default(),
             done: Arc::default(),
         }
     }
 
-    /// Runs `work` on a new thread and queues its result, then posts [`WM_BACKGROUND`] to the
-    /// thread that made this.
+    /// Runs `work` on another thread and queues its result, then posts [`WM_BACKGROUND`] to the
+    /// thread that made this. Windows drops that message while a dialog or a moving window has the thread's
+    /// messages, so the thread also asks [`Self::take`] now and then.
     pub fn spawn(&self, work: impl FnOnce() -> T + Send + 'static) {
         let (done, thread) = (self.done.clone(), self.thread);
-        std::thread::spawn(move || {
+        self.jobs.add(move || {
             let result = work();
             done.lock().unwrap_or_else(|e| e.into_inner()).push(result);
             unsafe { PostThreadMessageW(thread, WM_BACKGROUND, 0, 0) };
@@ -49,6 +53,7 @@ impl<T: Send + 'static> Background<T> {
 
     /// The finished results, oldest first.
     pub fn take(&self) -> Vec<T> {
+        self.jobs.start();
         std::mem::take(&mut *self.done.lock().unwrap_or_else(|e| e.into_inner()))
     }
 }

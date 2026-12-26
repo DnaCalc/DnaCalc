@@ -56,11 +56,15 @@ pub(crate) fn run_worker(
         message,
         stderr: stderr.clone(),
     })?;
-    let digest = |path: &Path| std::fs::read(path).map(|b| calc_verdict::sha256_hex(&b));
-    if receipt["script"].as_str() != script.to_str()
+    // What the receipt leaves out and what can't be read here are both no match.
+    let is_file = |said: &Value, path: &Path| {
+        let own = std::fs::read(path).map(|b| calc_verdict::sha256_hex(&b));
+        own.is_ok_and(|own| said.as_str() == Some(&own))
+    };
+    if script.to_str().is_none_or(|script| receipt["script"].as_str() != Some(script))
         || receipt["environment"] != environment
-        || receipt["script_sha256"].as_str() != digest(script).ok().as_deref()
-        || receipt["result_sha256"].as_str() != digest(result).ok().as_deref()
+        || !is_file(&receipt["script_sha256"], script)
+        || !is_file(&receipt["result_sha256"], result)
     {
         return Err(CaptureError::Worker {
             message: "Excel session receipt is not bound to this worker and raw result".into(),
@@ -101,7 +105,6 @@ fn validate_receipt(receipt: &Value) -> Result<(), String> {
         || !receipt["error"].is_null()
         || !positive_pid(&receipt["host_pid"])
         || !positive_pid(&receipt["excel"]["pid"])
-        || receipt["excel"]["pid"] == 3144
         || !receipt["excel"]["start_ticks"].is_u64()
         || !receipt["baseline"].is_object()
         || receipt["baseline_before"] != receipt["baseline"]
@@ -140,8 +143,8 @@ mod tests {
         let mut drift = valid.clone();
         drift["baseline_after"]["workbooks"] = json!(["leaked.xlsx"]);
         assert!(validate_receipt(&drift).is_err());
-        let mut protected = valid;
-        protected["excel"]["pid"] = json!(3144);
-        assert!(validate_receipt(&protected).is_err());
+        let mut unproven = valid;
+        unproven["excel"]["start_ticks"] = json!(null);
+        assert!(validate_receipt(&unproven).is_err());
     }
 }

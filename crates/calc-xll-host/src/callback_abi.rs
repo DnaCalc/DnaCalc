@@ -4,7 +4,7 @@ use calc_xll_abi::UNCALCED;
 use calc_xll_abi::{FAILED, INVALID_FUNCTION, NOT_THREAD_SAFE, SUCCESS};
 use calc_xll_abi::{INVALID_COUNT, INVALID_OPER, XlOper12};
 
-/// Validate count and null pointers before consulting the active frame. The caller guarantees
+/// Validate the count before consulting the active frame. The caller guarantees
 /// that a nonnull argument vector is readable for the declared count.
 pub(crate) unsafe fn operands(
     count: i32,
@@ -19,9 +19,6 @@ pub(crate) unsafe fn operands(
     let pointers: Vec<_> = (0..count as usize)
         .map(|index| unsafe { args.add(index).read_unaligned() })
         .collect();
-    if pointers.iter().any(|arg| arg.is_null()) {
-        return Err(INVALID_OPER);
-    }
     Ok(pointers)
 }
 

@@ -18,6 +18,7 @@
 //! An error only matters once a substitution is made: without a match the text comes back as it is.
 
 use super::parse::{is_name_char, is_name_start};
+use super::PatternError::{self, Invalid, TooLong};
 use super::{RegexMatch, RegexMatches};
 use crate::ported::text_kernels as tk;
 use crate::value::ExcelText;
@@ -52,15 +53,21 @@ enum Piece {
     End,
 }
 
-/// A replacement PCRE2 rejects: `#VALUE!` once a substitution is made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct BadReplacement;
+/// A replacement PCRE2 rejects is [`Invalid`], `#VALUE!` once a substitution is made.
+type Read<T> = Result<T, PatternError>;
 
-type Read<T> = Result<T, BadReplacement>;
+/// How deep `${n:-...}` and `${n:+...}` may stand inside each other; one deeper is `#VALUE!` (Excel 16.0.20729).
+const NEST_LIMIT: usize = 10;
+
+/// The longest text a call builds, in UTF-16 code units (Excel 16.0.20729: 65,535 characters stand in the cell and are
+/// saved whole, 65,536 are `#CALC!`).
+const OUTPUT_LIMIT: usize = 65_535;
 
 struct Reader<'a> {
     p: &'a [char],
     i: usize,
+    /// The `${n:...}` around the reader.
+    depth: usize,
 }
 
 impl Reader<'_> {
@@ -88,7 +95,7 @@ impl Reader<'_> {
                 ch => out.push(Piece::Text(ch)),
             }
         }
-        if stops.is_empty() { Ok(out) } else { Err(BadReplacement) }
+        if stops.is_empty() { Ok(out) } else { Err(Invalid) }
     }
 
     fn number(&mut self) -> Option<usize> {
@@ -115,7 +122,7 @@ impl Reader<'_> {
     }
 
     fn dollar(&mut self) -> Read<Piece> {
-        let Some(ch) = self.peek() else { return Err(BadReplacement) };
+        let Some(ch) = self.peek() else { return Err(Invalid) };
         self.i += 1;
         Ok(match ch {
             '$' => Piece::Text('$'),
@@ -129,31 +136,35 @@ impl Reader<'_> {
             // "$*MARK\u{b2}" insert the mark, "$*MARKx" is #VALUE!).
             '*' => {
                 if self.name().as_deref() != Some("MARK") {
-                    return Err(BadReplacement);
+                    return Err(Invalid);
                 }
                 Piece::Mark
             }
             // `$<...>` takes a name, not a number (Excel: "$<n>" inserts group n, "$<1>" is #VALUE!).
             '<' => {
-                let group = self.name().map(Group::Name).ok_or(BadReplacement)?;
+                let group = self.name().map(Group::Name).ok_or(Invalid)?;
                 if !self.eat('>') {
-                    return Err(BadReplacement);
+                    return Err(Invalid);
                 }
                 Piece::Group(group)
             }
             '{' => {
                 if self.eat('*') {
                     if !self.eat_word("MARK") || !self.eat('}') {
-                        return Err(BadReplacement);
+                        return Err(Invalid);
                     }
                     return Ok(Piece::Mark);
                 }
-                let group = self.group().ok_or(BadReplacement)?;
+                let group = self.group().ok_or(Invalid)?;
                 if self.eat('}') {
                     return Ok(Piece::Group(group));
                 }
                 if !self.eat(':') {
-                    return Err(BadReplacement);
+                    return Err(Invalid);
+                }
+                self.depth += 1;
+                if self.depth > NEST_LIMIT {
+                    return Err(Invalid);
                 }
                 let piece = if self.eat('-') {
                     let unset = self.pieces(&['}'])?;
@@ -163,18 +174,19 @@ impl Reader<'_> {
                     let unset = if self.eat(':') { self.pieces(&['}'])? } else { Vec::new() };
                     Piece::Choice { group, set, unset }
                 } else {
-                    return Err(BadReplacement);
+                    return Err(Invalid);
                 };
                 if !self.eat('}') {
-                    return Err(BadReplacement);
+                    return Err(Invalid);
                 }
+                self.depth -= 1;
                 piece
             }
             ch if ch.is_ascii_digit() || is_name_start(ch) => {
                 self.i -= 1;
-                Piece::Group(self.group().ok_or(BadReplacement)?)
+                Piece::Group(self.group().ok_or(Invalid)?)
             }
-            _ => return Err(BadReplacement),
+            _ => return Err(Invalid),
         })
     }
 
@@ -204,13 +216,13 @@ impl Reader<'_> {
             self.i += 1;
         }
         if digits == 0 || !self.eat('}') {
-            return Err(BadReplacement);
+            return Err(Invalid);
         }
-        u32::try_from(value).ok().and_then(char::from_u32).ok_or(BadReplacement)
+        u32::try_from(value).ok().and_then(char::from_u32).ok_or(Invalid)
     }
 
     fn backslash(&mut self, out: &mut Vec<Piece>) -> Read<()> {
-        let Some(ch) = self.peek() else { return Err(BadReplacement) };
+        let Some(ch) = self.peek() else { return Err(Invalid) };
         self.i += 1;
         let text = match ch {
             'a' => '\u{7}',
@@ -222,9 +234,9 @@ impl Reader<'_> {
             't' => '\t',
             'v' => '\u{b}',
             'c' => {
-                let Some(next) = self.peek() else { return Err(BadReplacement) };
+                let Some(next) = self.peek() else { return Err(Invalid) };
                 if !(' '..='~').contains(&next) {
-                    return Err(BadReplacement);
+                    return Err(Invalid);
                 }
                 self.i += 1;
                 char::from((next.to_ascii_uppercase() as u8) ^ 0x40)
@@ -242,14 +254,14 @@ impl Reader<'_> {
                         self.i += 1;
                     }
                     if digits == 0 {
-                        return Err(BadReplacement);
+                        return Err(Invalid);
                     }
                     char::from_u32(value).expect("a code point")
                 }
             }
             'o' => {
                 if !self.eat('{') {
-                    return Err(BadReplacement);
+                    return Err(Invalid);
                 }
                 self.braced(8)?
             }
@@ -257,13 +269,13 @@ impl Reader<'_> {
             // "\N{U+ 41}" is #VALUE!).
             'N' => {
                 if !self.eat('{') {
-                    return Err(BadReplacement);
+                    return Err(Invalid);
                 }
                 while self.peek() == Some(' ') {
                     self.i += 1;
                 }
                 if !self.eat_word("U+") || self.peek() == Some(' ') {
-                    return Err(BadReplacement);
+                    return Err(Invalid);
                 }
                 self.braced(16)?
             }
@@ -273,7 +285,7 @@ impl Reader<'_> {
                 if digits.len() == 3 {
                     let value = digits.iter().fold(0, |v, d| v * 8 + d);
                     if value > 0o377 {
-                        return Err(BadReplacement);
+                        return Err(Invalid);
                     }
                     self.i = start + 3;
                     char::from_u32(value).expect("a code point")
@@ -282,7 +294,7 @@ impl Reader<'_> {
                     // read (Excel: "\01" is U+0001, "\0" is #VALUE!).
                     let more: Vec<u32> = self.p[self.i..].iter().take(2).map_while(|d| d.to_digit(8)).collect();
                     if more.is_empty() {
-                        return Err(BadReplacement);
+                        return Err(Invalid);
                     }
                     self.i += more.len();
                     char::from_u32(more.iter().fold(0, |v, d| v * 8 + d)).expect("a code point")
@@ -321,7 +333,7 @@ impl Reader<'_> {
                 out.push(Piece::Next(if ch == 'u' { Case::Upper } else { Case::Lower }));
                 return Ok(());
             }
-            ch if ch.is_ascii_alphanumeric() => return Err(BadReplacement),
+            ch if ch.is_ascii_alphanumeric() => return Err(Invalid),
             ch => ch,
         };
         out.push(Piece::Text(text));
@@ -334,7 +346,7 @@ pub(crate) struct Replacement(Read<Vec<Piece>>);
 
 pub(crate) fn parse_replacement(replacement: &str) -> Replacement {
     let chars: Vec<char> = replacement.chars().collect();
-    Replacement(Reader { p: &chars, i: 0 }.pieces(&[]))
+    Replacement(Reader { p: &chars, i: 0, depth: 0 }.pieces(&[]))
 }
 
 /// Text with its case forced as Excel's UPPER and LOWER force it: the replacement's case escapes
@@ -418,7 +430,7 @@ impl Context<'_> {
         Ok(match group {
             Group::Number(0) => Some(self.found.whole),
             Group::Number(n) if *n <= self.matches.group_count => self.found.groups[n - 1],
-            Group::Number(_) => return Err(BadReplacement),
+            Group::Number(_) => return Err(Invalid),
             Group::Name(name) => {
                 let mut numbers = self
                     .matches
@@ -429,7 +441,7 @@ impl Context<'_> {
                     .map(|(at, _)| at)
                     .peekable();
                 if numbers.peek().is_none() {
-                    return Err(BadReplacement);
+                    return Err(Invalid);
                 }
                 // A duplicated name inserts the first of its groups that is set.
                 numbers.find_map(|at| self.found.groups[at])
@@ -440,6 +452,9 @@ impl Context<'_> {
     fn expand(&self, pieces: &[Piece], forcing: &mut Forcing, out: &mut Vec<char>) -> Read<()> {
         let chars = &self.matches.chars;
         for piece in pieces {
+            if out.len() + forcing.pending.len() > OUTPUT_LIMIT {
+                return Err(TooLong);
+            }
             let range = match piece {
                 Piece::Text(ch) => {
                     forcing.push(out, *ch);
@@ -483,9 +498,9 @@ impl Context<'_> {
     }
 }
 
-/// The text with the selected matches replaced; there is no length cap (Excel:
-/// LEN(REGEXREPLACE(REPT("a",20000),"a","bb")) is 40000).
-pub(crate) fn substitute(matches: &RegexMatches, selected: &[RegexMatch], replacement: &Replacement) -> Result<Vec<char>, BadReplacement> {
+/// The text with the selected matches replaced. Excel has no length cap at a cell's 32,767 characters
+/// (LEN(REGEXREPLACE(REPT("a",20000),"a","bb")) is 40000); a text past [`OUTPUT_LIMIT`] is [`TooLong`].
+pub(crate) fn substitute(matches: &RegexMatches, selected: &[RegexMatch], replacement: &Replacement) -> Read<Vec<char>> {
     let pieces = replacement.0.as_ref().map_err(|error| *error)?;
     let chars = &matches.chars;
     let mut out = Vec::with_capacity(chars.len());
@@ -499,5 +514,5 @@ pub(crate) fn substitute(matches: &RegexMatches, selected: &[RegexMatch], replac
         cursor = end.max(cursor);
     }
     out.extend_from_slice(&chars[cursor.min(chars.len())..]);
-    Ok(out)
+    if out.iter().map(|ch| ch.len_utf16()).sum::<usize>() > OUTPUT_LIMIT { Err(TooLong) } else { Ok(out) }
 }

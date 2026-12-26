@@ -27,7 +27,8 @@ fn raw(
     kernel: fn(f64) -> f64,
 ) -> Step<CalcValue> {
     let x = num(site, a, 0)?;
-    out(site, policy.publish(x, kernel(x)))
+    // The software x87 takes a step for each bit of an argument past its range.
+    out(site, policy.check_arg(x).and_then(|()| policy.publish(x, kernel(x))))
 }
 
 /// SIN, TAN and ATAN round to the input throughout the subnormal range.

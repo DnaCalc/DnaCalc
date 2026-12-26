@@ -16,7 +16,7 @@ mod workbook;
 pub use commands::command_name;
 pub use function_info::{FUNCTION_INFO_NAMESPACE, function_info, function_info_file, function_info_rows};
 pub use information::{INFORMATION, information, is_information, too_many_arguments};
-pub use nowhere::{leads_nowhere, may_lead_nowhere};
+pub use nowhere::{is_address, leads_nowhere, may_lead_nowhere};
 pub use numbers::*;
 pub use registration::{RegistrationDocs, registration_docs};
 pub use ribbon::{AddinRibbon, RibbonText, is_menu_function};

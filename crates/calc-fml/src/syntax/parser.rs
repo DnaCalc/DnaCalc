@@ -370,6 +370,7 @@ impl Parser {
             }
             Resume::PostfixFirst => self.parse_postfix_from(node, stack),
             Resume::Invoke { callee } => {
+                self.call_depth -= 1;
                 let invoke = SyntaxNode::new(
                     SyntaxKind::InvokeExpr,
                     vec![SyntaxChild::Node(callee), SyntaxChild::Node(node)],
@@ -662,6 +663,8 @@ impl Parser {
                     vec![SyntaxChild::Node(node), SyntaxChild::Token(hash)],
                 );
             } else if self.at(TokenKind::LParen) {
+                // `(f)((f)(1))` counts as `f(f(1))` does: Excel 16.0.20729 takes 64 and refuses 65.
+                self.enter_call(node.span());
                 stack.push(Resume::Invoke { callee: node });
                 return Step::Start(Rule::ArgumentList);
             } else if self.at(TokenKind::Dot) && !self.at_trim_range_operator() {
@@ -810,7 +813,7 @@ impl Parser {
                         continue;
                     }
                     if name.kind() == TokenKind::Identifier && self.at(TokenKind::LParen) {
-                        self.enter_call(&name);
+                        self.enter_call(name.span());
                         stack.push(Resume::Call { name, qualifiers });
                         return Step::Start(Rule::ArgumentList);
                     }
@@ -855,10 +858,10 @@ impl Parser {
         }
     }
 
-    /// Counts the call named `name`, whose argument list starts next, as one more level of
-    /// nested functions, and records a diagnostic on the call that goes past
+    /// Counts the call of what stands at `callee`, whose argument list starts next, as one more
+    /// level of nested functions, and records a diagnostic on the call that goes past
     /// [`MAX_FUNCTION_NESTING`].
-    fn enter_call(&mut self, name: &Token) {
+    fn enter_call(&mut self, callee: TextSpan) {
         self.call_depth += 1;
         if self.call_depth == MAX_FUNCTION_NESTING + 1 {
             self.diagnostics.push(SyntaxDiagnostic::message(
@@ -866,7 +869,7 @@ impl Parser {
                     "more than {MAX_FUNCTION_NESTING} nested levels of functions: this call is level {}, and Excel's documentation limits a formula to {MAX_FUNCTION_NESTING} nested levels of functions",
                     self.call_depth
                 ),
-                name.span(),
+                callee,
             ));
         }
     }

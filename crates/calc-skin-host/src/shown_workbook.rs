@@ -388,6 +388,10 @@ impl State {
     fn show(&mut self, id: u64, opened: Option<Opened>) -> surfaces::Settled {
         let Some(session) = self.runtime.session_of(id) else { return Vec::new() };
         let left = self.workbook;
+        // The panes close with the workbook, and listen to it no longer.
+        for pane in std::mem::take(&mut self.panes).into_values() {
+            pane.detach(&self.session);
+        }
         let held = self.shelf.held.remove(&id);
         let first = held.is_none();
         let stamp = {

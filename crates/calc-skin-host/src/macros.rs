@@ -275,8 +275,11 @@ impl State {
     pub(super) fn take_in_opened_by_macro(&mut self, project: Option<Rc<WorkbookEvents>>) {
         let place = self.session().file_location().map(str::to_owned);
         let has_project = self.session().host().has_vba_project();
-        let (origin, file) = place.as_deref().map_or((FileOrigin::Local, None), |place| self.macros.choices.opened_file(place));
-        let file = file.filter(|_| has_project).map(|file| crate::file_fingerprint(&file));
+        // A new workbook that was made from a file comes from where that file came from.
+        let template = self.session().template_location().filter(|_| place.is_none()).map(str::to_owned);
+        let (origin, file) = place.as_deref().or(template.as_deref())
+            .map_or((FileOrigin::Local, None), |place| self.macros.choices.opened_file(place));
+        let file = file.filter(|_| has_project && place.is_some()).map(|file| crate::file_fingerprint(&file));
         let choice = self.choice_for(place.as_deref(), origin, has_project, file);
         let level = choice.policy.level();
         self.take_choice(choice);

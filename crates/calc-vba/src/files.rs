@@ -84,6 +84,12 @@ impl calcvba_hal::traits::TimeLocaleHal for LocalClock {
 /// Why a macro may not read or write a file.
 pub const FILES_AT_GUARDED: &str = "macros cannot reach files at the macro level Guarded";
 
+/// Whether the macros that run on this thread may read, or write, a file of their host. Where none runs a program asks.
+pub fn running_macros_may(write: bool, path: &str) -> Result<(), String> {
+    let (capability, op) = if write { (Capability::FsWrite, "write") } else { (Capability::FsRead, "read") };
+    calcvba_hal::authorize_host_operation(capability, op, path).map_err(|_| FILES_AT_GUARDED.into())
+}
+
 /// Whole files, read and written through the facet that VBA's own file statements use, so its mounts and its
 /// policy hold here too.
 pub(crate) struct WholeFiles<'a> {
@@ -176,10 +182,10 @@ impl WholeFiles<'_> {
     /// The rights are those of the macro that runs, whose workbook may be another than the project of these files:
     /// a macro saves the workbooks that it makes.
     fn may(&self, capability: Capability, op: &'static str, path: &str) -> Result<(), String> {
-        match self.refused || calcvba_hal::authorize_host_operation(capability, op, path).is_err() {
-            true => Err(FILES_AT_GUARDED.into()),
-            false => Ok(()),
+        if self.refused {
+            return Err(FILES_AT_GUARDED.into());
         }
+        calcvba_hal::authorize_host_operation(capability, op, path).map_err(|_| FILES_AT_GUARDED.into())
     }
 
     fn open(&self, path: &str, mode: i32) -> Result<Variant, String> {

@@ -17,23 +17,51 @@ impl ImportRoute for LocalFiles {
             return None;
         }
         // The kind is read before opening: opening a pipe or a device can block or act.
-        let meta = std::fs::metadata(path).ok()?;
-        if !meta.is_file() || meta.len() > IMPORT_LIMIT {
+        if !std::fs::metadata(path).ok()?.is_file() {
+            return None;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+        let file = options.open(path).ok()?;
+        // Another file can have taken the name meanwhile, so what was opened counts.
+        let meta = file.metadata().ok()?;
+        if !meta.is_file() || meta.len() > IMPORT_LIMIT || is_kernel_file(&file) {
             return None;
         }
         let mut bytes = Vec::new();
-        std::fs::File::open(path)
-            .ok()?
-            .take(IMPORT_LIMIT + 1)
+        file.take(IMPORT_LIMIT + 1)
             .read_to_end(&mut bytes)
             .ok()?;
         (bytes.len() as u64 <= IMPORT_LIMIT).then_some(bytes)
     }
 }
 
+/// Whether the file is one that the system makes up as it is read, such as `/proc/self/environ` with the person's
+/// environment. It says that it is an ordinary file, but it is on none of the disks.
+#[cfg(target_os = "linux")]
+fn is_kernel_file(file: &std::fs::File) -> bool {
+    use std::os::fd::AsRawFd;
+    // SAFETY: the file is open, and fstatfs fills the plain structure given.
+    let kind = unsafe {
+        let mut system: libc::statfs = std::mem::zeroed();
+        if libc::fstatfs(file.as_raw_fd(), &mut system) != 0 {
+            return true;
+        }
+        system.f_type
+    };
+    [libc::PROC_SUPER_MAGIC as i64, libc::SYSFS_MAGIC as i64, 0x6462_6720].contains(&(kind as i64))
+}
+#[cfg(not(target_os = "linux"))]
+fn is_kernel_file(_: &std::fs::File) -> bool {
+    false
+}
+
 /// Whether `path` names a file on this machine's own disks: not a network share (`\\server`,
 /// `//server`), not a Win32 device or raw namespace path (`\\.\`, `\\?\`, `\??\`), and not a
-/// reserved device name (`CON`, `NUL`, `COM1`, ...), whatever its extension.
+/// reserved device name (`CON`, `NUL`, `COM1`, ...), whatever its extension or the stream it names. A drive letter of
+/// a network folder is refused on Windows.
 fn local_path(path: &str) -> bool {
     let p = path.trim_start();
     let slash = |c: char| c == '\\' || c == '/';
@@ -47,9 +75,17 @@ fn local_path(path: &str) -> bool {
     if p.starts_with("\\??\\") || p.starts_with("/??/") {
         return false;
     }
-    let last = p.rsplit(|c: char| slash(c) || c == ':').next().unwrap_or(p);
+    if calc_platform_desktop::origin::is_network_path(std::path::Path::new(p)) {
+        return false;
+    }
+    let last = p.rsplit(slash).next().unwrap_or(p);
+    // `C:CON` is a name on a drive, `CON:x` a device.
+    let last = match last.split_once(':') {
+        Some((drive, name)) if drive.len() == 1 => name,
+        _ => last,
+    };
     let stem = last
-        .split('.')
+        .split(['.', ':'])
         .next()
         .unwrap_or(last)
         .trim_end_matches([' ', '.'])
@@ -95,6 +131,14 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
+    /// Native-only: Linux's own files, whose environment can hold a person's keys.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_the_system_makes_up_is_not_read() {
+        assert_eq!(LocalFiles.read("/proc/self/environ"), None);
+        assert_eq!(LocalFiles.read("/sys/kernel/uevent_seqnum"), None);
+    }
+
     /// Native-only: writes files to the temporary folder. A file over 32 MiB is not read; one of
     /// exactly 32 MiB is.
     #[test]
@@ -133,6 +177,9 @@ mod tests {
             r"C:\x\lpt9.csv",
             "conin$",
             r"C:\x\aux .txt",
+            r"C:\x\CON:stream",
+            "NUL:a.csv",
+            "C:con",
         ] {
             assert!(!local_path(path), "{path}");
             assert_eq!(LocalFiles.read(path), None, "{path}");

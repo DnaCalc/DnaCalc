@@ -121,6 +121,21 @@ pub fn message(_owner: *mut c_void, title: &str, text: &str, buttons: Buttons, w
 
 /// Opens `url` in the person's default program for it.
 pub fn open_url(url: &str) {
+    if !crate::page_origin::is_web_address(url) {
+        eprintln!("dna-calc: {url:?} is no web address");
+        return;
+    }
+    open(url);
+}
+
+/// Shows a folder in the Finder.
+pub fn show_folder(folder: &Path) {
+    if folder.is_dir() {
+        open(&crate::folder_address(folder));
+    }
+}
+
+fn open(url: &str) {
     let opened = NSURL::URLWithString(&NSString::from_str(url)).is_some_and(|url| NSWorkspace::sharedWorkspace().openURL(&url));
     if !opened {
         eprintln!("dna-calc: cannot open {url}");
