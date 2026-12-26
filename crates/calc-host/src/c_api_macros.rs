@@ -269,6 +269,10 @@ impl MacroWorkbook for AddinWorkbook {
                 self.objects.message(text, title, buttons).or_else(|| self.model.runtime().show_message(text, title, buttons))
             }).map(Some);
         }
+        // DISPLAY without anything to change (Excel 16.0.20729).
+        if function == DISPLAY && operands.iter().all(|own| own.is_missing() || own.is_empty()) {
+            return Ok(Some(CalcValue::logical(true)));
+        }
         let (model, _, operands) = self.addressed(operands).map_err(|why| (calc_xll_values::FAILED, why))?;
         let front = self.front().map_err(|why| (calc_xll_values::FAILED, why))?.0;
         if !Rc::ptr_eq(&model, &front) {
@@ -476,6 +480,36 @@ fn close_own(model: &WorkbookAutomation, operands: &[CalcValue]) -> Result<(), (
 
 const FILE_CLOSE: i32 = 144;
 const ALERT: i32 = calc_xll_values::XL_COMMAND | 118;
+const DISPLAY: i32 = calc_xll_values::XL_COMMAND | 27;
+
+#[cfg(test)]
+mod alert_tests {
+    use super::*;
+    use calc_value::WorksheetErrorCode;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn alert_takes_the_operands_that_excel_takes() {
+        let text = |text: &str| CalcValue::text(ExcelText::from_interop_assignment(text));
+        let error = CalcValue::error(WorksheetErrorCode::Value);
+        let ask = |operands: &[CalcValue]| alert(operands, |_, _, buttons| Some(if buttons == 33 { 2 } else { 1 })).map_err(|why| why.0);
+        let (yes, no, number) = (CalcValue::logical(true), CalcValue::logical(false), CalcValue::number);
+        for shown in [text("a"), number(1.5), yes.clone(), CalcValue::empty(), CalcValue::missing()] {
+            assert_eq!(ask(&[shown]), Ok(yes.clone()));
+        }
+        assert_eq!(ask(&[]), Ok(yes.clone()));
+        for kind in [yes.clone(), text("1"), number(1.)] {
+            assert_eq!(ask(&[text("a"), kind]), Ok(no.clone()));
+        }
+        for kind in [CalcValue::empty(), number(2.7)] {
+            assert_eq!(ask(&[text("a"), kind]), Ok(yes.clone()));
+        }
+        for kind in [error.clone(), number(4.), number(0.), text("a")] {
+            assert_eq!(ask(&[text("a"), kind]), Err(calc_xll_values::FAILED));
+        }
+        assert_eq!(ask(&[error]), Err(calc_xll_values::FAILED));
+    }
+}
 const ON_TIME: i32 = calc_xll_values::XL_COMMAND | 148;
 const ON_KEY: i32 = calc_xll_values::XL_COMMAND | 168;
 const ON_RECALC: i32 = calc_xll_values::XL_COMMAND | 227;
