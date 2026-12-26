@@ -22,6 +22,9 @@ use std::sync::Arc;
 
 type Result<T> = std::result::Result<T, String>;
 
+/// After this many steps, minutes of work, a call of the forms library fails rather than hold the page for good.
+const MOST_STEPS: u64 = 10_000_000_000;
+
 /// The radius of the corners of buttons and fields, in points.
 const CORNER: f64 = 2.25;
 
@@ -196,7 +199,7 @@ impl Runtime {
 
     fn call(&self, name: &str, args: &[Variant]) -> Result<Variant> {
         let bound = self.calls.get(name).ok_or_else(|| format!("no procedure {name}"))?;
-        self.session.call_bound(bound, args, u64::MAX).map_err(|error| format!("{name}: {error}"))
+        self.session.call_bound(bound, args, MOST_STEPS).map_err(|error| format!("{name}: {error}"))
     }
 
     fn ask(&self, name: &str) -> Result<String> {
@@ -230,8 +233,14 @@ pub struct Board {
 
 impl Drop for Board {
     fn drop(&mut self) {
+        // No VBA while a panic unwinds: a second one would end the program.
+        if std::thread::panicking() {
+            return;
+        }
         let _ = self.runtime.call("Forget", &[whole(self.id)]);
-        self.runtime.current.set(-1);
+        if self.runtime.current.get() == self.id {
+            self.runtime.current.set(-1);
+        }
     }
 }
 
@@ -462,7 +471,7 @@ impl Board {
         // The file says its size in pixels.
         let side = |name: &str| {
             let said = source.split_once(&format!(" {name}=\""))?.1.split_once('"')?.0;
-            said.parse::<f32>().ok().map(|pixels| pixels * 0.75)
+            said.parse::<f32>().ok().filter(|pixels| *pixels > 0.0 && pixels.is_finite()).map(|pixels| pixels * 0.75)
         };
         Picture::keep_svg(&source, side("width").unwrap_or(24.0), side("height").unwrap_or(24.0)).1.text()
     }
@@ -1045,12 +1054,12 @@ impl Board {
         if self.taken.as_ref() == Some(&number) {
             return Ok(None);
         }
-        let mut scene = self.runtime.surface.snapshot()?.scene;
+        let mut scene = self.runtime.surface.scene()?;
         if scene.as_ref().is_none_or(|scene| scene.frame_hash.to_string() != number) {
             // A form that has not changed since its last drawing does not draw, so the surface still holds another one's.
             self.runtime.call("Repaint", &[])?;
             number = self.runtime.ask("Drawn")?;
-            scene = self.runtime.surface.snapshot()?.scene;
+            scene = self.runtime.surface.scene()?;
         }
         self.taken = Some(number);
         Ok(scene)

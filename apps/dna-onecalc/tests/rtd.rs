@@ -138,7 +138,12 @@ fn without_a_connector_rtd_is_excel_s_no_server_answer_and_a_part_of_the_formula
     assert_eq!(number(&mut session, "=RTD(\"P.Server\",,\"a\")+1"), 2.0);
     let before = session.rtd_reads().to_vec();
     let part = session.calculate_text("=RTD(\"P.Server\",,\"zzz\")");
-    assert!(part.result.is_some());
+    assert_eq!(part.result.as_ref().and_then(CalcValue::as_number), Some(1.0));
     assert_eq!(session.rtd_reads(), before.as_slice());
-    assert!(session.take_unread_rtd().is_empty());
+    // What the part connected is the owner's to disconnect, unless the formula comes to read it first.
+    let leases = |session: &mut Session| session.take_unread_rtd().into_iter().map(|(_, lease)| lease).collect::<Vec<_>>();
+    assert_eq!(leases(&mut session), vec![RtdLease(2)]);
+    session.calculate_text("=RTD(\"P.Server\",,\"yyy\")");
+    assert_eq!(number(&mut session, "=RTD(\"P.Server\",,\"yyy\")"), 1.0);
+    assert_eq!(leases(&mut session), vec![RtdLease(1)]);
 }

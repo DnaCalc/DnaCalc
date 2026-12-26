@@ -19,6 +19,12 @@ pub(super) const THEME: [(i64, &str); 16] = [
     (10, "accent6"), (11, "hlink"), (12, "folHlink"), (13, "tx1"), (14, "bg1"), (15, "tx2"), (16, "bg2"),
 ];
 
+/// `MsoBlackWhiteMode` and the file's words.
+const BLACK_WHITE: [(i32, &str); 10] = [
+    (1, "auto"), (2, "gray"), (3, "ltGray"), (4, "invGray"), (5, "grayWhite"), (6, "blackGray"), (7, "blackWhite"), (8, "black"),
+    (9, "white"), (10, "hidden"),
+];
+
 /// `MsoPatternType` from 1 on.
 const PATTERNS: [&str; 54] = [
     "pct5", "pct10", "pct20", "pct25", "pct30", "pct40", "pct50", "pct60", "pct70", "pct75", "pct80", "pct90", "dkHorz", "dkVert",
@@ -122,36 +128,73 @@ fn new_shadow() -> ShapeShadow {
     }
 }
 
-/// The colours of a gradient at its places, for `MsoGradientStyle` and a variant from 1 to 4.
+/// `MsoPresetGradientType` from 1 on: the places in 100,000ths and the colours, read from Excel 16.0.20729.
+#[rustfmt::skip]
+const PRESETS: [&[(i64, u32)]; 24] = [
+    &[(0, 0x000082), (30000, 0x66008f), (65000, 0xba0066), (90000, 0xff0000), (100000, 0xff8200)],
+    &[(0, 0x000000), (20000, 0x000040), (50000, 0x400040), (75000, 0x8f0040), (90000, 0xf27300), (100000, 0xffbf00)],
+    &[(0, 0x000000), (40000, 0x0a128c), (70000, 0x181cc7), (88000, 0x7005d4), (100000, 0x8c3d91)],
+    &[(0, 0x5e9eff), (40000, 0x85c2ff), (70000, 0xc4d6eb), (100000, 0xffebfa)],
+    &[(0, 0xdcebf5), (8000, 0x83a7c3), (13000, 0x768fb9), (21000, 0x83a7c3), (52000, 0xffffff), (56000, 0x9c6563), (58000, 0x80302d), (71000, 0xc0524e), (94000, 0xebdad4), (100000, 0x55261c)],
+    &[(0, 0xfc9fcb), (13000, 0xf8b049), (21000, 0xf8b049), (63000, 0xfee7f2), (67000, 0xf952a0), (69000, 0xc50849), (82000, 0xb43e85), (100000, 0xf8b049)],
+    &[(0, 0x03d4a8), (25000, 0x21d6e0), (75000, 0x0087e6), (100000, 0x005cbf)],
+    &[(0, 0xccccff), (18000, 0x99ccff), (36000, 0x9966ff), (61000, 0xcc99ff), (82000, 0x99ccff), (100000, 0xccccff)],
+    &[(0, 0xfff200), (45000, 0xff7a00), (70000, 0xff0300), (100000, 0x4d0808)],
+    &[(0, 0x8488c4), (53000, 0xd4deff), (83000, 0xd4deff), (100000, 0x96ab94)],
+    &[(0, 0xddebcf), (50000, 0x9cb86e), (100000, 0x156b13)],
+    &[(0, 0x3399ff), (16000, 0x00cccc), (47000, 0x9999ff), (60000, 0x2e6792), (71000, 0x3333cc), (81000, 0x1170ff), (100000, 0x006699)],
+    &[(0, 0xfbeac7), (18000, 0xfee7f2), (36000, 0xfac77d), (61000, 0xfba97d), (82000, 0xfbd49c), (100000, 0xfee7f2)],
+    &[(0, 0xffefd1), (65000, 0xf0ebd5), (100000, 0xd1c39f)],
+    &[(0, 0xd6b19c), (30000, 0xd49e6c), (70000, 0xa65528), (100000, 0x663012)],
+    &[(0, 0xa603ab), (21000, 0x0819fb), (35000, 0x1a8d48), (52000, 0xffff00), (73000, 0xee3f17), (88000, 0xe81766), (100000, 0xa603ab)],
+    &[(0, 0xff3399), (25000, 0xff6633), (50000, 0xffff00), (75000, 0x01a78f), (100000, 0x3366ff)],
+    &[(0, 0xe6dcac), (12000, 0xe6d78a), (30000, 0xc7ac4c), (45000, 0xe6d78a), (77000, 0xc7ac4c), (100000, 0xe6dcac)],
+    &[(0, 0xfbe4ae), (13000, 0xbd922a), (21000, 0xbd922a), (63000, 0xfbe4ae), (67000, 0xbd922a), (69000, 0x835e17), (82000, 0xa28949), (100000, 0xfae3b7)],
+    &[(0, 0x825600), (13000, 0xffa800), (28000, 0x825600), (43000, 0xffa800), (58000, 0x825600), (72000, 0xffa800), (87000, 0x825600), (100000, 0xffa800)],
+    &[(0, 0xffffff), (16000, 0x1f1f1f), (18000, 0xffffff), (42000, 0x636363), (53000, 0xcfcfcf), (66000, 0xcfcfcf), (76000, 0x1f1f1f), (79000, 0xffffff), (100000, 0x7f7f7f)],
+    &[(0, 0xcbcbcb), (13000, 0x5f5f5f), (21000, 0x5f5f5f), (63000, 0xffffff), (67000, 0xb2b2b2), (69000, 0x292929), (82000, 0x777777), (100000, 0xeaeaea)],
+    &[(0, 0xffffff), (7000, 0xe6e6e6), (32000, 0x7d8496), (47000, 0xe6e6e6), (85000, 0x7d8496), (100000, 0xe6e6e6)],
+    &[(0, 0x000082), (13000, 0x0047ff), (28000, 0x000082), (43000, 0x0047ff), (58000, 0x000082), (72000, 0x0047ff), (87000, 0x000082), (100000, 0x0047ff)],
+];
+
+/// The gradient that these colours make in `MsoGradientStyle` and a variant; none for a style from the title.
 fn two_colours(style: i64, variant: i64, fore: ShapeColour, back: ShapeColour) -> Option<ShapeGradient> {
+    styled(style, variant, &[(0, fore), (100_000, back)])
+}
+
+fn preset_stops(preset: usize) -> Vec<(i64, ShapeColour)> {
+    PRESETS[preset].iter().map(|(place, rgb)| (*place, ShapeColour::Rgb(*rgb))).collect()
+}
+
+fn styled(style: i64, variant: i64, colours: &[(i64, ShapeColour)]) -> Option<ShapeGradient> {
     if !(1..=4).contains(&variant) {
         return None;
     }
     let straight = ANGLES.iter().find(|(held, _)| *held == style).map(|(_, angle)| *angle);
-    // Two colours for the first pair of variants, and three places for the second; the later one of a pair is turned round.
-    // The order of the places is Excel's too (16.0.20729): the first is the fill's first colour.
+    let moved = |by: &dyn Fn(i64) -> i64, from: usize, to: usize| colours[from..to].iter().map(|(place, colour)| (by(*place), colour.clone())).collect::<Vec<_>>();
+    let all = colours.len();
+    // The colours once for the first pair of variants, and there and back for the second; the later one of a pair is turned
+    // round. The order of the places is Excel's too (16.0.20729): the first is the fill's first colour.
+    let there_and_back = |variant: i64| match variant {
+        3 => [moved(&|at| at / 2, 0, all), moved(&|at| 100_000 - at / 2, 0, all - 1)].concat(),
+        _ => [moved(&|at| 50_000 - at / 2, 0, all), moved(&|at| 50_000 + at / 2, 1, all)].concat(),
+    };
     let turned = if variant % 2 == 0 { 10_800_000 } else { 0 };
-    let ends = vec![(0, fore.clone()), (100_000, back.clone())];
     match (style, straight) {
         (_, Some(angle)) => {
-            let stops = match variant {
-                1 | 2 => ends,
-                3 => vec![(0, fore.clone()), (50_000, back), (100_000, fore)],
-                _ => vec![(50_000, fore), (0, back.clone()), (100_000, back)],
-            };
+            let stops = if variant < 3 { colours.to_vec() } else { there_and_back(variant) };
             Some(ShapeGradient { stops, angle: Some(angle + turned), scaled: true, ..Default::default() })
         }
         // From a corner: the variants are the four corners.
         (5, _) => {
             let focus = [[0, 0, 100_000, 100_000], [100_000, 0, 0, 100_000], [0, 100_000, 100_000, 0], [100_000, 100_000, 0, 0]][variant as usize - 1];
-            Some(ShapeGradient { stops: ends, path: Some("rect".into()), focus: Some(focus), ..Default::default() })
+            Some(ShapeGradient { stops: colours.to_vec(), path: Some("rect".into()), focus: Some(focus), ..Default::default() })
         }
         (7, _) => {
             let stops = match variant {
-                1 => ends,
-                2 => vec![(100_000, fore), (0, back)],
-                3 => vec![(0, fore.clone()), (50_000, back), (100_000, fore)],
-                _ => vec![(50_000, fore), (0, back.clone()), (100_000, back)],
+                1 => colours.to_vec(),
+                2 => moved(&|at| 100_000 - at, 0, all),
+                _ => there_and_back(variant),
             };
             Some(ShapeGradient { stops, path: Some("rect".into()), focus: Some([50_000; 4]), ..Default::default() })
         }
@@ -159,14 +202,22 @@ fn two_colours(style: i64, variant: i64, fore: ShapeColour, back: ShapeColour) -
     }
 }
 
-/// The style and variant of a gradient: -2 for one that [`two_colours`] does not make. Of a gradient from the middle Excel
-/// tells variant 1 for 2 and 3 for 4.
+/// `MsoPresetGradientType` of a gradient whose places are those of a preset as they are.
+fn preset_of(held: &ShapeGradient) -> Option<usize> {
+    (0..PRESETS.len()).find(|preset| preset_stops(*preset) == held.stops).map(|at| at + 1)
+}
+
+/// The style and variant of a gradient: -2 for one that neither two colours nor a preset make. Of a gradient from the
+/// middle Excel tells variant 1 for 2 and 3 for 4.
 fn gradient_kind(held: &ShapeGradient) -> (i64, i64) {
     let [(_, fore), (_, back), ..] = held.stops.as_slice() else { return (-2, -2) };
+    let (first, second) = (base(fore), base(back));
+    let presets = (0..PRESETS.len()).filter(|at| matches!((first, second), (ShapeColour::Rgb(a), ShapeColour::Rgb(b)) if (*a, *b) == (PRESETS[*at][0].1, PRESETS[*at][1].1)));
+    let made_of: Vec<_> = std::iter::once(vec![(0, fore.clone()), (100_000, back.clone())]).chain(presets.map(preset_stops)).collect();
     let styles = [1, 2, 3, 4, 5, 7];
     styles.into_iter().flat_map(|style| (1..=4).map(move |variant| (style, variant))).find(|(style, variant)| {
-        two_colours(*style, *variant, fore.clone(), back.clone())
-            .is_some_and(|made| made.stops == held.stops && made.path == held.path && made.focus == held.focus && made.angle == held.angle)
+        made_of.iter().filter_map(|colours| styled(*style, *variant, colours))
+            .any(|made| made.stops == held.stops && made.path == held.path && made.focus == held.focus && made.angle == held.angle)
     }).map_or((-2, -2), |(style, variant)| (style, if style == 7 { (variant - 1) / 2 * 2 + 1 } else { variant }))
 }
 
@@ -298,6 +349,32 @@ impl WorkbookAutomation {
                 _ => 1,
             })))
         });
+        on("FillFormat", "UserPicture", Method, |m, t, c| {
+            if c.args.len() != 1 {
+                return Err(geometry::bad_count());
+            }
+            let ObjectKey::Report { item: ReportItem::FillFormat(id) | ReportItem::ShapeLook(id, _), .. } = &t.key else {
+                return Err(AutoError::not_modelled("FillFormat.UserPicture of a text or a chart", LOOKS));
+            };
+            let no_shape = m.look_read(t, |shape| Ok(matches!(shape.kind, ShapeKind::Connector)))?;
+            if no_shape {
+                return Err(AutoError::excel(5, "Invalid procedure call or argument"));
+            }
+            let (_, bytes, facts) = m.picture_file(t, c).map_err(|why| match why {
+                AutoError::Excel { number: 1004, .. } => AutoError::excel(440, "Automation error"),
+                why => why,
+            })?;
+            m.shape_command(t, c, ShapeChange::FillPicture { id: *id, content_type: facts.content_type.into(), bytes })
+        });
+        on("FillFormat", "TextureType", Get, |m, t, c| {
+            no_args(c)?;
+            // msoTextureUserDefined for a picture, msoTextureTypeMixed for what has none.
+            m.look_read(t, |shape| match &shape.fill {
+                ShapeFill::Picture(_) => Ok(AutoValue::I4(2)),
+                ShapeFill::Other => Err(AutoError::not_modelled("FillFormat.TextureType of this fill", LOOKS)),
+                _ => Ok(AutoValue::I4(-2)),
+            })
+        });
         on("FillFormat", "TwoColorGradient", Method, |m, t, c| {
             if c.args.len() != 2 {
                 return Err(geometry::bad_count());
@@ -323,6 +400,25 @@ impl WorkbookAutomation {
             let gradient = two_colours(style, variant, fore.clone(), with_tint(&fore, degree * 2.0 - 1.0))
                 .ok_or_else(|| AutoError::not_modelled("FillFormat.OneColorGradient from the title", LOOKS))?;
             m.put_fill(t, c, ShapeFill::Gradient(gradient))
+        });
+        on("FillFormat", "PresetGradient", Method, |m, t, c| {
+            if c.args.len() != 3 {
+                return Err(geometry::bad_count());
+            }
+            let (style, variant, preset) = (geometry::integer(c.arg(0))?, geometry::integer(c.arg(1))?, geometry::integer(c.arg(2))?);
+            let preset = usize::try_from(preset - 1).ok().filter(|at| *at < PRESETS.len());
+            let (Some(preset), 1..=7, 1..=4) = (preset, style, variant) else {
+                return Err(AutoError::excel(5, "Invalid procedure call or argument"));
+            };
+            let gradient = styled(style, variant, &preset_stops(preset)).ok_or_else(out_of_range)?;
+            m.put_fill(t, c, ShapeFill::Gradient(gradient))
+        });
+        on("FillFormat", "PresetGradientType", Get, |m, t, c| {
+            no_args(c)?;
+            m.look_read(t, |shape| Ok(AutoValue::I4(match &shape.fill {
+                ShapeFill::Gradient(held) => preset_of(held).map_or(-2, |at| at as i32),
+                _ => -2,
+            })))
         });
         on("FillFormat", "GradientDegree", Get, |m, t, c| {
             no_args(c)?;
@@ -353,8 +449,10 @@ impl WorkbookAutomation {
                     Ok(AutoValue::I4(match c.member.name.as_str() {
                         "GradientStyle" => style as i32,
                         "GradientVariant" => variant as i32,
+                        _ if preset_of(held).is_some() => 3,
                         _ if style != -2 && degree(held).is_some() => 1,
-                        _ => if style == -2 { 4 } else { 2 },
+                        // Two colours, once or there and back.
+                        _ => if style == -2 || held.stops.len() > 3 { 4 } else { 2 },
                     }))
                 })
             });
@@ -679,6 +777,30 @@ impl WorkbookAutomation {
             let group = m.read_host(t, |session, sheet, _| Ok(group_of(&session.host().shapes_beside(sheet, id), id)))?;
             let group = group.ok_or_else(|| AutoError::excel(1004, "The specified value is out of range."))?;
             Ok(report(workbook, sheet, "Shape", ReportItem::Shape(group)))
+        });
+        on("Shape", "Decorative", Get, |m, t, c| {
+            no_args(c)?;
+            Self::shape_only(t)?;
+            m.look_read(t, |shape| Ok(tri(shape.decorative)))
+        });
+        on("Shape", "Decorative", Put, |m, t, c| {
+            let (id, on) = (Self::shape_only(t)?, truth(one(c)?)?);
+            m.shape_command(t, c, ShapeChange::Decorative { id, on })
+        });
+        on("Shape", "BlackWhiteMode", Get, |m, t, c| {
+            no_args(c)?;
+            Self::shape_only(t)?;
+            m.look_read(t, |shape| {
+                let mode = shape.black_white.as_deref().unwrap_or("auto");
+                BLACK_WHITE.iter().position(|(_, held)| *held == mode).map(|at| AutoValue::I4(BLACK_WHITE[at].0))
+                    .ok_or_else(|| AutoError::not_modelled("Shape.BlackWhiteMode of this object", LOOKS))
+            })
+        });
+        on("Shape", "BlackWhiteMode", Put, |m, t, c| {
+            let (id, wanted) = (Self::shape_only(t)?, number(one(c)?)?);
+            let mode = BLACK_WHITE.iter().find(|(number, _)| f64::from(*number) == wanted)
+                .ok_or_else(|| AutoError::excel(5, "Invalid procedure call or argument"))?.1.to_owned();
+            m.shape_command(t, c, ShapeChange::BlackWhite { id, mode })
         });
         on("Shape", "Title", Get, |m, t, c| {
             no_args(c)?;

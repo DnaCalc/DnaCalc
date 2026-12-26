@@ -1041,15 +1041,10 @@ impl<'j> Rewrite<'_, 'j> {
                 .definitions()
                 .text_sources()
                 .get(&CellKey::new(self.job.loaded.id(), row, column).unwrap())
+            && let xml = XmlPart::new("text-cell.xml".into(), bytes.to_vec(), crate::xml::XmlLimits::default())
+            // A caller's own record that is no cell leaves the plain text to be written.
+            && let Ok((root, (_, end))) = Reader::new(&xml).root("c")
         {
-            let xml = XmlPart::new(
-                "text-cell.xml".into(),
-                bytes.to_vec(),
-                crate::xml::XmlLimits::default(),
-            );
-            let (root, (_, end)) = Reader::new(&xml)
-                .root("c")
-                .expect("validated retained text cell");
             let tag = RawTag::parse(&bytes[..end]);
             let address = a1(row, column);
             let style = self.job.style(row, column, tag.has("s"));

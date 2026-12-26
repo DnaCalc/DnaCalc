@@ -92,6 +92,8 @@ const LATER: &str = r#"
             timer.run(...timer.args);
         },
         take: () => settled.splice(0),
+        // A script that ran too long gets no further turns for what it had going.
+        stop() { timers.clear(); waiting.clear(); settled.length = 0; },
     };
 })
 "#;
@@ -206,20 +208,35 @@ impl QuickJs {
                         .map(|entry| {
                             let entry = entry?;
                             let request = entry.get::<f64>(0)? as u64;
-                            let shape = self.open.get(&request).copied().unwrap_or(Dimensionality::Scalar);
+                            let Some(shape) = self.open.get(&request).copied() else { return Ok(None) };
                             let result = if entry.get::<bool>(1)? {
                                 bridge.output(entry.get(2)?, shape).map_err(|error| failed(&ctx, realm, error))
                             } else {
                                 Err(JsHostError::Execution("JavaScript threw an exception".into()))
                             };
-                            Ok(JsSettled { request, result })
+                            Ok(Some(JsSettled { request, result }))
                         })
+                        .filter_map(rquickjs::Result::transpose)
                         .collect::<rquickjs::Result<Vec<_>>>()
                 };
                 let settled = run().map_err(|error| failed(&ctx, realm, error));
                 if realm.interrupted.get() { Err(JsHostError::Timeout) } else { settled }
             })
         })
+    }
+
+    /// Drops the script's timers and what it still owes.
+    fn stop(&self) {
+        let (Ok(realm), Ok(end)) = (self.realm(), end_time(self.limits)) else { return };
+        let Some(later) = &realm.later else { return };
+        realm.with_invocation_deadline(end, || {
+            realm.context.with(|ctx| {
+                let stop = || later.clone().restore(&ctx)?.get::<_, Function>("stop")?.call::<_, ()>(());
+                if let Err(Error::Exception) = stop() {
+                    ctx.catch();
+                }
+            })
+        });
     }
 
     fn realm(&self) -> Result<&Realm, JsHostError> {
@@ -375,6 +392,8 @@ impl JsEngine for QuickJs {
         let settled = self.turn().unwrap_or_else(|why| {
             // The script ran too long, and which of its calls it was is not known: none of them answers.
             let why = why.to_string();
+            self.stop();
+            self.streams.clear();
             self.open.keys().map(|&request| JsSettled { request, result: Err(JsHostError::Execution(why.clone())) }).collect()
         });
         for JsSettled { request, .. } in &settled {

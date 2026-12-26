@@ -335,7 +335,7 @@ fn web_image(
     let size = |name: &str| key(name).and_then(|text| text.trim().parse::<f64>().ok());
     ValueMeta::Image(ImageValue {
         source: image.address.clone(),
-        alt_text: key("Text").map(str::to_owned),
+        alt_text: key("Text").map(|text| String::from_utf16_lossy(&super::strings::decode(text))),
         sizing: key("ImageSizing")
             .and_then(|text| text.trim().parse().ok())
             .unwrap_or(0),

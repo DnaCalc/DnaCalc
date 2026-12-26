@@ -8,7 +8,7 @@ use calc_object_model::{
     AutoError, Descriptor, InterfaceId, InvokeKind, ParamFlag,
     descriptor::{TypeKind, TypeRef},
 };
-use std::{cell::RefCell, collections::HashMap, ptr};
+use std::{cell::RefCell, collections::HashMap, mem::ManuallyDrop, ptr};
 use windows::{
     Win32::System::{Com::*, Ole::*, Variant::*},
     core::{GUID, Interface, PCWSTR},
@@ -20,7 +20,8 @@ struct Types {
     _libraries: Vec<ICreateTypeLib2>,
     interfaces: HashMap<InterfaceId, ITypeInfo>,
 }
-thread_local! { static TYPES: RefCell<Option<Result<Types, AutoError>>> = const { RefCell::new(None) }; }
+// Never let go: a thread ends after it has left COM.
+thread_local! { static TYPES: ManuallyDrop<RefCell<Option<Result<Types, AutoError>>>> = const { ManuallyDrop::new(RefCell::new(None)) }; }
 pub(crate) fn get(id: InterfaceId) -> Result<ITypeInfo, AutoError> {
     TYPES.with(|cache| {
         let mut cache = cache.borrow_mut();

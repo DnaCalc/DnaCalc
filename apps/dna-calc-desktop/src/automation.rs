@@ -3,6 +3,7 @@
 //! or the provisional one before Classic's page connects); the `--engine` harness holds its
 //! `HostSession` directly. Member semantics live in `calc_host::automation`.
 use calc_addin_host::AddinHost;
+use calc_object_model::{AutoError, AutoValue, EventSource, ObjectRef};
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
@@ -205,6 +206,30 @@ impl calc_host::automation::AutomationHost for DesktopAutomationHost {
     }
 }
 
+/// Hands a workbook's events to the add-ins and COM clients. The thread's runtime keeps its workbooks to the end of
+/// the process, and the COM objects have to go before COM does: so a workbook does not keep them.
+struct Heard(std::rc::Weak<calc_com_host::Projection>);
+
+impl EventSource for Heard {
+    fn raise(&self, source: &ObjectRef, interface: &str, event: &str, args: &[AutoValue]) -> Result<(), AutoError> {
+        self.0.upgrade().map_or(Ok(()), |to| to.raise(source, interface, event, args))
+    }
+    fn raise_with_cancel(
+        &self,
+        source: &ObjectRef,
+        interface: &str,
+        event: &str,
+        args: &[AutoValue],
+        cancel: &mut bool,
+    ) -> Result<(), AutoError> {
+        self.0.upgrade().map_or(Ok(()), |to| to.raise_with_cancel(source, interface, event, args, cancel))
+    }
+}
+
+fn heard(addins: &AddinHost) -> Rc<dyn EventSource> {
+    Rc::new(Heard(Rc::downgrade(&addins.projection_handle())))
+}
+
 type Bound = (Rc<calc_host::automation::WorkbookAutomation>, Rc<dyn calc_host::WorkbookEventObserver>);
 
 /// Binds the workbook profile into the add-ins' projection, before any add-in is loaded. The
@@ -218,7 +243,7 @@ pub(crate) fn bind_automation(
 ) -> Result<Bound, String> {
     let model = object_model(addins, session, runtime, workbook)?;
     attach_automation(addins, &model)?;
-    let observer = model.observer(addins.projection_handle());
+    let observer = model.observer(heard(addins));
     Ok((model, observer))
 }
 
@@ -232,7 +257,7 @@ pub(crate) fn hear_new_workbook(
 ) -> Result<Bound, String> {
     let session = runtime.session_of(workbook).ok_or("the workbook has closed")?;
     let model = object_model(addins, SessionAccess::Session(Rc::downgrade(&session)), runtime, workbook)?;
-    let events = addins.projection_handle();
+    let events = heard(addins);
     let person = by == calc_host::automation::MadeBy::Person;
     let observer = if person { model.observer_after_open(events.clone()) } else { model.observer_from_start(events.clone()) };
     let mut held = session.try_borrow_mut().map_err(|_| "the workbook is busy")?;

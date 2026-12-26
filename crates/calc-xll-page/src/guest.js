@@ -191,7 +191,7 @@
     // runtime works on its own then can only return asynchronous results.
     let entered = 0;
     // The asynchronous calls that have not returned.
-    const waiting = new Set();
+    const waiting = new Map();
     // One result, or an array of handles with an array of results.
     const asyncReturn = (handle, value) => {
         const many = p => {
@@ -205,9 +205,9 @@
         if (!handles.length || !values || values.length !== handles.length) return INV_XLOPER;
         if (handles.some(p => (at().getUint32(p + 24, true) & KIND) !== BIG_DATA)) return INV_ASYNC;
         handles.forEach((p, i) => {
-            const request = at().getUint32(p, true), out = new Out();
+            const handle = at().getUint32(p, true), request = waiting.get(handle), out = new Out();
             // A second result for one handle, or one that comes too late, is taken and dropped, as in Excel.
-            if (!waiting.delete(request)) return;
+            if (!waiting.delete(handle)) return;
             try { readOper(out, values[i], { left: MAX_CELLS }); } catch (_) { out.n = 0; out.u8(4); out.i32(15); }
             settle(request, out.done());
         });
@@ -353,7 +353,7 @@
             broken = new Error("the add-in stopped working: " + (e && e.message));
             const out = new Out();
             out.u8(4); out.i32(15);
-            for (const request of waiting) settle(request, out.done());
+            for (const request of waiting.values()) settle(request, out.done());
             waiting.clear();
             throw broken;
         } finally { --entered; }
@@ -394,7 +394,8 @@
             case "X": {
                 s.u8();
                 const request = s.f64();
-                waiting.add(request);
+                // The handle has 32 bits of the number.
+                waiting.set(request % 2 ** 32, request);
                 return cell(32, (d, p) => { d.setUint32(p, request, true); d.setUint32(p + 4, 4, true); d.setUint32(p + 24, BIG_DATA, true); });
             }
             default: return cell(32, (d, p) => { new Uint8Array(wasm.memory.buffer, p, 32).fill(0); writeOper(s, p, blocks); });
@@ -471,7 +472,7 @@
             return out.done();
         },
     };
-    if (new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true) !== 0x6d736100) return startDotnet().then(() => guest);
+    if (bytes.byteLength < 4 || new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true) !== 0x6d736100) return startDotnet().then(() => guest);
     startModule();
     return guest;
 }

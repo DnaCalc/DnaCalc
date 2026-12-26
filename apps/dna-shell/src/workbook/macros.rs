@@ -1,4 +1,7 @@
-use calc_skin::{FileMacros, MacroReview, MacroRun, MacroSecurity, Operation, WorkbookId};
+use calc_skin::query::AddinsOf;
+use calc_skin::{
+    AddinCommand, AddinList, AddinState, FileMacros, MacroReview, MacroRun, MacroSecurity, Operation, Refusal, WorkbookId,
+};
 use dna_kit::dialogs::macro_security::OPEN as SECURITY;
 use dna_kit::{Invocation, Session};
 use dna_skin_runtime::client::refusal_text;
@@ -17,6 +20,14 @@ pub(super) struct MacroCard {
     /// The workbook whose bar the person closed without a choice.
     hidden: RwSignal<Option<WorkbookId>>,
     field: NodeRef<leptos::html::Input>,
+}
+
+/// What runs the command `name`, in any case, of a loaded add-in.
+fn command_of_addin(list: &AddinList, name: &str) -> Option<AddinCommand> {
+    list.addins.iter().filter(|addin| addin.state == AddinState::Loaded).find_map(|addin| {
+        let command = addin.features.commands.iter().find(|known| known.eq_ignore_ascii_case(name))?;
+        Some(AddinCommand::Run { id: addin.id.clone(), command: command.clone() })
+    })
 }
 
 impl MacroCard {
@@ -132,12 +143,28 @@ impl MacroCard {
         self.report.set(None);
         self.error.set(None);
         self.busy.set(true);
-        session.review_macro(procedure, move |result| {
-            self.busy.set(false);
-            match result {
-                Ok(review) => self.review.set(Some(review)),
-                Err(error) => self.error.set(Some(refusal_text(error))),
-            }
+        session.review_macro(procedure.clone(), move |result| {
+            let show = move |result: Result<MacroReview, Refusal>| {
+                self.busy.set(false);
+                match result {
+                    Ok(review) => self.review.set(Some(review)),
+                    Err(error) => self.error.set(Some(refusal_text(error))),
+                }
+            };
+            let of_workbook = result.as_ref().is_ok_and(|review| review.module_source.is_some());
+            let Some(name) = procedure.filter(|_| !of_workbook) else { return show(result) };
+            // No macro of the workbook. Excel runs an add-in's command by its name here too.
+            session.ask_once(AddinsOf {}, move |list| {
+                let found = list.ok().and_then(|list| command_of_addin(&list.body, &name));
+                let Some(run) = found else { return show(result) };
+                session.operate_then(Operation::Addin(run), None, move |ran| {
+                    self.busy.set(false);
+                    match ran {
+                        Ok(_) => drop(self.close()),
+                        Err(why) => self.error.set(Some(refusal_text(why))),
+                    }
+                });
+            });
         });
     }
 

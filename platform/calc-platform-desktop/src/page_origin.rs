@@ -43,6 +43,13 @@ pub enum Navigation {
     Cancel,
 }
 
+/// Whether `url` is one that the person's browser or mail program opens. The desktop starts a program for anything else.
+pub fn is_web_address(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    let named = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")).or_else(|| lower.strip_prefix("mailto:"));
+    named.is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/')) && !url.chars().any(char::is_control)
+}
+
 pub fn decide_navigation(url: &str, origin: Option<&str>) -> Navigation {
     let Some(origin) = origin else {
         return Navigation::Allow;
@@ -50,8 +57,7 @@ pub fn decide_navigation(url: &str, origin: Option<&str>) -> Navigation {
     if same_origin(url, origin) {
         return Navigation::Allow;
     }
-    let lower = url.trim_start().to_ascii_lowercase();
-    if lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:") {
+    if is_web_address(url.trim()) {
         Navigation::OpenOutside
     } else {
         Navigation::Cancel
@@ -61,6 +67,16 @@ pub fn decide_navigation(url: &str, origin: Option<&str>) -> Navigation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_web_and_mail_addresses_leave_the_program() {
+        for open in ["https://dnacalc.com/download", "HTTP://example.test", "mailto:a@example.test"] {
+            assert!(is_web_address(open), "{open}");
+        }
+        for not in ["", "https://", "http:///x", "file:///C:/a.exe", "C:\\a.exe", "\\\\host\\a.exe", "ms-msdt:/id", "https://a.test/\r\nx"] {
+            assert!(!is_web_address(not), "{not}");
+        }
+    }
 
     #[test]
     fn origins_are_compared_by_scheme_host_and_port() {

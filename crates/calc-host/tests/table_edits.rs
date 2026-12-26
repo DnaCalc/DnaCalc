@@ -497,3 +497,102 @@ fn dc_p1ef1_7__a_table_resized_to_other_columns_is_excels() {
         assert_eq!(table_action(&mut book, resize(&part, area(sheet, to.0, to.1))).accepted(), allowed, "{to:?}");
     }
 }
+
+/// The tables with where they are and their column formulas, then what the cells of `sheet` hold.
+fn tables_and(book: &HostSession, sheet: usize, names: &[&str]) -> Vec<String> {
+    let host = book.host();
+    let tables = host.model().definitions().tables().iter().map(|table| {
+        let columns = table.columns.join(",");
+        let on = host.sheets().iter().position(|sheet| sheet.id() == table.area.first().sheet()).unwrap();
+        let (first, last) = (table.area.first(), table.area.last());
+        format!("{} on {on}: {},{} to {},{} [{columns}]", table.display_name, first.row(), first.column(), last.row(), last.column())
+    });
+    let id = host.sheets()[sheet].id();
+    let cells = names.iter().map(|name| {
+        let cell = at(id, name);
+        let text = calc_host::search::entry_text(host.model().cell(cell));
+        let number = calculated(host, cell).and_then(|value| value.as_number());
+        number.map_or(text.clone(), |number| format!("{text} is {number}"))
+    });
+    tables.chain(cells).collect()
+}
+
+fn transfer(book: &mut HostSession, from: GridArea, to: CellKey, cut: bool) {
+    let snapshot = calc_host::CopySnapshot::capture_areas(book.host(), &[from]).unwrap();
+    let to = GridArea::new(to, to).unwrap();
+    let plan = book.host().prepare_range_transfer(&snapshot, to, cut, false, calc_host::PasteMode::All).unwrap();
+    done(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Paste(plan))));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlgfi__a_copied_table_and_a_cut_one_stay_tables_in_the_saved_file() {
+    let (mut book, sheet, _) = sales();
+    enter(&mut book, at(sheet, "C1"), "Double");
+    enter(&mut book, at(sheet, "C2"), "=[@Amount]*2");
+    enter(&mut book, at(sheet, "H1"), "=SUM(Sales[Double])");
+    let change = calc_host::SheetChange::Add { name: "Other".into() };
+    done(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet { sheet: None, change })));
+    let other = book.host().sheets()[1].id();
+
+    let seen = |book: &HostSession| tables_and(book, 1, &["B2", "C2", "D4"]);
+    let before = seen(&book);
+    transfer(&mut book, area(sheet, "A1", "C3"), at(other, "B2"), false);
+    let after = seen(&book);
+    assert_eq!(after, [
+        "Sales on 0: 1,1 to 3,3 [Item,Amount,Double]",
+        "Sales3 on 1: 2,2 to 4,4 [Item,Amount,Double]",
+        "Item",
+        "Amount",
+        "=Sales3[[#This Row],[Amount]]*2 is 18",
+    ]);
+    stays(&mut book, before, after, seen);
+
+    let seen = |book: &HostSession| tables_and(book, 0, &["A1", "H1"]);
+    let before = seen(&book);
+    transfer(&mut book, area(sheet, "A1", "C3"), at(other, "B10"), true);
+    let after = seen(&book);
+    assert_eq!(after[after.len() - 2..], ["", "=SUM(Sales[Double]) is 28"]);
+    assert!(after.contains(&"Sales on 1: 10,2 to 12,4 [Item,Amount,Double]".to_owned()), "{after:?}");
+    stays(&mut book, before, after, seen);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__a_table_takes_the_place_of_the_filter_buttons_of_its_range() {
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    for (cell, text) in [("A1", "Item"), ("B1", "Amount"), ("A2", "x"), ("B2", "5"), ("A3", "y"), ("B3", "9")] {
+        enter(&mut book, at(sheet, cell), text);
+    }
+    let whole = area(sheet, "A1", "B3");
+    let filter = calc_doc_model::AutoFilter::new(whole);
+    done(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::AutoFilter { sheet, filter: Some(filter) }] }));
+    let seen = |book: &HostSession| {
+        let definitions = book.host().model().definitions();
+        (definitions.auto_filter(book.host().sheets()[0].id()).is_some(), definitions.tables().iter().map(|table| table.filter.is_some()).collect::<Vec<_>>())
+    };
+    let create = |area| Change::Create { area, name: "Sales".into() };
+    // A table over a part of the list would leave the filter half covered.
+    assert!(!table_action(&mut book, create(area(sheet, "A1", "A3"))).accepted());
+    let before = seen(&book);
+    assert_eq!(before, (true, vec![]));
+    done(table_action(&mut book, create(whole)));
+    stays(&mut book, before, (false, vec![true]), seen);
+}
+
+/// A filter that leaves out one of very many values keeps all the others by name.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__a_filter_keeps_more_than_ten_thousand_values() {
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    enter(&mut book, at(sheet, "A1"), "Number");
+    enter(&mut book, at(sheet, "A2"), "7");
+    let mut filter = calc_doc_model::AutoFilter::new(area(sheet, "A1", "A2"));
+    let values: Vec<String> = (1..=12_000).map(|value| value.to_string()).collect();
+    filter.columns.insert(1, calc_doc_model::FilterCriteria::Values { values, blank: false });
+    done(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::AutoFilter { sheet, filter: Some(filter.clone()) }] }));
+    let again = reopened(&mut book);
+    assert_eq!(again.host().model().definitions().auto_filter(again.host().sheets()[0].id()).map(|filter| &filter.columns), Some(&filter.columns));
+}

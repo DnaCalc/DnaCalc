@@ -152,6 +152,11 @@ fn rewritable(stored: &Shape, now: &Shape) -> bool {
     {
         same.crop = stored.crop;
     }
+    // The image that fills a shape comes and goes with its fill.
+    if now.kind != ShapeKind::Picture {
+        (same.media, same.picture) = (stored.media.clone(), stored.picture.clone());
+    }
+    (same.decorative, same.black_white) = (stored.decorative, stored.black_white.clone());
     // A connector unglued (its shape deleted) or glued anew.
     (same.begin, same.end) = (stored.begin, stored.end);
     // An elbow rerouted to another class takes other adjust values with it.
@@ -385,7 +390,7 @@ fn object_patches(
     let line_changed = now.line != stored.line;
     let mut fill_bytes = Vec::new();
     if fill_changed {
-        shapes::fill(&now.fill, &mut fill_bytes).map_err(refuse)?;
+        shapes::fill(&now.fill, remap.fills.get(&now.id), &mut fill_bytes).map_err(refuse)?;
     }
     let effects_el = ix.child(props, "effectLst");
     let effects_bytes = if (&now.shadow, &now.effects) == (&stored.shadow, &stored.effects) {
@@ -403,7 +408,7 @@ fn object_patches(
     };
     if p.empty() {
         // `<xdr:spPr/>`: written whole.
-        let mut body = format!("<{}>", p.name).into_bytes();
+        let mut body = with_attributes(&format!("<{}>", p.name), &[("bwMode", now.black_white.clone())]).into_bytes();
         if placed {
             body.extend(whole.as_bytes());
         }
@@ -420,6 +425,10 @@ fn object_patches(
             }
             None if placed => out.push(((p.tag_end, p.tag_end), whole.into_bytes())),
             _ => {}
+        }
+        if now.black_white != stored.black_white {
+            let tag = String::from_utf8_lossy(&ix.source[p.start..p.tag_end]);
+            out.push(((p.start, p.tag_end), with_attributes(&tag, &[("bwMode", now.black_white.clone())]).into_bytes()));
         }
         let geometry = ix.child(props, "prstGeom").or_else(|| ix.child(props, "custGeom")).or(xfrm);
         let after = geometry.map_or(p.tag_end, |g| ix.els[g].end);
@@ -510,7 +519,7 @@ fn object_patches(
         lock_patch(ix, at, now.lock_aspect, out)?;
     }
     let crop = |shape: &Shape| shape.media.as_ref().map_or([0; 4], |media| media.crop);
-    if crop(now) != crop(stored) {
+    if now.kind == ShapeKind::Picture && crop(now) != crop(stored) {
         let fill = ix.child(at, "blipFill").ok_or_else(|| refuse("Only a picture is cropped"))?;
         let [l, t, r, b] = crop(now);
         let element = format!("<a:srcRect l=\"{l}\" t=\"{t}\" r=\"{r}\" b=\"{b}\"/>").into_bytes();
@@ -535,6 +544,9 @@ fn object_patches(
     }
     if now.link != stored.link {
         link_patch(ix, at, now, remap, out)?;
+    }
+    if now.decorative != stored.decorative {
+        decorative_patch(ix, at, now.decorative, out)?;
     }
     let name = |shape: &Shape| calc_doc_model::file_macro(shape.macro_name.as_deref().unwrap_or_default()).to_string();
     let link = |shape: &Shape| shape.text_link.clone().unwrap_or_default();
@@ -683,6 +695,50 @@ fn link_patch(ix: &Index<'_>, at: usize, now: &Shape, names: &shapes::Names, out
         tag.extend(&link);
     }
     out.push((place, tag));
+    Ok(())
+}
+
+/// Whether the object is only decoration, in the extensions of its `cNvPr`. It follows what [`link_patch`] wrote.
+fn decorative_patch(ix: &Index<'_>, at: usize, on: bool, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+    let own = ix.children(at).find(|&c| ix.els[c].local.starts_with("nv")).and_then(|nv| ix.child(nv, "cNvPr"))
+        .ok_or_else(|| refuse("The stored object has no cNvPr to change"))?;
+    let list = ix.child(own, "extLst");
+    let held = list.and_then(|list| ix.children(list).find_map(|ext| ix.child(ext, "decorative")));
+    if let Some(held) = held {
+        let e = &ix.els[held];
+        let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
+        out.push(((e.start, e.tag_end), with_attributes(&tag, &[("val", Some(u8::from(on).to_string()))]).into_bytes()));
+        return Ok(());
+    }
+    if !on {
+        return Ok(());
+    }
+    if let Some(end) = list.and_then(|list| ix.children(list).last()).map(|last| ix.els[last].end) {
+        out.push(((end, end), shapes::DECORATIVE.as_bytes().to_vec()));
+        return Ok(());
+    }
+    let whole = format!("<a:extLst>{}</a:extLst>", shapes::DECORATIVE);
+    let e = &ix.els[own];
+    if let Some(end) = ix.children(own).last().map(|last| ix.els[last].end) {
+        out.push(((end, end), whole.into_bytes()));
+        return Ok(());
+    }
+    let place = (e.start, e.tag_end);
+    let mut tag = match out.iter().position(|(held, _)| *held == place) {
+        Some(at) => String::from_utf8(out.remove(at).1).expect("the tag is UTF-8"),
+        None => String::from_utf8_lossy(&ix.source[place.0..place.1]).into_owned(),
+    };
+    let close = format!("</{}>", e.name);
+    if tag.ends_with("/>") {
+        tag.truncate(tag.len() - 2);
+        tag.push_str(&format!(">{whole}{close}"));
+    } else if e.empty() {
+        // The link has opened it.
+        tag.insert_str(tag.len() - close.len(), &whole);
+    } else {
+        tag.push_str(&whole);
+    }
+    out.push((place, tag.into_bytes()));
     Ok(())
 }
 

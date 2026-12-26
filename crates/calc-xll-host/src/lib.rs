@@ -19,7 +19,9 @@ pub use international::{
 mod region;
 pub use region::Region;
 mod invoke;
+mod grid;
 mod native;
+mod old;
 pub mod rtd;
 pub mod stage;
 mod sys;
@@ -124,7 +126,8 @@ mod tests {
             (-1, std::ptr::null(), INVALID_COUNT),
             (256, std::ptr::null(), INVALID_COUNT),
             (1, std::ptr::null(), INVALID_OPER),
-            (1, args.as_ptr(), INVALID_OPER),
+            // A null operand is an omitted argument, as in Excel.
+            (1, args.as_ptr(), FAILED),
             (0, std::ptr::null(), FAILED),
         ] {
             assert_eq!(

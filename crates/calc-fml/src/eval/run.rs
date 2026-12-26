@@ -210,6 +210,15 @@ pub enum EvalFault {
     RecursionBudget,
 }
 
+const TOO_DEEP: &str = "LAMBDA calls or defined names nested more deeply than this package evaluates";
+
+impl EvalFault {
+    /// Whether the evaluation met the call depth this thread stops at ([`set_call_depth_limit`]).
+    pub fn is_call_depth(&self) -> bool {
+        matches!(self, EvalFault::NotModelled { construct, .. } if *construct == TOO_DEEP)
+    }
+}
+
 /// The argument a lazy kernel receives after one of its arguments faulted. The call's result is
 /// discarded and the fault reported, so this value is never published. An error makes IF stop
 /// without asking for another argument; IFERROR asks for its fallback, which receives this value
@@ -624,6 +633,13 @@ fn spill_blocked_over_itself(
     };
     if area.cell_count() <= 1 || area.sheet() != at.sheet() || !area.contains(at) {
         return Ok(false);
+    }
+    if spill_past_edge(at, *area) {
+        return Ok(true);
+    }
+    // The cells are asked one by one. A larger range could not be read as an array either.
+    if area.cell_count() > super::cells::MAX_LIFTED_CELLS {
+        return Err(super::cells::too_large_to_lift());
     }
     let (rows, cols) = (area.row_count(), area.column_count());
     let host = ReaderHost { shared: reader };
@@ -3585,9 +3601,7 @@ impl Run<'_, '_> {
 
     fn check_depth(&self) -> Result<(), EvalFault> {
         if self.depth >= call_depth_limit() {
-            Err(not_modelled(
-                "LAMBDA calls or defined names nested more deeply than this package evaluates",
-            ))
+            Err(not_modelled(TOO_DEEP))
         } else {
             Ok(())
         }
@@ -8272,8 +8286,12 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
                 FormulaForm::Dynamic,
             ),
         };
-        let plan = compiled
-            .map_err(|_| self.refuse_by("expression rejected by the formula compiler", owner))?;
+        let plan = match compiled {
+            Ok(plan) => plan,
+            // Excel's EVALUATE gives #VALUE! for what Excel would not take as a formula.
+            Err(super::CompileError::Rejected { .. }) => return Ok(CalcValue::error(WorksheetErrorCode::Value)),
+            Err(_) => return Err(self.refuse_by("expression rejected by the formula compiler", owner)),
+        };
         // A dynamically compiled name needs its own binding certificate. Refuse
         // those forms until the callback contract can retain that evidence.
         // Constant expressions still use the ordinary parser, instructions,

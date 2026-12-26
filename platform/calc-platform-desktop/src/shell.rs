@@ -202,7 +202,7 @@ unsafe extern "system" fn chain_window(hwnd: HWND, message: u32, w: WPARAM, l: L
     if message == WM_SIZE {
         size_chain_child(hwnd);
     }
-    if message == WM_DPICHANGED {
+    if message == WM_DPICHANGED && l != 0 {
         let frame = unsafe { &*(l as *const RECT) };
         unsafe {
             SetWindowPos(
@@ -486,6 +486,13 @@ impl Shell {
     }
 }
 
+/// The width and height of the inside of the window `hwnd` in its own pixels, and how many of them a CSS pixel has.
+pub fn window_inside(hwnd: usize) -> Option<(i32, i32, f64)> {
+    let (width, height) = client_size(hwnd as HWND)?;
+    let dots = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd as HWND) };
+    (dots != 0).then(|| (width, height, f64::from(dots) / 96.))
+}
+
 /// Sets the title of the window `hwnd` (a handle as [`Shell::hwnd`] gives it), from a closure that
 /// cannot hold the shell.
 pub fn set_window_title(hwnd: usize, title: &str) {
@@ -542,16 +549,34 @@ pub fn client_size(window: HWND) -> Option<(i32, i32)> {
         .then(|| (rect.right - rect.left, rect.bottom - rect.top))
 }
 
-/// Dispatches every message waiting for this thread.
+/// Dispatches every message waiting for this thread. What is for its own message loop, the program's end and a finished
+/// [`crate::Background`] job, that loop gets afterwards.
 pub fn pump_pending() {
     let mut message: MSG = unsafe { std::mem::zeroed() };
+    let (mut quits, mut finished) = (None, false);
     while unsafe { PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
+        if message.message == WM_QUIT {
+            quits = Some(message.wParam as i32);
+            continue;
+        }
+        if message.hwnd.is_null() && message.message == crate::WM_BACKGROUND {
+            finished = true;
+            continue;
+        }
         if crate::task_pane::takes(&message) {
             continue;
         }
         unsafe {
             TranslateMessage(&message);
             DispatchMessageW(&message);
+        }
+    }
+    unsafe {
+        if finished {
+            PostThreadMessageW(windows_sys::Win32::System::Threading::GetCurrentThreadId(), crate::WM_BACKGROUND, 0, 0);
+        }
+        if let Some(code) = quits {
+            PostQuitMessage(code);
         }
     }
 }

@@ -50,8 +50,9 @@ impl<W: Write> StreamWire<W> {
     /// The end that writes to `writer` and reads `reader` (on a thread that ends when the reader
     /// does).
     pub fn new<R: Read + Send + 'static>(mut reader: R, writer: W) -> Self {
-        let (sender, inbox) = mpsc::channel();
-        std::thread::Builder::new()
+        // More than the longest message of the wire, so that two ends that both write never wait for each other.
+        let (sender, inbox) = mpsc::sync_channel(16 * 1024);
+        let reads = std::thread::Builder::new()
             .name("surrogate-wire".to_owned())
             .spawn(move || {
                 let mut buffer = vec![0u8; 64 * 1024];
@@ -65,12 +66,12 @@ impl<W: Write> StreamWire<W> {
                         }
                     }
                 }
-            })
-            .expect("a thread for the surrogate's pipe");
+            });
         StreamWire {
             writer,
             inbox,
-            closed: false,
+            // Without its thread nothing is heard, as when the other end is gone.
+            closed: reads.is_err(),
         }
     }
 }
@@ -95,9 +96,12 @@ impl<W: Write> Wire for StreamWire<W> {
                 return Received::Closed;
             }
         };
-        // Whatever else is already here comes with it.
+        // What else is already here comes with it, up to a size: each message's header is checked
+        // before more is taken.
         let mut bytes = first;
-        while let Ok(more) = self.inbox.try_recv() {
+        while bytes.len() < 16 << 20
+            && let Ok(more) = self.inbox.try_recv()
+        {
             bytes.extend_from_slice(&more);
         }
         Received::Bytes(bytes)
@@ -199,22 +203,11 @@ impl Wire for ChannelWire {
     }
 }
 
-/// 128 bits the operating system's per-process random keys seed (std's `RandomState`), mixed with
-/// the clock and the process ID, for an [`Incarnation`]: never the process ID alone.
+/// 128 random bits of the operating system, for an [`Incarnation`]: never the process ID.
 pub fn random_bits() -> u128 {
-    use std::hash::{BuildHasher, Hasher};
-    let clock = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let mut halves = [0u64; 2];
-    for (index, half) in halves.iter_mut().enumerate() {
-        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-        hasher.write_u128(clock);
-        hasher.write_u32(std::process::id());
-        hasher.write_usize(index);
-        *half = hasher.finish();
-    }
-    (u128::from(halves[0]) << 64) | u128::from(halves[1])
+    let mut bits = [0u8; 16];
+    getrandom::fill(&mut bits).expect("the operating system supplies random numbers");
+    u128::from_le_bytes(bits)
 }
 
 /// The command-line argument that starts an executable in its surrogate role, followed by the

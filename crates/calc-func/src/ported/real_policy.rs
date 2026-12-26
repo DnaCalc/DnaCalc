@@ -186,7 +186,7 @@ impl ExcelRealPolicy {
         self,
         raw_kernel: impl Fn(f64) -> f64 + Copy,
     ) -> impl Fn(f64) -> Result<f64, WorksheetErrorCode> + Copy {
-        move |n| self.publish(n, raw_kernel(n))
+        move |n| self.check_arg(n).and_then(|()| self.publish(n, raw_kernel(n)))
     }
 }
 

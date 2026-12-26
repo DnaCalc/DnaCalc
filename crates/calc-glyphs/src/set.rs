@@ -103,6 +103,9 @@ pub fn draws_alone(c: char) -> bool {
         | '\u{309b}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}' | '\u{ff01}'..='\u{ff9d}')
 }
 
+/// The most pixels a character is wide or high: as many as the page keeps its characters in.
+pub(crate) const MOST: u16 = 2048;
+
 const MARK: [u8; 4] = *b"dcg1";
 
 impl Set {
@@ -139,6 +142,9 @@ impl Set {
         while let Some(number) = take(4) {
             let c = char::from_u32(u32::from_le_bytes(number.try_into().ok()?))?;
             let [left, top, width, height, advance] = two(take(10)?);
+            if width.max(height) > MOST {
+                return None;
+            }
             let levels = take(usize::from(width) * usize::from(height) * 3)?;
             let levels = levels.chunks_exact(3).map(|p| [p[0].min(6), p[1].min(6), p[2].min(6)]).collect();
             set.glyphs.insert(c, Glyph { left: left as i16, top: top as i16, width, height, advance: advance as i16, levels });
@@ -165,6 +171,11 @@ mod tests {
         assert_eq!(Set::read(&bytes), Some(set));
         assert_eq!(Set::read(&bytes[..bytes.len() - 1]), None);
         assert_eq!(Set::read(b"<html>"), None);
+        // As wide and high as four bytes cannot count.
+        let mut huge = bytes[..14].to_vec();
+        huge.extend(u32::from('A').to_le_bytes());
+        huge.extend([0u16, 0, 40960, 34953, 0].iter().flat_map(|v| v.to_le_bytes()));
+        assert_eq!(Set::read(&huge), None);
 
         let wanted = Wanted { family: "Yu Göthic & Co".into(), pixels: 15, bold: true, italic: false, characters: vec!['A', '€'] };
         assert_eq!(Wanted::parse(&wanted.query()), Some(wanted));

@@ -212,6 +212,9 @@ pub(crate) fn interface_result(
     unsafe { object.query(&iid, &mut raw) }
         .ok()
         .map_err(status)?;
+    if raw.is_null() {
+        return Err(AutoError::Status(E_NOINTERFACE.0));
+    }
     Ok(Some(unsafe { IUnknown::from_raw(raw) }))
 }
 
@@ -220,6 +223,7 @@ pub(crate) fn from_variant(
     objects: &dyn Objects,
     source: &VARIANT,
 ) -> Result<AutoValue, AutoError> {
+    let _nested = crate::nesting::enter()?;
     let mut value = VARIANT::default();
     unsafe { VariantCopyInd(&mut value, source) }.map_err(status)?;
     unsafe {

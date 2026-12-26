@@ -113,6 +113,9 @@ pub struct AutoFilter {
     /// Unknown criteria/source attributes stay in the package and prevent destructive editing.
     pub unsupported: bool,
 }
+/// A column has no more different values than rows.
+const MOST_CHOICES: usize = 1_048_576;
+
 impl AutoFilter {
     pub fn new(area: GridArea) -> Self {
         Self {
@@ -127,12 +130,12 @@ impl AutoFilter {
             (self.area.first().column()..=self.area.last().column()).contains(col)
                 && match criteria {
                     FilterCriteria::Values { values, .. } => {
-                        values.len() <= 10000
+                        values.len() <= MOST_CHOICES
                             && values.iter().all(|v| v.encode_utf16().count() <= 32767)
                     }
                     FilterCriteria::Dates { groups, values, .. } => {
                         !groups.is_empty()
-                            && groups.len() + values.len() <= 10000
+                            && groups.len() + values.len() <= MOST_CHOICES
                             && groups.iter().all(|g| valid_date_group(g))
                             && values.iter().all(|v| v.encode_utf16().count() <= 32767)
                     }

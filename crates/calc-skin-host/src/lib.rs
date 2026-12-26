@@ -969,14 +969,17 @@ impl SkinHost {
         }
         // The project of a macro that waits for something else runs nothing meanwhile, and neither do its forms.
         let before = {
-            let state = self.state.borrow();
+            // A message can come while a call of this workbook's waits: the form takes its input at the next one.
+            let Ok(state) = self.state.try_borrow() else { return Ok(false) };
             if state.runtime.macro_waits() {
                 return Ok(false);
             }
             state.stamp()
         };
         let taken = calc_host_vba::calcforms::serve_modeless();
-        self.state.borrow_mut().record_macro_changes(before, "UserForm");
+        if let Ok(mut state) = self.state.try_borrow_mut() {
+            state.record_macro_changes(before, "UserForm");
+        }
         self.show_waiting_prompt();
         taken.map(|()| true)
     }
@@ -2341,9 +2344,14 @@ impl WorkbookPort for Connection {
     }
 
     fn next_frame(&self) -> Result<Option<Frame>, Refusal> {
-        {
+        let settled = {
             let mut state = self.host.borrow_mut();
             state.follow_active_workbook();
+            std::mem::take(&mut state.surface_settled)
+        };
+        surfaces::run(settled);
+        {
+            let mut state = self.host.borrow_mut();
             state.follow_linked_books();
             state.follow_runtime();
             state.draw_sheet_controls();
@@ -2357,6 +2365,12 @@ impl WorkbookPort for Connection {
         local.macro_ended = false;
         let mut updates = Vec::new();
         let mut events: Vec<_> = if held { Vec::new() } else { local.macro_views.drain(..).map(Event::MacroView).collect() };
+        // A macro that waits at a prompt or has ended leaves its keys to the page; nothing is drawn for them.
+        if state.runtime.has_sent_keys() && self.presses_keys() {
+            let keys = state.runtime.take_sent_keys().into_iter()
+                .map(|calc_host::automation::SentKey { key, ctrl, alt, shift }| calc_skin::PressedKey { key, ctrl, alt, shift });
+            events.push(Event::MacroView(ViewRequest::PressKeys { keys: keys.collect() }));
+        }
         let prior = local.last_stamp;
         let selection_changed = local.last_selection != state.selection_seq;
         let chart_changed = local.last_chart_sheet != state.chart_sheet;
@@ -2573,6 +2587,7 @@ impl Connection {
             local.awaiting_tiles = None;
             local.last_client_seq = 0;
             local.last_scroll_seq = 0;
+            local.secret = None;
         }
         let mut capabilities = query::capabilities(&state);
         capabilities.supported.retain(|capability| agreement.admits(capability).is_ok());
@@ -2591,8 +2606,16 @@ impl Connection {
         let person = matches!(self.origin, Origin::User { .. });
         let settled = self.host.borrow_mut().surfaces.attach(self.id, agreement.has(SURFACES), person);
         *self.agreement.borrow_mut() = Some(agreement);
+        if self.presses_keys() {
+            self.host.borrow().runtime.takes_sent_keys();
+        }
         surfaces::run(settled);
         Ok(reply)
+    }
+
+    /// A person's page, which presses the keys that macros send.
+    fn presses_keys(&self) -> bool {
+        matches!(self.origin, Origin::User { .. }) && self.agreement.borrow().as_ref().is_some_and(|agreed| agreed.minor >= 96)
     }
 
     /// Settle this build's own version and features on the connection, exactly as a client's Hello with them
@@ -2782,7 +2805,7 @@ impl Connection {
         if !session.screen_updating() && !local.macro_ended && local.last_stamp.is_some() {
             return state.feed.has_pending() || local.last_status != Some(state.status_seq);
         }
-        if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() || state.should_show().is_some() {
+        if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() || state.runtime.has_sent_keys() && self.presses_keys() || state.should_show().is_some() {
             return true;
         }
         let Some(last) = local.last_stamp else { return false };

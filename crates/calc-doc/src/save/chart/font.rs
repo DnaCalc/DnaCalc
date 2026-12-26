@@ -470,7 +470,7 @@ pub(super) fn element_span(xml: &XmlPart, target: &str) -> Result<Option<(usize,
                 let path = frames.iter().map(|f| f.0.as_str()).collect::<Vec<_>>();
                 let key = if chart
                     && path == ["chartSpace", "chart"]
-                    && matches!(e.name.local.as_str(), "title" | "legend")
+                    && matches!(e.name.local.as_str(), "title" | "legend" | "floor" | "sideWall" | "backWall")
                 {
                     Some(e.name.local.to_string())
                 } else if chart && path.is_empty() && e.name.local == "chartSpace" {

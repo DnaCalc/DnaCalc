@@ -596,7 +596,7 @@ impl calc_func::UserFunction for Callback {
         let given = given.table(1, arguments.len() as u32);
         let mut context = CallContext { answer: None };
         // SAFETY: the caller of dna_define vouches for the function and its data.
-        unsafe { (self.call)(self.user, &mut context, given.cells, arguments.len() as u32) };
+        unsafe { (self.call)(self.user, &mut context, given.at.cells, arguments.len() as u32) };
         Ok(context.answer.unwrap_or_else(value_error))
     }
 }

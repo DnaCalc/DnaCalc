@@ -335,7 +335,7 @@ fn decrypted(
     let Some(bytes) = legacy_bytes(source, policy)? else {
         return Ok(None);
     };
-    encryption::decrypt(&bytes, password, &policy.package).map_err(|why| match why {
+    encryption::decrypt(&bytes, password, policy).map_err(|why| match why {
         DecryptError::WrongPassword if password.is_some() => OpenError::WrongPassword,
         DecryptError::WrongPassword => OpenError::PasswordRequired,
         DecryptError::TooLarge { length, limit } => OpenError::PackageTooLarge { length, limit },

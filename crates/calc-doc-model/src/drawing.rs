@@ -567,6 +567,10 @@ pub struct Shape {
     pub description: Option<String>,
     /// `cNvPr title`.
     pub title: Option<String>,
+    /// Only decoration: a screen reader passes it over (`adec:decorative` of `cNvPr`).
+    pub decorative: bool,
+    /// `bwMode` of the object's properties: how it looks in black and white.
+    pub black_white: Option<String>,
     /// `noChangeAspect` of the object's locks: sizing one side sizes the other. (dc-3zb90)
     pub lock_aspect: bool,
     /// The saved DrawingML macro assignment, if any.
@@ -656,6 +660,8 @@ impl Shape {
             name,
             description: None,
             title: None,
+            decorative: false,
+            black_white: None,
             lock_aspect: false,
             macro_name: None,
             link: None,

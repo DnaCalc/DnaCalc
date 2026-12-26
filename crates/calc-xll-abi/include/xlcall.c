@@ -43,14 +43,25 @@ int Excel12(int xlfn, LPXLOPER12 operRes, int count, ...) {
     return Excel12v(xlfn, operRes, count, opers);
 }
 
-/* Excel 2003's entries. DNA Calc has none, and says so as Excel does of a call that failed. */
+/* Excel 2003's entries. They reach the host through the same callback, with a number that says the operands are XLOPERs.
+ * The page's host has none, and says so as Excel does of a call that failed. */
 int Excel4v(int xlfn, LPXLOPER operRes, int count, LPXLOPER opers[]) {
+#ifdef __wasm__
     (void)xlfn; (void)operRes; (void)count; (void)opers;
     return xlretFailed;
+#else
+    return Excel12v(xlfn | 0x40000000, (LPXLOPER12)operRes, count, (LPXLOPER12 *)opers);
+#endif
 }
 int Excel4(int xlfn, LPXLOPER operRes, int count, ...) {
-    (void)xlfn; (void)operRes; (void)count;
-    return xlretFailed;
+    LPXLOPER opers[255];
+    va_list args;
+    int index;
+    if (count < 0 || count > 255) return xlretInvCount;
+    va_start(args, count);
+    for (index = 0; index < count; index++) opers[index] = va_arg(args, LPXLOPER);
+    va_end(args);
+    return Excel4v(xlfn, operRes, count, opers);
 }
 int XLCallVer(void) { return 12 * 256; }
 #endif

@@ -56,6 +56,7 @@ const MENU_COMPONENT: &str = "fill-handle-menu";
 #[derive(Clone, Copy)]
 enum MenuAction {
     Fill(FillHandleChoice),
+    FlashFill,
     SeriesDialog,
 }
 
@@ -67,7 +68,7 @@ impl MenuAction {
     }
 }
 
-const MENU_ITEMS: [(MenuAction, &str, &str); 11] = [
+const MENU_ITEMS: [(MenuAction, &str, &str); 12] = [
     (MenuAction::Fill(FillHandleChoice::Copy), "grid.fill-handle-copy", "Copy Cells"),
     (MenuAction::Fill(FillHandleChoice::Series), "grid.fill-handle-series", "Fill Series"),
     (MenuAction::Fill(FillHandleChoice::FormatsOnly), "grid.fill-handle-formats", "Fill Formatting Only"),
@@ -78,6 +79,7 @@ const MENU_ITEMS: [(MenuAction, &str, &str); 11] = [
     (MenuAction::Fill(FillHandleChoice::Years), "grid.fill-handle-years", "Fill Years"),
     (MenuAction::Fill(FillHandleChoice::LinearTrend), "grid.fill-handle-linear-trend", "Linear Trend"),
     (MenuAction::Fill(FillHandleChoice::GrowthTrend), "grid.fill-handle-growth-trend", "Growth Trend"),
+    (MenuAction::FlashFill, "grid.fill-handle-flash-fill", "Flash Fill"),
     (MenuAction::SeriesDialog, "grid.fill-handle-series-dialog", "Series…"),
 ];
 
@@ -404,6 +406,11 @@ pub(super) fn commit(session: Session, invocation: &Invocation) -> Result<(), St
             },
             expanded_selection(from, to),
         )
+    } else if let Some(value) = invocation.args.get("flash_fill") {
+        let to: Area = serde_json::from_value(value.clone()).map_err(|_| "Choose an area to fill.")?;
+        // The start cells are the examples.
+        let selected = expanded_selection(from, to);
+        (ModelChange::FlashFill { selected }, selected)
     } else {
         let (to, invert_series): (Area, bool) =
             serde_json::from_value::<Area>(invocation.args.clone())
@@ -445,6 +452,10 @@ fn choose(session: Session, action: MenuAction) -> Result<(), String> {
         MenuAction::Fill(choice) => commit(session, &Invocation {
             command: CommandId::new("grid.fill-handle"),
             args: serde_json::json!({ "choice": (menu.to, choice) }),
+        }),
+        MenuAction::FlashFill => commit(session, &Invocation {
+            command: CommandId::new("grid.fill-handle"),
+            args: serde_json::json!({ "flash_fill": menu.to }),
         }),
         MenuAction::SeriesDialog => {
             let direction = insert_direction(menu.from, menu.to).ok_or("Drag to an adjacent worksheet area.")?;

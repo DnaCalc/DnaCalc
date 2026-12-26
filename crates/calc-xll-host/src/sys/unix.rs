@@ -135,12 +135,16 @@ pub(crate) fn current_thread_id() -> u32 {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        unsafe { libc::pthread_self() as usize as u32 }
+        // A number of our own: a thread's handle does not fit in 32 bits.
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+        thread_local!(static ID: u32 = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        ID.with(|id| *id)
     }
 }
 /// The handle of the host executable's own symbol table, the Unix analogue of its module base.
 pub(crate) fn process_instance() -> usize {
-    unsafe { libc::dlopen(std::ptr::null(), libc::RTLD_NOW) as usize }
+    static INSTANCE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *INSTANCE.get_or_init(|| unsafe { libc::dlopen(std::ptr::null(), libc::RTLD_NOW) as usize })
 }
 /// The current thread's stack bounds (low, high); (0, 0) where the platform does not say.
 pub(crate) fn stack_limits() -> (usize, usize) {
@@ -296,7 +300,9 @@ impl Drop for Module {
         if self.async_issued.get() {
             return;
         }
-        unsafe { libc::dlclose(self.handle) };
+        if !self.handle.is_null() {
+            unsafe { libc::dlclose(self.handle) };
+        }
     }
 }
 

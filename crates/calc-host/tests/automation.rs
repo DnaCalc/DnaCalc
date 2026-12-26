@@ -2369,11 +2369,11 @@ impl UserFunction for Probe {
                 Err(AutoError::Excel { number: 1004, .. })
             ));
             assert_eq!(text(&model, &caller, "Address"), "$E$20");
-            // The function reads its own cell's formula, and no other cell's.
+            // The function reads the formula of its own cell and of others.
             let own = invoke(&model, &caller, "Formula", vec![]).unwrap();
             assert!(own.as_text().is_some_and(|text| text.starts_with('=') && text.to_uppercase().contains("PROBE()")), "{own:?}");
             let other = range(&model, "A3");
-            assert!(matches!(invoke(&model, &other, "Formula", vec![]), Err(AutoError::NotModelled { .. })));
+            assert_eq!(text(&model, &other, "Formula"), "45322");
             model.released(&other);
             let read = range(&model, "A10");
             assert!(matches!(
@@ -27039,7 +27039,9 @@ fn dc_pybuk__a_macro_hides_the_rows_to_the_end_and_shows_them_again() {
     assert_eq!(shown(&model), [true, false, true]);
     assert!(hidden(&model, "24:24") && !hidden(&model, "25:25"));
     // More rows before it than a command may list.
-    assert!(put_font(&model, &range(&model, "40000:1048576"), "Hidden", AutoValue::Bool(true)).is_err());
+    assert!(put_font(&model, &range(&model, "300000:1048576"), "Hidden", AutoValue::Bool(true)).is_err());
+    put_font(&model, &range(&model, "40000:1048576"), "Hidden", AutoValue::Bool(true)).unwrap();
+    assert!(!hidden(&model, "39999:39999") && hidden(&model, "40000:40000"));
     let all = obj(invoke(&model, &range(&model, "1:1048576"), "Rows", vec![]).unwrap());
     put_font(&model, &all, "Hidden", AutoValue::Bool(false)).unwrap();
     assert_eq!(shown(&model), [true; 3]);
@@ -27094,4 +27096,61 @@ fn copy_from_recordset_lays_a_record_in_each_row() {
     assert_eq!(copy("F1", vec![data, AutoValue::I4(1), AutoValue::I4(2)]), 1);
     assert_eq!(["F1", "G1", "H1", "F2"].map(shown), ["007", "########", "", ""]);
     assert_eq!(copy("A1", vec![AutoValue::Empty]), 0);
+}
+
+/// An add-in's menu, which it makes over COM with no workbook of its own: the Add-ins tab shows it, a click runs the
+/// command that the add-in registered, and it stays when the workbook closes.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_d7fnu_the_menu_of_an_addin_shows_and_runs_its_command() {
+    use calc_object_model::command_bars::NO_WORKBOOK;
+    struct Commands(RefCell<Vec<String>>);
+    impl calc_host::automation::AddinCommands for Commands {
+        fn knows(&self, name: &str) -> bool {
+            name.eq_ignore_ascii_case("WEBVIEW.PANE")
+        }
+        fn run(&self, name: &str) -> Result<(), String> {
+            self.0.borrow_mut().push(name.to_owned());
+            Ok(())
+        }
+    }
+    let (_host, model, _) = blank_report();
+    let runtime = model.runtime();
+    let commands = Rc::new(Commands(RefCell::default()));
+    runtime.set_addin_commands(commands.clone());
+    let bars = model.command_bars().unwrap();
+    let by_addin = |object: &ObjectRef, name: &str, kind, args| {
+        let member = Descriptor::get().member(object.interface, name, kind).unwrap();
+        bars.invoke(model.application(), object, &Call { interface: object.interface, member, args, lcid: 0 }, Some(NO_WORKBOOK)).unwrap()
+    };
+    let list = obj(by_addin(&model.application(), "CommandBars", InvokeKind::Get, vec![]));
+    let bar = obj(by_addin(&list, "Item", InvokeKind::Get, vec![AutoValue::I4(1)]));
+    let add = |at: &ObjectRef, kind: i32, caption: &str| {
+        let controls = obj(by_addin(at, "Controls", InvokeKind::Get, vec![]));
+        let control = obj(by_addin(&controls, "Add", InvokeKind::Method, vec![AutoValue::I4(kind)]));
+        by_addin(&control, "Caption", InvokeKind::Put, vec![AutoValue::text(caption)]);
+        control
+    };
+    let menu = add(&bar, 10, "Web page");
+    let entry = add(&menu, 1, "Show the pane");
+    by_addin(&entry, "OnAction", InvokeKind::Put, vec![AutoValue::text("WEBVIEW.PANE")]);
+
+    let shown = || {
+        let menus = runtime.command_bar_menus();
+        assert_eq!(menus.len(), 1);
+        let [menu] = &menus[0].items[..] else { panic!("one menu") };
+        assert_eq!(menu.label, "Web page");
+        let [entry] = &menu.children.as_ref().unwrap()[..] else { panic!("one entry") };
+        assert!(entry.enabled);
+        entry.token
+    };
+    let press = |token| {
+        runtime.ask_command_bar_button(token, None);
+        runtime.run_due_scheduled_macro(true).unwrap().unwrap();
+    };
+    press(shown());
+    invoke_kind(&model, &entry, "Execute", InvokeKind::Method, vec![]).unwrap_err();
+    bars.detach(model.workbook_identity().unwrap());
+    press(shown());
+    assert_eq!(*commands.0.borrow(), ["WEBVIEW.PANE", "WEBVIEW.PANE"]);
 }

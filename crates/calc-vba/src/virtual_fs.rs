@@ -758,6 +758,9 @@ impl FsInner {
                 }
             }
         }
+        if segments.len() > DEEPEST {
+            return Err(76);
+        }
         if segments.last().is_some_and(|name| is_null_device(name)) {
             return Ok(ResolvedPath {
                 drive,
@@ -1096,7 +1099,10 @@ impl FileSystemHal for VirtualHostServices {
         } else {
             entry.position.max(0) as usize
         };
-        let end = pos + bytes.len();
+        let end = pos.saturating_add(bytes.len());
+        if end > MOST_FILE_BYTES {
+            return Err(self.fault(cap, "print_line", 61, "the file would be larger than files here can be"));
+        }
         if end > entry.data.len() {
             entry.data.resize(end, 0);
         }
@@ -1168,7 +1174,10 @@ impl FileSystemHal for VirtualHostServices {
         } else {
             entry.position.max(0) as usize
         };
-        let end = pos + bytes.len();
+        let end = pos.saturating_add(bytes.len());
+        if end > MOST_FILE_BYTES {
+            return Err(self.fault(cap, "write_bytes", 61, "the file would be larger than files here can be"));
+        }
         if end > entry.data.len() {
             entry.data.resize(end, 0);
         }
@@ -1464,7 +1473,10 @@ impl FileSystemHal for VirtualHostServices {
                 .ok_or_else(|| self.fault(cap, "put", 13, "unsupported record type"))?,
         };
         let start = entry.position.max(0) as usize;
-        let end = start + bytes.len();
+        let end = start.saturating_add(bytes.len());
+        if end > MOST_FILE_BYTES {
+            return Err(self.fault(cap, "put", 61, "the file would be larger than files here can be"));
+        }
         if end > entry.data.len() {
             entry.data.resize(end, 0);
         }
@@ -1531,7 +1543,7 @@ impl FileSystemHal for VirtualHostServices {
             entry.position = if entry.mode == MODE_RANDOM && entry.record_len > 0 {
                 entry.position.saturating_add(entry.record_len)
             } else {
-                start.saturating_add(total) as i32
+                position_at(start.saturating_add(total))
             };
             let element = vt as u16;
             return match shape.bounds() {
@@ -1543,7 +1555,7 @@ impl FileSystemHal for VirtualHostServices {
         }
         if vt == VarType::String {
             let (slice, consumed) = if entry.mode == MODE_RANDOM && str_len <= 0 {
-                if start + 2 > entry.data.len() {
+                if start.saturating_add(2) > entry.data.len() {
                     entry.get_hit_eof = true;
                     return Ok(Variant::from_string(BStr::empty()));
                 }
@@ -1552,32 +1564,30 @@ impl FileSystemHal for VirtualHostServices {
                 (&entry.data[start + 2..end], 2 + len)
             } else {
                 let want = str_len.unsigned_abs() as usize;
-                if start + want > entry.data.len() {
-                    entry.get_hit_eof = true;
-                }
-                let end = (start + want).min(entry.data.len());
-                (&entry.data[start..end], want)
+                let end = start.saturating_add(want);
+                entry.get_hit_eof |= end > entry.data.len();
+                // `Seek` can go past the end, where there is nothing to read.
+                (&entry.data[start.min(entry.data.len())..end.min(entry.data.len())], want)
             };
             let text = ansi_decode(slice);
             entry.position = if entry.mode == MODE_RANDOM && entry.record_len > 0 {
                 entry.position.saturating_add(entry.record_len)
             } else {
-                (start + consumed) as i32
+                position_at(start.saturating_add(consumed))
             };
             return Ok(Variant::from_string(text));
         }
         let size = fixed_record_size(vt)
             .ok_or_else(|| self.fault(cap, "get", 13, "unsupported record type"))?;
-        if start + size > entry.data.len() {
-            entry.get_hit_eof = true;
-        }
         let mut buf = vec![0u8; size];
-        let avail = entry.data.len().saturating_sub(start).min(size);
-        buf[..avail].copy_from_slice(&entry.data[start..start + avail]);
+        let held = entry.data.get(start..).unwrap_or_default();
+        let avail = held.len().min(size);
+        buf[..avail].copy_from_slice(&held[..avail]);
+        entry.get_hit_eof |= avail < size;
         entry.position = if entry.mode == MODE_RANDOM && entry.record_len > 0 {
             entry.position.saturating_add(entry.record_len)
         } else {
-            (start + size) as i32
+            position_at(start.saturating_add(size))
         };
         Ok(decode_record(vt, &buf))
     }
@@ -1906,6 +1916,16 @@ impl FileSystemHal for VirtualHostServices {
         {
             return Err(self.fault(cap, "name", 58, "file already exists"));
         }
+        // Before the old one goes, it must be sure that the new one can stay.
+        if inner.mounts[new_res.mount_index].root.get(new_parent).is_none_or(|parent| !matches!(parent.kind, NodeKind::Dir(_))) {
+            return Err(self.fault(cap, "name", 76, "destination path not found"));
+        }
+        let within = new_res.mount_index == old_res.mount_index
+            && new_parent.len() >= old_res.rel_segments.len()
+            && old_res.rel_segments.iter().zip(new_parent).all(|(old, new)| old.to_lowercase() == new.to_lowercase());
+        if within {
+            return Err(self.fault(cap, "name", 75, "a folder can't move into itself"));
+        }
         let mut node = {
             let mount = &mut inner.mounts[old_res.mount_index];
             let Some(children) = mount.root.get_mut(old_parent).and_then(Node::children_mut) else {
@@ -2161,6 +2181,16 @@ fn normalize_posix(path: &str) -> String {
     }
 }
 
+/// The most bytes one file here holds: all of them are in memory.
+const MOST_FILE_BYTES: usize = 256 * 1024 * 1024;
+/// The deepest folder. A longer path than Windows' own 260 characters could not name one much deeper.
+const DEEPEST: usize = 128;
+
+/// A place in a file as VBA counts it.
+fn position_at(offset: usize) -> i32 {
+    i32::try_from(offset).unwrap_or(i32::MAX)
+}
+
 fn parse_relative_posix(rel: &str) -> Result<Vec<String>, String> {
     let normalized = rel.replace('\\', "/");
     let mut out = Vec::new();
@@ -2175,6 +2205,9 @@ fn parse_relative_posix(rel: &str) -> Result<Vec<String>, String> {
                 out.push(other.to_owned());
             }
         }
+    }
+    if out.len() > DEEPEST {
+        return Err(format!("a path of more than {DEEPEST} folders"));
     }
     Ok(out)
 }
@@ -2380,6 +2413,33 @@ fn decode_tree(bytes: &[u8], root: &mut Node) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `Seek` past the end reads nothing and grows no file past what files here hold, and a file that can't be renamed
+    /// stays.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_far_position_and_a_failed_rename_lose_nothing() {
+        let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).host_services();
+        let files = files.fs();
+        let name = |name: &str| Variant::from_string(format!(r"C:\Users\Browser\Documents\{name}").as_str());
+        let n = Variant::from_i32;
+        let far = files.open_variant(name("far.bin"), n((1 << 16) | MODE_BINARY)).unwrap();
+        for (kind, length) in [(VarType::String, -5), (VarType::String, i32::MIN), (VarType::Long, 0)] {
+            let kind = n(i32::from(kind as u16));
+            assert!(files.get_record_variant(far.clone(), n(100), kind.clone(), n(length)).is_ok());
+            assert!(files.get_record_variant(far.clone(), n(i32::MAX), kind, n(length)).is_ok());
+        }
+        let grown = files.put_record_variant(far.clone(), n(i32::MAX), Variant::from_u8(1), n(0));
+        assert_eq!(grown.unwrap_err().host_error_code, Some(61));
+        files.put_record_variant(far.clone(), n(3), Variant::from_u8(7), n(0)).unwrap();
+        files.close_variant(far).unwrap();
+        for (to, why) in [("missing\\far.bin", 76), ("far.bin\\far.bin", 76)] {
+            assert_eq!(files.name_variant(name("far.bin"), name(to)).unwrap_err().host_error_code, Some(why), "{to}");
+        }
+        let into_itself = files.name_variant(Variant::from_string(r"C:\Users\Browser"), name("Browser"));
+        assert_eq!(into_itself.unwrap_err().host_error_code, Some(75));
+        assert_eq!(files.file_len_variant(name("far.bin")).unwrap().as_i32(), Some(3));
+    }
 
     /// A whole file of bytes is written and read again, as `Put #1, , bytes` and `Open For Binary Access Read`
     /// with `Get #1, , bytes` do.

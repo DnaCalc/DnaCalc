@@ -2,7 +2,7 @@
 //! (`CustomXMLPart`, dc-3zb90). A node keeps its number for as long as the tree lives, also after it is taken out, so
 //! a program that holds one never finds another in its place.
 
-use crate::{XmlError, XmlEvent, XmlPart};
+use crate::{XmlError, XmlEvent, XmlLimits, XmlPart};
 use quick_xml::escape::{resolve_predefined_entity, unescape_with};
 use quick_xml::events::Event;
 use std::fmt::Write;
@@ -227,9 +227,39 @@ impl XmlTree {
         &self.nodes[id as usize]
     }
 
+    /// Whether there is a node of that number, in a place or in none.
+    pub fn has(&self, id: u32) -> bool {
+        (id as usize) < self.nodes.len()
+    }
+
     /// Whether the node is in the document.
     pub fn is_in(&self, id: u32) -> bool {
-        id == DOCUMENT || (id as usize) < self.nodes.len() && self.node(id).parent.is_some_and(|parent| self.is_in(parent))
+        id == DOCUMENT || self.has(id) && self.node(id).parent.is_some_and(|parent| self.is_in(parent))
+    }
+
+    /// How many levels of elements the node is, itself included.
+    fn levels(&self, id: u32) -> usize {
+        let node = self.node(id);
+        if node.kind != XmlNodeKind::Element {
+            return 0;
+        }
+        1 + node.children.iter().map(|child| self.levels(*child)).max().unwrap_or(0)
+    }
+
+    /// Makes a CDATA section the text it holds.
+    pub fn make_text(&mut self, id: u32) {
+        if self.node(id).kind == XmlNodeKind::CData {
+            self.nodes[id as usize].kind = XmlNodeKind::Text;
+        }
+    }
+
+    /// Declares `prefix` at the element, in place of what it stood for there.
+    fn declare(&mut self, element: u32, prefix: String, uri: String) {
+        let declared = &mut self.nodes[element as usize].declared;
+        match declared.iter_mut().find(|(held, _)| *held == prefix) {
+            Some((_, held)) => *held = uri,
+            None => declared.push((prefix, uri)),
+        }
     }
 
     /// The document element.
@@ -288,8 +318,21 @@ impl XmlTree {
     }
 
     /// Puts a node of no parent into `parent`, before one of its children or after the last. The document keeps one
-    /// element, and an element no two attributes of one name: otherwise nothing changes and the answer is `false`.
+    /// element, an element no two attributes of one name, a node is not put inside itself, and elements do not nest
+    /// deeper than a document that is read may: otherwise nothing changes and the answer is `false`.
     pub fn insert(&mut self, parent: u32, id: u32, before: Option<u32>) -> bool {
+        if !self.has(parent) || !self.has(id) {
+            return false;
+        }
+        let mut depth = self.levels(id);
+        let mut above = Some(parent);
+        while let Some(at) = above {
+            depth += usize::from(at != DOCUMENT);
+            if at == id || depth > XmlLimits::default().max_depth as usize {
+                return false;
+            }
+            above = self.node(at).parent;
+        }
         let (node, into) = (self.node(id), self.node(parent));
         if node.parent.is_some() || !matches!(into.kind, XmlNodeKind::Element | XmlNodeKind::Document) {
             return false;
@@ -338,7 +381,7 @@ impl XmlTree {
         }
         if namespace.is_empty() {
             self.nodes[id as usize].prefix.clear();
-            self.nodes[id as usize].declared.push((String::new(), String::new()));
+            self.declare(id, String::new(), String::new());
             return;
         }
         let mut next = Some(element);
@@ -357,7 +400,7 @@ impl XmlTree {
             String::new()
         };
         self.nodes[id as usize].prefix.clone_from(&prefix);
-        self.nodes[element as usize].declared.push((prefix, namespace));
+        self.declare(element, prefix, namespace);
     }
 
     /// The node and what is in it as XML.
@@ -449,6 +492,16 @@ mod tests {
             tree.xml(DOCUMENT),
             "<p:a xmlns:p=\"urn:a\" xmlns:ns0=\"urn:f\" e=\"1\" ns0:f=\"2\"><p:c/><b/><d xmlns=\"urn:d\"/></p:a>"
         );
+        // A node is not put inside itself, and elements nest only so deep.
+        let outer = tree.fragment("<o><i/></o>").unwrap();
+        let inner = tree.node(outer).children[0];
+        assert!(!tree.insert(inner, outer, None) && !tree.insert(outer, outer, None) && !tree.insert(root, 9_999, None));
+        let mut deepest = outer;
+        let placed = (0..400).take_while(|_| {
+            let next = tree.add(XmlNode::new(XmlNodeKind::Element, "n", "", ""));
+            tree.insert(deepest, next, None).then(|| deepest = next).is_some()
+        });
+        assert_eq!(placed.count(), 255);
         let again = tree.add(XmlNode::new(XmlNodeKind::Attribute, "e", "", "3"));
         assert!(!tree.insert(root, again, None));
         let second = tree.fragment("<x/>").unwrap();

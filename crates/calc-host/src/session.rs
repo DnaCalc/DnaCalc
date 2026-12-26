@@ -570,6 +570,8 @@ pub type AsyncSource = std::rc::Rc<dyn Fn(&[u64]) -> Vec<(u64, calc_doc_model::v
 pub struct HostSession {
     pub(crate) workbook_events: crate::events::WorkbookEventState,
     file_location: Option<String>,
+    /// The file that a new workbook was made from ([`Self::set_template_location`]).
+    template_location: Option<String>,
     /// Hears of the workbook's file each time it is written ([`Self::on_file_written`]).
     file_written: Option<FileWritten>,
     /// The folder of the workbook's file, kept while Save As gives the workbook its new name.
@@ -595,7 +597,7 @@ pub struct HostSession {
     replacing: BTreeSet<CellKey>,
     /// The running command moved cells, perhaps into a spill ([`Self::spills_over_content`]).
     moved: bool,
-    history: History,
+    pub(crate) history: History,
     /// The selection and each sheet's remembered one: the window record's once a runtime adopts the session (dc-gfac4).
     view: RefCell<crate::runtime::window_table::SelectionCell>,
     subscriptions: BTreeMap<SubscriptionId, Subscription>,
@@ -890,6 +892,15 @@ impl HostSession {
         self.notify_workbook_context();
     }
 
+    /// This new workbook, which has no file yet, was made from the file at `full_name`: what that file may do holds here.
+    pub fn set_template_location(&mut self, full_name: String) {
+        self.template_location = Some(full_name);
+    }
+
+    pub fn template_location(&self) -> Option<&str> {
+        self.template_location.as_deref()
+    }
+
     /// Publish the workbook's own VBA project to the other workbooks open in the same runtime,
     /// under the workbook's full name (dc-snz.9): a workbook-qualified call whose link names that
     /// file (`[1]!OtherFunc(2)`) binds its functions. `None` publishes none. The host installing
@@ -974,6 +985,7 @@ impl HostSession {
         HostSession {
             workbook_events: crate::events::WorkbookEventState::default(),
             file_location: None,
+            template_location: None,
             file_written: None,
             file_folder: None,
             link_folders: BTreeMap::new(),
@@ -4446,6 +4458,21 @@ impl HostSession {
         Ok(())
     }
 
+    /// Commits `edits` that are no step of the person's. Whether they were committed.
+    pub(crate) fn commit_unrecorded(&mut self, edits: &[CellEdit]) -> bool {
+        let mut receipt = IntentReceipt {
+            ingress: CommandIngress::Automation,
+            seq: self.next_seq,
+            parent: self.active_command.get().map(|command| command.seq),
+            error: None,
+            committed: None,
+            recalc: None,
+            revision: self.host.revision(),
+            deltas: 0,
+        };
+        self.commit_moves(edits, &[], None, &mut receipt).is_ok()
+    }
+
     fn after_commit(
         &mut self,
         receipt: &mut IntentReceipt,
@@ -4613,6 +4640,9 @@ impl HostSession {
             return Err(IntentError::Workbook(
                 "The macro checkpoint is no longer the last workbook change.".into(),
             ));
+        }
+        if self.links_behind() {
+            self.follow_links();
         }
         let mut step = self.history.pop_undo().ok_or(IntentError::NothingToUndo)?;
         self.pivot_fit = None;
@@ -4782,6 +4812,9 @@ impl HostSession {
             return Err(IntentError::Workbook(
                 "Workbook history is unavailable during a macro run.".into(),
             ));
+        }
+        if self.links_behind() {
+            self.follow_links();
         }
         let mut step = self.history.pop_redo().ok_or(IntentError::NothingToRedo)?;
         // The formulas may have been calculated since the step was undone.

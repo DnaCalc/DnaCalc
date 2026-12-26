@@ -125,7 +125,7 @@ pub(crate) fn wrap(state: &Rc<State>, target: &ObjectRef) -> Result<IDispatch, A
     // Incomplete inherited layouts still work through IDispatch. Their IID is never advertised.
     let table = generated_vtable(interface)
         .unwrap_or_else(|| generated_vtable(id("Window")).expect("complete IDispatch layout"));
-    let mut wrapper = Box::new(Wrapper {
+    let wrapper = Box::into_raw(Box::new(Wrapper {
         vtable: table.as_ptr(),
         references: AtomicU32::new(1),
         target: ObjectRef {
@@ -147,16 +147,16 @@ pub(crate) fn wrap(state: &Rc<State>, target: &ObjectRef) -> Result<IDispatch, A
             vtable: CONNECTION.0.as_ptr(),
             owner: ptr::null_mut(),
         },
-    });
-    let pointer = &mut *wrapper as *mut Wrapper;
-    wrapper.support.owner = pointer;
-    wrapper.container.owner = pointer;
-    wrapper.connection.owner = pointer;
-    state
-        .wrappers
-        .borrow_mut()
-        .insert(pointer as usize, wrapper.target.clone());
-    let dispatch = unsafe { IDispatch::from_raw(Box::into_raw(wrapper).cast()) };
+    }));
+    // The object itself holds these, so they come from the pointer that its clients get.
+    let target = unsafe {
+        (*wrapper).support.owner = wrapper;
+        (*wrapper).container.owner = wrapper;
+        (*wrapper).connection.owner = wrapper;
+        (*wrapper).target.clone()
+    };
+    state.wrappers.borrow_mut().insert(wrapper as usize, target);
+    let dispatch = unsafe { IDispatch::from_raw(wrapper.cast()) };
     if application {
         *state.application_wrapper.borrow_mut() = Some(dispatch.clone());
     }

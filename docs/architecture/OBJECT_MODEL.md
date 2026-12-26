@@ -547,7 +547,7 @@ gridlines beside `Gridline 1` and `Gridline 4`, and names of secondary axes.
   add-ins can call, formulas in R1C1 form, the ribbon through `SHOW.TOOLBAR`, and a cell of a closed workbook, which is
   opened for the question with events off and closed again.
 
-Not there: `DisplayRightToLeft` (the display is not mirrored), `SendKeys`, `UpdateLink`, `LinkInfo`, `SetBackgroundPicture`,
+Not there: `DisplayRightToLeft` (the display is not mirrored), `UpdateLink`, `LinkInfo`, `SetBackgroundPicture`,
 `FindFormat` and `ReplaceFormat`.
 
 Excel has not answered questions about this section yet. To ask: two custom properties with one name, what kinds of value
@@ -1016,6 +1016,36 @@ with `Handlers::on_in`.
   objects; the editor's own menus. `CodePanes` lists every module, where Excel counts those that were opened.
 
 Tests: `macro_code` in calc-host-vba tests/format_answers.rs replays Excel's answers, `macros_write_macros` runs whole macros.
+
+### 10zo. Keys that a macro presses (26 Dec 2026)
+
+`Application.SendKeys` and VBA's `SendKeys` are one member: `automation/send_keys.rs` reads Excel's notation and keeps the keys in the
+runtime. The next frame of a person's page takes them as `ViewRequest::PressKeys` (contract 1.96), when the macro has ended or waits at a prompt.
+`Session::press_sent_keys` presses them one at a time, because a key may open the dialog that the next one is for: in the open dialog
+or form, else behind the keys of the worksheet. `Wait` changes nothing. This is on purpose not Excel's: the keys never reach another program, not
+even on Windows, and never the dialogs that say what macros may do. Text the notation does not allow gives error 5, a Guarded macro error 70,
+and a host without a page "not available". NumLock, CapsLock and ScrollLock are the person's and are left alone.
+`xlcSendKeys` stays refused.
+
+### 10zp. Charts in space, pictures as fills, macros named by On properties (26 Dec 2026)
+
+Compared with Excel 16.0.20729 unless it says otherwise.
+
+- **3-D charts.** `ChartType` makes columns, bars, lines, areas and pies in space. `InSpace` (chart_design.rs) makes the flat
+  chart and raises it, with the view that Excel writes for each kind; `save/chart/space.rs` writes the file. Exploded pies and
+  stock charts go the same way. Surfaces, cylinders, cones and pyramids stay refused.
+- **Floor and walls** are `ChartElement::Wall`. A pie in space has them too. A flat chart gives the objects, and each of their
+  members fails with 1004. `Chart.Walls` is both walls: what is set on it goes to each.
+- **A chart that becomes another one.** A chart of a file is written as a new part when its kind changes. `renewed_charts` in the
+  application's state leads the objects a macro holds to that part (`of_renewed_chart`).
+- **Fills.** `UserPicture` keeps the picture in the file and in copies; a missing file is error 440, a line error 5. `PresetGradient`
+  has the 24 tables that Excel writes, and `PresetGradientType` names one by its stops.
+- **`Decorative`, `BlackWhiteMode`** are kept and saved. Nothing draws the second.
+- **`TextEffect`** is the shape's own text. `AddTextEffect` stays refused: its letters have effects that a text run doesn't hold.
+- **`ChartWizard`** takes the galleries and formats that were measured, and refuses the others.
+- **`OnSheetActivate`, `OnSheetDeactivate`, `OnEntry`, `OnDoubleClick`** (registered_macros.rs) name a macro as `OnCalculate` does. An
+  unset one reads Empty. Excel ran none of them for what a macro does. That they run for the person, the sheet's own before
+  the workbook's and the application's, follows Microsoft's description and is not measured.
 
 ## 11. Open items
 

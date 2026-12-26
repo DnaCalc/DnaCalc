@@ -24,7 +24,21 @@ pub struct ProjectGrant {
     reason: GrantReason,
     /// The policy bound to every runtime host prepared under this grant.
     policy: calc_macro_security::VbaPolicy,
+    /// How the files that macros and programs open are looked up, where a blocked origin holds their projects.
+    origins: Option<OriginOf>,
 }
+
+/// Where the file of a path came from.
+#[derive(Clone, Copy, Debug)]
+struct OriginOf(fn(&str) -> FileOrigin);
+
+impl PartialEq for OriginOf {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::fn_addr_eq(self.0, other.0)
+    }
+}
+
+impl Eq for OriginOf {}
 
 /// Why a [`ProjectGrant`] was given.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +77,7 @@ impl ProjectGrant {
             None => Ok(Self {
                 reason: GrantReason::PersonEnabled,
                 policy,
+                origins: None,
             }),
         }
     }
@@ -78,6 +93,7 @@ impl ProjectGrant {
         Self {
             reason: GrantReason::PersonUnblocked(origin.block()),
             policy,
+            origins: None,
         }
     }
 
@@ -87,7 +103,20 @@ impl ProjectGrant {
         Self {
             reason: GrantReason::TrustAll { by: by.to_owned() },
             policy,
+            origins: None,
         }
+    }
+
+    /// The grant of a program that opens files it was not told about: those of the internet, the network or an unknown
+    /// origin open with their projects held.
+    pub fn for_unblocked_files(mut self, origin: fn(&str) -> FileOrigin) -> Self {
+        self.origins = Some(OriginOf(origin));
+        self
+    }
+
+    /// Whether the project of the file `path` may run under this grant.
+    pub(crate) fn covers(&self, path: &str) -> bool {
+        self.origins.is_none_or(|origin| (origin.0)(path).block().is_none())
     }
 
     /// The policy the VBA host enforces for the project this grant lets run.
@@ -104,6 +133,7 @@ impl ProjectGrant {
                 package_sha256: package_sha256.to_owned(),
             },
             policy: calc_macro_security::VbaPolicy::Full,
+            origins: None,
         }
     }
 

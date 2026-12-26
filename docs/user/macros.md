@@ -110,7 +110,8 @@ The folder has a project file (`.basproj`) and a file for each module.
 - A project locked with a password for viewing is not written out. A workbook without macros has nothing to open yet.
 
 **Debugging** is off until you ask for it, because macros run slower with it. Search for the command **Let the code editor debug macros, or
-stop that**. DNA Calc then says the number of its process; attach your editor's debugger to that number. While a macro is stopped, DNA Calc
+stop that**. DNA Calc then says the number of its process; attach your editor's debugger to that number. The debugger is the
+program `calcvba-cli`: take the one that belongs to your version of DNA Calc, because another may not find it. While a macro is stopped, DNA Calc
 says so above the sheet, and the workbook waits until you go on or end the macro in the editor. The same command turns debugging off.
 Set breakpoints in the module files (`.bas`) of the folder. For the code of a worksheet, a form or a class, set them in the module that the
 debugger itself lists under the workbook's project, because the file has extra lines above the code. When an edit of yours comes into the
@@ -156,6 +157,15 @@ writes macros can put code into any workbook you have open.
 | Change VBA code | No |
 
 At Unguarded all of these are allowed, changing VBA code only after you [allow that too](#macros-that-change-macros). Some still need Windows: on Linux and in the browser there is no Word to start.
+
+## Macros that press keys
+
+At Unguarded a macro can press keys for you with `SendKeys`, as `Application.SendKeys "{F5}C7~"` does. In Excel such keys go to the
+window in front, whichever program it belongs to. DNA Calc presses them only in its own window: in the cells, in its dialogs, and in the
+questions and forms that macros show. It presses none in **Macro security** or the **Add-ins** window, so no macro can allow itself more.
+
+The keys are pressed when the macro ends, or when it asks you something: keys sent just before a `MsgBox` answer it. A run without a
+window, such as `dnacalc run`, gives an error.
 
 ## Windows compatibility
 

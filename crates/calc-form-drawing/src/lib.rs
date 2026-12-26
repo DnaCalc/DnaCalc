@@ -226,6 +226,10 @@ pub struct LetterWidths {
     faces: BTreeMap<String, [usize; 4]>,
 }
 
+/// The letters of a table, and the tables and faces, that a page may tell.
+const MOST_LETTERS: u64 = 65_536;
+const MOST_TABLES: usize = 256;
+
 /// What a page tells: numbers in ten-thousandths of the font size, and faces that share a table.
 #[derive(serde::Deserialize)]
 struct Told {
@@ -240,6 +244,13 @@ struct Told {
 impl LetterWidths {
     pub fn read(told: &str) -> Result<Self, String> {
         let told: Told = serde_json::from_str(told).map_err(|error| error.to_string())?;
+        // A page tells some hundreds of letters and a few faces.
+        let many = told.ranges.iter().fold(0u64, |many, [first, last]| {
+            many.saturating_add(u64::from(last.saturating_sub(*first)) + 1)
+        });
+        if many > MOST_LETTERS || told.tables.len() > MOST_TABLES || told.faces.len() > MOST_TABLES {
+            return Err("more letter widths than a page measures".into());
+        }
         let letters: Vec<char> =
             told.ranges.iter().flat_map(|[first, last]| *first..=*last).filter_map(char::from_u32).collect();
         let part = |number: u32| number as f32 / 10_000.0;
@@ -359,5 +370,6 @@ mod tests {
         assert_eq!(width("ARIAL", 4, "a"), 7.0);
         assert_eq!(width("Not Measured", 0, "a\u{4e00}"), 15.0);
         assert!(LetterWidths::read(r#"{"ranges":[[97,98]],"tables":[[1,2,3,4]],"faces":[]}"#).is_err());
+        assert!(LetterWidths::read(r#"{"ranges":[[0,4294967295]],"tables":[],"faces":[]}"#).unwrap_err().contains("more letter widths"));
     }
 }

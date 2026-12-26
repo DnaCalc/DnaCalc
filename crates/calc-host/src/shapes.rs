@@ -104,6 +104,8 @@ pub enum ShapeChange {
         left: Points,
         top: Points,
     },
+    /// Fill a shape with an image, stretched over it.
+    FillPicture { id: u32, content_type: String, bytes: std::sync::Arc<[u8]> },
     /// (dc-zjsg.4).
     AddPicture {
         /// The horizontal offset from the worksheet’s left edge, in points.
@@ -156,6 +158,10 @@ pub enum ShapeChange {
         /// The new text.
         text: Option<String>,
     },
+    /// Say whether the object is only decoration.
+    Decorative { id: u32, on: bool },
+    /// Set how the object looks in black and white (`bwMode`).
+    BlackWhite { id: u32, mode: String },
     /// Set the title that stands beside the alternative text, or take it away.
     Title {
         /// The drawing object ID on this sheet.
@@ -986,19 +992,20 @@ impl HostState {
     ///
     /// Cell-based anchors use the sheet’s current column widths and row heights.
     pub fn anchor_rectangle(&self, sheet: SheetId, anchor: &ChartAnchor) -> (f64, f64, f64, f64) {
+        // A file can name any number: past the sheet's edge there are no more columns or rows.
         let x = |p: &DrawingPoint| {
-            (1..=p.column)
+            (1..=p.column.min(calc_doc_model::Axis::Columns.size()))
                 .map(|c| self.column_points(sheet, c))
                 .sum::<f64>()
                 + p.column_offset as f64 / EMU_PER_POINT
         };
         let y = |p: &DrawingPoint| {
-            (1..=p.row).map(|r| self.row_points(sheet, r)).sum::<f64>()
-                + p.row_offset as f64 / EMU_PER_POINT
+            self.rows_points(sheet, p.row.min(calc_doc_model::Axis::Rows.size())) + p.row_offset as f64 / EMU_PER_POINT
         };
-        match anchor {
+        let (left, top, width, height) = match anchor {
             ChartAnchor::TwoCell { from, to } => {
-                (x(from), y(from), x(to) - x(from), y(to) - y(from))
+                let (left, top) = (x(from), y(from));
+                (left, top, x(to) - left, y(to) - top)
             }
             ChartAnchor::OneCell {
                 from,
@@ -1021,7 +1028,20 @@ impl HostState {
                 *width as f64 / EMU_PER_POINT,
                 *height as f64 / EMU_PER_POINT,
             ),
+        };
+        (left, top, width.max(0.0), height.max(0.0))
+    }
+
+    /// The height of the first `rows` rows together, in points. Only those with a format of their own are looked at.
+    fn rows_points(&self, sheet: SheetId, rows: u32) -> f64 {
+        let layouts = self.model().definitions().axis_layouts();
+        let (mut own, mut listed) = (0.0, 0u32);
+        for (_, format) in layouts.bands(sheet, calc_doc_model::Axis::Rows).take_while(|(row, _)| *row <= rows) {
+            own += self.row_points_of(sheet, format);
+            listed += 1;
         }
+        let rest = rows - listed;
+        if rest == 0 { own } else { own + f64::from(rest) * self.row_points_of(sheet, layouts.unlisted(sheet, calc_doc_model::Axis::Rows)) }
     }
 
     /// The cells and offsets of a rectangle on `sheet`: left, top, width and height in points.
@@ -1698,7 +1718,7 @@ pub(crate) fn changed(
     };
     let slicer = |id: u32| shapes.iter().any(|shape| shape.id == id && shape.kind == ShapeKind::Slicer);
     let refused = match &change {
-        ShapeChange::Fill { id, .. } | ShapeChange::Line { id, .. } | ShapeChange::Rotate { id, .. } | ShapeChange::Macro { id, .. } => slicer(*id),
+        ShapeChange::Fill { id, .. } | ShapeChange::FillPicture { id, .. } | ShapeChange::Line { id, .. } | ShapeChange::Rotate { id, .. } | ShapeChange::Macro { id, .. } => slicer(*id),
         ShapeChange::Group { ids } => ids.iter().any(|id| slicer(*id)),
         _ => false,
     };
@@ -1813,16 +1833,7 @@ pub(crate) fn changed(
             {
                 return Err(refusal("Use a position and size on the worksheet"));
             }
-            if !matches!(
-                content_type.as_str(),
-                "image/png"
-                    | "image/jpeg"
-                    | "image/gif"
-                    | "image/bmp"
-                    | "image/tiff"
-                    | "image/x-emf"
-                    | "image/x-wmf"
-            ) || bytes.is_empty()
+            if !insertable(&content_type) || bytes.is_empty()
             {
                 return Err(refusal(
                     "Insert a PNG, JPEG, GIF, BMP, TIFF, EMF or WMF picture",
@@ -1867,6 +1878,8 @@ pub(crate) fn changed(
             anywhere(&mut shapes, id)?.description = text;
         }
         ShapeChange::Title { id, text } => anywhere(&mut shapes, id)?.title = text,
+        ShapeChange::Decorative { id, on } => anywhere(&mut shapes, id)?.decorative = on,
+        ShapeChange::BlackWhite { id, mode } => anywhere(&mut shapes, id)?.black_white = Some(mode),
         ShapeChange::LockAspect { id, on } => anywhere(&mut shapes, id)?.lock_aspect = on,
         ShapeChange::Shadow { id, shadow } => {
             let shape = anywhere(&mut shapes, id)?;
@@ -1978,7 +1991,24 @@ pub(crate) fn changed(
             shapes[index].adjust = adjust;
         }
         ShapeChange::Fill { id, fill } => {
-            anywhere(&mut shapes, id)?.fill = fill;
+            let shape = anywhere(&mut shapes, id)?;
+            shape.fill = fill;
+            if shape.kind != ShapeKind::Picture {
+                (shape.media, shape.picture) = (None, None);
+            }
+        }
+        ShapeChange::FillPicture { id, content_type, bytes } => {
+            if !insertable(&content_type) || bytes.is_empty() {
+                return Err(refusal("Fill it with a PNG, JPEG, GIF, BMP, TIFF, EMF or WMF picture"));
+            }
+            let shape = anywhere(&mut shapes, id)?;
+            if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) {
+                return Err(refusal("Only a shape or a text box is filled with a picture"));
+            }
+            let image = calc_doc_model::PictureMedia { part: String::new(), content_type, size: bytes.len() as u64, bytes };
+            shape.fill = ShapeFill::Picture(String::new());
+            shape.picture = None;
+            shape.media = Some(calc_doc_model::ShapePicture { image: Some(image), svg: None, crop: [0; 4], link: None });
         }
         ShapeChange::Line { id, line } => {
             anywhere(&mut shapes, id)?.line = line;
@@ -2722,6 +2752,11 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
         }
     }
     out
+}
+
+/// The kinds of image that Excel keeps in a workbook.
+fn insertable(content_type: &str) -> bool {
+    matches!(content_type, "image/png" | "image/jpeg" | "image/gif" | "image/bmp" | "image/tiff" | "image/x-emf" | "image/x-wmf")
 }
 
 /// A picture as a program puts one on a sheet or in a chart, its place and size in points.

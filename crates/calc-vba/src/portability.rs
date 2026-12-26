@@ -37,8 +37,8 @@ pub const fn provision_to_support(provision: Provision) -> Support {
 pub(crate) fn host_need_for_vba_feature(feature: &str) -> Option<Need> {
     match feature {
         "MsgBox" | "InputBox" => Some(Need::Dialog),
-        "Shell" => Some(Need::Process),
-        "SendKeys" | "AppActivate" => Some(Need::Keys),
+        "Shell" | "AppActivate" => Some(Need::Process),
+        "SendKeys" => Some(Need::Keys),
         "Environ" | "Environ/$" => Some(Need::Environment),
         "GetSetting" | "SaveSetting" | "DeleteSetting" | "GetAllSettings" => Some(Need::Settings),
         "Unload" => Some(Need::Forms),

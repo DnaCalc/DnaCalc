@@ -9,9 +9,9 @@ use calc_doc_model::ShapeKind;
 use calc_object_model::{Handler, ReportItem};
 
 /// The collections of drawn shapes, with the class of one.
-const DRAWN: [(&str, &str); 7] = [
+const DRAWN: [(&str, &str); 8] = [
     ("TextBoxes", "TextBox"), ("Rectangles", "Rectangle"), ("Ovals", "Oval"), ("Lines", "Line"), ("Arcs", "Arc"), ("Drawings", "Drawing"),
-    ("Pictures", "Picture"),
+    ("GroupObjects", "GroupObject"), ("Pictures", "Picture"),
 ];
 
 /// What a collection passes on to each of its objects.
@@ -59,7 +59,7 @@ impl WorkbookAutomation {
             }
         };
         // `Pictures` has its own members.
-        for (collection, _) in &DRAWN[..6] {
+        for (collection, _) in &DRAWN[..7] {
             on("Worksheet", collection, Method, |m, t, c| {
                 let (workbook, sheet, _) = Self::report_key(t)?;
                 m.read_host(t, |_, _, _| Ok(()))?;
@@ -343,6 +343,7 @@ impl WorkbookAutomation {
             Ok(shapes.iter().filter(|shape| match collection {
                 "TextBoxes" => shape.kind == ShapeKind::TextBox,
                 "Pictures" => shape.kind == ShapeKind::Picture,
+                "GroupObjects" => shape.kind == ShapeKind::Group,
                 "Lines" => shape.kind == ShapeKind::Connector || shape.kind == ShapeKind::Shape && shape.geometry.as_deref() == Some("line"),
                 "Ovals" => shape.kind == ShapeKind::Shape && shape.geometry.as_deref() == Some("ellipse"),
                 "Arcs" => shape.kind == ShapeKind::Shape && shape.geometry.as_deref() == Some("arc"),

@@ -97,7 +97,7 @@ pub(crate) fn excel_exp(x: f64) -> f64 {
 ///   second dropped term `d2` exceeds `LN_DBL_MAX` (`709.782712` vs `709.782713`, 2-ULP edge),
 ///   `exp(d2)` overflows to `+Inf` and `0 * +Inf = NaN` (`#NUM!`), even when `d1 + d2 <= LN_DBL_MAX`
 ///   (proving separate `exp(d1) * exp(d2)` factors and magnitude-ordered Fast2Sum when `|term| > |stored|`).
-pub(crate) fn excel_exp_compensated(start: f64, terms: &[f64]) -> f64 {
+pub(crate) fn excel_exp_compensated(start: f64, terms: &[f64; 2]) -> f64 {
     exp_compensated::<Native>(start, terms)
 }
 
@@ -120,7 +120,7 @@ fn compensated_subtract<F: Fpu>(stored: f64, term: f64) -> (f64, f64) {
     (next, dropped)
 }
 
-fn exp_compensated<F: Fpu>(start: f64, terms: &[f64]) -> f64 {
+fn exp_compensated<F: Fpu>(start: f64, terms: &[f64; 2]) -> f64 {
     let mut stored = start;
     let mut factors = [1.0_f64; 2];
     for (term, factor) in terms.iter().zip(factors.iter_mut()) {
@@ -129,7 +129,7 @@ fn exp_compensated<F: Fpu>(start: f64, terms: &[f64]) -> f64 {
         stored = next;
     }
     let mut value = exp_with::<F>(stored, CW);
-    for factor in &factors[..terms.len()] {
+    for factor in &factors {
         value = F::store(&F::mul(&load(value), &load(*factor), CW), CW);
     }
     value
@@ -750,6 +750,9 @@ pub(crate) fn excel_geomean(values: &[f64]) -> Option<f64> {
 }
 
 fn geomean<F: Fpu>(values: &[f64]) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
     let mut product = 1.0_f64;
     let mut exponent: i64 = 0;
     for &v in values {
@@ -1146,7 +1149,7 @@ mod tests {
         assert_eq!(geomean::<Soft>(&[2.0, 8.0]), Some(4.0));
         assert!(exp_with::<Soft>(1.5, CW_RZ) <= exp_with::<Soft>(1.5, CW));
         assert_eq!(
-            exp_compensated::<Soft>(1.5, &[0.25]),
+            exp_compensated::<Soft>(1.5, &[0.25, 0.0]),
             exp_with::<Soft>(1.25, CW)
         );
         assert_eq!(

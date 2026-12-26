@@ -13,6 +13,7 @@ use crate::settings::Settings;
 use crate::surrogate::{Remote, RemoteFiles, SurrogateEnd, run_surrogate};
 use calc_platform_desktop::surrogate::{StreamWire, Supervisor};
 use calc_addin_host::{AddinHost, Document, RtdClient, RtdProvider};
+use calc_platform_desktop::write_replacing;
 use calc_platform_desktop::dialogs::{self, Buttons, FileFilter, Pressed};
 use calc_platform_desktop::{
     Shell, ThreadMessage, ThreadTimer, WebView, WebViewOptions, per_monitor_dpi_aware,
@@ -257,6 +258,24 @@ const SESSION_FILES: [FileFilter<'static>; 2] = [
     },
 ];
 
+impl Dialogs {
+    fn read(&mut self, path: &Path) -> Result<(String, Vec<u8>), String> {
+        let opened = calc_platform_desktop::origin::open_file(path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        self.origin = opened.origin;
+        self.path = Some(opened.path);
+        Ok((opened.name, opened.bytes))
+    }
+
+    /// A file that the page or the add-in process names, without a folder.
+    fn plain_name(name: &str) -> Result<&str, String> {
+        let plain = Path::new(name).file_name().is_some_and(|only| only == name)
+            && !name.contains(['/', '\\', ':'])
+            && !name.chars().any(char::is_control);
+        plain.then_some(name).ok_or_else(|| format!("{name:?} is no file name."))
+    }
+}
+
 impl Files for Dialogs {
     fn choose_open(&mut self) -> Result<Option<(String, Vec<u8>)>, String> {
         let path = if let Some(scripted) = self.open_files.pop_front() {
@@ -268,15 +287,14 @@ impl Files for Dialogs {
         } else {
             return Ok(None);
         };
-        self.read_recent(&path).map(Some)
+        self.read(&path).map(Some)
     }
 
     fn read_recent(&mut self, path: &Path) -> Result<(String, Vec<u8>), String> {
-        let opened = calc_platform_desktop::origin::open_file(path)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        self.origin = opened.origin;
-        self.path = Some(opened.path);
-        Ok((opened.name, opened.bytes))
+        if !self.settings.borrow().recent.iter().any(|recent| Path::new(recent) == path) {
+            return Err(format!("{} is not in the list of recent files.", path.display()));
+        }
+        self.read(path)
     }
 
     fn opened_path(&self) -> Option<PathBuf> {
@@ -304,7 +322,11 @@ impl Files for Dialogs {
         if self.save_dir.is_some() {
             return Ok(false);
         }
-        std::fs::write(path, bytes).map_err(|e| format!("{path}: {e}"))?;
+        // Only a file that the person opened or saved to.
+        if self.path.as_deref() != Some(Path::new(path)) && !self.settings.borrow().recent.iter().any(|recent| recent == path) {
+            return Err(format!("{path} was neither opened nor saved here."));
+        }
+        write_replacing(Path::new(path), bytes)?;
         Ok(true)
     }
 
@@ -354,8 +376,10 @@ impl Files for Dialogs {
                 let folder = self.settings.borrow().folder().join("refused");
                 std::fs::create_dir_all(&folder)
                     .map_err(|e| format!("{}: {e}", folder.display()))?;
-                let copy = folder.join(name);
-                std::fs::write(&copy, bytes).map_err(|e| format!("{}: {e}", copy.display()))?;
+                let copy = folder.join(Self::plain_name(name)?);
+                std::fs::write(&copy, bytes)
+                    .and_then(|()| calc_platform_desktop::origin::mark_as_from_elsewhere(&copy))
+                    .map_err(|e| format!("{}: {e}", copy.display()))?;
                 copy
             }
         };
@@ -390,7 +414,7 @@ impl Files for Dialogs {
             *count += 1;
             let folder = directory.join(count.to_string());
             std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-            let path = folder.join(suggested);
+            let path = folder.join(Self::plain_name(suggested)?);
             std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
             return Ok(Some(path.display().to_string()));
         }
@@ -429,7 +453,8 @@ impl Files for Dialogs {
                 "Save this session with the .{extension} extension."
             ));
         }
-        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        write_replacing(&path, bytes)?;
+        self.path = Some(path.clone());
         Ok(Some(path.display().to_string()))
     }
 
@@ -894,7 +919,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut browser_args = String::new();
     if let Some(port) = o.debug_port {
         browser_args.push_str(&format!(
-            " --remote-debugging-port={port} --remote-allow-origins=*"
+            " --remote-debugging-port={port} --remote-allow-origins=http://127.0.0.1:{port},http://localhost:{port}"
         ));
     }
     let web = WebView::create(
