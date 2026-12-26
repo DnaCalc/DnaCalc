@@ -436,6 +436,9 @@ impl XllHost {
                 registration: registration.clone(),
                 bound: true,
             });
+            // The key is folded; formulas show the name as the add-in spells it.
+            let own = &registration.info.name;
+            let name = if calc_value::fold_workbook_name(own) == *name { own } else { name };
             functions.register_provider(
                 calc_fml::CallableProvider::Xll,
                 None,
