@@ -141,7 +141,7 @@ impl HostRuntime {
     }
 
     /// The open workbooks but `id`, each with its session.
-    fn workbooks_beside(&self, id: u64) -> Vec<(crate::DomainWorkbookId, Rc<RefCell<crate::HostSession>>)> {
+    pub(crate) fn workbooks_beside(&self, id: u64) -> Vec<(crate::DomainWorkbookId, Rc<RefCell<crate::HostSession>>)> {
         let domain = self.domain.borrow();
         let own = crate::DomainWorkbookId::of_book(id);
         let others = domain.workbook_ids().filter(|other| *other != own);

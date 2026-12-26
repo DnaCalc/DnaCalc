@@ -934,7 +934,7 @@ fn command_button(session: Session, id: &'static str, label: &'static str) -> im
             session
                 .chords_for(&command)
                 .first()
-                .map(ToString::to_string)
+                .map(dna_kit::mac::shown)
                 .unwrap_or_default()
         }
     };
@@ -1027,7 +1027,7 @@ fn shortcut_help(session: Session) -> impl IntoView {
                     session.view();
                     session.mode();
                     session.search("").into_iter().filter_map(|spec| {
-                        let keys = session.chords_for(&spec.id).iter().map(ToString::to_string)
+                        let keys = session.chords_for(&spec.id).iter().map(dna_kit::mac::shown)
                             .collect::<Vec<_>>().join(" / ");
                         (!keys.is_empty()).then(|| view! {
                             <dt>{spec.label.to_string()}</dt>
@@ -1292,7 +1292,7 @@ pub fn workbook(
                 {quick_access::bar(session, dna_skin_runtime::qat::QatPosition::Above)}
                 {update::button(session)}
                 {view_menu::view(session)}
-                <button type="button" data-command="shell.search" on:click=move |_| { let _ = session.command("shell.search"); }>"Go to" <kbd>"Alt+Q"</kbd></button>
+                <button type="button" data-command="shell.search" on:click=move |_| { let _ = session.command("shell.search"); }>"Go to" {(!dna_kit::mac::on_mac()).then(|| view! { <kbd>"Alt+Q"</kbd> })}</button>
                 {command_button(session, "shell.help", "Help")}
                 {chrome.proposals.opener(session)}
                 {chrome.studio.banner(session)}

@@ -574,6 +574,8 @@ pub struct HostSession {
     /// The folder that a link's relative address belongs to, for the links that were there before the workbook moved to
     /// another folder. The model and the file it was opened from keep each address as it was.
     link_folders: BTreeMap<String, std::path::PathBuf>,
+    /// The links to other workbooks, and what was last read of those that are open.
+    pub(crate) followed: crate::linked_books::Followed,
     recalc_budget: WorkBudget,
     pub(crate) host: HostState,
     sheet_keys: BTreeSet<crate::SheetKey>,
@@ -971,6 +973,7 @@ impl HostSession {
             file_written: None,
             file_folder: None,
             link_folders: BTreeMap::new(),
+            followed: Default::default(),
             recalc_budget: WorkBudget::UNLIMITED,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             unshown: Vec::new(),
@@ -1115,7 +1118,7 @@ impl HostSession {
 
     /// Drops the calculation in progress, whose formulas may read the name, folder or directory that is about to
     /// change. It isn't the person's Cancel: under automatic calculation what is left to calculate still is.
-    fn stop_calculation_for_new_context(&mut self) {
+    pub(crate) fn stop_calculation_for_new_context(&mut self) {
         let cancelled = self.host.calculation_cancelled;
         let endings = self.host.calculation_endings;
         self.cancel_calculation();
@@ -1731,6 +1734,7 @@ impl HostSession {
         policy: &SavePolicy,
         context: crate::ExcelSaveContext<'_>,
     ) -> Result<crate::OrdinarySave, SaveFailed> {
+        self.trim_links();
         let save_copy = context.operation == crate::SaveOperation::SaveCopyAs;
         let demand = self.normalize_save_context(context)?;
         let mut policy = policy.clone();
@@ -2264,6 +2268,7 @@ impl HostSession {
             }
             return receipt;
         }
+        self.link_entered(&intent);
         let seq = self.next_seq;
         self.next_seq = self
             .next_seq
@@ -3636,7 +3641,10 @@ impl HostSession {
                 }
                 None
             };
-            let links = model.definitions().external_file_names();
+            let mut links = model.definitions().external_file_names();
+            if let Some(own) = model.definitions().workbook_name() {
+                links.push((0, own.rsplit(['/', '\\']).next().unwrap_or(own).to_owned()));
+            }
             let form = calc_doc::file_form_with_lookup(formula, &lookup, &links).ok()?;
             let dynamic = if formula.is_form_explicit() {
                 formula.form() == calc_doc_model::FormulaForm::Dynamic
@@ -5112,7 +5120,7 @@ impl HostSession {
     }
 
     /// Delivers each subscription's changed cells; the number of deltas delivered.
-    fn deliver_changes(&mut self, cause: DeltaCause, refresh_all: bool) -> usize {
+    pub(crate) fn deliver_changes(&mut self, cause: DeltaCause, refresh_all: bool) -> usize {
         self.notify_workbook_context();
         // Rule appearance may depend on unchanged cells and statistics over an entire range, and
         // only inside the rule's areas. Reuse each bounded subscription's reset when its interest

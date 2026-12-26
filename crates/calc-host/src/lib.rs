@@ -204,6 +204,7 @@ pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_
 mod chart_source;
 mod command;
 mod domain;
+mod linked_books;
 mod open_books;
 pub use domain::{CalculationDomain, DomainError, DomainProgress, DomainSaveId, DomainWorkbookId};
 mod envelope;

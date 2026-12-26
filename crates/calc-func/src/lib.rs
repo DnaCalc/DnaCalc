@@ -80,6 +80,7 @@ mod number_text;
 mod number_words;
 mod ported;
 pub use ported::address::{name_character, sheet_name_needs_quotes};
+pub use ported::regression_forecast_family::FillTrend;
 mod processor;
 pub use processor::{Processor, ProcessorUnavailable};
 pub mod trace;

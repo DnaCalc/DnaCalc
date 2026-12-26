@@ -5,7 +5,7 @@
 //!
 //! Needs the Excel-DNA Linux build and the samples built (and network for the HTTP samples), so it is `#[ignore]`d:
 //! `cargo test -p calc-addin-host --test exceldna_linux_samples -- --ignored --nocapture`.
-#![cfg(unix)]
+#![cfg(target_os = "linux")]
 
 #[path = "support/live.rs"]
 mod live;

@@ -357,6 +357,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "WorkbookQuery", variant: "Functions", minor: 88, feature: None },
     Added { family: "FunctionSource", variant: "*", minor: 88, feature: None },
     Added { family: "TextScript", variant: "*", minor: 85, feature: None },
+    Added { family: "CellScript", variant: "*", minor: 92, feature: None },
     Added { family: "FileKind", variant: "Folder", minor: 85, feature: Some(crate::SURFACES) },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),

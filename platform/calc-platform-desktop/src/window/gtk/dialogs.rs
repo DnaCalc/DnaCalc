@@ -164,7 +164,7 @@ pub fn message(owner: *mut c_void, title: &str, text: &str, buttons: Buttons, wa
 fn boxed(owner: Option<&gtk::Window>, title: &str, text: &str, buttons: Buttons, warning: bool) -> Pressed {
     let kind = match (warning, buttons) {
         (true, _) => MessageType::Error,
-        (false, Buttons::SaveDontSaveCancel) => MessageType::Warning,
+        (false, Buttons::NoYes | Buttons::SaveDontSaveCancel) => MessageType::Warning,
         (false, Buttons::Ok) => MessageType::Info,
         (false, _) => MessageType::Question,
     };
@@ -175,6 +175,7 @@ fn boxed(owner: Option<&gtk::Window>, title: &str, text: &str, buttons: Buttons,
         Buttons::Ok => (&[("_OK", ResponseType::Ok)], ResponseType::Ok),
         Buttons::OkCancel => (&[("_Cancel", cancel), ("_OK", ResponseType::Ok)], ResponseType::Ok),
         Buttons::YesNo => (&[("_No", no), ("_Yes", yes)], yes),
+        Buttons::NoYes => (&[("_Yes", yes), ("_No", no)], no),
         Buttons::YesNoCancel => (&[("_Cancel", cancel), ("_No", no), ("_Yes", yes)], yes),
         Buttons::SaveDontSaveCancel => (&[("Do_n't Save", no), ("_Cancel", cancel), ("_Save", yes)], yes),
     };
@@ -189,7 +190,7 @@ fn boxed(owner: Option<&gtk::Window>, title: &str, text: &str, buttons: Buttons,
         ResponseType::Ok => Pressed::Ok,
         _ => match buttons {
             Buttons::Ok => Pressed::Ok,
-            Buttons::YesNo => Pressed::No,
+            Buttons::YesNo | Buttons::NoYes => Pressed::No,
             _ => Pressed::Cancel,
         },
     }

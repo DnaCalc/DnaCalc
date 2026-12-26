@@ -18,12 +18,12 @@ fn lines(text: &str) -> Vec<(String, &str)> {
     }).collect()
 }
 
-fn compare(questions: &str, ask: &str, file: &str, excel: &str, known: &str, backend: calc_vba::Backend) {
+fn compare(culture: &str, questions: &str, ask: &str, file: &str, excel: &str, known: &str, backend: calc_vba::Backend) {
     let body = format!(
         "{ask}\nDim all As String, one As String\nOpen ThisWorkbook.Path & \"\\{file}\" For Input As #3\n\
          Do Until EOF(3): Line Input #3, one: all = all & one & vbLf: Loop\nClose #3\nr = all"
     );
-    let answer = run_at(calc_host::FormatProfile::for_culture("en-ZA"), questions, &body, backend);
+    let answer = run_at(calc_host::FormatProfile::for_culture(culture), questions, &body, backend);
     let ours: BTreeMap<_, _> = lines(&answer).into_iter().collect();
     let known: BTreeSet<_> = known.lines().collect();
     let mut wrong = String::new();
@@ -41,9 +41,13 @@ fn compare(questions: &str, ask: &str, file: &str, excel: &str, known: &str, bac
 
 macro_rules! answers {
     ($test:ident, $name:literal, $ask:literal, $file:literal, $backend:ident) => {
+        answers!($test, $name, $ask, $file, $backend, "en-ZA");
+    };
+    ($test:ident, $name:literal, $ask:literal, $file:literal, $backend:ident, $culture:literal) => {
         #[test]
         fn $test() {
             compare(
+                $culture,
                 include_str!(concat!("fixtures/format-answers/", $name, ".bas")),
                 $ask,
                 $file,
@@ -59,3 +63,5 @@ answers!(conditional_formats, "conditions", "AskConditions", "cond-format-questi
 answers!(cell_styles, "styles", "AskStyles", "style-questions.tsv", Jit);
 answers!(fills_and_auto_formats, "looks", "AskLooks", "look-questions.tsv", Jit);
 answers!(shape_styles, "shapes", "AskShapeStyles", "shape-style-questions.tsv", Jit);
+// Excel had a decimal point here.
+answers!(pivot_cells, "pivot-cells", "AskPivotCells", "pivot-cell-questions.tsv", Jit, "en-US");

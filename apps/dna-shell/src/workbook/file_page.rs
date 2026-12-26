@@ -336,7 +336,7 @@ fn options_part(session: Session, size: (f64, f64)) -> Form {
     let mut column = Column::new(size.0, EDGE);
     line(&mut column, "heading", "Options", true);
     for (id, label, what) in options(session) {
-        let hint = session.chords_for(&dna_kit::commands::CommandId::new(id)).first().map(ToString::to_string).unwrap_or_default();
+        let hint = session.chords_for(&dna_kit::commands::CommandId::new(id)).first().map(dna_kit::mac::shown).unwrap_or_default();
         column.controls.push(Control {
             caption: label.into(),
             tip: hint,

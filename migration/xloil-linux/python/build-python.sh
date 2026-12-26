@@ -17,7 +17,7 @@ for s in $(ls *.cpp TypeConversion/*.cpp | grep -v 'PyCOM\|PyRibbon\|PyLogWriter
   o=$PO/$(echo $s | tr / _).o
   if [ ! -f $o ] || [ $s -nt $o ] || [ -n "$FORCE" ]; then echo "g++ $COMMON $PYFLAGS -c $s -o $o 2> $o.err || echo FAIL $s"; fi
 done | xargs -P${JOBS:-5} -I{} sh -c '{}' ; for e in $PO/*.err; do [ -s $e ] && grep -l "error" $e; done
-cp $HERE/python/host/_host_ribbon.py $HERE/python/host/_host_com.py $R/libs/xlOil_Python/Package/xloil/
+cp $HERE/python/host/_host_ribbon.py $HERE/python/host/_host_com.py $HERE/python/host/_host_image.py $R/libs/xlOil_Python/Package/xloil/
 # 2. what stands in for PyCOM, PyRibbon and PySource
 s=$HERE/python/host/linux_python.cpp; o=$PO/linux_python.o
 if [ ! -f $o ] || [ $s -nt $o ] || [ -n "$FORCE" ]; then g++ $COMMON $PYFLAGS -c $s -o $o 2> $o.err || { echo FAIL $s; grep -m5 error: $o.err; exit 1; }; fi

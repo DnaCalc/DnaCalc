@@ -188,7 +188,7 @@ pub(super) fn begin(
     event: &leptos::ev::PointerEvent,
     marks: &[Mark],
 ) -> bool {
-    if event.ctrl_key()
+    if dna_kit::mac::control_held(&event)
         || event.shift_key()
         || event.alt_key()
         || event.meta_key()
