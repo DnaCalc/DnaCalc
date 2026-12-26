@@ -1,5 +1,5 @@
 //! `Worksheet.Scenarios` and `Scenario` (dc-3zb90): sets of values for the same cells, as Excel's Scenario Manager keeps
-//! them. Not compared with Excel yet.
+//! them. Compared with Excel 16.0.20729.
 use super::chart_parts::one;
 use super::drawing_facts::truth;
 use super::report::{report, text_arg};
@@ -76,7 +76,7 @@ impl WorkbookAutomation {
             let flag = |at, otherwise| match c.arg(at) { AutoValue::Missing => Ok(otherwise), stated => truth(stated) };
             let (locked, hidden) = (flag(4, true)?, flag(5, false)?);
             let user = m.invoke_named(&m.application(), "UserName", Get, &[])?.as_text();
-            let comment = match c.arg(3) { AutoValue::Missing => None, words => Some(text_arg(words)?) };
+            let comment = match c.arg(3) { AutoValue::Missing => m.made_by(user.as_deref().unwrap_or_default())?, words => Some(text_arg(words)?) };
             m.change_scenarios(t, c, |entries| {
                 entries.push(WorksheetScenario {
                     source_index: None, name: name.clone(), user: user.clone(), comment: comment.clone(), hidden, locked, inputs: inputs.clone(),
@@ -149,12 +149,49 @@ impl WorkbookAutomation {
             no_args(c)?;
             let (_, held) = m.scenario(t)?;
             let AutoValue::Object(sheet) = m.invoke_named(t, "Parent", Get, &[])? else { return Err(busy()) };
+            // A cell with a formula stops it before any cell is changed.
+            let formula = m.read_host(t, |session, _, _| {
+                Ok(held.inputs.iter().any(|input| matches!(session.host().model().cell(input.at), Some(calc_doc_model::CellInput::Formula(..)))))
+            })?;
+            if formula {
+                return Err(AutoError::excel(1004, "Show method of Scenario class failed"));
+            }
             for input in &held.inputs {
                 let AutoValue::Object(cell) = m.invoke_named(&sheet, "Range", Get, &[AutoValue::text(&changing_cells(std::slice::from_ref(input)))])? else {
                     return Err(busy());
                 };
                 m.invoke_named(&cell, "Formula", Put, &[AutoValue::text(&input.value.to_string_lossy())])?;
             }
+            Ok(AutoValue::Bool(true))
+        });
+        // The scenarios of another sheet, for the same cells of this one.
+        handlers.on("Scenarios", "Merge", Method, |m, t, c| {
+            let source = match one(c)? {
+                AutoValue::Object(sheet) => sheet.clone(),
+                name => {
+                    let AutoValue::Object(own) = m.invoke_named(t, "Parent", Get, &[])? else { return Err(busy()) };
+                    let AutoValue::Object(book) = m.invoke_named(&own, "Parent", Get, &[])? else { return Err(busy()) };
+                    let AutoValue::Object(sheet) = m.invoke_named(&book, "Sheets", Get, std::slice::from_ref(name))? else { return Err(busy()) };
+                    sheet
+                }
+            };
+            let AutoValue::Object(set) = m.invoke_named(&source, "Scenarios", Method, &[])? else { return Err(busy()) };
+            let theirs = m.scenarios_held(&set)?.entries;
+            let (_, sheet, _) = Self::report_key(t)?;
+            m.change_scenarios(t, c, |entries| {
+                for entry in &theirs {
+                    if entries.iter().any(|own| fold_workbook_name(&own.name) == fold_workbook_name(&entry.name)) {
+                        return Err(AutoError::not_modelled("Scenarios.Merge of a name that the sheet has already", SCENARIOS));
+                    }
+                    let mut entry = entry.clone();
+                    entry.source_index = None;
+                    for input in &mut entry.inputs {
+                        input.at = CellKey::new(sheet, input.at.row(), input.at.column()).map_err(|_| refused("Merge"))?;
+                    }
+                    entries.push(entry);
+                }
+                Ok(())
+            })?;
             Ok(AutoValue::Bool(true))
         });
         handlers.on("Scenario", "Delete", Method, |m, t, c| {
@@ -166,6 +203,23 @@ impl WorkbookAutomation {
             })?;
             Ok(AutoValue::Bool(true))
         });
+    }
+
+    /// The comment of a scenario that is given none, as Excel writes it.
+    fn made_by(&self, user: &str) -> Result<Option<String>, AutoError> {
+        let Some(now) = self.host.local_time() else { return Ok(None) };
+        let mut date = None;
+        self.with_target(&self.application(), |access, _| {
+            if let Access::Session(session, _) = access {
+                let environment = session.host().entry_environment();
+                date = environment.profile.and_then(|profile| {
+                    let pattern = profile.short_date_pattern.to_ascii_lowercase();
+                    calc_func::cell_text(&profile, calc_func::locale::DateSystem::System1900, &calc_value::CalcValue::number(now.trunc()), &pattern).ok()
+                });
+            }
+            Ok(AutoValue::Empty)
+        })?;
+        Ok(date.map(|date| format!("Created by {user} on {date}")))
     }
 
     fn scenario_object(target: &ObjectRef, name: String) -> Reply {
@@ -190,7 +244,10 @@ impl WorkbookAutomation {
         let (_, sheet, _) = Self::report_key(target)?;
         self.drawing_edits(call, |session| {
             if session.host().held_protection(sheet).is_some_and(|held| held.scenarios && !held.user_interface_only) {
-                return Err(AutoError::excel(1004, format!("{} method of Scenario class failed", call.member.name)));
+                return Err(AutoError::excel(1004, match call.member.invoke {
+                    Put => format!("Unable to set the {} property of the Scenario class", call.member.name),
+                    _ => format!("{} method of Scenario class failed", call.member.name),
+                }));
             }
             let mut records = session.host().model().definitions().scenarios(sheet).cloned().unwrap_or_default();
             change(&mut records.entries)?;
@@ -208,6 +265,10 @@ impl WorkbookAutomation {
                 _ => return Err(busy()),
             },
         };
+        // A cell with a formula cannot change (Excel 16.0.20729).
+        if !matches!(self.invoke_named(&range, "HasFormula", Get, &[])?, AutoValue::Bool(false)) {
+            return Err(refused("Add"));
+        }
         let (_, own, _) = Self::report_key(target)?;
         let (_, areas) = self.spark_areas(&range)?;
         let mut at = Vec::new();
@@ -230,13 +291,14 @@ impl WorkbookAutomation {
             },
             one => Some(vec![typed(one)?]),
         };
-        if stated.as_ref().is_some_and(|stated| stated.len() != at.len()) {
+        // Too few values are taken (Excel 16.0.20729): the other cells keep what they hold.
+        if stated.as_ref().is_some_and(|stated| stated.len() > at.len()) {
             return Err(refused("Add"));
         }
         at.into_iter().enumerate().map(|(index, at)| {
             let value = match &stated {
-                Some(stated) => stated[index].clone(),
-                None => {
+                Some(stated) if index < stated.len() => stated[index].clone(),
+                _ => {
                     let address = AutoValue::text(&changing_cells(&[ScenarioInput {
                         at, value: ExcelText::from_utf16_code_units(Vec::new()), number_format: 0, deleted: false, undone: false,
                     }]));

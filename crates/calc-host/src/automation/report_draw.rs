@@ -150,6 +150,11 @@ fn literal_series_source(
 /// Marks the key of a series as its place in the chart and not its own number.
 const BY_PLACE: u32 = 1 << 31;
 
+/// The objects in a group, those of the groups in it among them.
+fn within(shape: &calc_doc_model::Shape) -> Vec<&calc_doc_model::Shape> {
+    shape.children.iter().flat_map(|child| std::iter::once(child).chain(within(child))).collect()
+}
+
 impl WorkbookAutomation {
     // --- charts ---------------------------------------------------------------------------------
 
@@ -1471,7 +1476,7 @@ impl WorkbookAutomation {
         no_args(call)?;
         self.read_host(target, |s, sheet, item| Ok(AutoValue::I4(match item {
             ReportItem::ChartShapes(part) => s.host().shapes_in_chart(sheet, part).len(),
-            _ => s.host().drawing_order(sheet).len(),
+            _ => s.host().drawing_order(sheet).len() + super::note_shapes::boxes(s.host(), sheet).len(),
         } as i32)))
     }
     /// `Shapes(Index or Name)`: an index counts the drawing's objects from its bottom. Excel's errors
@@ -1517,6 +1522,13 @@ impl WorkbookAutomation {
                         })
                         .or_else(|| controls.iter().find(|control| Self::control_matches(control, &name))
                             .map(|control| ReportItem::FormControl(control.id)))
+                        // An object in a group is found by its name; the box of a note has the name Excel gives it.
+                        .or_else(|| shapes().flat_map(within).find(|child| child.name.eq_ignore_ascii_case(&name)).map(|child| ReportItem::Shape(child.id)))
+                        .or_else(|| {
+                            let boxes = super::note_shapes::boxes(s.host(), sheet);
+                            let at = name.get(..8).filter(|start| start.eq_ignore_ascii_case("Comment ")).and_then(|_| name[8..].parse::<usize>().ok())?;
+                            boxes.get(at.checked_sub(1)?).map(|cell| ReportItem::Note(*cell, calc_object_model::NotePart::Box))
+                        })
                         .ok_or_else(|| {
                             AutoError::excel(
                                 -2147024809,
@@ -1531,6 +1543,12 @@ impl WorkbookAutomation {
                         crate::DrawingItem::Chart(at) => ReportItem::ChartShape(charts[at].part.clone()),
                         crate::DrawingItem::Shape(id) => ReportItem::Shape(id),
                         crate::DrawingItem::Control(id) => ReportItem::FormControl(id),
+                    })
+                    // The boxes of the notes are counted after what is drawn.
+                    .or_else(|| {
+                        let at = n?.checked_sub(s.host().drawing_order(sheet).len())?;
+                        let boxes = super::note_shapes::boxes(s.host(), sheet);
+                        boxes.get(at).map(|cell| ReportItem::Note(*cell, calc_object_model::NotePart::Box))
                     })
                     .ok_or_else(|| {
                         AutoError::excel(
@@ -1950,7 +1968,10 @@ impl WorkbookAutomation {
     /// A shape in a chart lies on no cells.
     pub(super) fn not_in_chart(target: &ObjectRef, call: &Call<'_>) -> Result<(), AutoError> {
         match Self::shape_id_of(target).ok().and_then(crate::chart_shapes::place_of) {
-            Some(_) => Err(AutoError::excel(1004, format!("Unable to get the {} property of the Shape class", call.member.name))),
+            Some(_) => {
+                let _ = call;
+                Err(AutoError::excel(1004, "Application-defined or object-defined error"))
+            }
             None => Ok(()),
         }
     }
@@ -1980,7 +2001,11 @@ impl WorkbookAutomation {
             return self.control_put_side(target, call, side);
         }
         let id = Self::shape_id_of(target)?;
-        let value = number(call.args.last().ok_or_else(geometry::bad_count)?)?;
+        let mut value = number(call.args.last().ok_or_else(geometry::bad_count)?)?;
+        // Before the sheet's edge is at it (Excel 16.0.20729).
+        if matches!(side, Side::Left | Side::Top) && crate::chart_shapes::place_of(id).is_none() {
+            value = value.max(0.0);
+        }
         let [left, top, mut width, mut height] = rectangle_with(side, value);
         // An object that keeps its proportions takes its other side along.
         if matches!(side, Side::Width | Side::Height) {
@@ -2302,6 +2327,7 @@ impl WorkbookAutomation {
                     (ShapeKind::Picture, _) if shape.media.as_ref().is_some_and(|media| media.link.is_some()) => 11,
                     (ShapeKind::Picture, _) => 13,
                     (ShapeKind::Group, _) => 6,
+                    (ShapeKind::Slicer, _) => 25,
                     (ShapeKind::Connector, Some("line")) => 9,
                     // msoFreeform
                     (ShapeKind::Shape, None) if shape.custom_geometry.is_some() => 5,

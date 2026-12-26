@@ -27,15 +27,15 @@ r = .FirstPage.CenterHeader.Text & "|" & .EvenPage.RightFooter.Text & "|" & .Cen
 End With
 b.Close False
 
-# places in the window | True 150 0 5 3
+# places in the window, in pixels at 100 % | True 150 0 5 3
 Dim w, a: Set w = ActiveWindow: ActiveSheet.ClearArrows: ActiveSheet.ClearCircles
 a = w.PointsToScreenPixelsX(0)
-r = CStr(w.PointsToScreenPixelsX(75) - a = 100)
+r = CStr(w.PointsToScreenPixelsX(75) - a = 75)
 Range("C4").Select
 w.SplitColumn = 0: w.SplitRow = 3: w.FreezePanes = True
-r = CStr(w.PointsToScreenPixelsX(75) - a = 100) & " " & CStr(w.SplitVertical / Range("A1").RowHeight * 50) & " " & w.SplitHorizontal
+r = CStr(w.PointsToScreenPixelsX(75) - a = 75) & " " & CStr(w.SplitVertical / Range("A1").RowHeight * 50) & " " & w.SplitHorizontal
 w.FreezePanes = False
-w.ScrollIntoView Range("C5").Left, Range("C5").Top, 10, 10
+w.ScrollIntoView Range("C5").Left / 0.75, Range("C5").Top / 0.75, 10, 10
 r = r & " " & w.ScrollRow & " " & w.ScrollColumn
 
 # the printer is put back | True True

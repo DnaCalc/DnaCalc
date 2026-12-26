@@ -68,8 +68,7 @@ impl WorkbookAutomation {
             let mut new = Vec::new();
             for shape in m.ranged(t)? {
                 let AutoValue::Object(copy) = m.invoke_named(&shape, "Duplicate", Method, &[])? else { continue };
-                let (_, _, ReportItem::ShapeRange(items)) = Self::report_key(&copy)? else { continue };
-                new.extend(items);
+                new.push(Self::report_key(&copy)?.2.clone());
             }
             Ok(report(workbook, sheet, "ShapeRange", ReportItem::ShapeRange(new)))
         });
@@ -83,6 +82,9 @@ impl WorkbookAutomation {
             Self::between_shapes(c)?;
             let (start, size) = if how < 3 { ("Left", "Width") } else { ("Top", "Height") };
             let held = m.sides(t, start, size)?;
+            if held.len() < 2 {
+                return Err(out_of_range());
+            }
             let low = held.iter().map(|own| own.1).fold(f64::INFINITY, f64::min);
             let high = held.iter().map(|own| own.1 + own.2).fold(f64::NEG_INFINITY, f64::max);
             for (shape, _, own) in &held {
@@ -115,11 +117,10 @@ impl WorkbookAutomation {
         });
     }
 
-    /// Excel arranges shapes among themselves only: the argument that would set them against the page is False.
+    /// Excel arranges shapes among themselves only, also where the last argument asks for the page.
     fn between_shapes(call: &Call<'_>) -> Result<(), AutoError> {
         match call.args.len() {
-            2 if geometry::integer(call.arg(1))? == 0 => Ok(()),
-            2 => Err(out_of_range()),
+            2 => geometry::integer(call.arg(1)).map(|_| ()),
             _ => Err(geometry::bad_count()),
         }
     }
@@ -161,7 +162,7 @@ impl WorkbookAutomation {
         self.runtime().execute_app(self.actor(), AppCommand::ClearMark)?;
         *self.runtime().app.copied_objects.borrow_mut() = Some(CopiedObjects::Objects { workbook, copy });
         let class = calc_object_model::Descriptor::get().ty(target.interface).name.as_str();
-        Ok(if class == "Shape" { AutoValue::Empty } else { AutoValue::Bool(true) })
+        Ok(if matches!(class, "Shape" | "ChartObject") { AutoValue::Empty } else { AutoValue::Bool(true) })
     }
 
     /// Whether the picture looks as on the screen, and its pixels to an inch. A picture that Excel would keep as lines and
@@ -236,7 +237,7 @@ impl WorkbookAutomation {
             let id = chart.shapes.iter().map(|held| held.shape.id).max().unwrap_or(1) + 1;
             let anchor = calc_doc_model::ChartAnchor::Absolute { x: 0, y: 0, width: 0, height: 0 };
             let place = [0.0, 0.0, size.0, size.1];
-            let shape = crate::shapes::picture(id, format!("Picture {}", id - 1), anchor, place, "image/png".into(), bytes.clone());
+            let shape = crate::shapes::picture(id, "chart".into(), anchor, place, "image/png".into(), bytes.clone());
             let to = calc_doc_model::ChartShapeEnd::Corner(share(size.0, width), share(size.1, height));
             chart.shapes.push(calc_doc_model::ChartShape { from: (0, 0), to, shape, made: true });
             Ok(())
@@ -248,8 +249,8 @@ impl WorkbookAutomation {
         let new = self.place_objects(target, call, sheet, &copy, None)?;
         let item = new.into_iter().next().ok_or_else(|| failed(call, "nothing was copied"))?;
         Ok(match (calc_object_model::Descriptor::get().ty(target.interface).name.as_str(), item) {
-            ("Shape", item) => report(workbook, sheet, "ShapeRange", ReportItem::ShapeRange(vec![item])),
-            (_, ReportItem::ChartShape(part)) => report(workbook, sheet, "ChartObject", ReportItem::ChartObject(part)),
+            // A `Shape`, also for `ChartObject.Duplicate` (Excel 16.0.20729).
+            ("Shape", item) | (_, item @ ReportItem::ChartShape(_)) => report(workbook, sheet, "Shape", item),
             (class, item) => report(workbook, sheet, class, item),
         })
     }
@@ -308,7 +309,7 @@ impl WorkbookAutomation {
                     let corner = self.read_host(target, |session, sheet, _| {
                         Ok(cell.map_or((0.0, 0.0), |at| session.host().cell_corner(sheet, at.row(), at.column())))
                     })?;
-                    let id = self.put_picture(target, call, corner, *size, "image/png", bytes.clone(), None)?;
+                    let id = self.put_picture(target, call, corner, *size, "image/png", bytes.clone(), None, true)?;
                     vec![ReportItem::Shape(id)]
                 }
             };

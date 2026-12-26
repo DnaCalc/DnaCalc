@@ -316,6 +316,9 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
             if existing.show_outline_symbols.is_none() {
                 existing.show_outline_symbols = o.show_outline_symbols;
             }
+            if existing.grid_color.is_none() {
+                existing.grid_color = o.grid_color;
+            }
         } else {
             views.sheets.insert(sheet, view);
         }

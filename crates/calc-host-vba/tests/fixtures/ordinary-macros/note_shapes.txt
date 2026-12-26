@@ -62,7 +62,7 @@ r = r & " " & Replace(Range("C5").Comment.Text, vbLf, " ")
 t.Characters(1, 4).Text = "Tom"
 r = r & " " & Replace(Range("C5").Comment.Text, vbLf, " ")
 
-# owners | Worksheet Shape Shape TextFrame Characters
+# owners | Comment Shape Shape TextBox Characters
 Dim s: Range("C5").AddComment "one"
 Set s = Range("C5").Comment.Shape
 r = TypeName(s.Parent) & " " & TypeName(s.Fill.Parent) & " " & TypeName(s.TextFrame.Parent) & " " & TypeName(s.TextFrame.Characters.Parent) & " " & TypeName(s.TextFrame.Characters.Font.Parent)

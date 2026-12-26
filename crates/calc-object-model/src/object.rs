@@ -34,6 +34,10 @@ pub enum ShapeLook {
     Picture,
     /// `Shape.GroupItems` (`GroupShapes`).
     Group,
+    /// `Shape.Nodes` (`ShapeNodes`).
+    Nodes,
+    /// One of them, counted from 1.
+    Node(u32),
 }
 
 /// A part of a sparkline group that has a color.
@@ -115,6 +119,12 @@ pub enum NotePart {
     Fill,
     /// `Shape.Fill.ForeColor`.
     Colour,
+    /// `Shape.Line`.
+    Line,
+    /// `Shape.Line.ForeColor`.
+    LineColour,
+    /// `Shape.Shadow`.
+    Shadow,
     /// `Shape.TextFrame`.
     Frame,
     /// `TextFrame.Characters`: the first character from zero and how many.

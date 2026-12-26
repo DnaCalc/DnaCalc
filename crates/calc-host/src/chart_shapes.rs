@@ -41,6 +41,21 @@ fn renumber(shape: &mut Shape, with: &dyn Fn(u32) -> Option<u32>) -> Option<()> 
     shape.children.iter_mut().try_for_each(|child| renumber(child, with))
 }
 
+/// Excel counts the places in a chart from four points inside its frame: a shape put at 50 lies at 54, and one at the
+/// frame's corner is at -4 (Excel 16.0.20729).
+pub(crate) const INSET: f64 = 4.0;
+
+/// A place from the frame's corner for one that Excel states.
+fn from_frame(change: &mut ShapeChange) {
+    use ShapeChange as C;
+    let inward = |at: &mut crate::shapes::Points| *at = crate::shapes::Points::new(at.get() + INSET);
+    match change {
+        C::Add { left, top, .. } | C::AddFreeform { left, top, .. } | C::AddPicture { left, top, .. } => [left, top].map(inward),
+        C::Place { left, top, .. } => [left, top].map(|at| at.as_mut().map_or((), inward)),
+        _ => [(), ()],
+    };
+}
+
 fn emu(points: f64) -> i64 {
     (points * EMU_PER_POINT).round() as i64
 }
@@ -102,6 +117,13 @@ impl HostState {
     pub(crate) fn shapes_in_chart(&self, sheet: SheetId, part: &str) -> Vec<Shape> {
         let Some((chart, size)) = chart_of(self, sheet, part) else { return Vec::new() };
         let mut shapes = placed(chart, size);
+        for shape in &mut shapes {
+            let inset = emu(INSET);
+            shape.offset = (shape.offset.0 - inset, shape.offset.1 - inset);
+            if let ChartAnchor::Absolute { x, y, .. } = &mut shape.anchor {
+                (*x, *y) = (*x - inset, *y - inset);
+            }
+        }
         shapes.retain_mut(|shape| renumber(shape, &|own| id_in(part, own)).is_some());
         shapes
     }
@@ -155,7 +177,8 @@ pub(crate) fn within(mut change: ShapeChange) -> Result<(Option<String>, ShapeCh
 }
 
 /// The edit that makes `change`, its numbers the chart's own, among the shapes of the chart `part`.
-pub(crate) fn prepare(host: &HostState, sheet: SheetId, part: &str, change: ShapeChange) -> Result<Vec<CellEdit>, String> {
+pub(crate) fn prepare(host: &HostState, sheet: SheetId, part: &str, mut change: ShapeChange) -> Result<Vec<CellEdit>, String> {
+    from_frame(&mut change);
     let (chart, size) = chart_of(host, sheet, part).ok_or("The chart no longer exists.")?;
     if matches!(change, ShapeChange::Paste { .. } | ShapeChange::AddSlicer { .. } | ShapeChange::Link { .. }) {
         return Err("This change of a shape in a chart is not available yet (dc-3zb90)".into());

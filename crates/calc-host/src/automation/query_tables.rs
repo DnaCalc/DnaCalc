@@ -42,7 +42,7 @@ const FLAGS: [(&str, At, &str, bool, bool); 20] = [
     ("TextFileCommaDelimiter", At::Text, "comma", false, false),
     ("TextFileSpaceDelimiter", At::Text, "space", false, false),
     ("TextFileConsecutiveDelimiter", At::Text, "consecutive", false, false),
-    ("TextFileTrailingMinusNumbers", At::Text, ":trailingMinus", true, false),
+    ("TextFileTrailingMinusNumbers", At::Text, ":trailingMinus", false, false),
 ];
 
 /// Settings that are one of several: the member, the attribute, the value without it, and each number with its text.
@@ -61,7 +61,7 @@ const NUMBERS: [(&str, At, &str, i64, i64); 4] = [
     ("RefreshPeriod", At::Connection, "interval", 0, 0),
     ("TextFileStartRow", At::Text, "firstRow", 1, 1),
     ("CommandType", At::Connection, ":commandType", 0, 0),
-    ("TextFileVisualLayout", At::Text, ":visualLayout", 1, 1),
+    ("TextFileVisualLayout", At::Text, ":visualLayout", 2, 1),
 ];
 
 /// Settings that are texts: the member, the attribute, and the value without it.
@@ -206,6 +206,9 @@ impl WorkbookAutomation {
                 handlers.on(class, member, Put, |m, t, c| {
                     let (_, at, name, default, least) = *NUMBERS.iter().find(|(own, ..)| *own == c.member.name).ok_or_else(failed)?;
                     let value = geometry::integer(one(c)?)?;
+                    if name == ":commandType" && m.query_setting(t, At::Connection, "type")?.as_deref() == Some(TEXT_FILE) {
+                        return Err(AutoError::excel(5, "Invalid procedure call or argument"));
+                    }
                     if value < least || value > 1_048_576 {
                         return Err(failed());
                     }
@@ -256,7 +259,8 @@ impl WorkbookAutomation {
                 no_args(c)?;
                 let columns = m.text_columns(t)?;
                 let number = |kind: &str| COLUMN_KINDS.iter().find(|(_, name)| *name == kind).map_or(1, |(number, _)| *number);
-                Ok(numbers(columns.iter().map(|column| number(&column.kind))))
+                let kinds: Vec<i64> = columns.iter().map(|column| number(&column.kind)).collect();
+                Ok(numbers(if kinds.is_empty() { vec![1] } else { kinds }.into_iter()))
             });
             handlers.on(class, "TextFileColumnDataTypes", Put, |m, t, c| {
                 let kinds = numbers_in(one(c)?)?.into_iter()
@@ -273,6 +277,9 @@ impl WorkbookAutomation {
             handlers.on(class, "TextFileFixedColumnWidths", Get, |m, t, c| {
                 no_args(c)?;
                 let columns = m.text_columns(t)?;
+                if columns.iter().all(|column| column.position == 0) {
+                    return Ok(super::pivot_macros::NOT_AVAILABLE);
+                }
                 let widths = columns.windows(2).filter(|pair| pair[1].position > 0).map(|pair| i64::from(pair[1].position - pair[0].position));
                 Ok(numbers(widths))
             });
@@ -356,9 +363,13 @@ impl WorkbookAutomation {
         });
         handlers.on("QueryTable", "Delete", Method, |m, t, c| {
             no_args(c)?;
+            m.drop_result_name(t, &m.query_table(t)?)?;
             m.change_query(t, |queries, place| {
                 if let Place::Query(index) = place {
-                    queries.tables.remove(index);
+                    let gone = queries.tables.remove(index).connection;
+                    if queries.tables.iter().all(|own| own.connection != gone) {
+                        queries.connections.retain(|own| own.id != gone);
+                    }
                 }
             })
         });
@@ -587,11 +598,6 @@ impl WorkbookAutomation {
             return Err(AutoError::excel(1004, "The destination range is not on the same worksheet that the Query table is being created on."));
         }
         let mut queries = self.held_queries(target)?;
-        for table in queries.tables.iter().filter(|table| table.sheet == sheet) {
-            if self.result_area(target, table)?.is_some_and(|area| area.contains(at)) {
-                return Err(AutoError::excel(1004, "A query table cannot overlap another query table."));
-            }
-        }
         let stem = crate::text_file::sheet_name(&path);
         let taken = |name: &str| queries.connections.iter().any(|own| own.attributes.get("name").is_some_and(|held| held.eq_ignore_ascii_case(name)));
         let name = std::iter::once(stem.clone()).chain((1u32..).map(|number| format!("{stem}{number}"))).find(|name| !taken(name)).expect("a free name");
@@ -605,11 +611,12 @@ impl WorkbookAutomation {
             columns: Vec::new(),
         });
         let key = queries.tables.iter().map(|own| own.key).max().map_or(0, |key| key + 1);
-        let own_name = self.free_query_name(&queries, sheet, &stem);
+        let own_name = self.free_query_name(&queries, sheet, "ExternalData");
         let mut attributes = set(&[
             ("name", &own_name), ("autoFormatId", "16"), ("applyNumberFormats", "0"), ("applyBorderFormats", "0"), ("applyFontFormats", "0"),
             ("applyPatternFormats", "0"), ("applyAlignmentFormats", "0"), ("applyWidthHeightFormats", "0"),
         ]);
+        attributes.insert(":preserveColumnInfo".into(), "0".into());
         attributes.insert(":destination".into(), format!("{},{}", at.row(), at.column()));
         queries.tables.push(QueryTable { key, part: None, sheet, connection: id, attributes });
         self.set_queries(target, queries)?;
@@ -618,7 +625,8 @@ impl WorkbookAutomation {
 
     fn free_query_name(&self, queries: &Queries, sheet: SheetId, wanted: &str) -> String {
         let taken = |name: &str| queries.tables.iter().any(|own| own.sheet == sheet && own.attributes.get("name").is_some_and(|held| held.eq_ignore_ascii_case(name)));
-        std::iter::once(wanted.to_owned()).chain((1u32..).map(|number| format!("{wanted}_{number}"))).find(|name| !taken(name)).expect("a free name")
+        let plain = (wanted != "ExternalData").then(|| wanted.to_owned());
+        plain.into_iter().chain((1u32..).map(|number| format!("{wanted}_{number}"))).find(|name| !taken(name)).expect("a free name")
     }
 
     /// The name of the query, and of the cells it filled.
@@ -776,7 +784,6 @@ impl WorkbookAutomation {
         const DOWN: i32 = -4121;
         const RIGHT: i32 = -4161;
         const UP: i32 = -4162;
-        const LEFT: i32 = -4159;
         let run = |area: GridArea, member: &str, args: &[AutoValue]| -> Result<(), AutoError> {
             let AutoValue::Object(cells) = self.area_object(target, area)? else { return Err(failed()) };
             self.invoke_named(&cells, member, Method, args).map(|_| ())
@@ -793,7 +800,12 @@ impl WorkbookAutomation {
                 held = session.host().model().cells(after).into_iter().flatten().next().is_some();
                 Ok(AutoValue::Empty)
             })?;
-            return if held && style != "overwriteClear" { run(after, "Insert", &[AutoValue::I4(RIGHT)]) } else { Ok(()) };
+            if !held || style == "overwriteClear" {
+                return Ok(());
+            }
+            let AutoValue::Object(cells) = self.area_object(target, after)? else { return Err(failed()) };
+            let AutoValue::Object(columns) = self.invoke_named(&cells, "EntireColumn", Get, &[])? else { return Err(failed()) };
+            return self.invoke_named(&columns, "Insert", Method, &[]).map(|_| ());
         };
         let (first, old, new) = (after.first(), before.last(), after.last());
         if style == "overwriteClear" {
@@ -802,7 +814,8 @@ impl WorkbookAutomation {
         if new.column() > old.column() {
             run(part((first.row(), old.column() + 1), (old.row(), new.column()))?, "Insert", &[AutoValue::I4(RIGHT)])?;
         } else if new.column() < old.column() {
-            run(part((first.row(), new.column() + 1), (old.row(), old.column()))?, "Delete", &[AutoValue::I4(LEFT)])?;
+            // The cells beside the data stay where they are.
+            run(part((first.row(), new.column() + 1), (old.row(), old.column()))?, "ClearContents", &[])?;
         }
         if new.row() > old.row() {
             let more = part((old.row() + 1, first.column()), (new.row(), new.column()))?;
@@ -891,11 +904,6 @@ fn text_source(value: &AutoValue) -> Result<String, AutoError> {
 }
 
 fn numbers(values: impl Iterator<Item = i64>) -> AutoValue {
-    let mut values = values.peekable();
-    if values.peek().is_none() {
-        // An array of nothing has no form here; what Excel gives is still to be asked.
-        return AutoValue::Empty;
-    }
     AutoValue::Array(Box::new(AutoArray::vector(1, values.map(|value| AutoValue::I4(value as i32)).collect())))
 }
 
@@ -956,7 +964,7 @@ fn text_layout(connection: &Connection) -> Result<crate::text_file::TextLayout, 
         date_columns,
         skipped_columns,
         starts: if fixed { connection.columns.iter().skip(1).map(|column| column.position as usize).filter(|at| *at > 0).collect() } else { Vec::new() },
-        trailing_minus: flag(":trailingMinus", true),
+        trailing_minus: flag(":trailingMinus", false),
         separators: (separators != ('.', ',')).then_some(separators),
     })
 }
