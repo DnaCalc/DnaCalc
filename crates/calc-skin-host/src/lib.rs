@@ -196,6 +196,8 @@ struct State {
     opened_at: Stamp,
     /// The workbook as its file holds it: as opened, then as last saved.
     saved_at: Stamp,
+    /// The last change that the page's recovery journal can bring back; see [`SkinHost::copy_for_recovery`].
+    journaled: calc_skin::Revision,
     /// The highest `Book` number given to a new workbook.
     new_books: u32,
     save_revision: u64,
@@ -795,6 +797,7 @@ impl SkinHost {
                 read_only,
                 opened_at,
                 saved_at: opened_at,
+                journaled: opened_at.model,
                 new_books: 0,
                 save_revision: 0,
                 save_format: None,
@@ -2940,6 +2943,7 @@ impl Connection {
         state.clock = clock;
         state.opened_at = stamp;
         state.saved_at = stamp;
+        state.journaled = stamp.model;
         state.save_format = None;
         state.look = None;
         state.proposals.clear();
@@ -3078,7 +3082,9 @@ impl Connection {
             }
             WorkbookRequest::Commit(batch) => {
                 let sheets = batch::changes_sheets(&batch);
+                let before = self.host.borrow().stamp();
                 let stamp = self.commit(batch)?;
+                self.host.borrow_mut().journals(before, stamp);
                 match sheets.then(|| self.receipt(stamp)).flatten() {
                     Some(receipt) => WorkbookReply::Receipt(receipt),
                     None => WorkbookReply::Stamp(stamp),
@@ -3088,7 +3094,15 @@ impl Connection {
                 let run = self.run_macro(&mut self.host.borrow_mut(), approval, None)?;
                 WorkbookReply::MacroRun(run.expect("a run nobody can answer later ends"))
             }
-            WorkbookRequest::Run(operation) => WorkbookReply::Stamp(self.run(operation)?),
+            WorkbookRequest::Run(operation) => {
+                let before = self.host.borrow().stamp();
+                let replays = operation.replays() == Some(true);
+                let stamp = self.run(operation)?;
+                if replays {
+                    self.host.borrow_mut().journals(before, stamp);
+                }
+                WorkbookReply::Stamp(stamp)
+            }
             WorkbookRequest::FormulaQuery(query) => self.formula_request(|host| host.handle(query))?,
             WorkbookRequest::FormulaOperation(operation) => {
                 self.formula_request(|host| host.operate(operation))?

@@ -61,6 +61,7 @@ pub(crate) struct Opened {
 pub(crate) struct Held {
     opened_at: Stamp,
     saved_at: Stamp,
+    journaled: calc_skin::Revision,
     pub(crate) save_format: Option<SpreadsheetFormat>,
     baseline: Option<comparison::Baseline>,
     proposals: BTreeMap<ProposalId, proposal::StagedProposal>,
@@ -387,6 +388,7 @@ impl State {
         let mut now = held.unwrap_or_else(|| Held {
             opened_at: stamp,
             saved_at: stamp,
+            journaled: stamp.model,
             save_format: None,
             baseline: None,
             proposals: BTreeMap::new(),
@@ -403,6 +405,7 @@ impl State {
         let leaving = Held {
             opened_at: std::mem::replace(&mut self.opened_at, now.opened_at),
             saved_at: std::mem::replace(&mut self.saved_at, now.saved_at),
+            journaled: std::mem::replace(&mut self.journaled, now.journaled),
             save_format: std::mem::replace(&mut self.save_format, now.save_format),
             baseline: std::mem::replace(&mut self.baseline, now.baseline),
             proposals: std::mem::replace(&mut self.proposals, now.proposals),

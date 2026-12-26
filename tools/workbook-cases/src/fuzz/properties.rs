@@ -505,6 +505,7 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
     let mut session = Some(session);
     checker.out.refused_entries = refused_entries;
     checker.out.slow = properties.len() > 1 && began.elapsed() > SLOW;
+    let reformatted = array_reformatted(case, &states);
     for property in properties {
         if checker.out.slow
             && !matches!(
@@ -519,6 +520,21 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
                     | Property::Written
             )
         {
+            continue;
+        }
+        if reformatted
+            && !matches!(
+                property,
+                Property::Sound
+                    | Property::Settled
+                    | Property::Refusal
+                    | Property::Followed
+                    | Property::Modelled
+                    | Property::Threads
+                    | Property::Slices
+            )
+        {
+            checker.out.skipped += 1;
             continue;
         }
         let judged = match property {
@@ -630,6 +646,31 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
     checker.out.states = states;
     checker.out.states.truncate(own_steps + 1);
     checker.out
+}
+
+/// Whether a cell that an array fills got another number format under precision as displayed: it keeps the value
+/// rounded to the old one until the array is calculated for another reason, as in Excel (dc-v3ikr.45), so the values
+/// tell the way there.
+fn array_reformatted(case: &Case, states: &[State]) -> bool {
+    (case.steps.iter().zip(states)).any(|(step, before)| {
+        before.displayed_precision
+            && step[0] == "number-format"
+            && entered(&[json!("clear"), step[1].clone()], before)
+                .into_iter()
+                .flatten()
+                .any(|cells| {
+                    let spills = (before.book.sheets[cells.sheet].cells.values())
+                        .filter_map(|cell| parse_range(cell.spill.as_deref()?))
+                        .map(|(first, last)| Area {
+                            sheet: cells.sheet,
+                            first,
+                            last,
+                        });
+                    spills
+                        .chain(before.facts.fixed.iter().copied())
+                        .any(|area| area.meets(&cells))
+                })
+    })
 }
 
 /// The cells of a sheet the followers are compared in; the cases stay within them.

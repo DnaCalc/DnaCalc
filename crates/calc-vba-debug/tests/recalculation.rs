@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 #[path = "support/ide.rs"]
 pub(crate) mod ide;
-use ide::attached;
+use ide::{attached, attached_to};
 #[path = "../../calc-doc/tests/cdoc_m1_1_support/mod.rs"]
 #[allow(dead_code)]
 mod support;
@@ -182,7 +182,7 @@ fn debug_a_recalculation(
                 let _ = wake.send(());
             })),
             pump: Some((Box::new(pump), Duration::from_millis(5))),
-            on_edit: None,
+            ..Options::default()
         },
     )
     .unwrap();
@@ -390,8 +390,7 @@ fn the_vbes_reset_at_a_udf_stop_gives_value_error_and_the_breakpoint_stops_the_n
             wake: Some(Arc::new(move || {
                 let _ = wake.send(());
             })),
-            pump: None,
-            on_edit: None,
+            ..Options::default()
         },
     )
     .unwrap();
@@ -456,17 +455,19 @@ struct Edit {
 
 /// The IDE for edit and continue: at the first stop it applies `edited` (the module's whole new
 /// text) and continues; at the next stop it reads the watch `factor` and continues.
-fn ide_editing(module: &'static str, line: u32, edited: String, ready: Sender<()>) -> Edit {
-    let mut client = attached(module, line);
+fn ide_editing(source: &Value, line: u32, edited: String, ready: Sender<()>) -> Edit {
+    let mut client = attached_to(source, line);
     ready.send(()).unwrap();
     client.event("stopped");
     let applied = client.respond(
         "applyEdits",
-        json!({"edits": [{"source": {"name": module}, "text": edited}]}),
+        json!({"edits": [{"source": source, "text": edited}]}),
     );
     client.request("continue", json!({"threadId": 1}));
     client.event("stopped");
     let stack = client.request("stackTrace", json!({"threadId": 1}));
+    let at = &stack["stackFrames"][0]["source"];
+    assert_eq!(at["path"], source["path"], "{at}");
     let factor = client.respond(
         "evaluate",
         json!({"expression": "factor", "frameId": stack["stackFrames"][0]["id"], "context": "watch"}),
@@ -484,6 +485,7 @@ fn edit_at_a_stop(
     mut session: HostSession,
     project: Rc<WorkbookEvents>,
     module: &'static str,
+    file: Option<&std::path::Path>,
 ) -> (HostSession, Vec<(String, String)>) {
     let _one = ONE_HOST
         .lock()
@@ -496,13 +498,22 @@ fn edit_at_a_stop(
         .expect("a project loaded for the debugger");
     // The text the project compiled (a file's module keeps its Attribute lines), as the IDE
     // shows and edits it.
-    let text = debugger
+    let compiled = debugger
         .modules()
         .iter()
         .find(|m| m.name == module)
         .expect("the module")
         .text
         .clone();
+    let (source, files, text) = match file {
+        None => (json!({"name": module}), Vec::new(), compiled),
+        Some(file) => {
+            let path = file.to_str().unwrap().to_owned();
+            let text = std::fs::read_to_string(file).unwrap();
+            assert_ne!(text, compiled);
+            (json!({"path": path}), vec![(module.to_owned(), path, text.clone())], text)
+        }
+    };
     let line = text
         .lines()
         .position(|text| text.trim() == "Scale = x * factor")
@@ -517,6 +528,7 @@ fn edit_at_a_stop(
         debugger,
         Options {
             program: "book.xlsm".into(),
+            files,
             wake: Some(Arc::new(move || {
                 let _ = wake.send(());
             })),
@@ -535,7 +547,7 @@ fn edit_at_a_stop(
     let (ready, configured) = mpsc::channel();
     let ide = {
         let edited = edited.clone();
-        std::thread::spawn(move || ide_editing(module, line, edited, ready))
+        std::thread::spawn(move || ide_editing(&source, line, edited, ready))
     };
     let deadline = Instant::now() + Duration::from_secs(60);
     while configured.try_recv().is_err() {
@@ -611,15 +623,25 @@ fn an_edit_at_a_udf_stop_runs_in_the_next_recalculation_and_reaches_the_host() {
         10_000,
     )
     .unwrap();
-    let _ = edit_at_a_stop(session, project, "Udfs");
+    let _ = edit_at_a_stop(session, project, "Udfs", None);
 }
 
 /// Native-only: as above, for an opened workbook's project (Excel references, Attribute lines);
 /// the host takes the edit into the workbook's project, and the workbook saved afterwards carries
 /// the edited module, with its attributes, and runs it without the debugger.
 #[test]
-fn an_edit_at_a_udf_stop_in_an_opened_workbook_project_runs_in_the_next_recalculation_and_is_saved()
-{
+fn an_edit_at_a_udf_stop_in_an_opened_workbook_project_runs_in_the_next_recalculation_and_is_saved() {
+    edited_in_an_opened_workbook(false);
+}
+
+/// Native-only: as above, with the module's exported file in the IDE, which has the `Attribute`
+/// lines where Excel writes them and not what the compile adds for the private function.
+#[test]
+fn a_breakpoint_and_an_edit_in_a_modules_exported_file_reach_the_opened_workbook() {
+    edited_in_an_opened_workbook(true);
+}
+
+fn edited_in_an_opened_workbook(in_a_file: bool) {
     let bytes = vba_project::replace_sources(
         LOCAL,
         &[
@@ -664,7 +686,15 @@ fn an_edit_at_a_udf_stop_in_an_opened_workbook_project_runs_in_the_next_recalcul
     )
     .unwrap()
     .expect("the workbook's project");
-    let (mut session, edits) = edit_at_a_stop(session, project, "Module1");
+    let folder = std::env::temp_dir().join(format!("dnacalc-debugged-file-{}", std::process::id()));
+    let file = in_a_file.then(|| {
+        let project = calc_host_vba::export_file_project(session.host(), &folder).unwrap().unwrap();
+        project.with_file_name("Module1.bas")
+    });
+    let (mut session, edits) = edit_at_a_stop(session, project, "Module1", file.as_deref());
+    if in_a_file {
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
     // The host takes the run's edits into the workbook's project once the recalculation returned.
     for (name, text) in &edits {
         calc_host_vba::take_debugger_edit(&mut session, name, text).unwrap();

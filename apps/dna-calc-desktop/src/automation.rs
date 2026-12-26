@@ -233,6 +233,8 @@ impl calc_host::automation::AutomationHost for DesktopAutomationHost {
     }
 }
 
+type Bound = (Rc<calc_host::automation::WorkbookAutomation>, Rc<dyn calc_host::WorkbookEventObserver>);
+
 /// Binds the workbook profile into the add-ins' projection, before any add-in is loaded. The
 /// caller attaches the returned observer to its session: the session's one event source then
 /// raises SheetChange (every committed input area, after the VBA handler) and AfterCalculate.
@@ -241,13 +243,47 @@ pub(crate) fn bind_automation(
     session: SessionAccess,
     runtime: &Rc<calc_host::automation::HostRuntime>,
     workbook: u64,
-) -> Result<
-    (
-        Rc<calc_host::automation::WorkbookAutomation>,
-        Rc<dyn calc_host::WorkbookEventObserver>,
-    ),
-    String,
-> {
+) -> Result<Bound, String> {
+    let model = object_model(addins, session, runtime, workbook)?;
+    attach_automation(addins, &model)?;
+    let observer = model.observer(addins.projection_handle());
+    Ok((model, observer))
+}
+
+/// A workbook that a macro or an outside program is making: the add-ins hear its events from the first one on. Their
+/// calls go on to the workbook they are bound to until the program binds this one.
+pub(crate) fn hear_new_workbook(
+    addins: &AddinHost,
+    runtime: &Rc<calc_host::automation::HostRuntime>,
+    workbook: u64,
+) -> Result<Bound, String> {
+    let session = runtime.session_of(workbook).ok_or("the workbook has closed")?;
+    let model = object_model(addins, SessionAccess::Session(Rc::downgrade(&session)), runtime, workbook)?;
+    let observer = model.observer_from_start(addins.projection_handle());
+    session.try_borrow_mut().map_err(|_| "the workbook is busy")?.set_workbook_event_observer(Some(observer.clone()));
+    Ok((model, observer))
+}
+
+/// A person opened the workbook or made it new, and it is the active one.
+pub(crate) fn announce_workbook(addins: &AddinHost, bound: &Bound, session: &mut calc_host::HostSession) {
+    let (model, observer) = bound;
+    if !session.workbook_events_enabled() {
+        return;
+    }
+    let events = addins.projection_handle();
+    let opened = model.announce(session, events.as_ref()).map_err(|why| why.description());
+    let active = calc_host::DocumentEvent::WorkbookActivation { active: true, told: true };
+    if let Err(why) = opened.and_then(|()| observer.document_event(session, &active, &mut false)) {
+        eprintln!("dna-calc-desktop: an add-in could not be told of the workbook: {why}");
+    }
+}
+
+fn object_model(
+    addins: &AddinHost,
+    session: SessionAccess,
+    runtime: &Rc<calc_host::automation::HostRuntime>,
+    workbook: u64,
+) -> Result<Rc<calc_host::automation::WorkbookAutomation>, String> {
     let projection = addins.projection_handle();
     let events = session
         .with(calc_host::HostSession::workbook_events_switch)
@@ -266,9 +302,7 @@ pub(crate) fn bind_automation(
         model.context_changed_from_host_in(held.host(), held.file_full_name(), Some(workbook));
     })
     .map_err(|error| error.description())?;
-    attach_automation(addins, &model)?;
-    let observer = model.observer(projection);
-    Ok((model, observer))
+    Ok(model)
 }
 
 /// COM clients and the add-ins' C API reach the workbook of `model` from now on.
