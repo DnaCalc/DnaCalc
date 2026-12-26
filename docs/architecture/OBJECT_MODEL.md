@@ -920,6 +920,34 @@ them. Text with a line feed that a macro enters turns `WrapText` on.
 - 5,259 answers are equal. Refused: a shadow of a series, a point or labels; fonts, size and place of legend entries and keys;
   `PictureType` and the pictures of columns. Series lines are saved, not drawn. `Rotation` and the like of a flat chart are not saved.
 
+### 10zi. AutoFit, turned text, and what Clear takes along (26 Dec 2026)
+
+Excel 16.0.20729 answered 171 questions about AutoFit and Clear and 1,571 about turned text, decimals and fonts.
+`calc-grid-draw/src/fit.rs` measures for programs, `apps/dna-grid/src/autofit.rs` for the page; both use
+`TurnedText` in `calc-session-types/src/metrics.rs`. The 462 sizes in Aptos Narrow 11 are a test
+(`excel-20729-turned.tsv`) and all equal to the pixel.
+
+- `d` is the pixels of a digit in the cell's font and `q` is `d / 4` rounded up. The margin beside a text is `2q + 3`
+  pixels. A long text gets a pixel more for every four digits of the Normal font after the second.
+- Turned by an angle from 1 to 89 degrees, with `ink` the text without a margin and `line` the pixels of a row: the
+  width is `round(ink cos + line sin)` with the margin and the pixels of a long text; the height is
+  `round(ink sin + line cos) + 1 + 2 round(q sin)`, and 2 more for a number.
+- At 90 degrees the column is `line + 2q + 2` wide and the row as high as the upright text is wide. Letters below each
+  other: `line + 2q + 1` wide, a line for each letter and 2 pixels high.
+- A number with decimals in General is 3 pixels wider than its characters. A line break or a tab in a cell that does not
+  wrap takes 6. An indent is 9 pixels a level.
+- Columns are fitted to the texts of hidden rows too, and a hidden column that is fitted shows again. In a column
+  narrower than the usual width, a wrapped text is measured as in the usual one.
+- Superscript, subscript and the accountant's underlines make the row higher (16.5, 18 and 17.25 points for 11 points).
+  Rows grow by themselves for them and for turned text (`row_growth.rs`, which estimates the width of letters from
+  Aptos Narrow).
+- `Clear` takes the filter of a list that is cleared whole and the sparklines of its cells; headings of a table that is
+  cleared in part get their usual names. `Cells.ClearContents` takes the tables.
+- `ListObjects.Add` without a range uses what is selected on that sheet, also when another one is in front, and the first
+  of several areas. One column of nothing but text has no heading.
+- Not as in Excel: wrapped text that is also turned (Excel wraps it at the height of the row), and letters of sizes and
+  fonts that are not installed here.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

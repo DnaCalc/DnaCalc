@@ -39,6 +39,7 @@ g++ $COMMON $LINKFLAGS -s -o $KIT/xlOil.xll $HERE/python/driver/xloil_addin.cpp 
 for lib in core host python; do strip --strip-unneeded -o $KIT/lib/libxloil_$lib.so $OUT/libxloil_$lib.so; done
 for lib in Functions Utils SQL; do strip --strip-unneeded -o $KIT/lib/xlOil_$lib.so $OUT/xlOil_$lib.so; done
 cp -r $R/libs/xlOil_Python/Package/xloil $KIT/lib/python/
+python3 "$HERE/../linux-licences.py" mark "$HERE/xlOil-0.22.1-linux-shim.patch" libs/xlOil_Python/Package/xloil "$KIT/lib/python/xloil"
 for name in MyFunctions LiveFunctions Ribbon SaveCheck; do cp $HERE/python/driver/$name.py $KIT/; cp $KIT/xlOil.xll $KIT/$name.xll; done
 cp $R/LICENSE* $KIT/lib/ 2>/dev/null
 echo "Built for Python $PYVER" > $KIT/lib/python-version
