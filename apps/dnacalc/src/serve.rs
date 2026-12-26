@@ -147,7 +147,7 @@ struct Policy {
     /// Sender to the owner thread that holds the one runtime.
     owner: Mutex<mpsc::Sender<ToOwner>>,
     /// Input to a UserForm: it bypasses the owner's inbox, which a modal form's macro holds.
-    forms: Mutex<mpsc::Sender<String>>,
+    forms: Mutex<mpsc::Sender<userforms::Input>>,
 }
 
 impl Runner {
@@ -770,6 +770,7 @@ impl Owner {
                 self.conns.insert(id, Conn { out, channels: BTreeMap::new() });
             }
             ToOwner::Leave(id) => {
+                self.forms.left(id);
                 if let Some(conn) = self.conns.remove(&id) {
                     for entry in conn.channels.into_values() {
                         self.release(entry);
@@ -919,7 +920,7 @@ impl Owner {
             match connection.and_then(|conn| conn.channels.get_mut(&channel)) {
                 Some(Entry::Skin(skin, _)) => {
                     if let Some(outlet) = outlet {
-                        self.forms.set_outlet(outlet);
+                        self.forms.set_outlet(id, outlet);
                     }
                     posts.extend(skin.handle_text(control, bytes));
                 }
@@ -1083,6 +1084,8 @@ impl Owner {
         if calculating {
             return;
         }
+        // A form of these macros belongs to the page of the active workbook.
+        self.forms.set_outlet(id, conn.out.clone());
         if rebind {
             let sheets = entry
                 .with_workbook(&runtime, |_, session| {
@@ -1121,6 +1124,9 @@ impl Owner {
             Some(Entry::Skin(skin, _)) => !skin.host().has_pending_calculation(),
             _ => false,
         };
+        if let Some(conn) = self.conns.get(&id) {
+            self.forms.set_outlet(id, conn.out.clone());
+        }
         let result = self.runtime.run_due_scheduled_macro(ready);
         if let Some(result) = result {
             if let Some(Entry::Skin(skin, _)) = entry {
@@ -1211,7 +1217,7 @@ fn relay(
     socket: &mut WebSocket<TcpStream>,
     id: u64,
     to_owner: &mpsc::Sender<ToOwner>,
-    forms: &mpsc::Sender<String>,
+    forms: &mpsc::Sender<userforms::Input>,
     replies: &mpsc::Receiver<Out>,
 ) -> Result<(), String> {
     loop {
@@ -1223,7 +1229,7 @@ fn relay(
                         calc_host_vba::calcforms::PageLetters::tell(widths)?;
                         continue;
                     }
-                    forms.send(input.to_owned()).map_err(|_| "owner unavailable")?;
+                    forms.send((id, input.to_owned())).map_err(|_| "owner unavailable")?;
                 } else {
                     to_owner.send(ToOwner::Text(id, text.as_str().to_owned())).map_err(|_| "owner unavailable")?;
                 }

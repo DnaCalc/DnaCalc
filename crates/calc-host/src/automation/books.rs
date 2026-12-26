@@ -1507,7 +1507,10 @@ impl WorkbookAutomation {
             let id = match call.arg(0) {
                 AutoValue::Missing => self.make_workbook(|| factory.add())?,
                 AutoValue::Text(path) => {
-                    self.make_workbook(|| factory.add_from(&self.full_path(&path.to_string_lossy()), &|path| self.read_file(path)))?
+                    let path = self.full_path(&path.to_string_lossy());
+                    let id = self.make_workbook(|| factory.add_from(&path, &|path| self.read_file(path)))?;
+                    self.made_from(id, path);
+                    id
                 }
                 other => match template_kind(other) {
                     Some(-4167) => self.make_workbook(|| factory.add_worksheet())?,
@@ -1588,7 +1591,8 @@ impl WorkbookAutomation {
             && let Ok(mut session) = session.try_borrow_mut()
             && reach.level() < session.formula_policy().level()
         {
-            session.set_formula_policy(reach);
+            // The level alone: what was allowed to the other workbook was not allowed to this one.
+            session.set_formula_policy(crate::FormulaPolicy::from_level(reach.level()));
         }
         Ok(id)
     }
@@ -1601,6 +1605,15 @@ impl WorkbookAutomation {
             let macro_enabled = session.host().model().definitions().macro_enabled();
             session.set_file_identity(path.rsplit(['/', '\\']).next().unwrap_or(&path), macro_enabled);
             session.set_file_location(files.program_path(path));
+        }
+    }
+    /// The new workbook `id` was made from the file that this macro names `path`, and may do what that file may.
+    fn made_from(&self, id: u64, path: String) {
+        if let Some(files) = self.host.workbook_files()
+            && let Some(session) = self.runtime().session_of(id)
+            && let Ok(mut session) = session.try_borrow_mut()
+        {
+            session.set_template_location(files.program_path(path));
         }
     }
     fn make_active(&self, id: u64) {

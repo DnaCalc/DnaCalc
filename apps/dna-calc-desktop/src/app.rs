@@ -961,12 +961,14 @@ impl App {
             addins.native().tell_calculations(ended.cancelled, ended.completed);
         }
         let elapsed = window.skin_tick.replace(Instant::now()).elapsed();
-        let Ok(carrier) = window.skin.try_borrow() else { return };
-        for (channel, control, bytes) in carrier.tick(elapsed, Duration::from_millis(6)) {
+        // Posting can bring a message of the page in at once, so nothing is held then.
+        let (packets, connected) = {
+            let Ok(carrier) = window.skin.try_borrow() else { return };
+            (carrier.tick(elapsed, Duration::from_millis(6)), carrier.primary().is_some())
+        };
+        for (channel, control, bytes) in packets {
             self.post_to(channel, &control, bytes.as_deref());
         }
-        let connected = carrier.primary().is_some();
-        drop(carrier);
         // The macros of a workbook that opened into this new window can show their forms now, in opening order.
         let earlier_loads = self.open_windows().iter().take_while(|open| !std::ptr::eq(Rc::as_ptr(open), window))
             .any(|open| open.given.borrow().is_some());

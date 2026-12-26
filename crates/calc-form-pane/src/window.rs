@@ -98,7 +98,7 @@ impl Pane {
             site: Site::default(),
             window: Cell::default(),
             open: RefCell::default(),
-            letters: Letters::default(),
+            letters: Letters,
             last_focus: RefCell::default(),
             room: Cell::default(),
             repeats: Cell::default(),
@@ -182,7 +182,7 @@ impl Pane {
         match open.as_mut() {
             Some(open) => open.board.update(&form, Look::default())?,
             None => {
-                runtime::use_shaper(Arc::new(self.letters.clone()));
+                runtime::use_shaper(Arc::new(self.letters));
                 let mut board = runtime::Board::open(&form, Look::default())?;
                 // The pane opens beside the sheet, which keeps the keys.
                 *self.last_focus.borrow_mut() = board.focused()?;
@@ -494,9 +494,11 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, first: WPARAM, s
     }
     if message == WM_NCDESTROY {
         unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, 0) };
-        // The window held one reference.
-        let pane = unsafe { Rc::from_raw(own) };
-        pane.window.set(HWND::default());
+        // The window held one reference. When it was the last, the form's own code runs as it goes.
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let pane = unsafe { Rc::from_raw(own) };
+            pane.window.set(HWND::default());
+        }));
         return unsafe { DefWindowProcW(window, message, first, second) };
     }
     // The owner can close the pane in an answer, so it is held for the message.

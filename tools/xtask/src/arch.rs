@@ -365,7 +365,10 @@ fn target_names(resolved: &ResolvedTargets) -> String {
 }
 
 fn dependencies(ws: &Workspace, config: &Config, resolved: &ResolvedTargets) -> CheckResult {
-    let mut findings = Vec::new();
+    let mut findings = match std::fs::read_to_string(ws.root.join("Cargo.lock")) {
+        Ok(lock) => repeated_revisions(&lock),
+        Err(e) => vec![format!("Cargo.lock: {e}")],
+    };
     for member in &ws.members {
         if !member.is_portable() && !member.is_native_only() {
             findings.push(format!(
@@ -453,6 +456,24 @@ fn dependencies(ws: &Workspace, config: &Config, resolved: &ResolvedTargets) -> 
         "by_target": details,
     });
     CheckResult::new("dependencies", summary, findings, details)
+}
+
+/// Our own repositories that the lock file takes from more than one commit. CalcForms compiles its VBA with CalcVBA to an
+/// image that DNA Calc loads with CalcVBA, so all of them must have the same one.
+fn repeated_revisions(lock: &str) -> Vec<String> {
+    let mut commits: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for line in lock.lines() {
+        let Some(source) = line.strip_prefix("source = \"git+https://github.com/DnaCalc/") else { continue };
+        if let Some((repository, commit)) = source.trim_end_matches('"').split_once('#') {
+            let name = repository.split(['.', '?']).next().unwrap_or(repository);
+            commits.entry(name).or_default().insert(commit);
+        }
+    }
+    let repeated = commits.into_iter().filter(|(_, commits)| commits.len() > 1);
+    repeated.map(|(name, commits)| {
+        let commits: Vec<_> = commits.into_iter().collect();
+        format!("Cargo.lock takes {name} from {}: name one revision everywhere, also in CalcForms", commits.join(" and "))
+    }).collect()
 }
 
 /// The macros that read another file into the crate as code or text, which the source scans do

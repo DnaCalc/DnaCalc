@@ -986,19 +986,20 @@ impl HostState {
     ///
     /// Cell-based anchors use the sheet’s current column widths and row heights.
     pub fn anchor_rectangle(&self, sheet: SheetId, anchor: &ChartAnchor) -> (f64, f64, f64, f64) {
+        // A file can name any number: past the sheet's edge there are no more columns or rows.
         let x = |p: &DrawingPoint| {
-            (1..=p.column)
+            (1..=p.column.min(calc_doc_model::Axis::Columns.size()))
                 .map(|c| self.column_points(sheet, c))
                 .sum::<f64>()
                 + p.column_offset as f64 / EMU_PER_POINT
         };
         let y = |p: &DrawingPoint| {
-            (1..=p.row).map(|r| self.row_points(sheet, r)).sum::<f64>()
-                + p.row_offset as f64 / EMU_PER_POINT
+            self.rows_points(sheet, p.row.min(calc_doc_model::Axis::Rows.size())) + p.row_offset as f64 / EMU_PER_POINT
         };
-        match anchor {
+        let (left, top, width, height) = match anchor {
             ChartAnchor::TwoCell { from, to } => {
-                (x(from), y(from), x(to) - x(from), y(to) - y(from))
+                let (left, top) = (x(from), y(from));
+                (left, top, x(to) - left, y(to) - top)
             }
             ChartAnchor::OneCell {
                 from,
@@ -1021,7 +1022,20 @@ impl HostState {
                 *width as f64 / EMU_PER_POINT,
                 *height as f64 / EMU_PER_POINT,
             ),
+        };
+        (left, top, width.max(0.0), height.max(0.0))
+    }
+
+    /// The height of the first `rows` rows together, in points. Only those with a format of their own are looked at.
+    fn rows_points(&self, sheet: SheetId, rows: u32) -> f64 {
+        let layouts = self.model().definitions().axis_layouts();
+        let (mut own, mut listed) = (0.0, 0u32);
+        for (_, format) in layouts.bands(sheet, calc_doc_model::Axis::Rows).take_while(|(row, _)| *row <= rows) {
+            own += self.row_points_of(sheet, format);
+            listed += 1;
         }
+        let rest = rows - listed;
+        if rest == 0 { own } else { own + f64::from(rest) * self.row_points_of(sheet, layouts.unlisted(sheet, calc_doc_model::Axis::Rows)) }
     }
 
     /// The cells and offsets of a rectangle on `sheet`: left, top, width and height in points.

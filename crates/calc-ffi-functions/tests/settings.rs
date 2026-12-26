@@ -122,7 +122,7 @@ fn an_engine_answers_as_the_version_of_excel_it_was_given() {
         unsafe {
             assert_eq!(f::dna_excel_version(engine), used);
             assert_eq!(f::dna_call(engine, name.as_ptr(), given.as_ptr(), 3, &mut answer), OK);
-            let cell = &*(*answer).cells;
+            let cell = &*(*answer).at.cells;
             assert_eq!((cell.kind == 1).then(|| cell.payload.number), day, "{asked}");
             f::dna_free(answer);
             f::dna_engine_free(engine);

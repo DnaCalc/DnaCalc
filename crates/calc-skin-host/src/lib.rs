@@ -969,14 +969,17 @@ impl SkinHost {
         }
         // The project of a macro that waits for something else runs nothing meanwhile, and neither do its forms.
         let before = {
-            let state = self.state.borrow();
+            // A message can come while a call of this workbook's waits: the form takes its input at the next one.
+            let Ok(state) = self.state.try_borrow() else { return Ok(false) };
             if state.runtime.macro_waits() {
                 return Ok(false);
             }
             state.stamp()
         };
         let taken = calc_host_vba::calcforms::serve_modeless();
-        self.state.borrow_mut().record_macro_changes(before, "UserForm");
+        if let Ok(mut state) = self.state.try_borrow_mut() {
+            state.record_macro_changes(before, "UserForm");
+        }
         self.show_waiting_prompt();
         taken.map(|()| true)
     }
