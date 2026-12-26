@@ -1,0 +1,420 @@
+source	Data,Other,
+copy after	done
+copy active	B Data Data 
+copy sheets of A	Data,Other,
+copy sheets of B	First,Data,
+copy A1	5 | 5.00
+copy A2	=A1*2 | 10
+copy A3	=Data!A1+[A]Other!A1 | 22
+copy A4	=Factor*A1 | 15
+copy A5	=Own | 5
+copy A6	=SUM(Items[Sum]) | 4
+copy A7	=SUM(A!Others[Sum]) | 5
+copy A8	=Far | 17
+copy A9	=Fixed | 42
+copy A10	=Both | 20
+copy A11	 | 
+copy A12	=INDIRECT("Other!A1") | 17
+copy A13	=SUM([A]Other!A1:A2*2) | 70
+copy A14	 | 
+copy looks	255 True 0.00 20
+copy styles	Normal Special
+copy note	Note
+copy validation	=InRule
+copy condition	=$A$1>Factor 65535
+copy table	Items $D$1:$E$2 TableStyleMedium2
+copy shape Box	B!Press
+copy shape Chart 2	
+copy series	=SERIES(,,Data!$A$1:$A$2,1)
+copy series of another sheet	=SERIES(,,[A]Other!$A$1:$A$2,2)
+copy page	2 $A$1:$E$20 255
+copy protection	False -1
+copy B names	10
+copy B name Both	=Factor+Far
+copy B name Factor	=Data!$B$1
+copy B name Far	=[A]Other!$A$1
+copy B name Fixed	=42
+copy B name InRule	=Data!$B$2
+copy B name Data!Own	=Data!$A$1
+copy B name Data!OwnUnused	=[A]Other!$A$1
+copy B name Data!Print_Area	=Data!$A$1:$E$20
+copy B name Unused	=Data!$B$2
+copy A names	11
+copy A name Both	=Factor+Far
+copy A name Factor	=Data!$B$1
+copy A name Far	=Other!$A$1
+copy A name FarUnused	=Other!$A$2
+copy A name Fixed	=42
+copy A name InRule	=Data!$B$2
+copy A name Data!Own	=Data!$A$1
+copy A name Data!OwnUnused	=Other!$A$1
+copy A name Data!Print_Area	=Data!$A$1:$E$20
+copy A name Unused	=Data!$B$2
+copy Other B1	=Data!A1 | 5.00
+copy Other B2	=Factor | 3
+copy Other B3	=SUM(Items[Sum]) | 4
+copy links of B	1
+copy links of A	error 13
+second copy	done
+second active	B Data (2) Data (2) 
+second sheets of A	Data,Other,
+second sheets of B	Data (2),First,Data,
+second A1	5 | 5.00
+second A2	=A1*2 | 10
+second A3	='Data (2)'!A1+[A]Other!A1 | 22
+second A4	=Factor*A1 | 15
+second A5	=Own | 5
+second A6	=SUM(Items3[Sum]) | 4
+second A7	=SUM(A!Others[Sum]) | 5
+second A8	=Far | 17
+second A9	=Fixed | 42
+second A10	=Both | 20
+second A11	 | 
+second A12	=INDIRECT("Other!A1") | 17
+second A13	=SUM([A]Other!A1:A2*2) | 70
+second A14	 | 
+second looks	255 True 0.00 20
+second styles	Normal Special
+second note	Note
+second validation	=InRule
+second condition	=$A$1>Factor 65535
+second table	Items3 $D$1:$E$2 TableStyleMedium2
+second shape Box	B!Press
+second shape Chart 2	
+second series	=SERIES(,,'Data (2)'!$A$1:$A$2,1)
+second series of another sheet	=SERIES(,,[A]Other!$A$1:$A$2,2)
+second page	2 $A$1:$E$20 255
+second protection	False -1
+second B names	17
+second B name 'Data (2)'!Both	=Factor+Far
+second B name Both	=Factor+Far
+second B name 'Data (2)'!Factor	='Data (2)'!$B$1
+second B name Factor	=Data!$B$1
+second B name Far	=[A]Other!$A$1
+second B name Fixed	=42
+second B name 'Data (2)'!InRule	='Data (2)'!$B$2
+second B name InRule	=Data!$B$2
+second B name Data!Own	=Data!$A$1
+second B name 'Data (2)'!Own	='Data (2)'!$A$1
+second B name Data!OwnUnused	=[A]Other!$A$1
+second B name 'Data (2)'!OwnUnused	=[A]Other!$A$1
+second B name Data!Print_Area	=Data!$A$1:$E$20
+second B name 'Data (2)'!Print_Area	='Data (2)'!$A$1:$E$20
+second B name 'Data (2)'!Unused	='Data (2)'!$B$2
+second B name Unused	=Data!$B$2
+second A names	11
+second A name Both	=Factor+Far
+second A name Factor	=Data!$B$1
+second A name Far	=Other!$A$1
+second A name FarUnused	=Other!$A$2
+second A name Fixed	=42
+second A name InRule	=Data!$B$2
+second A name Data!Own	=Data!$A$1
+second A name Data!OwnUnused	=Other!$A$1
+second A name Data!Print_Area	=Data!$A$1:$E$20
+second A name Unused	=Data!$B$2
+second Other B1	=Data!A1 | 5.00
+second Other B2	=Factor | 3
+second Other B3	=SUM(Items[Sum]) | 4
+second links of B	1
+second links of A	error 13
+copy to names that are taken	done
+taken active	B Data Data 
+taken sheets of A	Data,Other,
+taken sheets of B	Other,Data,
+taken A1	5 | 5.00
+taken A2	=A1*2 | 10
+taken A3	=Data!A1+[A]Other!A1 | 22
+taken A4	=Factor*A1 | 15
+taken A5	=Own | 5
+taken A6	=SUM(Items3[Sum]) | 4
+taken A7	=SUM(A!Others[Sum]) | 5
+taken A8	=Far | 17
+taken A9	=Fixed | 42
+taken A10	=Both | 20
+taken A11	 | 
+taken A12	=INDIRECT("Other!A1") | 17
+taken A13	=SUM([A]Other!A1:A2*2) | 70
+taken A14	 | 
+taken looks	255 True 0.00 20
+taken styles	Normal Special 2
+taken note	Note
+taken validation	=InRule
+taken condition	=$A$1>Factor 65535
+taken table	Items3 $D$1:$E$2 TableStyleMedium2
+taken shape Box	B!Press
+taken shape Chart 2	
+taken series	=SERIES(,,Data!$A$1:$A$2,1)
+taken series of another sheet	=SERIES(,,[A]Other!$A$1:$A$2,2)
+taken page	2 $A$1:$E$20 255
+taken protection	False -1
+taken B names	13
+taken B name Both	=Factor+Far
+taken B name Data!Factor	=Data!$B$1
+taken B name Factor	=Other!$A$1
+taken B name Far	=[A]Other!$A$1
+taken B name Data!Fixed	=42
+taken B name Fixed	=43
+taken B name InRule	=Data!$B$2
+taken B name Data!Own	=Data!$A$1
+taken B name Own	=7
+taken B name Data!OwnUnused	=[A]Other!$A$1
+taken B name Data!Print_Area	=Data!$A$1:$E$20
+taken B name Unused	=Data!$B$2
+taken A names	11
+taken A name Both	=Factor+Far
+taken A name Factor	=Data!$B$1
+taken A name Far	=Other!$A$1
+taken A name FarUnused	=Other!$A$2
+taken A name Fixed	=42
+taken A name InRule	=Data!$B$2
+taken A name Data!Own	=Data!$A$1
+taken A name Data!OwnUnused	=Other!$A$1
+taken A name Data!Print_Area	=Data!$A$1:$E$20
+taken A name Unused	=Data!$B$2
+taken Other B1	=Data!A1 | 5.00
+taken Other B2	=Factor | 3
+taken Other B3	=SUM(Items[Sum]) | 4
+taken links of B	1
+taken links of A	error 13
+taken style	False True
+move	done
+move active	B Data Data 
+move sheets of A	Other,
+move sheets of B	Data,First,
+move A1	5 | 5.00
+move A2	=A1*2 | 10
+move A3	=Data!A1+[A]Other!A1 | 22
+move A4	=Factor*A1 | 15
+move A5	=Own | 5
+move A6	=SUM(Items[Sum]) | 4
+move A7	=SUM(A!Others[Sum]) | 5
+move A8	=Far | 17
+move A9	=Fixed | 42
+move A10	=Both | 20
+move A11	 | 
+move A12	=INDIRECT("Other!A1") | 17
+move A13	=SUM([A]Other!A1:A2*2) | 70
+move A14	 | 
+move looks	255 True 0.00 20
+move styles	Normal Special
+move note	Note
+move validation	=InRule
+move condition	=$A$1>Factor 65535
+move table	Items $D$1:$E$2 TableStyleMedium2
+move shape Box	B!Press
+move shape Chart 2	
+move series	=SERIES(,,Data!$A$1:$A$2,1)
+move series of another sheet	=SERIES(,,[A]Other!$A$1:$A$2,2)
+move page	2 $A$1:$E$20 255
+move protection	False -1
+move B names	10
+move B name Both	=Factor+Far
+move B name Factor	=Data!$B$1
+move B name Far	=[A]Other!$A$1
+move B name Fixed	=42
+move B name InRule	=Data!$B$2
+move B name Data!Own	=Data!$A$1
+move B name Data!OwnUnused	=[A]Other!$A$1
+move B name Data!Print_Area	=Data!$A$1:$E$20
+move B name Unused	=Data!$B$2
+move A names	8
+move A name Both	=Factor+Far
+move A name Factor	=[B]Data!$B$1
+move A name Far	=Other!$A$1
+move A name FarUnused	=Other!$A$2
+move A name Fixed	=42
+move A name InRule	=[B]Data!$B$2
+move A name Unused	=[B]Data!$B$2
+move Other B1	=[B]Data!A1 | 5.00
+move Other B2	=Factor | 3
+move Other B3	=SUM(B!Items[Sum]) | 4
+move links of B	1
+move links of A	1
+move the last sheet	done
+after the last sheet	-1 Data,First,Other,
+both active	B Data Data 
+both sheets of A	Data,Other,
+both sheets of B	First,Data,Other,
+both A1	5 | 5.00
+both A2	=A1*2 | 10
+both A3	=Data!A1+Other!A1 | 22
+both A4	=Factor*A1 | 15
+both A5	=Own | 5
+both A6	=SUM(Items[Sum]) | 4
+both A7	=SUM(Others[Sum]) | 5
+both A8	=Far | 17
+both A9	=Fixed | 42
+both A10	=Both | 20
+both A11	 | 
+both A12	=INDIRECT("Other!A1") | 17
+both A13	=SUM(Other!A1:A2*2) | 70
+both A14	 | 
+both looks	255 True 0.00 20
+both styles	Normal Special
+both note	Note
+both validation	=InRule
+both condition	=$A$1>Factor 65535
+both table	Items $D$1:$E$2 TableStyleMedium2
+both shape Box	B!Press
+both shape Chart 2	
+both series	=SERIES(,,Data!$A$1:$A$2,1)
+both series of another sheet	=SERIES(,,Other!$A$1:$A$2,2)
+both page	2 $A$1:$E$20 255
+both protection	False -1
+both B names	11
+both B name Both	=Factor+Far
+both B name Factor	=Data!$B$1
+both B name Far	=Other!$A$1
+both B name FarUnused	=Other!$A$2
+both B name Fixed	=42
+both B name InRule	=Data!$B$2
+both B name Data!Own	=Data!$A$1
+both B name Data!OwnUnused	=Other!$A$1
+both B name Data!Print_Area	=Data!$A$1:$E$20
+both B name Unused	=Data!$B$2
+both A names	11
+both A name Both	=Factor+Far
+both A name Factor	=Data!$B$1
+both A name Far	=Other!$A$1
+both A name FarUnused	=Other!$A$2
+both A name Fixed	=42
+both A name InRule	=Data!$B$2
+both A name Data!Own	=Data!$A$1
+both A name Data!OwnUnused	=Other!$A$1
+both A name Data!Print_Area	=Data!$A$1:$E$20
+both A name Unused	=Data!$B$2
+both Other B1	=Data!A1 | 5.00
+both Other B2	=Factor | 3
+both Other B3	=SUM(Items[Sum]) | 4
+both links of B	1
+both links of A	error 13
+both Other	=Data!A1 =Factor =SUM(Items[Sum])
+copy to a new workbook	done
+new workbooks	1
+new active	B Data Data 
+new sheets of A	Data,Other,
+new sheets of B	Data,
+new A1	5 | 5.00
+new A2	=A1*2 | 10
+new A3	=Data!A1+[A]Other!A1 | 22
+new A4	=Factor*A1 | 15
+new A5	=Own | 5
+new A6	=SUM(Items[Sum]) | 4
+new A7	=SUM(A!Others[Sum]) | 5
+new A8	=Far | 17
+new A9	=Fixed | 42
+new A10	=Both | 20
+new A11	 | 
+new A12	=INDIRECT("Other!A1") | 17
+new A13	=SUM([A]Other!A1:A2*2) | 70
+new A14	 | 
+new looks	255 True 0.00 20
+new styles	Normal Special
+new note	Note
+new validation	=InRule
+new condition	=$A$1>Factor 65535
+new table	Items $D$1:$E$2 TableStyleMedium2
+new shape Box	B!Press
+new shape Chart 2	
+new series	=SERIES(,,Data!$A$1:$A$2,1)
+new series of another sheet	=SERIES(,,[A]Other!$A$1:$A$2,2)
+new page	2 $A$1:$E$20 255
+new protection	False -1
+new B names	10
+new B name Both	=Factor+Far
+new B name Factor	=Data!$B$1
+new B name Far	=[A]Other!$A$1
+new B name Fixed	=42
+new B name InRule	=Data!$B$2
+new B name Data!Own	=Data!$A$1
+new B name Data!OwnUnused	=[A]Other!$A$1
+new B name Data!Print_Area	=Data!$A$1:$E$20
+new B name Unused	=Data!$B$2
+new A names	11
+new A name Both	=Factor+Far
+new A name Factor	=Data!$B$1
+new A name Far	=Other!$A$1
+new A name FarUnused	=Other!$A$2
+new A name Fixed	=42
+new A name InRule	=Data!$B$2
+new A name Data!Own	=Data!$A$1
+new A name Data!OwnUnused	=Other!$A$1
+new A name Data!Print_Area	=Data!$A$1:$E$20
+new A name Unused	=Data!$B$2
+new Other B1	=Data!A1 | 5.00
+new Other B2	=Factor | 3
+new Other B3	=SUM(Items[Sum]) | 4
+new links of B	1
+new links of A	error 13
+move to a new workbook	done
+moved new active	B Data Data 
+moved new sheets of A	Other,
+moved new sheets of B	Data,
+moved new A1	5 | 5.00
+moved new A2	=A1*2 | 10
+moved new A3	=Data!A1+[A]Other!A1 | 22
+moved new A4	=Factor*A1 | 15
+moved new A5	=Own | 5
+moved new A6	=SUM(Items[Sum]) | 4
+moved new A7	=SUM(A!Others[Sum]) | 5
+moved new A8	=Far | 17
+moved new A9	=Fixed | 42
+moved new A10	=Both | 20
+moved new A11	 | 
+moved new A12	=INDIRECT("Other!A1") | 17
+moved new A13	=SUM([A]Other!A1:A2*2) | 70
+moved new A14	 | 
+moved new looks	255 True 0.00 20
+moved new styles	Normal Special
+moved new note	Note
+moved new validation	=InRule
+moved new condition	=$A$1>Factor 65535
+moved new table	Items $D$1:$E$2 TableStyleMedium2
+moved new shape Box	B!Press
+moved new shape Chart 2	
+moved new series	=SERIES(,,Data!$A$1:$A$2,1)
+moved new series of another sheet	=SERIES(,,[A]Other!$A$1:$A$2,2)
+moved new page	2 $A$1:$E$20 255
+moved new protection	False -1
+moved new B names	10
+moved new B name Both	=Factor+Far
+moved new B name Factor	=Data!$B$1
+moved new B name Far	=[A]Other!$A$1
+moved new B name Fixed	=42
+moved new B name InRule	=Data!$B$2
+moved new B name Data!Own	=Data!$A$1
+moved new B name Data!OwnUnused	=[A]Other!$A$1
+moved new B name Data!Print_Area	=Data!$A$1:$E$20
+moved new B name Unused	=Data!$B$2
+moved new A names	8
+moved new A name Both	=Factor+Far
+moved new A name Factor	=[B]Data!$B$1
+moved new A name Far	=Other!$A$1
+moved new A name FarUnused	=Other!$A$2
+moved new A name Fixed	=42
+moved new A name InRule	=[B]Data!$B$2
+moved new A name Unused	=[B]Data!$B$2
+moved new Other B1	=[B]Data!A1 | 5.00
+moved new Other B2	=Factor | 3
+moved new Other B3	=SUM(B!Items[Sum]) | 4
+moved new links of B	1
+moved new links of A	1
+copy a hidden, protected sheet	done
+hidden	First,Data, First 0 True
+its password	done
+copy before and after	error 1004
+sheets then	First,Data,
+copy into a protected workbook	error 1004
+move into a protected workbook	error 1004
+copy out of a protected workbook	done
+move out of a protected workbook	error 1004
+sheets at last	Data,Other, First,Other,Data,
+Charts.Add After the first of two	Data,Chart1,Other,
+Charts.Add After the last	Data,Plot,Chart2,Other,
+Charts.Add Before the first	Chart3,Data,Plot,Chart2,Other,
+Charts.Add	Chart4,Chart3,Data,Plot,Chart2,Other,
+copy a chart sheet	First,Plot,
+its series	=SERIES(,,[A]Other!$A$1:$A$2,1)
+move a chart sheet	Plot (2),First,Plot,
+its series then	=SERIES(,,[A]Other!$A$1:$A$2,1)

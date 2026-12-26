@@ -1,0 +1,41 @@
+copy A7	=SUM([A]Other!$E$2) | 5
+copy A12	=INDIRECT("Other!A1") | #REF!
+copy shape Box	Press
+copy B names	9
+copy A names	10
+second A7	=SUM([A]Other!$E$2) | 5
+second A12	=INDIRECT("Other!A1") | #REF!
+second shape Box	Press
+second B names	16
+second A names	10
+taken A7	=SUM([A]Other!$E$2) | 5
+taken A12	=INDIRECT("Other!A1") | 100
+taken styles	Normal Special
+taken shape Box	Press
+taken B names	12
+taken A names	10
+move A7	=SUM([A]Other!$E$2) | 5
+move A12	=INDIRECT("Other!A1") | #REF!
+move shape Box	Press
+move B names	9
+move A names	7
+move Other B3	=SUM([B]Data!$E$2) | 4
+move the last sheet	error 1004
+after the last sheet	0 Data,First,
+both A7	=SUM(Other!$E$2) | 5
+both shape Box	Press
+both A names	10
+both links of B	error 13
+new A7	=SUM([A]Other!$E$2) | 5
+new A12	=INDIRECT("Other!A1") | #REF!
+new shape Box	Press
+new B names	9
+new A names	10
+moved new A7	=SUM([A]Other!$E$2) | 5
+moved new A12	=INDIRECT("Other!A1") | #REF!
+moved new shape Box	Press
+moved new B names	9
+moved new A names	7
+moved new Other B3	=SUM([B]Data!$E$2) | 4
+both B names	10
+both Other	=Data!A1 =Factor =SUM(Data!$E$2)

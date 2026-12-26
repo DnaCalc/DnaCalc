@@ -295,6 +295,179 @@ fn query_events() {
     }
 }
 
+/// A chart sheet keeps how it prints and what is protected in the file, and opens with it.
+#[test]
+fn saved_chart_sheets() {
+    let body = "Dim s As Worksheet, c As Chart, b As Workbook, f As String
+        Set s = ActiveSheet: s.Range(\"B1\").Value = 3: s.Range(\"B2\").Value = 5
+        Set c = ActiveWorkbook.Charts.Add(After:=s): c.SetSourceData s.Range(\"B1:B2\"): c.Name = \"Shown\"
+        r = c.PageSetup.Orientation
+        c.PageSetup.Orientation = 1: c.PageSetup.LeftMargin = 36: c.PageSetup.CenterHeader = \"&A\": c.PageSetup.PaperSize = 9
+        c.Protect \"secret\"
+        f = ThisWorkbook.Path & \"\\kept.xlsx\": Application.DisplayAlerts = False
+        c.Copy: Set b = ActiveWorkbook
+        r = r & b.Charts(1).ProtectContents: b.Charts(1).Protect \"secret\"
+        For i = 1 To 2
+            b.SaveAs f, 51: b.Close False: Set b = Workbooks.Open(f): Set c = b.Charts(1)
+            r = r & \" / \" & c.Name & \" \" & c.PageSetup.Orientation & \" \" & c.PageSetup.LeftMargin & \" \" & c.PageSetup.CenterHeader & \" \" & c.PageSetup.PaperSize _
+                & \" \" & c.ProtectContents & \" \" & c.ProtectDrawingObjects
+            On Error Resume Next
+            c.HasTitle = True: r = r & \" \" & Err.Number: Err.Clear
+            c.Unprotect \"other\": r = r & \" \" & Err.Number: Err.Clear
+            c.Unprotect \"secret\": r = r & \" \" & Err.Number & c.ProtectContents: Err.Clear
+            On Error GoTo 0
+            c.PageSetup.RightFooter = \"&P\": c.Protect \"secret\"
+        Next i
+        r = r & \" \" & c.PageSetup.RightFooter: b.Close False";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(
+            run_book(None, &["Data"], "Private i As Long", body, backend),
+            "2True / Shown 1 36 &A 9 True True -2147467259 1004 0False / Shown 1 36 &A 9 True True -2147467259 1004 0False &P", "{backend:?}"
+        );
+    }
+}
+
+/// The texts of queries: listed, added, changed and renamed by a macro, and kept in the file.
+#[test]
+fn workbook_queries() {
+    let body = "Dim q As WorkbookQuery, b As Workbook, f As String, t As String
+        Set b = Workbooks.Add: f = ThisWorkbook.Path & \"\\queries.xlsx\": Application.DisplayAlerts = False
+        r = b.Queries.Count
+        t = \"let\" & vbCrLf & \"    Source = \"\"a;b\"\"\" & vbCrLf & \"in\" & vbCrLf & \"    Source\"
+        Set q = b.Queries.Add(\"First one\", t, \"What it says\")
+        r = r & q.Name & (q.Formula = t) & q.Description & TypeName(q.Parent) & (q.Parent.Parent Is b)
+        b.Queries.Add \"Second\", \"1 + 1\"
+        q.Name = \"Renamed\": r = r & \" \" & q.Name & b.Queries(1).Name
+        On Error Resume Next
+        b.Queries.Add \"second\", \"2\": r = r & \" \" & Err.Number: Err.Clear
+        b.Queries.Add \"Open\", \"(2\": r = r & \" \" & Err.Number: Err.Clear
+        b.Queries.Add \"A.B\", \"2\": r = r & \" \" & Err.Number: Err.Clear
+        r = r & b.Queries(\"none\").Name & \" \" & Err.Number: Err.Clear
+        On Error GoTo 0
+        b.SaveAs f, 51: b.Close False: Set b = Workbooks.Open(f)
+        For Each q In b.Queries: r = r & \" / \" & q.Name & \"=\" & Len(q.Formula) & q.Description: Next q
+        b.Queries(\"Second\").Formula = \"3\": b.Queries(\"Renamed\").Delete: Set q = b.Queries(1)
+        r = r & \" / \" & b.Queries.Count & q.Name & q.Formula: b.Close False";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(
+            run_book(None, &["Data"], "", body, backend),
+            "0First oneTrueWhat it saysQueriesTrue RenamedRenamed 0 0 -2147024809 / Renamed=39What it says / Second=5 / second=1 / Open=2 / 3Second3", "{backend:?}"
+        );
+    }
+}
+
+/// A sheet copied or moved beside a sheet of another open workbook, with all that belongs to it.
+#[test]
+fn sheets_between_books() {
+    let body = r#"Dim a As Workbook, b As Workbook, s As Worksheet, t As Worksheet, o As Worksheet
+        Set a = Workbooks.Add: Set s = a.Worksheets(1): s.Name = "Data": Set o = a.Worksheets.Add(After:=s): o.Name = "Other": o.Range("A1").Value = 17
+        s.Range("A1").Value = 5: s.Range("A2").Formula = "=A1*2": s.Range("A3").Formula = "=Data!A1+Other!A1": s.Range("A4").Formula = "=Factor*A1"
+        a.Names.Add "Factor", "=Data!$B$1": s.Range("B1").Value = 3: s.Names.Add "Local", "=Data!$A$1": s.Range("A5").Formula = "=Local"
+        s.Range("D1").Value = "Item": s.Range("E1").Value = "Sum": s.Range("D2").Value = "x": s.Range("E2").Value = 4
+        s.ListObjects.Add(1, s.Range("D1:E2"), , 1).Name = "Items": s.Range("A6").Formula = "=SUM(Items[Sum])"
+        s.Range("A1").Interior.Color = 255: s.Range("A1").Font.Bold = True: s.Range("A1").NumberFormat = "0.00": s.Columns(1).ColumnWidth = 20
+        s.Range("A1").AddComment "Note": s.Range("A1").Validation.Add 1, 1, 1, "1", "9"
+        s.Range("A1:A6").FormatConditions.Add(1, 5, "=8").Interior.Color = 65535
+        s.Shapes.AddShape(1, 200, 100, 50, 20).Name = "Box": s.Shapes("Box").Fill.ForeColor.RGB = 65280
+        s.ChartObjects.Add(200, 150, 200, 100).Chart.SetSourceData s.Range("A1:A2")
+        s.PageSetup.Orientation = 2: s.Tab.Color = 255
+        o.Range("B1").Formula = "=Data!A1"
+        Set b = Workbooks.Add: b.Worksheets(1).Name = "First"
+        s.Copy After:=b.Worksheets(1)
+        Set t = ActiveSheet
+        r = ActiveWorkbook.Name = b.Name: r = r & " " & t.Name & t.Index & b.Worksheets.Count & a.Worksheets.Count
+        For i = 1 To 6: r = r & " " & t.Cells(i, 1).Formula & "=" & t.Cells(i, 1).Text: Next i
+        r = r & " / " & t.Range("A1").Interior.Color & t.Range("A1").Font.Bold & t.Columns(1).ColumnWidth & t.Range("A1").Comment.Text & t.Range("A1").Validation.Formula2
+        r = r & " " & t.Range("A1:A6").FormatConditions(1).Interior.Color & t.Shapes("Box").Fill.ForeColor.RGB & t.ChartObjects(1).Chart.SeriesCollection(1).Formula
+        r = r & " " & t.PageSetup.Orientation & t.Tab.Color & t.ListObjects(1).Name
+        For Each n In b.Names: r = r & " " & n.Name & n.RefersTo: Next n
+        s.Copy Before:=b.Worksheets(1): r = r & " / " & ActiveSheet.Name & ActiveSheet.Index & ActiveSheet.ListObjects(1).Name
+        s.Move Before:=b.Worksheets("First"): r = r & " / " & a.Worksheets.Count & ActiveSheet.Name & " " & o.Range("B1").Formula & "=" & o.Range("B1").Value
+        a.Close False: b.Close False"#;
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        assert_eq!(run_book(None, &["Data"], "Private i As Long, n As Name", body, backend),
+            "True Data222 5=5.00 =A1*2=10 =Data!A1+[Book1]Other!A1=22 =Factor*A1=15 =Local=5 =SUM(Items[Sum])=4 / 255True20Note9 \
+             6553565280=SERIES(,,Data!$A$1:$A$2,1) 2255Items Data!Local=Data!$A$1 Factor=Data!$B$1 / Data (2)1Items3 / 1Data (3) \
+             ='[Book2]Data (3)'!A1=5", "{backend:?}");
+    }
+}
+
+/// Runs a file of questions as it ran in Excel 16.0.20729 on 26 December 2026, and gives each answer that differs from
+/// Excel's, with what `known` lists of them taken out.
+fn questions(code: &str, body: &str, file: &str, excel: &str, known: &str, until: &str, backend: calc_vba::Backend) -> Vec<String> {
+    let code = code.split_once("Option Explicit").expect("the code follows its header").1.replace("\r\n", "\n");
+    let read = format!("Open ThisWorkbook.Path & Application.PathSeparator & \"{file}\" For Input As #7: r = Input(LOF(7), #7): Close #7");
+    let ours = run_book(None, &["Sheet1"], &code, &format!("{body}: {read}"), backend).replace('\r', "");
+    if let Ok(folder) = std::env::var("DNACALC_ANSWERS") {
+        std::fs::write(format!("{folder}/{file}"), &ours).unwrap();
+    }
+    let ours: Vec<_> = ours.lines().take_while(|line| until.is_empty() || !line.starts_with(until)).collect();
+    different(&ours, &excel.lines().collect::<Vec<_>>(), known)
+}
+
+/// The answers of ours that are not Excel's, without those that `known` lists.
+fn different(ours: &[&str], excel: &[&str], known: &str) -> Vec<String> {
+    let mut wrong: Vec<String> = ours.iter().zip(excel).filter(|(own, held)| own != held && !known.lines().any(|line| line == **own))
+        .map(|(own, held)| format!("{own}, Excel: {held}")).collect();
+    if ours.len() != excel.len() {
+        wrong.push(format!("{} answers, Excel gave {}", ours.len(), excel.len()));
+    }
+    wrong
+}
+
+/// Chart sheets: their page setup, protection and copies, and what protection leaves a macro to change of the shapes and
+/// charts of a worksheet. `known.txt` has the answers of ours that still differ. The PDF files need the application.
+#[test]
+fn chart_sheet_questions() {
+    let without = |text: &str| text.lines().filter(|line| !line.contains("ExportAsFixedFormat")).fold(String::new(), |all, line| all + line + "\n");
+    let code = without(include_str!("fixtures/chart-sheets/ChartSheetQuestions.bas"));
+    let excel = without(include_str!("fixtures/chart-sheets/excel.tsv"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(&code, "Call AskChartSheets", "chart-sheet-questions.tsv", &excel, include_str!("fixtures/chart-sheets/known.txt"), "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Worksheets copied and moved to another open workbook and to a new one: their formulas, names, tables, looks, objects and
+/// what the workbooks read of each other afterwards. Left out are the questions that failed in Excel for a reason of their own,
+/// and what Excel counts as names and shapes for itself.
+#[test]
+fn sheets_between_books_questions() {
+    let left_out = |line: &str| line.starts_with("last ") || line.starts_with("copy both") || ["_xlfn.SINGLE", "Drop Down 1", "shape Comment "].iter().any(|part| line.contains(part));
+    let code = include_str!("fixtures/sheets-between-books/SheetsBetweenBooks.bas").split_once("Option Explicit").expect("the code follows its header").1.replace("\r\n", "\n");
+    let read = "Open ThisWorkbook.Path & Application.PathSeparator & \"sheets-between-books.tsv\" For Input As #7: r = Input(LOF(7), #7): Close #7";
+    let excel: Vec<_> = include_str!("fixtures/sheets-between-books/excel.tsv").lines().collect();
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let ours = run_book(None, &["Sheet1"], &code, &format!("Call AskSheetsBetweenBooks: {read}"), backend).replace('\r', "");
+        // By their labels, because Excel lists names in another order.
+        let label = |line: &str| line.split_once('\t').map_or_else(|| line.to_owned(), |(label, _)| label.to_owned());
+        let mut own: std::collections::BTreeMap<_, _> = ours.lines().filter(|line| !left_out(line)).map(|line| (label(line), line)).collect();
+        let answers: Vec<_> = excel.iter().map(|line| own.remove(&label(line)).unwrap_or("no answer")).collect();
+        let answers: Vec<_> = answers.into_iter().chain(own.into_values()).collect();
+        let wrong = different(&answers, &excel, include_str!("fixtures/sheets-between-books/known.txt"));
+        if let Ok(folder) = std::env::var("DNACALC_ANSWERS") {
+            std::fs::write(format!("{folder}/sheets-between-books.tsv"), &ours).unwrap();
+        }
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// `Workbook.Queries`, and a workbook with queries saved and opened again.
+#[test]
+fn workbook_query_questions() {
+    let make = "Dim b As Workbook, t As String
+        Set b = Workbooks.Add: Application.DisplayAlerts = False
+        t = \"let\" & vbCrLf & \"    Source = \"\"a;b\"\" // said; so\" & vbCrLf & \"in\" & vbCrLf & \"    Source\"
+        b.Queries.Add \"Plain\", t: b.Queries.Add \"Two words\", \"1 + 1\", \"Says \"\"this\"\"\" & vbCrLf & \"and that\"
+        b.Queries.Add \"Reads\", \"Plain & \"\"!\"\"\"
+        b.SaveAs ThisWorkbook.Path & \"\\queries-by-dna.xlsx\", 51: b.Close False\nCall AskWorkbookQueries";
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(include_str!("fixtures/workbook-queries/WorkbookQueryQuestions.bas"), make, "workbook-query-questions.tsv",
+            include_str!("fixtures/workbook-queries/excel.tsv"), "", "open DNA Calc", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
 /// A question of SheetObjectQuestions.bas as Excel ran it: in a workbook of one sheet, its error its answer.
 fn sheet_answer(body: &str, backend: calc_vba::Backend) -> String {
     let body = format!(
@@ -667,6 +840,12 @@ fn note_shapes() {
 #[test]
 fn sought_formats() {
     all_run(include_str!("fixtures/ordinary-macros/sought_formats.txt"));
+}
+
+/// `ColorIndex = 0` and its neighbours, and addresses in full-width characters: Excel's answers (16.0.20729, en-ZA, dc-jiaqa).
+#[test]
+fn colour_index() {
+    all_run(include_str!("fixtures/ordinary-macros/colour_index.txt"));
 }
 
 /// Members that recorded macros and add-ins use every day (dc-3zb90). Not asked of Excel yet.

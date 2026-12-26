@@ -120,7 +120,11 @@ pub(super) fn rank(parent: &str, name: &str) -> usize {
             "tableParts",
             "extLst",
         ],
-        "chartsheet" | "dialogsheet" => &["sheetPr"],
+        "chartsheet" => &[
+            "sheetPr", "sheetViews", "sheetProtection", "customSheetViews", "pageMargins", "pageSetup", "headerFooter",
+            "drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "webPublishItems", "extLst",
+        ],
+        "dialogsheet" => &["sheetPr"],
         "sheetPr" => &["tabColor", "outlinePr", "pageSetUpPr"],
         "headerFooter" => HEADER_FIELDS,
         _ => &["brk"],
@@ -213,6 +217,9 @@ fn child<'a>(node: Option<&'a Node>, name: &str) -> Result<Option<&'a Node>, Sav
     }
     Ok(found.first().copied())
 }
+/// The attributes of `pageSetup` that a chart sheet does not have: its one page holds the whole chart.
+const CELLS_ONLY: [&str; 6] = ["scale", "fitToWidth", "fitToHeight", "pageOrder", "cellComments", "errors"];
+
 fn attributes(setup: &PageSetup, section: &str) -> Vec<(&'static str, Option<String>)> {
     PAGE_SECTIONS
         .iter()
@@ -282,7 +289,8 @@ pub(crate) fn rewrite(
 ) -> Result<Vec<u8>, SaveRefusal> {
     new.validate().map_err(invalid)?;
     let mut reader = Reader::new(xml);
-    let (element, start) = reader.root("worksheet")?;
+    let (element, start) = reader.root_of(&["worksheet", "chartsheet"])?;
+    let chart_sheet = element.name.local == "chartsheet";
     let root = node(&mut reader, element, start)?;
     reader.end()?;
     let root_tag = RawTag::parse(&xml.bytes()[root.start.0..root.start.1]);
@@ -292,6 +300,9 @@ pub(crate) fn rewrite(
         if old.sections.get(*section) == new.sections.get(*section)
             && !(*section == "headerFooter" && old.headers != new.headers)
         {
+            continue;
+        }
+        if chart_sheet && matches!(*section, "pageSetUpPr" | "printOptions") {
             continue;
         }
         let container = if *section == "pageSetUpPr" {
@@ -322,12 +333,16 @@ pub(crate) fn rewrite(
                 nested.insert((*field).into(), bytes);
             }
         }
+        let mut held = attributes(new, section);
+        if chart_sheet {
+            held.retain(|(name, _)| !CELLS_ONLY.contains(name));
+        }
         let bytes = render(
             xml,
             source,
             &local_prefix,
             section,
-            &attributes(new, section),
+            &held,
             nested,
         )?;
         if *section == "pageSetUpPr" {
@@ -350,7 +365,7 @@ pub(crate) fn rewrite(
         ("rowBreaks", &old.row_breaks, &new.row_breaks),
         ("colBreaks", &old.column_breaks, &new.column_breaks),
     ] {
-        if a == b {
+        if a == b || chart_sheet {
             continue;
         }
         let source = child(Some(&root), section)?;

@@ -1475,7 +1475,7 @@ impl WorkbookAutomation {
         let stored = match Self::drawn(target)? {
             Drawn::Shape(id) => self.read_host(target, |session, sheet, _| Ok(Self::shape_of(session, sheet, id)?.macro_name))?,
             Drawn::Control(id) => self.read_host(target, |session, sheet, _| Ok(Self::control_of(session, sheet, id)?.macro_name.clone()))?,
-            Drawn::Chart(_) => return Err(AutoError::not_modelled(call.label(), SHAPES)),
+            Drawn::Chart(_) => self.real_chart(target, |chart| chart.settings.get("frame/macro").cloned())?,
         };
         let stored = stored.filter(|name| !name.is_empty());
         // A name that no macro of the workbook has comes back alone (Excel 16.0.20625).
@@ -2058,7 +2058,6 @@ impl WorkbookAutomation {
     ) -> Reply {
         let (_, sheet, _) = Self::report_key(target)?;
         self.drawing_edits(call, |session| {
-            self.guard_drawing_objects(session, sheet)?;
             let held = session.host().model().definitions().controls(sheet);
             let mut controls = held.to_vec();
             change(&mut controls)?;
@@ -2111,7 +2110,6 @@ impl WorkbookAutomation {
         let value = number(one(call)?)?;
         let (_, sheet, _) = Self::report_key(target)?;
         self.drawing_edits(call, |session| {
-            self.guard_drawing_objects(session, sheet)?;
             let mut controls = session.host().model().definitions().controls(sheet).to_vec();
             let control = controls.iter_mut().find(|control| control.id == id).ok_or_else(gone)?;
             let (left, top, width, height) = session.host().anchor_rectangle(sheet, &control.anchor);
@@ -2331,7 +2329,6 @@ impl WorkbookAutomation {
             other => geometry::integer(other)?,
         };
         self.drawing_edits(call, |session| {
-            self.guard_drawing_objects(session, sheet)?;
             let host = session.host();
             let kind = Self::control_of(session, sheet, id)?.kind.clone();
             let hidden = || AutoError::not_modelled(format!("{} of a hidden control", call.label()), SHAPES);
@@ -2361,7 +2358,10 @@ impl WorkbookAutomation {
                 }
                 _ => return Err(AutoError::not_modelled(call.label(), SHAPES)),
             };
-            host.use_form_control(sheet, id, used).ok_or_else(gone)
+            // A locked cell of a protected sheet stays as it is, without an error.
+            let mut edits = host.use_form_control(sheet, id, used).ok_or_else(gone)?;
+            edits.retain(|edit| !matches!(edit, CellEdit::Set { at, .. } if self.guard_locked(session, &ReferenceLike::cell(*at)).is_err()));
+            Ok(edits)
         })
     }
 }

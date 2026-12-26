@@ -3229,7 +3229,22 @@ impl HostSession {
         source: calc_value::SheetId,
         before: Option<calc_value::SheetId>,
     ) -> Result<crate::SheetCopy, crate::SheetCopyRefusal> {
-        crate::sheet_copy::prepare(self, source, before)
+        crate::sheet_copy::prepare(self, None, source, before)
+    }
+
+    /// [`Self::prepare_sheet_copy`] for a sheet of the workbook `from`, or of this one.
+    pub(crate) fn prepare_sheet_copy_from(
+        &self, from: Option<&Self>, source: calc_value::SheetId, before: Option<calc_value::SheetId>,
+    ) -> Result<crate::SheetCopy, crate::SheetCopyRefusal> {
+        crate::sheet_copy::prepare(self, from, source, before)
+    }
+
+    /// [`Self::finish_sheet_copy`] for a sheet of the workbook `from`, or of this one.
+    pub(crate) fn finish_sheet_copy_from(&mut self, from: Option<&Self>, copy: &crate::SheetCopy) {
+        match from {
+            Some(from) => crate::sheet_copy::finish_from(self, from.host(), copy),
+            None => crate::sheet_copy::finish(self, copy),
+        }
     }
 
     /// Give a committed copy the display settings, the selection and the protection of its source.

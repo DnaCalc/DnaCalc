@@ -122,8 +122,8 @@ impl BookRunner for OwnedBook {
         written.map_err(|why| AutoError::excel(1004, why))?;
         Ok(true)
     }
-    fn keep_sheets(&self, names: Vec<String>) -> Result<(), AutoError> {
-        self.lent(|| Err(calc_host::automation::busy()), || self.events.automation.keep_sheets(&names))
+    fn keep_sheets(&self, names: Vec<String>, full_name: String) -> Result<(), AutoError> {
+        self.lent(|| Err(calc_host::automation::busy()), || self.events.automation.keep_sheets(&names, &full_name))
     }
     fn calculate(&self, kind: AppCalculate) -> Result<(), AutoError> {
         self.lent(|| Err(calc_host::automation::busy()), || self.events.automation.calculate_here(kind))
@@ -176,8 +176,8 @@ impl BookRunner for LentBook {
     fn close(&self) -> Result<bool, AutoError> {
         Err(AutoError::not_modelled("Workbook.Close of the workbook whose macro is running", "dc-oxh8w.75"))
     }
-    fn keep_sheets(&self, names: Vec<String>) -> Result<(), AutoError> {
-        self.events()?.automation.keep_sheets(&names)
+    fn keep_sheets(&self, names: Vec<String>, full_name: String) -> Result<(), AutoError> {
+        self.events()?.automation.keep_sheets(&names, &full_name)
     }
     fn calculate(&self, kind: AppCalculate) -> Result<(), AutoError> {
         self.events()?.automation.calculate_here(kind)

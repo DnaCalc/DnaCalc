@@ -786,17 +786,19 @@ impl LoadedWorkbook {
         pivot::read_records(&self.package, cache, max_records)
     }
 
-    /// Preflight the same print-element writer used by Save.
+    /// Preflight the same print-element writer used by Save. `chart_sheet` says that a sheet without a part is one.
     pub fn check_page_setup(
         &self,
         sheet: SheetId,
+        chart_sheet: bool,
         old: &calc_doc_model::PageSetup,
         new: &calc_doc_model::PageSetup,
     ) -> Result<(), crate::SaveRefusal> {
-        let name = self
-            .sheet(sheet)
-            .map(|s| s.part().name())
-            .unwrap_or("new-worksheet.xml");
+        let name = match self.sheet(sheet) {
+            Some(sheet) => sheet.part().name(),
+            None if chart_sheet => "/chartsheets/new-chart-sheet.xml",
+            None => "new-worksheet.xml",
+        };
         if self
             .sheets
             .iter()
@@ -1890,7 +1892,12 @@ impl LoadedWorkbook {
                 WorkbookOp::Clear { area } => own_sheet(area.sheet())?,
                 WorkbookOp::SetArray { array, .. } => own_sheet(array.area().sheet())?,
                 WorkbookOp::SetDataTable(table) => own_sheet(table.area().sheet())?,
-                WorkbookOp::SetPageSetup { sheet, .. } => own_sheet(*sheet)?,
+                // A chart sheet's part takes what it prints with.
+                WorkbookOp::SetPageSetup { sheet, .. } => {
+                    if self.sheet(*sheet).is_none_or(|sheet| sheet.preserved_kind() != Some("chart sheet")) {
+                        own_sheet(*sheet)?;
+                    }
+                }
                 WorkbookOp::SetFormat { at, .. } => own_sheet(at.sheet())?,
                 WorkbookOp::SetAxisFormat(edit) => own_sheet(edit.sheet())?,
                 WorkbookOp::SetScenarios { sheet, .. } => own_sheet(*sheet)?,

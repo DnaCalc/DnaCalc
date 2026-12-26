@@ -649,7 +649,7 @@ fn pivot_list(
         change_pivot(session, request, "Clear Filter", ModelChange::FilterPivotBy { at: request.at, field, rule: None });
     }).key('C').off((!filtered).then(String::new)));
     entries.extend(rules);
-    let super::filter_menu::Menu { draft, open } = session.mounted();
+    let super::filter_menu::Menu { draft, open, .. } = session.mounted();
     let close_submenu = move |_| open.update(Vec::clear);
     view! {
         <div id=PICKER_ID class="dna-worksheet-menu dna-filter-menu"

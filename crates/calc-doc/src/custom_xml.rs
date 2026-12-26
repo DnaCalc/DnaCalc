@@ -72,6 +72,19 @@ pub(crate) fn held_parts(package: &Package) -> Result<Vec<HeldPart>, crate::Part
     Ok(found)
 }
 
+/// The document of an item in UTF-8, which our reader takes. Excel writes some in UTF-16, the queries among them.
+pub fn as_utf8(content: &[u8]) -> Vec<u8> {
+    let unit: fn([u8; 2]) -> u16 = match content {
+        [0xff, 0xfe, ..] => u16::from_le_bytes,
+        [0xfe, 0xff, ..] => u16::from_be_bytes,
+        _ => return content.to_vec(),
+    };
+    let units: Vec<u16> = content[2..].chunks_exact(2).map(|pair| unit([pair[0], pair[1]])).collect();
+    let text = String::from_utf16_lossy(&units);
+    // Without its declaration, which names the other encoding.
+    text.split_once("?>").filter(|_| text.starts_with("<?xml")).map_or(text.as_str(), |(_, rest)| rest).as_bytes().to_vec()
+}
+
 /// The names of the custom XML item parts the package's relationships reach whose document
 /// element is in `namespace`, each once, in the order the relationships parts list them.
 pub(crate) fn parts_in(package: &Package, namespace: &str) -> Vec<String> {
@@ -100,9 +113,10 @@ fn parts_matching_any(package: &Package, namespace: impl Fn(Option<&str>) -> boo
             {
                 continue;
             }
-            let Ok(xml) = package.read_xml(part.name()) else {
+            let Ok(content) = package.read_part(part.name()) else {
                 continue;
             };
+            let xml = crate::xml::XmlPart::from_bytes(part.name(), as_utf8(&content));
             if let Ok(Some(XmlEvent::Start(element))) = xml.reader().next_event()
                 && namespace(element.name.namespace.as_deref())
             {
