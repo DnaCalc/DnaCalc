@@ -3689,7 +3689,10 @@ impl HostSession {
             }
             CellEdit::SetName { name, scope, formula: Some(formula) } => {
                 let (equals, text) = formula.strip_prefix('=').map_or(("", formula.as_str()), |text| ("=", text));
-                let written = crate::shown::written_references(model, text).map(|text| format!("{equals}{text}"));
+                let numbered = crate::between_books::with_link_numbers(model, text, scope);
+                let text = numbered.as_deref().unwrap_or(text);
+                let written = crate::shown::written_references(model, text).map(|text| format!("{equals}{text}"))
+                    .or_else(|| Some(format!("{equals}{}", numbered.as_deref()?)));
                 CellEdit::SetName { name, scope, formula: Some(written.unwrap_or(formula)) }
             }
             edit => edit,

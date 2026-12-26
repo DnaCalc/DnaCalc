@@ -222,18 +222,22 @@ impl HostRuntime {
         subscription
     }
 
-    /// What the marked copy holds when a page's Copy left it: the page's token and the snapshots a paste writes.
-    /// `None` with nothing marked, or when the mark is a macro's `Range.Copy` no page has taken over
-    /// ([`Self::give_copy_to_page`]).
-    pub fn page_copy(&self) -> Option<(clipboard::PageCopy, Rc<[crate::CopySnapshot]>)> {
+    /// What the marked copy holds for the page of `workbook`: the page's token and the snapshots a paste writes.
+    /// `None` with nothing marked, or when that page neither made it nor took it over ([`Self::give_copy_to_page`]).
+    pub fn page_copy(&self, workbook: u64) -> Option<(clipboard::PageCopy, Rc<[crate::CopySnapshot]>)> {
         let clipboard = self.app.clipboard.borrow();
         let clip = clipboard.as_ref().filter(|clip| !clip.is_cut())?;
-        Some((clip.page()?.clone(), clip.snapshots()))
+        Some((clip.page_of(workbook)?.clone(), clip.snapshots()))
     }
 
     /// The number of the page copy or cut that is held, `None` when anyone else made what is held.
     pub fn page_copy_id(&self) -> Option<u64> {
         Some(self.app.clipboard.borrow().as_ref()?.page()?.id)
+    }
+
+    /// The number the page of `workbook` gave what is held, when it made it or took it over.
+    pub fn page_copy_id_of(&self, workbook: u64) -> Option<u64> {
+        Some(self.app.clipboard.borrow().as_ref()?.page_of(workbook)?.id)
     }
 
     /// Give the marked copy to a page, whoever made it: `page` becomes its token and its snapshots stay. `false` when

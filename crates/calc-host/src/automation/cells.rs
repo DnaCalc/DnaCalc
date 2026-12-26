@@ -92,11 +92,8 @@ impl WorkbookAutomation {
 
     /// Copy with a Destination in another open workbook: that workbook pastes it.
     fn copy_to_another_book(&self, target: &ObjectRef, destination: &ObjectRef, cut: bool) -> Reply {
-        if cut {
-            return Err(AutoError::not_modelled("Range.Cut into another workbook", OWNER));
-        }
         let kept = self.runtime().app.clipboard.borrow_mut().take();
-        let copied = self.copy_to_clipboard(target, false).and_then(|_| {
+        let copied = self.copy_to_clipboard(target, cut).and_then(|_| {
             let mut to = destination.clone();
             to.interface = target.interface;
             self.invoke_named(&to, "PasteSpecial", InvokeKind::Method, &[])

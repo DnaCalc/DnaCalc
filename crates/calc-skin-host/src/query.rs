@@ -486,7 +486,7 @@ fn bound_input(state: &State, bound: &Bound) -> Result<query::BoundInputFacts, R
                     .is_ok()
             });
             Ok(query::BoundInputFacts {
-                input: constant.unwrap_or_else(|| format!("={}", definition.formula.trim_start_matches('='))),
+                input: constant.unwrap_or_else(|| calc_host::shown_name(host.model(), &definition.formula)),
                 writable,
             })
         }

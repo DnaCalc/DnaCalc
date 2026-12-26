@@ -277,6 +277,9 @@ impl PastePlan {
             .take(8)
             .collect()
     }
+    pub(crate) fn edits(&self) -> &[CellEdit] {
+        &self.edits
+    }
     pub(crate) fn edits_mut(&mut self) -> &mut Vec<CellEdit> {
         &mut self.edits
     }
@@ -530,6 +533,21 @@ fn apply_paste_arithmetic(
         let (at, source) = match edit {
             CellEdit::Set { at, input } => match input {
                 CellInput::Number(source) => (*at, source.get()),
+                // `=1000+(B3*2)` (Excel 16.0.20729, 26 December 2026).
+                CellInput::Formula(formula) if !dest_empty.contains(at) => {
+                    let sign = match operation {
+                        PasteArithmetic::Add => '+',
+                        PasteArithmetic::Subtract => '-',
+                        PasteArithmetic::Multiply => '*',
+                        PasteArithmetic::Divide => '/',
+                    };
+                    let number = crate::automation::formula::edited_digits(current[at]);
+                    let text = format!("{number}{sign}({})", formula.text().to_string_lossy());
+                    let text = calc_value::ExcelText::from_utf16_code_units(text.encode_utf16().collect());
+                    let formula = formula.rewritten(text).map_err(|_| refuse("with a formula that long"))?;
+                    *edit = CellEdit::Set { at: *at, input: CellInput::Formula(formula) };
+                    continue;
+                }
                 _ => return Err(refuse("with a source that is not a number")),
             },
             CellEdit::Clear { area } => {
@@ -611,7 +629,7 @@ fn prepare_paste_links(
     snapshot: &CopySnapshot,
     to: GridArea,
 ) -> Result<(Vec<CellEdit>, GridArea), String> {
-    use calc_fml::reference::{column_letters, format_sheet_qualifier};
+    use calc_fml::reference::column_letters;
 
     let shape = snapshot.shape();
     let source = shape.bounds;
@@ -620,21 +638,15 @@ fn prepare_paste_links(
     if target.row_count() % rows != 0 || target.column_count() % columns != 0 {
         return Err("The paste area must be a whole multiple of the source size".into());
     }
-    if shape.project(target).is_some() {
+    let own = snapshot.is_of(host);
+    if own && shape.project(target).is_some() {
         return Err("Paste Link over its source cells is unavailable (dc-s2xup)".into());
     }
     crate::check_destination(host, target, PasteMode::Formulas)
         .map_err(|reason| reason.to_string())?;
-    let sheet = host
-        .model()
-        .sheet_by_id(source.sheet())
-        .ok_or("The linked worksheet is unavailable")?;
-    let qualifier = if source.sheet() == target.sheet() {
-        String::new()
-    } else {
-        let name = sheet.name().text().to_string_lossy();
-        format!("{}!", format_sheet_qualifier(&name))
-    };
+    let qualifier = if own && source.sheet() == target.sheet() { String::new() } else { snapshot.qualifier(host)? };
+    // Several cells of another workbook get relative references (Excel 16.0.20729, 26 December 2026).
+    let fixed = if own || rows * columns == 1 { "$" } else { "" };
     let mut edits = Vec::with_capacity(target.cell_count() as usize);
     for row in target.first().row()..=target.last().row() {
         for column in target.first().column()..=target.last().column() {
@@ -644,7 +656,7 @@ fn prepare_paste_links(
             );
             let source_row = source.row();
             let letters = column_letters(source.column());
-            let formula = format!("={qualifier}${letters}${source_row}");
+            let formula = format!("={qualifier}{fixed}{letters}{fixed}{source_row}");
             let input = crate::interpret_entry(&formula)
                 .map_err(|reason| reason.to_string())?
                 .ok_or("The source reference could not be authored")?;
@@ -778,7 +790,7 @@ fn prepare_paste_plan(
         PasteSource::Snapshot {
             snapshot,
             cut: true,
-        } => Some(crate::copy::move_coordinates(
+        } if snapshot.is_of(host) => Some(crate::copy::move_coordinates(
             host,
             snapshot.named_area(),
             to.first(),

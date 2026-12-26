@@ -457,7 +457,7 @@ impl State {
         *self.dependency_atlas.get_mut() = None;
         self.page_mark = None;
         self.copied_objects = None;
-        self.copy_mark = self.runtime.marked_copy().filter(|mark| mark.workbook == id);
+        self.copy_mark = self.runtime.marked_copy();
         self.copy_mark_seq += 1;
         self.controls.due = true;
         self.update_selection(SelectionCause::Open);

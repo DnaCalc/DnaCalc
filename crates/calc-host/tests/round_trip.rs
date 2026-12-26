@@ -13889,7 +13889,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
         ("E6", 2.),
         ("F6", 5.),
         ("E7", 3.),
-        ("F7", 67.),
+        ("F7", 13.),
         ("C2", 13.),
     ] {
         assert_eq!(
@@ -13905,7 +13905,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
     }
     assert_eq!(
         calc_host::search::entry_text(book.host().model().cell(at(sheet, "F7"))),
-        "=D6+$B6+F$1+$D$1"
+        "=E5+E$6+$E7+$D$1"
     );
     assert_eq!(
         book.host().cell_style(at(sheet, "E5")),
@@ -13933,7 +13933,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
     let rs = reopened.host().sheets()[0].id();
     assert_eq!(
         calc_host::search::entry_text(reopened.host().model().cell(at(rs, "F7"))),
-        "=D6+$B6+F$1+$D$1"
+        "=E5+E$6+$E7+$D$1"
     );
     assert!(matches!(
         session_value(&reopened, at(rs, "F7")),

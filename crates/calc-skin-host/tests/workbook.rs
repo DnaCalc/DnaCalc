@@ -8967,7 +8967,8 @@ fn a_macro_run_from_the_page_shares_the_pages_runtime() {
     let a1 = Key(sheet.0, sheet.1, 1, 1);
     let workbook = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
     page.run(Operation::CopyCells { workbook, copy: 1, from: Area(a1, a1) }).unwrap();
-    assert!(runtime.page_copy().is_some());
+    let adopted = runtime.marked_copy().expect("the page's copy is marked").workbook;
+    assert!(runtime.page_copy(adopted).is_some());
     feed.next_batch();
 
     page.run(Operation::SetMacroSecurity(MacroSecurity::Guarded)).unwrap();
@@ -9011,7 +9012,7 @@ fn a_macro_run_from_the_page_shares_the_pages_runtime() {
         .collect();
     assert_eq!(marks, vec![(Actor::Macro, Some((2, 2, 3, 3)))]);
     // The macro's Copy replaced the page's: nothing of the page's is left to paste.
-    assert!(runtime.page_copy().is_none());
+    assert!(runtime.page_copy(adopted).is_none());
 }
 
 /// dc-iwwzy (review 2026-12-02 F2): the runtime issues a workbook's one identity when it adopts the session; a face

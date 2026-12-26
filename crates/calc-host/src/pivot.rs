@@ -1494,6 +1494,11 @@ pub(crate) fn location_coordinates(host: &HostState, sheet: SheetId, part: &str,
 /// A cut of `from` pasted at `to`, when `from` holds pivots: the edits that move them, and the cells they go to.
 /// The corner of the report filters goes to the place that `to` gives it, what stands there goes, and the other cells of
 /// `from` are for the ordinary cut to move (Excel 16.0.20625, dc-2y7n7). `None` when no pivot stands in `from`.
+/// Whether a PivotTable stands in `area`, whole or in part.
+pub(crate) fn stands_in(host: &HostState, area: GridArea) -> bool {
+    host.model().definitions().pivots().tables().any(|table| overlaps(output_extent(table), area))
+}
+
 pub(crate) fn prepare_cut(host: &HostState, from: GridArea, to: GridArea) -> Result<Option<PivotCut>, crate::copy::CopyRefusal> {
     use crate::copy::CopyRefusal;
     let state = host.model().definitions().pivots();

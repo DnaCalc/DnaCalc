@@ -666,6 +666,14 @@ impl HostState {
         self.worksheet_count() + others
     }
 
+    /// Where the workbook's file is, or its name while it has none.
+    pub(crate) fn full_name(&self) -> String {
+        match &self.file {
+            Some(file) => format!("{}{}", file.folder.as_deref().unwrap_or_default(), file.name),
+            None => self.model.definitions().workbook_name().unwrap_or("Book1").to_owned(),
+        }
+    }
+
     /// Publish this workbook's own VBA project to the other open workbooks under `full_name`
     /// (`None`: it publishes none).
     pub(crate) fn set_project_functions(
