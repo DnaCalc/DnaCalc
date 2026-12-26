@@ -3,7 +3,7 @@
 
 use super::cell_read;
 use crate::commands::{SparklineState, StateBinding};
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target};
 use crate::sparklines::ActiveSparkline;
 use crate::{Live, Session, ViewCommand};
 use calc_skin::{EmptyPoints, ModelChange, Sparkline, SparklineEdit, SparklineEnd, SparklineKind, query};
@@ -37,9 +37,9 @@ const fn family<const N: usize>() -> Family {
                 id: COMMANDS[N].0,
                 label: "Create Sparklines",
                 fields: vec![
-                    Field::new(DATA, "&Data Range:", Kind::Edit { max_length: 255 })
+                    Field::new(DATA, "&Data Range:", Kind::Edit { max_length: 255 }).picks(Picks::Cells)
                         .in_group("Choose the data that you want"),
-                    Field::new(CELLS, "&Location Range:", Kind::Edit { max_length: 255 })
+                    Field::new(CELLS, "&Location Range:", Kind::Edit { max_length: 255 }).picks(Picks::Cells)
                         .in_group("Choose where you want the sparklines to be placed"),
                 ],
             }],
@@ -79,7 +79,7 @@ fn defaults(session: Session, target: &Target, state: &mut State) -> Live<()> {
 }
 
 fn commit(state: &State, target: &Target, kind: SparklineKind) -> Result<Commit, String> {
-    let range = |field, missing: &str| super::parse_range(state.text(field), target.sheet).ok_or(missing.to_owned());
+    let range = |field, missing: &str| state.area(field, target.sheet).ok_or(missing.to_owned());
     let data = range(DATA, "The data range is not valid.")?;
     let cells = range(CELLS, "The location reference is not valid.")?;
     Ok(Commit::Edit(target.batch("Insert Sparklines", ModelChange::InsertSparklines { data, cells, kind })))
@@ -99,8 +99,8 @@ pub static EDITS: [Family; 7] = [
     Family {
         spec: |_| Spec {
             tabs: one_tab(vec![
-                Field::new(DATA, "&Data Range:", REFERENCE).in_group("Choose the data that you want"),
-                Field::new(CELLS, "&Location Range:", REFERENCE).in_group("Choose where you want the sparklines to be placed"),
+                Field::new(DATA, "&Data Range:", REFERENCE).picks(Picks::Cells).in_group("Choose the data that you want"),
+                Field::new(CELLS, "&Location Range:", REFERENCE).picks(Picks::Cells).in_group("Choose where you want the sparklines to be placed"),
             ]),
             ..spec("sparkline-edit-group", "Edit Sparklines")
         },
@@ -119,7 +119,7 @@ pub static EDITS: [Family; 7] = [
     },
     Family {
         spec: |_| Spec {
-            tabs: one_tab(vec![Field::new(DATA, "Select a source &data range for the sparkline", REFERENCE)]),
+            tabs: one_tab(vec![Field::new(DATA, "Select a source &data range for the sparkline", REFERENCE).picks(Picks::Cells)]),
             ..spec("sparkline-edit-data", "Edit Sparkline Data")
         },
         poll: |session, _, state| with_sources(session, |sources| state.set_text(DATA, sources.data.unwrap_or_default())),

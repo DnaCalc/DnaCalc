@@ -1,7 +1,7 @@
 //! Select Data Source: the range a chart is drawn from, or its series one by one.
 
 use super::chart_design::{NAME, edit, facts, family, one_tab};
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, State};
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Picks, State};
 use crate::Live;
 use calc_skin::{ChartChoice, ChartEdit, ChartFacts, ChartSeriesEntry, ChartSeriesTexts};
 use serde::{Deserialize, Serialize};
@@ -208,7 +208,7 @@ pub(super) const FAMILY: Family = Family {
     press,
     commit: |state, target| {
         if state.changed(RANGE) {
-            let area = super::parse_range(state.text(RANGE), target.sheet).ok_or("The reference is not valid.")?;
+            let area = state.area(RANGE, target.sheet).ok_or("The reference is not valid.")?;
             return Ok(edit(state, target, "Select Data", ChartEdit::Source(area)));
         }
         if !edited(state) {
@@ -221,17 +221,17 @@ pub(super) const FAMILY: Family = Family {
         Ok(edit(state, target, "Select Data", ChartEdit::Data(entries)))
     },
     ..family("chart-data", "classic.chart-data", "Select Data", |_| one_tab("chart-data", "Select Data Source", vec![
-        Field::new(RANGE, "Chart &data range:", Kind::Edit { max_length: 255 }),
+        Field::new(RANGE, "Chart &data range:", Kind::Edit { max_length: 255 }).picks(Picks::Reference),
         Field::new(LIST, "&Series:", Kind::List(Vec::new(), 6)).in_group(PART),
         Field::new(ADD, "&Add", Kind::Button).in_group(PART).beside(),
         Field::new(REMOVE, "&Remove", Kind::Button).in_group(PART),
         Field::new(UP, "Move &Up", Kind::Button).in_group(PART),
         Field::new(DOWN, "Move Do&wn", Kind::Button).in_group(PART),
-        Field::new(SERIES_NAME, "Series &name:", Kind::Edit { max_length: 255 }).in_group(PART),
-        Field::new(VALUES, "Series &values:", Kind::Edit { max_length: 1024 }).in_group(PART),
-        Field::new(ACROSS, "Series &X values:", Kind::Edit { max_length: 1024 }).in_group(PART),
+        Field::new(SERIES_NAME, "Series &name:", Kind::Edit { max_length: 255 }).picks(Picks::Reference).in_group(PART),
+        Field::new(VALUES, "Series &values:", Kind::Edit { max_length: 1024 }).picks(Picks::Reference).in_group(PART),
+        Field::new(ACROSS, "Series &X values:", Kind::Edit { max_length: 1024 }).picks(Picks::Reference).in_group(PART),
         Field::new(SHOWN, "S&how this series in the chart", Kind::Check).in_group(PART),
-        Field::new(LABELS, "Horizontal (category) axis &labels:", Kind::Edit { max_length: 1024 }),
+        Field::new(LABELS, "Horizontal (category) axis &labels:", Kind::Edit { max_length: 1024 }).picks(Picks::Reference),
         Field::new(DRAFT, "", Kind::Edit { max_length: 0 }),
     ]))
 };

@@ -1,7 +1,7 @@
 //! The Rules Manager and New Formatting Rule use the shared Classic dialog frame.
 
 use crate::dialog::{
-    self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value,
+    self, Choice, Commit, Family, Field, FieldId, Kind, Picks, Spec, State, Tab, Target, Value,
 };
 use crate::{Live, Session};
 use calc_skin::{
@@ -527,9 +527,9 @@ fn edit_spec(_: &Target) -> Spec {
                     FORMULA,
                     "&Formula or value",
                     Kind::Edit { max_length: 8192 },
-                ),
-                Field::new(SECOND, "S&econd value", Kind::Edit { max_length: 8192 }),
-                Field::new(APPLIES, "&Applies to", Kind::Edit { max_length: 8192 }),
+                ).picks(Picks::Formula),
+                Field::new(SECOND, "S&econd value", Kind::Edit { max_length: 8192 }).picks(Picks::Formula),
+                Field::new(APPLIES, "&Applies to", Kind::Edit { max_length: 8192 }).picks(Picks::Reference),
                 Field::new(STOP, "&Stop If True", Kind::Check),
             ],
         }, Tab {
@@ -646,8 +646,8 @@ fn new_rule_spec(_: &Target) -> Spec {
                     FORMULA,
                     "&Formula or value",
                     Kind::Edit { max_length: 8192 },
-                ),
-                Field::new(SECOND, "&Second value", Kind::Edit { max_length: 8192 }),
+                ).picks(Picks::Formula),
+                Field::new(SECOND, "&Second value", Kind::Edit { max_length: 8192 }).picks(Picks::Formula),
                 Field::new(SIDE, "Ran&k", Kind::DropDown(Choice::plain(&["Top", "Bottom"]))),
                 Field::new(COUNT, "&How many", Kind::Spin { min: 1, max: 1000 }),
                 Field::new(PERCENT, "% of the selecte&d range", Kind::Check),
@@ -656,14 +656,14 @@ fn new_rule_spec(_: &Target) -> Spec {
                 Field::new(LOOK, "F&ormat style", Kind::DropDown(Choice::plain(&LOOKS))),
                 Field::new(LOW, "&Minimum", points(&["Lowest value"])).in_group("Lowest"),
                 Field::new(BAR_LOW, "&Minimum", points(&[AUTOMATIC, "Lowest value"])).in_group("Lowest"),
-                Field::new(LOW_VALUE, "V&alue", Kind::Edit { max_length: 40 }).in_group("Lowest"),
+                Field::new(LOW_VALUE, "V&alue", Kind::Edit { max_length: 40 }).picks(Picks::Formula).in_group("Lowest"),
                 Field::new(LOW_COLOR, "Color", Kind::Color { automatic: "White" }).in_group("Lowest"),
                 Field::new(MIDDLE, "Mid&point", Kind::DropDown(Choice::plain(&[NUMBER_AT, PERCENT_AT, PERCENTILE_AT]))).in_group("Middle"),
-                Field::new(MIDDLE_VALUE, "Val&ue", Kind::Edit { max_length: 40 }).in_group("Middle"),
+                Field::new(MIDDLE_VALUE, "Val&ue", Kind::Edit { max_length: 40 }).picks(Picks::Formula).in_group("Middle"),
                 Field::new(MIDDLE_COLOR, "Color", Kind::Color { automatic: "White" }).in_group("Middle"),
                 Field::new(HIGH, "Ma&ximum", points(&["Highest value"])).in_group("Highest"),
                 Field::new(BAR_HIGH, "Ma&ximum", points(&[AUTOMATIC, "Highest value"])).in_group("Highest"),
-                Field::new(HIGH_VALUE, "Valu&e", Kind::Edit { max_length: 40 }).in_group("Highest"),
+                Field::new(HIGH_VALUE, "Valu&e", Kind::Edit { max_length: 40 }).picks(Picks::Formula).in_group("Highest"),
                 Field::new(HIGH_COLOR, "Color", Kind::Color { automatic: "White" }).in_group("Highest"),
                 Field::new(BAR_COLOR, "&Bar color", Kind::Color { automatic: "White" }),
                 Field::new(BAR_FILL, "Bar &fill", Kind::DropDown(names(BAR_FILLS))),
