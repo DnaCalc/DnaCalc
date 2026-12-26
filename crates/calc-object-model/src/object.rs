@@ -384,6 +384,21 @@ pub enum ChartElement {
     ErrorBars(u32),
     /// The data table under the plot.
     Table,
+    /// The floor or the walls of a chart in space.
+    Wall(Wall),
+}
+
+/// The surfaces around a chart in space. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Wall {
+    /// The surface it stands on.
+    Floor,
+    /// The wall beside it.
+    Side,
+    /// The wall behind it.
+    Back,
+    /// Both walls: `Chart.Walls`.
+    Both,
 }
 
 /// Which side of a [`ChartElement`] an object is, where its interface does not tell. (dc-3zb90)
@@ -835,4 +850,75 @@ pub enum ReportItem {
     ConditionVisual(u32, VisualPart),
     /// One page break: horizontal (`true`) or vertical, and the row or column after the break.
     PageBreak(bool, u32),
+}
+
+impl ReportItem {
+    /// The part of the chart that this is, or belongs to.
+    pub fn chart_part(&self) -> Option<&str> {
+        match self {
+            Self::ChartObject(part)
+            | Self::Chart(part)
+            | Self::ChartTitle(part)
+            | Self::ChartShape(part)
+            | Self::ChartShapes(part)
+            | Self::SeriesCollection(part)
+            | Self::FullSeriesCollection(part)
+            | Self::Series(part, _)
+            | Self::DataLabels(part, _)
+            | Self::DataLabel(part, ..)
+            | Self::ChartGroups(part, _)
+            | Self::ChartGroup(part, _)
+            | Self::Points(part, _)
+            | Self::Point(part, ..)
+            | Self::Trendlines(part, _)
+            | Self::Trendline(part, ..)
+            | Self::ErrorBars(part, _)
+            | Self::ChartArea(part)
+            | Self::PlotArea(part)
+            | Self::ChartPaint(part, ..)
+            | Self::ChartBorder(part, _)
+            | Self::SeriesInterior(part, _)
+            | Self::SeriesBorder(part, _)
+            | Self::Axis(part, _)
+            | Self::AxisTitle(part, _)
+            | Self::TickLabels(part, _)
+            | Self::ChartElement(part, ..)
+            | Self::LegendEntry(part, _) => Some(part),
+            _ => None,
+        }
+    }
+    /// [`Self::chart_part`], to put another in its place.
+    pub fn chart_part_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::ChartObject(part)
+            | Self::Chart(part)
+            | Self::ChartTitle(part)
+            | Self::ChartShape(part)
+            | Self::ChartShapes(part)
+            | Self::SeriesCollection(part)
+            | Self::FullSeriesCollection(part)
+            | Self::Series(part, _)
+            | Self::DataLabels(part, _)
+            | Self::DataLabel(part, ..)
+            | Self::ChartGroups(part, _)
+            | Self::ChartGroup(part, _)
+            | Self::Points(part, _)
+            | Self::Point(part, ..)
+            | Self::Trendlines(part, _)
+            | Self::Trendline(part, ..)
+            | Self::ErrorBars(part, _)
+            | Self::ChartArea(part)
+            | Self::PlotArea(part)
+            | Self::ChartPaint(part, ..)
+            | Self::ChartBorder(part, _)
+            | Self::SeriesInterior(part, _)
+            | Self::SeriesBorder(part, _)
+            | Self::Axis(part, _)
+            | Self::AxisTitle(part, _)
+            | Self::TickLabels(part, _)
+            | Self::ChartElement(part, ..)
+            | Self::LegendEntry(part, _) => Some(part),
+            _ => None,
+        }
+    }
 }
