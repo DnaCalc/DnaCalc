@@ -3297,6 +3297,7 @@ mod parallel {
         let shared = shared_of!(work);
         let order = &work.order;
         let cursor = AtomicUsize::new(0);
+        let owner_depth = calc_fml::call_depth_limit();
         let attempts: Vec<OnceLock<LevelAttempt>> =
             positions.iter().map(|_| OnceLock::new()).collect();
         let worker = |local: &mut EvalLocal| {
@@ -3312,7 +3313,7 @@ mod parallel {
                     // A worker has no callable table: user calls run on the owner.
                     let attempt = if matches!(
                         state.bindings.get(&node),
-                        Some(Binding::Placed(instance, _)) if instance.plan().has_user_calls()
+                        Some(Binding::Placed(instance, _)) if needs_functions(state, instance.plan())
                     ) {
                         Ok(Attempt::NeedsOwner)
                     } else {
@@ -3329,6 +3330,13 @@ mod parallel {
                         )
                     };
                     let entered = local.entered_evaluator;
+                    // The owner may have a stack for more nested calls than a worker.
+                    let attempt = match attempt {
+                        Ok(Attempt::Done(done)) if calc_fml::call_depth_limit() < owner_depth && done.is_too_deep() => {
+                            Ok(Attempt::NeedsOwner)
+                        }
+                        attempt => attempt,
+                    };
                     // Unfinished speculative work is replayed by process on the owner.
                     // Its continuation belongs to this node, never the worker's next one.
                     if !matches!(&attempt, Ok(Attempt::Done(_))) {
@@ -3392,6 +3400,7 @@ pub fn publish_ready(
         || !work.cyclic.is_empty()
         || state.revision() != work.revision
         || inputs.revision() != work.revision
+        || inputs.edition() != work.edition
         || state.generation != work.generation
         || !work.inputs_current(state)
         || !work.callables_current(state)
@@ -7102,6 +7111,10 @@ fn change_between(before: Option<&CalcValue>, after: Option<&CalcValue>) -> Opti
         {
             return None;
         }
+        // Excel's number past the largest double, whose difference is no number: it has changed or not.
+        (Some(a), Some(b)) if a.is_excel_overflow() || b.is_excel_overflow() => {
+            if a == b { 0.0 } else { f64::INFINITY }
+        }
         (Some(a), Some(b)) => match (a.as_number(), b.as_number()) {
             (Some(x), Some(y)) => (x - y).abs(),
             (None, Some(y))
@@ -8345,6 +8358,13 @@ struct Done {
     dynamic: Vec<Prerequisite>,
 }
 
+impl Done {
+    /// Whether the evaluation stopped at its thread's call depth.
+    fn is_too_deep(&self) -> bool {
+        matches!(&self.result, FormulaResult::NotModeled { refusal: NotModeled::Evaluation(fault), .. } if fault.is_call_depth())
+    }
+}
+
 /// Whether what the staged result of `node` read is no longer what stands. A result without a
 /// stamp (a refusal, or a value held by the circular rule) claims nothing.
 fn certificate_broken(
@@ -8510,6 +8530,12 @@ fn evaluate_node(
     )
 }
 
+/// Whether an evaluation of `plan` may call the callables registered with the engine: a D function's criterion is a
+/// formula of its own, compiled as the function runs.
+fn needs_functions(state: &EngineState, plan: &CompiledPlan) -> bool {
+    plan.has_user_calls() || !state.callables.is_empty() && plan.runs_criteria()
+}
+
 /// Evaluates `node` against what `shared` holds of the recalculation, in `local`'s storage: the one
 /// evaluation route, whether one thread runs the recalculation or several (dc-2m0). It writes
 /// nothing but `local`; staging what it gives is the caller's, in order.
@@ -8533,13 +8559,13 @@ fn evaluate_with(
     if local.activation.is_none() && local.placement.is_none() {
         local.external_cache = false;
         local.effects = calc_fml::UserFunctionEffects::default();
-        local.references = if matches!(state.bindings.get(&node),Some(Binding::Placed(instance,_)) if instance.plan().has_user_calls())
+        local.references = if matches!(state.bindings.get(&node), Some(Binding::Placed(instance, _)) if needs_functions(state, instance.plan()))
         {
             references.map(|references| references.pin())
         } else {
             None
         };
-        local.rtd_connector = if matches!(state.bindings.get(&node),Some(Binding::Placed(instance,_)) if instance.plan().has_user_calls())
+        local.rtd_connector = if matches!(state.bindings.get(&node), Some(Binding::Placed(instance, _)) if needs_functions(state, instance.plan()))
         {
             rtd_connector.cloned()
         } else {
@@ -9796,7 +9822,7 @@ fn array_outcome(
         ArrayRole::LegacyFill(_) if value.callable_value().is_some() => {
             Ok(SpillOutcome::Scalar(value))
         }
-        ArrayRole::LegacyFill(area) => Ok(SpillOutcome::Fills(spill::fill_of(area, &value))),
+        ArrayRole::LegacyFill(area) => spill::fill_of(area, &value).map(SpillOutcome::Fills).map_err(Placed::Refused),
         ArrayRole::Spill => {
             let Some(array) = array else {
                 return Ok(SpillOutcome::Scalar(value));

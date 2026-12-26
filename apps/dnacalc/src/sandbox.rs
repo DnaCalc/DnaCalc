@@ -62,6 +62,7 @@ struct RulesetAttr {
 const BPF_LD_W_ABS: u16 = 0x20;
 const BPF_JEQ_K: u16 = 0x15;
 const BPF_JGE_K: u16 = 0x35;
+const BPF_JSET_K: u16 = 0x45;
 const BPF_RET_K: u16 = 0x06;
 const SECCOMP_SET_MODE_FILTER: libc::c_uint = 1;
 const SECCOMP_RET_KILL_PROCESS: u32 = 0x8000_0000;
@@ -77,6 +78,7 @@ const AUDIT_ARCH: Option<u32> = Some(0xC000_00B7);
 const AUDIT_ARCH: Option<u32> = None;
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct SockFilter {
     code: u16,
     jt: u8,
@@ -205,27 +207,72 @@ fn restrict<'a>(
             io::Error::last_os_error()
         ));
     }
-    deny_sockets()
+    deny_system_calls()
 }
 
-/// Refuse every new socket (EACCES) and io_uring, which could open one: Landlock does not cover UDP, raw or
-/// netlink sockets or a connect to a UNIX socket path such as the session bus. A system call of another
-/// architecture ends the process. The run's own work needs no socket; inherited ones were closed above.
-fn deny_sockets() -> Result<(), String> {
-    let arch = AUDIT_ARCH.ok_or("--sandbox filters system calls on x86-64 and aarch64 only")?;
+/// System calls that reach another process, a local service or more of the kernel, and that neither a run nor what it
+/// loads has a use for. Landlock covers none of the sockets but TCP (so a UNIX socket path such as the session bus
+/// needs this), nor System V and POSIX queues and shared memory, nor the person's keys. It does refuse to trace
+/// or read a process outside the sandbox; those calls are here as well because they cost nothing.
+const REFUSED: [libc::c_long; 28] = [
+    libc::SYS_socket,
+    libc::SYS_io_uring_setup, libc::SYS_io_uring_enter, libc::SYS_io_uring_register,
+    libc::SYS_ptrace, libc::SYS_process_vm_readv, libc::SYS_process_vm_writev,
+    libc::SYS_pidfd_open, libc::SYS_pidfd_getfd, libc::SYS_kcmp,
+    libc::SYS_shmget, libc::SYS_shmat, libc::SYS_shmctl,
+    libc::SYS_msgget, libc::SYS_msgsnd, libc::SYS_msgrcv, libc::SYS_semget, libc::SYS_semtimedop,
+    libc::SYS_mq_open,
+    libc::SYS_keyctl, libc::SYS_add_key, libc::SYS_request_key,
+    libc::SYS_unshare, libc::SYS_setns, libc::SYS_mount,
+    libc::SYS_bpf, libc::SYS_userfaultfd, libc::SYS_perf_event_open,
+];
+
+/// The filter of system calls: [`REFUSED`] gives EACCES, as do a new user namespace and text put into the terminal
+/// that the command was started from. A system call of another architecture ends the process.
+fn system_call_filter(arch: u32) -> Vec<SockFilter> {
     let statement = |code, k| SockFilter { code, jt: 0, jf: 0, k };
-    let jump = |k, jt| SockFilter { code: BPF_JEQ_K, jt, jf: 0, k };
-    let filter = [
+    let refuse = statement(BPF_RET_K, SECCOMP_RET_ERRNO | libc::EACCES as u32);
+    let load_number = statement(BPF_LD_W_ABS, 0); // seccomp_data.nr
+    let mut filter = vec![
         statement(BPF_LD_W_ABS, 4), // seccomp_data.arch
-        jump(arch, 1),
+        SockFilter { code: BPF_JEQ_K, jt: 1, jf: 0, k: arch },
         statement(BPF_RET_K, SECCOMP_RET_KILL_PROCESS),
-        statement(BPF_LD_W_ABS, 0), // seccomp_data.nr
-        SockFilter { code: BPF_JGE_K, jt: 3, jf: 0, k: X32_SYSCALL_BIT },
-        jump(libc::SYS_socket as u32, 2),
-        jump(libc::SYS_io_uring_setup as u32, 1),
-        statement(BPF_RET_K, SECCOMP_RET_ALLOW),
-        statement(BPF_RET_K, SECCOMP_RET_ERRNO | libc::EACCES as u32),
+        load_number,
+        SockFilter { code: BPF_JGE_K, jt: 0, jf: 1, k: X32_SYSCALL_BIT },
+        refuse,
     ];
+    for call in REFUSED {
+        filter.extend([SockFilter { code: BPF_JEQ_K, jt: 0, jf: 1, k: call as u32 }, refuse]);
+    }
+    // The flags of clone3 are behind a pointer. Without it the C library uses clone.
+    filter.extend([
+        SockFilter { code: BPF_JEQ_K, jt: 0, jf: 1, k: libc::SYS_clone3 as u32 },
+        statement(BPF_RET_K, SECCOMP_RET_ERRNO | libc::ENOSYS as u32),
+    ]);
+    // The low half of the first argument, on a little-endian machine, as both architectures here are.
+    filter.extend([
+        SockFilter { code: BPF_JEQ_K, jt: 0, jf: 3, k: libc::SYS_clone as u32 },
+        statement(BPF_LD_W_ABS, 16),
+        SockFilter { code: BPF_JSET_K, jt: 0, jf: 1, k: libc::CLONE_NEWUSER as u32 },
+        refuse,
+        load_number,
+    ]);
+    filter.extend([
+        SockFilter { code: BPF_JEQ_K, jt: 0, jf: 4, k: libc::SYS_ioctl as u32 },
+        statement(BPF_LD_W_ABS, 24), // the second argument
+        SockFilter { code: BPF_JEQ_K, jt: 1, jf: 0, k: libc::TIOCSTI as u32 },
+        SockFilter { code: BPF_JEQ_K, jt: 0, jf: 1, k: libc::TIOCLINUX as u32 },
+        refuse,
+    ]);
+    filter.push(statement(BPF_RET_K, SECCOMP_RET_ALLOW));
+    filter
+}
+
+/// Installs [`system_call_filter`]. The run's own work needs none of what it refuses; inherited sockets were closed
+/// above.
+fn deny_system_calls() -> Result<(), String> {
+    let arch = AUDIT_ARCH.ok_or("--sandbox filters system calls on x86-64 and aarch64 only")?;
+    let filter = system_call_filter(arch);
     let program = SockFprog {
         len: filter.len() as libc::c_ushort,
         filter: filter.as_ptr(),
@@ -267,4 +314,36 @@ pub(crate) unsafe fn prepare(args: &[String]) -> Result<Option<Cli>, Failure> {
     restrict(abi, mounts.directories()).map_err(fail)?;
     cli.sandbox_plan = Some(Prepared { answers, mounts });
     Ok(Some(cli))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Native-only: the kernel's own filter, which holds for the thread that installs it.
+    #[test]
+    fn a_filtered_thread_reaches_no_other_process_and_still_starts_threads() {
+        if AUDIT_ARCH.is_none() {
+            return;
+        }
+        std::thread::spawn(|| {
+            // SAFETY: plain system calls without pointers.
+            let refused = |call: libc::c_long, first: libc::c_long, second: libc::c_long| {
+                let made = unsafe { libc::syscall(call, first, second, 0, 0, 0, 0) };
+                made < 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EACCES)
+            };
+            // SAFETY: as in `restrict`.
+            assert_eq!(unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) }, 0);
+            deny_system_calls().unwrap();
+            for call in REFUSED {
+                assert!(refused(call, 0, 0), "{call}");
+            }
+            assert!(refused(libc::SYS_clone, libc::c_long::from(libc::CLONE_NEWUSER | libc::SIGCHLD), 0));
+            assert!(refused(libc::SYS_ioctl, 0, libc::TIOCSTI as libc::c_long));
+            assert!(!refused(libc::SYS_ioctl, 0, libc::TIOCGWINSZ as libc::c_long));
+            assert_eq!(std::thread::spawn(|| 7).join().unwrap(), 7);
+        })
+        .join()
+        .unwrap();
+    }
 }

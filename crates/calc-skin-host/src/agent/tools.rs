@@ -418,12 +418,13 @@ fn propose(host: &SkinHost, arguments: &Value) -> Result<Value, String> {
     let ids: Vec<_> = units.iter().map(|unit| unit.id.clone()).collect();
     host.agent_port(&id).run(Operation::Propose(Proposal { at, intent: why.into(), units })).map_err(refused)?;
     let look = |depth| crate::proposal::preview(&mut host.state.borrow_mut(), &ProposalId(id.clone()), &ids, depth).map_err(refused);
-    let mut preview = look(PreviewDepth::WithEffects { budget: BUDGET })?;
-    let note = preview.refusal.is_some().then_some("The results are known only after the person accepts.");
-    if note.is_some() {
-        preview = look(PreviewDepth::WritesOnly)?;
-    }
-    let mut result = shown(host, preview, added.as_ref());
+    let whole = look(PreviewDepth::WithEffects { budget: BUDGET }).ok().filter(|preview| preview.refusal.is_none());
+    let note = whole.is_none().then_some("The results are known only after the person accepts.");
+    // The person sees the proposal by now, also when there is no preview of it.
+    let mut result = match whole.map_or_else(|| look(PreviewDepth::WritesOnly), Ok) {
+        Ok(preview) => shown(host, preview, added.as_ref()),
+        Err(why) => json!({ "preview": format!("Not available: {why}") }),
+    };
     result["proposal"] = json!(id);
     result["status"] = json!("Waiting for the person. wait_for_message tells you what they decide.");
     if let Some(note) = note {

@@ -217,9 +217,11 @@ pub(super) struct Parsed {
     pub(super) settings: Settings,
 }
 
-/// PCRE2's default limit on nested parentheses.
 const BEHIND_BRANCHES: usize = 2001;
+/// PCRE2's default limit on nested parentheses.
 const NEST_LIMIT: usize = 250;
+/// How many operators this engine reads in one extended class.
+const JOIN_LIMIT: usize = 1000;
 /// The longest group name PCRE2 reads.
 const NAME_LIMIT: usize = 128;
 
@@ -236,6 +238,8 @@ struct Parser<'a> {
     /// Open capturing groups, and `None` where an assertion begins.
     open: Vec<Option<usize>>,
     depth: usize,
+    /// The operators of the extended class being read.
+    joins: usize,
 }
 
 /// The characters of a group name, in a pattern and in a replacement: letters, `_`, and decimal
@@ -695,7 +699,7 @@ impl<'a> Parser<'a> {
         let group = match sign {
             None => n,
             Some(_) if n == 0 => return Err(Invalid),
-            Some(1) => self.groups + n,
+            Some(1) => self.groups.saturating_add(n),
             Some(_) => {
                 if n > self.groups {
                     return Err(Invalid);
@@ -1127,6 +1131,7 @@ impl<'a> Parser<'a> {
         self.skip_perl_space();
         let lone_escape = self.peek() == Some('\\')
             || (self.peek() == Some('[') && self.peek_at(1) == Some(':') && self.posix_closes());
+        self.joins = 0;
         let set = self.perl_union(&inner)?;
         self.skip_perl_space();
         if !self.eat_str("])") {
@@ -1155,6 +1160,7 @@ impl<'a> Parser<'a> {
                 _ => return Ok(left),
             };
             self.i += 1;
+            self.joined()?;
             let right = self.perl_intersection(opts)?;
             left = Set::combine(op, left, right, opts.caseless());
         }
@@ -1168,9 +1174,22 @@ impl<'a> Parser<'a> {
                 return Ok(left);
             }
             self.i += 1;
+            self.joined()?;
             let right = self.perl_factor(opts)?;
             left = Set::combine(SetOp::Intersection, left, right, opts.caseless());
         }
+    }
+
+    /// One level down in an extended class. How deep PCRE2 lets one go is not measured.
+    fn deeper(&mut self) -> Parse<()> {
+        self.depth += 1;
+        if self.depth > NEST_LIMIT { Err(PatternError::Unsupported) } else { Ok(()) }
+    }
+
+    /// Each operator holds what stands before it one level deeper, and what reads the sets goes down by recursion.
+    fn joined(&mut self) -> Parse<()> {
+        self.joins += 1;
+        if self.joins > JOIN_LIMIT { Err(PatternError::Unsupported) } else { Ok(()) }
     }
 
     fn perl_factor(&mut self, opts: &Options) -> Parse<Set> {
@@ -1178,12 +1197,16 @@ impl<'a> Parser<'a> {
         match self.peek() {
             Some('!') => {
                 self.i += 1;
+                self.deeper()?;
                 let inner = self.perl_factor(opts)?;
+                self.depth -= 1;
                 Ok(Set { bracketed: true, negated: true, operands: vec![vec![Item::Nested(Box::new(inner))]], op: SetOp::Union, caseless: opts.caseless(), extended: true })
             }
             Some('(') => {
                 self.i += 1;
+                self.deeper()?;
                 let inner = self.perl_union(opts)?;
+                self.depth -= 1;
                 self.skip_perl_space();
                 if !self.eat(')') {
                     return Err(Invalid);
@@ -1966,6 +1989,7 @@ pub(super) fn parse(pattern: &[char], caseless: bool) -> Parse<Parsed> {
         },
         open: Vec::new(),
         depth: 0,
+        joins: 0,
     };
     parser.start_settings()?;
     let opts = Options { caseless, restrict: parser.settings.restrict, turkish: parser.settings.turkish, ..Options::default() };

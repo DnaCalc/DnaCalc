@@ -49,9 +49,9 @@ unsafe extern "C" fn budget_allocate_uninitialized(budget: &Budget, len: usize) 
     reserve(budget, len, false)
 }
 fn reserve(budget: &Budget, len: usize, zeroed: bool) -> *mut c_void {
-    let before = budget.used.fetch_add(len, Ordering::SeqCst);
-    if before.saturating_add(len) > budget.limit {
-        budget.used.fetch_sub(len, Ordering::SeqCst);
+    // Never past the limit, not even for the moment that another of V8's threads would see.
+    let within = |used: usize| used.checked_add(len).filter(|used| *used <= budget.limit);
+    if budget.used.fetch_update(Ordering::SeqCst, Ordering::SeqCst, within).is_err() {
         return std::ptr::null_mut();
     }
     let Ok(layout) = std::alloc::Layout::from_size_align(len.max(1), 16) else {
@@ -71,8 +71,10 @@ unsafe extern "C" fn budget_free(budget: &Budget, data: *mut c_void, len: usize)
         return;
     }
     budget.used.fetch_sub(len, Ordering::SeqCst);
-    let layout = std::alloc::Layout::from_size_align(len.max(1), 16).expect("layout of an allocated block"); // ubs:ignore - the same size and alignment reserve() accepted.
-    unsafe { std::alloc::dealloc(data.cast(), layout) };
+    // reserve() made this block with the same layout.
+    if let Ok(layout) = std::alloc::Layout::from_size_align(len.max(1), 16) {
+        unsafe { std::alloc::dealloc(data.cast(), layout) };
+    }
 }
 unsafe extern "C" fn budget_drop(budget: *const Budget) {
     drop(unsafe { Arc::from_raw(budget) });
@@ -103,7 +105,7 @@ unsafe extern "C" fn near_heap_limit(data: *mut c_void, current: usize, _initial
     watch.stop.heap_exhausted.store(true, Ordering::SeqCst);
     watch.handle.terminate_execution();
     // Room to unwind; the isolate is terminating.
-    current + 8 * 1024 * 1024
+    current.saturating_add(8 * 1024 * 1024)
 }
 
 /// Terminates the isolate at `end` unless dropped first.
@@ -113,10 +115,10 @@ struct Watchdog {
 }
 
 impl Watchdog {
-    fn arm(handle: v8::IsolateHandle, end: Instant, stop: Arc<Stop>) -> Watchdog {
+    fn arm(handle: v8::IsolateHandle, end: Instant, stop: Arc<Stop>) -> Result<Watchdog, JsHostError> {
         let done = Arc::new((Mutex::new(false), Condvar::new()));
         let signal = Arc::clone(&done);
-        let thread = std::thread::spawn(move || {
+        let watch = move || {
             let (lock, wake) = &*signal;
             let mut finished = lock.lock().unwrap_or_else(|e| e.into_inner());
             while !*finished {
@@ -128,8 +130,11 @@ impl Watchdog {
                 }
                 finished = wake.wait_timeout(finished, end - now).unwrap_or_else(|e| e.into_inner()).0;
             }
-        });
-        Watchdog { done, thread: Some(thread) }
+        };
+        let thread = std::thread::Builder::new()
+            .spawn(watch)
+            .map_err(|why| JsHostError::Execution(format!("no thread to watch the time: {why}")))?;
+        Ok(Watchdog { done, thread: Some(thread) })
     }
 }
 
@@ -230,9 +235,11 @@ impl JsEngine for V8 {
         let params = v8::CreateParams::default()
             .heap_limits(0, self.limits.heap_bytes.max(HEAP_FLOOR))
             .array_buffer_allocator(allocator.make_shared());
+        // Dropped after the isolate, also when the script does not load: the isolate's callback points at it.
+        let watch;
         let mut isolate = v8::Isolate::new(params);
         let stop = Arc::new(Stop::default());
-        let watch = Box::new(HeapWatch { handle: isolate.thread_safe_handle(), stop: Arc::clone(&stop) });
+        watch = Box::new(HeapWatch { handle: isolate.thread_safe_handle(), stop: Arc::clone(&stop) });
         isolate.add_near_heap_limit_callback(near_heap_limit, &*watch as *const HeapWatch as *mut c_void);
         let handle = isolate.thread_safe_handle();
         let outcome = {
@@ -249,7 +256,7 @@ impl JsEngine for V8 {
                     .and_then(|v| v.try_into().ok())
                     .ok_or_else(|| registration("Office API did not run"))?;
                 // The deadline covers the add-in's own code, not V8's start-up.
-                let _watchdog = Watchdog::arm(handle, end, Arc::clone(&stop));
+                let _watchdog = Watchdog::arm(handle, end, Arc::clone(&stop))?;
                 let text = string(tc, source)?;
                 let name = string(tc, id)?;
                 let module = id.ends_with(".mjs");
@@ -332,11 +339,22 @@ impl JsEngine for V8 {
         let end = end_time(self.limits)?;
         let output_bytes = self.limits.heap_bytes;
         let realm = self.realm.as_mut().ok_or_else(|| registration("load the script first"))?;
-        let Realm { helpers, context, isolate, stop, .. } = realm;
+        let Realm { helpers, context, isolate, stop, _watch: watch } = realm;
         stop.timed_out.store(false, Ordering::SeqCst);
-        stop.heap_exhausted.store(false, Ordering::SeqCst);
         isolate.cancel_terminate_execution();
-        let _watchdog = Watchdog::arm(isolate.thread_safe_handle(), end, Arc::clone(stop));
+        if stop.heap_exhausted.load(Ordering::SeqCst) {
+            // The callback raised the ceiling so that the call could end. It goes back, unless the script keeps what
+            // filled the heap.
+            let ceiling = self.limits.heap_bytes.max(HEAP_FLOOR);
+            isolate.low_memory_notification();
+            if isolate.get_heap_statistics().used_heap_size() > ceiling / 4 * 3 {
+                return Err(JsHostError::Execution("JavaScript heap limit exceeded".into()));
+            }
+            isolate.remove_near_heap_limit_callback(near_heap_limit, ceiling);
+            isolate.add_near_heap_limit_callback(near_heap_limit, &**watch as *const HeapWatch as *mut c_void);
+            stop.heap_exhausted.store(false, Ordering::SeqCst);
+        }
+        let _watchdog = Watchdog::arm(isolate.thread_safe_handle(), end, Arc::clone(stop))?;
         v8::scope!(let scope, isolate);
         let context = v8::Local::new(scope, &*context);
         let mut entered = v8::ContextScope::new(scope, context);

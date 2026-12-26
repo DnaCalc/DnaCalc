@@ -190,3 +190,69 @@ fn nested_negated_classes_compile_as_expressions() {
     assert_eq!(regex_matches("a", "(?[[a[b]]])", true, true).map(|_| ()), Err(Invalid));
     assert_eq!(regex_matches("-", "(?[[a--]])", true, true).map(|_| ()), Err(Invalid));
 }
+
+/// What nests or chains in one extended class is read by recursion, so it is held to this engine's limits: a longer
+/// one is refused, not read until the stack ends.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn deep_extended_classes_are_refused() {
+    let compiled = |pattern: String| parse_regex_pattern(&pattern, true).map(|_| ());
+    let nested = |open: &str, close: &str, count: usize| format!("(?[{}[a]{}])", open.repeat(count), close.repeat(count));
+    assert_eq!(compiled(nested("(", ")", 200)), Ok(()));
+    assert_eq!(compiled(nested("!", "", 200)), Ok(()));
+    assert_eq!(compiled(nested("(", ")", 16_000)), Err(Unsupported));
+    assert_eq!(compiled(nested("!", "", 32_000)), Err(Unsupported));
+    for operator in ["+", "&", "-", "^"] {
+        assert_eq!(compiled(format!("(?[[a]{}])", format!("{operator}[a]").repeat(900))), Ok(()));
+        assert_eq!(compiled(format!("(?[[a]{}])", format!("{operator}[a]").repeat(8_000))), Err(Unsupported));
+    }
+    // Each class starts anew.
+    assert_eq!(all("ab", &"(?[[a]+[b]])".repeat(2)), texts(&["ab"]));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_relative_group_past_every_number_does_not_compile() {
+    for pattern in ["(a)(?+18446744073709551615)", "(a)(?+4294967295)", "(a)\\g{+18446744073709551615}"] {
+        assert_eq!(parse_regex_pattern(pattern, true).map(|_| ()), Err(Invalid), "{pattern}");
+    }
+}
+
+/// The width of a lookbehind over groups that each call the one before them twice, and one past every number.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn widths_of_doubling_groups_end_at_once() {
+    let mut pattern = String::from("(?(DEFINE)(a)");
+    for group in 1..=60 {
+        pattern.push_str(&format!("((?{group})(?{group}))"));
+    }
+    pattern.push_str(")(?<=(?61))b");
+    assert_eq!(parse_regex_pattern(&pattern, true).map(|_| ()), Err(Invalid));
+    // 2^64 characters and more.
+    let mut wide = String::from("(?(DEFINE)(a)");
+    for group in 1..=70 {
+        wide.push_str(&format!("((?{group})(?{group}))"));
+    }
+    wide.push_str(")(?<=(?71))b");
+    assert_eq!(parse_regex_pattern(&wide, true).map(|_| ()), Err(Invalid));
+    assert_eq!(all("aab", "(?(DEFINE)(a)((?1)(?1)))(?<=(?2))b"), texts(&["b"]));
+    // Groups that call each other have no width.
+    assert_eq!(parse_regex_pattern("(?<=(a(?2)?)(b(?1)?))c", true).map(|_| ()), Err(Invalid));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn replacements_are_held_to_a_depth_and_a_length() {
+    let replaced = |text: &str, pattern: &str, replacement: &str| {
+        let matches = regex_matches(text, pattern, true, false).unwrap();
+        substitute(&matches, &matches.found, &parse_replacement(replacement)).map(|out| out.len())
+    };
+    let nested = |count: usize| format!("{}x{}", "${1:-".repeat(count), "}".repeat(count));
+    assert_eq!(replaced("a", "a|(b)", &nested(200)), Ok(1));
+    assert_eq!(replaced("a", "a|(b)", &nested(5_000)), Err(Unsupported));
+    let long = "a".repeat(32_000);
+    assert_eq!(replaced(&long, "a", &"x".repeat(32_000)), Err(Unsupported));
+    assert_eq!(replaced(&long, "a", &format!("\\U{}", "x".repeat(32_000))), Err(Unsupported));
+    assert_eq!(replaced(&long, "a+", &"$0".repeat(500)), Ok(16_000_000));
+    assert_eq!(replaced(&long, "a+", &"$0".repeat(16_000)), Err(Unsupported));
+}

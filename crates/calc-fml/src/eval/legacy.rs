@@ -277,12 +277,14 @@ pub fn explicit_legacy_intersections<'a>(
 /// A one-cell rectangle still takes an explicit intersection in Formula2.
 fn spelled_reference_is_range(node: &SyntaxNode) -> Option<bool> {
     use crate::reference::{ReferenceNotation, is_cell_callee};
+    // `A!A!A!A1` holds each qualifier in the next.
+    let mut node = node;
+    while node.kind() == SyntaxKind::QualifiedReferenceExpr {
+        node = node.child_nodes().last()?;
+    }
     match node.kind() {
         SyntaxKind::IdentifierExpr if is_cell_callee(&node.text(), ReferenceNotation::A1) => {
             Some(false)
-        }
-        SyntaxKind::QualifiedReferenceExpr => {
-            spelled_reference_is_range(node.child_nodes().last()?)
         }
         SyntaxKind::RangeExpr
             if node.child_nodes().count() == 2

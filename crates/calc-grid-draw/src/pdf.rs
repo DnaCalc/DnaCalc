@@ -151,6 +151,9 @@ fn draw(list: &DrawingList, surface: &mut Surface<'_>, fonts: &mut Fonts) -> Res
                     }
                     GradientShape::Path { left, top } => {
                         let [x, y, across, down] = blend_ellipse(*rect, left, top);
+                        if !(across > 0. && down > 0.) {
+                            continue;
+                        }
                         // A circle as wide as the ellipse, pressed to its height.
                         let transform = Transform::from_row(1., 0., 0., down / across, 0., y);
                         RadialGradient { fx: x, fy: 0., fr: 0., cx: x, cy: 0., cr: across, transform, spread_method: SpreadMethod::Pad, stops, anti_alias: false }.into()
@@ -169,10 +172,14 @@ fn draw(list: &DrawingList, surface: &mut Surface<'_>, fonts: &mut Fonts) -> Res
                     group(surface, &mut Drawing { tree, fonts, gray }, tree.root());
                     surface.pop();
                     surface.pop();
-                } else if let Some((part, x, y)) = picture::art(tree, *place, reach, *gray, PICTURE_DPI / list.dpi) {
+                    continue;
+                }
+                // Less sharp where the whole would take too much memory.
+                let sharp = (PICTURE_DPI / list.dpi).min((0.9 * picture::MOST_PIXELS / (reach.w * reach.h)).sqrt());
+                if let Some((part, x, y)) = picture::art(tree, *place, reach, *gray, sharp) {
                     let (wide, high) = (part.width(), part.height());
                     let image = Image::from_rgba8(part.take_demultiplied(), wide, high);
-                    let scale = list.dpi / PICTURE_DPI;
+                    let scale = 1. / sharp;
                     if let Some(size) = Size::from_wh(wide as f32 * scale, high as f32 * scale) {
                         surface.push_transform(&Transform::from_translate(x as f32 * scale, y as f32 * scale));
                         surface.draw_image(image, size);
@@ -204,6 +211,9 @@ fn dots(surface: &mut Surface<'_>, rect: Rect, tile: &[&str], dot: f32, origin: 
 }
 
 fn write_text(surface: &mut Surface<'_>, text: &Text, font: Font) {
+    if !(text.size > 0. && text.size.is_finite()) {
+        return;
+    }
     let clip = text.clip.filter(|clip| text.turn.is_some() || !clip.contains(text.extent())).and_then(|clip| boxes(&[clip]));
     if let Some(clip) = &clip {
         surface.push_clip_path(clip, &FillRule::NonZero);

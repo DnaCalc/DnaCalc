@@ -33,21 +33,22 @@ impl Pool {
             .map(usize::from)
             .unwrap_or(1)
             .clamp(1, 4);
+        // A computer that gives no more threads calculates with fewer. With none, a call is refused.
         let threads = (0..count)
-            .map(|index| {
+            .filter_map(|index| {
                 let receiver = receiver.clone();
                 std::thread::Builder::new()
                     .name(format!("xll-calculation-{index}"))
                     .spawn(move || {
                         loop {
-                            let job = receiver.lock().unwrap().recv();
+                            let job = receiver.lock().unwrap_or_else(std::sync::PoisonError::into_inner).recv();
                             match job {
                                 Ok(job) => job(),
                                 Err(_) => break,
                             }
                         }
                     })
-                    .expect("create native calculation worker")
+                    .ok()
             })
             .collect();
         Self {

@@ -77,6 +77,20 @@ fn malformed_classic_xml_is_rejected() {
     assert!(load_xml("<OfficeApp><Id>x&unknown;</Id></OfficeApp>").is_err());
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_page_is_a_web_address_or_a_file_beside_the_manifest() {
+    let xml = include_str!("fixtures/add-in.xml");
+    assert!(xml.contains("https://addin.example/pane?view=a&amp;mode=b"));
+    let named = |address: &str| load(&xml.replace("https://addin.example/pane?view=a&amp;mode=b", address));
+    for page in ["http://localhost:3000/a.js", "pages/a.js", "a.js?x=1:2"] {
+        assert!(named(page).is_ok(), "{page}: {:?}", named(page).err());
+    }
+    for not in ["javascript:alert(1)", "file:///C:/a.js", "data:text/html,x", "//other.example/a.js"] {
+        assert!(named(not).is_err(), "{not}");
+    }
+}
+
 /// Where a button and a menu's entry stand on the ribbon, with their picture and tip, in both kinds of manifest.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

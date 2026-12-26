@@ -115,7 +115,7 @@ impl BookRunner for OwnedBook {
         }
         // AfterSave follows the write: it reports whether the file reached its destination.
         let written = match &self.saver {
-            Some(saver) => saver(destination, &bytes),
+            Some(saver) => calc_vba::files::running_macros_may(true, destination).and_then(|()| saver(destination, &bytes)),
             None => self.events.project.write_file(destination, &bytes).unwrap_or_else(|| Err("the workbook has no files".into())),
         };
         session.notify_after_save(written.is_ok());
@@ -259,7 +259,7 @@ pub struct ApplicationOptions {
     pub max_steps: u64,
     pub backend: Option<calc_vba::Backend>,
     /// The file bytes of a path that `Workbooks.Open` names and that the calling macro's own files, read at its macro
-    /// level, don't hold: a page has its file store here. The loader checks the level itself.
+    /// level, don't hold: a page has its file store here. It is not asked for a macro whose level bars files.
     pub loader: Option<Rc<dyn Fn(&str) -> Result<Vec<u8>, String>>>,
     /// Writes saved bytes when `Workbook.Close(SaveChanges:=True)` saves a workbook; `None` refuses.
     pub saver: Option<FileSaver>,
@@ -340,34 +340,38 @@ impl Factory {
         if let Some(project) = &own {
             project.wait_for_page();
         }
-        let project = match grant {
-            _ if own.is_some() => own,
-            Some(grant) => crate::prepare_file_project_with_events(
-                &placement,
-                grant,
-                session.borrow().host(),
-                name,
-                self.options.max_steps,
-                self.options.backend,
-                session.borrow().workbook_events_enabled(),
-            )
-            .map_err(|why| fail(why.to_string()))?,
-            None => None,
-        };
-        let events = match project {
-            Some(project) => {
-                project.clone().install(&mut session.borrow_mut());
-                project
-            }
-            None => prepare_plain_workbook(
-                &placement,
-                session.borrow().host(),
-                name,
-                self.options.max_steps,
-                self.options.backend,
-            )
-            .map_err(fail)?,
-        };
+        let made = (|| {
+            let project = match grant {
+                _ if own.is_some() => own,
+                Some(grant) => crate::prepare_file_project_with_events(
+                    &placement,
+                    grant,
+                    session.borrow().host(),
+                    name,
+                    self.options.max_steps,
+                    self.options.backend,
+                    session.borrow().workbook_events_enabled(),
+                )
+                .map_err(|why| fail(why.to_string()))?,
+                None => None,
+            };
+            Ok(match project {
+                Some(project) => {
+                    project.clone().install(&mut session.borrow_mut());
+                    project
+                }
+                None => prepare_plain_workbook(
+                    &placement,
+                    session.borrow().host(),
+                    name,
+                    self.options.max_steps,
+                    self.options.backend,
+                )
+                .map_err(fail)?,
+            })
+        })();
+        // A workbook whose macros can't be prepared is not one of the open ones.
+        let events = made.inspect_err(|_: &AutoError| runtime.detach_workbook(id))?;
         debug_assert_eq!(events.automation.workbook_identity()?, id);
         calc_host::automation::set_book_read_only(id, read_only);
         events.adopt_shared_with_saver(session.clone(), true, self.options.saver.clone());
@@ -393,8 +397,17 @@ fn template_stem(path: &str) -> &str {
 }
 
 impl Factory {
+    fn grant_for(&self, path: &str) -> Option<&ProjectGrant> {
+        self.options.grant.as_ref().filter(|grant| grant.covers(path))
+    }
+
     fn read(&self, path: &str, read: ReadFile<'_>) -> Result<Vec<u8>, AutoError> {
-        match (read(path), &self.options.loader) {
+        let own = read(path);
+        if self.options.loader.is_some() && !matches!(own, Some(Ok(_))) {
+            calc_vba::files::running_macros_may(false, path)
+                .map_err(|why| AutoError::excel(1004, format!("'{path}' could not be opened: {why}")))?;
+        }
+        match (own, &self.options.loader) {
             (Some(Ok(bytes)), _) => Ok(bytes),
             (Some(Err(why)), Some(loader)) => loader(path).map_err(|_| why),
             (Some(Err(why)), None) => Err(why),
@@ -469,7 +482,7 @@ impl BookFactory for Factory {
         };
         let name = format!("{stem}{count}");
         // ww21 Workbooks.Add.Template: a workbook made from Data.xlsx is named Data1 (empty Path).
-        let made = self.create(&name, bytes, self.options.grant.as_ref(), false, None, false);
+        let made = self.create(&name, bytes, self.grant_for(path), false, None, false);
         if made.is_err() {
             if let Some(now) = self.stems.borrow_mut().get_mut(&key) {
                 if *now == count {
@@ -492,7 +505,7 @@ impl BookFactory for Factory {
         }
         // ww21 Workbooks.Open.password.unencrypted: Password is ignored for unencrypted files.
         let password = password.filter(|password| !password.is_empty());
-        self.create_with_password(path, bytes, password, self.options.grant.as_ref(), read_only, place, true)
+        self.create_with_password(path, bytes, password, self.grant_for(path), read_only, place, true)
     }
     fn tell_opened(&self, id: u64) -> Told {
         use calc_vba::dialog::{Served, serve};

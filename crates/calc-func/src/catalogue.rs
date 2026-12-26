@@ -728,6 +728,12 @@ impl<'c> FunctionCallTarget<'c> {
         self.entry.traits
     }
 
+    /// Whether the entry is a D function, whose criteria may be formulas that run as it does
+    /// ([`crate::CallableInvoker::criterion`]).
+    pub fn runs_criteria(self) -> bool {
+        self.entry.id.family() == calc_catalogue::ported::database::CODE
+    }
+
     /// Whether argument `index`, which the arity admits, is a criterion
     /// ([`calc_catalogue::Reading::Criterion`]).
     pub fn takes_criterion(self, index: usize) -> bool {

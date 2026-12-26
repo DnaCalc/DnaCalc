@@ -206,10 +206,7 @@ impl<'r> SharedReader<'r> {
             _ => return Ok(CalcValue::error(WorksheetErrorCode::Value)),
         };
         if area.cell_count() > MAX_LIFTED_CELLS {
-            return Err(EvalFault::NotModelled {
-                construct: "a range of more than 2^24 cells lifted as an array",
-                owner: "dc-b1l",
-            });
+            return Err(too_large_to_lift());
         }
         let (rows, columns) = fills.map_or((area.row_count(), area.column_count()), |(rows, columns)| {
             (rows.min(area.row_count()), columns.min(area.column_count()))
@@ -286,10 +283,7 @@ impl<'r> SharedReader<'r> {
             _ => return Ok(CalcValue::error(WorksheetErrorCode::Value)),
         };
         if area.cell_count() > MAX_LIFTED_CELLS {
-            return Err(EvalFault::NotModelled {
-                construct: "a range of more than 2^24 cells lifted as an array",
-                owner: "dc-b1l",
-            });
+            return Err(too_large_to_lift());
         }
         let total = area.cell_count() as usize;
         let mut cells = vec![CalcValue::empty(); total];
@@ -368,7 +362,15 @@ impl<'r> SharedReader<'r> {
 }
 
 /// The largest range lifted as an array: 2^24 cells, sixteen whole columns.
-const MAX_LIFTED_CELLS: u64 = 1 << 24;
+pub(super) const MAX_LIFTED_CELLS: u64 = 1 << 24;
+
+/// The refusal of a range of more than [`MAX_LIFTED_CELLS`] cells.
+pub(super) fn too_large_to_lift() -> EvalFault {
+    EvalFault::NotModelled {
+        construct: "a range of more than 2^24 cells lifted as an array",
+        owner: "dc-b1l",
+    }
+}
 
 /// The shared reader as calc-func's [`CellReader`].
 pub(super) struct ReaderCells<'a, 'r> {

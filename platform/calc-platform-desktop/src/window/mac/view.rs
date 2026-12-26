@@ -16,6 +16,6 @@ impl HasWindowHandle for Holder<'_> {
 
 /// WKWebView asks for no leave to read the clipboard after a click or a key; what it asks otherwise is Paste on a small
 /// button of the system's own.
-pub(in crate::window) fn build(builder: wry::WebViewBuilder<'_>, window: &Window, _clipboard: bool) -> wry::Result<wry::WebView> {
+pub(in crate::window) fn build(builder: wry::WebViewBuilder<'_>, window: &Window, _clipboard: Option<String>) -> wry::Result<wry::WebView> {
     builder.build(&Holder(window))
 }

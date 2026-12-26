@@ -662,6 +662,7 @@ dependencies = [
  "calc-xll-values",
  "lzma-rs",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -947,6 +948,7 @@ dependencies = [
  "calc-host-vba",
  "calc-macro-security",
  "calc-object-model",
+ "calc-platform-desktop",
  "calc-value",
  "windows 0.61.3",
 ]
@@ -2742,6 +2744,7 @@ dependencies = [
  "calcvba-dap",
  "cfb",
  "dna-strand",
+ "libc",
  "miniz_oxide 0.8.9",
  "serde_json",
 ]

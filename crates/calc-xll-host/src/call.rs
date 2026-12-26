@@ -243,6 +243,8 @@ fn pointer<T>(boxed: &mut Box<T>) -> usize {
 fn prepare(
     kind: XllType,
     value: Option<&CalcValue>,
+    // The procedure writes its result here, whatever the type says.
+    written: bool,
     storage: &mut Storage,
     sheets: &mut SheetMap,
 ) -> Outcome<Prepared> {
@@ -280,9 +282,13 @@ fn prepare(
             Prepared::Pointer(at)
         }
         CString | CountedString | CStringInPlace | CountedStringInPlace => {
-            let ansi = to_ansi(&to_units(value)?);
+            let units = to_units(value)?;
+            if units.len() > TEXT_LIMIT {
+                return value_error();
+            }
+            let ansi = to_ansi(&units);
             let counted = matches!(kind, CountedString | CountedStringInPlace);
-            let in_place = matches!(kind, CStringInPlace | CountedStringInPlace);
+            let in_place = written || matches!(kind, CStringInPlace | CountedStringInPlace);
             if counted && ansi.len() > 255 {
                 return value_error();
             }
@@ -304,7 +310,7 @@ fn prepare(
                 return value_error();
             }
             let counted = matches!(kind, WideCountedString | WideCountedStringInPlace);
-            let in_place = matches!(kind, WideStringInPlace | WideCountedStringInPlace);
+            let in_place = written || matches!(kind, WideStringInPlace | WideCountedStringInPlace);
             let at = storage
                 .arena
                 .wide(&units, counted, in_place)
@@ -385,6 +391,7 @@ unsafe fn invoke(
             prepared.push(prepare(
                 *kind,
                 values.get(index),
+                signature.result == XllType::InPlace(index as u8 + 1),
                 &mut storage,
                 &mut state.sheets,
             )?);
@@ -446,7 +453,11 @@ unsafe fn invoke(
         XllType::InPlace(n) => {
             let at = pointer_slot(usize::from(n) - 1)
                 .ok_or_else(|| Fail::Refuse("dc-snz.2: in-place return needs a pointer".into()))?;
-            unsafe { read_pointer(signature.arguments[usize::from(n) - 1], at)? }
+            let kind = signature.arguments[usize::from(n) - 1];
+            if kind == XllType::Fp12 && !unsafe { fits_its_array(at, values.get(usize::from(n) - 1)) } {
+                return refuse("dc-snz.2: the array that a procedure wrote is larger than the one it was given");
+            }
+            unsafe { read_pointer(kind, at)? }
         }
         XllType::Oper12 | XllType::Oper12Reference => {
             let oper = word as *mut XlOper12;
@@ -504,6 +515,17 @@ unsafe fn auto_free(
 
 /// Excel's longest text.
 const TEXT_LIMIT: usize = 32767;
+
+/// Whether the array at `at` has at most the cells of the argument that was put there.
+///
+/// # Safety
+/// `at` points at the `FP12` that was made of `given`.
+pub(crate) unsafe fn fits_its_array(at: usize, given: Option<&CalcValue>) -> bool {
+    let (rows, columns) = unsafe { ((at as *const i32).read_unaligned(), (at as *const i32).add(1).read_unaligned()) };
+    let held = given.and_then(CalcValue::as_array).map_or(1, |array| array.shape().rows * array.shape().cols);
+    // A shape below zero is refused where it is read.
+    rows < 0 || columns < 0 || i64::from(rows) * i64::from(columns) <= held as i64
+}
 
 /// Read the value a pointer-typed argument or result designates.
 unsafe fn read_pointer(kind: XllType, at: usize) -> Outcome<CalcValue> {
@@ -566,16 +588,9 @@ unsafe fn read_pointer(kind: XllType, at: usize) -> Outcome<CalcValue> {
                 .filter(|n| *n > 0 && *n <= 1_048_576)
                 .ok_or_else(|| Fail::Refuse("dc-snz.2: oversized FP12 result".into()))?;
             let data = (0..count)
-                .map(|i| {
-                    CalcValue::number(unsafe {
-                        (at as *const u8)
-                            .add(8)
-                            .cast::<f64>()
-                            .add(i)
-                            .read_unaligned()
-                    })
-                })
-                .collect::<Vec<_>>();
+                .map(|i| unsafe { (at as *const u8).add(8).cast::<f64>().add(i).read_unaligned() })
+                .map(|n| if n.is_finite() { Ok(CalcValue::number(n)) } else { refuse("nonfinite FP12 result") })
+                .collect::<Outcome<Vec<_>>>()?;
             CalcValue::array(
                 calc_value::CalcArray::new(calc_value::ArrayShape { rows, cols }, data)
                     .ok_or_else(|| Fail::Refuse("dc-snz.2: invalid FP12 shape".into()))?,

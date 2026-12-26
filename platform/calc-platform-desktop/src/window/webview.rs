@@ -193,7 +193,7 @@ impl WebView {
         if let Some(handler) = self.message.take() {
             let own = origin.clone();
             builder = builder.with_ipc_handler(move |request: Request<String>| {
-                if page_origin(&request.uri().to_string()) == own {
+                if own.is_some() && page_origin(&request.uri().to_string()) == own {
                     handler(request.into_body());
                 }
             });
@@ -207,10 +207,10 @@ impl WebView {
         }
         if let Some(folder) = self.downloads.take() {
             builder = builder.with_download_started_handler(move |_, path| {
-                if let Some(name) = proposed_name(path) {
-                    *path = folder.join(name);
-                    let _ = std::fs::remove_file(path);
-                }
+                // A download without a usable name is not saved elsewhere instead.
+                let Some(name) = proposed_name(path) else { return false };
+                *path = folder.join(name);
+                let _ = std::fs::remove_file(path);
                 true
             });
         }
@@ -220,7 +220,7 @@ impl WebView {
             // The page's own scheme is none that `decide_navigation` knows.
             _ => decide_navigation(target, Some("")),
         };
-        let inside = outside.clone();
+        let (inside, blobs) = (outside.clone(), origin.clone());
         builder = builder
             .with_navigation_handler(move |target| match inside(&target) {
                 Navigation::Allow => true,
@@ -229,7 +229,10 @@ impl WebView {
                     false
                 }
                 // A frame the page fills itself.
-                Navigation::Cancel => target.starts_with("about:") || target.starts_with("blob:"),
+                Navigation::Cancel => {
+                    target.starts_with("about:")
+                        || target.strip_prefix("blob:").is_some_and(|made| blobs.is_some() && page_origin(made) == blobs)
+                }
             })
             .with_new_window_req_handler(move |target, _| {
                 if outside(&target) == Navigation::OpenOutside {
@@ -237,7 +240,7 @@ impl WebView {
                 }
                 NewWindowResponse::Deny
             });
-        let view = super::system::view::build(builder, &self.window, self.clipboard.take().is_some())
+        let view = super::system::view::build(builder, &self.window, self.clipboard.take())
             .map_err(|why| format!("the page's view: {why}"))?;
         *self.view.borrow_mut() = Some(view);
         Ok(())
@@ -245,10 +248,10 @@ impl WebView {
 }
 
 /// The origin of `url`, also for the page's own [`SCHEME`].
-fn page_origin(url: &str) -> Option<String> {
-    match url.strip_prefix(SCHEME) {
-        Some(rest) => origin_of(&format!("https{rest}")).map(|origin| origin.replacen("https", SCHEME, 1)),
-        None => origin_of(url),
+pub(in crate::window) fn page_origin(url: &str) -> Option<String> {
+    match url.split_at_checked(SCHEME.len()) {
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case(SCHEME) => origin_of(&format!("https{rest}")).map(|origin| origin.replacen("https", SCHEME, 1)),
+        _ => origin_of(url),
     }
 }
 

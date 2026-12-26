@@ -7,8 +7,12 @@
 //! The file is read as data and nothing in it is trusted to be well-formed.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::Write as _;
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use sha2::{Digest as _, Sha256};
 
 /// Our own Excel-DNA parts, which take the place of the ones in the add-in: the native host first.
 const HOST: &str = "ExcelDna.Host.Linux.so";
@@ -28,9 +32,11 @@ const INTEROP: [&str; 6] = [
     "Extensibility.dll",
     "System.Windows.Forms.dll",
 ];
+/// The most parts that one add-in may have.
+const MOST_PARTS: usize = 65_536;
 /// Names the folder with these files.
 const FOLDER_VARIABLE: &str = "DNACALC_EXCEL_DNA";
-/// The most that one packed part may unpack to.
+/// The most that all the parts of one add-in may hold together, unpacked.
 const LIMIT: usize = 512 << 20;
 
 /// What came of a Windows add-in: the file to load, and what in it will not work here.
@@ -95,8 +101,9 @@ fn rebuild_with(path: &Path, host: &Path, cache: &Path) -> Result<Rebuilt, Strin
     let mut notes = parts.notes;
     let ours: Vec<_> = files.keys().map(|name| name.to_ascii_lowercase()).collect();
     for (name, content) in parts.files {
-        // Its own Excel-DNA is for Windows.
-        if !ours.contains(&name.to_ascii_lowercase()) {
+        // Its own Excel-DNA is for Windows, and our helper for a COM add-in is only for one.
+        let helper = !is_dll(&whole) && [COM_FILE, COM_ADDIN].iter().any(|one| one.eq_ignore_ascii_case(&name));
+        if !helper && !ours.contains(&name.to_ascii_lowercase()) {
             files.insert(name, content);
         }
     }
@@ -130,24 +137,48 @@ fn rebuild_with(path: &Path, host: &Path, cache: &Path) -> Result<Rebuilt, Strin
     }
 
     let content = packed(read(&host.join(HOST))?, &files);
-    let mut hasher = DefaultHasher::new();
-    (&whole, &content).hash(&mut hasher);
-    let folder = cache.join(format!("{:016x}", hasher.finish()));
+    let mut hasher = Sha256::new();
+    hasher.update(whole.as_os_str().as_encoded_bytes());
+    hasher.update([0]);
+    hasher.update(&content);
+    let folder = cache.join(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>());
     let file = folder.join(format!("{stem}.xll"));
     // Another DNA Calc can have this file loaded, and a loaded add-in is known by its file: one that is there is never replaced.
     if std::fs::read(&file).ok().as_ref() != Some(&content) {
-        let next = folder.join(format!("{stem}.{}.new", std::process::id()));
-        std::fs::create_dir_all(&folder)
-            .and_then(|()| std::fs::write(&next, &content))
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let next = folder.join(format!("{stem}.{}.{}.new", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let own = |mode| {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true).mode(mode);
+            options
+        };
+        let write = || -> std::io::Result<()> {
+            match own(0o600).open(&next) {
+                // A process with this number stopped half way.
+                Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => {
+                    std::fs::remove_file(&next)?;
+                    own(0o600).open(&next)
+                }
+                opened => opened,
+            }?
+            .write_all(&content)
+        };
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder)
+            .and_then(|()| write())
             .and_then(|()| match std::fs::hard_link(&next, &file) {
                 // Another DNA Calc was first, or a write was broken off.
                 Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists && std::fs::read(&file).ok().as_ref() != Some(&content) => {
                     std::fs::rename(&next, &file)
                 }
-                Err(why) if why.kind() != std::io::ErrorKind::AlreadyExists => Err(why),
+                Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => std::fs::remove_file(&next),
+                // A disk without hard links.
+                Err(_) => std::fs::rename(&next, &file),
                 _ => std::fs::remove_file(&next),
             })
-            .map_err(|why| format!("{}: {why}", folder.display()))?;
+            .map_err(|why| {
+                let _ = std::fs::remove_file(&next);
+                format!("{}: {why}", folder.display())
+            })?;
     }
     Ok(Rebuilt { file, notes })
 }
@@ -191,14 +222,22 @@ fn com_parts(path: &Path) -> Result<Parts, String> {
         return Err("it is a .NET library, but none of its classes is a COM add-in (IDTExtensibility2)".into());
     }
     let place = path.to_str().ok_or("its folder has a name that is not text")?;
-    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
-    let name = stem.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;");
+    // The file that names the place has a line for it.
+    if place.contains(char::is_control) {
+        return Err("its folder has a name with control characters".into());
+    }
+    let name = attribute(path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default());
     Ok(Parts {
         dna: format!("<DnaLibrary Name=\"{name}\" RuntimeVersion=\"v10.0\"><ExternalLibrary Path=\"{COM_ADDIN}\" /></DnaLibrary>\n"),
         files: vec![(COM_FILE.into(), place.as_bytes().to_vec())],
         settings: None,
         notes: Vec::new(),
     })
+}
+
+/// The text as the value of an XML attribute.
+fn attribute(text: &str) -> String {
+    text.replace('&', "&amp;").replace('"', "&quot;").replace('\'', "&apos;").replace('<', "&lt;")
 }
 
 fn parts_of(path: &Path) -> Result<Parts, String> {
@@ -219,15 +258,22 @@ fn parts_of(path: &Path) -> Result<Parts, String> {
     let dna = std::fs::read(&beside).map_err(|why| format!("{}: {why}", beside.display()))?;
     let folder = beside.parent().unwrap_or(Path::new("."));
     let mut files = Vec::new();
+    let mut left = LIMIT;
     for entry in std::fs::read_dir(folder).map_err(|why| why.to_string())?.flatten() {
         let (name, file) = (entry.file_name(), entry.path());
         let Some(name) = name.to_str() else { continue };
         let ending = file.extension().and_then(|end| end.to_str()).unwrap_or_default().to_ascii_lowercase();
-        if (ending == "dll" && managed_name(&std::fs::read(&file).unwrap_or_default()).is_some())
-            || (ending == "dna" && file != beside)
-        {
-            files.push((name.to_owned(), std::fs::read(&file).map_err(|why| why.to_string())?));
+        if !file.is_file() || !(ending == "dll" || (ending == "dna" && file != beside)) {
+            continue;
         }
+        let size = entry.metadata().map_or(0, |about| about.len());
+        let content = if size > left as u64 { None } else { std::fs::read(&file).ok() };
+        if ending == "dll" && content.as_ref().is_some_and(|content| managed_name(content).is_none()) {
+            continue;
+        }
+        let content = content.ok_or_else(|| format!("{} cannot be read, or the folder holds too much", file.display()))?;
+        left = left.checked_sub(content.len()).ok_or("its folder holds too much")?;
+        files.push((name.to_owned(), content));
     }
     let known: BTreeMap<_, _> = files.iter().map(|(name, _)| (name.to_ascii_uppercase(), name.clone())).collect();
     for (name, content) in &mut files {
@@ -269,7 +315,7 @@ fn unpack(packed: Vec<Resource>, main: usize) -> Result<Parts, String> {
             _ => continue,
         };
         // A name with a folder in it would leave the add-in's own.
-        if name.contains(['/', '\\']) || name.starts_with('.') {
+        if name.is_empty() || name.contains(['/', '\\']) || name.contains(char::is_control) || name.starts_with('.') {
             return Err(format!("a part of it has the name {name}"));
         }
         known.insert(one.name, name.clone());
@@ -308,7 +354,10 @@ fn for_this_host(dna: &str, known: &BTreeMap<String, String>) -> String {
             "Path" => {
                 let last = value.rsplit(['\\', '/']).next().unwrap_or(value);
                 let part = value.strip_prefix("packed:").unwrap_or(last);
-                out.push_str(known.get(&part.to_ascii_uppercase()).map_or(value, String::as_str));
+                match known.get(&part.to_ascii_uppercase()) {
+                    Some(name) => out.push_str(&attribute(name)),
+                    None => out.push_str(value),
+                }
             }
             _ => out.push_str(value),
         }
@@ -451,6 +500,8 @@ fn resources(image: &Image<'_>) -> Option<Vec<Resource>> {
         }).collect()
     };
     let mut all = Vec::new();
+    // Many entries can name the same packed bytes.
+    let mut left = LIMIT;
     for (kind, _, names) in entries(0)?.into_iter().filter(|(kind, folder, _)| kind.is_some() && *folder) {
         let kind = kind?;
         let (plain, is_lzma) = kind.strip_suffix("_LZMA").map_or((kind.as_str(), false), |plain| (plain, true));
@@ -458,17 +509,29 @@ fn resources(image: &Image<'_>) -> Option<Vec<Resource>> {
             let (Some(name), true) = (name, folder) else { continue };
             let (_, false, leaf) = entries(languages)?.into_iter().next()? else { return None };
             let content = image.at(u32_at(tree, leaf)?)?.get(..u32_at(tree, leaf + 4)? as usize)?;
-            let content = if is_lzma { decompress(content).map_err(|why| format!("{name}: {why}")) } else { Ok(content.to_vec()) };
+            // What is only counted is not unpacked.
+            let used = matches!(plain, "ASSEMBLY" | "DNA" | "IMAGE" | "SOURCE" | "CONFIG") && !name.contains(".RESOURCES");
+            let content = match (used, is_lzma) {
+                (false, _) => Ok(Vec::new()),
+                (true, true) => decompress(content, left),
+                (true, false) if content.len() > left => Err("the add-in holds too much".into()),
+                (true, false) => Ok(content.to_vec()),
+            }
+            .map_err(|why| format!("{name}: {why}"));
+            left -= content.as_ref().map_or(0, Vec::len);
+            if all.len() == MOST_PARTS {
+                return None;
+            }
             all.push(Resource { kind: plain.into(), name, content });
         }
     }
     Some(all)
 }
 
-fn decompress(mut packed: &[u8]) -> Result<Vec<u8>, String> {
+fn decompress(mut packed: &[u8], left: usize) -> Result<Vec<u8>, String> {
     let size = packed.get(5..13).map(|size| u64::from_le_bytes(size.try_into().expect("eight bytes")));
-    if size.is_none_or(|size| size > LIMIT as u64) {
-        return Err("it says an impossible size".into());
+    if size.is_none_or(|size| size > left as u64) {
+        return Err("it says an impossible size, or the add-in holds too much".into());
     }
     let mut out = Vec::new();
     let options = lzma_rs::decompress::Options { memlimit: Some(LIMIT), ..Default::default() };
@@ -561,6 +624,6 @@ mod tests {
         bytes[0x210..0x214].copy_from_slice(&0x8000_0100u32.to_le_bytes());
         bytes[0x214..0x218].copy_from_slice(&0x8000_0000u32.to_le_bytes());
         assert!(resources(&Image::read(&bytes).unwrap()).is_none());
-        assert!(decompress(&[0x5d, 0, 0, 1, 0, 255, 255, 255, 255, 255, 255, 255, 255, 0]).is_err());
+        assert!(decompress(&[0x5d, 0, 0, 1, 0, 255, 255, 255, 255, 255, 255, 255, 255, 0], LIMIT).is_err());
     }
 }

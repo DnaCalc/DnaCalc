@@ -134,7 +134,7 @@ fn application() -> Result<Rc<Projection>, String> {
     let runtime = HostRuntime::new();
     runtime.set_regional_options(&HostOptions { locale: Some(region()), ..HostOptions::default() });
     // An opened file's macros run, as in an Excel that a program started, without files, programs or other
-    // libraries: a script opens files it did not write.
+    // libraries: a script opens files it did not write. The macros of a file from the internet or the network do not.
     let policy = MacroSecurity::Guarded.vba_policy().expect("Guarded runs macros");
     calc_host_vba::install_application_in(
         &runtime,
@@ -143,7 +143,8 @@ fn application() -> Result<Rc<Projection>, String> {
             backend: None,
             loader: Some(Rc::new(|path: &str| std::fs::read(path).map_err(|why| why.to_string()))),
             saver: Some(Rc::new(write)),
-            grant: Some(ProjectGrant::trust_all("dnacalc.dll", policy)),
+            grant: Some(ProjectGrant::trust_all("dnacalc.dll", policy)
+                .for_unblocked_files(|path| calc_platform_desktop::origin::file_origin(std::path::Path::new(path)))),
             context: Default::default(),
         },
     );

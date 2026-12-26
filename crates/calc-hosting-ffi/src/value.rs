@@ -75,9 +75,15 @@ pub fn table_of(value: AutoValue, hold: &mut dyn FnMut(ObjectRef) -> u64) -> Res
 
 /// # Safety
 /// The text or array the caller's value names is there for the length of the call.
-pub unsafe fn auto(
+pub unsafe fn auto(value: &Value, object: &dyn Fn(u64) -> Option<ObjectRef>) -> Result<AutoValue, String> {
+    unsafe { auto_in(value, object, 16) }
+}
+
+/// A table can name itself, so `room` says how many may still stand in one another.
+unsafe fn auto_in(
     value: &Value,
     object: &dyn Fn(u64) -> Option<ObjectRef>,
+    room: usize,
 ) -> Result<AutoValue, String> {
     unsafe {
         Ok(match value.kind {
@@ -85,7 +91,7 @@ pub unsafe fn auto(
             MISSING => AutoValue::Missing,
             NUMBER => AutoValue::R8(value.payload.number),
             BOOL => AutoValue::Bool(value.payload.integer != 0),
-            ERROR => AutoValue::Error(value.payload.integer as i32),
+            ERROR => AutoValue::Error(value.payload.integer.try_into().map_err(|_| "there is no such error")?),
             INTEGER => AutoValue::I4(
                 value
                     .payload
@@ -100,10 +106,11 @@ pub unsafe fn auto(
                 AutoValue::Object(object(value.payload.object).ok_or("an object was released")?)
             }
             ARRAY => {
+                let room = room.checked_sub(1).ok_or("the arrays stand too deep in one another")?;
                 let (table, cells) = value.table()?;
                 let cells = cells
                     .iter()
-                    .map(|cell| auto(cell, object))
+                    .map(|cell| auto_in(cell, object, room))
                     .collect::<Result<Vec<_>, _>>()?;
                 AutoValue::Array(Box::new(AutoArray::matrix(
                     table.rows,

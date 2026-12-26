@@ -41,6 +41,11 @@ pub struct CallableBindingProof {
     pub non_function: bool,
 }
 impl CallableBindings {
+    /// Whether nothing is registered.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     /// Reports whether the binding can execute before independent work has completed.
     pub fn permits_early_execution(&self, handle: CallableHandle) -> bool {
         self.early.contains(&handle)
@@ -633,6 +638,37 @@ impl CallableTable {
         Ok(())
     }
 
+    /// Adds what [`Self::add_from`] adds, but keeps this table's own function where both register a name.
+    pub fn add_unclaimed_from(&mut self, other: &CallableTable) {
+        for (key, registration) in &other.entries {
+            if self.entries.contains_key(key) {
+                continue;
+            }
+            let function = other.resolve(registration.handle).expect("live registration").clone();
+            let added = self.register_at(registration.provider.as_deref(), &registration.name, function, registration.kind);
+            if let (Ok(()), Some(descriptor)) = (added, other.descriptors.get(key)) {
+                self.descriptors.insert(key.clone(), descriptor.clone());
+            }
+        }
+        self.non_functions.extend(other.non_functions.iter().cloned());
+        self.workbook_project |= other.workbook_project;
+        self.open_workbooks |= other.open_workbooks;
+    }
+
+    /// Withdraws what is registered under exactly `provider`: a plan compiled before no longer finds it.
+    fn withdraw_kind(&mut self, provider: &str) {
+        let slots = &mut self.slots;
+        let descriptors = &mut self.descriptors;
+        self.entries.retain(|key, held| {
+            let keep = held.provider.as_deref() != Some(provider);
+            if !keep {
+                slots[held.handle.slot as usize] = None;
+                descriptors.remove(key);
+            }
+            keep
+        });
+    }
+
     /// Adds the callable registrations and procedure names of `other`.
     /// A name both tables register is refused ([`Self::register_for`]), and the table remains as it was.
     pub fn add_from(&mut self, other: &CallableTable) -> Result<(), String> {
@@ -881,8 +917,7 @@ impl CallableTable {
     /// Register the built-in `RTD`, which reads through the evaluation's RTD connector.
     pub fn register_rtd(&mut self) {
         let provider = crate::rtd::RTD_PROVIDER;
-        self.entries
-            .retain(|_, held| held.provider.as_deref() != Some(provider));
+        self.withdraw_kind(provider);
         let spelling = calc_catalogue::declaration(calc_catalogue::unheld::RTD_ID)
             .expect("RTD declaration")
             .spelling();
@@ -898,8 +933,7 @@ impl CallableTable {
     /// Bind the fetching functions to `route`, replacing any earlier route's.
     pub fn register_fetch_route(&mut self, route: &Rc<dyn calc_func::FetchRoute>) {
         let provider = calc_func::FETCH_PROVIDER;
-        self.entries
-            .retain(|_, held| held.provider.as_deref() != Some(provider));
+        self.withdraw_kind(provider);
         for name in calc_func::FETCH_FUNCTIONS {
             let function = calc_func::FetchFunction::new(name, route.clone())
                 .expect("a fetching function's spelling");
@@ -911,8 +945,7 @@ impl CallableTable {
     /// Bind IMPORTCSV and IMPORTTEXT to `route`, replacing any earlier route's.
     pub fn register_import_route(&mut self, route: &Rc<dyn calc_func::ImportRoute>) {
         let provider = calc_func::IMPORT_PROVIDER;
-        self.entries
-            .retain(|_, held| held.provider.as_deref() != Some(provider));
+        self.withdraw_kind(provider);
         for name in calc_func::IMPORT_FUNCTIONS {
             let function = calc_func::ImportFunction::new(name, route.clone())
                 .expect("an import function's spelling");

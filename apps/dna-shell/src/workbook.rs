@@ -696,6 +696,7 @@ fn tip_path_changed(
             let previous_button = previous.strip_prefix(path.as_str())
                 .map(str::trim)
                 .filter(|key| !key.is_empty())
+                .filter(|key| !key.contains(['\'', '\\']))
                 .and_then(|key| tips.query_selector(&format!("[data-key-tip='{key}'], [data-key-tip^='{key} ']")).ok().flatten());
             focus_tip(previous_button.or_else(|| tips.first_element_child()));
         }

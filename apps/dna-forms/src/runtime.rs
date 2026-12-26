@@ -22,6 +22,9 @@ use std::sync::Arc;
 
 type Result<T> = std::result::Result<T, String>;
 
+/// After this many steps, minutes of work, a call of the forms library fails rather than hold the page for good.
+const MOST_STEPS: u64 = 10_000_000_000;
+
 /// The radius of the corners of buttons and fields, in points.
 const CORNER: f64 = 2.25;
 
@@ -196,7 +199,7 @@ impl Runtime {
 
     fn call(&self, name: &str, args: &[Variant]) -> Result<Variant> {
         let bound = self.calls.get(name).ok_or_else(|| format!("no procedure {name}"))?;
-        self.session.call_bound(bound, args, u64::MAX).map_err(|error| format!("{name}: {error}"))
+        self.session.call_bound(bound, args, MOST_STEPS).map_err(|error| format!("{name}: {error}"))
     }
 
     fn ask(&self, name: &str) -> Result<String> {

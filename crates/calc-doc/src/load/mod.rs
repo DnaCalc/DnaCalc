@@ -2753,6 +2753,7 @@ fn load_as_it_is(
     let mut scenarios = Vec::new();
     let mut watches = Vec::new();
     let mut data_tables = Vec::new();
+    let mut data_table_cells = 0;
     let mut hidden_rows: Vec<(SheetId, u32, Option<(u32, u32, u32, u32)>)> = Vec::new();
     let mut repairs = Vec::new();
     // The cached chart points every sheet's charts take from (dc-pun36).
@@ -2795,7 +2796,11 @@ fn load_as_it_is(
                 sheet_inputs.push(loaded.inputs);
                 repairs.extend(loaded.repairs);
                 arrays.extend(loaded.arrays);
-                data_tables.extend(loaded.data_tables.iter().copied());
+                // The tables past the limit stay as the file has them, with their saved values.
+                data_tables.extend(loaded.data_tables.iter().copied().take_while(|table| {
+                    data_table_cells += table.area().cell_count();
+                    data_table_cells <= calc_doc_model::DataTable::CELL_LIMIT
+                }));
                 hidden_rows.extend(
                     loaded
                         .hidden_rows

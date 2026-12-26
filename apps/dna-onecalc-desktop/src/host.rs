@@ -26,7 +26,7 @@ use dna_onecalc::skin::{
     NativeProvider, NativeWorkbookAnswer, NativeWorkbookOperation, ProviderLibrary,
     ProviderOperation, Refusal, Stage, TrialValue,
 };
-use dna_onecalc::{AddinRef, Session};
+use dna_onecalc::{AddinRef, MacroSecurity, Session};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -161,12 +161,13 @@ pub trait Libraries {
 
     /// Loads a VBA add-in (an .xlam) from its project, raising `Workbook_Open`, then
     /// `Workbook_AddinInstall` when `install`. A project that does not compile loads nothing; the
-    /// answer lists what its events reported.
+    /// answer lists what its events reported. Its code runs at `level`.
     fn load_xlam(
         &mut self,
         path: &Path,
         project: &[u8],
         install: bool,
+        level: MacroSecurity,
     ) -> Result<Vec<String>, String>;
 
     /// Unloads the VBA add-in loaded from `path`.
@@ -176,8 +177,8 @@ pub trait Libraries {
     fn loaded_xlam(&self) -> Vec<(PathBuf, Vec<String>)>;
 
     /// Compiles a VBA standard module and keeps it beside the add-ins; a module that does not
-    /// compile changes nothing.
-    fn load_vba(&mut self, name: &str, source: &str) -> Result<(), String>;
+    /// compile changes nothing. Its code runs at `level`.
+    fn load_vba(&mut self, name: &str, source: &str, level: MacroSecurity) -> Result<(), String>;
 
     /// Removes the VBA modules.
     fn unload_vba(&mut self);
@@ -512,6 +513,36 @@ impl<F: Files, L: Libraries> Host<F, L> {
         self.load_addin_with_lifecycle(path, expected_hash, expected_hash.is_none())
     }
 
+    /// The level at which VBA that the person loads runs. Loading it is their decision to run it, so it gets at least
+    /// Guarded, unless this run is held to Off.
+    fn vba_level(&self) -> Result<MacroSecurity, String> {
+        let policy = self.port.session().macro_policy();
+        match (policy.level(), policy.pinned()) {
+            (MacroSecurity::Off, Some(pin)) => Err(format!("VBA doesn't run here: {} says Off.", pin.label())),
+            (level, _) => Ok(level.max(MacroSecurity::Guarded)),
+        }
+    }
+
+    /// Whether the person's choice of an .xll lets it run. It is a program, so it runs with all of a program's rights.
+    fn admit_xll(&self, path: &Path) -> Result<(), String> {
+        let policy = self.port.session().macro_policy();
+        match (policy.level(), policy.pinned()) {
+            (MacroSecurity::Unguarded, Some(_)) => return Ok(()),
+            (level, Some(pin)) => {
+                return Err(format!("An .xll add-in is a program, and {} says {}.", pin.label(), level.label()));
+            }
+            _ => {}
+        }
+        match calc_platform_desktop::origin::file_origin(path).block() {
+            Some(block) => Err(format!(
+                "{} is a program {}. If you trust it, copy it to this computer, choose Unblock in its Properties and load it again.",
+                path.display(),
+                block.origin_description()
+            )),
+            None => Ok(()),
+        }
+    }
+
     fn load_addin_with_lifecycle(
         &mut self,
         path: &Path,
@@ -547,15 +578,22 @@ impl<F: Files, L: Libraries> Host<F, L> {
             ));
         }
         let notes = if is_xlam {
+            let level = match self.vba_level() {
+                // The stored level is not a decision about a file from elsewhere.
+                Ok(_) if self.port.session().macro_policy().pinned().is_none()
+                    && calc_platform_desktop::origin::file_origin(&path).block().is_some() => MacroSecurity::Guarded,
+                Ok(level) => level,
+                Err(message) => return refused(message),
+            };
             // Parse the exact bytes covered by the person's trust decision.
             let loaded = dna_onecalc::file::read_vba_addin(bytes)
-                .and_then(|project| self.libs.load_xlam(&path, &project, install));
+                .and_then(|project| self.libs.load_xlam(&path, &project, install, level));
             match loaded {
                 Ok(notes) => notes,
                 Err(message) => return refused(format!("{}: {message}", path.display())),
             }
         } else {
-            if let Err(message) = self.libs.load_xll(&path) {
+            if let Err(message) = self.admit_xll(&path).and_then(|()| self.libs.load_xll(&path)) {
                 return refused(message);
             }
             Vec::new()
@@ -1020,7 +1058,7 @@ impl<F: Files, L: Libraries> Host<F, L> {
             }
             Request::LoadVba { name, source } => {
                 let before = self.port.session().user_function_names();
-                if let Err(message) = self.libs.load_vba(&name, &source) {
+                if let Err(message) = self.vba_level().and_then(|level| self.libs.load_vba(&name, &source, level)) {
                     return Reply::Refused { message };
                 }
                 if let Err(message) = self.publish() {
@@ -1469,6 +1507,8 @@ mod tests {
         xlls: Vec<PathBuf>,
         /// Each VBA add-in loaded: its path, its module count and whether it was installed.
         xlams: Vec<(PathBuf, usize, bool)>,
+        /// The level each VBA add-in and module was loaded at, in order.
+        levels: Vec<MacroSecurity>,
         vba: Vec<String>,
         generation: u32,
         seen: u32,
@@ -1562,7 +1602,9 @@ mod tests {
             path: &Path,
             project: &[u8],
             install: bool,
+            level: MacroSecurity,
         ) -> Result<Vec<String>, String> {
+            self.levels.push(level);
             let count = calc_vba::read_office_project(project)?.modules().len();
             self.xlams.push((path.to_owned(), count, install));
             self.generation += 1;
@@ -1582,7 +1624,8 @@ mod tests {
                 .collect()
         }
 
-        fn load_vba(&mut self, name: &str, source: &str) -> Result<(), String> {
+        fn load_vba(&mut self, name: &str, source: &str, level: MacroSecurity) -> Result<(), String> {
+            self.levels.push(level);
             if source.contains("Function (") {
                 return Err("does not compile".into());
             }
@@ -2970,7 +3013,7 @@ mod tests {
     #[test]
     fn the_macro_security_level_is_stored_and_unblocking_runs_a_marked_file() {
         use dna_onecalc::port::MacrosView;
-        use dna_onecalc::{MacroPolicy, MacroSecurity};
+        use dna_onecalc::MacroPolicy;
         let xlsm =
             include_bytes!("../../../crates/calc-xll-reference/fixture/vba/DnaExamples.xlsm");
         let mut host = host();
@@ -3028,6 +3071,31 @@ mod tests {
         assert_eq!(host.files.stored.len(), 2, "a pinned level is never stored");
         let pinned = open(&mut host).project.unwrap();
         assert_eq!(pinned.macros, MacrosView::Enabled);
+    }
+
+    /// Native-only: VBA that the person loads runs at least Guarded and never above their level; a level pinned for the
+    /// run holds for it and for the programs that .xll add-ins are.
+    #[test]
+    fn a_pinned_level_holds_for_the_add_ins_the_person_loads() {
+        use dna_onecalc::MacroPolicy;
+        let xlam = file_named("Levels.xlam", include_bytes!("../../../crates/calc-xll-reference/fixture/vba/DnaExamples.xlam"));
+        let xll = file_named("Levels.xll", b"native");
+        let load = |level: MacroSecurity, pinned: bool, path: &Path| {
+            let mut host = host();
+            let option = pinned.then_some(level);
+            host.session_mut().set_macro_policy(MacroPolicy::resolve(level, false, None, option));
+            let reply = host.handle(Request::LoadAddin { path: path.display().to_string(), expected_hash: None });
+            (matches!(reply, Reply::Addins(_)), host.libs.levels.clone())
+        };
+        use MacroSecurity::{Guarded, Off, Unguarded};
+        assert_eq!(load(Off, false, &xlam), (true, vec![Guarded]));
+        assert_eq!(load(Unguarded, false, &xlam), (true, vec![Unguarded]));
+        assert_eq!(load(Off, true, &xlam), (false, vec![]));
+        assert_eq!(load(Guarded, true, &xlam), (true, vec![Guarded]));
+        for (level, pinned, loads) in [(Off, false, true), (Off, true, false), (Guarded, true, false), (Unguarded, true, true)] {
+            assert_eq!(load(level, pinned, &xll).0, loads, "{level:?} {pinned}");
+        }
+        let _ = (std::fs::remove_file(xlam), std::fs::remove_file(xll));
     }
 
     /// The code of the named module, read the way the session reads it.

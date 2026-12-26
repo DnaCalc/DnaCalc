@@ -33,6 +33,10 @@ const BRIDGE: &str = include_str!("../../dna-calc-preview/web/desktop-bridge.js"
 const FORM_MARK: &str = "@form\u{2}";
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 const STACK: usize = 256 * 1024 * 1024;
+/// The most workbooks one page has open at one time.
+const MOST_CHANNELS: usize = 64;
+/// The most connections served at one time. A browser opens a few for each page.
+const MOST_CONNECTIONS: usize = 128;
 const NO_DOCUMENT: Document<'static> = Document {
     workbook: "",
     active_sheet: None,
@@ -235,17 +239,26 @@ impl Runner {
     }
 
     pub fn run(self) -> Result<(), String> {
+        let served = Arc::new(());
         for stream in self.listener.incoming() {
-            let stream = stream.map_err(|e| e.to_string())?;
-            let policy = self.policy.clone();
-            std::thread::Builder::new()
+            // A connection that fails before it is accepted, or a computer short of handles, ends no page that is open.
+            let Ok(stream) = stream else {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            };
+            // Each connection holds one of these. One too many is hung up on.
+            if Arc::strong_count(&served) > MOST_CONNECTIONS {
+                continue;
+            }
+            let (policy, held) = (self.policy.clone(), served.clone());
+            // The workbooks calculate on the owner's thread, so this one needs no deep stack.
+            let _ = std::thread::Builder::new()
                 .name("dnacalc-browser".into())
-                .stack_size(STACK)
                 .spawn(move || {
+                    let _held = held;
                     // A disconnected or malformed client affects only its own session.
                     let _ = connection(stream, &policy);
-                })
-                .map_err(|e| e.to_string())?;
+                });
         }
         Ok(())
     }
@@ -357,7 +370,8 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
     let allowed = local_get
         && name.is_some()
         && (origin_count == 0 || get("origin") == Some(policy.origin.as_str()))
-        && !matches!(get("sec-fetch-site"), Some("cross-site"));
+        && !request.headers.iter()
+            .any(|h| h.name.eq_ignore_ascii_case("sec-fetch-site") && h.value.eq_ignore_ascii_case(b"cross-site"));
     if !allowed {
         return response(
             &mut stream,
@@ -409,11 +423,9 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
         stream
             .set_read_timeout(Some(Duration::from_millis(2)))
             .map_err(|e| e.to_string())?;
-        // Workbook bytes have the application's own admission rules; the carrier must not
-        // impose a smaller file limit merely because base64 expands a WebSocket frame.
         let config = tungstenite::protocol::WebSocketConfig::default()
-            .max_message_size(None)
-            .max_frame_size(None);
+            .max_message_size(Some(longest_message()))
+            .max_frame_size(Some(longest_message()));
         let socket = WebSocket::from_raw_socket(stream, Role::Server, Some(config));
         return worker(socket, policy);
     }
@@ -463,6 +475,13 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
         policy,
     )
     .map_err(|e| e.to_string())
+}
+
+/// The longest message a page sends: the largest workbook file that opens, which base64 makes a third longer, with
+/// what goes before it.
+fn longest_message() -> usize {
+    let file = calc_host::OpenPolicy::default().package.max_package_bytes;
+    usize::try_from(file / 3 * 4).unwrap_or(usize::MAX).saturating_add(1024 * 1024)
 }
 
 fn post(
@@ -873,6 +892,10 @@ impl Owner {
         }
         let mut posts = Packets::new();
         let mut replaced = None;
+        let new = self.conns.get(&id).is_some_and(|conn| !conn.channels.contains_key(&channel) && conn.channels.len() >= MOST_CHANNELS);
+        if new && text != "bye" {
+            return Err("this page has too many workbooks".into());
+        }
         if text == calc_skin_host::SKIN_HANDSHAKE {
             let skin = self.open_skin()?;
             replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, skin));
@@ -1273,6 +1296,31 @@ mod tests {
                 let _ = connection(stream, &policy);
             })
             .unwrap()
+    }
+
+    /// Native-only: real connections to a server of this process.
+    #[test]
+    fn too_many_connections_are_hung_up_on_and_the_server_goes_on() {
+        let runner = runner();
+        let at = runner.listener.local_addr().unwrap();
+        let (path, host) = (runner.policy.prefix.clone(), runner.policy.authority.clone());
+        std::thread::spawn(move || runner.run());
+        let ask = || {
+            let mut stream = TcpStream::connect(at).unwrap();
+            let _ = write!(stream, "GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n");
+            let mut answer = String::new();
+            let _ = stream.read_to_string(&mut answer);
+            answer
+        };
+        // These say nothing, so each waits for its header.
+        let silent: Vec<_> = (0..MOST_CONNECTIONS).map(|_| TcpStream::connect(at).unwrap()).collect();
+        assert_eq!(ask(), "");
+        drop(silent);
+        let answered = (0..200).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            ask().starts_with("HTTP/1.1 200")
+        });
+        assert!(answered);
     }
 
     fn http(runner: &Runner, path: &str, host: &str, extra: &str) -> String {

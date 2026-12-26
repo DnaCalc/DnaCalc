@@ -893,6 +893,10 @@ fn interned(text: String) -> &'static str {
         if let Some(found) = owners.get(text.as_str()) {
             return *found;
         }
+        // They are the names of our own open work, so there are few.
+        if owners.len() >= 1024 {
+            return "another part of DNA Calc";
+        }
         let leaked: &'static str = Box::leak(text.into_boxed_str());
         owners.insert(leaked);
         leaked

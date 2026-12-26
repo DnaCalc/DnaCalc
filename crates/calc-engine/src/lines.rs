@@ -90,7 +90,8 @@ impl Lines {
 
     /// Whether `more` values may be added, which they then count as.
     pub(crate) fn admit(&self, more: usize) -> bool {
-        self.held.fetch_add(more, Ordering::Relaxed) + more <= MOST_CELLS
+        let counted = |held: usize| held.checked_add(more).filter(|held| *held <= MOST_CELLS);
+        self.held.fetch_update(Ordering::Relaxed, Ordering::Relaxed, counted).is_ok()
     }
 
     /// Drops every line: a value one of them was made from may have changed.

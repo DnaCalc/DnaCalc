@@ -517,6 +517,7 @@ fn the_index_answers_as_the_search_does_in_a_links_cache() {
                 blanks,
             }],
             defined_names: vec![],
+            ..ExternalBook::default()
         };
         let at = |row, column| CellKey::new(sheet, row, column).unwrap();
         let mut cells: Vec<_> = (1..=4).map(|row| (at(row, 8), number(draw.below(4) as f64))).collect();

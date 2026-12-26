@@ -77,7 +77,7 @@ fn logarithm(engine: *mut f::Engine) -> u64 {
             f::dna_call(engine, name.as_ptr(), &given, 1, &mut answer),
             OK
         );
-        let bits = (*(*answer).cells).payload.number.to_bits();
+        let bits = (*(*answer).at.cells).payload.number.to_bits();
         f::dna_free(answer);
         bits
     }

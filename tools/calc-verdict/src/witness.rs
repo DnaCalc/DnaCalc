@@ -186,6 +186,11 @@ fn scalar(node: &Value, path: &str) -> Result<CalcValue, String> {
     {
         return decode_argument(&rows, path);
     }
+    cell(node, path)
+}
+
+/// One cell of an array, or an argument that is none.
+fn cell(node: &Value, path: &str) -> Result<CalcValue, String> {
     match node {
         Value::String(text) => Ok(match bits(text) {
             Some(b) => CalcValue::number(f64::from_bits(b)),
@@ -224,7 +229,7 @@ pub fn decode_argument(node: &Value, path: &str) -> Result<CalcValue, String> {
                     .into_iter()
                     .flatten()
                     .enumerate()
-                    .map(|(c, cell)| scalar(cell, &format!("{path}[{r}][{c}]")))
+                    .map(|(c, node)| cell(node, &format!("{path}[{r}][{c}]")))
                     .collect()
             })
             .collect::<Result<_, _>>()?
@@ -233,7 +238,7 @@ pub fn decode_argument(node: &Value, path: &str) -> Result<CalcValue, String> {
             items
                 .iter()
                 .enumerate()
-                .map(|(c, cell)| scalar(cell, &format!("{path}[{c}]")))
+                .map(|(c, node)| cell(node, &format!("{path}[{c}]")))
                 .collect::<Result<_, _>>()?,
         ]
     };

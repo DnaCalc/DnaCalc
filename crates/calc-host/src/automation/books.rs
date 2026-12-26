@@ -928,10 +928,14 @@ pub fn opener_events_enabled() -> bool {
 
 /// Run `open` for `runtime` with the opener's `EnableEvents` visible to the factory, restoring the previous value after.
 fn with_opener_events<T>(runtime: &Rc<HostRuntime>, open: impl FnOnce() -> T) -> T {
-    let previous_opening = OPENING.with(|o| o.borrow_mut().replace(Rc::downgrade(runtime)));
-    let out = open();
-    OPENING.with(|o| *o.borrow_mut() = previous_opening);
-    out
+    struct Restore(Option<std::rc::Weak<HostRuntime>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OPENING.with(|o| *o.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = Restore(OPENING.with(|o| o.borrow_mut().replace(Rc::downgrade(runtime))));
+    open()
 }
 
 /// Install the factory `Workbooks.Add` and `Workbooks.Open` use in this thread's default runtime.

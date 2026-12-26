@@ -35,6 +35,8 @@ calc-page-export = { path = "../../crates/calc-page-export" }
 calc-vba = { path = "../../crates/calc-vba", features = ["forms-code"] }
 
 [target.'cfg(unix)'.dependencies]
+# Which disk a file is on (file_import.rs).
+libc = "=0.2.191"
 calc-addin-host = { path = "../../crates/calc-addin-host", optional = true }
 calc-chart-render = { path = "../../crates/calc-chart-render", optional = true }
 calc-glyphs = { path = "../../crates/calc-glyphs", optional = true }

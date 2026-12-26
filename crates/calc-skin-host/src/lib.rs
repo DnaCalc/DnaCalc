@@ -2288,9 +2288,14 @@ impl WorkbookPort for Connection {
     }
 
     fn next_frame(&self) -> Result<Option<Frame>, Refusal> {
-        {
+        let settled = {
             let mut state = self.host.borrow_mut();
             state.follow_active_workbook();
+            std::mem::take(&mut state.surface_settled)
+        };
+        surfaces::run(settled);
+        {
+            let mut state = self.host.borrow_mut();
             state.follow_linked_books();
             state.follow_runtime();
             state.draw_sheet_controls();
@@ -2517,6 +2522,7 @@ impl Connection {
             local.awaiting_tiles = None;
             local.last_client_seq = 0;
             local.last_scroll_seq = 0;
+            local.secret = None;
         }
         let mut capabilities = query::capabilities(&state);
         capabilities.supported.retain(|capability| agreement.admits(capability).is_ok());

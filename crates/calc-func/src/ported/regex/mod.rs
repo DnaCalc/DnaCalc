@@ -41,7 +41,7 @@ mod unicode;
 mod vm;
 
 use compile::Program;
-pub(crate) use replace::{BadReplacement, Replacement, parse_replacement, substitute};
+pub(crate) use replace::{Replacement, parse_replacement, substitute};
 use vm::{Outcome, Vm};
 
 /// Why a pattern gives no matches.

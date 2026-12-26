@@ -106,6 +106,9 @@ impl SessionRtd {
             self.admit(topic, lease, sequence, value);
         }
         let previous = std::mem::replace(&mut self.reads, reads);
+        // A part connected the topic just before the formula came to read it.
+        let reads = &self.reads;
+        self.unread.retain(|(topic, lease)| !reads.iter().any(|now| now.topic == *topic && now.lease == *lease));
         for read in previous {
             let still = self
                 .reads
@@ -115,6 +118,15 @@ impl SessionRtd {
             if !still && !self.unread.contains(&held) {
                 self.unread.push(held);
             }
+        }
+    }
+
+    /// A part of the formula ended: what it alone connected is left to the owner to disconnect.
+    pub(crate) fn finish_part(&mut self) {
+        let connected = std::mem::take(&mut *self.connected.borrow_mut());
+        for (topic, lease, sequence, value) in connected {
+            self.admit(topic.clone(), lease, sequence, value);
+            self.unread.push((topic, lease));
         }
     }
 

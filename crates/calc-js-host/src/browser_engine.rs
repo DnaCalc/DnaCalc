@@ -241,7 +241,9 @@ impl Live {
             }
         }
         let length = Atomics::load(&self.flags, 1).map_err(|e| registration(js_text(e)))? as u32;
-        Ok(self.bytes.subarray(HEADER, HEADER + length).to_vec())
+        let end = HEADER.checked_add(length).filter(|end| *end <= self.bytes.length());
+        let end = end.ok_or_else(|| JsHostError::Execution("the add-in's answer has no usable length".into()))?;
+        Ok(self.bytes.subarray(HEADER, end).to_vec())
     }
 }
 
