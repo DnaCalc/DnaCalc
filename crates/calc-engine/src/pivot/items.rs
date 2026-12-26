@@ -59,7 +59,8 @@ impl Cells<'_> {
         }
         let Some(formula) = &self.calculated[last].formula else { return Ok(CalcValue::empty()) };
         if !self.open.insert(key.clone()) {
-            return Err(refusal(&self.cache.part, "Calculated items that read each other in a circle are not modelled"));
+            // Formulas that read each other in a circle.
+            return Ok(CalcValue::error(WorksheetErrorCode::Ref));
         }
         let (at, own) = (self.calculated[last].at, self.calculated[last].item);
         let mut values = Vec::new();
@@ -106,10 +107,18 @@ fn as_item(value: &CalcValue) -> Result<PivotItem, PivotIssue> {
 pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, PivotIssue> {
     if cache.calculated_items.is_empty() {
         if table.fields.iter().any(|field| field.items.iter().any(|item| item.calculated)) {
-            return Err(refusal(&table.part, "The calculated item definition is unavailable"));
+            if cache.fields.iter().any(|field| !field.formula_items.is_empty()) {
+                return Err(refusal(&table.part, "The calculated item definition is unavailable"));
+            }
+            // A refresh found the name of the item among the records.
+            let mut plain = table.clone();
+            plain.fields.iter_mut().flat_map(|field| &mut field.items).for_each(|item| item.calculated = false);
+            return filter::layout(&plain, cache);
         }
         return filter::layout(table, cache);
     }
+    let unsorted = without_circular_sorts(table, cache)?;
+    let table = unsorted.as_ref().unwrap_or(table);
     let (plain, records) = with_records(table, cache)?;
     let mut layout = filter::layout(&plain, &records)?;
     let next = &mut layout.table;
@@ -297,6 +306,25 @@ fn with_records(table: &PivotTable, cache: &PivotCache) -> Result<(PivotTable, P
     }
     next.snapshot = Some(std::sync::Arc::new(PivotSnapshot { records, ..PivotSnapshot::clone(snapshot) }));
     Ok((plain, next))
+}
+
+/// The table without the sorts by a value of fields whose calculated items read others by their place in the order: Excel
+/// keeps no such sort, and the items stay where they are. `None` when there is none.
+fn without_circular_sorts(table: &PivotTable, cache: &PivotCache) -> Result<Option<PivotTable>, PivotIssue> {
+    let mut unsorted = None;
+    for item in &cache.calculated_items {
+        let at = item.field as usize;
+        if table.fields.get(at).is_none_or(|field| field.sort_measure.is_none()) {
+            continue;
+        }
+        let by_place = |formula: ItemFormula| formula.reads.iter().any(|read| !matches!(read, ItemRead::Item(_)));
+        if ItemFormula::of(cache, item, table.area.first())?.is_some_and(by_place) {
+            let field = &mut unsorted.get_or_insert_with(|| table.clone()).fields[at];
+            (field.sort_measure, field.sort_at) = (None, Vec::new());
+            field.attributes.remove("sortType");
+        }
+    }
+    Ok(unsorted)
 }
 
 /// The items of a field that show, in their order.

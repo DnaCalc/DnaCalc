@@ -1822,7 +1822,7 @@ pub(super) fn items_of(host: &HostState, table: &PivotTable, field: u32) -> Resu
 }
 
 /// All of them, or those that show or do not. `None` stands for "(All)", which a report filter without a choice of one
-/// item shows in place of them all (Excel 16.0.20729, dc-2y7n7.1). Calculated items stand in their solve order.
+/// item shows in place of them all (Excel 16.0.20729, dc-2y7n7.1).
 fn listed(
     host: &HostState, table: &PivotTable, field: u32, items: Vec<(usize, String, bool)>, shown: PivotItemSet,
 ) -> Result<Vec<Option<(usize, String, bool)>>, AutoError> {
@@ -1832,8 +1832,11 @@ fn listed(
         PivotItemSet::Visible if page => vec![None],
         PivotItemSet::Hidden if page => items.into_iter().map(Some).collect(),
         PivotItemSet::Visible | PivotItemSet::Hidden => items.into_iter().filter(|item| item.2 == (shown == PivotItemSet::Visible)).map(Some).collect(),
-        PivotItemSet::Calculated => cache_of(host, table)?.calculated_items.iter().filter(|own| own.field == field)
-            .filter_map(|own| items.iter().find(|item| number_of(table, field, item.0) == Some(own.item)).cloned().map(Some)).collect(),
+        PivotItemSet::Calculated => {
+            let calculated = &cache_of(host, table)?.calculated_items;
+            items.into_iter().filter(|item| number_of(table, field, item.0).is_some_and(|item| calculated.iter().any(|own| own.field == field && own.item == item)))
+                .map(Some).collect()
+        }
     })
 }
 

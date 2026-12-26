@@ -462,13 +462,10 @@ fn snapshot(
             }
             record.push(PivotItem::Index(index));
         }
-        if cache.calculated_items.iter().any(|item| {
-            matches!(record.get(item.field as usize),
-            Some(PivotItem::Index(index)) if *index == item.item)
-        }) {
-            return Err(fail(
-                "A calculated item that also occurs in source data is not modelled",
-            ));
+        // A calculated item whose name a record has is an ordinary item from now on (Excel 16.0.20729, dc-2y7n7).
+        let named = |item: &PivotCalculatedItem| matches!(record.get(item.field as usize), Some(PivotItem::Index(index)) if *index == item.item);
+        for item in cache.calculated_items.extract_if(.., |item| named(item)) {
+            cache.fields[item.field as usize].formula_items.retain(|own| *own != item.item);
         }
         records.push(record);
     }

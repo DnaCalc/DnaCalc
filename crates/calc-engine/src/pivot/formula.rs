@@ -638,7 +638,8 @@ impl<'a> ItemNames<'a> {
             ItemRead::Item(item) => {
                 let name = source.items.get(item as usize).and_then(item_name).unwrap_or_default();
                 let name = plain_name(&name);
-                if stored { format!("{field}[{name}]") } else { name }
+                // Excel shows a name with an apostrophe as the file has it (16.0.20729, dc-2y7n7).
+                if stored || name.contains("''") { format!("{field}[{name}]") } else { name }
             }
             ItemRead::Place(place) => format!("{field}[{place}]"),
             ItemRead::Beside(distance) => format!("{field}[{distance:+}]"),

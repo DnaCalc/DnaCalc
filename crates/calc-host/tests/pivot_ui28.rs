@@ -1790,11 +1790,6 @@ fn dc_8wp__a_calculated_item_follows_every_change_of_its_records() {
     let receipt = refresh(&mut book, "pvt_calc_field_ratio");
     assert!(receipt.accepted(), "a calculated field takes any number: {receipt:?}");
 
-    // What Excel makes of a record that has the calculated item's own name is not known.
-    enter(&mut book, "A2", "EastMinusWest");
-    assert!(!refresh(&mut book, "pvt_calc_item_diff").accepted());
-    enter(&mut book, "A2", "North");
-
     // An item that the formula names and that no record has any more is read as zero.
     let records = held(&book, source_sheet, 5, 37);
     for row in (2..=37).filter(|row| records.get(&format!("A{row}")) == Some(&Cell::Text("West".into()))) {
@@ -1803,6 +1798,14 @@ fn dc_8wp__a_calculated_item_follows_every_change_of_its_records() {
     let receipt = refresh(&mut book, "pvt_calc_item_diff");
     assert!(receipt.accepted(), "{receipt:?}");
     assert_eq!(shown(&book), "East 4336, North 559.6, South 2009.25, (blank) 158, EastMinusWest 4336, Grand Total 11398.85");
+
+    // Once a record has its name, the calculated item is an ordinary one, as in Excel.
+    enter(&mut book, "A2", "EastMinusWest");
+    let receipt = refresh(&mut book, "pvt_calc_item_diff");
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert_eq!(shown(&book), "East 4336, North 559.5, South 2009.25, (blank) 158, EastMinusWest 0.1, Grand Total 7062.85");
+    assert!(book.host().model().definitions().pivots().tables().find(|table| table.name == "pvt_calc_item_diff")
+        .is_some_and(|table| book.host().model().definitions().pivots().caches.caches[&table.cache_id].calculated_items.is_empty()));
 }
 
 #[test]

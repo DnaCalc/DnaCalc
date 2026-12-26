@@ -783,7 +783,7 @@ Private Sub Start(ByVal name As String, ByVal rows As String)
  For i = 0 To UBound(Split(rows, ";"))
   cells = Split(Split(rows, ";")(i), ",")
   For k = 0 To 5
-   If cells(k) Like "[0-9]*" Then data.Cells(i + 1, k + 1).Value2 = CDbl(cells(k)) Else If cells(k) <> "" Then data.Cells(i + 1, k + 1).Value2 = cells(k)
+   If cells(k) Like "[0-9]*" Then data.Cells(i + 1, k + 1).Value2 = CDbl(cells(k)) Else If cells(k) = "True" Then data.Cells(i + 1, k + 1).Value2 = True Else If cells(k) <> "" Then data.Cells(i + 1, k + 1).Value2 = cells(k)
   Next
  Next
  NewSheet "Out"
@@ -1151,8 +1151,7 @@ const ITEM_QUESTIONS: &str = r##" Start "outer", plain: pt.PivotFields("Region")
  AddItem "Region", "One", "=East+West": AddItem "Region", "Two", "=One*2": Made "items"
  pt.PivotFields("Region").CalculatedItems("One").Delete: Made "the item it reads deleted"
 
- Start "quotes", "Far East,O'Neil,Q1,10,1,4;2024,Bolts,Q1,20,2,5;A1,Bolts,Q2,30,3,6;a-b,Nuts,Q2,40,4,7;TRUE,Nuts,Q2,50,4,7"
- data.Range("A3").NumberFormat = "@": data.Range("A3").Value2 = "2024": data.Range("A6").NumberFormat = "@": data.Range("A6").Value2 = "TRUE": pt.PivotCache().Refresh
+ Start "quotes", "Far East,O'Neil,Q1,10,1,4;2024,Bolts,Q1,20,2,5;'A1,Bolts,Q2,30,3,6;'a-b,Nuts,Q2,40,4,7;True,Nuts,Q2,50,4,7"
  pt.PivotFields("Region").Orientation = 1: AddValue "Amount"
  AddItem "Region", "New one", "='Far East'+'2024'+'A1'+'a-b'": Made "quoted"
  AddItem "Region", "Bare", "=Far East*2": Made "spaces without quotes"

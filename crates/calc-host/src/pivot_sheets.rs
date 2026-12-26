@@ -4,12 +4,11 @@
 use crate::pivot::{append_layout_formats, cache_with_records, fail, free_table_name, page_block_edits, part_names, preflight_output_collapsing, PivotSheet};
 use crate::pivot_design::table_with;
 use crate::{BorderPatch, CellEdit, FormatPatch, HostSession};
-use calc_doc_model::SheetName;
+use calc_doc_model::{SheetEdit, SheetName};
 use calc_value::{CellKey, GridArea, SheetId};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-const NO_FORMULAS: &str = "This PivotTable has no calculated fields and no calculated items";
 /// The note under the lists: its rows below the word "Note:", and its texts.
 const NOTE: [(u32, &str); 4] = [
     (0, "When a cell is updated by more than one formula,"),
@@ -26,10 +25,7 @@ impl HostSession {
     /// `widths` are the widths of its columns in digits of the Normal font; a column without one keeps the ordinary width.
     pub fn prepare_pivot_formula_list(&self, at: CellKey, before: SheetId, widths: &[f64]) -> Result<PivotSheet, String> {
         let host = self.host();
-        let lists: Vec<List> = lists(host, at)?.into_iter().filter(|(.., rows)| !rows.is_empty()).collect();
-        if lists.is_empty() {
-            return Err(NO_FORMULAS.into());
-        }
+        let lists = lists(host, at)?;
         let name = self.next_default_sheet_name();
         let (sheet, insert) = self.prepare_worksheet_insert_at(name.clone(), Some(before)).map_err(|error| error.to_string())?;
         let key = |row: u32, column: u32| CellKey::new(sheet, row, column).map_err(|_| fail("The formulas do not fit on a worksheet"));
@@ -86,7 +82,12 @@ impl HostSession {
         let cache = cache_with_records(host, cache, host.revision().get(), used)?;
         let caption = calc_engine::pivot::item_label(table, &cache, field as usize, item as usize).map_err(|issue| fail(issue.detail))?;
         let name = self.name_of_page(&caption);
-        let (sheet, insert) = self.prepare_worksheet_insert_at(name.clone(), Some(before)).map_err(|error| error.to_string())?;
+        // Excel lets no one type the name History, but names a page so.
+        let free = SheetName::new(excel_text(&name)).map_err(|error| error.to_string())?;
+        let (sheet, mut insert) = self.prepare_worksheet_insert_at(self.next_default_sheet_name(), Some(before)).map_err(|error| error.to_string())?;
+        if let CellEdit::Sheet(SheetEdit::Insert { name, .. }) = &mut insert {
+            *name = free;
+        }
 
         let mut page = table.clone();
         page.name = free_table_name(host)?;
@@ -125,13 +126,16 @@ impl HostSession {
     /// The item's name, with a number behind it when a sheet has that name. An item whose name no sheet can have leaves
     /// the ordinary name.
     fn name_of_page(&self, caption: &str) -> String {
-        let text = |name: &str| calc_value::ExcelText::from_utf16_code_units(name.encode_utf16().collect());
         let taken = |name: &str| self.host().model().sheets().iter()
             .any(|sheet| calc_value::workbook_names_equal(&sheet.name().text().to_string_lossy(), name));
         std::iter::once(caption.to_owned()).chain((2..).map(|number| format!("{caption} ({number})")))
-            .take_while(|name| SheetName::new(text(name)).is_ok()).find(|name| !taken(name))
+            .take_while(|name| SheetName::new(excel_text(name)).is_ok()).find(|name| !taken(name))
             .unwrap_or_else(|| self.next_default_sheet_name())
     }
+}
+
+fn excel_text(text: &str) -> calc_value::ExcelText {
+    calc_value::ExcelText::from_utf16_code_units(text.encode_utf16().collect())
 }
 
 /// The report filters of the PivotTable at `at` as Show Report Filter Pages offers them, with the places of the items
