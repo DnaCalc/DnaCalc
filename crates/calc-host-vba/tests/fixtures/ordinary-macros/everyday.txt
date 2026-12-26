@@ -91,3 +91,5 @@ Dim w As Worksheet: Set w = ActiveSheet: ActiveWorkbook.Names.Add "beta", "=Shee
 w.Range("H1").ListNames: r = w.Range("H1").Value & " " & w.Range("I1").Value & " " & w.Range("H2").Value & " " & w.Range("H3").Value & "|" & w.Range("I2").Value
 # zoom to the selected cells | 117/3/36/11/72
 With ActiveWindow: Range("C1:R1").Select: .Zoom = True: r = .Zoom & "/" & .ScrollColumn: Range("A11:A110").Select: .Zoom = True: r = r & "/" & .Zoom & "/" & .ScrollRow: Range("A1:Z3").Select: .Zoom = True: r = r & "/" & .Zoom: End With
+# a date written day first where months come first | 26 Dec 2026/26 Dec 2026/True/True/5 Dec 2026/6 May 2026/False
+Dim d As Date: d = Format(DateSerial(2026, 12, 26), "dd-MM-yyyy"): r = Format(d, "d mmm yyyy") & "/" & Format(CDate("26/12/2026"), "d mmm yyyy") & "/" & IsDate("26-12-2026") & "/" & IsDate("26-12-26") & "/" & Format(CDate("12/5/2026"), "d mmm yyyy") & "/" & Format(CDate("05-06-2026"), "d mmm yyyy") & "/" & IsDate("31-2-2026")
