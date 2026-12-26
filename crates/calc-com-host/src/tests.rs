@@ -836,6 +836,25 @@ fn workbook_ranges_project_metadata_values_and_type_information() {
     assert_eq!(model.released.get(), 1);
 }
 
+/// Native-only: a document property's typed interface, whose `Parent` returns its object and no HRESULT (Data Streamer asks for it).
+#[test]
+fn a_document_property_has_its_typed_interface() {
+    let _apartment = Apartment::new();
+    let projection = projection();
+    let _model = workbook(&projection);
+    for name in ["DocumentProperty", "DocumentProperties"] {
+        let own = projection.state.wrap(&ObjectRef::new(id(name), ObjectKey::Application)).unwrap();
+        let mut typed = ptr::null_mut();
+        assert_eq!(unsafe { own.query(&crate::runtime::guid(id(name)), &mut typed) }, S_OK, "{name}");
+        let typed = unsafe { IDispatch::from_raw(typed) };
+        let slot = Descriptor::get().member(id(name), "Parent", InvokeKind::Get).unwrap().slot.unwrap();
+        let table = unsafe { *(typed.as_raw() as *const *const *const c_void) };
+        let parent: unsafe extern "system" fn(*mut c_void) -> *mut c_void = unsafe { std::mem::transmute(*table.add(slot.into())) };
+        // The stand-in model has no parent for it, and there is no place for the error.
+        assert!(unsafe { parent(typed.as_raw()) }.is_null(), "{name}");
+    }
+}
+
 /// Native-only: arguments for a property that has none go to the default member of its object, in
 /// order (`Application.Workbooks("Book1")` as one IDispatch::Invoke), and the object is released.
 #[test]

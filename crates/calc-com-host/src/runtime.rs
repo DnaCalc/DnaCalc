@@ -100,6 +100,16 @@ struct TearOff {
 pub(crate) struct RawVtable<const N: usize>(pub [*const c_void; N]);
 // Every entry is an immutable function address, used only through its declared ABI.
 unsafe impl<const N: usize> Sync for RawVtable<N> {}
+/// The getter `D` where it returns its object directly: null for none, as there is no place for an error.
+unsafe extern "system" fn direct<const D: i32>(this: *mut Wrapper) -> *mut c_void {
+    let mut result = VARIANT::default();
+    let none = DISPPARAMS::default();
+    let status = unsafe {
+        invoke(this, D, &GUID::zeroed(), 0, DISPATCH_PROPERTYGET.0, &none, &mut result, ptr::null_mut(), ptr::null_mut())
+    };
+    let object = status.is_ok().then(|| IDispatch::try_from(&result).ok()).flatten();
+    object.map_or(ptr::null_mut(), IDispatch::into_raw)
+}
 include!(concat!(env!("OUT_DIR"), "/vtables.rs"));
 
 impl Wrapper {

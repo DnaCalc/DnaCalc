@@ -161,11 +161,8 @@ pub fn write() {
             .collect();
         // Rule 4: a missing inherited layout is never replaced by an ABI-incorrect stub.
         let Some(members) = members else { continue };
-        // Office's DocumentProperties and DocumentProperty return their results directly, not an HRESULT. The thunks
-        // have no such form, so these are reached through IDispatch alone.
-        if members.iter().any(|member| !matches!(member.ret.as_str(), "HRESULT" | "VOID")) {
-            continue;
-        }
+        // `Parent` of Office's DocumentProperties and DocumentProperty returns its object directly, not an HRESULT.
+        let direct = |member: &crate::descriptor::Member| member.ret == "IDispatch*" && member.params.is_empty();
         let mut entries = vec![
             "query".to_string(),
             "add_ref".into(),
@@ -179,6 +176,10 @@ pub fn write() {
             // A hidden `void _DummyNN()` slot (Excel's _Chart has one at slot 35) takes no
             // arguments, so a thunk that returns an HRESULT is ABI-compatible: the caller never
             // reads the return register of a void function.
+            if direct(member) {
+                entries.push(format!("direct::<{}>", member.dispid));
+                continue;
+            }
             assert!(
                 member.ret == "HRESULT" || (member.ret == "VOID" && member.params.is_empty()),
                 "unsupported ABI return {} in {}",
@@ -210,6 +211,9 @@ pub fn write() {
         .map(|e| format!("{e} as *const () as *const c_void"))
             .chain((7..slots).map(|slot| {
                 let member = descriptor.member_by_slot(id, slot).unwrap();
+                if direct(member) {
+                    return format!("sdirect::<{}> as *const () as *const c_void", member.dispid);
+                }
                 let shape = sysv_shape(member);
                 let key = shape.join("_").to_lowercase();
                 sysv_shapes.insert(shape);
