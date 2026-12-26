@@ -196,7 +196,7 @@ An add-in hears of what a person, a macro or another add-in does in the workbook
 | Cells written, calculated, selected | `SheetChange`, `SheetCalculate`, `SheetSelectionChange`, `AfterCalculate` | the same names |
 | A workbook opened, made new, shown or left | `WorkbookOpen`, `NewWorkbook`, `WorkbookActivate`, `WorkbookDeactivate` | the same names |
 | Asked first, and can be stopped | `WorkbookBeforeSave`, `WorkbookBeforeClose`, `WorkbookBeforePrint`, `SheetBeforeDoubleClick`, `SheetBeforeRightClick` | the same names |
-| Afterwards | `WorkbookAfterSave`, `WorkbookNewSheet`, `SheetActivate`, `SheetDeactivate`, `WindowActivate`, `WindowDeactivate` | the same names, without the two of windows |
+| Afterwards | `WorkbookAfterSave`, `WorkbookNewSheet`, `SheetActivate`, `SheetDeactivate`, `SheetFollowHyperlink`, `WindowActivate`, `WindowDeactivate` | the same names, without the two of windows |
 
 `Workbook` and `Worksheet` have theirs in C#: `BeforeSave`, `NewSheet`, `Activate` and so on. Listen in a macro, which `ExcelAsyncUtil.QueueAsMacro` gives in
 `AutoOpen`, because Excel's objects are not there yet while an add-in opens. Samples:

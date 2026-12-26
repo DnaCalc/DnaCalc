@@ -182,7 +182,20 @@ impl WorkbookAutomation {
             let AutoValue::Object(cells) = m.invoke_named(t, "Range", Get, &[])? else { return Err(geometry::type_mismatch()) };
             let AutoValue::Object(sheet) = m.invoke_named(&cells, "Worksheet", Get, &[])? else { return Err(geometry::type_mismatch()) };
             let AutoValue::Object(book) = m.invoke_named(&sheet, "Parent", Get, &[])? else { return Err(geometry::type_mismatch()) };
-            m.follow(&book, &address, &place)
+            // Known before the link is followed: the sheet and the cell of the link itself.
+            let at = std::cell::Cell::new(None);
+            m.with_range(t, |_, _, range, _| {
+                at.set(Some(range.areas()[0].first()));
+                Ok(AutoValue::Empty)
+            })?;
+            let followed = m.follow(&book, &address, &place)?;
+            m.with_write(|session| {
+                if let Some(at) = at.get() {
+                    session.notify_hyperlink_followed(at);
+                }
+                Ok(AutoValue::Empty)
+            })?;
+            Ok(followed)
         });
     }
 

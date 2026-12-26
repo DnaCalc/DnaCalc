@@ -4906,8 +4906,9 @@ impl HostSession {
                 return Err(IntentError::UnknownSheet(sheet));
             }
         }
-        if self.selection() != selection
-            || self.active_chart().is_some()
+        // The cells that were selected before a chart are, for SelectionChange, still selected (Excel 16.0.20729).
+        let moved = self.selection() != selection || self.active_chart().is_some();
+        if moved
             || self.view.borrow().borrow().embedded_chart.is_some()
         {
             // A workbook in which nothing was selected yet shows the sheet it was saved with.
@@ -4922,7 +4923,7 @@ impl HostSession {
                 self.notify_document_event(crate::DocumentEvent::SheetDeactivate { sheet: old });
                 self.notify_document_event(crate::DocumentEvent::SheetActivate { sheet: new });
             }
-            if !switched {
+            if moved && !switched {
                 let sheet = self.selection()
                     .active
                     .map(|at| at.sheet())

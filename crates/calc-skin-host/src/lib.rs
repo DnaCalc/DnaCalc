@@ -190,6 +190,8 @@ struct State {
     chart_sheet: Option<Sheet>,
     // The selected chart and the underlying worksheet cursor remain distinct.
     object_selection: Option<SourceRef>,
+    /// The drawing objects that the runtime had selected when this was last looked at.
+    runtime_objects: Option<SourceRef>,
     selection_cause: SelectionCause,
     selection_sender: Option<u64>,
     touches: VecDeque<Touch>,
@@ -314,6 +316,20 @@ impl State {
     fn selection_moved(&self) -> bool {
         let (selection, chart_sheet, grouped) = self.window_selection();
         self.selection != selection || self.chart_sheet != chart_sheet || self.grouped != grouped
+            || self.runtime_objects != self.chosen_objects()
+    }
+
+    /// The drawing objects that a macro finds selected now. They are those of the active window.
+    fn chosen_objects(&self) -> Option<SourceRef> {
+        if self.runtime.active_window(self.workbook) != self.window_number() {
+            return None;
+        }
+        let (sheet, mut names) = self.runtime.selected_objects(&self.session(), self.workbook)?;
+        let sheet = Sheet::of(sheet);
+        Some(match names.len() {
+            1 => SourceRef::Object { sheet, name: names.remove(0) },
+            _ => SourceRef::Objects { sheet, names },
+        })
     }
 
     /// The number of the window this connection's view commands act on now.
@@ -353,7 +369,8 @@ impl State {
 
     fn update_selection(&mut self, cause: SelectionCause) {
         (self.selection, self.chart_sheet, self.grouped) = self.window_selection();
-        self.object_selection = None;
+        self.runtime_objects = self.chosen_objects();
+        self.object_selection = self.runtime_objects.clone();
         self.selection_seq += 1;
         self.selection_cause = cause;
         self.selection_sender = None;
@@ -776,6 +793,7 @@ impl SkinHost {
                 grouped,
                 chart_sheet,
                 object_selection: None,
+                runtime_objects: None,
                 session,
                 runtime,
                 workbook,
@@ -1388,6 +1406,11 @@ impl Connection {
                 },
             )
             .map_err(|error| Refusal::Excel { reason: error.description() })?;
+        if let Some((sheet, names)) = objects
+            && state.runtime.active_window(state.workbook) == state.window_number()
+        {
+            state.runtime.select_objects(&state.session(), state.workbook, sheet.id(), names);
+        }
         state.update_selection(cause);
         if objects.is_some() {
             state.object_selection = Some(target);
@@ -1487,6 +1510,7 @@ impl WorkbookPort for Connection {
                 // Object selection overlays the window's cells. They already
                 // contain the right areas and active cell, even after Tab.
                 if state.object_selection.is_some() {
+                    state.runtime.select_no_object(&state.session());
                     state.update_selection(SelectionCause::Open);
                 }
                 return Ok(());
@@ -3173,6 +3197,21 @@ impl Connection {
                 let goes_on = state.tell_click(areas, right)?;
                 self.local.borrow_mut().macro_ended = true;
                 WorkbookReply::Clicked { goes_on }
+            }
+            WorkbookRequest::TellLinkFollowed { workbook, at } => {
+                if !matches!(self.origin, Origin::User { .. }) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                let mut state = self.host.borrow_mut();
+                self.check_write(&state)?;
+                if workbook != state.stamp().workbook {
+                    return Err(invalid("This link was in another workbook."));
+                }
+                let before = state.stamp();
+                state.session_mut().notify_hyperlink_followed(at.cell().ok_or_else(|| invalid("Invalid worksheet cell"))?);
+                state.record_macro_changes(before, "FollowHyperlink");
+                self.local.borrow_mut().macro_ended = true;
+                WorkbookReply::Accepted
             }
             WorkbookRequest::ReviewMacro { procedure } => {
                 WorkbookReply::MacroReview(self.review_macro(procedure)?)

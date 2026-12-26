@@ -1576,6 +1576,21 @@ impl WorkbookEvents {
                 let told = if right { ApplicationEvent::SheetBeforeRightClick { target } } else { ApplicationEvent::SheetBeforeDoubleClick { target } };
                 tell(session, told, &mut cancel)?;
             }
+            E::FollowHyperlink { at } => {
+                let link = |session: &calc_host::HostSession| {
+                    self.automation.event_hyperlink(session, at).map_err(|error| error.description())
+                };
+                if let Some(source) = self.sheets.get(&at.sheet()) {
+                    let link = link(session)?;
+                    self.lend(session, || source.link_followed(None, link, steps))?;
+                }
+                if self.events_on(session) && let Some(book) = &self.book {
+                    let link = link(session)?;
+                    let sheet = self.automation.worksheet_object(at.sheet()).map_err(|error| error.description())?;
+                    self.lend(session, || book.link_followed(Some(sheet), link, steps))?;
+                }
+                tell(session, ApplicationEvent::SheetFollowHyperlink { at }, &mut cancel)?;
+            }
             E::NewSheet { sheet } => {
                 if let Some(book) = &self.book {
                     self.automation.context_changed(session);
@@ -1648,6 +1663,10 @@ impl WorkbookEventHandler for WorkbookEvents {
         let of_any = EventSource::click_event(right, true);
         self.sheets.values().any(|sheet| sheet.is_heard(EventSource::click_event(right, false)))
             || self.book.iter().chain(&self.application_events).any(|source| source.is_heard(of_any))
+    }
+    fn hears_links(&self) -> bool {
+        self.sheets.values().any(|sheet| sheet.is_heard("FollowHyperlink"))
+            || self.book.iter().chain(&self.application_events).any(|source| source.is_heard("SheetFollowHyperlink"))
     }
     fn resume(&self) {
         self.resumes.set(true);
