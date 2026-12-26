@@ -33,6 +33,8 @@ pub struct AddinHost {
     xlls: Vec<PathBuf>,
     /// The file that runs for a Windows add-in, by the add-in's own path ([`AddinHost::code_of`]).
     stands_for: BTreeMap<PathBuf, PathBuf>,
+    /// What the `.intellisense.xml` file beside an XLL says of its functions, by the XLL's own path.
+    docs: BTreeMap<PathBuf, Vec<calc_fml::CallableDocs>>,
     vba: Vec<(String, CallableTable)>,
     js: Vec<(String, calc_js_host::JsAddin)>,
     /// VBA add-ins (.xlam): each file's project, compiled with its references (dc-0f1k.4).
@@ -130,6 +132,7 @@ impl AddinHost {
             rtd: None,
             xlls: Vec::new(),
             stands_for: BTreeMap::new(),
+            docs: BTreeMap::new(),
             vba: Vec::new(),
             js: Vec::new(),
             vba_addins: Vec::new(),
@@ -163,6 +166,7 @@ impl AddinHost {
             rtd: None,
             xlls: Vec::new(),
             stands_for: BTreeMap::new(),
+            docs: BTreeMap::new(),
             vba: Vec::new(),
             js: Vec::new(),
             vba_addins: Vec::new(),
@@ -185,6 +189,7 @@ impl AddinHost {
         self.rtd = None;
         self.xlls.clear();
         self.stands_for.clear();
+        self.docs.clear();
         self.workbook = document.workbook.to_owned();
         Ok(())
     }
@@ -206,7 +211,7 @@ impl AddinHost {
         #[cfg(target_os = "linux")]
         built_for_linux(path)?;
         self.load_file(path)?;
-        self.xlls.push(path.to_owned());
+        self.keep(path);
         Ok(())
     }
 
@@ -220,13 +225,23 @@ impl AddinHost {
         let rebuilt = crate::windows_addin::rebuild(path)?;
         self.load_file(&rebuilt.file)?;
         self.stands_for.insert(path.to_owned(), rebuilt.file);
-        self.xlls.push(path.to_owned());
+        self.keep(path);
         Ok(rebuilt.notes)
     }
 
     /// The file whose code runs for the add-in `path`: another one only for a Windows add-in.
     pub fn code_of<'a>(&'a self, path: &'a Path) -> &'a Path {
         self.stands_for.get(path).map_or(path, PathBuf::as_path)
+    }
+
+    /// Counts the XLL as loaded, with the descriptions beside it. A description file that can't be read costs the add-in
+    /// nothing but its descriptions.
+    fn keep(&mut self, path: &Path) {
+        let docs = crate::function_info_beside(&path.to_string_lossy())
+            .and_then(|bytes| calc_xll_values::function_info(&bytes).ok())
+            .unwrap_or_default();
+        self.docs.insert(path.to_owned(), docs);
+        self.xlls.push(path.to_owned());
     }
 
     fn load_file(&self, path: &Path) -> Result<(), String> {
@@ -268,6 +283,7 @@ impl AddinHost {
                 loaded != path && (target.is_none() || std::fs::canonicalize(loaded).ok() != target)
             });
             self.stands_for.remove(path);
+            self.docs.remove(path);
         }
         outcome
     }
@@ -577,6 +593,9 @@ impl AddinHost {
             table = self
                 .native
                 .functions_with_early_execution(early_execution)?;
+            for docs in self.docs.values() {
+                table.document(docs);
+            }
             for (_, module) in &self.vba {
                 table.add_from(module)?;
             }

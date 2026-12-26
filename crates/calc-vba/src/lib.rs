@@ -240,6 +240,8 @@ fn prepare_project(
                 .map(|parameter| calc_fml::CallableParameter {
                     name: parameter.name,
                     description: String::new(),
+                    optional: parameter.optional,
+                    repeats: parameter.param_array,
                 })
                 .collect(),
             ..Default::default()

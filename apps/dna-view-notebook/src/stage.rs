@@ -484,6 +484,8 @@ fn formula_editor(state: State) -> impl IntoView {
     let assist = FormulaAssist::new(text);
     assist.enable_worksheet_pointing(move || session.edit().map_or((1, 1), |edit| (edit.at.2, edit.at.3)));
     evaluate_draft_part(session, assist);
+    let functions = dna_kit::functions::known_functions(session, || true);
+    dna_formula_ui::function_card::attach_functions(assist, functions);
     state.formula_editor.set_value(Some(assist));
     on_cleanup(move || {
         state.formula_editor.try_set_value(None);

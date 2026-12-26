@@ -138,6 +138,7 @@ mod outline;
 mod templates;
 pub use outline::OutlineChange;
 mod filter;
+mod function_docs;
 mod format;
 mod format_edges;
 pub use filter::current_region;
@@ -332,8 +333,9 @@ pub use calc_engine::{
     Unobserved, ValueChange, ValueDelta, WorkBudget, resolve_reference_text, take_spill_work,
 };
 pub use calc_fml::reference::CellRun;
+pub use calc_xll_values::function_info;
 pub use calc_fml::{
-    CallableHandle, CallableProvider, CallableTable, FormatProfile, NameResultKind, RtdConnection, RtdConnector,
+    CallableDescriptor, CallableDocs, CallableHandle, CallableParameter, CallableProvider, CallableTable, FormatProfile, NameResultKind, RtdConnection, RtdConnector,
     RtdLease, TopicKey,
 };
 
