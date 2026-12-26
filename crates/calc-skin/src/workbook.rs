@@ -3361,7 +3361,17 @@ pub enum Operation {
     /// Take over the copy someone else marked (a macro's `Range.Copy`, another page's Copy), numbered with this
     /// page's copies, so that [`ModelChange::PasteCopied`] can paste it as it was copied. `from` is the marked area
     /// the page was told; refused when something else, or nothing, is marked by now.
-    TakeMarkedCopy { workbook: WorkbookId, copy: u64, from: Area },
+    TakeMarkedCopy {
+        workbook: WorkbookId,
+        copy: u64,
+        from: Area,
+        /// The marked cells are in another open workbook. New in 1.95.
+        #[serde(default)]
+        elsewhere: bool,
+    },
+    /// Move the cells marked as cut in another open workbook here, from the first cell of `to` on. Both workbooks change,
+    /// each with a step of its own to undo.
+    PasteCut { workbook: WorkbookId, to: Area },
     /// End the marked copy or cut, whoever made it. The page can still paste its own last copy.
     ClearCopyMark { workbook: WorkbookId },
     /// Pin the current publication for these page bindings without editing the workbook.
@@ -3435,7 +3445,9 @@ impl Operation {
             | Operation::CopyCells { .. }
             | Operation::CopyAreas { .. }
             | Operation::CopyObjects { .. }
-            | Operation::TakeMarkedCopy { .. } => true,
+            | Operation::TakeMarkedCopy { elsewhere: false, .. } => true,
+            // The other workbook is not there in a recovered one.
+            Operation::TakeMarkedCopy { elsewhere: true, .. } | Operation::PasteCut { .. } => false,
             // These change the workbook in ways a second run would not repeat exactly.
             Operation::EnableFileMacros { .. } | Operation::SetWorkbookMacros { .. } | Operation::RunMacro { .. } | Operation::PressMacroKey { .. } | Operation::ControlInput { .. } | Operation::UseObject { .. } | Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::ChangeEditRange { .. } | Operation::UnlockRange { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
             // These leave the workbook as it is.
@@ -3490,6 +3502,10 @@ pub struct CopyMarkArea {
     /// The number this connection gave the copy or cut, when it made it. `None` for anyone else's.
     #[serde(default)]
     pub copy: Option<u64>,
+    /// The cells are in another open workbook, whose page numbered them `copy` (`None` when a macro marked them).
+    /// `sheet` is that workbook's. New in 1.95.
+    #[serde(default)]
+    pub elsewhere: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

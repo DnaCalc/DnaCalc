@@ -1236,3 +1236,47 @@ fn dc_2y7n7__what_was_open_about_calculated_items_is_the_same_as_in_excel() {
         .map(|case| run_at(None, &parts, &format!("{CALCULATED_START}{case}\n r = said"), calc_vba::Backend::Jit) + "\n").collect();
     compare(&excel, &said.replace("\n\n", "\n"));
 }
+
+/// `every-layout.txt` holds steps that Excel's script and this test read alike: a new workbook for each case, fields,
+/// calculations, filters, subtotals, groups and cuts, and after each `ask` every PivotTable's cells.
+fn every_layout(chosen: &str) -> String {
+    let steps = include_str!("fixtures/pivot-answers/every-layout.txt");
+    let rows = |name: &str| steps.lines().find_map(|line| line.strip_prefix(&format!("data | {name} | "))).unwrap();
+    let mut cases: Vec<String> = Vec::new();
+    for line in steps.lines().filter(|line| !line.starts_with("data | ")) {
+        if let Some((name, data)) = line.strip_prefix("case | ").and_then(|case| case.split_once(" | ")) {
+            cases.push(format!(" Act \"case | {name} | {}\"\n", rows(data)));
+        } else {
+            cases.last_mut().unwrap().push_str(&format!(" Act \"{line}\"\n"));
+        }
+    }
+    let cases: Vec<String> = cases.into_iter().filter(|case| case.contains(chosen)).collect();
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = cases.chunks(cases.len().div_ceil(4).max(1)).map(|cases| scope.spawn(move || {
+            cases.iter().map(|case| {
+                run_at(None, include_str!("fixtures/pivot-answers/every-layout.bas"), &format!("{case} r = said"), calc_vba::Backend::Jit)
+            }).collect::<String>()
+        })).collect();
+        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    })
+}
+
+/// Native-only: the macros run in the native backend.
+#[test]
+fn dc_2y7n7__every_layout_shows_what_excel_shows() {
+    let said = every_layout("");
+    // Both write numbers with 15 digits, but not in one form (0.05 and 5E-02), and Excel's zero may have a sign.
+    let plain = |value: &str| value.parse::<f64>().map_or_else(|_| value.to_owned(), |number| (number + 0.0).to_string());
+    let line = |line: &str| -> String {
+        let line = line.trim_end().replace("\tERROR\t800A03EC ", "\tERROR\t");
+        line.split(';').map(|part| match part.rsplit_once('=') {
+            Some((cell, value)) => format!("{cell}={}", plain(value)),
+            None => part.to_owned(),
+        }).collect::<Vec<_>>().join(";")
+    };
+    let excel: Vec<String> = include_str!("fixtures/pivot-answers/every-layout.tsv").lines().skip(1).map(line).collect();
+    let ours: Vec<String> = said.lines().map(line).collect();
+    assert_eq!(excel.len(), 694);
+    let missing: Vec<&String> = excel.iter().filter(|answer| !ours.contains(answer)).collect();
+    assert!(missing.is_empty(), "{} of Excel's answers differ, the first: {:#?}", missing.len(), &missing[..missing.len().min(5)]);
+}

@@ -12,11 +12,12 @@ pub(crate) struct NamePlan {
 
 impl NamePlan {
     pub(crate) fn diff(self, after: &ModelRoot) -> Option<ModelPropertyDiff> {
-        let after = after
+        let whole = after;
+        let after = whole
             .definitions()
             .name_table()
             .lookup(self.model_scope, &self.name)
-            .map(|node| name_text(node.definition()));
+            .map(|node| name_text(whole, node.definition()));
         (self.before != after).then_some(ModelPropertyDiff::DefinedName {
             scope: self.scope,
             before: self.before,
@@ -25,11 +26,11 @@ impl NamePlan {
     }
 }
 
-fn name_text(definition: &DefinedName) -> DefinedNameText {
+fn name_text(model: &ModelRoot, definition: &DefinedName) -> DefinedNameText {
     DefinedNameText {
         name: definition.name.clone(),
         comment: definition.comment.clone(),
-        formula: calc_formula_kernel::display::formula(&format!("={}", definition.formula)),
+        formula: calc_formula_kernel::display::formula(&calc_host::shown_name(model, &definition.formula)),
     }
 }
 
@@ -52,7 +53,7 @@ pub(crate) fn facts(
         .name_table()
         .lookup(scope, name)
         .ok_or_else(|| invalid("The defined name is unavailable"))?;
-    let definition = name_text(node.definition());
+    let definition = name_text(host.model(), node.definition());
     let parameters = calc_host::lambda_parameters(&definition.formula);
     Ok(calc_skin::DefinedNameFacts {
         definition,
@@ -172,7 +173,7 @@ pub(crate) fn moved(
     edits.iter().filter_map(|edit| {
         let CellEdit::SetName { name, scope, .. } = edit else { return None };
         let prior = before.definitions().name_table().lookup(*scope, name)
-            .map(|node| name_text(node.definition()));
+            .map(|node| name_text(before, node.definition()));
         NamePlan {
             scope: crate::inventory::name_scope(*scope),
             model_scope: *scope,
@@ -240,7 +241,7 @@ pub(crate) fn prepare(
     let plan = NamePlan {
         scope,
         model_scope,
-        before: prior.map(|node| name_text(node.definition())),
+        before: prior.map(|node| name_text(host.model(), node.definition())),
         name: name.clone(),
     };
     Ok((plan, edits, used))

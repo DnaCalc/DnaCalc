@@ -5,6 +5,8 @@ use crate::{CellEdit, HostState, PlacementId, SkinIntent};
 use calc_value::{CellKey, GridArea};
 /// Maximum occupied-cell workload accepted by [`autofit_cells`].
 pub const AUTOFIT_CELLS: usize = 10_000;
+/// How many occupied cells of columns are fitted at once: only their longest texts are measured.
+pub const AUTOFIT_COLUMN_CELLS: usize = 2_000_000;
 
 /// Check that the target's worksheet exists and allows ordinary cell edits.
 pub fn can_edit(host: &HostState, at: CellKey) -> Result<(), String> {
@@ -292,6 +294,7 @@ fn selected_samples(
     };
     let merges = host.merged_areas(target.sheet());
     let measured = |at: CellKey| merges.iter().find(|merge| merge.contains(at)).is_none_or(|merge| merge_counts(*merge, at, rows));
+    let most = if rows { AUTOFIT_CELLS } else { AUTOFIT_COLUMN_CELLS };
     let mut keys = std::collections::BTreeSet::new();
     for occupied in host.occupied_areas(target.sheet()) {
         let Some(area) = occupied.intersection(target) else { continue };
@@ -303,16 +306,16 @@ fn selected_samples(
                 (area.first().row(), first, area.last().row(), last)
             };
             workload += u64::from(bottom - top + 1) * u64::from(right - left + 1);
-            if workload > AUTOFIT_CELLS as u64 {
-                return Err("Fit at most 10000 occupied cells at once".to_owned());
+            if workload > most as u64 {
+                return Err(format!("Fit at most {most} occupied cells at once"));
             }
             for row in top..=bottom {
                 for column in left..=right {
                     let at = CellKey::new(target.sheet(), row, column).unwrap();
                     if visible(at) && measured(at) {
                         keys.insert(at);
-                        if keys.len() > AUTOFIT_CELLS {
-                            return Err("Fit at most 10000 occupied cells at once".to_owned());
+                        if keys.len() > most {
+                            return Err(format!("Fit at most {most} occupied cells at once"));
                         }
                     }
                 }

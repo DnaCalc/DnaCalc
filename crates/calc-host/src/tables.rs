@@ -124,13 +124,14 @@ pub(crate) mod says {
     pub(crate) const NO_DATA: &str = "The Header and Insert rows of a table with no data can't be deleted. Convert the table to a range if you want to delete these rows.";
     pub(crate) const TEARS_A_MERGE: &str = "We can't do that to a merged cell.";
     pub(crate) const OFF_THE_SHEET: &str = "Microsoft Excel can't insert new cells because it would push non-empty cells off the end of the worksheet. These non-empty cells might appear empty but have blank values, some formatting, or a formula. Delete enough rows or columns to make room for what you want to insert and then try again.";
+    pub(crate) const PART_OF_A_PIVOT: &str = "We can't make this change for the selected cells because it will affect a PivotTable. Use the field list to change the report. If you are trying to insert or delete cells, move the PivotTable and try again.";
 
     /// The sentence in `reason`, when Excel refuses with it too.
     pub(crate) fn found_in(reason: &str) -> Option<&'static str> {
         if reason.contains("would push cells that hold an input off the grid") {
             return Some(OFF_THE_SHEET);
         }
-        [MOVES_A_TABLE, FILTERED, NO_DATA, TEARS_A_MERGE, OFF_THE_SHEET].into_iter().find(|sentence| reason.contains(sentence))
+        [MOVES_A_TABLE, FILTERED, NO_DATA, TEARS_A_MERGE, OFF_THE_SHEET, PART_OF_A_PIVOT].into_iter().find(|sentence| reason.contains(sentence))
     }
 }
 

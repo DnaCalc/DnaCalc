@@ -625,11 +625,22 @@ impl HostRuntime {
     }
 
     /// A person opened workbook `id` or made it new: as in Excel it is the active one when the add-ins hear of it, and
-    /// then come the events of the switch.
-    pub fn person_opened(&self, id: u64) {
+    /// then come the events of the switch. `tell`: nothing else will tell the other workbooks' macros that it is open,
+    /// as it has none of its own that start later.
+    pub fn person_opened(&self, id: u64, tell: bool) {
         let before = self.active_workbook();
         self.activate_workbook(id);
         self.tell_made(id, MadeBy::Person);
+        if tell
+            && let Some(session) = self.session_of(id)
+            && let Ok(mut session) = session.try_borrow_mut()
+        {
+            if session.file_location().is_some() || has_file_extension(session.file_full_name()) {
+                session.notify_workbook_open();
+            } else {
+                session.notify_new_workbook();
+            }
+        }
         self.tell_switched(before, false);
     }
 

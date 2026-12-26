@@ -719,7 +719,9 @@ pub(crate) fn append(
         .filter(|_| cf_on)
     {
         let target = copied_areas(&original.areas, shape, to, transpose)?;
-        if target.is_empty() {
+        let elsewhere = |text: &String| crate::between_books::reads_another_sheet(text);
+        // A rule that reads another worksheet does not go to another workbook.
+        if target.is_empty() || foreign && original.formulas.iter().chain(&original.threshold_formulas).any(elsewhere) {
             continue;
         }
         let origin = original
@@ -787,7 +789,8 @@ pub(crate) fn append(
         for original in source.definitions().validations(from.sheet()) {
             let source_areas = areas(original, from.sheet());
             let target = copied_areas(&source_areas, shape, to, transpose)?;
-            if target.is_empty() {
+            let elsewhere = |text: &String| crate::between_books::reads_another_sheet(text);
+            if target.is_empty() || foreign && original.formula1.iter().chain(&original.formula2).any(elsewhere) {
                 continue;
             }
             let origin = source_areas.first().unwrap().first();
@@ -811,6 +814,9 @@ pub(crate) fn append(
     }
     if matches!(mode, PasteMode::All | PasteMode::Comments) {
         append_notes(host, source, shape, to, cut, transpose, edits)?;
+    }
+    if mode == PasteMode::All {
+        append_links(host, source, shape, to, cut, transpose, edits)?;
     }
     for (sheet, mut rules) in cf {
         if rules.len() > 1024 {
@@ -886,6 +892,51 @@ pub(crate) fn copy_sheet_notes(
         false,
         edits,
     )
+}
+
+/// The hyperlinks of the copied cells come with everything else, and those of the cells beneath go (Excel 16.0.20729,
+/// 26 December 2026).
+fn append_links(
+    host: &HostState,
+    source: &ModelRoot,
+    shape: &CopyShape,
+    to: GridArea,
+    cut: bool,
+    transpose: bool,
+    edits: &mut Vec<CellEdit>,
+) -> Result<(), CopyRefusal> {
+    let from = shape.bounds;
+    let definitions = host.model().definitions();
+    let mut sheets = vec![to.sheet()];
+    if cut && from.sheet() != to.sheet() {
+        sheets.push(from.sheet());
+    }
+    for sheet in sheets {
+        let before = definitions.review_links(sheet);
+        let mut links = Vec::with_capacity(before.len());
+        for link in before {
+            // A link over several cells goes whole when some of them are pasted over.
+            if link.area.intersection(to).is_some() {
+                continue;
+            }
+            let left = trim(vec![link.area], from, to, cut);
+            links.extend(left.into_iter().map(|area| calc_doc_model::ReviewLink { area, ..link.clone() }));
+        }
+        if sheet == to.sheet() {
+            for link in source.definitions().review_links(from.sheet()) {
+                // The cells there need their own element and relationship in the file.
+                let placed = copied_areas(&[link.area], shape, to, transpose)?.into_iter();
+                links.extend(placed.map(|area| calc_doc_model::ReviewLink { area, source: None, ..link.clone() }));
+            }
+        }
+        if links != before {
+            if links.len() > before.len().max(10_000) {
+                return Err(refusal("This paste would leave too many hyperlinks"));
+            }
+            edits.push(CellEdit::ReviewLinks { sheet, links });
+        }
+    }
+    Ok(())
 }
 
 fn append_notes(

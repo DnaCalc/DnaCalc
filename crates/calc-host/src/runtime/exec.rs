@@ -65,6 +65,49 @@ impl ViewCommand {
     }
 }
 
+/// An open workbook, seen from another one.
+pub(crate) struct OpenBook {
+    pub(crate) id: u64,
+    runtime: Rc<HostRuntime>,
+}
+
+impl OpenBook {
+    /// What `see` finds in the workbook. A running macro or event may hold its session; then it is what that one lends.
+    /// `None` while a change of the workbook is under way.
+    pub(crate) fn look<T>(&self, see: impl FnOnce(&crate::HostSession) -> T) -> Option<T> {
+        if let Some(session) = self.runtime.session_of(self.id)
+            && let Ok(session) = session.try_borrow()
+        {
+            return Some(see(&session));
+        }
+        self.lent(|session| see(session))
+    }
+
+    /// The same, for a change.
+    pub(crate) fn change<T>(&self, make: impl FnOnce(&mut crate::HostSession) -> T) -> Option<T> {
+        if let Some(session) = self.runtime.session_of(self.id)
+            && let Ok(mut session) = session.try_borrow_mut()
+        {
+            return Some(make(&mut session));
+        }
+        self.lent(make)
+    }
+
+    fn lent<T>(&self, make: impl FnOnce(&mut crate::HostSession) -> T) -> Option<T> {
+        let (mut make, mut made) = (Some(make), None);
+        for book in self.runtime.live_automations().iter().filter(|book| book.book_identity().is_ok_and(|id| id == self.id)) {
+            let lent = book.with_loaned_session(&mut |session| {
+                made = make.take().map(|make| make(session));
+                Ok(())
+            });
+            if lent.is_some() {
+                break;
+            }
+        }
+        made
+    }
+}
+
 impl HostRuntime {
     /// Hold a shared handle to workbook `workbook`'s session, so runtime commands can reach it.
     pub(crate) fn adopt_session(&self, workbook: u64, session: Rc<RefCell<crate::HostSession>>) {
@@ -162,6 +205,12 @@ impl HostRuntime {
     pub(crate) fn sessions(&self) -> Vec<Rc<RefCell<crate::HostSession>>> {
         let domain = self.domain.borrow();
         domain.workbook_ids().filter_map(|id| domain.shared(id)).collect()
+    }
+
+    /// The open workbooks but `own`, also those that run a macro now.
+    pub(crate) fn open_beside(self: &Rc<Self>, own: Option<u64>) -> Vec<OpenBook> {
+        let others = self.held_workbook_ids().into_iter().filter(|id| Some(*id) != own);
+        others.map(|id| OpenBook { id, runtime: self.clone() }).collect()
     }
 
     /// Gives the workbooks beside `id` what an application command gave that one: `Application.Calculate` and its Full

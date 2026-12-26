@@ -133,7 +133,8 @@ impl Statistics {
             session.unwatch(watch);
         }
         let next = wanted.map(|query| {
-            let budget = calc_skin::Budget { cells: 65_536, ..dna_kit::PAGE_BUDGET };
+            // A whole column of a long list has its sum too.
+            let budget = calc_skin::Budget { millis: 5_000, ..dna_kit::LIST_BUDGET };
             (query.clone(), session.watch_with_budget(query, budget))
         });
         let watch = next.as_ref().map(|(_, watch)| *watch);

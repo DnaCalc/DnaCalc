@@ -986,6 +986,20 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    /// Native-only: tests a native program.
+    #[test]
+    fn one_repository_of_ours_from_two_commits_is_found() {
+        let lock = |second: &str| format!(
+            "source = \"git+https://github.com/DnaCalc/CalcVBA.git?rev=aa#aa\"\n\
+             source = \"git+https://github.com/DnaCalc/CalcVBA?rev={second}#{second}\"\n\
+             source = \"git+https://github.com/DnaCalc/CalcForms.git?rev=cc#cc\"\n"
+        );
+        assert!(repeated_revisions(&lock("aa")).is_empty());
+        let found = repeated_revisions(&lock("bb"));
+        assert_eq!(found.len(), 1);
+        assert!(found[0].contains("CalcVBA from aa and bb"), "{found:?}");
+    }
+
     fn real_config() -> Config {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("architecture.json");
         Config::parse(&fs::read_to_string(path).unwrap()).unwrap()

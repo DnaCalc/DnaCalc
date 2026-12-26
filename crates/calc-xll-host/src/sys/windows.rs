@@ -126,6 +126,54 @@ pub(crate) fn bind_companion() -> Option<PathBuf> {
         .then(|| PathBuf::from(String::from_utf16_lossy(&buffer[..length as usize])))
 }
 
+/// Keep the .NET Framework's loader (mscoree.dll and mscoreei.dll) in the process, once,
+/// before any XLL. Excel-DNA's loader asks it for the runtime that the add-in's .dna file
+/// names. When that runtime isn't installed, the add-in calls into mscoreei.dll again after
+/// letting go of it, and with no other user of the library that call ended the program
+/// (dc-s5vua). With the library still there the add-in shows its own message instead.
+/// No runtime is started here. A computer without the .NET Framework has nothing to keep.
+pub(crate) fn keep_net_loader() -> bool {
+    static KEPT: OnceLock<bool> = OnceLock::new();
+    *KEPT.get_or_init(|| {
+        #[repr(C)]
+        struct Guid(u32, u16, u16, [u8; 8]);
+        // CLSID_CLRMetaHost and IID_ICLRMetaHost, from metahost.h.
+        const CLASS: Guid = Guid(
+            0x9280_188d,
+            0x0e8e,
+            0x4867,
+            [0xb3, 0x0c, 0x7f, 0xa8, 0x38, 0x84, 0xe8, 0xde],
+        );
+        const INTERFACE: Guid = Guid(
+            0xd332_db9e,
+            0xb9b3,
+            0x4125,
+            [0x82, 0x07, 0xa1, 0x48, 0x84, 0xf5, 0x32, 0x16],
+        );
+        type Create = unsafe extern "system" fn(*const Guid, *const Guid, *mut *mut c_void) -> i32;
+        const SYSTEM32: u32 = 0x800;
+        const PIN: u32 = 1;
+        let name = |text: &str| wide(std::ffi::OsStr::new(text));
+        unsafe {
+            // Neither this handle nor the object below is ever released.
+            let shim = LoadLibraryExW(name("mscoree.dll").as_ptr(), std::ptr::null_mut(), SYSTEM32);
+            if shim.is_null() {
+                return false;
+            }
+            let create = GetProcAddress(shim, c"CLRCreateInstance".as_ptr().cast());
+            if create.is_null() {
+                return false;
+            }
+            // mscoree.dll loads mscoreei.dll, from the Framework's own folder, to answer this.
+            let create = std::mem::transmute::<*mut c_void, Create>(create);
+            let mut host = std::ptr::null_mut();
+            create(&CLASS, &INTERFACE, &mut host);
+            let mut module = std::ptr::null_mut();
+            GetModuleHandleExW(PIN, name("mscoreei.dll").as_ptr(), &mut module) != 0
+        }
+    })
+}
+
 pub(crate) struct Module {
     pub handle: *mut c_void,
     pub path: PathBuf,
@@ -505,6 +553,7 @@ impl Module {
                 Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize)
             })
             .unwrap_or(0);
+        keep_net_loader();
         // Search the XLL's directory and normal safe locations, never the current directory.
         let handle = unsafe {
             LoadLibraryExW(
@@ -754,6 +803,34 @@ mod reload_tests {
                 },
                 0
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod net_loader_tests {
+    use super::*;
+    #[test]
+    fn dc_s5vua_the_net_loader_stays_when_an_addin_lets_go_of_it() {
+        let module = |name: &str| unsafe {
+            GetModuleHandleW(wide(std::ffi::OsStr::new(name)).as_ptr())
+        };
+        if !keep_net_loader() {
+            // Every Windows has the .NET Framework. Wine has no mscoreei.dll.
+            let wine = unsafe {
+                GetProcAddress(module("ntdll.dll"), c"wine_get_version".as_ptr().cast())
+            };
+            assert!(!wine.is_null(), "the .NET Framework's loader isn't there");
+            return;
+        }
+        for name in ["mscoree.dll", "mscoreei.dll"] {
+            let kept = module(name);
+            assert!(!kept.is_null(), "{name}");
+            // An add-in that lets go of it, more often than it asked for it.
+            for _ in 0..8 {
+                unsafe { FreeLibrary(kept) };
+            }
+            assert_eq!(module(name), kept, "{name}");
         }
     }
 }

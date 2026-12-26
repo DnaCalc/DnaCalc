@@ -13,7 +13,7 @@ pub(super) fn make(command: &str) -> Option<Make> {
         "grid.fill-right" => |given| fill(given, FillDirection::Right),
         "grid.fill-up" => |given| fill(given, FillDirection::Up),
         "grid.fill-left" => |given| fill(given, FillDirection::Left),
-        "grid.flash-fill" => |given| Ok(Edit::Review(ModelChange::FlashFill { selected: given.one(TO_FILL)? })),
+        "grid.flash-fill" => |given| Ok(Edit::Change(ModelChange::FlashFill { selected: given.one(TO_FILL)? })),
 
         "grid.all-borders" => |given| border(given, |selected| ModelChange::SetAllBorders { selected }),
         "grid.outline-border" => |given| border(given, |selected| ModelChange::SetOutlineBorder { selected }),
@@ -145,7 +145,7 @@ fn filter(given: &Given, by: CellFilter) -> Made {
 
 fn on_top(given: &Given, by: CellFilter) -> Made {
     let selected = given.one("Select one range to sort.")?;
-    Ok(Edit::Review(ModelChange::SortOnTop { selected, at: given.cell(SELECT_CELL)?, by }))
+    Ok(Edit::Change(ModelChange::SortOnTop { selected, at: given.cell(SELECT_CELL)?, by }))
 }
 
 #[cfg(test)]

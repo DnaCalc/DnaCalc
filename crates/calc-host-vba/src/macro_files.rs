@@ -523,3 +523,29 @@ impl MacroFiles<'_> {
         Ok(())
     }
 }
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    /// Native-only: a confined run is one of the program, with folders of this computer.
+    #[test]
+    fn a_confined_run_never_gets_the_home_folder() {
+        let Some(home) = home_path().filter(|home| home.is_dir()) else { return };
+        let plan = |book: &Path, confined| {
+            MacroFiles { workbook: Some(book), windows_compatibility: true, confined, ..Default::default() }.plan()
+        };
+        let refused = plan(&home.join("Book.xlsm"), true).err().expect("the workbook's folder is the home folder");
+        assert!(refused.contains("a folder of its own"), "{refused}");
+        plan(&home.join("Book.xlsm"), false).map(drop).unwrap();
+
+        let own = std::env::temp_dir().join(format!("dna-calc-confined-{}", std::process::id()));
+        std::fs::create_dir_all(&own).unwrap();
+        let reached = plan(&own.join("Book.xlsm"), true).unwrap().directories;
+        std::fs::remove_dir_all(&own).unwrap();
+        assert!(!reached.is_empty());
+        for (folder, _) in reached.values() {
+            assert!(!home.starts_with(folder), "{} holds the home folder", folder.display());
+        }
+    }
+}

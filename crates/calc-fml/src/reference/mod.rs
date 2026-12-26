@@ -59,8 +59,8 @@ pub use text::{bind_text, bind_text_without_context};
 pub(crate) use text::bind_text_with_spill;
 pub use written::written_references;
 pub use transform::{
-    EditAxis, ReferenceType, StructuralEdit, column_letters, convert_defined_name_r1c1, convert_notation,
-    convert_notation_with_type, format_sheet_qualifier, read_entry_in_r1c1, relocated,
+    EditAxis, Qualify, ReferenceType, StructuralEdit, WrittenQualifier, sheet_qualifier, column_letters, transform_for_workbook, transform_name_for_workbook, convert_defined_name_r1c1, convert_notation,
+    convert_notation_with_type, format_sheet_qualifier, read_entry_in_r1c1, relocated, relocated_transposed,
     format_sheet_span_qualifier, format_workbook_sheet_qualifier,
     shift_formula_supported, transform_formula, transform_name,
 };

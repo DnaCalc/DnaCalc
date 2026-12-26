@@ -51,7 +51,7 @@ mod retained;
 mod slicers;
 use aggregate::Total;
 use axis::render_axes;
-pub use items::NO_AVERAGES;
+pub use items::{NO_AVERAGES, NO_CHOSEN_SUBTOTALS, has_chosen_subtotals};
 pub use formula::{FormulaIssue, kept_formula, kept_item_formula, shown_item_formula};
 pub(crate) use model::data_cell as model_data_cell;
 pub use model::{cube_model, valid_model_snapshot};

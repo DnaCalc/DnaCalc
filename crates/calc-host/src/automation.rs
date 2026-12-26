@@ -1913,7 +1913,12 @@ impl WorkbookAutomation {
                 if book.target.as_deref() == Some(" ") && book.absolute_target.is_none() {
                     continue;
                 }
-                let path = external_book_path(book, &full_name).ok_or_else(unavailable)?;
+                // A workbook that was never saved has its name only.
+                let unsaved = || book.target.clone().filter(|name| {
+                    let open = self.runtime().open_beside(None);
+                    open.iter().any(|open| open.look(|open| calc_value::workbook_names_equal(open.file_full_name(), name)) == Some(true))
+                });
+                let path = external_book_path(book, &full_name).or_else(unsaved).ok_or_else(unavailable)?;
                 paths.push(AutoValue::text(&path));
             }
             if paths.is_empty() {

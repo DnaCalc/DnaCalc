@@ -290,7 +290,7 @@ fn dc_jiaqa__a_listener_of_every_workbook_hears_of_a_new_one_from_its_start() {
             session.set_file_location(name.into());
         }
         let id = client.runtime.adopt(Rc::new(RefCell::new(session)));
-        client.runtime.person_opened(id);
+        client.runtime.person_opened(id, false);
         assert_eq!(told(), [&[event][..], &switch].concat(), "{name}");
         assert_eq!(client.runtime.active_workbook(), Some(id));
         client.runtime.session_of(id).unwrap().borrow_mut().notify_workbook_open();

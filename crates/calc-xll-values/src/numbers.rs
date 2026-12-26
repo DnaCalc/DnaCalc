@@ -85,6 +85,9 @@ pub const XL_SHEET_NM: i32 = 16389;
 pub const XL_ABORT: i32 = 16390;
 pub const XL_GET_INST: i32 = 16391;
 pub const XL_GET_HWND: i32 = 16392;
+/// xlDisableXLMsgs and xlEnableXLMsgs: a dialog box of an add-in's own keeps Excel from working while it shows.
+pub const XL_DISABLE_MESSAGES: i32 = 16394;
+pub const XL_ENABLE_MESSAGES: i32 = 16395;
 pub const XL_GET_NAME: i32 = 16393;
 pub const XL_GET_FMLA_INFO: i32 = 16398;
 pub const XL_ASYNC_RETURN: i32 = 16400;

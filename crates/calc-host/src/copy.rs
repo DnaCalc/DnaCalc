@@ -123,9 +123,7 @@ impl fmt::Display for CopyRefusal {
             Self::LegacyFill => f.write_str(
                 "fill from a legacy array is not modelled; copy its whole extent instead",
             ),
-            Self::PartOfPivot => f.write_str(
-                "We can't make this change for the selected cells because it will affect a PivotTable. Use the field list to change the report. If you are trying to insert or delete cells, move the PivotTable and try again.",
-            ),
+            Self::PartOfPivot => f.write_str(crate::tables::says::PART_OF_A_PIVOT),
             Self::Pivot(reason) => f.write_str(reason),
             Self::SourceChanged => {
                 f.write_str("the cut source changed; cut it again before moving it")
@@ -484,7 +482,12 @@ mod tests {
 /// the page receives only a clipboard token and a text export.
 #[derive(Clone, Debug)]
 pub struct CopySnapshot {
+    /// The cells held here: of whole columns and rows only as far as any worksheet uses them.
     shape: CopyShape,
+    /// The cells that were copied, where they are more than those of `shape`.
+    named: Option<CopyShape>,
+    /// The full name of the workbook, by which another one links to it.
+    book: String,
     pub(crate) merges: Vec<GridArea>,
     model: Arc<calc_doc_model::ModelRoot>,
     styles: BTreeMap<CellKey, u32>,
@@ -495,6 +498,25 @@ pub struct CopySnapshot {
 }
 
 impl CopySnapshot {
+    /// Whether the cells are of the workbook `host` holds.
+    pub fn is_of(&self, host: &HostState) -> bool {
+        self.model.same_lineage(&host.model)
+    }
+
+    /// Whether `host` still holds the workbook as it was when the cells were cut.
+    pub(crate) fn is_current(&self, host: &HostState) -> bool {
+        host.revision() == self.model.revision()
+            && self.styles.iter().all(|(&at, &style)| host.model.cell(at) == self.model.cell(at) && host.cell_style(at) == style)
+    }
+
+    /// What a formula of `host` writes before a reference to the copied worksheet.
+    pub(crate) fn qualifier(&self, host: &HostState) -> Result<String, String> {
+        let sheet = self.model.sheet_by_id(self.area().sheet()).ok_or("The linked worksheet is unavailable")?;
+        let name = sheet.name().text().to_string_lossy();
+        let name = if self.is_of(host) { name } else { format!("[{}]{name}", crate::linked_books::split(&self.book).1) };
+        Ok(calc_fml::reference::sheet_qualifier(&name))
+    }
+
     /// Capture source cells and styles at the current workbook revision.
     pub fn capture(host: &HostState, from: GridArea) -> Result<Self, CopyRefusal> {
         Self::capture_areas(host, &[from])
@@ -502,7 +524,17 @@ impl CopySnapshot {
 
     /// Capture aligned ranges as one clipboard grid, keeping their original cell coordinates.
     pub fn capture_areas(host: &HostState, areas: &[GridArea]) -> Result<Self, CopyRefusal> {
-        let mut snapshot = Self::capture_shape(host, CopyShape::pack(areas)?)?;
+        let (held, named) = held_part(host, areas)?;
+        let mut snapshot = Self::capture_shape(host, held)?;
+        // Whole columns: their format in the rows under the cells held here.
+        if let Some(named) = named.as_ref().filter(|named| named.bounds.row_count() > snapshot.shape.bounds.row_count()) {
+            let below = named.bounds.first().row() + snapshot.shape.size().0;
+            for column in 0..snapshot.shape.size().1 {
+                let at = CellKey::new(named.bounds.sheet(), below, snapshot.shape.source(0, column).column()).expect("inside the worksheet");
+                snapshot.styles.insert(at, host.cell_style(at));
+            }
+        }
+        snapshot.named = named;
         snapshot.merges = host.merged_areas(snapshot.area().sheet()).into_iter()
             .filter(|area| snapshot.shape.project(*area).is_some())
             .collect();
@@ -550,6 +582,8 @@ impl CopySnapshot {
                 .collect();
         Ok(Self {
             shape,
+            named: None,
+            book: host.full_name(),
             merges: Vec::new(),
             model: Arc::clone(&host.model),
             values,
@@ -582,6 +616,22 @@ impl CopySnapshot {
 
     pub(crate) fn shape(&self) -> &CopyShape {
         &self.shape
+    }
+
+    /// The bounds of the cells that were copied, whole columns and rows included.
+    pub(crate) fn named_area(&self) -> GridArea {
+        self.named.as_ref().unwrap_or(&self.shape).bounds
+    }
+
+    /// The cells that a paste at `to` stands for, where `to` got the held cells ([`Self::target`]).
+    pub(crate) fn named_target(&self, to: GridArea, transpose: bool) -> GridArea {
+        let Some(named) = &self.named else { return to };
+        let ((rows, columns), (held_rows, held_columns)) = (named.size(), self.shape.size());
+        let (more_rows, more_columns) = (rows - held_rows, columns - held_columns);
+        let (more_rows, more_columns) = if transpose { (more_columns, more_rows) } else { (more_rows, more_columns) };
+        CellKey::new(to.sheet(), to.last().row() + more_rows, to.last().column() + more_columns)
+            .and_then(|last| GridArea::new(to.first(), last))
+            .unwrap_or(to)
     }
 
     /// Plan one atomic paste. A cut additionally verifies the source still holds the snapshot.
@@ -619,6 +669,7 @@ impl CopySnapshot {
             false,
             false,
             false,
+            None,
         )
     }
 
@@ -653,27 +704,33 @@ impl CopySnapshot {
             && (self
                 .spills
                 .iter()
-                .any(|area| contains(area.first()))
+                .any(|area| area.cell_count() > 1 && contains(area.first()))
                 || self
                     .model
                     .definitions()
                     .arrays_meeting(self.area())
                     .into_iter()
-                    .any(|array| contains(array.anchor())))
+                    .any(|array| (array.area().cell_count() > 1 || array.kind() == calc_doc_model::ArrayKind::Legacy) && contains(array.anchor())))
         {
             return Err(CopyRefusal::TransposeArray);
         }
-        if cut
-            && (host.revision() != self.model.revision()
-                || self.styles.iter().any(|(&at, &style)| {
-                    host.model.cell(at) != self.model.cell(at) || host.cell_style(at) != style
-                }))
-        {
+        // The caller has looked at the workbook that cells of another one were cut in.
+        let foreign = !self.is_of(host);
+        if cut && !foreign && !self.is_current(host) {
             return Err(CopyRefusal::SourceChanged);
         }
         let to = self.target_oriented(to, transpose)?;
+        let mut whole = self.named.as_ref().map(|shape| (shape, self.named_target(to, transpose)));
+        let mut to = to;
+        // One row of formats on whole columns is written as far as cells are used, and under them as the columns' own.
+        if mode.base() == PasteMode::Formats && !transpose && whole.is_none()
+            && let Some(used) = self.used_part(host, to)
+        {
+            whole = Some((&self.shape, to));
+            to = used;
+        }
         check_destination(host, to, mode.base())?;
-        if cut {
+        if cut && !foreign {
             check_destination(host, self.area(), PasteMode::All)?;
             // Cells put back where they are: nothing is overwritten, so no range that reads them loses a part.
             if to == self.area() {
@@ -695,7 +752,21 @@ impl CopySnapshot {
             false,
             transpose,
             true,
+            whole,
         )
+    }
+
+    /// The rows of `to`, whole columns, that some worksheet uses, when one copied row without conditional formats goes
+    /// on more cells than a paste writes.
+    fn used_part(&self, host: &HostState, to: GridArea) -> Option<GridArea> {
+        let from = self.shape.bounds;
+        let ruled = self.model.definitions().conditional_rules(from.sheet()).iter()
+            .any(|rule| rule.areas.iter().any(|area| area.intersection(from).is_some()));
+        if ruled || self.shape.size().0 != 1 || to.cell_count() <= COPY_LIMIT || to.last().row() != calc_value::MAX_ROWS {
+            return None;
+        }
+        let row = used_corner(host).0.max(to.first().row()).min(calc_value::MAX_ROWS - 1);
+        GridArea::new(to.first(), CellKey::new(to.sheet(), row, to.last().column()).ok()?).ok()
     }
 
     /// Extend a seed rectangle along one axis, including an incomplete repetition at the far edge.
@@ -733,6 +804,7 @@ impl CopySnapshot {
             true,
             false,
             true,
+            None,
         )
     }
 
@@ -746,10 +818,101 @@ impl CopySnapshot {
         to: GridArea,
         transpose: bool,
     ) -> Result<GridArea, CopyRefusal> {
-        let (rows, columns) = self.shape.size();
-        let (height, width) = if transpose { (columns, rows) } else { (rows, columns) };
-        expanded(to, height, width)
+        let turned = |(rows, columns)| if transpose { (columns, rows) } else { (rows, columns) };
+        let (height, width) = turned(self.shape.size());
+        let Some(named) = &self.named else { return expanded(to, height, width) };
+        let (named_height, named_width) = turned(named.size());
+        // Whole columns need every row under the first cell, though only the used ones are written.
+        let first = to.first();
+        CellKey::new(to.sheet(), first.row() + named_height - 1, first.column() + named_width - 1)
+            .map_err(|_| CopyRefusal::PastTheGrid)?;
+        let last = CellKey::new(
+            to.sheet(),
+            if named_height == height { to.last().row() } else { first.row() },
+            if named_width == width { to.last().column() } else { first.column() },
+        );
+        expanded(last.and_then(|last| GridArea::new(first, last)).map_err(|_| CopyRefusal::PastTheGrid)?, height, width)
     }
+}
+
+/// The last row and the last column that any worksheet uses, merged cells included.
+fn used_corner(host: &HostState) -> (u32, u32) {
+    let mut used = (1, 1);
+    for sheet in host.model.sheets() {
+        let merged = host.merged_areas(sheet.id()).into_iter()
+            .filter(|area| area.last().row() < calc_value::MAX_ROWS && area.last().column() < calc_value::MAX_COLUMNS);
+        for area in merged.chain(host.used_extent(sheet.id())) {
+            used = (used.0.max(area.last().row()), used.1.max(area.last().column()));
+        }
+    }
+    used
+}
+
+/// The widths of whole columns and the heights of whole rows go with them (Excel 16.0.20729, 26 December 2026). Each
+/// place keeps its outline level.
+fn whole_axes(host: &HostState, source: &calc_doc_model::ModelRoot, shape: &CopyShape, to: GridArea) -> Vec<CellEdit> {
+    use calc_doc_model::{Axis, AxisFormatEdit};
+    let (from, layouts) = (shape.bounds.sheet(), host.model().definitions().axis_layouts());
+    let own = source.definitions().axis_layouts();
+    let (rows, columns) = shape.size();
+    let mut edits = Vec::new();
+    let mut follow = |axis, index: u32, source: u32| {
+        let (before, copied) = (layouts.get(to.sheet(), axis, index), own.get(from, axis, source));
+        let after = before.with_size(copied.size(), copied.custom()).map(|layout| layout.with_best_fit(copied.best_fit()).with_hidden(copied.hidden()));
+        if let Some(after) = after.filter(|after| *after != before) {
+            edits.extend(AxisFormatEdit::new(to.sheet(), axis, index, after).map(CellEdit::AxisFormat));
+        }
+    };
+    if shape.bounds.row_count() == calc_value::MAX_ROWS {
+        for offset in 0..to.column_count() {
+            follow(Axis::Columns, to.first().column() + offset, shape.source(0, offset % columns).column());
+        }
+    } else if shape.bounds.column_count() == calc_value::MAX_COLUMNS {
+        for offset in 0..to.row_count() {
+            follow(Axis::Rows, to.first().row() + offset, shape.source(offset % rows, 0).row());
+        }
+    }
+    edits
+}
+
+/// What a copy of `areas` holds, and what it was named as when that is more: whole columns are held down to the last
+/// row that any worksheet uses, which empties what a paste covers there too, and whole rows, once they are too many
+/// cells, to the last used column.
+fn held_part(host: &HostState, areas: &[GridArea]) -> Result<(CopyShape, Option<CopyShape>), CopyRefusal> {
+    use calc_value::{MAX_COLUMNS, MAX_ROWS};
+    let to_the_end = areas.iter().filter(|area| area.last().row() == MAX_ROWS).count();
+    let across = areas.iter().filter(|area| area.last().column() == MAX_COLUMNS).count();
+    let cells = |rows: u32| areas.iter().map(|area| u64::from(area.row_count().min(rows)) * u64::from(area.column_count())).sum::<u64>();
+    if areas.is_empty() || to_the_end != areas.len() && (across != areas.len() || cells(MAX_ROWS) <= COPY_LIMIT) {
+        return Ok((CopyShape::pack(areas)?, None));
+    }
+    let used = used_corner(host);
+    let rows = if to_the_end == areas.len() { used.0 } else { MAX_ROWS };
+    let columns = if across == areas.len() && cells(rows) > COPY_LIMIT { used.1 } else { MAX_COLUMNS };
+    // An area that begins under the used cells keeps its first row.
+    let held: Vec<GridArea> = areas.iter().map(|area| {
+        let (first, last) = (area.first(), area.last());
+        let last = CellKey::new(area.sheet(), last.row().min(rows.max(first.row())), last.column().min(columns.max(first.column())))
+            .expect("inside the area");
+        GridArea::new(first, last).expect("one worksheet")
+    }).collect();
+    let held = CopyShape::pack(&held)?;
+    let end = |held: u32, all: bool, last: u32| if all { last } else { held };
+    let bounds = held.bounds;
+    let last = CellKey::new(
+        bounds.sheet(),
+        end(bounds.last().row(), to_the_end == areas.len(), MAX_ROWS),
+        end(bounds.last().column(), across == areas.len(), MAX_COLUMNS),
+    ).expect("inside the worksheet");
+    let named = GridArea::new(bounds.first(), last).expect("one worksheet");
+    if named == bounds {
+        return Ok((held, None));
+    }
+    let axes = held.axes.as_ref().map(|axes| PackedAxes {
+        rows: axes.rows.iter().copied().chain(bounds.last().row() + 1..=last.row()).collect(),
+        columns: axes.columns.iter().copied().chain(bounds.last().column() + 1..=last.column()).collect(),
+    });
+    Ok((held, Some(CopyShape { bounds: named, axes })))
 }
 
 /// The cells that a copy of `height` rows and `width` columns takes when it is pasted on `to`: a side of one cell gets
@@ -1095,17 +1258,6 @@ fn restore_styles(
     Ok((table, ids))
 }
 
-/// Whether a formula qualifies a reference or name with a sheet: a `!` outside its texts.
-fn reads_a_named_sheet(formula: &calc_doc_model::FormulaText) -> bool {
-    let text = formula.text().to_string_lossy();
-    text.split('"').step_by(2).any(|part| {
-        ["#REF!", "#NULL!", "#NUM!", "#VALUE!", "#DIV/0!"]
-            .iter()
-            .fold(part.to_owned(), |part, error| part.replace(error, ""))
-            .contains('!')
-    })
-}
-
 /// The target's style table with the cell formats of another workbook added, and where each of them went. A
 /// record the target already holds is used again; a new one has no source, because the target's own part never
 /// held it. A named style is found by its name, and one the target lacks leaves its cells in Normal with their
@@ -1113,6 +1265,7 @@ fn reads_a_named_sheet(formula: &calc_doc_model::FormulaText) -> bool {
 fn styles_of_another_book(
     before: &calc_doc_model::StyleTable,
     after: &calc_doc_model::StyleTable,
+    used: &dyn Fn(u32) -> bool,
 ) -> Result<(calc_doc_model::StyleTable, Vec<u32>), CopyRefusal> {
     fn place<T: Clone + PartialEq>(record: &T, table: &mut Vec<T>) -> Result<u32, CopyRefusal> {
         let at = table.iter().position(|held| held == record).unwrap_or_else(|| {
@@ -1148,19 +1301,37 @@ fn styles_of_another_book(
         };
         numbers.insert(format.id, id);
     }
-    let named = |id: u32| {
-        let name = &before.cell_styles.iter().find(|style| style.xf_id == id)?.name;
-        after.cell_styles.iter().find(|style| style.name.eq_ignore_ascii_case(name)).map(|style| style.xf_id)
-    };
     let mut ids = Vec::with_capacity(before.cell_formats.len());
-    for format in &before.cell_formats {
+    let placed = |format: &calc_doc_model::CellFormat| {
         let mut format = format.clone();
         let moved = |id: Option<u32>, ids: &[u32]| id.and_then(|id| ids.get(id as usize).copied());
         format.font_id = moved(format.font_id, &fonts);
         format.fill_id = moved(format.fill_id, &fills);
         format.border_id = moved(format.border_id, &borders);
         format.number_format_id = format.number_format_id.map(|id| numbers.get(&id).copied().unwrap_or(id));
-        format.xf_id = format.xf_id.map(|id| named(id).unwrap_or(0));
+        format
+    };
+    // A cell style of the same name is the target's own; one that it lacks comes along with the cells that have it.
+    let mut named = |id: u32, table: &mut calc_doc_model::StyleTable| -> Option<u32> {
+        let style = before.cell_styles.iter().find(|style| style.xf_id == id)?;
+        if let Some(held) = table.cell_styles.iter().find(|held| held.name.eq_ignore_ascii_case(&style.name)) {
+            return Some(held.xf_id);
+        }
+        let mut format = placed(before.cell_style_formats.get(id as usize)?);
+        format.xf_id = None;
+        let xf_id = u32::try_from(table.cell_style_formats.len()).ok()?;
+        table.cell_style_formats.push(format);
+        table.cell_styles.push(calc_doc_model::CellStyle { xf_id, ..style.clone() });
+        if let Some(builtin) = style.builtin_id {
+            table.removed_styles.retain(|removed| *removed != builtin);
+        }
+        Some(xf_id)
+    };
+    for (index, format) in before.cell_formats.iter().enumerate() {
+        let mut format = placed(format);
+        // Only a format that a copied cell has brings its style.
+        let id = format.xf_id.filter(|_| u32::try_from(index).is_ok_and(|index| used(index)));
+        format.xf_id = id.map_or(format.xf_id.map(|_| 0), |id| Some(named(id, &mut table).unwrap_or(0)));
         ids.push(place(&format, &mut table.cell_formats)?);
     }
     Ok((table, ids))
@@ -1345,7 +1516,7 @@ pub(crate) fn move_outside_references(
     // same formula, unless it holds one already, as Excel does (Excel 16.0.20430, 2026-10-27:
     // =LocalIn*2 moved from Data to Other kept its text and Other gained LocalIn =
     // Data!$A$2; tests/fixtures/dc_gf0/cut-excel.json, local-name-to-other).
-    if from.sheet() != to.sheet() {
+    if from.sheet() != to.sheet() && [from, to].iter().all(|area| model.sheet_by_id(area.sheet()).is_some()) {
         let source = calc_doc_model::NameScope::Sheet(from.sheet());
         let target = calc_doc_model::NameScope::Sheet(to.sheet());
         let moving: Vec<String> = model
@@ -1397,6 +1568,8 @@ fn copy_edits_from(
     partial: bool,
     transpose: bool,
     include_metadata: bool,
+    // The whole columns and rows that the copy stands for, and where they go.
+    whole: Option<(&CopyShape, GridArea)>,
 ) -> Result<Vec<CellEdit>, CopyRefusal> {
     let splice = mode.splices_formats();
     let spliced_mode = mode;
@@ -1405,7 +1578,10 @@ fn copy_edits_from(
         if let Some(snapshot) = snapshot {
             let before = snapshot.model.definitions().styles();
             if !snapshot.model.same_lineage(&host.model) {
-                Some(styles_of_another_book(before, host.styles())?)
+                // Whole columns and rows have formats of their own beside those of their cells.
+                let used: Option<BTreeSet<u32>> = snapshot.named.is_none().then(|| snapshot.styles.values().copied().collect());
+                let used = used.as_ref();
+                Some(styles_of_another_book(before, host.styles(), &|style| used.is_none_or(|used| used.contains(&style)))?)
             } else if Arc::ptr_eq(before, host.styles()) {
                 None
             } else {
@@ -1431,9 +1607,6 @@ fn copy_edits_from(
         return Err(CopyRefusal::UnknownSheet);
     }
     let foreign = !source_model.same_lineage(model);
-    if foreign && cut {
-        return Err(CopyRefusal::Metadata("Moving cells to another workbook is not modelled (dc-oxh8w.75); copy them and clear the source"));
-    }
     let rectangle = CopyShape::rectangle(from);
     let shape = snapshot.map_or(&rectangle, CopySnapshot::shape);
     let (source_rows, source_cols) = shape.size();
@@ -1457,6 +1630,9 @@ fn copy_edits_from(
             cells: to.cell_count(),
         });
     }
+    // Cells cut in another workbook come as copies do; that workbook empties them.
+    let arrives = foreign && cut;
+    let cut = cut && !foreign;
     let pivot = if cut { crate::pivot::prepare_cut(host, from, to)? } else { None };
     // The legacy arrays that lie in the source whole, and those with only a part in it.
     let definitions = source_model.definitions();
@@ -1474,7 +1650,7 @@ fn copy_edits_from(
             continue;
         };
         if selected.cell_count() != area.cell_count() {
-            if cut || partial {
+            if cut || arrives || partial {
                 return Err(CopyRefusal::PartOfArray {
                     anchor: array.anchor(),
                 });
@@ -1529,15 +1705,34 @@ fn copy_edits_from(
             }
         }
     }
-    let moving = move_coordinates(host, from, to.first());
+    // References and rules follow the whole columns and rows that were copied.
+    let (named_from, named_to) = whole.map_or((from, to), |(shape, to)| (shape.bounds, to));
+    let moving = move_coordinates(host, named_from, to.first());
+    let between = snapshot.filter(|_| foreign).map(|snapshot| {
+        let between = crate::between_books::Between::new(host, to.sheet(), source_model, &snapshot.book, from.sheet());
+        if arrives { between.cut(named_from, to.first()) } else { between }
+    });
+    let relocate = |root: &_, formula: &_, source, target| {
+        if transpose {
+            calc_engine::relocate_formula_transposed(root, formula, from, source, target)
+        } else {
+            calc_engine::relocate_formula(root, formula, source, target)
+        }
+    };
     let formula_text = |source: CellKey, target: CellKey, formula| {
-        if cut {
+        if let Some(between) = &between {
+            if arrives {
+                return Some(between.formula(formula, source));
+            }
+            let formula = relocate(source_model, formula, source, target)?;
+            Some(between.formula(&formula, target))
+        } else if cut {
             Some(
                 calc_engine::move_references(model, formula, source, &moving)
                     .unwrap_or_else(|| formula.clone()),
             )
         } else {
-            calc_engine::relocate_formula(source_model, formula, source, target)
+            relocate(source_model, formula, source, target)
         }
     };
     // The trend of each row or column of start values.
@@ -1859,11 +2054,6 @@ fn copy_edits_from(
                 continue;
             }
             let edit = match source_model.cell(source) {
-                // Excel links such a formula to the other workbook, and its name; here the text would read a
-                // sheet of the target that happens to have the name.
-                Some(CellInput::Formula(formula)) if foreign && reads_a_named_sheet(formula) => {
-                    return Err(CopyRefusal::Metadata("Copying a formula that names a sheet to another workbook makes a link to the workbook, which is not modelled (dc-oxh8w.75); copy the values"));
-                }
                 Some(CellInput::Formula(formula)) => {
                     let formula = formula_text(source, target, formula)
                         .ok_or(CopyRefusal::Unrelocatable { at: source })?;
@@ -1891,7 +2081,7 @@ fn copy_edits_from(
                     .transpose()?
                     .flatten()
                 {
-                    Some(input) if !cut => CellEdit::Set { at: target, input },
+                    Some(input) if !cut && !arrives => CellEdit::Set { at: target, input },
                     _ => CellEdit::Clear {
                         area: GridArea::cell(target),
                     },
@@ -1903,10 +2093,42 @@ fn copy_edits_from(
     if !texts.is_empty() {
         edits.push(CellEdit::TextSources(texts));
     }
-    if cut {
-        move_outside_references(host, from, to, &moving, definitions, &mut edits).map_err(CopyRefusal::Chart)?;
+    if let Some(between) = between {
+        edits.splice(0..0, between.names());
     }
-    if spliced_table.cell_formats.len() != styles_before {
+    if let Some(snapshot) = snapshot.filter(|_| arrives) {
+        crate::between_books::cut_arrives(host, source_model, &snapshot.book, named_from, named_to, &mut edits)?;
+    }
+    if cut {
+        move_outside_references(host, named_from, named_to, &moving, definitions, &mut edits).map_err(CopyRefusal::Chart)?;
+    }
+    // Whole columns take their format to the rows that no worksheet uses.
+    let mut bands = false;
+    if named_to.row_count() > to.row_count() && !transpose && matches!(spliced_mode, PasteMode::All | PasteMode::Formats) {
+        let mut band = |sheet, column, from_row, format| {
+            let at = |row| CellKey::new(sheet, row, column).expect("inside the worksheet");
+            if host.cell_style(at(from_row)) != format {
+                let area = GridArea::new(at(from_row), at(calc_value::MAX_ROWS)).expect("one column");
+                spliced_table.runs.assign(calc_doc_model::StyleRun { area, format });
+                bands = true;
+            }
+        };
+        let below = if named_from.row_count() > source_rows { named_from.first().row() + source_rows } else { named_from.first().row() };
+        let source_at = |column| CellKey::new(from.sheet(), below, column).expect("inside the worksheet");
+        if cut {
+            for column in from.first().column()..=from.last().column() {
+                band(from.sheet(), column, below, 0);
+            }
+        }
+        for column in left..=to.last().column() {
+            let source = shape.source(0, (column - left) % source_cols).column();
+            band(to.sheet(), column, to.last().row() + 1, source_style(source_at(source)));
+        }
+    }
+    if !transpose && mode == PasteMode::All && let Some((shape, _)) = whole {
+        edits.extend(whole_axes(host, source_model, shape, named_to));
+    }
+    if bands || spliced_table.cell_formats.len() != styles_before {
         // Replaces a restored-table edit, which the mixed table extends.
         edits.retain(|edit| !matches!(edit, CellEdit::Styles(_)));
         edits.insert(0, CellEdit::Styles(Arc::new(spliced_table)));
@@ -1915,8 +2137,8 @@ fn copy_edits_from(
         crate::copy_metadata::append(
             host,
             source_model,
-            shape,
-            to,
+            whole.map_or(shape, |(shape, _)| shape),
+            named_to,
             if spliced_mode == PasteMode::AllMergingConditionalFormats {
                 spliced_mode
             } else {
@@ -1927,12 +2149,13 @@ fn copy_edits_from(
             &mut edits,
         )?;
     }
-    // The pivot draws its own cells; the ordinary cut moves the others.
+    // The pivots draw their own cells; the ordinary cut moves the others.
     if let Some(moved) = pivot {
+        let goes_to = |at: CellKey| moved.areas.iter().any(|(_, to)| to.contains(at));
         edits.retain(|edit| match edit {
-            CellEdit::Set { at, .. } => !moved.to.contains(*at),
-            CellEdit::SetFormat { at, .. } => !moved.to.contains(*at) && !moved.from.contains(*at),
-            CellEdit::Clear { area } => !moved.to.contains(area.first()),
+            CellEdit::Set { at, .. } => !goes_to(*at),
+            CellEdit::SetFormat { at, .. } => !goes_to(*at) && !moved.areas.iter().any(|(from, _)| from.contains(*at)),
+            CellEdit::Clear { area } => !goes_to(area.first()),
             _ => true,
         });
         let styled = |edits: &[CellEdit]| edits.iter().any(|edit| matches!(edit, CellEdit::Styles(_)));

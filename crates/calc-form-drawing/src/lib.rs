@@ -370,5 +370,6 @@ mod tests {
         assert_eq!(width("ARIAL", 4, "a"), 7.0);
         assert_eq!(width("Not Measured", 0, "a\u{4e00}"), 15.0);
         assert!(LetterWidths::read(r#"{"ranges":[[97,98]],"tables":[[1,2,3,4]],"faces":[]}"#).is_err());
+        assert!(LetterWidths::read(r#"{"ranges":[[0,4294967295]],"tables":[],"faces":[]}"#).unwrap_err().contains("more letter widths"));
     }
 }

@@ -39,6 +39,8 @@ mod table_changes;
 mod pivot_answers;
 #[path = "table_follow.rs"]
 mod table_follow;
+#[path = "between_books.rs"]
+mod between_books;
 #[path = "format_answers.rs"]
 mod format_answers;
 #[path = "chart_style_answers.rs"]

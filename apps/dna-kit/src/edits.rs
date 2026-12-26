@@ -56,7 +56,6 @@ pub fn run_at(session: Session, id: &str, label: &str, args: &Value, off_origin:
     match make(&given)? {
         Edit::Nothing => {}
         Edit::Change(change) => session.submit(batch(stamp, label, change)),
-        Edit::Review(change) => session.submit_for_review(batch(stamp, label, change)),
         Edit::Operate(operation) => session.operate(operation, None),
         Edit::Ask(command) => return session.command(command).map_err(|error| format!("{error:?}")),
     }
