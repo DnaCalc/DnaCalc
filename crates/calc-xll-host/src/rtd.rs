@@ -1233,23 +1233,33 @@ struct Events {
     disconnect: unsafe extern "C" fn(*const RtdNotices),
 }
 unsafe extern "C" fn events_update_notify(notices: *const RtdNotices) {
-    if let Some(notices) = unsafe { notices.as_ref() } {
-        notices.update_notify();
-    }
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Some(notices) = unsafe { notices.as_ref() } {
+            notices.update_notify();
+        }
+    }));
 }
 unsafe extern "C" fn events_heartbeat_interval(notices: *const RtdNotices) -> i32 {
-    unsafe { notices.as_ref() }.map_or(0, RtdNotices::heartbeat_interval)
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        unsafe { notices.as_ref() }.map_or(0, RtdNotices::heartbeat_interval)
+    }))
+    .unwrap_or(0)
 }
 unsafe extern "C" fn events_set_heartbeat_interval(notices: *const RtdNotices, value: i32) -> i32 {
-    match unsafe { notices.as_ref() } {
-        Some(notices) => notices.set_heartbeat_interval(value).err().unwrap_or(0),
-        None => E_POINTER,
-    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        match unsafe { notices.as_ref() } {
+            Some(notices) => notices.set_heartbeat_interval(value).err().unwrap_or(0),
+            None => E_POINTER,
+        }
+    }))
+    .unwrap_or(E_FAIL)
 }
 unsafe extern "C" fn events_disconnect(notices: *const RtdNotices) {
-    if let Some(notices) = unsafe { notices.as_ref() } {
-        notices.disconnect();
-    }
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Some(notices) = unsafe { notices.as_ref() } {
+            notices.disconnect();
+        }
+    }));
 }
 struct Entries {
     start: unsafe extern "C" fn(i64, *const Events, *mut i32) -> i32,
@@ -1322,16 +1332,22 @@ unsafe extern "C" fn collect(
     topic: i32,
     value: *const RtdValue,
 ) -> i32 {
-    let columns = unsafe { &mut *context.cast::<Vec<RefreshColumn>>() };
-    columns.push(if status != 0 {
-        Err(status)
-    } else {
-        match unsafe { value.as_ref() } {
-            Some(value) => Ok((topic, unsafe { rtd_value(value) })),
-            None => Err(E_POINTER),
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if context.is_null() {
+            return E_POINTER;
         }
-    });
-    0
+        let columns = unsafe { &mut *context.cast::<Vec<RefreshColumn>>() };
+        columns.push(if status != 0 {
+            Err(status)
+        } else {
+            match unsafe { value.as_ref() } {
+                Some(value) => Ok((topic, unsafe { rtd_value(value) })),
+                None => Err(E_POINTER),
+            }
+        });
+        0
+    }))
+    .unwrap_or(E_FAIL)
 }
 fn hresult(code: i32) -> Result<(), i32> {
     if code < 0 { Err(code) } else { Ok(()) }

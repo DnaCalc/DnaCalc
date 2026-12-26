@@ -22,7 +22,7 @@ const INFO: &str = "EncryptionInfo";
 const PACKAGE: &str = "EncryptedPackage";
 const SEGMENT: usize = 4096;
 /// The most rounds the format allows.
-const MAX_SPIN: u32 = 10_000_000;
+const MAX_SPIN: u32 = 1_000_000;
 
 const VERIFIER_INPUT: [u8; 8] = [0xfe, 0xa7, 0xd2, 0x76, 0x3b, 0x4b, 0x9e, 0x79];
 const VERIFIER_VALUE: [u8; 8] = [0xd7, 0xaa, 0x0f, 0x6d, 0x30, 0x61, 0x34, 0x4e];

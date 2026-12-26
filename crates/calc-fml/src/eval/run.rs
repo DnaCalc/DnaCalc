@@ -625,6 +625,9 @@ fn spill_blocked_over_itself(
     if area.cell_count() <= 1 || area.sheet() != at.sheet() || !area.contains(at) {
         return Ok(false);
     }
+    if area.cell_count() > super::cells::MAX_LIFTED_CELLS {
+        return Ok(true);
+    }
     let (rows, cols) = (area.row_count(), area.column_count());
     let host = ReaderHost { shared: reader };
     for r in 0..rows {

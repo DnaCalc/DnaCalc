@@ -118,6 +118,10 @@ fn source_items(
     sv: &mut EvalServices<'_>,
 ) -> Step<(ArrayShape, Vec<CalcValue>)> {
     if let Some(area) = one_area(&a[index]) {
+        use crate::ported::dynamic_array_reshape_family::GENERATED_CELL_LIMIT;
+        if area.cell_count() > GENERATED_CELL_LIMIT as u64 {
+            return Err(site.not_modelled(Some(index)));
+        }
         let (rows, cols) = (area.row_count() as usize, area.column_count() as usize);
         let cells = (0..rows * cols).map(|k| cell_of(area, k / cols, k % cols)).collect();
         return Ok((ArrayShape { rows, cols }, cells));
@@ -251,7 +255,11 @@ fn map_task(
         rows: sources.iter().map(|(shape, _)| shape.rows).max().unwrap_or(1),
         cols: sources.iter().map(|(shape, _)| shape.cols).max().unwrap_or(1),
     };
-    let count = shape.rows * shape.cols;
+    let count = shape
+        .rows
+        .checked_mul(shape.cols)
+        .filter(|&c| c <= crate::ported::dynamic_array_reshape_family::GENERATED_CELL_LIMIT)
+        .ok_or_else(|| site.not_modelled(None))?;
     let task = helper(site, f, HelperInput::Map(sources), shape, count);
     Ok(Box::new(task))
 }

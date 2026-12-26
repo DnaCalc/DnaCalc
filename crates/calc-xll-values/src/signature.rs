@@ -177,11 +177,18 @@ impl XllSignature {
             return Err("# and $ are mutually exclusive".into());
         }
         if let XllType::InPlace(n) = result {
-            if !codes
-                .get(usize::from(n) - 1)
-                .is_some_and(|c| c.is_pointer() && *c != XllType::AsyncHandle)
-            {
-                return Err("in-place return does not name a pointer argument".into());
+            if !codes.get(usize::from(n) - 1).is_some_and(|c| {
+                c.is_pointer()
+                    && !matches!(
+                        c,
+                        XllType::AsyncHandle
+                            | XllType::CString
+                            | XllType::CountedString
+                            | XllType::WideString
+                            | XllType::WideCountedString
+                    )
+            }) {
+                return Err("in-place return does not name a mutable pointer argument".into());
             }
         }
         volatile |= macro_equivalent && codes.iter().any(|c| c.allows_reference());

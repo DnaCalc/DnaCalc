@@ -368,7 +368,7 @@ impl<'r> SharedReader<'r> {
 }
 
 /// The largest range lifted as an array: 2^24 cells, sixteen whole columns.
-const MAX_LIFTED_CELLS: u64 = 1 << 24;
+pub(super) const MAX_LIFTED_CELLS: u64 = 1 << 24;
 
 /// The shared reader as calc-func's [`CellReader`].
 pub(super) struct ReaderCells<'a, 'r> {

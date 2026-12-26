@@ -403,21 +403,26 @@ static MACRO_POSTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// # Safety
 /// `name` is null or points at a readable NUL-terminated UTF-16 string.
 pub unsafe extern "C" fn post_macro12(name: *const u16) {
-    if name.is_null() {
-        return;
-    }
-    let mut units = Vec::new();
-    let mut at = name;
-    while unsafe { at.read_unaligned() } != 0 && units.len() < 4096 {
-        units.push(unsafe { at.read_unaligned() });
-        at = unsafe { at.add(1) };
-    }
-    MACRO_POSTS.lock().unwrap().push(String::from_utf16_lossy(&units));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if name.is_null() {
+            return;
+        }
+        let mut units = Vec::new();
+        let mut at = name;
+        while unsafe { at.read_unaligned() } != 0 && units.len() < 4096 {
+            units.push(unsafe { at.read_unaligned() });
+            at = unsafe { at.add(1) };
+        }
+        MACRO_POSTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(String::from_utf16_lossy(&units));
+    }));
 }
 
 /// Remove and return the posted macro names that `owns` accepts, in posting order.
 pub(crate) fn take_macro_posts(owns: impl Fn(&str) -> bool) -> Vec<String> {
-    let mut posts = MACRO_POSTS.lock().unwrap();
+    let mut posts = MACRO_POSTS.lock().unwrap_or_else(|e| e.into_inner());
     let (mine, rest) = std::mem::take(&mut *posts).into_iter().partition(|n| owns(n));
     *posts = rest;
     mine
@@ -425,7 +430,11 @@ pub(crate) fn take_macro_posts(owns: impl Fn(&str) -> bool) -> Vec<String> {
 
 /// Whether a posted macro name that `owns` accepts waits.
 pub(crate) fn has_macro_post(owns: impl Fn(&str) -> bool) -> bool {
-    MACRO_POSTS.lock().unwrap().iter().any(|name| owns(name))
+    MACRO_POSTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|name| owns(name))
 }
 
 pub(crate) fn refuse_frame(frame: &mut Frame<'_>, why: &str) {

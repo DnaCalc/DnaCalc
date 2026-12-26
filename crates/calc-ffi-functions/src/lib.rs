@@ -347,59 +347,62 @@ pub unsafe extern "system" fn dna_engine_new(
     settings: *const Settings,
     engine: *mut *mut Engine,
 ) -> i32 {
-    if engine.is_null() {
-        return BAD_ARGUMENT;
-    }
-    #[cfg(target_arch = "wasm32")]
-    page::tell_of_faults();
-    let given = if settings.is_null() {
-        None
-    } else {
-        match unsafe { read_settings(settings) } {
-            Ok(given) => Some(given),
-            Err(status) => return status,
+    catch_unwind(AssertUnwindSafe(|| {
+        if engine.is_null() {
+            return BAD_ARGUMENT;
         }
-    };
-    let locale = match given
-        .as_ref()
-        .filter(|given| !given.locale.is_null())
-        .map(|given| unsafe { text(given.locale) })
-    {
-        Some(Ok(locale)) => locale,
-        Some(Err(_)) => return BAD_ARGUMENT,
-        None => "en-US".to_owned(),
-    };
-    if FormatProfile::for_culture(&locale).is_none() {
-        return BAD_ARGUMENT;
-    }
-    let processor = match given.map_or(0, |given| given.processor) {
-        0 => Processor::Default,
-        1 => Processor::This,
-        2 => Processor::Intel,
-        3 => Processor::Amd,
-        _ => return REFUSED,
-    };
-    let Ok(numeric) = processor.numeric_mode() else {
-        return REFUSED;
-    };
-    if given.is_some_and(|given| given.reserved != 0) {
-        return REFUSED;
-    }
-    let seed = given.map(|given| given.seed).filter(|seed| *seed != 0);
-    let made = Engine {
-        thread: std::thread::current().id(),
-        locale,
-        date_1904: given.is_some_and(|given| given.date_1904 != 0),
-        now: given.map(|given| given.now).filter(|now| *now != 0.),
-        seed,
-        processor,
-        numeric,
-        random: Rc::new(Cell::new(seed.unwrap_or_else(|| system_clock().to_bits()))),
-        parts: Default::default(),
-        error: RefCell::new(vec![0]),
-    };
-    unsafe { *engine = Box::into_raw(Box::new(made)) };
-    OK
+        #[cfg(target_arch = "wasm32")]
+        page::tell_of_faults();
+        let given = if settings.is_null() {
+            None
+        } else {
+            match unsafe { read_settings(settings) } {
+                Ok(given) => Some(given),
+                Err(status) => return status,
+            }
+        };
+        let locale = match given
+            .as_ref()
+            .filter(|given| !given.locale.is_null())
+            .map(|given| unsafe { text(given.locale) })
+        {
+            Some(Ok(locale)) => locale,
+            Some(Err(_)) => return BAD_ARGUMENT,
+            None => "en-US".to_owned(),
+        };
+        if FormatProfile::for_culture(&locale).is_none() {
+            return BAD_ARGUMENT;
+        }
+        let processor = match given.map_or(0, |given| given.processor) {
+            0 => Processor::Default,
+            1 => Processor::This,
+            2 => Processor::Intel,
+            3 => Processor::Amd,
+            _ => return REFUSED,
+        };
+        let Ok(numeric) = processor.numeric_mode() else {
+            return REFUSED;
+        };
+        if given.is_some_and(|given| given.reserved != 0) {
+            return REFUSED;
+        }
+        let seed = given.map(|given| given.seed).filter(|seed| *seed != 0);
+        let made = Engine {
+            thread: std::thread::current().id(),
+            locale,
+            date_1904: given.is_some_and(|given| given.date_1904 != 0),
+            now: given.map(|given| given.now).filter(|now| *now != 0.),
+            seed,
+            processor,
+            numeric,
+            random: Rc::new(Cell::new(seed.unwrap_or_else(|| system_clock().to_bits()))),
+            parts: Default::default(),
+            error: RefCell::new(vec![0]),
+        };
+        unsafe { *engine = Box::into_raw(Box::new(made)) };
+        OK
+    }))
+    .unwrap_or(FAILED)
 }
 
 #[unsafe(no_mangle)]
@@ -416,12 +419,15 @@ pub unsafe extern "system" fn dna_engine_free(engine: *mut Engine) {
 /// Whose last bits the engine's calculations have: 1, 2 or 3, never 0 for the default; 0 without an engine.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_processor(engine: *const Engine) -> u32 {
-    match unsafe { engine.as_ref() }.map(|engine| Processor::in_use(&engine.numeric)) {
-        None | Some(Processor::Default) => 0,
-        Some(Processor::This) => 1,
-        Some(Processor::Intel) => 2,
-        Some(Processor::Amd) => 3,
-    }
+    catch_unwind(AssertUnwindSafe(|| {
+        match unsafe { engine.as_ref() }.map(|engine| Processor::in_use(&engine.numeric)) {
+            None | Some(Processor::Default) => 0,
+            Some(Processor::This) => 1,
+            Some(Processor::Intel) => 2,
+            Some(Processor::Amd) => 3,
+        }
+    }))
+    .unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
@@ -438,14 +444,19 @@ pub unsafe extern "system" fn dna_last_error(engine: *const Engine) -> *const u1
         b'e' as u16,
         0,
     ];
-    unsafe { engine.as_ref() }.map_or(NO_ENGINE.as_ptr(), |engine| engine.error.borrow().as_ptr())
+    catch_unwind(AssertUnwindSafe(|| {
+        unsafe { engine.as_ref() }.map_or(NO_ENGINE.as_ptr(), |engine| engine.error.borrow().as_ptr())
+    }))
+    .unwrap_or(NO_ENGINE.as_ptr())
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_free(answer: *const Table) {
-    if !answer.is_null() {
-        drop(unsafe { Box::from_raw(answer.cast_mut()) });
-    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if !answer.is_null() {
+            drop(unsafe { Box::from_raw(answer.cast_mut()) });
+        }
+    }));
 }
 
 #[unsafe(no_mangle)]
@@ -520,20 +531,25 @@ pub unsafe extern "system" fn dna_parameters(
 /// Copy `size` bytes, for VBA, which reads no memory at an address. The two places can overlap.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_copy(to: *mut c_void, from: *const c_void, size: usize) {
-    if size != 0 {
-        unsafe { std::ptr::copy(from.cast::<u8>(), to.cast::<u8>(), size) };
-    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if size != 0 && !to.is_null() && !from.is_null() {
+            unsafe { std::ptr::copy(from.cast::<u8>(), to.cast::<u8>(), size) };
+        }
+    }));
 }
 
 /// The code units of a text before its zero.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_length(text: *const u16) -> usize {
-    if text.is_null() {
-        return 0;
-    }
-    (0..)
-        .find(|at| unsafe { *text.add(*at) } == 0)
-        .expect("a text ends")
+    catch_unwind(AssertUnwindSafe(|| {
+        if text.is_null() {
+            return 0;
+        }
+        (0..)
+            .find(|at| unsafe { *text.add(*at) } == 0)
+            .expect("a text ends")
+    }))
+    .unwrap_or(0)
 }
 
 /// Write `made` and a zero to `to`, all or nothing, and say how long it is.
@@ -565,16 +581,19 @@ pub unsafe extern "system" fn dna_from_utf8(
     room: usize,
     length: *mut usize,
 ) -> i32 {
-    if from.is_null() {
-        return BAD_ARGUMENT;
-    }
-    match unsafe { std::ffi::CStr::from_ptr(from) }.to_str() {
-        Ok(text) => {
-            let units: Vec<u16> = text.encode_utf16().collect();
-            unsafe { write(&units, to, room, length) }
+    catch_unwind(AssertUnwindSafe(|| {
+        if from.is_null() {
+            return BAD_ARGUMENT;
         }
-        Err(_) => REFUSED,
-    }
+        match unsafe { std::ffi::CStr::from_ptr(from) }.to_str() {
+            Ok(text) => {
+                let units: Vec<u16> = text.encode_utf16().collect();
+                unsafe { write(&units, to, room, length) }
+            }
+            Err(_) => REFUSED,
+        }
+    }))
+    .unwrap_or(FAILED)
 }
 
 #[unsafe(no_mangle)]
@@ -585,16 +604,19 @@ pub unsafe extern "system" fn dna_to_utf8(
     room: usize,
     length: *mut usize,
 ) -> i32 {
-    if from.is_null() && units != 0 {
-        return BAD_ARGUMENT;
-    }
-    let units = if units == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(from, units) }
-    };
-    match String::from_utf16(units) {
-        Ok(text) => unsafe { write(text.as_bytes(), to.cast::<u8>(), room, length) },
-        Err(_) => REFUSED,
-    }
+    catch_unwind(AssertUnwindSafe(|| {
+        if from.is_null() && units != 0 {
+            return BAD_ARGUMENT;
+        }
+        let units = if units == 0 {
+            &[]
+        } else {
+            unsafe { std::slice::from_raw_parts(from, units) }
+        };
+        match String::from_utf16(units) {
+            Ok(text) => unsafe { write(text.as_bytes(), to.cast::<u8>(), room, length) },
+            Err(_) => REFUSED,
+        }
+    }))
+    .unwrap_or(FAILED)
 }

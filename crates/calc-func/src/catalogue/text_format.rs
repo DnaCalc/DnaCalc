@@ -1548,6 +1548,9 @@ fn filterxml_tag(tag: &str) -> Option<(FilterxmlTag, String)> {
         let attribute = rest[..equals].trim_matches(FILTERXML_WHITE_SPACE);
         let quoted = rest[equals + 1..].trim_start_matches(FILTERXML_WHITE_SPACE);
         let quote = quoted.chars().next()?;
+        if !matches!(quote, '\'' | '"') {
+            return None;
+        }
         let close = quoted[1..].find(quote)? + 1;
         let (before, after) = rest.split_at(rest.len() - quoted.len());
         let declared = attribute == "xmlns" || attribute.starts_with("xmlns:");

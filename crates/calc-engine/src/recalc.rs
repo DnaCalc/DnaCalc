@@ -7103,11 +7103,22 @@ fn change_between(before: Option<&CalcValue>, after: Option<&CalcValue>) -> Opti
             return None;
         }
         (Some(a), Some(b)) => match (a.as_number(), b.as_number()) {
-            (Some(x), Some(y)) => (x - y).abs(),
+            (Some(x), Some(y)) => {
+                let diff = (x - y).abs();
+                if x.is_finite() && y.is_finite() && diff.is_finite() {
+                    diff
+                } else {
+                    f64::INFINITY
+                }
+            }
             (None, Some(y))
                 if a.as_text().is_some() || a.as_error().is_some() || a.as_logical().is_some() =>
             {
-                y.abs()
+                if y.is_finite() {
+                    y.abs()
+                } else {
+                    f64::INFINITY
+                }
             }
             _ if a == b => 0.0,
             _ => f64::INFINITY,

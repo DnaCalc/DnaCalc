@@ -246,8 +246,8 @@ fn read_drawing(
                             let value = number(&events.text()?);
                             let point = if path[0] == "to" { &mut to } else { &mut from };
                             match local.as_str() {
-                                "col" => point.column = u32::try_from(value).unwrap_or(0),
-                                "row" => point.row = u32::try_from(value).unwrap_or(0),
+                                "col" => point.column = u32::try_from(value).map(|v| v.min(16_384)).unwrap_or(0),
+                                "row" => point.row = u32::try_from(value).map(|v| v.min(1_048_576)).unwrap_or(0),
                                 "colOff" => point.column_offset = value,
                                 _ => point.row_offset = value,
                             }

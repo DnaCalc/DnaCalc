@@ -158,7 +158,7 @@ pub(crate) fn read_archive(
         || place.total == u64::from(u16::MAX)
         || place.size == u64::from(u32::MAX)
         || place.offset == u64::from(u32::MAX);
-    let zip64 = saturated || place.offset + place.size != end_offset;
+    let zip64 = saturated || place.offset.checked_add(place.size) != Some(end_offset);
     if zip64 && !read_zip64_end(source, &mut place)? && saturated {
         return Err(OpenError::Zip64Archive);
     }

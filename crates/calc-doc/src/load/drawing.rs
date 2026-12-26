@@ -944,9 +944,9 @@ pub(super) fn point(node: &Node) -> DrawingPoint {
             .unwrap_or(0)
     };
     DrawingPoint {
-        column: u32::try_from(value("col")).unwrap_or(0),
+        column: u32::try_from(value("col")).map(|v| v.min(16_384)).unwrap_or(0),
         column_offset: value("colOff"),
-        row: u32::try_from(value("row")).unwrap_or(0),
+        row: u32::try_from(value("row")).map(|v| v.min(1_048_576)).unwrap_or(0),
         row_offset: value("rowOff"),
     }
 }

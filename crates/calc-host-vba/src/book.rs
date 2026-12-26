@@ -375,8 +375,7 @@ impl Factory {
     fn read(&self, path: &str, read: ReadFile<'_>) -> Result<Vec<u8>, AutoError> {
         match (read(path), &self.options.loader) {
             (Some(Ok(bytes)), _) => Ok(bytes),
-            (Some(Err(why)), Some(loader)) => loader(path).map_err(|_| why),
-            (Some(Err(why)), None) => Err(why),
+            (Some(Err(why)), _) => Err(why),
             (None, Some(loader)) => loader(path).map_err(|_| not_found(path)),
             (None, None) => Err(AutoError::not_modelled("Workbooks.Open without a file loader", "dc-oxh8w.75")),
         }

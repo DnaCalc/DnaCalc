@@ -71,6 +71,9 @@ impl PasswordHash {
         if self.algorithm != "SHA-512" {
             return Err("a password hash other than SHA-512");
         }
+        if self.spin_count > 1_000_000 {
+            return Err("a password hash spin count above 1,000,000");
+        }
         let salt = decode(&self.salt).ok_or("a password salt that is not base64")?;
         Ok(encode(&sha512(&salt, password, self.spin_count, false)) == self.hash)
     }

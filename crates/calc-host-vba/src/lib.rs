@@ -1344,9 +1344,7 @@ fn prepare_project_compiled(
         worksheet_controls, default_directory, context.policy() == Some(calc_vba::policy::PolicyMode::Safe),
     ));
     use calc_host::automation::{Actor, CallerContext, FileOrigin as ModelOrigin, Grant};
-    let automation = if let Some(grant) = &grant
-        && host.loaded().spreadsheet_format() == calc_host::SpreadsheetFormat::Xlam
-    {
+    let automation = if let Some(grant) = &grant {
         let level = match grant.policy() {
             calc_macro_security::VbaPolicy::Guarded => calc_macro_security::MacroSecurity::Guarded,
             calc_macro_security::VbaPolicy::Full => calc_macro_security::MacroSecurity::Unguarded,

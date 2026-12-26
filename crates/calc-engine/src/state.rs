@@ -1242,7 +1242,9 @@ impl EngineState {
                     values.insert(cell, cache.value().to_value());
                 }
             }
-            if values.len() as u64 == array.area().cell_count() {
+            if array.area().cell_count() <= (1 << 24)
+                && values.len() as u64 == array.area().cell_count()
+            {
                 let shape = calc_value::ArrayShape {
                     rows: array.area().row_count() as usize,
                     cols: array.area().column_count() as usize,

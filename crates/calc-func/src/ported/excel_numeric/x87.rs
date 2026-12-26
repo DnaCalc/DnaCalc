@@ -42,7 +42,7 @@ pub(super) fn atan(x: f64) -> f64 {
             "fld1",
             "fpatan",
             "fstp qword ptr [{res}]",
-            "fldcw word ptr [{save}]",
+            "fnclex", "fldcw word ptr [{save}]",
             x = in(reg) &x,
             res = in(reg) &mut result,
             core = in(reg) &cw_core,
@@ -73,7 +73,7 @@ pub(super) fn atan_reduced(x: f64) -> f64 {
             "fnstcw word ptr [{save}]", "fldcw word ptr [{core}]",
             "fld1", "fld qword ptr [{x}]", "fpatan",
             "fldpi", "fdiv qword ptr [{two}]", "fsubrp st(1), st(0)",
-            "fstp qword ptr [{res}]", "fldcw word ptr [{save}]",
+            "fstp qword ptr [{res}]", "fnclex", "fldcw word ptr [{save}]",
             x = in(reg) &magnitude, two = in(reg) &two, res = in(reg) &mut result,
             core = in(reg) &cw_core, save = in(reg) &mut cw_save,
             options(nostack, preserves_flags),
@@ -99,7 +99,7 @@ pub(super) fn mul(a: f64, b: f64) -> f64 {
             "fld qword ptr [{b}]",     // st0 = b, st1 = a
             "fmulp st(1), st",         // st0 = RN64(a*b)
             "fstp qword ptr [{res}]",  // RN53 store
-            "fldcw word ptr [{save}]",
+            "fnclex", "fldcw word ptr [{save}]",
             a = in(reg) &a,
             b = in(reg) &b,
             res = in(reg) &mut result,
@@ -127,7 +127,7 @@ pub(super) fn add(a: f64, b: f64) -> f64 {
             "fld qword ptr [{a}]",     // st0 = a
             "fadd qword ptr [{b}]",    // st0 = RN64(a+b)
             "fstp qword ptr [{res}]",  // RN53 store
-            "fldcw word ptr [{save}]",
+            "fnclex", "fldcw word ptr [{save}]",
             a = in(reg) &a,
             b = in(reg) &b,
             res = in(reg) &mut result,
@@ -153,7 +153,7 @@ pub(super) fn sub(a: f64, b: f64) -> f64 {
             "fld qword ptr [{a}]",     // st0 = a
             "fsub qword ptr [{b}]",    // st0 = RN64(a-b)
             "fstp qword ptr [{res}]",  // RN53 store
-            "fldcw word ptr [{save}]",
+            "fnclex", "fldcw word ptr [{save}]",
             a = in(reg) &a,
             b = in(reg) &b,
             res = in(reg) &mut result,
@@ -179,7 +179,7 @@ pub(super) fn div(a: f64, b: f64) -> f64 {
             "fld qword ptr [{a}]",     // st0 = a
             "fdiv qword ptr [{b}]",    // st0 = RN64(a/b)
             "fstp qword ptr [{res}]",  // RN53 store
-            "fldcw word ptr [{save}]",
+            "fnclex", "fldcw word ptr [{save}]",
             a = in(reg) &a,
             b = in(reg) &b,
             res = in(reg) &mut result,
@@ -205,7 +205,7 @@ pub(super) fn recip(x: f64) -> f64 {
             "fld1",                    // st0 = 1
             "fdiv qword ptr [{x}]",    // st0 = RN64(1/x)
             "fstp qword ptr [{res}]",  // RN53 store
-            "fldcw word ptr [{save}]",
+            "fnclex", "fldcw word ptr [{save}]",
             x = in(reg) &x,
             res = in(reg) &mut result,
             core = in(reg) &cw_core,
@@ -275,7 +275,7 @@ pub(super) mod raw {
                 "fldcw word ptr [{cw}]",
                 "fld tbyte ptr [{x}]",
                 "fstp qword ptr [{res}]",
-                "fldcw word ptr [{save}]",
+                "fnclex", "fldcw word ptr [{save}]",
                 x = in(reg) x.0.as_ptr(),
                 res = in(reg) &mut result,
                 cw = in(reg) &cw,
@@ -301,7 +301,7 @@ pub(super) mod raw {
                         "fld tbyte ptr [{b}]",     // st0 = b, st1 = a
                         $inst,                     // st0 = a <op> b
                         "fstp tbyte ptr [{out}]",
-                        "fldcw word ptr [{save}]",
+                        "fnclex", "fldcw word ptr [{save}]",
                         a = in(reg) a.0.as_ptr(),
                         b = in(reg) b.0.as_ptr(),
                         out = in(reg) out.0.as_mut_ptr(),
@@ -345,7 +345,7 @@ pub(super) mod raw {
                         "fld tbyte ptr [{x}]",
                         $inst,
                         "fstp tbyte ptr [{out}]",
-                        "fldcw word ptr [{save}]",
+                        "fnclex", "fldcw word ptr [{save}]",
                         x = in(reg) x.0.as_ptr(),
                         out = in(reg) out.0.as_mut_ptr(),
                         cw = in(reg) &cw,
@@ -404,7 +404,7 @@ pub(super) mod raw {
                 "fptan",                   // st0 = 1.0, st1 = tan(x)
                 "fstp st(0)",              // drop the pushed 1.0
                 "fstp tbyte ptr [{out}]",
-                "fldcw word ptr [{save}]",
+                "fnclex", "fldcw word ptr [{save}]",
                 x = in(reg) x.0.as_ptr(),
                 out = in(reg) out.0.as_mut_ptr(),
                 cw = in(reg) &cw,
@@ -427,7 +427,7 @@ pub(super) mod raw {
                 "fld tbyte ptr [{x}]",     // st0 = x, st1 = y
                 "fyl2x",                   // st0 = y*log2(x), pop
                 "fstp tbyte ptr [{out}]",
-                "fldcw word ptr [{save}]",
+                "fnclex", "fldcw word ptr [{save}]",
                 y = in(reg) y.0.as_ptr(),
                 x = in(reg) x.0.as_ptr(),
                 out = in(reg) out.0.as_mut_ptr(),
@@ -452,7 +452,7 @@ pub(super) mod raw {
                 "fld tbyte ptr [{x}]",
                 "fyl2xp1",
                 "fstp tbyte ptr [{out}]",
-                "fldcw word ptr [{save}]",
+                "fnclex", "fldcw word ptr [{save}]",
                 y = in(reg) y.0.as_ptr(),
                 x = in(reg) x.0.as_ptr(),
                 out = in(reg) out.0.as_mut_ptr(),
@@ -476,7 +476,7 @@ pub(super) mod raw {
                 "fld tbyte ptr [{x}]",
                 "fpatan",
                 "fstp tbyte ptr [{out}]",
-                "fldcw word ptr [{save}]",
+                "fnclex", "fldcw word ptr [{save}]",
                 y = in(reg) y.0.as_ptr(),
                 x = in(reg) x.0.as_ptr(),
                 out = in(reg) out.0.as_mut_ptr(),
@@ -502,7 +502,7 @@ pub(super) mod raw {
                 "fscale",                  // st0 = x*2^trunc(k), st1 = k
                 "fstp tbyte ptr [{out}]",
                 "fstp st(0)",              // drop k
-                "fldcw word ptr [{save}]",
+                "fnclex", "fldcw word ptr [{save}]",
                 x = in(reg) x.0.as_ptr(),
                 k = in(reg) k.0.as_ptr(),
                 out = in(reg) out.0.as_mut_ptr(),
@@ -537,7 +537,7 @@ pub(super) mod raw {
                         "jnz 2b",
                         "fstp tbyte ptr [{out}]",
                         "fstp st(0)",              // drop modulus
-                        "fldcw word ptr [{words} + 2]",
+                        "fnclex", "fldcw word ptr [{words} + 2]",
                         x = in(reg) x.0.as_ptr(),
                         m = in(reg) modulus.0.as_ptr(),
                         out = in(reg) out.0.as_mut_ptr(),
@@ -584,7 +584,7 @@ pub(super) mod raw {
                 "jnz 2b",
                 "fstp tbyte ptr [{out}]",
                 "fstp st(0)",
-                "fldcw word ptr [{words} + 2]",
+                "fnclex", "fldcw word ptr [{words} + 2]",
                 x = in(reg) x.0.as_ptr(),
                 m = in(reg) modulus.0.as_ptr(),
                 out = in(reg) out.0.as_mut_ptr(),
@@ -614,7 +614,7 @@ pub(super) mod raw {
                         "fldcw word ptr [{cw}]",
                         $inst,
                         "fstp tbyte ptr [{out}]",
-                        "fldcw word ptr [{save}]",
+                        "fnclex", "fldcw word ptr [{save}]",
                         out = in(reg) out.0.as_mut_ptr(),
                         cw = in(reg) &cw,
                         save = in(reg) &mut cw_save,
