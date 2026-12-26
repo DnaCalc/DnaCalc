@@ -260,9 +260,18 @@ impl App {
         self.com.listed.replace(Some((admission, projection.ribbon_revision())));
     }
 
-    /// No XLL's commands are on the list here, so none is asked for.
-    pub(super) fn run_addin_command(&self, _: &str, command: &str, _: calc_skin::WorkbookId) -> Result<(), String> {
-        Err(format!("This program cannot run {command} from the Add-ins window."))
+    /// A command of an XLL that a person chose, from its menu or in the Add-ins window.
+    pub(super) fn run_addin_command(&self, _: &str, command: &str, workbook: calc_skin::WorkbookId) -> Result<(), String> {
+        if self.with_shown_host(|host| host.workbook()) != Some(workbook) {
+            return Err("The workbook it was asked for is closed.".into());
+        }
+        if HostRuntime::thread_default().macro_waits() {
+            return Err("A macro is waiting. Run the command when it has ended.".into());
+        }
+        self.sync_classic_automation();
+        let ran = self.run_xll_command(command);
+        self.post_primary_packets();
+        ran
     }
 
     pub(super) fn forget_addin(&self, _: &str) {}

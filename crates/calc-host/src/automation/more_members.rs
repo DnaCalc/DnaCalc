@@ -21,8 +21,8 @@ impl WorkbookAutomation {
         Self::register_names_more(handlers);
         Self::register_views(handlers);
 
-        // A workbook opens here only without a password, by one person, and is never signed or marked as final.
-        for member in ["HasPassword", "WriteReserved", "MultiUserEditing", "AutoSaveOn", "Final", "VBASigned", "IsInplace", "ForceFullCalculation", "CheckCompatibility"] {
+        // A workbook is edited here by one person, and is never signed or marked as final.
+        for member in ["WriteReserved", "MultiUserEditing", "AutoSaveOn", "Final", "VBASigned", "IsInplace", "ForceFullCalculation", "CheckCompatibility"] {
             handlers.on("Workbook", member, Get, |m, t, c| {
                 no_args(c)?;
                 m.with_target(t, |_, _| Ok(AutoValue::Bool(false)))
@@ -116,13 +116,13 @@ impl WorkbookAutomation {
                 Ok(SessionCommand::Edit { edits: vec![CellEdit::RestoreNames(held)] })
             })
         });
-        // XlXLMMacroType: a function, a command, or no macro of Excel 4.0.
+        // XlXLMMacroType: a function, a command, or xlNone (Excel 16.0.20729) for a name that is no macro of Excel 4.0.
         handlers.on("Name", "MacroType", Get, |m, t, c| {
             m.with_name(t, c, |_, _, name| {
                 Ok(AutoValue::I4(match (name.function, name.xlm || name.vb_procedure) {
                     (true, _) => 1,
                     (false, true) => 2,
-                    _ => 3,
+                    _ => -4142,
                 }))
             })
         });

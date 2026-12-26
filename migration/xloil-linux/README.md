@@ -110,6 +110,7 @@ into was compared with ours, numbers by their bits:
 | `TestSQL.xlsx` | 57 of 59 | the last letter of a kept database's name: it counts how often the cell was calculated |
 | `TestUtils.xlsx` | 482 of 544 | one such letter, one `RAND()`, and the 60 sorted numbers that come after it |
 | `PythonTest.xlsx` | 219 of 236 | 5 such letters, 3 thread numbers, 6 cells about a file that the workbook names with a backslash, the product code and its check, and the check of all |
+| `TestTestAddin.xlsx` (C++, built with Visual C++ from the same commit) | all that were looked at: `testTranspose` gives the transpose in both, and not the values saved in the file | |
 | `PythonTestAsync.xlsm`, without the old module | 18 of 23 | two times of the day, a check of one, and the workbook's name in two |
 
 `D91` is `0x1.2aaaaaaaa0000p-2` in both. The value saved in the file is from an older version. With pandas 3.1.2 the original fails on columns of text; ours was run with 3.0.5.

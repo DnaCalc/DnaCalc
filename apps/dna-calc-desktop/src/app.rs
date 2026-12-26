@@ -267,6 +267,9 @@ struct App {
     /// What the pages and the workbooks' forms tell each other, and the window that shows each open form.
     forms: RefCell<Option<Rc<calc_vba::calcforms::MessageLink>>>,
     form_homes: RefCell<std::collections::BTreeMap<u64, std::rc::Weak<Window>>>,
+    /// What Finder and the menu bar asked for and the page has not been told yet.
+    #[cfg(target_os = "macos")]
+    asked: RefCell<VecDeque<calc_platform_desktop::Asked>>,
 }
 
 /// The mark on the page's messages about UserForms, both ways (desktop-bridge.js).
@@ -854,6 +857,8 @@ impl App {
         self.deliver_held();
         self.serve_macro_files();
         self.serve_addins();
+        #[cfg(target_os = "macos")]
+        self.do_what_was_asked();
     }
 
     /// Native returns, RTD, calculation and the windows' sizes, once per tick.
@@ -1137,6 +1142,8 @@ Open the download page now?"
         updates: Rc::new(updates),
         forms: RefCell::default(),
         form_homes: RefCell::default(),
+        #[cfg(target_os = "macos")]
+        asked: RefCell::default(),
     });
     {
         let weak = Rc::downgrade(&app);
@@ -1154,7 +1161,15 @@ Open the download page now?"
     #[cfg(windows)]
     app.hear_new_workbooks();
     #[cfg(windows)]
-    app.addin_list.desk.runs_commands_with(Rc::new(manage_addins::Commands(Rc::downgrade(&app))));
+    {
+        app.addin_list.desk.runs_commands_with(Rc::new(manage_addins::Commands(Rc::downgrade(&app))));
+        let weak = Rc::downgrade(&app);
+        app.com.objects.shows_messages(Rc::new(move |text, title, buttons| {
+            let app = weak.upgrade()?;
+            let _others = app.asking();
+            ask_for_addin(app.window().frame, text, title, buttons)
+        }));
+    }
     app.connect(&window)?;
     if window.web.is_some() {
         app.connect_forms();

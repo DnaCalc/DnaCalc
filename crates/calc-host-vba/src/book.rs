@@ -294,10 +294,29 @@ impl Factory {
         place: Option<&str>,
         opening_file: bool,
     ) -> Result<u64, AutoError> {
+        self.create_with_password(name, bytes, None, grant, read_only, place, opening_file)
+    }
+
+    /// [`Self::create`] of a file that may be encrypted with `password`.
+    fn create_with_password(
+        &self,
+        name: &str,
+        bytes: Vec<u8>,
+        password: Option<&str>,
+        grant: Option<&ProjectGrant>,
+        read_only: bool,
+        place: Option<&str>,
+        opening_file: bool,
+    ) -> Result<u64, AutoError> {
         let fail = |what: String| AutoError::excel(1004, what);
         let runtime = self.runtime.upgrade().ok_or(AutoError::Disconnected)?;
+        let source = MemorySource::new(bytes).named(name);
+        let source = match password {
+            Some(password) => source.with_password(password),
+            None => source,
+        };
         let session = HostSession::open(
-            Arc::new(MemorySource::new(bytes).named(name)),
+            Arc::new(source),
             &OpenPolicy::default(),
             runtime.regional_options(),
         )
@@ -470,17 +489,12 @@ impl BookFactory for Factory {
         &self, path: &str, place: Option<&str>, read: ReadFile<'_>, read_only: bool, password: Option<&str>,
     ) -> Result<u64, AutoError> {
         let bytes = self.read(path, read)?;
-        if bytes.starts_with(OLE2_MAGIC) && password.is_some_and(|p| !p.is_empty()) {
-            return Err(AutoError::not_modelled(
-                "Workbooks.Open Password for encrypted workbook",
-                "dc-oxh8w.75",
-            ));
-        }
         if let Some(format) = TextFormat::of_file(path, &bytes) {
             return self.create_from_text(path, &bytes, format, &format.into(), read_only);
         }
         // ww21 Workbooks.Open.password.unencrypted: Password is ignored for unencrypted files.
-        self.create(path, bytes, self.options.grant.as_ref(), read_only, place, true)
+        let password = password.filter(|password| !password.is_empty());
+        self.create_with_password(path, bytes, password, self.options.grant.as_ref(), read_only, place, true)
     }
     fn tell_opened(&self, id: u64) -> Told {
         use calc_vba::dialog::{Served, serve};

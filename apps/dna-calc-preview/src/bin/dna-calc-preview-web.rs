@@ -46,6 +46,22 @@ mod browser {
         Ok(())
     }
 
+    /// Runs the page's own command that the person chose in the program's menu bar (the bridge's `dnacalc-desktop-run`
+    /// event), as its key or its button does.
+    fn receive_desktop_commands(window: &web_sys::Window, state: Session) -> Result<(), JsValue> {
+        let chosen = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+            let name = js_sys::Reflect::get(&event, &JsValue::from_str("detail")).ok().and_then(|name| name.as_string());
+            let known = [files::NEW, files::OPEN, files::SAVE, files::SAVE_AS, files::PRINT];
+            let Some(command) = known.into_iter().find(|known| name.as_deref() == Some(known)) else { return };
+            if let Err(error) = state.command(command) {
+                state.say(state.command_error(&error));
+            }
+        });
+        window.add_event_listener_with_callback("dnacalc-desktop-run", chosen.as_ref().unchecked_ref())?;
+        chosen.forget();
+        Ok(())
+    }
+
     /// Opens, in this page, the workbook the program read from the file the person chose in its Open
     /// dialog (the bridge's `dnacalc-desktop-open` event: its name and bytes): the same open, and the
     /// same review of an edited workbook, as the file input's.
@@ -251,7 +267,7 @@ mod browser {
                 if let Err(error) = receive_macro_news(&window, state) {
                     state.refuse(Refusal::Transport(format!("{error:?}")));
                 }
-                if let Err(error) = receive_desktop_opens(&window, state) {
+                if let Err(error) = receive_desktop_opens(&window, state).and_then(|()| receive_desktop_commands(&window, state)) {
                     state.refuse(Refusal::Transport(format!("{error:?}")));
                 }
             } else if let Err(error) = dna_kit::windows::ask_before_closing(state) {
