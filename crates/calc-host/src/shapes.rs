@@ -1656,11 +1656,11 @@ pub(crate) fn changed(
         Ok(index)
     };
     // Saving a drawing edit rewrites or removes its stored element (dc-zjsg.4).
-    // Visibility is editable even while a shape is hidden. Preserved objects keep their stored XML.
-    let find_editable = |shapes: &[Shape], id: u32, allow_hidden: bool| -> Result<usize, String> {
+    // A hidden shape changes as any other. Preserved objects keep their stored XML.
+    let find_editable = |shapes: &[Shape], id: u32| -> Result<usize, String> {
         let index = shapes
             .iter()
-            .position(|s| s.id == id && (allow_hidden || !s.hidden))
+            .position(|s| s.id == id)
             .ok_or_else(|| refusal("The shape no longer exists"))?;
         let shape = &shapes[index];
         if shape.kept.is_some() || contains_kept(shape) {
@@ -1811,7 +1811,7 @@ pub(crate) fn changed(
             shapes.push(shape);
         }
         ShapeChange::Delete { id } => {
-            let index = find_editable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id)?;
             shapes.remove(index);
             // A connector glued to the deleted shape stays where it is, unglued (Excel).
             for s in &mut shapes {
@@ -1839,7 +1839,7 @@ pub(crate) fn changed(
         ShapeChange::LockAspect { id, on } => anywhere(&mut shapes, id)?.lock_aspect = on,
         ShapeChange::Shadow { id, shadow } => anywhere(&mut shapes, id)?.shadow = shadow,
         ShapeChange::Crop { id, crop } => {
-            let index = find_editable(&shapes, id, true)?;
+            let index = find_editable(&shapes, id)?;
             let share = |[l, t, r, b]: [i64; 4]| ((100_000 - l - r) as f64 / 100_000.0, (100_000 - t - b) as f64 / 100_000.0);
             let held = shapes[index].media.as_ref().map_or([0; 4], |media| media.crop);
             let (was, is) = (share(held), share(crop));
@@ -1866,7 +1866,7 @@ pub(crate) fn changed(
                 place_in_group(host, sheet, &mut shapes, id, wanted, originals)?;
                 return Ok(shapes);
             }
-            let index = find_editable(&shapes, id, true)?;
+            let index = find_editable(&shapes, id)?;
             let stored = originals.holds(&shapes[index]);
             let (l, t, w, h) = anchor_rect(host, sheet, &shapes[index], stored);
             let (l, t, w, h) = (
@@ -1914,19 +1914,19 @@ pub(crate) fn changed(
         }
         ShapeChange::Link { id, link } => anywhere(&mut shapes, id)?.link = link,
         ShapeChange::Follows { id, locked, prints } => {
-            let index = find_editable(&shapes, id, true)?;
+            let index = find_editable(&shapes, id)?;
             let shape = &mut shapes[index];
             (shape.locked, shape.prints) = (locked.unwrap_or(shape.locked), prints.unwrap_or(shape.prints));
         }
         ShapeChange::EditAs { id, edit_as } => {
-            let index = find_editable(&shapes, id, true)?;
+            let index = find_editable(&shapes, id)?;
             if originals.holds(&shapes[index]) && !matches!(shapes[index].anchor, ChartAnchor::TwoCell { .. }) {
                 return Err(refusal("The file states this shape's place by one cell or none, which is kept"));
             }
             shapes[index].edit_as = edit_as;
         }
         ShapeChange::Adjust { id, adjust } => {
-            let index = find_editable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id)?;
             shapes[index].adjust = adjust;
         }
         ShapeChange::Fill { id, fill } => {
@@ -1936,7 +1936,7 @@ pub(crate) fn changed(
             anywhere(&mut shapes, id)?.line = line;
         }
         ShapeChange::Rotate { id, rotation } => {
-            let index = find_editable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id)?;
             if !(0..21_600_000).contains(&rotation) {
                 return Err(refusal("Use a turn from 0 up to 360 degrees"));
             }
@@ -1956,7 +1956,7 @@ pub(crate) fn changed(
             reroute_connectors(host, sheet, &mut shapes, id, originals);
         }
         ShapeChange::Duplicate { id, dx, dy } => {
-            let index = find_editable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id)?;
             let (dx, dy) = (dx.get(), dy.get());
             if !finite(dx) || !finite(dy) {
                 return Err(refusal("Use a finite offset"));
@@ -1989,7 +1989,7 @@ pub(crate) fn changed(
             }
         }
         ShapeChange::Nudge { id, dx, dy } => {
-            let index = find_editable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id)?;
             let stored = originals.holds(&shapes[index]);
             let (l, t, w, h) = anchor_rect(host, sheet, &shapes[index], stored);
             let (dx, dy) = (dx.get(), dy.get());
@@ -2001,7 +2001,7 @@ pub(crate) fn changed(
             reroute_connectors(host, sheet, &mut shapes, id, originals);
         }
         ShapeChange::Flip { id, horizontal } => {
-            let index = find_editable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id)?;
             if !matches!(
                 shapes[index].kind,
                 ShapeKind::Shape | ShapeKind::TextBox | ShapeKind::Picture | ShapeKind::Group
@@ -2047,7 +2047,7 @@ pub(crate) fn changed(
         ShapeChange::Group { ids } => {
             let mut members = Vec::new();
             for &id in &ids {
-                let index = find_editable(&shapes, id, false)?;
+                let index = find_editable(&shapes, id)?;
                 if members.contains(&index) {
                     return Err(refusal("Name each shape once"));
                 }
@@ -2098,7 +2098,7 @@ pub(crate) fn changed(
             shapes.insert(top + 1 - members.len(), group);
         }
         ShapeChange::Ungroup { id } => {
-            let index = find_editable(&shapes, id, false)?;
+            let index = find_editable(&shapes, id)?;
             let group = shapes[index].clone();
             if group.kind != ShapeKind::Group {
                 return Err(refusal("Only a group comes apart"));

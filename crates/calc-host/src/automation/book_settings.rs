@@ -34,7 +34,7 @@ fn flag(text: &str) -> bool {
 /// The value of a custom property, which the file holds as text.
 fn property_text(value: &AutoValue) -> Result<String, AutoError> {
     match value {
-        AutoValue::Bool(on) => Ok(if *on { "True" } else { "False" }.to_owned()),
+        AutoValue::Bool(on) => Ok(if *on { "-1" } else { "0" }.to_owned()),
         value => value.as_text().or_else(|| super::report_draw::number(value).ok().map(|number| number.to_string())).ok_or_else(geometry::type_mismatch),
     }
 }
@@ -166,19 +166,22 @@ impl WorkbookAutomation {
             handlers.on("CustomProperties", member, Get, |m, t, c| {
                 let [index] = c.args.as_slice() else { return Err(geometry::bad_count()) };
                 let held = m.custom_properties(t)?;
-                let at = match index {
-                    AutoValue::Text(name) => held.iter().position(|(own, _)| own.eq_ignore_ascii_case(&name.to_string_lossy())),
-                    index => usize::try_from(geometry::integer(index)? - 1).ok().filter(|at| *at < held.len()),
-                };
-                Self::custom_property(t, at.ok_or_else(refused)?)
+                // Excel takes the number alone, also for a property whose name it knows.
+                let at = usize::try_from(geometry::integer(index)? - 1).ok().filter(|at| *at < held.len());
+                Self::custom_property(t, at.ok_or_else(|| AutoError::excel(9, "Subscript out of range"))?)
             });
         }
         handlers.on("CustomProperties", "Add", Method, |m, t, c| {
             let [name, value] = c.args.as_slice() else { return Err(geometry::bad_count()) };
             let name = name.as_text().filter(|name| !name.is_empty()).ok_or_else(refused)?;
             let value = property_text(value)?;
-            let at = m.custom_properties(t)?.len();
-            m.change_custom_properties(t, |held| held.push((name.clone(), value.clone())))?;
+            // A second property of that name takes the place of the first.
+            let held = m.custom_properties(t)?;
+            let at = held.iter().position(|(own, _)| own.eq_ignore_ascii_case(&name)).unwrap_or(held.len());
+            m.change_custom_properties(t, |held| match held.get_mut(at) {
+                Some(own) => own.1.clone_from(&value),
+                None => held.push((name.clone(), value.clone())),
+            })?;
             Self::custom_property(t, at)
         });
         for (member, kind) in [("Name", Get), ("Value", Get), ("_Default", Get)] {

@@ -167,7 +167,7 @@ End With
 r = r & "/" & Range("K1").Value & Range("L1").Value & Range("M1").Value
 # every area of one range meets every area of the next | $B$2,$D$2:$D$3 $A$2:$B$2,$D$2:$E$2,$D$5:$E$5
 r = Application.Intersect(Range("A1:B2,D1:E5"), Range("B2:D3")).Address & " " & Application.Intersect(Range("A1:B2,D1:E5"), Range("A2:E2,A5:E5")).Address
-# the table of the first cell | Table1/True
+# the table of any of the cells | Table1/False
 Range("F1").Value = "h": Range("G1").Value = "k": ActiveSheet.ListObjects.Add xlSrcRange, Range("F1:G3"), , xlYes
 r = Range("F1:G2").ListObject.Name & "/" & (Range("E1:G2").ListObject Is Nothing)
 # a part of a text has a font of its own | True/False/True 255/0 20
@@ -189,7 +189,7 @@ Range("A5").Value = "Hello world": Range("A5").Characters(1, 5).Font.Bold = True
 Range("A5").Copy Range("B8")
 r = Range("A5").Characters(1, 5).Font.Color & "/" & Range("A5").Characters(1, 5).Font.Bold & "/" & Range("B8").Characters(1, 5).Font.Bold
 Range("B8").ClearFormats: r = r & "/" & Range("B8").Font.Bold
-# a number has no parts of different looks | 1004
+# a number has no parts of different looks, all of it is changed | 0
 Range("A5").Value = 12
 On Error Resume Next
 Range("A5").Characters(1, 1).Font.Bold = True: r = Err.Number

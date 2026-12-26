@@ -101,11 +101,11 @@ fn with_brightness(colour: &ShapeColour, by: f64) -> ShapeColour {
     with_transparency(colour, clear)
 }
 
-/// The shadow Excel gives a shape that had none: 2 points to the right and down.
+/// The shadow Excel gives a shape that had none: 2.08 points to the right and down.
 fn new_shadow() -> ShapeShadow {
     ShapeShadow {
-        blur: 0, distance: 35_921, direction: 2_700_000, scale: (100_000, 100_000), align: Some("ctr".into()), rotate_with_shape: false,
-        colour: ShapeColour::Rgb(0x80_8080),
+        blur: 63_500, distance: 37_357, direction: 2_700_000, scale: (100_000, 100_000), align: Some("ctr".into()), rotate_with_shape: false,
+        colour: ShapeColour::Rgb(0),
     }
 }
 
@@ -115,40 +115,74 @@ fn two_colours(style: i64, variant: i64, fore: ShapeColour, back: ShapeColour) -
         return None;
     }
     let straight = ANGLES.iter().find(|(held, _)| *held == style).map(|(_, angle)| *angle);
-    let turned = if variant == 2 { 10_800_000 } else { 0 };
-    let (first, second) = if variant == 4 && style != 5 || variant == 2 && style == 7 { (back, fore) } else { (fore, back) };
-    let both = vec![(0, first.clone()), (100_000, second.clone())];
+    // Two colours for the first pair of variants, and three places for the second; the later one of a pair is turned round.
+    // The order of the places is Excel's too (16.0.20729): the first is the fill's first colour.
+    let turned = if variant % 2 == 0 { 10_800_000 } else { 0 };
+    let ends = vec![(0, fore.clone()), (100_000, back.clone())];
     match (style, straight) {
         (_, Some(angle)) => {
-            let stops = if variant < 3 { both } else { vec![(0, first.clone()), (50_000, second), (100_000, first)] };
+            let stops = match variant {
+                1 | 2 => ends,
+                3 => vec![(0, fore.clone()), (50_000, back), (100_000, fore)],
+                _ => vec![(50_000, fore), (0, back.clone()), (100_000, back)],
+            };
             Some(ShapeGradient { stops, angle: Some(angle + turned), scaled: true, ..Default::default() })
         }
         // From a corner: the variants are the four corners.
         (5, _) => {
             let focus = [[0, 0, 100_000, 100_000], [100_000, 0, 0, 100_000], [0, 100_000, 100_000, 0], [100_000, 100_000, 0, 0]][variant as usize - 1];
-            Some(ShapeGradient { stops: both, path: Some("rect".into()), focus: Some(focus), ..Default::default() })
+            Some(ShapeGradient { stops: ends, path: Some("rect".into()), focus: Some(focus), ..Default::default() })
         }
-        (7, _) if variant < 3 => {
-            Some(ShapeGradient { stops: both, path: Some("rect".into()), focus: Some([50_000; 4]), ..Default::default() })
+        (7, _) => {
+            let stops = match variant {
+                1 => ends,
+                2 => vec![(100_000, fore), (0, back)],
+                3 => vec![(0, fore.clone()), (50_000, back), (100_000, fore)],
+                _ => vec![(50_000, fore), (0, back.clone()), (100_000, back)],
+            };
+            Some(ShapeGradient { stops, path: Some("rect".into()), focus: Some([50_000; 4]), ..Default::default() })
         }
         _ => None,
     }
 }
 
-/// The style and variant of a gradient: -2 for one that [`two_colours`] does not make.
+/// The style and variant of a gradient: -2 for one that [`two_colours`] does not make. Of a gradient from the middle Excel
+/// tells variant 1 for 2 and 3 for 4.
 fn gradient_kind(held: &ShapeGradient) -> (i64, i64) {
-    let (Some((_, first)), Some((_, last))) = (held.stops.first(), held.stops.last()) else { return (-2, -2) };
+    let [(_, fore), (_, back), ..] = held.stops.as_slice() else { return (-2, -2) };
     let styles = [1, 2, 3, 4, 5, 7];
     styles.into_iter().flat_map(|style| (1..=4).map(move |variant| (style, variant))).find(|(style, variant)| {
-        let (fore, back) = match (variant, held.stops.get(1)) {
-            (3, Some((_, middle))) if *style < 5 => (first, middle),
-            (4, Some((_, middle))) if *style < 5 => (middle, first),
-            (2, _) if *style == 7 => (last, first),
-            _ => (first, last),
-        };
         two_colours(*style, *variant, fore.clone(), back.clone())
             .is_some_and(|made| made.stops == held.stops && made.path == held.path && made.focus == held.focus && made.angle == held.angle)
-    }).unwrap_or((-2, -2))
+    }).map_or((-2, -2), |(style, variant)| (style, if style == 7 { (variant - 1) / 2 * 2 + 1 } else { variant }))
+}
+
+/// `colour` made lighter by `by` up to 1, or darker down to -1, as `TintAndShade` says it.
+fn with_tint(colour: &ShapeColour, by: f64) -> ShapeColour {
+    let clear = transparency(colour);
+    let share = |value: f64| (value * 100_000.0).round() as i64;
+    let plain = base(colour).clone();
+    let colour = match by {
+        0.0 => plain,
+        by if by < 0.0 => ShapeColour::Modified(Box::new(plain), vec![("shade".to_owned(), share(1.0 + by))]),
+        by => ShapeColour::Modified(Box::new(plain), vec![("tint".to_owned(), share(1.0 - by))]),
+    };
+    with_transparency(colour, clear)
+}
+
+fn tint(colour: &ShapeColour) -> f64 {
+    let ShapeColour::Modified(_, held) = colour else { return 0.0 };
+    held.iter().find_map(|(name, value)| match name.as_str() {
+        "tint" => Some(1.0 - *value as f64 / 100_000.0),
+        "shade" => Some(*value as f64 / 100_000.0 - 1.0),
+        _ => None,
+    }).unwrap_or(0.0)
+}
+
+/// How light the second colour of a gradient of one colour is: 0.5 is the colour itself, 0 black and 1 white.
+fn degree(held: &ShapeGradient) -> Option<f64> {
+    let [(_, fore), (_, back), ..] = held.stops.as_slice() else { return None };
+    (base(fore) == base(back) && tint(fore) == 0.0).then(|| (tint(back) + 1.0) / 2.0)
 }
 
 /// The size in points a picture's image has by itself.
@@ -217,18 +251,18 @@ impl WorkbookAutomation {
         });
         on("ColorFormat", "TintAndShade", Get, |m, t, c| {
             no_args(c)?;
-            match m.look_colour(t)? {
-                ShapeColour::Modified(_, held) if held.iter().any(|(name, _)| matches!(name.as_str(), "tint" | "shade")) => {
-                    Err(AutoError::not_modelled("ColorFormat.TintAndShade of a colour with a tint or a shade", LOOKS))
-                }
-                _ => Ok(AutoValue::R4(0.0)),
-            }
+            Ok(AutoValue::R4(tint(&m.look_colour(t)?) as f32))
         });
         on("ColorFormat", "TintAndShade", Put, |m, t, c| {
-            if number(one(c)?)? != 0.0 {
-                return Err(AutoError::not_modelled("ColorFormat.TintAndShade other than 0 of a shape", LOOKS));
+            let by = number(one(c)?)?;
+            if !(-1.0..=1.0).contains(&by) {
+                return Err(out_of_range());
             }
-            m.look_colour(t).map(|_| AutoValue::Empty)
+            let held = m.look_colour(t)?;
+            if (tint(&held) - by).abs() < 1e-6 {
+                return Ok(AutoValue::Empty);
+            }
+            m.put_look_colour(t, c, with_tint(&held, by))
         });
 
         // FillFormat.
@@ -253,8 +287,25 @@ impl WorkbookAutomation {
             }
             let (fore, back) = m.fill_colours(t)?;
             let gradient = two_colours(style, variant, fore, back)
-                .ok_or_else(|| AutoError::not_modelled("FillFormat.TwoColorGradient from the title, or of this variant from the middle", LOOKS))?;
+                .ok_or_else(|| AutoError::not_modelled("FillFormat.TwoColorGradient from the title", LOOKS))?;
             m.put_fill(t, c, ShapeFill::Gradient(gradient))
+        });
+        on("FillFormat", "OneColorGradient", Method, |m, t, c| {
+            if c.args.len() != 3 {
+                return Err(geometry::bad_count());
+            }
+            let (style, variant, degree) = (geometry::integer(c.arg(0))?, geometry::integer(c.arg(1))?, number(c.arg(2))?);
+            if !(1..=7).contains(&style) || !(1..=4).contains(&variant) || !(0.0..=1.0).contains(&degree) {
+                return Err(out_of_range());
+            }
+            let fore = m.fill_colours(t)?.0;
+            let gradient = two_colours(style, variant, fore.clone(), with_tint(&fore, degree * 2.0 - 1.0))
+                .ok_or_else(|| AutoError::not_modelled("FillFormat.OneColorGradient from the title", LOOKS))?;
+            m.put_fill(t, c, ShapeFill::Gradient(gradient))
+        });
+        on("FillFormat", "GradientDegree", Get, |m, t, c| {
+            no_args(c)?;
+            m.look_read(t, |shape| degree(gradient(shape)?).map(|degree| AutoValue::R4(degree as f32)).ok_or_else(out_of_range))
         });
         on("FillFormat", "Patterned", Method, |m, t, c| {
             let asked = geometry::integer(one(c)?)?;
@@ -278,6 +329,7 @@ impl WorkbookAutomation {
                     Ok(AutoValue::I4(match c.member.name.as_str() {
                         "GradientStyle" => style as i32,
                         "GradientVariant" => variant as i32,
+                        _ if degree(held).is_some() => 1,
                         _ => if style == -2 { 4 } else { 2 },
                     }))
                 })
@@ -428,18 +480,22 @@ impl WorkbookAutomation {
             m.look_part(t, c, "ShadowFormat", ShapeLook::Shadow)
         });
         on("ShadowFormat", "ForeColor", Get, |m, t, c| m.look_part(t, c, "ColorFormat", ShapeLook::ShadowColour));
-        for member in ["Visible", "OffsetX", "OffsetY", "Blur", "Size", "Transparency", "RotateWithShape", "Obscured", "Style"] {
+        for member in ["Visible", "OffsetX", "OffsetY", "Blur", "Size", "Transparency", "RotateWithShape", "Obscured", "Style", "Type"] {
             on("ShadowFormat", member, Get, |m, t, c| {
                 no_args(c)?;
                 m.look_read(t, |shape| {
-                    let held = shape.shadow.as_ref();
+                    // Its measures are there without a shadow too.
+                    let (shown, usual) = (shape.shadow.is_some(), new_shadow());
+                    let held = Some(shape.shadow.as_ref().unwrap_or(&usual));
                     let offset = |across: bool| held.map_or(0.0, |shadow| {
                         let angle = (shadow.direction as f64 / 60_000.0).to_radians();
                         let offset = shadow.distance as f64 / EMU * if across { angle.cos() } else { angle.sin() };
                         (offset * 10_000.0).round() / 10_000.0
                     });
                     Ok(match c.member.name.as_str() {
-                        "Visible" => tri(held.is_some()),
+                        "Visible" => tri(shown),
+                        // msoShadowMixed: none of the old numbered ones.
+                        "Type" => AutoValue::I4(-2),
                         "OffsetX" => AutoValue::R4(offset(true) as f32),
                         "OffsetY" => AutoValue::R4(offset(false) as f32),
                         "Blur" => AutoValue::R4(held.map_or(0.0, |shadow| shadow.blur as f64 / EMU) as f32),
@@ -549,7 +605,7 @@ impl WorkbookAutomation {
         on("Shape", "GroupItems", Get, |m, t, c| {
             Self::shape_only(t)?;
             if m.look_read(t, |shape| Ok(shape.kind))? != ShapeKind::Group {
-                return Err(AutoError::excel(-2147024891, "This member can only be accessed for a group."));
+                return Err(AutoError::excel(1004, "This member can only be accessed for a group."));
             }
             m.look_part(t, c, "GroupShapes", ShapeLook::Group)
         });
@@ -598,7 +654,7 @@ impl WorkbookAutomation {
             let id = Self::shape_only(t)?;
             let (workbook, sheet, _) = Self::report_key(t)?;
             let group = m.read_host(t, |session, sheet, _| Ok(group_of(&session.host().shapes_beside(sheet, id), id)))?;
-            let group = group.ok_or_else(|| AutoError::excel(-2147024891, "This member can only be accessed for a shape in a group."))?;
+            let group = group.ok_or_else(|| AutoError::excel(1004, "The specified value is out of range."))?;
             Ok(report(workbook, sheet, "Shape", ReportItem::Shape(group)))
         });
         on("Shape", "Title", Get, |m, t, c| {
@@ -651,11 +707,8 @@ impl WorkbookAutomation {
 
     /// The two colours of a fill.
     fn fill_colours(&self, target: &ObjectRef) -> Result<(ShapeColour, ShapeColour), AutoError> {
-        let id = Self::look_id(target)?;
-        let (workbook, sheet, _) = Self::report_key(target)?;
-        let asked = self.runtime().app.fill_backs.borrow().get(&(workbook, sheet, id)).cloned();
         self.look_read(target, |shape| {
-            let white = || asked.clone().unwrap_or_else(|| ShapeColour::Rgb(0xff_ffff));
+            let white = || ShapeColour::Rgb(0xff_ffff);
             Ok(match &shape.fill {
                 ShapeFill::Solid(colour) => (colour.clone(), white()),
                 ShapeFill::Gradient(held) => {
@@ -688,8 +741,11 @@ impl WorkbookAutomation {
 
     pub(super) fn put_look_colour(&self, target: &ObjectRef, call: &Call<'_>, colour: ShapeColour) -> Reply {
         let id = Self::look_id(target)?;
-        let ObjectKey::Report { item, workbook, sheet } = &target.key else { return Err(geometry::type_mismatch()) };
+        let ObjectKey::Report { item, .. } = &target.key else { return Err(geometry::type_mismatch()) };
         let shape = self.look_read(target, |shape| Ok(shape.clone()))?;
+        // The other colour is as clear as the one before.
+        let clear = transparency(&self.look_colour(target)?);
+        let colour = if clear > 0.0 && transparency(&colour) == 0.0 { with_transparency(colour, clear) } else { colour };
         let fill = |fill| ShapeChange::Fill { id, fill };
         let change = match item {
             ReportItem::ColorFormat(_, true) => {
@@ -711,11 +767,8 @@ impl WorkbookAutomation {
                     ShapeFill::Gradient(held)
                 }
                 ShapeFill::Pattern(held) => ShapeFill::Pattern(ShapePattern { background: Some(colour), ..held }),
-                // A fill of one colour doesn't show it; the gradient asked for next does.
-                _ => {
-                    self.runtime().app.fill_backs.borrow_mut().insert((*workbook, *sheet, id), colour);
-                    return Ok(AutoValue::Empty);
-                }
+                // A fill of one colour stays without it, also when it becomes a gradient (Excel 16.0.20729).
+                _ => return Ok(AutoValue::Empty),
             }),
             ReportItem::ShapeLook(_, ShapeLook::ShadowColour) => {
                 let shadow = shape.shadow.unwrap_or_else(new_shadow);
@@ -741,6 +794,7 @@ impl WorkbookAutomation {
     pub(super) fn style_weight(session: &HostSession, shape: &Shape) -> i64 {
         let own = |index| crate::shape_colour::style_line_weight(index, session.host().theme_line_widths());
         shape.style.as_ref().and_then(|style| own(style.line.index))
+            .or_else(|| own(if shape.style.is_none() && matches!(shape.kind, ShapeKind::Connector | ShapeKind::Shape) { 2 } else { 0 }))
             .unwrap_or(if matches!(shape.kind, ShapeKind::Connector | ShapeKind::TextBox) { 9_525 } else { 12_700 })
     }
 

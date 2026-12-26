@@ -664,34 +664,45 @@ impl WorkbookAutomation {
         }
         // The metadata options and localized formula arguments have their own semantics.
         for (index, what) in [
-            (2, "Visible"),
             (3, "MacroType"),
             (4, "ShortcutKey"),
             (5, "Category"),
-            (6, "NameLocal"),
-            (7, "RefersToLocal"),
             (8, "CategoryLocal"),
             (10, "RefersToR1C1Local"),
         ] {
-            let missing = call.arg(index).is_missing();
-            let default_visible = index == 2 && matches!(call.arg(2), AutoValue::Bool(true));
-            if !missing && !default_visible {
+            // xlNone for the kind of macro is what a name without one has.
+            let nothing = matches!((index, call.arg(index)), (3, AutoValue::I4(-4142 | 3)));
+            if !call.arg(index).is_missing() && !nothing {
                 return Err(AutoError::not_modelled(format!("Names.Add {what}"), OWNER));
             }
         }
-        let name = call
-            .arg(0)
+        let visible = match call.arg(2) {
+            AutoValue::Missing => true,
+            stated => super::drawing_facts::truth(stated)?,
+        };
+        // The names of functions and the separators are those of the workbook's language here, which is English.
+        let name = if call.arg(0).is_missing() { call.arg(6) } else { call.arg(0) }
             .as_text()
             .ok_or_else(|| AutoError::not_modelled("Names.Add without a Name text", OWNER))?;
         let r1c1 = !call.arg(9).is_missing();
         if r1c1 && !call.arg(1).is_missing() {
             return Err(AutoError::not_modelled("Names.Add with multiple formula arguments", OWNER));
         }
-        let formula_argument = if r1c1 { (9, "RefersToR1C1") } else { (1, "RefersTo") };
+        let formula_argument = if r1c1 {
+            (9, "RefersToR1C1")
+        } else if call.arg(1).is_missing() && !call.arg(7).is_missing() {
+            (7, "RefersToLocal")
+        } else {
+            (1, "RefersTo")
+        };
         let formula = self.formula_argument(call.arg(formula_argument.0)).ok_or_else(|| {
             AutoError::not_modelled(format!("Names.Add {} of this kind", formula_argument.1), OWNER)
         })??;
-        self.define_name_in(target, call, &name, &formula, r1c1)
+        let made = self.define_name_in(target, call, &name, &formula, r1c1)?;
+        if !visible && let AutoValue::Object(own) = &made {
+            self.invoke_named(own, "Visible", InvokeKind::Put, &[AutoValue::Bool(false)])?;
+        }
+        Ok(made)
     }
 
     /// What Names.Add and Name.RefersTo take: formula text; a text without `=` or a number, which the name then

@@ -1,0 +1,70 @@
+column 1 title legend:r x y ymajor gap:150 over:0
+column 2 title legend:t x gap:150 over:-25 labels:2:v
+column 3 title legend:b x y ymajor gap:75 over:-25
+column 4 legend:b x y gap:75 over:0 labels:2:v
+column 5 title table x y ytitle ymajor gap:150 over:0
+column 6 title x y ytitle ymajor gap:150 over:0
+column 7 legend:r x xtitle y yout ytitle ymajor yminor gap:300 over:0
+column 8 title x xtitle y yout ytitle gap:0 over:0
+column 9 title legend:r x xtitle y yout ytitle ymajor gap:150 over:0
+column 10 title legend:r x y ymajor gap:75 over:40 labels:3:v:last
+column 11 legend:r x xout y yout ymajor gap:150 over:0
+bar 1 title legend:r x y ymajor gap:150 over:0
+bar 2 title legend:t x gap:150 over:-25 labels:2:v
+bar 3 title legend:b x y ymajor gap:75 over:-25
+bar 4 legend:b x y gap:75 over:0 labels:2:v
+bar 5 title table x y ymajor gap:150 over:0
+bar 6 title x y ytitle ymajor gap:150 over:0
+bar 7 legend:r x xtitle y yout ytitle ymajor yminor gap:300 over:0
+bar 8 title legend:r x xtitle y yout ytitle ymajor gap:150 over:0
+bar 9 title legend:r x y ymajor gap:75 over:40 labels:3:v:last
+bar 10 legend:r x xout y yout ymajor gap:150 over:0
+line 1 title legend:r x y ytitle ymajor
+line 2 title legend:t x labels:-4152:v
+line 3 title legend:b x y ymajor
+line 4 legend:b x y
+line 5 title table x y ytitle ymajor
+line 6 title x y ytitle ymajor
+line 7 legend:r x xtitle y yout ytitle ymajor drop
+line 8 title legend:b x xplain labels:-4108:v
+line 9 title legend:r x y ymajor labels:-4152:v
+line 10 title legend:r x xtitle y yout ytitle ymajor hilo
+line 11 
+line 12 legend:r x xout y yout ymajor
+area 1 title legend:r x y ytitle ymajor
+area 2 title legend:t x y ymajor
+area 3 title legend:b x y ymajor
+area 4 legend:b x y labels:-4108:v
+area 5 title table x y ymajor
+area 6 title legend:r x xtitle y ytitle ymajor yminor
+area 7 title legend:r x y ymajor drop
+area 8 legend:r x xout y yout ymajor
+pie 1 title labels:5:cp
+pie 2 title legend:t labels:5:p
+pie 3 legend:b
+pie 4 labels:5:vc
+pie 5 title labels:5:c
+pie 6 title legend:r labels:5:p
+pie 7 legend:r
+doughnut 1 title hole:50 labels:-4108:cp
+doughnut 2 title legend:t hole:50 labels:-4108:p
+doughnut 3 legend:b hole:50
+doughnut 4 hole:50 labels:-4108:vc
+doughnut 5 title hole:50 labels:-4108:c
+doughnut 6 title legend:r hole:50 labels:-4108:p
+doughnut 7 legend:r hole:75
+scatter 1 title legend:r x xtitle y ytitle ymajor
+scatter 2 title legend:t x labels:-4152:vc
+scatter 3 legend:r x xout xtitle xmajor xminor y yout ytitle ymajor yminor
+scatter 4 legend:b x y
+scatter 5 title legend:r x xout xtitle y yout ytitle ymajor labels:-4152:vc
+scatter 6 title legend:r x xtitle y ytitle ymajor
+scatter 7 title legend:r x xout xmajor y yout ymajor labels:-4152:vc
+scatter 8 title legend:b x xmajor y ymajor
+scatter 9 title legend:r x xout xtitle y yout ytitle ymajor yminor
+scatter 10 legend:r x xout xtitle xmajor xminor y yout ytitle ymajor yminor
+scatter 11 legend:r x xout y yout ymajor
+radar 1 title legend:r y ymajor
+radar 2 title legend:t y ymajor labels:2:v
+radar 3 title legend:t y ymajor yminor labels:2:v
+radar 4 legend:r y yout ymajor

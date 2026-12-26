@@ -73,7 +73,23 @@ impl WorkbookAutomation {
             (_, _, Get) => {
                 no_args(call)?;
                 let held = formats.borrow();
-                let asked = held[usize::from(replace)].iter().rev().find(|(at, name, _)| *at == part && name == member);
+                let find = |member: &str| held[usize::from(replace)].iter().rev().find(|(at, name, _)| *at == part && name == member);
+                let asked = find(member);
+                // What follows from another member (Excel 16.0.20729). A new format has a colour, not Null, for the inside.
+                match (part, member) {
+                    (SoughtPart::Interior, "Color") if asked.is_none() && COLOURS.iter().all(|own| find(own).is_none()) => return Ok(AutoValue::R8(0.0)),
+                    (SoughtPart::Interior | SoughtPart::Font, "ColorIndex") if asked.is_none() => {
+                        if let Some((_, _, colour)) = find("Color") {
+                            return Ok(AutoValue::I4(super::chart_format::palette_index(&super::chart_elements::color_text(colour)?)?));
+                        }
+                    }
+                    (SoughtPart::Font, "Bold" | "Italic") if asked.is_none() => {
+                        if let Some((_, _, AutoValue::Text(style))) = find("FontStyle") {
+                            return Ok(AutoValue::Bool(style.to_string_lossy().contains(member)));
+                        }
+                    }
+                    _ => {}
+                }
                 Ok(asked.map_or(AutoValue::Null, |(_, _, value)| value.clone()))
             }
             (_, _, Put) => {

@@ -324,7 +324,7 @@ impl WorkbookAutomation {
                     return Err(bad());
                 }
                 let rows: Vec<_> = keys.iter().map(|(key, descending)| (key.first(), *descending)).collect();
-                let edits = crate::sort_columns::prepare(host, area, &rows, sort.header == 1)
+                let edits = crate::sort_columns::prepare(host, area, &rows, false)
                     .map_err(|why| super::mutation::refused_edit(why, RANGES))?;
                 return Ok(SessionCommand::Edit { edits });
             }

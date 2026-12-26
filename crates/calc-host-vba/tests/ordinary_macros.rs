@@ -148,6 +148,11 @@ fn run_in(culture: &str, parts: &str, body: &str, backend: calc_vba::Backend) ->
 
 /// The same with these regional settings.
 pub(crate) fn run_at(locale: Option<calc_host::FormatProfile>, parts: &str, body: &str, backend: calc_vba::Backend) -> String {
+    run_book(locale, &["Data", "Results", "Spare"], parts, body, backend)
+}
+
+/// The same in a workbook with these sheets.
+fn run_book(locale: Option<calc_host::FormatProfile>, sheets: &[&str], parts: &str, body: &str, backend: calc_vba::Backend) -> String {
     let module = format!(
         "{parts}\nPrivate Function Body() As Variant\n Dim r As Variant\n{body}\n Body = r\nEnd Function\n\
          Public Function Answer() As String\n Dim r As Variant\n r = Body()\n If IsNull(r) Then Answer = \"Null\" Else Answer = CStr(r)\nEnd Function\n",
@@ -155,7 +160,7 @@ pub(crate) fn run_at(locale: Option<calc_host::FormatProfile>, parts: &str, body
     let module = calc_doc::SourceModule { name: "Module1", kind: calc_doc::SourceModuleKind::Standard, source: &module };
     let book = calc_doc::SourceModule { name: "ThisWorkbook", kind: calc_doc::SourceModuleKind::Workbook, source: BOOK };
     let watcher = calc_doc::SourceModule { name: "Watcher", kind: calc_doc::SourceModuleKind::Class, source: WATCHER };
-    let bytes = calc_doc::source_vba_package_for_sheets(&["Data", "Results", "Spare"], &[module, book, watcher]).unwrap();
+    let bytes = calc_doc::source_vba_package_for_sheets(sheets, &[module, book, watcher]).unwrap();
     // The macros' files are in memory, and the workbooks they make, open and save are there too.
     let name = r"C:\Users\Browser\Documents\macros.xlsm";
     let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).file_session();
@@ -217,6 +222,81 @@ fn all_run_with(seed: &str, cases: &str) {
         }
     }
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A question of SheetObjectQuestions.bas as Excel ran it: in a workbook of one sheet, its error its answer.
+fn sheet_answer(body: &str, backend: calc_vba::Backend) -> String {
+    let body = format!(
+        "On Error GoTo Failed\nDim w As Worksheet, b As Workbook, s, t, o, g, h, f As String, i: Set w = ActiveSheet: Set b = ActiveWorkbook: \
+         f = ThisWorkbook.Path & \"\\dna_\": Application.DisplayAlerts = False\n{body}\nGoTo Done\nFailed:\n\
+         r = IIf(IsEmpty(r), \"\", r & \" then \") & \"error \" & Err.Number & \" \" & Err.Description\nDone:"
+    );
+    let locale = calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs);
+    run_book(Some(locale), &["Data"], include_str!("fixtures/ordinary-macros/sheet_answers.bas"), &body, backend)
+}
+
+/// The questions about the objects on a sheet and what Excel 16.0.20729 answered on 26 December 2026. In four parts,
+/// which run side by side.
+fn sheet_answers(part: usize) {
+    let mut wrong = Vec::new();
+    for case in include_str!("fixtures/ordinary-macros/sheet_answers.txt").trim_start_matches("# ").split("\n# ").skip(part).step_by(4) {
+        let (head, body) = case.split_once('\n').expect("a case has a body");
+        let (name, expected) = head.split_once(" | ").expect("a case has a result");
+        for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+            let answer = sheet_answer(body, backend).replace('\n', " ");
+            if answer.trim_end() != expected.trim_end() {
+                wrong.push(format!("{name} in {backend:?}: {answer}, expected {expected}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The parts that each Quick Layout gives a chart, as Excel 16.0.20729 answered on 26 December 2026. The marks at the
+/// axes are left out: they come from the chart's style.
+#[test]
+fn chart_layouts() {
+    const READ: &str = r#"r = c.HasTitle & " legend=" & c.HasLegend: If c.HasLegend Then r = r & "," & c.Legend.Position
+r = r & " table=" & c.HasDataTable
+For i = 1 To 2: r = r & " axis" & i & "=" & c.HasAxis(i): If c.HasAxis(i) Then r = r & ",title:" & c.Axes(i).HasTitle & ",major:" & c.Axes(i).HasMajorGridlines & ",minor:" & c.Axes(i).HasMinorGridlines
+Next
+For Each s In c.SeriesCollection: r = r & " s" & s.HasDataLabels: If s.HasDataLabels Then r = r & ":" & s.DataLabels.ShowValue & s.DataLabels.ShowCategoryName & s.DataLabels.ShowPercentage
+Next"#;
+    let mut wrong = Vec::new();
+    for line in include_str!("fixtures/ordinary-macros/chart_layout_answers.tsv").lines() {
+        let (name, expected) = line.split_once('\t').expect("a layout and its answer");
+        let (family, number) = name.split_once('_').expect("a family and a number");
+        let (kind, cells) = match family {
+            "column" => (51, "A1:D6"), "bar" => (57, "A1:D6"), "line" => (4, "A1:D6"), "area" => (1, "A1:D6"), "scatter" => (-4169, "A1:D6"),
+            "pie" => (5, "A1:B6"), "doughnut" => (-4120, "A1:B6"), _ => panic!("{family}"),
+        };
+        let body = format!("Dim c As Object: w.Range(\"A1:D1\").Value = Array(\"Part\", \"North\", \"South\", \"West\"): w.Range(\"A2:A6\").Value = \"Part\": w.Range(\"B2:D6\").Value = 3: w.Range(\"{cells}\").Select\nSet c = w.Shapes.AddChart2(-1, {kind}, 250, 10, 360, 216).Chart: c.ApplyLayout {number}\n{READ}");
+        let answer = sheet_answer(&body, calc_vba::Backend::Interpreter);
+        if answer != expected {
+            wrong.push(format!("{name}: {answer}, expected {expected}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn sheet_answers_1() {
+    sheet_answers(0);
+}
+
+#[test]
+fn sheet_answers_2() {
+    sheet_answers(1);
+}
+
+#[test]
+fn sheet_answers_3() {
+    sheet_answers(2);
+}
+
+#[test]
+fn sheet_answers_4() {
+    sheet_answers(3);
 }
 
 #[test]

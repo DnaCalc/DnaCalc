@@ -10,7 +10,7 @@ r = s.Fill.Visible & "/" & Round(s.Fill.Transparency, 3) & "/" & s.Fill.Type
 With Selection.ShapeRange.Line: .Visible = msoTrue: .ForeColor.ObjectThemeColor = msoThemeColorAccent2: .Weight = 2: .Transparency = 0: End With: r = r & "/" & s.Line.Weight
 s.Fill.ForeColor.RGB = RGB(200, 0, 0): s.Fill.BackColor.RGB = RGB(0, 0, 200): s.Fill.TwoColorGradient msoGradientHorizontal, 1: r = r & "/" & s.Fill.Type
 
-# gradient | 2/200/13107200/1/2/270/3/0.5/45/2
+# gradient | 2/200/16777215/1/2/270/3/0.5/45/2
 Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40): s.Fill.ForeColor.RGB = RGB(200, 0, 0): s.Fill.BackColor.RGB = RGB(0, 0, 200): s.Fill.TwoColorGradient msoGradientHorizontal, 1
 r = s.Fill.GradientStops.Count & "/" & s.Fill.GradientStops(1).Color.RGB & "/" & s.Fill.GradientStops(2).Color.RGB & "/" & s.Fill.GradientStyle: s.Fill.TwoColorGradient msoGradientHorizontal, 2: r = r & "/" & s.Fill.GradientVariant & "/" & s.Fill.GradientAngle
 s.Fill.GradientStops.Insert RGB(0, 255, 0), 0.5: r = r & "/" & s.Fill.GradientStops.Count & "/" & s.Fill.GradientStops(3).Position: s.Fill.GradientAngle = 45: r = r & "/" & s.Fill.GradientAngle: s.Fill.GradientStops.Delete 3: r = r & "/" & s.Fill.GradientStops.Count
@@ -19,7 +19,7 @@ s.Fill.GradientStops.Insert RGB(0, 255, 0), 0.5: r = r & "/" & s.Fill.GradientSt
 Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40): s.Fill.Patterned msoPatternSmallCheckerBoard: s.Fill.ForeColor.RGB = 255: s.Fill.BackColor.RGB = 65280
 r = s.Fill.Type & "/" & s.Fill.Pattern & "/" & s.Fill.ForeColor.RGB & "/" & s.Fill.BackColor.RGB
 
-# shadow | 0/-1/2/2/3/4/5/0.6/255/0
+# shadow | 0/-1/2.08/2.08/3/4/5/0.6/255/0
 Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40): r = s.Shadow.Visible: s.Shadow.Visible = msoTrue: r = r & "/" & s.Shadow.Visible & "/" & s.Shadow.OffsetX & "/" & s.Shadow.OffsetY
 With s.Shadow: .OffsetX = 3: .OffsetY = 4: .Blur = 5: .ForeColor.RGB = 255: .Transparency = 0.6: r = r & "/" & .OffsetX & "/" & .OffsetY & "/" & .Blur & "/" & Round(.Transparency, 3) & "/" & .ForeColor.RGB: .Visible = msoFalse: r = r & "/" & .Visible: End With
 

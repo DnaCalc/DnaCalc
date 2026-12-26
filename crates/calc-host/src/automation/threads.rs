@@ -187,6 +187,10 @@ impl WorkbookAutomation {
             ("Replies", Get) if number == 0 => no_args(call).map(|()| Self::thread(workbook, at, ThreadPart::Replies)),
             ("AddReply", Method) if number == 0 => {
                 let [text] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+                // A resolved thread takes no reply, without an error (Excel 16.0.20729).
+                if matches!(self.invoke_named(target, "Resolved", Get, &[])?, AutoValue::Bool(true)) {
+                    return Ok(AutoValue::Empty);
+                }
                 self.write_thread(target, call, at, &text_arg(text)?, Some(place))?;
                 let count = self.read_host(target, |session, _, _| Ok(thread_at(session.host(), at).len() as u32))?;
                 Ok(Self::thread(workbook, at, ThreadPart::Reply(count - 1)))

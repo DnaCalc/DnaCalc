@@ -40,11 +40,13 @@ fn style_line(theme: &[String], connector: bool) -> String {
 
 /// A gradient's stops and direction as the page draws them; `None` for one with a colour not resolved.
 fn gradient(g: &calc_host::ShapeGradient, theme: &[String]) -> Option<ShapeGradient> {
-    let stops = g
+    let mut stops = g
         .stops
         .iter()
         .map(|(pos, colour)| Some((*pos as f64 / 100_000.0, css(colour, theme)?)))
         .collect::<Option<Vec<_>>>()?;
+    // A file may have them in any order.
+    stops.sort_by(|one, other| one.0.total_cmp(&other.0));
     // The focus of a path gradient is the middle of its fill-to rectangle.
     let focus = g.focus.map_or([0.5, 0.5], |[l, t, r, b]| {
         [(l + 100_000 - r) as f64 / 200_000.0, (t + 100_000 - b) as f64 / 200_000.0]
@@ -214,7 +216,9 @@ pub fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShap
             (None, Some(_)) => None,
             (None, None) => styled.then(|| style_line(theme, connector)),
         };
-        let weight = shape.line.weight.or_else(|| style.and_then(|s| style_line_weight(s.line.index, lines))).unwrap_or(if connector {
+        // A shape or a line made here gets the theme's second line, as Excel's own style for it says.
+        let index = style.map(|s| s.line.index).or((matches!(shape.kind, calc_host::ShapeKind::Shape | calc_host::ShapeKind::Connector) && !lines.is_empty()).then_some(2));
+        let weight = shape.line.weight.or_else(|| index.and_then(|index| style_line_weight(index, lines))).unwrap_or(if connector {
             STYLE_CONNECTOR_WEIGHT
         } else {
             STYLE_LINE_WEIGHT

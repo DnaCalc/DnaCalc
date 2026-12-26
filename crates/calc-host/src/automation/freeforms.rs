@@ -1,12 +1,13 @@
 //! Shapes that a macro draws from points (dc-3zb90): `Shapes.AddPolyline`, `AddCurve`, and `BuildFreeform` with
-//! `FreeformBuilder.AddNodes` and `ConvertToShape`. Not compared with Excel yet.
+//! `FreeformBuilder.AddNodes` and `ConvertToShape`. Compared with Excel 16.0.20729 on
+//! 26 December 2026, but for a curve whose handles Excel chooses.
 use super::report::report;
 use super::report_draw::number;
 use super::*;
 use crate::{Points, ShapeChange, WorkbookCommand};
 use InvokeKind::Method;
 use calc_doc_model::{CustomGeometry, GeometryCommand, GeometryPath, GeometryPoint};
-use calc_object_model::ReportItem;
+use calc_object_model::{ReportItem, ShapeLook};
 
 const FREEFORMS: &str = "dc-3zb90";
 const EMU: f64 = 12_700.0;
@@ -46,19 +47,64 @@ impl WorkbookAutomation {
             let mut points = points(given)?.into_iter();
             let mut path = vec![Segment::Move(points.next().ok_or_else(out_of_range)?)];
             path.extend(points.map(Segment::Line));
-            m.add_freeform(t, c, &path)
+            let open = path.first().map(Segment::points) != path.last().map(Segment::points);
+            let made = m.add_freeform(t, c, &path)?;
+            // A line that does not come back to its start holds no colour.
+            if open && let AutoValue::Object(shape) = &made {
+                let id = Self::shape_id_of(shape)?;
+                m.shape_command(shape, c, ShapeChange::Fill { id, fill: calc_doc_model::ShapeFill::None })?;
+            }
+            Ok(made)
         });
         handlers.on("Shapes", "AddCurve", Method, |m, t, c| {
             let [given] = c.args.as_slice() else { return Err(geometry::bad_count()) };
             let points = points(given)?;
             // The first point, then three for each curve.
             if points.len() < 4 || points.len() % 3 != 1 {
-                return Err(out_of_range());
+                return Err(AutoError::excel(1004, "The specified input array contains an invalid number of points."));
             }
             let mut path = vec![Segment::Move(points[0])];
             path.extend(points[1..].chunks_exact(3).map(|three| Segment::Curve([three[0], three[1], three[2]])));
             m.add_freeform(t, c, &path)
         });
+        handlers.on("Shape", "Nodes", InvokeKind::Get, |m, t, c| {
+            no_args(c)?;
+            let (workbook, sheet, _) = Self::report_key(t)?;
+            let id = Self::shape_only(t)?;
+            m.read_host(t, |session, sheet, _| Self::shape_of(session, sheet, id).map(|_| ()))?;
+            Ok(report(workbook, sheet, "ShapeNodes", ReportItem::ShapeLook(id, ShapeLook::Nodes)))
+        });
+        handlers.on("ShapeNodes", "Count", InvokeKind::Get, |m, t, c| {
+            no_args(c)?;
+            Ok(AutoValue::I4(m.nodes_of(t)?.len() as i32))
+        });
+        handlers.on("ShapeNodes", "Item", Method, |m, t, c| {
+            let [index] = c.args.as_slice() else { return Err(geometry::bad_count()) };
+            let index = geometry::integer(index)?;
+            let count = m.nodes_of(t)?.len() as i64;
+            let (workbook, sheet, item) = Self::report_key(t)?;
+            let ReportItem::ShapeLook(id, _) = item else { return Err(geometry::type_mismatch()) };
+            if !(1..=count).contains(&index) {
+                return Err(AutoError::excel(-2147024809, "The index into the specified collection is out of bounds."));
+            }
+            Ok(report(workbook, sheet, "ShapeNode", ReportItem::ShapeLook(id, ShapeLook::Node(index as u32))))
+        });
+        for member in ["Points", "SegmentType", "EditingType"] {
+            handlers.on("ShapeNode", member, InvokeKind::Get, |m, t, c| {
+                no_args(c)?;
+                let ReportItem::ShapeLook(_, ShapeLook::Node(at)) = Self::report_key(t)?.2 else { return Err(geometry::type_mismatch()) };
+                let nodes = m.nodes_of(t)?;
+                let ((x, y), curve, first) = *nodes.get(at as usize - 1).ok_or_else(out_of_range)?;
+                Ok(match c.member.name.as_str() {
+                    "SegmentType" => AutoValue::I4(i32::from(curve)),
+                    "EditingType" => AutoValue::I4(i32::from(!first)),
+                    _ => AutoValue::Array(Box::new(calc_object_model::AutoArray {
+                        shape: calc_object_model::AutoArrayShape::Matrix { rows: 1, columns: 2, lower: (1, 1) },
+                        values: vec![AutoValue::R4(x as f32), AutoValue::R4(y as f32)].into(),
+                    })),
+                })
+            });
+        }
         handlers.on("Shapes", "BuildFreeform", Method, |m, t, c| {
             let [_, x, y] = c.args.as_slice() else { return Err(geometry::bad_count()) };
             let start = Segment::Move((number(x)?, number(y)?));
@@ -93,6 +139,52 @@ impl WorkbookAutomation {
             let AutoValue::Object(shapes) = report(workbook, sheet, "Shapes", drawing) else { return Err(busy()) };
             m.add_freeform(&shapes, c, &path)
         });
+    }
+
+    /// The points of a drawn shape, as `ShapeNodes` counts them: the place of each in points, whether it is of a curve, and
+    /// whether it begins the path. The point that closes a path is the first one, not another.
+    fn nodes_of(&self, target: &ObjectRef) -> Result<Vec<((f64, f64), bool, bool)>, AutoError> {
+        let (_, _, item) = Self::report_key(target)?;
+        let ReportItem::ShapeLook(id, _) = item else { return Err(geometry::type_mismatch()) };
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        let AutoValue::Object(shape) = report(workbook, sheet, "Shape", ReportItem::Shape(id)) else { return Err(busy()) };
+        let side = |name: &str| self.invoke_named(&shape, name, InvokeKind::Get, &[]).and_then(|value| number(&value));
+        let place = [side("Left")?, side("Top")?, side("Width")?, side("Height")?];
+        let paths = self.read_host(target, |session, sheet, _| {
+            Ok(Self::shape_of(session, sheet, id)?.custom_geometry.map(|geometry| geometry.paths).unwrap_or_default())
+        })?;
+        let mut nodes = Vec::new();
+        for path in &paths {
+            let across = path.width.filter(|width| *width > 0).map_or(1.0 / EMU, |width| place[2] / width as f64);
+            let down = path.height.filter(|height| *height > 0).map_or(1.0 / EMU, |height| place[3] / height as f64);
+            let at = |(x, y): &GeometryPoint| -> Result<(f64, f64), AutoError> {
+                let read = |text: &str| text.parse::<f64>().map_err(|_| AutoError::not_modelled("Shape.Nodes of a shape with formulas for its points", FREEFORMS));
+                Ok((place[0] + read(x)? * across, place[1] + read(y)? * down))
+            };
+            let first = nodes.len();
+            for command in &path.commands {
+                match command {
+                    GeometryCommand::Move(to) => nodes.push((at(to)?, false, true)),
+                    GeometryCommand::Line(to) => nodes.push((at(to)?, false, false)),
+                    GeometryCommand::Cubic(points) => {
+                        for point in points {
+                            nodes.push((at(point)?, true, false));
+                        }
+                    }
+                    GeometryCommand::Close => {
+                        let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6;
+                        if nodes.len() > first + 1 && near(nodes[first].0, nodes[nodes.len() - 1].0) {
+                            nodes.pop();
+                        }
+                    }
+                    _ => return Err(AutoError::not_modelled("Shape.Nodes of a shape with arcs", FREEFORMS)),
+                }
+            }
+        }
+        if nodes.is_empty() {
+            return Err(AutoError::excel(1004, "This member can only be accessed for a freeform object."));
+        }
+        Ok(nodes)
     }
 
     fn freeform_of(target: &ObjectRef) -> Result<(usize, ReportItem), AutoError> {
@@ -143,7 +235,7 @@ impl WorkbookAutomation {
                     top: Points::new(top),
                     width: Points::new(width),
                     height: Points::new(height),
-                    name: format!("Freeform: Shape {}", next - 1),
+                    name: format!("Freeform {}", next - 1),
                 }),
             })
         })?;

@@ -430,13 +430,13 @@ pub(crate) fn prepare(
 }
 
 /// The tables of `source` on its copy `added`, and the names that formulas know the old and the new ones by. A copy is
-/// called after its table, with the number that it gets as a table.
+/// called after its table with a number: `Table1` gives `Table13` and then `Table14` (Excel 16.0.20729).
 fn tables(host: &HostState, source: SheetId, added: SheetId) -> (Vec<calc_doc_model::Table>, Vec<(String, String)>) {
     let mut all = host.model().definitions().tables().to_vec();
     let (mut copies, mut renamed) = (Vec::new(), Vec::new());
     for own in host.model().definitions().tables().iter().filter(|table| table.sheet == source) {
         let id = host.next_table_id(&all);
-        let named = |name: &str| (id..).map(|number| format!("{name}{number}"))
+        let named = |name: &str| (id + 1..).map(|number| format!("{name}{number}"))
             .find(|name| !all.iter().any(|table| crate::tables::table_has_name(table, name)) && !names_hold(host, name))
             .expect("a free name");
         let mut table = own.clone();
@@ -547,11 +547,7 @@ pub(crate) fn finish(session: &mut crate::HostSession, copy: &SheetCopy) {
         host.sheet_protection_saves.insert(copy.sheet, Some(protection));
     }
     host.copy_edit_ranges(copy.source, copy.sheet);
-    if let Ok(held) = host.sheet_custom_properties(copy.source)
-        && !held.is_empty()
-    {
-        Arc::make_mut(&mut host.settings).sheets.insert(copy.sheet, held);
-    }
+    // Excel leaves the sheet's custom properties behind.
     session.remember_selection(copy.sheet, copy.selection.clone());
 }
 

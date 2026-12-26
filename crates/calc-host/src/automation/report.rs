@@ -602,14 +602,14 @@ impl WorkbookAutomation {
     fn range_list_object(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         self.with_range(target, |_, meta, range, _| {
-            // The table of the range's first cell.
+            // The first table that any cell of the range is in (Excel 16.0.20729).
             let at = range.areas()[0].first();
             let table = meta
                 .model
                 .definitions()
                 .tables()
                 .iter()
-                .find(|table| table.area.contains(at));
+                .find(|table| range.areas().iter().any(|area| table.area.intersection(*area).is_some()));
             Ok(table.map_or(AutoValue::Empty, |table| {
                 report(
                     meta.workbook,

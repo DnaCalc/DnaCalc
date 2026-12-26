@@ -23,9 +23,9 @@ With ActiveWorkbook
 r = .Worksheets(1).CustomProperties.Count & "/" & .Worksheets(1).CustomProperties(1).Name & "/" & .Worksheets(1).CustomProperties(1).Value & "/" & .Worksheets(2).CustomProperties.Count
 End With
 
-# custom_properties_copied | 1/South
+# custom_properties_stay_with_their_sheet | 0/South
 ActiveSheet.CustomProperties.Add "Region", "South": ActiveSheet.Copy After:=ActiveSheet
-r = ActiveSheet.CustomProperties.Count & "/" & ActiveSheet.CustomProperties(1).Value
+r = ActiveSheet.CustomProperties.Count & "/" & Sheets(1).CustomProperties(1).Value
 
 # book_settings_of_a_new_book | True/False/False/True/True/True/False/1/False
 With ActiveWorkbook

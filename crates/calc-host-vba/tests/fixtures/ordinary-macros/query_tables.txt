@@ -45,11 +45,11 @@ Set q = w.Worksheets("Data").QueryTables(1): r = w.Worksheets("Data").QueryTable
 Open f For Output As #1: Print #1, "3,4": Close #1
 q.Refresh False: r = r & "/" & w.Worksheets("Data").Range("A1").Value
 
-# text_query_deleted | 0/1/7/0
+# text_query_deleted | 0/0/7
 Dim f, q As QueryTable: f = ThisWorkbook.Path & "\d.txt"
 Open f For Output As #1: Print #1, "7": Close #1
 Set q = ActiveSheet.QueryTables.Add("TEXT;" & f, Range("A1")): q.Refresh False: q.Delete
-r = ActiveSheet.QueryTables.Count & "/" & ActiveWorkbook.Connections.Count & "/" & Range("A1").Value: ActiveWorkbook.Connections(1).Delete: r = r & "/" & ActiveWorkbook.Connections.Count
+r = ActiveSheet.QueryTables.Count & "/" & ActiveWorkbook.Connections.Count & "/" & Range("A1").Value
 
 # text_query_without_its_file | 1004
 Dim q As QueryTable: Set q = ActiveSheet.QueryTables.Add("TEXT;" & ThisWorkbook.Path & "\none.txt", Range("A1"))

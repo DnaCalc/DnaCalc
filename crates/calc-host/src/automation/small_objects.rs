@@ -213,10 +213,15 @@ impl WorkbookAutomation {
             }
             m.with_app_target(t, |_| {
                 m.runtime().app.file_dialogs.borrow_mut().entry(kind).or_insert_with(|| PickerState {
-                    index: 1,
+                    index: 0,
                     several: matches!(kind, 1 | 3),
-                    view: 2,
-                    filters: if kind == FOLDER_PICKER { Vec::new() } else { vec![("All Files".into(), "*.*".into())] },
+                    view: 1,
+                    // Excel's own lists for opening and saving are longer: 21 and 29 kinds of file (16.0.20729).
+                    filters: match kind {
+                        1 => vec![("All Files".into(), "*.*".into())],
+                        SAVE_AS => vec![("Excel Workbook".into(), "*.xlsx".into())],
+                        _ => Vec::new(),
+                    },
                     ..Default::default()
                 });
                 Ok(picker("FileDialog", kind))
@@ -235,21 +240,29 @@ impl WorkbookAutomation {
             handlers.on("FileDialog", member, Get, |m, t, c| {
                 no_args(c)?;
                 m.with_picker(t, |kind, state| Ok(match c.member.name.as_str() {
-                    "Title" => AutoValue::text(state.title.as_deref().unwrap_or(["", "File Open", "Save As", "Browse", "Browse"][kind as usize])),
+                    "Title" => AutoValue::text(state.title.as_deref().unwrap_or(["", "File Open", "File Save", "Browse", "Browse"][kind as usize])),
+                    "ButtonName" if state.button.is_empty() => AutoValue::text(["", "&Open", "&Save", "OK", "OK"][kind as usize]),
                     "ButtonName" => AutoValue::text(&state.button),
                     "InitialFileName" => AutoValue::text(&state.initial),
                     "InitialView" => AutoValue::I4(state.view),
                     "FilterIndex" => AutoValue::I4(state.index),
                     "AllowMultiSelect" => AutoValue::Bool(state.several),
-                    _ => AutoValue::text(["", "Open", "Save As", "File Picker", "Folder Picker"][kind as usize]),
+                    _ => AutoValue::text([
+                        "", "FileDialog(msoFileDialogOpen)", "FileDialog(msoFileDialogSaveAs)", "FileDialog(msoFileDialogFilePicker)",
+                        "FileDialog(msoFileDialogFolderPicker)",
+                    ][kind as usize]),
                 }))
             });
         }
         for member in ["Title", "ButtonName", "InitialFileName", "InitialView", "FilterIndex", "AllowMultiSelect"] {
             handlers.on("FileDialog", member, Put, |m, t, c| {
                 let [value] = c.args.as_slice() else { return Err(geometry::bad_count()) };
-                m.with_picker(t, |_, state| {
+                m.with_picker(t, |kind, state| {
                     match c.member.name.as_str() {
+                        // One folder is chosen, whatever a macro asks for.
+                        "AllowMultiSelect" if kind == FOLDER_PICKER => {
+                            geometry::boolean(value)?;
+                        }
                         "Title" => state.title = Some(text_of(value)?),
                         "ButtonName" => state.button = text_of(value)?,
                         "InitialFileName" => state.initial = text_of(value)?,
@@ -313,6 +326,9 @@ impl WorkbookAutomation {
             let filter = (text_of(c.arg(0))?, text_of(c.arg(1))?);
             let at = if c.arg(2).is_missing() { None } else { Some(geometry::integer(c.arg(2))?) };
             let kind = picker_of(t)?;
+            if kind == FOLDER_PICKER {
+                return Err(AutoError::excel(438, "Object doesn't support this property or method"));
+            }
             m.with_picker(t, |_, state| {
                 let at = at.map_or(Some(state.filters.len()), |at| usize::try_from(at - 1).ok()).filter(|at| *at <= state.filters.len()).ok_or_else(subscript)?;
                 state.filters.insert(at, filter);
@@ -584,7 +600,14 @@ impl WorkbookAutomation {
             handlers.on("Characters", member, Get, |m, t, c| {
                 if Self::of_drawing(t) { return m.drawing_characters_member(t, c); }
                 no_args(c)?;
-                let (_, shown, _) = m.characters(t)?;
+                let (before, shown, after) = m.characters(t)?;
+                // The text that a formula gives has no characters of its own to read (Excel 16.0.20729).
+                if let ObjectKey::Characters { reference, .. } = &t.key
+                    && before.iter().chain(&shown).chain(&after).next() == Some(&u16::from(b'='))
+                    && matches!(m.invoke_named(&object("Range", ObjectKey::Range(reference.clone())), "HasFormula", Get, &[])?, AutoValue::Bool(true))
+                {
+                    return Err(AutoError::excel(1004, format!("Unable to get the {} property of the Characters class", c.member.name)));
+                }
                 Ok(AutoValue::text(&String::from_utf16_lossy(&shown)))
             });
             handlers.on("Characters", member, Put, |m, t, c| {

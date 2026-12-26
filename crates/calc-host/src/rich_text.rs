@@ -45,6 +45,9 @@ pub(crate) fn text(host: &HostState, at: CellKey) -> Option<Vec<u16>> {
 pub(crate) fn fonts(host: &HostState, at: CellKey, from: u32, to: u32) -> Vec<Font> {
     let cell = host.style_font(host.cell_style(at)).cloned().unwrap_or_default();
     let runs = host.text_runs(at);
+    // No characters have the look of the one before them, and those past the end that of the first (Excel 16.0.20729).
+    let length = text(host, at).map_or(0, |text| text.len() as u32);
+    let (from, to) = if from >= length { (0, 1) } else if from >= to { (from.saturating_sub(1), from.max(1)) } else { (from, to) };
     let mut found: Vec<Font> = Vec::new();
     for (index, run) in runs.iter().enumerate() {
         let end = runs.get(index + 1).map_or(u32::MAX, |next| next.start);
@@ -93,7 +96,25 @@ pub(crate) fn format_part(host: &HostState, at: CellKey, from: u32, to: u32, pat
     for run in runs.iter_mut().filter(|run| (from..to).contains(&run.start)) {
         run.font = Some(crate::format::apply_font_patch(run.font.as_ref().unwrap_or(&cell), patch)?);
     }
-    Ok(vec![CellEdit::TextSources(BTreeMap::from([(at, record(&text, runs, Some(&cell)))]))])
+    let mut edits = Vec::new();
+    if from == 0 {
+        // The font of the first character is the cell's own (Excel 16.0.20729): a text entered later has it, and so has a
+        // cell that gets this one's format.
+        let mut table = (**host.styles()).clone();
+        crate::format::restyle(host, &[GridArea::cell(at)], &mut table, &mut edits, |table, id| crate::format::patched_style(table, id, patch))?;
+        if table != **host.styles() {
+            edits.insert(0, CellEdit::Styles(Arc::new(table)));
+        }
+        for run in runs.iter_mut().skip(1).filter(|run| run.font.is_none()) {
+            run.font = Some(cell.clone());
+        }
+        let first = crate::format::apply_font_patch(&cell, patch)?;
+        if runs[0].font.as_ref() == Some(&first) {
+            runs[0].font = None;
+        }
+    }
+    edits.push(CellEdit::TextSources(BTreeMap::from([(at, record(&text, runs, Some(&cell)))])));
+    Ok(edits)
 }
 
 /// Makes a stretch start at `at`.
@@ -106,7 +127,7 @@ fn split(runs: &mut Vec<TextRun>, at: u32) {
 }
 
 /// The edits that put `new` in place of the characters `from..to` of the text in `at`. They get the look
-/// of the first one that they replace, and the others keep theirs.
+/// of the first one that they replace, or that of the one before where they replace none; the others keep theirs.
 pub(crate) fn replace_part(host: &HostState, at: CellKey, from: u32, to: u32, new: &[u16]) -> Result<Vec<CellEdit>, String> {
     let RichText { mut runs, phonetic: guides } = rich(host, at).unwrap_or_default();
     if guides {
@@ -118,7 +139,7 @@ pub(crate) fn replace_part(host: &HostState, at: CellKey, from: u32, to: u32, ne
         split(&mut runs, to);
     }
     text.splice(from as usize..to as usize, new.iter().copied());
-    let look = runs.iter().rfind(|run| run.start <= from).and_then(|run| run.font.clone());
+    let look = runs.iter().rfind(|run| run.start < from || run.start == from && (to > from || from == 0)).and_then(|run| run.font.clone());
     runs.retain(|run| run.start < from || run.start >= to);
     for run in &mut runs {
         if run.start >= to {
