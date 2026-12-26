@@ -985,6 +985,38 @@ with the link's number, as in a file, and shown as Excel shows it: `[Prices.xlsx
 Not there yet: a person's formula to a closed file asks for no file; names of another workbook (`[Book.xlsx]!Rate`) make no
 link; FORMULATEXT shows the link's number.
 
+### 10zm. Pictures of shapes, and a chart as a page (26 Dec 2026)
+
+`CopyPicture` of a Shape, a Picture or a group, and `Chart.ExportAsFixedFormat`, draw one object alone: `PagePart::Object`
+(calc-host page_export.rs) names it, `object_as_page` (calc-skin-host query.rs) makes a page that holds only it, and
+calc-page-export draws it. A turned shape's picture is as large as its corners reach. A chart's PDF is one landscape page with
+margins of 0.7 and 0.75 inches, and the chart keeps its proportions; how Excel fits it on the page has not been asked.
+
+### 10zn. The macros of a workbook, and the VBA editor (26 Dec 2026)
+
+`Workbook.VBProject` and `Application.VBE` give the objects of the library VBIDE: the project with its components, code
+modules, properties, references, and the editor's windows and panes. The types are in `descriptor/vbide.json`, the handlers in
+calc-host `automation/macro_code.rs`, and what a module's text says (procedures, declarations, Excel's spacing of entered
+code) in `automation/module_text.rs`. Where VBIDE and Excel both have a type of one name (`Window`), a handler is registered
+with `Handlers::on_in`.
+
+- **Who may.** A macro at the level Unguarded, and only after the person allowed it (`HostRuntime::set_macro_code_access`, from
+  `Operation::SetMacroCodeAccess` or `dnacalc run --macro-code-access`). Everything else gets Excel's error 1004,
+  "Programmatic access to Visual Basic Project is not trusted". The setting belongs to the program, as in Excel, not to a workbook.
+- **What is changed.** An `OpenCode` for each workbook holds the project as calcvba-office reads it. A change is made on a copy,
+  written as the bytes of `vbaProject.bin` and put into the workbook, so a save has it and a change that fails changes nothing.
+  A workbook without macros gets its first project this way, with a code name for each sheet. A copied sheet or a new one gets
+  its module when the project is next asked for.
+- **When changed code runs.** `ChangedCode` (automation/books.rs) notes the changed modules. The next call that is not a read
+  prepares the project again (`BookFactory::renew`), as VBA compiles changed code only when something asks for it. A
+  workbook whose macros are not running takes the new project whole, and its module variables start empty. A workbook whose own
+  macro is running keeps that project and its variables: only the changed modules run in a second project beside it, until
+  the macro ends. A file whose macros the person has not allowed does not get to run through a change.
+- **Not there.** UserForms can't be added, imported or exported this way; the values of a document module's properties that are
+  objects; the editor's own menus. `CodePanes` lists every module, where Excel counts those that were opened.
+
+Tests: `macro_code` in calc-host-vba tests/format_answers.rs replays Excel's answers, `macros_write_macros` runs whole macros.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

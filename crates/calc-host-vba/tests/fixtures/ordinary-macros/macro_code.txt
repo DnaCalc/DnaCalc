@@ -1,0 +1,81 @@
+# A function written into a new workbook runs | 42
+Dim b As Workbook: Set b = Written(Lines("Public Function Twice(ByVal a As Long) As Long", "Twice=a*2", "End Function"))
+r = Application.Run("'" & b.Name & "'!Twice", 21)
+# A changed function runs as it is now | 5 6 7
+Dim b As Workbook: Set b = Written(Lines("Public Function Now5() As Long", "Now5=5", "End Function"))
+r = Application.Run(b.Name & "!Now5")
+b.VBProject.VBComponents("Module1").CodeModule.ReplaceLine 2, "Now5 = 6"
+r = r & " " & Application.Run(b.Name & "!Now5")
+b.VBProject.VBComponents("Module1").CodeModule.DeleteLines 2
+b.VBProject.VBComponents("Module1").CodeModule.InsertLines 2, "Now5 = 7"
+r = r & " " & Application.Run(b.Name & "!Now5")
+# An event procedure written into an open workbook hears the next change | seen
+Dim b As Workbook, m As Object, s As Long: Set b = Workbooks.Add
+Set m = b.VBProject.VBComponents(b.Worksheets(1).CodeName).CodeModule
+s = m.CreateEventProc("Change", "Worksheet")
+m.InsertLines s + 1, " If Target.Column = 1 Then Target.Offset(0, 1).Value = ""seen"""
+b.Worksheets(1).Range("A3").Value = 1
+r = b.Worksheets(1).Range("B3").Value
+# A cell calls a function written into its workbook | 21
+Dim b As Workbook: Set b = Written(Lines("Public Function Thrice(ByVal a As Long) As Long", "Thrice=a*3", "End Function"))
+b.Worksheets(1).Range("A1").Formula = "=Thrice(7)"
+r = b.Worksheets(1).Range("A1").Value
+# A module added to the project of the running macro, then taken away | 15 3 cannot 5
+Dim m As Object: Set m = ThisWorkbook.VBProject.VBComponents.Add(1): m.Name = "Extra"
+m.CodeModule.AddFromString Lines("Public Function Thrice(ByVal a As Long) As Long", "Thrice=a*3", "End Function")
+r = Application.Run("Thrice", 5) & " " & m.CodeModule.CountOfLines
+ThisWorkbook.VBProject.VBComponents.Remove m
+On Error Resume Next
+Application.Run "Thrice", 5
+If Err.Number = 1004 Then r = r & " cannot"
+r = r & " " & ThisWorkbook.VBProject.VBComponents.Count - 1
+# The changed project hears its own events | 12
+Dim m As Object, s As Long: Set m = ThisWorkbook.VBProject.VBComponents(ThisWorkbook.Worksheets(2).CodeName).CodeModule
+s = m.CreateEventProc("Change", "Worksheet")
+m.InsertLines s + 1, " If Target.Column = 1 Then Target.Offset(0, 1).Value = 12"
+ThisWorkbook.Worksheets(2).Range("A30").Value = 1
+r = ThisWorkbook.Worksheets(2).Range("B30").Value
+# The running macro keeps its variables | 3 3
+Dim m As Object, n As Long: n = 3
+Set m = ThisWorkbook.VBProject.VBComponents.Add(1)
+m.CodeModule.AddFromString Lines("Public Sub Mark(ByRef a As Variant)", "Range(""H1"").Value = a", "End Sub")
+Application.Run "Mark", n
+r = n & " " & Range("H1").Value
+# Code that VBA cannot compile | 1004 True
+Dim b As Workbook: Set b = Written(Lines("Public Sub Bad()", "x = = 2", "End Sub"))
+On Error Resume Next
+Application.Run b.Name & "!Bad"
+r = Err.Number & " " & (InStr(Err.Description, "Compile error") > 0)
+# Saved, opened again and run | 8 seen
+Dim b As Workbook, m As Object, f As String, s As Long: Set b = Written(Lines("Public Function Twice(ByVal a As Long) As Long", "Twice=a*2", "End Function"))
+Set m = b.VBProject.VBComponents(b.Worksheets(1).CodeName).CodeModule
+s = m.CreateEventProc("Change", "Worksheet")
+m.InsertLines s + 1, " If Target.Column = 1 Then Target.Offset(0, 1).Value = ""seen"""
+f = ThisWorkbook.Path & "\made.xlsm"
+b.SaveAs f, 52: b.Close False
+Set b = Workbooks.Open(f)
+b.Worksheets(1).Range("A4").Value = 1
+r = Application.Run("made.xlsm!Twice", 4) & " " & b.Worksheets(1).Range("B4").Value
+# Modules copied from one workbook to another | Tools 5
+Dim a As Workbook, b As Workbook, f As String
+Set a = Written(Lines("Public Function Five() As Long", "Five=5", "End Function"))
+a.VBProject.VBComponents("Module1").Name = "Tools"
+f = ThisWorkbook.Path & "\tools.bas"
+a.VBProject.VBComponents("Tools").Export f
+Set b = Workbooks.Add
+r = b.VBProject.VBComponents.Import(f).Name & " " & Application.Run(b.Name & "!Five")
+# The procedures of a module | First 1 2;Second 5 5;
+Dim b As Workbook, m As Object, i As Long, k As Long, n As String
+Set b = Written(Lines("Sub First()", "End Sub", "", "' About the second", "Function Second() As Long", " Second = 1", "End Function"))
+Set m = b.VBProject.VBComponents("Module1").CodeModule
+i = m.CountOfDeclarationLines + 1
+Do While i < m.CountOfLines
+ n = m.ProcOfLine(i, k)
+ r = r & n & " " & m.ProcBodyLine(n, k) & " " & m.ProcCountLines(n, k) & ";"
+ i = i + m.ProcCountLines(n, k)
+Loop
+# A new sheet has a module of its own | True 100
+Dim b As Workbook, s As Worksheet: Set b = Workbooks.Add
+Set s = b.Worksheets.Add
+r = b.VBProject.VBComponents.Count > 0
+r = r & " " & b.VBProject.VBComponents(s.CodeName).Type

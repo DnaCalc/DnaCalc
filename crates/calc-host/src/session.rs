@@ -1609,6 +1609,24 @@ impl HostSession {
         self.host.vba_project = Some(project.into());
     }
 
+    /// Sets the VBA project that a macro wrote, with the names of the modules of the workbook (`None`) and its sheets. The
+    /// workbook need not have had one.
+    pub(crate) fn set_vba_project_with(&mut self, project: Arc<[u8]>, documents: &[(String, Option<SheetId>)]) {
+        let settings = Arc::make_mut(&mut self.host.settings);
+        for (name, sheet) in documents {
+            match sheet {
+                None => {
+                    settings.attributes.insert("codeName", Some(name.clone()));
+                }
+                Some(sheet) => {
+                    settings.code_names.insert(*sheet, name.clone());
+                }
+            }
+        }
+        self.host.vba_project = Some(project);
+        self.set_saved(false);
+    }
+
     /// Sets the state that the next save writes for an ActiveX control, by the part that holds it
     /// ([`calc_doc::SheetActiveXControl::data_part`]). Like [`Self::set_vba_project`] it makes no revision and no Undo step.
     pub fn set_active_x_state(&mut self, part: String, state: Vec<u8>) {

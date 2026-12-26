@@ -1558,6 +1558,11 @@ impl LoadedWorkbook {
         crate::vba::read(&self.package, &self.workbook_part, policy)
     }
 
+    /// The name of the part that holds the VBA project.
+    pub fn vba_project_part(&self) -> Result<Option<&str>, crate::VbaReadError> {
+        crate::vba::part_name(&self.package, &self.workbook_part)
+    }
+
     /// Presence only; disabled-macro callers do not decode or compile the project.
     pub fn has_vba_project(&self) -> bool {
         crate::vba::has_project(&self.package, &self.workbook_part)

@@ -490,6 +490,44 @@ pub enum BookPart {
     IconSets,
     /// One of them, by its `XlIconSet` number.
     IconSet(u8),
+    /// `Workbook.VBProject` or something in it, or `Application.VBE`. (dc-oxh8w.41)
+    Code(CodePlace),
+}
+
+/// The macros of a workbook as macros see them (the library VBIDE). A module goes by a number of its own, because its name
+/// can change while a macro holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum CodePlace {
+    /// `Application.VBE`.
+    Editor,
+    /// `VBE.VBProjects`.
+    Projects,
+    /// `Workbook.VBProject`.
+    Project,
+    /// `VBProject.VBComponents`.
+    Components,
+    /// A `VBComponent`.
+    Component(u32),
+    /// Its `CodeModule`.
+    Module(u32),
+    /// Its `Properties`.
+    Properties(u32),
+    /// One of them, by its name.
+    Property(u32, String),
+    /// `VBProject.References`.
+    References,
+    /// One of them, by its name.
+    Reference(String),
+    /// `VBE.CodePanes`.
+    Panes,
+    /// The `CodePane` of a module.
+    Pane(u32),
+    /// `VBE.Windows`.
+    Windows,
+    /// `VBE.Addins`.
+    Tools,
+    /// The editor's window, or that of a module.
+    Window(Option<u32>),
 }
 
 /// `SlicerCaches` and the objects in it. A cache goes by its name, and an item by its value: `None` is the empty cells'.

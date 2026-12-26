@@ -337,6 +337,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `Redo` |  | 1.0 |  |  |
 | `Revert` | `EntryId` | 1.0 |  |  |
 | `SetMacroSecurity` | `MacroSecurity` | 1.0 |  | The default: the level of what the person has not decided about. |
+| `SetMacroCodeAccess` | `bool` | 1.95 |  | Whether Unguarded macros and add-ins may read and change macro code (`Workbook.VBProject`), on this computer. |
 | `EnableFileMacros` | `workbook: WorkbookId` | 1.0 |  | Let the macros of this file run, as far as the program allows. |
 | `SetWorkbookMacros` | `workbook: WorkbookId`, `level?: Option<MacroSecurity>`, `unblock: bool` | 1.79 |  | The person's own level for this workbook, one of [`crate::FileMacros::levels`], or `None` for the default. |
 | `SetWindowsCompatibility` | `workbook: WorkbookId`, `on: bool` | 1.78 |  | Whether the macros of this workbook meet Windows paths and stand-ins for Windows' own functions, on a computer without Windows ([`crate::FileMacros::windows_compatibility`]). |
@@ -3615,7 +3616,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `LookOffer` | `at: Stamp`, `agent: String`, `proposal: String`, `look: TryOnPayload` | `crates/calc-skin/src/workbook.rs` |
 | `MacroDenial` | `capability: String`, `subject: String` | `crates/calc-skin/src/macros.rs` |
 | `MacroPolicy` | `level: MacroSecurity`, `pinned?: Option<Pin>`, `own?: Option<MacroSecurity>`, `held?: bool` | `crates/calc-macro-security/src/lib.rs` |
-| `MacroReview` | `mode: MacroSecurity`, `available_modes: Vec<MacroSecurity>`, `policy?: MacroPolicy`, `procedure?: Option<String>`, `module_source?: Option<String>`, `reach: Vec<String>`, `grants: Vec<String>`, `blocked?: Option<String>`, `approval?: Option<u64>` | `crates/calc-skin/src/macros.rs` |
+| `MacroReview` | `mode: MacroSecurity`, `available_modes: Vec<MacroSecurity>`, `policy?: MacroPolicy`, `procedure?: Option<String>`, `module_source?: Option<String>`, `reach: Vec<String>`, `grants: Vec<String>`, `blocked?: Option<String>`, `approval?: Option<u64>`, `code_access?: Option<bool>` | `crates/calc-skin/src/macros.rs` |
 | `MacroRun` | `stamp: Stamp`, `procedure: String`, `denials: Vec<MacroDenial>`, `error?: Option<Refusal>`, `missing?: Vec<String>`, `explanation?: Option<String>` | `crates/calc-skin/src/macros.rs` |
 | `ModelWriteDiff` | `at: Key`, `before?: Option<String>`, `after?: Option<String>` | `crates/calc-skin/src/workbook.rs` |
 | `NamedErrorEvidence` | `name: String`, `scope: NameScope`, `formula: String` | `crates/calc-skin/src/instruments.rs` |

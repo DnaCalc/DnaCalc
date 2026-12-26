@@ -287,6 +287,10 @@ impl WorkbookEvents {
         self.page.answers.set(true);
     }
 
+    pub(crate) fn waits_for_page(&self) -> bool {
+        self.page.answers.get()
+    }
+
     /// Whether [`Self::take_prompt`] has something to take. The name of the macro or event.
     pub fn waits_at_prompt(&self) -> Option<String> {
         if let Some((_, paused)) = &*self.waiting_macro.borrow() {
@@ -1113,6 +1117,18 @@ impl WorkbookEvents {
                 name
             }
         };
+        // A module that a macro has changed since this project began runs as it is now.
+        let module = self.resolve(&split_arguments(request).0).ok().map(|entry| entry.module);
+        let workbook = self.automation.workbook_identity()?;
+        let renewed = self.automation.runtime().renewed_code(workbook, module.as_deref())
+            .map_err(|why| AutoError::excel(1004, format!("Cannot run the macro '{name}'. {why}")))?;
+        if let Some(renewed) = renewed.and_then(|project| project.downcast::<Self>().ok())
+            && !std::ptr::eq(&*renewed, self)
+        {
+            return self.automation
+                .with_lent_session(|session| renewed.automation.with_event_session(session, renewed.file_project, || renewed.run_here(name, request, arguments)))
+                .unwrap_or_else(|| Err(calc_host::automation::busy()));
+        }
         self.run_here(name, request, arguments)
     }
 
@@ -1179,6 +1195,17 @@ impl WorkbookEvents {
     }
 }
 
+/// The first line of what the compiler says, with the module and line it says it of.
+fn compile_error(why: &str) -> String {
+    let mut lines = why.lines();
+    let first = lines.next().unwrap_or_default();
+    let what = first.split_once("]: ").map_or(first, |(_, what)| what);
+    match lines.next().and_then(|line| line.trim().strip_prefix("--> ")) {
+        Some(place) => format!("Compile error: {what} ({place})"),
+        None => format!("Compile error: {what}"),
+    }
+}
+
 /// What `Application.Run` of `name` returns.
 fn run_result(
     name: &str,
@@ -1220,6 +1247,7 @@ fn run_result(
                 "dc-oxh8w",
             ))
         }
+        Err(ProcedureError::Backend(why)) if why.starts_with("compile:") => Err(AutoError::excel(1004, format!("Cannot run the macro '{name}'. {}", compile_error(&why)))),
         Err(other) => Err(AutoError::excel(1004, format!("Application.Run: {other:?}"))),
     }
 }
