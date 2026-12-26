@@ -42,6 +42,8 @@ pub(super) struct Workbook<'a> {
     tabs: Vec<Option<u32>>,
     names: Vec<Slot>,
     xti: Vec<Xti>,
+    /// Whether the workbook holds a VBA project.
+    vba: bool,
 }
 
 fn children<'n>(node: &'n Node, list: &str) -> &'n [Node] {
@@ -56,7 +58,7 @@ fn string_end(body: &[u8], at: usize) -> Option<usize> {
 }
 
 impl<'a> Workbook<'a> {
-    pub(super) fn new(part: &'a [u8], book: &'a Book, old: &[u8], new: &[u8]) -> Written<Self> {
+    pub(super) fn new(part: &'a [u8], book: &'a Book, old: &[u8], new: &[u8], vba: bool) -> Written<Self> {
         let (old, new) = (Node::document(old)?, Node::document(new)?);
         let ids = |node: &Node| -> Written<Vec<u32>> {
             children(node, "sheets").iter().map(|sheet| Ok(sheet.number("sheetId")?.ok_or("a sheet without its id")?)).collect()
@@ -64,7 +66,7 @@ impl<'a> Workbook<'a> {
         let (before, after) = (ids(&old)?, ids(&new)?);
         let tabs: Vec<Option<u32>> =
             before.iter().map(|id| after.iter().position(|other| other == id).map(|tab| tab as u32)).collect();
-        let mut out = Workbook { part, spans: spans(part)?, book, tabs, names: Vec::new(), xti: Vec::new(), old, new };
+        let mut out = Workbook { part, spans: spans(part)?, book, tabs, names: Vec::new(), xti: Vec::new(), old, new, vba };
         out.xti = book.xti.iter().map(|xti| out.moved(*xti)).collect();
         out.place_names()?;
         Ok(out)
@@ -197,7 +199,7 @@ impl<'a> Workbook<'a> {
                 own = format!("{name}_{next}");
                 next += 1;
             }
-            slots[at].own = Some(undefined(&own, tab));
+            slots[at].own = Some(undefined(&own, tab, 1));
         }
         self.names = slots;
         Ok(())
@@ -210,10 +212,10 @@ impl<'a> Workbook<'a> {
                 if name.starts_with('_') && name.contains('.') {
                     return Err(format!("the function {name}"));
                 }
-                let mut body = Body::default();
-                // fHidden, fFunc, fOB and fProc, without a formula: as Excel lists a macro that formulas call.
-                body.u32(0x0F).u8(0).u32(u32::MAX).wide(name).u32(0).u32(0).nullable(None);
-                self.names.push(Slot { held: None, node: None, own: Some(body.0) });
+                // fHidden, fFunc, fOB and fProc, as Excel lists a macro that formulas call. Excel refuses a file with
+                // one and without a VBA project; there the function is a name that nobody defines.
+                let flags = if self.vba { 0x0F } else { 1 };
+                self.names.push(Slot { held: None, node: None, own: Some(undefined(name, None, flags)) });
                 shared.names.push(super::super::formula::NameRef { name: name.clone(), sheet: None });
             }
             Missing::Name(name) => {
@@ -231,7 +233,7 @@ impl<'a> Workbook<'a> {
                     }
                     body.0
                 } else {
-                    undefined(name, None)
+                    undefined(name, None, 1)
                 };
                 self.names.push(Slot { held: None, node: None, own: Some(own) });
                 shared.names.push(super::super::formula::NameRef { name: name.clone(), sheet: None });
@@ -428,10 +430,10 @@ impl<'a> Workbook<'a> {
     }
 }
 
-/// The body of a name that formulas use and nobody defines.
-fn undefined(name: &str, scope: Option<u32>) -> Vec<u8> {
+/// The body of a name without a formula: one that formulas use and nobody defines, which Excel hides (flags 1).
+fn undefined(name: &str, scope: Option<u32>, flags: u32) -> Vec<u8> {
     let mut body = Body::default();
-    body.u32(0).u8(0).u32(scope.unwrap_or(u32::MAX)).wide(name).u32(0).u32(0).nullable(None);
+    body.u32(flags).u8(0).u32(scope.unwrap_or(u32::MAX)).wide(name).u32(0).u32(0).nullable(None);
     body.0
 }
 

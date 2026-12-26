@@ -35,6 +35,7 @@ mod pane_web;
 pub mod formula_bar;
 pub mod live_tree;
 pub mod functions;
+pub mod macro_editor;
 pub mod name_box;
 pub mod name_manager;
 pub mod named_line;
