@@ -455,8 +455,12 @@ pub(super) fn element_span(xml: &XmlPart, target: &str) -> Result<Option<(usize,
                     && matches!(e.name.local.as_str(), "title" | "legend")
                 {
                     Some(e.name.local.to_string())
+                } else if chart && path.is_empty() && e.name.local == "chartSpace" {
+                    Some("space".to_owned())
                 } else if chart && path == ["chartSpace"] && e.name.local == "chart" {
                     Some("chart".to_owned())
+                } else if chart && path == ["chartSpace", "chart"] && e.name.local == "plotArea" {
+                    Some("plot".to_owned())
                 } else if chart
                     && path == ["chartSpace", "chart", "plotArea"]
                     && matches!(

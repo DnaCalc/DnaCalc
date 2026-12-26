@@ -314,7 +314,7 @@ fn pass(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) -> Res
 
 /// Whether the item `index` of a field that is not grouped passes a date filter.
 fn date_passes(cache: &PivotCache, field: usize, index: u32, kind: &PivotFilterKind) -> Result<bool, &'static str> {
-    let source = cache.fields.get(field).filter(|field| field.group.is_none())
+    let source = cache.fields.get(field).filter(|field| !field.is_grouped())
         .ok_or("A date filter of a grouped field is not modelled")?;
     match source.items.get(index as usize) {
         Some(PivotItem::Missing | PivotItem::Text(_)) => date_fits(None, kind),
@@ -437,11 +437,22 @@ fn by_total(
         Ok((above, records::axis_value(cache, record, field)?.1))
     };
     let mut groups = BTreeMap::<Vec<u32>, BTreeMap<u32, Total>>::new();
+    let mut calculated = formula::Sums::of(table, cache, data.field as usize)?;
     for (record, _) in snapshot.records.iter().zip(&*passing).filter(|(_, passes)| **passes) {
         if page_allows(table, cache, record)? {
             let (above, item) = place(record)?;
-            groups.entry(above).or_default().entry(item).or_default()
-                .push(resolve(cache, record, data.field as usize)?)?;
+            let total = groups.entry(above.clone()).or_default().entry(item).or_default();
+            match &mut calculated {
+                Some(sums) => sums.add((above, item), cache, record)?,
+                None => total.push(resolve(cache, record, data.field as usize)?)?,
+            }
+        }
+    }
+    if let Some(sums) = calculated {
+        for (above, totals) in &mut groups {
+            for (item, total) in totals {
+                *total = sums.total(&(above.clone(), *item), cache, &snapshot.numeric)?;
+            }
         }
     }
     let mut kept = BTreeSet::new();

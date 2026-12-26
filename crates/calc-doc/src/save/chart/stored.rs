@@ -45,6 +45,8 @@ pub(crate) struct StoredPlan<'a> {
     pub(crate) originals: BTreeMap<u32, &'a Shape>,
     /// Every stored object at any depth, by identity, as the file stores it: what a copy is written from.
     pub(crate) sources: BTreeMap<u32, &'a Shape>,
+    /// What the sheet is called in the file that is written.
+    pub(crate) sheet_name: Option<String>,
 }
 
 impl StoredPlan<'_> {
@@ -82,23 +84,8 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
                 if now == *stored {
                     continue;
                 }
-                let mut same = now.clone();
-                (same.anchor, same.offset, same.extent, same.rotation) = (stored.anchor, stored.offset, stored.extent, stored.rotation);
-                (same.flip_horizontal, same.flip_vertical) = (stored.flip_horizontal, stored.flip_vertical);
-                (same.fill, same.line, same.text) = (stored.fill.clone(), stored.line.clone(), stored.text.clone());
-                same.name = stored.name.clone();
-                same.hidden = stored.hidden;
-                same.description = stored.description.clone();
-                // `save/slicers.rs` writes what a slicer shows.
-                same.slicer = stored.slicer.clone();
-                // A connector unglued (its shape deleted) or glued anew.
-                (same.begin, same.end) = (stored.begin, stored.end);
-                // An elbow rerouted to another class takes other adjust values with it.
-                if stored.kind == ShapeKind::Connector {
-                    (same.geometry, same.adjust) = (stored.geometry.clone(), stored.adjust.clone());
-                }
-                if same != **stored || stored.kept.is_some() {
-                    return Err(refuse("Editing an imported drawing object outside its geometry, name, visibility, alternative text, text, fill or outline is not modelled"));
+                if !rewritable(stored, now) || stored.kept.is_some() {
+                    return Err(refuse("Editing an imported drawing object outside its place, name, visibility, texts, macro, font, fill, outline, shadow or crop is not modelled"));
                 }
                 edits.insert(stored.id, StoredEdit::Changed(stored, now));
             }
@@ -138,7 +125,44 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
     originals.retain(|id, stored| {
         !in_place.contains(id) && found.get(id) == Some(&1) && find_kind(&new, *id) == Some(stored.kind)
     });
-    Ok(StoredPlan { edits, new, layout, originals, sources })
+    Ok(StoredPlan { edits, new, layout, originals, sources, sheet_name: None })
+}
+
+/// Whether `now` differs from the stored `stored` only in what [`object_patches`] writes, and so for the objects of a group.
+fn rewritable(stored: &Shape, now: &Shape) -> bool {
+    let mut same = now.clone();
+    (same.anchor, same.offset, same.extent, same.rotation) = (stored.anchor, stored.offset, stored.extent, stored.rotation);
+    if matches!(stored.anchor, ChartAnchor::TwoCell { .. }) {
+        same.edit_as = stored.edit_as.clone();
+    }
+    (same.child_offset, same.child_extent) = (stored.child_offset, stored.child_extent);
+    (same.flip_horizontal, same.flip_vertical) = (stored.flip_horizontal, stored.flip_vertical);
+    (same.fill, same.line, same.shadow) = (stored.fill.clone(), stored.line.clone(), stored.shadow.clone());
+    (same.text, same.body) = (stored.text.clone(), stored.body.clone());
+    (same.name, same.description, same.title) = (stored.name.clone(), stored.description.clone(), stored.title.clone());
+    same.link = stored.link.clone();
+    (same.macro_name, same.text_link) = (stored.macro_name.clone(), stored.text_link.clone());
+    (same.hidden, same.lock_aspect) = (stored.hidden, stored.lock_aspect);
+    (same.prints, same.locked) = (stored.prints, stored.locked);
+    // `save/slicers.rs` writes what a slicer shows.
+    same.slicer = stored.slicer.clone();
+    if let (Some(same), Some(stored)) = (&mut same.media, &stored.media)
+        && now.kind == ShapeKind::Picture
+    {
+        same.crop = stored.crop;
+    }
+    // A connector unglued (its shape deleted) or glued anew.
+    (same.begin, same.end) = (stored.begin, stored.end);
+    // An elbow rerouted to another class takes other adjust values with it.
+    if stored.kind == ShapeKind::Connector {
+        (same.geometry, same.adjust) = (stored.geometry.clone(), stored.adjust.clone());
+    }
+    let children = stored.children.len() == now.children.len()
+        && stored.children.iter().zip(&now.children).all(|(stored, now)| {
+            stored == now || stored.id == now.id && stored.kept.is_none() && rewritable(stored, now)
+        });
+    same.children.clone_from(&stored.children);
+    children && same == *stored
 }
 
 fn find_kind(shapes: &[Shape], id: u32) -> Option<ShapeKind> {
@@ -305,7 +329,7 @@ fn object_patches(
     at: usize,
     stored: &Shape,
     now: &Shape,
-    remap: &BTreeMap<u32, u32>,
+    remap: &shapes::Names,
     out: &mut Vec<Patch>,
 ) -> Result<(), SaveRefusal> {
     let id = remap.get(&now.id).copied().unwrap_or(now.id);
@@ -317,7 +341,7 @@ fn object_patches(
             if (&now.name, now.hidden, &now.description) != (&stored.name, stored.hidden, &stored.description) {
                 frame_c_nv_pr_patch(
                     ix, at, (now.name != stored.name).then_some(now.name.as_str()), None, (now.hidden != stored.hidden).then_some(now.hidden),
-                    (now.description != stored.description).then(|| now.description.as_deref().unwrap_or_default()), out,
+                    (now.description != stored.description).then(|| now.description.as_deref().unwrap_or_default()), None, out,
                 )?;
             }
             Ok(())
@@ -362,6 +386,18 @@ fn object_patches(
     if fill_changed {
         shapes::fill(&now.fill, &mut fill_bytes).map_err(refuse)?;
     }
+    let shadow_bytes = match &now.shadow {
+        _ if now.shadow == stored.shadow => None,
+        Some(shadow) => {
+            let mut bytes = Vec::new();
+            shapes::outer_shadow(shadow, &mut bytes).map_err(refuse)?;
+            Some(bytes)
+        }
+        // An empty list also puts aside the effect of the object's style.
+        None => Some(Vec::new()),
+    };
+    let effects_el = ix.child(props, "effectLst");
+    let new_effects = |bytes: Vec<u8>| [b"<a:effectLst>".as_slice(), &bytes, b"</a:effectLst>"].concat();
     let line_bytes = if line_changed {
         Some(line_element(ix, props, &now.line)?)
     } else {
@@ -375,6 +411,7 @@ fn object_patches(
         }
         body.extend(&fill_bytes);
         body.extend(line_bytes.unwrap_or_default());
+        body.extend(shadow_bytes.map(new_effects).unwrap_or_default());
         body.extend(format!("</{}>", p.name).as_bytes());
         out.push(((p.start, p.end), body));
     } else {
@@ -396,6 +433,24 @@ fn object_patches(
             match ln {
                 Some(l) => out.push(((ix.els[l].start, ix.els[l].end), bytes)),
                 None => new_line = bytes,
+            }
+        }
+        if let Some(bytes) = shadow_bytes {
+            match (effects_el, ln) {
+                (Some(list), _) if ix.els[list].empty() => {
+                    out.push(((ix.els[list].start, ix.els[list].end), new_effects(bytes)));
+                }
+                (Some(list), _) => {
+                    let place = ix.child(list, "outerShdw").map(|held| (ix.els[held].start, ix.els[held].end)).unwrap_or_else(|| {
+                        let next = ix.children(list).find(|&c| matches!(ix.els[c].local.as_str(), "prstShdw" | "reflection" | "softEdge"));
+                        let at = next.map_or(ix.els[list].close(), |next| ix.els[next].start);
+                        (at, at)
+                    });
+                    out.push((place, bytes));
+                }
+                // After the outline, or what stands in for it.
+                (None, Some(ln)) => out.push(((ix.els[ln].end, ix.els[ln].end), new_effects(bytes))),
+                (None, None) => new_line.extend(new_effects(bytes)),
             }
         }
         match fill_el {
@@ -429,9 +484,47 @@ fn object_patches(
         out.push(((ix.els[g].start, ix.els[g].end), element.into_bytes()));
     }
     if now.text != stored.text {
-        text_patches(ix, at, obj, now, out)?;
+        text_patches(ix, at, obj, stored, now, out)?;
+    } else if now.body != stored.body {
+        font_patches(ix, at, stored, now, out)?;
     }
-    if now.name != stored.name || id != stored.id || now.hidden != stored.hidden || now.description != stored.description {
+    if now.body != stored.body
+        && let Some(properties) = ix.child(at, "txBody").and_then(|body| ix.child(body, "bodyPr"))
+    {
+        let (was, is) = (&stored.body, &now.body);
+        let number = |value: Option<i64>| value.map(|value| value.to_string());
+        let wanted: Vec<(&str, Option<String>)> = [
+            ("lIns", number(was.left_inset), number(is.left_inset)),
+            ("tIns", number(was.top_inset), number(is.top_inset)),
+            ("rIns", number(was.right_inset), number(is.right_inset)),
+            ("bIns", number(was.bottom_inset), number(is.bottom_inset)),
+            ("anchor", was.anchor.clone(), is.anchor.clone()),
+            ("wrap", was.wrap.clone(), is.wrap.clone()),
+            ("vertOverflow", was.vertical_overflow.clone(), is.vertical_overflow.clone()),
+            ("horzOverflow", was.horizontal_overflow.clone(), is.horizontal_overflow.clone()),
+        ].into_iter().filter(|(_, was, is)| was != is).map(|(name, _, is)| (name, is)).collect();
+        let e = &ix.els[properties];
+        let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
+        if !wanted.is_empty() {
+            out.push(((e.start, e.tag_end), with_attributes(&tag, &wanted).into_bytes()));
+        }
+    }
+    if now.lock_aspect != stored.lock_aspect {
+        lock_patch(ix, at, now.lock_aspect, out)?;
+    }
+    let crop = |shape: &Shape| shape.media.as_ref().map_or([0; 4], |media| media.crop);
+    if crop(now) != crop(stored) {
+        let fill = ix.child(at, "blipFill").ok_or_else(|| refuse("Only a picture is cropped"))?;
+        let [l, t, r, b] = crop(now);
+        let element = format!("<a:srcRect l=\"{l}\" t=\"{t}\" r=\"{r}\" b=\"{b}\"/>").into_bytes();
+        let place = match (ix.child(fill, "srcRect"), ix.child(fill, "blip")) {
+            (Some(held), _) => (ix.els[held].start, ix.els[held].end),
+            (None, Some(blip)) => (ix.els[blip].end, ix.els[blip].end),
+            (None, None) => return Err(refuse("Only a picture is cropped")),
+        };
+        out.push((place, element));
+    }
+    if now.name != stored.name || id != stored.id || now.hidden != stored.hidden || now.description != stored.description || now.title != stored.title {
         frame_c_nv_pr_patch(
             ix,
             at,
@@ -439,20 +532,29 @@ fn object_patches(
             (id != stored.id).then_some(id),
             (now.hidden != stored.hidden).then_some(now.hidden),
             (now.description != stored.description).then(|| now.description.as_deref().unwrap_or_default()),
+            (now.title != stored.title).then(|| now.title.as_deref().unwrap_or_default()),
             out,
         )?;
     }
-    if now.macro_name != stored.macro_name {
+    if now.link != stored.link {
+        link_patch(ix, at, now, remap, out)?;
+    }
+    let name = |shape: &Shape| calc_doc_model::file_macro(shape.macro_name.as_deref().unwrap_or_default()).to_string();
+    let link = |shape: &Shape| shape.text_link.clone().unwrap_or_default();
+    for (name, was, is) in [("macro", name(stored), name(now)), ("textlink", link(stored), link(now))] {
+        if was == is {
+            continue;
+        }
         let tag = String::from_utf8_lossy(&ix.source[obj.start..obj.tag_end]).into_owned();
         let mut value = Vec::new();
-        super::super::text::attribute_value(&calc_doc_model::file_macro(now.macro_name.as_deref().unwrap_or_default()), &mut value);
-        let value = String::from_utf8(value).expect("macro names are UTF-8");
-        let held = tag_attributes(&tag).into_iter().find(|(name, _)| *name == "macro").map(|(_, span)| span);
+        super::super::text::attribute_value(&is, &mut value);
+        let value = String::from_utf8(value).expect("macro names and references are UTF-8");
+        let held = tag_attributes(&tag).into_iter().find(|(held, _)| *held == name).map(|(_, span)| span);
         let patch = match held {
             Some(span) => ((obj.start + span.start, obj.start + span.end), value.into_bytes()),
             None => {
                 let at = obj.start + 1 + obj.name.len();
-                ((at, at), format!(" macro={value}").into_bytes())
+                ((at, at), format!(" {name}={value}").into_bytes())
             }
         };
         out.push(patch);
@@ -465,7 +567,7 @@ fn object_patches(
 
 /// A connector's ends (`a:stCxn`, `a:endCxn` in its `xdr:cNvCxnSpPr`) written as `now` states them: an end it no
 /// longer has removed, one glued anew written, the locks beside them kept.
-fn glue_patches(ix: &Index<'_>, at: usize, now: &Shape, remap: &BTreeMap<u32, u32>, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+fn glue_patches(ix: &Index<'_>, at: usize, now: &Shape, remap: &shapes::Names, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
     let properties = ix
         .child(at, "nvCxnSpPr")
         .and_then(|nv| ix.child(nv, "cNvCxnSpPr"))
@@ -495,6 +597,7 @@ fn frame_c_nv_pr_patch(
     copy_id: Option<u32>,
     hidden: Option<bool>,
     description: Option<&str>,
+    title: Option<&str>,
     out: &mut Vec<Patch>,
 ) -> Result<(), SaveRefusal> {
     let quoted_name = match name {
@@ -521,8 +624,68 @@ fn frame_c_nv_pr_patch(
     let e = &ix.els[id];
     let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]).into_owned();
     let rewritten = rewrite_c_nv_pr_tag(&tag, quoted_name.as_deref(), copy_id, hidden, description.as_deref())?;
+    let rewritten = match title {
+        Some(title) => with_attributes(&rewritten, &[("title", Some(title.to_owned()))]),
+        None => rewritten,
+    };
     out.push(((e.start, e.tag_end), rewritten.into_bytes()));
     Ok(())
+}
+
+/// The link of the object in its `cNvPr`, whose tag may be patched already.
+fn link_patch(ix: &Index<'_>, at: usize, now: &Shape, names: &shapes::Names, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+    let link = match &now.link {
+        Some(link) => names.link(link).ok_or_else(|| refuse("The link of a stored object has no relationship"))?,
+        None => Vec::new(),
+    };
+    let own = ix.children(at).find(|&c| ix.els[c].local.starts_with("nv")).and_then(|nv| ix.child(nv, "cNvPr"))
+        .ok_or_else(|| refuse("The stored object has no cNvPr to change"))?;
+    if let Some(held) = ix.child(own, "hlinkClick") {
+        out.push(((ix.els[held].start, ix.els[held].end), link));
+        return Ok(());
+    }
+    let e = &ix.els[own];
+    let place = (e.start, e.tag_end);
+    let mut tag = match out.iter().position(|(held, _)| *held == place) {
+        Some(at) => out.remove(at).1,
+        None => ix.source[place.0..place.1].to_vec(),
+    };
+    if !link.is_empty() && tag.ends_with(b"/>") {
+        tag.truncate(tag.len() - 2);
+        tag.push(b'>');
+        tag.extend(&link);
+        tag.extend(format!("</{}>", e.name).as_bytes());
+    } else {
+        tag.extend(&link);
+    }
+    out.push((place, tag));
+    Ok(())
+}
+
+/// The start tag `tag` with these attributes: `None` takes one away.
+fn with_attributes(tag: &str, wanted: &[(&str, Option<String>)]) -> String {
+    let mut out = tag.to_owned();
+    for (name, value) in wanted {
+        let held = tag_attributes(&out).into_iter().find(|(held, _)| held == name).map(|(_, span)| span);
+        let quoted = value.as_ref().map(|value| {
+            let mut quoted = Vec::new();
+            super::super::text::attribute_value(value, &mut quoted);
+            String::from_utf8(quoted).expect("attributes are UTF-8")
+        });
+        match (held, quoted) {
+            (Some(span), Some(quoted)) => out.replace_range(span, &quoted),
+            (Some(span), None) => {
+                let start = out[..span.start].rfind(*name).expect("the attribute's name stands before its value");
+                out.replace_range(start..span.end, "");
+            }
+            (None, Some(quoted)) => {
+                let close = if out.ends_with("/>") { out.len() - 2 } else { out.len() - 1 };
+                out.insert_str(close, &format!(" {name}={quoted}"));
+            }
+            (None, None) => {}
+        }
+    }
+    out
 }
 
 /// Each attribute of a start tag as (name, the span of its quoted value including the quotes), read by the XML
@@ -668,7 +831,7 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 
 /// The text body of the object `at` written with `now`'s paragraphs, each paragraph in the first stored
 /// paragraph's properties and its runs in the first stored run's (a session edits plain text).
-fn text_patches(ix: &Index<'_>, at: usize, obj: &El, now: &Shape, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+fn text_patches(ix: &Index<'_>, at: usize, obj: &El, stored: &Shape, now: &Shape, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
     if !matches!(obj.local.as_str(), "sp") {
         return Err(refuse("Only a shape or text box holds text"));
     }
@@ -682,14 +845,29 @@ fn text_patches(ix: &Index<'_>, at: usize, obj: &El, now: &Shape, out: &mut Vec<
             if let Some(pp) = ix.child(first, "pPr") {
                 paragraph_properties = ix.bytes(pp).to_vec();
             }
+            let align = |shape: &Shape| shape.body.alignment.first().cloned().flatten();
+            if align(now) != align(stored) {
+                let tag = match ix.child(first, "pPr") {
+                    Some(pp) => String::from_utf8_lossy(&ix.source[ix.els[pp].start..ix.els[pp].tag_end]).into_owned(),
+                    None => "<a:pPr/>".to_owned(),
+                };
+                let rest = paragraph_properties.split_off(tag.len().min(paragraph_properties.len()));
+                paragraph_properties = with_attributes(&tag, &[("algn", align(now))]).into_bytes();
+                paragraph_properties.extend(rest);
+            }
         }
         if let Some(rp) = ps
             .iter()
             .flat_map(|&p| ix.children(p).filter(|&c| ix.els[c].local == "r").collect::<Vec<_>>())
             .find_map(|r| ix.child(r, "rPr"))
         {
-            run_properties = ix.bytes(rp).to_vec();
+            let mut patches = Vec::new();
+            run_patches(ix, rp, stored, now, &mut patches)?;
+            run_properties = apply(ix.source, (ix.els[rp].start, ix.els[rp].end), patches);
         }
+    }
+    if run_properties.is_empty() && now.body != stored.body {
+        run_properties = new_run_properties(stored, now)?;
     }
     let mut written = Vec::new();
     for paragraph in if paragraphs.is_empty() { vec![String::new()] } else { paragraphs } {
@@ -725,7 +903,14 @@ fn text_patches(ix: &Index<'_>, at: usize, obj: &El, now: &Shape, out: &mut Vec<
         None => {
             let prefix = obj.prefix();
             let tag = if prefix.is_empty() { "txBody".to_owned() } else { format!("{prefix}:txBody") };
-            let mut whole = format!("<{tag}><a:bodyPr rtlCol=\"0\" anchor=\"t\"/><a:lstStyle/>").into_bytes();
+            let body = &now.body;
+            let number = |value: Option<i64>| value.map(|value| value.to_string());
+            let properties = with_attributes("<a:bodyPr rtlCol=\"0\" anchor=\"t\"/>", &[
+                ("anchor", Some(body.anchor.clone().unwrap_or_else(|| "t".into()))), ("wrap", body.wrap.clone()),
+                ("lIns", number(body.left_inset)), ("tIns", number(body.top_inset)),
+                ("rIns", number(body.right_inset)), ("bIns", number(body.bottom_inset)),
+            ]);
+            let mut whole = format!("<{tag}>{properties}<a:lstStyle/>").into_bytes();
             whole.extend(written);
             whole.extend(format!("</{tag}>").as_bytes());
             if obj.empty() {
@@ -737,12 +922,177 @@ fn text_patches(ix: &Index<'_>, at: usize, obj: &El, now: &Shape, out: &mut Vec<
     Ok(())
 }
 
+/// What differs in the font of the text: the attributes of `a:rPr`, and its fill and typeface where those differ (`None`
+/// for none). Where the runs differed among themselves and now are one, all of it.
+type Font = (Vec<(&'static str, Option<String>)>, Option<Option<Vec<u8>>>, Option<Option<Vec<u8>>>);
+
+fn font_changes(stored: &Shape, now: &Shape) -> Result<Font, SaveRefusal> {
+    let (was, is) = (&stored.body, &now.body);
+    let all = !was.runs.is_empty() && is.runs.is_empty();
+    let flag = |on: bool| Some(u8::from(on).to_string());
+    let mut attributes = Vec::new();
+    if all || was.size != is.size {
+        attributes.push(("sz", is.size.map(|size| size.to_string())));
+    }
+    if all || was.bold != is.bold {
+        attributes.push(("b", flag(is.bold)));
+    }
+    if all || was.italic != is.italic {
+        attributes.push(("i", flag(is.italic)));
+    }
+    if all || was.underline != is.underline {
+        attributes.push(("u", Some(if is.underline { "sng" } else { "none" }.to_owned())));
+    }
+    let fill = (all || was.colour != is.colour).then(|| is.colour.as_ref().map(|colour| {
+        let mut bytes = b"<a:solidFill>".to_vec();
+        shapes::colour(colour, &mut bytes).map_err(refuse)?;
+        bytes.extend(b"</a:solidFill>");
+        Ok::<_, SaveRefusal>(bytes)
+    }).transpose()).transpose()?;
+    let face = (all || was.face != is.face).then(|| is.face.as_ref().map(|face| {
+        let mut bytes = b"<a:latin typeface=".to_vec();
+        super::super::text::attribute_value(face, &mut bytes);
+        bytes.extend(b"/>");
+        bytes
+    }));
+    Ok((attributes, fill, face))
+}
+
+fn new_run_properties(stored: &Shape, now: &Shape) -> Result<Vec<u8>, SaveRefusal> {
+    let (attributes, fill, face) = font_changes(stored, now)?;
+    let attributes: Vec<_> = attributes.into_iter().filter(|(_, value)| value.is_some()).collect();
+    let (fill, face) = (fill.flatten().unwrap_or_default(), face.flatten().unwrap_or_default());
+    if attributes.is_empty() && fill.is_empty() && face.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut out = with_attributes("<a:rPr>", &attributes).into_bytes();
+    out.extend(fill);
+    out.extend(face);
+    out.extend(b"</a:rPr>");
+    Ok(out)
+}
+
+/// The run properties at `at` (`a:rPr`, `a:endParaRPr`) with the font `now` has.
+fn run_patches(ix: &Index<'_>, at: usize, stored: &Shape, now: &Shape, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+    let (attributes, fill, face) = font_changes(stored, now)?;
+    let e = &ix.els[at];
+    let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
+    let tag = with_attributes(&tag, &attributes);
+    if e.empty() {
+        let inside = [fill.flatten().unwrap_or_default(), face.flatten().unwrap_or_default()].concat();
+        let whole = match inside.is_empty() {
+            true => tag.into_bytes(),
+            false => [tag.trim_end_matches("/>").as_bytes(), b">", &inside, format!("</{}>", e.name).as_bytes()].concat(),
+        };
+        out.push(((e.start, e.end), whole));
+        return Ok(());
+    }
+    if !attributes.is_empty() {
+        out.push(((e.start, e.tag_end), tag.into_bytes()));
+    }
+    for (wanted, held, before) in [
+        (fill, FILLS, &["effectLst", "effectDag", "highlight", "uLnTx", "uLn", "uFillTx", "uFill", "latin", "ea", "cs", "sym", "hlinkClick", "hlinkMouseOver", "rtl", "extLst"][..]),
+        (face, &["latin"][..], &["ea", "cs", "sym", "hlinkClick", "hlinkMouseOver", "rtl", "extLst"][..]),
+    ] {
+        let Some(wanted) = wanted else { continue };
+        let find = |names: &[&str]| ix.children(at).find(|&c| names.contains(&ix.els[c].local.as_str()));
+        let place = match find(held) {
+            Some(held) => (ix.els[held].start, ix.els[held].end),
+            None => {
+                let next = find(before).map_or(e.close(), |next| ix.els[next].start);
+                (next, next)
+            }
+        };
+        out.push((place, wanted.unwrap_or_default()));
+    }
+    Ok(())
+}
+
+/// The font and alignment of a text that itself is as the file has it: in every run and paragraph.
+fn font_patches(ix: &Index<'_>, at: usize, stored: &Shape, now: &Shape, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+    let Some(body) = ix.child(at, "txBody") else { return text_patches(ix, at, &ix.els[at], stored, now, out) };
+    let fresh = new_run_properties(stored, now)?;
+    let (attributes, fill, face) = font_changes(stored, now)?;
+    let changed = !attributes.is_empty() || fill.is_some() || face.is_some();
+    let paragraphs: Vec<usize> = ix.children(body).filter(|&c| ix.els[c].local == "p").collect();
+    for (index, &paragraph) in paragraphs.iter().enumerate() {
+        let align = |shape: &Shape| shape.body.alignment.get(index).cloned().flatten();
+        let p = &ix.els[paragraph];
+        if align(now) != align(stored) {
+            let wanted = [("algn", align(now))];
+            match ix.child(paragraph, "pPr") {
+                Some(held) => {
+                    let e = &ix.els[held];
+                    let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
+                    out.push(((e.start, e.tag_end), with_attributes(&tag, &wanted).into_bytes()));
+                }
+                None if p.empty() => {
+                    out.push(((p.start, p.end), format!("<{0}>{1}</{0}>", p.name, with_attributes("<a:pPr/>", &wanted)).into_bytes()));
+                }
+                None => out.push(((p.tag_end, p.tag_end), with_attributes("<a:pPr/>", &wanted).into_bytes())),
+            }
+        }
+        if !changed {
+            continue;
+        }
+        for run in ix.children(paragraph).collect::<Vec<_>>() {
+            let e = &ix.els[run];
+            match e.local.as_str() {
+                "endParaRPr" => run_patches(ix, run, stored, now, out)?,
+                "r" | "fld" | "br" => match ix.child(run, "rPr") {
+                    Some(held) => run_patches(ix, held, stored, now, out)?,
+                    None if e.empty() => {}
+                    None => out.push(((e.tag_end, e.tag_end), fresh.clone())),
+                },
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The lock on the proportions of the object at `at`.
+fn lock_patch(ix: &Index<'_>, at: usize, on: bool, out: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+    let own = ix.children(at).find(|&c| ix.els[c].local.starts_with("nv")).and_then(|nv| {
+        ix.children(nv).find(|&c| ix.els[c].local.starts_with("cNv") && ix.els[c].local != "cNvPr")
+    }).ok_or_else(|| refuse("The stored object has no locks to change"))?;
+    let e = &ix.els[own];
+    let tag_of = |e: &El| String::from_utf8_lossy(&ix.source[e.start..e.tag_end]).into_owned();
+    if let Some(held) = ix.children(own).find(|&c| ix.els[c].local.ends_with("Locks")) {
+        let held = &ix.els[held];
+        out.push(((held.start, held.tag_end), with_attributes(&tag_of(held), &[("noChangeAspect", on.then(|| "1".to_owned()))]).into_bytes()));
+        return Ok(());
+    }
+    if !on {
+        return Ok(());
+    }
+    let locks = match e.local.as_str() {
+        "cNvPicPr" => "picLocks",
+        "cNvCxnSpPr" => "cxnSpLocks",
+        "cNvGrpSpPr" => "grpSpLocks",
+        "cNvGraphicFramePr" => "graphicFrameLocks",
+        _ => "spLocks",
+    };
+    let locks = format!("<a:{locks} noChangeAspect=\"1\"/>");
+    out.push(match e.empty() {
+        true => ((e.start, e.end), format!("{}>{locks}</{}>", tag_of(e).trim_end_matches("/>"), e.name).into_bytes()),
+        false => ((e.tag_end, e.tag_end), locks.into_bytes()),
+    });
+    Ok(())
+}
+
 /// The drawing part with the stored top-level objects `edits` names rewritten: a deleted one's anchor (or the block of
 /// alternatives around it) dropped; a changed one's anchor and its object element (in every alternative alike)
 /// written as it is now. Everything else stays byte for byte.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn edit(xml: &XmlPart, edits: &BTreeMap<u32, StoredEdit<'_>>) -> Result<Vec<u8>, SaveRefusal> {
-    edit_with_charts(xml, edits, &BTreeMap::new(), &BTreeSet::new())
+    edit_with_charts(xml, edits, &BTreeMap::new(), &BTreeSet::new(), &shapes::Names::default())
+}
+
+/// The attributes of an anchor's `clientData` that change; one that is on is left out, as the file does.
+fn client_flags(locked: Option<bool>, prints: Option<bool>) -> Vec<(&'static str, Option<String>)> {
+    [("fLocksWithSheet", locked), ("fPrintsWithSheet", prints)].into_iter()
+        .filter_map(|(name, on)| Some((name, (!on?).then(|| "0".to_owned())))).collect()
 }
 
 /// What the session changed about a chart frame the file holds: its anchor, its `cNvPr` name, or its `hidden` flag.
@@ -752,6 +1102,12 @@ pub(crate) struct FrameEdit {
     pub hidden: Option<bool>,
     /// The alternative text; empty to have none.
     pub description: Option<String>,
+    /// The anchor's `editAs`; none inside for the ordinary one.
+    pub edit_as: Option<Option<String>>,
+    /// Whether the frame prints with the sheet.
+    pub prints: Option<bool>,
+    /// Whether the sheet's protection covers it.
+    pub locked: Option<bool>,
 }
 
 /// Like [`edit`], also rewriting the anchors and names of chart frames whose `c:chart` / `cx:chart` relationship id appears in
@@ -761,6 +1117,7 @@ pub(crate) fn edit_with_charts(
     edits: &BTreeMap<u32, StoredEdit<'_>>,
     chart_anchors: &BTreeMap<String, FrameEdit>,
     deleted_charts: &BTreeSet<String>,
+    names: &shapes::Names,
 ) -> Result<Vec<u8>, SaveRefusal> {
     let ix = index(xml)?;
     let mut patches = Vec::new();
@@ -780,8 +1137,27 @@ pub(crate) fn edit_with_charts(
                             }
                         }
                     }
+                    if now.edit_as != stored.edit_as {
+                        for anchor in (child..ix.els.len()).take_while(|&i| ix.els[i].start < c.end).filter(|&i| ix.els[i].local == "twoCellAnchor") {
+                            let e = &ix.els[anchor];
+                            let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
+                            patches.push(((e.start, e.tag_end), with_attributes(&tag, &[("editAs", now.edit_as.clone())]).into_bytes()));
+                        }
+                    }
+                    let flags = client_flags(
+                        (now.locked != stored.locked).then_some(now.locked),
+                        (now.prints != stored.prints).then_some(now.prints),
+                    );
+                    if !flags.is_empty() {
+                        for client in (child..ix.els.len()).take_while(|&i| ix.els[i].start < c.end).filter(|&i| ix.els[i].local == "clientData") {
+                            let e = &ix.els[client];
+                            let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
+                            patches.push(((e.start, e.tag_end), with_attributes(&tag, &flags).into_bytes()));
+                        }
+                    }
                     for object in ix.objects(now.id).into_iter().filter(|&o| inside(o)) {
-                        object_patches(&ix, object, stored, now, &BTreeMap::new(), &mut patches)?;
+                        object_patches(&ix, object, stored, now, names, &mut patches)?;
+                        child_patches(&ix, object, stored, now, names, &mut patches)?;
                     }
                 }
             }
@@ -839,12 +1215,24 @@ pub(crate) fn edit_with_charts(
         if !patched_anchor {
             return Err(refuse("A chart anchor to rewrite has no supported anchor element"));
         }
+        for i in (child..ix.els.len()).take_while(|&i| ix.els[i].start < c.end) {
+            let e = &ix.els[i];
+            let wanted = match (e.local.as_str(), &edit.edit_as) {
+                ("twoCellAnchor", Some(edit_as)) => vec![("editAs", edit_as.clone())],
+                ("clientData", _) => client_flags(edit.locked, edit.prints),
+                _ => continue,
+            };
+            if !wanted.is_empty() {
+                let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
+                patches.push(((e.start, e.tag_end), with_attributes(&tag, &wanted).into_bytes()));
+            }
+        }
         if edit.name.is_some() || edit.hidden.is_some() || edit.description.is_some() {
             let frame = (child..ix.els.len())
                 .take_while(|&i| ix.els[i].start < c.end)
                 .find(|&i| ix.els[i].local == "graphicFrame")
                 .ok_or_else(|| refuse("A chart frame to rewrite has no graphic frame"))?;
-            frame_c_nv_pr_patch(&ix, frame, edit.name.as_deref(), None, edit.hidden, edit.description.as_deref(), &mut patches)?;
+            frame_c_nv_pr_patch(&ix, frame, edit.name.as_deref(), None, edit.hidden, edit.description.as_deref(), None, &mut patches)?;
         }
         matched_charts.insert(rel.to_owned());
     }
@@ -860,7 +1248,7 @@ pub(crate) fn edit_with_charts(
 /// The element of the stored object `stored` (at any depth of the original part `xml`) as `now` states it, to be
 /// written in a new place: into a group the session made, or out of a group it took apart. `None` when the part
 /// does not hold it once, outside any block of alternatives.
-pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape, remap: &BTreeMap<u32, u32>) -> Result<Vec<u8>, SaveRefusal> {
+pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape, remap: &shapes::Names) -> Result<Vec<u8>, SaveRefusal> {
     let ix = index(xml)?;
     let objects = ix.objects(stored.id);
     let [object] = objects[..] else {
@@ -876,6 +1264,81 @@ pub(crate) fn element(xml: &XmlPart, stored: &Shape, now: &Shape, remap: &BTreeM
     Ok(apply(ix.source, (o.start, o.end), patches))
 }
 
+/// The element of an object that another sheet's drawing stores, for the drawing `to`: what it names by relationships
+/// (pictures, links) gets relationships of `to`. `renamed` is the sheet it came along with, as the file calls it, and what
+/// the copy of that sheet is called.
+pub(crate) fn from_another_drawing(
+    package: &crate::opc::Package, out: &mut super::super::author::Changes, from: &str, to: &str, stored: &Shape, now: &Shape,
+    remap: &shapes::Names, renamed: Option<(&str, &str)>,
+) -> Result<Vec<u8>, SaveRefusal> {
+    use super::super::parts;
+    if stored.link != now.link {
+        return Err(refuse("A copied object whose link was changed cannot be written to another sheet yet"));
+    }
+    use crate::opc::TargetMode;
+    let xml = super::super::strings::read_part(package, from)?;
+    let body = element(&xml, stored, now, remap)?;
+    // The names the element uses are bound where it stands in its own drawing.
+    let mut bound: BTreeMap<String, String> = BTreeMap::new();
+    let ix = index(&xml)?;
+    let object = ix.objects(stored.id)[0];
+    for at in ix.ancestors(object) {
+        let tag = String::from_utf8_lossy(&ix.source[ix.els[at].start..ix.els[at].tag_end]);
+        for (name, value) in tag_attributes(&tag).into_iter().filter(|(name, _)| *name == "xmlns" || name.starts_with("xmlns:")) {
+            bound.entry(name.to_owned()).or_insert_with(|| tag[value].to_owned());
+        }
+    }
+    let names: String = bound.iter().map(|(name, value)| format!(" {name}={value}")).collect();
+    let open = format!("<whole{names}>");
+    let whole = XmlPart::new(to.to_owned(), [open.as_bytes(), &body, b"</whole>"].concat(), crate::xml::XmlLimits::default());
+    let own = package.relationships_of(Some(from));
+    let mut patches: Vec<Patch> = Vec::new();
+    let mut reader = Reader::new(&whole);
+    let mut first = true;
+    while let Some((event, span)) = reader.next()? {
+        let XmlEvent::Start(start) = event else { continue };
+        if span.0 < open.len() {
+            continue;
+        }
+        let tag = String::from_utf8_lossy(&whole.bytes()[span.0..span.1]).into_owned();
+        let attributes = tag_attributes(&tag);
+        if std::mem::take(&mut first) {
+            let missing: String = bound.iter().filter(|(name, _)| !attributes.iter().any(|(held, _)| held == name))
+                .map(|(name, value)| format!(" {name}={value}")).collect();
+            let at = span.0 + 1 + tag[1..].find(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/')).unwrap_or(0);
+            patches.push(((at, at), missing.into_bytes()));
+        }
+        for (name, value) in attributes {
+            let (prefixed, local) = name.split_once(':').map_or((false, name), |(_, local)| (true, local));
+            let attribute = start.attributes.iter().find(|own| own.name.local == local && own.name.namespace.is_some() == prefixed);
+            let Some(attribute) = attribute else { continue };
+            let place = (span.0 + value.start, span.0 + value.end);
+            if attribute.name.is(REL, local) && !attribute.value.is_empty() {
+                let link = own.and_then(|own| own.items().iter().find(|link| link.id == attribute.value))
+                    .ok_or_else(|| refuse("A copied object names a relationship its drawing does not have"))?;
+                if !["/image", "/hyperlink"].iter().any(|kind| link.kind.ends_with(kind)) {
+                    return Err(refuse("An object with a part of its own cannot be copied to another sheet yet"));
+                }
+                let id = match &link.resolved {
+                    Some(part) if link.mode == TargetMode::Internal && package.part(part).is_some() => parts::ensure_relationship(package, out, to, &link.kind, part)?,
+                    _ => parts::ensure_relationship_target(package, out, to, &link.kind, &link.target, link.mode)?,
+                };
+                patches.push((place, format!("\"{id}\"").into_bytes()));
+            } else if local == "textlink"
+                && let Some((was, is)) = renamed
+                && let Some((sheet, cell)) = attribute.value.rsplit_once('!')
+                && calc_doc_model::value::workbook_names_equal(sheet.trim_matches('\'').replace("''", "'").as_str(), was)
+            {
+                let mut text = Vec::new();
+                super::super::text::attribute_value(&format!("{}!{cell}", calc_fml::reference::format_sheet_qualifier(is)), &mut text);
+                patches.push((place, text));
+            }
+        }
+    }
+    let end = whole.bytes().len() - b"</whole>".len();
+    Ok(apply(whole.bytes(), (open.len(), end), patches))
+}
+
 /// A stored group's children as `now` holds them (dc-zjsg.4): each child's own element, inside the group's, patched
 /// as [`object_patches`] patches an object (a copy's children take their new identities and glue); children the
 /// session left alone stay byte for byte. Children added, removed or of another kind are refused.
@@ -884,7 +1347,7 @@ fn child_patches(
     group: usize,
     stored: &Shape,
     now: &Shape,
-    remap: &BTreeMap<u32, u32>,
+    remap: &shapes::Names,
     out: &mut Vec<Patch>,
 ) -> Result<(), SaveRefusal> {
     if stored.children == now.children {
@@ -1026,9 +1489,9 @@ mod tests {
             ),
         ]);
         let frames = |m: BTreeMap<String, ChartAnchor>| -> BTreeMap<String, super::FrameEdit> {
-            m.into_iter().map(|(k, a)| (k, super::FrameEdit { anchor: Some(a), name: None, hidden: None, description: None })).collect()
+            m.into_iter().map(|(k, a)| (k, super::FrameEdit { anchor: Some(a), name: None, hidden: None, description: None, edit_as: None, prints: None, locked: None })).collect()
         };
-        let out = String::from_utf8(edit_with_charts(&part, &BTreeMap::new(), &frames(anchors), &BTreeSet::new()).unwrap()).unwrap();
+        let out = String::from_utf8(edit_with_charts(&part, &BTreeMap::new(), &frames(anchors), &BTreeSet::new(), &super::shapes::Names::default()).unwrap()).unwrap();
         let expected = xml
             .replace("<xdr:row>19</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>", "<xdr:row>17</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>")
             .replace("<xdr:row>30</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>", "<xdr:row>28</xdr:row><xdr:rowOff>127000</xdr:rowOff></xdr:to>");
@@ -1041,6 +1504,6 @@ mod tests {
                 to: DrawingPoint::default(),
             },
         )]);
-        assert!(edit_with_charts(&part, &BTreeMap::new(), &frames(missing), &BTreeSet::new()).is_err());
+        assert!(edit_with_charts(&part, &BTreeMap::new(), &frames(missing), &BTreeSet::new(), &super::shapes::Names::default()).is_err());
     }
 }

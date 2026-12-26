@@ -134,6 +134,8 @@ pub(crate) struct SheetViewOverride {
     pub show_formulas: Option<bool>,
     pub show_zeros: Option<bool>,
     pub show_outline_symbols: Option<bool>,
+    /// The color of the gridlines as an index of the workbook's colors; 64 is the automatic one.
+    pub grid_color: Option<u8>,
     pub mode: Option<calc_doc::SheetViewMode>,
 }
 
@@ -323,6 +325,8 @@ pub struct HostState {
     pub(crate) document_properties: Option<std::sync::Arc<calc_doc::DocumentProperties>>,
     /// The custom XML items since a macro first changed one; `None` while they are the file's.
     pub(crate) custom_xml_parts: Option<std::sync::Arc<Vec<calc_doc::CustomXmlPart>>>,
+    /// Settings that macros changed since the file was opened; the next save writes them.
+    pub(crate) settings: std::sync::Arc<calc_doc::BookSettings>,
     /// The workbook's VBA project as edited since the file was opened (a module an edit in the
     /// debugger changed, dc-lgrtp), as the `vbaProject.bin` blob CalcVBA wrote: the project
     /// [`HostState::vba_project`] reads and the save writes. It is kept apart from the authored
@@ -749,7 +753,7 @@ impl HostState {
         let model = crate::facts::initial_model(loaded.model());
         let model = crate::facts::with_model_pivots(&model, &options.numeric);
         let date1904 = matches!(loaded.date_system(), DateSystem::Date1904);
-        let model = crate::pivot_filter::with_date_texts(model, options.locale, date1904);
+        let model = crate::pivot_filter::with_date_texts(model, &options, date1904);
         let caches = loaded.sheets().iter().flat_map(|sheet| {
             sheet
                 .formulas()
@@ -875,6 +879,7 @@ impl HostState {
             saved: Some(saved),
             document_properties: None,
             custom_xml_parts: None,
+            settings: Default::default(),
             vba_project: None,
             active_x: Default::default(),
         };
@@ -909,6 +914,7 @@ impl HostState {
         host.display_objects = self.display_objects;
         host.document_properties = self.document_properties.clone();
         host.custom_xml_parts = self.custom_xml_parts.clone();
+        host.settings = self.settings.clone();
         host.vba_project = self.vba_project.clone();
         host.active_x = self.active_x.clone();
         host
@@ -1955,6 +1961,9 @@ impl HostState {
             if let Some(v) = o.show_outline_symbols {
                 view.show_outline_symbols = Some(v);
             }
+            if let Some(v) = o.grid_color {
+                view.grid_color = Some(v);
+            }
         }
         Some(view)
     }
@@ -1997,6 +2006,7 @@ impl HostState {
             show_formulas: view.show_formulas,
             show_zeros: view.show_zeros,
             show_outline_symbols: view.show_outline_symbols,
+            grid_color: view.grid_color,
             mode: view.mode,
         };
         if shown != SheetViewOverride::default() {
@@ -2037,6 +2047,21 @@ impl HostState {
     /// The custom XML items: those set since opening, else the file's.
     pub fn custom_xml_parts(&self) -> Result<Vec<calc_doc::CustomXmlPart>, calc_doc::PartReadError> {
         self.custom_xml_parts.as_deref().map_or_else(|| self.loaded.custom_xml_parts(), |set| Ok(set.clone()))
+    }
+
+    /// The connections and query tables: those set since opening, else the file's.
+    pub fn queries(&self) -> Result<calc_doc::Queries, calc_doc::PartReadError> {
+        self.settings.queries.as_ref().map_or_else(|| self.loaded.queries(), |set| Ok(set.clone()))
+    }
+
+    /// An attribute of the workbook's `workbookPr`: as set since opening, else the file's.
+    pub fn workbook_setting(&self, name: &str) -> Option<String> {
+        self.settings.attributes.get(name).cloned().unwrap_or_else(|| self.loaded.workbook_attribute("workbookPr", name))
+    }
+
+    /// The custom properties of a sheet: those set since opening, else the file's.
+    pub fn sheet_custom_properties(&self, sheet: SheetId) -> Result<Vec<(String, String)>, calc_doc::PartReadError> {
+        self.settings.sheets.get(&sheet).map_or_else(|| self.loaded.sheet_custom_properties(sheet), |set| Ok(set.clone()))
     }
 
     /// [`Self::document_properties`] for a worksheet function, which has no session to read them from.

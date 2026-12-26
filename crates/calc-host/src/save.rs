@@ -255,6 +255,7 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
     let policy = &SavePolicy {
         properties: policy.properties.clone().or_else(|| host.document_properties.clone()),
         custom_xml_parts: policy.custom_xml_parts.clone().or_else(|| host.custom_xml_parts.clone()),
+        settings: policy.settings.clone().or_else(|| (*host.settings != calc_doc::BookSettings::default()).then(|| host.settings.clone())),
         ..policy.clone()
     };
     if host.overrides().borrow().is_empty()
@@ -314,6 +315,9 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
             }
             if existing.show_outline_symbols.is_none() {
                 existing.show_outline_symbols = o.show_outline_symbols;
+            }
+            if existing.grid_color.is_none() {
+                existing.grid_color = o.grid_color;
             }
         } else {
             views.sheets.insert(sheet, view);

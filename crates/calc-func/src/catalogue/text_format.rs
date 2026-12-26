@@ -597,9 +597,13 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
 /// (Excel 16.0.20625, 2026-12-16, text/textsplit.txt and text/neon-6ecb4ee1e.txt: pad_with {1,2},
 /// {"p"}, H:L and OFFSET(A1,{0},0) are #VALUE!; LAMBDA(x,x) pads #CALC!, (A1,B1) pads #VALUE!).
 fn pad_with(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    let Some(value) = a.get(5).filter(|value| !value.is_missing()) else {
+    let Some(value) = a.get(5) else {
         return Ok(CalcValue::error(WorksheetErrorCode::NA));
     };
+    // A comma with nothing after it gives a blank (Excel 16.0.20625, 2026-12-24: `=TEXTSPLIT(", ",","," ",0,0,)`).
+    if value.is_missing() {
+        return Ok(CalcValue::number(0.0));
+    }
     if value.callable_value().is_some() {
         return Ok(CalcValue::error(WorksheetErrorCode::Calc));
     }
@@ -799,7 +803,8 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // 2026-12-12: =NUMBERVALUE("12.34",,) and =NUMBERVALUE("1,234.5",,",") are #VALUE!). A
     // separator's text is limited as the number's is, when it is read (r14 nv1: 255 units are read,
     // 256 #VALUE!, a decimal's before the group's error: NUMBERVALUE("12.34",REPT(".",256),1/0)).
-    let separator = |index: usize| -> Step<Option<u16>> {
+    // An error as the group comes before an empty decimal (Excel 16.0.20625, 2026-12-24: NUMBERVALUE(0,,#N/A) is #N/A).
+    let separator = |index: usize| -> Step<Option<Option<u16>>> {
         if index >= a.len() {
             return Ok(None);
         }
@@ -812,13 +817,13 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             }
             separator.utf16_code_units().first().copied()
         };
-        match first {
-            Some(c) => Ok(Some(c)),
-            None => fail(WorksheetErrorCode::Value),
-        }
+        Ok(Some(first))
     };
-    let given_decimal = separator(1)?;
-    let given_group = separator(2)?;
+    let (given_decimal, given_group) = (separator(1)?, separator(2)?);
+    if given_decimal == Some(None) || given_group == Some(None) {
+        return fail(WorksheetErrorCode::Value);
+    }
+    let (given_decimal, given_group) = (given_decimal.flatten(), given_group.flatten());
     let (decimal, group) = match (given_decimal, given_group) {
         (Some(decimal), Some(group)) => (Some(decimal), Some(group)),
         (given_decimal, given_group) => {

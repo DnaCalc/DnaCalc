@@ -153,9 +153,11 @@ The owner:
 5. Makes the signed tag: `git tag -s v0.N.0 <commit> -m "DNA Calc 0.N.0"` and `git push origin v0.N.0`.
 6. Publishes the web apps (`site publish --local`, OWNER_STEPS.md section 2) and copies the signed
    downloads to their place.
+7. Signs the list that installed programs update themselves from (`cargo xtask package update`, then `minisign`), and has it
+   checked and published: [APP_UPDATES.md](../architecture/APP_UPDATES.md), "Making and publishing a release's updates".
 
 Agents again:
-7. Bump master to `0.N.1-dev`, commit the notes and `published.json`, and verify the live sites.
+8. Bump master to `0.N.1-dev`, commit the notes and `published.json`, and verify the live sites.
 
 ## 8. Rollback
 

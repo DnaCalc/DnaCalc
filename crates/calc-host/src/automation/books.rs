@@ -139,6 +139,7 @@ pub struct HostRuntime {
     pub(crate) command_bars: Rc<calc_object_model::command_bars::CommandBars>,
     books: RefCell<Books>,
     pub(super) scheduled_macros: super::scheduled::ScheduledMacros,
+    pub(super) registered_macros: super::registered_macros::RegisteredMacros,
     /// Application-scoped state (HOST_LAYERS 5.4): shared by every caller of this runtime.
     pub(crate) app: crate::runtime::app_state::AppState,
     /// The sessions lent to the running events and macros (HOST_LAYERS 5.8).
@@ -150,6 +151,7 @@ pub struct HostRuntime {
     pub(crate) domain: RefCell<crate::CalculationDomain>,
     /// What the open workbooks publish to each other: each one's own VBA project, under its full name (dc-snz.9).
     pub(crate) open_providers: Rc<crate::open_books::OpenProviders>,
+    workbook_made: RefCell<Option<Rc<dyn Fn(u64)>>>,
     /// The one table of tracked `Range` leases, keyed by the workbook that holds them (HOST_LAYERS 5.4).
     pub(crate) leases: RefCell<std::collections::HashMap<(u64, StoredReference), super::RangeLeases>>,
     /// What each open workbook keeps for the callers of it (HOST_LAYERS 5.4): one record per workbook, however many
@@ -212,10 +214,12 @@ impl HostRuntime {
             windows: Default::default(),
             domain: Default::default(),
             open_providers: Default::default(),
+            workbook_made: RefCell::default(),
             leases: Default::default(),
             book_state: Default::default(),
             scopes: Default::default(),
             feed: Default::default(),
+            registered_macros: Default::default(),
             application_event_observers: Default::default(),
             incarnation: Default::default(),
         }
@@ -259,6 +263,18 @@ impl HostRuntime {
     }
     pub(crate) fn text_file(&self, id: u64) -> Option<crate::text_file::TextFormat> {
         self.books.borrow().text_files.iter().find(|(other, _)| *other == id).map(|(_, format)| *format)
+    }
+    /// `hear` runs for each workbook that `Workbooks.Add` or `Open` makes, before any event of it, so that add-ins hear
+    /// all of them.
+    pub fn on_workbook_made(&self, hear: Rc<dyn Fn(u64)>) {
+        self.workbook_made.replace(Some(hear));
+    }
+    /// `Workbooks.Add` or `Open` made workbook `id`.
+    pub fn tell_workbook_made(&self, id: u64) {
+        let hear = self.workbook_made.borrow().clone();
+        if let Some(hear) = hear {
+            hear(id);
+        }
     }
     /// Whether the call that is opening a workbook in this runtime runs with `Application.EnableEvents` on.
     pub fn opener_events_enabled(&self) -> bool {
@@ -455,6 +471,11 @@ impl HostRuntime {
         books.history.insert(0, id);
     }
 
+    /// The workbook that was active last before `id`, of those that `open` admits.
+    pub fn workbook_before(&self, id: u64, open: impl Fn(u64) -> bool) -> Option<u64> {
+        self.books.borrow().history.iter().copied().find(|other| *other != id && open(*other))
+    }
+
     /// The person goes to workbook `id`: it becomes the active one, and it and the one left hear of it as when a macro
     /// activates it.
     pub fn switch_workbook(&self, id: u64) {
@@ -544,6 +565,7 @@ impl HostRuntime {
     fn withdraw_callbacks(&self, id: u64) {
         self.command_bars.detach(id);
         self.scheduled_macros.detach(id);
+        self.registered_macros.detach(id);
         let mut undo = self.app.custom_undo.borrow_mut();
         if undo.as_ref().is_some_and(|job| job.owner == id) {
             undo.take();
@@ -574,13 +596,27 @@ impl HostRuntime {
         if procedure.is_empty() {
             return Ok(true);
         }
-        let runner = self.registered_macro_runner(workbook).ok_or_else(|| {
-            AutoError::not_modelled(
-                "Application.OnKey reopening a closed workbook", "dc-bqg56",
-            )
+        if self.key_is_orphaned(workbook, &procedure) {
+            self.bind_key(workbook, key, None);
+            return Ok(false);
+        }
+        self.run_registered(workbook, &procedure).map_err(|why| match why {
+            AutoError::Disconnected => AutoError::not_modelled("Application.OnKey reopening a closed workbook", "dc-bqg56"),
+            why => why,
         })?;
-        runner.run_registered_macro(&procedure)?;
         Ok(true)
+    }
+
+    /// Give a key, in its one spelling, to a macro of `workbook`, or take it back.
+    pub(super) fn bind_key(&self, workbook: u64, key: String, procedure: Option<String>) {
+        let mut bindings = self.app.shortcut_bindings.borrow_mut();
+        let changed = match procedure {
+            Some(procedure) => bindings.insert(key, (workbook, procedure)).is_none(),
+            None => bindings.remove(&key).is_some(),
+        };
+        if changed {
+            self.note_shortcuts_changed();
+        }
     }
 
     /// The application's custom Undo command caption, if a macro registered one.
@@ -661,23 +697,30 @@ impl HostRuntime {
         }
     }
 
-    /// Run one due VBA callback when the application's owner is idle.
-    pub fn run_due_scheduled_macro(&self, ready: bool) -> Option<Result<(), AutoError>> {
+    /// Run one macro whose key was pressed (`OnKey`), whose time has come (`OnTime`) or whose sheet calculated (`OnCalculate`), when the
+    /// application's owner is idle.
+    pub fn run_due_scheduled_macro(self: &Rc<Self>, ready: bool) -> Option<Result<(), AutoError>> {
         if self.macro_waits() {
             return None;
         }
-        let (workbook, procedure) = self.scheduled_macros.take_due(ready)?;
-        let outcome = self.registered_macro_runner(workbook)
-            .ok_or(AutoError::Disconnected)
-            .and_then(|runner| runner.run_registered_macro(&procedure));
+        self.watch_calculations();
+        if ready && let Some(key) = self.registered_macros.take_pressed() {
+            return Some(self.press_shortcut(&key).map(drop));
+        }
+        let calculated = if ready { self.registered_macros.take_due() } else { None };
+        let (workbook, procedure) = match calculated {
+            Some(due) => due,
+            None => self.scheduled_macros.take_due(ready)?,
+        };
+        let outcome = self.run_registered(workbook, &procedure);
         // Excel turns ScreenUpdating back on when an OnTime macro ends (16.0.20625, dc-x13zl).
         if !self.macro_waits() {
             self.app.screen_updating.set(true);
         }
-        Some(outcome.map(|_| ()))
+        Some(outcome)
     }
 
-    fn registered_macro_runner(&self, workbook: u64) -> Option<Rc<dyn BookRunner>> {
+    pub(super) fn registered_macro_runner(&self, workbook: u64) -> Option<Rc<dyn BookRunner>> {
         self.macro_runner(workbook).filter(|_| self.session_of(workbook).is_some())
     }
 
@@ -691,6 +734,13 @@ impl HostRuntime {
     /// Deliver F12 to its registered macro. False lets the application open Save As.
     pub fn press_f12(&self) -> Result<bool, AutoError> {
         self.press_shortcut(F12)
+    }
+    /// The object model of the open workbook `workbook`.
+    pub fn automation_of(&self, workbook: u64) -> Option<Rc<WorkbookAutomation>> {
+        let books = self.books.borrow();
+        let handle = books.entries.iter().rev().find(|entry| entry.id == workbook).and_then(|entry| entry.automation.upgrade());
+        drop(books);
+        handle?.into_automation()
     }
     /// The object models of the workbooks still alive in this runtime.
     pub(crate) fn live_automations(&self) -> Vec<Rc<dyn crate::runtime::BookHandle>> {
@@ -864,12 +914,25 @@ fn given_arguments(given: &[AutoValue]) -> &[AutoValue] {
     &given[..given.iter().rposition(|value| !value.is_missing()).map_or(0, |last| last + 1)]
 }
 
+/// The workbook in front of a macro's name, and the rest. In `'Takes 1, "a!b"'` and `Book!'Takes 1, 2'` the arguments
+/// stand within the quotes.
+pub fn macro_and_book(name: &str) -> (Option<&str>, &str) {
+    let name = name.trim();
+    if name.ends_with('\'') {
+        if let Some(at) = name.find("!'") {
+            return (Some(&name[..at]), &name[at + 1..]);
+        }
+        if name.starts_with('\'') {
+            return (None, name);
+        }
+    }
+    name.rsplit_once('!').map_or((None, name), |(book, request)| (Some(book), request))
+}
+
 /// The open workbook that has the macro `name`, its runner and the name without the workbook.
 fn macro_owner(mut books: Vec<Listed>, active: Option<u64>, name: &str) -> Result<(u64, Rc<dyn BookRunner>, String), AutoError> {
-    let (qualifier, request) = match name.rsplit_once('!') {
-        Some((book, request)) => (Some(book.trim().trim_matches('\'').replace("''", "'")), request),
-        None => (None, name),
-    };
+    let (qualifier, request) = macro_and_book(name);
+    let qualifier = qualifier.map(|book| book.trim().trim_matches('\'').replace("''", "'"));
     books.sort_by_key(|book| Some(book.id) != active);
     let found = books
         .into_iter()
@@ -1005,6 +1068,10 @@ impl WorkbookAutomation {
     }
     pub(super) fn register_books(handlers: &mut Handlers<Self>) {
         handlers.on("Application", "OnKey", InvokeKind::Method, Self::on_key);
+        for owner in ["Application", "Worksheet"] {
+            handlers.on(owner, "OnCalculate", InvokeKind::Get, Self::on_calculate);
+            handlers.on(owner, "OnCalculate", InvokeKind::Put, Self::on_calculate);
+        }
         handlers.on("Application", "OnTime", InvokeKind::Method, Self::schedule_macro);
         handlers.on("Application", "Wait", InvokeKind::Method, Self::wait);
         handlers.on("Application", "OnUndo", InvokeKind::Method, Self::on_undo);
@@ -1318,14 +1385,49 @@ impl WorkbookAutomation {
         runtime.tell_switched(before, told);
         Ok(reply)
     }
-    /// `Workbook.Close` of the workbook the call comes from: it is the one running, so it stays open.
-    fn workbook_close_own(&self, target: &ObjectRef, _call: &Call<'_>) -> Reply {
-        self.with_target(target, |_, _| {
-            Err(AutoError::not_modelled(
-                "Workbook.Close of the workbook whose macro is running",
-                "dc-oxh8w.75",
-            ))
-        })
+    /// `Workbook.Close` of the workbook the call comes from. For an add-in or an outside program it closes at once. For a
+    /// macro it is the one running: Excel stops the macro there. Here the macro goes on, and the
+    /// workbook closes after it, with its `Workbook_BeforeClose`.
+    fn workbook_close_own(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if self.program_files().is_some() && !self.is_lent() {
+            let own = self.metadata()?.workbook;
+            if let Some(book) = self.open_books()?.into_iter().find(|book| book.id == own) {
+                return self.close_book(&book, call);
+            }
+        }
+        self.with_target(target, |_, _| Ok(AutoValue::Empty))?;
+        let id = self.metadata()?.workbook;
+        let (save, filename) = close_arguments(call)?;
+        let runtime = self.runtime();
+        let mut ask = save.is_none() && runtime.display_alerts();
+        if save == Some(true) {
+            let (saved, own) = self.with_access(|access| {
+                let super::Access::Session(session, _) = access else { return Err(busy()) };
+                Ok((session.is_saved(), session.file_full_name().to_owned()))
+            })?;
+            match filename.filter(|name| !name.is_empty()) {
+                Some(name) if !name.eq_ignore_ascii_case(&own) => {
+                    self.invoke_named(target, "SaveAs", InvokeKind::Method, &[AutoValue::text(&name)])?;
+                }
+                _ if saved => {}
+                // Excel shows its Save As window. The program asks the same after the macro.
+                _ if book_path(&own).is_empty() || runtime.is_read_only(id) => ask = true,
+                _ => {
+                    self.invoke_named(target, "Save", InvokeKind::Method, &[])?;
+                }
+            }
+        }
+        self.close_this_after_macro(ask)
+    }
+    /// Asks the program to close the workbook of the running macro when the macro has ended.
+    fn close_this_after_macro(&self, ask: bool) -> Reply {
+        // The program knows its open files by this number.
+        let shown = self.with_access(|access| match access {
+            super::Access::Session(session, _) => Ok(session.host().skin_stamp().workbook.0),
+            _ => Err(busy()),
+        })?;
+        self.host.close_after_macro(shown, ask)?;
+        Ok(AutoValue::Empty)
     }
     /// `Workbook.ReadOnly`: whether the workbook was opened read-only.
     fn workbook_read_only(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1483,6 +1585,12 @@ impl WorkbookAutomation {
                 "IsAddin" if call.member.invoke == InvokeKind::Put => return Some(self.put_is_addin(id, call)),
                 "IsAddin" => Some(AutoValue::Bool(book.is_addin)),
                 "Close" => return Some(self.close_book(&book, call)),
+                "Save" | "SaveAs" | "SaveCopyAs" => {
+                    if let Some(files) = self.program_files() {
+                        return Some(self.foreign_file(files, &book, call));
+                    }
+                    None
+                }
                 _ => None,
             };
             if let Some(value) = identity {
@@ -1513,29 +1621,7 @@ impl WorkbookAutomation {
     }
     /// `Workbook.Close(SaveChanges, Filename, RouteWorkbook)` of another open workbook.
     fn close_book(&self, book: &Listed, call: &Call<'_>) -> Reply {
-        if call.args.len() > 3 {
-            return Err(geometry::bad_count());
-        }
-        let flag = |index: usize| match call.arg(index) {
-            AutoValue::Missing => Ok(None),
-            AutoValue::Bool(b) => Ok(Some(*b)),
-            _ => Err(AutoError::excel(
-                1004,
-                "Workbook.Close: SaveChanges and RouteWorkbook must be Boolean",
-            )),
-        };
-        let save = flag(0)?;
-        let filename = match call.arg(1) {
-            AutoValue::Missing | AutoValue::Empty => None,
-            AutoValue::Text(t) => Some(t.to_string_lossy()),
-            _ => {
-                return Err(AutoError::excel(
-                    1004,
-                    "Workbook.Close: Filename must be text",
-                ));
-            }
-        };
-        flag(2)?;
+        let (save, filename) = close_arguments(call)?;
         let runner = book.runner.as_ref().filter(|_| book.owned).ok_or_else(|| {
             AutoError::not_modelled(
                 "Workbook.Close of a workbook the host opened",
@@ -1562,7 +1648,17 @@ impl WorkbookAutomation {
             } else {
                 Ok(filename.unwrap_or(&book.full_name))
             };
-            runner.close_saving(destination, file_backed)?
+            match self.program_files() {
+                Some(files) => {
+                    let destination = destination?;
+                    let closed = runner.close()?;
+                    if closed {
+                        self.save_closing(files, book, destination, file_backed, call)?;
+                    }
+                    closed
+                }
+                None => runner.close_saving(destination, file_backed)?,
+            }
         } else {
             // Without SaveChanges Excel asks about unsaved changes; DNA Calc's macro host never asks, so the
             // changes are dropped (as with DisplayAlerts off).
@@ -1591,28 +1687,20 @@ impl WorkbookAutomation {
         }
         Ok(AutoValue::Empty)
     }
-    fn on_key(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        if !(1..=2).contains(&call.args.len()) {
-            return Err(geometry::bad_count());
+    /// Writes a workbook that closes to `destination`, unless that is its own file and nothing changed.
+    fn save_closing(
+        &self, files: &dyn super::WorkbookFiles, book: &Listed, destination: &str, file_backed: bool, call: &Call<'_>,
+    ) -> Result<(), AutoError> {
+        let own = file_backed && destination.eq_ignore_ascii_case(&book.full_name);
+        let session = self.runtime().session_of(book.id).ok_or(AutoError::Disconnected)?;
+        if own && session.try_borrow().map_err(|_| busy())?.is_saved() {
+            return Ok(());
         }
-        let key = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
-        let key = canonical_key(&key)
-            .ok_or_else(|| AutoError::not_modelled(format!("Application.OnKey {key}"), "dc-l35x4"))?;
-        let procedure = if call.arg(1).is_missing() {
-            None
-        } else {
-            Some(call.arg(1).as_text().ok_or_else(geometry::type_mismatch)?)
-        };
-        let meta = self.metadata()?;
-        self.validate(target, &meta)?;
-        self.runtime().execute_app(self.actor(), crate::runtime::feed::AppCommand::SetShortcut {
-            workbook: meta.workbook,
-            key,
-            procedure,
-        })?;
-        Ok(AutoValue::Empty)
+        let (name, args) = if own { ("Save", vec![]) } else { ("SaveAs", vec![AutoValue::text(destination)]) };
+        let member = Descriptor::get().member(call.interface, name, InvokeKind::Method)
+            .ok_or_else(|| AutoError::excel(438, "Object doesn't support this property or method"))?;
+        self.foreign_file(files, book, &Call { interface: call.interface, member, args, lcid: call.lcid }).map(drop)
     }
-
     fn on_undo(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() != 2 {
             return Err(geometry::bad_count());
@@ -1662,21 +1750,52 @@ impl WorkbookAutomation {
             let books: Vec<_> = self.open_books()?.into_iter().filter(|book| !book.is_addin).collect();
             let own = self.metadata()?.workbook;
             if books.iter().any(|b| {
-                b.id == own || !b.owned || b.automation.as_ref().is_some_and(|a| a.is_lent())
+                b.id != own && (!b.owned || b.automation.as_ref().is_some_and(|a| a.is_lent()))
             }) {
                 return Err(AutoError::not_modelled(
-                    "Workbooks.Close including the workbook whose macro is running",
+                    "Workbooks.Close including another workbook whose macro is running",
                     "dc-oxh8w.75",
                 ));
             }
-            for book in &books {
+            for book in books.iter().filter(|book| book.id != own) {
                 if book.runner.as_ref().ok_or_else(busy)?.close()? {
                     self.unregister(book.id);
                 }
             }
+            if books.iter().any(|book| book.id == own) {
+                self.close_this_after_macro(self.runtime().display_alerts())?;
+            }
             Ok(AutoValue::Empty)
         })
     }
+}
+
+/// SaveChanges and Filename of `Workbook.Close(SaveChanges, Filename, RouteWorkbook)`.
+fn close_arguments(call: &Call<'_>) -> Result<(Option<bool>, Option<String>), AutoError> {
+    if call.args.len() > 3 {
+        return Err(geometry::bad_count());
+    }
+    let flag = |index: usize| match call.arg(index) {
+        AutoValue::Missing => Ok(None),
+        AutoValue::Bool(b) => Ok(Some(*b)),
+        _ => Err(AutoError::excel(
+            1004,
+            "Workbook.Close: SaveChanges and RouteWorkbook must be Boolean",
+        )),
+    };
+    let save = flag(0)?;
+    let filename = match call.arg(1) {
+        AutoValue::Missing | AutoValue::Empty => None,
+        AutoValue::Text(t) => Some(t.to_string_lossy()),
+        _ => {
+            return Err(AutoError::excel(
+                1004,
+                "Workbook.Close: Filename must be text",
+            ));
+        }
+    };
+    flag(2)?;
+    Ok((save, filename))
 }
 
 /// Whose an object is.
@@ -1799,6 +1918,9 @@ fn text_layout(call: &Call<'_>) -> Result<crate::text_file::TextLayout, AutoErro
         text_columns,
         date_columns,
         skipped_columns,
+        starts: Vec::new(),
+        trailing_minus: false,
+        separators: None,
     })
 }
 

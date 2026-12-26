@@ -1,0 +1,29 @@
+# text_box_shows_a_cell | first/Data!$A$1 /second/7.50
+Dim s As Shape: Range("A1").Value = "first": Set s = ActiveSheet.Shapes.AddTextbox(1, 10, 10, 100, 40): s.Select
+Selection.Formula = "=Data!$A$1": r = s.TextFrame2.TextRange.Text & "/" & Selection.Formula
+Range("A1").Value = "second": r = r & "/" & s.TextFrame.Characters.Text
+Range("A1").Value = 7.5: Range("A1").NumberFormat = "0.00": r = r & "/" & s.TextFrame.Characters.Text
+
+# text_box_follows_its_cell | Data!$B$3 /here/own/
+Dim s As Shape: Range("A1").Value = "here": Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40): s.Select: Selection.Formula = "=Data!$A$1"
+Rows(1).Insert: Rows(1).Insert: Columns(1).Insert: s.Select: r = Selection.Formula & "/" & s.TextFrame.Characters.Text
+s.TextFrame.Characters.Text = "own": s.Select: r = r & "/" & s.TextFrame.Characters.Text & "/" & Selection.Formula
+
+# text_box_of_a_cell_saved | Data!$A$1 /now/Data!$A$2 /now/Kept!$A$2 /later
+Dim w As Workbook, v As Workbook, s As Shape: Range("A1").Value = "now": Set s = ActiveSheet.Shapes.AddTextbox(1, 10, 10, 100, 40): s.Name = "T": s.Select: Selection.Formula = "=Data!$A$1"
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\t1.xlsm": Set w = Workbooks.Open(ThisWorkbook.Path & "\t1.xlsm")
+w.Worksheets("Data").Activate: ActiveSheet.Shapes("T").Select: r = Selection.Formula & "/" & ActiveSheet.Shapes("T").TextFrame.Characters.Text
+ActiveSheet.Rows(1).Insert: w.SaveCopyAs ThisWorkbook.Path & "\t2.xlsm": Set v = Workbooks.Open(ThisWorkbook.Path & "\t2.xlsm")
+v.Worksheets("Data").Activate: ActiveSheet.Shapes("T").Select: r = r & "/" & Selection.Formula & "/" & ActiveSheet.Shapes("T").TextFrame.Characters.Text
+ActiveSheet.Name = "Kept": v.SaveCopyAs ThisWorkbook.Path & "\t3.xlsm": Set v = Workbooks.Open(ThisWorkbook.Path & "\t3.xlsm")
+v.Worksheets("Kept").Activate: ActiveSheet.Range("A2").Value = "later": ActiveSheet.Shapes("T").Select: r = r & "/" & Selection.Formula & "/" & ActiveSheet.Shapes("T").TextFrame.Characters.Text
+
+# text_box_of_a_cell_copied_with_its_sheet | Data!$A$1 /'Data (2)'!$A$1 /changed
+Dim s As Shape: Range("A1").Value = "x": Set s = ActiveSheet.Shapes.AddTextbox(1, 10, 10, 100, 40): s.Select: Selection.Formula = "=Data!$A$1": r = Selection.Formula
+ActiveSheet.Copy , ActiveSheet: ActiveSheet.Range("A1").Value = "changed": ActiveSheet.Shapes(1).Select: r = r & "/" & Selection.Formula & "/" & ActiveSheet.Shapes(1).TextFrame.Characters.Text
+
+# shape_of_a_file_gets_a_macro | True
+Dim w As Workbook, v As Workbook: ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40).Name = "B"
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\m1.xlsm": Set w = Workbooks.Open(ThisWorkbook.Path & "\m1.xlsm")
+w.Worksheets("Data").Shapes("B").OnAction = "Main": w.SaveCopyAs ThisWorkbook.Path & "\m2.xlsm": Set v = Workbooks.Open(ThisWorkbook.Path & "\m2.xlsm")
+r = v.Worksheets("Data").Shapes("B").OnAction Like "*Main"

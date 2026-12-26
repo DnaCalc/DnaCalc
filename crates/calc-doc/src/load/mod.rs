@@ -31,7 +31,7 @@ pub(crate) mod address;
 pub(crate) mod chart;
 pub(crate) mod checkboxes;
 mod chartex;
-mod drawing;
+pub(crate) mod drawing;
 pub(crate) mod conditional;
 mod data_model;
 pub use data_model::TextQueryTable;
@@ -39,6 +39,7 @@ mod error;
 mod external;
 pub(crate) mod identities;
 pub(crate) mod filter;
+pub(crate) mod header_pictures;
 pub(crate) mod page_setup;
 mod tab_color;
 pub mod pivot;
@@ -60,7 +61,7 @@ mod shift;
 pub(crate) mod slicers;
 mod sparkline;
 pub(crate) mod strings;
-mod styles;
+pub(crate) mod styles;
 pub(crate) mod tables;
 mod theme;
 pub(crate) mod validation;
@@ -776,6 +777,7 @@ impl LoadedWorkbook {
             return Err(crate::SaveRefusal::SharedSheetPart { part: name.into() });
         }
         let xml = crate::save::sheets::read_sheet(&self.package, name)?;
+        crate::save::header_pictures::check(name, &new.pictures)?;
         crate::save::page_setup::rewrite(&xml, old, new).map(|_| ())
     }
 
@@ -792,6 +794,7 @@ impl LoadedWorkbook {
             .iter()
             .find(|old| old.part == chart.part)
         {
+            crate::save::chart::check_inside(&chart.part, &original.shapes, &chart.shapes)?;
             if crate::save::chart::content_changed(original, chart) {
                 crate::save::chart::source(&self.package, &self.model, original, chart)?;
             }
@@ -853,6 +856,7 @@ impl LoadedWorkbook {
         let removed: Vec<String> = left.iter().map(|c| c.part.clone()).collect();
         let mut anchor_edits = Vec::new();
         for (old, new) in stays.iter().copied().zip(kept.iter().copied()).filter(|(old, new)| old != new) {
+            crate::save::chart::check_inside(&new.part, &old.shapes, &new.shapes)?;
             if crate::save::chart::content_changed(old, new) {
                 crate::save::chart::source(&self.package, &self.model, old, new)?;
             }
@@ -890,6 +894,12 @@ impl LoadedWorkbook {
     ) -> Result<(), crate::SaveRefusal> {
         let original = self.model.definitions().shapes(sheet);
         crate::save::chart::check_shapes(&self.package, &self.model, &self.sheet_or_new(sheet, false), original, shapes)
+    }
+
+    /// The part that holds the drawing objects of a sheet of the file.
+    pub fn drawing_part(&self, sheet: SheetId) -> Option<String> {
+        let links = self.package.relationships_of(Some(self.sheet(sheet)?.part().name()))?;
+        links.items().iter().find(|link| link.kind.ends_with("/drawing"))?.resolved.clone()
     }
 
     /// The loaded sheet, or for one a session made, which has no loaded part, the empty part the saver starts from
@@ -951,16 +961,8 @@ impl LoadedWorkbook {
         let Some(sheet) = self.sheet(sheet) else {
             return false;
         };
-        let target = self
-            .package
-            .relationships_of(Some(sheet.part().name()))
-            .and_then(|r| {
-                r.items().iter().find(|r| {
-                    r.kind.ends_with("/vmlDrawing") && r.mode == crate::opc::TargetMode::Internal
-                })
-            })
-            .and_then(|r| r.resolved.as_ref());
-        target.is_some_and(|target| {
+        let target = header_pictures::sheet_drawing(&self.package, sheet.part().name()).map(|(_, part)| part);
+        target.as_ref().is_some_and(|target| {
             self.sheets()
                 .iter()
                 .filter(|s| {
@@ -1069,7 +1071,7 @@ impl LoadedWorkbook {
             match rel.kind.rsplit('/').next().unwrap_or("") {
                 // The records behind these are modelled, or are a printer's own settings.
                 "comments" | "threadedComment" | "vmlDrawing" | "hyperlink" | "drawing" | "table"
-                | "printerSettings" => {}
+                | "printerSettings" | "customProperty" => {}
                 "image" => return Some("a background picture"),
                 "slicer" | "timeline" => return Some("slicers or timelines"),
                 "pivotTable" => return Some("PivotTables"),
@@ -1086,10 +1088,8 @@ impl LoadedWorkbook {
                 Ok(Some(crate::xml::XmlEvent::Start(e))) => match e.name.local.as_str() {
                     "oleObjects" | "controls" => return Some("embedded objects or controls"),
                     "picture" => return Some("a background picture"),
-                    "legacyDrawingHF" => return Some("pictures in its header or footer"),
                     "customSheetViews" => return Some("custom views"),
                     "dataConsolidate" => return Some("data consolidation settings"),
-                    "customProperties" => return Some("custom properties"),
                     "webPublishItems" => return Some("web publishing settings"),
                     _ => {}
                 },
@@ -1767,6 +1767,16 @@ impl LoadedWorkbook {
             .into_iter()
             .map(|part| self.package.read_part(&part).map(|bytes| (part, bytes)))
             .collect()
+    }
+
+    /// The custom properties of the sheet, each a name and a text (`Worksheet.CustomProperties`).
+    pub fn sheet_custom_properties(&self, sheet: SheetId) -> Result<Vec<(String, String)>, crate::PartReadError> {
+        self.sheet(sheet).map_or_else(|| Ok(Vec::new()), |own| crate::book_settings::custom_properties(&self.package, own.part().name()))
+    }
+
+    /// The workbook's connections and query tables (`Workbook.Connections`, `Worksheet.QueryTables`).
+    pub fn queries(&self) -> Result<crate::Queries, crate::PartReadError> {
+        crate::queries::held(&self.package, &self.workbook_part, &self.sheets)
     }
 
     /// The workbook's custom XML items as `Workbook.CustomXMLParts` lists them, without DNA Calc's own.
@@ -2819,7 +2829,10 @@ pub fn load_preserving_sheet_ids(
                         drawing::read_shapes(package, &declared.part)
                     }),
                     pivots: Arc::new(loaded.pivots),
-                    page_setup: loaded.page_setup,
+                    page_setup: calc_doc_model::PageSetup {
+                        pictures: header_pictures::read(package, &declared.part),
+                        ..loaded.page_setup
+                    },
                     // A chart or dialog sheet stays preserved, and its tab has a color all the same.
                     tab_color: if declared.preserved.is_some() {
                         tab_color::read_part(package, &declared.part)
@@ -2976,15 +2989,11 @@ pub fn load_preserving_sheet_ids(
             .collect(),
     });
     let styles = Arc::new(styles);
-    let decorated = match workbook_part_of(package, &workbook, SHARED_STRINGS)? {
-        Some(part) => crate::save::decorated_indices(&read_xml(package, &part)?).map_err(|_| {
-            LoadError::InvalidPart {
-                part,
-                detail: "text source could not be retained",
-            }
-        })?,
+    let rich_strings = match workbook_part_of(package, &workbook, SHARED_STRINGS)? {
+        Some(part) => crate::rich_text::shared(&read_xml(package, &part)?)?,
         None => Default::default(),
     };
+    let decorated: std::collections::BTreeSet<u32> = rich_strings.keys().copied().collect();
     let mut text_sources = BTreeMap::new();
     for ((sheet, declaration), &(markup, values)) in
         sheets.iter().zip(&declared).zip(&sheet_text_flags)
@@ -3010,6 +3019,7 @@ pub fn load_preserving_sheet_ids(
     }
     let mut definitions = Definitions::new(arrays, names, tables, unloaded)
         .with_text_sources(text_sources)
+        .with_rich_strings(rich_strings)
         .with_pivots(pivot_state)
         .with_data_model(data_model)
         .with_styles(Arc::clone(&styles))
@@ -3138,12 +3148,13 @@ impl LoadedWorkbook {
         };
         let rels = self.package.relationships_of(Some(source.part().name()));
         let mut drawing = None;
+        let pictures = header_pictures::header_drawing(&self.package, source.part().name()).map(|(id, _)| id);
         for suffix in ["/comments", "/threadedComment", "/vmlDrawing"] {
             let relevant = rels
                 .map(|r| {
                     r.items()
                         .iter()
-                        .filter(|r| r.kind.ends_with(suffix))
+                        .filter(|r| r.kind.ends_with(suffix) && Some(&r.id) != pictures.as_ref())
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();

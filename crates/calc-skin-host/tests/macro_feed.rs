@@ -806,6 +806,439 @@ End Sub
     assert!(page.run(Operation::SwitchWorkbook { to: WorkbookId(987_654) }).is_err());
 }
 
+/// File, Open and File, New put the workbook beside the others, as in Excel. Only the unused empty one that the window
+/// began with gives way to a file. Close closes the one on show and goes back to the one before it.
+#[test]
+fn dc_o1yy3__a_person_opens_and_makes_workbooks_beside_the_others_and_closes_one() {
+    use calc_host_vba::FileOrigin;
+    let blank = |name: Option<&str>| {
+        let source = Arc::new(MemorySource::new(calc_host::blank_package()));
+        match name {
+            Some(name) => HostSession::open_named(source, &OpenPolicy::default(), HostOptions::default(), name).unwrap(),
+            None => HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        }
+    };
+    let host = SkinHost::new(blank(None));
+    host.follow_active_workbook();
+    let policy = MacroPolicy::stored(MacroSecurity::Guarded);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, FileOrigin::Local).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+    let books = || {
+        while page.next_frame().unwrap().is_some() {}
+        let answer = page.ask(WorkbookQuery::OpenWorkbooks, budget).unwrap();
+        let open = query::OpenWorkbooksOf::decode(answer).unwrap().body;
+        assert_eq!(host.runtime().active_workbook(), host.shown_workbook());
+        let mark = |book: &OpenWorkbook| if book.workbook == open.shown { "*" } else { "" };
+        let mut names: Vec<_> = open.workbooks.iter().map(|book| format!("{}{}", mark(book), book.name)).collect();
+        names.sort_by_key(|name| name.trim_start_matches('*').to_owned());
+        names.join(" ")
+    };
+    let seq = std::cell::Cell::new(100);
+    let send = |ask: WorkbookRequest, bytes: Option<Vec<u8>>| {
+        seq.set(seq.get() + 1);
+        page.handle(Packet { envelope: Envelope::new(seq.get(), Message::WorkbookRequest(ask)), bytes })
+    };
+    let open = |name: &str, bytes: Vec<u8>| match send(WorkbookRequest::Open { name: name.into() }, Some(bytes)).envelope.message {
+        Message::Failure(why) => Err(format!("{why:?}")),
+        _ => Ok(()),
+    };
+    let new = || {
+        let made = send(WorkbookRequest::BlankWorkbook, None);
+        let Message::WorkbookReply(WorkbookReply::SaveCopy { name }) = made.envelope.message else { panic!() };
+        open(&name, made.bytes.unwrap()).unwrap();
+        name
+    };
+    let close = || page.run(Operation::CloseWorkbook { workbook: host.file().unwrap().workbook });
+    let type_text = |text: &str| host.with_session(SelectionCause::Open, |session| {
+        let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), 1, 1).unwrap();
+        let input = calc_host::interpret_entry(text).unwrap().unwrap();
+        session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Set { at, input }] });
+    });
+
+    assert_eq!(books(), "*Book1");
+    assert!(host.close_shown_workbook().is_err(), "the only one closes with the program's window");
+    assert_eq!(new(), "Book2");
+    assert_eq!(books(), "Book1 *Book2", "File, New keeps the empty Book1");
+    close().unwrap();
+    assert_eq!(books(), "*Book1");
+    close().unwrap();
+    assert_eq!(books(), "*Book3", "a page shows an empty one instead");
+    open("A.xlsx", calc_host::blank_package()).unwrap();
+    assert_eq!(books(), "*A.xlsx", "a file takes the place of the unused Book1");
+
+    let counts = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", r#"Public Sub Look()
+    Application.StatusBar = Workbooks.Count & " " & Workbooks("A.xlsx").Name & " " & Workbooks("A.xlsx").Worksheets(1).Range("A1").Value
+End Sub
+"#),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", ""),
+    ]));
+    type_text("5");
+    host.stage_desktop_file("B.xlsm".into(), "/one/B.xlsm".into(), counts.clone(), FileOrigin::Local);
+    open("B.xlsm", counts.clone()).unwrap();
+    assert_eq!(books(), "A.xlsx *B.xlsm");
+    assert_eq!(host.file().unwrap().location.as_deref(), Some("/one/B.xlsm"));
+    assert!(host.file_macros_enabled());
+    let Message::WorkbookReply(WorkbookReply::MacroReview(review)) =
+        request(&page, 1000, WorkbookRequest::ReviewMacro { procedure: Some("Module1.Look".into()) }) else { panic!() };
+    page.run(Operation::RunMacro { approval: review.approval.unwrap() }).unwrap();
+    assert_eq!(host.runtime().status_bar().as_deref(), Some("2 A.xlsx 5"), "macros reach a workbook that a person opened");
+
+    // The same name: read again when it is unchanged, refused when it has changes or is another file.
+    let refused = open("a.xlsx", calc_host::blank_package()).unwrap_err();
+    assert!(refused.contains("already open and has changes"), "{refused}");
+    host.stage_desktop_file("B.xlsm".into(), "/one/B.xlsm".into(), counts.clone(), FileOrigin::Local);
+    open("B.xlsm", counts.clone()).unwrap();
+    assert_eq!(books(), "A.xlsx *B.xlsm");
+    host.stage_desktop_file("B.xlsm".into(), "/two/B.xlsm".into(), counts.clone(), FileOrigin::Local);
+    assert!(open("B.xlsm", counts.clone()).unwrap_err().contains("Another workbook with the name B.xlsm"));
+    let (one, two) = (new(), new());
+    assert_eq!(books(), format!("A.xlsx B.xlsm {one} *{two}"));
+
+    // Closing goes back through the workbooks in the order they were last used.
+    close().unwrap();
+    assert_eq!(books(), format!("A.xlsx B.xlsm *{one}"));
+    close().unwrap();
+    assert_eq!(books(), "A.xlsx *B.xlsm");
+    assert!(host.file_macros_enabled());
+    close().unwrap();
+    assert_eq!(books(), "*A.xlsx");
+    open("C.xlsx", calc_host::blank_package()).unwrap();
+    assert_eq!(books(), "A.xlsx *C.xlsx", "only an unused empty workbook gives way");
+}
+
+/// A program with a window for each workbook: one that a person or a macro opens waits for its window, which has the
+/// program's functions and default macro security; each window lists them all, and stays on its own.
+#[test]
+fn dc_o1yy3__each_open_workbook_has_a_window_of_its_own() {
+    use calc_host_vba::FileOrigin;
+    let source = Arc::new(MemorySource::new(calc_host::blank_package()));
+    let first = SkinHost::new(HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap());
+    first.keep_to_own_window(&Default::default());
+    let policy = MacroPolicy::stored(MacroSecurity::Guarded);
+    first.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, FileOrigin::Local).unwrap();
+    let runtime = first.runtime();
+    let connect = |host: &SkinHost| {
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
+        page
+    };
+    let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+    let listed = |page: &calc_skin_host::Connection| {
+        while page.next_frame().unwrap().is_some() {}
+        let open = query::OpenWorkbooksOf::decode(page.ask(WorkbookQuery::OpenWorkbooks, budget).unwrap()).unwrap().body;
+        let of = |book: &OpenWorkbook| {
+            let shown = if book.workbook == open.shown { "*" } else { "" };
+            format!("{shown}{}{}", book.name, if book.unsaved { "!" } else { "" })
+        };
+        open.workbooks.iter().map(of).collect::<Vec<_>>().join(" ")
+    };
+    let open = |page: &calc_skin_host::Connection, name: &str, bytes: Vec<u8>| {
+        let ask = WorkbookRequest::Open { name: name.into() };
+        let answer = page.handle(Packet { envelope: Envelope::new(7, Message::WorkbookRequest(ask)), bytes: Some(bytes) });
+        match answer.envelope.message {
+            Message::WorkbookReply(WorkbookReply::Stamp(stamp)) => Ok(stamp.workbook),
+            other => Err(format!("{other:?}")),
+        }
+    };
+    let type_text = |host: &SkinHost, text: &str| host.with_session(SelectionCause::Open, |session| {
+        let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), 1, 1).unwrap();
+        let input = calc_host::interpret_entry(text).unwrap().unwrap();
+        session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Set { at, input }] });
+    });
+
+    let one = connect(&first);
+    open(&one, "A.xlsx", calc_host::blank_package()).unwrap();
+    assert_eq!(listed(&one), "*A.xlsx", "the unused Book1 gives its window to the file");
+    assert!(first.without_window().unwrap().is_empty());
+    type_text(&first, "5");
+
+    let counts = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", r#"Public Sub Look()
+    Application.StatusBar = CStr(Workbooks("A.xlsx").Worksheets(1).Range("A1").Value)
+    Workbooks.Add
+End Sub
+"#),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", ""),
+    ]));
+    let own = first.workbook_id().unwrap();
+    first.stage_desktop_file("B.xlsm".into(), "/one/B.xlsm".into(), counts.clone(), FileOrigin::Local);
+    assert_eq!(open(&one, "B.xlsm", counts.clone()).unwrap(), own, "this window keeps its workbook");
+    let waiting = first.without_window().unwrap();
+    assert_eq!(waiting, [runtime.active_workbook().unwrap()]);
+    let second = first.beside(waiting[0]).unwrap();
+    let two = connect(&second);
+    assert_eq!(second.file().unwrap().location.as_deref(), Some("/one/B.xlsm"));
+    assert!(second.file_macros_enabled());
+    assert_eq!(second.take_opened().unwrap(), ("B.xlsm".to_owned(), counts.clone()));
+    assert_eq!(listed(&one), "*A.xlsx! B.xlsm");
+    assert_eq!(listed(&two), "A.xlsx! *B.xlsm");
+
+    // A macro reaches the other windows' workbooks, and the one that it makes waits for a window.
+    let Message::WorkbookReply(WorkbookReply::MacroReview(review)) =
+        request(&two, 1000, WorkbookRequest::ReviewMacro { procedure: Some("Module1.Look".into()) }) else { panic!() };
+    two.run(Operation::RunMacro { approval: review.approval.unwrap() }).unwrap();
+    assert_eq!(runtime.status_bar().as_deref(), Some("5"));
+    let waiting = second.without_window().unwrap();
+    assert_eq!(waiting.len(), 1);
+    let third = second.beside(waiting[0]).unwrap();
+    assert!(first.without_window().unwrap().is_empty());
+    assert_eq!(listed(&two), "A.xlsx! *B.xlsm Book1");
+
+    assert_eq!(third.take_opened().unwrap().0, "Book1", "what the macro made is where the person's changes start");
+
+    // View, Switch Windows and opening the same file again make the other the active one. No window changes its own.
+    one.run(Operation::SwitchWorkbook { to: second.workbook_id().unwrap() }).unwrap();
+    assert_eq!(runtime.active_workbook(), second.shown_workbook());
+    assert_eq!(listed(&one), "*A.xlsx! B.xlsm Book1");
+    assert_eq!(open(&two, "A.xlsx", calc_host::blank_package()).unwrap(), second.workbook_id().unwrap());
+    assert_eq!(runtime.active_workbook(), first.shown_workbook());
+    assert!(second.without_window().unwrap().is_empty());
+
+    // Another default holds in every window.
+    two.run(Operation::SetMacroSecurity(MacroSecurity::Off)).unwrap();
+    first.take_default_policy(second.macro_policy());
+    assert_eq!(first.macro_policy().level(), MacroSecurity::Off);
+    assert!(!second.file_macros_enabled());
+
+    one.run(Operation::SwitchWorkbook { to: third.workbook_id().unwrap() }).unwrap();
+    third.close_with_window().unwrap();
+    drop(third);
+    assert_eq!(runtime.active_workbook(), first.shown_workbook());
+    assert_eq!(listed(&two), "A.xlsx! *B.xlsm");
+
+    // An empty window that the program makes takes the first file opened there.
+    let empty = first.make_empty_beside().unwrap();
+    assert_eq!(first.without_window().unwrap(), [empty]);
+    let fourth = first.beside(empty).unwrap();
+    let four = connect(&fourth);
+    let kept = open(&four, "C.xlsx", calc_host::blank_package()).unwrap();
+    assert_eq!(kept, fourth.workbook_id().unwrap());
+    assert_eq!(listed(&four), "A.xlsx! B.xlsm *C.xlsx");
+}
+
+/// The page's journal brings back what the person typed. What a macro did when it heard of that needs a copy.
+#[test]
+fn dc_o1yy3__what_a_macro_adds_to_a_typed_change_is_not_in_the_journal() {
+    let source = Arc::new(MemorySource::new(calc_host::blank_package()));
+    let host = SkinHost::new(HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap());
+    let policy = MacroPolicy::stored(MacroSecurity::Guarded);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, calc_host_vba::FileOrigin::Local).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let handler = "Private Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)
+ If Target.Column = 1 Then Sh.Range(\"C1\").Value2 = 8
+End Sub
+";
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", ""), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", handler),
+    ]));
+    host.stage_desktop_file("B.xlsm".into(), "/one/B.xlsm".into(), bytes.clone(), calc_host_vba::FileOrigin::Local);
+    let ask = Message::WorkbookRequest(WorkbookRequest::Open { name: "B.xlsm".into() });
+    page.handle(Packet { envelope: Envelope::new(2, ask), bytes: Some(bytes) });
+    assert!(host.file_macros_enabled());
+    while page.next_frame().unwrap().is_some() {}
+    let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+    let sheet = query::Summary::decode(page.ask(query::Summary.request(), budget).unwrap()).unwrap().body.sheets[0].sheet;
+    let enter = |id: u64, column: u32| {
+        let at = Key(sheet.0, sheet.1, 1, column);
+        let changes = vec![Change::Model(ModelChange::Enter { at, text: "5".into(), over: false })];
+        let batch = Batch { id: id.to_string(), workbook: None, base: None, expects: vec![], selection_seq: None, label: None, changes };
+        let reply = request(&page, id, WorkbookRequest::Commit(batch));
+        assert!(matches!(reply, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{reply:?}");
+    };
+    enter(10, 2);
+    assert_eq!(host.unjournaled(), None);
+    enter(11, 1);
+    assert!(host.unjournaled().is_some());
+    enter(12, 2);
+    assert!(host.unjournaled().is_some(), "a later change of the person does not hide it");
+    assert_eq!(host.copy_for_recovery().unwrap().0, "B.xlsm");
+    assert_eq!(host.unjournaled(), None);
+    enter(13, 2);
+    assert_eq!(host.unjournaled(), None);
+}
+
+/// The program ends after a macro's `Application.Quit`. Only a macro with full rights can discard changes unasked.
+/// The macro goes on, here in a file that has no styles part, whose numbers are General.
+#[test]
+fn dc_o1yy3__a_macro_ends_the_program() {
+    use calc_host_vba::FileOrigin;
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", ""),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", r#"Private Sub Workbook_Open()
+    Application.DisplayAlerts = False
+    Application.Quit
+    Worksheets(1).Range("B1").Value = 1
+    If Worksheets(1).Range("B1").Value = 1 Then Worksheets(1).Range("A1").Value = "went on"
+End Sub
+"#),
+    ]));
+    let quits = |level, can_end| {
+        let host = SkinHost::new(HostSession::open(
+            Arc::new(MemorySource::new(bytes.clone())), &OpenPolicy::default(), HostOptions::default(),
+        ).unwrap());
+        let runtime = host.runtime();
+        if can_end {
+            runtime.let_macros_quit();
+        }
+        host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), FileOrigin::Local).unwrap();
+        let went_on = host.with_session(calc_skin::SelectionCause::Open, |session| {
+            let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), 1, 1).unwrap();
+            let shown = calc_host::project(session.host(), &calc_host::ProjectionRequest { cells: vec![at] }).unwrap();
+            let calc_host::ProjectedValue::Literal(value) = shown.cells()[0].value() else { return false };
+            value.as_text().is_some_and(|text| text.to_string_lossy() == "went on")
+        });
+        (runtime.take_quit(), went_on)
+    };
+    assert_eq!(quits(MacroSecurity::Unguarded, false), (None, false), "a page can't end");
+    assert_eq!(quits(MacroSecurity::Unguarded, true), (Some(false), true));
+    assert_eq!(quits(MacroSecurity::Guarded, true), (Some(true), true));
+}
+
+/// `ThisWorkbook.Close` closes the workbook after its macro. Only a macro with full rights can discard changes unasked.
+/// Its code ends at the Close, with what called it and whatever `On Error` says (Excel 16.0.20729).
+#[test]
+fn dc_oxh8w_75__a_macro_closes_its_own_workbook() {
+    use calc_host_vba::FileOrigin;
+    let closes_by = |call: &str, how: &str, level, can_close| {
+        let code = format!(
+            "Private Sub Workbook_Open()\n    On Error Resume Next\n    {call}\n    Worksheets(1).Range(\"A1\").Value = \"went on\"\nEnd Sub\n\
+             Public Sub Shut()\n    On Error Resume Next\n    {how}\n    Worksheets(1).Range(\"A1\").Value = \"went on\"\nEnd Sub\n"
+        );
+        let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+            ("Module1", ""), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", &code),
+        ]));
+        let host = SkinHost::new(HostSession::open(
+            Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(),
+        ).unwrap());
+        let runtime = host.runtime();
+        if can_close {
+            runtime.let_macros_quit();
+        }
+        host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), FileOrigin::Local).unwrap();
+        let own = host.file().unwrap().workbook.0;
+        let went_on = host.with_session(calc_skin::SelectionCause::Open, |session| {
+            let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), 1, 1).unwrap();
+            let shown = calc_host::project(session.host(), &calc_host::ProjectionRequest { cells: vec![at] }).unwrap();
+            let calc_host::ProjectedValue::Literal(value) = shown.cells()[0].value() else { return false };
+            value.as_text().is_some_and(|text| text.to_string_lossy() == "went on")
+        });
+        assert_eq!(went_on, !can_close, "{how}");
+        let asked = runtime.take_close();
+        assert_eq!(runtime.take_close(), None, "asked once");
+        asked.map(|(id, ask)| (id == own, ask))
+    };
+    let closes = |how: &str, level, can_close| closes_by("Shut", how, level, can_close);
+    use MacroSecurity::{Guarded, Unguarded};
+    assert_eq!(closes_by("Application.Run \"ThisWorkbook.Shut\"", "ThisWorkbook.Close", Unguarded, true), Some((true, true)));
+    assert_eq!(closes("ThisWorkbook.Close", Unguarded, true), Some((true, true)));
+    assert_eq!(closes("ThisWorkbook.Close SaveChanges:=False", Unguarded, true), Some((true, false)));
+    assert_eq!(closes("ActiveWorkbook.Close False", Guarded, true), Some((true, true)));
+    assert_eq!(closes("Application.DisplayAlerts = False: ThisWorkbook.Close", Unguarded, true), Some((true, false)));
+    // One without a file is asked about, as Excel shows its Save As window.
+    assert_eq!(closes("ThisWorkbook.Saved = False: ThisWorkbook.Close True", Unguarded, true), Some((true, true)));
+    assert_eq!(closes("Workbooks.Close", Unguarded, true), Some((true, true)));
+    assert_eq!(closes("ThisWorkbook.Close False", Unguarded, false), None, "a page keeps it open");
+}
+
+/// A bare name in the code of a workbook or a sheet means that workbook or sheet, also while another one is active.
+#[test]
+fn dc_jiaqa__a_workbooks_and_a_sheets_own_code_mean_themselves() {
+    use calc_host_vba::FileOrigin;
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", "Public Sub Active()\n    Range(\"A3\").Value = \"active\"\nEnd Sub\n"),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", "Public Sub Own()\n    Range(\"A2\").Value = \"sheet\"\nEnd Sub\n"),
+        ("ThisWorkbook", r#"Private Sub Workbook_Open()
+    Workbooks.Add
+    Worksheets(1).Range("A1").Value = "workbook"
+    Sheet1.Own
+    Active
+End Sub
+"#),
+    ]));
+    let host = SkinHost::new(HostSession::open(
+        Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(),
+    ).unwrap());
+    let level = MacroPolicy::stored(MacroSecurity::Guarded);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, level, FileOrigin::Local).unwrap();
+    let words = |session: &HostSession| -> Vec<_> {
+        let sheet = session.host().sheets()[0].id();
+        let cells = (1..=3).map(|row| calc_host::value::CellKey::new(sheet, row, 1).unwrap()).collect();
+        let shown = calc_host::project(session.host(), &calc_host::ProjectionRequest { cells }).unwrap();
+        shown.cells().iter().map(|cell| match cell.value() {
+            calc_host::ProjectedValue::Literal(value) => value.as_text().unwrap().to_string_lossy(),
+            _ => String::new(),
+        }).collect()
+    };
+    let runtime = host.runtime();
+    let books = runtime.open_workbook_ids();
+    let said = |id: u64| words(&runtime.session_of(id).unwrap().borrow());
+    assert_eq!(said(books[0]), ["workbook", "sheet", ""]);
+    assert_eq!(said(books[1]), ["", "", "active"]);
+}
+
+/// Excel 16.0.20729 (review-questions.tsv, 26 Dec 2026) on what a bare name means in the code of a workbook, a sheet and
+/// a module, with that workbook active and with another one.
+#[test]
+fn dc_jiaqa__a_bare_name_means_what_excel_says_while_another_workbook_is_active() {
+    let book = "Public Function Ask() As String
+    Ask = Worksheets(1).Name & \"/\" & Sheets.Count & \"/\" & ActiveSheet.Name & \"/\" & Range(\"A1\").Value & \"/\" & Name
+End Function
+Private Sub Workbook_Open()
+    Worksheets(1).Name = \"First of B\"
+    Worksheets(1).Range(\"A1\").Value = \"B first A1\"
+    Worksheets.Add After:=Worksheets(1)
+    Worksheets(2).Range(\"A1\").Value = \"B second A1\"
+    Worksheets(1).Activate
+    Dim here As String, there As String, other As Workbook
+    here = Ask() & \";\" & Sheet1.Ask() & \";\" & AskPlain()
+    Set other = Workbooks.Add
+    other.Worksheets(1).Name = \"First of A\"
+    other.Worksheets(1).Range(\"A1\").Value = \"A first A1\"
+    other.Worksheets.Add Before:=other.Worksheets(1)
+    other.Worksheets(1).Name = \"Sheet3\"
+    other.Worksheets.Add After:=other.Worksheets(2)
+    other.Worksheets(2).Activate
+    there = Ask() & \";\" & Sheet1.Ask() & \";\" & AskPlain()
+    Application.StatusBar = here & \"|\" & there
+End Sub
+";
+    let sheet = "Public Function Ask() As String
+    Ask = Range(\"A1\").Value & \"/\" & Cells(1, 1).Value & \"/\" & Worksheets(1).Name & \"/\" & ActiveSheet.Name
+End Function
+";
+    let module = "Public Function AskPlain() As String
+    AskPlain = Worksheets(1).Name & \"/\" & Sheets.Count & \"/\" & Range(\"A1\").Value
+End Function
+";
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", module), ("PrivateModule", "Option Private Module\n"), ("Sheet1", sheet), ("ThisWorkbook", book),
+    ]));
+    let source = Arc::new(MemorySource::new(bytes));
+    let host = SkinHost::new(HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap());
+    let level = MacroPolicy::stored(MacroSecurity::Guarded);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, level, calc_host_vba::FileOrigin::Local).unwrap();
+    let said = host.runtime().status_bar().unwrap();
+    let said: Vec<Vec<&str>> = said.split('|').map(|part| part.split(';').collect()).collect();
+    // The code of a sheet here is the first sheet's, where Excel was asked about the second's.
+    let own = |answer: &str| answer.rsplit_once('/').unwrap().0.to_owned();
+    assert_eq!(own(said[0][0]), "First of B/2/First of B/B first A1");
+    assert_eq!(own(said[1][0]), "First of B/2/First of B/A first A1");
+    assert_eq!(said[0][0].rsplit('/').next(), said[1][0].rsplit('/').next(), "the workbook's own name");
+    assert_eq!(said[0][1..], ["B first A1/B first A1/First of B/First of B", "First of B/2/B first A1"]);
+    assert_eq!(said[1][1..], ["B first A1/B first A1/Sheet3/First of A", "Sheet3/3/A first A1"]);
+}
+
 /// A workbook that a macro opens has the level of its own file, not the level of the workbook that opened it, and its macros
 /// run as it comes on show. A lower default ends the macros of workbooks that are not on show.
 #[test]
@@ -1194,7 +1627,14 @@ fn two_page_books_keep_their_scopes_when_focus_changes() {
     // The person acts in the second page: the first book's key now reaches the second book, as in Excel.
     let _ = books[1].review();
     assert_eq!(runtime.active_workbook(), Some(ids[1]));
-    assert!(runtime.press_shortcut("^+m").unwrap());
+    // The page learns which keys macros have, and says that the person pressed one.
+    let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+    let summary = query::Summary::decode(books[1].page.ask(WorkbookQuery::Summary, budget).unwrap()).unwrap();
+    assert_eq!(summary.body.macro_keys, ["^+m"]);
+    assert!(matches!(books[1].run(Operation::PressMacroKey { key: "^+x".into() }), Message::Failure(_)));
+    assert!(!matches!(books[1].run(Operation::PressMacroKey { key: "^+m".into() }), Message::Failure(_)));
+    assert_eq!(runtime.run_due_scheduled_macro(false), None, "it waits for the calculation");
+    assert_eq!(runtime.run_due_scheduled_macro(true), Some(Ok(())));
     assert_eq!((books[0].shown(3), books[1].shown(3)), (1.0, 1.0));
     fill(&books[1]);
     assert_eq!((books[0].shown(1), books[1].shown(1)), (7.0, 7.0));
@@ -1480,7 +1920,7 @@ fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
     assert_eq!(marked(&page), Some(Some((4, 5, false, Some(1)))));
     assert_eq!(marked(&second), Some(Some((4, 5, false, None))), "another connection did not make it");
     page.run(Operation::ClearCopyMark { workbook }).unwrap();
-    assert!(matches!(mode(), AutoValue::Bool(false)));
+    assert!(matches!(mode(), AutoValue::I4(0)));
     assert_eq!((marked(&page), marked(&second)), (Some(None), Some(None)));
     assert!(runtime.page_copy().is_some(), "the page can paste its copy again");
 
@@ -1500,7 +1940,7 @@ fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
     };
     page.commit(edit).unwrap();
     assert_eq!(marked(&page), Some(None), "an edit ends a cut");
-    assert!(matches!(mode(), AutoValue::Bool(false)));
+    assert!(matches!(mode(), AutoValue::I4(0)));
 }
 
 /// Excel 16.0.20527 opening local.xlsm with its macros disabled: the VBA function's saved 102 stays until a

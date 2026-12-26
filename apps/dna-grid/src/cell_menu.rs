@@ -21,6 +21,8 @@ const FILTER: &str = "grid.cell-menu-filter";
 const SORT: &str = "grid.cell-menu-sort";
 const SUMMARIZE: &str = "grid.cell-menu-summarize";
 const SHOW: &str = "grid.cell-menu-show-values";
+const DETAIL: &str = "grid.cell-menu-expand";
+const MOVE: &str = "grid.cell-menu-move";
 const CLEAR: &str = "grid.clear-column-filter";
 const REAPPLY: &str = "grid.reapply-filter";
 const FILTER_ITEMS: [Item; 4] = [
@@ -97,17 +99,26 @@ impl Submenu {
             FILTER => "Filter",
             SUMMARIZE => "Summarize Values By",
             SHOW => "Show Values As",
+            DETAIL => "Expand/Collapse",
+            MOVE => "Move",
             _ => "Sort",
         }
     }
 
     fn items(self, session: Session) -> Vec<Entry> {
+        if let Some(cell) = pivot(session) {
+            match self.parent {
+                SORT => return super::pivot_menu::sorts(&cell),
+                FILTER => return super::pivot_item_menu::filters(session, &cell),
+                DETAIL => return super::pivot_item_menu::details(session, &cell),
+                MOVE => return super::pivot_item_menu::moves(session, &cell),
+                _ => {}
+            }
+        }
         let items = if self.parent == SUMMARIZE {
             super::pivot_menu::summaries()
         } else if self.parent == SHOW {
             super::pivot_menu::shows()
-        } else if let Some(cell) = pivot(session) {
-            super::pivot_menu::sorts(&cell)
         } else if self.parent == FILTER {
             let mut items = vec![(CLEAR, "Clear Filter"), (REAPPLY, "Reapply")];
             items.extend(FILTER_ITEMS);
@@ -157,6 +168,9 @@ fn disabled(session: Session, action: &str) -> Option<&'static str> {
                     return Some(dna_kit::commands::PROTECTED);
                 }
             }
+            if let Some(reason) = menu.pivot.as_ref().and_then(|cell| super::pivot_item_menu::off(session, cell, action)) {
+                return Some(reason);
+            }
             match action {
                 SORT if menu.pivot.as_ref().is_some_and(|cell| cell.sort.is_none()) => Some("Select a value or a label of the PivotTable to sort."),
                 hyperlink::LINK_TO_RANGE => hyperlink::range_link(session, &menu.target).err(),
@@ -182,7 +196,7 @@ fn expand(session: Session, parent: &'static str, keyboard: bool) {
     {
         return;
     }
-    if !matches!(parent, FILTER | SORT | SUMMARIZE | SHOW) {
+    if !matches!(parent, FILTER | SORT | SUMMARIZE | SHOW | DETAIL | MOVE) {
         if !keyboard && branch.get_untracked().is_some() {
             branch.set(None);
             focus_item_in(COMPONENT, parent);
@@ -259,7 +273,7 @@ fn current_items(session: Session) -> Vec<Entry> {
 }
 
 fn items(session: Session) -> impl Iterator<Item = Entry> {
-    let pivot = pivot(session).map(|cell| super::pivot_menu::items(session, &cell, [COPY, SORT, SUMMARIZE, SHOW]));
+    let pivot = pivot(session).map(|cell| super::pivot_menu::items(session, &cell, [COPY, SORT, SUMMARIZE, SHOW, FILTER, DETAIL, MOVE]));
     let read_only = session
         .summary()
         .is_some_and(|book| book.capabilities.read_only);
@@ -517,7 +531,7 @@ fn choose(session: Session, action: &'static str) -> Result<(), String> {
     if disabled(session, action).is_some() {
         return Ok(());
     }
-    if matches!(action, FILTER | SORT | SUMMARIZE | SHOW) {
+    if matches!(action, FILTER | SORT | SUMMARIZE | SHOW | DETAIL | MOVE) {
         expand(session, action, true);
         return Ok(());
     }
@@ -684,7 +698,7 @@ pub(super) fn view(session: Session, window: Memo<Option<super::VisibleWorksheet
                 move || rows(session, items(session)),
                 run,
                 move |id| {
-                    matches!(id, FILTER | SORT | SUMMARIZE | SHOW)
+                    matches!(id, FILTER | SORT | SUMMARIZE | SHOW | DETAIL | MOVE)
                         .then(|| branch.get().is_some_and(|open| open.parent == id))
                 },
                 move |id| expand(session, id, false),

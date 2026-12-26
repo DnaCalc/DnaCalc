@@ -10,9 +10,9 @@ use super::{Events, LoadError, read_xml};
 use crate::opc::Package;
 use crate::xml::XmlEvent;
 use calc_doc_model::{
-    ChartAnchor, CustomGeometry, DrawingNode, DrawingPoint, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, ShapePattern, ShapeStyle,
+    ChartAnchor, ChartShape, ChartShapeEnd, ControlFont, ControlList, ControlLook, CustomGeometry, DrawingNode, DrawingPoint, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, ShapePattern, ShapeStyle,
     ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeFill, ShapeShadow,
-    PictureMedia, ShapeGradient, ShapeKind, ShapeLine, ShapePicture, ShapeTextRun, SheetShapes,
+    PictureMedia, ShapeGradient, ShapeKind, ShapeLine, ShapeLink, ShapePicture, ShapeTextRun, SheetShapes,
 };
 
 const DRAWING: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
@@ -147,18 +147,26 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
     read.controls = controls
         .into_iter()
         .map(|mut control| {
-            control.caption = read
-                .shapes
-                .iter()
-                .find(|s| s.id == control.id && s.hidden)
-                .and_then(|s| s.text.as_ref())
-                .map(|p| p.join("\n"))
-                .filter(|t| !t.is_empty());
+            let shape = read.shapes.iter().find(|s| s.id == control.id && s.hidden);
+            control.caption = shape.and_then(|s| s.text.as_ref()).map(|p| p.join("\n")).filter(|t| !t.is_empty());
+            // Excel draws a button as this shape states it, also when nothing else of the file does (dw1, 2026-11-20).
+            if control.kind == "Button"
+                && let Some(body) = shape.map(|s| &s.body)
+            {
+                control.look.font = shape_font(body);
+                control.look.across = control.look.across.or_else(|| shape_side(body.alignment.first()?.as_deref()?));
+                control.look.down = control.look.down.or_else(|| shape_side(body.anchor.as_deref()?));
+            }
             control
         })
         .collect();
     finish_controls(package, sheet_part, &mut read.controls);
     read
+}
+
+/// A setting of an anchor's `clientData`, which is on unless the file turns it off.
+pub(super) fn client_flag(anchor: &Node, name: &str) -> bool {
+    !anchor.child("clientData").is_some_and(|data| matches!(data.attribute(name), Some("0" | "false")))
 }
 
 /// Complete the Forms controls of the worksheet's `controls` from the sheet's legacy drawing: visibility, a caption the
@@ -172,7 +180,11 @@ fn finish_controls(package: &Package, sheet_part: &str, controls: &mut Vec<FormC
             if control.caption.is_none() {
                 control.caption = shape.caption;
             }
-        } else if let Some(control) = shape.form {
+            if control.look.font.is_none() {
+                control.look.font = shape.font.filter(|_| control.kind == "Button");
+            }
+        } else if let Some(mut control) = shape.form {
+            control.look.font = shape.font.filter(|_| control.kind == "Button");
             controls.push(control);
         }
     }
@@ -182,6 +194,8 @@ fn finish_controls(package: &Package, sheet_part: &str, controls: &mut Vec<FormC
 struct VmlControl {
     id: u32,
     caption: Option<String>,
+    /// The font its caption starts in.
+    font: Option<ControlFont>,
     hidden: bool,
     /// The whole control, when it is a Forms control.
     form: Option<FormControl>,
@@ -214,21 +228,81 @@ fn vml_controls(package: &Package, sheet_part: &str) -> Vec<VmlControl> {
                 })
             });
             let form = vml_form_control(node, data, id, caption.as_deref(), hidden);
-            shapes.push(VmlControl { id, caption, hidden, form });
+            let font = node.child("textbox").and_then(|textbox| vml_font(textbox));
+            shapes.push(VmlControl { id, caption, font, hidden, form });
         }
         for child in &node.children {
             walk(child, shapes);
         }
     }
-    let Some(part) = package.relationships_of(Some(sheet_part)).and_then(|r| {
-        r.items().iter().find(|i| i.kind.ends_with("/vmlDrawing") && i.mode == crate::opc::TargetMode::Internal).and_then(|i| i.resolved.clone())
-    }) else {
+    let Some((_, part)) = super::header_pictures::sheet_drawing(package, sheet_part) else {
         return Vec::new();
     };
     let Some(root) = part_tree(package, &part) else { return Vec::new() };
     let mut shapes = Vec::new();
     walk(&root, &mut shapes);
     shapes
+}
+
+/// Whether a list of the selection type `kind` lets several items be chosen.
+fn several(kind: &str) -> bool {
+    matches!(kind, "multi" | "extended")
+}
+
+/// The numbers of the items chosen in a list, which commas part.
+fn numbers(text: &str) -> Vec<u32> {
+    text.split(',').filter_map(|number| number.trim().parse().ok()).collect()
+}
+
+/// The font of a button's caption, by the hidden shape Excel writes for the button.
+fn shape_font(body: &ShapeBody) -> Option<ControlFont> {
+    Some(ControlFont {
+        face: body.face.clone().filter(|face| !face.starts_with('+'))?,
+        size: body.size?,
+        bold: body.bold,
+        italic: body.italic,
+        underline: body.underline,
+        strike: false,
+        colour: if let Some(ShapeColour::Rgb(rgb)) = body.colour { rgb } else { 0 },
+    })
+}
+
+/// `algn` or `anchor` of a text body as `textHAlign` or `textVAlign` calls it.
+fn shape_side(side: &str) -> Option<String> {
+    Some(match side { "l" => "left", "r" => "right", "ctr" => "center", "t" => "top", "b" => "bottom", "just" => "justify", "dist" => "distributed", _ => return None }.to_owned())
+}
+
+/// The font of the first text of a legacy drawing's `textbox`: its `font` element, and the `b`, `i`, `u` and `s` around or
+/// in it. The font this program writes for a control without one has the colour `auto`, and is none.
+fn vml_font(textbox: &Node) -> Option<ControlFont> {
+    /// Whether `node` holds text, after its elements down to the first text went to `path`.
+    fn first_text<'a>(node: &'a Node, path: &mut Vec<&'a Node>) -> bool {
+        path.push(node);
+        if !node.text.trim().is_empty() || node.children.iter().any(|child| first_text(child, path)) {
+            return true;
+        }
+        path.pop();
+        false
+    }
+    let mut path = Vec::new();
+    first_text(textbox, &mut path);
+    let has = |name: &str| path.iter().any(|node| node.local.eq_ignore_ascii_case(name));
+    let font = path.iter().rev().find(|node| node.local.eq_ignore_ascii_case("font"))?;
+    let colour = font.attribute("color").unwrap_or_default().trim();
+    if colour == "auto" {
+        return None;
+    }
+    // Twentieths of a point.
+    let size = font.attribute("size").and_then(|size| size.trim().parse::<i64>().ok()).filter(|size| (20..=8180).contains(size))?;
+    Some(ControlFont {
+        face: font.attribute("face").filter(|face| !face.trim().is_empty())?.to_owned(),
+        size: size * 5,
+        bold: has("b"),
+        italic: has("i"),
+        underline: has("u"),
+        strike: has("s"),
+        colour: colour.strip_prefix('#').filter(|hex| hex.len() == 6).and_then(|hex| u32::from_str_radix(hex, 16).ok()).unwrap_or(0),
+    })
 }
 
 /// The Forms control that a legacy drawing's `shape` with the client data `data` states; `None` for any other object.
@@ -291,6 +365,18 @@ fn vml_form_control(shape: &Node, data: &Node, id: u32, caption: Option<&str>, h
         flat: flag("NoThreeD") || flag("NoThreeD2"),
         macro_name: text("FmlaMacro"),
         prints: data.child("PrintObject").is_none() || flag("PrintObject"),
+        locked: data.child("Locked").is_none() || flag("Locked"),
+        disabled: flag("Disabled"),
+        look: ControlLook {
+            font: None,
+            across: text("TextHAlign").map(|side| side.to_ascii_lowercase()),
+            down: text("TextVAlign").map(|side| side.to_ascii_lowercase()),
+        },
+        list: ControlList {
+            items: data.children.iter().filter(|child| child.local == "ListItem").map(|item| item.text.clone()).collect(),
+            choice: text("SelType").map(|kind| kind.to_ascii_lowercase()).filter(|kind| several(kind)),
+            chosen: text("MultiSel").map(|chosen| numbers(&chosen)).unwrap_or_default(),
+        },
     })
 }
 
@@ -510,6 +596,19 @@ fn form_controls(package: &Package, relationships: Option<&crate::opc::Relations
             flat: pr.flag("noThreeD"),
             macro_name: properties.attribute("macro").map(str::to_owned),
             prints: !matches!(properties.attribute("print"), Some("0" | "false")),
+            locked: !matches!(properties.attribute("locked"), Some("0" | "false")),
+            disabled: properties.flag("disabled"),
+            look: ControlLook {
+                font: None,
+                across: pr.attribute("textHAlign").map(str::to_ascii_lowercase),
+                down: pr.attribute("textVAlign").map(str::to_ascii_lowercase),
+            },
+            list: ControlList {
+                items: pr.child("itemLst").into_iter().flat_map(|list| &list.children)
+                    .filter_map(|item| item.attribute("val")).map(str::to_owned).collect(),
+                choice: pr.attribute("seltype").map(str::to_ascii_lowercase).filter(|kind| several(kind)),
+                chosen: pr.attribute("multiSel").map(numbers).unwrap_or_default(),
+            },
         });
     }
     (form, active_x)
@@ -551,6 +650,52 @@ fn ole_objects(package: &Package, relationships: Option<&crate::opc::Relationshi
 }
 
 /// The `cNvPr id` and `name` of the object an anchor holds.
+/// The relationship of a chart to the shapes that lie in it.
+pub(crate) const CHART_SHAPES: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartUserShapes";
+
+/// The shapes that lie in the chart of `chart_part`.
+pub(super) fn chart_shapes(package: &Package, chart_part: &str) -> Vec<ChartShape> {
+    let Some(part) = package.relationships_of(Some(chart_part)).and_then(|related| {
+        let held = related.items().iter().find(|item| item.kind == CHART_SHAPES && item.mode == crate::opc::TargetMode::Internal);
+        held?.resolved.clone()
+    }) else {
+        return Vec::new();
+    };
+    let Some(root) = part_tree(package, &part) else { return Vec::new() };
+    let relationships = package.relationships_of(Some(&part));
+    let mut kept = std::collections::BTreeMap::new();
+    let corner = |node: &Node| {
+        let side = |name: &str| {
+            let value = node.child(name)?.text.trim().parse::<f64>().ok().filter(|value| value.is_finite())?;
+            Some((value * 1_000_000.0).round() as i64)
+        };
+        Some((side("x")?, side("y")?))
+    };
+    let anchors = root.children.iter().flat_map(|child| match alternate_content_branch(child) {
+        Some(branch) if child.local == "AlternateContent" => branch.children.iter().collect(),
+        _ => vec![child],
+    });
+    anchors.filter_map(|anchor| {
+        let from = corner(anchor.child("from")?)?;
+        let to = match anchor.local.as_str() {
+            "relSizeAnchor" => {
+                let (x, y) = corner(anchor.child("to")?)?;
+                ChartShapeEnd::Corner(x, y)
+            }
+            "absSizeAnchor" => {
+                let size = anchor.child("ext")?;
+                ChartShapeEnd::Size(size.number("cx")?, size.number("cy")?)
+            }
+            _ => return None,
+        };
+        let object = anchor.children.iter().find(|child| !matches!(child.local.as_str(), "from" | "to" | "ext"))?;
+        let object = alternate_branch(object).unwrap_or(object);
+        let mut shape = object_shape(object, ChartAnchor::Absolute { x: 0, y: 0, width: 0, height: 0 })?;
+        resolve_media(package, relationships, &mut shape, &mut kept);
+        Some(ChartShape { from, to, shape, made: false })
+    }).collect()
+}
+
 fn identity(node: &Node) -> Option<(u32, String)> {
     if node.local == "cNvPr" {
         return Some((node.attribute("id")?.parse().ok()?, node.attribute("name").unwrap_or_default().to_owned()));
@@ -674,6 +819,11 @@ fn resolve_media(
     for child in &mut shape.children {
         resolve_media(package, relationships, child, kept);
     }
+    // Until here the address holds the relationship's id.
+    shape.link = shape.link.take().and_then(|link| {
+        let held = relationships?.items().iter().find(|r| Some(&r.id) == link.address.as_ref())?;
+        Some(ShapeLink::of_target(&held.target, link.tip))
+    });
     let Some(media) = shape.media.as_mut() else {
         return;
     };
@@ -846,7 +996,7 @@ fn anchor_shape(anchor: &Node) -> Anchored {
         }
         shape.source_part = Some(name.to_owned());
         shape.edit_as = anchor.attribute("editAs").map(str::to_owned);
-        shape.prints = !anchor.child("clientData").is_some_and(|c| matches!(c.attribute("fPrintsWithSheet"), Some("0" | "false")));
+        (shape.prints, shape.locked) = (client_flag(anchor, "fPrintsWithSheet"), client_flag(anchor, "fLocksWithSheet"));
         return Anchored::Shape(shape);
     }
     let Some(mut shape) = object_shape(object, position) else {
@@ -882,7 +1032,7 @@ fn anchor_shape(anchor: &Node) -> Anchored {
     };
     shape.edit_as = anchor.attribute("editAs").map(str::to_owned);
     shape.kept = kept.map(str::to_owned);
-    shape.prints = !anchor.child("clientData").is_some_and(|c| matches!(c.attribute("fPrintsWithSheet"), Some("0" | "false")));
+    (shape.prints, shape.locked) = (client_flag(anchor, "fPrintsWithSheet"), client_flag(anchor, "fLocksWithSheet"));
     Anchored::Shape(shape)
 }
 
@@ -951,8 +1101,19 @@ fn object_shape(node: &Node, anchor: ChartAnchor) -> Option<Shape> {
         anchor,
     );
     shape.macro_name = node.attribute("macro").filter(|name| !name.is_empty()).map(str::to_owned);
+    shape.text_link = node.attribute("textlink").filter(|_| kind == ShapeKind::Shape)
+        .map(|link| link.trim_start_matches('=')).filter(|link| !link.is_empty()).map(str::to_owned);
     shape.hidden = identity.flag("hidden");
     shape.description = identity.attribute("descr").map(str::to_owned);
+    shape.link = identity.child("hlinkClick").map(|link| ShapeLink {
+        address: link.attribute("r:id").map(str::to_owned),
+        location: None,
+        tip: link.attribute("tooltip").map(str::to_owned),
+    });
+    shape.title = identity.attribute("title").map(str::to_owned);
+    shape.lock_aspect = non_visual.children.iter()
+        .flat_map(|own| &own.children)
+        .any(|locks| locks.local.ends_with("Locks") && locks.flag("noChangeAspect"));
     if kind == ShapeKind::Shape && non_visual.child("cNvSpPr").is_some_and(|p| p.flag("txBox")) {
         shape.kind = ShapeKind::TextBox;
     }

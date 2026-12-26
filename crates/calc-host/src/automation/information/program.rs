@@ -272,7 +272,7 @@ impl Asking<'_> {
             10 => logical(view.show_row_col_headers != Some(false)),
             11 => logical(view.show_zeros != Some(false)),
             // The first eight indexes are the palette's own first colours a second time.
-            12 => Ok(number(view.grid_color.map_or(0, |own| if own < 8 { own + 1 } else { own - 7 }))),
+            12 => Ok(number(view.grid_color.filter(|own| *own < 64).map_or(0, |own| if own < 8 { own + 1 } else { own - 7 }))),
             13 | 14 => {
                 let (top, left) = view.top_left.unwrap_or((1, 1));
                 let (pane_top, pane_left) = view.pane_top_left.unwrap_or_else(|| {
@@ -321,7 +321,8 @@ impl Asking<'_> {
         })
     }
 
-    /// DOCUMENTS(kind, pattern): the names of the open workbooks in their alphabetic order.
+    /// DOCUMENTS(kind, pattern): the names of the open workbooks in the order in which they opened.
+    /// Microsoft's help says alphabetic, but Excel 16.0 answers {"play.xlsx","Book2"}.
     pub(super) fn documents(&mut self, operands: &[CalcValue]) -> Answer {
         let kind = self.kinds(operands.first())?;
         let pattern = self.text_of(operands.get(1))?;
@@ -331,7 +332,6 @@ impl Asking<'_> {
             self.program.books.iter().filter(|(_, addin)| kind(*addin)).map(|(name, _)| name.clone()).collect()
         };
         names.retain(|name| fits(name, pattern.as_deref()));
-        names.sort_by_key(|name| name.to_lowercase());
         across(names.iter().map(|name| text(name)))
     }
 

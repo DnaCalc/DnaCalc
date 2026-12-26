@@ -51,6 +51,8 @@ pub mod pivot_detail;
 pub mod pivot_filter;
 pub mod pivot_sort;
 pub mod pivot_field;
+pub mod pivot_group;
+pub mod pivot_calculated;
 pub mod pivot_options;
 pub mod pivot_value;
 pub mod page_setup;
@@ -96,7 +98,10 @@ pub const FAMILIES: &[&Family] = &[
     &pivot_filter::FAMILIES[1],
     &pivot_filter::FAMILIES[2],
     &pivot_filter::FAMILIES[3],
+    &pivot_group::FAMILY,
+    &pivot_calculated::FAMILY,
     &pivot_sort::FAMILY,
+    &pivot_sort::BY_VALUE,
     &go_to::FAMILY,
     &hyperlink::FAMILY,
     &review::NOTE,

@@ -211,6 +211,22 @@ impl WorkbookAutomation {
                     {
                         return Ok(AutoValue::text(&crate::shown_formula(root, at).unwrap_or_default()));
                     }
+                    // What a PivotTable shows reads as if it were typed (Excel 16.0.20625, dc-2y7n7.1).
+                    if input.is_none() && let (Some(root), ProjectedValue::Calculated { value, .. }) = (root, cell.value())
+                        && root.definitions().pivots().contains(at)
+                    {
+                        return match value.core_ref() {
+                            calc_value::CoreRef::Number(number) => {
+                                let number = calc_doc_model::FiniteNumber::new(number).map(CellInput::Number);
+                                Ok(AutoValue::text(&constant_entry_text(number.as_ref())))
+                            }
+                            calc_value::CoreRef::Text(text) => Ok(AutoValue::Text(text.clone())),
+                            calc_value::CoreRef::Empty => Ok(AutoValue::text("")),
+                            calc_value::CoreRef::Error(error) => Ok(AutoValue::text(&constant_entry_text(Some(&CellInput::Error(error))))),
+                            calc_value::CoreRef::Logical(truth) => Ok(AutoValue::text(&constant_entry_text(Some(&CellInput::Logical(truth))))),
+                            _ => Err(AutoError::not_modelled("Range.Formula of this value of a PivotTable", FORMULA_OWNER)),
+                        };
+                    }
                     let Some(CellInput::Formula(formula)) = input else {
                         return if formula2 && !local {
                             match (cell.spill(), cell.value()) {
@@ -356,16 +372,16 @@ impl WorkbookAutomation {
         cell: &crate::ProjectedCell,
         at: CellKey,
     ) -> Result<String, AutoError> {
-        let fits = host.column_characters(at.sheet(), at.column()).floor().max(0.0) as usize;
-        Self::text_in_width(host, cell, at, Some(fits))
+        let width = host.column_characters(at.sheet(), at.column());
+        Self::text_in_width(host, cell, at, Some(width))
     }
 
-    /// The text a cell shows in a column of `fits` characters, or in one wide enough for it.
+    /// The text a cell shows in a column of `width` characters, or in one wide enough for it.
     pub(crate) fn text_in_width(
         host: &crate::HostState,
         cell: &crate::ProjectedCell,
         at: CellKey,
-        fits: Option<usize>,
+        width: Option<f64>,
     ) -> Result<String, AutoError> {
         let value = match cell.value() {
             ProjectedValue::Empty => return Ok(String::new()),
@@ -382,7 +398,7 @@ impl WorkbookAutomation {
                 ));
             }
         };
-        Self::value_in_width(host, &value, at, fits)
+        Self::value_in_width(host, &value, at, width)
     }
 
     /// The text the cell `at` would show for `value`, by its number format.
@@ -390,9 +406,9 @@ impl WorkbookAutomation {
         host: &crate::HostState,
         value: &CalcValue,
         at: CellKey,
-        fits: Option<usize>,
+        width: Option<f64>,
     ) -> Result<String, AutoError> {
-        Self::value_in_format(host, value, host.number_format(at), fits)
+        Self::value_in_format(host, value, host.number_format(at), width)
     }
 
     /// The same in the number format `code`.
@@ -400,8 +416,9 @@ impl WorkbookAutomation {
         host: &crate::HostState,
         value: &CalcValue,
         code: Option<&str>,
-        fits: Option<usize>,
+        width: Option<f64>,
     ) -> Result<String, AutoError> {
+        let fits = width.map(|width| width.floor().max(0.0) as usize);
         let environment = host.entry_environment();
         // A session without a regional profile shows numbers as en-US does.
         let fallback;
@@ -442,7 +459,9 @@ impl WorkbookAutomation {
                 match calc_func::cell_text(profile, system, &value, code) {
                     // A number that does not fit shows as many `#` as the column has characters.
                     Ok(text) => match fits {
-                        Some(fits) if matches!(value.core_ref(), CoreRef::Number(_)) && text.chars().count() > fits => {
+                        Some(fits) if matches!(value.core_ref(), CoreRef::Number(_)) && text.chars().count() > fits
+                            && !narrower(&text, width.unwrap_or_default()) =>
+                        {
                             "#".repeat(fits.max(1))
                         }
                         _ => text,
@@ -799,6 +818,13 @@ fn normalise_formula(text: &str) -> String {
         }
     }
     out
+}
+
+/// Whether a number with narrow marks in it, as the dashes of a date, takes no more room than `width` digits (dc-3zb90).
+fn narrower(text: &str, width: f64) -> bool {
+    // Pixels of the default font, where a digit takes seven.
+    let ink: Option<i32> = text.bytes().map(calc_session_types::metrics::normal_label_advance).sum();
+    text.contains(['-', '/', ':', '.', ',', ' ']) && ink.is_some_and(|ink| f64::from(ink) <= width * 7.)
 }
 
 /// General fitted to a column of `fits` characters: the decimals shrink until the number fits, then it goes

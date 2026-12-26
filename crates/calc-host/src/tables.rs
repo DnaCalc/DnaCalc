@@ -122,6 +122,7 @@ pub(crate) mod says {
     pub(crate) const MOVES_A_TABLE: &str = "This won't work because it would move cells in a table on your worksheet.";
     pub(crate) const FILTERED: &str = "Can't move cells in a filtered range or table.";
     pub(crate) const NO_DATA: &str = "The Header and Insert rows of a table with no data can't be deleted. Convert the table to a range if you want to delete these rows.";
+    pub(crate) const TEARS_A_MERGE: &str = "We can't do that to a merged cell.";
     pub(crate) const OFF_THE_SHEET: &str = "Microsoft Excel can't insert new cells because it would push non-empty cells off the end of the worksheet. These non-empty cells might appear empty but have blank values, some formatting, or a formula. Delete enough rows or columns to make room for what you want to insert and then try again.";
 
     /// The sentence in `reason`, when Excel refuses with it too.
@@ -129,7 +130,7 @@ pub(crate) mod says {
         if reason.contains("would push cells that hold an input off the grid") {
             return Some(OFF_THE_SHEET);
         }
-        [MOVES_A_TABLE, FILTERED, NO_DATA, OFF_THE_SHEET].into_iter().find(|sentence| reason.contains(sentence))
+        [MOVES_A_TABLE, FILTERED, NO_DATA, TEARS_A_MERGE, OFF_THE_SHEET].into_iter().find(|sentence| reason.contains(sentence))
     }
 }
 
@@ -982,7 +983,7 @@ fn bounds_under(
     Ok(())
 }
 /// Whether `table` already has `name` as its Name or DisplayName (any case).
-fn table_has_name(table: &Table, name: &str) -> bool {
+pub(crate) fn table_has_name(table: &Table, name: &str) -> bool {
     fold_workbook_name(&table.name) == fold_workbook_name(name)
         || fold_workbook_name(&table.display_name) == fold_workbook_name(name)
 }

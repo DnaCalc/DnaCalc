@@ -7,6 +7,10 @@ use crate::HostSession;
 
 /// One open workbook as the runtime sees it.
 pub trait BookHandle {
+    /// The object model itself, where the handle is one.
+    fn into_automation(self: std::rc::Rc<Self>) -> Option<std::rc::Rc<crate::automation::WorkbookAutomation>> {
+        None
+    }
     /// This workbook's identity in the runtime (the `ObjectKey::Workbook` id).
     fn book_identity(&self) -> Result<u64, AutoError>;
     /// The workbook's full name (path), empty when never saved.

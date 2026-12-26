@@ -367,6 +367,11 @@ impl WorkbookAutomation {
         on("OLEObject", "Width", Get, Self::ole_object_width);
         on("OLEObject", "Height", Get, Self::ole_object_height);
         on("Shapes", "Count", Get, Self::shapes_count);
+        on("Chart", "Shapes", Get, |m, t, c| {
+            no_args(c)?;
+            let part = Self::chart_token(t)?;
+            m.collection(t, "Shapes", ReportItem::ChartShapes(part))
+        });
         on("Shapes", "Item", Method, Self::shapes_item);
         on("Shapes", "_Default", Method, Self::shapes_item);
         on("Shapes", "AddShape", Method, Self::shapes_add_shape);
@@ -596,20 +601,15 @@ impl WorkbookAutomation {
 
     fn range_list_object(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.with_range(target, |_, meta, range, view| {
-            let [area] = range.areas() else {
-                return Err(AutoError::not_modelled("Range.ListObject for multiple areas", "dc-5wcnb"));
-            };
-            if view != RangeAxis::Cells || area.first() != area.last() {
-                return Err(AutoError::not_modelled("Range.ListObject for multiple cells", "dc-5wcnb"));
-            }
-            let at = area.first();
+        self.with_range(target, |_, meta, range, _| {
+            // The first table that any cell of the range is in (Excel 16.0.20729).
+            let at = range.areas()[0].first();
             let table = meta
                 .model
                 .definitions()
                 .tables()
                 .iter()
-                .find(|table| table.area.contains(at));
+                .find(|table| range.areas().iter().any(|area| table.area.intersection(*area).is_some()));
             Ok(table.map_or(AutoValue::Empty, |table| {
                 report(
                     meta.workbook,

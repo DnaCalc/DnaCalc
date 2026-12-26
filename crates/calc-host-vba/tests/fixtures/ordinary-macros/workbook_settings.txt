@@ -1,0 +1,70 @@
+# custom_properties_added | 2/Region/South/12
+With ActiveSheet.CustomProperties
+.Add "Region", "South": .Add "Year", 12
+r = .Count & "/" & .Item(1).Name & "/" & .Item(1).Value & "/" & .Item(2)
+End With
+
+# custom_properties_changed | 1/Place/North
+Dim p As CustomProperty
+Set p = ActiveSheet.CustomProperties.Add("Region", "South"): ActiveSheet.CustomProperties.Add "Year", "2025"
+p.Name = "Place": p.Value = "North": ActiveSheet.CustomProperties(2).Delete
+r = ActiveSheet.CustomProperties.Count & "/" & ActiveSheet.CustomProperties(1).Name & "/" & p.Value
+
+# custom_properties_each | Region;Year;
+Dim p As CustomProperty
+ActiveSheet.CustomProperties.Add "Region", "South": ActiveSheet.CustomProperties.Add "Year", "2025"
+For Each p In ActiveSheet.CustomProperties: r = r & p.Name & ";": Next
+
+# custom_properties_saved | 2/Région/a & b <c>/1
+ActiveSheet.CustomProperties.Add "Région", "a & b <c>": ActiveSheet.CustomProperties.Add "Year", "2025"
+Worksheets.Add After:=ActiveSheet: ActiveSheet.CustomProperties.Add "Own", "1"
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\again.xlsm": Workbooks.Open ThisWorkbook.Path & "\again.xlsm"
+With ActiveWorkbook
+r = .Worksheets(1).CustomProperties.Count & "/" & .Worksheets(1).CustomProperties(1).Name & "/" & .Worksheets(1).CustomProperties(1).Value & "/" & .Worksheets(2).CustomProperties.Count
+End With
+
+# custom_properties_stay_with_their_sheet | 0/South
+ActiveSheet.CustomProperties.Add "Region", "South": ActiveSheet.Copy After:=ActiveSheet
+r = ActiveSheet.CustomProperties.Count & "/" & Sheets(1).CustomProperties(1).Value
+
+# book_settings_of_a_new_book | True/False/False/True/True/True/False/1/False
+With ActiveWorkbook
+r = .SaveLinkValues & "/" & .CreateBackup & "/" & .RemovePersonalInformation & "/" & .InactiveListBorderVisible & "/" & .DisplayInkComments & "/" & .ShowPivotTableFieldList & "/" & .ShowPivotChartActiveFields & "/" & .UpdateLinks & "/" & .ReadOnlyRecommended
+End With
+
+# book_settings_saved | False/True/False/3/True
+With ThisWorkbook
+.SaveLinkValues = False: .RemovePersonalInformation = True: .ShowPivotTableFieldList = False: .UpdateLinks = xlUpdateLinksAlways: .ReadOnlyRecommended = True
+End With
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\again.xlsm": Workbooks.Open ThisWorkbook.Path & "\again.xlsm"
+With ActiveWorkbook
+r = .SaveLinkValues & "/" & .RemovePersonalInformation & "/" & .ShowPivotTableFieldList & "/" & .UpdateLinks & "/" & .ReadOnlyRecommended
+End With
+
+# follow_inside_the_book | Sheet2!$B$3
+Worksheets.Add(After:=ActiveSheet).Name = "Sheet2": Worksheets(1).Activate
+ActiveSheet.Hyperlinks.Add Range("A1"), "", "Sheet2!B3", , "Go": Range("A1").Hyperlinks(1).Follow
+r = ActiveSheet.Name & "!" & ActiveCell.Address
+
+# follow_from_the_book | $C$4
+ActiveWorkbook.FollowHyperlink "", "Data!C4": r = ActiveCell.Address
+
+# excel4_formula | 6/8
+Range("A1:A3").Value = 2: r = ExecuteExcel4Macro("SUM(R1C1:R3C1)") & "/" & ExecuteExcel4Macro("2^3")
+
+# excel4_information | 1/Data/3
+Range("A1").Value = 5: Range("B2").Formula = "=A1*3"
+r = ExecuteExcel4Macro("GET.DOCUMENT(50)") & "/" & Split(ExecuteExcel4Macro("GET.DOCUMENT(76)"), "]")(1) & "/" & ExecuteExcel4Macro("COLUMNS(R1C1:R2C3)")
+
+# excel4_command | 7
+Range("A1").Value = 1: ExecuteExcel4Macro "SELECT(""R3C2"")": ExecuteExcel4Macro "FORMULA(7)": r = Range("B3").Value
+
+# excel4_ribbon | True/False/True
+r = ExecuteExcel4Macro("GET.TOOLBAR(7,""Ribbon"")"): ExecuteExcel4Macro "SHOW.TOOLBAR(""Ribbon"",False)"
+r = r & "/" & ExecuteExcel4Macro("GET.TOOLBAR(7,""Ribbon"")"): Application.ExecuteExcel4Macro "SHOW.TOOLBAR(""Ribbon"",True)": r = r & "/" & ExecuteExcel4Macro("GET.TOOLBAR(7,""Ribbon"")")
+
+# excel4_reads_a_closed_file | 42/43/1
+Dim p: Worksheets(1).Range("B2").Value = 42: Worksheets(1).Range("B3").Value = 1
+ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\closed.xlsm": Worksheets(1).Range("B2").Value = 0
+p = "'" & ThisWorkbook.Path & "\[closed.xlsm]Data'!"
+r = ExecuteExcel4Macro(p & "R2C2") & "/" & ExecuteExcel4Macro("SUM(" & p & "R2C2:R3C2)") & "/" & Workbooks.Count

@@ -26,12 +26,12 @@ impl RegistrationDocs {
     pub fn descriptor(&self, name: &str, origin: String, signature: &XllSignature) -> CallableDescriptor {
         let count = signature.arguments.len().saturating_sub(usize::from(signature.asynchronous));
         let parameters = (0..count)
-            .map(|index| CallableParameter {
-                name: match self.argument_names.get(index) {
-                    Some(name) if !name.is_empty() => name.clone(),
-                    _ => format!("arg{}", index + 1),
-                },
-                description: self.argument_help.get(index).cloned().unwrap_or_default(),
+            .map(|index| {
+                let name = self.argument_names.get(index).filter(|name| !name.is_empty());
+                CallableParameter::named(
+                    name.unwrap_or(&format!("arg{}", index + 1)),
+                    self.argument_help.get(index).map(String::as_str).unwrap_or_default(),
+                )
             })
             .collect();
         CallableDescriptor {
@@ -39,7 +39,8 @@ impl RegistrationDocs {
             origin,
             category: self.category.clone(),
             description: self.function_help.clone(),
-            parameters,
+            help_topic: crate::function_info::help_topic(&self.help_topic),
+            parameters: CallableParameter::with_dots(parameters),
             volatile: signature.volatile,
             thread_safe: signature.thread_safe,
             asynchronous: signature.asynchronous,

@@ -119,6 +119,38 @@ pub struct CallableParameter {
     pub name: String,
     /// What the argument is for; empty when the provider gave no text.
     pub description: String,
+    /// A call may leave it out.
+    #[serde(default)]
+    pub optional: bool,
+    /// It is the last one and stands for any number of arguments.
+    #[serde(default)]
+    pub repeats: bool,
+}
+
+impl CallableParameter {
+    /// A parameter by the name a provider wrote. Add-ins write `[name]` for one that may be left out.
+    pub fn named(text: &str, description: impl Into<String>) -> Self {
+        let text = text.trim();
+        let bare = text.strip_prefix('[').and_then(|text| text.strip_suffix(']')).map(str::trim).filter(|text| !text.is_empty());
+        Self { name: bare.unwrap_or(text).to_owned(), description: description.into(), optional: bare.is_some(), repeats: false }
+    }
+
+    /// As a signature shows it: `[name]` when a call may leave it out.
+    pub fn label(&self) -> String {
+        if self.optional { format!("[{}]", self.name) } else { self.name.clone() }
+    }
+
+    /// The parameters of a list that writes a repeating one as `x1, ...`, as Excel-DNA registers a `params` array: the one
+    /// before the dots repeats, and nothing follows them.
+    pub fn with_dots(mut parameters: Vec<Self>) -> Vec<Self> {
+        if let Some(dots) = parameters.iter().position(|parameter| matches!(parameter.name.as_str(), "..." | "\u{2026}")) {
+            parameters.truncate(dots);
+            if let Some(last) = parameters.last_mut() {
+                last.repeats = true;
+            }
+        }
+        parameters
+    }
 }
 
 /// What a person sees of a registered function: the descriptor a provider (an .xll add-in's
@@ -134,6 +166,9 @@ pub struct CallableDescriptor {
     pub category: String,
     /// Description supplied for function help.
     pub description: String,
+    /// Where more help is, as the provider gave it: a web address, or `file.chm!topic`. Empty when it gave none.
+    #[serde(default)]
+    pub help_topic: String,
     /// Parameters in signature order.
     pub parameters: Vec<CallableParameter>,
     /// Whether the provider advertises the callable as volatile.
@@ -145,33 +180,79 @@ pub struct CallableDescriptor {
 }
 
 impl CallableDescriptor {
-    /// `Name(first, second)`: the signature line signature help and the popup show.
+    /// `Name(first, [second], ...)`: the signature line signature help and the popup show.
     pub fn signature(&self) -> String {
-        let names: Vec<&str> = self.parameters.iter().map(|p| p.name.as_str()).collect();
-        format!("{}({})", self.name, names.join(", "))
+        let (before, current, after) = self.signature_pieces(usize::MAX);
+        before + &current + &after
+    }
+
+    /// The parameter an argument belongs to. The arguments after one that repeats are all its own.
+    pub fn parameter_at(&self, argument: usize) -> Option<&CallableParameter> {
+        self.parameters.get(argument).or_else(|| self.parameters.last().filter(|parameter| parameter.repeats))
     }
 
     /// The signature split around the parameter at `active`: the text before it, the parameter and
-    /// the rest. An `active` past the last parameter marks none (the last parameter does not repeat).
+    /// the rest. An `active` past the last parameter marks none, unless the last parameter repeats.
     pub fn signature_pieces(&self, active: usize) -> (String, String, String) {
+        let count = self.parameters.len();
+        let repeats = self.parameters.last().is_some_and(|parameter| parameter.repeats);
+        let active = if repeats && active != usize::MAX { active.min(count - 1) } else { active };
         let mut before = format!("{}(", self.name);
         let (mut current, mut after) = (String::new(), String::new());
         for (index, parameter) in self.parameters.iter().enumerate() {
-            let separator = if index > 0 { ", " } else { "" };
-            if index < active {
-                before.push_str(separator);
-                before.push_str(&parameter.name);
-            } else if index == active {
-                before.push_str(separator);
-                current = parameter.name.clone();
-            } else {
-                after.push_str(separator);
-                after.push_str(&parameter.name);
+            let piece = if index <= active { &mut before } else { &mut after };
+            if index > 0 {
+                piece.push_str(", ");
             }
+            if index == active {
+                current = parameter.label();
+            } else {
+                piece.push_str(&parameter.label());
+            }
+        }
+        if repeats {
+            (if active < count { &mut after } else { &mut before }).push_str(", ...");
         }
         after.push(')');
         (before, current, after)
     }
+
+    /// Takes what `docs` says over what the provider said. An empty text in `docs` leaves the provider's.
+    pub fn document(&mut self, docs: &CallableDocs) {
+        for (held, given) in [(&mut self.description, &docs.description), (&mut self.help_topic, &docs.help_topic)] {
+            if !given.trim().is_empty() {
+                *held = given.clone();
+            }
+        }
+        for (index, given) in docs.parameters.iter().enumerate() {
+            let Some(held) = self.parameters.get_mut(index) else {
+                // Text for an argument that the function doesn't have, and that has no name, says nothing.
+                if !given.name.is_empty() {
+                    self.parameters.push(given.clone());
+                }
+                continue;
+            };
+            if !given.name.is_empty() {
+                held.name.clone_from(&given.name);
+            }
+            if !given.description.trim().is_empty() {
+                held.description.clone_from(&given.description);
+            }
+            held.optional |= given.optional;
+            held.repeats |= given.repeats;
+        }
+    }
+}
+
+/// What a file or a worksheet beside the code says of a function: the descriptions that ExcelDna.IntelliSense reads
+/// from an `.intellisense.xml` file or an `_IntelliSense_` sheet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CallableDocs {
+    /// The function it describes, matched in any case.
+    pub name: String,
+    pub description: String,
+    pub help_topic: String,
+    pub parameters: Vec<CallableParameter>,
 }
 
 #[derive(Clone, Debug)]
@@ -738,6 +819,27 @@ impl CallableTable {
         }
         self.descriptors.insert(key, descriptor);
         true
+    }
+
+    /// Adds descriptions that stand beside the code to the workbook's own registrations of those names. Descriptions of
+    /// other names are left alone.
+    pub fn document(&mut self, docs: &[CallableDocs]) {
+        for docs in docs {
+            let key = Self::key(None, &docs.name);
+            let Some(registration) = self.entries.get(&key) else { continue };
+            let descriptor = self.descriptors.entry(key).or_insert_with(|| CallableDescriptor {
+                name: registration.name.clone(),
+                ..CallableDescriptor::default()
+            });
+            descriptor.document(docs);
+        }
+    }
+
+    /// Rewrites where each described function says it comes from, such as with the add-in's file.
+    pub fn map_origins(&mut self, origin: impl Fn(&str) -> String) {
+        for descriptor in self.descriptors.values_mut() {
+            descriptor.origin = origin(&descriptor.origin);
+        }
     }
 
     /// The descriptor of a registered callable, when its provider gave one.

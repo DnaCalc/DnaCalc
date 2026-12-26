@@ -49,12 +49,19 @@ mod render;
 mod retained;
 use aggregate::Total;
 use axis::render_axes;
+pub use formula::{FormulaIssue, kept_formula};
 pub(crate) use model::data_cell as model_data_cell;
 pub use model::{cube_model, valid_model_snapshot};
 pub use records::{SHORT_DATE, SHORT_DATE_AND_TIME, item_format, item_value, label_format};
-pub use render::{item_label, item_number, keep_bases};
+pub use render::{cache_items, item_label, item_number, keep_bases};
 use records::{compare, field_groups, page_allows, page_field_items, resolve};
 use render::{Form, label_text, truthy};
+
+/// Whether the formula of a calculated field can be read: only other fields' names, and no circle.
+pub fn read_calculated_field(cache: &PivotCache, field: usize) -> Result<(), FormulaIssue> {
+    let anywhere = CellKey::new(calc_value::SheetId::from_parts(0, 1), 1, 1).map_err(|_| FormulaIssue::NotModelled("Invalid cell"))?;
+    formula::FieldFormula::read(cache, field, anywhere).map(|_| ())
+}
 
 /// Calculate a pivot from its retained worksheet records or data-model snapshot.
 pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, PivotIssue> {

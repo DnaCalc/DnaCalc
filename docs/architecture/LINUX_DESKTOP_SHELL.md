@@ -32,7 +32,25 @@ cargo run -p dna-calc-desktop --features window -- --app --assets target/page
   ([OMARCHY.md](../plan/OMARCHY.md)). `dna-calc --desktop` prints what it found.
 - To drive it without a screen: `Xvfb :9 &`, a window manager (`openbox`), `xdotool` for keys, `import -window root` for pictures.
 
-The rest of this note is the reasoning of November.
+The rest of this note, after the next section, is the reasoning of November.
+
+## A window for each workbook (dc-o1yy3, on every system)
+
+As in Excel, each open workbook has its own window, whoever opened it: a person, a macro or an add-in. A program that was
+started by COM or without a window keeps one window, which shows the active workbook, as a browser page does.
+
+- `src/app/window.rs` is one window: its page, its connection to the workbook, its journal. `src/app/windows.rs` runs once per tick:
+  it makes the window a workbook lacks, follows the keyboard's focus and `Workbook.Activate`, and takes away the window of a
+  workbook that closed. The program's shared part, with the add-ins and the forms, stays in `src/app.rs`.
+- `calc_skin_host::OwnWindows` is the list the windows share. A page's File, Open hands the workbook over there.
+- The first window is hidden, not destroyed, when its workbook closes before the others: add-ins know the program by its handle.
+- `Application.Quit` closes the windows one by one, each with its question. Cancel in any of them keeps the program running.
+- Each window's page has a recovery journal under its own number. A locked file `dna-window-N` in the page's folder says that window
+  N has changes. If the program is lost the lock goes, and the next start opens that window again with the offer to restore.
+  Once the person restored or discarded it, or there is nothing to restore, only new changes bring the window back.
+- The journal holds the person's own steps. What macros, add-ins and COM clients changed is in none of them, so two seconds after
+  they rest the program gives the page a copy of the workbook, and the journal goes on from there. It makes such a copy at most
+  every 20 seconds, less often for a workbook that takes long to write. What changed after the last copy is lost with the program.
 
 ## What the Windows shell is today
 

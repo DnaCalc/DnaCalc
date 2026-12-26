@@ -36,6 +36,9 @@ pub(crate) fn capabilities(state: &State) -> Capabilities {
     if matches!(profile.provision(Need::Clipboard), Provision::Native | Provision::Host) {
         supported.push(Capability::ExcelClipboardFormats);
     }
+    if state.shelf.knows_others() {
+        supported.push(Capability::WorkbooksBeside);
+    }
     Capabilities {
         read_only: state.read_only,
         supported,
@@ -715,6 +718,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::Properties => false,
         // `Connection::next_frame` watches the add-ins' own revision.
         WorkbookQuery::Addins => false,
+        // `Connection::next_frame` watches the functions' own revision. Names, macros and descriptions are the workbook's.
+        WorkbookQuery::Functions => authored,
         WorkbookQuery::ConditionalRules { .. } => authored,
         WorkbookQuery::ValidationRule { .. } => authored,
         WorkbookQuery::FormulaNames { .. } => authored,
@@ -952,7 +957,7 @@ fn cell_review(notes: &[&calc_host::ReviewNote], left: &mut usize) -> CellReview
 }
 
 /// The box of a note on the sheet; `None` for a comment, which has none.
-fn note_look(note: &calc_host::ReviewNote) -> Option<calc_skin::NoteLook> {
+pub(crate) fn note_look(note: &calc_host::ReviewNote) -> Option<calc_skin::NoteLook> {
     if note.source.as_ref().is_some_and(calc_host::ReviewSource::threaded) {
         return None;
     }
@@ -1331,7 +1336,7 @@ fn over(upper: CellBorders, lower: CellBorders) -> CellBorders {
     }
 }
 
-fn dress_font(font: &mut CellFontEffects, look: &calc_host::CellLook) {
+pub(crate) fn dress_font(font: &mut CellFontEffects, look: &calc_host::CellLook) {
     font.bold = look.bold.unwrap_or(font.bold);
     font.italic = look.italic.unwrap_or(font.italic);
     font.strikethrough = look.strike.unwrap_or(font.strikethrough);
@@ -1510,6 +1515,13 @@ fn show_cell_with(
     {
         alignment_shown.horizontal = calc_skin::HorizontalAlignment::Left;
     }
+    // The parts of a text that have looks of their own, where the cell shows the text as it is.
+    let pieces = match projected.input() {
+        Some(calc_doc_model::CellInput::Text(own)) if own.text().utf16_code_units().iter().copied().eq(text.encode_utf16()) => {
+            crate::cell_format::text_pieces(host, at, style, &text, conditional_ink.or(section_color), look)
+        }
+        _ => Vec::new(),
+    };
     WorkbookCell {
         at: Key::of(at),
         input,
@@ -1525,6 +1537,7 @@ fn show_cell_with(
         wrap_text: alignment.is_some_and(|alignment| alignment.wrap_text),
         font_effects,
         face: crate::cell_format::cell_face(host, style).map(Box::new),
+        pieces,
         row_face: None,
         font_color,
         solid_fill,
@@ -1665,7 +1678,8 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     let typing = held.table_typing();
                     calc_skin::TableTyping { grow: typing.grow, fill: typing.fill }
                 }),
-                edited: stamp.model != state.saved_at.model,
+                macro_keys: state.runtime.shortcuts(),
+                edited: state.own_entry().unsaved,
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),
                 macros: host.model().definitions().macro_enabled(),
@@ -2045,6 +2059,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             meter.charge_bytes(&addins)?;
             query::AddinsOf::encode(&addins)?
         }
+        WorkbookQuery::Functions => {
+            meter.work(1, 0, 0)?;
+            let functions = crate::functions::list(state);
+            meter.charge_bytes(&functions)?;
+            query::FunctionsOf::encode(&functions)?
+        }
         WorkbookQuery::PageSetup { sheet } => {
             meter.work(1, 0, 0)?;
             query::PageSetupOf::encode(&crate::page_setup::facts(state, *sheet)?)?
@@ -2367,7 +2387,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 WorkbookQuery::PrintIgnoringArea { .. } => PrintScope::IgnoreArea,
                 _ => PrintScope::Sheet,
             };
-            query::PrintPreviewOf::encode(&print_preview(&state.controls, state.session().has_pending_calculation(), host, *sheet, selected, PrintLimits::PREVIEW, &mut meter)?)?
+            query::PrintPreviewOf::encode(&print_preview(&state.controls, &state.session(), host, *sheet, selected, PrintLimits::PREVIEW, &mut meter)?)?
         }
         WorkbookQuery::PrintPlan { source } => {
             let (sheet, selected) = match source {
@@ -2423,6 +2443,12 @@ pub fn print_pages(session: &HostSession, sheet: calc_host::value::SheetId, part
     print_part(session, &SheetControls::default(), Sheet::of(sheet), scope)
 }
 
+/// These cells as one page of their own size at 100%, without margins, headings or anything else around them. `screen`
+/// shows the grid lines where the window shows them; otherwise they are there where the sheet prints them.
+pub fn cells_as_page(session: &HostSession, cells: calc_host::value::GridArea, screen: bool) -> Result<WorksheetPrint, Refusal> {
+    print_part(session, &SheetControls::default(), Sheet::of(cells.sheet()), PrintScope::Picture(Area::of(cells), screen))
+}
+
 fn print_part(session: &HostSession, controls: &SheetControls, sheet: Sheet, scope: PrintScope<'_>) -> Result<WorksheetPrint, Refusal> {
     let none = Budget { cells: 0, nodes: 0, edges: 0, bytes: 0, millis: 0 };
     let mut meter = QueryWork {
@@ -2430,13 +2456,31 @@ fn print_part(session: &HostSession, controls: &SheetControls, sheet: Sheet, sco
         alternative: "Print a smaller area",
         ..QueryWork::scan(none, "")
     };
-    print_preview(controls, session.has_pending_calculation(), session.host(), sheet, scope, PrintLimits::FILE, &mut meter)
+    print_preview(controls, session, session.host(), sheet, scope, PrintLimits::FILE, &mut meter)
 }
 
 enum PrintScope<'a> {
     Sheet,
     IgnoreArea,
     Selection(&'a [Area]),
+    /// The cells of [`cells_as_page`], and whether they look as on the screen.
+    Picture(Area, bool),
+}
+
+/// The plan of [`cells_as_page`].
+fn picture_plan(host: &HostState, id: calc_host::value::SheetId, area: Area) -> calc_skin::print::PrintPlan {
+    let layout = worksheet_metrics(&geometry_with_plan(host, id, None));
+    let width = layout.col_start(area.1.3 + 1) - layout.col_start(area.0.3);
+    let height = layout.row_start(area.1.2 + 1) - layout.row_start(area.0.2);
+    let page = calc_skin::print::PrintPage {
+        number: 1, body: area, width, height, offset_x: 0., offset_y: 0., manual_bottom: false, manual_right: false,
+        regions: vec![calc_skin::print::PrintRegion { area, x: 0., y: 0., width, height }],
+    };
+    // One pixel more holds the lines at the right and the bottom.
+    let (paper_width, paper_height) = (width + 1., height + 1.);
+    calc_skin::print::PrintPlan {
+        paper_width, paper_height, margins: [0.; 6], scale: 1., pages: vec![page], note_pages: Vec::new(), breaks: Default::default(),
+    }
 }
 
 fn print_plan(
@@ -2447,6 +2491,7 @@ fn print_plan(
 ) -> Result<calc_skin::print::PrintPlan, Refusal> {
     let layout = calc_host::print_plan::print_geometry(host, id);
     match scope {
+        PrintScope::Picture(area, _) => Ok(picture_plan(host, id, area)),
         PrintScope::Selection(areas) => {
             if areas.is_empty() || areas.len() > calc_skin::print::MAX_PRINT_PAGES {
                 return Err(invalid("Choose between 1 and 200 worksheet areas to print."));
@@ -2462,6 +2507,26 @@ fn print_plan(
         Some(what) => unavailable("dc-971p.57", what),
         None => Refusal::Excel { reason },
     })
+}
+
+/// The pictures of the sheet's headers and footers as an image for the page.
+fn header_pictures(host: &HostState, sheet: calc_host::value::SheetId, meter: &mut QueryWork) -> Result<Vec<calc_skin::PrintHeaderPicture>, Refusal> {
+    use base64::Engine as _;
+    let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let setup = host.model().definitions().page_setup(sheet);
+    let mut out = Vec::new();
+    for (place, picture) in &setup.pictures {
+        let (width, height) = (picture.width as f64 / 9_525., picture.height as f64 / 9_525.);
+        let image = calc_doc_model::ShapePicture { image: Some(picture.image.clone()), ..Default::default() };
+        let svg = calc_chart_render::picture::source(&image).ok()
+            .and_then(|(kind, bytes)| picture.svg(width, height, &format!("data:{kind};base64,{}", encode(&bytes))))
+            .ok_or_else(|| unavailable("dc-3zb90", "Printing a header or footer picture of this kind"))?;
+        meter.charge_payload((svg.len().div_ceil(3) as u64) * 4)?;
+        out.push(calc_skin::PrintHeaderPicture {
+            place: place.clone(), width, height, image: format!("data:image/svg+xml;base64,{}", encode(svg.as_bytes())),
+        });
+    }
+    Ok(out)
 }
 
 /// A picture, or a shape filled with one, at any depth.
@@ -2482,7 +2547,7 @@ fn leave_values(cell: &mut calc_skin::WorkbookCell) {
 /// Held values need a visible warning. Never silently print an incomplete or stale projection.
 fn print_preview(
     controls: &SheetControls,
-    calculating: bool,
+    session: &HostSession,
     host: &HostState,
     sheet: Sheet,
     scope: PrintScope<'_>,
@@ -2490,16 +2555,22 @@ fn print_preview(
     meter: &mut QueryWork,
 ) -> Result<WorksheetPrint, Refusal> {
     let id = checked_sheet(host, sheet)?;
-    if calculating {
+    if session.has_pending_calculation() {
         return Err(invalid("Wait for calculation to finish before printing."));
     }
-    let settings = calc_host::print_plan::page_settings(host, id);
+    let mut settings = calc_host::print_plan::page_settings(host, id);
+    if let PrintScope::Picture(_, screen) = scope {
+        let view = host.sheet_view(id).and_then(|view| view.show_grid_lines).unwrap_or(true);
+        let lines = if screen { view } else { settings.print_gridlines() };
+        settings = Default::default();
+        settings.sections.entry("printOptions".into()).or_default().insert("gridLines".into(), if lines { "1" } else { "0" }.into());
+    }
     let comments = settings.get("pageSetup", "cellComments").unwrap_or("none");
     if comments != "none" && host.loaded().sheet(id).is_some_and(|source| !source.review().unsupported.is_empty()) {
         return Err(unavailable("dc-971p.57", "Printing unread review fields"));
     }
     let explicit = match scope {
-        PrintScope::Selection(_) => true,
+        PrintScope::Selection(_) | PrintScope::Picture(..) => true,
         PrintScope::Sheet => calc_host::print_name(host, id, "_xlnm.Print_Area").is_some_and(|area| !area.is_empty()),
         PrintScope::IgnoreArea => false,
     };
@@ -2604,7 +2675,13 @@ fn print_preview(
     let print_area = crate::page_setup::print_area(host, id);
     let print_titles = crate::page_setup::print_titles(host, id);
     meter.charge_payload(print_area.len() as u64 + print_titles.len() as u64)?;
+    // A picture of cells has no headers, and draft quality leaves pictures out.
+    let header_pictures = if draft || settings.headers.is_empty() { Vec::new() } else { header_pictures(host, id, meter)? };
+    let path = session.file_location().and_then(|name| Some(name[..=name.rfind(['/', '\\'])?].to_owned())).unwrap_or_default();
     Ok(WorksheetPrint {
+        header_pictures,
+        path,
+        theme: host.theme_colours().to_vec(),
         print_area,
         print_titles,
         notes,

@@ -7,7 +7,7 @@
 //! accent 1 shaded, a point wide, the text white. A text box has no style: no fill, no outline,
 //! black text. Scheme colours come from the workbook's theme, or the Office theme's where it gives none.
 
-use calc_host::shape_colour::{self, Resolved};
+use calc_host::shape_colour::{self, Resolved, resolve, scheme, style_line_weight};
 use calc_host::{LineEnd, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeShadow as FileShadow};
 use calc_skin::{
     DrawnChild, DrawnMath, DrawnPicture, DrawnShape, ShapeArrow, ShapeGradient, ShapeParagraph, ShapeParagraphRun,
@@ -15,69 +15,6 @@ use calc_skin::{
 };
 
 const EMU_PER_PIXEL: f64 = 9_525.0;
-
-/// The Office theme's colours by their scheme names, for a workbook that carries no theme part.
-fn office_scheme(name: &str) -> Option<u32> {
-    Some(match name {
-        "dk1" | "tx1" => 0x000000,
-        "lt1" | "bg1" => 0xFFFFFF,
-        "dk2" | "tx2" => 0x0E2841,
-        "lt2" | "bg2" => 0xE8E8E8,
-        "accent1" => 0x156082,
-        "accent2" => 0xE97132,
-        "accent3" => 0x196B24,
-        "accent4" => 0x0F9ED5,
-        "accent5" => 0xA02B93,
-        "accent6" => 0x4EA72E,
-        "hlink" => 0x467886,
-        "folHlink" => 0x96607D,
-        _ => return None,
-    })
-}
-
-/// A scheme colour name's slot in the theme part's colour scheme (dk1, lt1, dk2, lt2, accent1 to
-/// accent6, hlink, folHlink): `tx1` and `bg1` are dk1 and lt1, as a drawing maps them.
-fn slot(name: &str) -> Option<usize> {
-    Some(match name {
-        "dk1" | "tx1" => 0,
-        "lt1" | "bg1" => 1,
-        "dk2" | "tx2" => 2,
-        "lt2" | "bg2" => 3,
-        "accent1" => 4,
-        "accent2" => 5,
-        "accent3" => 6,
-        "accent4" => 7,
-        "accent5" => 8,
-        "accent6" => 9,
-        "hlink" => 10,
-        "folHlink" => 11,
-        _ => return None,
-    })
-}
-
-/// A scheme colour of the workbook's theme (`theme`: its twelve `RRGGBB`s, empty without a theme part);
-/// a colour the theme does not give is the Office theme's.
-fn scheme(name: &str, theme: &[String]) -> Option<u32> {
-    slot(name)
-        .and_then(|i| theme.get(i))
-        .filter(|c| c.len() == 6)
-        .and_then(|c| u32::from_str_radix(c, 16).ok())
-        .or_else(|| office_scheme(name))
-}
-
-/// The colour with its modifiers applied; `None` for a scheme name no theme gives (`phClr`).
-fn resolve(colour: &ShapeColour, theme: &[String]) -> Option<Resolved> {
-    match colour {
-        ShapeColour::Rgb(rgb) => Some(Resolved { rgb: *rgb, alpha: 1.0 }),
-        ShapeColour::Scheme(name) => Some(Resolved { rgb: scheme(name, theme)?, alpha: 1.0 }),
-        ShapeColour::Modified(base, modifiers) => {
-            let base = resolve(base, theme)?;
-            let mut out = shape_colour::modify(base.rgb, modifiers);
-            out.alpha *= base.alpha;
-            Some(out)
-        }
-    }
-}
 
 fn css(colour: &ShapeColour, theme: &[String]) -> Option<String> {
     resolve(colour, theme).map(shape_colour::css)
@@ -103,11 +40,13 @@ fn style_line(theme: &[String], connector: bool) -> String {
 
 /// A gradient's stops and direction as the page draws them; `None` for one with a colour not resolved.
 fn gradient(g: &calc_host::ShapeGradient, theme: &[String]) -> Option<ShapeGradient> {
-    let stops = g
+    let mut stops = g
         .stops
         .iter()
         .map(|(pos, colour)| Some((*pos as f64 / 100_000.0, css(colour, theme)?)))
         .collect::<Option<Vec<_>>>()?;
+    // A file may have them in any order.
+    stops.sort_by(|one, other| one.0.total_cmp(&other.0));
     // The focus of a path gradient is the middle of its fill-to rectangle.
     let focus = g.focus.map_or([0.5, 0.5], |[l, t, r, b]| {
         [(l + 100_000 - r) as f64 / 200_000.0, (t + 100_000 - b) as f64 / 200_000.0]
@@ -145,15 +84,8 @@ fn arrow(end: &Option<LineEnd>) -> Option<ShapeArrow> {
     })
 }
 
-/// The line width of a style's `a:lnRef idx` (1, 2, 3) in the theme's line styles (`lines`, EMU), or the
-/// Office theme's (6350, 12700, 19050) where the workbook gives none.
-fn style_line_weight(index: i64, lines: &[i64]) -> Option<i64> {
-    let i = usize::try_from(index.checked_sub(1)?).ok()?;
-    lines.get(i).copied().filter(|&w| w > 0).or_else(|| [6_350, 12_700, 19_050].get(i).copied())
-}
-
 /// Give text without a typeface of its own the theme's, `face`.
-pub(crate) fn name_typeface(shape: &mut DrawnShape, face: &str) {
+pub fn name_typeface(shape: &mut DrawnShape, face: &str) {
     if let Some(text) = &mut shape.text {
         text.face.get_or_insert_with(|| face.to_owned());
     }
@@ -165,7 +97,7 @@ pub(crate) fn name_typeface(shape: &mut DrawnShape, face: &str) {
 /// The object as drawn, with the workbook theme's colours and line style widths (`lines`, EMU). `None` for one
 /// not drawn: a hidden object, or a geometry no definition gives. A group carries its children, each as a box
 /// inside the group's.
-pub(crate) fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShape> {
+pub fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShape> {
     if shape.hidden {
         return None;
     }
@@ -254,7 +186,7 @@ pub(crate) fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<Dr
                 part.flip_vertical = !part.flip_vertical;
                 part.rotation = -part.rotation;
             }
-            children.push(DrawnChild { rel, shape: part });
+            children.push(DrawnChild { rel, shape: part, runs: child.macro_name.is_some().then_some(child.id) });
         }
     }
     let connector = shape.kind == ShapeKind::Connector;
@@ -284,7 +216,9 @@ pub(crate) fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<Dr
             (None, Some(_)) => None,
             (None, None) => styled.then(|| style_line(theme, connector)),
         };
-        let weight = shape.line.weight.or_else(|| style.and_then(|s| style_line_weight(s.line.index, lines))).unwrap_or(if connector {
+        // A shape or a line made here gets the theme's second line, as Excel's own style for it says.
+        let index = style.map(|s| s.line.index).or((matches!(shape.kind, calc_host::ShapeKind::Shape | calc_host::ShapeKind::Connector) && !lines.is_empty()).then_some(2));
+        let weight = shape.line.weight.or_else(|| index.and_then(|index| style_line_weight(index, lines))).unwrap_or(if connector {
             STYLE_CONNECTOR_WEIGHT
         } else {
             STYLE_LINE_WEIGHT

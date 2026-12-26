@@ -597,6 +597,10 @@ pub struct HostSession {
     /// The sequence number of the next intent.
     next_seq: u64,
     active_command: Rc<Cell<Option<ActiveCommand>>>,
+    /// A macro or another program edited or calculated the workbook since the last command of a person.
+    pub(crate) program_edited: bool,
+    /// Its application hears which sheets calculate.
+    pub(crate) tells_calculations: bool,
     screen_updating: RefCell<Rc<Cell<bool>>>,
     /// What tables do by themselves after an entry: the runtime's cell once an object model adopts it.
     table_typing: RefCell<Rc<Cell<crate::TableTyping>>>,
@@ -692,6 +696,12 @@ impl HostSession {
     /// Sets the custom XML items. The next save writes them; Undo does not take them back.
     pub fn set_custom_xml_parts(&mut self, parts: Vec<calc_doc::CustomXmlPart>) {
         self.host.custom_xml_parts = Some(Arc::new(parts));
+        self.set_saved(false);
+    }
+
+    /// Changes the settings that only macros change. The next save writes them; Undo does not take them back.
+    pub fn change_book_settings(&mut self, change: impl FnOnce(&mut calc_doc::BookSettings)) {
+        change(Arc::make_mut(&mut self.host.settings));
         self.set_saved(false);
     }
 
@@ -960,6 +970,8 @@ impl HostSession {
             log: Vec::new(),
             next_seq: 1,
             active_command: Rc::new(Cell::new(None)),
+            program_edited: false,
+            tells_calculations: false,
             screen_updating: RefCell::new(Rc::new(Cell::new(true))),
             default_file_path: RefCell::new(Rc::default()),
             table_typing: RefCell::default(),
@@ -2246,6 +2258,9 @@ impl HostSession {
             parent: parent_command,
         };
         let parent = parent_command.map(|command| command.seq);
+        if parent.is_none() && ingress == CommandIngress::UserInterface && self.host.editor != crate::Editor::Program {
+            self.program_edited = false;
+        }
         let mut receipt = IntentReceipt {
             ingress,
             seq,
@@ -3325,6 +3340,7 @@ impl HostSession {
                 cells: count,
             }));
         }
+        let program = matches!(entry, CellEntry::Program { .. });
         let mut edits = Vec::new();
         let mut seen = BTreeSet::new();
         // Ctrl+Enter targets each merged cell once. Exclude covered addresses
@@ -3456,6 +3472,10 @@ impl HostSession {
                 _ => None,
             })
             .collect();
+        // Excel's rules are for what a person enters; a macro writes what it likes.
+        if program {
+            return Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route });
+        }
         for (_, failure) in self.host.check_entries(&entries, &[]) {
             if failure.style == crate::validation::ErrorStyle::Stop {
                 return Err(IntentError::Validation(failure));

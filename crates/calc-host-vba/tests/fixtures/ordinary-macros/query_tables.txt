@@ -1,0 +1,60 @@
+# text_query_recorded | 5/4/$A$1:$D$4/Name/7/2024-02-03/x,y/1/4
+Dim f, q As QueryTable: f = ThisWorkbook.Path & "\q.txt"
+Open f For Output As #1: Print #1, "Name,Count,Day,Note": Print #1, "a,7,2024-02-03,""x,y""": Print #1, "b,5,2024-02-04,": Print #1, "c,,,z": Close #1
+Set q = ActiveSheet.QueryTables.Add(Connection:="TEXT;" & f, Destination:=Range("$A$1"))
+With q
+.Name = "q": .FieldNames = True: .RowNumbers = False: .FillAdjacentFormulas = False: .PreserveFormatting = True: .RefreshOnFileOpen = False
+.RefreshStyle = xlInsertDeleteCells: .SavePassword = False: .SaveData = True: .AdjustColumnWidth = True: .RefreshPeriod = 0
+.TextFilePromptOnRefresh = False: .TextFilePlatform = 65001: .TextFileStartRow = 1: .TextFileParseType = xlDelimited: .TextFileTextQualifier = xlTextQualifierDoubleQuote
+.TextFileConsecutiveDelimiter = False: .TextFileTabDelimiter = False: .TextFileSemicolonDelimiter = False: .TextFileCommaDelimiter = True: .TextFileSpaceDelimiter = False
+.TextFileColumnDataTypes = Array(1, 1, 5, 1): .TextFileTrailingMinusNumbers = True
+.Refresh BackgroundQuery:=False
+End With
+r = UBound(q.TextFileColumnDataTypes) + 1 & "/" & q.ResultRange.Rows.Count & "/" & q.ResultRange.Address & "/" & Range("A1").Value & "/" & Range("B2").Value & "/" & Format(Range("C2").Value, "yyyy-mm-dd") & "/" & Range("D2").Value & "/" & ActiveSheet.QueryTables.Count & "/" & ActiveWorkbook.Connections(1).Type
+
+# text_query_grows | a/b/after/$A$1:$A$3/after/$A$1:$A$1/after
+Dim f, q As QueryTable: f = ThisWorkbook.Path & "\g.txt"
+Open f For Output As #1: Print #1, "a": Print #1, "b": Close #1
+Range("A3").Value = "after": Set q = ActiveSheet.QueryTables.Add("TEXT;" & f, Range("A1")): q.Refresh False
+r = Range("A1").Value & "/" & Range("A2").Value & "/" & Range("A3").Value
+Open f For Output As #1: Print #1, "a": Print #1, "b": Print #1, "c": Close #1
+q.Refresh False: r = r & "/" & q.ResultRange.Address & "/" & Range("A4").Value
+Open f For Output As #1: Print #1, "a": Close #1
+q.Refresh False: r = r & "/" & q.ResultRange.Address & ":$A$1/" & Range("A2").Value
+
+# text_query_fixed_widths | abc/12/-5/3
+Dim f, q As QueryTable: f = ThisWorkbook.Path & "\w.txt"
+Open f For Output As #1: Print #1, "abc  12  5-": Close #1
+Set q = ActiveSheet.QueryTables.Add("TEXT;" & f, Range("A1"))
+q.TextFileParseType = xlFixedWidth: q.TextFileFixedColumnWidths = Array(5, 4): q.TextFileTrailingMinusNumbers = True: q.Refresh
+r = Range("A1").Value & "/" & Range("B1").Value & "/" & Range("C1").Value & "/" & q.ResultRange.Columns.Count
+
+# text_query_separators | 1234.5/00012/2
+Dim f, q As QueryTable: f = ThisWorkbook.Path & "\s.txt"
+Open f For Output As #1: Print #1, "1.234,5;00012;x": Close #1
+Set q = ActiveSheet.QueryTables.Add("TEXT;" & f, Range("A1"))
+q.TextFileSemicolonDelimiter = True: q.TextFileTabDelimiter = False: q.TextFileDecimalSeparator = ",": q.TextFileThousandsSeparator = ".": q.TextFileColumnDataTypes = Array(xlGeneralFormat, xlTextFormat, xlSkipColumn): q.Refresh False
+r = Str(Range("A1").Value): r = Trim(r) & "/" & Range("B1").Value & "/" & q.ResultRange.Columns.Count
+
+# text_query_saved | 1/True/$A$1:$B$1/1/3
+Dim f, q As QueryTable, w As Workbook: f = ThisWorkbook.Path & "\k.csv"
+Open f For Output As #1: Print #1, "1,2": Close #1
+Set q = ActiveSheet.QueryTables.Add("TEXT;" & f, Range("A1")): q.TextFileCommaDelimiter = True: q.TextFileStartRow = 1: q.Refresh False
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\kept.xlsm": Set w = Workbooks.Open(ThisWorkbook.Path & "\kept.xlsm")
+Set q = w.Worksheets("Data").QueryTables(1): r = w.Worksheets("Data").QueryTables.Count & "/" & q.TextFileCommaDelimiter & "/" & q.ResultRange.Address & "/" & w.Connections.Count
+Open f For Output As #1: Print #1, "3,4": Close #1
+q.Refresh False: r = r & "/" & w.Worksheets("Data").Range("A1").Value
+
+# text_query_deleted | 0/0/7
+Dim f, q As QueryTable: f = ThisWorkbook.Path & "\d.txt"
+Open f For Output As #1: Print #1, "7": Close #1
+Set q = ActiveSheet.QueryTables.Add("TEXT;" & f, Range("A1")): q.Refresh False: q.Delete
+r = ActiveSheet.QueryTables.Count & "/" & ActiveWorkbook.Connections.Count & "/" & Range("A1").Value
+
+# text_query_without_its_file | 1004
+Dim q As QueryTable: Set q = ActiveSheet.QueryTables.Add("TEXT;" & ThisWorkbook.Path & "\none.txt", Range("A1"))
+On Error Resume Next: q.Refresh False: r = Err.Number
+
+# text_query_owners | Worksheet/Worksheet/$B$2/TEXT
+Dim q As QueryTable: Set q = ActiveSheet.QueryTables.Add("TEXT;" & ThisWorkbook.Path & "\n.txt", Range("B2"))
+r = TypeName(q.Parent) & "/" & TypeName(ActiveSheet.QueryTables.Parent) & "/" & q.Destination.Address & "/" & Left(q.Connection, 4)

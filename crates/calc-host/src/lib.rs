@@ -123,6 +123,9 @@ pub mod c_api_macros;
 mod formula_policy;
 mod navigation;
 mod page_setup;
+mod chart_shapes;
+mod rich_text;
+mod sort_columns;
 pub mod page_export;
 pub mod portability;
 pub mod print_members;
@@ -135,6 +138,7 @@ mod outline;
 mod templates;
 pub use outline::OutlineChange;
 mod filter;
+mod function_docs;
 mod format;
 mod format_edges;
 pub use filter::current_region;
@@ -224,6 +228,8 @@ pub use paste::{
 };
 pub mod conditional;
 mod chart_points;
+mod number_width;
+pub use number_width::{sample_text, widen_for_number};
 mod copy;
 mod entry;
 mod entry_format;
@@ -244,6 +250,7 @@ mod shown;
 mod session_command;
 mod state;
 mod trial;
+pub mod trendline;
 pub use trial::{CalculationTrial, TrialError, TrialGraph, TrialUnavailable};
 pub mod validation;
 
@@ -329,8 +336,9 @@ pub use calc_engine::{
     Unobserved, ValueChange, ValueDelta, WorkBudget, resolve_reference_text, take_spill_work,
 };
 pub use calc_fml::reference::CellRun;
+pub use calc_xll_values::function_info;
 pub use calc_fml::{
-    CallableHandle, CallableProvider, CallableTable, FormatProfile, NameResultKind, RtdConnection, RtdConnector,
+    CallableDescriptor, CallableDocs, CallableHandle, CallableParameter, CallableProvider, CallableTable, FormatProfile, NameResultKind, RtdConnection, RtdConnector,
     RtdLease, TopicKey,
 };
 
@@ -387,9 +395,16 @@ mod pivot_cell;
 mod pivot_design;
 mod pivot_detail;
 mod pivot_expand;
+mod pivot_calculated;
+mod pivot_groups;
+mod pivot_items;
 mod pivot_filter;
 mod pivot_style;
-pub use pivot_cell::{PivotCell, PivotCellSort, pivot_cell, prepare_pivot_sort_from};
+pub use pivot_cell::{PivotCell, PivotCellSort, PivotValueSort, pivot_cell, pivot_value_sorts, prepare_pivot_sort_across, prepare_pivot_sort_from};
+pub use calc_doc_model::pivot_groups::GroupUnit;
+pub use pivot_calculated::{PivotCalculatedEdit, PivotCalculatedField, prepare_pivot_calculated, prepare_pivot_calculated_fields};
+pub use pivot_groups::{PivotGroupEdit, PivotGrouping, PivotRanges, pivot_grouping, prepare_pivot_group, pivot_bound_text, typed_pivot_bound};
+pub use pivot_items::{PivotItemEdit, PivotItemLabel, PivotItemMove, pivot_item_label, prepare_pivot_items};
 pub use pivot_expand::{PivotButton, PivotLabel, pivot_button, pivot_label, prepare_pivot_expand, prepare_pivot_inner_field};
 pub use pivot_design::{
     PivotBaseItem, PivotDesign, PivotFieldLook, PivotFieldSubtotals, PivotForm, PivotLook, PivotSettings, PivotShowAs, PivotSubtotals, PivotValueChange, PivotValueLook, pivot_field_is_numeric, pivot_field_look, pivot_look, prepare_pivot_field, pivot_value_at,

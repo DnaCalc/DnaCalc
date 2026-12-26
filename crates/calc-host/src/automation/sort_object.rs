@@ -284,8 +284,9 @@ impl WorkbookAutomation {
         let bad = || AutoError::excel(1004, "The sort reference is not valid. Make sure that it's within the data you want to sort, and the first Sort By box isn't the same or blank.");
         let (_, sheet, place) = Self::sort_home(target)?;
         let sort = self.sort_state(target)?;
-        if sort.orientation == 2 {
-            return refuse("from left to right");
+        let across = sort.orientation == 2;
+        if across && (sort.match_case || sort.fields.iter().any(|field| field.custom.is_some())) {
+            return refuse("from left to right with a custom list or upper case");
         }
         if sort.method != 1 || sort.fields.iter().any(|field| field.on != 0 || field.option != 0) {
             return refuse("by color, icon, stroke count or text as numbers");
@@ -318,6 +319,15 @@ impl WorkbookAutomation {
                 area = crate::filter::current_region(host.model(), area.first());
             }
             self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sort(area), || failed("Sort", "Apply"))?;
+            if across {
+                if !matches!(place, SortPlace::Sheet) || keys.is_empty() {
+                    return Err(bad());
+                }
+                let rows: Vec<_> = keys.iter().map(|(key, descending)| (key.first(), *descending)).collect();
+                let edits = crate::sort_columns::prepare(host, area, &rows, false)
+                    .map_err(|why| super::mutation::refused_edit(why, RANGES))?;
+                return Ok(SessionCommand::Edit { edits });
+            }
             let header = match (header, sort.header) {
                 (Some(header), _) => header,
                 (None, 0) => super::cells::guess_sort_header(host, area)?,

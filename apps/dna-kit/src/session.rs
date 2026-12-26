@@ -529,14 +529,18 @@ impl Session {
         let accepted = client.take_accepted();
         let mut journal = inner.journal.borrow_mut();
         let Some(writer) = journal.as_mut() else { return };
-        if changes.selection
-            && let Some(selection) = client.selection()
-        {
-            writer.selected(selection);
+        let shown = client.stamp().map(|stamp| stamp.workbook);
+        if let Some(shown) = shown {
+            writer.shows(shown);
+            if changes.selection
+                && let Some(selection) = client.selection()
+            {
+                writer.selected(shown, selection);
+            }
         }
         for step in accepted {
             match step {
-                Accepted::Opened { name, bytes, at } => writer.opened(&name, &bytes, at),
+                Accepted::Opened { name, bytes, at } => writer.opened(&name, &bytes, at, client.opens_beside()),
                 Accepted::Committed(batch, at) => writer.committed(&batch, at),
                 Accepted::Ran(operation, at) => writer.ran(&operation, at),
             }
@@ -553,7 +557,7 @@ impl Session {
     pub fn attach_journal(
         self,
         store: Rc<dyn dna_skin_runtime::journal::JournalStore>,
-    ) -> Option<dna_skin_runtime::journal::Recovered> {
+    ) -> Option<dna_skin_runtime::journal::Recovery> {
         let recovered = dna_skin_runtime::journal::park(store.as_ref());
         self.inner().journal.replace(Some(dna_skin_runtime::journal::Writer::new(store)));
         recovered
@@ -573,11 +577,41 @@ impl Session {
         self.inner().journal.borrow().as_ref().and_then(|writer| writer.failure().map(str::to_owned))
     }
 
-    /// The journal continues the one a recovery wrote.
-    pub fn adopt_journal(self, lines: usize, drafts: Vec<dna_skin_runtime::journal::Draft>) {
+    /// The window began with this file, and not with an empty workbook.
+    pub(crate) fn journal_opened(self, name: &str, bytes: &[u8], at: Stamp) {
         if let Some(writer) = self.inner().journal.borrow_mut().as_mut() {
-            writer.adopt(lines, drafts);
+            writer.opened(name, bytes, at, true);
         }
+    }
+
+    pub(crate) fn journal_kept(self, name: &str, bytes: &[u8], at: Stamp) {
+        if let Some(writer) = self.inner().journal.borrow_mut().as_mut() {
+            writer.kept(name, bytes, at);
+        }
+    }
+
+    /// The journal continues the one a recovery wrote.
+    pub fn adopt_journal(self) {
+        if let Some(writer) = self.inner().journal.borrow_mut().as_mut() {
+            writer.adopt();
+        }
+    }
+
+    /// The journal forgets the workbooks that were open and are not any more.
+    pub fn journal_open_workbooks(self, open: &calc_skin::OpenWorkbooks) {
+        if let Some(writer) = self.inner().journal.borrow_mut().as_mut() {
+            writer.open_now(open.workbooks.iter().map(|book| book.workbook));
+        }
+    }
+
+    /// Whether the journal brings back the changes of this workbook after the page is gone.
+    pub fn journal_covers(self, workbook: WorkbookId) -> bool {
+        self.inner().journal.borrow().as_ref().is_some_and(|writer| writer.covers(workbook))
+    }
+
+    /// Whether a workbook opens beside the others that are open; see [`Client::opens_beside`].
+    pub fn opens_beside(self) -> bool {
+        self.peek(Client::opens_beside)
     }
 
     /// Reports the settled top left cell of `sheet` to the runtime; see [`Client::report_scroll`].
@@ -649,10 +683,10 @@ impl Session {
     }
 
     /// Puts recovered text back as held drafts, unapplied.
-    pub fn restore_drafts(self, drafts: Vec<dna_skin_runtime::journal::Draft>) {
+    pub fn restore_drafts(self, at: Stamp, drafts: Vec<dna_skin_runtime::journal::Draft>) {
         // The restored drafts are already in the journal: they are not recorded again.
         let inner = self.inner();
-        let changes = inner.client.borrow_mut().restore_drafts(drafts);
+        let changes = inner.client.borrow_mut().restore_drafts(at, drafts);
         if changes.edit {
             tick(self.edit);
         }
@@ -2971,6 +3005,15 @@ impl Session {
         handled
     }
 
+    /// The key as a macro took it with `Application.OnKey`, if one did.
+    fn macro_key(self, input: &KeyInput) -> Option<String> {
+        let taken = untrack(|| self.summary())?.macro_keys;
+        if taken.is_empty() {
+            return None;
+        }
+        input.excel_keys().into_iter().find(|key| taken.contains(key))
+    }
+
     /// Resolve a key from a view's named keyboard component through the shared map.
     pub fn key_in_component(self, input: &KeyInput, focus: Focus, component: Option<&str>) -> bool {
         let inner = self.inner();
@@ -3028,6 +3071,12 @@ impl Session {
             return true;
         }
         self.inner().alt_tap.set(false);
+        if component.is_none() && focus == Focus::Stage && matches!(context.mode, InputMode::Ready | InputMode::Object)
+            && let Some(key) = self.macro_key(input)
+        {
+            self.operate(Operation::PressMacroKey { key }, None);
+            return true;
+        }
         if deck_keys && context.mode == InputMode::Ready && self.menu_key(input) {
             return true;
         }

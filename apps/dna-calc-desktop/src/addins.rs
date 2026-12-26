@@ -48,6 +48,7 @@ fn load_vba(
         name: &path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
         full_name: &full_name,
         bytes: std::fs::read(path).map_err(|why| format!("{}: {why}", path.display()))?,
+        function_info: calc_addin_host::function_info_beside(&path.to_string_lossy()),
     };
     vba.load(file, &placement, grant, base, true, MACRO_STEPS)
         .map(drop)
@@ -187,12 +188,13 @@ fn levels(kind: AddinKind) -> Vec<MacroSecurity> {
     }
 }
 
-/// What tells one version of an add-in from another: of an Office Add-in all its files, of another its one file. A COM
-/// add-in is known by its registration.
-fn fingerprint(kind: AddinKind, place: &str) -> Result<Option<String>, String> {
+/// What tells one version of an add-in from another: of an Office Add-in all its files, of another its one file. A
+/// registered COM add-in has no file here: it is known by its registration.
+fn fingerprint(addin: &AddinSummary) -> Result<Option<String>, String> {
+    let AddinSummary { id, kind, place, .. } = addin;
     let path = Path::new(place);
     Ok(match kind {
-        AddinKind::Com if place.starts_with(COM) => None,
+        AddinKind::Com if id.starts_with(COM) => None,
         AddinKind::Office => {
             let files = crate::office::files(path)?;
             let all: Vec<_> = files.iter().map(|(name, file)| format!("{name} {}", file_fingerprint(file))).collect();
@@ -290,9 +292,9 @@ pub(crate) trait AddinProgram {
     fn choose_file(&self) -> Result<Option<PathBuf>, String>;
     /// Give the open workbooks, and those opened from now on, this table.
     fn publish(&self, functions: CallableTable) -> Result<(), String>;
-    /// Call `with` with the open workbook, when nothing else holds it.
+    /// Call `with` with each workbook that has a window, when nothing else holds it.
     fn with_workbook(&self, with: &mut dyn FnMut(&mut HostSession));
-    /// Call `with` with what serves the open workbook's page, when nothing else holds it.
+    /// Call `with` with what serves each window's page, the one the person works in last, when nothing else holds it.
     fn with_page(&self, with: &mut dyn FnMut(&SkinHost));
     /// The default macro security, or the level the program was started with.
     fn macro_policy(&self) -> MacroPolicy;
@@ -893,7 +895,7 @@ impl AddinProvider for Provider<'_> {
             Some(_) => FileOrigin::Local,
             None => calc_platform_desktop::origin::file_origin(Path::new(&addin.place)),
         };
-        let now = match fingerprint(addin.kind, &addin.place) {
+        let now = match fingerprint(addin) {
             Ok(now) => now,
             Err(why) => return AddinLoaded::Failed(why),
         };
@@ -1006,7 +1008,7 @@ impl AddinProvider for Provider<'_> {
             }
             AddinChoice::MacroSecurity => {
                 let own = addin.security.as_ref().and_then(|security| security.own);
-                match fingerprint(addin.kind, &addin.place) {
+                match fingerprint(addin) {
                     Ok(now) => self.addins.choose_level(&addin.id, own, now),
                     Err(why) => self.addins.desk.report(&addin.id, why),
                 }

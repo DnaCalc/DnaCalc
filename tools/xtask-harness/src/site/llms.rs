@@ -67,6 +67,39 @@ pub(super) fn write_edition(dir: &Path, path: &str, text: &str) -> Result<String
 
 pub(super) const DESCRIBED_BY: &str = r#"<link rel="describedby" href="/llms.txt">"#;
 
+/// The one file an agent is given. The repository's copy is what people install as a skill.
+pub(super) const SKILL_SOURCE: &str = "deploy/agent-skill/dnacalc/SKILL.md";
+const SKILL: &str = "/SKILL.md";
+
+/// Publish the skill, and the list of skills where agents look for one
+/// (https://github.com/cloudflare/agent-skills-discovery-rfc, version 0.2.0).
+pub(super) fn write_skill(output: &Path, skill: &str) -> Result<(), String> {
+    let field = |name: &str| {
+        skill
+            .lines()
+            .skip(1)
+            .take_while(|line| *line != "---")
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix(": "))
+            .ok_or_else(|| format!("{SKILL_SOURCE}: no {name}"))
+    };
+    let description = field("description")?;
+    if description.chars().count() > 1024 {
+        return Err(format!("{SKILL_SOURCE}: the description is longer than 1024 characters"));
+    }
+    let list = serde_json::json!({
+        "$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+        "skills": [{
+            "name": field("name")?,
+            "type": "skill-md",
+            "description": description,
+            "url": SKILL,
+            "digest": format!("sha256:{}", calc_verdict::sha256_hex(skill.as_bytes())),
+        }],
+    });
+    write_nested(&output.join(SKILL.trim_start_matches('/')), skill.as_bytes())?;
+    write_nested(&output.join(".well-known/agent-skills/index.json"), format!("{list:#}\n").as_bytes())
+}
+
 /// Check the index's intentionally small subset of the llms.txt format.
 fn index_links(index: &str) -> Result<Vec<String>, String> {
     let mut blocks = index.trim_end().split("\n\n");
@@ -182,7 +215,8 @@ impl Served {
             target
         };
         let path = if target.is_empty() {
-            page.to_owned()
+            // A Markdown edition has no ids of its own: its page has them.
+            page.strip_suffix("index.md").unwrap_or(page).to_owned()
         } else {
             let base = if target.starts_with('/') {
                 ""
@@ -247,7 +281,7 @@ impl Served {
                 } else {
                     format!("{stem}.html")
                 };
-                if !self.paths.contains(&html) {
+                if path != SKILL && !self.paths.contains(&html) {
                     failures.push(format!("{path}: no served HTML edition {html}"));
                 }
                 for event in Parser::new_ext(text, Options::ENABLE_TABLES) {
@@ -357,7 +391,8 @@ mod tests {
             ("/llms.txt", INDEX),
             ("/onecalc/", r#"<h2 id="embedding">Embed</h2>"#),
             ("/guide/index.html", &guide),
-            ("/guide/index.md", "[Embed](../onecalc/#embedding)"),
+            ("/guide/", r#"<h2 id="steps">Steps</h2>"#),
+            ("/guide/index.md", "[Embed](../onecalc/#embedding), [Steps](#steps)"),
             ("/assets/0123456789abcdef/calc/office-frame.html", "<title>Task pane</title>"),
         ];
         let verify = |bad_path, replacement| {
@@ -369,10 +404,10 @@ mod tests {
                 } else {
                     contents.as_bytes()
                 };
-                let name = if path == "/onecalc/" {
-                    "onecalc/index.html"
-                } else {
-                    path.trim_start_matches('/')
+                let name = match path {
+                    "/onecalc/" => "onecalc/index.html",
+                    "/guide/" => "guide/index.html",
+                    _ => path.trim_start_matches('/'),
                 };
                 served.remember(path, name, contents.to_vec(), &mut failures);
             }
@@ -395,6 +430,11 @@ mod tests {
             verify("/guide/index.md", b"[Missing](/missing/)")
                 .iter()
                 .any(|failure| failure.contains("no served target"))
+        );
+        assert!(
+            verify("/guide/index.md", b"[Missing](#missing)")
+                .iter()
+                .any(|failure| failure.contains("no served anchor"))
         );
         let wrong = guide.replace("/guide/index.md", "/wrong.md");
         assert!(

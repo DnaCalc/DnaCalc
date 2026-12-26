@@ -920,6 +920,18 @@ fn run(
             })?;
             return handler(command, &values);
         }
+        command if command & XL_COMMAND != 0 && frame.kind == FrameKind::Lifecycle => {
+            let handler = frame.state.borrow().opening.clone();
+            if let Some(handler) = handler {
+                return handler(command, &values);
+            }
+            // The program is not ready yet: it takes them once it is.
+            if !matches!(command & 0xFFF, 148 | 168 | 227) {
+                return Err((INVALID_FUNCTION, format!("callback {command} while an add-in opens")));
+            }
+            frame.state.borrow_mut().early.push((command, values));
+            CalcValue::logical(true)
+        }
         XL_GET_NAME => {
             require(0)?;
             CalcValue::text(ExcelText::from_interop_assignment(
@@ -1208,10 +1220,18 @@ fn run(
                     format!("dc-snz.2: unsupported C API callback {other}"),
                 )
             })?;
+            let (workbook, handler) = match frame.kind {
+                FrameKind::Macro => (frame.state.borrow().workbook.clone(), frame.state.borrow().worksheet.clone()),
+                _ => (None, None),
+            };
             if let Some(context) = frame.context.as_mut() {
                 context
                     .worksheet_function_for(name, &values, "dc-snz.2")
                     .map_err(err)?
+            } else if let Some(workbook) = workbook {
+                workbook.worksheet(name, &values).map_err(err)?
+            } else if let Some(handler) = handler {
+                handler(name, &values).map_err(err)?
             } else {
                 // Lifecycle callbacks still use the ordinary kernel. Without an
                 // evaluator there are no cell, workbook, random or clock services.

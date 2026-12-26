@@ -22,7 +22,7 @@ pub const CLOSE: &str = "file.close";
 pub const OPTIONS: &str = "file.options";
 
 /// Anywhere but in an entry: also in a Notebook, whose own mode is not Ready, and with an object selected.
-const BETWEEN_ENTRIES: &str = "!editing && !mode:key-tips";
+pub(crate) const BETWEEN_ENTRIES: &str = "!editing && !mode:key-tips";
 
 /// The block that shows the printed pages, and the command that opens it for the sheet on show.
 const PREVIEW: &str = "print-preview";
@@ -92,7 +92,7 @@ pub(crate) fn give(session: Session, name: &str, bytes: &[u8]) -> Result<(), Str
 }
 
 /// Asks the program around the page, or says there is none.
-fn ask(session: Session, command: &'static str) -> Option<Result<(), String>> {
+pub(crate) fn ask(session: Session, command: &'static str) -> Option<Result<(), String>> {
     match carrier(session) {
         Ok(carrier) => carrier.program.map(|program| program(command)),
         Err(why) => Some(Err(why)),
@@ -135,12 +135,13 @@ pub fn limit(session: Session, command: &str) -> Option<String> {
 pub fn detail(session: Session, command: &str) -> Option<&'static str> {
     match command {
         SAVE_AS if !in_program(session) => Some("Downloads a copy. The file you opened stays as it was."),
+        CLOSE if !in_program(session) && session.opens_beside() => Some("The last one leaves an empty workbook."),
         CLOSE if !in_program(session) => Some("An empty workbook takes its place."),
         _ => None,
     }
 }
 
-/// Opens an empty workbook in place of the one on show, with the same question about unsaved changes as Open.
+/// Opens an empty workbook as Open does a file.
 fn blank(session: Session, next: Next) {
     session.blank_workbook(move |result| match result {
         Ok((name, bytes)) => workbook_open::replace(session, next, name, bytes),
@@ -170,6 +171,7 @@ fn run(session: Session, command: &'static str) -> Result<(), String> {
         PRINT => return session.command(PRINT_SHEET).map_err(|error| session.command_error(&error)),
         CLOSE => match ask(session, CLOSE_WINDOW) {
             Some(asked) => return asked,
+            None if session.opens_beside() => workbook_open::close(session),
             None => blank(session, Next::Closed),
         },
         _ => return download(session),

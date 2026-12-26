@@ -13,8 +13,8 @@ portability = "native-only"
 # The window on Linux. It needs WebKitGTK 4.1 and its headers (calc-platform-desktop's feature of the same name); without
 # it this package still builds and tests its portable parts there. Windows builds have their window always.
 window = [
-    "calc-platform-desktop/window", "dep:calc-addin-host", "dep:calc-chart-render", "dep:calc-glyphs", "dep:calc-grid-draw", "dep:calc-page-export",
-    "dep:calc-value", "dep:calc-vba", "dep:calc-xll-abi",
+    "calc-platform-desktop/window", "dep:calc-addin-host", "dep:calc-chart-render", "dep:calc-glyphs", "dep:calc-grid-draw",
+    "dep:calc-object-model", "dep:calc-page-export", "dep:calc-value", "dep:calc-vba", "dep:calc-xll-abi",
 ]
 
 [dependencies]
@@ -32,16 +32,17 @@ calc-xll-abi = { path = "../../crates/calc-xll-abi" }
 calc-value = { path = "../../crates/calc-value" }
 calc-chart-render = { path = "../../crates/calc-chart-render" }
 calc-page-export = { path = "../../crates/calc-page-export" }
-calc-vba = { path = "../../crates/calc-vba" }
+calc-vba = { path = "../../crates/calc-vba", features = ["forms-code"] }
 
 [target.'cfg(unix)'.dependencies]
 calc-addin-host = { path = "../../crates/calc-addin-host", optional = true }
 calc-chart-render = { path = "../../crates/calc-chart-render", optional = true }
 calc-glyphs = { path = "../../crates/calc-glyphs", optional = true }
 calc-grid-draw = { path = "../../crates/calc-grid-draw", optional = true }
+calc-object-model = { path = "../../crates/calc-object-model", optional = true }
 calc-page-export = { path = "../../crates/calc-page-export", optional = true }
 calc-value = { path = "../../crates/calc-value", optional = true }
-calc-vba = { path = "../../crates/calc-vba", optional = true }
+calc-vba = { path = "../../crates/calc-vba", features = ["forms-code"], optional = true }
 calc-xll-abi = { path = "../../crates/calc-xll-abi", optional = true }
 # The page's colors made of the desktop's theme (desktop_look.rs).
 dna-strand = { path = "../dna-strand" }
@@ -68,6 +69,8 @@ calc-js-host = { path = "../../crates/calc-js-host" }
 # Debug VBA (dc-21icn): the CalcVBA debug agent in the workbook's project (vba_debug.rs).
 calc-vba-debug = { path = "../../crates/calc-vba-debug" }
 calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }
+# Newer versions of the program (updates.rs, app/update.rs).
+calc-update = { path = "../../platform/calc-update" }
 calc-skin = { path = "../../crates/calc-skin" }
 calc-skin-host = { path = "../../crates/calc-skin-host" }
 serde_json = "=1.0.154"
@@ -77,6 +80,6 @@ serde_json = "=1.0.154"
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calc-doc = { path = "../../crates/calc-doc" }
 calc-vba = { path = "../../crates/calc-vba" }
-calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "94111d37d61f0ab4004919f994e3711b066cf75b" }
+calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "f746ba5348ff7e371f7824bb8b53119a3b1f6192" }
 cfb = "=0.10.0"
 miniz_oxide = "=0.8.9"

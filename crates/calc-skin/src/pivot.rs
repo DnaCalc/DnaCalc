@@ -214,12 +214,146 @@ pub struct PivotCell {
     /// What Sort orders from here, or nothing where it cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort: Option<PivotCellSort>,
+    /// The item whose row or column label it shows. New in 1.83.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<PivotCellItem>,
+    /// The directions of the window Sort By Value from a total, Top to Bottom first. New in 1.86.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub value_sorts: Vec<PivotValueSort>,
+}
+
+/// One direction of the window Sort By Value. New in 1.86.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotValueSort {
+    /// Left to Right: the items of the columns by the values of this row, and not those of the rows by this column.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub across: bool,
+    /// The field whose items take another order, by its place in [`PivotFacts::fields`].
+    pub field: u32,
+    /// Whether it is sorted this way now, and then whether from the largest down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sorted: Option<bool>,
+    /// The items of the column or row whose values decide, from the outermost; none for the totals.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<String>,
+}
+
+/// An item of a row or column field, for the right-click menu of its label. New in 1.83.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotCellItem {
+    pub name: String,
+    /// Whether the items under it show; nothing for an item of the innermost field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expanded: Option<bool>,
+    /// It can move before the item that stands before it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub back: bool,
+    /// It can move after the item that stands after it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forward: bool,
+    /// Its field has a filter.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub filtered: bool,
+    /// How the field can be grouped in ranges, where all its values are numbers or dates. New in 1.85.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ranges: Option<PivotGrouping>,
+}
+
+/// What the Grouping window shows for a field of numbers or dates. New in 1.85.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotGrouping {
+    /// The values are dates, which are grouped by periods.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dates: bool,
+    /// Where the values start and end, as text in the workbook's region.
+    pub first: String,
+    pub last: String,
+    /// The ranges that the field has, or those to start from.
+    pub now: PivotRanges,
+}
+
+/// How Group divides a field of numbers or dates. Numbers and dates are text as a person types them. New in 1.85.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotRanges {
+    /// Where the ranges start; without it the values decide, again at each refresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<String>,
+    /// How long a range of numbers is, or how many days are one range where only days are chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    /// The periods of dates.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub periods: Vec<PivotPeriod>,
+}
+
+/// A period that dates are grouped by. New in 1.85.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotPeriod {
+    Seconds,
+    Minutes,
+    Hours,
+    Days,
+    Months,
+    Quarters,
+    Years,
+}
+
+/// What Group and Ungroup do with the items of a row or column field. New in 1.85.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotGroupEdit {
+    /// The whole field in ranges.
+    Ranges(PivotRanges),
+    /// The chosen items under one new item.
+    Items,
+    Ungroup,
+}
+
+/// Where an item goes among those of its field that the PivotTable shows. New in 1.83.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotItemMove {
+    Beginning,
+    /// One place up, or to the left.
+    Back,
+    /// One place down, or to the right.
+    Forward,
+    End,
+}
+
+/// A change of the items of one row or column field, from the label of one of them. New in 1.83.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotItemEdit {
+    Move(PivotItemMove),
+    /// Keep Only Selected Items.
+    Keep,
+    /// Hide Selected Items.
+    Hide,
+    /// Show or hide what is under every item of the field.
+    ExpandField(bool),
+    /// Expand to or Collapse to: the item shows what is under it down to this field, by its place in
+    /// [`PivotFacts::fields`], or closes there. New in 1.89.
+    To(u32),
+}
+
+/// A calculated field, as the window Insert Calculated Field changes it. New in 1.89.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotCalculatedField {
+    pub name: String,
+    /// Its formula, for a new field or an old one, or nothing to delete the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<String>,
 }
 
 /// What Sort orders from a cell of a PivotTable. New in 1.64.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotCellSort {
-    /// The field whose items take another order, by its place in [`PivotFacts::fields`].
+    /// The field whose items take another order, by its place in [`PivotFacts::fields`]. From the name of one of several
+    /// value fields it is the field summed up there, and the value fields themselves take the order of their names.
     pub field: u32,
     /// What decides the order: a value field's numbers, or the kind of the field's labels.
     pub content: crate::FilterContent,
@@ -314,6 +448,9 @@ pub struct PivotFieldFacts {
     /// The name in the source, where the field has another one here. New in 1.68.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// The formula of a calculated field, without its equal sign. New in 1.89.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<String>,
     /// All its records are numbers or blank, so that a tick puts it with the values.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub numeric: bool,

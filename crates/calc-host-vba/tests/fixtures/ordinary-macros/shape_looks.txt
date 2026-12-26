@@ -1,0 +1,53 @@
+# theme_colour | 5/2/0/1/-0.25/9/255
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40): With s.Fill.ForeColor: .ObjectThemeColor = msoThemeColorAccent1: .TintAndShade = 0: .Brightness = 0
+r = .ObjectThemeColor & "/" & .Type & "/" & .Brightness: .RGB = RGB(255, 0, 0): r = r & "/" & .Type: .ObjectThemeColor = msoThemeColorAccent5: .Brightness = -0.25: r = r & "/" & .Brightness & "/" & .ObjectThemeColor: End With
+s.Line.ForeColor.RGB = 255: r = r & "/" & s.Line.ForeColor.RGB
+
+# recorded_fill | -1/0.5/1/2/3
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40): s.Select
+With Selection.ShapeRange.Fill: .Visible = msoTrue: .ForeColor.ObjectThemeColor = msoThemeColorText2: .ForeColor.TintAndShade = 0: .ForeColor.Brightness = 0.6: .Transparency = 0.5: .Solid: End With
+r = s.Fill.Visible & "/" & Round(s.Fill.Transparency, 3) & "/" & s.Fill.Type
+With Selection.ShapeRange.Line: .Visible = msoTrue: .ForeColor.ObjectThemeColor = msoThemeColorAccent2: .Weight = 2: .Transparency = 0: End With: r = r & "/" & s.Line.Weight
+s.Fill.ForeColor.RGB = RGB(200, 0, 0): s.Fill.BackColor.RGB = RGB(0, 0, 200): s.Fill.TwoColorGradient msoGradientHorizontal, 1: r = r & "/" & s.Fill.Type
+
+# gradient | 2/200/16777215/1/2/270/3/0.5/45/2
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40): s.Fill.ForeColor.RGB = RGB(200, 0, 0): s.Fill.BackColor.RGB = RGB(0, 0, 200): s.Fill.TwoColorGradient msoGradientHorizontal, 1
+r = s.Fill.GradientStops.Count & "/" & s.Fill.GradientStops(1).Color.RGB & "/" & s.Fill.GradientStops(2).Color.RGB & "/" & s.Fill.GradientStyle: s.Fill.TwoColorGradient msoGradientHorizontal, 2: r = r & "/" & s.Fill.GradientVariant & "/" & s.Fill.GradientAngle
+s.Fill.GradientStops.Insert RGB(0, 255, 0), 0.5: r = r & "/" & s.Fill.GradientStops.Count & "/" & s.Fill.GradientStops(3).Position: s.Fill.GradientAngle = 45: r = r & "/" & s.Fill.GradientAngle: s.Fill.GradientStops.Delete 3: r = r & "/" & s.Fill.GradientStops.Count
+
+# pattern | 2/17/255/65280
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40): s.Fill.Patterned msoPatternSmallCheckerBoard: s.Fill.ForeColor.RGB = 255: s.Fill.BackColor.RGB = 65280
+r = s.Fill.Type & "/" & s.Fill.Pattern & "/" & s.Fill.ForeColor.RGB & "/" & s.Fill.BackColor.RGB
+
+# shadow | 0/-1/2.08/2.08/3/4/5/0.6/255/0
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40): r = s.Shadow.Visible: s.Shadow.Visible = msoTrue: r = r & "/" & s.Shadow.Visible & "/" & s.Shadow.OffsetX & "/" & s.Shadow.OffsetY
+With s.Shadow: .OffsetX = 3: .OffsetY = 4: .Blur = 5: .ForeColor.RGB = 255: .Transparency = 0.6: r = r & "/" & .OffsetX & "/" & .OffsetY & "/" & .Blur & "/" & Round(.Transparency, 3) & "/" & .ForeColor.RGB: .Visible = msoFalse: r = r & "/" & .Visible: End With
+
+# proportions | 200/80/200/30/100/15
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40): s.LockAspectRatio = msoTrue: s.Width = 200: r = s.Width & "/" & s.Height: s.LockAspectRatio = msoFalse: s.Height = 30: r = r & "/" & s.Width & "/" & s.Height
+s.LockAspectRatio = msoTrue: s.ScaleWidth 0.5, msoFalse: r = r & "/" & s.Width & "/" & s.Height
+
+# group_items | 2/Box/Ring/-1/G/0/255/60/10/Ring
+Dim g As Shape, s As Shape: ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40).Name = "Box": ActiveSheet.Shapes.AddShape(9, 150, 60, 50, 50).Name = "Ring"
+Set g = ActiveSheet.Shapes.Range(Array("Box", "Ring")).Group: g.Name = "G": r = g.GroupItems.Count & "/" & g.GroupItems(1).Name & "/" & g.GroupItems("ring").Name & "/" & g.GroupItems(1).Child & "/" & g.GroupItems(1).ParentGroup.Name & "/" & g.Child
+g.GroupItems(1).Fill.ForeColor.RGB = 255: r = r & "/" & g.GroupItems(1).Fill.ForeColor.RGB: g.GroupItems("Ring").Left = 60: r = r & "/" & g.GroupItems("Ring").Left & "/" & g.Left
+For Each s In g.GroupItems: If s.AutoShapeType = 9 Then r = r & "/" & s.Name
+Next
+
+# looks_of_a_file_changed | 255/3/2/-1/16711680/14/-1/255/ab/Words/3/30
+Dim w As Workbook, v As Workbook, s As Shape, g As Shape: ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40).Name = "A": ActiveSheet.Shapes.AddShape(9, 10, 80, 100, 40).Name = "B"
+ActiveSheet.Shapes("A").TextFrame2.TextRange.Text = "ab": ActiveSheet.Shapes.AddShape(1, 150, 10, 40, 40).Name = "C": ActiveSheet.Shapes.AddShape(1, 200, 10, 40, 40).Name = "D": ActiveSheet.Shapes.Range(Array("C", "D")).Group.Name = "G"
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\k1.xlsm": Set w = Workbooks.Open(ThisWorkbook.Path & "\k1.xlsm")
+With w.Worksheets("Data"): .Shapes("A").Shadow.OffsetX = 3: .Shapes("A").Shadow.ForeColor.RGB = 255: .Shapes("B").Fill.TwoColorGradient 1, 1: .Shapes("A").LockAspectRatio = msoTrue
+.Shapes("A").TextFrame2.TextRange.Font.Fill.ForeColor.RGB = RGB(0, 0, 255): .Shapes("A").TextFrame2.TextRange.Font.Size = 14: .Shapes("A").TextFrame2.TextRange.Font.Bold = msoTrue
+.Shapes("A").TextFrame.HorizontalAlignment = xlCenter: .Shapes("A").TextFrame2.MarginLeft = 3: .Shapes("A").Title = "Words"
+.Shapes("G").GroupItems(2).Fill.ForeColor.RGB = 255: .Shapes("G").GroupItems(2).Width = 30: .Shapes("A").Placement = xlFreeFloating: End With
+w.SaveCopyAs ThisWorkbook.Path & "\k2.xlsm": Set v = Workbooks.Open(ThisWorkbook.Path & "\k2.xlsm"): Set s = v.Worksheets("Data").Shapes("A"): Set g = v.Worksheets("Data").Shapes("G")
+r = s.Shadow.ForeColor.RGB & "/" & s.Shadow.OffsetX & "/" & v.Worksheets("Data").Shapes("B").Fill.GradientStops.Count & "/" & s.LockAspectRatio & "/" & s.TextFrame2.TextRange.Font.Fill.ForeColor.RGB & "/" & s.TextFrame2.TextRange.Font.Size & "/" & s.TextFrame2.TextRange.Font.Bold
+r = r & "/" & g.GroupItems(2).Fill.ForeColor.RGB & "/" & s.TextFrame2.TextRange.Text & "/" & s.Title & "/" & s.Placement & "/" & g.GroupItems(2).Width
+If s.TextFrame.HorizontalAlignment <> xlCenter Or s.TextFrame2.MarginLeft <> 3 Then r = "text frame"
+
+# crop | 54/36/28/18/108/72/54/36/0.25
+Dim p: p = CurDir & "\a.gif": Open p For Binary As #1: Put #1, , "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Close #1
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddPicture(p, msoFalse, msoTrue, 10, 20, -1, -1): s.PictureFormat.CropLeft = 18: r = s.Width & "/" & s.Height & "/" & s.Left & "/" & s.PictureFormat.CropLeft
+s.Width = 108: r = r & "/" & s.Width & "/" & s.Height: s.ScaleHeight 1, msoTrue: r = r & "/" & s.Width & "/" & s.Height: s.ZOrder msoSendToBack: s.PictureFormat.CropLeft = 0: r = r & "/" & s.PictureFormat.CropLeft + 0.25

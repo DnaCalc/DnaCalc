@@ -40,12 +40,25 @@ pub enum ReviewAction {
         /// Resolve the thread when true or reopen it when false.
         resolved: bool,
     },
+    /// Remove a comment thread by its first comment, or one of its replies.
+    Remove {
+        /// Index of the record in the sheet review records.
+        index: u32,
+    },
     /// Leave a note open beside its cell, or close it.
     Show {
         /// Index of the record in the sheet review records.
         index: u32,
         /// Open when true.
         shown: bool,
+    },
+    /// Put a note's box at another place, or give it another size.
+    Place {
+        /// Index of the record in the sheet review records.
+        index: u32,
+        /// The column, the offset in it, the row and the offset in it of the top left corner and then of the bottom right
+        /// one, counted from 0, the offsets in pixels at 100 %.
+        anchor: [u32; 8],
     },
     /// Replace the text of an existing note or comment.
     Edit {
@@ -245,6 +258,22 @@ pub(crate) fn prepare(
             }
             note.shown = shown;
         }
+        ReviewAction::Place { index, anchor } => {
+            use calc_doc_model::value::{MAX_COLUMNS, MAX_ROWS};
+            let note = notes
+                .get_mut(index as usize)
+                .filter(|n| n.at == at && !n.compatibility)
+                .ok_or("The note no longer belongs to this cell")?;
+            if note.source.as_ref().is_some_and(ReviewSource::threaded) {
+                return Err("Only a note has a box".into());
+            }
+            let [left, dx, top, dy, right, dx2, bottom, dy2] = anchor;
+            if (left, dx) > (right, dx2) || (top, dy) > (bottom, dy2) || right >= MAX_COLUMNS || bottom >= MAX_ROWS {
+                return Err("Choose a place on the worksheet for the note".into());
+            }
+            let fill = note_frame(note).fill;
+            note.frame = Some(NoteFrame::of_anchor(at, anchor, fill));
+        }
         ReviewAction::Edit { index, text } => {
             check_text(&text)?;
             let note = notes
@@ -276,6 +305,21 @@ pub(crate) fn prepare(
             }
             note.replace_text(text);
             note.format(start, end, &patch).map_err(str::to_owned)?;
+        }
+        ReviewAction::Remove { index } => {
+            let note = notes
+                .get(index as usize)
+                .filter(|n| n.at == at)
+                .ok_or("The comment no longer belongs to this cell")?;
+            let id = match &note.source {
+                Some(ReviewSource::Thread { id, .. }) => id.clone(),
+                _ => return Err("Choose a threaded comment".into()),
+            };
+            if root_id(&notes, &id)? == id {
+                notes.retain(|n| n.at != at);
+            } else {
+                notes.remove(index as usize);
+            }
         }
         ReviewAction::Resolve { index, resolved } => {
             let note = notes
@@ -331,6 +375,62 @@ fn new_frame(host: &HostState, at: CellKey) -> NoteFrame {
     let (bottom, dy2) = walk(top, dy, 79, MAX_ROWS, &|row| (host.row_points(sheet, row) * PIXELS_PER_POINT).round());
     NoteFrame::of_anchor(at, [left - 1, 15, top - 1, dy, right - 1, dx2, bottom - 1, dy2], None)
 }
+/// The size a note's text has when nothing states another.
+pub(crate) const NOTE_POINTS: f64 = 9.;
+
+/// The box of a note as left, top, width and height in points.
+pub(crate) fn note_rectangle(host: &HostState, note: &ReviewNote) -> [f64; 4] {
+    let [left, dx, top, dy, right, dx2, bottom, dy2] = note_frame(note).anchor(note.at);
+    let corner = |column: u32, dx: u32, row: u32, dy: u32| {
+        let (x, y) = host.cell_corner(note.at.sheet(), row + 1, column + 1);
+        (x + f64::from(dx) * 0.75, y + f64::from(dy) * 0.75)
+    };
+    let ((x, y), (x2, y2)) = (corner(left, dx, top, dy), corner(right, dx2, bottom, dy2));
+    [x, y, x2 - x, y2 - y]
+}
+
+/// Puts the box of a note at a rectangle in points, on whole pixels.
+pub(crate) fn place_note(host: &HostState, note: &mut ReviewNote, [left, top, width, height]: [f64; 4]) {
+    const EMU_PER_PIXEL: f64 = 9525.;
+    let whole = |points: f64| (points / 0.75).round() * 0.75;
+    let (left, top) = (whole(left.max(0.)), whole(top.max(0.)));
+    let from = host.point_at(note.at.sheet(), left, top);
+    let to = host.point_at(note.at.sheet(), left + whole(width).max(0.75), top + whole(height).max(0.75));
+    let pixels = |emu: i64| (emu as f64 / EMU_PER_PIXEL).round() as u32;
+    let held = note_frame(note);
+    let anchor = [
+        from.column, pixels(from.column_offset), from.row, pixels(from.row_offset),
+        to.column, pixels(to.column_offset), to.row, pixels(to.row_offset),
+    ];
+    note.frame = Some(NoteFrame { auto_size: held.auto_size, ..NoteFrame::of_anchor(note.at, anchor, held.fill) });
+}
+
+/// Gives the box of a note the size of its text: a line for each line of the text, none broken. The height is Excel's for
+/// Tahoma (16.0.20729): each line the letters' own height in whole pixels and one more, and three round them. The widths are
+/// those of the notes on printed pages, not measured in the note's own font. An empty note keeps its size.
+pub(crate) fn fit_note(host: &HostState, note: &mut ReviewNote) {
+    if note.text.is_empty() {
+        return;
+    }
+    let pixels = |points: f64| ((points * 96. / 72.).round() * 1.207).round() + 1.;
+    let (mut width, mut height) = (0f64, 0f64);
+    let (mut line, mut tallest) = (0f64, 0f64);
+    for (text, style) in calc_doc_model::note_segments(note) {
+        let size = style.size.as_deref().and_then(|size| size.parse().ok()).unwrap_or(NOTE_POINTS);
+        for c in text.chars() {
+            tallest = tallest.max(pixels(size));
+            if c == '\n' {
+                (width, height) = (width.max(line), height + tallest);
+                (line, tallest) = (0., 0.);
+            } else if c != '\r' {
+                line += crate::print_plan::character_width(c, size) * if style.bold { 1.08 } else { 1. };
+            }
+        }
+    }
+    (width, height) = (width.max(line), height + if tallest > 0. { tallest } else { pixels(NOTE_POINTS) });
+    let [left, top, ..] = note_rectangle(host, note);
+    place_note(host, note, [left, top, width + 5.25, (height + 3.) * 0.75]);
+}
 fn check_text(text: &str) -> Result<(), String> {
     if text.encode_utf16().count() > 32767 {
         Err("Use at most 32,767 characters".into())
@@ -339,7 +439,7 @@ fn check_text(text: &str) -> Result<(), String> {
     }
 }
 
-/// Remove legacy comments in the selected areas through the workbook's review edit.
+/// Remove the notes and the comment threads in the selected areas through the workbook's review edit.
 pub(crate) fn prepare_clear_legacy_notes(
     host: &HostState,
     range: &ReferenceLike,
@@ -350,8 +450,6 @@ pub(crate) fn prepare_clear_legacy_notes(
     for note in original {
         if !range.areas().iter().any(|area| area.contains(note.at)) {
             notes.push(note.clone());
-        } else if note.compatibility || note.source.as_ref().is_some_and(ReviewSource::threaded) {
-            return Err("Clearing threaded comments is unavailable".into());
         }
     }
     if notes.len() == original.len() {
@@ -662,8 +760,10 @@ pub(crate) fn validate(
                         .find(|s| s.style.source.as_ref() == Some(xml))
                 })
                 .map(|s| &s.style);
-            if span.style.size != previous_style.and_then(|s| s.size.clone()) {
-                return Err("Note font sizes retain their imported source".into());
+            if span.style.size != previous_style.and_then(|s| s.size.clone())
+                && span.style.size.as_ref().is_some_and(|size| !size.parse::<f64>().is_ok_and(|size| (1.0..=409.0).contains(&size)))
+            {
+                return Err("A note's font size is from 1 to 409 points".into());
             }
             if span.style.color != previous_style.and_then(|s| s.color.clone())
                 && span.style.color.as_ref().is_some_and(|c| {

@@ -6,6 +6,15 @@ fn main() {
     // `cargo xtask package onecalc` packs DNA Calc's built page and names the block here: the
     // executable then carries its page. Without it (everyday builds) the page comes from `--assets`,
     // `--url` or a `page` folder beside the executable.
+    // The packaging numbers its builds, so that an installed program knows a newer one (src/updates.rs).
+    println!("cargo:rerun-if-env-changed=DNACALC_BUILD");
+    println!("cargo:rerun-if-env-changed=DNACALC_TRIAL_UPDATE_KEY");
+    println!("cargo:rerun-if-env-changed=DNACALC_TRIAL_UPDATE_SITE");
+    let build = std::env::var("DNACALC_BUILD").unwrap_or_else(|_| "0".into());
+    assert!(build.parse::<u64>().is_ok(), "DNACALC_BUILD is a number of commits, not {build}");
+    println!("cargo:rustc-env=DNACALC_BUILD_NUMBER={build}");
+    let trial = std::env::var_os("DNACALC_TRIAL_UPDATE_KEY").is_some();
+    println!("cargo:rustc-env=DNACALC_TRIAL={}", if trial { "yes" } else { "no" });
     println!("cargo:rustc-check-cfg=cfg(embedded_page)");
     println!("cargo:rerun-if-env-changed=DNACALC_CALC_PAGE");
     if let Some(block) = std::env::var_os("DNACALC_CALC_PAGE") {

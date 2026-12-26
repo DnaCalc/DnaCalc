@@ -7,7 +7,7 @@ use calc_skin::query::Query;
 use calc_skin::{SourceRef, WorkbookPort, query};
 use dna_kit::dialog::{self, Value};
 use dna_kit::recovery;
-use dna_skin_runtime::journal::{JournalStore, MemoryStore, Recovered, Slot};
+use dna_skin_runtime::journal::{JournalStore, MemoryStore, Recovery, Slot};
 use std::rc::Rc;
 
 mod page;
@@ -217,6 +217,53 @@ fn a_workbook_file_is_reopened_from_the_kept_bytes_before_its_steps_replay() {
     assert_eq!(second.session.summary().map(|book| book.name), Some("Budget.xlsx".into()));
 }
 
+/// Native-only: the program keeps a copy of what macros changed. No step of the journal makes those changes.
+#[test]
+fn dc_o1yy3__what_a_macro_changed_comes_back_from_the_kept_copy() {
+    let store = Rc::new(MemoryStore::default());
+    let author = Page::open();
+    enter(&author, 1, 1, "40");
+    let file = saved(&author);
+    drop(author);
+
+    let first = started(&store);
+    first.session.open("Budget.xlsx".into(), file);
+    first.settle();
+    enter(&first, 1, 2, "typed");
+    assert_eq!(first.host.unjournaled(), None, "the journal has it");
+    first.host.with_session(calc_skin::SelectionCause::History, |session| {
+        let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), 2, 1).unwrap();
+        let input = calc_host::interpret_entry("by a macro").unwrap().unwrap();
+        session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Set { at, input }] });
+    });
+    assert!(first.host.unjournaled().is_some());
+    let (name, at, bytes) = first.host.copy_for_recovery().unwrap();
+    recovery::kept(first.session, &name, &bytes, at);
+    assert_eq!(first.host.unjournaled(), None);
+    assert_eq!(store.bases().len(), 1, "the file as it was opened is not needed any more");
+
+    let offered = |edits: &str| Some(format!("Unsaved edits recovered in Budget.xlsx (a copy with the changes until then, {edits}, 0 held drafts)"));
+    let lost = Recovery::read(&store.text(Slot::Current).unwrap()).unwrap();
+    assert_eq!(Some(lost.summary()), offered("0 committed changes"));
+    first.settle();
+    enter(&first, 3, 1, "typed after it");
+    drop(first);
+
+    let second = started(&store);
+    assert_eq!(recovery::offer(second.session), offered("1 committed change"));
+    second.session.command(recovery::RESTORE).unwrap();
+    second.settle();
+    assert_eq!(
+        dna_shell::workbook::probe(second.session)["recovery"]["outcome"],
+        "Restored 1 kept copy, 1 committed change and 0 held drafts."
+    );
+    assert_eq!(second.shown(second.at(1, 2)), "typed");
+    assert_eq!(second.shown(second.at(2, 1)), "by a macro");
+    assert_eq!(second.shown(second.at(3, 1)), "typed after it");
+    drop(second);
+    assert_eq!(recovery::offer(started(&store).session), offered("1 committed change"), "until it is saved");
+}
+
 /// Native-only: links the workbook service to replay a journal over the shell's packet carrier.
 #[test]
 fn a_session_with_work_of_its_own_or_a_stopped_engine_restarts_and_then_restores() {
@@ -275,7 +322,7 @@ fn a_replay_that_cannot_continue_stops_and_says_how_far_it_got() {
     let entered = format!("\"Enter\":{{\"at\":[{},{},2,1]", sheet.0, sheet.1);
     assert!(lines[step].contains(&entered), "{}", lines[step]);
     lines[step] = lines[step].replace(&entered, "\"Enter\":{\"at\":[77,1,2,1]");
-    assert!(Recovered::read(&lines.join("\n")).is_some());
+    assert!(Recovery::read(&lines.join("\n")).is_some());
     store.set_text(Slot::Current, Some(&format!("{}\n", lines.join("\n")))).unwrap();
 
     let second = started(&store);
@@ -287,7 +334,7 @@ fn a_replay_that_cannot_continue_stops_and_says_how_far_it_got() {
     assert_eq!(second.shown(second.at(2, 1)), "");
     assert_eq!(second.shown(second.at(3, 1)), "");
     // What was restored is this session's journal now.
-    assert_eq!(Recovered::read(&store.text(Slot::Current).unwrap()).unwrap().entries.len(), 1);
+    assert_eq!(Recovery::read(&store.text(Slot::Current).unwrap()).unwrap().books[0].entries.len(), 1);
     assert_eq!(store.text(Slot::Recovered), None);
 }
 
@@ -390,4 +437,80 @@ fn classic_grouped_copy_replays_the_two_sources_without_a_live_group() {
     for tab in tabs {
         assert_eq!(restored.shown(Key(tab.sheet.0, tab.sheet.1, 3, 3)), "");
     }
+}
+
+/// Native-only: replays the journal of several open workbooks through the shell's packet carrier.
+#[test]
+#[allow(non_snake_case)]
+fn dc_o1yy3__every_open_workbook_that_changed_comes_back() {
+    let store = Rc::new(MemoryStore::default());
+    let following = || {
+        let page = Page::following();
+        recovery::attach(page.session, store.clone());
+        page.settle();
+        page
+    };
+    let books = |page: &Page| {
+        let answer = page.port.ask(query::OpenWorkbooksOf {}.request(), page::BUDGET).unwrap();
+        query::OpenWorkbooksOf::decode(answer).unwrap().body.workbooks
+    };
+    let show = |page: &Page, name: &str| {
+        let to = books(page).into_iter().find(|book| book.name == name).unwrap().workbook;
+        page.session.operate(calc_skin::Operation::SwitchWorkbook { to }, None);
+        page.settle();
+    };
+    let open = |page: &Page, name: &str| {
+        page.session.open(name.into(), calc_host::blank_package());
+        page.settle();
+    };
+    let name = |page: &Page| page.session.summary().unwrap().name;
+    let first = following();
+    enter(&first, 1, 1, "blank");
+    open(&first, "Sales.xlsx");
+    enter(&first, 1, 1, "sales");
+    let draft = first.at(3, 3);
+    first.session.select_cell(draft);
+    first.settle();
+    first.session.begin_edit(draft, Some("=SUM(".into()));
+    first.settle();
+    // A macro or an add-in goes to another workbook while the person types.
+    let blank = first.host.other_files()[0].0;
+    first.host.runtime().switch_workbook(blank);
+    first.settle();
+    assert_eq!((name(&first).as_str(), first.session.held_edits()), ("Book1", 0));
+    open(&first, "Gone.xlsx");
+    enter(&first, 1, 1, "gone");
+    let workbook = first.session.stamp().unwrap().workbook;
+    first.session.operate(calc_skin::Operation::CloseWorkbook { workbook }, None);
+    first.settle();
+    assert_eq!(name(&first), "Book1");
+    show(&first, "Sales.xlsx");
+    assert_eq!(first.session.held_edits(), 1, "what was typed waited while another workbook was on show");
+    open(&first, "Untouched.xlsx");
+    show(&first, "Book1");
+    enter(&first, 2, 1, "again");
+    drop(first);
+
+    let second = following();
+    let session = second.session;
+    let offered = "Unsaved edits recovered in 2 workbooks (3 committed changes, 1 held draft)";
+    assert_eq!(recovery::offer(session).as_deref(), Some(offered));
+    session.command(recovery::RESTORE).unwrap();
+    second.settle();
+    let probe = dna_shell::workbook::probe(session);
+    assert_eq!(probe["recovery"]["outcome"], "Restored 3 committed changes and 1 held draft.");
+    let mut names: Vec<_> = books(&second).into_iter().map(|book| book.name).collect();
+    names.sort();
+    assert_eq!(names, ["Book1", "Sales.xlsx"]);
+    assert_eq!(name(&second), "Book1", "the one that was worked on last");
+    assert_eq!((second.shown(second.at(1, 1)), second.shown(second.at(2, 1))), ("blank".into(), "again".into()));
+    show(&second, "Sales.xlsx");
+    assert_eq!(second.shown(second.at(1, 1)), "sales");
+    assert_eq!(session.held_edit(second.at(3, 3)).map(|draft| draft.text), Some("=SUM(".into()));
+    // New work goes on in the same journal.
+    enter(&second, 4, 1, "more");
+    drop(second);
+    let third = following();
+    let offered = "Unsaved edits recovered in 2 workbooks (4 committed changes, 1 held draft)";
+    assert_eq!(recovery::offer(third.session).as_deref(), Some(offered));
 }

@@ -71,6 +71,9 @@ impl AddinMacros {
         });
         self.hear(&mut state, &model);
         state.record_macro_changes(before, name);
+        if let Some(desk) = &state.addins {
+            desk.tell_missing(addin, state.runtime.take_missing_commands());
+        }
         drop(state);
         if let Some((addin, panes)) = addin.zip(panes) {
             host.show_form_panes(addin, &panes);
@@ -98,6 +101,8 @@ impl AddinMacros {
     /// Ask `desk` to run the commands that wait to hear of an event in the workbook of `host`. The program calls
     /// this between its other work, before [`AddinDesk::serve`].
     pub fn tell_events(&self, host: &SkinHost, desk: &AddinDesk) {
+        // Those of an add-in that opened.
+        desk.tell_missing(None, host.state.borrow().runtime.take_missing_commands());
         if !self.objects.listens() {
             return;
         }
@@ -142,17 +147,24 @@ impl AddinMacros {
             now
         });
         let events = Rc::new(AddinEvents::new(self.objects.clone(), Rc::downgrade(&plain), on.clone(), now));
+        let observer = model.observer(events.clone());
         let workbook = state.stamp().workbook;
         let mut known = self.known.borrow_mut();
         let first = known.is_empty();
         if !known.contains(&workbook) {
             known.push(workbook);
             // The one that is there when an add-in begins to listen was opened before.
-            if !first && let Err(why) = model.announce(&mut state.session_mut(), events.as_ref()) {
-                eprintln!("An add-in could not be told of the workbook: {}", why.description());
+            if !first {
+                let active = calc_host::DocumentEvent::WorkbookActivation { active: true, told: true };
+                let mut session = state.session_mut();
+                let told = model.announce(&mut session, events.as_ref()).map_err(|why| why.description())
+                    .and_then(|()| observer.document_event(&mut session, &active, &mut false));
+                if let Err(why) = told {
+                    eprintln!("An add-in could not be told of the workbook: {why}");
+                }
             }
         }
-        state.session_mut().add_workbook_event_observer(model.observer(events));
+        state.session_mut().add_workbook_event_observer(observer);
         *hears = Some(on);
     }
 
@@ -215,6 +227,10 @@ impl AutomationHost for Application {
         _: &mut dyn FnMut(&mut dyn calc_func::UserFunctionContext) -> Result<AutoValue, AutoError>,
     ) -> Option<Result<AutoValue, AutoError>> {
         None
+    }
+
+    fn date_from_text(&self, text: &str) -> Option<f64> {
+        calc_vba::files::date_from_text(text)
     }
 
     fn with_session(

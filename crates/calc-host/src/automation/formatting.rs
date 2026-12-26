@@ -637,20 +637,28 @@ impl WorkbookAutomation {
     }
 
     fn put_number_format(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.put_format(target, call, || {
-            let AutoValue::Text(text) = call.arg(0) else {
-                return Err(AutoError::not_modelled(
-                    "Range.NumberFormat coercion to a format code",
-                    OWNER,
-                ));
-            };
-            let code = String::from_utf16(text.utf16_code_units()).map_err(|_| {
-                AutoError::not_modelled("Range.NumberFormat with unpaired UTF-16", OWNER)
-            })?;
-            Ok(FormatPatch {
-                number_format: Some(code),
-                ..Default::default()
-            })
+        format_arity(call, 1)?;
+        let AutoValue::Text(text) = call.arg(0) else {
+            return Err(AutoError::not_modelled("Range.NumberFormat coercion to a format code", OWNER));
+        };
+        let code = String::from_utf16(text.utf16_code_units())
+            .map_err(|_| AutoError::not_modelled("Range.NumberFormat with unpaired UTF-16", OWNER))?;
+        let patch = FormatPatch { number_format: Some(code.clone()), ..Default::default() };
+        self.mutate_format_areas(target, call, OWNER, |session, range| {
+            patch.validate().map_err(|_| format_error())?;
+            let areas = range.areas().to_vec();
+            // As in the page, the column of one cell grows with its number.
+            if let [cell] = areas.as_slice() && cell.cell_count() == 1 {
+                let host = session.host();
+                let widths = crate::number_width::widen_for_format(host, cell.first(), &code);
+                if !widths.is_empty() {
+                    let mut edits = crate::prepare_format_cells(host, &areas, &patch, &Default::default())
+                        .map_err(|reason| AutoError::not_modelled(reason, OWNER))?;
+                    edits.extend(widths);
+                    return Ok(SessionCommand::Edit { edits });
+                }
+            }
+            Ok(SessionCommand::Command(WorkbookCommand::FormatCells { areas, patch: patch.clone() }))
         })
     }
 
@@ -781,7 +789,11 @@ fn read_style_tint(color: Option<&calc_doc_model::StyleColor>) -> Result<f32, Au
 }
 
 fn integral_format_arg(call: &Call<'_>) -> Result<i32, AutoError> {
-    let value = super::report_draw::number(call.arg(0)).map_err(|_| format_error())?;
+    let value = match call.arg(0) {
+        // Interior.Color = "16777215"
+        AutoValue::Text(text) => geometry::text_number(&text.to_string_lossy()).ok_or_else(geometry::type_mismatch)?,
+        value => super::report_draw::number(value).map_err(|_| format_error())?,
+    };
     let integer = value as i32;
     if f64::from(integer) != value {
         return Err(format_error());

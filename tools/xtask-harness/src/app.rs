@@ -1504,6 +1504,8 @@ pub enum Action {
     Drag(&'static str, &'static str),
     /// A real pointer drag between two rendered elements while Control is held.
     CtrlDrag(&'static str, &'static str),
+    /// Drag to an element and hold the button there until the check passes.
+    DragHeld(&'static str, &'static str, Check),
     ShiftDrag(&'static str, &'static str),
     RightDrag(&'static str, &'static str),
     /// Drag the existing selection border, with optional Ctrl-copy or Escape cancellation.
@@ -2601,6 +2603,18 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             session.post("/actions", json!({"actions":actions}))?;
             Ok(())
         }
+        Action::DragHeld(from, to, check) => {
+            let place = |name: &str, duration: u32| -> Result<Value, String> {
+                Ok(json!({"type":"pointerMove","duration":duration,"origin":{"element-6066-11e4-a52e-4f735466cecf":session.element(&select(app,name))?},"x":0,"y":0}))
+            };
+            let mouse = |actions: Value| session.post("/actions", json!({"actions":[
+                {"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":actions}
+            ]}));
+            mouse(json!([place(from, 0)?, {"type":"pointerDown","button":0}, place(to, 200)?]))?;
+            let error = wait_for(app, session, check, Duration::from_secs(10));
+            mouse(json!([{"type":"pointerUp","button":0}]))?;
+            error.map_or(Ok(()), Err)
+        }
         Action::DragThumb(name, rows, check) => {
             let selector = serde_json::to_string(&select(app, name)).unwrap();
             let points = session.script(&format!(
@@ -3388,7 +3402,7 @@ fn start_group(app: &App, session: &Session, page: &str) -> Result<(), String> {
         if ready.as_str() == Some("true") {
             // A heartbeat records every stretch the page's main thread was blocked, so a slow
             // step can say whether the page or the worker was busy (see `note_slow_step`).
-            session.script("if(!window.__dcStalls){window.__dcStalls=[];let last=performance.now();setInterval(()=>{const now=performance.now();if(now-last>250)window.__dcStalls.push([Math.round(last),Math.round(now-last)]);last=now;},50);window.__dcWork=[];const note=(kind,data)=>{const text=typeof data==='string'?data:(Array.isArray(data)&&typeof data[0]==='string'?data[0]:'');window.__dcWork.push([kind,Math.round(performance.now()),text.slice(0,48)]);};const send=Worker.prototype.postMessage;Worker.prototype.postMessage=function(message,...rest){if(!this.__dcTraced){this.__dcTraced=true;this.addEventListener('message',e=>note('reply',e.data));}note('send',message);return send.call(this,message,...rest);};}return true;")?;
+            session.script("if(!window.__dcStalls){window.__dcStalls=[];let last=performance.now();setInterval(()=>{const now=performance.now();if(now-last>250)window.__dcStalls.push([Math.round(last),Math.round(now-last)]);last=now;},50);window.__dcWork=[];const note=(kind,data)=>{const text=typeof data==='string'?data:(Array.isArray(data)&&typeof data[0]==='string'?data[0]:'');window.__dcWork.push([kind,Math.round(performance.now()),text.slice(0,text.includes('Failure')?300:48)]);};const send=Worker.prototype.postMessage;Worker.prototype.postMessage=function(message,...rest){if(!this.__dcTraced){this.__dcTraced=true;this.addEventListener('message',e=>note('reply',e.data));}note('send',message);return send.call(this,message,...rest);};}return true;")?;
             phases.mark("app ready");
             phases.report(app, session);
             return Ok(());

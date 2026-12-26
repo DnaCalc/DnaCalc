@@ -638,3 +638,5 @@ h1.dna-fe-mast-title { font-size: 1rem; margin: 0; font-weight: 450; }
         position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
     }
 }
+/* The card has its own link, with its key. */
+.fx-fncard [data-onecalc=help-handbook] { display: none; }

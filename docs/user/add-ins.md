@@ -63,8 +63,8 @@ own libraries do not. When you load the add-in, DNA Calc names what it noticed o
 
 A **COM add-in** made with .NET can be tried with it too: choose its `.dll` in the folder where it is installed. This is new. Our own C#
 example works: a tab on the ribbon, a report written into cells, and events. Of the add-ins we took from others, most needed something
-that isn't there yet, so expect yours to need it too. A task pane with Windows Forms controls does not show. Add-ins made with C++ or VB6 cannot run this way. Those made with Visual Studio's Office tools (VSTO) do
-not run yet.
+that isn't there yet, so expect yours to need it too. A task pane with Windows Forms controls does not show. Add-ins made with C++ or VB6 cannot run this way. Add-ins
+made with Visual Studio's Office tools (VSTO) or with NetOffice run in DNA Calc on Windows only.
 
 Windows compatibility gives an add-in no extra rights. Its [macro security](#macro-security-of-an-add-in) still decides what it may do. In the Windows app the setting does not exist, because everything there runs as it was built. In the browser it does
 not exist yet.
@@ -102,6 +102,20 @@ its registered name.
 
 Started with `--macros`, the app uses that level for all add-ins of the run. An add-in named with `--addin` or `--xll` needs no other
 permission.
+
+## Help for your own functions
+
+While you type a formula, DNA Calc shows a card with the function's arguments and what they are for. For a function of an add-in or of VBA code it uses what the
+author wrote:
+
+- **Excel-DNA, xlOil, C and C++.** The descriptions that the add-in registers, for example with `ExcelFunction` and `ExcelArgument`.
+- **VBA.** The names of the arguments come from the code. For descriptions, add a worksheet named `_IntelliSense_`, which you can hide. Write
+  `FunctionInfo` in A1 and `1` in B1. Each row from row 2 has the function's name, its description, a web address for more help, and then
+  a name and a description for each argument.
+- **Any of them.** A file beside the workbook or add-in, with the same name and the ending `.IntelliSense.xml`. In the browser DNA Calc cannot see such a file.
+
+The worksheet and the file are those of Excel-DNA's IntelliSense add-in, so what you wrote for it works here. You don't need that add-in in
+DNA Calc. If an add-in brings it along, DNA Calc keeps it from drawing a second card.
 
 ## What does not work yet
 

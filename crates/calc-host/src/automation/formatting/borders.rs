@@ -430,7 +430,8 @@ pub(super) fn pick<T: Copy>(table: &[(i32, T)], value: i32) -> Result<T, AutoErr
 }
 
 pub(super) fn rgb_color(rgb: i32) -> Result<FillColor, AutoError> {
-    if !(0..=0x00FF_FFFF).contains(&rgb) {
+    // Excel takes "16777216" and answers 0: it keeps the three bytes of the color (16.0.20729, ExcelQuestions4).
+    if rgb < 0 {
         return Err(format_error());
     }
     let rgb = rgb as u32;

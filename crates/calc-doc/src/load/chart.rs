@@ -107,14 +107,15 @@ pub(crate) fn read_charts(
             return read;
         }
     };
-    for Frame { name, description, anchor, id, edit_as, hidden, prints } in frames {
+    for Frame { name, description, anchor, id, edit_as, hidden, prints, locked } in frames {
         let chart = related(package, &drawing, Some(&id), CHART)
             .and_then(|part| read_chart(package, &part, name, anchor, budget).ok())
             .map(|mut chart| {
                 chart.edit_as = edit_as;
                 chart.hidden = hidden;
                 chart.description = description;
-                chart.prints = prints;
+                (chart.prints, chart.locked) = (prints, locked);
+                chart.shapes = super::drawing::chart_shapes(package, &chart.part);
                 chart
             });
         match chart {
@@ -123,14 +124,14 @@ pub(crate) fn read_charts(
         }
     }
     // Excel 2016's charts, after the others (dc-zjsg.6).
-    for Frame { name, description, anchor, id, edit_as, hidden, prints } in super::chartex::frames(package, &drawing) {
+    for Frame { name, description, anchor, id, edit_as, hidden, prints, locked } in super::chartex::frames(package, &drawing) {
         match related(package, &drawing, Some(&id), super::chartex::CHARTEX)
             .and_then(|part| super::chartex::read(package, &part, name, anchor, budget))
             .map(|mut chart| {
                 chart.edit_as = edit_as;
                 chart.hidden = hidden;
                 chart.description = description;
-                chart.prints = prints;
+                (chart.prints, chart.locked) = (prints, locked);
                 chart
             })
         {
@@ -155,6 +156,7 @@ pub(super) struct Frame {
     pub edit_as: Option<String>,
     pub hidden: bool,
     pub prints: bool,
+    pub locked: bool,
 }
 
 /// The anchors of a drawing part that do not print as the grid draws them: a chart frame inside a group, or a
@@ -205,7 +207,7 @@ fn read_drawing(
         let mut path: Vec<String> = Vec::new();
         let mut frame = false;
         let mut unsupported = false;
-        let mut prints = true;
+        let (mut prints, mut locked) = (true, true);
         let mut description = None;
         loop {
             match events.next()? {
@@ -218,9 +220,9 @@ fn read_drawing(
                     }
                     if child.name.namespace.as_deref() == Some(SPREADSHEET_DRAWING)
                         && local == "clientData"
-                        && matches!(child.attribute("fPrintsWithSheet"), Some("0" | "false"))
                     {
-                        prints = false;
+                        let flag = |name| !matches!(child.attribute(name), Some("0" | "false"));
+                        (prints, locked) = (flag("fPrintsWithSheet"), flag("fLocksWithSheet"));
                     }
                     match local.as_str() {
                         "graphicFrame" => frame = true,
@@ -284,7 +286,7 @@ fn read_drawing(
                 height,
             },
         };
-        frames.push(Frame { name, description, anchor, id, edit_as, hidden, prints });
+        frames.push(Frame { name, description, anchor, id, edit_as, hidden, prints, locked });
     }
     Ok((frames, other_objects))
 }
@@ -343,6 +345,7 @@ fn read_chart_xml_within(
         "the document element is not a chart",
     )?;
     let mut chart = Chart {
+        shapes: Vec::new(),
         looks: calc_doc_model::ChartLooks {
             rounded: !budget.older,
             older: budget.older,
@@ -355,6 +358,7 @@ fn read_chart_xml_within(
         description: None,
         hidden: false,
         prints: true,
+        locked: true,
         anchor,
         drawing_id: None,
         made: false,
@@ -380,6 +384,7 @@ fn read_chart_xml_within(
         element_text_complex: Default::default(),
         element_paint: Default::default(),
         element_turn: Default::default(),
+        element_place: Default::default(),
         legend_hidden: Default::default(),
         kept_formulas: Vec::new(),
     };
@@ -784,6 +789,7 @@ fn read_chart_xml_within(
         if in_axis_title && element.name.namespace.as_deref() == Some("http://schemas.openxmlformats.org/drawingml/2006/main") {
             axis_title_font(&mut chart, &names[6..], &element, &local, val.as_deref());
         }
+        read_place(&mut chart, &names, &local, val.as_deref());
         match (names.as_slice(), local.as_str()) {
             (["chart", "legend", "legendEntry"], "idx") => legend_entry = val.as_deref().and_then(|val| val.trim().parse().ok()),
             (["chart", "legend", "legendEntry"], "delete") if !matches!(val.as_deref(), Some("0" | "false")) => {
@@ -838,6 +844,30 @@ fn read_chart_xml_within(
                 {
                     title.push(' ');
                 }
+            }
+            // Without a text of its own Excel writes the title itself.
+            (_, title @ ("title" | "tx")) if names.starts_with(&["chart", "plotArea"])
+                && names.get(2).is_some_and(|axis| axis.ends_with("Ax")) && names[3..] == ["title"][..usize::from(title == "tx")]
+                && element.name.namespace.as_deref() == Some(CHART_NAMESPACE) =>
+            {
+                if let Some(axis) = chart.axes.last_mut() {
+                    axis.title = (title == "title").then(|| "Axis Title".to_owned());
+                }
+            }
+            // A title that shows a cell, with the text the file last saw there.
+            (_, "f" | "v") if names.starts_with(&["chart", "plotArea"]) && names.get(3..6) == Some(&["title", "tx", "strRef"])
+                && names[2].ends_with("Ax") && element.name.namespace.as_deref() == Some(CHART_NAMESPACE) =>
+            {
+                let text = events.text()?;
+                if let Some(axis) = chart.axes.last_mut() {
+                    if local == "f" {
+                        axis.title.get_or_insert_default();
+                        axis.title_formula = Some(text);
+                    } else {
+                        axis.title = Some(text);
+                    }
+                }
+                continue;
             }
             (_, "t") if in_axis_title
                 && !axis_title_has_field
@@ -1000,7 +1030,7 @@ fn read_chart_xml_within(
                     series.trendlines.push(calc_doc_model::ChartTrendline::default());
                 }
             }
-            (Some("trendline"), "trendlineType" | "order" | "period" | "forward" | "backward" | "intercept")
+            (Some("trendline"), "trendlineType" | "order" | "period" | "forward" | "backward" | "intercept" | "dispEq" | "dispRSqr")
                 if path.len() >= 2 && path[path.len() - 2] == "ser" =>
             {
                 if let Some(line) = plot.and_then(|plot| plot.series.last_mut()).and_then(|s| s.trendlines.last_mut()) {
@@ -1010,6 +1040,8 @@ fn read_chart_xml_within(
                         "period" => line.period = val.and_then(|v| v.trim().parse().ok()),
                         "forward" => line.forward = val,
                         "backward" => line.backward = val,
+                        "dispEq" => line.shows_equation = !matches!(val.as_deref(), Some("0" | "false")),
+                        "dispRSqr" => line.shows_r_squared = !matches!(val.as_deref(), Some("0" | "false")),
                         _ => line.intercept = val,
                     }
                 }
@@ -1282,7 +1314,9 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
         deleted: Option<bool>,
         number_format: Option<(String, bool)>,
         source: Option<ChartData>,
+        moved: Option<(String, String)>,
     }
+    let mut in_layout = false;
     let mut shown = calc_doc_model::ChartLabels::default();
     // The parts that the labels state. Excel 16.0.20625 shows those that a file of its own time leaves out.
     let mut stated = [false; 4];
@@ -1314,6 +1348,7 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
                     point = Some(PointOverride::default());
                 } else if depth == 2 && element.name.namespace.as_deref() == Some(CHART_NAMESPACE) && let Some(p) = point.as_mut() {
                     let on = matches!(element.attribute("val"), Some("1" | "true") | None);
+                    in_layout = element.name.local.as_str() == "layout";
                     match element.name.local.as_str() {
                         "idx" => p.idx = element.attribute("val").and_then(|v| v.parse().ok()).unwrap_or(0),
                         "showVal" => p.value = Some(on),
@@ -1325,6 +1360,13 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
                         "numFmt" => p.number_format = number_format(),
                         "separator" => in_point_separator = true,
                         "tx" => linked_text.push("tx".into()),
+                        _ => {}
+                    }
+                } else if depth == 4 && in_layout && let (Some(p), Some(by)) = (point.as_mut(), element.attribute("val")) {
+                    let moved = p.moved.get_or_insert_with(|| ("0".into(), "0".into()));
+                    match element.name.local.as_str() {
+                        "x" => moved.0 = by.trim().to_owned(),
+                        "y" => moved.1 = by.trim().to_owned(),
                         _ => {}
                     }
                 } else if depth > 2 && !linked_text.is_empty() {
@@ -1409,6 +1451,7 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
             text: shown.text.clone(),
             points: Vec::new(),
             source: p.source.filter(|source| source.formula.is_some()),
+            moved: p.moved,
         };
         shown.points.push((p.idx, resolved));
     }
@@ -1773,19 +1816,22 @@ mod tests {
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn axis_titles_read_rich_text_without_using_linked_caches() {
+    fn axis_titles_read_rich_text_and_the_cells_they_show() {
         let text = format!(r#"<c:chartSpace xmlns:c="{CHART_NAMESPACE}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:plotArea>
             <c:catAx><c:axId val="1"/><c:title><c:tx><c:rich><a:p><a:r><a:t>East &amp; </a:t></a:r><a:r><a:t>West</a:t></a:r></a:p><a:p><a:r><a:t>regions</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx>
             <c:valAx><c:axId val="2"/><c:title><c:tx><c:strRef><c:f>Sheet1!A1</c:f><c:strCache><c:pt idx="0"><c:v>stale</c:v></c:pt></c:strCache></c:strRef></c:tx></c:title></c:valAx>
             <c:valAx><c:axId val="3"/><c:title><c:tx><c:rich><a:p><a:r><a:t>Prefix</a:t></a:r><a:fld id="x" type="date"><a:t>stale field</a:t></a:fld><a:r><a:t>Suffix</a:t></a:r></a:p></c:rich></c:tx></c:title></c:valAx>
+            <c:valAx><c:axId val="4"/><c:title><c:overlay val="0"/></c:title></c:valAx>
             </c:plotArea></c:chart></c:chartSpace>"#);
         let xml = XmlPart::new("chart.xml".into(), text.into_bytes(), crate::xml::XmlLimits::default());
         let chart = read_chart_xml(&xml, "chart.xml", "Chart".into(), ChartAnchor::Absolute {
             x: 0, y: 0, width: 100, height: 100,
         }).unwrap();
         assert_eq!(chart.axes[0].title.as_deref(), Some("East & West regions"));
-        assert_eq!(chart.axes[1].title, None);
+        assert_eq!((chart.axes[1].title.as_deref(), chart.axes[1].title_formula.as_deref()), (Some("stale"), Some("Sheet1!A1")));
         assert_eq!(chart.axes[2].title, None);
+        assert_eq!(chart.axes[3].title.as_deref(), Some("Axis Title"));
+        assert!(chart.kept_formulas.is_empty());
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1867,6 +1913,19 @@ fn read_paint(
                 }
                 return;
             }
+            (["dPt"], "marker") => {
+                let point = series.points.last().map(|(index, _)| *index).unwrap_or_default();
+                return series.point_markers.push((point, Default::default()));
+            }
+            (["dPt", "marker"], "symbol" | "size") => {
+                if let Some((_, marker)) = series.point_markers.last_mut() {
+                    match local {
+                        "symbol" => marker.symbol = val.map(str::to_owned),
+                        _ => marker.size = val.and_then(|v| v.trim().parse().ok()),
+                    }
+                }
+                return;
+            }
             (["marker"], "symbol") => {
                 if let Some(marker) = &mut series.marker {
                     marker.symbol = val.map(str::to_owned);
@@ -1888,6 +1947,7 @@ fn read_paint(
             (["spPr", rest @ ..], _) => (Some(&mut series.paint), rest),
             (["errBars", "spPr", rest @ ..], _) => (series.error_bars.last_mut().map(|bars| &mut bars.paint), rest),
             (["marker", "spPr", rest @ ..], _) => (series.marker.as_mut().map(|marker| &mut marker.paint), rest),
+            (["dPt", "marker", "spPr", rest @ ..], _) => (series.point_markers.last_mut().map(|(_, marker)| &mut marker.paint), rest),
             (["dPt", "spPr", rest @ ..], _) => (series.points.last_mut().map(|(_, paint)| paint), rest),
             _ => return,
         }
@@ -2073,6 +2133,51 @@ fn axis_title_font(chart: &mut Chart, names: &[&str], element: &XmlElement, loca
         && let Some(target) = chart.axes.last().map(|axis| format!("axis-title:{}", axis.id))
     {
         merge_font(chart.element_text.entry(target).or_default(), stated);
+    }
+}
+
+/// One start tag of `c:manualLayout`, `names` the path to it.
+fn read_place(chart: &mut Chart, names: &[&str], local: &str, val: Option<&str>) {
+    let [owner @ .., "layout", "manualLayout"] = names else { return };
+    let target = match owner {
+        ["chart", "title"] => "title".to_owned(),
+        ["chart", "legend"] => "legend".to_owned(),
+        ["chart", "plotArea"] => "plot".to_owned(),
+        ["chart", "plotArea", axis, "title"] if axis.ends_with("Ax") => {
+            let Some(axis) = chart.axes.last() else { return };
+            format!("axis-title:{}", axis.id)
+        }
+        _ => return,
+    };
+    let place = chart.element_place.entry(target).or_default();
+    let edge = |held: &mut Option<calc_doc_model::ChartEdge>| {
+        // The mode comes first, and a missing one counts from the automatic place.
+        let edge = held.get_or_insert_with(|| calc_doc_model::ChartEdge { at: "0".into(), shifted: true });
+        match val {
+            Some("edge") => edge.shifted = false,
+            Some("factor") => {}
+            Some(at) if at.trim().parse::<f64>().is_ok_and(f64::is_finite) => edge.at = at.trim().to_owned(),
+            _ => {}
+        }
+    };
+    let size = |held: &mut Option<String>, from: &Option<calc_doc_model::ChartEdge>| match val {
+        // The number that follows is that of the far edge.
+        Some("edge") => *held = Some("edge".into()),
+        Some(at) if at.trim().parse::<f64>().is_ok_and(f64::is_finite) => {
+            *held = Some(match (held.as_deref(), from.as_ref().and_then(|from| from.at.parse::<f64>().ok())) {
+                (Some("edge"), Some(from)) => (at.trim().parse::<f64>().unwrap_or(from) - from).to_string(),
+                _ => at.trim().to_owned(),
+            });
+        }
+        _ => {}
+    };
+    match local {
+        "layoutTarget" => place.inner = val == Some("inner"),
+        "xMode" | "x" => edge(&mut place.x),
+        "yMode" | "y" => edge(&mut place.y),
+        "wMode" | "w" => size(&mut place.width, &place.x),
+        "hMode" | "h" => size(&mut place.height, &place.y),
+        _ => {}
     }
 }
 

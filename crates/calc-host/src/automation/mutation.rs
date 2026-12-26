@@ -76,6 +76,27 @@ impl WorkbookAutomation {
             super::Access::Invocation(_) => Err(AutoError::not_modelled("xlCoerce of a macro in a formula", XL_SET_OWNER)),
         })
     }
+    /// A worksheet function that a macro of an add-in calls (`xlfSum`, `xlfNow`). It reads the cells of this workbook, and
+    /// the clock as it is now.
+    pub fn xl_worksheet(&self, name: &str, operands: &[CalcValue]) -> Result<CalcValue, AutoError> {
+        let target = calc_func::catalogue().resolve_surface(calc_func::Notation::Call, name)
+            .map_err(|_| AutoError::not_modelled(format!("the function {name} in a macro"), "dc-snz.2"))?;
+        let now = self.runtime().local_time();
+        self.with_access(|access| match access {
+            super::Access::Session(session, strict) => {
+                let operands = operands.iter().enumerate().map(|(at, operand)| match operand.as_reference() {
+                    Some(own) if target.parameter_class(at) == Some(calc_func::ParameterClass::Value) => match own.areas() {
+                        [area] => super::read_session(session, *area, strict),
+                        _ => Ok(CalcValue::error(WorksheetErrorCode::Value)),
+                    },
+                    _ => Ok(operand.clone()),
+                });
+                let operands = operands.collect::<Result<Vec<_>, _>>()?;
+                super::function_on(session, strict, target, name, &operands, now)
+            }
+            super::Access::Invocation(_) => Err(AutoError::not_modelled("a worksheet function of a macro in a formula", "dc-snz.2")),
+        })
+    }
     /// The cells the person has selected, or the active cell, for the C API's `xlfSelection` and `xlfActiveCell`.
     pub fn xl_selected(&self, whole: bool) -> Result<ReferenceLike, AutoError> {
         let meta = self.metadata()?;
@@ -303,6 +324,7 @@ impl WorkbookAutomation {
             let from_undo = runtime.app.invoking_undo.get();
             let before = (registered.is_some() || from_undo).then(|| session.host().skin_stamp());
             let previous = std::mem::replace(&mut session.host.editor, crate::Editor::Program);
+            session.program_edited = true;
             let reply = call(session);
             session.host.editor = previous;
             if let Some(before) = before {

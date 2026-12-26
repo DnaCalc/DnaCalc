@@ -10,7 +10,11 @@
 //! `calc-platform-desktop`'s; the add-in set is `calc-addin-host`'s.
 mod closing;
 mod files;
+mod macro_tools;
 mod manage_addins;
+mod update;
+mod window;
+mod windows;
 #[cfg(windows)]
 mod classic_com;
 #[cfg(windows)]
@@ -27,15 +31,15 @@ mod host_desktop;
 #[cfg(target_os = "linux")]
 pub(crate) use host_desktop::describe as describe_desktop;
 
-use crate::carrier::{CHANNEL_MARK, SkinCarrier, channel_of, is_skin_handshake};
+use crate::carrier::{CHANNEL_MARK, channel_of, is_skin_handshake};
 use com::Com;
 use crate::fetch::ThreadedFetch;
 use crate::file_import::LocalFiles;
 use calc_addin_host::{AddinHost, Document};
 use calc_platform_desktop::{
-    Shell, ThreadMessage, TimerWatch, WebView, WebViewOptions,
-    run_message_loop, split_message, start_time::note,
+    Shell, ThreadMessage, TimerWatch, run_message_loop, split_message, start_time::note,
 };
+use window::Window;
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
@@ -88,6 +92,9 @@ struct Options {
     /// `--debug-vba`: once the person enables a workbook's macros, its project runs under the VBA
     /// debugger and an IDE attaches to this process by its id (dc-21icn).
     debug_vba: bool,
+    /// `--edit-macros`: the shown workbook's macros are in a folder that a code editor opens, and
+    /// its edits come into the workbook.
+    edit_macros: bool,
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
@@ -112,6 +119,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         trust_macros: false,
         macros: None,
         debug_vba: false,
+        edit_macros: false,
     };
     let mut args = args.iter().enumerate();
     while let Some((position, arg)) = args.next() {
@@ -147,6 +155,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--open" => o.open = Some(PathBuf::from(value()?)),
             "--trust-macros" => o.trust_macros = true,
             "--debug-vba" => o.debug_vba = true,
+            "--edit-macros" => o.edit_macros = true,
             "--macros" => {
                 let text = value()?;
                 o.macros = Some(
@@ -196,6 +205,12 @@ const HOST: &str = "dnacalc.app";
 /// The workbook name the add-ins see.
 const WORKBOOK: &str = "Book1";
 
+/// A workbook that no page shows yet, and the file it is from.
+struct StartupWorkbook {
+    session: calc_host::HostSession,
+    file: Option<calc_platform_desktop::origin::OpenedFile>,
+}
+
 struct App {
     /// What COM clients and COM add-ins have of the program: on Windows only.
     com: Com,
@@ -204,51 +219,54 @@ struct App {
     /// headless start (`-Embedding` with no page) works on. It leaves the runtime when Classic's
     /// workbook opens.
     provisional: RefCell<Option<calc_skin_host::SkinHost>>,
-    /// Classic's workbook in the program's runtime.
-    classic_workbook: Cell<Option<u64>>,
-    /// The page's WebView: absent while the app runs headless for a COM client.
-    web: Option<WebView>,
-    journal: Option<crate::journal::DesktopSession>,
+    /// The open windows, in opening order. There is always one.
+    windows: RefCell<Vec<Rc<Window>>>,
+    /// The window the person works in.
+    active: RefCell<Rc<Window>>,
+    /// Where each open workbook has a window of its own; else the one window shows the active workbook.
+    own_windows: Option<windows::Windows>,
+    /// What the program was started with, for its further windows.
+    options: Rc<Options>,
+    /// The windows whose pages the program is answering, the latest last ([`App::window`]).
+    serving: RefCell<Vec<Rc<Window>>>,
     /// The native add-in set: what `--xll` loaded at start and what the person loads in the Add-ins window. It
     /// always exists. It is borrowed while an add-in loads or ends, which can come back here through its messages.
     addins: RefCell<AddinHost>,
     /// The list the Add-ins window shows, and the VBA add-ins: hidden workbooks of the program's runtime.
     addin_list: crate::addins::Addins,
     fetch: Rc<ThreadedFetch>,
-    frame: *mut std::ffi::c_void,
-    probe: Option<PathBuf>,
     quit: Cell<bool>,
-    /// The outermost window (what `Application.Hwnd` gives).
-    window: usize,
     /// A hidden COM start whose page has not connected by then shows its window rather than keep
     /// the client waiting for a server that is never published.
     show_by: Cell<Option<Instant>>,
     /// The add-ins' functions, bound to each workbook Classic's page opens (a page's load opens a new one).
     functions: RefCell<Option<calc_host::CallableTable>>,
-    /// Level-1 `calc-skin` channels (Classic's primary worker and the further workers a page starts).
-    skin: RefCell<SkinCarrier>,
-    skin_tick: Cell<Instant>,
     rtd: Rc<dyn calc_host::RtdConnector>,
     /// The file named on the command line, given to the first worker the page starts.
     opening: RefCell<Option<calc_platform_desktop::origin::OpenedFile>>,
+    /// The first page's workbook, read while the page was still loading.
+    prepared: RefCell<Option<Result<StartupWorkbook, String>>>,
     /// The default macro security, or the level the program was started with (dc-15dk), and the
     /// per-user folder the person's choice is stored in (never a level the flag or the variable pins).
     macro_policy: Cell<calc_macro_security::MacroPolicy>,
     settings: PathBuf,
     /// What the person chose for single workbooks.
     chosen_workbooks: Rc<crate::workbooks::ChosenWorkbooks>,
-    /// `--debug-vba`: debug the project of each workbook whose macros the person enabled.
-    debug_vba: bool,
+    /// `--debug-vba`, or the page's command: debug the project of each workbook whose macros the person enabled.
+    debug_vba: Cell<bool>,
     /// Classic's workbook under the VBA debugger (dc-21icn), and the workbook last tried, so a
     /// refusal is reported once.
     vba_debugging: RefCell<Option<crate::vba_debug::VbaDebugging>>,
     vba_debug_tried: Cell<Option<calc_skin::WorkbookId>>,
     /// The page's messages that arrived while VBA was stopped and wait for the stopped call to return,
     /// in order, and whether they are being delivered now.
-    break_held: RefCell<VecDeque<String>>,
+    break_held: RefCell<VecDeque<(Rc<Window>, String)>>,
     replaying: Cell<bool>,
-    /// What the page and the workbooks' forms tell each other.
+    /// Newer versions of the program (update.rs).
+    updates: Rc<update::Updates>,
+    /// What the pages and the workbooks' forms tell each other, and the window that shows each open form.
     forms: RefCell<Option<Rc<calc_vba::calcforms::MessageLink>>>,
+    form_homes: RefCell<std::collections::BTreeMap<u64, std::rc::Weak<Window>>>,
 }
 
 /// The mark on the page's messages about UserForms, both ways (desktop-bridge.js).
@@ -278,9 +296,12 @@ fn read_open_file(
 /// calculation, external COM calls are turned down meanwhile (RPC_E_CALL_REJECTED), as Excel
 /// rejects them there (dba1's VBE answers D1 a; dc-kimh9); stopped in a macro or event run they
 /// are served, as in Excel.
-fn vba_pump() -> Box<dyn FnMut(crate::vba_debug::Stopped)> {
+fn vba_pump(window: std::rc::Weak<Window>) -> Box<dyn FnMut(crate::vba_debug::Stopped)> {
     let mut told = false;
     Box::new(move |stopped| {
+        if let Some(window) = window.upgrade() {
+            window.show_macro_stop(true);
+        }
         let refusing = com::refuse_calls(stopped, &mut told);
         calc_platform_desktop::pump_window_messages();
         drop(refusing);
@@ -297,11 +318,37 @@ thread_local! {
 /// The window's messages while `Application.Wait` holds the thread, as in an add-in's `Auto_Open` (dc-hgdyh). A macro
 /// of the page's own workbook is parked instead, and the page goes on meanwhile. Escape stops the wait, as it
 /// interrupts a macro in Excel, and so does closing the window.
-fn wait_pump(frame: *mut std::ffi::c_void) -> bool {
+fn wait_pump(closed: impl Fn() -> bool) -> bool {
     HOLDING.set(true);
     let escaped = calc_platform_desktop::pump_window_messages();
     HOLDING.set(false);
-    escaped || calc_platform_desktop::client_size(frame).is_none()
+    escaped || closed()
+}
+
+/// An add-in's message box. The program takes no other work until the person answers it, as the add-in's macro has the
+/// workbook. `buttons` is `MsgBox`'s number, and so is the answer.
+fn ask_for_addin(frame: *mut std::ffi::c_void, text: &str, title: &str, buttons: i32) -> Option<i32> {
+    use calc_platform_desktop::dialogs::{self, Buttons, Pressed};
+    let (choices, ok) = match buttons & 7 {
+        0 => (Buttons::Ok, 1),
+        1 => (Buttons::OkCancel, 1),
+        3 => (Buttons::YesNoCancel, 1),
+        4 => (Buttons::YesNo, 1),
+        // Retry and Cancel. The box says OK for Retry.
+        5 => (Buttons::OkCancel, 4),
+        _ => return None,
+    };
+    let stop = buttons & 0x70 == 0x10;
+    let (held, asked) = (HOLDING.replace(true), ASKING.replace(true));
+    let pressed = dialogs::message(frame, title, text, choices, stop);
+    HOLDING.set(held);
+    ASKING.set(asked);
+    Some(match pressed {
+        Pressed::Ok => ok,
+        Pressed::Cancel => 2,
+        Pressed::Yes => 6,
+        Pressed::No => 7,
+    })
 }
 
 impl App {
@@ -319,7 +366,8 @@ impl App {
             channel_text = format!("@{channel}{CHANNEL_MARK}{text}");
             &channel_text
         };
-        let Some(web) = &self.web else {
+        let window = self.window();
+        let Some(web) = &window.web else {
             return;
         };
         if let Err(why) = web.post(text, bytes) {
@@ -327,25 +375,32 @@ impl App {
         }
     }
 
-    fn open_skin_primary(&self) -> Result<calc_skin_host::WireSession, String> {
-        let opened = self.opening.borrow_mut().take();
-        let origin = opened.as_ref().map(|file| file.origin).unwrap_or_default();
+    /// Reads the workbook that the first page is going to ask for: the file the program was started with, or an empty
+    /// one. No page, runtime or macro has it yet.
+    fn prepare_startup_workbook(&self) {
+        let window = self.window();
+        let first = self.provisional.borrow().is_some() && window.given.borrow().is_none();
+        let connected = window.skin.try_borrow().map_or(true, |skin| skin.has_primary());
+        if first && !connected && self.prepared.borrow().is_none() {
+            let workbook = self.read_startup_workbook();
+            note("workbook read");
+            *self.prepared.borrow_mut() = Some(workbook);
+        }
+    }
+
+    fn read_startup_workbook(&self) -> Result<StartupWorkbook, String> {
+        let file = self.opening.borrow_mut().take();
         let options = crate::carrier::regional_options();
-        // The file's own level is known when `start_file_macros` has it. Until then its formulas reach nothing.
-        let mut level = self.macro_policy.get().level();
-        let mut read = None;
-        let mut session = match opened {
-            Some(opened) => {
-                level = calc_macro_security::MacroSecurity::Off;
-                read = Some(opened.bytes.clone());
+        let session = match &file {
+            Some(file) => {
                 let mut session = calc_host::HostSession::open_named(
-                    std::sync::Arc::new(calc_host::MemorySource::new(opened.bytes)),
+                    std::sync::Arc::new(calc_host::MemorySource::new(file.bytes.clone())),
                     &calc_host::OpenPolicy::default(),
                     options,
-                    &opened.name,
+                    &file.name,
                 )
                 .map_err(|error| format!("open startup workbook: {error:?}"))?;
-                session.set_file_location(opened.path.to_string_lossy().into_owned());
+                session.set_file_location(file.path.to_string_lossy().into_owned());
                 session
             }
             None => calc_host::HostSession::open(
@@ -355,6 +410,22 @@ impl App {
             )
             .map_err(|error| format!("open blank workbook: {error:?}"))?,
         };
+        Ok(StartupWorkbook { session, file })
+    }
+
+    fn open_skin_primary(&self) -> Result<calc_skin_host::WireSession, String> {
+        let prepared = self.prepared.borrow_mut().take();
+        let StartupWorkbook { mut session, file } = prepared.unwrap_or_else(|| self.read_startup_workbook())?;
+        let origin = file.as_ref().map(|file| file.origin).unwrap_or_default();
+        // The file's own level is known when `start_file_macros` has it. Until then its formulas reach nothing.
+        let level = match &file {
+            Some(_) => calc_macro_security::MacroSecurity::Off,
+            None => self.macro_policy.get().level(),
+        };
+        let read = file.map(|file| {
+            self.window().opened.replace(Some((file.name, file.bytes.clone())));
+            file.bytes
+        });
         session.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
         session.set_fetch_route(self.fetch.clone());
         session.set_import_route(Rc::new(LocalFiles));
@@ -370,15 +441,19 @@ impl App {
             calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local()),
         )
         .ok_or("the runtime did not hold Classic's workbook")?;
-        self.classic_workbook.set(Some(workbook));
+        self.window().workbook.set(Some(workbook));
         // Read the machine clock at open and at each requested calculation.
         let wire = calc_skin_host::WireSession::from_host(host);
         wire.host().set_wall_clock(calc_platform_desktop::local_serial_clock);
+        wire.host().set_function_info_reader(calc_addin_host::function_info_beside);
         wire.host().set_number_shortcuts(crate::carrier::computer_shortcuts());
         if let Some(functions) = self.functions.borrow().clone() {
             wire.host().set_external_functions(functions)?;
         }
-        wire.host().follow_active_workbook();
+        match &self.own_windows {
+            Some(windows) => wire.host().keep_to_own_window(&windows.desk),
+            None => wire.host().follow_active_workbook(),
+        }
         wire.host().offer_addins(self.addin_list.desk.clone());
         wire.host().remember_choices(self.chosen_workbooks.clone(), read.as_deref());
         wire.host().start_file_macros(calc_skin_host::MacroCarrier::Desktop, self.macro_policy.get(), origin)
@@ -395,8 +470,9 @@ impl App {
     }
 
     /// What Classic's workbook has published since: its frames and tiles, for the page.
-    fn post_primary_packets(&self) {
-        let packets = match self.skin.try_borrow() {
+    pub(super) fn post_primary_packets(&self) {
+        let window = self.window();
+        let packets = match window.skin.try_borrow() {
             Ok(carrier) => carrier.primary().map(|skin| skin.drain_packets()).unwrap_or_default(),
             Err(_) => return,
         };
@@ -407,7 +483,7 @@ impl App {
     /// client activated it: the program's own parts go along. One that a macro made gets the program's routes to
     /// web pages and files, as each workbook opened in the page has them.
     fn follow_shown_workbook(&self) {
-        let Some(held) = self.classic_workbook.get() else { return };
+        let Some(held) = self.window().workbook.get() else { return };
         let Some(shown) = self.with_shown_host(|host| host.shown_workbook()).flatten() else { return };
         if shown == held {
             return;
@@ -418,14 +494,15 @@ impl App {
             session.set_fetch_route(self.fetch.clone());
             session.set_import_route(Rc::new(LocalFiles));
         }
-        self.classic_workbook.set(Some(shown));
+        self.window().workbook.set(Some(shown));
         self.switch_classic_automation();
     }
 
     /// Runs `call` on the workbook on show: Classic's when its page is connected, else the
     /// provisional workbook. `None` while it is busy.
     pub(super) fn with_shown_host<R>(&self, call: impl FnOnce(&calc_skin_host::SkinHost) -> R) -> Option<R> {
-        let carrier = self.skin.try_borrow().ok()?;
+        let window = self.window();
+        let carrier = window.skin.try_borrow().ok()?;
         if let Some(primary) = carrier.primary() {
             return Some(call(primary.host()));
         }
@@ -438,7 +515,7 @@ impl App {
     fn request(&self, message: &str) {
         if HOLDING.get() {
             // The waiting macro may hold the workbook: the page is answered when it has gone on.
-            return self.break_held.borrow_mut().push_back(message.to_owned());
+            return self.break_held.borrow_mut().push_back((self.window(), message.to_owned()));
         }
         if self.in_vba_break() {
             return self.request_in_vba_break(message);
@@ -472,7 +549,8 @@ impl App {
         }
         loop {
             let next = self.break_held.borrow_mut().pop_front();
-            let Some(message) = next else { break };
+            let Some((window, message)) = next else { break };
+            let _for = self.serving(&window);
             self.request(&message);
             if self.in_vba_break() {
                 break;
@@ -497,7 +575,7 @@ impl App {
     /// until the stopped call returned.
     fn request_in_vba_break(&self, message: &str) {
         if message.starts_with(FORM_MARK) {
-            return self.break_held.borrow_mut().push_back(message.to_owned());
+            return self.break_held.borrow_mut().push_back((self.window(), message.to_owned()));
         }
         let (channel, text) = channel_of(message);
         let (text, _) = split_message(text);
@@ -510,8 +588,9 @@ impl App {
         match crate::vba_debug::refusal_in_break(text, stopped) {
             Some(refusal) => {
                 if refusal.break_mode_box {
+                    let _others = self.asking();
                     calc_platform_desktop::dialogs::message(
-                        self.frame,
+                        self.window().frame,
                         crate::vba_debug::BREAK_MODE_TITLE,
                         crate::vba_debug::BREAK_MODE,
                         calc_platform_desktop::dialogs::Buttons::Ok,
@@ -520,7 +599,7 @@ impl App {
                 }
                 self.post_to(channel, &refusal.reply, None);
             }
-            None => self.break_held.borrow_mut().push_back(message.to_owned()),
+            None => self.break_held.borrow_mut().push_back((self.window(), message.to_owned())),
         }
     }
 
@@ -528,7 +607,8 @@ impl App {
     /// VBA project; another file opened in the page ends debugging (its agent goes); with
     /// `--debug-vba`, a workbook whose macros run starts it.
     fn sync_vba_debugging(&self) {
-        let (Ok(mut debugging), Ok(carrier)) = (self.vba_debugging.try_borrow_mut(), self.skin.try_borrow()) else {
+        let shown = self.window();
+        let (Ok(mut debugging), Ok(carrier)) = (self.vba_debugging.try_borrow_mut(), shown.skin.try_borrow()) else {
             return;
         };
         let Some(window) = carrier.primary().map(|wire| wire.host()) else {
@@ -537,8 +617,17 @@ impl App {
             return;
         };
         if let Some(current) = debugging.as_ref() {
-            if let Err(why) = current.settle(window) {
-                eprintln!("dna-calc-desktop: the IDE's edit is not in the workbook: {why}");
+            match current.settle(window) {
+                Ok(false) => {}
+                Ok(true) => {
+                    if let Ok(mut editing) = shown.macros.editing.try_borrow_mut()
+                        && let Some(editing) = editing.as_mut()
+                        && let Err(why) = editing.show(window)
+                    {
+                        eprintln!("dna-calc-desktop: the editor doesn't have the debugger's edit: {why}");
+                    }
+                }
+                Err(why) => eprintln!("dna-calc-desktop: the IDE's edit is not in the workbook: {why}"),
             }
             if !current.debugs(window) {
                 *debugging = None;
@@ -548,7 +637,7 @@ impl App {
             return;
         };
         if debugging.is_some()
-            || !self.debug_vba
+            || !self.debug_vba.get()
             || !window.file_macros_enabled()
             || self.vba_debug_tried.replace(Some(workbook)) == Some(workbook)
         {
@@ -556,7 +645,7 @@ impl App {
         }
         // Requests reach the agent on the 8 ms tick (`tick` calls `idle`), so the waker has
         // nothing to post.
-        match crate::vba_debug::VbaDebugging::start(window, std::sync::Arc::new(|| {}), vba_pump()) {
+        match crate::vba_debug::VbaDebugging::start(window, std::sync::Arc::new(|| {}), vba_pump(Rc::downgrade(&shown))) {
             Ok(started) => {
                 eprintln!(
                     "dna-calc-desktop: Debug VBA: attach an IDE to process {} ({})",
@@ -569,21 +658,42 @@ impl App {
         }
     }
 
+    /// The page of this window has its workbook. The first one takes over from the provisional workbook; `had` is the
+    /// workbook that a page had before it loaded again.
+    fn bind_window(&self, had: Option<u64>) {
+        if self.provisional.borrow().is_some() {
+            return self.bind_classic_automation();
+        }
+        let runtime = calc_host::automation::HostRuntime::thread_default();
+        if let Some(had) = had.filter(|had| Some(*had) != self.window().workbook.get()) {
+            runtime.detach_workbook(had);
+        }
+        if Rc::ptr_eq(&self.window(), &self.active.borrow()) {
+            self.switch_classic_automation();
+        }
+    }
+
+    /// Whether every window has closed.
+    fn windows_gone(&self) -> bool {
+        self.open_windows().iter().all(|window| calc_platform_desktop::client_size(window.frame).is_none())
+    }
+
     fn request_to_server(&self, message: &str) {
         let (channel, message) = channel_of(message);
+        let window = self.window();
         if channel != 0 {
             if is_skin_handshake(message) {
-                if let Err(why) = self.skin.borrow_mut().open_extra(channel) {
+                if let Err(why) = window.skin.borrow_mut().open_extra(channel) {
                     eprintln!("dna-calc-desktop: {why}");
                 }
                 return;
             }
             if message == "bye" {
-                self.skin.borrow_mut().close_extra(channel);
+                window.skin.borrow_mut().close_extra(channel);
                 return;
             }
             let (text, bytes) = split_message(message);
-            match self.skin.borrow_mut().handle_message(channel, text, bytes) {
+            match window.skin.borrow_mut().handle_message(channel, text, bytes) {
                 Some(packets) => self.post_skin_packets(channel, packets),
                 None => eprintln!("dna-calc-desktop: worker {channel} has no workbook; its message is dropped"),
             }
@@ -591,7 +701,7 @@ impl App {
         }
         // A close acknowledgement can arrive during an add-in's nested message loop.
         if let Some(ticket) = message.strip_prefix("desktop:close-ready:") {
-            if let Ok(ticket) = ticket.parse() && let Ok(mut carrier) = self.skin.try_borrow_mut() {
+            if let Ok(ticket) = ticket.parse() && let Ok(mut carrier) = window.skin.try_borrow_mut() {
                 carrier.close_ready(ticket);
             }
             return;
@@ -609,12 +719,18 @@ impl App {
         if is_skin_handshake(message) {
             note("the page connects");
             self.com.page_connects();
-            match self.open_skin_primary() {
+            // A page that loads again gets an empty workbook, and the one it had goes.
+            let had = window.workbook.get();
+            let given = window.given.take();
+            match given.map_or_else(|| self.open_skin_primary(), Ok) {
                 Ok(wire) => {
                     note("workbook open");
-                    self.skin.borrow_mut().set_primary(wire);
-                    self.skin_tick.set(Instant::now());
-                    self.bind_classic_automation();
+                    window.skin.borrow_mut().set_primary(wire);
+                    window.skin_tick.set(Instant::now());
+                    self.bind_window(had);
+                    if let Some((name, bytes)) = window.opened.take() {
+                        self.post(&format!("desktop:opened:{name}"), Some(&bytes));
+                    }
                 }
                 Err(why) => {
                     eprintln!("dna-calc-desktop: {why}");
@@ -630,7 +746,7 @@ impl App {
             return;
         }
         if let Some(json) = message.strip_prefix("probe:") {
-            if let Some(path) = &self.probe {
+            if let Some(path) = &self.options.probe {
                 if let Err(why) = std::fs::write(path, json) {
                     eprintln!("dna-calc-desktop: cannot write the probe: {why}");
                 }
@@ -639,19 +755,19 @@ impl App {
             return;
         }
         let (text, bytes) = split_message(message);
-        if !self.skin.borrow().has_primary() && calc_skin_host::is_skin_control(text) {
+        if !window.skin.borrow().has_primary() && calc_skin_host::is_skin_control(text) {
             if let Ok(wire) = self.open_skin_primary() {
-                self.skin.borrow_mut().set_primary(wire);
-                self.bind_classic_automation();
-                self.skin_tick.set(Instant::now());
+                window.skin.borrow_mut().set_primary(wire);
+                self.bind_window(None);
+                window.skin_tick.set(Instant::now());
             }
         }
-        if self.skin.borrow().has_primary() {
-            if let Some(packets) = self.skin.borrow_mut().handle_message(0, text, bytes) {
+        if window.skin.borrow().has_primary() {
+            if let Some(packets) = window.skin.borrow_mut().handle_message(0, text, bytes) {
                 self.post_skin_packets(0, packets);
             }
             // The default alone: what the person chose for the open workbook is kept with that workbook.
-            let policy = self.skin.borrow().primary().map(|wire| wire.host().macro_policy().for_any_file());
+            let policy = window.skin.borrow().primary().map(|wire| wire.host().macro_policy().for_any_file());
             if let Some(policy) = policy.filter(|policy| *policy != self.macro_policy.get()) {
                 self.store_macro_policy(policy);
             }
@@ -673,20 +789,30 @@ impl App {
         }
     }
 
-    /// The fetches that finished: each resumes its waiting cell.
+    /// The fetches that finished: each resumes its waiting cell, in whichever workbook asked.
     fn fetched(&self) {
-        let completed = self.fetch.take();
-        self.with_shown_host(|host| {
-            host.with_session(calc_skin::SelectionCause::Open, |session| {
-                for (request, kind, reply) in completed {
-                    let token = session.host().pending_async().into_iter().find(|token| token.request == request);
-                    if let Some(token) = token {
-                        session.complete_async(&token, reply.into_value(kind));
+        let completed: Vec<_> =
+            self.fetch.take().into_iter().map(|(request, kind, reply)| (request, reply.into_value(kind))).collect();
+        self.complete_async(&completed);
+    }
+
+    /// Hands answers to the cells that wait for them. The numbers of the requests are the program's, so each finds the
+    /// one workbook that asked.
+    fn complete_async(&self, answers: &[(u64, calc_value::CalcValue)]) {
+        for window in self.open_windows() {
+            let _for = self.serving(&window);
+            self.with_shown_host(|host| {
+                host.with_session(calc_skin::SelectionCause::Open, |session| {
+                    for (request, value) in answers {
+                        let token = session.host().pending_async().into_iter().find(|token| token.request == *request);
+                        if let Some(token) = token {
+                            session.complete_async(&token, value.clone());
+                        }
                     }
-                }
-            })
-        });
-        self.post_primary_packets();
+                })
+            });
+            self.post_primary_packets();
+        }
     }
 
     fn tick(&self) {
@@ -699,7 +825,7 @@ impl App {
                 eprintln!(
                     "dna-calc-desktop: the page has not connected in a hidden COM start; showing the window"
                 );
-                calc_platform_desktop::show_window(self.window, true);
+                calc_platform_desktop::show_window(self.window().shell.hwnd(), true);
             }
         }
         if let Ok(debugging) = self.vba_debugging.try_borrow()
@@ -707,51 +833,21 @@ impl App {
         {
             debugging.idle();
         }
+        for window in self.open_windows() {
+            window.show_macro_stop(false);
+        }
         self.tick_server();
+        self.sync_macro_editing();
         self.sync_vba_debugging();
         self.deliver_held();
+        self.serve_macro_files();
         self.serve_addins();
     }
 
-    /// Native returns, RTD, calculation and the window's size, once per tick.
+    /// Native returns, RTD, calculation and the windows' sizes, once per tick.
     fn tick_server(&self) {
         self.update_ribbon(None);
-        if let Some(web) = &self.web {
-            web.sync_parent();
-        }
-        if let Ok(addins) = self.addins.try_borrow() {
-            let async_returns = addins.take_async_returns();
-            let evaluating = self.with_shown_host(|host| host.has_pending_calculation()).unwrap_or(false);
-            let rtd_inputs = addins.poll_rtd(evaluating).unwrap_or_default();
-            if !async_returns.is_empty() || !rtd_inputs.is_empty() {
-                self.with_shown_host(|host| {
-                    host.with_session(calc_skin::SelectionCause::Open, |session| {
-                        for returned in async_returns {
-                            let token = session
-                                .host()
-                                .pending_async()
-                                .into_iter()
-                                .find(|token| token.request == returned.request);
-                            if let Some(token) = token {
-                                let value = returned.value.unwrap_or_else(|_| {
-                                    calc_value::CalcValue::error(calc_value::WorksheetErrorCode::Value)
-                                });
-                                session.complete_async(&token, value);
-                            }
-                        }
-                        for input in rtd_inputs {
-                            session.update_rtd(input.topic, input.lease, input.sequence, input.value);
-                        }
-                    })
-                });
-                self.post_primary_packets();
-            }
-        }
-        if let Ok(office) = self.addin_list.office.try_borrow()
-            && self.with_shown_host(|host| !host.busy() && crate::office::tend(&office, host)).unwrap_or(false)
-        {
-            self.post_primary_packets();
-        }
+        self.take_in_from_addins();
         // Classic's workbook calculates in the carrier's tick; the provisional one here.
         if let Ok(provisional) = self.provisional.try_borrow()
             && let Some(host) = provisional.as_ref()
@@ -761,18 +857,72 @@ impl App {
                 host.advance();
             }
         }
+        for window in self.open_windows() {
+            let _for = self.serving(&window);
+            self.tick_window(&window);
+        }
+        self.follow_shown_workbook();
+    }
+
+    /// The add-ins' asynchronous returns and RTD values go to the workbooks that wait for them.
+    fn take_in_from_addins(&self) {
+        let Ok(addins) = self.addins.try_borrow() else { return };
+        let returned = addins.take_async_returns();
+        let windows = self.open_windows();
+        let evaluating = windows.iter().any(|window| {
+            let _for = self.serving(window);
+            self.with_shown_host(|host| host.has_pending_calculation()).unwrap_or(false)
+        });
+        let rtd_inputs = addins.poll_rtd(evaluating).unwrap_or_default();
+        if !returned.is_empty() {
+            let answers: Vec<_> = returned
+                .into_iter()
+                .map(|returned| {
+                    let failed = |_| calc_value::CalcValue::error(calc_value::WorksheetErrorCode::Value);
+                    (returned.request, returned.value.unwrap_or_else(failed))
+                })
+                .collect();
+            self.complete_async(&answers);
+        }
+        if rtd_inputs.is_empty() {
+            return;
+        }
+        for window in windows {
+            let _for = self.serving(&window);
+            self.with_shown_host(|host| {
+                host.with_session(calc_skin::SelectionCause::Open, |session| {
+                    // A workbook takes only the values of the topics it is connected to.
+                    for input in &rtd_inputs {
+                        session.update_rtd(input.topic.clone(), input.lease, input.sequence, input.value.clone());
+                    }
+                })
+            });
+            self.post_primary_packets();
+        }
+    }
+
+    /// One window's share of a tick: its size, its workbook's calculation and what its page gets.
+    fn tick_window(&self, window: &Window) {
+        if let Some(web) = &window.web {
+            web.sync_parent();
+        }
+        if let Ok(office) = self.addin_list.office.try_borrow()
+            && self.with_shown_host(|host| !host.busy() && crate::office::tend(&office, host)).unwrap_or(false)
+        {
+            self.post_primary_packets();
+        }
         if let Ok(addins) = self.addins.try_borrow()
             && addins.native().hears_calculations()
             && let Some(ended) = self.with_shown_host(|host| host.take_calculation_endings())
         {
             addins.native().tell_calculations(ended.cancelled, ended.completed);
         }
-        let elapsed = self.skin_tick.replace(Instant::now()).elapsed();
-        for (channel, control, bytes) in self.skin.borrow().tick(elapsed, Duration::from_millis(6))
-        {
+        let elapsed = window.skin_tick.replace(Instant::now()).elapsed();
+        let Ok(carrier) = window.skin.try_borrow() else { return };
+        for (channel, control, bytes) in carrier.tick(elapsed, Duration::from_millis(6)) {
             self.post_to(channel, &control, bytes.as_deref());
         }
-        self.follow_shown_workbook();
+        drop(carrier);
         #[cfg(windows)]
         self.follow_native_panes();
     }
@@ -780,7 +930,10 @@ impl App {
 
 pub fn run(args: &[String]) -> Result<(), String> {
     note("program runs");
-    let o = options(args)?;
+    let o = Rc::new(options(args)?);
+    let settings = calc_platform_desktop::macro_security::default_folder();
+    // Before a window shows: while an update exchanges the program's files, the new program opens what this one was given.
+    let Some(updates) = update::Updates::enter(&o, &settings) else { return Ok(()) };
     let opening = o.open.as_deref().map(read_open_file).transpose()?;
     #[cfg(not(windows))]
     if o.automation {
@@ -811,8 +964,10 @@ Open the download page now?"
     // Per-monitor awareness: the page renders at the display's real scale.
     #[cfg(windows)]
     calc_platform_desktop::per_monitor_dpi_aware();
-    let shell = Shell::new("DNA Calc")?;
+    let shell = Rc::new(Shell::new("DNA Calc")?);
     let frame = shell.workbook_hwnd();
+    #[cfg(windows)]
+    shell.start_with(window::start_look());
     // A COM start (dc-4ov5z) is not the person's until a client shows it: hidden, and it ends when
     // its last client lets go. With no page there is nothing to show (dc-j5c2s).
     com::started(!o.embedding, !o.headless);
@@ -824,70 +979,16 @@ Open the download page now?"
         }
     }
     note("window");
-    let user_data = calc_platform_desktop::folders::page_data();
-    let mut browser_args = o.webview_args.clone();
-    if let Some(port) = o.debug_port {
-        browser_args.push_str(&format!(
-            " --remote-debugging-port={port} --remote-allow-origins=*"
-        ));
-    }
-    let deployment = calc_platform_desktop::deployment::read(o.deployment.as_deref())?;
-    // Headless (-Embedding, no page): no WebView is created at all.
-    let journal = (!o.headless).then(|| crate::journal::DesktopSession::new(&user_data));
-    let web = if o.headless {
-        None
-    } else {
-        let web = WebView::create(
-            frame,
-            &WebViewOptions {
-                user_data: &user_data,
-                browser_args,
-            },
-        )?;
-        // F5, Ctrl+R, Ctrl+P, Ctrl+F and F12 are the workbook's (Go To, Fill Right, Print, Find,
-        // Save As), never the browser's: a reload would lose unsaved work (dc-7e5b6).
-        if let Err(why) = web.disable_browser_keys() {
-            eprintln!("dna-calc-desktop: {why}");
-        }
-        // Paste from the ribbon or a menu reads the clipboard without a prompt, as Excel's does.
-        if let Err(why) = web.allow_clipboard_read(calc_platform_desktop::page_url(HOST, "").trim_end_matches('/')) {
-            eprintln!("dna-calc-desktop: clipboard read: {why}");
-        }
-        if o.no_print_ui {
-            web.add_script("window.__dnacalcNoPrintUi = true;")?;
-        }
-        if let Some(session) = &journal {
-            web.add_script(&session.startup_script())?;
-        }
-        if let Some(source) = &deployment {
-            // Fixed before the page's first script, so that nothing in the page can change it.
-            let source = serde_json::to_string(source).map_err(|e| e.to_string())?;
-            web.add_script(&format!(
-                "Object.defineProperty(window, '__dnacalcDeployment', {{ value: {source} }});"
-            ))?;
-        }
-        #[cfg(target_os = "linux")]
-        host_desktop::before_the_page(&web)?;
-        web.add_script(include_str!("../../dna-calc-preview/web/desktop-bridge.js"))?;
-        #[cfg(windows)]
-        web.add_script(include_str!("ribbon.js"))?;
-        #[cfg(not(windows))]
-        web.draw_characters(characters::draw);
-        if let Some(folder) = &o.save_dir {
-            std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-            web.save_downloads_to(folder)?;
-        }
-        Some(web)
-    };
-
-    note("page prepared");
+    // The browser's processes start beside what the program does next.
+    let browser = Window::begin(&shell, &o);
+    note("browser asked for");
     // The provisional workbook, which COM clients and the add-ins see until Classic's page connects:
     // with the desktop's fetch route, add-ins and RTD, as each workbook Classic opens has them.
-    let settings = calc_platform_desktop::macro_security::default_folder();
     let macro_policy =
         calc_platform_desktop::macro_security::policy(&settings, o.trust_macros, o.macros);
     let fetch = Rc::new(ThreadedFetch::new());
     let runtime = calc_host::automation::HostRuntime::thread_default();
+    runtime.show_file_dialogs();
     let mut session = calc_host::HostSession::open(
         std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
         &calc_host::OpenPolicy::default(),
@@ -901,6 +1002,8 @@ Open the download page now?"
     let session = Rc::new(RefCell::new(session));
     let provisional_book = runtime.adopt(session.clone());
     note("blank workbook");
+    #[cfg(windows)]
+    calc_platform_desktop::pump_pending();
     // The add-in set always exists: the page loads add-ins into it whenever the person asks.
     let mut functions = None;
     let mut vba_addins = calc_host_vba::VbaAddins::default();
@@ -926,7 +1029,14 @@ Open the download page now?"
         com = Com::bind(&set, &session, &runtime, provisional_book, o.automation, shell.hwnd())?;
         // The add-ins below load before Classic's workbook opens.
         runtime.set_regional_options(&crate::carrier::regional_options());
-        runtime.set_wait_pump(move || wait_pump(frame));
+        runtime.set_wait_pump(move || wait_pump(|| calc_platform_desktop::client_size(frame).is_none()));
+        runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
+        runtime.set_message_box(Rc::new(move |text, title, buttons| ask_for_addin(frame, text, title, buttons)));
+        let opening = Rc::downgrade(&runtime);
+        set.native().set_opening_handler(Rc::new(move |command, operands| {
+            let runtime = opening.upgrade().ok_or((calc_xll_abi::FAILED, "DNA Calc is closing".to_owned()))?;
+            calc_host::c_api_macros::opening_xlc(&runtime, command, operands)
+        }));
         com::admit(&set, &crate::addins::com_admission_at_start(macro_policy))?;
         for xll in &o.xlls {
             let level = macro_policy.level();
@@ -945,6 +1055,8 @@ Open the download page now?"
         (set, rtd)
     };
     note("add-ins and COM");
+    let window = Rc::new(Window::new(shell.clone(), browser, &o, crate::journal::Number::first(&calc_platform_desktop::folders::page_data()))?);
+    note("page prepared");
     drop(session);
     let provisional = calc_skin_host::SkinHost::attach(
         runtime.clone(),
@@ -954,6 +1066,7 @@ Open the download page now?"
     )
     .ok_or("the runtime did not hold the blank workbook")?;
     provisional.set_wall_clock(calc_platform_desktop::local_serial_clock);
+    provisional.set_function_info_reader(calc_addin_host::function_info_beside);
     // As in Excel, a start for a COM client brings no add-ins: the client loads what it needs.
     let addin_list =
         crate::addins::Addins::new(runtime.clone(), &addins, vba_addins, &settings, !o.embedding, macro_policy);
@@ -965,79 +1078,58 @@ Open the download page now?"
         com,
         startup_error: RefCell::default(),
         provisional: RefCell::new(Some(provisional)),
-        classic_workbook: Cell::new(None),
-        web,
-        journal,
+        windows: RefCell::new(vec![window.clone()]),
+        active: RefCell::new(window.clone()),
+        serving: RefCell::default(),
+        // A COM client's program shows its workbooks in the window that `Application.Hwnd` names.
+        own_windows: (!o.automation && !o.headless && o.probe.is_none()).then(windows::Windows::new),
+        options: o.clone(),
         addins: RefCell::new(addins),
         addin_list,
         fetch,
-        frame,
-        probe: o.probe.clone(),
         quit: Cell::new(false),
-        window: shell.hwnd(),
         show_by: Cell::new(
             (o.embedding && !o.headless).then(|| Instant::now() + Duration::from_secs(15)),
         ),
         functions: RefCell::new(functions),
-        skin: RefCell::new(SkinCarrier::new()),
-        skin_tick: Cell::new(Instant::now()),
         rtd,
         opening: RefCell::new(opening),
+        prepared: RefCell::default(),
         macro_policy: Cell::new(macro_policy),
         chosen_workbooks: Rc::new(crate::workbooks::ChosenWorkbooks::read(&settings, o.windows_compatibility)),
         settings,
-        debug_vba: o.debug_vba,
+        debug_vba: Cell::new(o.debug_vba),
         vba_debugging: RefCell::new(None),
         vba_debug_tried: Cell::new(None),
         break_held: RefCell::default(),
         replaying: Cell::new(false),
+        updates: Rc::new(updates),
         forms: RefCell::default(),
+        form_homes: RefCell::default(),
     });
-    #[cfg(not(windows))]
-    app.let_events_ask_addins();
-    if app.web.is_some() {
+    {
         let weak = Rc::downgrade(&app);
-        *app.forms.borrow_mut() = Some(calc_vba::calcforms::MessageLink::start(move |message| {
-            if let Some(app) = weak.upgrade() {
-                app.post(&format!("{FORM_MARK}{message}"), None);
-            }
+        runtime.set_wait_pump(move || wait_pump(|| weak.upgrade().is_none_or(|app| app.windows_gone())));
+        let weak = Rc::downgrade(&app);
+        runtime.set_message_box(Rc::new(move |text, title, buttons| {
+            let app = weak.upgrade()?;
+            let _others = app.asking();
+            ask_for_addin(app.window().frame, text, title, buttons)
         }));
     }
-    if let Some(web) = &app.web {
-        // The page's messages must not keep the app alive: a weak handle lets it drop at exit.
-        let weak = Rc::downgrade(&app);
-        web.on_message(move |message| {
-            if let Some(app) = weak.upgrade() {
-                app.request(&message);
-            }
-        })?;
-    }
-    // Where the page comes from: the harness's server, a mapped folder, or the probe page.
-    if let Some(web) = &app.web {
-        let target = if o.probe.is_some() {
-            let folder = std::env::temp_dir().join("dnacalc-probe");
-            std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-            std::fs::write(
-                folder.join("webgpu.html"),
-                include_str!("../probe/webgpu.html"),
-            )
-            .map_err(|e| e.to_string())?;
-            web.map_folder(HOST, &folder)?;
-            calc_platform_desktop::page_url(HOST, "webgpu.html")
-        } else if let Some(url) = &o.url {
-            url.clone()
-        } else if let Some(assets) = &o.assets {
-            web.map_folder(HOST, assets)?;
-            calc_platform_desktop::page_url(HOST, "index.html")
-        } else {
-            // The page this executable carries, answered from memory at the same origin.
-            let page = crate::embedded::page()?;
-            web.serve_assets(HOST, std::sync::Arc::new(page))?;
-            calc_platform_desktop::page_url(HOST, "index.html")
-        };
+    runtime.let_macros_quit();
+    #[cfg(not(windows))]
+    app.let_events_ask_addins();
+    #[cfg(windows)]
+    app.hear_new_workbooks();
+    #[cfg(windows)]
+    app.addin_list.desk.runs_commands_with(Rc::new(manage_addins::Commands(Rc::downgrade(&app))));
+    app.connect(&window)?;
+    if window.web.is_some() {
+        app.connect_forms();
         app.bind_sheets();
         note("asks for the page");
-        web.navigate(&target)?;
+        window.load(&o)?;
     } else {
         // Headless: the runtime is the app. The COM server is published now, over the workbook
         // the runtime already holds, and no page connects (dc-fxdaz).
@@ -1046,17 +1138,11 @@ Open the download page now?"
         app.publish_workbook();
         app.start_com_addins_when_workbook_ready();
     }
+    // The program's list holds it from here on, so that it goes when it closes.
+    drop(window);
     let _ = o.hidden;
     #[cfg(target_os = "linux")]
     let _desktop = host_desktop::follow(&app);
-    // Closing the window asks about a changed workbook first (dc-dac89). The handler holds the app
-    // weakly: the shell outlives it.
-    {
-        let weak = Rc::downgrade(&app);
-        shell.set_close_handler(Some(Rc::new(move || {
-            weak.upgrade().is_none_or(|app| app.may_close())
-        })));
-    }
     note("waits for messages");
     let timer = TimerWatch::start(TICK_ID, TICK_MS)?;
     // The loop ends when the page asks (the probe), when the person closes the window, or when a
@@ -1065,18 +1151,23 @@ Open the download page now?"
         || {
             timer.check();
             if app.finish_pending_close()
-                || (com::quit_asked() && app.may_quit())
+                || app.quits_when_asked()
+                || app.closes_when_asked()
             {
                 app.quit.set(true);
             }
             if app.nobody_left() {
                 app.quit.set(true);
             }
-            app.quit.get() || calc_platform_desktop::client_size(frame).is_none()
+            app.quit.get() || app.windows_gone()
         },
         |message| match message {
             ThreadMessage::Timer(TICK_ID) => {
-                timer.tick(|| app.tick());
+                timer.tick(|| {
+                    app.tick();
+                    app.tend_windows();
+                    app.tend_updates();
+                });
                 timer.note_calculation(|| {
                     app.with_shown_host(|host| host.describe_calculation())
                         .unwrap_or_else(|| "the workbook is in use".into())
@@ -1091,8 +1182,11 @@ Open the download page now?"
     #[cfg(not(windows))]
     app.close_com_addins();
     let shutdown = app.addins.borrow().close_addins();
+    let updates = app.updates.clone();
     drop(app);
     drop(shell);
+    // Last, because an update takes the program's files from here on.
+    updates.leave();
     startup_error.map_or(shutdown, Err)
 }
 

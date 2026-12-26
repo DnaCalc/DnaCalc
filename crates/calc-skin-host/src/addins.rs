@@ -108,6 +108,8 @@ pub struct AddinDesk {
     /// The loaded add-ins that have a ribbon.
     ribbons_on: RefCell<Vec<String>>,
     serving: Cell<bool>,
+    /// See [`AddinDesk::runs_commands_with`].
+    commands: RefCell<Option<Rc<dyn calc_host::automation::AddinCommands>>>,
 }
 
 /// The grant under which a VBA add-in that a page sent loads. `Err` says why it does not load, or what the person has to
@@ -208,6 +210,8 @@ impl AddinProvider for PageAddins<'_> {
             name: &load.addin.place,
             full_name: &load.addin.place,
             bytes: bytes.to_vec(),
+            // A page is given the add-in's file alone.
+            function_info: None,
         };
         let loaded = match self.vba.load(file, &self.placement, &grant, &self.base, true, self.steps) {
             Ok(loaded) => AddinLoaded::Loaded { features: vba_addin_features(loaded), notes: loaded.notes().to_vec() },
@@ -271,6 +275,7 @@ impl AddinDesk {
             ribbon_revision: Cell::new(0),
             ribbons_on: RefCell::default(),
             serving: Cell::new(false),
+            commands: RefCell::default(),
         })
     }
 
@@ -473,6 +478,34 @@ impl AddinDesk {
         drop(books);
         self.changed();
         Ok(())
+    }
+
+    /// A program that runs its add-ins' commands without this list gives how. Call it before the first
+    /// [`SkinHost::offer_addins`].
+    pub fn runs_commands_with(&self, commands: Rc<dyn calc_host::automation::AddinCommands>) {
+        self.commands.replace(Some(commands));
+    }
+
+    /// The loaded add-in that has the command `name`.
+    fn owner_of(&self, name: &str) -> Option<String> {
+        let books = self.books.borrow();
+        let mut loaded = books.entries.iter().map(|entry| &entry.summary).filter(|summary| summary.state == AddinState::Loaded);
+        loaded.find(|summary| summary.features.commands.iter().any(|known| known.eq_ignore_ascii_case(name))).map(|summary| summary.id.clone())
+    }
+
+    /// Tell the person that DNA Calc lacks commands of Excel which `addin`, or some add-in, calls.
+    pub fn tell_missing(&self, addin: Option<&str>, commands: Vec<String>) {
+        if commands.is_empty() {
+            return;
+        }
+        let says = |who: &str| format!("{who} calls {}, which Excel has and DNA Calc does not have yet.", commands.join(", "));
+        let mut books = self.books.borrow_mut();
+        match addin.and_then(|id| books.entry(id).ok()) {
+            Some(entry) => entry.summary.notes.push(says("This add-in")),
+            None => books.notice = Some(says("An add-in")),
+        }
+        drop(books);
+        self.changed();
     }
 
     /// Take a command to run on `workbook`, as [`AddinDesk::ask`] takes the others.
@@ -702,6 +735,29 @@ fn not_active(addin: &AddinSummary) -> Result<(), String> {
     }
 }
 
+/// The commands of the listed add-ins, for a key, a time or a calculation that is to run one.
+struct DeskCommands {
+    desk: std::rc::Weak<AddinDesk>,
+    runtime: std::rc::Weak<calc_host::automation::HostRuntime>,
+}
+
+impl calc_host::automation::AddinCommands for DeskCommands {
+    fn knows(&self, name: &str) -> bool {
+        self.desk.upgrade().is_some_and(|desk| desk.owner_of(name).is_some())
+    }
+
+    /// The command waits for the next [`AddinDesk::serve`], as one that a person chooses.
+    fn run(&self, name: &str) -> Result<(), String> {
+        let gone = || "DNA Calc is closing.".to_owned();
+        let (desk, runtime) = (self.desk.upgrade().ok_or_else(gone)?, self.runtime.upgrade().ok_or_else(gone)?);
+        let addin = desk.owner_of(name).ok_or_else(|| format!("No add-in has a command {name} now."))?;
+        let session = runtime.active_workbook().and_then(|active| runtime.session_of(active));
+        let session = session.ok_or("There is no workbook to run it on.")?;
+        let workbook = session.try_borrow().map_err(|_| "DNA Calc is busy. Try again.")?.host().skin_stamp().workbook;
+        desk.ask_run(addin, name.to_owned(), workbook)
+    }
+}
+
 impl SkinHost {
     /// Show the program's add-ins to this workbook's pages, and take what a person asks of them there.
     pub fn offer_addins(&self, desk: Rc<AddinDesk>) {
@@ -719,6 +775,9 @@ impl SkinHost {
                 })
                 .collect()
         }));
+        let runtime = Rc::downgrade(&state.runtime);
+        let own = desk.commands.borrow().clone();
+        state.runtime.set_addin_commands(own.unwrap_or_else(|| Rc::new(DeskCommands { desk: Rc::downgrade(&desk), runtime })));
         state.addins = Some(desk);
     }
 

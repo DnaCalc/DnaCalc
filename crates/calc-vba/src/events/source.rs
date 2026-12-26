@@ -52,6 +52,8 @@ thread_local! {
     /// What the running procedure asked for that is not modelled, each once and in the order asked,
     /// whether or not the VBA caller caught the error.
     static MISSING: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// The last call of one of DNA Calc's own objects that failed.
+    static LAST_FAILURE: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 thread_local! {
@@ -76,6 +78,16 @@ pub(crate) fn lease_is_active(expected: u64) -> bool {
 /// run it is empty: the outermost run tells it all.
 pub fn take_missing() -> Vec<String> {
     if RUN_DEPTH.with(std::cell::Cell::get) == 0 { MISSING.with(RefCell::take) } else { Vec::new() }
+}
+
+/// The last call of one of DNA Calc's own objects that failed in the procedure that ran, whether or not VBA caught
+/// its error: the object, the member, plain arguments and the error.
+pub fn take_last_failure() -> Option<String> {
+    LAST_FAILURE.take()
+}
+
+pub(crate) fn record_failure(call: String) {
+    LAST_FAILURE.set(Some(call));
 }
 
 pub(crate) fn record_event_refusal(reason: String) {
@@ -765,6 +777,9 @@ impl EventSource {
             Some(api::UnhandledEventFailure::Compile(message)) => (None, Some(message)),
             None => (None, None),
         };
+        if !nested && fault.as_ref().is_some_and(|fault| fault.number == RUN_ENDED) {
+            return Ok(());
+        }
         // CalcVBA supplies the VBA source for runtime faults. Budget exhaustion
         // and backend failures have no VBA source. Nested faults still abort
         // the triggering call and the outer handler owns the decision.
@@ -821,7 +836,38 @@ pub enum ProcedureArg {
     Missing,
     Bool(bool),
     Number(f64),
+    /// A whole number that a `Variant` parameter gets as an Integer, as one written in a macro's name.
+    Integer(i16),
     Text(String),
+    /// What `Application.Run` hands on ([`Handover`](crate::run_values::Handover)).
+    Held(crate::run_values::HeldValue),
+}
+
+/// A number in the declared numeric type of its parameter.
+fn shaped_number(argument: &ProcedureArg, ty: api::Type) -> calcvba_runtime::Variant {
+    use calcvba_runtime::Variant;
+    let n = &match argument {
+        ProcedureArg::Integer(n) => f64::from(*n),
+        ProcedureArg::Number(n) => *n,
+        _ => 0.0,
+    };
+    match ty {
+        api::Type::Long if n.fract() == 0.0 && n.abs() <= f64::from(i32::MAX) => {
+            Variant::from_i32(*n as i32)
+        }
+        api::Type::Integer if n.fract() == 0.0 && n.abs() <= f64::from(i16::MAX) => {
+            Variant::from_i16(*n as i16)
+        }
+        api::Type::Byte if n.fract() == 0.0 && (0.0..=255.0).contains(n) => {
+            Variant::from_u8(*n as u8)
+        }
+        api::Type::Single => Variant::from_f32(*n as f32),
+        api::Type::Date => Variant::from_date_f64(*n),
+        api::Type::Currency if (n * 10_000.0).abs() < 9.0e18 => {
+            Variant::from_currency_scaled_i64((n * 10_000.0).round() as i64)
+        }
+        _ => Variant::from_f64(*n),
+    }
 }
 
 /// What a procedure a host ran by name returned.
@@ -839,7 +885,7 @@ pub enum ProcedureResult {
 /// Why a procedure run by name did not return.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProcedureError {
-    /// No public Sub or Function of that module and name (or the name is ambiguous).
+    /// No Sub or Function of that module and name (or the name is ambiguous).
     Unknown(String),
     /// More or fewer arguments than the procedure takes.
     Arguments,
@@ -850,6 +896,8 @@ pub enum ProcedureError {
     /// An object-model call reached a facility absent on the current host.
     NotAvailableHere { facility: Unavailable, member: String },
     Budget,
+    /// `End` ended the run: the procedure gives no value, and the project's variables are reset.
+    Ended,
     Backend(String),
     /// Not an end: the nested procedure waits for the page, and the call that started it is made again.
     Waiting,
@@ -1215,6 +1263,7 @@ impl super::LoadedProject {
         let start = if depth == 0 {
             OBJECT_DENIALS.with(|d| d.borrow_mut().clear());
             MISSING.with(|missing| missing.borrow_mut().clear());
+            LAST_FAILURE.take();
             0
         } else {
             OBJECT_DENIALS.with(|d| d.borrow().len())
@@ -1244,18 +1293,27 @@ impl super::LoadedProject {
         getter: bool,
     ) -> Result<PreparedCall<'_>, ProcedureError> {
         use calcvba_runtime::Variant;
-        let procedure = api::Session::procedures(&*self.session)
-            .iter()
-            .chain(api::Session::document_procedures(&*self.session))
-            .find(|p| {
-                p.visibility == api::Visibility::Public
-                    && matches!(p.kind, api::ProcedureKind::Sub | api::ProcedureKind::Function)
-                    && p.module.eq_ignore_ascii_case(module)
-                    && p.name.eq_ignore_ascii_case(name)
-            })
+        let named = |visibility: api::Visibility| {
+            api::Session::procedures(&*self.session)
+                .iter()
+                .chain(api::Session::document_procedures(&*self.session))
+                .find(|p| {
+                    p.visibility == visibility
+                        && matches!(p.kind, api::ProcedureKind::Sub | api::ProcedureKind::Function)
+                        && p.module.eq_ignore_ascii_case(module)
+                        && p.name.eq_ignore_ascii_case(name)
+                })
+        };
+        let public = named(api::Visibility::Public);
+        let procedure = public
+            .or_else(|| named(api::Visibility::Private))
             .ok_or_else(|| ProcedureError::Unknown(format!("{module}.{name}")))?;
-        let bound = api::Session::bind(&*self.session, module, name, procedure.kind)
-            .map_err(map_error)?;
+        let bound = if public.is_some() {
+            api::Session::bind(&*self.session, module, name, procedure.kind)
+        } else {
+            api::Session::bind_private(&*self.session, module, name, procedure.kind)
+        }
+        .map_err(map_error)?;
         let parameters = procedure.parameters.as_slice();
         let (output, parameters) = if getter && procedure.kind == api::ProcedureKind::Sub {
             let (output, inputs) = parameters.split_last().ok_or(ProcedureError::Arguments)?;
@@ -1285,25 +1343,11 @@ impl super::LoadedProject {
                 ProcedureArg::Empty => Variant::empty(),
                 ProcedureArg::Missing => return default(parameter),
                 ProcedureArg::Bool(b) => Variant::from_bool(*b),
+                ProcedureArg::Integer(n) if parameter.ty == api::Type::Variant => Variant::from_i16(*n),
                 // A number takes the declared numeric type, as VBA's own call coerces it.
-                ProcedureArg::Number(n) => match parameter.ty {
-                    api::Type::Long if n.fract() == 0.0 && n.abs() <= f64::from(i32::MAX) => {
-                        Variant::from_i32(*n as i32)
-                    }
-                    api::Type::Integer if n.fract() == 0.0 && n.abs() <= f64::from(i16::MAX) => {
-                        Variant::from_i16(*n as i16)
-                    }
-                    api::Type::Byte if n.fract() == 0.0 && (0.0..=255.0).contains(n) => {
-                        Variant::from_u8(*n as u8)
-                    }
-                    api::Type::Single => Variant::from_f32(*n as f32),
-                    api::Type::Date => Variant::from_date_f64(*n),
-                    api::Type::Currency if (n * 10_000.0).abs() < 9.0e18 => {
-                        Variant::from_currency_scaled_i64((n * 10_000.0).round() as i64)
-                    }
-                    _ => Variant::from_f64(*n),
-                },
+                ProcedureArg::Number(_) | ProcedureArg::Integer(_) => shaped_number(a, parameter.ty.clone()),
                 ProcedureArg::Text(t) => Variant::from_string(t.as_str()),
+                ProcedureArg::Held(value) => converted(&value.0, parameter)?,
             }))
             .collect::<Result<Vec<_>, _>>()?;
         args.extend(scalars);
@@ -1381,6 +1425,42 @@ impl super::LoadedProject {
 }
 
 
+/// The value for a parameter of a declared type, converted as VBA's own call does it. A `Variant` parameter takes the
+/// value of `Application.Run` with its own kind.
+fn converted(value: &calcvba_runtime::Variant, parameter: &api::Parameter) -> Result<calcvba_runtime::Variant, ProcedureError> {
+    use api::Type as T;
+    use calcvba_runtime::VarType as V;
+    let target = match parameter.ty {
+        T::Byte => V::Byte,
+        T::Integer => V::Integer,
+        T::Long => V::Long,
+        T::Single => V::Single,
+        T::Double => V::Double,
+        T::Currency => V::Currency,
+        T::Date => V::Date,
+        T::Boolean => V::Boolean,
+        T::String | T::FixedString(_) => V::String,
+        T::Variant => return Ok(value.clone()),
+        // An object or an array is taken as it is, and nothing else is one.
+        _ if matches!(value.vtype(), V::Object | V::ArrayVariant | V::Record) => return Ok(value.clone()),
+        _ => return Err(raised(13, "Type mismatch")),
+    };
+    let to = calcvba_runtime::coerce::coerce_to;
+    // Some pairs go by way of a Double.
+    let answer = to(value, target).or_else(|why| match to(value, V::Double) {
+        Ok(number) if target == V::Boolean => Ok(calcvba_runtime::Variant::from_bool(number.as_f64() != Some(0.0))),
+        Ok(number) if target == V::Date => Ok(calcvba_runtime::Variant::from_date_f64(number.as_f64().unwrap_or(0.0))),
+        // A number's text is rounded and checked against the type's limits.
+        Ok(number) => to(&number, V::String).and_then(|text| to(&text, target)),
+        Err(_) => Err(why),
+    });
+    answer.map_err(|why| if why.contains("error: 6") { raised(6, "Overflow") } else { raised(13, "Type mismatch") })
+}
+
+fn raised(number: i32, description: &str) -> ProcedureError {
+    ProcedureError::Runtime { number, description: description.into(), source: "VBAProject".into() }
+}
+
 /// The result of a finished call: a refusal wins over whatever VBA made of it.
 fn finish_call(
     session: &OwnedSession,
@@ -1408,6 +1488,7 @@ fn finish_call(
     if let Some(tag) = value.observation_tag() {
         session.record_observation_tag(tag);
     }
+    crate::run_values::ended(&value);
     Ok(match value.vtype() {
         calcvba_runtime::VarType::Empty => ProcedureResult::Empty,
         calcvba_runtime::VarType::Boolean => {
@@ -1613,11 +1694,30 @@ fn call_getter(
     }
 }
 
+/// What Excel gives the program that started a macro which `End` stopped.
+pub const RUN_ENDED: i32 = 0x800A_9C68_u32 as i32;
+
+/// Stops the VBA code that the current call came from, and what called that, as `End` does: no `On Error` sees it.
+/// The run ends when the call returns. Nothing happens where no VBA code is running.
+pub fn end_running_code() {
+    let _ = api::with_native_callback_context(|context| {
+        api::publish_unhandled_event_failure(context, api::UnhandledEventFailure::Runtime(api::TypedFault {
+            number: RUN_ENDED,
+            description: "The run has ended".into(),
+            source: None,
+            help_file: None,
+            help_context: None,
+        }));
+    });
+}
+
 fn map_error(error: api::Error) -> ProcedureError {
     match error {
+        api::Error::Runtime { number: RUN_ENDED, .. } => ProcedureError::Ended,
         api::Error::UnknownProcedure(name) => ProcedureError::Unknown(name),
         api::Error::ArgumentMismatch => ProcedureError::Arguments,
         api::Error::BudgetExceeded => ProcedureError::Budget,
+        api::Error::Ended => ProcedureError::Ended,
         api::Error::Runtime { number, description, vba_source } => {
             ProcedureError::Runtime { number, description, source: vba_source }
         }

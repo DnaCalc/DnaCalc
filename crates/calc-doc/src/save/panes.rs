@@ -203,6 +203,11 @@ fn view(
             attrs.push((*attribute, Some(percent.as_str())));
         }
     }
+    let color = state.and_then(|v| v.grid_color).map(|index| index.to_string());
+    if let Some(color) = &color {
+        attrs.push(("defaultGridColor", Some(if color == "64" { "1" } else { "0" })));
+        attrs.push(("colorId", Some(color.as_str())));
+    }
     if let Some(v) = state {
         for (attr, flag) in [
             ("showFormulas", v.show_formulas),

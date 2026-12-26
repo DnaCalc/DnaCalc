@@ -1,0 +1,286 @@
+//! The macros that Excel runs at a key, at a time or after a calculation. Each is a name, looked up when it is to run:
+//! first in the workbook that registered it, then among the commands of the loaded add-ins (dc-17spk.17).
+//! VBA's `Application.OnKey`, `OnTime` and `OnCalculate` and the C API's `xlcOnKey`, `xlcOnTime` and `xlcOnRecalc` all
+//! come here.
+use super::{HostRuntime, Reply, WorkbookAutomation, book_name};
+use super::shortcut::canonical_key;
+use crate::{HostSession, WorkbookEventObserver};
+use calc_object_model::{AutoError, AutoValue, Call, ObjectRef, geometry};
+use calc_value::{SheetId, workbook_names_equal};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, VecDeque};
+use std::rc::{Rc, Weak};
+
+/// The commands that the program's loaded add-ins registered.
+pub trait AddinCommands {
+    /// Whether an add-in registered `name`, in any case.
+    fn knows(&self, name: &str) -> bool;
+    /// Run it on the active workbook, now or as soon as the program has time.
+    fn run(&self, name: &str) -> Result<(), String>;
+}
+
+/// The owner of a macro that belongs to no workbook: an add-in's command.
+pub(super) const NO_WORKBOOK: u64 = 0;
+
+#[derive(Default)]
+pub(super) struct RegisteredMacros {
+    commands: RefCell<Option<Rc<dyn AddinCommands>>>,
+    after_calculation: RefCell<Vec<AfterCalculation>>,
+    /// The one macro that waits to run because a sheet calculated. Excel runs one for each calculation.
+    due: RefCell<Option<(u64, String)>>,
+    /// Keys that the person pressed, until the program runs their macros.
+    pressed: RefCell<VecDeque<String>>,
+    message_box: RefCell<Option<calc_object_model::addin_calls::ShowMessage>>,
+    missing: RefCell<Missing>,
+}
+
+/// Excel's commands that an add-in called and DNA Calc does not have: all, and those nobody was told of yet.
+#[derive(Default)]
+struct Missing {
+    all: BTreeSet<String>,
+    new: Vec<String>,
+}
+
+struct AfterCalculation {
+    /// A sheet, with or without its workbook, or a workbook. `None`: any sheet that no other entry names.
+    sheet: Option<String>,
+    owner: u64,
+    procedure: String,
+}
+
+impl RegisteredMacros {
+    pub(super) fn detach(&self, workbook: u64) {
+        self.after_calculation.borrow_mut().retain(|entry| entry.owner != workbook);
+        self.due.borrow_mut().take_if(|(owner, _)| *owner == workbook);
+    }
+
+    pub(super) fn take_pressed(&self) -> Option<String> {
+        self.pressed.borrow_mut().pop_front()
+    }
+
+    pub(super) fn take_due(&self) -> Option<(u64, String)> {
+        self.due.take()
+    }
+}
+
+/// Hears which sheets of one workbook calculated, by the same events as `Application.SheetCalculate`.
+struct Calculations(Weak<HostRuntime>);
+
+impl WorkbookEventObserver for Calculations {
+    fn worksheet_calculate(&self, session: &mut HostSession, sheet: SheetId) -> Result<(), String> {
+        // Microsoft's reference: "is not run by actions taken by other macros". Else one that writes cells would run
+        // without end.
+        if session.program_edited {
+            return Ok(());
+        }
+        let Some(runtime) = self.0.upgrade() else { return Ok(()) };
+        let Some(name) = session.host().model().sheet_by_id(sheet).map(|sheet| sheet.name().text().to_string_lossy()) else {
+            return Ok(());
+        };
+        let book = book_name(session.file_full_name()).to_owned();
+        let macros = &runtime.registered_macros;
+        let entries = macros.after_calculation.borrow();
+        let named = entries.iter().find(|entry| entry.sheet.as_deref().is_some_and(|asked| {
+            workbook_names_equal(asked, &name)
+                || workbook_names_equal(asked, &book)
+                || workbook_names_equal(asked, &format!("[{book}]{name}"))
+        }));
+        if let Some(entry) = named.or_else(|| entries.iter().find(|entry| entry.sheet.is_none())) {
+            macros.due.borrow_mut().get_or_insert_with(|| (entry.owner, entry.procedure.clone()));
+        }
+        Ok(())
+    }
+}
+
+impl HostRuntime {
+    /// Install the commands of the program's add-ins, which a key, a time or a calculation can run.
+    pub fn set_addin_commands(&self, commands: Rc<dyn AddinCommands>) {
+        self.registered_macros.commands.replace(Some(commands));
+    }
+
+    /// Give the way to show an add-in's message box: its text, its title and `MsgBox`'s number for the buttons.
+    pub fn set_message_box(&self, show: calc_object_model::addin_calls::ShowMessage) {
+        self.registered_macros.message_box.replace(Some(show));
+    }
+
+    /// Show a message box and wait for its answer. `None` in a program without a window.
+    pub fn show_message(&self, text: &str, title: &str, buttons: i32) -> Option<i32> {
+        let show = self.registered_macros.message_box.borrow().clone()?;
+        show(text, title, buttons)
+    }
+
+    /// An add-in called one of Excel's commands that DNA Calc does not have.
+    pub fn note_missing_command(&self, name: &str) {
+        let mut missing = self.registered_macros.missing.borrow_mut();
+        if missing.all.insert(name.to_owned()) {
+            missing.new.push(name.to_owned());
+        }
+    }
+
+    /// The missing commands that were met since the last time. Each comes once in the life of the program.
+    pub fn take_missing_commands(&self) -> Vec<String> {
+        std::mem::take(&mut self.registered_macros.missing.borrow_mut().new)
+    }
+
+    fn addin_command(&self, name: &str) -> Option<Rc<dyn AddinCommands>> {
+        self.registered_macros.commands.borrow().clone().filter(|commands| commands.knows(name))
+    }
+
+    fn project_knows(&self, workbook: u64, procedure: &str) -> bool {
+        let bare = procedure.rsplit_once('!').map_or(procedure, |(_, name)| name).trim().trim_matches('\'');
+        self.registered_macro_runner(workbook).is_some_and(|runner| runner.knows(bare))
+    }
+
+    /// Whose `procedure` is when `workbook` registers it: an add-in's command stays when the workbook closes.
+    fn macro_owner(&self, workbook: u64, procedure: &str) -> u64 {
+        if !self.project_knows(workbook, procedure) && self.addin_command(procedure).is_some() {
+            NO_WORKBOOK
+        } else {
+            workbook
+        }
+    }
+
+    /// Run a macro that `workbook` registered.
+    pub(super) fn run_registered(&self, workbook: u64, procedure: &str) -> Result<(), AutoError> {
+        if !self.project_knows(workbook, procedure)
+            && let Some(commands) = self.addin_command(procedure)
+        {
+            return commands.run(procedure).map_err(|why| AutoError::excel(1004, why));
+        }
+        // An add-in can name a macro of the workbook that is in front.
+        let workbook = if workbook == NO_WORKBOOK { self.active_workbook().unwrap_or(workbook) } else { workbook };
+        let runner = self.registered_macro_runner(workbook).ok_or(AutoError::Disconnected)?;
+        runner.run_registered_macro(procedure).map(drop)
+    }
+
+    /// `Application.OnKey`: run `procedure` at `key`. An empty name makes the key do nothing, and none gives the key back
+    /// what it did before.
+    pub fn set_key(&self, workbook: u64, key: &str, procedure: Option<String>) -> Result<(), AutoError> {
+        let key = canonical_key(key).ok_or_else(|| AutoError::not_modelled(format!("Application.OnKey {key}"), "dc-l35x4"))?;
+        let workbook = procedure.as_deref().map_or(workbook, |procedure| self.macro_owner(workbook, procedure));
+        self.bind_key(workbook, key, procedure);
+        Ok(())
+    }
+
+    /// Press `key`, one of [`Self::shortcuts`], as soon as the program has time ([`Self::run_due_scheduled_macro`]).
+    /// False when nothing has that key.
+    pub fn ask_shortcut(&self, key: &str) -> bool {
+        let known = canonical_key(key).filter(|key| self.app.shortcut_bindings.borrow().contains_key(key));
+        known.map(|key| self.registered_macros.pressed.borrow_mut().push_back(key)).is_some()
+    }
+
+    /// Whether what `key` ran is gone for good: a command of an add-in that is no longer loaded.
+    pub(super) fn key_is_orphaned(&self, workbook: u64, procedure: &str) -> bool {
+        workbook == NO_WORKBOOK
+            && self.addin_command(procedure).is_none()
+            && !self.active_workbook().is_some_and(|active| self.project_knows(active, procedure))
+    }
+
+    /// `Application.OnTime`: run `procedure` at `time` (a 1900-system serial; without a date the next one of that time),
+    /// unless the application is still busy at `latest`. With `schedule` false, no longer run it.
+    pub fn set_time(
+        &self,
+        workbook: u64,
+        procedure: String,
+        time: f64,
+        latest: Option<f64>,
+        schedule: bool,
+    ) -> Result<(), AutoError> {
+        let workbook = self.macro_owner(workbook, &procedure);
+        self.scheduled_macros.set(workbook, procedure, time, latest, schedule)
+    }
+
+    /// Run `procedure` after a calculation of `sheet`, or of any sheet that has no macro of its own. Without a
+    /// procedure the sheet has none any more, and without a sheet too, none has.
+    pub fn set_after_calculation(&self, workbook: u64, sheet: Option<String>, procedure: Option<String>) {
+        let mut entries = self.registered_macros.after_calculation.borrow_mut();
+        let Some(procedure) = procedure.filter(|procedure| !procedure.is_empty()) else {
+            entries.retain(|entry| sheet.is_some() && entry.sheet != sheet);
+            return;
+        };
+        entries.retain(|entry| entry.sheet != sheet);
+        let owner = self.macro_owner(workbook, &procedure);
+        entries.push(AfterCalculation { sheet, owner, procedure });
+    }
+
+    fn after_calculation(&self, sheet: Option<&str>) -> String {
+        let entries = self.registered_macros.after_calculation.borrow();
+        let entry = entries.iter().find(|entry| entry.sheet.as_deref() == sheet);
+        entry.map(|entry| entry.procedure.clone()).unwrap_or_default()
+    }
+
+    /// Listen to the calculations of the workbooks that have come since the last time, once a macro asks for them.
+    pub(super) fn watch_calculations(self: &Rc<Self>) {
+        if self.registered_macros.after_calculation.borrow().is_empty() {
+            return;
+        }
+        for session in self.sessions() {
+            if let Ok(mut session) = session.try_borrow_mut()
+                && !std::mem::replace(&mut session.tells_calculations, true)
+            {
+                session.add_workbook_event_observer(Rc::new(Calculations(Rc::downgrade(self))));
+            }
+        }
+    }
+}
+
+impl WorkbookAutomation {
+    /// The object model of the open workbook `workbook`, for the caller that this one has. A workbook that no macro has
+    /// reached has none yet.
+    pub(crate) fn model_beside(&self, workbook: u64) -> Option<Rc<Self>> {
+        let runtime = self.runtime();
+        runtime.automation_of(workbook).or_else(|| {
+            let session = runtime.session_of(workbook)?;
+            let model = Self::with_caller(self.host.clone(), &runtime, self.context());
+            model.context_changed(&*session.try_borrow().ok()?);
+            Some(Rc::new(model))
+        })
+    }
+
+    /// A date or a time in a text, as VBA reads one, where the program has VBA.
+    pub(crate) fn date_from_text(&self, text: &str) -> Option<f64> {
+        self.host.date_from_text(text)
+    }
+
+    pub(super) fn on_key(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if !(1..=2).contains(&call.args.len()) {
+            return Err(geometry::bad_count());
+        }
+        let key = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
+        let procedure = if call.arg(1).is_missing() {
+            None
+        } else {
+            Some(call.arg(1).as_text().ok_or_else(geometry::type_mismatch)?)
+        };
+        let meta = self.metadata()?;
+        self.validate(target, &meta)?;
+        self.runtime().set_key(meta.workbook, &key, procedure)?;
+        Ok(AutoValue::Empty)
+    }
+
+    /// `Application.OnCalculate` and `Worksheet.OnCalculate`: the macro that runs after a calculation.
+    pub(super) fn on_calculate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let meta = self.metadata()?;
+        self.validate(target, &meta)?;
+        let sheet = match &target.key {
+            calc_object_model::ObjectKey::Worksheet { sheet, .. } => Some(self.sheet_with_book(*sheet)?),
+            _ => None,
+        };
+        let runtime = self.runtime();
+        match call.args.as_slice() {
+            [] => Ok(AutoValue::text(&runtime.after_calculation(sheet.as_deref()))),
+            [procedure] => {
+                let procedure = procedure.as_text().ok_or_else(geometry::type_mismatch)?;
+                let own = Some(procedure).filter(|procedure| !procedure.is_empty());
+                if own.is_none() && sheet.is_none() {
+                    // An empty text on the application leaves the sheets what they have.
+                    runtime.registered_macros.after_calculation.borrow_mut().retain(|entry| entry.sheet.is_some());
+                } else {
+                    runtime.set_after_calculation(meta.workbook, sheet, own);
+                }
+                Ok(AutoValue::Empty)
+            }
+            _ => Err(geometry::bad_count()),
+        }
+    }
+}

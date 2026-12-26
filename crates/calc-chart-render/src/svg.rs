@@ -485,7 +485,8 @@ fn line_svg(
 /// A marker at a point: its element without the closing bracket, for the caller's own attributes.
 fn marker_svg(chart: &ChartView, series: &calc_host::chart::SeriesView, varied: bool, point: usize, x: f64, y: f64) -> String {
     let color = &point_color(chart, series, point, varied);
-    let Some(marker) = &series.marker else {
+    let marker = series.point_markers.iter().find(|(at, _)| *at == point).map_or(&series.marker, |(_, marker)| marker);
+    let Some(marker) = marker else {
         return format!("<circle data-dnacalc=\"chart-mark\" cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"0\" fill=\"#{color}\"");
     };
     let own = point_paint(series, point);
@@ -525,7 +526,7 @@ fn line_stroke(chart: &ChartView, series: &calc_host::chart::SeriesView, color: 
     })
 }
 /// About how wide `text` is, at `pixels` high: enough for the fonts of charts, whose measures the drawing doesn't have.
-fn text_width(text: &str, pixels: f64) -> f64 {
+pub(crate) fn text_width(text: &str, pixels: f64) -> f64 {
     let wide = |c: char| match c {
         'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '\'' | '|' | '!' => 0.3,
         'f' | 'r' | 't' | ' ' | '-' | '(' | ')' | '[' | ']' | '/' => 0.4,
@@ -929,9 +930,155 @@ fn text_colour(svg: String, chart: &ChartView) -> String {
     result
 }
 
+type Places = std::collections::BTreeMap<String, [f64; 4]>;
+
+thread_local! {
+    /// Where the parts of the chart that is drawn stand: left, top, width and height.
+    static PLACES: std::cell::RefCell<Places> = const { std::cell::RefCell::new(Places::new()) };
+}
+
+fn note(target: &str, place: [f64; 4]) {
+    PLACES.with_borrow_mut(|places| places.insert(target.to_owned(), place));
+}
+
+/// Where the title, the legend, the titles of the axes and the plot of a chart of this size stand, in pixels; with
+/// `points` also the marks and the labels of its points ([`marks`]).
+pub fn places(chart: &ChartView, width: f64, height: f64, points: bool) -> Places {
+    if points {
+        return marks(chart, width, height);
+    }
+    PLACES.with_borrow_mut(Places::clear);
+    render_chart(chart, width, height, None);
+    let mut places = PLACES.take();
+    if let Some(plot) = places.get("plot").copied() {
+        places.entry("plot-inside".into()).or_insert(plot);
+    }
+    places
+}
+
+/// The place of an element that stands at `own` by itself, after what someone said of it.
+fn placed(chart: &ChartView, target: &str, own: [f64; 4], (width, height): (f64, f64)) -> [f64; 4] {
+    let Some(place) = chart.element_place.get(target) else { return own };
+    let edge = |edge: &Option<calc_host::chart::ChartEdge>, own: f64, whole: f64| match edge {
+        Some(edge) => edge.at.parse::<f64>().map_or(own, |at| at * whole + if edge.shifted { own } else { 0. }),
+        None => own,
+    };
+    let size = |size: &Option<String>, own: f64, whole: f64| {
+        size.as_deref().and_then(|size| size.parse::<f64>().ok()).map_or(own, |size| size * whole).clamp(0., whole)
+    };
+    [edge(&place.x, own[0], width), edge(&place.y, own[1], height), size(&place.width, own[2], width), size(&place.height, own[3], height)]
+}
+
+/// The room of the plot with the labels of its axes: `area`, or what someone said. Where they said the place of the plot
+/// alone, `draw` tells how much room the labels take.
+fn plot_place(chart: &ChartView, area: Area, whole: (f64, f64), draw: impl Fn(Area)) -> Area {
+    let Some(place) = chart.element_place.get("plot") else { return area };
+    let [x, y, w, h] = placed(chart, "plot", [area.left, area.top, area.right - area.left, area.bottom - area.top], whole);
+    if w < 1. || h < 1. {
+        return area;
+    }
+    let mut own = Area { left: x, top: y, right: x + w, bottom: y + h, ..area };
+    if !place.inner {
+        return own;
+    }
+    // The labels need a little more or less room in another plot, so look again until it settles.
+    for _ in 0..8 {
+        PLACES.with_borrow_mut(|places| places.remove("plot-inside"));
+        draw(own);
+        let Some([left, top, width, height]) = PLACES.with_borrow(|places| places.get("plot-inside").copied()) else { return own };
+        if [x - left, y - top, w - width, h - height].iter().all(|off| off.abs() < 0.05) {
+            break;
+        }
+        own = Area {
+            left: own.left + x - left,
+            top: own.top + y - top,
+            right: own.right + (x + w) - (left + width),
+            bottom: own.bottom + (y + h) - (top + height),
+            ..own
+        };
+    }
+    own
+}
+
+/// The number in the attribute `name` of a tag.
+fn number_in(tag: &str, name: &str) -> Option<f64> {
+    let (_, rest) = tag.split_once(&format!(" {name}=\""))?;
+    rest.split_once('"')?.0.parse().ok()
+}
+
+/// The series and the point of a mark or of a label.
+fn point_of(tag: &str) -> Option<(usize, usize)> {
+    let point = number_in(tag, "data-point")?;
+    Some((number_in(tag, "data-series").unwrap_or(0.) as usize, point as usize))
+}
+
+/// The labels of single points that someone moved, at their places.
+fn moved_labels(svg: String, chart: &ChartView, width: f64, height: f64) -> String {
+    let moved: std::collections::HashMap<(usize, usize), (f64, f64)> = chart.plots.iter().flat_map(|plot| &plot.series).enumerate()
+        .flat_map(|(i, series)| series.labels.iter().flat_map(|labels| &labels.points).filter_map(move |(at, label)| {
+            let (x, y) = label.moved.as_ref()?;
+            Some(((i, *at as usize), (x.parse::<f64>().ok()? * width, y.parse::<f64>().ok()? * height)))
+        }))
+        .collect();
+    if moved.is_empty() {
+        return svg;
+    }
+    let mut result = String::with_capacity(svg.len());
+    let mut rest = svg.as_str();
+    while let Some(start) = rest.find("<text data-dnacalc=\"chart-") {
+        let Some(end) = rest[start..].find('>').map(|end| start + end) else { break };
+        result.push_str(&rest[..start]);
+        let mut tag = rest[start..=end].to_owned();
+        if (tag.contains("chart-value-label") || tag.contains("chart-data-label"))
+            && let Some((dx, dy)) = point_of(&tag).and_then(|point| moved.get(&point))
+            && let (Some(x), Some(y)) = (number_in(&tag, "x"), number_in(&tag, "y"))
+        {
+            svg_attribute(&mut tag, "x", &format!("{:.1}", x + dx));
+            svg_attribute(&mut tag, "y", &format!("{:.1}", y + dy));
+        }
+        result.push_str(&tag);
+        rest = &rest[end + 1..];
+    }
+    result.push_str(rest);
+    result
+}
+
+/// Where the marks and the labels of the points stand, by `mark:SERIES:POINT` and `label:SERIES:POINT`: the boxes of what
+/// is drawn, texts in the bundled font.
+fn marks(chart: &ChartView, width: f64, height: f64) -> Places {
+    let svg = chart_svg(chart, width, height);
+    let mut named = String::with_capacity(svg.len() * 2);
+    let mut rest = svg.as_str();
+    while let Some(start) = rest.find(" data-dnacalc=\"chart-") {
+        let end = rest[start..].find('>').map_or(rest.len(), |end| start + end);
+        let tag = &rest[start..end];
+        named.push_str(&rest[..start]);
+        let kind = if tag.contains("\"chart-mark\"") {
+            Some("mark")
+        } else if tag.contains("\"chart-value-label\"") || tag.contains("\"chart-data-label\"") {
+            Some("label")
+        } else {
+            None
+        };
+        if let (Some(kind), Some((series, point))) = (kind, point_of(tag)) {
+            let _ = write!(named, " id=\"{kind}:{series}:{point}\"");
+        }
+        named.push_str(tag);
+        rest = &rest[end..];
+    }
+    named.push_str(rest);
+    crate::raster::boxes(&named)
+}
+
 /// The chart's markup, `width` by `height` pixels.
 pub fn chart_svg(chart: &ChartView, width: f64, height: f64) -> String {
-    with_gradients(render_chart(chart, width, height, None))
+    let mut svg = moved_labels(with_gradients(render_chart(chart, width, height, None)), chart, width, height);
+    if !chart.shapes.is_empty()
+        && let Some(end) = svg.rfind("</svg>")
+    {
+        svg.insert_str(end, &crate::shapes::markup(chart, width, height));
+    }
+    svg
 }
 
 /// Overlay matching line series from a pinned publication on the active chart's axes.
@@ -1014,6 +1161,11 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             paint => format!("#{}", paint.line.as_ref().unwrap_or(&chart.defaults.border)),
         }
     );
+    // Excel leaves a chart that has no series yet blank.
+    if !chart.plots.is_empty() && chart.plots.iter().all(|plot| plot.series.is_empty()) {
+        svg.push_str("</svg>");
+        return svg;
+    }
     let mut top = 10.0;
     // What lies over the plot is drawn after it.
     let mut over = String::new();
@@ -1027,15 +1179,17 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             .map_or(24., |n| f64::from(n) / 100. * 96. / 72.);
         let before = svg.len();
         let turn = turned(chart, "title").filter(|turn| *turn != 0.);
-        let (wide, y) = (text_width(title, pixels), 10. + pixels * 0.86);
-        behind(&mut svg, chart, "title", ((width - wide) / 2. - 6., 7.), (wide + 12., pixels + 6.), turn.unwrap_or(0.));
+        let wide = text_width(title, pixels);
+        let [x, y, ..] = placed(chart, "title", [(width - wide) / 2. - 6., 7., wide + 12., pixels + 6.], (width, height));
+        note("title", [x, y, wide + 12., pixels + 6.]);
+        let (middle, y) = (x + 6. + wide / 2., y + 3. + pixels * 0.86);
+        behind(&mut svg, chart, "title", (x, y - 3. - pixels * 0.86), (wide + 12., pixels + 6.), turn.unwrap_or(0.));
         let _ = write!(
             svg,
-            "<text data-dnacalc=\"chart-title\" data-chart-text=\"title\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-size=\"{pixels:.2}\" font-weight=\"{}\"{} fill=\"{TEXT}\">{}</text>",
-            width / 2.0,
+            "<text data-dnacalc=\"chart-title\" data-chart-text=\"title\" x=\"{middle:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-size=\"{pixels:.2}\" font-weight=\"{}\"{} fill=\"{TEXT}\">{}</text>",
             y,
             if chart.title_bold { "700" } else { "400" },
-            turn.map(|turn| format!(" transform=\"rotate({turn:.1} {:.1} {:.1})\"", width / 2., y - pixels * 0.36)).unwrap_or_default(),
+            turn.map(|turn| format!(" transform=\"rotate({turn:.1} {middle:.1} {:.1})\"", y - pixels * 0.36)).unwrap_or_default(),
             escape(title)
         );
         if chart.title_over { over = svg.split_off(before) } else { top = pixels + 20. }
@@ -1226,6 +1380,11 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         } else {
             width * 0.4
         };
+        // One that someone sized fills that box, and one that is wider than it is high lists its entries in lines.
+        let sized = chart.element_place.contains_key("legend")
+            .then(|| placed(chart, "legend", [0.; 4], (width, height)))
+            .filter(|[_, _, w, h]| *w >= 24. && *h >= 12.);
+        let (horizontal, max_w, max_h) = sized.map_or((horizontal, max_w, max_h), |[_, _, w, h]| (w > h, w - 6., h));
         let _ = write!(
             svg,
             "<desc data-dnacalc=\"chart-legend-description\">Legend: {}</desc>",
@@ -1272,7 +1431,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             let (rows, visible, overflow) = if line.is_some() { (1, entries.len(), false) } else { (rows, visible, overflow) };
             let legend_w = slot * columns as f64;
             let legend_h = rows as f64 * row_height;
-            let x = match position {
+            let own_x = match position {
                 "l" => {
                     left += legend_w + 6.;
                     10.
@@ -1283,7 +1442,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                     right + 6.
                 }
             };
-            let y = match position {
+            let own_y = match position {
                 "t" => {
                     let y = top;
                     top += legend_h + 6.;
@@ -1296,7 +1455,12 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                 "tr" => top,
                 _ => top + (available_h - legend_h).max(0.) / 2.,
             };
-            behind(&mut svg, chart, "legend", (x - 4., y - 1.), (line.unwrap_or(legend_w) + 6., legend_h + 2.), 0.);
+            let own = [own_x - 4., own_y - 1., line.unwrap_or(legend_w) + 6., legend_h + 2.];
+            let [box_x, box_y, box_w, box_h] = placed(chart, "legend", own, (width, height));
+            note("legend", [box_x, box_y, box_w, box_h]);
+            // The entries stand in the middle of a box that is larger than they need.
+            let (x, y) = (box_x + 4. + ((box_w - own[2]) / 2.).max(0.) * f64::from(u8::from(line.is_some())), box_y + 1. + ((box_h - own[3]) / 2.).max(0.));
+            behind(&mut svg, chart, "legend", (box_x, box_y), (box_w, box_h), 0.);
             for (i, (name, color)) in entries.iter().take(visible).enumerate() {
                 let col = if horizontal { i % columns } else { i / rows };
                 let row = if horizontal { i / columns } else { i % rows };
@@ -1333,7 +1497,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     }
     if !pie {
         // Reserve a strip for each associated axis title, outside the tick labels.
-        // The precise Excel text metrics and manual title positions are not modelled here.
+        // The precise Excel text metrics are not modelled here.
         for axis in chart.axes.iter().filter(|axis| !axis.deleted) {
             let Some(title) = axis.title.as_deref().filter(|s| !s.is_empty()) else { continue };
             if !chart.plots.iter().any(|plot| plot.axis_ids.contains(&axis.id)) {
@@ -1391,6 +1555,16 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                 _ => continue,
             };
             let rotation = own.unwrap_or(f64::from(rotation));
+            // The box around the text as it stands turned.
+            let (half_w, half_h, middle) = (wide / 2. + 4., pixels * 0.675, y - pixels * 0.325);
+            let (sin, cos) = (rotation.to_radians().sin().abs(), rotation.to_radians().cos().abs());
+            // The text turns around its foot in the middle.
+            let (centre_x, centre_y) = (x + rotation.to_radians().sin() * (y - middle), y - rotation.to_radians().cos() * (y - middle));
+            let (box_w, box_h) = (2. * (half_w * cos + half_h * sin), 2. * (half_w * sin + half_h * cos));
+            let own = [centre_x - box_w / 2., centre_y - box_h / 2., box_w, box_h];
+            let [to_x, to_y, ..] = placed(chart, &target, own, (width, height));
+            note(&target, [to_x, to_y, box_w, box_h]);
+            let (x, y) = (x + to_x - own[0], y + to_y - own[1]);
             behind(&mut svg, chart, &target, (x - wide / 2. - 4., y - pixels), (wide + 8., pixels * 1.35), rotation);
             let _ = write!(svg,
                 "<text data-dnacalc=\"chart-axis-title\" data-chart-text=\"axis-title:{}\" data-axis=\"{}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"middle\" transform=\"rotate({rotation} {x:.1} {y:.1})\" fill=\"{TEXT}\">{}</text>",
@@ -1452,79 +1626,87 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         bottom: table.as_ref().map_or(bottom, |table| (bottom - table.height() + if bars { -TABLE_APART } else { 6. }).max(top + 1.)),
         names: table.as_ref().map_or(0., |table| table.names),
     };
-    let mut frame = None;
-    if rings {
-        // Each has the full size, in the order of the file.
-        let mut offset = 0;
-        for (i, plot) in chart.plots.iter().enumerate() {
-            let _ = write!(svg, "<g data-plot=\"{i}\">");
-            pie_marks(&mut svg, chart, plot, &area, offset);
-            svg.push_str("</g>");
-            offset += plot.series.len();
-        }
-    } else if chart.plots.len() > 1 {
-        match combination_layouts(chart, area) {
-            Ok(layouts) => {
-                // Of two plots of one kind, the one on the secondary axes is on top.
-                let mut order: Vec<usize> = (0..chart.plots.len()).collect();
-                order.sort_by_key(|&i| (drawing_rank(&chart.plots[i].kind), on_secondary(chart, &chart.plots[i])));
-                if let Some(first) = layouts.first() {
-                    let (from, to) = match first {
-                        PlotLayout::Category(l) => ((l.x0, l.y0), (l.x1, l.y1)),
-                        PlotLayout::Scatter(l) => ((l.x0, l.y0), (l.x1, l.y1)),
-                    };
-                    plot_background(&mut svg, chart, from, to);
-                    frame = Some([from.0, to.0, to.1]);
-                }
-                for i in order {
-                    let p = &chart.plots[i];
-                    let _ = write!(svg, "<g data-plot=\"{i}\">");
-                    match layouts[i] {
-                        PlotLayout::Category(layout) => category_marks(&mut svg, chart, p, area, Some(layout), None, &mut None),
-                        PlotLayout::Scatter(layout) => scatter_marks(&mut svg, chart, p, area, Some(layout)),
+    let draw = |svg: &mut String, area: Area| -> Option<[f64; 3]> {
+        let mut frame = None;
+        if rings {
+            // Each has the full size, in the order of the file.
+            let mut offset = 0;
+            for (i, plot) in chart.plots.iter().enumerate() {
+                let _ = write!(svg, "<g data-plot=\"{i}\">");
+                pie_marks(svg, chart, plot, &area, offset);
+                svg.push_str("</g>");
+                offset += plot.series.len();
+            }
+        } else if chart.plots.len() > 1 {
+            match combination_layouts(chart, area) {
+                Ok(layouts) => {
+                    // Of two plots of one kind, the one on the secondary axes is on top.
+                    let mut order: Vec<usize> = (0..chart.plots.len()).collect();
+                    order.sort_by_key(|&i| (drawing_rank(&chart.plots[i].kind), on_secondary(chart, &chart.plots[i])));
+                    if let Some(first) = layouts.first() {
+                        let (from, to) = match first {
+                            PlotLayout::Category(l) => ((l.x0, l.y0), (l.x1, l.y1)),
+                            PlotLayout::Scatter(l) => ((l.x0, l.y0), (l.x1, l.y1)),
+                        };
+                        plot_background(svg, chart, from, to);
+                        frame = Some([from.0, to.0, to.1]);
                     }
-                    svg.push_str("</g>");
+                    for i in order {
+                        let p = &chart.plots[i];
+                        let _ = write!(svg, "<g data-plot=\"{i}\">");
+                        match layouts[i] {
+                            PlotLayout::Category(layout) => category_marks(svg, chart, p, area, Some(layout), None, &mut None),
+                            PlotLayout::Scatter(layout) => scatter_marks(svg, chart, p, area, Some(layout)),
+                        }
+                        svg.push_str("</g>");
+                    }
+                }
+                Err(message) => axis_notice(svg, &area, &message),
+            }
+        } else {
+            match &plot.kind {
+                ChartKind::Pie | ChartKind::Doughnut => {
+                    pie_marks(svg, chart, plot, &area, 0);
+                }
+                ChartKind::Scatter | ChartKind::Bubble => scatter_marks(svg, chart, plot, area, None),
+                ChartKind::Radar => radar_marks(svg, chart, plot, area),
+                ChartKind::Waterfall => waterfall_marks(svg, chart, plot, area),
+                ChartKind::Funnel => funnel_marks(svg, chart, plot, area),
+                ChartKind::BoxWhisker => box_marks(svg, chart, plot, area),
+                ChartKind::Histogram => histogram_marks(svg, chart, plot, area),
+                ChartKind::Surface => surface_marks(svg, chart, plot, area),
+                ChartKind::Treemap => treemap_marks(svg, chart, plot, area),
+                ChartKind::Sunburst => sunburst_marks(svg, chart, plot, area),
+                ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Area | ChartKind::Stock => {
+                    category_marks(svg, chart, plot, area, None, baseline, &mut frame);
+                }
+                ChartKind::Other(kind) if kind.starts_with("cx:") => {
+                    let _ = write!(
+                        svg,
+                        "<text data-dnacalc=\"chart-notice\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">An Excel 2016 {} chart is preserved but not drawn here (dc-zjsg.6)</text>",
+                        width / 2.0,
+                        height / 2.0,
+                        escape(&kind[3..])
+                    );
+                }
+                ChartKind::Other(kind) => {
+                    let _ = write!(
+                        svg,
+                        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">A {} is not drawn here</text>",
+                        width / 2.0,
+                        height / 2.0,
+                        escape(kind)
+                    );
                 }
             }
-            Err(message) => axis_notice(&mut svg, &area, &message),
         }
-    } else {
-        match &plot.kind {
-            ChartKind::Pie | ChartKind::Doughnut => {
-                pie_marks(&mut svg, chart, plot, &area, 0);
-            }
-            ChartKind::Scatter | ChartKind::Bubble => scatter_marks(&mut svg, chart, plot, area, None),
-            ChartKind::Radar => radar_marks(&mut svg, chart, plot, area),
-            ChartKind::Waterfall => waterfall_marks(&mut svg, chart, plot, area),
-            ChartKind::Funnel => funnel_marks(&mut svg, chart, plot, area),
-            ChartKind::BoxWhisker => box_marks(&mut svg, chart, plot, area),
-            ChartKind::Histogram => histogram_marks(&mut svg, chart, plot, area),
-            ChartKind::Surface => surface_marks(&mut svg, chart, plot, area),
-            ChartKind::Treemap => treemap_marks(&mut svg, chart, plot, area),
-            ChartKind::Sunburst => sunburst_marks(&mut svg, chart, plot, area),
-            ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Area | ChartKind::Stock => {
-                category_marks(&mut svg, chart, plot, area, None, baseline, &mut frame);
-            }
-            ChartKind::Other(kind) if kind.starts_with("cx:") => {
-                let _ = write!(
-                    svg,
-                    "<text data-dnacalc=\"chart-notice\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">An Excel 2016 {} chart is preserved but not drawn here (dc-zjsg.6)</text>",
-                    width / 2.0,
-                    height / 2.0,
-                    escape(&kind[3..])
-                );
-            }
-            ChartKind::Other(kind) => {
-                let _ = write!(
-                    svg,
-                    "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">A {} is not drawn here</text>",
-                    width / 2.0,
-                    height / 2.0,
-                    escape(kind)
-                );
-            }
-        }
-    }
+        frame
+    };
+    let area = plot_place(chart, area, (width, height), |area| {
+        draw(&mut String::new(), area);
+    });
+    let frame = draw(&mut svg, area);
+    note("plot", [area.left, area.top, area.right - area.left, area.bottom - area.top]);
     if let (Some(table), Some([x0, x1, low])) = (&table, frame) {
         // The numbers of bars stand between the plot and the table.
         table.draw(&mut svg, chart, [x0, x1, if bars { area.bottom + TABLE_APART } else { low }]);
@@ -1667,95 +1849,19 @@ fn over_table(chart: &ChartView) -> ChartView {
 fn trendline_points(t: &calc_host::ChartTrendline, xy: &[(f64, f64)], low: f64, high: f64) -> Option<Vec<(f64, f64)>> {
     let number = |v: &Option<String>| v.as_deref().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite());
     let (low, high) = (low - number(&t.backward).unwrap_or(0.0), high + number(&t.forward).unwrap_or(0.0));
-    let samples = |f: &dyn Fn(f64) -> f64, from: f64| -> Vec<(f64, f64)> {
-        (0..=64).map(|i| from + (high - from) * i as f64 / 64.0).map(|x| (x, f(x))).filter(|p| p.1.is_finite()).collect()
-    };
-    // Least squares of y on the columns `basis` gives, with an intercept unless one is held.
-    let fit = |xs: &[f64], ys: &[f64], degree: usize, held: Option<f64>| -> Option<Vec<f64>> {
-        let n = xs.len();
-        if n < degree + if held.is_some() { 0 } else { 1 } {
+    if t.kind == "movingAvg" {
+        let period = t.period.unwrap_or(2).max(2) as usize;
+        if xy.len() < period {
             return None;
         }
-        let first = usize::from(held.is_some());
-        let size = degree + 1 - first;
-        let mut a = vec![vec![0.0f64; size + 1]; size];
-        for (&x, &y) in xs.iter().zip(ys) {
-            let y = y - held.unwrap_or(0.0);
-            let powers: Vec<f64> = (first..=degree).map(|k| x.powi(k as i32)).collect();
-            for r in 0..size {
-                for c in 0..size {
-                    a[r][c] += powers[r] * powers[c];
-                }
-                a[r][size] += powers[r] * y;
-            }
-        }
-        // Gaussian elimination with partial pivoting.
-        for col in 0..size {
-            let pivot = (col..size).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))?;
-            if a[pivot][col].abs() < 1e-300 {
-                return None;
-            }
-            a.swap(col, pivot);
-            for row in 0..size {
-                if row != col {
-                    let f = a[row][col] / a[col][col];
-                    for k in col..=size {
-                        a[row][k] -= f * a[col][k];
-                    }
-                }
-            }
-        }
-        let mut out: Vec<f64> = (0..size).map(|i| a[i][size] / a[i][i]).collect();
-        if let Some(h) = held {
-            out.insert(0, h);
-        }
-        Some(out)
-    };
-    let (xs, ys): (Vec<f64>, Vec<f64>) = xy.iter().copied().filter(|(x, y)| x.is_finite() && y.is_finite()).unzip();
-    let held = number(&t.intercept);
-    match t.kind.as_str() {
-        "linear" | "" => {
-            let c = fit(&xs, &ys, 1, held)?;
-            Some(vec![(low, c[0] + c[1] * low), (high, c[0] + c[1] * high)])
-        }
-        "poly" => {
-            let degree = t.order.unwrap_or(2).clamp(2, 6) as usize;
-            let c = fit(&xs, &ys, degree, held)?;
-            Some(samples(&|x| c.iter().enumerate().map(|(k, c)| c * x.powi(k as i32)).sum(), low))
-        }
-        "exp" => {
-            if ys.iter().any(|y| *y <= 0.0) {
-                return None;
-            }
-            let ln: Vec<f64> = ys.iter().map(|y| y.ln()).collect();
-            let c = fit(&xs, &ln, 1, held.filter(|h| *h > 0.0).map(f64::ln))?;
-            Some(samples(&|x| (c[0] + c[1] * x).exp(), low))
-        }
-        "log" => {
-            if xs.iter().any(|x| *x <= 0.0) {
-                return None;
-            }
-            let ln: Vec<f64> = xs.iter().map(|x| x.ln()).collect();
-            let c = fit(&ln, &ys, 1, None)?;
-            Some(samples(&|x| c[0] + c[1] * x.ln(), low.max(f64::MIN_POSITIVE)))
-        }
-        "power" => {
-            if xs.iter().chain(&ys).any(|v| *v <= 0.0) {
-                return None;
-            }
-            let (lx, ly): (Vec<f64>, Vec<f64>) = xs.iter().zip(&ys).map(|(x, y)| (x.ln(), y.ln())).unzip();
-            let c = fit(&lx, &ly, 1, None)?;
-            Some(samples(&|x| (c[0] + c[1] * x.ln()).exp(), low.max(f64::MIN_POSITIVE)))
-        }
-        "movingAvg" => {
-            let period = t.period.unwrap_or(2).max(2) as usize;
-            if xy.len() < period {
-                return None;
-            }
-            Some((period - 1..xy.len()).map(|i| (xy[i].0, xy[i + 1 - period..=i].iter().map(|p| p.1).sum::<f64>() / period as f64)).collect())
-        }
-        _ => None,
+        return Some((period - 1..xy.len()).map(|i| (xy[i].0, xy[i + 1 - period..=i].iter().map(|p| p.1).sum::<f64>() / period as f64)).collect());
     }
+    let fitted = calc_host::trendline::Fitted::new(t, xy)?;
+    if fitted.straight() {
+        return Some(vec![(low, fitted.at(low)), (high, fitted.at(high))]);
+    }
+    let from = if fitted.above_zero() { low.max(f64::MIN_POSITIVE) } else { low };
+    Some((0..=64).map(|i| from + (high - from) * i as f64 / 64.0).map(|x| (x, fitted.at(x))).filter(|p| p.1.is_finite()).collect())
 }
 
 /// One error bar from `from` to `to` (pixels), along x when `across`, with end caps of `cap` pixels.
@@ -1796,6 +1902,32 @@ fn trendline_name(line: &calc_host::ChartTrendline, series: &str) -> String {
 }
 
 const TRENDLINE_STROKE: &str = "stroke-width=\"2\" stroke-dasharray=\"0 4\" stroke-linecap=\"round\"";
+
+/// The equation and the R² of a trendline over its last point, within `right`.
+fn trendline_label(out: &mut String, chart: &ChartView, line: &calc_host::ChartTrendline, xy: &[(f64, f64)], drawn: &[(f64, f64)], right: f64) {
+    if !line.shows_equation && !line.shows_r_squared {
+        return;
+    }
+    let (Some(fitted), Some((x, y))) = (calc_host::trendline::Fitted::new(line, xy), drawn.last()) else { return };
+    let lines = fitted.label(line);
+    let pixels = font_pixels(chart);
+    let wide = lines.iter().map(|line| text_width(&line.iter().map(|(text, _)| text.as_str()).collect::<String>(), pixels)).fold(0., f64::max);
+    let x = x.min(right - wide / 2. - 2.);
+    let top = y - pixels * (1.25 * lines.len() as f64 - 0.65);
+    for (at, line) in lines.iter().enumerate() {
+        let _ = write!(
+            out, "<text data-dnacalc=\"chart-trendline-label\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">", top + at as f64 * pixels * 1.25
+        );
+        let mut raised = false;
+        for (text, up) in line {
+            let shift = match (raised, *up) { (false, true) => -0.35 * pixels, (true, false) => 0.35 * pixels, _ => 0. };
+            let size = if *up { format!(" font-size=\"{:.1}\"", pixels * 0.7) } else { String::new() };
+            let _ = write!(out, "<tspan dy=\"{shift:.1}\"{size}>{}</tspan>", escape(text));
+            raised = *up;
+        }
+        out.push_str("</text>");
+    }
+}
 
 /// A trendline's path in the plot: Excel's default look, a dotted line 1.5 points wide in the series' colour.
 fn trendline_svg(svg: &mut String, series: usize, colour: &str, points: &[(f64, f64)]) {
@@ -2076,6 +2208,7 @@ fn bar_names_width(chart: &ChartView, plot: &PlotView, axis: u32, area: &Area) -
 }
 /// The plot area's own fill and outline, behind its gridlines.
 fn plot_background(svg: &mut String, chart: &ChartView, (x0, y0): (f64, f64), (x1, y1): (f64, f64)) {
+    note("plot-inside", [x0, y0, x1 - x0, y1 - y0]);
     let paint = &chart.plot_paint;
     let fill = paint.fill.as_ref().filter(|_| !paint.no_fill);
     let line = paint.line.as_ref().filter(|_| !paint.no_line);
@@ -2695,6 +2828,7 @@ fn category_marks(
         }
     }
     // Trendlines over the categories, numbered from 1 as Excel fits them (dc-zjsg.6).
+    let mut trend_labels = String::new();
     if matches!(plot.kind, ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Area) && count > 0 {
         let at_x = |x: f64| middle_at(if categories.reversed { bands as f64 - x } else { x - 1.0 });
         let place = |j: usize| categories.places.get(j).copied().unwrap_or(j) as f64 + 1.0;
@@ -2707,10 +2841,12 @@ fn category_marks(
                     .map(|(x, y)| if horizontal { (value_at(y), at_x(x)) } else { (at_x(x), value_at(y)) })
                     .collect();
                 trendline_svg(svg, i + offset, colour, &drawn);
+                trendline_label(&mut trend_labels, chart, t, &xy, &drawn, x1);
             }
         }
     }
     svg.push_str("</svg>");
+    svg.push_str(&trend_labels);
     svg.push_str(&axes_svg);
     svg.push_str(&names);
     svg.push_str(&data_labels);
@@ -3810,6 +3946,7 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
             let Some(points) = trendline_points(t, &xy, low, high) else { continue };
             let drawn: Vec<(f64, f64)> = points.into_iter().filter(|(x, y)| within(*x) || yscale.position(*y).is_some()).map(|(x, y)| (px(x), py(y))).collect();
             trendline_svg(svg, i + offset, colour, &drawn);
+            trendline_label(&mut data_labels, chart, t, &xy, &drawn, x1);
         }
     }
     svg.push_str("</svg>");
@@ -3841,6 +3978,38 @@ mod tests {
         let inclusive = box_stats(&values, true).unwrap();
         assert_eq!((inclusive.q1, inclusive.q3), (3.25, 7.75));
         assert!((exclusive.mean - 8.5).abs() < 1e-12);
+    }
+
+    /// dc-3zb90: what lies in a chart is drawn over it, at its share of the chart's size or in its own.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_shapes_in_a_chart_are_drawn_over_it() {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
+        let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-shapes.xlsx").to_vec();
+        let book = HostSession::open(std::sync::Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let (charts, _) = book.host().charts(book.host().sheets()[0].id());
+        let svg = chart_svg(charts.iter().find(|chart| chart.name == "3-D Column").unwrap(), 400., 200.);
+        let (_, shapes) = svg.split_once("data-dnacalc=\"chart-shapes\"").unwrap();
+        for part in [
+            "translate(40.00 10.00)", ">Target met</tspan>", "#FFF2CC", "translate(200.00 40.00)", "#C00000",
+            "translate(300.00 120.00)", "<svg width=\"40.00\" height=\"20.00\"><image", "data:image/png;base64,",
+        ] {
+            assert!(shapes.contains(part), "no {part}: {shapes}");
+        }
+        assert!(!chart_svg(charts.iter().find(|chart| chart.name == "Radar marker").unwrap(), 400., 200.).contains("chart-shapes"));
+    }
+
+    /// Excel draws nothing but the area of a chart that has no series yet.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_chart_without_series_is_blank() {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
+        let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-shapes.xlsx").to_vec();
+        let book = HostSession::open(std::sync::Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let mut chart = book.host().charts(book.host().sheets()[0].id()).0.into_iter().find(|chart| chart.name == "Radar marker").unwrap();
+        chart.plots.iter_mut().for_each(|plot| plot.series.clear());
+        let svg = chart_svg(&chart, 400., 200.);
+        assert!(svg.contains("<rect") && !svg.contains("<text") && !svg.contains("<path") && !svg.contains("<line"), "{svg}");
     }
 
     /// dc-zjsg.6: charts that leave things out are drawn with Excel's defaults for them. The two workbooks are made by

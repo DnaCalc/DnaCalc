@@ -17,7 +17,7 @@ mod analysis;
 pub(crate) mod cache;
 mod colour;
 mod copied;
-mod create;
+pub(crate) mod create;
 mod details;
 mod filter;
 pub(crate) mod formulas;
@@ -26,6 +26,7 @@ mod points;
 mod modern;
 mod stored;
 mod font;
+mod inside;
 mod looks;
 pub(crate) fn check_frames(
     package: &Package,
@@ -134,10 +135,13 @@ pub(crate) fn check_unique_chart_part(base: &ModelRoot, part: &str) -> Result<()
 pub(crate) fn content_changed(before: &Chart, after: &Chart) -> bool {
     let mut same = after.clone();
     same.anchor = before.anchor;
-    // The frame's name, visibility and alternative text are patched into the drawing, not the chart part.
+    // The frame's name, visibility, alternative text and how it follows the cells and prints are patched into the drawing, not the chart part.
     same.name = before.name.clone();
     same.hidden = before.hidden;
+    (same.edit_as, same.prints, same.locked) = (before.edit_as.clone(), before.prints, before.locked);
     same.description = before.description.clone();
+    // The shapes in the chart have a drawing of their own ([`inside`]).
+    same.shapes = before.shapes.clone();
     same != *before
 }
 
@@ -166,6 +170,7 @@ pub(crate) fn valid_anchor_change(before: &Chart, after: &Chart) -> Result<(), S
     }
     Ok(())
 }
+pub(crate) use inside::check as check_inside;
 pub(crate) use create::{render as render_new, without_chart};
 type Patch = ((usize, usize), Vec<u8>);
 
@@ -501,6 +506,7 @@ fn source_with_xml(
         retained.reversed = old.reversed;
         retained.log_base = old.log_base.clone();
         retained.title = old.title.clone();
+        retained.title_formula = old.title_formula.clone();
         retained.number_format = old.number_format.clone();
         if matches!(new.cross_between.as_deref(), Some("between" | "midCat")) {
             retained.cross_between.clone_from(&old.cross_between);
@@ -521,6 +527,9 @@ fn source_with_xml(
         }
         if old == new {
             continue;
+        }
+        if new.title_formula.is_some() && new.title.is_none() {
+            return Err(invalid("A linked axis title needs the text of its cell (dc-3zb90)"));
         }
         if new.title != old.title
             && new.title.as_ref().is_some_and(|t| {
@@ -691,14 +700,19 @@ fn styled_tx(title: &str, look: &str) -> Vec<u8> {
     format!("<c:tx xmlns:c=\"{C}\" xmlns:a=\"{A}\"><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr>{look}</a:pPr><a:r>{run}<a:t>{text}</a:t></a:r></a:p></c:rich></c:tx>").into_bytes()
 }
 
-/// The `a:defRPr` that the `c:txPr` of the first chart element ending in `name` states, as the part writes it.
-fn held_look(xml: &XmlPart, name: &str) -> Result<Option<String>, SaveRefusal> {
+/// The `a:defRPr` that the `c:txPr` of the first chart element ending in `name` states, as the part writes it; of the
+/// element that begins at `at` where that is given.
+fn held_look(xml: &XmlPart, name: &str, at: Option<usize>) -> Result<Option<String>, SaveRefusal> {
     let mut reader = Reader::new(xml);
     let mut path: Vec<String> = Vec::new();
+    let mut within = at.is_none().then_some(0);
     while let Some((event, span)) = reader.next()? {
         match event {
             XmlEvent::Start(e) => {
-                let stated = e.name.is(A, "defRPr") && {
+                if at == Some(span.0) {
+                    within = Some(path.len());
+                }
+                let stated = within.is_some() && e.name.is(A, "defRPr") && {
                     let above: Vec<&str> = path.iter().rev().take(4).map(String::as_str).collect();
                     matches!(above.as_slice(), ["pPr", "p", "txPr", element] if element.ends_with(name))
                 };
@@ -710,6 +724,9 @@ fn held_look(xml: &XmlPart, name: &str) -> Result<Option<String>, SaveRefusal> {
             }
             XmlEvent::End(_) => {
                 path.pop();
+                if at.is_some() && within == Some(path.len()) {
+                    return Ok(None);
+                }
             }
             _ => {}
         }
@@ -806,7 +823,7 @@ fn chart(
                 title = true;
                 if let Some(text) = &after.title {
                     // Excel takes the look of a title's own text from that text alone.
-                    let look = held_look(xml, "title")?;
+                    let look = held_look(xml, "title", None)?;
                     field(
                         xml,
                         reader,
@@ -1033,6 +1050,7 @@ pub(super) fn finish(
         }
     }
     create::finish(package, sheets, before, after, out, structural, caches)?;
+    inside::finish(package, before, after, out)?;
     Ok(())
 }
 
@@ -1547,6 +1565,7 @@ fn label_format_xml(format: &(String, bool)) -> Vec<u8> {
 fn point_xml(idx: u32, labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
     let mut bytes = format!("<c:dLbl xmlns:c=\"{C}\"><c:idx val=\"{idx}\"/>").into_bytes();
     if !labels.deleted {
+        bytes.extend(label_layout_xml(labels.moved.as_ref()));
         bytes.extend(label_source_xml(labels.source.as_ref()));
         if let Some(format) = labels.number_format.as_ref() {
             bytes.extend(label_format_xml(format));
@@ -1654,6 +1673,9 @@ fn labels_patch(
             // Only what changed is written: the point's text, its place and its looks stay as they are.
             (Some(before), Some(point)) if !before.deleted && !point.deleted => {
                 let mut changes = label_changes(before, point, &retained.children);
+                if before.moved != point.moved {
+                    changes.push(("layout", label_layout_xml(point.moved.as_ref())));
+                }
                 if before.source != point.source {
                     changes.push(("tx", label_source_xml(point.source.as_ref())));
                 }
@@ -1742,6 +1764,11 @@ fn label_changes(
 }
 fn label_parts(labels: &calc_doc_model::ChartLabels) -> [(&'static str, bool); 4] {
     [("showVal", labels.value), ("showCatName", labels.category), ("showSerName", labels.series), ("showPercent", labels.percent)]
+}
+/// `c:layout` of a point's label that was moved.
+fn label_layout_xml(moved: Option<&(String, String)>) -> Vec<u8> {
+    let Some((x, y)) = moved else { return Vec::new() };
+    format!("<c:layout xmlns:c=\"{C}\"><c:manualLayout><c:x val=\"{}\"/><c:y val=\"{}\"/></c:manualLayout></c:layout>", plain_text(x), plain_text(y)).into_bytes()
 }
 /// `c:tx` of a point's label that shows a cell.
 fn label_source_xml(source: Option<&ChartData>) -> Vec<u8> {
@@ -1840,7 +1867,7 @@ fn series_source(
     order: Option<usize>,
     patches: &mut Vec<Patch>,
 ) -> Result<usize, SaveRefusal> {
-    let mut children = Vec::new();
+    let mut children: Vec<(crate::xml::XmlName, (usize, usize))> = Vec::new();
     let (close, end) = loop {
         match reader.expect()? {
             (XmlEvent::Start(e), s) => {
@@ -1858,9 +1885,14 @@ fn series_source(
                     end
                 } else if before.labels != after.labels && e.name.is(C, "dLbls") {
                     labels_patch(xml, reader, s, before.labels.as_ref(), after.labels.as_ref(), patches)?
+                } else if before.trendlines != after.trendlines && e.name.is(C, "trendline")
+                    && (kind == next_kind || series_child(next_kind, "trendline"))
+                {
+                    let place = children.iter().filter(|(n, _)| n.is(C, "trendline")).count();
+                    analysis::patch_trendline(reader, s.0, place, before, after, patches)?
                 } else if kind == next_kind && before.marker != after.marker && e.name.is(C, "marker") && before.marker.is_some() {
                     looks::patch_marker(xml, reader, s, before.marker.as_ref().expect("a marker"), after.marker.as_ref(), patches)?
-                } else if kind == next_kind && (before.points != after.points || before.exploded != after.exploded) && e.name.is(C, "dPt") {
+                } else if kind == next_kind && (before.points != after.points || before.exploded != after.exploded || before.point_markers != after.point_markers) && e.name.is(C, "dPt") {
                     looks::patch_point(xml, reader, before, after, patches)?
                 } else {
                     reader.element_end()?
@@ -1904,7 +1936,7 @@ fn series_source(
                     })
                     .map_or(close, |(_, s)| s.0);
                 // They look like the names on the axes.
-                let look = held_look(xml, "Ax")?.map_or_else(Vec::new, |look| {
+                let look = held_look(xml, "Ax", None)?.map_or_else(Vec::new, |look| {
                     format!("<c:txPr xmlns:a=\"{A}\"><a:bodyPr/><a:lstStyle/><a:p><a:pPr>{look}</a:pPr><a:endParaRPr lang=\"en-US\"/></a:p></c:txPr>").into_bytes()
                 });
                 fresh_labels = Some(((at, at), labels_xml(labels, &look)));
@@ -2207,11 +2239,19 @@ fn axis_settings(
             }
             (XmlEvent::Start(e), child) if e.name.is(C, "title") => {
                 title_seen = true;
-                let end = reader.element_end()?;
-                if before.title != after.title {
-                    match after.title.as_deref() {
-                        Some(text) => patches.push(((child.0, end), axis_title(text, None))),
-                        None => patches.push(((child.0, end), Vec::new())),
+                let changed = before.title != after.title || before.title_formula.is_some() && after.title_formula.is_none();
+                match after.title.as_deref() {
+                    // The title keeps its look, its place and its fill.
+                    Some(text) if changed => {
+                        let look = held_look(xml, "title", Some(child.0))?;
+                        let fresh = look.as_deref().map_or_else(|| tx(text, None), |look| styled_tx(text, look));
+                        field(xml, reader, child, "tx", &fresh, None, Some(text), patches)?;
+                    }
+                    held => {
+                        let end = reader.element_end()?;
+                        if held.is_none() && changed {
+                            patches.push(((child.0, end), Vec::new()));
+                        }
                     }
                 }
             }

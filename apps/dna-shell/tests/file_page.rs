@@ -20,7 +20,10 @@ struct Done {
 
 /// A page whose files go where a browser, or DNA Calc's own window, takes them.
 fn start(program: bool) -> (Page, Done) {
-    let page = Page::open();
+    serve(Page::open(), program)
+}
+
+fn serve(page: Page, program: bool) -> (Page, Done) {
     let done = Done::default();
     let (asked, chosen, saved) = (done.asked.clone(), done.asked.clone(), done.saved.clone());
     files::serve(page.session, Carrier {
@@ -94,6 +97,59 @@ fn dc_wunvo__new_and_close_ask_first_and_cancel_keeps_the_edits() {
     assert!(run(&page, files::CLOSE));
     assert!(run(&page, "file.replace-workbook"));
     assert_ne!(name(&page), first);
+}
+
+/// Native-only: mounts the shell on the real workbook service.
+#[test]
+fn dc_o1yy3__new_and_open_put_a_workbook_beside_the_others_and_close_takes_one_away() {
+    let (page, _) = serve(Page::following(), false);
+    let session = page.session;
+    let (first, value) = (name(&page), || page.shown(page.at(1, 1)));
+    enter(&page, "42");
+    assert!(run(&page, files::NEW));
+    let second = name(&page);
+    assert!(second.starts_with("Book") && second != first, "{second}");
+    assert_eq!(value(), "", "nothing is asked, and nothing is lost");
+    session.open("Sales.xlsx".into(), calc_host::blank_package());
+    page.settle();
+    assert_eq!(name(&page), "Sales.xlsx");
+    enter(&page, "7");
+
+    // Close asks about the changes of the one that closes, and goes back to the one before it.
+    assert!(run(&page, files::CLOSE));
+    assert_eq!(name(&page), "Sales.xlsx", "it waits for the answer");
+    assert!(run(&page, "file.keep-open"));
+    assert_eq!((name(&page), value()), ("Sales.xlsx".into(), "7".into()));
+    assert!(run(&page, files::CLOSE));
+    assert!(run(&page, "file.replace-workbook"));
+    assert_eq!(name(&page), second);
+    assert!(run(&page, files::CLOSE));
+    assert!(run(&page, "file.replace-workbook"));
+    assert_eq!((name(&page), value()), (first.clone(), "42".into()));
+
+    // The last one leaves an empty workbook, and a file takes the place of that.
+    assert!(run(&page, files::CLOSE));
+    assert!(run(&page, "file.replace-workbook"));
+    assert_eq!((name(&page) == first, value()), (false, String::new()));
+    session.open("Costs.xlsx".into(), calc_host::blank_package());
+    page.settle();
+    assert_eq!(page.host.other_files().len(), 0);
+    // The same file again is read again; with changes it is not.
+    session.open("Costs.xlsx".into(), calc_host::blank_package());
+    page.settle();
+    assert_eq!((name(&page), page.host.other_files().len()), ("Costs.xlsx".into(), 0));
+    enter(&page, "3");
+    dna_kit::workbook_open::request(session, "Costs.xlsx".into(), calc_host::blank_package());
+    page.settle();
+    assert_eq!(value(), "3", "it asks before the changes go");
+    assert!(run(&page, "file.replace-workbook"));
+    assert_eq!((name(&page), value(), page.host.other_files().len()), ("Costs.xlsx".into(), String::new(), 0));
+    // One that is not on show is not read again over its changes.
+    enter(&page, "4");
+    assert!(run(&page, files::NEW));
+    dna_kit::workbook_open::request(session, "Costs.xlsx".into(), calc_host::blank_package());
+    page.settle();
+    assert!(session.notice().contains("already open and has changes"), "{}", session.notice());
 }
 
 /// Native-only: mounts the shell on the real workbook service.
@@ -187,4 +243,17 @@ fn dc_c6urd__every_view_saves_and_opens_the_file_page() {
         assert_eq!(limit(&page, files::SAVE), None, "{view}");
         assert!(run(&page, files::PAGE));
     }
+}
+
+#[test]
+fn alt_f11_asks_the_program_for_the_code_editor_and_a_browser_says_why_not() {
+    let (page, done) = start(true);
+    assert!(page.press("Alt+F11", dna_kit::Focus::Stage));
+    assert_eq!(done.asked.take(), ["macros.edit"]);
+    dna_kit::macro_editor::hear(page.session, r#"{"stopped":true}"#).unwrap();
+    assert!(leptos::prelude::untrack(|| dna_kit::macro_editor::stopped(page.session)));
+
+    let (page, done) = start(false);
+    assert!(!run(&page, dna_kit::macro_editor::EDIT));
+    assert!(done.asked.take().is_empty());
 }

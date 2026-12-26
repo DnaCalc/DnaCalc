@@ -30,6 +30,17 @@ const BUILT_IN: [&str; 30] = [
     "Hyperlink Base", "Number of Characters (with spaces)",
 ];
 
+impl HostRuntime {
+    /// The program shows the file dialogs of its macros itself: it asks for the one that waits, and answers it.
+    pub fn show_file_dialogs(&self) {
+        self.app.file_dialogs_shown.set(true);
+    }
+
+    pub fn shows_file_dialogs(&self) -> bool {
+        self.app.file_dialogs_shown.get()
+    }
+}
+
 fn subscript() -> AutoError {
     AutoError::excel(9, "Subscript out of range")
 }
@@ -57,7 +68,7 @@ pub(super) fn picker_owner(part: &ObjectRef) -> Reply {
 }
 
 /// An OLE date of a time as XML Schema writes it, in the zone it is written in.
-fn date_of(text: &str) -> Option<f64> {
+pub(super) fn date_of(text: &str) -> Option<f64> {
     let number = |range: std::ops::Range<usize>| text.get(range).and_then(|part| part.parse::<i64>().ok());
     let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
     let seconds = number(11..13).unwrap_or(0) * 3600 + number(14..16).unwrap_or(0) * 60 + number(17..19).unwrap_or(0);
@@ -127,12 +138,6 @@ impl WorkbookAutomation {
                 m.with_target(t, |_, meta| Ok(AutoValue::Object(object(&c.member.name, ObjectKey::BookPart { workbook: meta.workbook, part: part.clone() }))))
             });
         }
-        handlers.on("Connections", "Count", Get, |m, t, c| {
-            no_args(c)?;
-            m.with_target(t, |_, meta| {
-                Ok(AutoValue::I4(meta.model.definitions().data_model().map_or(0, |model| model.connections.len()) as i32))
-            })
-        });
         // The custom views of a file are kept as they are, and not read: only a workbook without any has a count.
         handlers.on("CustomViews", "Count", Get, |m, t, c| {
             no_args(c)?;
@@ -191,21 +196,6 @@ impl WorkbookAutomation {
         });
         Self::register_document_properties(handlers);
         Self::register_cell_objects(handlers);
-        handlers.on("Worksheet", "QueryTables", Get, |m, t, c| {
-            no_args(c)?;
-            let ObjectKey::Worksheet { workbook, sheet } = t.key else { return Err(geometry::type_mismatch()) };
-            let item = calc_object_model::ReportItem::QueryTables;
-            m.with_target(t, |_, _| Ok(super::report::report(workbook, sheet, "QueryTables", item.clone())))
-        });
-        handlers.on("QueryTables", "Count", Get, |m, t, c| {
-            no_args(c)?;
-            m.read_host(t, |session, sheet, _| {
-                if session.host().loaded().has_query_tables(sheet) {
-                    return Err(AutoError::not_modelled("QueryTables of a sheet that has some", RANGES));
-                }
-                Ok(AutoValue::I4(0))
-            })
-        });
     }
 
     fn table_style_names(session: &HostSession) -> Vec<String> {
@@ -223,10 +213,15 @@ impl WorkbookAutomation {
             }
             m.with_app_target(t, |_| {
                 m.runtime().app.file_dialogs.borrow_mut().entry(kind).or_insert_with(|| PickerState {
-                    index: 1,
+                    index: 0,
                     several: matches!(kind, 1 | 3),
-                    view: 2,
-                    filters: if kind == FOLDER_PICKER { Vec::new() } else { vec![("All Files".into(), "*.*".into())] },
+                    view: 1,
+                    // Excel's own lists for opening and saving are longer: 21 and 29 kinds of file (16.0.20729).
+                    filters: match kind {
+                        1 => vec![("All Files".into(), "*.*".into())],
+                        SAVE_AS => vec![("Excel Workbook".into(), "*.xlsx".into())],
+                        _ => Vec::new(),
+                    },
                     ..Default::default()
                 });
                 Ok(picker("FileDialog", kind))
@@ -245,21 +240,29 @@ impl WorkbookAutomation {
             handlers.on("FileDialog", member, Get, |m, t, c| {
                 no_args(c)?;
                 m.with_picker(t, |kind, state| Ok(match c.member.name.as_str() {
-                    "Title" => AutoValue::text(state.title.as_deref().unwrap_or(["", "File Open", "Save As", "Browse", "Browse"][kind as usize])),
+                    "Title" => AutoValue::text(state.title.as_deref().unwrap_or(["", "File Open", "File Save", "Browse", "Browse"][kind as usize])),
+                    "ButtonName" if state.button.is_empty() => AutoValue::text(["", "&Open", "&Save", "OK", "OK"][kind as usize]),
                     "ButtonName" => AutoValue::text(&state.button),
                     "InitialFileName" => AutoValue::text(&state.initial),
                     "InitialView" => AutoValue::I4(state.view),
                     "FilterIndex" => AutoValue::I4(state.index),
                     "AllowMultiSelect" => AutoValue::Bool(state.several),
-                    _ => AutoValue::text(["", "Open", "Save As", "File Picker", "Folder Picker"][kind as usize]),
+                    _ => AutoValue::text([
+                        "", "FileDialog(msoFileDialogOpen)", "FileDialog(msoFileDialogSaveAs)", "FileDialog(msoFileDialogFilePicker)",
+                        "FileDialog(msoFileDialogFolderPicker)",
+                    ][kind as usize]),
                 }))
             });
         }
         for member in ["Title", "ButtonName", "InitialFileName", "InitialView", "FilterIndex", "AllowMultiSelect"] {
             handlers.on("FileDialog", member, Put, |m, t, c| {
                 let [value] = c.args.as_slice() else { return Err(geometry::bad_count()) };
-                m.with_picker(t, |_, state| {
+                m.with_picker(t, |kind, state| {
                     match c.member.name.as_str() {
+                        // One folder is chosen, whatever a macro asks for.
+                        "AllowMultiSelect" if kind == FOLDER_PICKER => {
+                            geometry::boolean(value)?;
+                        }
                         "Title" => state.title = Some(text_of(value)?),
                         "ButtonName" => state.button = text_of(value)?,
                         "InitialFileName" => state.initial = text_of(value)?,
@@ -274,9 +277,6 @@ impl WorkbookAutomation {
         handlers.on("FileDialog", "Show", Method, |m, t, c| {
             no_args(c)?;
             let kind = picker_of(t)?;
-            if kind == FOLDER_PICKER {
-                return Err(AutoError::not_modelled("FileDialog.Show of the folder picker", RANGES));
-            }
             let state = m.runtime().app.file_dialogs.borrow().get(&kind).cloned().unwrap_or_default();
             let types: Vec<_> = state.filters.iter().map(|(label, patterns)| FileType {
                 label: label.clone(),
@@ -285,11 +285,12 @@ impl WorkbookAutomation {
             let type_index = u32::try_from(state.index).ok().filter(|index| (1..=types.len() as u32).contains(index)).unwrap_or(1);
             let picked = m.host.pick_files(&FileDialog {
                 save: kind == SAVE_AS,
+                folder: kind == FOLDER_PICKER,
                 title: state.title,
                 types,
                 type_index,
-                suggested: (kind == SAVE_AS && !state.initial.is_empty()).then_some(state.initial),
-                multi_select: state.several && kind != SAVE_AS,
+                suggested: Some(state.initial).filter(|initial| !initial.is_empty()),
+                multi_select: state.several && !matches!(kind, SAVE_AS | FOLDER_PICKER),
             })?;
             let shown = picked.as_ref().is_some_and(|paths| !paths.is_empty());
             m.with_picker(t, |_, state| {
@@ -325,6 +326,9 @@ impl WorkbookAutomation {
             let filter = (text_of(c.arg(0))?, text_of(c.arg(1))?);
             let at = if c.arg(2).is_missing() { None } else { Some(geometry::integer(c.arg(2))?) };
             let kind = picker_of(t)?;
+            if kind == FOLDER_PICKER {
+                return Err(AutoError::excel(438, "Object doesn't support this property or method"));
+            }
             m.with_picker(t, |_, state| {
                 let at = at.map_or(Some(state.filters.len()), |at| usize::try_from(at - 1).ok()).filter(|at| *at <= state.filters.len()).ok_or_else(subscript)?;
                 state.filters.insert(at, filter);
@@ -596,22 +600,29 @@ impl WorkbookAutomation {
             handlers.on("Characters", member, Get, |m, t, c| {
                 if Self::of_drawing(t) { return m.drawing_characters_member(t, c); }
                 no_args(c)?;
-                let (_, shown, _) = m.characters(t)?;
+                let (before, shown, after) = m.characters(t)?;
+                // The text that a formula gives has no characters of its own to read (Excel 16.0.20729).
+                if let ObjectKey::Characters { reference, .. } = &t.key
+                    && before.iter().chain(&shown).chain(&after).next() == Some(&u16::from(b'='))
+                    && matches!(m.invoke_named(&object("Range", ObjectKey::Range(reference.clone())), "HasFormula", Get, &[])?, AutoValue::Bool(true))
+                {
+                    return Err(AutoError::excel(1004, format!("Unable to get the {} property of the Characters class", c.member.name)));
+                }
                 Ok(AutoValue::text(&String::from_utf16_lossy(&shown)))
             });
             handlers.on("Characters", member, Put, |m, t, c| {
                 if Self::of_drawing(t) { return m.drawing_characters_member(t, c); }
-                m.put_characters(t, text_of(c.arg(0))?)
+                m.put_characters(t, c, text_of(c.arg(0))?)
             });
         }
         handlers.on("Characters", "Insert", InvokeKind::Method, |m, t, c| {
             if Self::of_drawing(t) { return m.drawing_characters_member(t, c); }
-            m.put_characters(t, text_of(c.arg(0))?)
+            m.put_characters(t, c, text_of(c.arg(0))?)
         });
         handlers.on("Characters", "Delete", InvokeKind::Method, |m, t, c| {
             if Self::of_drawing(t) { return m.drawing_characters_member(t, c); }
             no_args(c)?;
-            m.put_characters(t, String::new())
+            m.put_characters(t, c, String::new())
         });
         handlers.on("Characters", "Font", Get, |m, t, c| {
             if Self::of_drawing(t) { return m.drawing_characters_member(t, c); }
@@ -619,7 +630,7 @@ impl WorkbookAutomation {
             let (before, _, after) = m.characters(t)?;
             let ObjectKey::Characters { reference, .. } = &t.key else { return Err(geometry::type_mismatch()) };
             if !before.is_empty() || !after.is_empty() {
-                return Err(AutoError::not_modelled("Range.Characters.Font of a part of the text", RANGES));
+                return Ok(AutoValue::Object(object("Font", t.key.clone())));
             }
             m.invoke_named(&object("Range", ObjectKey::Range(reference.clone())), "Font", Get, &[])
         });
@@ -639,9 +650,27 @@ impl WorkbookAutomation {
         Ok((text[..from].to_vec(), text[from..to].to_vec(), text[to..].to_vec()))
     }
 
-    fn put_characters(&self, target: &ObjectRef, text: String) -> Reply {
-        let (mut whole, _, after) = self.characters(target)?;
+    fn put_characters(&self, target: &ObjectRef, call: &Call<'_>, text: String) -> Reply {
+        let (mut whole, old, after) = self.characters(target)?;
         let ObjectKey::Characters { reference, .. } = &target.key else { return Err(geometry::type_mismatch()) };
+        // The other parts of the text keep their looks.
+        let mut rich = false;
+        self.with_range(target, |access, _, range, _| {
+            if let Access::Session(session, _) = access {
+                rich = !session.host().text_runs(range.areas()[0].first()).is_empty();
+            }
+            Ok(AutoValue::Empty)
+        })?;
+        if rich {
+            let new: Vec<u16> = text.encode_utf16().collect();
+            let (from, to) = (whole.len() as u32, (whole.len() + old.len()) as u32);
+            let range = object("Range", ObjectKey::Range(reference.clone()));
+            return self.mutate_areas(&range, call, |session, range| {
+                let edits = crate::rich_text::replace_part(session.host(), range.areas()[0].first(), from, to, &new)
+                    .map_err(|reason| AutoError::not_modelled(reason, RANGES))?;
+                Ok(crate::SessionCommand::Edit { edits })
+            });
+        }
         whole.extend(text.encode_utf16());
         whole.extend(after);
         let range = object("Range", ObjectKey::Range(reference.clone()));

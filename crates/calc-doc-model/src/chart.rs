@@ -56,6 +56,9 @@ pub struct ChartTrendline {
     pub forward: Option<String>,
     pub backward: Option<String>,
     pub intercept: Option<String>,
+    /// Its equation and its R² stand beside the line (`c:dispEq`, `c:dispRSqr`).
+    pub shows_equation: bool,
+    pub shows_r_squared: bool,
     /// Its line's `a:solidFill` colour (`RRGGBB` or a scheme colour's name).
     pub colour: Option<String>,
 }
@@ -79,10 +82,13 @@ pub struct ChartLabels {
     /// `txPr`: how the labels are written, where they say so themselves.
     pub text: ChartTextStyle,
     /// The `c:dLbl` overrides of single points, by `c:idx` (dc-zjsg.6): each with its own parts, position and separator
-    /// (its text and layout are not held).
+    /// (its text is not held).
     pub points: Vec<(u32, ChartLabels)>,
     /// The cell a single point's label shows (`c:tx/c:strRef`), with the text the file cached.
     pub source: Option<ChartData>,
+    /// How far a single point's label was moved from its own place (`c:layout`): right and down, as parts of the chart's
+    /// width and height.
+    pub moved: Option<(String, String)>,
 }
 
 /// One `c:errBars` of a series (dc-zjsg.6), as the file states it.
@@ -142,6 +148,28 @@ pub struct ChartPaint {
     pub dash: Option<String>,
 }
 
+/// Where someone put an element of a chart (`c:manualLayout`). The numbers stay as the file writes them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ChartPlace {
+    /// The place is that of the plot itself (`c:layoutTarget inner`), without the labels of its axes.
+    pub inner: bool,
+    /// The left edge in parts of the chart's width, from the chart's edge, or from the automatic place where it says so.
+    pub x: Option<ChartEdge>,
+    /// The same from the top, in parts of the chart's height.
+    pub y: Option<ChartEdge>,
+    /// The width and the height in parts of the chart's.
+    pub width: Option<String>,
+    pub height: Option<String>,
+}
+
+/// An edge of a [`ChartPlace`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ChartEdge {
+    pub at: String,
+    /// It counts from the automatic place.
+    pub shifted: bool,
+}
+
 /// A fill that runs from color to color.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ChartGradient {
@@ -165,6 +193,7 @@ pub struct MovedPoint {
     pub shown: Option<u32>,
     pub paint: Option<ChartPaint>,
     pub exploded: Option<u32>,
+    pub marker: Option<ChartMarker>,
     pub label: Option<Box<ChartLabels>>,
 }
 
@@ -183,6 +212,8 @@ pub struct ChartSeries {
     pub invert_color: Option<String>,
     /// The points painted by themselves (`c:dPt`), by index.
     pub points: Vec<(u32, ChartPaint)>,
+    /// The points marked in a way of their own (`c:dPt/c:marker`), by index.
+    pub point_markers: Vec<(u32, ChartMarker)>,
     /// `c:explosion` of a pie's or doughnut's series (`None`) and of its points, in percent of the radius.
     pub exploded: Vec<(Option<u32>, u32)>,
     /// The points that hidden rows or columns gave another number since the file was read.
@@ -316,6 +347,26 @@ pub struct ChartBorder {
     pub width: Option<u32>,
 }
 
+/// A shape in a chart. Its place goes with the size of the chart: millionths of the chart's width and height.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ChartShape {
+    /// The upper left corner.
+    pub from: (i64, i64),
+    pub to: ChartShapeEnd,
+    pub shape: crate::Shape,
+    /// The shape was made since the file was opened.
+    pub made: bool,
+}
+
+/// How far a [`ChartShape`] goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChartShapeEnd {
+    /// The lower right corner (`cdr:relSizeAnchor`), in millionths of the chart.
+    Corner(i64, i64),
+    /// A width and height that the chart's size does not change (`cdr:absSizeAnchor`), in EMU.
+    Size(i64, i64),
+}
+
 /// One chart on a sheet.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Chart {
@@ -334,6 +385,8 @@ pub struct Chart {
     pub hidden: bool,
     /// The anchor's `xdr:clientData fPrintsWithSheet` (true when absent): printed with the sheet.
     pub prints: bool,
+    /// `fLocksWithSheet` beside it (true when absent): the sheet's protection covers the chart.
+    pub locked: bool,
     pub anchor: ChartAnchor,
     /// The shape identity (`xdr:cNvPr id`) a chart this session made is written with: Excel's
     /// default name `Chart N` is its id less one, and the sheet's charts and shapes share one
@@ -384,8 +437,13 @@ pub struct Chart {
     /// How far the text of the titles and of the axes' labels is turned (`a:bodyPr rot`, 60000ths of a degree clockwise),
     /// by the same keys. An axis whose labels turn by themselves states none.
     pub element_turn: std::collections::BTreeMap<String, i32>,
+    /// Where someone put an element, by the names of [`Self::element_text`] and `plot` for the plot area
+    /// (`c:manualLayout`). One that is not here stands in its automatic place.
+    pub element_place: std::collections::BTreeMap<String, ChartPlace>,
     /// The entries that the legend leaves out (`c:legendEntry` with `c:delete`), by their number.
     pub legend_hidden: std::collections::BTreeSet<u32>,
+    /// The shapes and pictures that lie in the chart (`c:userShapes`), from the back to the front.
+    pub shapes: Vec<ChartShape>,
     /// The formulas of the chart's part that no other field holds, in the part's order: the cell an axis title shows,
     /// the range data labels are taken from, the whole range behind a filtered one. Nothing here reads them; they are
     /// held so that every edit that moves references moves these too.
@@ -411,16 +469,18 @@ impl ChartSeries {
 }
 
 impl Chart {
-    /// Every formula of the chart: its title's, those of its series, and those only its part holds.
+    /// Every formula of the chart: those of its title and its axes' titles, those of its series, and those only its part holds.
     pub fn formulas(&self) -> impl Iterator<Item = &String> {
         let series = self.plots.iter().flat_map(|plot| &plot.series).flat_map(ChartSeries::sources);
-        self.title_formula.iter().chain(series.filter_map(|data| data.formula.as_ref())).chain(&self.kept_formulas)
+        let axes = self.axes.iter().filter_map(|axis| axis.title_formula.as_ref());
+        self.title_formula.iter().chain(axes).chain(series.filter_map(|data| data.formula.as_ref())).chain(&self.kept_formulas)
     }
 
     /// [`Chart::formulas`], to change.
     pub fn formulas_mut(&mut self) -> impl Iterator<Item = &mut String> {
         let series = self.plots.iter_mut().flat_map(|plot| &mut plot.series).flat_map(ChartSeries::sources_mut);
-        self.title_formula.iter_mut().chain(series.filter_map(|data| data.formula.as_mut())).chain(&mut self.kept_formulas)
+        let axes = self.axes.iter_mut().filter_map(|axis| axis.title_formula.as_mut());
+        self.title_formula.iter_mut().chain(axes).chain(series.filter_map(|data| data.formula.as_mut())).chain(&mut self.kept_formulas)
     }
 
     /// The series as Excel numbers them, whichever plot draws them: for each number the place of the series counted over
@@ -540,8 +600,10 @@ pub struct ChartAxis {
     pub number_format: Option<String>,
     /// Explicit RGB for the major gridlines, when their line is supported.
     pub major_gridline_color: Option<String>,
-    /// Literal title text, when available.
+    /// The text of the title, when available; of a title that shows a cell, what the file last saw there.
     pub title: Option<String>,
+    /// The cell the title shows.
+    pub title_formula: Option<String>,
     pub minimum: Option<String>,
     pub maximum: Option<String>,
     pub major_unit: Option<String>,

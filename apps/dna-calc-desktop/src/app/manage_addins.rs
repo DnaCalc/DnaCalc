@@ -3,10 +3,11 @@
 use super::App;
 use crate::addins::AddinProgram;
 use calc_addin_host::AddinHost;
-use calc_host::CallableTable;
+use calc_host::{CallableTable, automation::HostRuntime};
 use calc_platform_desktop::dialogs::{self, FileFilter};
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 pub(super) const BUSY: &str = "DNA Calc is busy with another add-in. Try again.";
 
@@ -14,9 +15,9 @@ impl App {
     /// Once per tick, with no workbook held: the add-in the person asked for last, and what the list says of the
     /// COM add-ins; where there are none, the macros that native add-ins queued.
     pub(super) fn serve_addins(&self) {
-        let waits = calc_host::automation::HostRuntime::thread_default().macro_waits();
+        let waits = HostRuntime::thread_default().macro_waits();
         // A message loop inside a macro, a dialog or an add-in ticks too, and then the workbook is held.
-        let held = self.skin.try_borrow_mut().is_err() || self.with_shown_host(|host| host.busy()).unwrap_or(true);
+        let held = self.window().skin.try_borrow_mut().is_err() || self.with_shown_host(|host| host.busy()).unwrap_or(true);
         if waits || held || super::HOLDING.get() || self.in_vba_break() {
             return;
         }
@@ -24,9 +25,54 @@ impl App {
         self.tell_addins();
         self.addin_list.serve(self);
         #[cfg(windows)]
-        self.list_com_addins();
+        {
+            self.list_com_addins();
+            self.addin_list.desk.tell_missing(None, HostRuntime::thread_default().take_missing_commands());
+        }
         #[cfg(not(windows))]
         self.run_addin_macros();
+        self.run_due_macro();
+    }
+
+    /// Run one macro whose time has come (`OnTime`) or whose sheet calculated (`OnCalculate`).
+    fn run_due_macro(&self) {
+        let ready = !self.with_shown_host(|host| host.has_pending_calculation()).unwrap_or(true);
+        let Some(outcome) = HostRuntime::thread_default().run_due_scheduled_macro(ready) else { return };
+        self.with_shown_host(|host| {
+            host.show_waiting_prompt();
+            if let Err(why) = outcome {
+                host.with_session(calc_skin::SelectionCause::Macro { procedure: "Application.OnTime".into() }, |session| {
+                    session.record_scheduled_macro_failure(why.description());
+                });
+            }
+        });
+        self.post_primary_packets();
+    }
+}
+
+/// The XLLs' commands, for a key, a time or a calculation. The object model gives them the workbook, so they run at once.
+#[cfg(windows)]
+pub(super) struct Commands(pub(super) std::rc::Weak<App>);
+
+#[cfg(windows)]
+impl calc_host::automation::AddinCommands for Commands {
+    fn knows(&self, name: &str) -> bool {
+        let Some(app) = self.0.upgrade() else { return false };
+        let Ok(addins) = app.addins.try_borrow() else { return false };
+        addins.xll_commands().iter().any(|(_, commands)| commands.iter().any(|known| known.eq_ignore_ascii_case(name)))
+    }
+
+    fn run(&self, name: &str) -> Result<(), String> {
+        let app = self.0.upgrade().ok_or("DNA Calc is closing.")?;
+        let addins = app.addins.try_borrow().map_err(|_| BUSY)?;
+        // Its C API reaches the workbook, and the others that it goes to, as on the other systems. COM can call in
+        // meanwhile, so the workbook is not held.
+        let model = app.com.automation.borrow().clone();
+        let workbook = calc_host::c_api_macros::AddinWorkbook::new(model, app.com.objects.clone(), None);
+        let before = addins.native().set_macro_workbook(Some(Rc::new(workbook)));
+        let ran = addins.run(name, &[]);
+        addins.native().set_macro_workbook(before);
+        ran.map(drop)
     }
 }
 
@@ -41,8 +87,9 @@ impl AddinProgram for App {
     }
 
     fn choose_file(&self) -> Result<Option<PathBuf>, String> {
+        let _others = self.asking();
         dialogs::open_file(
-            self.frame,
+            self.window().frame,
             "Browse",
             &[
                 FileFilter { name: "Add-ins", patterns: PATTERNS },
@@ -52,17 +99,29 @@ impl AddinProgram for App {
     }
 
     fn publish(&self, functions: CallableTable) -> Result<(), String> {
-        self.with_shown_host(|host| host.set_external_functions(functions.clone())).ok_or_else(super::files::busy)??;
+        for window in self.open_windows() {
+            let _for = self.serving(&window);
+            self.with_shown_host(|host| host.set_external_functions(functions.clone())).ok_or_else(super::files::busy)??;
+        }
         *self.functions.borrow_mut() = Some(functions);
         Ok(())
     }
 
     fn with_workbook(&self, with: &mut dyn FnMut(&mut calc_host::HostSession)) {
-        self.with_shown_host(|host| host.with_session(calc_skin::SelectionCause::Open, with));
+        for window in self.open_windows() {
+            let _for = self.serving(&window);
+            self.with_shown_host(|host| host.with_session(calc_skin::SelectionCause::Open, &mut *with));
+        }
     }
 
     fn with_page(&self, with: &mut dyn FnMut(&calc_skin_host::SkinHost)) {
-        self.with_shown_host(|page| with(page));
+        let shown = self.window();
+        let others = self.open_windows().into_iter().filter(|window| !Rc::ptr_eq(window, &shown));
+        // The one the person works in has the last word.
+        for window in others.chain([shown.clone()]) {
+            let _for = self.serving(&window);
+            self.with_shown_host(|page| with(page));
+        }
     }
 
     fn macro_policy(&self) -> calc_macro_security::MacroPolicy {

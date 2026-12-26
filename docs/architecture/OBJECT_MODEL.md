@@ -447,7 +447,9 @@ calculating. Another one is refused by name (`APPLICATION_EVENTS` in calc-vba's 
 closing, saving, printing and a double-click. In the app, a macro add-in hears of a workbook that a person makes or opens,
 but not yet of a person moving from one workbook's page to another. Excel's order: when a workbook is added, opened or closed,
 `NewWorkbook`, `WorkbookOpen` or `WorkbookBeforeClose` comes first, then `WindowDeactivate`, `WorkbookDeactivate`,
-`WorkbookActivate` and `WindowActivate`.
+`WorkbookActivate` and `WindowActivate`. In the Windows app a COM add-in hears all of these of a workbook that a macro makes, before
+the call returns (`HostRuntime::on_workbook_made`), and `NewWorkbook` or `WorkbookOpen` with `WorkbookActivate` of one that a person
+makes or opens.
 
 ## 10f. PDF files, custom lists and other members of add-ins (dc-3zb90)
 
@@ -507,7 +509,9 @@ axis are in `automation/axis_details.rs`.
 - `Select` of a part selects its chart, and `Selection` answers the part.
 - `Chart.DisplayBlanksAs`, the data table and `ApplyDataLabels` for every series are in `automation/chart_more.rs`. A chart
   sheet is deleted, moved and counted as the sheet it is; an embedded chart gives an error for those.
-- Refused: the looks of some letters of a title only, an axis title that shows a cell, titles and legends moved by hand
+- An axis title shows a cell as the chart title does: `ChartAxis::title_formula` keeps the reference, the view and the
+  macros answer the cell's present text, and the file gets both. A new text in an opened file replaces the letters only.
+- Refused: the looks of some letters of a title only, titles and legends moved by hand
   (`Left`, `Top`, `Width`, `Height`), the font of one legend entry, `LegendKey`, `xlVertical`, shadows, pictures and
   gradients behind texts, and `CategoryType` that would make the other kind of axis.
 
@@ -521,11 +525,255 @@ fixture `title_answers.txt`; `chart_elements.txt` has our own cases, also in a w
   axis without dates is no error.
 - The value axis is the first in names (`Axis 1`, `Text Axis 1`, `Gridline 1`), the category axis the second.
 
-Known to differ: an axis title can show a cell in Excel. A part of a title can have its own looks, and the rest is then no
+Known to differ: a part of a title can have its own looks, and the rest is then no
 longer bold by itself. `HasDisplayUnitLabel` stays off for the next unit after it was switched off and the unit removed.
 `CrossesAt` of a category axis is 0 until something is put, and 1 when it is automatic again; here it is 0 for both. To ask
 again: an axis with a logarithmic scale (the question asked for `LogBase` of a linear one first, which is an error), names of
 gridlines beside `Gridline 1` and `Gridline 4`, and names of secondary axes.
+
+## 10i. Workbook and sheet settings, links and Excel 4 macros (dc-3zb90)
+
+- Settings of the file that nothing on the screen changes are kept in one place, `calc_doc::BookSettings`: attributes of
+  `workbookPr`, `readOnlyRecommended`, the sheets' custom properties and the links a macro broke. The host holds what
+  macros changed and the save writes only that. They are not undone. A new one of this kind is an entry there and a handler
+  in `automation/book_settings.rs`.
+- `Worksheet.CustomProperties` are read from and written to the sheet's `customProperty` parts as UTF-16 text. They go
+  along when a sheet is copied.
+- `Workbook.BreakLink` puts values in place of the formulas that use the link. The save drops the link's part and numbers
+  the others again, in formulas and names. A binary workbook keeps the part.
+- `FollowHyperlink` and `Hyperlink.Follow` go to places in a workbook and open workbook files as `Workbooks.Open` does. A web
+  address or another program's file is refused (dc-7e5b6).
+- `ExecuteExcel4Macro` (`automation/excel4.rs`) serves what macros use it for: the information functions, the commands that
+  add-ins can call, formulas in R1C1 form, the ribbon through `SHOW.TOOLBAR`, and a cell of a closed workbook, which is
+  opened for the question with events off and closed again.
+
+Not there: `DisplayRightToLeft` (the display is not mirrored), `SendKeys`, `UpdateLink`, `LinkInfo`, `SetBackgroundPicture`,
+`FindFormat` and `ReplaceFormat`.
+
+Excel has not answered questions about this section yet. To ask: two custom properties with one name, what kinds of value
+they keep and their `Parent`; whether Excel reads our parts; the errors of `BreakLink` and `ExecuteExcel4Macro`.
+
+## 10j. Copied sheets and drawing objects (dc-3zb90)
+
+- A sheet is copied (`sheet_copy.rs`, by macros and by the page) with its shapes, pictures, form controls, tables, sparklines
+  and links to places. A copied table has the name of its table and the number it gets (`Table1` gives `Table12`), and the
+  copy's formulas name the copy's tables. Texts that shapes take from a cell of the sheet read the copy.
+- A shape the file stores is written from its element there, whatever sheet its copy is on: `Shape::copy_from` names the
+  drawing part. Pictures and links get relationships of the new drawing; other parts are refused.
+- `Copy`, `Cut` and `Duplicate` of shapes, pictures and charts, and `Worksheet.Paste` of them, are in
+  `automation/object_clipboard.rs`. What was copied is `ObjectCopy`, as for the page. A pasted object is selected.
+- `ShapeRange.Align` and `Distribute` move the shapes among themselves; Excel has no other way.
+
+Refused: sheets with PivotTables, scenarios, slicers, SmartArt, equations, ink, OLE and ActiveX objects, tables that a query
+fills, objects pasted into another workbook, copied form controls outside a sheet copy, and `CopyPicture`. The letters of a
+copied button are Excel's default ones: the model does not hold their font.
+
+To ask Excel: the names of copied tables and shapes (here a pasted object whose name is taken gets a number), where `Paste`
+puts an object without a destination, and how far `Duplicate` moves a chart.
+
+## 10k. Sparklines, text files and shapes that show a cell (dc-3zb90)
+
+- `Range.SparklineGroups` and what is in it (`automation/sparkline_groups.rs`) make the changes of the Sparkline tab
+  (`crate::SparklineChange`). A group is held by a cell of one of its sparklines, so it is the same object while others come
+  and go. After `ModifyLocation` or `Modify` it is found through its new cells only.
+- `Worksheet.QueryTables` and `Workbook.Connections` (`automation/query_tables.rs`) are what the file holds of connections and
+  query tables (`calc_doc::Queries`): a setting is the attribute of the same meaning. The settings of a query over a
+  database or a web page can be read; `Add` and `Refresh` take text files only (`TEXT;path`).
+- `QueryTable.Refresh` reads the file by the rules of `Workbooks.OpenText`, in US English, with the query's own separators
+  and fixed widths, waits for it also with `BackgroundQuery:=True`, and moves the cells beside or below as `RefreshStyle`
+  says. The cells filled are those of the sheet's defined name with the query's name. `TextFileTrailingMinusNumbers`,
+  `TextFileVisualLayout`, `CommandType` and `RefreshWithRefreshAll` have no place in the file and are forgotten with it.
+  `Workbook.RefreshAll` still reads the file's own comma queries only.
+- A shape or text box shows the text of a cell (`Shape::text_link`, the file's `textlink`), on the page and in macros
+  (`Rectangle.Formula`, `TextBox.Formula`, reached through `Selection`). The reference follows inserted rows, moved cells,
+  renamed and copied sheets. A text given to the shape ends it.
+
+To ask Excel: the names of queries and connections made from the same file twice, what `Delete` leaves behind, the settings
+of a new query, what the first refresh does with cells in its way, and the defaults of a new sparkline group.
+
+## 10l. How shapes look (dc-3zb90)
+
+- `automation/shape_looks.rs` holds what a macro reads and sets of a shape's colours, gradients, shadow, crop and group. A
+  child object (`ShadowFormat`, `ColorFormat`, `GradientStop`, …) is held by the shape's number and a `ShapeLook`.
+- A colour is read from the shape, else from its style and the workbook's theme (`shape_colour.rs`, shared with the page).
+  `ObjectThemeColor`, `SchemeColor` and `Brightness` write a theme colour, which follows a change of the theme.
+- `BackColor` is the second colour of a gradient or pattern. Of another fill it is remembered until one is made, and is not
+  saved.
+- `Shapes.Range`, a name and `GroupItems` find the shapes inside groups, at their place on the sheet. A shape in a group is
+  moved and sized there; its group keeps its own rectangle.
+- `LockAspectRatio` counts for `Width`, `Height` and the two scale methods. `ScaleWidth` and `ScaleHeight` relative to the
+  original size are for pictures only.
+- Shapes, pictures and groups that came with the file are saved by changing the named elements only; what is not modelled
+  stays as it was (`save/chart/stored.rs`).
+- Refused: `TintAndShade` other than 0, `OneColorGradient`, `PresetGradient`, gradients from the title, `UserPicture`, glow,
+  soft edges, reflection, compound lines, `Brightness` and `Contrast` of a picture from the file, `AutoSize = True` and
+  `Shape.Locked`.
+
+To ask Excel: the angle and stops of each gradient style and variant (variant 2 as the reverse of 1 is a guess), the values
+of a new shadow, whether a new `RGB` keeps the transparency, `BackColor` of a solid fill, whether `Shapes("name")` finds a
+shape inside a group, how nested groups count in `GroupItems`, and the error numbers.
+
+## 10m. The box of a note (dc-3zb90)
+
+- `Comment.Shape` is held by the note's cell and a `NotePart` (`automation/note_shapes.rs`), answered before the members of
+  the sheet's own shapes. Its place, size and fill are the note's `NoteFrame`, its font that of the note's text.
+- `TextFrame.AutoSize = True` gives the box one line for each line of the text, and again after each change of the text or
+  its font. The widths are those of the notes on printed pages, so the box is near Excel's and not equal to it. A box that is
+  given a size afterwards keeps that and fits no more.
+- Saving rewrites the anchor, the fill and the fit in the VML of a note that came with the file; the rest of the box stays.
+- The page draws the size, place, colours, size and marks of the text, not the name of its font.
+- Refused: a picture as the fill (`Fill.UserPicture`), another `AutoShapeType`, `Line`, `Shadow`, `Placement`, alignment and
+  `Select`. A note is not counted in `Shapes` yet, which it is in Excel.
+
+To ask Excel: the size a note gets that fits its text, for a few texts and fonts; whether a size given later ends the fit;
+the names and numbers of notes in `Shapes`; the answers of `Placement`, `Line` and `AutoShapeType` of a new note.
+
+## 10n. Formats to find, and what recorded macros write (dc-3zb90)
+
+- `Application.FindFormat` and `ReplaceFormat` (`automation/sought_formats.rs`) hold the members a program set, not a format.
+  A cell has the format when each of them reads the same of the cell, and gets it when each is set there. `Range.Find` and
+  `Range.Replace` take `SearchFormat` and `ReplaceFormat`. Without a text to look for, the search visits the empty cells of
+  the used range too. `FindNext` looks for the text only. Refused: a text put into every cell with a format (`What:=""` with
+  a replacement).
+- `PageSetup.FirstPage` and `EvenPage` are the texts of those pages in the file (`print_members.rs`, named
+  `FirstPage.LeftHeader`); their pictures are refused. `PrintQuality` is the file's `horizontalDpi` and `verticalDpi`.
+- `automation/everyday.rs`: `PointsToScreenPixelsX` and `Y` count from a window at 96 dpi with ordinary headings, wherever the
+  window really stands. `ActivePrinter` is remembered only: DNA Calc prints to a file or the browser's printer.
+- `ChartObject.Placement` is the anchor's `editAs`, `PrintObject` and `Locked` of a chart or shape are `fPrintsWithSheet` and
+  `fLocksWithSheet` of its `clientData`, changed in a stored drawing as well. Of a chart made here that stands by one cell,
+  `Placement` gives the second one. The lock is kept in the file; protection of drawing objects itself is not enforced by it.
+- A shape's hyperlink (`automation/shape_links.rs`) is the `a:hlinkClick` of its `cNvPr`. `Worksheet.Hyperlinks` counts those of
+  the shapes after those of the cells; the order is a guess. On the sheet a click follows the link unless the shape runs a macro.
+- Threaded comments (`automation/threads.rs`) are the review records the page shows, changed by the same preparations. The time is
+  the local one. Not there: `Delete`, which the review records refuse as well, and `Author`, whose class isn't in the descriptor.
+- `PivotField.VisibleItems` and `HiddenItems` are `PivotItems` with a filter. `PivotTable.ChangePivotCache` and `SourceData = `
+  give the PivotTable a cache of its own, also where it is given that of another PivotTable; Excel shares it.
+
+To ask Excel: what a cell without a fill or with an automatic colour is when a colour is looked for, whether `FindNext` keeps
+the format, `What:=""` with a replacement, the values a new `CellFormat` reads, and `PrintQuality` without an index.
+
+## 10o. Application.Run, file dialogs and the object behind a shape (dc-oxh8w, dc-4bn74, dc-3zb90)
+
+- `Application.Run` from VBA hands the values themselves to the macro and back (`calc-vba/src/run_values.rs`): an array
+  keeps its element type, an object its identity, a Single stays a Single. A caller outside VBA gives and gets the object
+  model's values. A parameter of a declared type takes what VBA's own conversion makes of the value, or error 13. The
+  macro gets copies: a change to a `ByRef` parameter doesn't come back.
+- A macro's `GetOpenFilename`, `GetSaveAsFilename` and `FileDialog` show the system's own dialogs in the desktop
+  program (`HostRuntime::show_file_dialogs`), and the macro gets real paths. In the browser the page asks for the files or
+  the folder, and the macro reads the chosen files under the path that it is given.
+- `Shape.OLEFormat.Object` and `Shape.DrawingObject` give the object of the older classes that the shape is, such as a
+  `CheckBox` or a `ChartObject`. For a drawn shape
+  `OLEFormat.Object` is its older object too, and only `progID` is error 438.
+
+## 10p. Pictures of cells and charts, and what lies in a chart (dc-3zb90)
+
+- `Range.CopyPicture`, `ChartObject.CopyPicture` and `Chart.CopyPicture` make a PNG picture. Excel keeps `xlPicture` as lines
+  and text; ours has twice the pixels of the screen for it, and the screen's for `xlBitmap`. Cells are drawn by the painter of the
+  PDF pages (`calc-page-export`, installed with `set_cell_painter`), with grid lines for `xlScreen` where the window shows them.
+  A program without a painter or a chart exporter refuses.
+- The picture is what `Worksheet.Paste` and `Chart.Paste` put down, until cells or objects are copied. It is not on the
+  computer's clipboard.
+- `Chart.Paste` puts the picture into the chart's upper left corner, smaller where the chart is. The usual way to write cells to
+  a picture file works: `CopyPicture`, `ChartObjects.Add` of the same size, `Chart.Paste`, `Chart.Export`. It is called
+  "chart" and lies at -4, -4. `Chart.Paste` of cells or of another chart is refused.
+- `Chart.shapes` of the document model holds what lies in a chart (`c:userShapes`), read from files, drawn over the chart
+  (`calc-chart-render/src/shapes.rs`) and saved (`calc-doc/src/save/chart/inside.rs`): shapes a file holds stay byte for byte, new
+  ones follow them. A changed or moved one is refused.
+- `Chart.Shapes` gives them to macros. A shape in a chart goes by a number that names its chart too (`chart_shapes.rs`), so every
+  member of a sheet's shapes works on it, its place counted from four points inside the chart's frame (`INSET`), as Excel
+  counts. It has no cells (`TopLeftCell` is error 1004), and its `Parent` is the chart. A shape that a file has in a chart can be read and deleted, not changed.
+- A chart without any series is drawn blank, as Excel draws it.
+
+## 10q. Closing the workbook whose macro runs (dc-oxh8w.75)
+
+- `ThisWorkbook.Close` saves at once when SaveChanges is True. The workbook closes after the macro, with its
+  `Workbook_BeforeClose`: the program looks at `HostRuntime::take_close`. The code that runs ends at the
+  call (10v).
+- The person is asked about changes when SaveChanges is left out and DisplayAlerts is on, when a workbook to save has no file, and
+  always for a Guarded macro. `Workbooks.Close` closes the others first.
+- A page in a browser has no window to close and refuses, as for `Application.Quit`.
+
+## 10r. Parts of a cell's text, and ranges of several areas (dc-3zb90)
+
+- `Range.Characters(Start, Length).Font` reads and sets the font of a part of a text. The stretches (`TextRun`) are read from the
+  cell's record in the file, `<is>` or a shared string (calc-doc `rich_text.rs`), and a change writes the record anew with its own
+  `<is>`. A stretch without a font follows the cell. `Font.Bold` of a cell whose stretches differ is Null.
+- A font for the whole cell reaches every stretch, Clear Formats leaves one look, `Characters.Text`, `Insert` and `Delete` keep the
+  looks of the other letters, and a copied or sorted cell takes them along. A number, or a text that a formula gives, has one look:
+  setting a part is error 1004. A text with phonetic guides refuses, since they would be lost.
+- `WorkbookCell::pieces` (1.85) gives a view the text in pieces, each with its whole look. The worksheet, the printed page and the
+  PDF draw them, and raised and lowered letters too, also where the whole cell has them. An `.xlsb` file gets a rich-string record, and a cell style gives the text one look again.
+- `Insert` and `Delete` of several areas work from the last to the first; areas that overlap are error 1004. `Intersect` meets every
+  area of each range with every area of the next. `Range.ListObject` is the table of the first cell. A sort from left to right
+  refuses merged cells, tables, arrays, notes and links in the range. In Excel a row grows by itself for a larger letter in a part of a text; here it doesn't.
+
+## 10s. Forms controls: fonts, lists and what is off (dc-3zb90)
+
+- Only a button's caption has a font and a place (`ControlLook`). The hidden shape in the sheet's drawing says them, then the
+  legacy drawing's `font` element; `textHAlign` and `textVAlign` of the ctrlProp part come before the shape's own. Excel draws a
+  button by that shape even where nothing else in the file says a font. A caption keeps one font: a changed one replaces the parts.
+  The page wraps a caption, the PDF does not. The font element that this program writes for a button without one has the colour
+  `auto`, which no other font here has.
+- A list or combo box without an input range holds its own items (`ControlList`, `itemLst`): `AddItem`, `RemoveItem`,
+  `RemoveAllItems` and `List` change them, and take the input range away. `MultiSelect` and `Selected` choose several, stored in
+  `multiSel`; the linked cell then stays as it is. `Enabled` is `controlPr disabled`: the control is grey and does nothing.
+- `CommentThreaded.Delete` removes the thread, or the one reply it is called on. `Range.Clear`, `ClearComments` and `ClearNotes`
+  remove threads as well as notes; whether Excel's `ClearNotes` does is still to be asked.
+- `ThisWorkbook.Close` names the workbook to the program by the number of its open file, not by the one Automation uses.
+
+## 10t. Whole collections, scenarios, drawn shapes and slicers (dc-3zb90)
+
+- `CheckBoxes.Value = xlOff`, `TextBoxes.Delete` or `Shapes.Range(...).Fill.ForeColor.RGB` reach every member (`object_sets.rs`). A
+  value read from several members of an old collection that differ is error 1004; a `ShapeRange` answers a number for it, such as
+  -2 or -2147483648 (`mixed`). The changes of one call are one step to undo. The old classes are made from their shapes
+  (`drawing_class`): `Rectangle`, `Oval`, `Line`, `Arc`, `TextBox`, `Drawing` for a freeform. Their `Interior` and `Border` are the
+  shape's fill and line (`old_look_member`).
+- Scenarios (`scenarios.rs`) keep their cells, values, comment, owner and protection in the sheet's `<scenarios>`. `Show` writes the
+  values as typed entries, and neither `Add` nor `Show` takes a cell with a formula. `CreateSummary` is refused.
+- `AddPolyline`, `AddCurve` and `BuildFreeform` (`freeforms.rs`) make one `custGeom` path in the box around its points; a path that
+  ends where it began is closed, and another has no fill. A curve whose handles Excel chooses (`msoSegmentCurve` with
+  `msoEditingAuto`) is refused: its rule is not known.
+- Slicers (`slicer_objects.rs`) are those of tables. What is chosen is the filter of the table's column, so a slicer has nothing of
+  its own to choose. `SlicerCaches.Add2` makes a cache that lives in the session only until its first `Slicers.Add`, because the file
+  has no cache without a slicer here. Slicers of PivotTables are kept in the file and not listed.
+- Excel 16.0.20729 answered 219 questions about 10j to 10t on 26 December 2026. The answers that DNA Calc gives too are
+  `sheet_answers.txt`; the list of the others, with the reasons, is in
+  `/mnt/project-files/object-model-coverage/sheets-objects/differences.md`.
+
+## 10u. Where the parts of a chart stand, trendlines, and members under older names (dc-3zb90)
+
+- `Left`, `Top`, `Width` and `Height` of the title, the axis titles, the legend, the plot area (`Inside...` too), the axes, the points
+  and the data labels come from the drawing itself: `calc_host::chart::set_chart_measurer` takes `calc_chart_render::places`, which
+  the page, the desktop and `dnacalc` install. Without it the members are refused. A place that someone chose is the file's
+  `c:manualLayout` (`Chart::element_place`); a moved data label is `ChartLabels::moved`, a distance from its own place. A part is
+  kept inside the chart, so a macro makes the plot smaller first and moves it then. The numbers are not compared with Excel yet.
+- A trendline's equation and R² are worked out in `trendline.rs` and drawn beside the line. Trendlines of a file change in place, one
+  by one; only their color is not written.
+- A point has a marker of its own in `ChartSeries::point_markers`, and it goes with its cell when rows are hidden.
+- `Range.NumberFormat` for one cell widens a column of the standard width as Format Cells does (`number_width.rs`).
+- Excel extends a member by giving the new form the old name and a new number, and the old form becomes `_Sort`, `_SaveAs` or
+  `__PrintOut`. An add-in built for an older Excel calls the old number. `Call::newest` turns such a call into one of the newest form
+  where the old one has no handler of its own; the old forms lack only parameters at the end.
+
+## 10v. Pictures in headers and footers, and a macro that closes its own workbook (dc-3zb90, dc-oxh8w.75)
+
+- `PageSetup.LeftHeaderPicture` and the other five, also of the first and the even pages, are `Graphic` objects
+  (`header_pictures.rs`). A picture is in `PageSetup::pictures` under its place (`LH`, `CFFIRST`...); in the file it is a drawing of
+  its own, named by `legacyDrawingHF`, and not that of the notes and controls. It shows only where the text has `&G`. Preview,
+  printing and PDF draw it, behind the cells where it reaches down to them.
+- `&Z` is the folder of the file, `&P+2` a page number moved up, `&K01+040` a color of the theme with its shade.
+- In Excel the code goes with its workbook. When a macro closes the workbook it is in, nothing after the `Close` runs, also not in the
+  procedures that called it, and no `On Error` sees it; a program that started the macro gets 0x800A9C68, as after `End`.
+  `calc_vba::events::end_running_code` does this from inside a call. The workbook itself closes when the run has ended. An
+  `Application.Run` of a macro that ended this way ends its caller too.
+
+## 10w. Quick Layouts (dc-3zb90)
+
+- `Chart.ApplyLayout` puts the parts of one of the ribbon's Quick Layouts on a chart, and takes away those that the layout doesn't have
+  (`chart_layouts.rs`). The 70 layouts are the table `chart_layouts.txt`, made from what Excel answered; a number too high is error 5.
+  What stays keeps its text and look. The kind of the chart, or the second argument, says which list counts. Stacked columns and bars
+  keep their overlap. The trendlines that some layouts of scatter charts add are not in yet, and radar charts can't be made by a macro.
+- `ChartStyle`, `ChartColor` and `ClearToMatchStyle` are refused.
 
 ## 11. Open items
 

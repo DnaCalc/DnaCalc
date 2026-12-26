@@ -711,7 +711,8 @@ fn dc_snz_14__binary_save_writes_entered_formulas() {
     // New formula cells: the calculation chain no longer holds, as an XML save drops it.
     assert!(!names.iter().any(|name| name == "xl/calcChain.bin"), "{names:?}");
     for (text, form, written) in [
-        ("UNIQUE(A2:A5)", calc_host::FormulaForm::Dynamic, false),
+        ("CUBESETCOUNT(\"set\")", calc_host::FormulaForm::Dynamic, false),
+        ("UNIQUE(A2:A5)", calc_host::FormulaForm::Dynamic, true),
         ("A1:A3*2", calc_host::FormulaForm::Dynamic, true),
         ("XLOOKUP(2,A2:A5,A2:A5)", calc_host::FormulaForm::Dynamic, true),
     ] {
@@ -18906,15 +18907,21 @@ fn dc_971p_39__shared_summary_controls_columns_and_seven_levels_round_trip() {
         let r = command(&mut book, change);
         assert!(r.accepted(), "{r:?}");
     }
-    let layout = book.host().model().definitions().axis_layouts();
+    let layout = book.host().model().definitions().axis_layouts().clone();
     assert_eq!(layout.get(s, Axis::Columns, 6).collapsed(), 3);
     let mut bytes = Vec::new();
     book.save(&SavePolicy::default(), &mut bytes).unwrap();
     let mut reopened = session(&bytes);
-    assert_eq!(
-        reopened.host().model().definitions().axis_layouts(),
-        book.host().model().definitions().axis_layouts()
-    );
+    // A saved column always has a width, the sheet's own here: Excel hides one without.
+    for column in 1..=8 {
+        let format = layout.get(s, Axis::Columns, column);
+        let size = if (2..=6).contains(&column) { Some(9.140625) } else { None };
+        assert_eq!(
+            reopened.host().model().definitions().axis_layouts().get(s, Axis::Columns, column),
+            format.with_size(size, false).unwrap(),
+            "column {column}"
+        );
+    }
     assert!(
         command(
             &mut reopened,
@@ -22289,7 +22296,7 @@ fn dc_971p_40__rejected_candidate_does_not_call_live_user_function_providers() {
         .host()
         .check_entry(at(s, "A1"), input.as_ref())
         .unwrap_err();
-    assert!(failure.title.contains("dc-971p"));
+    assert!(failure.title == "Microsoft Excel", "the rule says no: {failure}");
     assert!(
         !book
             .dispatch(SkinIntent::EnterCell {
@@ -22301,6 +22308,10 @@ fn dc_971p_40__rejected_candidate_does_not_call_live_user_function_providers() {
     assert_eq!(calls.get(), 0);
     assert_eq!(book.host().revision(), revision);
     assert_eq!(book.history_depth(), depth);
+    assert!(enter(&mut book, at(s, "A1"), "3").accepted());
+    // A formula that calls the function has to be calculated, which an entry that may be refused does not do.
+    let input = calc_host::interpret_entry_in("=ValidationCounter()", Some(&book.host().entry_environment())).unwrap();
+    assert!(book.host().check_entry(at(s, "A1"), input.as_ref()).unwrap_err().title.contains("dc-971p"));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -33237,12 +33248,8 @@ fn dc_1nbp_17__remove_writes_ref_error_for_series_and_takes_owned_objects() {
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     let xml = part_text(&saved, "xl/charts/chart1.xml");
     assert!(!xml.contains("Extra"), "{xml}");
-    // The rewriter's text for a removed sheet, as for a cell formula (`#REF!A1`): the chart's own
-    // spelling is the open question of probe E6 (~/codex-runs/p10g/windows).
-    assert!(
-        xml.contains("<c:f>#REF!$B$1</c:f>") && xml.contains("<c:f>#REF!$A$2:$A$7</c:f>"),
-        "{xml}"
-    );
+    // As Excel writes a reference to a deleted sheet in a file, for a cell's formula too.
+    assert!(xml.contains("<c:f>#REF!</c:f>") && !xml.contains("#REF!$"), "{xml}");
     assert!(part_text(&saved, "xl/charts/chart2.xml").contains("<c:f>Data!"));
     let reopened = session(&saved);
     assert_eq!(reopened.host().sheets().len(), 1);

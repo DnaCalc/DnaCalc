@@ -98,11 +98,43 @@ Task panes (`crates/calc-addin-host/dotnet/TaskPanes.cs`):
 
 What isn't there:
 
-- `Marshal.ReleaseComObject` fails, by the owner's choice. NetOffice refuses our objects, because they are
-  not COM objects. We could make them look so (`MarshalByRefObject`, a class name, type information), but NetOffice also calls
-  `ReleaseComObject` on every object it makes.
+- `Marshal.ReleaseComObject` fails, by the owner's choice. It is one of the reasons why NetOffice add-ins don't run: see below.
 - `System.Windows.Forms` has message boxes and nothing else. A library of that name beside the add-in comes first.
 - WPF, the registry, `CreateObject` of the add-in's own class.
 - An add-in that fails to start is still listed as loaded. A message says why, and the whole error is in the error output.
 
 `migration/exceldna-linux/com-addin` is the example that the tests run, compiled in three ways. `pane-com-addin` beside it has a task pane.
+
+## NetOffice and VSTO: on Windows only, until someone asks
+
+Decided by the owner on 25 December 2026. Add-ins made with NetOffice or with Visual Studio's Office tools (VSTO) run in DNA Calc on
+Windows. We don't try to run them unmodified elsewhere. What it would take is written here for whoever asks. Don't start on it without a
+person who needs it, and ask the owner first.
+
+**NetOffice** puts classes of its own in front of Excel's objects.
+
+- It takes only real COM objects. On Windows ours are. Off Windows they are plain .NET objects, and it refuses the first one it gets.
+- Three small things would get it further: our objects derive from `MarshalByRefObject`, name their class through `ICustomTypeDescriptor`, and
+  answer with type information by GUID. NetOffice looks at each of these.
+- The fourth is the obstacle. NetOffice calls `Marshal.ReleaseComObject` on every object it gives up, and .NET throws there for anything that isn't a
+  COM object, always off Windows. Changing that means changing the add-in's code, or .NET's own library, when it is loaded. The owner's
+  view of 25 December is not to interfere, and to leave such an add-in to be rebuilt or patched outside DNA Calc.
+- NetOffice is open source (MIT), so the better way is a build of NetOffice itself that leaves out the release where there is no COM. The add-in would
+  then need that build beside it and no other change. Nobody has tried it.
+- Its task panes and dialogs are Windows Forms: see [PORTING_FORMS.md](PORTING_FORMS.md).
+
+**VSTO** add-ins are started by Microsoft's runtime, which is not open source and is part of Windows' Office world.
+
+- The part that starts them (`VSTOLoader.dll`) is machine code for Windows, so DNA Calc would have to do its work: read the `.vsto` and
+  application manifests, check them, load the add-in's assembly and make its `ThisAddIn`.
+- The add-in is compiled against `Microsoft.Office.Tools.*`. For .NET Framework 4 and later these are mostly interfaces, and Microsoft's own assemblies
+  implement them. Off Windows we would write that implementation: `Factory`, `AddIn`, `CustomTaskPaneCollection`, ribbons made with the
+  designer (`RibbonBase` and its controls), and the host items for sheets and lists.
+- The runtime's licence lets a person use it on their own devices. It doesn't let us pass it on, take it apart or work around its limits, so none
+  of it can be in DNA Calc or patched by it.
+- Customizations that belong to one workbook are named in the workbook's custom properties `_AssemblyName` and `_AssemblyLocation`. DNA Calc
+  doesn't start these on Windows either.
+- What helps today: many VSTO add-ins are thin. Their code against Excel's own objects can move to a plain COM add-in or an Excel-DNA
+  add-in, and that runs here.
+
+How the two run on Windows, and how they are tested, is in [the COM host's README](../../crates/calc-com-host/README.md#add-ins-made-with-netoffice-and-vsto).

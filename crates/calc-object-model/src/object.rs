@@ -4,7 +4,7 @@
 
 use crate::descriptor::InterfaceId;
 use calc_func::StoredReference;
-use calc_value::{NameId, SheetId};
+use calc_value::{CellKey, NameId, SheetId};
 
 /// An object of the model: the interface it answers as, and what it denotes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -13,6 +13,124 @@ pub struct ObjectRef {
     pub interface: InterfaceId,
     /// Session identity or projection handle that the interface addresses.
     pub key: ObjectKey,
+}
+
+/// A part of the look of a shape that is an object of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ShapeLook {
+    /// `Shape.Shadow` (`ShadowFormat`).
+    Shadow,
+    /// `Shape.Shadow.ForeColor` (`ColorFormat`).
+    ShadowColour,
+    /// `Shape.Fill.BackColor` (`ColorFormat`).
+    BackColour,
+    /// `Shape.Fill.GradientStops`.
+    Stops,
+    /// One of them, counted from 1.
+    Stop(u32),
+    /// Its colour (`ColorFormat`).
+    StopColour(u32),
+    /// `Shape.PictureFormat`.
+    Picture,
+    /// `Shape.GroupItems` (`GroupShapes`).
+    Group,
+    /// `Shape.Nodes` (`ShapeNodes`).
+    Nodes,
+    /// One of them, counted from 1.
+    Node(u32),
+}
+
+/// A part of a sparkline group that has a color.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SparkPart {
+    Series,
+    Axis,
+    Negative,
+    Markers,
+    High,
+    Low,
+    First,
+    Last,
+}
+
+/// A sparkline group and what is in it, by the cell of one of its sparklines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SparkPlace {
+    /// `SparklineGroup`.
+    Group(CellKey),
+    /// The `Sparkline` in the cell.
+    One(CellKey),
+    /// `SparkPoints`.
+    Points(CellKey),
+    /// `SparkAxes`.
+    Axes(CellKey),
+    /// `SparkHorizontalAxis`.
+    Horizontal(CellKey),
+    /// `SparkVerticalAxis`.
+    Vertical(CellKey),
+    /// `SparkColor`: whether the part is shown, and its color.
+    Color(CellKey, SparkPart),
+    /// The `FormatColor` of the part.
+    Paint(CellKey, SparkPart),
+}
+
+impl SparkPlace {
+    /// The cell that holds the group.
+    pub fn cell(self) -> CellKey {
+        match self {
+            Self::Group(cell) | Self::One(cell) | Self::Points(cell) | Self::Axes(cell) | Self::Horizontal(cell)
+            | Self::Vertical(cell) | Self::Color(cell, _) | Self::Paint(cell, _) => cell,
+        }
+    }
+}
+
+/// A part of a `CellFormat`. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SoughtPart {
+    /// The `CellFormat`.
+    Itself,
+    /// Its `Font`.
+    Font,
+    /// Its `Interior`.
+    Interior,
+    /// Its `Borders`.
+    Borders,
+    /// One `Border`, by its `XlBordersIndex`.
+    Border(i32),
+}
+
+/// A threaded comment, one of its replies by its number from 1, or all of them. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ThreadPart {
+    /// `CommentThreaded`.
+    Comment,
+    /// One of its `Replies`.
+    Reply(u32),
+    /// Its `Replies`.
+    Replies,
+}
+
+/// The box of a note (`Comment.Shape`) or a part of it. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NotePart {
+    /// `Shape`.
+    Box,
+    /// `Shape.Fill`.
+    Fill,
+    /// `Shape.Fill.ForeColor`.
+    Colour,
+    /// `Shape.Line`.
+    Line,
+    /// `Shape.Line.ForeColor`.
+    LineColour,
+    /// `Shape.Shadow`.
+    Shadow,
+    /// `Shape.TextFrame`.
+    Frame,
+    /// `TextFrame.Characters`: the first character from zero and how many.
+    Characters(u32, u32),
+    /// Their `Font`.
+    Font(u32, u32),
 }
 
 /// What an object denotes. Workbook objects name session identities; they are resolved again on
@@ -137,6 +255,8 @@ pub enum ObjectKey {
         /// Which part.
         part: BookPart,
     },
+    /// `Application.FindFormat` (`false`) or `ReplaceFormat` (`true`), or a part of it. (dc-3zb90)
+    SoughtFormat(bool, SoughtPart),
     /// The application's WorksheetFunction object.
     WorksheetFunction,
     /// The application's MultiThreadedCalculation object.
@@ -171,6 +291,7 @@ impl ObjectKey {
                     | ReportItem::ListObject(_)
                     | ReportItem::ListColumn(..)
                     | ReportItem::Shapes
+                    | ReportItem::ChartShapes(_)
                     | ReportItem::Shape(_)
             ),
             _ => false,
@@ -265,6 +386,8 @@ pub enum PivotFieldSet {
     Data,
     Visible,
     Hidden,
+    /// `PivotTable.CalculatedFields`.
+    Calculated,
 }
 
 /// A field of a PivotTable, by its number from zero.
@@ -284,10 +407,12 @@ pub enum BookPart {
     /// `Workbook.PivotCaches`.
     PivotCaches,
     /// What `PivotCaches.Create` gives: the records to come, before a PivotTable reads them, as the program named them,
-    /// and the worksheet that was active.
-    PivotRecords(String, SheetId),
+    /// the worksheet that was active, and the number of the call, since each has a cache of its own.
+    PivotRecords(String, SheetId, u32),
     /// `Workbook.Connections`.
     Connections,
+    /// One of them, by its number in the file: `WorkbookConnection`, `TextConnection`.
+    Connection(u32),
     /// `Workbook.CustomViews`.
     CustomViews,
     /// `Workbook.TableStyles`.
@@ -300,10 +425,31 @@ pub enum BookPart {
     Property(bool, u32),
     /// `Workbook.CustomXMLParts` or something in it (dc-3zb90).
     Xml(XmlPlace),
+    /// `Workbook.SlicerCaches` or something in it. (dc-3zb90)
+    Slicers(SlicerPlace),
     /// `Workbook.IconSets`.
     IconSets,
     /// One of them, by its `XlIconSet` number.
     IconSet(u8),
+}
+
+/// `SlicerCaches` and the objects in it. A cache goes by its name, and an item by its value: `None` is the empty cells'.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum SlicerPlace {
+    /// `Workbook.SlicerCaches`.
+    Caches,
+    /// A `SlicerCache`.
+    Cache(String),
+    /// Its `SlicerItems`, or only those that are chosen.
+    Items(String, bool),
+    /// A `SlicerItem`.
+    Item(String, Option<String>),
+    /// The `Slicers` of a cache.
+    OfCache(String),
+    /// The `Slicers` of the table with that number.
+    OfTable(u32),
+    /// A `Slicer`, by its name.
+    Slicer(String),
 }
 
 /// A part of a color scale, data bar or icon set.
@@ -372,6 +518,12 @@ pub enum SortPlace {
 pub enum ReportItem {
     /// The notes of the sheet. (dc-jiaqa)
     Comments,
+    /// The threaded comments of the sheet. (dc-3zb90)
+    Threads,
+    /// The threaded comment of that cell, or a part of it.
+    Thread(CellKey, ThreadPart),
+    /// The box of the note in that cell, or a part of it. (dc-3zb90)
+    Note(CellKey, NotePart),
     /// The color of the sheet's tab.
     Tab,
     /// How the sheet's rows and columns are grouped.
@@ -394,6 +546,14 @@ pub enum ReportItem {
     SortField(SortPlace, u64),
     /// The query tables of the worksheet.
     QueryTables,
+    /// The custom properties of the sheet. (dc-3zb90)
+    CustomProperties,
+    /// One of them, from zero.
+    CustomProperty(u32),
+    /// One of `QueryTables`, by its number while the workbook is open.
+    QueryTable(u32),
+    /// A sparkline group, held by the cell of one of its sparklines, or a part of it. (dc-3zb90)
+    Sparklines(SparkPlace),
     /// The worksheet’s pivot table collection.
     PivotTables,
     /// A pivot table, identified by its part.
@@ -403,9 +563,14 @@ pub enum ReportItem {
     /// One of its fields.
     PivotField(String, PivotFieldKey),
     /// The items of the source field with that number.
-    PivotItems(String, u32),
+    /// All items of a field, or only those that show or that do not.
+    PivotItems(String, u32, Option<bool>),
     /// One of them, by its number in the cache, which it keeps when it moves. `None` is "(All)", which a report filter shows.
     PivotItem(String, u32, Option<u32>),
+    /// The filters by labels, dates and values of the source field with that number.
+    PivotFilters(String, u32),
+    /// One of them, by its number in the table.
+    PivotFilter(String, u32, u32),
     /// The worksheet's table collection.
     ListObjects,
     /// A table, by its table part.
@@ -480,6 +645,10 @@ pub enum ReportItem {
     ChartShape(String),
     /// The worksheet's shapes collection.
     Shapes,
+    /// The shapes that lie in a chart, by chart part. (dc-3zb90)
+    ChartShapes(String),
+    /// The hyperlink of the shape with that drawing ID.
+    ShapeLink(u32),
     /// A worksheet shape identified by its drawing ID.
     Shape(u32),
     /// A Forms control as a member of the worksheet drawing collection, by shape ID.
@@ -488,8 +657,16 @@ pub enum ReportItem {
     Controls(ControlClass),
     /// Several members of `Shapes` at once (`Shapes.Range`, `Selection.ShapeRange`).
     ShapeRange(Vec<ReportItem>),
+    /// What a member of several shapes gives for all of them (`Shapes.Range(...).Fill.ForeColor`): the shapes, and the
+    /// members from a shape to it.
+    ShapeRangePart(Vec<ReportItem>, Vec<String>),
     /// The colour of the text of the shape with that drawing ID (`Font2.Fill`).
     ShapeTextColour(u32),
+    /// A freeform being built (`Shapes.BuildFreeform`), by its number, and the drawing it is for.
+    Freeform(u32, Box<ReportItem>),
+    /// The worksheet's scenarios, and one of them by its name.
+    Scenarios,
+    Scenario(String),
     /// The worksheet's collection of ActiveX controls and embedded objects.
     OleObjects,
     /// An ActiveX control or embedded object of the worksheet, by its name.
@@ -508,10 +685,19 @@ pub enum ReportItem {
     Adjustments(u32),
     /// A `ColorFormat` of a shape's fill (`false`) or line (`true`).
     ColorFormat(u32, bool),
+    /// A part of the look of the shape with that drawing ID. (dc-3zb90)
+    ShapeLook(u32, ShapeLook),
     /// The worksheet's `PageSetup` (dc-oxh8w.8).
     PageSetup,
     /// The `Pages` collection of the worksheet's `PageSetup` (dc-oxh8w.45).
     Pages,
+    /// `PageSetup.FirstPage` (`true`) or `EvenPage` (`false`). (dc-3zb90)
+    HeaderPage(bool),
+    /// One of the six header and footer texts of that page, counted from zero.
+    HeaderText(bool, u8),
+    /// The picture of one of the six header and footer sections: of the first (`true`) or even pages, or of the ordinary
+    /// ones (`None`).
+    HeaderPicture(Option<bool>, u8),
     /// One page, identified by its one-based position in the worksheet's print plan.
     Page(u32),
     /// The worksheet's `HPageBreaks` (`true`) or `VPageBreaks` (`false`) collection.

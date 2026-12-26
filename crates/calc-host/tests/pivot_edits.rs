@@ -531,3 +531,175 @@ fn dc_2y7n7__numbers_with_a_blank_are_numbers() {
     let (book, _) = made("Key,Val A,10 B,x C,20", &[0], &[], &[], &["sum"]);
     assert!(!pivot_field_is_numeric(cache(&book), 1));
 }
+
+/// The first cell of the PivotTable with this text.
+fn find(book: &HostSession, text: &str) -> CellKey {
+    let area = table(book).area;
+    (area.first().row()..=area.last().row())
+        .flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| at(area.sheet(), row, column)))
+        .find(|cell| shown(book, *cell) == text).unwrap_or_else(|| panic!("no {text}"))
+}
+
+/// A change of the items from the label with this text, over the labels of `areas` besides.
+fn change_items(book: &mut HostSession, label: &str, others: &[&str], change: PivotItemEdit) -> Result<bool, String> {
+    let label = find(book, label);
+    let others: Vec<_> = others.iter().map(|text| GridArea::cell(find(book, text))).collect();
+    let edits = prepare_pivot_items(book.host(), label, &others, change)?;
+    let changes = edits.is_some();
+    if let Some(edits) = edits {
+        commit(book, edits);
+    }
+    Ok(changes)
+}
+
+const PLACES: &str = "Region,Product,Val East,Nuts,1 East,Tea,2 North,Nuts,4 West,Milk,8 West,Tea,16";
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__an_item_moves_from_its_label() {
+    use PivotItemEdit::Move;
+    let (mut book, _) = made(PLACES, &[0], &[], &[], &["sum"]);
+    let start = "East|3 / North|4 / West|24 / Grand Total|31";
+    assert_eq!(body(&book), start);
+    assert!(change_items(&mut book, "West", &[], Move(PivotItemMove::Beginning)).unwrap());
+    holds(&mut book, body, start, "West|24 / East|3 / North|4 / Grand Total|31");
+    assert!(change_items(&mut book, "West", &[], Move(PivotItemMove::Forward)).unwrap());
+    assert_eq!(body(&book), "East|3 / West|24 / North|4 / Grand Total|31");
+    // An item that is hidden is no place: West goes past North, which then stands between them.
+    assert!(change_items(&mut book, "North", &[], PivotItemEdit::Hide).unwrap());
+    assert!(!change_items(&mut book, "West", &[], Move(PivotItemMove::Forward)).unwrap());
+    assert!(change_items(&mut book, "West", &[], Move(PivotItemMove::Back)).unwrap());
+    assert_eq!(body(&book), "West|24 / East|3 / Grand Total|27");
+    let label = |book: &HostSession, text: &str| pivot_item_label(book.host(), find(book, text));
+    let east = label(&book, "East").unwrap();
+    assert_eq!((east.name.as_str(), east.expanded, east.moves, east.filtered), ("East", None, (true, false), true));
+    assert_eq!(label(&book, "Grand Total"), None);
+    // Moving ends the sort, which has turned the items round before.
+    let edits = prepare_pivot_sort_from(book.host(), find(&book, "East"), true).unwrap().unwrap();
+    commit(&mut book, edits);
+    assert_eq!(body(&book), "West|24 / East|3 / Grand Total|27");
+    assert_eq!(label(&book, "East").unwrap().moves, (true, false));
+    assert!(change_items(&mut book, "East", &[], Move(PivotItemMove::Back)).unwrap());
+    assert_eq!(body(&book), "East|3 / West|24 / Grand Total|27");
+    let field = &table(&book).fields[0];
+    assert!(!field.attributes.contains_key("sortType") && field.sort_measure.is_none());
+}
+
+/// Up and Down put an item at the place that its shown neighbour has in the order from before the sort: Pears goes to the
+/// place of Apples, which was the first (Excel 16.0.20729, 20 cases).
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__moving_an_item_ends_a_sort_by_a_value() {
+    let (mut book, _) = made("Region,Product,Val East,Apples,2 East,Pears,1 East,Plums,3 North,Apples,1 North,Pears,3 North,Plums,2", &[0, 1], &[], &[], &["sum"]);
+    let edits = prepare_pivot_sort_from(book.host(), {
+        let label = find(&book, "Apples");
+        at(label.sheet(), label.row(), table(&book).area.last().column())
+    }, false).unwrap().unwrap();
+    commit(&mut book, edits);
+    assert_eq!(body(&book), "East|6 / Pears|1 / Apples|2 / Plums|3 / North|6 / Apples|1 / Plums|2 / Pears|3 / Grand Total|12");
+    assert_eq!(pivot_item_label(book.host(), find(&book, "Pears")).unwrap().moves, (false, true));
+    assert!(change_items(&mut book, "Pears", &[], PivotItemEdit::Move(PivotItemMove::Forward)).unwrap());
+    assert_eq!(body(&book), "East|6 / Pears|1 / Apples|2 / Plums|3 / North|6 / Pears|3 / Apples|1 / Plums|2 / Grand Total|12");
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__the_chosen_items_stay_or_go() {
+    let (mut book, _) = made(PLACES, &[0, 1], &[], &[], &["sum"]);
+    let start = "East|3 / Nuts|1 / Tea|2 / North|4 / Nuts|4 / West|24 / Milk|8 / Tea|16 / Grand Total|31";
+    assert_eq!(body(&book), start);
+    // Labels of another field among the chosen cells do not count.
+    assert!(change_items(&mut book, "East", &["West", "Milk"], PivotItemEdit::Keep).unwrap());
+    holds(&mut book, body, start, "East|3 / Nuts|1 / Tea|2 / West|24 / Milk|8 / Tea|16 / Grand Total|27");
+    assert!(change_items(&mut book, "Tea", &[], PivotItemEdit::Hide).unwrap());
+    assert_eq!(body(&book), "East|1 / Nuts|1 / West|8 / Milk|8 / Grand Total|9");
+    // The last ones cannot go.
+    assert!(change_items(&mut book, "East", &["West"], PivotItemEdit::Hide).is_err());
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__a_whole_field_collapses() {
+    let (mut book, _) = made(PLACES, &[0, 1], &[], &[], &["sum"]);
+    let start = "East|3 / Nuts|1 / Tea|2 / North|4 / Nuts|4 / West|24 / Milk|8 / Tea|16 / Grand Total|31";
+    assert!(!change_items(&mut book, "North", &[], PivotItemEdit::ExpandField(true)).unwrap());
+    assert!(change_items(&mut book, "North", &[], PivotItemEdit::ExpandField(false)).unwrap());
+    holds(&mut book, body, start, "East|3 / North|4 / West|24 / Grand Total|31");
+    assert!(change_items(&mut book, "West", &[], PivotItemEdit::ExpandField(true)).unwrap());
+    assert_eq!(body(&book), start);
+    // On an item of the innermost field it takes the field above, and Expand has nothing to show.
+    assert!(change_items(&mut book, "Tea", &[], PivotItemEdit::ExpandField(true)).is_err());
+    assert!(change_items(&mut book, "Tea", &[], PivotItemEdit::ExpandField(false)).unwrap());
+    assert_eq!(body(&book), "East|3 / North|4 / West|24 / Grand Total|31");
+}
+
+/// Expand to and Collapse to, in all the cases that Excel 16.0.20729 was asked: three row fields A, B and C, from a label of
+/// each, with everything open, with B closed and with A closed.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__items_open_and_close_down_to_a_field() {
+    const ALL: &str = "ax bx cx cy by cx cy ay bx cx cy by cx cy";
+    const B_CLOSED: &str = "ax bx by ay bx by";
+    const A1_CLOSED: &str = "ax ay bx cx cy by cx cy";
+    const B1_CLOSED: &str = "ax bx by cx cy ay bx by cx cy";
+    // What is closed at the start, the label, and what shows after Collapse Entire Field and after To A, B and C.
+    let cases = [
+        ("", "ax", ["ax ay", A1_CLOSED, B_CLOSED, ALL]),
+        ("", "bx", [B_CLOSED, A1_CLOSED, B1_CLOSED, ALL]),
+        ("", "cx", [B_CLOSED, A1_CLOSED, B1_CLOSED, ALL]),
+        ("bx", "ax", ["ax ay", "ax ay bx by", B_CLOSED, ALL]),
+        ("bx", "bx", [B_CLOSED, "ax ay bx by", B_CLOSED, "ax bx cx cy by ay bx cx cy by"]),
+        ("ax", "ax", ["ax ay", "ax ay", "ax bx by ay", "ax bx cx cy by cx cy ay"]),
+    ];
+    let shown = |book: &HostSession| {
+        body(book).split(" / ").map(|line| line.split('|').next().unwrap()).filter(|label| *label != "Grand Total").collect::<Vec<_>>().join(" ")
+    };
+    let rows: Vec<String> = ["ax", "ay"].iter().flat_map(|a| ["bx", "by"].iter().flat_map(move |b| ["cx", "cy"].map(|c| format!("{a},{b},{c},1")))).collect();
+    let source = format!("A,B,C,V {}", rows.join(" "));
+    for (closed, label, expected) in cases {
+        for (step, expected) in expected.into_iter().enumerate() {
+            let (mut book, _) = made(&source, &[0, 1, 2], &[], &[], &["sum"]);
+            assert_eq!(shown(&book), ALL);
+            if !closed.is_empty() {
+                assert!(change_items(&mut book, closed, &[], PivotItemEdit::ExpandField(false)).unwrap());
+            }
+            let edit = if step == 0 { PivotItemEdit::ExpandField(false) } else { PivotItemEdit::To(step as u32 - 1) };
+            let was = shown(&book);
+            assert_eq!(change_items(&mut book, label, &[], edit).unwrap(), was != expected, "{closed} {label} {step}");
+            assert_eq!(shown(&book), expected, "{closed} {label} {step}");
+        }
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__the_name_of_a_value_field_sorts_the_rows() {
+    let (mut book, _) = made(PLACES, &[0], &[], &[], &["sum"]);
+    let name = find(&book, "Sum of Val");
+    let sort = |book: &HostSession, at: CellKey| pivot_cell(book.host(), at).unwrap().sort.map(|sort| (sort.field, sort.content, sort.sorted));
+    assert_eq!(sort(&book, name), Some((0, ColumnContent::Number, None)));
+    let edits = prepare_pivot_sort_from(book.host(), name, true).unwrap().unwrap();
+    commit(&mut book, edits);
+    assert_eq!(body(&book), "West|24 / North|4 / East|3 / Grand Total|31");
+    assert_eq!(sort(&book, name), Some((0, ColumnContent::Number, Some(true))));
+    // With two row fields there is nothing to sort.
+    let (book, _) = made(PLACES, &[0, 1], &[], &[], &["sum"]);
+    assert_eq!(sort(&book, find(&book, "Sum of Val")), None);
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__the_name_of_one_of_several_value_fields_puts_these_in_order() {
+    let (mut book, _) = made(PLACES, &[0], &[], &[], &["sum", "count"]);
+    let sum = find(&book, "Sum of Val");
+    let cell = pivot_cell(book.host(), sum).unwrap();
+    assert_eq!((cell.value, cell.heading, cell.sort.map(|sort| sort.sorted)), (Some(0), true, Some(Some(true))));
+    // They stand from Z to A already.
+    assert_eq!(prepare_pivot_sort_from(book.host(), sum, true).unwrap(), None);
+    let start = "East|3|2 / North|4|1 / West|24|2 / Grand Total|31|5";
+    assert_eq!(body(&book), start);
+    let edits = prepare_pivot_sort_from(book.host(), sum, false).unwrap().unwrap();
+    commit(&mut book, edits);
+    holds(&mut book, body, start, "East|2|3 / North|1|4 / West|2|24 / Grand Total|5|31");
+    assert!(!table(&book).fields.iter().any(|field| field.attributes.contains_key("sortType")));
+}

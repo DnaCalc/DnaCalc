@@ -1,12 +1,12 @@
 :root, body, #dna-classic { margin: 0; min-height: 100%; }
-/* Before the program is there. */
-.dna-loading {
-    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-    font: 14px "Segoe UI", system-ui, sans-serif; color: var(--dna-ink, #17323a); background: var(--dna-paper, white);
-}
-.dna-loading p { margin: 0; text-align: center; padding-inline: 16px; }
-.dna-loading .dna-loading-name { font-size: 28px; font-weight: 600; }
-.dna-loading .dna-loading-bar { width: 220px; height: 4px; padding: 0; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, currentColor 15%, transparent); }
+/* Before the program is there. The Windows app's window paints the same picture at the same place before it has a
+   page (platform/calc-platform-desktop/src/start_look.rs, whose test compares the numbers). */
+.dna-loading { position: fixed; inset: 0; font: 14px "Segoe UI", system-ui, sans-serif; color: var(--dna-ink, #17282e); background: var(--dna-paper, white); }
+.dna-loading p { position: absolute; left: 0; right: 0; margin: 0 auto; text-align: center; }
+.dna-loading .dna-loading-mark { top: calc(50% + -98px); width: 72px; height: 72px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Crect width='256' height='256' rx='24' fill='%23193F49'/%3E%3Crect x='32' y='32' width='64' height='32' rx='12' fill='%23FFB301'/%3E%3Crect x='112' y='80' width='112' height='64' rx='12' fill='%23318995'/%3E%3Cpath d='M44 160H84A12 12 0 0 1 96 172V212A12 12 0 0 1 84 224H44A12 12 0 0 1 32 212V172A12 12 0 0 1 44 160ZM124 160H212A12 12 0 0 1 224 172V212A12 12 0 0 1 212 224H124A12 12 0 0 1 112 212V172A12 12 0 0 1 124 160Z' fill='%233DB6CF'/%3E%3C/svg%3E") center / contain no-repeat; }
+.dna-loading .dna-loading-name { top: calc(50% + -10px); font-size: 28px; line-height: 38px; font-weight: 600; }
+.dna-loading .dna-loading-bar { top: calc(50% + 42px); width: 220px; height: 4px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, currentColor 15%, transparent); }
+.dna-loading #dna-classic-loading { top: calc(50% + 62px); padding-inline: 16px; }
 .dna-loading-bar::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--dna-accent, #1f7a8c); animation: dna-loading 1.4s ease-in-out infinite alternate; }
 @keyframes dna-loading { from { transform: translateX(-10%); } to { transform: translateX(160%); } }
 @media (prefers-reduced-motion: reduce) { .dna-loading-bar::after { animation: none; width: 100%; opacity: .5; } }
@@ -32,6 +32,8 @@
     background: var(--dna-chrome);
     color: var(--dna-chrome-ink);
 }
+/* A newer version waits: the one thing in the title bar that stands out. */
+.dna-workbook .dna-book-mast .dna-update-ready { border-color: currentColor; font-weight: 600; white-space: nowrap; }
 .dna-book-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dna-view-menu { margin-inline-start: auto; }
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { font-weight: 600; }
@@ -130,6 +132,8 @@
 .dna-book-names { inline-size: 1.4rem; min-width: 0; padding: 0; margin-inline-start: -.25rem; }
 .dna-book-bridge { position: relative; }
 .dna-book-formula { flex: 1 1 8rem; min-width: 4rem; font-family: monospace !important; resize: none; }
+/* The help for the text in the bar measures with the bar's own letters. */
+.dna-book-formula-help { position: absolute; font-family: monospace; font-size: var(--dna-formula-font-size, 1em); }
 .dna-book-formula[data-expanded=true] { box-sizing: border-box; max-block-size: 35dvh; }
 .dna-workbook[data-overtype=true] :is(.dna-book-formula, [data-dna-editor] textarea):focus {
     caret-shape: block;
@@ -353,7 +357,7 @@
     touch-action: none;
 }
 .dna-sheet-object.dna-sheet-control { background: transparent; }
-.dna-sheet-object.dna-sheet-runs { cursor: pointer; }
+.dna-sheet-object.dna-sheet-runs, .dna-sheet-object [data-runs] { cursor: pointer; }
 /* The browser's own list opens from the face of a combo box, which stays in sight under it. */
 .dna-sheet-choices { position: absolute; opacity: 0; pointer-events: auto; cursor: pointer; font: 11px "Segoe UI", Tahoma, sans-serif; }
 /* An ActiveX control draws itself; its open list lies over the objects after it. */
@@ -522,11 +526,12 @@
 .dna-focus-band { position: absolute; box-sizing: border-box; background: rgb(33 115 70 / 14%); }
 .dna-invalid-circles { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .dna-invalid-circle { position: absolute; box-sizing: border-box; border: 1.5px solid #f00; border-radius: 50%; }
-.dna-open-notes { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .dna-open-note {
   position: absolute; overflow: hidden; padding: 2px 4px; box-sizing: border-box;
   border: 1px solid #000; color: #000; font: 9pt/1.2 Tahoma, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.dna-open-note-hold { position: absolute; box-sizing: border-box; outline: none; pointer-events: auto; touch-action: none; cursor: move; }
+.dna-open-note-hold[data-held] { border: 1px dashed var(--dna-accent-ink); }
 .dna-open-note-line { position: absolute; height: 1px; background: #000; transform-origin: 0 0; }
 .dna-open-note-line::before { content: ""; position: absolute; left: 0; top: -2.5px; border: solid transparent; border-width: 3px 7px 3px 0; border-right-color: #000; }
 .dna-sheet-traces { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
@@ -1065,7 +1070,7 @@
 .dna-sheet td:has(> .dna-incoming-text) { overflow: visible; }
 .dna-sheet .dna-incoming-text { display: flex; box-sizing: border-box; position: relative; z-index: 1; pointer-events: none; overflow: clip visible; }
 .dna-incoming-text > span { flex: none; line-height: var(--dna-cell-text, 18px); }
-.dna-incoming-text > span::before { content: attr(data-text); }
+.dna-incoming-text > span::before, .dna-incoming-text .dna-text-pieces > [data-text]::before { content: attr(data-text); }
 .dna-sheet .dna-align-fill { text-align: left; }
 .dna-width-probe { position: absolute; width: max-content; visibility: hidden; }
 .dna-sheet .dna-fit-text { display: block; overflow: clip visible; white-space: pre; }
@@ -1521,9 +1526,28 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.dna-skin-studio { flex-basis: min(32rem, 48vw); }
+/* Without a least width of its own it would stay as wide as the form that is drawn in it. */
+.dna-customize { position: relative; flex: 0 0 auto; min-inline-size: 0; max-inline-size: 60vw; min-block-size: 0; }
+.dna-customize.is-sizing { user-select: none; -webkit-user-select: none; }
+.dna-customize > .dna-office-pane-edge { inset-inline-start: 0; }
+.dna-customize > .dna-form-pane { inline-size: 100%; }
+.dna-skin-studio {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    max-inline-size: 60vw;
+    min-block-size: 0;
+    padding-inline: 0;
+    overflow: hidden;
+}
+.dna-skin-studio.is-sizing { user-select: none; -webkit-user-select: none; }
+.dna-skin-studio > .dna-office-pane-edge { inset-inline-start: 0; }
+.dna-skin-studio > header { display: flex; align-items: center; justify-content: space-between; gap: var(--dna-gap-2); padding: var(--dna-gap-2) var(--dna-gap-3); }
+.dna-skin-studio > header h2 { margin: 0; }
+.dna-skin-studio-body { flex: 1 1 auto; min-block-size: 0; overflow: auto; padding: 0 var(--dna-gap-3) var(--dna-gap-3); }
 .dna-skin-studio [data-dnacalc=view-starters] { margin-block-end: var(--dna-gap-2); border: 1px solid var(--dna-line); }
-.dna-skin-studio [data-dnacalc=view-starters] label, .dna-skin-studio > label { display: block; margin-block: 0.25rem; }
+.dna-skin-studio [data-dnacalc=view-starters] label, .dna-skin-studio-body > label { display: block; margin-block: 0.25rem; }
 .dna-skin-studio textarea {
     display: block;
     inline-size: 100%;
