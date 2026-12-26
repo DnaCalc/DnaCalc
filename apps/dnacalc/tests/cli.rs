@@ -2343,6 +2343,11 @@ fn xloils_own_test_workbooks_calculate_as_in_excel() {
     assert_eq!((own["matched"].as_u64(), different(&own)), (Some(22), ["B11", "C11", "C12"].map(String::from).to_vec()));
 
     // Python: the workbook brings the file beside it.
+    let python = std::env::var("PYTHONEXECUTABLE").unwrap_or_else(|_| "python3".into());
+    if !std::process::Command::new(&python).args(["-c", "import pandas, tzdata"]).status().is_ok_and(|status| status.success()) {
+        eprintln!("PythonTest.xlsx is left out: {python} has no pandas or no tzdata");
+        return;
+    }
     std::fs::write(at.join("xlOil.ini"), "[Addin]\nPlugins=[\"xlOil_Python\"]\n[xlOil_Python]\nWorkbookModule=\"*.py\"\n").unwrap();
     let sheets = tests.join("AutoSheets");
     let code = std::fs::read_to_string(sheets.join("PythonTest.py")).unwrap();

@@ -1048,7 +1048,7 @@ impl SkinHost {
         let mut state = self.state.borrow_mut();
         let mut registry = functions.clone();
         if let Some(project) = state.macros.installed_functions() {
-            registry.add_from(&project)?;
+            registry.put_over(&project)?;
         }
         state.external_functions = Some(functions);
         state.shelf.new_functions();

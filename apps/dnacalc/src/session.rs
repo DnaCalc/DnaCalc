@@ -96,7 +96,9 @@ fn settle(addins: &ApplicationAddins, wait: Option<Duration>, session: &mut Host
         }
         let calls = session.host().pending_async();
         let came = addins.poll(!calls.is_empty());
-        if came.is_empty() && (!calls.is_empty() || !session.has_pending_calculation()) {
+        // Thousands of clocks always have news, and their cells may never all be answered at once.
+        let late = Instant::now() >= end && calls.is_empty() && !session.has_pending_calculation();
+        if (late || came.is_empty()) && (!calls.is_empty() || !session.has_pending_calculation()) {
             let waiting = calls.len() + unanswered(session, addins.live_cells());
             addins.tell_calculations(|| session.take_calculation_endings());
             if waiting == 0 || Instant::now() >= end {
@@ -524,8 +526,8 @@ fn finish_open(
 /// The functions of the workbook's own project and of the add-ins that are no VBA.
 fn beside_the_project(project: Option<&Rc<calc_host_vba::WorkbookEvents>>, addins: &ApplicationAddins) -> Result<CallableTable, Failure> {
     let Some(project) = project else { return Ok(addins.functions()) };
-    let mut functions = project.functions();
-    functions.add_from(&addins.functions()).map_err(fail)?;
+    let mut functions = addins.functions();
+    functions.put_over(&project.functions()).map_err(fail)?;
     Ok(functions)
 }
 

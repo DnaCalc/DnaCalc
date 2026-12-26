@@ -1019,6 +1019,25 @@ fn a_python_add_in_has_its_ribbon() {
     page.until("the unloading", |page| page.shown.borrow().is_empty());
 }
 
+/// Native-only: xlOil's own test add-in in C++ has its tab, whose buttons run C++, and shows its pane, which is empty in Excel too.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD"]
+fn a_cpp_add_in_with_xloil_has_its_ribbon_and_pane() {
+    let built = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD"));
+    let level = MacroSecurity::Unguarded;
+    let program = Program::start(&folder("cpp-ribbon"), level);
+    let page = RibbonPage::open(&program);
+    program.browse(&built.join("TestAddin.xll"), level);
+    page.until("its tab", |page| page.find("ConBold").is_some());
+    page.until("its pane", |page| page.panes.borrow().values().any(|(_, _, title)| title == "xloil"));
+    page.press("ConBold", calc_skin::Invocation::Click);
+    page.press("Combo Box", calc_skin::Invocation::Text("Item 2".into()));
+
+    program.ask(AddinCommand::Unload { id: program.only().id }, level).unwrap();
+    page.until("the unloading", |page| page.shown.borrow().is_empty());
+}
+
 /// Native-only: Excel-DNA add-ins rebuilt for Linux show their panes in the program: a chart in a web page, which
 /// follows the cells and changes them, and a form.
 #[cfg(target_os = "linux")]

@@ -6,7 +6,9 @@ import sys
 
 path = pathlib.Path(sys.argv[1])
 text = path.read_text(encoding="utf-8-sig", errors="replace")
-print(f'#include "{path}"\n#include <cstdio>\nint main()\n{{\n  int failed = 0;')
+# Visual C++ finds the file's own operator for a type of another namespace from inside Assert. The standard's rules don't.
+found = "namespace msxll { using ::operator==; }\n" if "operator==(const msxll::" in text else ""
+print(f'#include "{path}"\n{found}#include <cstdio>\nint main()\n{{\n  int failed = 0;')
 owner = None
 for kind, name in re.findall(r"^\s*TEST_(CLASS|METHOD)\((\w+)\)", text, re.M):
     if kind == "CLASS":

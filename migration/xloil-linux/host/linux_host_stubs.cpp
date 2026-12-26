@@ -2,6 +2,7 @@
 // either a defined no-op or works in another way, as its comment says.
 #include <xloil/Events.h>
 #include <xloil/AppObjects.h>
+#include <xloil/HostObject.h>
 #include <xloil/ExcelThread.h>
 #include <xloil/RtdServer.h>
 #include <xloil/Interface.h>
@@ -49,8 +50,13 @@ namespace xloil
   // xlfCaller answers with an error where there is no calling cell, and harms nothing.
   bool isCallerInfoSafe() { return true; }
 
-  // No status bar off Windows: messages are dropped.
-  void statusBarMsg(const std::wstring_view&, size_t) {}
+  void statusBarMsg(const std::wstring_view& msg, size_t timeout)
+  {
+    if (!msg.empty())
+      runExcelThread([msg = std::wstring(msg)] { HostObject(thisApp()).put(L"StatusBar", ExcelObj(msg)); });
+    if (timeout > 0)
+      runExcelThread([] { HostObject(thisApp()).put(L"StatusBar", ExcelObj(false)); }, ExcelRunQueue::COM_API, (unsigned)timeout);
+  }
 
   // On Windows the functions of a file that belongs to a workbook become VBA functions in that workbook, so that no other
   // workbook has them. Here they are functions of the add-in, for as long as the workbook is open.
