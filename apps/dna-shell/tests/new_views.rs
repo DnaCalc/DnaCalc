@@ -106,14 +106,16 @@ fn dc_x7czy__a_view_takes_the_new_excel_ribbon_only_when_asked() {
     arrange::install_view(session, older.clone()).unwrap();
     session.show(ViewId("custom.older".into()));
     page.settle();
-    let menu = || dna_shell::workbook::probe(session)["view_menu"].to_string();
-    assert!(menu().contains("Take the new Excel ribbon"), "{}", menu());
+    session.command("customize.open").unwrap();
+    let offered = || dna_shell::workbook::probe(session)["customize"].to_string();
+    assert!(offered().contains("Take the new Excel ribbon"), "{}", offered());
     assert_eq!(document(session, "custom.older"), older);
     all(&page, &[("studio.renew-ribbon", Value::Null)]);
     assert_eq!(document(session, "custom.older"), older, "nothing changes before it is tried on");
     all(&page, &[("studio.try-on", Value::Null), (KEEP, Value::Null)]);
     assert_eq!(document(session, "custom.older").chrome.ribbon, Some(RibbonProfile::excel().snapshot()));
-    assert!(!menu().contains("Take the new Excel ribbon"));
+    session.command("customize.open").unwrap();
+    assert!(!offered().contains("Take the new Excel ribbon"));
     assert!(run(&page, "studio.renew-ribbon", Value::Null).is_err());
 }
 
@@ -159,7 +161,7 @@ fn dc_1eqyi__retro_stands_with_the_grid_and_a_view_is_copied_under_a_new_name() 
     assert_eq!((title.as_str(), &entries[..3]), ("Retro Grid", &["Grid".to_owned(), "Retro Grid".into(), "Blank".into()][..]));
     let menu = dna_shell::workbook::probe(session)["view_menu"].clone();
     let customize = menu["entries"].as_array().unwrap().iter().find(|entry| entry["id"] == "views.customize").unwrap().clone();
-    assert_eq!((customize["label"].as_str(), customize["entries"][0]["label"].as_str()), (Some("Customize"), Some("Change Retro Grid itself…")));
+    assert_eq!(customize["label"].as_str(), Some("Customize…"));
 
     // What came with DNA Calc is changed in a copy, which has its own name and ID, and the view it started as is as it was.
     all(&page, &[("studio.copy-view", Value::Null), ("studio.try-on", Value::Null), (KEEP, Value::Null)]);

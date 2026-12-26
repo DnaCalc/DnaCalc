@@ -90,20 +90,34 @@ pub(crate) fn frame_address() -> Option<String> {
     Reflect::get(&global(), &"__dnaOfficeFrame".into()).ok()?.as_string()
 }
 
-/// The edge between a pane and the view, which the pointer and the arrow keys move. `sizing` is where the pointer
-/// took it and how wide the pane was, in CSS pixels.
+/// The edge of an add-in's pane. The add-in hears of the new width when the person lets go.
 pub(crate) fn edge(session: Session, id: SurfaceId, width: RwSignal<f64>, sizing: RwSignal<Option<(f64, f64)>>) -> impl IntoView {
     let settle = move || session.surface_input(id, SurfaceInput::Pane(PaneOutcome::Resized { size: (width.get_untracked() * POINTS) as f32 }), |_| {});
+    pane_edge("office-pane-edge", width, sizing, settle)
+}
+
+/// The edge between a pane and the view, which the pointer and the arrow keys move. The pane is the element it
+/// stands in. `sizing` is where the pointer took it and how wide the pane was, in CSS pixels; `settle` runs after
+/// each finished change.
+pub fn pane_edge(
+    name: &'static str, width: RwSignal<f64>, sizing: RwSignal<Option<(f64, f64)>>, settle: impl Fn() + Copy + 'static,
+) -> impl IntoView {
     let edge = NodeRef::<leptos::html::Div>::new();
+    // A narrow window can show the pane narrower than it was asked to be. A change starts from what is seen.
+    let seen = move || {
+        let asked = width.get_untracked();
+        edge.get_untracked().and_then(|edge| edge.parent_element()).map(|pane| pane.get_bounding_client_rect().width())
+            .filter(|seen| *seen > 0.0).map_or(asked, |seen| seen.min(asked))
+    };
     view! {
         <div class="dna-office-pane-edge" role="separator" aria-orientation="vertical" aria-label="Width of the pane"
             aria-valuenow=move || width.get().round().to_string() aria-valuemin=NARROWEST.to_string()
-            aria-valuemax=WIDEST.to_string() tabindex="0" data-dnacalc="office-pane-edge" node_ref=edge
+            aria-valuemax=WIDEST.to_string() tabindex="0" data-dnacalc=name node_ref=edge
             on:pointerdown=move |event: PointerEvent| {
                 if let Some(edge) = edge.get_untracked() {
                     let _ = edge.set_pointer_capture(event.pointer_id());
                 }
-                sizing.set(Some((f64::from(event.client_x()), width.get_untracked())));
+                sizing.set(Some((f64::from(event.client_x()), seen())));
             }
             on:pointermove=move |event: PointerEvent| if let Some((from, was)) = sizing.get_untracked() {
                 width.set((was + from - f64::from(event.client_x())).clamp(NARROWEST, WIDEST));
@@ -121,7 +135,7 @@ pub(crate) fn edge(session: Session, id: SurfaceId, width: RwSignal<f64>, sizing
                 };
                 event.prevent_default();
                 event.stop_propagation();
-                width.update(|width| *width = (*width + by).clamp(NARROWEST, WIDEST));
+                width.set((seen() + by).clamp(NARROWEST, WIDEST));
                 settle();
             }></div>
     }

@@ -557,7 +557,7 @@ fn address(text: &str) -> String {
 }
 
 /// Downloads this text as a file.
-fn save(name: &str, text: &str) {
+pub(super) fn save(name: &str, text: &str) {
     use leptos::wasm_bindgen::JsCast;
     let link = document().create_element("a").ok().and_then(|link| link.dyn_into::<web_sys::HtmlElement>().ok());
     if let Some(link) = link {

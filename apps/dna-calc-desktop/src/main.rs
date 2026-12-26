@@ -36,6 +36,7 @@ mod carrier;
 mod desktop_look;
 #[cfg(any(windows, feature = "window", test))]
 mod journal;
+mod code_editor;
 mod macro_editing;
 mod file_import;
 mod origin;
