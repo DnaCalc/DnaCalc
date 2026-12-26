@@ -44,7 +44,7 @@ fn tri(on: bool) -> AutoValue {
 }
 
 /// The key of an element in [`Chart::element_text`] and its like.
-fn text_key(chart: &Chart, element: ChartElement) -> Option<String> {
+pub(super) fn text_key(chart: &Chart, element: ChartElement) -> Option<String> {
     match element {
         ChartElement::Title => Some("title".into()),
         ChartElement::Legend => Some("legend".into()),
@@ -275,7 +275,7 @@ impl WorkbookAutomation {
     }
 
     /// Fails where the element is not there any more.
-    fn element_shown(&self, target: &ObjectRef) -> Result<(), AutoError> {
+    pub(super) fn element_shown(&self, target: &ObjectRef) -> Result<(), AutoError> {
         let Some(element) = Self::element_of(target) else { return Err(geometry::type_mismatch()) };
         let there = self.real_chart(target, |chart| match element {
             ChartElement::Title => Self::shows_title(chart),

@@ -800,6 +800,7 @@ fn empty(part: String) -> Chart {
         element_text_complex: Default::default(),
         element_paint: Default::default(),
         element_turn: Default::default(),
+        element_place: Default::default(),
         legend_hidden: Default::default(),
         kept_formulas: Vec::new(),
         element_text: Default::default(),
