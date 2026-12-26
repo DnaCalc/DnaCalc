@@ -405,16 +405,20 @@ pub(crate) fn place_note(host: &HostState, note: &mut ReviewNote, [left, top, wi
     note.frame = Some(NoteFrame { auto_size: held.auto_size, ..NoteFrame::of_anchor(note.at, anchor, held.fill) });
 }
 
-/// Gives the box of a note the size of its text: a line for each line of the text, none broken. The widths are those of
-/// the notes on printed pages, not measured in the note's own font.
+/// Gives the box of a note the size of its text: a line for each line of the text, none broken. The height is Excel's for
+/// Tahoma (16.0.20729): each line the letters' own height in whole pixels and one more, and three round them. The widths are
+/// those of the notes on printed pages, not measured in the note's own font. An empty note keeps its size.
 pub(crate) fn fit_note(host: &HostState, note: &mut ReviewNote) {
-    const LINE: f64 = 1.21;
+    if note.text.is_empty() {
+        return;
+    }
+    let pixels = |points: f64| ((points * 96. / 72.).round() * 1.207).round() + 1.;
     let (mut width, mut height) = (0f64, 0f64);
     let (mut line, mut tallest) = (0f64, 0f64);
     for (text, style) in calc_doc_model::note_segments(note) {
         let size = style.size.as_deref().and_then(|size| size.parse().ok()).unwrap_or(NOTE_POINTS);
         for c in text.chars() {
-            tallest = tallest.max(size * LINE);
+            tallest = tallest.max(pixels(size));
             if c == '\n' {
                 (width, height) = (width.max(line), height + tallest);
                 (line, tallest) = (0., 0.);
@@ -423,10 +427,9 @@ pub(crate) fn fit_note(host: &HostState, note: &mut ReviewNote) {
             }
         }
     }
-    (width, height) = (width.max(line), height + if tallest > 0. { tallest } else { NOTE_POINTS * LINE });
+    (width, height) = (width.max(line), height + if tallest > 0. { tallest } else { pixels(NOTE_POINTS) });
     let [left, top, ..] = note_rectangle(host, note);
-    // The inset of a VML text box: a tenth of an inch at the sides and half of that above and below.
-    place_note(host, note, [left, top, width + 14.4, height + 7.2]);
+    place_note(host, note, [left, top, width + 5.25, (height + 3.) * 0.75]);
 }
 fn check_text(text: &str) -> Result<(), String> {
     if text.encode_utf16().count() > 32767 {

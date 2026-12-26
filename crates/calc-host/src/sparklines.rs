@@ -830,7 +830,10 @@ impl HostState {
         });
         Some(SparklineSources {
             data: data_of(self, sheet, line).and_then(text),
-            group_data: whole.and_then(|(data, _)| text(data)),
+            group_data: whole.and_then(|(data, _)| text(data)).or_else(|| {
+                let each: Option<Vec<_>> = group.sparklines.iter().map(|line| data_of(self, sheet, line).and_then(text)).collect();
+                each.map(|each| each.join(","))
+            }),
             cells: cells.and_then(|cells| shown(cells, true)),
             dates: dates.and_then(text),
             square: whole.is_some_and(|(data, _)| data.row_count() == data.column_count()),
@@ -1227,6 +1230,17 @@ fn apply(
                     } else {
                         (group.max_axis, group.manual_max) = (kind, manual);
                     }
+                }
+                // The number an axis end has once it is a custom one: a macro may set it before the kind.
+                "minValue" | "maxValue" => {
+                    let number = value.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| refusal("Use a number for the axis end"))?;
+                    let held = if name == "minValue" { &mut group.manual_min } else { &mut group.manual_max };
+                    *held = Some(number.to_string());
+                }
+                // The kind alone; the number is kept (Excel 16.0.20729).
+                "minKind" | "maxKind" => {
+                    let kind = matches!(value.as_str(), "group" | "custom").then(|| value.clone());
+                    *(if name == "minKind" { &mut group.min_axis } else { &mut group.max_axis }) = kind;
                 }
                 _ => {
                     return Err(refusal(

@@ -652,8 +652,6 @@ the format, `What:=""` with a replacement, the values a new `CellFormat` reads, 
 
 ## 10o. Application.Run, file dialogs and the object behind a shape (dc-oxh8w, dc-4bn74, dc-3zb90)
 
-Not compared with Excel yet; the questions are in `/mnt/project-files/object-model-coverage/sheets-objects/`.
-
 - `Application.Run` from VBA hands the values themselves to the macro and back (`calc-vba/src/run_values.rs`): an array
   keeps its element type, an object its identity, a Single stays a Single. A caller outside VBA gives and gets the object
   model's values. A parameter of a declared type takes what VBA's own conversion makes of the value, or error 13. The
@@ -662,7 +660,8 @@ Not compared with Excel yet; the questions are in `/mnt/project-files/object-mod
   program (`HostRuntime::show_file_dialogs`), and the macro gets real paths. In the browser the page asks for the files or
   the folder, and the macro reads the chosen files under the path that it is given.
 - `Shape.OLEFormat.Object` and `Shape.DrawingObject` give the object of the older classes that the shape is, such as a
-  `CheckBox` or a `ChartObject`. A drawn shape has no `OLEFormat`.
+  `CheckBox` or a `ChartObject`. For a drawn shape
+  `OLEFormat.Object` is its older object too, and only `progID` is error 438.
 
 ## 10p. Pictures of cells and charts, and what lies in a chart (dc-3zb90)
 
@@ -673,21 +672,21 @@ Not compared with Excel yet; the questions are in `/mnt/project-files/object-mod
 - The picture is what `Worksheet.Paste` and `Chart.Paste` put down, until cells or objects are copied. It is not on the
   computer's clipboard.
 - `Chart.Paste` puts the picture into the chart's upper left corner, smaller where the chart is. The usual way to write cells to
-  a picture file works: `CopyPicture`, `ChartObjects.Add` of the same size, `Chart.Paste`, `Chart.Export`. Where Excel puts the
-  picture is not compared yet. `Chart.Paste` of cells or of another chart is refused.
+  a picture file works: `CopyPicture`, `ChartObjects.Add` of the same size, `Chart.Paste`, `Chart.Export`. It is called
+  "chart" and lies at -4, -4. `Chart.Paste` of cells or of another chart is refused.
 - `Chart.shapes` of the document model holds what lies in a chart (`c:userShapes`), read from files, drawn over the chart
   (`calc-chart-render/src/shapes.rs`) and saved (`calc-doc/src/save/chart/inside.rs`): shapes a file holds stay byte for byte, new
   ones follow them. A changed or moved one is refused.
 - `Chart.Shapes` gives them to macros. A shape in a chart goes by a number that names its chart too (`chart_shapes.rs`), so every
-  member of a sheet's shapes works on it, its place in points from the chart's corner. It has no cells (`TopLeftCell` is error 1004),
-  and its `Parent` is the chart (not compared with Excel). A shape that a file has in a chart can be read and deleted, not changed.
+  member of a sheet's shapes works on it, its place counted from four points inside the chart's frame (`INSET`), as Excel
+  counts. It has no cells (`TopLeftCell` is error 1004), and its `Parent` is the chart. A shape that a file has in a chart can be read and deleted, not changed.
 - A chart without any series is drawn blank, as Excel draws it.
 
 ## 10q. Closing the workbook whose macro runs (dc-oxh8w.75)
 
 - `ThisWorkbook.Close` saves at once when SaveChanges is True. The workbook closes after the macro, with its
-  `Workbook_BeforeClose`: the program looks at `HostRuntime::take_close`. Excel stops the macro at the call; here what follows
-  still runs.
+  `Workbook_BeforeClose`: the program looks at `HostRuntime::take_close`. The code that runs ends at the
+  call (10v).
 - The person is asked about changes when SaveChanges is left out and DisplayAlerts is on, when a workbook to save has no file, and
   always for a Guarded macro. `Workbooks.Close` closes the others first.
 - A page in a browser has no window to close and refuses, as for `Application.Quit`.
@@ -701,11 +700,10 @@ Not compared with Excel yet; the questions are in `/mnt/project-files/object-mod
   looks of the other letters, and a copied or sorted cell takes them along. A number, or a text that a formula gives, has one look:
   setting a part is error 1004. A text with phonetic guides refuses, since they would be lost.
 - `WorkbookCell::pieces` (1.85) gives a view the text in pieces, each with its whole look. The worksheet, the printed page and the
-  PDF draw them, and raised and lowered letters too, also where the whole cell has them. A row does not grow by itself for a
-  larger letter in a part of a text. An `.xlsb` file gets a rich-string record, and a cell style gives the text one look again.
+  PDF draw them, and raised and lowered letters too, also where the whole cell has them. An `.xlsb` file gets a rich-string record, and a cell style gives the text one look again.
 - `Insert` and `Delete` of several areas work from the last to the first; areas that overlap are error 1004. `Intersect` meets every
   area of each range with every area of the next. `Range.ListObject` is the table of the first cell. A sort from left to right
-  refuses merged cells, tables, arrays, notes and links in the range. None of these is compared with Excel yet.
+  refuses merged cells, tables, arrays, notes and links in the range. In Excel a row grows by itself for a larger letter in a part of a text; here it doesn't.
 
 ## 10s. Forms controls: fonts, lists and what is off (dc-3zb90)
 
@@ -724,16 +722,21 @@ Not compared with Excel yet; the questions are in `/mnt/project-files/object-mod
 ## 10t. Whole collections, scenarios, drawn shapes and slicers (dc-3zb90)
 
 - `CheckBoxes.Value = xlOff`, `TextBoxes.Delete` or `Shapes.Range(...).Fill.ForeColor.RGB` reach every member (`object_sets.rs`). A
-  value read from several members that differ is Null. The changes of one call are one step to undo. `TextBoxes`, `Rectangles` and
-  `DrawingObjects("name")` are there; the old `Lines`, `Ovals`, `Arcs` and `DrawingObjects` without a name wait for the descriptor.
+  value read from several members of an old collection that differ is error 1004; a `ShapeRange` answers a number for it, such as
+  -2 or -2147483648 (`mixed`). The changes of one call are one step to undo. The old classes are made from their shapes
+  (`drawing_class`): `Rectangle`, `Oval`, `Line`, `Arc`, `TextBox`, `Drawing` for a freeform. Their `Interior` and `Border` are the
+  shape's fill and line (`old_look_member`).
 - Scenarios (`scenarios.rs`) keep their cells, values, comment, owner and protection in the sheet's `<scenarios>`. `Show` writes the
-  values as typed entries. `CreateSummary` is refused.
+  values as typed entries, and neither `Add` nor `Show` takes a cell with a formula. `CreateSummary` is refused.
 - `AddPolyline`, `AddCurve` and `BuildFreeform` (`freeforms.rs`) make one `custGeom` path in the box around its points; a path that
-  ends where it began is closed. `Nodes` is refused.
+  ends where it began is closed, and another has no fill. A curve whose handles Excel chooses (`msoSegmentCurve` with
+  `msoEditingAuto`) is refused: its rule is not known.
 - Slicers (`slicer_objects.rs`) are those of tables. What is chosen is the filter of the table's column, so a slicer has nothing of
   its own to choose. `SlicerCaches.Add2` makes a cache that lives in the session only until its first `Slicers.Add`, because the file
   has no cache without a slicer here. Slicers of PivotTables are kept in the file and not listed.
-- None of this is compared with Excel yet.
+- Excel 16.0.20729 answered 219 questions about 10j to 10t on 26 December 2026. The answers that DNA Calc gives too are
+  `sheet_answers.txt`; the list of the others, with the reasons, is in
+  `/mnt/project-files/object-model-coverage/sheets-objects/differences.md`.
 
 ## 10u. Where the parts of a chart stand, trendlines, and members under older names (dc-3zb90)
 
@@ -741,7 +744,7 @@ Not compared with Excel yet; the questions are in `/mnt/project-files/object-mod
   and the data labels come from the drawing itself: `calc_host::chart::set_chart_measurer` takes `calc_chart_render::places`, which
   the page, the desktop and `dnacalc` install. Without it the members are refused. A place that someone chose is the file's
   `c:manualLayout` (`Chart::element_place`); a moved data label is `ChartLabels::moved`, a distance from its own place. A part is
-  kept inside the chart, so a macro makes the plot smaller first and moves it then. Not compared with Excel yet.
+  kept inside the chart, so a macro makes the plot smaller first and moves it then. The numbers are not compared with Excel yet.
 - A trendline's equation and R² are worked out in `trendline.rs` and drawn beside the line. Trendlines of a file change in place, one
   by one; only their color is not written.
 - A point has a marker of its own in `ChartSeries::point_markers`, and it goes with its cell when rows are hidden.
@@ -761,6 +764,14 @@ Not compared with Excel yet; the questions are in `/mnt/project-files/object-mod
   procedures that called it, and no `On Error` sees it; a program that started the macro gets 0x800A9C68, as after `End`.
   `calc_vba::events::end_running_code` does this from inside a call. The workbook itself closes when the run has ended. An
   `Application.Run` of a macro that ended this way ends its caller too.
+
+## 10w. Quick Layouts (dc-3zb90)
+
+- `Chart.ApplyLayout` puts the parts of one of the ribbon's Quick Layouts on a chart, and takes away those that the layout doesn't have
+  (`chart_layouts.rs`). The 70 layouts are the table `chart_layouts.txt`, made from what Excel answered; a number too high is error 5.
+  What stays keeps its text and look. The kind of the chart, or the second argument, says which list counts. Stacked columns and bars
+  keep their overlap. The trendlines that some layouts of scatter charts add are not in yet, and radar charts can't be made by a macro.
+- `ChartStyle`, `ChartColor` and `ClearToMatchStyle` are refused.
 
 ## 11. Open items
 

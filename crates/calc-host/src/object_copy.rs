@@ -84,18 +84,19 @@ fn chart_copy(host: &HostState, sheet: SheetId, source: &Chart, [left, top, widt
     Ok(vec![CellEdit::Charts { sheet, charts }])
 }
 
-/// The step to the first free place beside the copied objects, so that a second copy does not cover the first.
-fn beside(host: &HostState, sheet: SheetId, copy: &ObjectCopy) -> (f64, f64) {
+/// The step to the first free place at least `least` steps beside the copied objects moved by `(dx, dy)`, so that a second
+/// copy does not cover the first.
+fn beside(host: &HostState, sheet: SheetId, copy: &ObjectCopy, (dx, dy): (f64, f64), least: usize) -> (f64, f64) {
     let definitions = host.model().definitions();
     let charts = definitions.charts(sheet).iter().map(|chart| host.frame_rectangle(sheet, chart));
     let shapes = host.shapes(sheet).iter().filter_map(|shape| Some(CopiedShape::take(host, sheet, shape.id).ok()?.place()));
     let corners: Vec<(f64, f64)> = charts.map(|(left, top, ..)| (left, top)).chain(shapes.map(|[left, top, ..]| (left, top))).collect();
     let taken = |step: f64| copy.objects.iter().any(|object| {
         let [left, top, ..] = object.place();
-        corners.iter().any(|corner| (corner.0 - left - step).abs() < 1.0 && (corner.1 - top - step).abs() < 1.0)
+        corners.iter().any(|corner| (corner.0 - left - dx - step).abs() < 1.0 && (corner.1 - top - dy - step).abs() < 1.0)
     });
-    let step = (1..=corners.len() + 1).map(|count| BESIDE * count as f64).find(|step| !taken(*step)).unwrap_or(BESIDE);
-    (step, step)
+    let step = (least..=corners.len() + least).map(|count| BESIDE * count as f64).find(|step| !taken(*step)).unwrap_or(BESIDE);
+    (dx + step, dy + step)
 }
 
 impl HostSession {
@@ -141,10 +142,11 @@ impl HostSession {
         let corner = |side: usize| copy.objects.iter().map(|object| object.place()[side]).fold(f64::INFINITY, f64::min);
         let (dx, dy) = match at {
             Some(cell) if cell.sheet() == sheet => {
-                (host.column_left(sheet, cell.column() - 1) - corner(0), host.row_top(sheet, cell.row() - 1) - corner(1))
+                let to = (host.column_left(sheet, cell.column() - 1) - corner(0), host.row_top(sheet, cell.row() - 1) - corner(1));
+                beside(host, sheet, copy, to, 0)
             }
             Some(_) => return Err("Select a cell of the worksheet.".into()),
-            None if sheet == copy.sheet => beside(host, sheet, copy),
+            None if sheet == copy.sheet => beside(host, sheet, copy, (0.0, 0.0), 1),
             None => (0.0, 0.0),
         };
         let moved = |[left, top, width, height]: [f64; 4]| [(left + dx).max(0.0), (top + dy).max(0.0), width, height];
