@@ -33,8 +33,11 @@ fn xlam_with(module: &str, book: &str, ribbon: Option<&str>) -> Vec<u8> {
 const BESIDE: &str =
     "Public Function Beside() As String\n Beside = ThisWorkbook.Path & \"|\" & ThisWorkbook.Name\nEnd Function\n";
 
+/// An empty folder of its own for each call: the tests run at the same time, and two may choose the same name.
 fn folder(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("dnacalc-addins-{name}-{}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let folder = std::env::temp_dir().join(format!("dnacalc-addins-{name}-{}-{number}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::canonicalize(folder).unwrap()
@@ -479,7 +482,8 @@ fn a_com_add_in_is_a_file_off_windows() {
     program.browse(&library, level);
     let refused = program.only();
     assert_eq!((refused.kind, refused.state, refused.windows_compatibility), (AddinKind::Com, AddinState::Failed, Some(false)));
-    assert!(refused.error.unwrap().contains("Windows compatibility"));
+    let error = refused.error.unwrap();
+    assert!(error.contains("Windows compatibility"), "{error}");
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -1463,7 +1467,8 @@ fn a_windows_excel_dna_add_in_loads_with_windows_compatibility() {
     program.settle();
     let refused = program.only();
     assert_eq!((refused.state, refused.windows_compatibility), (AddinState::Failed, Some(false)));
-    assert!(refused.error.unwrap().contains("Windows compatibility"));
+    let error = refused.error.unwrap();
+    assert!(error.contains("Windows compatibility"), "{error}");
 
     program.ask(AddinCommand::WindowsCompatibility { id: refused.id.clone(), on: true }, level).unwrap();
     program.settle();
