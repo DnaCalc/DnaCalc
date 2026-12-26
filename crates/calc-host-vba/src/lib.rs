@@ -29,7 +29,7 @@ pub use calc_vba::policy::OutsideCall;
 pub use addin::{VbaAddin, excel_path};
 pub use addins::{MACRO_STEPS, LoadedVbaAddin, VbaAddinFile, VbaAddins, is_vba_addin};
 pub use calc_doc::{RibbonDocument, RibbonElement, RibbonKind};
-pub use ribbon::RibbonInput;
+pub use calc_doc::RibbonInput;
 pub use calc_vba::{Backend, JitDecline, JitReport};
 pub use trust::{FileOrigin, GrantReason, MacroBlock, ProjectGrant, VbaPolicy};
 
@@ -63,6 +63,8 @@ pub struct WorkbookEvents {
     control_states: Vec<ControlState>,
     /// The event just delivered waits.
     paused: Cell<bool>,
+    /// Whether a handler of the click being told has cancelled it so far.
+    click_cancelled: Cell<bool>,
     /// A macro the application started waits at this prompt.
     waiting_macro: std::cell::RefCell<Option<(DialogQuestion, PausedMacro)>>,
 }
@@ -1416,6 +1418,7 @@ fn prepare_project_compiled(
         sheet_controls: control_modules,
         control_states,
         paused: Cell::new(false),
+        click_cancelled: Cell::new(false),
         waiting_macro: Default::default(),
     };
     // Attach all new identities before replacing any live registration. A failed
@@ -1542,27 +1545,33 @@ impl WorkbookEvents {
                 }
                 tell(session, ApplicationEvent::WorkbookBeforePrint, &mut cancel)?;
             }
-            E::BeforeDoubleClick { at } => {
-                let reference = ReferenceLike::from_areas(vec![calc_value::GridArea::cell(at)])
-                    .map_err(|error| error.to_string())?;
-                if let Some(source) = self.sheets.get(&at.sheet()) {
+            E::BeforeDoubleClick { .. } | E::BeforeRightClick { .. } => {
+                let (right, target) = match event {
+                    E::BeforeDoubleClick { at } => (false, vec![calc_value::GridArea::cell(*at)]),
+                    E::BeforeRightClick { areas } => (true, areas.clone()),
+                    _ => unreachable!("one of the two clicks"),
+                };
+                let sheet = target.first().ok_or("Nothing was clicked")?.sheet();
+                let reference = ReferenceLike::from_areas(target.clone()).map_err(|error| error.to_string())?;
+                // A handler that waited goes on with what the ones before it had decided.
+                cancel = calc_vba::events::resuming() && self.click_cancelled.get();
+                if let Some(source) = self.sheets.get(&sheet) {
                     let target = self.automation.acquire_event_range(session, &reference)
                         .map_err(|error| error.description())?;
-                    cancel = self.lend(session, || {
-                        source.before_double_click_object(None, target, false, steps)
-                    })?;
+                    cancel = self.lend(session, || source.before_click_object(right, None, target, cancel, steps))?;
+                    self.click_cancelled.set(cancel);
                 }
                 if self.events_on(session) && let Some(book) = &self.book {
                     let target = self.automation.acquire_event_range(session, &reference)
                         .map_err(|error| error.description())?;
-                    let sheet = self.automation.worksheet_object(at.sheet())
+                    let sheet = self.automation.worksheet_object(sheet)
                         .map_err(|error| error.description())?;
-                    cancel = self.lend(session, || {
-                        book.before_double_click_object(Some(sheet), target, cancel, steps)
-                    })?;
+                    cancel = self.lend(session, || book.before_click_object(right, Some(sheet), target, cancel, steps))?;
+                    self.click_cancelled.set(cancel);
                 }
-                let target = [calc_value::GridArea::cell(at)];
-                tell(session, ApplicationEvent::SheetBeforeDoubleClick { target: &target }, &mut cancel)?;
+                let target = &target;
+                let told = if right { ApplicationEvent::SheetBeforeRightClick { target } } else { ApplicationEvent::SheetBeforeDoubleClick { target } };
+                tell(session, told, &mut cancel)?;
             }
             E::NewSheet { sheet } => {
                 if let Some(book) = &self.book {
@@ -1631,6 +1640,11 @@ impl WorkbookEventHandler for WorkbookEvents {
     }
     fn paused(&self) -> bool {
         self.paused.take()
+    }
+    fn hears_clicks(&self, right: bool) -> bool {
+        let of_any = EventSource::click_event(right, true);
+        self.sheets.values().any(|sheet| sheet.is_heard(EventSource::click_event(right, false)))
+            || self.book.iter().chain(&self.application_events).any(|source| source.is_heard(of_any))
     }
     fn resume(&self) {
         self.resumes.set(true);
@@ -1755,7 +1769,7 @@ impl WorkbookEventHandler for WorkbookEvents {
         self.require_automatic_events()?;
         // What a handler may cancel is decided before the host goes on, so these do not wait. Only the call of a
         // macro that prints is made again.
-        if matches!(event, E::BeforeClose | E::BeforeDoubleClick { .. })
+        if matches!(event, E::BeforeClose)
             || matches!(event, E::BeforePrint) && !calc_vba::dialog::call_can_wait()
         {
             self.document_events(session, event)

@@ -107,8 +107,7 @@ if FUZZ:
     week = time.strftime('%Y-%m-%d', time.gmtime(time.time() - 3 * 86400)); F = {}; visits = lines('visits.jsonl')
     for v in visits:
         if v['at'] >= week: f = F.setdefault(v['function'], [0, 0]); f[0] += v['asked']; f[1] += v['unread']
-    done = {json.loads(x) for x in open(D + 'published.jsonl')} if mtime(D + 'published.jsonl') else set()
-    left = [[f['function'], f['found'], f['case'][:90]] for f in lines('findings.jsonl') if f['property'] == 'same answer as Excel' and f['signature'] not in done]
+    left = [[f['function'], f['found'], f['case'][:90], f['formula'], f['cells']] for f in lines('findings.jsonl') if f['property'] == 'same answer as Excel']
     out['fuzz'] = {'functions': F, 'left': left, 'newest': visits[-1]['at'] if visits else '', 'engine': visits[-1]['engine'] if visits else '',
                    'stopped': [x for x in ('PAUSE',) if os.path.exists(D + x)]}
 print(json.dumps(out))
@@ -148,7 +147,7 @@ def check_stopped(hosts, open_beads):
             yield 99, f'{name} did not answer'
             continue
         s = h['fuzz']
-        if s and (s['stopped'] or age(s['newest']) > 1):
+        if s and age(s['newest']) > 1:  # 26 Dec: PAUSE stands between the hourly runs, so alone it says nothing
             yield age(s['newest']), f'the fuzzer last ran {day(age(s["newest"]))} ago' + (f' ({" and ".join(s["stopped"])})' if s['stopped'] else '')
         if h['free_gb'] < 12:
             yield 50, f'{name} has {h["free_gb"]:.0f} GB free'
@@ -208,10 +207,17 @@ def check_stale(hosts, open_beads):
 
 
 def check_fuzz_bugs(hosts, open_beads):
-    """Differences the function fuzzer found that nobody made a test of."""
+    """Differences the function fuzzer found that nobody made a test of. The test files themselves say which
+    are kept: on 26 December 2026 eight were listed that had been tests for a day, since the fuzzer's own
+    list of them (published.jsonl) was never written."""
+    kept = set()
+    for path in glob.glob(os.path.join(ROOT, 'tools', 'xtask-harness', 'cell-context', 'functions-fuzz-*.json')):
+        with open(path, encoding='utf-8') as f:
+            tests = json.load(f)
+        kept |= {(c['formula'], json.dumps(tests['layouts'][c['layout']]['sheets'][0]['cells'], sort_keys=True)) for c in tests['cases']}
     for h in hosts.values():
-        for function, found, case in (h and h['fuzz'] or {}).get('left', []):
-            if age(found) > 2:
+        for function, found, case, formula, cells in (h and h['fuzz'] or {}).get('left', []):
+            if age(found) > 2 and (formula, json.dumps(cells, sort_keys=True)) not in kept:
                 yield age(found), f'{function}: a difference from Excel found {day(age(found))} ago is no test yet: {case} (on dna-firehorse: cargo xtask fuzz smart keep)'
 
 
@@ -225,6 +231,12 @@ def check_tracker(hosts, open_beads):
         for d in b.get('dependencies') or []:
             if d['type'] == 'parent-child':
                 children[d['depends_on_id']].append(b['id'])
+    # 26 Dec: six beads whose work had been on master for two weeks still stood as started; the commit says where to look
+    landed = {}
+    for line in run('git', '-C', ROOT, 'log', '--since=90 days ago', '--format=%h %s').splitlines():
+        if not re.search(r'tracker|claim|record|track ', line, re.I):
+            for bead in re.findall(r'dc-[a-z0-9]+(?:[-.][a-z0-9]+)*', line):
+                landed.setdefault(bead, line.split()[0])
     for b in open_beads:
         quiet, text = age(b['updated_at']), f'{b["id"]} {b["title"][:80]}'
         blockers = [d['depends_on_id'] for d in b.get('dependencies') or [] if d['type'] == 'blocks']
@@ -232,7 +244,7 @@ def check_tracker(hosts, open_beads):
             if quiet > 7 and all(done(x) for x in children[b['id']]):
                 yield quiet, f'{text}: an epic with no open work under it'
         elif b['status'] == 'in_progress' and quiet > 4:
-            yield quiet, f'{text}: started, untouched for {day(quiet)}'
+            yield quiet, f'{text}: started, untouched for {day(quiet)}' + (f'; last commit {landed[b["id"]]}' if b['id'] in landed else '')
         elif blockers and all(map(done, blockers)) and quiet > 4:
             yield quiet, f'{text}: what it waited for is done, untouched for {day(quiet)}'
         elif b['priority'] <= 1 and quiet > 14:

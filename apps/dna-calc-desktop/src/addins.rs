@@ -3,6 +3,7 @@
 //! workbook in the program's runtime. The list is kept per user, so an add-in comes back with the next start.
 
 use calc_addin_host::{AddinHost, RtdClient};
+use calc_host_vba::RibbonDocument;
 use calc_host::{CallableTable, HostSession, ProjectedValue, ProjectionRequest, automation::HostRuntime};
 use calc_host_vba::macro_files::MacroFiles;
 use calc_host_vba::{MACRO_STEPS, FileOrigin, Placement, ProjectGrant, VbaAddinFile, VbaAddins, is_vba_addin};
@@ -12,7 +13,7 @@ use calc_skin::{
 };
 use calc_skin_host::{
     AddinChoice, AddinDesk, AddinLoad, AddinLoaded, AddinMacros, AddinProvider, AddinUnloaded, OfficeAddins, RibbonPress, SkinHost,
-    XllRibbon, file_fingerprint, level_of_changed_file, vba_addin_features,
+    LivePress, XllRibbon, file_fingerprint, level_of_changed_file, live_press, ribbon_controls, vba_addin_features,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -300,6 +301,8 @@ pub(crate) trait AddinProgram {
     fn macro_policy(&self) -> MacroPolicy;
     /// Connect or disconnect a registered COM add-in.
     fn connect_com(&self, progid: &str, connect: bool) -> Result<(), String>;
+    /// The person used a control of the ribbon of a registered COM add-in.
+    fn press_com(&self, progid: &str, press: &RibbonPress) -> Result<(), String>;
     /// Run a command of the native add-in `addin` on `workbook`.
     fn run_command(&self, addin: &str, command: &str, workbook: WorkbookId) -> Result<(), String>;
     /// Unload the native add-in at `path`. Its closing code may still use the workbook.
@@ -417,6 +420,8 @@ pub(crate) struct Addins {
     leaving: RefCell<BTreeMap<String, Instant>>,
     /// What the XLLs have on the ribbon, by id.
     ribbons: RefCell<BTreeMap<String, XllRibbon>>,
+    /// The ribbons of the VBA add-ins as the page shows them, each with its revision.
+    vba_ribbons: RefCell<BTreeMap<String, (u64, RibbonDocument)>>,
     /// The host's revision of them when they were last shown.
     ribbons_shown: Cell<u64>,
 }
@@ -553,6 +558,7 @@ impl Addins {
             kept: RefCell::new(kept),
             leaving: RefCell::default(),
             ribbons: RefCell::default(),
+            vba_ribbons: RefCell::default(),
             ribbons_shown: Cell::default(),
         }
     }
@@ -575,7 +581,27 @@ impl Addins {
     pub(crate) fn serve(&self, program: &dyn AddinProgram) -> bool {
         let served = self.desk.waits() && self.desk.serve(&mut Provider { addins: self, program });
         self.show_ribbons(program);
+        self.show_vba_ribbons();
         served
+    }
+
+    /// Give the page what the VBA add-ins have on the ribbon, where that changed.
+    fn show_vba_ribbons(&self) {
+        let vba = self.vba.borrow();
+        let mut shown = self.vba_ribbons.borrow_mut();
+        shown.retain(|place, _| vba.get(place).is_some());
+        for addin in vba.iter().filter(|addin| addin.addin().has_ribbon()) {
+            let revision = addin.addin().ribbon_revision();
+            if shown.get(addin.key()).is_some_and(|shown| shown.0 == revision) {
+                continue;
+            }
+            let Some((ribbon, wrong)) = addin.addin().ribbon_snapshot() else { continue };
+            if !wrong.is_empty() {
+                self.desk.report(addin.key(), format!("Ribbon: {}", wrong.join("; ")));
+            }
+            self.desk.set_ribbon(addin.key(), ribbon_controls(&ribbon, &str::to_owned));
+            shown.insert(addin.key().to_owned(), (revision, ribbon));
+        }
     }
 
     /// Give the page what the XLLs have on the ribbon, when that changed.
@@ -645,6 +671,16 @@ impl Addins {
             let label = if entry.name.is_empty() { entry.progid } else { entry.name };
             self.desk.set(AddinSummary { id, label, error, approval, ..addin });
         }
+    }
+
+    /// What the COM add-in `progid` has on the ribbon.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn show_com_ribbon(&self, progid: &str, ribbon: &RibbonDocument, wrong: &[String]) {
+        let id = format!("{COM}{progid}");
+        if !wrong.is_empty() {
+            self.desk.report(&id, format!("Ribbon: {}", wrong.join("; ")));
+        }
+        self.desk.set_ribbon(&id, ribbon_controls(ribbon, &str::to_owned));
     }
 
     /// Keep the person's level for an add-in, for the version of it that `now` tells from others.
@@ -982,6 +1018,21 @@ impl AddinProvider for Provider<'_> {
     fn press(&mut self, addin: &AddinSummary, press: &RibbonPress, workbook: WorkbookId) -> Result<(), String> {
         if addin.kind == AddinKind::Office {
             return self.run(addin, &press.control, workbook);
+        }
+        if addin.id.starts_with(COM) {
+            return self.program.press_com(addin.id.trim_start_matches(COM), press);
+        }
+        if addin.kind == AddinKind::Vba {
+            let shown = self.addins.vba_ribbons.borrow().get(&addin.place).map(|shown| shown.1.clone()).ok_or("The add-in has no buttons.")?;
+            let vba = self.addins.vba.borrow();
+            let live = vba.get(&addin.place).ok_or("The add-in is not loaded.")?.addin();
+            return match live_press(&shown, press)? {
+                LivePress::Opens(menu) => {
+                    live.ribbon_opens(&shown, &menu);
+                    Ok(())
+                }
+                LivePress::Used(id, input) => live.invoke_ribbon(&id, input, false),
+            };
         }
         let run = {
             let mut ribbons = self.addins.ribbons.borrow_mut();

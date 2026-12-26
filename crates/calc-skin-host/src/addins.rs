@@ -319,7 +319,12 @@ impl AddinDesk {
         let mut books = self.books.borrow_mut();
         match books.entries.iter_mut().find(|entry| entry.summary.id == summary.id) {
             Some(entry) if entry.summary == summary => return,
-            Some(entry) => entry.summary = summary,
+            Some(entry) => {
+                if !entry.ribbon.is_empty() && (entry.summary.state == AddinState::Loaded) != (summary.state == AddinState::Loaded) {
+                    self.ribbon_revision.set(self.ribbon_revision.get() + 1);
+                }
+                entry.summary = summary;
+            }
             None => books.entries.push(Entry { summary, level: None, content: None, ribbon: Vec::new() }),
         }
         drop(books);

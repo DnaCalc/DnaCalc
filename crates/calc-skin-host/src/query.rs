@@ -1679,6 +1679,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     calc_skin::TableTyping { grow: typing.grow, fill: typing.fill }
                 }),
                 macro_keys: state.runtime.shortcuts(),
+                heard_clicks: calc_skin::HeardClicks { double: held.hears_clicks(false), right: held.hears_clicks(true) },
                 edited: state.own_entry().unsaved,
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),

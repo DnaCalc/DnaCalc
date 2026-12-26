@@ -554,16 +554,18 @@ impl EventSource {
         self.cancellable_model("BeforePrint", Vec::new(), false, max_steps, next_lease())
     }
 
-    /// `Worksheet_BeforeDoubleClick` or its workbook counterpart, with the live cell Target.
-    pub fn before_double_click_object(
+    /// `Worksheet_BeforeDoubleClick` or, when `right`, `Worksheet_BeforeRightClick`, or its workbook counterpart, with the live
+    /// Target.
+    pub fn before_click_object(
         &self,
+        right: bool,
         sheet: Option<ObjectRef>,
         target: ObjectRef,
         cancelled: bool,
         max_steps: u64,
     ) -> Result<bool, String> {
         let lease = next_lease();
-        let name = if sheet.is_some() { "SheetBeforeDoubleClick" } else { "BeforeDoubleClick" };
+        let name = Self::click_event(right, sheet.is_some());
         let mut args = Vec::new();
         if let Some(sheet) = sheet {
             let sheet_obj = projection::wrap_object(self.model.clone(), sheet, None);
@@ -572,6 +574,21 @@ impl EventSource {
         let target = projection::wrap_object(self.model.clone(), target, Some(lease));
         args.push(api::Value::Object(Some(target)));
         self.cancellable_model(name, args, cancelled, max_steps, lease)
+    }
+
+    /// The name of the event of a double click, or of a right click: the worksheet's own, or the one for `any` worksheet.
+    pub fn click_event(right: bool, any: bool) -> &'static str {
+        match (right, any) {
+            (false, false) => "BeforeDoubleClick",
+            (false, true) => "SheetBeforeDoubleClick",
+            (true, false) => "BeforeRightClick",
+            (true, true) => "SheetBeforeRightClick",
+        }
+    }
+
+    /// Whether the event has a handler.
+    pub fn is_heard(&self, name: &str) -> bool {
+        self.hub.has_callbacks(name)
     }
 
     fn cancellable_model(
