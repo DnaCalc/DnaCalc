@@ -21,6 +21,9 @@ pub struct Document<'a> {
     pub sheets: &'a [(SheetId, &'a str)],
 }
 
+/// Gives the call of the worksheet function that runs to its argument, once. `Ok(false)` when none runs.
+pub type LendInvocation = Rc<dyn Fn(&mut dyn FnMut(&mut dyn calc_func::UserFunctionContext)) -> Result<bool, String>>;
+
 /// Everything an application has loaded from add-ins, and the host objects they run against.
 ///
 /// Create it with the application's [`Shell`]: it answers the add-ins' `WM_GETOBJECT` on that
@@ -710,6 +713,27 @@ impl AddinHost {
     /// status line, outstanding calls, teardown.
     pub fn native(&self) -> &XllHost {
         &self.native
+    }
+
+    /// Calls what an add-in registered under a name, a command or a function. `None` when none has that name.
+    pub fn calls(&self) -> Rc<dyn Fn(&str, &[CalcValue]) -> Option<Result<CalcValue, String>>> {
+        let native = Rc::downgrade(&self.native);
+        Rc::new(move |name, arguments| native.upgrade().filter(|native| native.knows(name)).map(|native| native.run(name, arguments)))
+    }
+
+    /// Let the add-ins' worksheet functions read Excel's objects (`xlDnaObject`). `answer` gets the way to the call of
+    /// the function that runs, and gives what answers.
+    pub fn serve_function_objects(&self, answer: impl FnOnce(LendInvocation) -> Rc<calc_xll_host::FunctionObjectHandler>) {
+        let native = Rc::downgrade(&self.native);
+        let lend: LendInvocation = Rc::new(move |call| {
+            let Some(native) = native.upgrade() else { return Ok(false) };
+            let ran = native.try_with_workbook_context(|context| {
+                call(context);
+                Ok(())
+            })?;
+            Ok(ran.is_some())
+        });
+        self.native.set_function_object_handler(answer(lend));
     }
 
     /// A weak observer can deliver session events without keeping the native host alive.

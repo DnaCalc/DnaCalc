@@ -45,9 +45,15 @@ impl WorkbookAutomation {
                 return Err(geometry::bad_count());
             }
             let AutoValue::Object(book) = m.invoke_named(t, "Parent", Get, &[])? else { return Err(geometry::type_mismatch()) };
+            let before = m.invoke_named(&book, "ActiveSheet", Get, &[])?;
             m.invoke_named(t, "Activate", Method, &[])?;
             // What follows the sixth is of the list of recent files and of text files' code pages.
-            m.invoke_named(&book, "SaveAs", Method, &c.args[..c.args.len().min(6)])
+            let saved = m.invoke_named(&book, "SaveAs", Method, &c.args[..c.args.len().min(6)]);
+            // The sheet that was active stays so (Excel 16.0.20729).
+            if let AutoValue::Object(before) = before {
+                m.invoke_named(&before, "Activate", Method, &[])?;
+            }
+            saved
         });
     }
 

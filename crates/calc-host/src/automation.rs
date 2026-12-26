@@ -38,7 +38,7 @@ pub use application::qualified_address;
 pub use scheduled::seconds_until;
 pub(crate) mod books;
 mod registered_macros;
-pub use registered_macros::AddinCommands;
+pub use registered_macros::{AddinCommands, CallAddin};
 mod scheduled;
 pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
 pub use books::{
@@ -71,6 +71,7 @@ pub(crate) mod formula;
 pub(crate) mod custom_xml;
 mod more_members;
 mod book_settings;
+mod themes;
 mod query_tables;
 mod everyday;
 mod threads;
@@ -328,9 +329,16 @@ struct BookView {
     /// The sheets that are chart sheets (dc-oxh8w.23); the rest of a workbook's sheets are worksheets.
     chart_sheets: Rc<Vec<SheetId>>,
     dialog_sheets: Rc<Vec<SheetId>>,
+    macro_sheets: Rc<Vec<SheetId>>,
     /// Each chart sheet's chart part.
     chart_parts: Rc<Vec<(SheetId, String)>>,
     document_properties: crate::state::LaterProperties,
+}
+
+/// The macro sheets of a workbook, which `Worksheets` leaves out.
+fn macro_sheets(host: &crate::HostState) -> Vec<SheetId> {
+    let own = |id: &SheetId| host.loaded().sheet(*id).is_some_and(|sheet| sheet.is_macro_sheet());
+    host.model().sheets().iter().map(|sheet| sheet.id()).filter(own).collect()
 }
 
 /// The sheets of the workbook that open as `kind` (`chart sheet` or `dialog sheet`): a chart sheet is the model's
@@ -558,6 +566,7 @@ impl WorkbookAutomation {
         );
         handlers.on("Application", "Workbooks", InvokeKind::Get, Self::delegate);
         handlers.on("Application", "EnableEvents", InvokeKind::Get, Self::events);
+        handlers.on("Application", "Run", InvokeKind::Method, Self::application_run);
         handlers.on("Workbooks", "Application", InvokeKind::Get, Self::delegate);
         handlers.on("Workbooks", "Parent", InvokeKind::Get, Self::delegate);
         handlers.on("Workbook", "Name", InvokeKind::Get, Self::workbook_name);
@@ -647,6 +656,7 @@ impl WorkbookAutomation {
         Self::register_app_members(&mut handlers);
         Self::register_more_members(&mut handlers);
         Self::register_book_settings(&mut handlers);
+        Self::register_themes(&mut handlers);
         Self::register_query_tables(&mut handlers);
         Self::register_sparklines(&mut handlers);
         Self::register_shape_looks(&mut handlers);
@@ -942,6 +952,7 @@ impl WorkbookAutomation {
             workbook,
             chart_sheets: Rc::new(sheet_kinds(host, "chart sheet")),
             dialog_sheets: Rc::new(sheet_kinds(host, "dialog sheet")),
+            macro_sheets: Rc::new(macro_sheets(host)),
             chart_parts: Rc::new(chart_parts(host)),
             document_properties: host.document_properties_later(),
         });
@@ -998,6 +1009,7 @@ impl WorkbookAutomation {
             workbook,
             chart_sheets: Rc::new(sheet_kinds(session.host(), "chart sheet")),
             dialog_sheets: Rc::new(sheet_kinds(session.host(), "dialog sheet")),
+            macro_sheets: Rc::new(macro_sheets(session.host())),
             chart_parts: Rc::new(chart_parts(session.host())),
             document_properties: session.host().document_properties_later(),
         });
@@ -1075,6 +1087,7 @@ impl WorkbookAutomation {
             | ObjectKey::Worksheets(id)
             | ObjectKey::Charts(id)
             | ObjectKey::DialogSheets(id)
+            | ObjectKey::MacroSheets(id)
             | ObjectKey::Names(id)
             | ObjectKey::Styles(id)
             | ObjectKey::BookWindow { workbook: id, .. }
@@ -1112,6 +1125,11 @@ impl WorkbookAutomation {
         access: &mut Access<'_>,
         reference: &StoredReference,
     ) -> Result<ReferenceLike, AutoError> {
+        // An add-in's own reference, as it stands in the arguments of a call.
+        if let StoredReference::Inline(reference) = reference {
+            sheet_name(&*self.metadata()?, reference.sheet())?;
+            return Ok(reference.clone());
+        }
         let result = match access {
             Access::Invocation(context) => context.resolve_reference(reference),
             Access::Session(session, _) => session.host().reference_view().resolve(reference),
@@ -1462,6 +1480,37 @@ impl WorkbookAutomation {
     }
     fn delegate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_app_target(target, |_| self.fallback_member(target, call))
+    }
+    /// `Application.Run`. In a worksheet function it calls another function, as part of the same calculation.
+    fn application_run(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let mut access = None;
+        let attempted = self.host.with_invocation(&mut |context| {
+            let mut own = Access::Invocation(context);
+            let name = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
+            let given = &call.args[1..];
+            let given = &given[..given.iter().rposition(|value| !value.is_missing()).map_or(0, |last| last + 1)];
+            let arguments = given
+                .iter()
+                .map(|value| match value {
+                    AutoValue::Object(ObjectRef { key: ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. }, .. }) => {
+                        self.resolve(&mut own, held).map(CalcValue::reference)
+                    }
+                    _ => calc_object_model::profile::worksheet_function::to_calc(value),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let Access::Invocation(context) = own else { unreachable!("it was made above") };
+            let answer = context.call_user_function(&name, &arguments).map_err(|why| AutoError::not_modelled(why, OWNER))?;
+            access = answer.as_reference().cloned();
+            match &access {
+                Some(_) => Ok(AutoValue::Empty),
+                None => calc_object_model::profile::worksheet_function::from_calc(&answer),
+            }
+        });
+        match (attempted, access) {
+            (Some(Ok(_)), Some(reference)) => self.with_target(target, |access, _| self.acquire(access, &reference, RangeAxis::Cells)),
+            (Some(answer), _) => answer,
+            (None, _) => self.fallback_member(target, call),
+        }
     }
     fn application_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if let AutoValue::Object(ObjectRef {

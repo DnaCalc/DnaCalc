@@ -166,13 +166,22 @@ impl WorkbookAutomation {
         id.ok_or_else(busy)
     }
 
-    /// `Shapes.AddLabel(Orientation, Left, Top, Width, Height)`: a text box without a fill or a line, as high as its text.
+    /// `Shapes.AddLabel(Orientation, Left, Top, Width, Height)`: a text box without a fill or a line that fits its text.
     fn add_label(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let label = self.shapes_add_textbox(target, call)?;
         let AutoValue::Object(shape) = &label else { return Ok(label) };
         let id = Self::shape_id_of(shape)?;
         self.shape_command(shape, call, ShapeChange::Fill { id, fill: calc_doc_model::ShapeFill::None })?;
         self.shape_command(shape, call, ShapeChange::Line { id, line: calc_doc_model::ShapeLine { hidden: true, ..Default::default() } })?;
+        // A label fits its text from the first change on; until then it has the size it was given (Excel 16.0.20729).
+        let size = [self.invoke_named(shape, "Width", InvokeKind::Get, &[])?, self.invoke_named(shape, "Height", InvokeKind::Get, &[])?];
+        self.change_body(shape, call, |_, body| {
+            body.fit = calc_doc_model::ShapeFit::Shape;
+            Ok(())
+        })?;
+        for (member, value) in ["Width", "Height"].into_iter().zip(size) {
+            self.invoke_named(shape, member, InvokeKind::Put, &[value])?;
+        }
         Ok(label)
     }
 }

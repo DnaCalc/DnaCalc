@@ -1,0 +1,40 @@
+#!/bin/bash
+# The C++ compiler with what an xlOil add-in for DNA Calc on Linux needs:
+#
+#   xloil-c++ -o MyAddin.xll *.cpp
+#
+# It takes g++'s own options, so it can be CMake's compiler too: cmake -DCMAKE_CXX_COMPILER=.../xloil-c++. CXX is the compiler
+# that it calls, g++ 11 or later. The .xll finds xlOil's libraries in a folder lib beside itself, and on this computer here too.
+# XLOIL_LIB names another folder when you link.
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+flags=(-include "$here/include/linux/wlibc16.h" -include "$here/include/linux/compat.h" -std=c++20 -O2 -fPIC -fshort-wchar -fno-strict-aliasing
+  # xlOil's headers are written for Visual C++, which takes some things that g++ only takes with this.
+  -fpermissive -w
+  # glibc's checked functions copy characters of 32 bits.
+  -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -D_GLIBCXX_EXTERN_TEMPLATE=0 -DNDEBUG -DXLOIL_NO_SPDLOG -DFMT_HEADER_ONLY=1
+  -I "$here/include" -I "$here/include/linux")
+link=()
+library=
+previous=
+for argument in "$@"; do
+  case $argument in -c | -E | -S | -M | -MM) link=(no) ;; esac
+  if [ "$previous" = -o ]; then case $argument in *.xll | *.so) library=yes ;; esac; fi
+  previous=$argument
+done
+if [ ${#link[@]} = 0 ] && [ -n "$library" ]; then
+  link=("$here/lib/char16.o" -shared "-Wl,--version-script=$here/lib/char16.map" -L"$here/lib" -lxloil_host -lxloil_core -Wl,--no-undefined
+    "-Wl,-rpath,${XLOIL_LIB:-\$ORIGIN/lib:$here/lib}")
+else
+  link=()
+fi
+"${CXX:-g++}" "${flags[@]}" "$@" "${link[@]}" || exit
+if [ ${#link[@]} != 0 ]; then
+  previous=
+  for argument in "$@"; do [ "$previous" = -o ] && made=$argument; previous=$argument; done
+  # Characters are 16 bits wide here and 32 in the C library: a function of its own that takes them would read past their end.
+  if wide=$(nm -D --undefined-only "$made" | grep -oE '\b_*(wcs|wmem|v?[fs]?w(printf|scanf)|swprintf|vswprintf|[fp]utwc|fputws|fgetws|mbs|mbrtowc|wcrtomb)[a-z_]*|_ZSt[0-9]w(cout|cerr|clog|cin)'); then
+    echo "xloil-c++: this can't work with characters of 16 bits:" $wide "(use swprintf_s, or text in UTF-8)" >&2
+    rm -f "$made"
+    exit 1
+  fi
+fi

@@ -39,8 +39,16 @@ impl WorkbookAutomation {
             InvokeKind::Put,
             Self::range_interior_put,
         );
+        Self::register_gradients(handlers);
+        // Only the bars of a chart change with the sign of their value.
+        for kind in [InvokeKind::Get, InvokeKind::Put] {
+            handlers.on("Interior", "InvertIfNegative", kind, |m, t, c| {
+                m.with_range(t, |_, _, _, _| Ok(if c.member.invoke == InvokeKind::Get { AutoValue::Bool(false) } else { AutoValue::Empty }))
+            });
+        }
+        handlers.on("Interior", "PatternTintAndShade", InvokeKind::Get, Self::range_interior_get);
         // Series.Interior (chart_format.rs) registers Color; its handlers hand range interiors back here.
-        for member in ["ColorIndex", "Pattern", "PatternColor", "PatternColorIndex", "ThemeColor", "TintAndShade"] {
+        for member in ["ColorIndex", "Pattern", "PatternColor", "PatternColorIndex", "PatternThemeColor", "ThemeColor", "TintAndShade"] {
             handlers.on(
                 "Interior",
                 member,
@@ -84,13 +92,21 @@ impl WorkbookAutomation {
         }
         let member = call.member.name.as_str();
         if member == "TintAndShade" {
-            return self.read_format(target, call, AutoValue::R4, |host, style| {
+            return self.read_format(target, call, AutoValue::R8, |host, style| {
                 read_interior_tint(cell_fill(host, style)?)
             });
         }
-        self.read_format(target, call, AutoValue::I4, |host, style| {
+        if member == "PatternTintAndShade" {
+            return self.read_format(target, call, AutoValue::R8, |host, style| {
+                read_pattern_tint(cell_fill(host, style)?)
+            });
+        }
+        let read = self.read_format(target, call, |value| super::color_number(member, value), |host, style| {
             read_interior_member(host, cell_fill(host, style)?, member)
-        })
+        })?;
+        // Gradients that differ are no common pattern (Excel 16.0.20729).
+        let gradient = matches!(read, AutoValue::I4(super::gradient::LINEAR | super::gradient::RECTANGULAR)) && member == "Pattern";
+        Ok(if gradient && self.gradient_of(target, call)?.is_none() { AutoValue::Null } else { read })
     }
 
     pub(in crate::automation) fn range_interior_put(
@@ -116,11 +132,24 @@ impl WorkbookAutomation {
     }
 }
 
+/// The pattern that an `XlPattern` number names in a file.
+pub(super) fn pattern_name(value: i32) -> Result<&'static str, AutoError> {
+    PATTERNS.iter().find(|(held, _)| *held == value).map(|(_, name)| *name).ok_or_else(format_error)
+}
+
 pub(super) fn read_interior_member(
     host: &HostState,
     fill: Option<&Fill>,
     member: &str,
 ) -> Result<i32, AutoError> {
+    if let Some(gradient) = fill.and_then(|fill| fill.gradient.as_ref()) {
+        // The colors of a gradient are those of its stops (Excel 16.0.20729).
+        return Ok(match member {
+            "Pattern" => super::gradient::pattern_of(gradient),
+            "ColorIndex" | "PatternColorIndex" => AUTOMATIC_COLOR,
+            _ => 0,
+        });
+    }
     let kind = fill
         .and_then(|f| f.pattern_type.as_deref())
         .unwrap_or("none");
@@ -130,6 +159,10 @@ pub(super) fn read_interior_member(
         _ => fill.map_or((None, None), |f| (f.bg_color.as_ref(), f.fg_color.as_ref())),
     };
     match member {
+        // An empty fill has no colors to name; a color that is no theme color is number 0 (Excel 16.0.20729).
+        "ThemeColor" | "PatternThemeColor" if kind == "none" => Ok(NO_COLOR),
+        "ThemeColor" => Ok(read_theme_color(cell).unwrap_or(0)),
+        "PatternThemeColor" => Ok(read_theme_color(pattern).unwrap_or(0)),
         "Pattern" => PATTERNS
             .iter()
             .find(|(_, name)| *name == kind)
@@ -139,9 +172,6 @@ pub(super) fn read_interior_member(
             }),
         "Color" if kind == "none" => Ok(WHITE),
         "Color" => color_bgr(host, cell, WHITE),
-        "ThemeColor" => read_theme_color(cell).ok_or_else(|| {
-            AutoError::not_modelled("Interior.ThemeColor without a theme colour", OWNER)
-        }),
         "ColorIndex" if kind == "none" => Ok(NO_COLOR),
         "ColorIndex" => color_index(host, cell),
         "PatternColor" => color_bgr(host, pattern, 0),
@@ -151,10 +181,7 @@ pub(super) fn read_interior_member(
     }
 }
 
-pub(super) fn read_interior_tint(fill: Option<&Fill>) -> Result<f32, AutoError> {
-    if fill.is_some_and(|fill| fill.gradient.is_some()) {
-        return Err(AutoError::not_modelled("TintAndShade on a gradient fill", OWNER));
-    }
+pub(super) fn read_interior_tint(fill: Option<&Fill>) -> Result<f64, AutoError> {
     let color = fill.and_then(|fill| match fill.pattern_type.as_deref() {
         Some("solid") => fill.fg_color.as_ref(),
         Some("none") | None => None,
@@ -163,11 +190,20 @@ pub(super) fn read_interior_tint(fill: Option<&Fill>) -> Result<f32, AutoError> 
     read_style_tint(color)
 }
 
+pub(super) fn read_pattern_tint(fill: Option<&Fill>) -> Result<f64, AutoError> {
+    read_style_tint(fill.and_then(|fill| match fill.pattern_type.as_deref() {
+        Some("solid") => fill.bg_color.as_ref(),
+        Some("none") | None => None,
+        _ => fill.fg_color.as_ref(),
+    }))
+}
+
 pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, AutoError> {
     let mut patch = InteriorPatch::default();
     match call.member.name.as_str() {
         "Color" => patch.color = Some(FillColor::Rgb(rgb_arg(call)?)),
         "PatternColor" => patch.pattern_color = Some(FillColor::Rgb(rgb_arg(call)?)),
+        "PatternThemeColor" => patch.pattern_color = Some(FillColor::Theme(theme_color_arg(call)?)),
         "ThemeColor" => patch.color = Some(FillColor::Theme(theme_color_arg(call)?)),
         "TintAndShade" => patch.tint = Some(tint_arg(call)?),
         "PatternTintAndShade" => {
@@ -183,11 +219,8 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
         "Pattern" => match integral_format_arg(call)? {
             // ww23/ww24: xlAutomatic reads back xlSolid and keeps the cell colour.
             AUTOMATIC_COLOR => patch.pattern = Some("solid".into()),
-            4000 | 4001 => {
-                return Err(AutoError::not_modelled(
-                    "Interior.Pattern gradient values",
-                    OWNER,
-                ));
+            gradient @ (super::gradient::LINEAR | super::gradient::RECTANGULAR) => {
+                patch.gradient = Some(super::gradient::new_gradient(gradient));
             }
             value => {
                 let name = PATTERNS
@@ -252,6 +285,18 @@ pub(in crate::automation) fn color_bgr(
         .ok_or_else(|| AutoError::not_modelled("Color from an unresolved style color", OWNER))
 }
 
+/// A color's hue, saturation and brightness, each from 0 to 1.
+fn hue_saturation_brightness(rgb: u32) -> [f64; 3] {
+    let [red, green, blue] = [rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF].map(|channel| f64::from(channel) / 255.0);
+    let (most, least) = (red.max(green).max(blue), red.min(green).min(blue));
+    let spread = most - least;
+    if spread == 0.0 {
+        return [0.0, 0.0, most];
+    }
+    let hue = if most == red { (green - blue) / spread } else if most == green { 2.0 + (blue - red) / spread } else { 4.0 + (red - green) / spread };
+    [(hue / 6.0).rem_euclid(1.0), spread / most, most]
+}
+
 pub(in crate::automation) fn color_index(host: &HostState, color: Option<&StyleColor>) -> Result<i32, AutoError> {
     let Some(color) = color.filter(|color| !color.auto) else {
         return Ok(AUTOMATIC_COLOR);
@@ -275,9 +320,11 @@ pub(in crate::automation) fn color_index(host: &HostState, color: Option<&StyleC
             }
         }
     }
-    // Outside the palette Excel reads the nearest entry (ww23: 0x123456 -> 52). The plain squared RGB distance makes
-    // accent 2 of the Office theme 40% lighter number 22, where Excel 16.0.20625 has 40; weighted 3, 4 and 2, as is often
-    // done for how bright each channel looks, it fits that, ww23, and the font colours 006100 (10) and 156082 (14).
+    // Outside the palette Excel reads the nearest of the colors that its Fill Color button offers, so none of the chart
+    // colors 17 to 32. Nearest goes by hue, saturation and brightness: weighted 2, 2 and 3 all twelve answers fit (0x123456 is
+    // 52, theme colors 14, 40, 42 and 49, the colors of new bars and scales 36, 38, 42, 46 and 50; Excel 16.0.20625 and
+    // 16.0.20729), which no distance between red, green and blue does. What it answers is the first index with that color,
+    // so 20 where 34 is nearest.
     let rgb = host
         .resolved_style_color(color)
         .and_then(|rgb| u32::from_str_radix(rgb.strip_prefix('#')?, 16).ok());
@@ -287,30 +334,21 @@ pub(in crate::automation) fn color_index(host: &HostState, color: Option<&StyleC
             OWNER,
         ));
     };
-    let channels = |v: u32| {
-        [
-            (v >> 16) as i32 & 0xFF,
-            (v >> 8) as i32 & 0xFF,
-            v as i32 & 0xFF,
-        ]
-    };
-    let want = channels(rgb);
+    let want = hue_saturation_brightness(rgb);
     (8..=63)
+        .filter(|index| !(24..=39).contains(index))
         .filter_map(|index| {
             let text = host.indexed_color(index)?;
-            let entry = u32::from_str_radix(text.strip_prefix('#')?, 16).ok()?;
-            let have = channels(entry);
-            Some((
-                want.iter()
-                    .zip(have)
-                    .zip([3, 4, 2])
-                    .map(|((a, b), weight)| weight * (a - b) * (a - b))
-                    .sum::<i32>(),
-                index,
-            ))
+            let have = hue_saturation_brightness(u32::from_str_radix(text.strip_prefix('#')?, 16).ok()?);
+            let hue = (want[0] - have[0]).abs();
+            let hue = hue.min(1.0 - hue);
+            Some((2.0 * hue * hue + 2.0 * (want[1] - have[1]).powi(2) + 3.0 * (want[2] - have[2]).powi(2), index))
         })
-        .min()
-        .map(|(_, index)| index as i32 - 7)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, nearest)| {
+            let color = host.indexed_color(nearest);
+            (8..nearest).find(|&index| host.indexed_color(index) == color).unwrap_or(nearest) as i32 - 7
+        })
         .ok_or_else(|| {
             AutoError::not_modelled("ColorIndex for a workbook without a palette", OWNER)
         })

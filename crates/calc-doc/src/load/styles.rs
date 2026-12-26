@@ -177,6 +177,7 @@ fn alignment(element: &XmlElement) -> Alignment {
         shrink_to_fit: flag(element, "shrinkToFit").unwrap_or(false),
         indent: text(element, "indent"),
         justify_last_line: flag(element, "justifyLastLine").unwrap_or(false),
+        reading_order: text(element, "readingOrder").and_then(|order| order.trim().parse().ok()).filter(|order| matches!(order, 1 | 2)),
     }
 }
 

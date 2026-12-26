@@ -55,11 +55,11 @@ const WORKSHEET: &str = concat!(
 );
 
 /// The new workbook's default font, fill, border and cell format.
-/// This minimal package has no theme part, so its font colour is automatic.
+/// The font has the theme's text colour, as in Excel's new workbooks; without a theme part that is the usual theme's black.
 const STYLES: &str = concat!(
     r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#,
     r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">"#,
-    r#"<fonts count="1"><font><sz val="11"/><color auto="1"/><name val="Aptos Narrow"/><family val="2"/><scheme val="minor"/></font></fonts>"#,
+    r#"<fonts count="1"><font><sz val="11"/><color theme="1"/><name val="Aptos Narrow"/><family val="2"/><scheme val="minor"/></font></fonts>"#,
     r#"<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>"#,
     r#"<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>"#,
     r#"<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>"#,
@@ -272,7 +272,7 @@ mod tests {
         let document = open(source, &OpenPolicy::default()).expect("the blank package opens");
         let mut ids: IdAllocator<SheetId> = IdAllocator::new();
         let loaded = load(&document, &mut ids).expect("its workbook loads");
-        assert!(loaded.styles().fonts[0].color.as_ref().unwrap().auto);
+        assert_eq!(loaded.styles().fonts[0].color.as_ref().unwrap().theme.as_deref(), Some("1"));
         assert!(loaded.theme_colors().is_empty());
         let sheets = loaded.model().sheets();
         assert_eq!(sheets.len(), 1);

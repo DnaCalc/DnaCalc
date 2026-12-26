@@ -1,0 +1,62 @@
+# box_fits_its_text | True/1/0/True/True/True/True
+Dim s As Shape, h, more
+Set s = ActiveSheet.Shapes.AddTextbox(msoTextOrientationHorizontal, 10, 10, 120, 100)
+s.TextFrame.Characters.Text = "Hi"
+s.TextFrame2.AutoSize = msoAutoSizeShapeToFitText: h = s.Height
+r = s.TextFrame.AutoSize & "/" & s.TextFrame2.AutoSize
+s.TextFrame.AutoSize = True: r = r & "/" & s.TextFrame2.WordWrap & "/" & (Abs(h - 20.83) < 0.5 And Abs(s.Width - 24.2) < 1)
+s.TextFrame2.WordWrap = msoTrue: s.Width = 120
+s.TextFrame.Characters.Text = "The quick brown fox jumps over the lazy dog and then sleeps": more = s.Height
+r = r & "/" & (more > h + 20)
+s.TextFrame2.TextRange.Font.Size = 20: r = r & "/" & (s.Height > more + 20): h = s.Height
+s.Width = 200: r = r & "/" & (s.Height = h)
+# sizes_as_in_Excel | 3 lines True, 1 line True, 2 lines True, middle True, bottom True, oval True, empty True
+Dim s As Shape, h
+Set s = ActiveSheet.Shapes.AddTextbox(1, 20, 22, 120, 60)
+s.TextFrame2.TextRange.Text = "one" & vbLf & "two" & vbLf & "three": s.TextFrame2.AutoSize = 1: r = "3 lines " & (Abs(s.Height - 47.95) < 0.3)
+s.TextFrame2.TextRange.Text = "one": r = r & ", 1 line " & (Abs(s.Height - 20.83) < 0.3)
+s.TextFrame2.TextRange.Text = "one" & vbLf & "two": r = r & ", 2 lines " & (Abs(s.Height - 34.39) < 0.3)
+Set s = ActiveSheet.Shapes.AddTextbox(1, 20, 22, 120, 60)
+s.TextFrame2.TextRange.Text = "one": s.TextFrame2.VerticalAnchor = msoAnchorMiddle: s.TextFrame2.AutoSize = 1
+r = r & ", middle " & (Abs(s.Top + s.Height / 2 - 52) < 0.1)
+s.TextFrame2.VerticalAnchor = msoAnchorBottom: h = s.Top + s.Height: s.TextFrame2.TextRange.Text = "one" & vbLf & "two"
+r = r & ", bottom " & (Abs(s.Top + s.Height - h) < 0.1)
+Set s = ActiveSheet.Shapes.AddShape(msoShapeOval, 20, 58, 120, 60)
+s.TextFrame2.TextRange.Text = "one": s.TextFrame2.AutoSize = 1: r = r & ", oval " & (Abs(s.Height - 29.29) < 0.4)
+Set s = ActiveSheet.Shapes.AddTextbox(1, 20, 22, 120, 60): s.TextFrame2.AutoSize = 1: r = r & ", empty " & (Abs(s.Height - 20.83) < 0.3)
+# label_fits_from_the_first_change | True/1/-1/True/2/False/-1
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddLabel(1, 20, 34, 120, 60)
+s.TextFrame2.TextRange.Text = "Hi"
+r = s.TextFrame.AutoSize & "/" & s.TextFrame2.AutoSize & "/" & s.TextFrame2.WordWrap & "/" & (Abs(s.Height - 20.83) < 0.3)
+s.TextFrame2.AutoSize = 2: r = r & "/" & s.TextFrame2.AutoSize & "/" & s.TextFrame.AutoSize
+s.TextFrame.AutoSize = True: s.TextFrame.AutoSize = False: r = r & "/" & s.TextFrame2.WordWrap
+# other_fonts | True True True
+Dim s As Shape, f
+For Each f In Array("Arial|141.761|20.04", "Verdana|159.99|20.77", "Courier New|174.49|19.86")
+Set s = ActiveSheet.Shapes.AddTextbox(1, 20, 22, 120, 60)
+s.TextFrame2.TextRange.Text = "The quick brown fox 0123": s.TextFrame2.TextRange.Font.Name = Split(f, "|")(0): s.TextFrame2.TextRange.Font.Size = 11
+s.TextFrame2.WordWrap = msoFalse: s.TextFrame2.AutoSize = 1
+r = Trim(r & " " & (Abs(s.Width - Val(Split(f, "|")(1))) < 6 And Abs(s.Height - Val(Split(f, "|")(2))) < 0.5))
+Next
+# box_as_wide_as_its_line | True/True/0/True
+Dim s As Shape, w
+Set s = ActiveSheet.Shapes.AddTextbox(msoTextOrientationHorizontal, 10, 10, 120, 100)
+s.TextFrame2.TextRange.Text = "The quick brown fox jumps over the lazy dog"
+s.TextFrame2.WordWrap = msoFalse
+s.TextFrame2.AutoSize = msoAutoSizeShapeToFitText
+w = s.Width: r = (w > 180 And w < 260) & "/" & (s.Height < 30)
+s.TextFrame2.AutoSize = msoAutoSizeNone: s.TextFrame2.TextRange.Text = "Hi"
+r = r & "/" & s.TextFrame2.AutoSize & "/" & (s.Width = w)
+# box_fits_after_opening_again | 1/True
+Dim s As Shape, b As Workbook, h
+Set s = ActiveSheet.Shapes.AddTextbox(msoTextOrientationHorizontal, 10, 10, 120, 100)
+s.Name = "Fits": s.TextFrame2.TextRange.Text = "one": s.TextFrame2.AutoSize = msoAutoSizeShapeToFitText: h = s.Height
+ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\fits.xlsm"
+Set b = Workbooks.Open(ThisWorkbook.Path & "\fits.xlsm")
+Set s = b.ActiveSheet.Shapes("Fits")
+r = s.TextFrame2.AutoSize: s.TextFrame2.TextRange.Text = "one" & vbCr & "two" & vbCr & "three"
+r = r & "/" & (s.Height > h * 1.8)
+# usual_margins | True/False/True/7.2
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddTextbox(1, 10, 10, 120, 100)
+r = s.TextFrame.AutoMargins: s.TextFrame.MarginLeft = 20: r = r & "/" & s.TextFrame.AutoMargins
+s.TextFrame.AutoMargins = True: r = r & "/" & s.TextFrame.AutoMargins & "/" & s.TextFrame.MarginLeft

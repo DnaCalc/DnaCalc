@@ -466,6 +466,29 @@ fn conditional_rules() {
     all_run(include_str!("fixtures/ordinary-macros/conditional_rules.txt"));
 }
 
+/// The colors and typefaces of the workbook's theme (dc-3zb90).
+#[test]
+fn themes() {
+    all_run(include_str!("fixtures/ordinary-macros/themes.txt"));
+}
+
+/// Shapes that have the size of their text (dc-3zb90). The sizes are near Excel's, not measured in it.
+#[test]
+fn text_fit() {
+    all_run(include_str!("fixtures/ordinary-macros/text_fit.txt"));
+}
+
+/// Cells filled with a gradient, as the macro recorder writes it (dc-3zb90).
+#[test]
+fn clearing() {
+    all_run(include_str!("fixtures/ordinary-macros/clearing.txt"));
+}
+
+#[test]
+fn gradients() {
+    all_run(include_str!("fixtures/ordinary-macros/gradients.txt"));
+}
+
 /// What is behind and around data labels, and the looks of a data table, also saved and opened again (dc-3zb90).
 #[test]
 fn chart_label_boxes() {

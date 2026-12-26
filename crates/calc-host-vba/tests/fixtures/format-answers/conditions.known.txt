@@ -1,0 +1,18 @@
+negative line 0	then negative
+low 0|=F1	then ends
+low 1|	then ends
+low 1|7	then ends
+low 3|130	Modify
+low 3|130	then ends
+low 6|	then ends
+low -1|	Modify
+low -1|	then ends
+saved	before ends
+text 0	DateOperator = 1
+text 1	DateOperator = 1
+text 2	DateOperator = 1
+text 3	DateOperator = 1
+Modify to 1	held
+Modify to 1	first
+Modify to 2	held
+Modify to 2	first

@@ -385,7 +385,7 @@ impl State {
             ).map_err(|why| why.to_string())?.ok_or("This workbook has no VBA project.")?
         };
         let mut functions = self.external_functions.clone().unwrap_or_default();
-        functions.add_from(&project.functions())?;
+        functions.put_over(&project.functions())?;
         // The prompts of its events go to the page, the first of them as it opens.
         project.wait_for_page();
         self.macros.project = Some(project.clone());
@@ -796,7 +796,7 @@ impl State {
     /// application's add-ins'. No event is raised and nothing recalculates.
     fn replace_file_project(&mut self, project: Rc<WorkbookEvents>) -> Result<(), String> {
         let mut functions = self.external_functions.clone().unwrap_or_default();
-        functions.add_from(&project.functions())?;
+        functions.put_over(&project.functions())?;
         project.wait_for_page();
         self.macros.project = Some(project.clone());
         self.set_scope(project.clone());

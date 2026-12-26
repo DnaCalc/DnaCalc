@@ -196,7 +196,7 @@ impl Runner {
                     addins.serve_opening(&runtime);
                     let mut vba = VbaAddins::default();
                     for path in paths.iter().filter(|path| vba_path(path)) {
-                        load_vba(&mut vba, path, &calc_host_vba::Placement::new_book_in(&runtime), level, addins.functions(), crate::session::MAX_VBA_STEPS)?;
+                        load_vba(&mut vba, path, &calc_host_vba::Placement::new_book_in(&runtime), level, &addins.functions(), crate::session::MAX_VBA_STEPS)?;
                     }
                     let office = OfficePage::new(&addins.office.loaded)?;
                     Ok::<_, String>((runtime, addins, vba, office))
@@ -835,7 +835,7 @@ impl Owner {
         skin.host().set_function_info_reader(calc_addin_host::function_info_beside);
         let agents = self.agents.clone();
         skin.host().offer_agent_door(Rc::new(move || Ok(format!("{agents}{}", secret()?))));
-        let functions = self.vba.functions(self.addins.functions())?;
+        let functions = self.vba.functions(&self.addins.functions())?;
         if functions.names().next().is_some() {
             skin.host().set_external_functions(functions)?;
         }
@@ -1128,7 +1128,7 @@ impl Owner {
         let page = calc_skin_host::PageAddins {
             vba: &mut self.vba,
             placement: calc_host_vba::Placement::new_book_in(&self.runtime),
-            base: self.addins.functions().clone(),
+            base: self.addins.functions(),
             steps: crate::session::MAX_VBA_STEPS,
             publish: &mut |functions| {
                 conns.values().flat_map(|conn| conn.channels.values()).try_for_each(|entry| match entry {
@@ -1877,7 +1877,7 @@ mod tests {
         let mut vba = VbaAddins::default();
         load_vba(
             &mut vba, path.to_str().unwrap(), &calc_host_vba::Placement::new_book_in(&runtime), level,
-            addins.functions(), crate::session::MAX_VBA_STEPS,
+            &addins.functions(), crate::session::MAX_VBA_STEPS,
         ).unwrap();
         std::fs::remove_dir_all(directory).unwrap();
         let mut owner = Owner {

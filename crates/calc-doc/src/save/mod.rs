@@ -38,6 +38,7 @@ mod book_settings;
 mod custom_xml_parts;
 mod queries;
 mod document_properties;
+mod theme_part;
 pub(crate) mod file_form;
 mod filter;
 mod geometry;
@@ -406,6 +407,8 @@ pub struct SavePolicy {
     pub drop_macros: bool,
     /// The document properties to write; `None` leaves the file's own.
     pub properties: Option<Arc<crate::DocumentProperties>>,
+    /// The colors and typefaces of the theme to write; `None` leaves the file's own.
+    pub theme: Option<calc_doc_model::ThemeLooks>,
     /// The custom XML items to write; `None` leaves the file's own.
     pub custom_xml_parts: Option<Arc<Vec<crate::CustomXmlPart>>>,
     /// Settings that macros changed; `None` leaves the file's own.
@@ -421,6 +424,7 @@ impl Default for SavePolicy {
             max_package_bytes: u64::from(u32::MAX),
             drop_macros: false,
             properties: None,
+            theme: None,
             custom_xml_parts: None,
             settings: None,
         }
@@ -1523,6 +1527,9 @@ fn describe(
             detail: error.to_string(),
         })?;
         document_properties::write(package, &held, properties, changes)?;
+    }
+    if let Some(theme) = &policy.theme {
+        theme_part::write(package, workbook, theme, changes)?;
     }
     if let Some(items) = &policy.custom_xml_parts {
         custom_xml_parts::write(package, workbook, items, changes)?;

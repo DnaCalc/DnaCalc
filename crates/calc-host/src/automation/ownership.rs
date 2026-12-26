@@ -73,6 +73,10 @@ impl WorkbookAutomation {
                         Some((class, place)) => (class, BookPart::Slicers(place)),
                         None => return self.slicer_parent(target, call),
                     },
+                    BookPart::Theme(place) => match super::themes::parent_of(place) {
+                        Some((class, place)) => (class, BookPart::Theme(place)),
+                        None => return self.book_parent(target, *workbook),
+                    },
                     BookPart::IconSet(_) => ("IconSets", BookPart::IconSets),
                     _ => return self.book_parent(target, *workbook),
                 };
@@ -96,6 +100,17 @@ impl WorkbookAutomation {
             ObjectKey::RangeEdge { reference, .. } if class_name(target) == "Error" => self.with_range(target, |_, _, _, _| {
                 Ok(AutoValue::Object(object("Errors", ObjectKey::RangeEdge { reference: reference.clone(), edge: 0 })))
             }),
+            // A color stop belongs to the stops, those to the gradient, and that to the interior.
+            ObjectKey::RangeEdge { reference, .. } if matches!(class_name(target), "ColorStop" | "ColorStops" | "LinearGradient" | "RectangularGradient") => {
+                let interior = object("Interior", ObjectKey::RangeFormat(reference.clone()));
+                match class_name(target) {
+                    "ColorStop" => self.with_range(target, |_, _, _, _| {
+                        Ok(AutoValue::Object(object("ColorStops", ObjectKey::RangeEdge { reference: reference.clone(), edge: 0 })))
+                    }),
+                    "ColorStops" => self.invoke_named(&interior, "Gradient", InvokeKind::Get, &[]),
+                    _ => self.with_range(target, |_, _, _, _| Ok(AutoValue::Object(interior.clone()))),
+                }
+            }
             ObjectKey::RangeFormat(reference) if class_name(target) == "Hyperlinks" => {
                 self.invoke_named(&object("Range", ObjectKey::Range(reference.clone())), "Worksheet", InvokeKind::Get, &[])
             }

@@ -9,6 +9,7 @@
 #include <xloil/ExcelRef.h>
 #include <xloil/ExcelThread.h>
 #include <xloil/Events.h>
+#include <xloil/HostObject.h>
 #include <xloil/Log.h>
 #include <xloil/Range.h>
 #include <xloil/Throw.h>
@@ -81,7 +82,7 @@ namespace xloil
       ExcelObj answer;
       const auto status = callExcelRaw(xlDnaObject, &answer, pointers.size(), pointers.data());
       if (status != 0 || !answer.isType(ExcelType::Multi))
-        XLO_THROW("Excel's objects answer while a command runs, not in a worksheet function or on another thread");
+        XLO_THROW("Excel's objects answer while a command or a worksheet function runs, not on another thread or in a thread-safe function");
       return answer;
     }
 
@@ -98,6 +99,7 @@ namespace xloil
     {
       ExcelObj value;
       UnknownObject held;
+      wstring kind;                         // as xlDnaObject says it: "d" is a date, "a1,1:v2d" an array with one last
     };
 
     Answer invoke(const Object* target, const wchar_t* member, const wchar_t* how, const vector<Argument>& arguments)
@@ -148,7 +150,7 @@ namespace xloil
       case L'a':
       case L'r':
         if (table.nRows() < 2) return { ExcelObj(), UnknownObject() };
-        return { table.slice(1, 0).toExcelObj(), UnknownObject() };
+        return { table.slice(1, 0).toExcelObj(), UnknownObject(), kind };
       case L'c':
         return { ExcelObj(std::stod(utf16ToUtf8(table(0, 1).toString())) / 10000), UnknownObject() };
       case L'e':
@@ -157,7 +159,7 @@ namespace xloil
       case L'm':
         return { ExcelObj(), UnknownObject() };
       default:
-        return { ExcelObj(table(0, 1)), UnknownObject() };
+        return { ExcelObj(table(0, 1)), UnknownObject(), kind };
       }
     }
 
@@ -212,6 +214,21 @@ namespace xloil
       return reinterpret_cast<IUnknown*>(walk);
     }
   }
+
+  HostObject::Answer HostObject::ask(
+    const UnknownObject& target, const wchar_t* member, const wchar_t* how, const vector<HostObject::Argument>& given)
+  {
+    vector<xloil::Argument> arguments;
+    for (const auto& one : given)
+      if (one.missing) arguments.emplace_back();
+      else if (one.object.valid()) arguments.emplace_back(one.object);
+      else if (one.date) { arguments.emplace_back(one.value); arguments.back().type = L"d"; }
+      else arguments.emplace_back(one.value);
+    auto answer = invoke(object(target), member, how, arguments);
+    return { std::move(answer.value), std::move(answer.held), std::move(answer.kind) };
+  }
+
+  wstring HostObject::className() const { return object(_object)->kind; }
 
   void detail::UnknownObject::init(IUnknown* ptr, bool steal)
   {
@@ -293,8 +310,12 @@ namespace xloil
   {
     if (nArgs > 30) XLO_THROW("Application::Run maximum number of args is 30");
     vector<Argument> arguments{ wstring_view(func) };
-    for (size_t i = 0; i < nArgs; ++i) arguments.emplace_back(*args[i]);
-    return call(*this, L"Run", arguments).value;
+    // As xlOil does on Windows, None is an argument left out, and a range that comes back is its values.
+    for (size_t i = 0; i < nArgs; ++i)
+      if (args[i]->isMissing() || args[i]->isType(ExcelType::Nil)) arguments.emplace_back();
+      else arguments.emplace_back(*args[i]);
+    auto answer = call(*this, L"Run", arguments);
+    return answer.held.valid() && object(answer.held)->kind == L"Range" ? get(answer.held, L"Value2") : answer.value;
   }
   ExcelWorkbook Application::open(const wstring& filepath, bool updateLinks, bool readOnly, wchar_t delimiter)
   {

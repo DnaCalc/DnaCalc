@@ -44,7 +44,15 @@ impl Fonts {
     }
 
     fn width_on_screen(&self, face: &CellFace, sample: &AutoFitSample, digit: f64) -> f64 {
-        let ink: f64 = sample.text.chars().map(|character| self.advance(face, sample, digit, character)).sum();
+        let Some(width) = sample.wrap_width else { return self.line_on_screen(face, sample, &sample.text, digit) };
+        let style = Style { face, size: face.pixels(1.), bold: sample.font.bold, italic: sample.font.italic };
+        let text = &sample.text;
+        crate::text::breaks(text, (width - BESIDE).max(1.), &|from, to| self.width(style, &text[from..to])).into_iter()
+            .map(|(from, to, _)| self.line_on_screen(face, sample, text[from..to].trim_end(), digit)).fold(0., f64::max).min(width)
+    }
+
+    fn line_on_screen(&self, face: &CellFace, sample: &AutoFitSample, text: &str, digit: f64) -> f64 {
+        let ink: f64 = text.chars().map(|character| self.advance(face, sample, digit, character)).sum();
         // A long text gets a pixel more for every four digits' width after the second: 1 at 84 pixels, 19 at 600
         // (5 to 100 times x in Aptos Narrow 11, Excel 16.0.20625).
         ink + BESIDE + ((ink / (4. * digit)).floor() - 2.).max(0.)

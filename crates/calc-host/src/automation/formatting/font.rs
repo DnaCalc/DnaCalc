@@ -106,7 +106,7 @@ impl WorkbookAutomation {
                     })
             }),
             "Color" | "ColorIndex" | "ThemeColor" => {
-                self.read_format(target, call, AutoValue::I4, |host, style| {
+                self.read_format(target, call, |value| super::color_number(member, value), |host, style| {
                     let color = cell_font(host, style)?.and_then(|f| f.color.as_ref());
                     match member {
                         "Color" => font_color(host, color),
@@ -115,7 +115,7 @@ impl WorkbookAutomation {
                     }
                 })
             }
-            "TintAndShade" => self.read_format(target, call, AutoValue::R4, |host, style| {
+            "TintAndShade" => self.read_format(target, call, AutoValue::R8, |host, style| {
                 read_style_tint(cell_font(host, style)?.and_then(|f| f.color.as_ref()))
             }),
             "Superscript" | "Subscript" | "OutlineFont" | "Shadow" => {
@@ -228,12 +228,6 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
         }
         "Underline" => {
             let keyword = format_enum_keyword(UNDERLINES, call)?;
-            if keyword == "singleAccounting" {
-                return Err(AutoError::not_modelled(
-                    "Font.Underline single accounting style",
-                    OWNER,
-                ));
-            }
             patch.underline_style = Some(keyword);
         }
         "Size" => {
@@ -353,7 +347,7 @@ pub(super) fn read_font_member(host: &HostState, font: Option<&Font>, call: &Cal
                 })?;
             Ok(AutoValue::R8(v))
         }
-        "Color" => Ok(AutoValue::I4(font_color(
+        "Color" => Ok(super::color_number("Color", font_color(
             host,
             font.and_then(|f| f.color.as_ref()),
         )?)),
@@ -367,16 +361,16 @@ pub(super) fn read_font_member(host: &HostState, font: Option<&Font>, call: &Cal
         "ThemeColor" => Ok(AutoValue::I4(font_theme_color(
             font.and_then(|f| f.color.as_ref()),
         )?)),
-        "TintAndShade" => Ok(AutoValue::R4(read_style_tint(
+        "TintAndShade" => Ok(AutoValue::R8(read_style_tint(
             font.and_then(|f| f.color.as_ref()),
         )?)),
         _ => unreachable!("registered font property"),
     }
 }
 
+/// Of a color that is no theme color Excel gives error 5 for letters, but 0 for a fill (Excel 16.0.20729).
 fn font_theme_color(color: Option<&StyleColor>) -> Result<i32, AutoError> {
-    read_theme_color(color)
-        .ok_or_else(|| AutoError::not_modelled("Font.ThemeColor without a theme colour", OWNER))
+    read_theme_color(color).ok_or_else(|| AutoError::excel(5, "Invalid procedure call or argument"))
 }
 
 pub(in crate::automation) fn cell_font(host: &HostState, style: u32) -> Result<Option<&Font>, AutoError> {
@@ -403,7 +397,7 @@ pub(in crate::automation) fn cell_font(host: &HostState, style: u32) -> Result<O
 }
 
 // VBA's RGB packs the red component in the low byte. Styles store RRGGBB.
-pub(super) fn reverse_rgb(rgb: u32) -> u32 {
+pub(in crate::automation) fn reverse_rgb(rgb: u32) -> u32 {
     (rgb & 0xFF) << 16 | rgb & 0xFF00 | rgb >> 16 & 0xFF
 }
 

@@ -5,14 +5,16 @@ use crate::{
     format_samples, style_alignment,
 };
 
-pub(super) mod borders;
+pub(super) mod auto_format;
+pub(in crate::automation) mod borders;
 mod condition_rules;
 mod conditions;
 pub(super) mod font;
+mod gradient;
 pub(super) mod interior;
 mod shown;
 mod merge;
-pub(super) use conditions::is_condition_part;
+pub(super) use conditions::{is_condition_part, subtract_areas};
 pub(super) use interior::{color_bgr, color_index};
 mod styles;
 
@@ -68,6 +70,7 @@ impl WorkbookAutomation {
         Self::register_range_interior(handlers);
         Self::register_range_merge(handlers);
         Self::register_range_borders(handlers);
+        Self::register_auto_format(handlers);
         Self::register_range_styles(handlers);
         Self::register_conditions(handlers);
         Self::register_condition_rules(handlers);
@@ -239,27 +242,46 @@ impl WorkbookAutomation {
         })
     }
 
-    /// `NumberFormatLocal` where the region writes codes as US English does.
+    /// `NumberFormatLocal`: the number format as the region writes it.
     fn number_format_local(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        let same = self.with_range(target, |_, meta, _, _| {
-            Ok(AutoValue::Bool(super::formula::local_formula_syntax_is_invariant(meta.formats.profile)))
+        let mut profile = None;
+        self.with_range(target, |_, meta, _, _| {
+            profile = meta.formats.profile;
+            Ok(AutoValue::Empty)
         })?;
-        if !matches!(same, AutoValue::Bool(true)) {
-            return Err(AutoError::not_modelled(format!("{} for this language or separators", call.label()), OWNER));
+        self.format_code_local(target, call, profile)
+    }
+
+    /// Reads or writes the object's `NumberFormat` in the region's form.
+    pub(in crate::automation) fn format_code_local(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        profile: Option<crate::FormatProfile>,
+    ) -> Reply {
+        let translated = |code: &AutoValue, local: bool| match code.as_text() {
+            Some(text) => format_code_separators(&text, profile, local)
+                .map(|code| AutoValue::text(&code))
+                .ok_or_else(|| AutoError::not_modelled(format!("{} for this language", call.label()), OWNER)),
+            None => Ok(code.clone()),
+        };
+        if call.member.invoke == InvokeKind::Get {
+            return translated(&self.invoke_named(target, "NumberFormat", InvokeKind::Get, &call.args)?, true);
         }
-        self.invoke_named(target, "NumberFormat", call.member.invoke, &call.args)
+        let args = call.args.iter().map(|code| translated(code, false)).collect::<Result<Vec<_>, _>>()?;
+        self.invoke_named(target, "NumberFormat", call.member.invoke, &args)
     }
 
     /// `ReadingOrder`: xlContext, the only one a cell has here, reads from its text.
+    /// `Range.ReadingOrder`. The grid draws every text by its own direction.
     fn reading_order(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        const CONTEXT: i32 = -5002;
         if call.member.invoke == InvokeKind::Get {
-            return self.with_range(target, |_, _, _, _| Ok(AutoValue::I4(CONTEXT)));
+            return self.read_alignment(target, call, AutoValue::I4, |alignment| {
+                Ok(reading_order_value(alignment.and_then(|a| a.reading_order)))
+            });
         }
-        if integral_format_arg(call)? != CONTEXT {
-            return Err(AutoError::not_modelled("Range.ReadingOrder other than xlContext", OWNER));
-        }
-        self.with_range(target, |_, _, _, _| Ok(AutoValue::Empty))
+        let order = reading_order_arg(call)?;
+        self.put_format(target, call, || Ok(FormatPatch { reading_order: Some(order), ..Default::default() }))
     }
 
     /// `Range.PrefixCharacter`: the apostrophe a text was entered with, or an empty text
@@ -705,6 +727,20 @@ fn check_dimension_font(host: &HostState, axis: Axis, call: &Call<'_>) -> Result
     Ok(())
 }
 
+/// xlContext, xlLTR or xlRTL for the direction that a file holds.
+fn reading_order_value(order: Option<u8>) -> i32 {
+    match order { Some(1) => -5003, Some(2) => -5004, _ => -5002 }
+}
+
+fn reading_order_arg(call: &Call<'_>) -> Result<u8, AutoError> {
+    match integral_format_arg(call)? {
+        -5002 => Ok(0),
+        -5003 => Ok(1),
+        -5004 => Ok(2),
+        _ => Err(format_error()),
+    }
+}
+
 fn hidden_axis(area: GridArea, view: RangeAxis, verb: &str) -> Result<Axis, AutoError> {
     band_axis(area, view).ok_or_else(|| AutoError::excel(
         1004,
@@ -780,26 +816,35 @@ fn read_theme_color(color: Option<&calc_doc_model::StyleColor>) -> Option<i32> {
 }
 
 fn tint_arg(call: &Call<'_>) -> Result<FiniteNumber, AutoError> {
-    FiniteNumber::new(f64::from(tint_value(call)? as f32)).ok_or_else(format_error)
+    FiniteNumber::new(tint_value(call)?).ok_or_else(format_error)
 }
 
+/// A tint as Excel keeps it, in whole parts of 32,767: 0.4 becomes 0.399975585192419 (Excel 16.0.20729).
 fn tint_value(call: &Call<'_>) -> Result<f64, AutoError> {
+    const PARTS: f64 = 32_767.0;
     let value = super::report_draw::number(call.arg(0)).map_err(|_| format_error())?;
     if !(-1.0..=1.0).contains(&value) {
         return Err(format_error());
     }
-    Ok(value)
+    let parts = value * PARTS;
+    let whole = if (parts - parts.round()).abs() < 1e-3 { parts.round() } else { parts.trunc() };
+    Ok(whole / PARTS + 0.0)
 }
 
-fn read_style_tint(color: Option<&calc_doc_model::StyleColor>) -> Result<f32, AutoError> {
+fn read_style_tint(color: Option<&calc_doc_model::StyleColor>) -> Result<f64, AutoError> {
     let Some(tint) = color.and_then(|color| color.tint.as_deref()) else {
         return Ok(0.0);
     };
     tint.trim()
-        .parse::<f32>()
+        .parse::<f64>()
         .ok()
         .filter(|number| (-1.0..=1.0).contains(number))
         .ok_or_else(|| AutoError::not_modelled("A stored TintAndShade value outside its range", OWNER))
+}
+
+/// The number of a color. `Color` is a Double, its index and theme color are Longs (Excel 16.0.20729).
+fn color_number(member: &str, value: i32) -> AutoValue {
+    if member == "Color" { AutoValue::R8(f64::from(value)) } else { AutoValue::I4(value) }
 }
 
 fn integral_format_arg(call: &Call<'_>) -> Result<i32, AutoError> {
@@ -839,4 +884,45 @@ fn format_enum_keyword(values: &[(i32, &str)], call: &Call<'_>) -> Result<String
         .find(|(constant, _)| *constant == value)
         .map(|(_, name)| (*name).to_owned())
         .ok_or_else(format_error)
+}
+
+/// A number format code with its decimal and thousands separators as `profile` writes them, or, not `local`, back from
+/// that. None where the language has its own letters for the parts of a date and the code holds letters.
+fn format_code_separators(code: &str, profile: Option<crate::FormatProfile>, local: bool) -> Option<String> {
+    let Some(profile) = profile else { return Some(code.to_owned()) };
+    let (decimal, thousands) = (profile.decimal_separator.chars().next()?, profile.thousands_separator.chars().next()?);
+    let english = profile.id.stable_name().starts_with("en-");
+    let mut out = String::new();
+    let mut chars = code.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            // Quoted text, a color or condition, and a character after a backslash stay.
+            '"' | '[' => {
+                let end = if c == '"' { '"' } else { ']' };
+                out.push(c);
+                for inside in chars.by_ref() {
+                    out.push(inside);
+                    if inside == end {
+                        break;
+                    }
+                }
+            }
+            '\\' | '_' | '*' => {
+                out.push(c);
+                out.extend(chars.next());
+            }
+            c if !english && c.is_ascii_alphabetic() && c != 'E' => return None,
+            '.' if local => out.push(decimal),
+            ',' if local => out.push(thousands),
+            c if !local && c == decimal => out.push('.'),
+            c if !local && c == thousands => out.push(','),
+            // A point or comma that separates nothing in this region is only a character.
+            '.' | ',' => {
+                out.push('\\');
+                out.push(c);
+            }
+            c => out.push(c),
+        }
+    }
+    Some(out)
 }

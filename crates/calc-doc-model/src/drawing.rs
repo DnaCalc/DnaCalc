@@ -292,6 +292,18 @@ pub struct ShapePicture {
     pub link: Option<String>,
 }
 
+/// What gives way when the text and its shape differ in size. (dc-3zb90)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ShapeFit {
+    /// Neither: text that is too large runs out of the shape or is cut off.
+    #[default]
+    None,
+    /// The shape.
+    Shape,
+    /// The text.
+    Text,
+}
+
 /// A text body's properties as the drawing part states them (`a:bodyPr`, the paragraphs' `a:pPr algn`
 /// and the first run's `a:rPr`): what a text box draws with (dc-zjsg.2). `None` is the style's value.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -308,6 +320,8 @@ pub struct ShapeBody {
     /// `vertOverflow` and `horzOverflow`: `clip`, `overflow`, or `ellipsis` for the first.
     pub vertical_overflow: Option<String>,
     pub horizontal_overflow: Option<String>,
+    /// The shape has the size of its text (`a:spAutoFit`), or the text the size of the shape (`a:normAutofit`).
+    pub fit: ShapeFit,
     /// Each paragraph's `algn` (`l`, `ctr`, `r`, `just`), in paragraph order.
     pub alignment: Vec<Option<String>>,
     /// The first run's `sz`, in hundredths of a point.

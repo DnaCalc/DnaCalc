@@ -10,10 +10,12 @@
 //    xloil_python_init) is called with Load once per process and Attach for each add-in.
 //  * xloil_linux_open_addin: what an XLL's xlAutoOpen calls: find and parse the settings, set up the log (level, file,
 //    rotation), create the AddinContext and load its plugins.
+#include <xloil/Date.h>
 #include <xloil/RtdServer.h>
 #include <xloil/Interface.h>
 #include <xloil/Log.h>
 #include <xloil/State.h>
+#include <xloil/StaticRegister.h>
 #include <xloil/StringUtils.h>
 #include <xloil/Throw.h>
 #include <xloil/Version.h>
@@ -59,11 +61,42 @@ namespace xloil
       return v ? v : "";
     }
 
-    struct LoadedPlugin { void* handle; PluginInitFunc init; };
+    using Functions = std::vector<std::shared_ptr<const WorksheetFuncSpec>>;
+
+    /// The functions that a library declares with XLO_FUNC. They belong to the add-in that loaded it, as on Windows.
+    class LibraryFunctions : public FuncSource
+    {
+    public:
+      LibraryFunctions(const std::wstring& path, const Functions& functions) : _path(path), _functions(functions) {}
+      const std::wstring& name() const override { return _path; }
+      void init() override { registerFuncs(_functions); }
+    private:
+      std::wstring _path;
+      Functions _functions;
+    };
+
+    // A library stays in the process. The next add-in gets its functions when the one that had them is closed.
+    struct LoadedPlugin
+    {
+      void* handle;
+      PluginInitFunc init;
+      std::wstring path;
+      Functions functions;
+      std::weak_ptr<FuncSource> source;
+    };
     std::map<std::string, LoadedPlugin>& loadedPlugins()
     {
       static std::map<std::string, LoadedPlugin> plugins;
       return plugins;
+    }
+    const char* const kCore = "xlOil.dll";
+
+    /// The add-ins that are open, by their paths, and the core.
+    std::map<std::wstring, std::shared_ptr<AddinContext>>& contexts()
+    {
+      // Never destroyed: Python isn't there any more when the process ends.
+      static auto& all = *new std::map<std::wstring, std::shared_ptr<AddinContext>>;
+      return all;
     }
     const toml::table& emptyTable() { static toml::table t; return t; }
 
@@ -77,6 +110,8 @@ namespace xloil
     }
   }
 
+  const std::map<std::wstring, std::shared_ptr<AddinContext>>& currentAddinContexts() { return contexts(); }
+
   namespace Settings
   {
     std::vector<std::wstring> plugins(const toml::view_node& root)
@@ -86,6 +121,13 @@ namespace xloil
         for (auto& x : *array)
           result.push_back(utf8ToUtf16(x.value_or("")));
       return result;
+    }
+    std::vector<std::wstring> dateFormats(const toml::table& root)
+    {
+      std::vector<std::wstring> formats;
+      if (auto* listed = root["Addin"]["DateFormats"].as_array())
+        for (auto& format : *listed) formats.push_back(utf8ToUtf16(format.value_or(std::string())));
+      return formats;
     }
     std::wstring pluginSearchPattern(const toml::view_node& root)
     {
@@ -149,15 +191,23 @@ namespace xloil
         if (!init)
           XLO_THROW("Couldn't find plugin entry point (xloil_init, {0}_init)", lower(name));
         PluginContext load{ PluginContext::Load, pluginName.c_str(), table, XLOIL_MAJOR_VERSION, XLOIL_MINOR_VERSION, XLOIL_PATCH_VERSION };
-        // On Windows the plugin loads for xlOil.xll itself, which outlives every add-in. Here a context stands for it.
-        static std::map<std::string, std::shared_ptr<AddinContext>> cores;
-        auto& core = cores[name];
-        core = std::make_shared<AddinContext>(utf8ToUtf16((coreDir() / "xlOil.xll").string()),
-          settings ? std::make_shared<toml::table>(*settings) : std::make_shared<toml::table>(), std::wstring_view());
+        // On Windows the plugin loads for xlOil.dll itself, which outlives every add-in. Here a context stands for it.
+        auto& core = contexts()[utf8ToUtf16((coreDir() / kCore).string())];
+        if (!core)
+          core = std::make_shared<AddinContext>(utf8ToUtf16((coreDir() / kCore).string()),
+            settings ? std::make_shared<toml::table>(*settings) : std::make_shared<toml::table>(), std::wstring_view());
         if (init(core.get(), load) < 0)
           XLO_THROW("Initialisation failed");
-        found = plugins.emplace(name, LoadedPlugin{ lib, init }).first;
+        // Loading the library put its functions in the queue.
+        const auto path = utf8ToUtf16(chosen);
+        found = plugins.emplace(name, LoadedPlugin{ lib, init, path, xloil::detail::processRegistryQueue(path.c_str()), {} }).first;
         XLO_DEBUG("Finished loading plugin {0}", name);
+      }
+      if (auto& plugin = found->second; !plugin.functions.empty() && plugin.source.expired())
+      {
+        auto source = std::make_shared<LibraryFunctions>(plugin.path, plugin.functions);
+        plugin.source = source;
+        context.addSource(source);
       }
       PluginContext attach{ PluginContext::Attach, pluginName.c_str(), table, XLOIL_MAJOR_VERSION, XLOIL_MINOR_VERSION, XLOIL_PATCH_VERSION };
       if (found->second.init(&context, attach) < 0)
@@ -202,15 +252,32 @@ namespace xloil
   }
 }
 
-static auto& openContexts()
+/// The settings that an add-in has when its .ini doesn't say otherwise. A copy of xlOil.xll with another name is an add-in in
+/// Python. xlOil.xll itself is what xlOil.xll and xlOil.dll are on Windows: xlOil's own functions and its plugins.
+static void setDefaults(toml::table& settings, const fs::path& xll)
 {
-  static std::map<std::string, std::shared_ptr<xloil::AddinContext>> contexts;
-  return contexts;
+  using namespace xloil;
+  settings.insert("Addin", toml::table{});
+  auto* addin = settings["Addin"].as_table();
+  if (!addin) return;
+  if (lower(xll.stem().string()) == "xloil")
+  {
+    std::error_code ec;
+    if (addin->insert("Plugins", toml::array{ "xlOil_SQL", "xlOil_Utils" }).second &&
+        fs::exists(fs::path(xll).replace_extension(".py"), ec))
+      addin->get_as<toml::array>("Plugins")->push_back("xlOil_Python");
+    if (auto* plugins = addin->get_as<toml::array>("Plugins")) plugins->push_back("xlOil_Functions");
+  }
+  else addin->insert("Plugins", toml::array{ "xlOil_Python" });
+  // Those of the .ini that xlOil's Windows package comes with.
+  addin->insert("DateFormats", toml::array{ "%Y-%m-%d", "%Y%b%d" });
+  settings.insert("xlOil_Python", toml::table{});
+  // The functions are registered before xlAutoOpen returns, as the host expects them.
+  if (auto* own = settings["xlOil_Python"].as_table()) own->insert("UseLoaderThread", false);
 }
 
-// What an XLL's xlAutoOpen calls. Returns 1 when the add-in context was created (a settings file is optional) and every
-// plugin it names loaded, 0 otherwise. `python`: without a settings file, or one that names no plugin, xlOil_Python loads.
-static int openAddin(const char* xllPath, bool python)
+// What an XLL's xlAutoOpen calls. Returns 1 when the add-in context was created (a settings file is optional).
+static int openAddin(const char* xllPath, bool defaults)
 {
   using namespace xloil;
   Environment::initAppContext();
@@ -225,16 +292,7 @@ static int openAddin(const char* xllPath, bool python)
       std::fprintf(stderr, "xlOil: cannot parse %s: %s\n", ini.c_str(), e.what());
     }
   }
-  if (python)
-  {
-    settings->insert("Addin", toml::table{});
-    if (auto addin = (*settings)["Addin"].as_table())
-      addin->insert("Plugins", toml::array{ "xlOil_Python" });
-    settings->insert("xlOil_Python", toml::table{});
-    // The functions are registered before xlAutoOpen returns, as the host expects them.
-    if (auto own = (*settings)["xlOil_Python"].as_table())
-      own->insert("UseLoaderThread", false);
-  }
+  if (defaults) setDefaults(*settings, xllPath);
   // [Addin] LogLevel / LogFile / LogMaxSize (KB) / LogNumberOfFiles, as in xlOil's own settings. With a settings file the
   // log file defaults to "<ini name>.log" beside it on Windows; here no LogFile means stderr (dc-g5mi9).
   const auto addin = (*settings)["Addin"];
@@ -248,9 +306,10 @@ static int openAddin(const char* xllPath, bool python)
     XLO_DEBUG("No settings file found for '{0}'", std::string(xllPath));
   else
     XLO_INFO("Found settings file '{0}' for '{1}'", ini.string(), std::string(xllPath));
-  auto& contexts = openContexts();
+  for (const auto& format : Settings::dateFormats(*settings))
+    if (auto& all = theDateTimeFormats(); std::find(all.begin(), all.end(), format) == all.end()) all.push_back(format);
   auto context = std::make_shared<AddinContext>(utf8ToUtf16(xllPath), settings, utf8ToUtf16(file));
-  contexts[xllPath] = context;
+  contexts()[context->pathName()] = context;
   context->loadPlugins();
   searchPlugins(*context, std::as_const(*settings)["Addin"]);
   return 1;
@@ -270,15 +329,26 @@ extern "C" __attribute__((visibility("default"))) int xloil_linux_open_python_ad
 extern "C" __attribute__((visibility("default"))) int xloil_linux_close_addin(const char* xllPath)
 {
   using namespace xloil;
-  auto& contexts = openContexts();
-  const auto found = contexts.find(xllPath);
-  if (found == contexts.end()) return 1;
+  auto& all = contexts();
+  const auto found = all.find(utf8ToUtf16(xllPath));
+  if (found == all.end()) return 1;
   // Its files first, while the add-in that they name is there.
   const auto sources = found->second->sources();
   for (const auto& [name, source] : sources) found->second->erase(source);
   found->second->detachPlugins();
-  contexts.erase(found);
+  all.erase(found);
   closeQueue(xllPath);
-  if (contexts.empty()) rtdAsyncServerClear();
+  // Only the core is left. The Python files of workbooks are the core's.
+  if (all.size() <= 1)
+  {
+    rtdAsyncServerClear();
+    for (const auto& [path, core] : all)
+      for (const auto& [name, source] : std::map(core->sources()))
+        if (narrow(name).rfind(coreDir().string(), 0) != 0) core->erase(source);
+  }
   return 1;
 }
+
+/// What the .xll of an add-in in C++ calls (xloil/XllEntryPoint.h): it needs the macros of the queue, of events and of the ribbon.
+extern "C" __attribute__((visibility("default"))) void xloil_linux_open_xll(const char* xllPath) { xloil::openQueue(xllPath); }
+extern "C" __attribute__((visibility("default"))) void xloil_linux_close_xll(const char* xllPath) { xloil::closeQueue(xllPath); }

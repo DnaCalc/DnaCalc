@@ -144,7 +144,7 @@ pub use error::{OpenError, PartReadError, UnsafeName};
 pub use load::{
     BarAxis, BarExtension, CalcMode, CellError, Chart, ChartAnchor, ChartData, ChartPlot,
     ChartSeries, ColorScale, ColumnSpan, ConditionalFormat, ConditionalRule, CustomProperty,
-    DataBar, DateSystem, DisplayObjects, DocumentProperties, DrawingPoint, EditRange,
+    DataBar, DateSystem, DisplayObjects, DocumentProperties, theme_file, DrawingPoint, EditRange,
     FORMULA_MAX_UTF16_CODE_UNITS, FileProtection, FormulaRecord, IconSet, LayoutWarning, LoadError,
     LoadRepair, LoadedSheet, LoadedWorkbook, PropertiesError, PropertiesOfFile, PropertyKind, ReviewLink, ReviewNote,
     RowFormat, SharedFormula, SheetActiveXControl, SheetCharts, SheetGeometry, SheetReview,

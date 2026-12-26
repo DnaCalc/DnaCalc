@@ -990,8 +990,11 @@ impl WorkbookAutomation {
     /// another one reaches the workbook through this model.
     pub fn run_macro(self: &Rc<Self>, name: &str, arguments: &[AutoValue]) -> Reply {
         let (runtime, own) = (self.runtime(), self.workbook_identity()?);
-        let (id, runner, request) = macro_owner(self.open_books()?, runtime.active_workbook(), name)?;
         let given = given_arguments(arguments);
+        let (id, runner, request) = match macro_owner(self.open_books()?, runtime.active_workbook(), name) {
+            Ok(found) => found,
+            Err(why) => return self.run_of_addin(name, given)?.ok_or(why),
+        };
         if id != own {
             let handle: Rc<dyn crate::runtime::BookHandle> = self.clone();
             return runtime.standing_in(own, &handle, || runner.run(name, &request, given));
@@ -1005,6 +1008,25 @@ impl WorkbookAutomation {
             (Some(reply), _) => reply,
             (None, Some(Err(why))) => Err(why),
             (None, _) => Err(super::busy()),
+        }
+    }
+    /// `Application.Run` of what an add-in registered. `None` when no add-in has `name`.
+    fn run_of_addin(&self, name: &str, given: &[AutoValue]) -> Result<Option<AutoValue>, AutoError> {
+        let arguments = given.iter().map(|value| self.addin_argument(value)).collect::<Result<Vec<_>, _>>()?;
+        let Some(answer) = self.runtime().call_addin(name, &arguments) else { return Ok(None) };
+        let answer = answer.map_err(|why| AutoError::excel(1004, why))?;
+        match answer.as_reference() {
+            Some(cells) => self.with_access(|mut access| self.acquire(&mut access, cells, super::RangeAxis::Cells)),
+            None => calc_object_model::profile::worksheet_function::from_calc(&answer),
+        }
+        .map(Some)
+    }
+    fn addin_argument(&self, value: &AutoValue) -> Result<CalcValue, AutoError> {
+        match value {
+            AutoValue::Object(ObjectRef { key: ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. }, .. }) => {
+                self.with_access(|mut access| self.resolve(&mut access, held)).map(CalcValue::reference)
+            }
+            _ => calc_object_model::profile::worksheet_function::to_calc(value),
         }
     }
     /// Add this workbook to the application's open workbooks (once). The first one open is active.
@@ -1858,6 +1880,7 @@ pub(super) fn book_of(target: &ObjectRef) -> BookOf<'_> {
         | ObjectKey::Worksheets(id)
         | ObjectKey::Charts(id)
         | ObjectKey::DialogSheets(id)
+        | ObjectKey::MacroSheets(id)
         | ObjectKey::Names(id)
         | ObjectKey::Styles(id)
         | ObjectKey::BookWindow { workbook: id, .. }

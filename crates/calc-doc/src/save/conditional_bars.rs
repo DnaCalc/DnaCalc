@@ -107,7 +107,7 @@ pub(super) fn written(look: &BarRule, extension: &BarExtension, low: &str, high:
         }
     }
     let colors: String = [
-        ("x14:borderColor", &extension.border),
+        ("x14:borderColor", if extension.border.is_some() { &extension.border } else { &extension.hidden_border }),
         ("x14:negativeFillColor", &extension.negative),
         ("x14:negativeBorderColor", &extension.negative_border),
         ("x14:axisColor", &extension.axis_color),
@@ -439,6 +439,7 @@ mod tests {
                 axis_color: Some(color("FF010203")),
                 negative: Some(themed),
                 border: Some(color("FF040506")),
+                hidden_border: None,
                 negative_border: Some(color("FF070809")),
                 right_to_left: false,
                 left_to_right: true,

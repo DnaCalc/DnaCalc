@@ -1,0 +1,4 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"fuzz-20261226T0733-1 0000":{"names":{},"sheets":[{"cells":{},"name":"D"}]},"fuzz-20261226T0733-1 0001":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=VALUE(\"1 234\")","function":"VALUE","id":"fuzz-20261226T0733-1 0000","layout":"fuzz-20261226T0733-1 0000","layout_sha":"e3d6feec6ca8ff56fe5dd5618646e78d531bf1441289a1f385f82230f233ec21"},
+{"at":"D!AC1","formula":"=VALUE(\"(37,846.97)\")","function":"VALUE","id":"fuzz-20261226T0733-1 0001","layout":"fuzz-20261226T0733-1 0001","layout_sha":"2a2ef16ee010e51c26dffefd43f26c484230817388290f2bbfe37cb3caa4ded3"}
+]}

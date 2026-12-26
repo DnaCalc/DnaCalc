@@ -14,6 +14,14 @@ fn line_height(size: f64) -> f64 {
     (size * 1.3 / 0.75 - 1e-9).ceil() * 0.75
 }
 
+/// The height of one line in the font of a style, where Excel was asked for that font.
+fn measured_height(styles: &StyleTable, style: u32) -> Option<f64> {
+    let format = styles.cell_formats.get(style as usize);
+    let id = format.and_then(|format| format.font_id.or_else(|| styles.cell_style_formats.get(format.xf_id? as usize)?.font_id));
+    let font = styles.fonts.get(id.unwrap_or(0) as usize)?;
+    crate::font_measures::measured(font.name.as_deref()?, font.size.as_deref()?.trim().parse().ok()?).map(|(_, height)| height)
+}
+
 /// The size of the letters of a style, and whether it wraps its text.
 fn letters(styles: &StyleTable, style: u32) -> Option<(f64, bool)> {
     let format = styles.cell_formats.get(style as usize);
@@ -49,6 +57,24 @@ pub(crate) fn touched(host: &HostState, edits: &[CellEdit]) -> BTreeSet<(SheetId
         }
         let (sheet, all) = (run.area.sheet(), other(run.format));
         rows.extend((run.area.first().row()..=run.area.last().row()).filter(|row| all || grown(sheet, *row)).map(|row| (sheet, row)));
+    }
+    // A named style that got letters of another size takes the rows of its cells along.
+    let resized: HashSet<u32> = styles.map_or_else(HashSet::new, |styles| (0..held.cell_formats.len().min(styles.cell_formats.len()) as u32)
+        .filter(|style| held.cell_formats[*style as usize].font_id != styles.cell_formats[*style as usize].font_id
+            && letters(held, *style).map(|(size, _)| size) != letters(styles, *style).map(|(size, _)| size))
+        .collect());
+    if !resized.is_empty() {
+        for sheet in host.sheets() {
+            let id = sheet.id();
+            let (Ok(first), Ok(last)) = (CellKey::new(id, 1, 1), CellKey::new(id, calc_value::MAX_ROWS, MAX_COLUMNS)) else { continue };
+            let Ok(all) = GridArea::new(first, last) else { continue };
+            let entered = host.model().cells(all).into_iter().flatten().map(|(at, _)| (at, host.cell_style(at)));
+            let formatted = host.model().definitions().cell_formats_in(all).into_iter();
+            rows.extend(entered.chain(formatted).filter(|(_, style)| resized.contains(style)).map(|(at, _)| (id, at.row())).take(MOST));
+        }
+        for run in held.runs.iter().filter(|run| resized.contains(&run.format) && run.area.row_count() as usize <= MOST) {
+            rows.extend((run.area.first().row()..=run.area.last().row()).map(|row| (run.area.sheet(), row)));
+        }
     }
     for edit in edits {
         match edit {
@@ -121,17 +147,21 @@ pub(crate) fn follow_letters(host: &HostState, after: &ModelRoot, rows: &BTreeSe
         let base = host.default_row_points(sheet);
         let of = |size: f64, lines: u32| if size == normal { base } else { line_height(size) } * f64::from(lines);
         let size_of = |style: u32| letters(styles, style).map(|(size, _)| size);
+        let one_line = |style: u32| match (size_of(style), measured_height(styles, style)) {
+            (Some(size), Some(height)) if size != normal => height,
+            (size, _) => size.map_or(0.0, |size| of(size, 1)),
+        };
         let style_of = |at: CellKey| host.cell_style_after(styles, Some(definitions.cell_format(at)), at);
         // The formats that the session gave, also to empty cells.
         let mut height = base;
         let given = StyleRuns::regions(area, styles.runs.iter().filter(|run| run.area.sheet() == sheet));
         for run in given.iter().filter(|run| run.format != 0) {
-            height = height.max(size_of(run.format).map_or(0.0, |size| of(size, 1)));
+            height = height.max(one_line(run.format));
         }
         let merged = host.merged_areas(sheet);
         for (at, style) in definitions.cell_formats_in(area) {
             if !merged.iter().any(|area| area.contains(at)) {
-                height = height.max(size_of(style).map_or(0.0, |size| of(size, 1)));
+                height = height.max(one_line(style));
             }
         }
         for (at, input) in after.cells(area).into_iter().flatten() {
@@ -149,7 +179,7 @@ pub(crate) fn follow_letters(host: &HostState, after: &ModelRoot, rows: &BTreeSe
                     count = lines(&text.text().to_string_lossy(), host.column_points(sheet, at.column()), size);
                 }
             }
-            height = height.max(of(size, count));
+            height = height.max(if count == 1 && size_of(style) == Some(size) { one_line(style) } else { of(size, count) });
         }
         let height = height.min(409.5);
         let now = if height > base {

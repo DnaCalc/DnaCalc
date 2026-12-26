@@ -1,5 +1,6 @@
 //! Level-one serving of the authoritative CalcHost workbook through the skin contract.
 
+mod addin_functions;
 mod addin_macros;
 mod addin_ribbon;
 mod addins;
@@ -66,7 +67,8 @@ mod watched;
 mod wire_session;
 mod workbook_choices;
 
-pub use addin_macros::AddinMacros;
+pub use addin_functions::AddinFunctions;
+pub use addin_macros::{AddinMacros, LendInvocation};
 pub use addin_ribbon::{LivePress, RibbonPress, RibbonRun, XllRibbon, live_press, ribbon_controls};
 pub use addins::{
     AddinChoice, AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, guide_says_it_loads, page_addin_routes,
@@ -1046,7 +1048,7 @@ impl SkinHost {
         let mut state = self.state.borrow_mut();
         let mut registry = functions.clone();
         if let Some(project) = state.macros.installed_functions() {
-            registry.add_from(&project)?;
+            registry.put_over(&project)?;
         }
         state.external_functions = Some(functions);
         state.shelf.new_functions();

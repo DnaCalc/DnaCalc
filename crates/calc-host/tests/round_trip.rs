@@ -49,6 +49,7 @@ fn dc_971p__format_cells_is_atomic_undoable_and_round_trips_styles() {
             vertical: Some("center".into()),
             wrap: Some(true),
             shrink: Some(true),
+            reading_order: None,
             rotation: Some(-30),
             indent: Some(2),
             indent_step: None,

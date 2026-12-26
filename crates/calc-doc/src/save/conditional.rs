@@ -577,7 +577,7 @@ pub fn new_condition_rule(
         "expression" | "containsBlanks" | "notContainsBlanks" | "containsErrors" | "notContainsErrors" if formulas.len() == 1 => {
             (kind, String::new())
         }
-        "containsText" | "notContainsText" | "beginsWith" | "endsWith" if formulas.len() == 1 && !operator.is_empty() => {
+        "containsText" | "notContainsText" | "beginsWith" | "endsWith" if formulas.len() == 1 => {
             let mut text = Vec::new();
             super::text::xstring_attribute(&operator.encode_utf16().collect::<Vec<_>>(), &mut text);
             let text = String::from_utf8(text).expect("XML writer emits UTF-8");

@@ -833,11 +833,67 @@ them. Text with a line feed that a macro enters turns `WrapText` on.
 - Because the rule brings all of its extension along, a worksheet with such a bar takes inserted and deleted rows, and the bar is
   copied, cleared and deleted like any rule (`has_unheld_extension` names the rules that still can't be). Formulas for the ends of
   a bar stand twice in the file and move in both places (`with_formulas`).
-- `FormatCondition.Modify`, `DateOperator`, `Text` and `TextOperator` put another test in the place of the rule, which keeps its
-  priority and format.
+- `DateOperator`, `Text` and `TextOperator` put another test in the place of the rule, which keeps its priority and format.
+  `FormatCondition.Modify` keeps the format, but the rule goes last.
 - `DisplayFormat` gives what a rule gives the cell, else the cell's own (`shown.rs`, key `ShownFormat`). Its borders are refused
   where a rule may reach the cells.
 - `Range.PrintOut` and `PrintPreview` ask the page for the cells (`Service::Print`, `Service::Preview`), as Print Selection does.
+
+## 10zb. Gradient fills of cells (dc-3zb90)
+
+- `Interior.Pattern` 4000 and 4001 fill the cells with a gradient; `Interior.Gradient` is its `LinearGradient` or
+  `RectangularGradient`, with `ColorStops` in the order of their places (`formatting/gradient.rs`, objects by `RangeEdge` with the
+  stop's number). A change reads the gradient of the first cell and gives every cell of the range the result
+  (`InteriorPatch::gradient`). A color or a pattern takes the gradient's place.
+- Compared with Excel in 10ze. `Style.Interior.Gradient` is refused.
+
+## 10zc. The workbook's theme (dc-3zb90)
+
+- `Workbook.Theme` gives `ThemeColorScheme` and `ThemeFontScheme` (`automation/themes.rs`). A change is `StyleChange::Theme`: the
+  style table holds the theme that took the place of the file's (`StyleTable::theme`), so Undo and the page follow it, and
+  `HostState::theme_colours` and `theme_typeface` answer from it for cells, charts and shapes alike. Fonts with a `scheme` get the
+  new typeface.
+- A save writes only the colors and typefaces that differ (`save/theme_part.rs`), or a theme of its own in a workbook without one.
+- `Load` reads a color or font scheme from a file. Refused: typefaces for East Asian and complex scripts, `ApplyTheme`, effects.
+- Not yet compared with Excel: the errors, and whether cells follow a changed typeface at once.
+
+## 10zd. The palette, macro sheets, and shapes that fit their text (dc-3zb90)
+
+- `Workbook.Colors` reads and changes the 56 colors that `ColorIndex` names, one or all, and `ResetColors` takes the workbook's own
+  away (`StyleChange::Palette`). The file has the eight basic colors before them.
+- Macro sheets of Excel 4 are in `Sheets` and `Excel4MacroSheets`, not in `Worksheets`, and have `Type` 3.
+- `TextFrame.AutoSize` and `TextFrame2.AutoSize` 1 give a shape the size of its text (`ShapeBody::fit`, `a:spAutoFit`), again after
+  every change of the shape (`fit_shapes` in shapes.rs). A shape that breaks its lines keeps its width. The sizes come from widths
+  and line heights of common typefaces, not from the fonts. Text that fits its shape is
+  read and kept, not made.
+
+## 10ze. Formats against Excel's answers of 26 December (dc-3zb90)
+
+- `calc-host-vba/tests/format_answers.rs` asks what Excel 16.0.20729 was asked, in the region South Africa: conditional formats (771
+  lines), cell styles (32), fills and automatic formats (1,924). What still differs stands in the `.known.txt` files beside the
+  answers. Most of it is widths and heights that depend on a font's own measures.
+- `Range.AutoFormat` applies the formats of `auto_formats.txt`, made from Excel's answers: each names the look of the
+  heading, the first and last column, the body and the total by the place of the cell (`formatting/auto_format.rs`).
+- The width of a column in points follows the Normal font: `font_measures.rs` holds the digit width and row height that Excel uses
+  for common typefaces and sizes. Another Normal font changes the standard width and the heights of rows without their own.
+- `ColorIndex` of a color outside the palette is the nearest by hue, saturation and brightness among the colors that Fill Color
+  offers (`color_index` in interior.rs). `Color` of a font, a fill and a border is a Double.
+- Tints are held in 32,767ths, so 0.4 reads back as 0.399975585192419.
+- A text rule may have a formula in place of the text. It counts from the active cell, while the formulas of the other rules and of
+  data validation count from the first cell of the range.
+- Properties that a rule doesn't have, such as `Operator` of an expression, are error 1004; a value out of its choices is error 5.
+- `NumberFormatLocal` changes the separators of the code to those of the region (`format_code_separators`); languages with their own
+  letters for dates are refused where the code has letters.
+
+## 10zf. AutoFit, Clear and tables without a range (dc-igr0p, dc-oxh8w, dc-3zb90)
+
+- `Columns.AutoFit` measures every cell that has a width of its own, also shrunk, indented, raised, justified and filled ones and
+  those that a conditional format makes bold (`fit_samples` in calc-skin-host query.rs). Wrapped text keeps the breaks it has at the
+  present width. Turned text doesn't widen a column here yet, and rows with turned text are refused.
+- `Range.Clear` takes tables that lie in it whole along, and keeps the headings of a table that it covers in part
+  (`clear_range` in mutation.rs). A range with sparklines is refused.
+- `ListObjects.Add` without a range takes the selection, or the region around the active cell when only one cell is selected.
+- Questions for Excel about these are written (FitClearQuestions) and not answered yet.
 
 ## 11. Open items
 

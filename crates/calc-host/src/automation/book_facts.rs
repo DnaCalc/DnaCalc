@@ -125,8 +125,9 @@ impl WorkbookAutomation {
 
         handlers.on("Worksheet", "Type", Get, |m, t, c| {
             no_args(c)?;
-            // xlWorksheet.
-            m.with_target(t, |_, _| Ok(AutoValue::I4(-4167)))
+            let ObjectKey::Worksheet { sheet, .. } = t.key else { return Err(geometry::type_mismatch()) };
+            // xlExcel4MacroSheet and xlWorksheet.
+            m.with_target(t, |_, meta| Ok(AutoValue::I4(if meta.macro_sheets.contains(&sheet) { 3 } else { -4167 })))
         });
         handlers.on("Worksheet", "Next", Get, |m, t, c| m.sheet_beside(t, c, 1));
         handlers.on("Worksheet", "Previous", Get, |m, t, c| m.sheet_beside(t, c, -1));

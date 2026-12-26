@@ -431,9 +431,22 @@ impl HostState {
     pub fn theme_colours(&self) -> &[String] {
         static OFFICE: std::sync::LazyLock<Vec<String>> =
             std::sync::LazyLock::new(|| OFFICE_THEME.iter().map(|&rgb| rgb.to_owned()).collect());
+        if let Some(theme) = &self.styles().theme {
+            return &theme.colors;
+        }
         match self.loaded.theme_colors() {
             [] => &OFFICE,
             own => own,
+        }
+    }
+
+    /// The colors and typefaces of the theme, as a change of one of them begins.
+    pub(crate) fn theme_looks(&self) -> calc_doc_model::ThemeLooks {
+        let office = OFFICE_THEME.iter().map(|&rgb| rgb.to_owned());
+        let own = self.theme_colours();
+        calc_doc_model::ThemeLooks {
+            colors: office.enumerate().map(|(at, office)| own.get(at).filter(|rgb| rgb.len() == 6).cloned().unwrap_or(office)).collect(),
+            fonts: [self.theme_typeface(Some("+mj-lt")), self.theme_typeface(None)],
         }
     }
 
@@ -445,7 +458,7 @@ impl HostState {
             Some(name) if !name.is_empty() && !name.starts_with("+mn") => return name.to_owned(),
             _ => false,
         };
-        let own = &self.loaded.theme_fonts()[usize::from(!heading)];
+        let own = &self.styles().theme.as_ref().map_or_else(|| self.loaded.theme_fonts(), |theme| &theme.fonts)[usize::from(!heading)];
         if own.is_empty() {
             if heading { "Aptos Display" } else { "Aptos Narrow" }.to_owned()
         } else {

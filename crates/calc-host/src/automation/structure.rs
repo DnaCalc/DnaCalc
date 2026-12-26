@@ -147,7 +147,7 @@ impl WorkbookAutomation {
     }
 
     fn sheets_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        if matches!(target.key, ObjectKey::DialogSheets(_)) {
+        if matches!(target.key, ObjectKey::DialogSheets(_) | ObjectKey::MacroSheets(_)) {
             return Err(AutoError::not_modelled(
                 "DialogSheets.Add",
                 "dc-oxh8w.57",
@@ -542,7 +542,7 @@ impl WorkbookAutomation {
     /// Sheets.Move / Worksheets.Move: every sheet the collection lists moves, in order, to the Before or
     /// After anchor, or into a new workbook when neither is given.
     fn sheets_move(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        if matches!(target.key, ObjectKey::DialogSheets(_)) {
+        if matches!(target.key, ObjectKey::DialogSheets(_) | ObjectKey::MacroSheets(_)) {
             return Err(AutoError::not_modelled(
                 "DialogSheets.Move",
                 "dc-oxh8w.57",

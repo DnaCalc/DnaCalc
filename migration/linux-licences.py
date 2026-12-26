@@ -61,6 +61,7 @@ def xloil(work):
          read(os.path.join(deps, "spdlog", "include", "spdlog", "fmt", "bundled", "LICENSE.rst")))
     part("toml++ (MIT)", read(os.path.join(deps, "tomlplusplus", "LICENSE")))
     part("CTPL (Apache License 2.0)", read(os.path.join(deps, "CTPL", "LICENSE")))
+    part("SQLite, inside xlOil_SQL.so (public domain)", "The author disclaims copyright to this source code. https://www.sqlite.org/copyright.html")
     part("pybind11", read(os.path.join(deps, "pybind11-xloil", "LICENSE")))
     part("Boost 1.67 headers", BOOST)
 
