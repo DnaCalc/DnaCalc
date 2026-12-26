@@ -74,4 +74,7 @@ pub struct MacroRun {
 pub enum ViewRequest {
     Switch { view: ViewId, sheet: Option<String> },
     ShowPanel { panel: String, shown: bool },
+    /// The macro that a click started has ended, after a question, and leaves the click its own effect: edit the cell `at`, or
+    /// open its menu. New in 1.91.
+    FinishClick { at: crate::grid::Key, right: bool },
 }

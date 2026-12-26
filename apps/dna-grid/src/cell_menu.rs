@@ -471,12 +471,8 @@ fn open_selected(session: Session) -> Result<(), String> {
         .flatten()
         .ok_or("Show the selected cell first.")?;
     let bounds = cell.get_bounding_client_rect();
-    open(
-        session,
-        Part::Cell,
-        bounds.left().round() as i32,
-        bounds.bottom().round() as i32,
-    )
+    open_heard(session, Part::Cell, bounds.left().round() as i32, bounds.bottom().round() as i32, true);
+    Ok(())
 }
 
 fn clicked_cell(session: Session, event: &MouseEvent) -> Option<Key> {
@@ -516,7 +512,17 @@ pub(super) fn open_at(session: Session, at: Key, x: i32, y: i32) -> bool {
         let dna_kit::Live::Ready(geometry) = session.worksheet_geometry() else { return false };
         super::select_cell_or_merge(session, at, &geometry.body.merges);
     }
-    open(session, Part::Cell, x, y).is_ok()
+    open_heard(session, Part::Cell, x, y, false);
+    true
+}
+
+/// Open the menu, unless a macro that listens to right clicks does something else.
+fn open_heard(session: Session, part: Part, x: i32, y: i32, says_why_not: bool) {
+    session.click(super::selected_areas(session), true, move || {
+        if let Err(reason) = open(session, part, x, y) && says_why_not {
+            session.refuse(calc_skin::Refusal::Invalid { reason });
+        }
+    });
 }
 
 /// A right click on a row or column heading: the menu the view declares for it, or else Excel's. The
@@ -551,9 +557,7 @@ fn heading_context(session: Session, event: &MouseEvent) {
             args: serde_json::json!([[rows, index], "replace", null]),
         });
     }
-    if open(session, if rows { Part::Row } else { Part::Column }, event.client_x(), event.client_y()).is_err() {
-        return;
-    }
+    open_heard(session, if rows { Part::Row } else { Part::Column }, event.client_x(), event.client_y(), false);
     event.prevent_default();
     event.stop_propagation();
 }
