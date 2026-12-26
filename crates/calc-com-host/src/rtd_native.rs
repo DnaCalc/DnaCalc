@@ -15,7 +15,7 @@ use windows::{
         Foundation::*,
         System::{Com::*, Ole::*, Registry::HKEY_CLASSES_ROOT, Variant::*},
     },
-    core::{GUID, HRESULT, Interface, PCWSTR, implement},
+    core::{GUID, HRESULT, Interface, PCWSTR, implement, w},
 };
 
 type Result<T> = std::result::Result<T, AutoError>;
@@ -177,8 +177,9 @@ impl ComServer {
         Self { object, sink: None, through_dispatch: false }
     }
 
-    /// Calls a member of IRtdServer through IDispatch; `arguments` are in the order of its declaration.
-    fn ask(&self, dispid: i32, arguments: &mut [VARIANT]) -> windows::core::Result<VARIANT> {
+    /// Calls a member of IRtdServer through IDispatch; `arguments` are in the order of its declaration. A server may have
+    /// its own number for the member (pywin32's do); `dispid` is the one in Excel's type library.
+    fn ask(&self, name: PCWSTR, dispid: i32, arguments: &mut [VARIANT]) -> windows::core::Result<VARIANT> {
         arguments.reverse();
         let params = DISPPARAMS {
             rgvarg: arguments.as_mut_ptr(),
@@ -187,6 +188,11 @@ impl ComServer {
             cNamedArgs: 0,
         };
         let server: IDispatch = self.object.cast()?;
+        let mut own = dispid;
+        let dispid = match unsafe { server.GetIDsOfNames(&GUID::zeroed(), &name, 1, 0, &mut own) } {
+            Ok(()) => own,
+            Err(_) => dispid,
+        };
         let mut answer = VARIANT::default();
         unsafe { server.Invoke(dispid, &GUID::zeroed(), 0, DISPATCH_METHOD, &params, Some(&mut answer), None, None) }?;
         Ok(answer)
@@ -202,12 +208,12 @@ impl ComServer {
             values::tagged(VT_ARRAY | VT_VARIANT, VARIANT_0_0_0 { parray: strings }),
             values::tagged(VT_BYREF | VT_BOOL, VARIANT_0_0_0 { pboolVal: &mut fresh }),
         ]);
-        self.ask(CONNECT_DATA, &mut *arguments)
+        self.ask(w!("ConnectData"), CONNECT_DATA, &mut *arguments)
     }
 
     fn refresh_through_dispatch(&self) -> windows::core::Result<(i32, *mut SAFEARRAY)> {
         let mut count = 0;
-        let answer = self.ask(REFRESH_DATA, &mut [values::tagged(VT_BYREF | VT_I4, VARIANT_0_0_0 { plVal: &mut count })])?;
+        let answer = self.ask(w!("RefreshData"), REFRESH_DATA, &mut [values::tagged(VT_BYREF | VT_I4, VARIANT_0_0_0 { plVal: &mut count })])?;
         if answer.vt() != VT_ARRAY | VT_VARIANT {
             return if answer.vt() == VT_EMPTY { Ok((count, ptr::null_mut())) } else { Err(DISP_E_TYPEMISMATCH.into()) };
         }
