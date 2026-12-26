@@ -114,6 +114,9 @@ impl WorkbookAutomation {
                 self.read_host(target, |session, sheet, _| {
                     let charts = session.host().model().definitions().charts(sheet);
                     let chart = charts.iter().find(|chart| chart.part == part).ok_or_else(|| AutoError::excel(424, "Object required"))?;
+                    if crate::chart::is_chart_sheet(session.host(), sheet) {
+                        return Ok(vec![(sheet, PagePart::Sheet)]);
+                    }
                     Ok(vec![(sheet, PagePart::Object(crate::page_export::PagedObject::Chart(chart.name.clone())))])
                 })?
             }

@@ -175,7 +175,7 @@ fn all_prefixes(tree: &XmlTree) -> Vec<(String, String)> {
 }
 
 fn opened(content: &[u8]) -> Result<OpenItem, AutoError> {
-    let tree = if content.is_empty() { XmlTree::default() } else { XmlTree::parse(content).map_err(|_| failed())? };
+    let tree = if content.is_empty() { XmlTree::default() } else { XmlTree::parse(&calc_doc::as_utf8(content)).map_err(|_| failed())? };
     let prefixes = all_prefixes(&tree);
     Ok(OpenItem { content: content.to_vec(), tree, prefixes })
 }

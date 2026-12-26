@@ -1875,7 +1875,7 @@ pub(crate) fn prepare_properties(
     if source.is_none() && host.model().sheet_by_id(sheet).is_none() {
         return Err("The chart worksheet no longer exists".into());
     }
-    if source.is_some_and(|s| s.is_macro_sheet()) || host.protection_refuses(sheet, crate::ProtectedEdit::Objects).unwrap_or(true) {
+    if source.is_some_and(|s| s.is_macro_sheet()) || host.objects_are_protected(sheet) {
         return Err(
             "Editing charts on this protected or macro worksheet is not modelled (dc-zjsg)".into(),
         );
@@ -3475,7 +3475,7 @@ pub(crate) fn editable(host: &HostState, sheet: SheetId, fail: &dyn Fn(&str) -> 
     if source.is_none() && host.model().sheet_by_id(sheet).is_none() {
         return Err(fail("The sheet is not in the workbook any more"));
     }
-    if source.is_some_and(|s| s.is_macro_sheet()) || host.protection_refuses(sheet, crate::ProtectedEdit::Objects).unwrap_or(true) {
+    if source.is_some_and(|s| s.is_macro_sheet()) || host.objects_are_protected(sheet) {
         return Err(fail("Creating charts requires an editable worksheet"));
     }
     if host.loaded().workbook_part().ends_with(".bin") {

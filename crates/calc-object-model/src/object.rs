@@ -507,6 +507,10 @@ pub enum BookPart {
     IconSet(u8),
     /// `Workbook.VBProject` or something in it, or `Application.VBE`. (dc-oxh8w.41)
     Code(CodePlace),
+    /// `Workbook.Queries`. (dc-3zb90)
+    Queries,
+    /// One of them, by a number of its own, because its name can change while a macro holds it.
+    Query(u32),
 }
 
 /// The macros of a workbook as macros see them (the library VBIDE). A module goes by a number of its own, because its name
@@ -722,6 +726,8 @@ pub enum ReportItem {
     ChartObject(String),
     /// The chart within a frame, identified by chart part or pending chart token.
     Chart(String),
+    /// The page setup of a chart on a worksheet, by chart part. (dc-3zb90)
+    ChartPage(String),
     /// A chart sheet retained from the workbook whose plot could not be loaded.
     ChartSheet,
     /// The title of the chart identified by chart part or pending chart token.
@@ -858,6 +864,7 @@ impl ReportItem {
         match self {
             Self::ChartObject(part)
             | Self::Chart(part)
+            | Self::ChartPage(part)
             | Self::ChartTitle(part)
             | Self::ChartShape(part)
             | Self::ChartShapes(part)
@@ -892,6 +899,7 @@ impl ReportItem {
         match self {
             Self::ChartObject(part)
             | Self::Chart(part)
+            | Self::ChartPage(part)
             | Self::ChartTitle(part)
             | Self::ChartShape(part)
             | Self::ChartShapes(part)

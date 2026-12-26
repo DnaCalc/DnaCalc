@@ -78,6 +78,7 @@ impl WorkbookAutomation {
                         None => return self.book_parent(target, *workbook),
                     },
                     BookPart::IconSet(_) => ("IconSets", BookPart::IconSets),
+                    BookPart::Query(_) => ("Queries", BookPart::Queries),
                     _ => return self.book_parent(target, *workbook),
                 };
                 let key = ObjectKey::BookPart { workbook: *workbook, part: collection };
@@ -266,7 +267,7 @@ impl WorkbookAutomation {
             Item::HeaderPicture(None, _) => ("PageSetup", Item::PageSetup),
             Item::HeaderPicture(Some(first), at) => ("HeaderFooter", Item::HeaderText(*first, *at)),
 
-            Item::ChartShapes(part) => ("Chart", Item::Chart(part.clone())),
+            Item::ChartShapes(part) | Item::ChartPage(part) => ("Chart", Item::Chart(part.clone())),
             Item::ShapeLink(id) => ("Shape", Item::Shape(*id)),
 
             // Threaded comments.

@@ -67,7 +67,7 @@ impl automation::BookRunner for Runner {
     fn close(&self) -> Result<bool, AutoError> {
         Ok(true)
     }
-    fn keep_sheets(&self, _: Vec<String>) -> Result<(), AutoError> {
+    fn keep_sheets(&self, _: Vec<String>, _: String) -> Result<(), AutoError> {
         Ok(())
     }
     fn calculate(&self, _: automation::AppCalculate) -> Result<(), AutoError> {
