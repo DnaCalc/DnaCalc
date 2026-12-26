@@ -237,6 +237,8 @@ impl WorkbookAutomation {
 
             Item::HeaderPage(_) => ("PageSetup", Item::PageSetup),
             Item::HeaderText(first, _) => ("Page", Item::HeaderPage(*first)),
+            Item::HeaderPicture(None, _) => ("PageSetup", Item::PageSetup),
+            Item::HeaderPicture(Some(first), at) => ("HeaderFooter", Item::HeaderText(*first, *at)),
 
             Item::ChartShapes(part) => ("Chart", Item::Chart(part.clone())),
             Item::ShapeLink(id) => ("Shape", Item::Shape(*id)),

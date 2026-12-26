@@ -150,7 +150,9 @@ pub use wire::{
     encode_batch, op_capabilities,
 };
 
+mod header_picture;
 mod page_setup;
+pub use header_picture::{HEADER_PICTURE_PLACES, HeaderPicture, VML_ONE, header_picture_place, is_header_picture_place};
 pub use page_setup::{HEADER_FIELDS, PAGE_SECTIONS, PageBreak, PageSetup};
 
 pub mod pivot;

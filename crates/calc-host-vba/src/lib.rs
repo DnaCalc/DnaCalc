@@ -144,7 +144,11 @@ impl ApplicationHost for VbaAutomationHost {
     fn close_after_macro(&self, workbook: u64, ask: bool) -> Result<(), AutoError> {
         let owner = self.owner.borrow().upgrade();
         match owner.is_some_and(|owner| owner.automation.runtime().ask_to_close(workbook, self.guarded || ask)) {
-            true => Ok(()),
+            // In Excel the code goes with its workbook: nothing after the Close runs, also not in what called it.
+            true => {
+                calc_vba::events::end_running_code();
+                Ok(())
+            }
             false => Err(AutoError::not_modelled("Workbook.Close of the workbook whose macro is running, in a page", "dc-oxh8w.75")),
         }
     }

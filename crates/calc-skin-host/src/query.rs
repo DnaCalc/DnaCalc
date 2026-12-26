@@ -2387,7 +2387,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 WorkbookQuery::PrintIgnoringArea { .. } => PrintScope::IgnoreArea,
                 _ => PrintScope::Sheet,
             };
-            query::PrintPreviewOf::encode(&print_preview(&state.controls, state.session().has_pending_calculation(), host, *sheet, selected, PrintLimits::PREVIEW, &mut meter)?)?
+            query::PrintPreviewOf::encode(&print_preview(&state.controls, &state.session(), host, *sheet, selected, PrintLimits::PREVIEW, &mut meter)?)?
         }
         WorkbookQuery::PrintPlan { source } => {
             let (sheet, selected) = match source {
@@ -2456,7 +2456,7 @@ fn print_part(session: &HostSession, controls: &SheetControls, sheet: Sheet, sco
         alternative: "Print a smaller area",
         ..QueryWork::scan(none, "")
     };
-    print_preview(controls, session.has_pending_calculation(), session.host(), sheet, scope, PrintLimits::FILE, &mut meter)
+    print_preview(controls, session, session.host(), sheet, scope, PrintLimits::FILE, &mut meter)
 }
 
 enum PrintScope<'a> {
@@ -2509,6 +2509,26 @@ fn print_plan(
     })
 }
 
+/// The pictures of the sheet's headers and footers as an image for the page.
+fn header_pictures(host: &HostState, sheet: calc_host::value::SheetId, meter: &mut QueryWork) -> Result<Vec<calc_skin::PrintHeaderPicture>, Refusal> {
+    use base64::Engine as _;
+    let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let setup = host.model().definitions().page_setup(sheet);
+    let mut out = Vec::new();
+    for (place, picture) in &setup.pictures {
+        let (width, height) = (picture.width as f64 / 9_525., picture.height as f64 / 9_525.);
+        let image = calc_doc_model::ShapePicture { image: Some(picture.image.clone()), ..Default::default() };
+        let svg = calc_chart_render::picture::source(&image).ok()
+            .and_then(|(kind, bytes)| picture.svg(width, height, &format!("data:{kind};base64,{}", encode(&bytes))))
+            .ok_or_else(|| unavailable("dc-3zb90", "Printing a header or footer picture of this kind"))?;
+        meter.charge_payload((svg.len().div_ceil(3) as u64) * 4)?;
+        out.push(calc_skin::PrintHeaderPicture {
+            place: place.clone(), width, height, image: format!("data:image/svg+xml;base64,{}", encode(svg.as_bytes())),
+        });
+    }
+    Ok(out)
+}
+
 /// A picture, or a shape filled with one, at any depth.
 fn holds_image(drawing: &calc_skin::DrawingObject) -> bool {
     drawing.picture.is_some() || drawing.children.iter().any(holds_image)
@@ -2527,7 +2547,7 @@ fn leave_values(cell: &mut calc_skin::WorkbookCell) {
 /// Held values need a visible warning. Never silently print an incomplete or stale projection.
 fn print_preview(
     controls: &SheetControls,
-    calculating: bool,
+    session: &HostSession,
     host: &HostState,
     sheet: Sheet,
     scope: PrintScope<'_>,
@@ -2535,7 +2555,7 @@ fn print_preview(
     meter: &mut QueryWork,
 ) -> Result<WorksheetPrint, Refusal> {
     let id = checked_sheet(host, sheet)?;
-    if calculating {
+    if session.has_pending_calculation() {
         return Err(invalid("Wait for calculation to finish before printing."));
     }
     let mut settings = calc_host::print_plan::page_settings(host, id);
@@ -2655,7 +2675,13 @@ fn print_preview(
     let print_area = crate::page_setup::print_area(host, id);
     let print_titles = crate::page_setup::print_titles(host, id);
     meter.charge_payload(print_area.len() as u64 + print_titles.len() as u64)?;
+    // A picture of cells has no headers, and draft quality leaves pictures out.
+    let header_pictures = if draft || settings.headers.is_empty() { Vec::new() } else { header_pictures(host, id, meter)? };
+    let path = session.file_location().and_then(|name| Some(name[..=name.rfind(['/', '\\'])?].to_owned())).unwrap_or_default();
     Ok(WorksheetPrint {
+        header_pictures,
+        path,
+        theme: host.theme_colours().to_vec(),
         print_area,
         print_titles,
         notes,

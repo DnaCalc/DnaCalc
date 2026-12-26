@@ -235,9 +235,7 @@ fn vml_controls(package: &Package, sheet_part: &str) -> Vec<VmlControl> {
             walk(child, shapes);
         }
     }
-    let Some(part) = package.relationships_of(Some(sheet_part)).and_then(|r| {
-        r.items().iter().find(|i| i.kind.ends_with("/vmlDrawing") && i.mode == crate::opc::TargetMode::Internal).and_then(|i| i.resolved.clone())
-    }) else {
+    let Some((_, part)) = super::header_pictures::sheet_drawing(package, sheet_part) else {
         return Vec::new();
     };
     let Some(root) = part_tree(package, &part) else { return Vec::new() };

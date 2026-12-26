@@ -226,6 +226,11 @@ fn chart_places() {
 }
 
 #[test]
+fn header_pictures() {
+    all_run(include_str!("fixtures/ordinary-macros/header_pictures.txt"));
+}
+
+#[test]
 fn ranges() {
     all_run(include_str!("fixtures/ordinary-macros/ranges.txt"));
 }
