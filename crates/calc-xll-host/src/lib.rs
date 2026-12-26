@@ -29,8 +29,13 @@ pub use calc_func::UserCallableIdentity as RtdProvider;
 pub use calc_func::{RtdConnection, RtdConnector, RtdLease, TopicKey};
 pub use calc_xll_abi::error_number;
 pub use callbacks::{dispatch, md_callback12, post_macro12};
-pub use calc_xll_values::{MacroWorkbook, RegistrationDocs};
+pub use calc_xll_values::{LATER_WORKSHEET_FUNCTIONS, MacroWorkbook, RegistrationDocs};
 pub use native::{AsyncReturn, RegistrationInfo, XllHost};
+
+/// The handle of the running program: `Application.Hinstance`, and what `xlGetInst` gives an add-in.
+pub fn program_instance() -> usize {
+    sys::process_instance()
+}
 pub use rtd::{RtdClient, RtdInput, RtdNotices, RtdServerObject, RtdServerSource, RtdServers};
 pub use stage::{ArgumentCrossing, CallOutcome, CallTrace, CallbackCrossing, ResultRelease};
 /// Where XLC_MESSAGE status text goes: the composition root implements it over the runtime's

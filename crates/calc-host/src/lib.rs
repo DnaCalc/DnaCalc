@@ -204,6 +204,7 @@ pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_
 mod chart_source;
 mod command;
 mod domain;
+mod linked_books;
 mod open_books;
 pub use domain::{CalculationDomain, DomainError, DomainProgress, DomainSaveId, DomainWorkbookId};
 mod envelope;
@@ -239,6 +240,7 @@ mod entry;
 mod entry_format;
 mod facts;
 mod font_measures;
+pub use font_measures::row_points;
 mod goal_seek;
 mod query;
 mod history;
@@ -381,7 +383,7 @@ mod sparklines;
 pub use calc_doc_model::{
     ChartAnchor, ChartErrorBars, ChartLabels, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
     GeometryCommand, GeometryPath, LineEnd, PictureMedia, Shape, ShapeBody, ShapeColour, ShapeFill,
-    ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeShadow, ShapeStyle,
+    ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeEffects, ShapeShadow, ShapeStyle,
     ShapeStyleRef, ShapeTextRun, Sparkline, SparklineGroup,
 };
 pub use shapes::{DrawingItem, Points, ShapeChange, ShapeOrder, shape_layers};

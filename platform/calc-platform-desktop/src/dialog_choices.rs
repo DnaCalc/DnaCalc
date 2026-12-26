@@ -60,6 +60,8 @@ pub enum Buttons {
     Ok,
     OkCancel,
     YesNo,
+    /// Yes and No, where Enter answers No: Yes gives something up.
+    NoYes,
     YesNoCancel,
     /// Yes, No and Cancel, labelled Save, Don't Save and Cancel, as Excel asks before closing a
     /// changed workbook. Save answers [`Pressed::Yes`] and Don't Save [`Pressed::No`].

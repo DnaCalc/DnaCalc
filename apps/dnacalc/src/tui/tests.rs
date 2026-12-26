@@ -116,6 +116,38 @@ fn saving_over_another_file_asks_and_a_refusal_is_told() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// Macros are left out of a file only when the person says so, and leaving waits for the answer.
+#[test]
+fn dc_0wff5__saving_without_macros_is_asked_about() {
+    let folder = folder("macros");
+    let module = calc_doc::SourceModule { name: "M", kind: calc_doc::SourceModuleKind::Standard, source: "Sub A()\r\nEnd Sub\r\n" };
+    let book = folder.join("b.xlsm");
+    std::fs::write(&book, calc_doc::source_vba_package(&[module]).unwrap()).unwrap();
+    let window = open(Some(&book.to_string_lossy()), None).unwrap();
+    let plain = folder.join("b.xlsx");
+    let save = || {
+        press(&window, "F12");
+        for _ in 0..200 {
+            window.press("Backspace").unwrap();
+        }
+        window.type_keys(&plain.to_string_lossy());
+        press(&window, "Enter");
+        assert!(window.screen().contains("Save without them?"), "{}", window.screen());
+    };
+    save();
+    press(&window, "Enter");
+    assert!(!plain.exists(), "going back is the first choice");
+    press(&window, "Escape");
+    save();
+    press(&window, "S");
+    assert!(plain.exists(), "{}", window.screen());
+    enter(&window, &["1"]);
+    press(&window, "Ctrl+Q");
+    press(&window, "Enter");
+    assert!(!window.quits() && window.screen().contains("Save without them?"), "{}", window.screen());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn arrow_keys_point_at_cells_in_a_formula() {
     let window = window();

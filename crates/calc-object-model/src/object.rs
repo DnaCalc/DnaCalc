@@ -22,6 +22,14 @@ pub enum ShapeLook {
     Shadow,
     /// `Shape.Shadow.ForeColor` (`ColorFormat`).
     ShadowColour,
+    /// `Shape.Glow` (`GlowFormat`).
+    Glow,
+    /// `Shape.Glow.Color` (`ColorFormat`).
+    GlowColour,
+    /// `Shape.SoftEdge` (`SoftEdgeFormat`).
+    SoftEdge,
+    /// `Shape.Reflection` (`ReflectionFormat`).
+    Reflection,
     /// `Shape.Fill.BackColor` (`ColorFormat`).
     BackColour,
     /// `Shape.Fill.GradientStops`.
@@ -476,6 +484,8 @@ pub enum BookPart {
     Xml(XmlPlace),
     /// `Workbook.SlicerCaches` or something in it. (dc-3zb90)
     Slicers(SlicerPlace),
+    /// A list of that class with nothing in it, since DNA Calc makes none of what it would hold. (dc-3zb90)
+    Nothing(&'static str),
     /// `Workbook.IconSets`.
     IconSets,
     /// One of them, by its `XlIconSet` number.
@@ -630,6 +640,13 @@ pub enum ReportItem {
     PivotItems(String, u32, PivotItemSet),
     /// One of them, by its number in the cache, which it keeps when it moves. `None` is "(All)", which a report filter shows.
     PivotItem(String, u32, Option<u32>),
+    /// `Range.PivotCell`: what the cell is in its PivotTable. (dc-3zb90)
+    PivotCell(String, CellKey),
+    /// Its `RowItems`, or its `ColumnItems` (`true`).
+    PivotItemList(String, CellKey, bool),
+    /// The line of the rows, or of the columns (`true`), that the cell is on: its place from zero, or `None` for the line
+    /// with the names of the fields.
+    PivotLine(String, bool, Option<u32>),
     /// The filters by labels, dates and values of the source field with that number.
     PivotFilters(String, u32),
     /// One of them, by its number in the table.

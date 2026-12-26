@@ -138,3 +138,11 @@ Set b = ActiveSheet.Shapes.BuildFreeform(msoEditingCorner, 100, 100)
 b.AddNodes msoSegmentLine, msoEditingAuto, 130, 100: b.AddNodes msoSegmentCurve, msoEditingCorner, 130, 120, 120, 140, 100, 140
 Set p2 = b.ConvertToShape: r = r & "|" & ActiveSheet.Shapes.Count & "|" & s.Name & "|" & p2.Type & " " & p2.Width & " " & p2.Height
 r = r & "|" & ActiveSheet.Shapes.AddCurve(p).Type
+
+# several_shapes_get_a_style | 5 5 -2 3 True 11 11
+Dim a As Shape, b As Shape, g: Set a = ActiveSheet.Shapes.AddShape(1, 10, 10, 40, 40): Set b = ActiveSheet.Shapes.AddShape(9, 90, 10, 40, 40): Set g = ActiveSheet.Shapes.Range(Array(a.Name, b.Name))
+g.ShapeStyle = 5: r = a.ShapeStyle & " " & g.ShapeStyle: b.ShapeStyle = 11: r = r & " " & g.ShapeStyle: b.ShapeStyle = 5: g.BackgroundStyle = 3: r = r & " " & b.BackgroundStyle
+g.Glow.Radius = 6: r = r & " " & (b.Glow.Radius = 6): b.ShapeStyle = 11: b.PickUp: g.Apply: r = r & " " & a.ShapeStyle & " " & g.ShapeStyle
+
+# all_charts_selected | 2 DrawingObjects 2
+Dim i: For i = 1 To 2: ActiveSheet.ChartObjects.Add 10, 100 * i, 100, 80: Next: r = ActiveSheet.ChartObjects.ShapeRange.Count: ActiveSheet.ChartObjects.Select: r = r & " " & TypeName(Selection) & " " & Selection.Count

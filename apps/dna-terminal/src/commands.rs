@@ -337,7 +337,7 @@ fn workbook(add: &mut dyn FnMut(&'static str, Run)) {
     add(PALETTE, Box::new(|window| told(window.open(crate::ask::Ask::Palette { text: String::new(), selected: 0 }))));
     add("shell.help", Box::new(|window| told(window.open(crate::ask::Ask::Help { from: 0 }))));
     add("file.save", Box::new(|window| match window.host(|host| host.location()) {
-        Some(path) => window.save_to(&path),
+        Some(path) => window.save_to(&path).map(drop),
         None => window.command_result("file.save-as"),
     }));
     add("file.save-as", Box::new(|window| {
@@ -770,23 +770,37 @@ impl Window {
         }
         let its_own = self.host(|host| host.location()).as_deref() == Some(path.as_str());
         if its_own || !self.host(|host| host.exists(&path)) {
-            return self.save_to(&path);
+            return self.save_to(&path).map(drop);
         }
         // The name alone: a whole path is often longer than the line.
         let name = path.rsplit(['/', '\\']).next().unwrap_or(&path);
         self.ask_choice(&format!("{name} exists. Replace it?"), &["Cancel", "Replace"], 0, move |window, chosen| {
-            if chosen == 1 { window.save_to(&path) } else { Ok(()) }
+            if chosen == 1 { window.save_to(&path).map(drop) } else { Ok(()) }
         });
         Ok(())
     }
 
-    fn save_to(&self, path: &str) -> Done {
-        if self.host(|host| host.save(path))? {
+    /// Whether the workbook is saved now. It is not while the person is asked about its macros.
+    fn save_to(&self, path: &str) -> Result<bool, String> {
+        if !self.host(|host| host.loses_macros(path)) {
+            return self.write_to(path, false);
+        }
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+        let place = path.to_owned();
+        self.ask_choice(&format!("{name} can't hold the macros. Save without them?"), &["Go back", "Save without macros"], 0, move |window, chosen| {
+            if chosen == 1 { window.write_to(&place, true).map(drop) } else { window.command_result("file.save-as") }
+        });
+        Ok(false)
+    }
+
+    fn write_to(&self, path: &str, drop_macros: bool) -> Result<bool, String> {
+        let saved = self.host(|host| host.save(path, drop_macros))?;
+        if saved {
             let place = self.host(|host| host.location()).unwrap_or_else(|| path.to_owned());
             self.tick(std::time::Duration::ZERO);
             self.say(format!("Saved {place}"));
         }
-        Ok(())
+        Ok(saved)
     }
 
     /// Opens the file at `path` in place of the workbook on show.
@@ -837,8 +851,9 @@ impl Window {
         self.ask_choice("Save the changes to this workbook?", &["Save", "Don't save", "Cancel"], 0, move |window, chosen| {
             match (chosen, window.host(|host| host.location())) {
                 (0, Some(path)) => {
-                    window.save_to(&path)?;
-                    then(window);
+                    if window.save_to(&path)? {
+                        then(window);
+                    }
                     Ok(())
                 }
                 (0, None) => window.command_result("file.save-as"),

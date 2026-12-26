@@ -1335,10 +1335,50 @@ fn a_python_add_in_stops_a_save() {
     check_saves(&kit.join("SaveCheck.xll"), &folder("python-save"));
 }
 
+/// Native-only: a Python add-in hears a right click before DNA Calc shows its menu, and can keep the menu away.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD"]
+fn a_python_add_in_hears_a_right_click() {
+    let kit = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit");
+    let (mine, level) = (folder("python-click"), MacroSecurity::Unguarded);
+    std::fs::copy(kit.join("xlOil.xll"), mine.join("Clicks.xll")).unwrap();
+    std::os::unix::fs::symlink(kit.join("lib"), mine.join("lib")).unwrap();
+    let code = "import xloil as xlo\ndef clicked(sheet, target, cancel):\n    xlo.active_workbook()[sheet]['A1'] = target.address(local=True)\n    \
+                cancel.value = True\nxlo.event.SheetBeforeRightClick += clicked\n";
+    std::fs::write(mine.join("Clicks.py"), code).unwrap();
+    let program = Program::start(&mine, level);
+    let origin = calc_host_vba::FileOrigin::Local;
+    program.host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), origin).unwrap();
+    program.browse(&mine.join("Clicks.xll"), level);
+    let started = Instant::now();
+    loop {
+        program.macros.tell_events(&program.host, &program.addins().desk);
+        run_queued(&program.native.borrow(), &program.macros, &program.host);
+        program.tick();
+        let stopped = program.session(|session| {
+            let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), 3, 2).unwrap();
+            session.hears_clicks(true) && session.notify_before_right_click(vec![calc_host::value::GridArea::cell(at)]).unwrap() == Some(true)
+        });
+        if stopped {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "{:?}", program.list());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(program.shown_at(1, 1), "B3");
+}
+
 /// The help page's table of which add-ins load in this program is what the program offers.
 #[test]
 fn the_help_page_says_which_addins_load_here() {
-    let place = if cfg!(windows) { "Windows app" } else { "Linux app" };
+    let place = if cfg!(windows) {
+        "Windows app"
+    } else if cfg!(target_os = "macos") {
+        "Mac app"
+    } else {
+        "Linux app"
+    };
     let guide = include_str!("../../../docs/user/add-ins.md");
     for route in routes(cfg!(windows)) {
         let loads = !matches!(route.way, AddinWay::Refused { .. });

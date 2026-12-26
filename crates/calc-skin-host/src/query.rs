@@ -255,6 +255,9 @@ fn pivot_detail(host: &HostState, at: CellKey, meter: &mut QueryWork) -> Result<
             wrap_width: None,
             icon: false,
             arrow: None,
+            turn: None,
+            script: None,
+            line: None,
         }).collect(),
     };
     let headers = detail.columns.iter().zip(1..).map(|(name, band)| (band, name.clone())).collect();
@@ -2920,7 +2923,7 @@ fn fit_contents(
         return Err(unsupported(&format!("{label} in this worksheet display")));
     }
     let metrics = fit_metrics(&geometry);
-    let visible = |at: CellKey| metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0;
+    let visible = |at: CellKey| !rows || metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0;
     let normal_line = geometry.normal_face.as_ref().map_or(20., calc_skin::CellFace::line);
     let merges = host.merged_areas(sheet);
     let keys = if automatic {
@@ -3020,6 +3023,7 @@ fn fit_samples(
 ) -> Result<AutoFitContents, Refusal> {
     let geometry = geometry(host, sheet);
     let metrics = fit_metrics(&geometry);
+    let usual_width = fit_metrics(&WorksheetGeometry { columns: Vec::new(), ..geometry.clone() }).width(1);
     let merges = host.merged_areas(sheet);
     let normal_line = geometry.normal_face.as_ref().map_or(20., calc_skin::CellFace::line);
     let unsupported = |what: &str| unavailable("dc-s2xup", what);
@@ -3038,8 +3042,12 @@ fn fit_samples(
         let at = projected.at();
         // A PivotTable's bold labels are wider.
         let dress = styles.look(host, at).filter(|look| matches!(look, calc_host::StyleLook::Over(_)));
-        let mut cell = show_cell_with(host, projected, dress.as_ref(), None);
-        if cell.text.is_empty() {
+        let look = conditional.look(host, at);
+        // A column is as wide as the bold letters or the number format of a conditional format want it.
+        let mut cell = show_cell_with(host, projected, dress.as_ref(), look.as_ref().filter(|_| !rows));
+        // A cell that shows its icon alone asks for no width.
+        let icon_alone = !rows && look.as_ref().and_then(|look| look.icon.as_ref()).is_some_and(|icon| !icon.show_value);
+        if cell.text.is_empty() || icon_alone {
             continue;
         }
         // Merged cells give their row one line's height, whether they wrap or hold several lines (dc-l3q7i).
@@ -3047,14 +3055,18 @@ fn fit_samples(
         if merged {
             cell.text = cell.text.replace(['\r', '\n'], " ");
         }
-        let wrap = rows && !merged && cell.wrap_text && matches!(cell.shown.value, RawValue::Text(_));
+        let spread = host.cell_alignment(at).is_some_and(|alignment| matches!(alignment.horizontal.as_deref(), Some("justify" | "distributed")));
+        let wrap = rows && !merged && (cell.wrap_text || spread) && matches!(cell.shown.value, RawValue::Text(_));
         if automatic && !wrap && !cell.face.as_ref().is_some_and(|face| face.line() > normal_line) {
             continue;
         }
-        let look = conditional.look(host, at);
         let alignment = host.cell_alignment(at);
-        let rotated = alignment.is_some_and(|alignment| alignment.text_rotation.as_deref().is_some_and(|rotation| rotation != "0"));
-        let unlike = rotated || alignment.is_some_and(|alignment| {
+        let number = matches!(cell.shown.value, RawValue::Number { .. });
+        // The file counts 1 to 90 upwards, 91 to 180 downwards, and says 255 for letters below each other.
+        let turn = alignment.and_then(|alignment| alignment.text_rotation.as_deref()?.trim().parse::<i16>().ok())
+            .filter(|rotation| !merged && (1..=180).contains(rotation) || *rotation == 255 && !merged)
+            .map(|rotation| calc_skin::TextTurn { degrees: if (91..=180).contains(&rotation) { 90 - rotation } else { rotation }, number });
+        let unlike = turn.is_some() || alignment.is_some_and(|alignment| {
             alignment.shrink_to_fit || rows && alignment.indent.as_deref().is_some_and(|indent| indent != "0")
                 || matches!(alignment.horizontal.as_deref(), Some("fill" | "justify" | "distributed"))
         }) || (!wrap && cell.text.contains('\n'))
@@ -3068,20 +3080,20 @@ fn fit_samples(
         if automatic && unlike {
             continue;
         }
-        if rotated {
-            // Turned text asks for hardly any width; the height it needs is not measured.
-            if rows {
-                return Err(unsupported(&format!("{label} for turned text")));
-            }
-            continue;
-        }
         // Without wrapping, a line break inside a text shows no second line.
         let wraps = alignment.is_some_and(|alignment| alignment.wrap_text || matches!(alignment.horizontal.as_deref(), Some("justify" | "distributed")));
-        if !wrap && !(wraps && !rows) {
-            cell.text = cell.text.replace(['\r', '\n'], "");
+        let mut controls = 0;
+        if turn.is_none() && !wrap && !(wraps && !rows) {
+            // It takes the six pixels of a character that no font has, and so does a tab.
+            controls = cell.text.chars().filter(|character| matches!(character, '\n' | '\t')).count() as u32;
+            cell.text = cell.text.replace(['\r', '\n', '\t'], "");
         }
+        // Excel gives a number with decimals in General three pixels more, unless its cell wraps.
+        let general = number && !wraps && turn.is_none() && cell.text.contains(['.', ','])
+            && host.number_format(at).is_none_or(|format| format.eq_ignore_ascii_case("General"))
+            && look.as_ref().is_none_or(|look| look.number_format.is_none());
         // A column keeps wrapped text as it wraps now, so it gets no wider for it.
-        let column_wrap = !rows && wraps && matches!(cell.shown.value, RawValue::Text(_));
+        let column_wrap = !rows && wraps && turn.is_none() && matches!(cell.shown.value, RawValue::Text(_));
         // Excel 16.0 widens a header with a filter arrow by 12 points, a centred one by 24, and covers the end of one
         // at the right (dc-l3q7i).
         let button = calc_host::filter_header_area(host, at).is_some() || pivot_arrows.contains(&at);
@@ -3099,14 +3111,22 @@ fn fit_samples(
             font: cell.font_effects,
             face: cell.face,
             borders: cell.borders,
-            wrap_width: (wrap || column_wrap).then(|| metrics.width(at.column())),
+            // In a narrower column than the sheet's usual one, Excel wraps for fitting as in the usual one (16.0.20729).
+            wrap_width: (wrap && turn.is_none() || column_wrap).then(|| {
+                let width = metrics.width(at.column());
+                if rows { width } else { width.max(usual_width) }
+            }),
             icon: !rows && look.is_some_and(|look| look.icon.is_some()),
             // Excel's step of indent is nine pixels.
             arrow: if rows { None } else {
                 let indent = host.cell_alignment(at).and_then(|alignment| alignment.indent.as_deref()?.parse::<u32>().ok()).unwrap_or(0);
                 let button = expander(host, at).map_or(0, |_| calc_skin::PivotExpander::room(indent));
-                Some(arrow.unwrap_or(0) + 9 * indent + button).filter(|pixels| *pixels > 0)
+                let general = if general { 3 } else { 0 };
+                Some(arrow.unwrap_or(0) + 9 * indent + button + general + 6 * controls).filter(|pixels| *pixels > 0)
             },
+            turn,
+            script: crate::cell_format::script(host, cell.style),
+            line: crate::cell_format::measured_line(host, cell.style),
         };
         samples.push(sample);
         // A column of a long list is measured by its longest texts.

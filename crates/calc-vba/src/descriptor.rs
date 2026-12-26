@@ -12,7 +12,8 @@ use calcvba_com::{
     TypeLibResolveRequest, TypeLibResolvedIdentity, TypeLibWireType,
 };
 use calcvba_symbol::TypeLibResolver;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// The members of Excel's `_Global` interface, the names a project can use without a qualifier
 /// (<https://learn.microsoft.com/dotnet/api/microsoft.office.interop.excel._global>). Any other name
@@ -493,14 +494,32 @@ impl DescriptorTypeLibResolver {
         library: &str,
         request: &TypeLibResolveRequest,
     ) -> Option<TypeLibMetadataBlob> {
-        resolve_library_from_descriptor(
+        // Every project asks for much the same types, and each of them twice: once to check its modules, and once to
+        // compile them. A type's metadata depends on nothing else than what is in the key.
+        type Key = (String, String, Option<String>, bool, crate::events::DocumentEvents);
+        static RESOLVED: LazyLock<Mutex<HashMap<Key, Arc<TypeLibMetadataBlob>>>> = LazyLock::new(Mutex::default);
+        let resolved = || RESOLVED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let key = (
+            library.to_owned(),
+            request.reference_name.clone(),
+            request.requested_coclass.clone(),
+            self.has_workbook,
+            self.events,
+        );
+        let known = resolved().get(&key).cloned();
+        if let Some(blob) = known {
+            return Some(TypeLibMetadataBlob::clone(&blob));
+        }
+        let blob = resolve_library_from_descriptor(
             Descriptor::get(),
             library,
             request,
             self.has_workbook,
             self.events,
             false,
-        )
+        )?;
+        resolved().insert(key, Arc::new(blob.clone()));
+        Some(blob)
     }
 }
 
@@ -886,12 +905,12 @@ pub(crate) fn application_alias_members(descriptor: &Descriptor) -> Vec<&Member>
     };
     let app = descriptor.default_interface(app);
     let functions = descriptor.default_interface(functions);
-    let mut seen = HashSet::new();
+    // Those that `Application` declares, and then those given already.
+    let mut seen: HashSet<String> = descriptor.members(app).iter().map(|m| m.name.to_ascii_lowercase()).collect();
     descriptor
         .members(functions)
         .into_iter()
         .filter(|m| m.invoke == InvokeKind::Method && m.dispid != 0)
-        .filter(|m| descriptor.members(app).iter().all(|a| !a.name.eq_ignore_ascii_case(&m.name)))
         .filter(|m| seen.insert(m.name.to_ascii_lowercase()))
         .collect()
 }

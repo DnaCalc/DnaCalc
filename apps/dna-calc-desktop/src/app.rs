@@ -267,6 +267,9 @@ struct App {
     /// What the pages and the workbooks' forms tell each other, and the window that shows each open form.
     forms: RefCell<Option<Rc<calc_vba::calcforms::MessageLink>>>,
     form_homes: RefCell<std::collections::BTreeMap<u64, std::rc::Weak<Window>>>,
+    /// What Finder and the menu bar asked for and the page has not been told yet.
+    #[cfg(target_os = "macos")]
+    asked: RefCell<VecDeque<calc_platform_desktop::Asked>>,
 }
 
 /// The mark on the page's messages about UserForms, both ways (desktop-bridge.js).
@@ -533,13 +536,29 @@ impl App {
     fn form_message(&self, message: &str) {
         let Some(link) = self.forms.borrow().clone() else { return };
         let served = link.take(message.to_owned()).and_then(|input| {
-            if input { self.with_shown_host(|host| host.form_input_came()).transpose() } else { Ok(None) }
+            if input { self.form_input_came() } else { Ok(()) }
         });
-        match served {
-            Ok(Some(_)) => self.post_primary_packets(),
-            Ok(None) => {}
-            Err(why) => eprintln!("dna-calc-desktop: UserForm: {why}"),
+        if let Err(why) = served {
+            eprintln!("dna-calc-desktop: UserForm: {why}");
         }
+    }
+
+    /// The input goes to the workbook of the window it came from. When that one runs nothing that takes it, the macro
+    /// that waits for the form is another workbook's.
+    fn form_input_came(&self) -> Result<(), String> {
+        let from = self.window();
+        let others = self.open_windows().into_iter().filter(|window| !Rc::ptr_eq(window, &from));
+        for window in std::iter::once(from.clone()).chain(others) {
+            let _for = self.serving(&window);
+            let taken = self.with_shown_host(|host| host.form_input_came()).transpose()?;
+            if taken.is_some() {
+                self.post_primary_packets();
+            }
+            if taken == Some(true) {
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// The page's messages held while VBA was stopped or held the thread, once the stopped call returned, in order.
@@ -838,6 +857,8 @@ impl App {
         self.deliver_held();
         self.serve_macro_files();
         self.serve_addins();
+        #[cfg(target_os = "macos")]
+        self.do_what_was_asked();
     }
 
     /// Native returns, RTD, calculation and the windows' sizes, once per tick.
@@ -918,7 +939,16 @@ impl App {
         for (channel, control, bytes) in carrier.tick(elapsed, Duration::from_millis(6)) {
             self.post_to(channel, &control, bytes.as_deref());
         }
+        let connected = carrier.primary().is_some();
         drop(carrier);
+        // The macros of a workbook that opened into this new window can show their forms now, in opening order.
+        let earlier_loads = self.open_windows().iter().take_while(|open| !std::ptr::eq(Rc::as_ptr(open), window))
+            .any(|open| open.given.borrow().is_some());
+        if connected && !earlier_loads && !HOLDING.get() && !self.in_vba_break()
+            && self.with_shown_host(|host| host.start_with_page()).unwrap_or(false)
+        {
+            self.post_primary_packets();
+        }
         #[cfg(windows)]
         self.follow_native_panes();
     }
@@ -978,6 +1008,8 @@ Open the download page now?"
     // The browser's processes start beside what the program does next.
     let browser = Window::begin(&shell, &o);
     note("browser asked for");
+    // Each workbook gets an object model for macros as it opens.
+    calc_host_vba::read_object_model_ahead();
     // The provisional workbook, which COM clients and the add-ins see until Classic's page connects:
     // with the desktop's fetch route, add-ins and RTD, as each workbook Classic opens has them.
     let macro_policy =
@@ -1110,6 +1142,8 @@ Open the download page now?"
         updates: Rc::new(updates),
         forms: RefCell::default(),
         form_homes: RefCell::default(),
+        #[cfg(target_os = "macos")]
+        asked: RefCell::default(),
     });
     {
         let weak = Rc::downgrade(&app);
@@ -1127,7 +1161,15 @@ Open the download page now?"
     #[cfg(windows)]
     app.hear_new_workbooks();
     #[cfg(windows)]
-    app.addin_list.desk.runs_commands_with(Rc::new(manage_addins::Commands(Rc::downgrade(&app))));
+    {
+        app.addin_list.desk.runs_commands_with(Rc::new(manage_addins::Commands(Rc::downgrade(&app))));
+        let weak = Rc::downgrade(&app);
+        app.com.objects.shows_messages(Rc::new(move |text, title, buttons| {
+            let app = weak.upgrade()?;
+            let _others = app.asking();
+            ask_for_addin(app.window().frame, text, title, buttons)
+        }));
+    }
     app.connect(&window)?;
     if window.web.is_some() {
         app.connect_forms();

@@ -85,10 +85,10 @@ pub fn resolve(colour: &ShapeColour, theme: &[String]) -> Option<Resolved> {
 }
 
 /// The line width of a style's `a:lnRef idx` (1, 2, 3) in the theme's line styles (`lines`, EMU), or the
-/// Office theme's (6350, 12700, 19050) where the workbook gives none.
+/// Office theme's (12700, 19050, 25400 since 2023) where the workbook gives none.
 pub fn style_line_weight(index: i64, lines: &[i64]) -> Option<i64> {
     let i = usize::try_from(index.checked_sub(1)?).ok()?;
-    lines.get(i).copied().filter(|&w| w > 0).or_else(|| [6_350, 12_700, 19_050].get(i).copied())
+    lines.get(i).copied().filter(|&w| w > 0).or_else(|| [12_700, 19_050, 25_400].get(i).copied())
 }
 
 /// Red, green and blue from 0 to 1.

@@ -1,5 +1,4 @@
-//! The window, the dialogs and the events of a Mac: AppKit. Type-checked for `aarch64-apple-darwin` and never run
-//! (docs/plan/MAC_PLAN.md says what to try, in which order).
+//! The window, the dialogs and the events of a Mac: AppKit. docs/plan/MAC_PLAN.md says what has been tried on a Mac.
 pub mod dialogs;
 pub mod http;
 pub(super) mod shell;
@@ -8,14 +7,23 @@ pub(super) mod view;
 use block2::RcBlock;
 use objc2::{MainThreadMarker, rc::Retained};
 use objc2_app_kit::{NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
-use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRunLoop, NSRunLoopCommonModes, NSTimer};
-use std::{ptr::NonNull, time::Duration};
+use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRunLoop, NSRunLoopCommonModes, NSTimer, NSURL};
+use std::{path::PathBuf, ptr::NonNull, time::Duration};
 
 /// The key that Escape is on every keyboard.
 const ESCAPE: u16 = 53;
 
 pub(super) fn main_thread() -> MainThreadMarker {
     MainThreadMarker::new().expect("a Mac's windows belong to the first thread of the program")
+}
+
+/// The path of a file the system names. A Mac takes the accents of a file's name apart (`e` and U+0301 for `\u{e9}`), and
+/// a workbook has to have the name it has on Windows. A disk that tells the two apart keeps the system's.
+pub(super) fn path_of(url: &NSURL) -> Option<PathBuf> {
+    let apart = url.path()?;
+    let whole = PathBuf::from(apart.precomposedStringWithCanonicalMapping().to_string());
+    let apart = PathBuf::from(apart.to_string());
+    Some(if apart.exists() && !whole.exists() { apart } else { whole })
 }
 
 /// Handles one of the window system's events, for which it waits if `wait`. Whether there was one.

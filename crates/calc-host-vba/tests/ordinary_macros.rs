@@ -166,6 +166,8 @@ fn run_book(locale: Option<calc_host::FormatProfile>, sheets: &[&str], parts: &s
     let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).file_session();
     files.write(name, &bytes).unwrap();
     assert_eq!(files.read(name).as_ref(), Ok(&bytes));
+    // A workbook that Excel saved, with a link to C:\Work\DnaCalc\cw-ceng\ylr\ylr-source.xlsx.
+    files.write(r"C:\Users\Browser\Documents\linked.xlsx", include_bytes!("../../calc-host/tests/fixtures/dc_ylr/oracle.xlsx")).unwrap();
     let options = HostOptions { locale, ..HostOptions::default() };
     let runtime = calc_host::automation::HostRuntime::new();
     runtime.set_regional_options(&options);
@@ -454,6 +456,18 @@ fn application_events() {
     all_run(include_str!("fixtures/ordinary-macros/application_events.txt"));
 }
 
+/// What Excel 16.0.20729 answers of features that nobody uses here, and passwords to open (dc-3zb90).
+#[test]
+fn plain_facts() {
+    all_run(include_str!("fixtures/ordinary-macros/plain_facts.txt"));
+}
+
+/// Links to other workbooks (dc-3zb90): their values are read again.
+#[test]
+fn links() {
+    all_run(include_str!("fixtures/ordinary-macros/links.txt"));
+}
+
 /// Cell styles that are changed while cells have them (dc-lj4j5), also in a file that is saved and opened again.
 #[test]
 fn style_changes() {
@@ -511,6 +525,12 @@ fn workbook_settings() {
 #[test]
 fn sheet_objects() {
     all_run(include_str!("fixtures/ordinary-macros/sheet_objects.txt"));
+}
+
+/// What Excel 16.0.20729 answers of the settings of a chart's parts (dc-3zb90).
+#[test]
+fn chart_parts() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_parts.txt"));
 }
 
 /// What Excel 16.0.20729 answered on 25 December 2026 to questions about titles, axes and legends (dc-3zb90).

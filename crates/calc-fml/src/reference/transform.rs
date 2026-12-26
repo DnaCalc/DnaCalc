@@ -1312,15 +1312,20 @@ fn convert_notation_impl(
         }
     }
     for site in bind_references(&tree, from, anchor, catalog) {
-        let operand = match &site.binding {
-            Ok(operand) => operand,
+        let written = String::from_utf16(&units[site.span.start..site.span.end()]).ok()?;
+        let bound = match &site.binding {
+            Ok(operand) => operand.shape,
+            Err(super::BindError::ExternalWorkbook) => match spelled_reference(split_qualifier(&written).1, at, from) {
+                Some(shape) => shape,
+                None if placing == Placing::Name => return None,
+                None => continue,
+            },
             Err(_) if placing == Placing::Name => return None,
             Err(_) => continue,
         };
-        if matches!(operand.shape, ReferenceShape::Deleted) {
+        if matches!(bound, ReferenceShape::Deleted) {
             continue;
         }
-        let written = String::from_utf16(&units[site.span.start..site.span.end()]).ok()?;
         let (qualifier, selector) = if site.structured { split_table_qualifier(&written) } else { split_qualifier(&written) };
         // A table selector keeps its authored membership and current-row semantics
         // through a copy. Converting its bound area would freeze it to old cells.
@@ -1334,9 +1339,9 @@ fn convert_notation_impl(
         }
         // Binding orders each axis independently to share evaluation plans. A
         // notation change should keep the endpoints and their axes as written.
-        let shape = match operand.shape {
+        let shape = match bound {
             ReferenceShape::Area { .. } | ReferenceShape::Rows { .. } | ReferenceShape::Columns { .. } => {
-                spelled_range(selector, at, from).unwrap_or(operand.shape)
+                spelled_range(selector, at, from).unwrap_or(bound)
             }
             shape => shape,
         };
@@ -1488,6 +1493,25 @@ fn change_reference_type(
             last: column(last)?,
         },
         ReferenceShape::Deleted => ReferenceShape::Deleted,
+    })
+}
+
+/// A reference to cells of another workbook, without its qualifier.
+fn spelled_reference(text: &str, at: CellKey, from: ReferenceNotation) -> Option<ReferenceShape> {
+    use notation::Spelled;
+
+    if split_range(text).len() == 2 {
+        return spelled_range(text, at, from);
+    }
+    let one = match from {
+        ReferenceNotation::A1 => notation::a1(text.trim(), at.row(), at.column()),
+        ReferenceNotation::R1C1 => notation::r1c1(text.trim()),
+    };
+    Some(match one? {
+        Spelled::Cell(cell) => ReferenceShape::Cell(cell),
+        Spelled::Row(row) => ReferenceShape::Rows { first: row, last: row },
+        Spelled::Column(column) => ReferenceShape::Columns { first: column, last: column },
+        Spelled::OutsideGrid(_) => return None,
     })
 }
 
@@ -2171,6 +2195,22 @@ mod tests {
         let mut ids: IdAllocator<SheetId> = IdAllocator::new();
         let (one, two) = (ids.issue().unwrap(), ids.issue().unwrap());
         (Sheets(vec![("Sheet1", one), ("Sheet2", two)]), one, two)
+    }
+
+    #[test]
+    fn references_to_other_workbooks_move_and_change_notation() {
+        let (catalog, one, _) = fixture();
+        let cell = |row, column| CellKey::new(one, row, column).unwrap();
+        let (a1, r1c1) = (ReferenceNotation::A1, ReferenceNotation::R1C1);
+        for (text, copied, other) in [
+            ("[1]Sheet1!A1+1", "[1]Sheet1!B3+1", "[1]Sheet1!R[-1]C[-1]+1"),
+            ("SUM('[1]My Sheet'!$A1:B$20)", "SUM('[1]My Sheet'!$A3:C$20)", "SUM('[1]My Sheet'!R[-1]C1:R20C)"),
+            ("VLOOKUP(A1,[2]S!$A:$B,2,0)", "VLOOKUP(B3,[2]S!$A:$B,2,0)", "VLOOKUP(R[-1]C[-1],[2]S!C1:C2,2,0)"),
+        ] {
+            assert_eq!(relocated(text, cell(2, 2), cell(4, 3), &catalog).as_deref(), Some(copied));
+            assert_eq!(convert_notation(text, cell(2, 2), a1, r1c1, &catalog).as_deref(), Some(other));
+            assert_eq!(convert_notation(other, cell(2, 2), r1c1, a1, &catalog).as_deref(), Some(text));
+        }
     }
 
     fn rows(sheet: SheetId, change: &str, first: u32, count: u32) -> StructuralEdit {

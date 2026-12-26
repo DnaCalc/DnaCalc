@@ -36,7 +36,7 @@ pub(crate) mod conditional;
 mod data_model;
 pub use data_model::TextQueryTable;
 mod error;
-mod external;
+pub(crate) mod external;
 pub(crate) mod identities;
 pub(crate) mod filter;
 pub(crate) mod header_pictures;
@@ -643,6 +643,7 @@ pub struct LoadedWorkbook {
     styles: Arc<StyleTable>,
     theme_colors: Arc<[String]>,
     theme_line_widths: Arc<[i64]>,
+    theme_formats: Arc<calc_doc_model::ThemeFormats>,
     theme_fonts: Arc<[String; 2]>,
     date_system: DateSystem,
     compatibility_version: u32,
@@ -985,6 +986,11 @@ impl LoadedWorkbook {
         review::persons(&self.package)
     }
     /// Whether the source package contains the named part.
+    /// Whether only a password opens the file.
+    pub fn has_password(&self) -> bool {
+        self.package.encryption().is_some_and(|how| !how.is_default())
+    }
+
     pub fn has_part(&self, name: &str) -> bool {
         self.package.part(name).is_some()
     }
@@ -1662,6 +1668,11 @@ impl LoadedWorkbook {
     /// 1, 2 and 3 draw with; empty without a theme part (dc-zjsg.2).
     pub fn theme_line_widths(&self) -> &[i64] {
         &self.theme_line_widths
+    }
+
+    /// The fills and shadows of the theme's format scheme, which the style of a shape names by number.
+    pub fn theme_formats(&self) -> &calc_doc_model::ThemeFormats {
+        &self.theme_formats
     }
 
     /// The theme's Latin typefaces for headings and for text; empty where the theme part gives none (dc-to9xy).
@@ -2689,7 +2700,9 @@ fn load_as_it_is(
         None => StyleTable::default(),
     };
     let cell_formats = u32::try_from(styles.cell_formats.len()).unwrap_or(u32::MAX);
-    let theme = match workbook_part_of(package, &workbook, THEME)? {
+    let theme_part = workbook_part_of(package, &workbook, THEME)?;
+    let theme_formats = Arc::new(theme::read_formats(package, theme_part.as_deref()));
+    let theme = match theme_part {
         Some(part) => theme::read_theme_parts(package, &part)?,
         None => theme::Theme::default(),
     };
@@ -3134,6 +3147,7 @@ fn load_as_it_is(
         styles,
         theme_colors: theme.colors.into(),
         theme_line_widths: theme.line_widths.into(),
+        theme_formats,
         theme_fonts: Arc::new(theme.fonts),
         date_system,
         compatibility_version,

@@ -91,7 +91,7 @@ impl Default for Bars {
 
 impl Bars {
     pub(super) fn press(self, session: Session, sheet: Sheet, control: &FormControlObject, event: &PointerEvent) {
-        if event.button() != 0 || event.ctrl_key() || !matches!(control.kind.as_str(), "Scroll" | "Spin") {
+        if event.button() != 0 || dna_kit::mac::control_held(&event) || !matches!(control.kind.as_str(), "Scroll" | "Spin") {
             return;
         }
         let Some((part, act)) = part(event) else { return };
@@ -193,7 +193,7 @@ pub(super) fn choices(
     view! {
         <select class="dna-sheet-choices" data-worksheet-choices=control.name.clone() aria-label=label.to_owned()
             style:left=left style:top=top style:width=width style:height=height
-            on:mousedown=move |event| if event.ctrl_key() { event.prevent_default(); select(); }
+            on:mousedown=move |event| if dna_kit::mac::control_held(&event) { event.prevent_default(); select(); }
             on:keydown=move |event| event.stop_propagation()
             on:contextmenu=menu
             on:change=move |event| {

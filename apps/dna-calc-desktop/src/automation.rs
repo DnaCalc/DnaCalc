@@ -71,6 +71,9 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
             window => window as isize,
         }
     }
+    fn hinstance(&self) -> isize {
+        calc_xll_host::program_instance() as isize
+    }
     fn run(
         &self,
         name: &str,

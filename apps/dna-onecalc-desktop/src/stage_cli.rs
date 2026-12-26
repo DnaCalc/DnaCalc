@@ -126,10 +126,11 @@ mod tests {
     #[test]
     fn the_command_line_lists_the_cabinet_and_shows_each_formula_on_the_stage() {
         let deps = std::env::current_exe().unwrap().parent().unwrap().to_owned();
-        let built = [deps.join("libcalc_xll_demo.so"), deps.parent().unwrap().join("libcalc_xll_demo.so")]
+        let library = format!("{}calc_xll_demo{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+        let built = [deps.join(&library), deps.parent().unwrap().join(&library)]
             .into_iter()
             .find(|path| path.is_file())
-            .expect("cargo builds libcalc_xll_demo.so beside the tests");
+            .expect("cargo builds the demo add-in's library beside the tests");
         assert_eq!(calc_xll_demo::NAME, "DNA Calc demo add-in");
         // The host loads files named as add-ins are.
         let dir = std::env::temp_dir().join(format!("dna-onecalc-cli-{}", std::process::id()));

@@ -292,7 +292,7 @@ fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitCont
             .map(|(band, pixels)| {
                 let pixels = pixels.ceil();
                 let size = match column_digit {
-                    None => (pixels * 0.75).max(contents.default_row_height).min(409.0),
+                    None => (pixels * 0.75).max(contents.default_row_height).min(409.5),
                     Some(digit) => ((pixels - 5.0) / digit).clamp(1.0, 255.0),
                 };
                 (band, size)
@@ -336,7 +336,10 @@ pub(crate) fn extents(grid: &HtmlElement, column_digit: Option<f64>, contents: &
             },
             if sample.wrap_width.is_none() && super::alignment::figures(&sample.text) { "dna-number" } else { "" },
         ));
-        if let Some(css) = face(sample.face.as_deref(), None) {
+        // Superscript and subscript are drawn in letters of two thirds.
+        let small = sample.script.and_then(|_| sample.face.as_deref().or(contents.normal_face.as_ref()))
+            .map(|face| calc_skin::CellFace { name: face.name.clone(), size: face.size * 2. / 3. });
+        if let Some(css) = face(small.as_ref().or(sample.face.as_deref()), None) {
             probe.style().set_css_text(&css);
         }
         let style = probe.style();
@@ -353,14 +356,30 @@ pub(crate) fn extents(grid: &HtmlElement, column_digit: Option<f64>, contents: &
     let mut extents = BTreeMap::<u32, f64>::new();
     for (sample, probe) in contents.samples.iter().zip(elements) {
         let rect = probe.get_bounding_client_rect();
+        let own = sample.face.as_deref().or(contents.normal_face.as_ref());
+        let line = sample.line.or_else(|| own.map(calc_skin::CellFace::line)).unwrap_or(20.);
+        if let Some(turn) = sample.turn {
+            let size = turned(sample, own, line, rect.width()).size(turn.degrees, turn.number);
+            let pixels = if column_digit.is_some() { size.0 } else { size.1 };
+            extents.entry(sample.band).and_modify(|held| *held = held.max(pixels)).or_insert(pixels);
+            continue;
+        }
         let pixels = match column_digit {
+            None if sample.script.is_some() || accounting(sample) => {
+                let line = match sample.script {
+                    Some(calc_skin::CellScript::Super) => (line * 1.12).round(),
+                    Some(calc_skin::CellScript::Sub) => line + (line / 7.).round().max(4.),
+                    None => line,
+                };
+                line + if accounting(sample) { 3. } else { 0. }
+            }
             // Borders lie on the grid lines. Excel gives a row one more pixel for a medium or thick one above or
             // below, the row's `thickTop` and `thickBot`, and none for a thin one.
             // A double or thick line makes the row a pixel higher on either edge, a medium one only on the lower.
             None => rect.height() + [(sample.borders.top, 3), (sample.borders.bottom, 2)].into_iter()
                 .filter(|&(border, least)| border.is_some_and(|border| super::borders::width(super::borders::line(border).0) >= least))
                 .count() as f64,
-            Some(digit) if sample.face.is_none() && !sample.font.italic && sample.wrap_width.is_none() => {
+            Some(digit) if sample.face.is_none() && sample.script.is_none() && !sample.font.italic && sample.wrap_width.is_none() => {
                 let mut width = digit_run(&sample.text, digit);
                 if width.is_none() && !sample.font.bold {
                     width = label_width(&sample.text, digit);
@@ -384,6 +403,30 @@ pub(crate) fn extents(grid: &HtmlElement, column_digit: Option<f64>, contents: &
     }
     probes.remove();
     Some(extents)
+}
+
+/// The accountant's underlines stand lower and make the row higher.
+fn accounting(sample: &calc_skin::AutoFitSample) -> bool {
+    use calc_skin::UnderlineStyle::{DoubleAccounting, SingleAccounting};
+    matches!(sample.font.underline, Some(SingleAccounting | DoubleAccounting))
+}
+
+/// What the size of a turned text depends on. `width` is what the browser gives its longest line with the margin.
+fn turned(sample: &calc_skin::AutoFitSample, face: Option<&calc_skin::CellFace>, line: f64, width: f64) -> calc_skin::TurnedText {
+    use calc_skin::TurnedText;
+    let lines: Vec<&str> = sample.text.split('\n').collect();
+    let plain = sample.face.is_none() && sample.script.is_none() && !sample.font.bold && !sample.font.italic;
+    let known = |text: &str| text.bytes().map(calc_skin::normal_label_advance).sum::<Option<i32>>().map(f64::from);
+    let ink = lines.iter().map(|text| known(text).filter(|_| plain)).collect::<Option<Vec<_>>>()
+        .map_or((width - 7.).max(1.), |inks| inks.into_iter().fold(0., f64::max));
+    TurnedText {
+        ink: ink.round() + f64::from(sample.arrow.unwrap_or(0)),
+        letters: lines.iter().map(|text| text.chars().count()).max().unwrap_or(0),
+        lines: lines.len(),
+        line,
+        digit: face.and_then(|face| face.digit(face.pixels(1.))).unwrap_or(7.),
+        normal_digit: 7.,
+    }
 }
 
 #[cfg(test)]

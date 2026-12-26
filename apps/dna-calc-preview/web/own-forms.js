@@ -177,7 +177,13 @@
           option.told = attributes(option, (control.rowMarks || [])[at] || [], option.told);
           var chosen = (control.value || []).indexOf(at) >= 0;
           if (option.selected !== chosen) { option.selected = chosen; }
+          // Each row's element lies over its painted row.
+          if (kind === "list") { style(option, { boxSizing: "border-box", height: control.rowHeight * ZOOM + "px", minHeight: "0", padding: "0", margin: "0", font: "10px/1 sans-serif", overflow: "hidden" }); }
         });
+        if (kind === "list") {
+          style(node, { boxSizing: "border-box", border: "0", padding: "2px 0" });
+          node.scrollTop = control.firstRow * control.rowHeight * ZOOM;
+        }
         if (!(control.value || []).length && node.selectedIndex >= 0) { node.selectedIndex = -1; }
       } else if (kind === "tabs") {
         var left = 1.5;
