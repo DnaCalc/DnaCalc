@@ -1140,6 +1140,18 @@ impl HostObjectServices for ModelObject {
         Some(name.trim_start_matches('_').to_owned())
     }
 
+    /// For an outside COM object that asks for a member's number before it calls it.
+    fn has_member(&self, name: &str) -> bool {
+        lookup_member_by_name(self.object.interface, Some(name), InvokeKind::Get).is_some()
+            || lookup_member_by_name(self.object.interface, Some(name), InvokeKind::Put).is_some()
+            || (d_is_application(self.object.interface)
+                && crate::descriptor::application_alias_members(Descriptor::get())
+                    .into_iter()
+                    .any(|member| member.name.eq_ignore_ascii_case(name)))
+            || crate::calcforms::sheet_control(self.model.identity_space(), &self.object.key, name).is_some()
+            || self.model.get_dynamic_property(&self.object, name).is_some()
+    }
+
     fn is_same_object(&self, other: &HostObject) -> bool {
         let Some(other) = other.payload().and_then(|payload| payload.downcast_ref::<ModelPayload>()) else {
             return false;
