@@ -100,9 +100,19 @@ xlOil's test workbooks hold the values that Excel for Windows saved. `cargo test
 | `TestSQL.xlsx` | 57 of 59 | the name of a kept database, which is new each time |
 | `TestUtils.xlsx` | 453 of 501 | 47 are sorted random numbers, one a name |
 | `TestTestAddin.xlsx` (C++) | 22 of 25 | `testTranspose` |
-| `PythonTest.xlsx` | 157 of 183 | file names, Windows paths, thread numbers, a product code, faults of the older xlOil that saved the file, and one date that differs by 1 ULP |
+| `PythonTest.xlsx` | 157 of 183 | file names, Windows paths, thread numbers, a product code, faults of the older xlOil that saved the file, and one date (`D91`) |
 
-The original xlOil hasn't been run beside this one in Excel yet.
+The original xlOil 0.22.1 ran in Excel 16.0.20729 on 26 December 2026 (Python 3.12, pandas 2.3.3). Every formula cell and every cell that a result spilled
+into was compared with ours, numbers by their bits:
+
+| Workbook | Equal | The others |
+|---|---|---|
+| `TestSQL.xlsx` | 57 of 59 | the last letter of a kept database's name: it counts how often the cell was calculated |
+| `TestUtils.xlsx` | 482 of 544 | one such letter, one `RAND()`, and the 60 sorted numbers that come after it |
+| `PythonTest.xlsx` | 219 of 236 | 5 such letters, 3 thread numbers, 6 cells about a file that the workbook names with a backslash, the product code and its check, and the check of all |
+| `PythonTestAsync.xlsm`, without the old module | 18 of 23 | two times of the day, a check of one, and the workbook's name in two |
+
+`D91` is `0x1.2aaaaaaaa0000p-2` in both. The value saved in the file is from an older version. With pandas 3.1.2 the original fails on columns of text; ours was run with 3.0.5.
 
 ## Changes that would help xlOil itself
 

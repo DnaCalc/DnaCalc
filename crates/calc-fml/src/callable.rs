@@ -662,7 +662,8 @@ impl CallableTable {
     }
 
     /// [`Self::add_from`] for the functions of the workbook's own project: one of a name that is here already takes its
-    /// place in this workbook. A cell that calls a name finds the workbook's function before an add-in's.
+    /// place in this workbook. A cell that calls a name finds the workbook's function before an add-in's,
+    /// as Excel 16.0.20729 does.
     pub fn put_over(&mut self, own: &CallableTable) -> Result<(), String> {
         for key in own.entries.keys() {
             if let Some(old) = self.entries.remove(key) {
