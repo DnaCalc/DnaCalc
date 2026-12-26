@@ -17,6 +17,8 @@ pub(crate) struct PrintRegions<'a> {
     pub layout: &'a calc_skin::metrics::GridMetrics,
     pub plan: &'a calc_skin::print::PrintPlan,
     pub explicit: bool,
+    /// The size of the page of a chart sheet, which its chart fills.
+    pub fills: Option<(f64, f64)>,
 }
 
 impl PrintRegions<'_> {
@@ -55,7 +57,11 @@ pub(crate) fn worksheet_objects(
     let charts = views
         .into_iter()
         .filter(|chart| print.is_none_or(|regions| regions.intersects(chart.place, 0)))
-        .map(|chart| {
+        .map(|mut chart| {
+            if let Some((width, height)) = print.and_then(|regions| regions.fills) {
+                chart.place = ChartPlace::Absolute { x: 0., y: 0., width, height };
+                chart.size = Some((width * 72. / 96., height * 72. / 96.));
+            }
             let image = render_chart_image(&chart, None, print.is_some(), meter)?;
             // A chart keeps its name but not its id. Its frame is no drawing the reader holds.
             let layer = layer(&|(id, name)| *name == chart.name && !shape_ids.contains(id));

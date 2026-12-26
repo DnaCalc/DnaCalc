@@ -163,7 +163,16 @@ impl HostState {
 
     /// A copy of a sheet has its ranges too.
     pub(crate) fn copy_edit_ranges(&mut self, source: SheetId, copy: SheetId) {
-        let mut ranges = self.edit_ranges(source);
+        let ranges = self.edit_ranges(source);
+        self.set_copied_ranges(ranges, copy);
+    }
+
+    /// The same for a sheet of the workbook `from`.
+    pub(crate) fn take_edit_ranges(&mut self, from: &Self, source: SheetId, copy: SheetId) {
+        self.set_copied_ranges(from.edit_ranges(source), copy);
+    }
+
+    fn set_copied_ranges(&mut self, mut ranges: Vec<EditRange>, copy: SheetId) {
         if ranges.is_empty() {
             return;
         }

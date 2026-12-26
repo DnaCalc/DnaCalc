@@ -26142,20 +26142,13 @@ fn dc_xki2a__stored_drawing_only_protection_guards_forms_buttons() {
         invoke(&model, &tab, "ProtectDrawingObjects", vec![]),
         Ok(AutoValue::Bool(true))
     ));
-    let hide = || {
-        invoke_kind(
-            &model,
-            &button,
-            "Visible",
-            InvokeKind::Put,
-            vec![AutoValue::I4(0)],
-        )
-    };
-    assert!(matches!(hide(), Err(AutoError::NotModelled { .. })));
-    assert_eq!(i4(&model, &button, "Visible"), -1);
-    invoke_kind(&model, &tab, "Unprotect", InvokeKind::Method, vec![]).unwrap();
-    hide().unwrap();
+    // A macro hides and shows a button there, but does not take it away (mvf1).
+    let gone = || invoke_kind(&model, &button, "Delete", InvokeKind::Method, vec![]);
+    assert!(matches!(gone(), Err(AutoError::Excel { number: -2147024809, .. })));
+    invoke_kind(&model, &button, "Visible", InvokeKind::Put, vec![AutoValue::I4(0)]).unwrap();
     assert_eq!(i4(&model, &button, "Visible"), 0);
+    invoke_kind(&model, &tab, "Unprotect", InvokeKind::Method, vec![]).unwrap();
+    gone().unwrap();
 }
 
 /// Excel 16.0.20625, mac1 Windows case 64.

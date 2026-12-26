@@ -69,8 +69,8 @@ pub(crate) fn prepare(
     if host.revision().get() != revision {
         return Err("The workbook changed; reopen Page Setup (dc-971p)".into());
     }
-    // Excel permits changing the worksheet-scoped Print_Area and Print_Titles names on a
-    // protected worksheet (mac1 cases 6, 86 and 90). Other Page Setup edits need an editable sheet.
+    // Excel permits changing the worksheet-scoped Print_Area and Print_Titles names on a protected worksheet (mac1 cases
+    // 6, 86 and 90), and a macro changes everything of its page setup (mvf1).
     let print_names_only = (change.print_area.is_some() || change.print_titles.is_some())
         && change.attributes.is_empty()
         && change.headers.is_empty()
@@ -80,7 +80,7 @@ pub(crate) fn prepare(
     let worksheet = host.loaded().sheet(sheet).is_some_and(|loaded| {
         !loaded.is_macro_sheet() && loaded.preserved_kind().is_none()
     }) && !crate::chart::is_chart_sheet(host, sheet);
-    if !print_names_only || !worksheet {
+    if (!print_names_only || !worksheet) && !host.edited_by_a_program() {
         crate::can_edit(host, CellKey::new(sheet, 1, 1).map_err(|e| e.to_string())?)?;
     }
     let original = host.model().definitions().page_setup(sheet);

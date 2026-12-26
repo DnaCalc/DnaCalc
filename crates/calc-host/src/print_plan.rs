@@ -41,7 +41,11 @@ pub fn print_geometry(host: &HostState, sheet: SheetId) -> Geometry {
 
 /// The sheet's stored page setup as the pagination reads it.
 pub fn page_settings(host: &HostState, sheet: SheetId) -> PageSettings {
-    let setup = host.model().definitions().page_setup(sheet);
+    let mut setup = host.model().definitions().page_setup(sheet);
+    // A chart sheet prints on landscape paper unless it says otherwise.
+    if crate::chart::is_chart_sheet(host, sheet) && setup.get("pageSetup", "orientation").is_none() {
+        setup.sections.entry("pageSetup".into()).or_default().insert("orientation".into(), "landscape".into());
+    }
     let brk = |b: crate::PageBreak| ModelBreak {
         id: b.id,
         min: b.min,
@@ -177,6 +181,23 @@ pub fn print_titles(
     Ok((rows, cols))
 }
 
+/// The page of a chart sheet, which its chart fills; `None` for a worksheet, and no page for a sheet without its chart.
+pub fn chart_page(host: &HostState, sheet: SheetId, geometry: &Geometry) -> Option<Result<PrintPlan, String>> {
+    crate::chart::is_chart_sheet(host, sheet).then(|| {
+        let layout = calc_session_types::metrics::sheet_metrics(Some(geometry.bands()));
+        let mut plan = crate::printing::filled_page(&page_settings(host, sheet), &layout)?;
+        let (area, corner) = (&mut plan.pages[0], |row, column| CellKey::new(sheet, row, column).map_err(|error| error.to_string()));
+        let last = area.body.1;
+        let cells = Area::of(GridArea::new(corner(1, 1)?, corner(last.2, last.3)?).map_err(|error| error.to_string())?);
+        area.body = cells;
+        area.regions[0].area = cells;
+        if !host.model().definitions().charts(sheet).iter().any(|chart| chart.prints && !chart.hidden) {
+            plan.pages.clear();
+        }
+        Ok(plan)
+    })
+}
+
 /// The pagination of one sheet, from its stored setup.
 pub fn print_plan(
     host: &HostState,
@@ -185,6 +206,9 @@ pub fn print_plan(
     extent: (u32, u32),
     limits: PrintLimits,
 ) -> Result<PrintPlan, String> {
+    if let Some(page) = chart_page(host, sheet, geometry) {
+        return page;
+    }
     let area = crate::print_name(host, sheet, "_xlnm.Print_Area").unwrap_or_default();
     let areas = print_areas(host, sheet, &area, geometry, extent)?;
     plan_for_areas(host, sheet, geometry, &areas, limits)

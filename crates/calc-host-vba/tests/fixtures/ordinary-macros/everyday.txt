@@ -93,3 +93,7 @@ w.Range("H1").ListNames: r = w.Range("H1").Value & " " & w.Range("I1").Value & "
 With ActiveWindow: Range("C1:R1").Select: .Zoom = True: r = .Zoom & "/" & .ScrollColumn: Range("A11:A110").Select: .Zoom = True: r = r & "/" & .Zoom & "/" & .ScrollRow: Range("A1:Z3").Select: .Zoom = True: r = r & "/" & .Zoom: End With
 # a date written day first where months come first | 26 Dec 2026/26 Dec 2026/True/True/5 Dec 2026/6 May 2026/False
 Dim d As Date: d = Format(DateSerial(2026, 12, 26), "dd-MM-yyyy"): r = Format(d, "d mmm yyyy") & "/" & Format(CDate("26/12/2026"), "d mmm yyyy") & "/" & IsDate("26-12-2026") & "/" & IsDate("26-12-26") & "/" & Format(CDate("12/5/2026"), "d mmm yyyy") & "/" & Format(CDate("05-06-2026"), "d mmm yyyy") & "/" & IsDate("31-2-2026")
+# dates and numbers of Germany in de-DE | 1,5/2,5/5.6.2026/März/1.234,50/05.06.2026/13:05:00/Freitag/6/31.12.2026/13.03.2026
+r = CStr(1.5) & "/" & CDbl("2,5") & "/" & Format(CDate("5.6.2026"), "d.m.yyyy") & "/" & MonthName(3) & "/" & Format(1234.5, "#,##0.00") & "/" & DateSerial(2026, 6, 5) & "/" & TimeSerial(13, 5, 0) & "/" & Format(DateSerial(2026, 6, 5), "dddd") & "/" & Month("5/6/2026") & "/" & CDate("12/31/2026") & "/" & CDate("13. März 2026")
+# dates of Great Britain in en-GB | 5 Dec 2026/25/12/2026/26 Dec 2026/1.5
+r = Format(CDate("5/12/2026"), "d mmm yyyy") & "/" & DateSerial(2026, 12, 25) & "/" & Format(CDate("12-26-2026"), "d mmm yyyy") & "/" & 1.5

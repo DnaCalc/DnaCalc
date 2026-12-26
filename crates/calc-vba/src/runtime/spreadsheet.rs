@@ -169,7 +169,7 @@ fn scoped_context<T>(
     call: impl FnOnce() -> Result<T, Error>,
 ) -> Result<T, Error> {
     let refused = RefCell::new(None);
-    let result = CONTEXT.set((context, &refused, available), call);
+    let result = crate::region::in_region(|| CONTEXT.set((context, &refused, available), call));
     match refused.into_inner() {
         Some(message) => Err(Error::HostRefused(message)),
         None => result,

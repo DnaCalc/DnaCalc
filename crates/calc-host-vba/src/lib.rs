@@ -996,6 +996,7 @@ impl WorkbookEvents {
         {
             session.set_formula_policy(calc_host::FormulaPolicy::guarded());
         }
+        calc_vba::region::set_region(session.host().entry_environment().profile);
         self.sync_current_directory(session);
         // The project is what this workbook offers the other open workbooks' qualified calls (dc-snz.9).
         session.set_project_functions(Some(self.functions()));

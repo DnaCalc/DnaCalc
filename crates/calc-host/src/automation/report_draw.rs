@@ -1245,11 +1245,8 @@ impl WorkbookAutomation {
                         .map(|x| x.name().text().to_string_lossy())
                         .ok_or_else(geometry::type_mismatch)?;
                     let qualifier = format!("'{}'!", name.replace('\'', "''"));
-                    ChartSeriesSource::Reference(geometry::address(
-                        &ReferenceLike::area(*area),
-                        AddressOptions::default(),
-                        Some(&qualifier),
-                    )?)
+                    let cells = geometry::address(&ReferenceLike::area(*area), AddressOptions::default(), None)?;
+                    ChartSeriesSource::Reference(format!("{qualifier}{cells}"))
                 }
                 (None, Some(source)) => source.clone(),
                 _ => return Err(geometry::type_mismatch()),
@@ -1940,7 +1937,6 @@ impl WorkbookAutomation {
             let (_, sheet, _) = Self::report_key(target)?;
             return self.command(call, |session| {
                 Self::control_of(session, sheet, id)?;
-                self.guard_drawing_objects(session, sheet)?;
                 Ok(WorkbookCommand::FormControlVisibility { sheet, id, visible })
             });
         }

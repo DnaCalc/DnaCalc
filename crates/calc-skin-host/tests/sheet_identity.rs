@@ -553,8 +553,6 @@ fn dc_e0v7r_1__a_refused_sheet_copy_leaves_stamp_and_history_untouched() {
     let page = Page::open(package());
     let copy = |sheet, before| ModelChange::CopySheet { sheet, before };
     let (notes, secret) = (page.sheet("Notes"), page.sheet("Secret"));
-    let refusal = page.refuse(page.batch(copy(page.sheet("Chart1"), None)));
-    assert!(matches!(&refusal, Refusal::NotModelled { owner, .. } if owner == "dc-oxh8w.43"), "{refusal:?}");
     assert!(matches!(page.refuse(page.batch(copy(secret, None))), Refusal::Excel { .. }));
 
     // Not beside another change, not at a revision that has passed, not before a sheet that is gone.
@@ -569,6 +567,15 @@ fn dc_e0v7r_1__a_refused_sheet_copy_leaves_stamp_and_history_untouched() {
     let gone = page.sheet("Input");
     page.commit(ModelChange::DeleteSheet { sheet: gone, confirmed: true });
     page.refuse(page.batch(copy(notes, Some(gone))));
+}
+
+/// A chart sheet is copied as a worksheet is, and the copy has the next free name.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_chart_sheet_is_copied() {
+    let page = Page::open(package());
+    page.commit(ModelChange::CopySheet { sheet: page.sheet("Chart1"), before: None });
+    assert!(page.book().body.sheets.iter().any(|entry| entry.name == "Chart1 (2)"));
 }
 
 /// U0.10 (dc-e0v7r.2): the color of a sheet's tab.
