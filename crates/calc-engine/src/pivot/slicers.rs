@@ -63,7 +63,9 @@ pub fn slicer_order(cache: &PivotCache, field: usize, descending: bool) -> Vec<u
     order.sort_by(|&a, &b| {
         let blank = |at: usize| matches!(items[at], PivotItem::Missing);
         let compared = records::compare(&items[a], &items[b]).unwrap_or(Ordering::Equal);
-        blank(a).cmp(&blank(b)).then(if descending { compared.reverse() } else { compared })
+        // Blanks are the greatest: last on the way up, first on the way down (Excel 16.0.20729, dc-p1ef1.17).
+        let order = blank(a).cmp(&blank(b)).then(compared);
+        if descending { order.reverse() } else { order }
     });
     order.into_iter().map(|at| at as u32).collect()
 }
