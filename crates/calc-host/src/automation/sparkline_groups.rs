@@ -150,7 +150,7 @@ impl WorkbookAutomation {
             m.spark_group(t, |_, _| Ok(AutoValue::Empty))?;
             m.range_of(t, vec![GridArea::cell(cell)])
         });
-        on("SparklineGroup", "SourceData", Get, |m, t, c| m.spark_source(t, c, |source| source.group_data.or(source.data)));
+        on("SparklineGroup", "SourceData", Get, |m, t, c| m.spark_source(t, c, |source| source.group_data.or(source.group_list).or(source.data)));
         on("Sparkline", "SourceData", Get, |m, t, c| m.spark_source(t, c, |source| source.data));
         on("SparklineGroup", "DateRange", Get, |m, t, c| m.spark_source(t, c, |source| Some(source.dates.unwrap_or_default())));
         for (member, kind) in [("DateRange", Put), ("ModifyDateRange", Method)] {
@@ -456,7 +456,7 @@ impl WorkbookAutomation {
         self.change_spark_group(target, call, |session, cell| {
             let sheet = cell.sheet();
             let held = session.host().sparkline_sources(cell).ok_or_else(gone)?;
-            let data = data.or(held.group_data.as_deref()).ok_or_else(|| failed(call, "the data is no one range"))?;
+            let data = data.or(held.group_data.as_deref()).or(held.group_list.as_deref()).ok_or_else(|| failed(call, "the data is no one range"))?;
             let own = held.cells.as_deref().and_then(|text| area_of(session.host().resolve_reference_text(cell, text)));
             let area = area.or(own).ok_or_else(|| failed(call, "the sparklines are in no one row or column"))?;
             Ok(SparklineChange::Place { cell, data: Self::spark_data(session, sheet, data)?, cells: area })

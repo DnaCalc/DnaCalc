@@ -177,6 +177,8 @@ impl WorkbookAutomation {
         on("ChartFormat", "Line", Get, Self::paint_line);
         on("Interior", "Color", Get, Self::interior_color);
         on("Interior", "Color", Put, Self::interior_put_color);
+        on("Series", "HasLeaderLines", Get, Self::series_leader_lines);
+        on("Series", "HasLeaderLines", Put, Self::series_leader_lines);
         on("Series", "HasDataLabels", Get, Self::series_has_labels);
         on("Series", "HasDataLabels", Put, Self::series_put_has_labels);
         on(
@@ -257,6 +259,10 @@ impl WorkbookAutomation {
         on("DataLabels", "Delete", Method, Self::labels_delete);
         for label in ["DataLabel"] {
             on(label, "Text", Get, Self::label_text);
+            on(label, "Text", Put, Self::label_put_text);
+            on(label, "AutoText", Get, Self::label_auto_text);
+            on(label, "AutoText", Put, Self::label_auto_text);
+            on(label, "Characters", Get, |m, t, c| m.element_characters(t, c));
             on(label, "ShowValue", Get, Self::labels_show_value);
             on(label, "ShowValue", Put, Self::labels_put_show_value);
             on(label, "ShowCategoryName", Get, Self::labels_show_category);

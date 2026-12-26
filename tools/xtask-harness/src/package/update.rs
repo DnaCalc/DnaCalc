@@ -205,7 +205,7 @@ fn try_one(options: &Options, program: &str, keys: &[String], folder: &Path, tri
     let found = place.check(&|name, most| {
         let bytes = fs::read(options.out.join(name)).map_err(|why| format!("{name}: {why}"))?;
         fetched.set(fetched.get() + bytes.len());
-        if bytes.len() as u64 <= most { Ok(bytes) } else { Err(format!("{name} is larger than the list says")) }
+        if bytes.len() as u64 <= most { Ok(Some(bytes)) } else { Err(format!("{name} is larger than the list says")) }
     })?;
     let Found::Ready(release) = found else { return Err(format!("build {} finds no update", was.build)) };
     drop(place.enter(Kind::Window, &[]).map_err(|why| why.to_string())?);

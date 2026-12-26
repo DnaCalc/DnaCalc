@@ -30,6 +30,23 @@ pub(super) fn fresh(style: &ChartTextStyle) -> Vec<u8> {
     out.extend(b"</a:pPr></a:p></c:txPr>");
     out
 }
+/// `c:tx` or another holder of a text of its own, a paragraph for each line, in one font.
+pub(super) fn words(holder: &str, text: &str, style: &ChartTextStyle) -> Vec<u8> {
+    let mut out = format!("<c:{holder} xmlns:c=\"{C}\" xmlns:a=\"{A}\"><c:rich><a:bodyPr/><a:lstStyle/>").into_bytes();
+    for line in text.split(['\n', '\r']) {
+        out.extend(b"<a:p><a:pPr>");
+        out.extend(font_xml(style, "defRPr"));
+        out.extend(b"</a:pPr>");
+        if !line.is_empty() {
+            out.extend(b"<a:r>");
+            out.extend(font_xml(style, "rPr"));
+            out.extend(format!("<a:t>{}</a:t></a:r>", plain_text(line)).into_bytes());
+        }
+        out.extend(b"</a:p>");
+    }
+    out.extend(format!("</c:rich></c:{holder}>").into_bytes());
+    out
+}
 fn rebuild(xml: &XmlPart, span: (usize, usize), end: usize, mut patches: Vec<Patch>) -> Vec<u8> {
     patches.sort_by_key(|(s, _)| *s);
     let mut splice = Splice::new(&xml.bytes()[span.0..end]);
@@ -335,7 +352,7 @@ pub(crate) fn validate(style: &ChartTextStyle) -> Result<(), &'static str> {
     if style
         .color
         .as_ref()
-        .is_some_and(|s| s.len() != 6 || !s.bytes().all(|c| c.is_ascii_hexdigit()))
+        .is_some_and(|s| !super::colour::known(s))
     {
         return Err("Use a six-digit RGB text colour or Automatic (dc-zjsg)");
     }

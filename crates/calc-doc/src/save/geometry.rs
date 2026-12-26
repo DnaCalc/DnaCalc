@@ -37,7 +37,7 @@ fn row_tag(
 ) -> Vec<u8> {
     let mut attrs = attributes(format, true);
     if height_changed {
-        attrs[1].1 = format.size().map(|_| "1".to_owned());
+        attrs[1].1 = format.size().filter(|_| !format.best_fit()).map(|_| "1".to_owned());
     } else {
         attrs.remove(1);
     }

@@ -3,6 +3,7 @@
 //! that do not know the chart. The structure follows [MS-ODRAWXML] 2.24.3. Excel's own files name the cells through
 //! hidden names (`_xlchart.v1.0`); the references themselves are written here.
 use super::*;
+use super::super::parts;
 use calc_doc_model::{ChartAxis, ChartPaint};
 
 pub(super) const CX: &str = "http://schemas.microsoft.com/office/drawing/2014/chartex";
@@ -589,7 +590,7 @@ pub(super) fn companions(chart: &Chart) -> Result<[Companion; 2], SaveRefusal> {
     const PLAIN: &str = "idx=\"0\"/>";
     let kind = chart.plots.first().map_or("", |plot| plot.kind.as_str());
     let tiles = matches!(kind, "cx:treemap" | "cx:sunburst");
-    let mut style = format!("{HEAD}<cs:chartStyle {NAMESPACES} id=\"410\">");
+    let mut style = format!("{HEAD}<cs:chartStyle {NAMESPACES} id=\"{}\">", if chart.looks.style > 48 { chart.looks.style } else { 410 });
     for name in ELEMENTS {
         if name == "dataPointMarkerLayout" {
             style += "<cs:dataPointMarkerLayout symbol=\"circle\" size=\"5\"/>";
@@ -621,9 +622,13 @@ pub(super) fn companions(chart: &Chart) -> Result<[Companion; 2], SaveRefusal> {
     }
     style += "</cs:chartStyle>";
     let accents: String = (1..=6).map(|accent| format!("<a:schemeClr val=\"accent{accent}\"/>")).collect();
-    let colors = format!("{HEAD}<cs:colorStyle {NAMESPACES} meth=\"cycle\" id=\"10\">{accents}<cs:variation/></cs:colorStyle>");
+    let colors = format!("{HEAD}<cs:colorStyle {NAMESPACES} meth=\"cycle\" id=\"{}\">{accents}<cs:variation/></cs:colorStyle>", chart.looks.colors.max(10));
     let named = |name: &str| match chart.part.rsplit_once("/dnaChart") {
         Some((folder, number)) => Ok(format!("{folder}/{name}{number}")),
+        None if !is_modern(chart) => {
+            let (folder, file) = chart.part.rsplit_once('/').unwrap_or(("xl/charts", &chart.part));
+            Ok(format!("{folder}/{name}-{file}"))
+        }
         None => Err(SaveRefusal::ChartNotModelled { part: chart.part.clone(), detail: "A new chart needs a part name of its own".into(), owner: "dc-zjsg" }),
     };
     Ok([
@@ -640,6 +645,22 @@ pub(super) fn companions(chart: &Chart) -> Result<[Companion; 2], SaveRefusal> {
             bytes: colors.into_bytes(),
         },
     ])
+}
+
+/// Gives a chart of the file the style and color parts of a style that it did not have.
+pub(super) fn restyled(package: &Package, before: &Chart, after: &Chart, out: &mut Changes) -> Result<(), SaveRefusal> {
+    if (before.looks.style, before.looks.colors) == (after.looks.style, after.looks.colors) || after.looks.style <= 48 {
+        return Ok(());
+    }
+    let held = package.relationships_of(Some(&after.part));
+    for companion in companions(after)? {
+        let own = held.iter().flat_map(|own| own.items()).find(|used| used.kind == companion.relationship).and_then(|used| used.resolved.clone());
+        let part = own.unwrap_or(companion.part);
+        parts::put_part(package, out, &part, companion.bytes);
+        parts::ensure_content_type(package, out, &part, companion.content_type)?;
+        parts::ensure_relationship(package, out, &after.part, companion.relationship, &part)?;
+    }
+    Ok(())
 }
 
 /// `graphic`, the chart's `xdr:graphicFrame`, as the choice of a reader that knows the chart, beside a text box of

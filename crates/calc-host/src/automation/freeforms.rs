@@ -1,6 +1,6 @@
 //! Shapes that a macro draws from points (dc-3zb90): `Shapes.AddPolyline`, `AddCurve`, and `BuildFreeform` with
 //! `FreeformBuilder.AddNodes` and `ConvertToShape`. Compared with Excel 16.0.20729 on
-//! 26 December 2026, but for a curve whose handles Excel chooses.
+//! 26 December 2026.
 use super::report::report;
 use super::report_draw::number;
 use super::*;
@@ -18,15 +18,64 @@ pub(crate) enum Segment {
     Move((f64, f64)),
     Line((f64, f64)),
     Curve([(f64, f64); 3]),
+    /// A curve whose handles Excel chooses once the whole shape is known ([`bent`]).
+    Smooth((f64, f64)),
 }
 
 impl Segment {
     fn points(&self) -> &[(f64, f64)] {
         match self {
-            Segment::Move(at) | Segment::Line(at) => std::slice::from_ref(at),
+            Segment::Move(at) | Segment::Line(at) | Segment::Smooth(at) => std::slice::from_ref(at),
             Segment::Curve(points) => points,
         }
     }
+}
+
+/// The path with handles for its smooth curves. At a point between two curves the line runs along the way from the point
+/// before to the point after, and each handle has a sixth of that way; at an end it runs to the next point. One curve
+/// alone, the last of two, and curves along one line are straight. Excel gives the handle at the last point of a longer
+/// open path a quarter more; why is not known.
+fn bent(path: &[Segment]) -> Vec<Segment> {
+    let mut made: Vec<Segment> = Vec::new();
+    let mut rest = path;
+    while let Some(first) = rest.first() {
+        let run: Vec<(f64, f64)> = rest.iter().map_while(|segment| if let Segment::Smooth(at) = segment { Some(*at) } else { None }).collect();
+        if run.is_empty() {
+            made.push(first.clone());
+            rest = &rest[1..];
+            continue;
+        }
+        rest = &rest[run.len()..];
+        let start = made.last().and_then(|segment| segment.points().last()).copied().unwrap_or(run[0]);
+        let points: Vec<(f64, f64)> = std::iter::once(start).chain(run).collect();
+        let end = points.len() - 1;
+        let (across, down) = (points[end].0 - start.0, points[end].1 - start.1);
+        let closed = end > 2 && across == 0.0 && down == 0.0;
+        let straight = points.windows(3).all(|three| {
+            let [a, b, c] = three else { return true };
+            ((b.0 - a.0) * (c.1 - b.1) - (b.1 - a.1) * (c.0 - b.0)).abs() < 1e-9
+        });
+        let handle = |at: usize| {
+            let (before, after) = match at {
+                _ if closed && (at == 0 || at == end) => (points[end - 1], points[1]),
+                0 => (points[0], points[1]),
+                _ if at == end => (points[end - 1], points[end]),
+                _ => (points[at - 1], points[at + 1]),
+            };
+            let part = if at == end && !closed { 5.0 / 24.0 } else { 1.0 / 6.0 };
+            ((after.0 - before.0) * part, (after.1 - before.1) * part)
+        };
+        for at in 1..=end {
+            let to = points[at];
+            made.push(if straight || end == 2 && at == 2 {
+                Segment::Line(to)
+            } else {
+                let (from, (dx, dy), (ex, ey)) = (points[at - 1], handle(at - 1), handle(at));
+                Segment::Curve([(from.0 + dx, from.1 + dy), (to.0 - ex, to.1 - ey), to])
+            });
+        }
+    }
+    made
 }
 
 fn out_of_range() -> AutoError {
@@ -125,8 +174,7 @@ impl WorkbookAutomation {
                 (false, _) => Segment::Line(point(2)?),
                 (true, true) if c.args.len() == 8 => Segment::Curve([point(2)?, point(4)?, point(6)?]),
                 (true, true) => return Err(out_of_range()),
-                // Excel draws a smooth curve through the point, by a rule of its own.
-                (true, false) => return Err(AutoError::not_modelled("FreeformBuilder.AddNodes with a curve that Excel bends itself", FREEFORMS)),
+                (true, false) => Segment::Smooth(point(2)?),
             };
             m.runtime().app.freeforms.borrow_mut().get_mut(Self::freeform_of(t)?.0).ok_or_else(busy)?.push(segment);
             Ok(AutoValue::Empty)
@@ -197,6 +245,7 @@ impl WorkbookAutomation {
     /// Puts the path on the drawing `target`: its rectangle is the one its points fill, and it is closed when it ends
     /// where it began.
     fn add_freeform(&self, target: &ObjectRef, call: &Call<'_>, path: &[Segment]) -> Reply {
+        let path = &bent(path);
         let all: Vec<(f64, f64)> = path.iter().flat_map(|segment| segment.points().iter().copied()).collect();
         if all.len() < 2 || all.iter().any(|(x, y)| !x.is_finite() || !y.is_finite() || *x < 0.0 || *y < 0.0) {
             return Err(out_of_range());
@@ -209,7 +258,7 @@ impl WorkbookAutomation {
         let point = |(x, y): (f64, f64)| -> GeometryPoint { (emu(x - left).to_string(), emu(y - top).to_string()) };
         let mut commands: Vec<GeometryCommand> = path.iter().map(|segment| match segment {
             Segment::Move(at) => GeometryCommand::Move(point(*at)),
-            Segment::Line(at) => GeometryCommand::Line(point(*at)),
+            Segment::Line(at) | Segment::Smooth(at) => GeometryCommand::Line(point(*at)),
             Segment::Curve(points) => GeometryCommand::Cubic(points.map(point)),
         }).collect();
         if all.first() == all.last() {

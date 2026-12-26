@@ -733,9 +733,12 @@ the format, `What:=""` with a replacement, the values a new `CellFormat` reads, 
 - `AddPolyline`, `AddCurve` and `BuildFreeform` (`freeforms.rs`) make one `custGeom` path in the box around its points; a path that
   ends where it began is closed, and another has no fill. A curve whose handles Excel chooses (`msoSegmentCurve` with
   `msoEditingAuto`) is refused: its rule is not known.
-- Slicers (`slicer_objects.rs`) are those of tables. What is chosen is the filter of the table's column, so a slicer has nothing of
+- Slicers (`slicer_objects.rs`) are those of tables and of PivotTables. What is chosen in a table's is the filter of the table's column, so a slicer has nothing of
   its own to choose. `SlicerCaches.Add2` makes a cache that lives in the session only until its first `Slicers.Add`, because the file
-  has no cache without a slicer here. Slicers of PivotTables are kept in the file and not listed.
+  has no cache without a slicer here. Those of a
+  PivotTable choose among the items of its field, and Excel's answers of 26 December 2026 are the test (`pivot_slicers`): a field
+  that is not there is error -2147319765, a calculated field -2147418113, a second cache of a field 1004. A cache can serve several
+  PivotTables of one source (`SlicerPivotTables`). The newest PivotTable of a sheet is `PivotTables(1)`.
 - Excel 16.0.20729 answered 219 questions about 10j to 10t on 26 December 2026. The answers that DNA Calc gives too are
   `sheet_answers.txt`; the list of the others, with the reasons, is in
   `/mnt/project-files/object-model-coverage/sheets-objects/differences.md`.
@@ -774,6 +777,39 @@ the format, `What:=""` with a replacement, the values a new `CellFormat` reads, 
   What stays keeps its text and look. The kind of the chart, or the second argument, says which list counts. Stacked columns and bars
   keep their overlap. The trendlines that some layouts of scatter charts add are not in yet, and radar charts can't be made by a macro.
 - `ChartStyle`, `ChartColor` and `ClearToMatchStyle` are refused.
+
+## 10x. Chart styles, and colors in charts (dc-3zb90)
+
+`Chart.ChartStyle`, `ChartColor`, `ClearToMatchStyle` and `Shapes.AddChart2` dress a chart in one of Excel's styles.
+`calc-host/src/chart_styles.txt` has a line for each style of each family of charts (201 and up), read from charts that
+Excel 16.0.20729 saved; the older styles 1 to 48 are made by rule in `chart_styles.rs`. `chart_style_answers.rs` asks 318
+styled charts of the macro's side and compares them with Excel's answers; `known-differences.tsv` lists the parts that still
+differ (shadows, which are neither drawn nor answered; gaps and overlaps of charts without columns).
+
+- Colors in the chart model are `RRGGBB` or a color of the theme with its modifiers (`accent1+lumMod=60000+lumOff=40000`).
+  A gradient or a pattern is a `ChartGradient`; a pattern has its preset and two colors. The modifiers of a color work on
+  whole numbers without rounding between them; only the outcome is rounded to 8 bits, half down (50% gray is 7F7F7F).
+- What a person changed stays when another style is chosen. What was as its style made it changes. `ClearToMatchStyle`
+  takes all of it back.
+- A part that looks as its style says answers `ObjectThemeColor` 0 and `Transparency` -2147483648. Without fill or line it
+  answers `RGB` 0, theme -2, `Visible` -1 and `Weight` -2147483648. A color that a macro set answers its own.
+- `RGB` of a gradient is that of the stop listed first; a pattern answers like no fill. `Brightness` is told only when
+  `lumMod` and `lumOff` alone make the color.
+- A pie answers for its series what its first slice has. Labels and axis titles that are added later take the style's letters.
+- A marker that the style gives reads as -4105, automatic. A radar chart has no axis of categories (`HasAxis(1)` is False).
+- `Scenarios.CreateSummary` writes its sheet from B2 on; the words, bold cells and gray cells are Excel's.
+- The equation of a trendline leaves out a term that is exactly nothing (`y = x^2`).
+
+## 10y. Rows that grow with their letters (dc-3zb90)
+
+A row that nobody gave a height follows its largest letters and its lines (`row_growth.rs`), and shrinks back when they go.
+A line is `size * 1.3` points, up to a whole pixel (26 points gives 33.75, wrapped text a multiple of its line). Such a row
+is `best_fit` in the model and is saved with `ht` but without `customHeight`, as Excel does. A row whose height a person or
+a macro set stays; `AutoFit` takes that back. Merged cells don't count. A format for more than 2,000 rows at once leaves
+them. Text with a line feed that a macro enters turns `WrapText` on.
+
+- Differences from Excel that stay: places and sizes of controls and buttons in whole pixels, the closing point that Excel
+  adds to a freeform that ends where it began, and `Window.Split = True` after both splits were taken away.
 
 ## 11. Open items
 

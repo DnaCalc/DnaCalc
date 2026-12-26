@@ -669,6 +669,26 @@ impl WorkbookAutomation {
         if let Some((_, kind)) = kinds.iter().find(|(known, _)| *known == xl) {
             return self.design_chart(target, call, &[crate::ChartDesign::Kind((*kind).into())]);
         }
+        if matches!(xl, 72..=75) {
+            // The points of a scatter chart, with lines between them.
+            if !self.real_chart(target, |chart| chart.plots.iter().all(|plot| plot.kind == "scatterChart"))? {
+                self.invoke_named(target, "ChartType", InvokeKind::Put, &[AutoValue::I4(-4169)])?;
+            }
+            return self.change_chart(target, call, |chart| {
+                for series in chart.plots.iter_mut().filter(|plot| plot.kind == "scatterChart").flat_map(|plot| &mut plot.series) {
+                    series.smooth = matches!(xl, 72 | 73);
+                    (series.line.none, series.paint.no_line) = (false, false);
+                    let width = series.line.width.or(series.paint.width).unwrap_or(38_100);
+                    (series.line.width, series.paint.width) = (Some(width), Some(width));
+                    let symbol = if matches!(xl, 73 | 75) { "none" } else { "auto" };
+                    let marker = series.marker.get_or_insert_with(Default::default);
+                    if (marker.symbol.as_deref() == Some("none")) != (symbol == "none") {
+                        marker.symbol = Some(symbol.into());
+                    }
+                }
+                Ok(())
+            });
+        }
         // Line charts with a mark at each point: the plain kind, then the marks.
         let marked = match xl {
             65 => Some((4, true)),
@@ -1565,22 +1585,31 @@ impl WorkbookAutomation {
     /// and no legend, over the data region of the selection when it holds data (Q6). Without a
     /// place Excel uses the visible window's: 520.8749, 169.125, 360 by 216 on the measured
     /// machine (Q2; window-dependent, so only a default here).
+    /// `Shapes.AddChart2`, or `AddChart` with its look of before Excel 2013: no title, the legend at the right.
     pub(super) fn shapes_add_chart2(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let old = call.member.name == "AddChart";
+        let first = usize::from(!old);
         let (workbook, sheet, item) = Self::report_key(target)?;
         if matches!(item, ReportItem::ChartShapes(_)) {
             return Err(AutoError::not_modelled(format!("{} in a chart", call.label()), SHAPES));
         }
-        let xl = match call.arg(1) {
+        let xl = match call.arg(first) {
             AutoValue::Missing => -1,
             other => geometry::integer(other)?,
         };
-        let (kind, stacked) = chart_kind(if xl == -1 { 51 } else { xl })?;
+        // The kinds that the chart commands do not make at once are made of columns or lines first.
+        let (kind, stacked, then) = match chart_kind(if xl == -1 { 51 } else { xl }) {
+            Ok((kind, stacked)) => (kind, stacked, None),
+            Err(_) if matches!(xl, 53 | 59 | 63..=67 | 77 | 81 | 82 | -4151) => ("column", false, Some(xl)),
+            Err(_) if matches!(xl, 72..=75) => ("scatter", false, Some(xl)),
+            Err(error) => return Err(error),
+        };
         let kind = if stacked { format!("{kind}-stacked") } else { kind.to_owned() };
         let defaults = [520.8749, 169.125, 360.0, 216.0];
         let mut place = defaults;
         for (i, slot) in place.iter_mut().enumerate() {
-            if !call.arg(2 + i).is_missing() {
-                *slot = number(call.arg(2 + i))?;
+            if !call.arg(first + 1 + i).is_missing() {
+                *slot = number(call.arg(first + 1 + i))?;
             }
         }
         let mut data = None;
@@ -1591,7 +1620,7 @@ impl WorkbookAutomation {
                 revision: s.host().revision().get(),
                 kind: kind.clone(),
                 place: place.map(Points::new),
-                title: Some("Chart Title".into()),
+                title: (!old).then(|| "Chart Title".into()),
                 legend: data.is_some(),
                 unique_start: 0,
             })
@@ -1611,6 +1640,12 @@ impl WorkbookAutomation {
                 })
             })?;
         }
+        let AutoValue::Object(chart) = report(workbook, sheet, "Chart", ReportItem::Chart(part.clone())) else { return Err(busy()) };
+        if let Some(kind) = then {
+            self.invoke_named(&chart, "ChartType", InvokeKind::Put, &[AutoValue::I4(kind as i32)])?;
+        }
+        let style = if old { 2 } else if call.arg(0).is_missing() { -1 } else { geometry::integer(call.arg(0))? };
+        self.style_new_chart(&chart, call, style)?;
         Ok(report(
             workbook,
             sheet,

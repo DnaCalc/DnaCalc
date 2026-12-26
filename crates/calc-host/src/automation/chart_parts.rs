@@ -183,6 +183,11 @@ impl WorkbookAutomation {
         self.real_chart(target, |chart| chart.name.clone())
     }
 
+    /// What was just added to the chart takes the look of the chart's style.
+    pub(super) fn dress(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if self.real_chart(target, |chart| chart.looks.style > 48)? { self.change_chart(target, call, |_| Ok(())) } else { Ok(AutoValue::Empty) }
+    }
+
     /// Changes the chart the object denotes, or belongs to, in one step; a chart left as it was is no edit.
     pub(super) fn change_chart(
         &self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut calc_doc_model::Chart) -> Result<(), AutoError>,

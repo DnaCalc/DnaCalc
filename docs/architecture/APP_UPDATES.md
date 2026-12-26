@@ -5,7 +5,7 @@ fixes to reach people fast, through a small updater of our own. The code is `pla
 signatures), `apps/dna-calc-desktop/src/app/update.rs` (the running program), `apps/dna-shell/src/workbook/update.rs` (what
 the person sees) and `tools/xtask-harness/src/package/update.rs` (what a release publishes).
 
-It is switched off until a public key stands in `apps/dna-calc-desktop/update-keys.txt`. What is left before the first use is
+It is switched on by the public keys in `apps/dna-calc-desktop/update-keys.txt`. What is left before the first use is
 in the last section.
 
 ## What the person meets
@@ -138,7 +138,8 @@ list and signature of the release before it back; those who do not have the bad 
 
 ## Before the first use
 
-1. The owner makes the two keys and gives us the public halves (`deploy/OWNER_STEPS.md`, section 4a).
+1. Done on 26 December 2026: the owner made the two keys, and the public halves are in the program (`deploy/OWNER_STEPS.md`,
+   section 4a).
 2. The owner agrees to the folder `/updates/` on dnacalc.com, which the receiver of site releases does not touch.
 3. One round on a Windows computer: install a build, publish a second one to a trial's address, and update with two windows
    open. A trial's programs are built with `DNACALC_TRIAL_UPDATE_KEY` and `DNACALC_TRIAL_UPDATE_SITE`.

@@ -121,7 +121,7 @@ impl Fitted {
     }
 
     /// The equation, in pieces with whether they stand raised.
-    fn equation(&self) -> Vec<(String, bool)> {
+    fn equation(&self, figure: &dyn Fn(f64) -> String) -> Vec<(String, bool)> {
         let mut pieces = vec![("y = ".to_owned(), false)];
         let factor = |c: f64| match figure(c.abs()).as_str() {
             "1" => String::new(),
@@ -141,7 +141,8 @@ impl Fitted {
             Kind::Poly | Kind::Log => {
                 for (power, value) in c.iter().enumerate().rev() {
                     let text = figure(value.abs());
-                    if power == 0 && (text == "0" && c.len() > 1 || self.held && *value == 0.0) {
+                    // A term that is nothing at all is left out, but not the first one.
+                    if power == 0 && (text == "0" && c.len() > 1 || self.held && *value == 0.0) || *value == 0.0 && (1..c.len() - 1).contains(&power) {
                         continue;
                     }
                     let sign = if power == c.len() - 1 { own(*value) } else if *value < 0.0 { " - " } else { " + " };
@@ -157,10 +158,13 @@ impl Fitted {
     }
 
     /// The lines of the text beside the trendline, in pieces with whether they stand raised.
-    pub fn label(&self, line: &ChartTrendline) -> Vec<Vec<(String, bool)>> {
+    pub fn label(&self, line: &ChartTrendline, profile: &calc_fml::FormatProfile, dates: calc_func::locale::DateSystem) -> Vec<Vec<(String, bool)>> {
+        let figure = |value: f64| line.label_format.as_deref()
+            .and_then(|code| calc_func::cell_text(profile, dates, &calc_value::CalcValue::number(value), code).ok())
+            .unwrap_or_else(|| figure(value));
         let mut lines = Vec::new();
         if line.shows_equation {
-            lines.push(self.equation());
+            lines.push(self.equation(&figure));
         }
         if line.shows_r_squared {
             lines.push(vec![(format!("R² = {}", figure(self.r_squared)), false)]);
@@ -177,7 +181,7 @@ mod tests {
         let line = ChartTrendline {
             kind: kind.into(), order, intercept: intercept.map(str::to_owned), shows_equation: true, shows_r_squared: true, ..Default::default()
         };
-        let lines = Fitted::new(&line, points).unwrap().label(&line);
+        let lines = Fitted::new(&line, points).unwrap().label(&line, &calc_fml::FormatProfile::for_culture("en-US").unwrap(), calc_fml::DateSystem::System1900);
         lines.iter().map(|line| line.iter().map(|(text, raised)| if *raised { format!("^{text}") } else { text.clone() }).collect::<String>())
             .collect::<Vec<_>>().join("|")
     }

@@ -232,7 +232,9 @@ pub(crate) fn formatted_extent(
     for note in definitions.review_notes(sheet) {
         extent.area(GridArea::cell(note.at));
     }
-    extent.equal_rows(definitions.axis_layouts().bands(sheet, calc_doc_model::Axis::Rows));
+    // A height that the row's letters gave it does not count.
+    let grown = |format: &calc_doc_model::AxisFormat| format.best_fit() && !format.hidden() && format.outline_level() == 0 && format.collapsed() == 0;
+    extent.equal_rows(definitions.axis_layouts().bands(sheet, calc_doc_model::Axis::Rows).filter(|(_, format)| !grown(format)));
     extent.equal_rows(definitions.hidden_rows(sheet, 1, MAX_ROWS));
     extent
 }

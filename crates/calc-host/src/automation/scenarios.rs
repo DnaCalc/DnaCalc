@@ -194,6 +194,7 @@ impl WorkbookAutomation {
             })?;
             Ok(AutoValue::Bool(true))
         });
+        handlers.on("Scenarios", "CreateSummary", Method, Self::scenario_summary);
         handlers.on("Scenario", "Delete", Method, |m, t, c| {
             no_args(c)?;
             let (at, _) = m.scenario(t)?;
@@ -205,6 +206,143 @@ impl WorkbookAutomation {
         });
     }
 
+    /// `CreateSummary`: a sheet of values with a column for each scenario, before the sheet itself.
+    fn scenario_summary(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 2 {
+            return Err(geometry::bad_count());
+        }
+        match call.arg(0) {
+            AutoValue::Missing => {}
+            kind => match geometry::integer(kind)? {
+                1 => {}
+                -4148 => return Err(AutoError::not_modelled("Scenarios.CreateSummary as a PivotTable", SCENARIOS)),
+                _ => return Err(refused("CreateSummary")),
+            },
+        }
+        let held = self.scenarios_held(target)?.entries;
+        if held.is_empty() {
+            return Err(refused("CreateSummary"));
+        }
+        let AutoValue::Object(sheet) = self.invoke_named(target, "Parent", Get, &[])? else { return Err(busy()) };
+        let AutoValue::Object(book) = self.invoke_named(&sheet, "Parent", Get, &[])? else { return Err(busy()) };
+        let cells_of = |range: &AutoValue| -> Result<Vec<ObjectRef>, AutoError> {
+            let range = match range {
+                AutoValue::Object(range) => range.clone(),
+                other => self.object_of(&sheet, "Range", &[AutoValue::text(&text_arg(other)?)])?,
+            };
+            let count = geometry::integer(&self.invoke_named(&range, "Count", Get, &[])?)?;
+            if count > MOST as i64 {
+                return Err(refused("CreateSummary"));
+            }
+            let (_, areas) = self.spark_areas(&range)?;
+            let mut cells = Vec::new();
+            for area in areas {
+                for row in area.first().row()..=area.last().row() {
+                    for column in area.first().column()..=area.last().column() {
+                        cells.push(self.object_of(&sheet, "Range", &[AutoValue::text(&calc_doc::look::a1(row, column))])?);
+                    }
+                }
+            }
+            Ok(cells)
+        };
+        let results = match call.arg(1) { AutoValue::Missing => Vec::new(), range => cells_of(range)? };
+        let mut places: Vec<CellKey> = Vec::new();
+        for input in held.iter().flat_map(|entry| &entry.inputs) {
+            if !places.contains(&input.at) {
+                places.push(input.at);
+            }
+        }
+        let changing = places.iter().map(|at| self.object_of(&sheet, "Range", &[AutoValue::text(&calc_doc::look::a1(at.row(), at.column()))])).collect::<Result<Vec<_>, _>>()?;
+        // The cell's name, or else its address.
+        let label = |cell: &ObjectRef| -> Reply {
+            if let Ok(AutoValue::Object(name)) = self.invoke_named(cell, "Name", Get, &[]) {
+                return self.invoke_named(&name, "Name", Get, &[]);
+            }
+            self.invoke_named(cell, "Address", Get, &[])
+        };
+        let read = |cells: &[ObjectRef], member: &str| cells.iter().map(|cell| self.invoke_named(cell, member, Get, &[])).collect::<Result<Vec<_>, _>>();
+        let (before, held_text) = (read(&changing, "Value2")?, read(&changing, "Formula")?);
+        let mut columns = vec![("Current Values:".to_owned(), String::new(), before, read(&results, "Value2")?)];
+        let mut failed = None;
+        for entry in &held {
+            let shown = Self::scenario_object(target, entry.name.clone()).and_then(|scenario| match scenario {
+                AutoValue::Object(scenario) => self.invoke_named(&scenario, "Show", Method, &[]),
+                _ => Err(busy()),
+            });
+            match shown.and_then(|_| Ok((read(&changing, "Value2")?, read(&results, "Value2")?))) {
+                Ok((changed, result)) => columns.push((entry.name.clone(), entry.comment.clone().unwrap_or_default(), changed, result)),
+                Err(error) => failed = failed.or(Some(error)),
+            }
+            // The next scenario begins from what the cells held.
+            for (cell, text) in changing.iter().zip(&held_text) {
+                self.invoke_named(cell, "Formula", Put, std::slice::from_ref(text))?;
+            }
+        }
+        if let Some(error) = failed {
+            return Err(error);
+        }
+        let sheets = self.object_of(&book, "Sheets", &[])?;
+        let AutoValue::Object(made) = self.invoke_named(&sheets, "Add", Method, &[AutoValue::Object(sheet.clone())])? else { return Err(busy()) };
+        for number in 1..1000 {
+            let name = if number == 1 { "Scenario Summary".to_owned() } else { format!("Scenario Summary {number}") };
+            if self.invoke_named(&made, "Name", Put, &[AutoValue::text(&name)]).is_ok() {
+                break;
+            }
+        }
+        let put = |row: u32, column: u32, value: &AutoValue| -> Result<ObjectRef, AutoError> {
+            let cell = self.object_of(&made, "Range", &[AutoValue::text(&calc_doc::look::a1(row + 1, column + 1))])?;
+            self.invoke_named(&cell, "Value2", Put, std::slice::from_ref(value))?;
+            Ok(cell)
+        };
+        let bold = |cell: ObjectRef| -> Result<(), AutoError> {
+            self.invoke_named(&self.object_of(&cell, "Font", &[])?, "Bold", Put, &[AutoValue::Bool(true)]).map(|_| ())
+        };
+        bold(put(1, 1, &AutoValue::text("Scenario Summary"))?)?;
+        bold(put(4, 1, &AutoValue::text("Changing Cells:"))?)?;
+        let first_result = 5 + changing.len() as u32;
+        if !results.is_empty() {
+            bold(put(first_result, 1, &AutoValue::text("Result Cells:"))?)?;
+        }
+        for (at, cell) in changing.iter().enumerate() {
+            put(5 + at as u32, 2, &label(cell)?)?;
+        }
+        for (at, cell) in results.iter().enumerate() {
+            put(first_result + 1 + at as u32, 2, &label(cell)?)?;
+        }
+        for (at, (name, comment, changed, result)) in columns.iter().enumerate() {
+            let column = 3 + at as u32;
+            bold(put(2, column, &AutoValue::text(name))?)?;
+            if !comment.is_empty() {
+                put(3, column, &AutoValue::text(comment))?;
+            }
+            for (row, value) in changed.iter().enumerate() {
+                let cell = put(5 + row as u32, column, value)?;
+                if at > 0 && held[at - 1].inputs.iter().any(|input| input.at == places[row]) {
+                    self.invoke_named(&self.object_of(&cell, "Interior", &[])?, "Color", Put, &[AutoValue::I4(0x00C0_C0C0)])?;
+                }
+            }
+            for (row, value) in result.iter().enumerate() {
+                put(first_result + 1 + row as u32, column, value)?;
+            }
+        }
+        let notes = first_result + if results.is_empty() { 0 } else { 1 + results.len() as u32 };
+        for (at, words) in [
+            "Notes:  Current Values column represents values of changing cells at",
+            "time Scenario Summary Report was created.  Changing cells for each",
+            "scenario are highlighted in gray.",
+        ].into_iter().enumerate() {
+            put(notes + at as u32, 1, &AutoValue::text(words))?;
+        }
+        Ok(AutoValue::Bool(true))
+    }
+
+    fn object_of(&self, target: &ObjectRef, member: &str, args: &[AutoValue]) -> Result<ObjectRef, AutoError> {
+        match self.invoke_named(target, member, Get, args)? {
+            AutoValue::Object(object) => Ok(object),
+            _ => Err(busy()),
+        }
+    }
+
     /// The comment of a scenario that is given none, as Excel writes it.
     fn made_by(&self, user: &str) -> Result<Option<String>, AutoError> {
         let Some(now) = self.host.local_time() else { return Ok(None) };
@@ -213,8 +351,9 @@ impl WorkbookAutomation {
             if let Access::Session(session, _) = access {
                 let environment = session.host().entry_environment();
                 date = environment.profile.and_then(|profile| {
-                    let pattern = profile.short_date_pattern.to_ascii_lowercase();
-                    calc_func::cell_text(&profile, calc_func::locale::DateSystem::System1900, &calc_value::CalcValue::number(now.trunc()), &pattern).ok()
+                    // The month comes first in every region (compared under en-ZA).
+                    let pattern = "m/d/yyyy";
+                    calc_func::cell_text(&profile, calc_func::locale::DateSystem::System1900, &calc_value::CalcValue::number(now.trunc()), pattern).ok()
                 });
             }
             Ok(AutoValue::Empty)
@@ -260,10 +399,8 @@ impl WorkbookAutomation {
         let AutoValue::Object(sheet) = self.invoke_named(target, "Parent", Get, &[])? else { return Err(busy()) };
         let range = match cells {
             AutoValue::Object(range) => range.clone(),
-            other => match self.invoke_named(&sheet, "Range", Get, &[AutoValue::text(&text_arg(other)?)])? {
-                AutoValue::Object(range) => range,
-                _ => return Err(busy()),
-            },
+            // An address as A1 is refused (Excel 16.0.20729).
+            _ => return Err(AutoError::excel(1004, "There's a problem with this formula.")),
         };
         // A cell with a formula cannot change (Excel 16.0.20729).
         if !matches!(self.invoke_named(&range, "HasFormula", Get, &[])?, AutoValue::Bool(false)) {

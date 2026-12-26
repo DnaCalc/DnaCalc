@@ -112,11 +112,24 @@ Dim s: Set s = ActiveSheet.Shapes
 s.AddShape msoShapeRectangle, 10, 10, 30, 20: s.AddShape msoShapeRectangle, 110, 50, 30, 20
 r = s.Range(Array(1, 2)).Duplicate.Count: s.Range(Array(3, 4)).Delete: r = r & "/" & s.Count
 r = r & "/" & ActiveSheet.Shapes.Range(Array(s.Range(Array(1, 2)).Group.Name)).Ungroup.Count
+# a summary of scenarios | Scenario Summary|A1 =True|B2=Scenario Summary/D3=Current Values:/E3=Low/F3=High/E4=mine/B5=Changing Cells:/C6=Rate/D6=1/E6=5/F6=9/B7=Result Cells:/C8=$B$3/D8=2/E8=10/F8=18/B9=Notes:  Current Values column represents values of changing cel/B10=time Scenario Summary Report was created.  Changing cells for e/B11=scenario are highlighted in gray./|1|Scenario Summary 2
+' Excel 16.0.20729 wrote these cells; the calculation was by hand there, so its results stayed 2.
+Dim w As Worksheet, o As Range
+Set w = ActiveSheet: w.Range("A1").Value = "Rate": w.Range("B1").Value = 1: w.Range("B3").Formula = "=B1*2"
+ActiveWorkbook.Names.Add "Rate", "=" & w.Name & "!$B$1"
+w.Scenarios.Add "Low", w.Range("B1"), Array("5"), "mine": w.Scenarios.Add "High", w.Range("B1"), Array("9"), ""
+w.Scenarios.CreateSummary xlStandardSummary, w.Range("B3")
+r = ActiveSheet.Name & "|A1 =" & (ActiveSheet.Range("A1").Formula = "") & "|"
+For Each o In ActiveSheet.UsedRange.Cells
+ If o.Formula <> "" Then r = r & o.Address(0, 0) & "=" & Left(o.Formula, 63) & "/"
+Next
+r = r & "|" & w.Range("B1").Value
+w.Scenarios.CreateSummary , w.Range("B3"): r = r & "|" & ActiveSheet.Name
 # scenarios made, shown, changed and deleted | 2|High $B$1:$B$2 True False|100 5|200 5|note|Low 2|7 5|1
 Dim s As Scenario, w As Worksheet
 Set w = ActiveSheet: w.Range("B1").Value = 1: w.Range("B2").Value = 5
 w.Scenarios.Add Name:="High", ChangingCells:=w.Range("B1:B2"), Values:=Array(100, 5), Comment:="note"
-Set s = w.Scenarios.Add("Low", "B1", 200): r = w.Scenarios.Count
+Set s = w.Scenarios.Add("Low", w.Range("B1"), 200): r = w.Scenarios.Count
 r = r & "|" & w.Scenarios(1).Name & " " & w.Scenarios("high").ChangingCells.Address & " " & w.Scenarios(1).Locked & " " & w.Scenarios(1).Hidden
 w.Scenarios("High").Show: r = r & "|" & w.Range("B1").Value & " " & w.Range("B2").Value
 s.Show: r = r & "|" & w.Range("B1").Value & " " & w.Range("B2").Value

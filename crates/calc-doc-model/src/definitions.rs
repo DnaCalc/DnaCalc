@@ -1204,6 +1204,11 @@ impl Definitions {
         self.formats.get(&at).copied()
     }
 
+    /// The formats that edits gave the cells of a stretch of one row.
+    pub fn cell_formats_in(&self, area: calc_value::GridArea) -> impl Iterator<Item = (CellKey, u32)> + '_ {
+        self.formats.range(area.first()..=area.last()).map(|(at, format)| (*at, *format))
+    }
+
     /// Every cell format edits gave, in cell order.
     pub fn cell_formats(&self) -> impl Iterator<Item = (CellKey, u32)> + '_ {
         self.formats.iter().map(|(at, format)| (*at, *format))

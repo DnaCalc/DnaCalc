@@ -83,8 +83,17 @@ impl WorkbookAutomation {
                     }
                 })?;
                 let symbol = own.or(series.marker.as_ref()).and_then(|marker| marker.symbol.as_deref());
+                // The marker that a style gives reads as an automatic one.
+                let styled = symbol.is_some_and(|symbol| symbol != "none") && Self::own_marker(t, &series).is_none() && m.real_chart(t, |chart| {
+                    chart.looks.style > 48 && {
+                        let plain = crate::chart_styles::plain(chart);
+                        let own = plain.plots.get(plot).and_then(|plot| plot.series.iter().find(|own| own.index == series.index));
+                        own.and_then(|own| own.marker.as_ref()).and_then(|marker| marker.symbol.as_deref()) == symbol
+                    }
+                })?;
                 Ok(AutoValue::I4(match symbol {
                     _ if !shown => -4142,
+                    _ if styled => AUTOMATIC,
                     Some(symbol) => MARKERS.iter().find(|(_, name)| *name == symbol).map_or(AUTOMATIC, |(number, _)| *number),
                     None => AUTOMATIC,
                 }))
@@ -101,8 +110,15 @@ impl WorkbookAutomation {
             });
             on(interface, "MarkerSize", Get, |m, t, c| {
                 no_args(c)?;
+                let (plot, series) = m.series_plot(t)?;
+                let shown = m.real_chart(t, |chart| match chart.plots[plot].kind.as_str() {
+                    "lineChart" | "stockChart" => Some(marks(&chart.plots[plot], &series)),
+                    "radarChart" => Some(chart.plots[plot].style.as_deref() == Some("marker")),
+                    "scatterChart" => Some(true),
+                    _ => None,
+                })?.ok_or_else(|| failed(c, class_name(t)))?;
                 // 5 is what the file leaves out; a series that says nothing of its markers answers 9.
-                Ok(AutoValue::I4(m.marker_at(t)?.map_or(9, |marker| marker.size.unwrap_or(5) as i32)))
+                Ok(AutoValue::I4(m.marker_at(t)?.map_or(if shown { 9 } else { 5 }, |marker| marker.size.unwrap_or(5) as i32)))
             });
             on(interface, "MarkerSize", Put, |m, t, c| {
                 let size = u32::try_from(geometry::integer(one(c)?)?).ok().filter(|size| (2..=72).contains(size)).ok_or_else(|| failed(c, class_name(t)))?;
@@ -168,7 +184,7 @@ impl WorkbookAutomation {
         }
         on("Series", "Smooth", Get, |m, t, c| {
             no_args(c)?;
-            if !m.of_kind(t, &["lineChart", "scatterChart"])? {
+            if !m.of_kind(t, &["lineChart", "scatterChart", "areaChart"])? {
                 return Err(failed(c, "Series"));
             }
             Ok(AutoValue::Bool(m.series_at(t)?.1.smooth))
@@ -350,8 +366,19 @@ impl WorkbookAutomation {
             }
             m.change_trendline(t, c, |line| line.intercept = None)
         });
-        // A name of its own cannot be given yet.
-        on("Trendline", "NameIsAuto", Get, |m, t, c| no_args(c).and_then(|()| m.trendline(t)).map(|_| AutoValue::Bool(true)));
+        on("Trendline", "NameIsAuto", Get, |m, t, c| {
+            no_args(c)?;
+            Ok(AutoValue::Bool(m.trendline(t)?.name.is_none()))
+        });
+        on("Trendline", "NameIsAuto", Put, |m, t, c| {
+            let (automatic, name) = (geometry::boolean(one(c)?)?, m.invoke_named(t, "Name", Get, &[])?);
+            let name = if automatic { None } else { Some(text_arg(&name)?) };
+            m.change_trendline(t, c, |line| line.name.clone_from(&name))
+        });
+        on("Trendline", "Name", Put, |m, t, c| {
+            let name = Some(text_arg(one(c)?)?).filter(|name| !name.is_empty());
+            m.change_trendline(t, c, |line| line.name.clone_from(&name))
+        });
         for member in ["DisplayEquation", "DisplayRSquared"] {
             on("Trendline", member, Get, |m, t, c| {
                 no_args(c)?;
@@ -377,6 +404,9 @@ impl WorkbookAutomation {
         on("Trendline", "Name", Get, |m, t, c| {
             no_args(c)?;
             let line = m.trendline(t)?;
+            if let Some(name) = &line.name {
+                return Ok(AutoValue::text(name));
+            }
             let name = text_arg(&m.series_name_get(t, c)?)?;
             let kind = TRENDS.iter().find(|(_, kind, _)| *kind == line.kind).map_or("", |(.., said)| said);
             Ok(AutoValue::text(&match line.period.filter(|_| line.kind == "movingAvg") {
@@ -578,9 +608,22 @@ impl WorkbookAutomation {
                 .filter_map(|(j, y)| Some((if numbered { j as f64 + 1. } else { along.get(j).copied().flatten()? }, (*y)?)))
                 .collect();
             let fitted = crate::trendline::Fitted::new(&line, &points).ok_or_else(gone)?;
-            let lines = fitted.label(&line).iter().map(|line| line.iter().map(|(text, _)| text.as_str()).collect::<String>()).collect::<Vec<_>>();
+            let lines = fitted.label(&line, &view.format_profile, view.date_system).iter().map(|line| line.iter().map(|(text, _)| text.as_str()).collect::<String>()).collect::<Vec<_>>();
             Ok(AutoValue::text(&lines.join("\n")))
         })
+    }
+
+    /// The number format of the text beside a trendline, where `target` is that.
+    pub(super) fn trendline_format(&self, target: &ObjectRef) -> Result<Option<String>, AutoError> {
+        if Self::trend_place(target).is_err() {
+            return Ok(None);
+        }
+        Ok(Some(self.trendline(target)?.label_format.unwrap_or_else(|| "General".into())))
+    }
+
+    pub(super) fn put_trendline_format(&self, target: &ObjectRef, call: &Call<'_>, code: &str) -> Reply {
+        let code = Some(code.to_owned()).filter(|code| !code.eq_ignore_ascii_case("general"));
+        self.change_trendline(target, call, |line| line.label_format.clone_from(&code))
     }
 
     fn trendline_item(&self, target: &ObjectRef, index: &AutoValue) -> Reply {
@@ -607,9 +650,6 @@ impl WorkbookAutomation {
         let asked = if call.arg(0).is_missing() { -4132 } else { geometry::integer(call.arg(0))? };
         let kind = TRENDS.iter().find(|(number, ..)| i64::from(*number) == asked).ok_or_else(bad)?.1;
         let shows = |at: usize| if call.arg(at).is_missing() { Ok(false) } else { geometry::boolean(call.arg(at)) };
-        if !call.arg(8).is_missing() {
-            return Err(AutoError::not_modelled("Trendlines.Add Name", OWNER));
-        }
         let line = ChartTrendline {
             kind: kind.to_owned(),
             order: if kind == "poly" { Some(whole(1)?.unwrap_or(2)) } else { None },
@@ -619,7 +659,8 @@ impl WorkbookAutomation {
             intercept: figure(call.arg(5))?,
             shows_equation: shows(6)?,
             shows_r_squared: shows(7)?,
-            colour: None,
+            name: if call.arg(8).is_missing() { None } else { Some(text_arg(call.arg(8))?).filter(|name| !name.is_empty()) },
+            ..ChartTrendline::default()
         };
         let (plot, series) = self.series_plot(target)?;
         let (can, place) = self.real_chart(target, |chart| {

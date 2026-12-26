@@ -185,6 +185,8 @@ pub struct GradientView {
     pub stops: Vec<(f64, String)>,
     /// Its direction in degrees, clockwise from the right; `None` runs from the middle outward.
     pub angle: Option<f64>,
+    /// No gradient but a pattern of this preset (`a:pattFill prst`), in the first color on the second.
+    pub pattern: Option<String>,
 }
 
 /// The markers of a line or scatter series.
@@ -541,7 +543,9 @@ impl HostState {
         // A scheme colour's name, then the modifiers of its element.
         let scheme = |colour: &str| -> Option<String> {
             let mut parts = colour.split('+');
-            let base = scheme_name(parts.next()?)?;
+            let name = parts.next()?;
+            let own = name.len() == 6 && name.bytes().all(|b| b.is_ascii_hexdigit());
+            let base = if own { name.to_owned() } else { scheme_name(name)? };
             let modifiers = parts
                 .filter_map(|part| part.split_once('='))
                 .filter_map(|(name, value)| Some((name.to_owned(), value.parse().ok()?)))
@@ -559,7 +563,9 @@ impl HostState {
             }
         };
         let resolved = |colour: &Option<String>| -> Option<String> {
+            // Of a color that fades along a line, the first one.
             let colour = colour.as_deref()?;
+            let colour = colour.strip_prefix("gradient:").and_then(|stops| stops.split('|').nth(1)?.split_once(':')).map_or(colour, |(_, first)| first);
             if colour.len() == 6 && colour.bytes().all(|b| b.is_ascii_hexdigit()) {
                 Some(colour.to_ascii_uppercase())
             } else {
@@ -570,10 +576,17 @@ impl HostState {
             fill: resolved(&paint.fill),
             gradient: paint.gradient.as_ref().and_then(|gradient| {
                 let mut stops: Vec<_> = gradient.stops.iter()
-                    .filter_map(|(at, color)| Some((f64::from(*at) / 100_000., resolved(color)?))).collect();
+                    .filter_map(|(at, color)| {
+                        let mut shown = resolved(color)?;
+                        // How opaque it is there, where it lets something through.
+                        if let Some(alpha) = color.as_deref()?.split('+').find_map(|part| part.strip_prefix("alpha=")?.parse::<f64>().ok()) {
+                            shown = format!("{shown}/{}", alpha / 100_000.);
+                        }
+                        Some((f64::from(*at) / 100_000., shown))
+                    }).collect();
                 stops.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let angle = (!gradient.path).then(|| f64::from(gradient.angle.unwrap_or(0)) / 60_000.);
-                (stops.len() > 1).then_some(GradientView { stops, angle })
+                (stops.len() > 1).then_some(GradientView { stops, angle, pattern: gradient.pattern.clone() })
             }),
             opacity: paint.alpha.map(|alpha| f64::from(alpha.min(100_000)) / 100_000.),
             no_fill: paint.no_fill,
@@ -784,7 +797,8 @@ impl HostState {
                                     .iter()
                                     .map(|t| {
                                         let colour = t
-                                            .colour
+                                            .paint
+                                            .line
                                             .as_deref()
                                             .and_then(|c| {
                                                 if c.len() == 6
@@ -815,7 +829,8 @@ impl HostState {
                                         written(&mut labels.text);
                                         // The cell a point's label shows, as it reads now.
                                         for (_, point) in &mut labels.points {
-                                            if let Some(source) = &mut point.source {
+                                            written(&mut point.text);
+                                            if let Some(source) = point.source.as_mut().filter(|source| source.formula.is_some()) {
                                                 let read = self.source_values(source, origin, None);
                                                 saved |= read.saved;
                                                 let shown = read.values.into_iter().flatten().next();
@@ -1002,8 +1017,12 @@ impl HostState {
                                 .and_then(|formula| self.number_format(self.chart_areas(formula, origin).first()?.first()));
                             // An automatic axis of cells without a date format counts them as names (Excel 16.0.20625,
                             // 25 December 2026).
-                            if axis.auto && axis.kind == "dateAx" && format.is_some_and(|code| !crate::copy::date_format(code)) {
+                            let dates = format.is_some_and(crate::copy::date_format);
+                            if axis.auto && axis.kind == "dateAx" && format.is_some() && !dates {
                                 axis.kind = "catAx".into();
+                            } else if axis.auto && axis.kind == "catAx" && dates {
+                                // One of dates stands them at their true distances (Excel 16.0.20729).
+                                axis.kind = "dateAx".into();
                             }
                             // Names that are numbers show as their cells do, unless the axis has a format of its own.
                             axis.number_format = axis.number_format.take().or_else(|| format.map(str::to_owned));
@@ -1646,6 +1665,33 @@ pub(crate) fn unheld_references(host: &HostState) -> Option<Vec<String>> {
     Some(references)
 }
 
+/// The points, as the places of their series and their numbers, whose cells a cut takes while the series stays where it
+/// is: such a point loses the look it had of its own (Excel 16.0.20729).
+fn points_without_cells(
+    host: &HostState, sheet: SheetId, chart: &calc_doc_model::Chart, moving: &calc_fml::reference::StructuralEdit, moves: &dyn Fn(&str) -> bool,
+) -> Vec<(usize, u32)> {
+    let (calc_fml::reference::StructuralEdit::MoveCells { area: source, .. }, Ok(origin)) = (moving, CellKey::new(sheet, 1, 1)) else { return Vec::new() };
+    let layouts = host.model().definitions().visible_axis_layouts();
+    let mut lost = Vec::new();
+    for (place, series) in chart.plots.iter().flat_map(|plot| &plot.series).enumerate() {
+        if series.points.is_empty() && series.point_markers.is_empty() && series.exploded.is_empty() {
+            continue;
+        }
+        let Some(formula) = series.values.as_ref().and_then(|data| data.formula.as_deref()).filter(|formula| !moves(formula)) else { continue };
+        let areas = host.chart_areas(formula, origin);
+        if areas.iter().map(|area| area.cell_count()).sum::<u64>() > crate::validation::CHART_LIMIT {
+            continue;
+        }
+        let cells = areas.iter().flat_map(|area| {
+            (area.first().row()..=area.last().row())
+                .flat_map(move |row| (area.first().column()..=area.last().column()).filter_map(move |column| CellKey::new(area.sheet(), row, column).ok()))
+        });
+        let shown = cells.filter(|at| !chart.plot_visible_only || layouts.cell_visible(*at));
+        lost.extend((0..).zip(shown).filter(|(_, at)| source.contains(*at)).map(|(number, _)| (place, number)));
+    }
+    lost
+}
+
 /// The charts that show cells a cut moves, with their references where the cells are then, as every formula outside the
 /// cut.
 pub(crate) fn moved_sources(
@@ -1669,7 +1715,8 @@ pub(crate) fn moved_sources(
         let mut charts = held.to_vec();
         for chart in &mut charts {
             let now = host.current_chart(sheet, chart).into_owned();
-            if !now.formulas().any(|formula| moved(sheet, formula).is_some()) {
+            let lost = points_without_cells(host, sheet, &now, moving, &|formula| moved(sheet, formula).is_some());
+            if lost.is_empty() && !now.formulas().any(|formula| moved(sheet, formula).is_some()) {
                 continue;
             }
             // The stored text of a chart from the file still means the cells before the rows or columns moved.
@@ -1680,6 +1727,12 @@ pub(crate) fn moved_sources(
                 if let Some(next) = moved(sheet, formula) {
                     *formula = next;
                 }
+            }
+            for (place, number) in lost {
+                let Some(series) = chart.plots.iter_mut().flat_map(|plot| &mut plot.series).nth(place) else { continue };
+                series.points.retain(|(at, _)| *at != number);
+                series.point_markers.retain(|(at, _)| *at != number);
+                series.exploded.retain(|(at, _)| *at != Some(number));
             }
             if let Err(error) = host.loaded().check_chart_properties(sheet, chart) {
                 return refuse(&format!("a chart shows the cells and cannot be changed: {error}"));
@@ -1936,7 +1989,7 @@ pub(crate) fn prepare_series(
                     || numeric && !data.numeric
                     || data.cache.iter().flatten().any(|point| {
                         if data.numeric {
-                            !point.parse::<f64>().is_ok_and(f64::is_finite)
+                            point != "#N/A" && !point.parse::<f64>().is_ok_and(f64::is_finite)
                         } else {
                             !valid_series_text(point)
                         }
@@ -3374,6 +3427,7 @@ pub(crate) fn forget_removed(chart: &mut calc_doc_model::Chart) {
         gone.push("legend".into());
         chart.legend_hidden.clear();
     }
+    crate::chart_styles::dress_added(chart);
     for part in gone {
         chart.element_text.remove(&part);
         chart.element_paint.remove(&part);
@@ -4128,8 +4182,9 @@ pub(crate) fn assemble(
     if kind == "scatter" || bubble {
         axes[0].cross_between = Some(if bubble { "midCat" } else { "between" }.into());
     }
-    // Excel gives the primary value axes major gridlines, and no others.
-    for axis in axes.iter_mut().filter(|axis| axis.kind == "valAx" && !modern) {
+    // Excel gives the primary value axes major gridlines, and no others: also not the axis across of a scatter chart.
+    let across = (kind == "scatter").then(|| axes[0].id.clone());
+    for axis in axes.iter_mut().filter(|axis| axis.kind == "valAx" && !modern && across.as_ref() != Some(&axis.id)) {
         axis.major_gridlines = Some(Default::default());
     }
     if radar {
@@ -4604,7 +4659,7 @@ pub(crate) fn prepare_series_labels(
         .ok_or("The plot is unavailable")?;
     if !matches!(
         plot.kind.as_str(),
-        "barChart" | "lineChart" | "areaChart" | "pieChart" | "doughnutChart" | "scatterChart"
+        "barChart" | "lineChart" | "areaChart" | "pieChart" | "doughnutChart" | "scatterChart" | "radarChart" | "bubbleChart" | "ofPieChart"
     ) {
         return Err("Data labels of this chart type are not modelled (dc-zjsg)".into());
     }

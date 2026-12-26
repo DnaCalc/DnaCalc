@@ -15,22 +15,21 @@ const SERIES_ORDER: [&str; 21] = [
 ];
 
 fn rgb(color: &Option<String>) -> bool {
-    color.as_ref().is_none_or(|color| color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit()))
+    color.as_deref().is_none_or(colour::known)
 }
 
 /// Whether the change from one paint to the other is of a plain fill and a plain outline.
 pub(super) fn plain(before: &ChartPaint, after: &ChartPaint) -> bool {
     let mut kept = after.clone();
     kept.fill.clone_from(&before.fill);
+    kept.gradient.clone_from(&before.gradient);
     kept.line.clone_from(&before.line);
     kept.dash.clone_from(&before.dash);
     (kept.no_fill, kept.no_line, kept.width) = (before.no_fill, before.no_line, before.width);
-    kept == *before && (before.fill == after.fill || rgb(&after.fill)) && (border(before) == border(after) || rgb(&after.line))
+    kept == *before && after.gradient.iter().flat_map(|own| &own.stops).all(|(_, color)| rgb(color)) && (before.fill == after.fill || rgb(&after.fill)) && (border(before) == border(after) || rgb(&after.line))
 }
 
-fn filled(paint: &ChartPaint) -> Option<&str> {
-    if paint.no_fill { Some(colour::NO_FILL) } else { paint.fill.as_deref() }
-}
+use colour::of_paint as filled;
 
 fn border(paint: &ChartPaint) -> ChartBorder {
     ChartBorder { none: paint.no_line, color: paint.line.clone(), dash: paint.dash.clone(), width: paint.width }
@@ -108,7 +107,7 @@ fn flag(name: &str, on: bool) -> Vec<u8> {
 }
 
 pub(super) fn paint_xml(paint: &ChartPaint) -> Vec<u8> {
-    colour::fresh_fill(filled(paint), &border(paint))
+    colour::fresh_fill(filled(paint).as_deref(), &border(paint))
 }
 
 /// A `c:marker` written anew.
@@ -209,8 +208,9 @@ pub(super) fn painted(
         return Ok(None);
     }
     let (held, line) = (border(before), border(after));
+    let fill = filled(after);
     let edit = colour::AreaEdit {
-        fill: (filled(before) != filled(after)).then_some(filled(after)),
+        fill: (filled(before) != fill).then_some(fill.as_deref()),
         border: (held != line).then_some((&held, &line)),
     };
     let (end, bytes) = colour::replace_area(xml, reader, span, edit)?;

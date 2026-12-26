@@ -1,14 +1,14 @@
-# a picture in a header | /1004/a/72/36/True/1/0.5/0.5/Graphic
+# a picture in a header | 1004/1004/a/72/36/True/1/0.5/0.5/Graphic
 Dim g As String, p, h: p = CurDir & "\a.gif": g = "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Open p For Binary As #1: Put #1, , g: Close #1
-Set h = ActiveSheet.PageSetup.LeftHeaderPicture: r = h.Filename: On Error Resume Next: Err.Clear: h.Height = 10: r = r & "/" & Err.Number: On Error GoTo 0
+Set h = ActiveSheet.PageSetup.LeftHeaderPicture: On Error Resume Next: r = h.Filename: r = Err.Number: Err.Clear: h.Height = 10: r = r & "/" & Err.Number: On Error GoTo 0
 h.Filename = p: ActiveSheet.PageSetup.LeftHeader = "&G"
 r = r & "/" & Right(Left(h.Filename, Len(h.Filename) - 4), 1) & "/" & h.Width & "/" & h.Height & "/" & CBool(h.LockAspectRatio) & "/" & h.ColorType & "/" & h.Brightness & "/" & h.Contrast & "/" & TypeName(h)
-# its size, crop and colors | 144/72/144/50/108/2/4/0.85/0.15/0.7
+# its size, crop and colors | 144/72/144/50.25/108/2/2/0.85/0.15/-2/0.7
 Dim g As String, p, h As Graphic: p = CurDir & "\a.gif": g = "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Open p For Binary As #1: Put #1, , g: Close #1
 Set h = ActiveSheet.PageSetup.CenterFooterPicture: h.Filename = p: h.Width = 144: r = h.Width & "/" & h.Height
 h.LockAspectRatio = msoFalse: h.Height = 50: r = r & "/" & h.Width & "/" & h.Height: h.CropLeft = 18: r = r & "/" & h.Width
 h.ColorType = msoPictureGrayscale: r = r & "/" & h.ColorType: h.ColorType = msoPictureWatermark: r = r & "/" & h.ColorType & "/" & Round(h.Brightness, 2) & "/" & Round(h.Contrast, 2)
-h.ColorType = msoPictureAutomatic: h.Contrast = 0.7: r = r & "/" & Round(h.Contrast, 2)
+h.ColorType = msoPictureAutomatic: h.Contrast = 0.7: r = r & "/" & h.ColorType & "/" & Round(h.Contrast, 2)
 # saved beside a note, on three kinds of pages | 72/a/36/54/2/note/&L&G/9
 Dim g As String, p, s, b: p = CurDir & "\a.gif": g = "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Open p For Binary As #1: Put #1, , g: Close #1
 Set s = ThisWorkbook.Worksheets(1): s.Range("B2").AddComment "note"
@@ -22,13 +22,24 @@ With s.PageSetup
 r = .LeftHeaderPicture.Width & "/" & .LeftHeaderPicture.Filename & "/" & .LeftHeaderPicture.Height & "/" & .FirstPage.RightFooter.Picture.Height & "/" & .EvenPage.CenterHeader.Picture.ColorType
 r = r & "/" & s.Range("B2").Comment.Text & "/&L" & .LeftHeader & "/" & Round(.EvenPage.CenterHeader.Picture.CropTop, 1)
 End With
-# changed and removed in a file, and copied with its sheet | 90/45/72//1/True/72
+# changed and removed in a file, and copied with its sheet | 90/45/72/none/1/none/72
 Dim g As String, p, s, b, c: p = CurDir & "\a.gif": g = "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Open p For Binary As #1: Put #1, , g: Close #1
 Set s = ThisWorkbook.Worksheets(1): s.PageSetup.LeftHeaderPicture.Filename = p: s.PageSetup.RightHeaderPicture.Filename = p: s.PageSetup.LeftHeader = "&G"
 ThisWorkbook.SaveCopyAs CurDir & "\one.xlsm": Set b = Workbooks.Open(CurDir & "\one.xlsm"): Set s = b.Worksheets(1)
 s.Copy after:=b.Worksheets(b.Worksheets.Count): Set c = b.Worksheets(b.Worksheets.Count): c.Name = "Copied"
 s.PageSetup.LeftHeaderPicture.Width = 90: s.PageSetup.RightHeaderPicture.Filename = ""
 s.Range("C3").AddComment "later": b.SaveCopyAs CurDir & "\two.xlsm": Set b = Workbooks.Open(CurDir & "\two.xlsm"): Set s = b.Worksheets(1)
-r = s.PageSetup.LeftHeaderPicture.Width & "/" & s.PageSetup.LeftHeaderPicture.Height & "/" & b.Worksheets("Copied").PageSetup.LeftHeaderPicture.Width & "/" & s.PageSetup.RightHeaderPicture.Filename & "/" & s.Comments.Count
+r = s.PageSetup.LeftHeaderPicture.Width & "/" & s.PageSetup.LeftHeaderPicture.Height & "/" & b.Worksheets("Copied").PageSetup.LeftHeaderPicture.Width & "/" & Pictured(s.PageSetup.RightHeaderPicture) & "/" & s.Comments.Count
 s.PageSetup.LeftHeaderPicture.Filename = "": b.SaveCopyAs CurDir & "\three.xlsm": Set b = Workbooks.Open(CurDir & "\three.xlsm")
-r = r & "/" & (b.Worksheets(1).PageSetup.LeftHeaderPicture.Filename = "") & "/" & b.Worksheets("Copied").PageSetup.RightHeaderPicture.Width
+r = r & "/" & Pictured(b.Worksheets(1).PageSetup.LeftHeaderPicture) & "/" & b.Worksheets("Copied").PageSetup.RightHeaderPicture.Width
+Body = r
+End Function
+Private Function Pictured(ByVal h As Graphic) As String
+Pictured = "none": On Error Resume Next: Pictured = "[" & h.Filename & "]"
+End Function
+Private Function Unused()
+Dim r
+# sizes keep whole pixels, and an image that was taken away has an empty name | 144/50.25/285.75/99.75/0.75/[]
+Dim g As String, p, h As Graphic: p = CurDir & "\a.gif": g = "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Open p For Binary As #1: Put #1, , g: Close #1
+Set h = ActiveSheet.PageSetup.LeftHeaderPicture: h.Filename = p: h.Width = 144: h.LockAspectRatio = msoFalse: h.Height = 50: r = h.Width & "/" & h.Height
+h.LockAspectRatio = msoTrue: h.Height = 100: r = r & "/" & h.Width & "/" & h.Height: h.Width = 0: r = r & "/" & h.Width: h.Filename = "": r = r & "/[" & h.Filename & "]"

@@ -93,8 +93,10 @@ pub(crate) struct AppState {
     pub custom_xml: RefCell<BTreeMap<(u64, String), crate::automation::custom_xml::OpenItem>>,
     /// The shape or Forms control a program selected (`Shape.Select`), with its workbook and sheet, until cells are selected.
     pub selected_drawing: RefCell<Option<(u64, calc_value::SheetId, calc_object_model::ObjectRef)>>,
-    /// The slicer caches that programs added and that no slicer uses yet: workbook, name, table and column.
-    pub new_slicer_caches: RefCell<Vec<(u64, String, u32, u32)>>,
+    /// The slicer caches that programs added and that no slicer uses yet, with their workbook.
+    pub new_slicer_caches: RefCell<Vec<(u64, crate::automation::slicer_objects::HeldCache)>>,
+    /// The header pictures whose image a program took away: they still have an empty file name.
+    pub emptied_pictures: RefCell<Vec<calc_object_model::ObjectKey>>,
     /// The freeforms that programs are building, by their number: points on the sheet, in points.
     pub freeforms: RefCell<Vec<Vec<crate::automation::freeforms::Segment>>>,
     /// What `Application.FindFormat` and `ReplaceFormat` ask for, in the order it was asked: the part, the member and its
@@ -161,6 +163,7 @@ impl Default for AppState {
             selected_drawing: RefCell::default(),
             new_slicer_caches: RefCell::default(),
             freeforms: RefCell::default(),
+            emptied_pictures: RefCell::default(),
             sought_formats: RefCell::default(),
             reference_style: Cell::new(ReferenceStyle::A1),
             mouse_pointer: Cell::new(MousePointer::Default),

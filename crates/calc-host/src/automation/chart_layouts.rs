@@ -87,6 +87,9 @@ impl WorkbookAutomation {
                 }
                 switch(&own, "HasMajorGridlines", &[], has("major"))?;
                 switch(&own, "HasMinorGridlines", &[], has("minor"))?;
+                if index == 1 && family == "area" {
+                    self.invoke_named(&own, "MajorTickMark", Put, &[AutoValue::I4(-4142)])?;
+                }
                 if has("out") {
                     self.invoke_named(&own, "MajorTickMark", Put, &[AutoValue::I4(3)])?;
                 }
@@ -117,6 +120,7 @@ impl WorkbookAutomation {
         } else if matches!(own, 1 | 76 | 77) {
             switch(&group, "HasDropLines", &[], has("drop"))?;
         }
+        // Labels that a layout brings have lines to their points.
         let series = part(target, "SeriesCollection", Method, &[])?;
         let count = geometry::integer(&self.invoke_named(&series, "Count", Get, &[])?)? as i32;
         let labels = of("labels").map(|text| text.split(':').collect::<Vec<_>>());
@@ -126,6 +130,7 @@ impl WorkbookAutomation {
             switch(&one, "HasDataLabels", &[], wanted.is_some())?;
             let Some([place, shown, ..]) = wanted.map(Vec::as_slice) else { continue };
             let own = part(&one, "DataLabels", Method, &[])?;
+            self.invoke_named(&one, "HasLeaderLines", Put, &[AutoValue::Bool(true)])?;
             // First what they show, then what they don't: labels that show nothing are none.
             let all = [('v', "ShowValue"), ('c', "ShowCategoryName"), ('p', "ShowPercentage")];
             for wanted in [true, false] {

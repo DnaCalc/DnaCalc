@@ -780,6 +780,8 @@ pub struct SparklineSources {
     pub data: Option<String>,
     /// The one range that holds the data of the group, when there is one.
     pub group_data: Option<String>,
+    /// The data of each sparkline of the group, one after the other: what a macro reads where there is no one range.
+    pub group_list: Option<String>,
     /// The one row or column of cells the group stands in, when there is one.
     pub cells: Option<String>,
     /// The dates its points stand at.
@@ -830,10 +832,9 @@ impl HostState {
         });
         Some(SparklineSources {
             data: data_of(self, sheet, line).and_then(text),
-            group_data: whole.and_then(|(data, _)| text(data)).or_else(|| {
-                let each: Option<Vec<_>> = group.sparklines.iter().map(|line| data_of(self, sheet, line).and_then(text)).collect();
-                each.map(|each| each.join(","))
-            }),
+            group_data: whole.and_then(|(data, _)| text(data)),
+            group_list: group.sparklines.iter().map(|line| data_of(self, sheet, line).and_then(text)).collect::<Option<Vec<_>>>()
+                .map(|each| each.join(",")),
             cells: cells.and_then(|cells| shown(cells, true)),
             dates: dates.and_then(text),
             square: whole.is_some_and(|(data, _)| data.row_count() == data.column_count()),

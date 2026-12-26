@@ -358,7 +358,11 @@ impl WorkbookAutomation {
         }
         on("Axis", "BaseUnitIsAuto", Get, |m, t, c| {
             no_args(c)?;
-            Ok(AutoValue::Bool(m.date_axis(t, c)?.base_unit.is_none()))
+            let axis = m.category_axis(t, c)?;
+            if axis.kind != "dateAx" && m.shown_days(t)?.is_none() {
+                return Err(method_failed(c));
+            }
+            Ok(AutoValue::Bool(axis.base_unit.is_none()))
         });
         on("Axis", "BaseUnitIsAuto", Put, |m, t, c| {
             m.date_axis(t, c)?;

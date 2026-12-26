@@ -102,7 +102,11 @@ impl Updates {
         self.jobs.spawn(move || {
             place.check(&|url, most| {
                 let answer = http::download(url, usize::try_from(most).unwrap_or(usize::MAX), DOWNLOAD).ok_or("no answer came from dnacalc.com")?;
-                if answer.status == 200 { Ok(answer.body) } else { Err(format!("dnacalc.com answered {} for {url}", answer.status)) }
+                match answer.status {
+                    200 => Ok(Some(answer.body)),
+                    404 => Ok(None),
+                    status => Err(format!("dnacalc.com answered {status} for {url}")),
+                }
             })
         });
     }
