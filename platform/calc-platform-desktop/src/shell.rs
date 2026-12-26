@@ -493,6 +493,15 @@ pub fn window_inside(hwnd: usize) -> Option<(i32, i32, f64)> {
     (dots != 0).then(|| (width, height, f64::from(dots) / 96.))
 }
 
+/// How wide the screen is that has most of the window `hwnd`, in pixels, and how many of them a CSS pixel has.
+pub fn screen_width(hwnd: usize) -> Option<(i32, f64)> {
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+    let (.., scale) = window_inside(hwnd)?;
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let known = unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd as HWND, MONITOR_DEFAULTTONEAREST), &mut info) };
+    (known != 0).then(|| (info.rcMonitor.right - info.rcMonitor.left, scale))
+}
+
 /// Sets the title of the window `hwnd` (a handle as [`Shell::hwnd`] gives it), from a closure that
 /// cannot hold the shell.
 pub fn set_window_title(hwnd: usize, title: &str) {
