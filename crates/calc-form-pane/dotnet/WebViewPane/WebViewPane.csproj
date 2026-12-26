@@ -17,10 +17,16 @@
     <ExcelDnaBrowserManaged>$(ExcelDna)/ExcelDna.Loader/bin/Release/net10.0</ExcelDnaBrowserManaged>
   </PropertyGroup>
   <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.props" Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''" />
+  <!-- WebViewPane-AddIn.dna names .NET, for Linux. Under another name, and with that file left out below, Excel-DNA's package
+       writes a .dna file that names the .NET Framework. The add-ins are then WebViewPane-Excel.xll and WebViewPane-Excel64.xll. -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net472'">
+    <ExcelAddInFileName>WebViewPane-Excel</ExcelAddInFileName>
+  </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="cells.html" LogicalName="cells.html" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <None Remove="WebViewPane-AddIn.dna" />
     <Reference Include="System.Windows.Forms" />
     <PackageReference Include="ExcelDna.AddIn" Version="1.9.0" />
     <PackageReference Include="ExcelDna.Interop" Version="15.0.1" />
