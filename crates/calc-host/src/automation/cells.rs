@@ -77,11 +77,14 @@ impl WorkbookAutomation {
             }
             let named = range.areas()[0];
             let from = super::clipboard::copied_part(session, named);
-            let to = super::clipboard::pasted_part("Copy", named, from, to.areas()[0])?;
+            let place = to.areas()[0];
+            let to = super::clipboard::pasted_part("Copy", named, from, place)?;
             self.guard_area(session, Self::written_area(from, to, false))?;
             if cut {
                 self.guard_locked(session, &range)?;
             }
+            // References follow the whole columns that were cut.
+            let (from, to) = if cut { (named, place) } else { (from, to) };
             Ok(SessionCommand::Copy { from, to, cut })
         })?;
         Ok(AutoValue::Bool(true))

@@ -245,6 +245,8 @@ pub struct PastePlan {
     scope: Option<u64>,
     revision: u64,
     target: GridArea,
+    /// The whole columns and rows that `target` stands for.
+    named: GridArea,
     replaces: u64,
     select_target: bool,
     edits: Vec<CellEdit>,
@@ -258,7 +260,7 @@ impl PastePlan {
     pub(crate) fn selection(&self) -> Option<crate::Selection> {
         self.select_target.then(|| crate::Selection {
             active: Some(self.target.first()),
-            areas: vec![self.target],
+            areas: vec![self.named],
         })
     }
     /// A bounded sample from the actual literal text edits prepared by this plan.
@@ -778,11 +780,12 @@ fn prepare_paste_plan(
             cut: true,
         } => Some(crate::copy::move_coordinates(
             host,
-            snapshot.area(),
+            snapshot.named_area(),
             to.first(),
         )),
         _ => None,
     };
+    let mut named = None;
     let (edits, target) = match source {
         PasteSource::Snapshot { snapshot, cut } => {
             if cut && mode.base() != PasteMode::All {
@@ -800,6 +803,7 @@ fn prepare_paste_plan(
             let edits = snapshot
                 .edits_oriented(host, to, mode, cut, None, transpose)
                 .map_err(|e| e.to_string())?;
+            named = Some(snapshot.named_target(target, transpose));
             (edits, target)
         }
         PasteSource::Link(snapshot) => prepare_paste_links(host, snapshot, to)?,
@@ -898,6 +902,7 @@ fn prepare_paste_plan(
         scope: Some(host.command_scope),
         revision: host.revision().get(),
         target,
+        named: named.unwrap_or(target),
         replaces,
         select_target: false,
         edits,

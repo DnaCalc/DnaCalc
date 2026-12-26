@@ -4884,8 +4884,8 @@ fn find_all_refuses_an_oversized_replacement_without_publishing_a_prefix() {
     let (host, sheet) = workbook();
     let operator = port(&host);
     let at = |row| Key(sheet.0, sheet.1, row, 1);
-    let source = "x".repeat(20);
-    operator.commit(batch(1, (1..=1001).map(|row| enter(at(row), &source)).collect())).unwrap();
+    let source = "x".repeat(128);
+    operator.commit(batch(1, (1..=1600).map(|row| enter(at(row), &source)).collect())).unwrap();
     while host.advance() {}
     let scope = FindScope { sheet, areas: vec![Area(at(1), at(1))] };
     let options = FindOptions {
@@ -4893,7 +4893,7 @@ fn find_all_refuses_an_oversized_replacement_without_publishing_a_prefix() {
         look_in: FindLookIn::Formulas, match_case: false, entire_cell: false,
     };
     let tail = ask(&operator, query::FindIn { offset: 1000, scope: scope.clone(), options: options.clone() });
-    assert_eq!((tail.total, tail.partial, tail.cells[0].at), (1001, false, at(1001)));
+    assert_eq!((tail.total, tail.partial, tail.cells[0].at), (1600, false, at(1001)));
     // Each new entry is legal on its own. Together they exceed the text budget.
     let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
     let before = stamp();
@@ -4914,11 +4914,12 @@ fn find_next_refuses_an_incomplete_walk_instead_of_wrapping_or_claiming_no_match
     let operator = port(&host);
     let active = Key(sheet.0, sheet.1, 1, 1);
     let pattern = "x".repeat(250);
-    operator.commit(batch(1, vec![
-        enter(active, &pattern),
-        enter(Key(sheet.0, sheet.1, 2, 1), &"y".repeat(21000)),
-        enter(Key(sheet.0, sheet.1, 3, 1), &pattern),
-    ])).unwrap();
+    // The texts between the two matches use up what a search reads.
+    let long = "y".repeat(32000);
+    let mut entries = vec![enter(active, &pattern)];
+    entries.extend((2..=252).map(|row| enter(Key(sheet.0, sheet.1, row, 1), &long)));
+    entries.push(enter(Key(sheet.0, sheet.1, 253, 1), &pattern));
+    operator.commit(batch(1, entries)).unwrap();
     while host.advance() {}
     let scope = FindScope { sheet, areas: vec![Area(active, active)] };
     let options = FindOptions {

@@ -98,7 +98,7 @@ pub fn sort_column(session: Session, mut target: Target, area: Area, descending:
         return Err("Select at least two rows to sort.".into());
     }
     target.areas = vec![area];
-    session.submit_for_review(sort_batch(&target, vec![active_key(&target, descending).into()], true, false));
+    session.submit(sort_batch(&target, vec![active_key(&target, descending).into()], true, false));
     Ok(())
 }
 
@@ -120,7 +120,7 @@ fn quick_sort(session: Session, descending: bool) -> Result<(), String> {
         if first.2 == last.2 {
             return Err("Select at least two rows to sort.".into());
         }
-        session.submit_for_review(sort_batch(&target, vec![active_key(&target, descending).into()], false, false));
+        session.submit(sort_batch(&target, vec![active_key(&target, descending).into()], false, false));
         return Ok(());
     }
 
@@ -129,9 +129,9 @@ fn quick_sort(session: Session, descending: bool) -> Result<(), String> {
     let stamp = session.stamp();
     let view = session.view();
     let selection = session.selection();
-    session.ask_in_turn(query::SpecialCellsOf {
+    session.ask_in_turn_with_budget(query::SpecialCellsOf {
         areas: target.areas.clone(), active: target.active, kind: SpecialCells::CurrentRegion,
-    }, move |result| {
+    }, crate::LIST_BUDGET, move |result| {
         if session.stamp() != stamp || session.view() != view || session.selection() != selection
             || session.mode() != InputMode::Ready || !matches!(session.seam(), Seam::Idle)
             || dialog::open(session).is_some()
@@ -209,7 +209,7 @@ fn review(session: Session, state: &State, field: FieldId) {
         state.flag(HEADER) == Some(true),
         state.flag(CASE_SENSITIVE) == Some(true),
     );
-    if let Err(message) = dialog::complete(session, Commit::Review(batch)) {
+    if let Err(message) = dialog::complete(session, Commit::Edit(batch)) {
         dialog::say(session, message);
     }
 }

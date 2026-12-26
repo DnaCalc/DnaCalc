@@ -1229,10 +1229,13 @@ fn capture_copy(state: &State, areas: &[GridArea]) -> Result<Vec<CopySnapshot>, 
     }
     // Recovery replays the explicit sheets, independently of the current selection.
     let per_sheet = cell_format::areas_per_sheet(areas, None)?;
-    for area in &areas[..per_sheet] {
-        batch::check_group_size(*area, areas.len())?;
+    let mut copies = Vec::new();
+    for ranges in areas.chunks(per_sheet) {
+        let copy = capture(ranges)?;
+        batch::check_group_size(copy.area(), areas.len())?;
+        copies.push(copy);
     }
-    areas.chunks(per_sheet).map(capture).collect()
+    Ok(copies)
 }
 
 pub struct Connection {

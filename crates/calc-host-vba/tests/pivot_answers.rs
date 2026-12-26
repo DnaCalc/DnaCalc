@@ -1261,7 +1261,22 @@ fn every_layout(chosen: &str) -> String {
     })
 }
 
+/// Native-only: the macros run in the native backend.
 #[test]
-fn every_layout_probe() {
-    std::fs::write("/tmp/el/ours.tsv", every_layout(&std::env::var("CASE").unwrap_or_default())).unwrap();
+fn dc_2y7n7__every_layout_shows_what_excel_shows() {
+    let said = every_layout("");
+    // Both write numbers with 15 digits, but not in one form (0.05 and 5E-02), and Excel's zero may have a sign.
+    let plain = |value: &str| value.parse::<f64>().map_or_else(|_| value.to_owned(), |number| (number + 0.0).to_string());
+    let line = |line: &str| -> String {
+        let line = line.trim_end().replace("\tERROR\t800A03EC ", "\tERROR\t");
+        line.split(';').map(|part| match part.rsplit_once('=') {
+            Some((cell, value)) => format!("{cell}={}", plain(value)),
+            None => part.to_owned(),
+        }).collect::<Vec<_>>().join(";")
+    };
+    let excel: Vec<String> = include_str!("fixtures/pivot-answers/every-layout.tsv").lines().skip(1).map(line).collect();
+    let ours: Vec<String> = said.lines().map(line).collect();
+    assert_eq!(excel.len(), 694);
+    let missing: Vec<&String> = excel.iter().filter(|answer| !ours.contains(answer)).collect();
+    assert!(missing.is_empty(), "{} of Excel's answers differ, the first: {:#?}", missing.len(), &missing[..missing.len().min(5)]);
 }

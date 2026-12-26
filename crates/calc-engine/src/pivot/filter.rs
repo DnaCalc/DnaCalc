@@ -55,6 +55,7 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
     listed.fields.clone_from(&full.table.fields);
     let Passed { marks, emptied } = pass(&listed, cache, snapshot)?;
     let on = |fields: &[i32], field: u32| axis_fields(fields).any(|on| on == field as usize);
+    let by_labels = matches!(emptied, Some(Emptied::Labels));
     let (base, rows, columns) = match emptied {
         None => return left(table, cache, &plain, &full, &marks),
         // A label or date filter that leaves nothing takes the items of both axes away.
@@ -71,6 +72,12 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
     }
     if columns {
         empty = without_columns(table, empty)?;
+    }
+    // The share of the grand total is then one of nothing, but not after a value filter (Excel 16.0.20729, every-layout.tsv).
+    if by_labels && let [data] = table.data_fields.as_slice()
+        && data.attributes.get("showDataAs").is_some_and(|show| show == "percentOfTotal")
+    {
+        empty.cells.insert(empty.table.area.last(), CalcValue::error(calc_value::WorksheetErrorCode::Div0));
     }
     empty.table.filters = table.filters.clone();
     Ok(empty)

@@ -78,7 +78,7 @@ Private Sub Step(ByVal line As String)
  Case "labelfilter": pt.PivotFields(p(1)).PivotFilters.Add2 CLng(p(2)), , p(3)
  Case "item": pt.PivotFields(p(1)).CalculatedItems().Add p(2), p(3), True
  Case "delitem": pt.PivotFields(p(1)).CalculatedItems(p(2)).Delete
- Case "numgroup": pt.PivotFields(p(1)).DataRange.Cells(1, 1).Group CDbl(p(2)), CDbl(p(3)), CDbl(p(4))
+ Case "numgroup": pt.PivotFields(p(1)).PivotItems(1).LabelRange.Cells(1, 1).Group CDbl(p(2)), CDbl(p(3)), CDbl(p(4))
  Case "handgroup": pt.PivotFields(p(1)).DataRange.Cells(1, 1).Resize(2, 1).Group
  Case "refresh": pt.PivotCache().Refresh
  Case "valuesrows": pt.DataPivotField.Orientation = 1

@@ -113,7 +113,7 @@ pub use value::{
 };
 
 /// Maximum cells in one clipboard table.
-pub const COPY_LIMIT: u64 = 1_000_000;
+pub const COPY_LIMIT: u64 = MAX_ROWS as u64;
 /// Returns the row and column counts of a nonempty rectangular clipboard table within [`COPY_LIMIT`].
 pub fn matrix_shape(rows: &[Vec<String>]) -> Result<(u32, u32), String> {
     let width = rows.first().map_or(0, Vec::len);

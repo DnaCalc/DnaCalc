@@ -2978,21 +2978,26 @@ fn pivot_columns(
         Err(Refusal::NotModelled { .. }) => return Ok(None),
         Err(refused) => return Err(refused),
     };
-    // Of the texts drawn alike only the longest can decide.
+    keep_longest(&mut contents.samples, 8);
+    Ok((!contents.samples.is_empty()).then(|| calc_skin::PivotColumns { sheet: Sheet::of(sheet), contents }))
+}
+
+/// Leaves the `most` longest of each column's texts that are drawn alike: only the longest can decide its width.
+fn keep_longest(samples: &mut Vec<AutoFitSample>, most: usize) {
     let length = |sample: &AutoFitSample| {
         sample.text.bytes().map(|ch| calc_skin::normal_label_advance(ch).unwrap_or(8)).sum::<i32>() + sample.arrow.unwrap_or(0) as i32
     };
-    contents.samples.sort_by_key(|sample| (sample.band, std::cmp::Reverse(length(sample))));
+    samples.sort_by_cached_key(|sample| (sample.band, std::cmp::Reverse(length(sample))));
     let mut kept: Vec<AutoFitSample> = Vec::new();
-    for sample in contents.samples {
+    for sample in samples.drain(..) {
         let alike = kept.iter().rev().take_while(|other| other.band == sample.band)
-            .filter(|other| other.font == sample.font && other.face == sample.face).count();
-        if alike < 8 {
+            .filter(|other| other.font == sample.font && other.face == sample.face && other.icon == sample.icon && other.wrap_width == sample.wrap_width)
+            .take(most).count();
+        if alike < most {
             kept.push(sample);
         }
     }
-    contents.samples = kept;
-    Ok((!contents.samples.is_empty()).then(|| calc_skin::PivotColumns { sheet: Sheet::of(sheet), contents }))
+    *samples = kept;
 }
 
 /// What stands before the text of a PivotTable's label at `at`.
@@ -3024,7 +3029,11 @@ fn fit_samples(
     let conditional = host.conditional_formats(sheet);
     let pivot_arrows: Vec<_> = calc_host::pivot_arrows(host, sheet).into_iter().map(|arrow| arrow.at).collect();
     let styles = host.table_looks(sheet);
+    /// The page measures up to so many texts, of longer columns this many of each kind.
+    const MANY_TEXTS: usize = 4_096;
+    const LONGEST: usize = 64;
     let mut samples = Vec::new();
+    let mut sorted_at = 2 * MANY_TEXTS;
     for projected in projection.cells() {
         let at = projected.at();
         // A PivotTable's bold labels are wider.
@@ -3099,8 +3108,18 @@ fn fit_samples(
                 Some(arrow.unwrap_or(0) + 9 * indent + button).filter(|pixels| *pixels > 0)
             },
         };
-        meter.charge_bytes(&sample)?;
         samples.push(sample);
+        // A column of a long list is measured by its longest texts.
+        if !rows && samples.len() == sorted_at {
+            keep_longest(&mut samples, LONGEST);
+            sorted_at = samples.len() + MANY_TEXTS;
+        }
+    }
+    if !rows && samples.len() > MANY_TEXTS {
+        keep_longest(&mut samples, LONGEST);
+    }
+    for sample in &samples {
+        meter.charge_bytes(sample)?;
     }
     Ok(AutoFitContents { default_row_height: geometry.default_row_height, normal_face: geometry.normal_face, samples })
 }

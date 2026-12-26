@@ -1254,7 +1254,7 @@ impl Session {
             calc_skin::SpecialCells::Formulas(_) | calc_skin::SpecialCells::Constants(_)
             | calc_skin::SpecialCells::Notes | calc_skin::SpecialCells::LastCell
             | calc_skin::SpecialCells::Precedents { .. } | calc_skin::SpecialCells::Dependents { .. });
-        self.ask_in_turn(request, move |answer| {
+        self.ask_in_turn_with_budget(request, crate::LIST_BUDGET, move |answer| {
             if self.view() != view || self.mode() != mode
                 || !self.selection().is_some_and(|current| {
                     current.target == selection.target && current.active == selection.active

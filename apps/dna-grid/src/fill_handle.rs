@@ -214,7 +214,8 @@ fn double_click(session: Session, event: MouseEvent) {
     let request = calc_skin::query::SpecialCellsOf {
         areas: vec![from], active, kind: calc_skin::SpecialCells::CurrentRegion,
     };
-    session.ask_once(request, move |result| {
+    // The cells under a long list are read in one go: there are few beside the list to fill.
+    session.ask_once_with_budget(request, dna_kit::LIST_BUDGET, move |result| {
         if !current() { return; }
         let region = match result {
             Ok(answer) if answer.stamp == stamp => answer.body,
@@ -229,7 +230,7 @@ fn double_click(session: Session, event: MouseEvent) {
         let start = Key(first.0, first.1, last.2 + 1, first.3);
         let mut end = Key(first.0, first.1, right.2, last.3);
         let request = calc_skin::query::Cells { interest: calc_skin::Interest::Area(Area(start, end)) };
-        session.ask_once(request, move |result| {
+        session.ask_once_with_budget(request, dna_kit::LIST_BUDGET, move |result| {
             if !current() { return; }
             let window = match result {
                 Ok(answer) if answer.stamp == stamp => answer.body,

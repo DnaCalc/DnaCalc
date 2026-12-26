@@ -1454,7 +1454,7 @@ pub(crate) fn prepare_move(
         return Err(fail("The workbook changed before moving the pivot"));
     }
     let (from, to, corner) = moved_extent(host, sheet, part, destination)?;
-    let mut edits = move_tables(host, sheet, &[(part, corner)], &[], None)?;
+    let mut edits = move_tables(host, sheet, &[(part, corner)], &[], &[], None)?;
     let moving = crate::copy::move_coordinates(host, from, to.first());
     crate::copy::move_outside_references(host, from, to, &moving, host.model().definitions(), &mut edits)?;
     Ok(edits)
@@ -1498,10 +1498,20 @@ pub(crate) fn prepare_cut(host: &HostState, from: GridArea, to: GridArea) -> Res
     use crate::copy::CopyRefusal;
     let state = host.model().definitions().pivots();
     let held: Vec<&PivotTable> = state.tables().filter(|table| overlaps(output_extent(table), from)).collect();
+    let covers = |area: GridArea, table: &PivotTable| area.contains(output_extent(table).first()) && area.contains(output_extent(table).last());
+    // A pivot that the cut covers whole is replaced; one that it covers in part stops it, also without a pivot in the
+    // cut (Excel 16.0.20729, every-layout.tsv).
+    let mut replaced = Vec::new();
+    for table in state.tables().filter(|table| overlaps(output_extent(table), to) && !held.iter().any(|moved| moved.part == table.part)) {
+        if !covers(to, table) {
+            return Err(CopyRefusal::PartOfPivot);
+        }
+        replaced.push(table.part.as_str());
+    }
     if held.is_empty() {
         return Ok(None);
     }
-    if held.iter().any(|table| !from.contains(output_extent(table).first()) || !from.contains(output_extent(table).last())) {
+    if held.iter().any(|table| !covers(from, table)) {
         return Err(CopyRefusal::PartOfPivot);
     }
     let place = |at: CellKey| {
@@ -1516,7 +1526,7 @@ pub(crate) fn prepare_cut(host: &HostState, from: GridArea, to: GridArea) -> Res
         places.push((table.part.as_str(), place(table.area.first())?));
     }
     let mut edits = vec![CellEdit::Clear { area: from }, CellEdit::Clear { area: to }];
-    edits.extend(move_tables(host, from.sheet(), &places, &edits, None).map_err(CopyRefusal::Pivot)?);
+    edits.extend(move_tables(host, from.sheet(), &places, &replaced, &edits, None).map_err(CopyRefusal::Pivot)?);
     Ok(Some(PivotCut { edits, areas }))
 }
 
@@ -1547,8 +1557,8 @@ pub fn prepare_pivot_delete(host: &HostState, at: CellKey) -> Result<Vec<CellEdi
 }
 
 /// Draws the pivots `places` of `sheet` with their first cells there, on any worksheet, and empties their old cells.
-/// `pending` are edits of cells that go before it, and `added` is a worksheet that the batch adds.
-fn move_tables(host: &HostState, sheet: SheetId, places: &[(&str, CellKey)], pending: &[CellEdit], added: Option<SheetId>) -> Result<Vec<CellEdit>, String> {
+/// The pivots `replaced` go. `pending` are edits of cells that go before it, and `added` is a worksheet that the batch adds.
+fn move_tables(host: &HostState, sheet: SheetId, places: &[(&str, CellKey)], replaced: &[&str], pending: &[CellEdit], added: Option<SheetId>) -> Result<Vec<CellEdit>, String> {
     let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
     let revision = host.revision().get();
     let before = host.model().definitions().pivots();
@@ -1577,7 +1587,7 @@ fn move_tables(host: &HostState, sheet: SheetId, places: &[(&str, CellKey)], pen
         // Excel refuses a first cell inside another pivot with this text (measured, ovl-move-location-onto-pivot).
         if let Some(other) = before
             .tables()
-            .find(|t| !moves(&t.part) && t.area.contains(destination))
+            .find(|t| !moves(&t.part) && !replaced.contains(&t.part.as_str()) && t.area.contains(destination))
         {
             let sheet_name = host
                 .model()
@@ -1601,6 +1611,9 @@ fn move_tables(host: &HostState, sheet: SheetId, places: &[(&str, CellKey)], pen
             after.sheets.entry(destination.sheet()).or_default().tables.push(moved);
         }
         selected.push(table);
+    }
+    for sheet in after.sheets.values_mut() {
+        sheet.tables.retain(|table| !replaced.contains(&table.part.as_str()));
     }
     let caches: BTreeSet<u32> = selected.iter().map(|table| table.cache_id).collect();
     let mut laid_out = Vec::new();
@@ -3815,7 +3828,7 @@ impl crate::HostSession {
         let place = CellKey::new(sheet, 3, 1).map_err(|_| fail("Invalid pivot cell"))?;
         let (from, to, corner) = extent_at(table, place)?;
         let mut edits = vec![insert];
-        edits.extend(move_tables(host, from_sheet, &[(table.part.as_str(), corner)], &[], Some(sheet))?);
+        edits.extend(move_tables(host, from_sheet, &[(table.part.as_str(), corner)], &[], &[], Some(sheet))?);
         let moving = match crate::copy::move_coordinates(host, from, to.first()) {
             calc_fml::reference::StructuralEdit::MoveCells { area, to, source_name, .. } => {
                 calc_fml::reference::StructuralEdit::MoveCells { area, to, source_name, target_name: name.clone() }

@@ -970,6 +970,14 @@ impl Rect {
         }
     }
 
+    fn is_rows(self) -> bool {
+        (self.left, self.right) == (1, MAX_COLUMNS)
+    }
+
+    fn is_columns(self) -> bool {
+        (self.top, self.bottom) == (1, MAX_ROWS)
+    }
+
     fn within(self, other: Rect) -> bool {
         other.top <= self.top
             && self.bottom <= other.bottom
@@ -1069,6 +1077,8 @@ struct Move {
 ///   leaves such a range as written.
 /// - A formula that moves to another sheet keeps reading the cells it read: each unqualified
 ///   reference that does not follow the move takes the source sheet's qualifier (`=Data!D1`).
+/// - Whole columns follow, are lost or lose a band when whole columns move, and whole rows when whole rows do
+///   (`=SUM(A:A)` after column A moved to E is `=SUM(E:E)`); a move of less leaves them as written.
 fn move_site(
     site: &ReferenceSite,
     units: &[u16],
@@ -1102,8 +1112,18 @@ fn move_site(
         ReferenceShape::Cell(_) | ReferenceShape::Area { .. } => {
             Rect::of(operand.instantiate(anchor).ok()?)
         }
+        ReferenceShape::Rows { .. } if mv.source.is_rows() => Rect::of(operand.instantiate(anchor).ok()?),
+        ReferenceShape::Columns { .. } if mv.source.is_columns() => Rect::of(operand.instantiate(anchor).ok()?),
         ReferenceShape::Deleted | ReferenceShape::Rows { .. } | ReferenceShape::Columns { .. } => {
             return unchanged();
+        }
+    };
+    let end_text = |end: &str, row: u32, column: u32| {
+        let absolute = if end.starts_with('$') { "$" } else { "" };
+        match operand.shape {
+            ReferenceShape::Rows { .. } => format!("{absolute}{row}"),
+            ReferenceShape::Columns { .. } => format!("{absolute}{}", column_letters(column)),
+            _ => cell_text(end, row, column),
         }
     };
     let cell = matches!(operand.shape, ReferenceShape::Cell(_));
@@ -1126,8 +1146,8 @@ fn move_site(
         };
         Some(format!(
             "{qualifier}{first_qualifier}{}{operator}{last_qualifier}{}",
-            cell_text(first_text, area.top, area.left),
-            cell_text(last_text, area.bottom, area.right)
+            end_text(first_text, area.top, area.left),
+            end_text(last_text, area.bottom, area.right)
         ))
     };
     let cross = mv.source_sheet != mv.target_sheet;
@@ -2593,6 +2613,36 @@ mod tests {
         assert_eq!(transform_name("Sheet1!B$2", one, &edit, &catalog), None);
         assert_eq!(edit.cell(at(one, 3, 2)), Some(at(one, 6, 5)));
         assert_eq!(edit.cell(at(one, 1, 1)), Some(at(one, 1, 1)));
+    }
+
+    /// dc-2y7n7: whole columns that move take the references to them along.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn references_to_whole_columns_follow_whole_columns() {
+        let (catalog, one, two) = fixture();
+        let at = |sheet, row, column| CellKey::new(sheet, row, column).unwrap();
+        let edit = |last: (u32, u32), to: CellKey| StructuralEdit::MoveCells {
+            area: GridArea::new(at(one, 1, 1), at(one, last.0, last.1)).unwrap(),
+            to,
+            source_name: "Sheet1".to_owned(),
+            target_name: if to.sheet() == one { "Sheet1".to_owned() } else { "Sheet2".to_owned() },
+        };
+        let moved = |text: &str, edit: &StructuralEdit| transform_formula(text, at(one, 9, 9), edit, &catalog);
+        // Columns A and B go to E and F.
+        let columns = edit((MAX_ROWS, 2), at(one, 1, 5));
+        for (text, wanted) in [
+            ("SUM(A:A)", Some("SUM(E:E)")),
+            ("SUM($A:B)", Some("SUM($E:F)")),
+            ("SUM(A1:A5000)", Some("SUM(E1:E5000)")),
+            ("SUM(A:C)", None),
+            ("SUM(E:E)", Some("SUM(#REF!)")),
+            ("SUM(D:F)", Some("SUM(D:D)")),
+            ("SUM(2:3)", None),
+        ] {
+            assert_eq!(moved(text, &columns).as_deref(), wanted, "{text}");
+        }
+        assert_eq!(moved("SUM(A:A)", &edit((MAX_ROWS, 2), at(two, 1, 5))).as_deref(), Some("SUM(Sheet2!E:E)"));
+        assert_eq!(moved("SUM(1:$2)", &edit((2, MAX_COLUMNS), at(one, 7, 1))).as_deref(), Some("SUM(7:$8)"));
     }
 
     /// dc-p1ef1.16: only a reference that lies wholly within the columns of the cells that move follows them. The answers

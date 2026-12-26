@@ -32,6 +32,20 @@ fn region_around(at: CellKey, filled: impl Fn(CellKey) -> bool) -> GridArea {
     let sheet = at.sheet();
     let occupied = |row: u32, column: u32| CellKey::new(sheet, row, column).is_ok_and(&filled);
     let (mut top, mut left, mut bottom, mut right) = (at.row(), at.column(), at.row(), at.column());
+    // For each side the line of cells last found empty, so that a long list reads each cell beside it once.
+    let mut empty = [(0, 0, 0); 4];
+    let mut has = |side: usize, line: u32, from: u32, to: u32, filled: &dyn Fn(u32) -> bool| {
+        let (known, first, last) = empty[side];
+        let found = if known == line {
+            (from..first).chain(last + 1..=to).any(filled)
+        } else {
+            (from..=to).any(filled)
+        };
+        if !found {
+            empty[side] = (line, from, to);
+        }
+        found
+    };
     loop {
         let (t, l, b, r) = (
             top.saturating_sub(1).max(1),
@@ -39,18 +53,17 @@ fn region_around(at: CellKey, filled: impl Fn(CellKey) -> bool) -> GridArea {
             (bottom + 1).min(MAX_ROWS),
             (right + 1).min(MAX_COLUMNS),
         );
-        let ring_has = |row: u32, column: u32| occupied(row, column);
         let mut grown = (top, left, bottom, right);
-        if t < top && (l..=r).any(|c| ring_has(t, c)) {
+        if t < top && has(0, t, l, r, &|column| occupied(t, column)) {
             grown.0 = t;
         }
-        if b > bottom && (l..=r).any(|c| ring_has(b, c)) {
+        if b > bottom && has(1, b, l, r, &|column| occupied(b, column)) {
             grown.2 = b;
         }
-        if l < left && (t..=b).any(|row| ring_has(row, l)) {
+        if l < left && has(2, l, t, b, &|row| occupied(row, l)) {
             grown.1 = l;
         }
-        if r > right && (t..=b).any(|row| ring_has(row, r)) {
+        if r > right && has(3, r, t, b, &|row| occupied(row, r)) {
             grown.3 = r;
         }
         if grown == (top, left, bottom, right) {
@@ -1302,11 +1315,6 @@ pub(crate) fn read_filter_values(host: &HostState, f: &AutoFilter, column: u32, 
             has_blank = true;
             blank |= chosen;
             blank_has_data |= has_data;
-        }
-        if values.len() > 10000 {
-            return Err(refusal(
-                "list has more than 10000 distinct values; use custom criteria",
-            ));
         }
     }
     let mut values: Vec<_> = values.into_iter().collect();
