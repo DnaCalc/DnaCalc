@@ -2213,7 +2213,7 @@ pub(crate) fn changed(
 /// The edit that gives the sheet `shapes`, read through `frame`.
 fn finish(host: &HostState, sheet: SheetId, frame: &Frame, originals: &Stored, shapes: Vec<Shape>) -> Result<Vec<CellEdit>, String> {
     let mut shapes = frame.stored(originals, host.shapes(sheet), shapes)?;
-    let mut edits = crate::slicers::settle(host, sheet, &mut shapes);
+    let mut edits = crate::slicers::settle(host, sheet, &mut shapes)?;
     host.loaded()
         .check_shape_set(sheet, &shapes)
         .map_err(|e| e.to_string())?;

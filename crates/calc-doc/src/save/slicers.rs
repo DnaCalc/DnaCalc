@@ -1,5 +1,6 @@
-//! The slicers of tables in the package (MS-XLSX 2.3.2): a sheet's slicers part, the workbook's slicer caches and the
-//! lists that name both. What the session did not change stays as the file has it, and so do the slicers of PivotTables.
+//! The slicers of tables and PivotTables in the package (MS-XLSX 2.3.2): a sheet's slicers parts, the workbook's slicer
+//! caches and the lists that name both. What the session did not change stays as the file has it, and so do slicers that
+//! are not read.
 
 use super::author::Changes;
 use super::controls_edit::remove_part;
@@ -19,9 +20,9 @@ const M: &str = crate::load::MAIN_NAMESPACE;
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const X15: &str = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
-/// The worksheet's and the workbook's extensions that list the slicers and the caches of tables.
-const SHEET_LIST: &str = "{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}";
-const CACHE_LIST: &str = "{46BE6895-7355-4a93-B00E-2C351335B9C9}";
+/// The worksheet's and the workbook's extensions that list the slicers and the caches of tables, and those of PivotTables.
+const SHEET_LISTS: [&str; 2] = ["{3A4CF648-6AED-40f4-86FF-DC5316D8AED3}", "{A8765BA9-456A-4dab-B4F3-ACF838C121DE}"];
+const CACHE_LISTS: [(&str, &str); 2] = [("{46BE6895-7355-4a93-B00E-2C351335B9C9}", X15), ("{BBE1A952-AA13-448e-AADC-164F8A28A991}", X14)];
 const TABLE_CACHE: &str = "{2F2917AC-EB37-4324-AD4E-5DD8C200BD13}";
 const HIDE: &str = "{470722E0-AACD-4C17-9CDC-17EF765DBC7E}";
 
@@ -54,10 +55,13 @@ fn attributes(slicer: &Slicer) -> [(&'static str, Option<String>); 7] {
     ]
 }
 
-fn cache_attributes(slicer: &Slicer) -> [(&'static str, Option<String>); 5] {
+fn cache_attributes(slicer: &Slicer) -> [(&'static str, Option<String>); 7] {
+    let of_table = |number: u32| slicer.pivot.is_none().then(|| number.to_string());
     [
-        ("tableId", Some(slicer.table.to_string())),
-        ("column", Some(slicer.column.to_string())),
+        ("tableId", of_table(slicer.table)),
+        ("column", of_table(slicer.column)),
+        ("pivotCacheId", slicer.pivot.as_ref().map(|pivot| pivot.cache.to_string())),
+        ("showMissing", slicer.pivot.as_ref().filter(|pivot| !pivot.show_missing).map(|_| "0".to_owned())),
         ("sortOrder", slicer.descending.then(|| "descending".to_owned())),
         ("customListSort", (!slicer.custom_lists).then(|| "0".to_owned())),
         ("crossFilter", match slicer.cross_filter {
@@ -77,8 +81,31 @@ fn changed<'a>(was: &[(&'static str, Option<String>)], now: &'a [(&'static str, 
     was.iter().zip(now).filter(|(was, now)| was.1 != now.1).map(|(_, (name, value))| (*name, value.as_deref())).collect()
 }
 
-/// The header of the column that `slicer` filters.
+/// The PivotTables that `slicer` filters, as its cache names them; empty without any.
+fn pivot_tables(model: &ModelRoot, slicer: &Slicer) -> String {
+    let named: String = model.sheets().iter().flat_map(|sheet| {
+        let tables = model.definitions().pivots().sheet(sheet.id()).map_or(&[][..], |held| &held.tables);
+        tables.iter().filter(|table| table.slicers.iter().any(|(_, held)| *held == slicer.cache))
+            .map(|table| format!("<pivotTable tabId=\"{}\" name={}/>", sheet.key().get(), quoted(&table.name)))
+    }).collect();
+    if named.is_empty() { named } else { format!("<pivotTables>{named}</pivotTables>") }
+}
+
+/// The buttons of a slicer of PivotTables.
+fn pivot_items(slicer: &Slicer) -> String {
+    let Some(pivot) = &slicer.pivot else { return String::new() };
+    let marks = slicer.cross_filter != CrossFilter::None;
+    let items: String = pivot.items.iter().map(|item| {
+        format!("<i x=\"{}\"{}{}/>", item.item, if item.chosen { " s=\"1\"" } else { "" }, if marks && !item.has_data { " nd=\"1\"" } else { "" })
+    }).collect();
+    format!("<items count=\"{}\">{items}</items>", pivot.items.len())
+}
+
+/// The header of the column that `slicer` filters, or the name of its field.
 fn column_name(model: &ModelRoot, slicer: &Slicer) -> Option<String> {
+    if let Some(pivot) = &slicer.pivot {
+        return Some(pivot.field.clone());
+    }
     let table = model.definitions().tables().iter().find(|table| table.id == slicer.table)?;
     let place = table.column_ids.iter().position(|id| *id == slicer.column)?;
     table.columns.get(place).cloned()
@@ -99,13 +126,21 @@ pub(super) fn finish<S: Borrow<LoadedSheet>>(
     for sheet in sheets.iter().map(Borrow::borrow).filter(|sheet| after.sheet_by_id(sheet.id()).is_some()) {
         let (was, now): (Vec<_>, Vec<_>) = (of_sheet(before, sheet.id()).collect(), of_sheet(after, sheet.id()).collect());
         if was != now {
-            sheet_slicers(package, sheet, &was, &now, out)?;
+            for pivot in [false, true] {
+                let of_kind = |slicers: &[&'_ Slicer]| -> Vec<Slicer> {
+                    slicers.iter().filter(|slicer| slicer.pivot.is_some() == pivot).map(|slicer| (*slicer).clone()).collect()
+                };
+                let (was, now) = (of_kind(&was), of_kind(&now));
+                if was != now {
+                    sheet_slicers(package, sheet, pivot, &was, &now, out)?;
+                }
+            }
         }
     }
     let links: Vec<_> = package.relationships_of(Some(workbook)).into_iter().flat_map(|links| links.items())
         .filter(|link| link.kind == CACHE_REL && link.mode == TargetMode::Internal)
         .filter_map(|link| Some((link.id.clone(), link.resolved.clone()?))).collect();
-    let (mut gone, mut written) = (BTreeSet::new(), BTreeSet::new());
+    let (mut gone, mut written) = ([BTreeSet::new(), BTreeSet::new()], BTreeSet::new());
     for (link, part) in links {
         let xml = parts::current_part(package, out, &part, b"")?;
         let mut reader = Reader::new(&xml);
@@ -118,7 +153,7 @@ pub(super) fn finish<S: Borrow<LoadedSheet>>(
                 out.rewritten.remove(own.part());
             }
             remove_part(package, out, &part)?;
-            gone.insert(link);
+            gone[usize::from(was.pivot.is_some())].insert(link);
             continue;
         };
         let mut splice = Splice::new(xml.bytes());
@@ -127,19 +162,31 @@ pub(super) fn finish<S: Borrow<LoadedSheet>>(
             let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
             splice.replace(span, &tag.rebuilt(&[("sourceName", Some(source))], tag.is_empty()));
         }
+        // The PivotTables and the buttons are written again where they differ.
+        let tables = Some((pivot_tables(before, was), pivot_tables(after, now))).filter(|(was, now)| was != now).map(|(_, now)| now);
+        let items = Some((pivot_items(was), pivot_items(now))).filter(|(was, now)| was != now).map(|(_, now)| now);
         let (was, now) = (cache_attributes(was), cache_attributes(now));
         let changes = changed(&was, &now);
-        while let (false, Some((event, span))) = (changes.is_empty(), reader.next()?) {
-            if matches!(&event, XmlEvent::Start(e) if e.name.is(X15, "tableSlicerCache")) {
+        let any = !changes.is_empty() || tables.is_some() || items.is_some();
+        let own = |text: &str, element: &str| text.replacen(&format!("<{element}"), &format!("<{element} xmlns=\"{X14}\""), 1);
+        while let (true, Some((event, span))) = (any, reader.next()?) {
+            let XmlEvent::Start(e) = event else { continue };
+            if (e.name.is(X15, "tableSlicerCache") || e.name.is(X14, "tabular")) && !changes.is_empty() {
                 let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
                 splice.replace(span, &tag.rebuilt(&changes, tag.is_empty()));
+            } else if e.name.is(X14, "pivotTables") && tables.is_some() {
+                splice.replace((span.0, reader.element_end()?), &[]);
+            } else if e.name.is(X14, "data") && let Some(tables) = &tables {
+                splice.replace((span.0, span.0), own(tables, "pivotTables").as_bytes());
+            } else if e.name.is(X14, "items") && let Some(items) = &items {
+                splice.replace((span.0, reader.element_end()?), own(items, "items").as_bytes());
             }
         }
-        if source.is_some() || !changes.is_empty() {
+        if source.is_some() || any {
             parts::put_part(package, out, &part, splice.finish());
         }
     }
-    let mut added = Vec::new();
+    let mut added = [Vec::new(), Vec::new()];
     for (name, slicer) in wanted.iter().filter(|(name, _)| !written.contains(*name)) {
         let part = free_part(package, out, "xl/slicerCaches/slicerCache");
         let source = column_name(after, slicer).unwrap_or_default();
@@ -148,24 +195,33 @@ pub(super) fn finish<S: Borrow<LoadedSheet>>(
         } else {
             String::new()
         };
+        let settings = stated(&cache_attributes(slicer));
+        let (content, extensions) = if slicer.pivot.is_some() {
+            (format!("{}<data><tabular{settings}>{}</tabular></data>", pivot_tables(after, slicer), pivot_items(slicer)), hide)
+        } else {
+            (String::new(), format!("<x:ext uri=\"{TABLE_CACHE}\" xmlns:x15=\"{X15}\"><x15:tableSlicerCache{settings}/></x:ext>{hide}"))
+        };
+        let extensions = if extensions.is_empty() { extensions } else { format!("<extLst>{extensions}</extLst>") };
         let body = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<slicerCacheDefinition xmlns=\"{X14}\" xmlns:x=\"{M}\" name={} sourceName={}>\
-             <extLst><x:ext uri=\"{TABLE_CACHE}\" xmlns:x15=\"{X15}\"><x15:tableSlicerCache{}/></x:ext>{hide}</extLst></slicerCacheDefinition>",
-            quoted(name), quoted(&source), stated(&cache_attributes(slicer)),
+             {content}{extensions}</slicerCacheDefinition>",
+            quoted(name), quoted(&source),
         );
         parts::put_part(package, out, &part, body.into_bytes());
         parts::ensure_content_type(package, out, &part, "application/vnd.ms-excel.slicerCache+xml")?;
-        added.push(parts::ensure_relationship(package, out, workbook, CACHE_REL, &part)?);
+        added[usize::from(slicer.pivot.is_some())].push(parts::ensure_relationship(package, out, workbook, CACHE_REL, &part)?);
     }
-    if !gone.is_empty() || !added.is_empty() {
-        list(package, workbook, "workbook", CACHE_LIST, ("slicerCaches", X15, "slicerCache"), &gone, &added, out)?;
-        parts::remove_relationship_ids(package, out, workbook, &gone)?;
+    for (kind, (uri, namespace)) in CACHE_LISTS.into_iter().enumerate() {
+        if !gone[kind].is_empty() || !added[kind].is_empty() {
+            list(package, workbook, "workbook", uri, ("slicerCaches", namespace, "slicerCache"), &gone[kind], &added[kind], out)?;
+            parts::remove_relationship_ids(package, out, workbook, &gone[kind])?;
+        }
     }
     Ok(())
 }
 
-/// The slicers part of one sheet, made for its first slicer and dropped with its last.
-fn sheet_slicers(package: &Package, sheet: &LoadedSheet, was: &[&Slicer], now: &[&Slicer], out: &mut Changes) -> Result<(), SaveRefusal> {
+/// The slicers part of one sheet for tables, or the one for PivotTables, made for its first slicer and dropped with its last.
+fn sheet_slicers(package: &Package, sheet: &LoadedSheet, pivot: bool, was: &[Slicer], now: &[Slicer], out: &mut Changes) -> Result<(), SaveRefusal> {
     let sheet_part = sheet.part().name();
     let links: Vec<_> = package.relationships_of(Some(sheet_part)).into_iter().flat_map(|links| links.items())
         .filter(|link| link.kind == SLICER_REL && link.mode == TargetMode::Internal)
@@ -177,7 +233,7 @@ fn sheet_slicers(package: &Package, sheet: &LoadedSheet, was: &[&Slicer], now: &
         let xml = parts::current_part(package, out, &part, b"")?;
         let mut reader = Reader::new(&xml);
         let mut splice = Splice::new(xml.bytes());
-        let (mut left, mut touched, mut of_tables) = (0, false, false);
+        let (mut left, mut touched, mut of_kind) = (0, false, false);
         while let Some((event, span)) = reader.next()? {
             let XmlEvent::Start(e) = event else { continue };
             if !e.name.is(X14, "slicer") {
@@ -188,7 +244,7 @@ fn sheet_slicers(package: &Package, sheet: &LoadedSheet, was: &[&Slicer], now: &
                 reader.element_end()?;
                 continue;
             };
-            of_tables = true;
+            of_kind = true;
             let Some(new) = now.iter().find(|new| new.name == old.name) else {
                 splice.replace((span.0, reader.element_end()?), &[]);
                 touched = true;
@@ -205,7 +261,7 @@ fn sheet_slicers(package: &Package, sheet: &LoadedSheet, was: &[&Slicer], now: &
             }
             reader.element_end()?;
         }
-        if of_tables {
+        if of_kind {
             open = Some((link.clone(), part.clone(), left));
         }
         if touched {
@@ -235,7 +291,7 @@ fn sheet_slicers(package: &Package, sheet: &LoadedSheet, was: &[&Slicer], now: &
         _ => {}
     }
     if !gone.is_empty() || !added.is_empty() {
-        list(package, sheet_part, "worksheet", SHEET_LIST, ("slicerList", X14, "slicer"), &gone, &added, out)?;
+        list(package, sheet_part, "worksheet", SHEET_LISTS[usize::from(pivot)], ("slicerList", X14, "slicer"), &gone, &added, out)?;
         parts::remove_relationship_ids(package, out, sheet_part, &gone)?;
     }
     Ok(())

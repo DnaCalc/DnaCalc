@@ -1000,6 +1000,7 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
     out: &mut Changes,
     workbook: &str,
     sheets: &[S],
+    sliced: &BTreeSet<u32>,
 ) -> Result<(), SaveRefusal> {
     if before == after {
         return Ok(());
@@ -1119,6 +1120,8 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         retained.name = old.name.clone();
         retained.attributes = old.attributes.clone();
         retained.style = old.style.clone();
+        // The slicers' own parts name the tables.
+        retained.slicers = old.slicers.clone();
         let own_cache = !before.caches.caches.contains_key(&table.cache_id);
         if own_cache {
             retained.cache_id = old.cache_id;
@@ -1240,6 +1243,7 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         }
         let settings: Vec<(&str, Option<&str>)> = SETTINGS.into_iter().filter(|name| cache.attributes.get(*name) != old.attributes.get(*name))
             .map(|name| (name, cache.attributes.get(name).map(String::as_str))).collect();
+        settled.slicer_id = old.slicer_id;
         settled.source_range = old.source_range.clone();
         settled.source_sheet = old.source_sheet.clone();
         settled.source_name = old.source_name.clone();
@@ -1273,6 +1277,7 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         retained.record_count = old.record_count;
         retained.fields = old.fields.clone();
         retained.snapshot = old.snapshot.clone();
+        retained.slicer_id = old.slicer_id;
         retained.source_range = old.source_range.clone();
         retained.source_sheet = old.source_sheet.clone();
         retained.source_name = old.source_name.clone();
@@ -1357,9 +1362,22 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         preflight(&xml, &["r"])?;
         out.rewritten.insert(part.into(), records(&xml, cache)?);
     }
-    add_new(package, before, after, out, workbook, sheets)?;
-    drop_unused_caches(package, before, after, out, workbook)
+    let used = |cache: &PivotCache| after.tables().any(|table| table.cache_id == cache.id) || cache.slicer_id.is_some_and(|id| sliced.contains(&id));
+    add_new(package, before, after, out, workbook, sheets, &used)?;
+    // The number by which slicers name the data.
+    for (id, cache) in &after.caches.caches {
+        let known = before.caches.caches.get(id).and_then(|old| old.slicer_id);
+        if let Some(number) = cache.slicer_id.filter(|number| known != Some(*number) && used(cache)) {
+            let xml = super::parts::current_part(package, out, &cache.part, b"")?;
+            let body = format!("<x14:pivotCacheDefinition pivotCacheId=\"{number}\"/>").into_bytes();
+            let bytes = super::sparkline::extension(&xml, "pivotCacheDefinition", CACHE_NUMBER, &format!("xmlns:x14=\"{X14}\""), Some(body))?;
+            super::parts::put_part(package, out, &cache.part, bytes);
+        }
+    }
+    drop_unused_caches(package, before, after, out, workbook, &used)
 }
+
+const CACHE_NUMBER: &str = "{725AE2AE-9491-48be-B2B4-4EB974FC3084}";
 
 /// The shared data of PivotTables goes from the file with the last table that reads it, as Excel leaves it out (Excel
 /// 16.0.20625, dc-2y7n7). Data that no table read when the file was opened stays, and so does all of it in a workbook
@@ -1370,11 +1388,12 @@ fn drop_unused_caches(
     after: &PivotState,
     out: &mut Changes,
     workbook: &str,
+    used: &dyn Fn(&PivotCache) -> bool,
 ) -> Result<(), SaveRefusal> {
     use super::controls_edit::remove_part;
     use super::parts;
     let read_by = |state: &PivotState, id: &u32| state.tables().any(|table| table.cache_id == *id);
-    let unused: Vec<_> = before.caches.caches.iter().filter(|(id, _)| read_by(before, id) && !read_by(after, id)).collect();
+    let unused: Vec<_> = before.caches.caches.iter().filter(|(id, _)| read_by(before, id) && !after.caches.caches.get(*id).is_some_and(|cache| used(cache))).collect();
     let filtered = |name: &str| ["/slicercaches/", "/timelinecaches/"].iter().any(|folder| name.to_ascii_lowercase().contains(folder));
     if unused.is_empty() || package.parts().iter().any(|part| filtered(part.name())) {
         return Ok(());
@@ -1546,6 +1565,7 @@ pub(crate) fn check(
         &mut Changes::default(),
         workbook,
         sheets,
+        &BTreeSet::new(),
     )
 }
 
@@ -1695,13 +1715,14 @@ fn add_new<S: Borrow<crate::load::LoadedSheet>>(
     out: &mut Changes,
     workbook: &str,
     sheets: &[S],
+    used: &dyn Fn(&PivotCache) -> bool,
 ) -> Result<(), SaveRefusal> {
     use super::parts;
     for (id, cache) in after
         .caches
         .caches
         .iter()
-        .filter(|(id, _)| !before.caches.caches.contains_key(id) && after.tables().any(|table| table.cache_id == **id))
+        .filter(|(id, cache)| !before.caches.caches.contains_key(id) && used(cache))
     {
         if package.part(&cache.part).is_some() {
             return Err(bad(&cache.part, "The new cache part name is already used"));
@@ -1865,6 +1886,7 @@ mod date_flags {
             calculated_items: Vec::new(),
             attributes: BTreeMap::new(),
             unsupported: Vec::new(),
+            slicer_id: None,
             snapshot: None,
         };
         let xml = String::from_utf8(cache_fields(&cache).unwrap()).unwrap();

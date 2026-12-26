@@ -47,8 +47,9 @@ pub enum CrossFilter {
     InPlace,
 }
 
-/// A slicer of a table: buttons for the values of one column, which filter the table. What is chosen is the column's
-/// filter in the table. Slicers with the same `cache` share the settings from `table` on.
+/// Buttons for the values of one column of a table, or of one field of PivotTables, which filter it. What is chosen is
+/// the column's filter in the table, or the items that the PivotTables show. Slicers with the same `cache` share the
+/// settings from `table` on.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Slicer {
     /// Its name in the workbook, which formulas and macros don't use; the drawing object has a name of its own.
@@ -65,7 +66,7 @@ pub struct Slicer {
     pub style: Option<String>,
     /// The name of its cache, which is a name of the workbook too (`Slicer_Region`).
     pub cache: String,
-    /// [`crate::Table::id`] and one of [`crate::Table::column_ids`].
+    /// [`crate::Table::id`] and one of [`crate::Table::column_ids`]; both 0 for a slicer of PivotTables.
     pub table: u32,
     pub column: u32,
     pub descending: bool,
@@ -73,15 +74,40 @@ pub struct Slicer {
     pub custom_lists: bool,
     pub cross_filter: CrossFilter,
     pub hide_without_data: bool,
+    /// What it filters instead of a table. The PivotTables themselves name the slicers they follow
+    /// ([`crate::pivot::PivotTable::slicers`]).
+    pub pivot: Option<PivotSlicer>,
+}
+
+/// The field of PivotTables that a slicer filters.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PivotSlicer {
+    /// [`crate::pivot::PivotCache::slicer_id`] of the data of its PivotTables.
+    pub cache: u32,
+    /// The name of the field there.
+    pub field: String,
+    /// `showMissing`: items that the source has lost are to be shown. Excel 16.0.20729 lists them either way.
+    pub show_missing: bool,
+    /// The buttons in their order. With PivotTables, what is chosen follows from them; without any it stands here alone.
+    pub items: Vec<PivotSlicerItem>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PivotSlicerItem {
+    /// Its number in the field of the cache.
+    pub item: u32,
+    pub chosen: bool,
+    /// The choices in the other fields leave records with it.
+    pub has_data: bool,
 }
 
 impl Slicer {
     /// The height of a new slicer's buttons in EMU (Excel 16.0.20625).
     pub const ROW_HEIGHT: u32 = 257_175;
 
-    /// Whether `tables` has the column that it filters.
+    /// Whether `tables` has the column that it filters. A slicer of PivotTables stays without them.
     pub fn filters(&self, tables: &[crate::Table]) -> bool {
-        tables.iter().any(|table| table.id == self.table && table.column_ids.contains(&self.column))
+        self.pivot.is_some() || tables.iter().any(|table| table.id == self.table && table.column_ids.contains(&self.column))
     }
 }
 

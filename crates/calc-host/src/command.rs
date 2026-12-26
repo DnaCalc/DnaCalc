@@ -1843,8 +1843,8 @@ fn keeps_the_sheet_name(host: &HostState, sheet: calc_value::SheetId, removes: b
     if removes && model.layout().blocks().iter().any(|block| block.anchor().is_some_and(|at| at.sheet() == sheet)) {
         return Some("The sheet can't be deleted: a layout block stands on it".to_owned());
     }
-    if removes && let Some(table) = model.definitions().pivots().sheet(sheet).and_then(|held| held.tables.iter().find(|table| host.loaded.slicer_filters(&table.name))) {
-        return Some(format!("The sheet can't be deleted: a slicer or timeline filters its PivotTable {}", table.name));
+    if removes && let Some(table) = model.definitions().pivots().sheet(sheet).and_then(|held| held.tables.iter().find(|table| host.loaded.unread_pivot_filter(&table.name))) {
+        return Some(format!("The sheet can't be deleted: a timeline or a slicer of a data model filters its PivotTable {}", table.name));
     }
     for loaded in host.loaded.sheets() {
         let id = loaded.id();

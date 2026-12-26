@@ -2121,9 +2121,16 @@ pub enum ModelChange {
     InsertPivotFrom { source: String, at: Key, to: Option<Key> },
     /// Give the PivotTable at `at` these fields in its four areas. New in 1.60.
     ArrangePivot { at: Key, arrangement: crate::PivotArrangement },
-    /// Insert > Slicer: a slicer for each of these columns, counted from 0, of the table at `at`. The first has its corner
+    /// Insert > Slicer: a slicer for each of these columns, counted from 0, of the table at `at`, and from 1.90 of these
+    /// fields of the data of the PivotTable at `at`. The first has its corner
     /// at the cell `corner` of the table's sheet, each next one a little lower and to the right. New in 1.81.
     InsertSlicers { at: Key, columns: Vec<u32>, corner: Key },
+    /// A click in the slicer `slicer` of PivotTables on `sheet`: they show these items alone (`SlicerItem::item`), or all
+    /// when there are none. New in 1.90.
+    ChooseSlicerItems { sheet: Sheet, slicer: u32, items: Vec<u32> },
+    /// Report Connections: the slicer `slicer` on `sheet` filters the PivotTables with these first cells alone
+    /// (`SlicerObject::pivots`). New in 1.90.
+    ConnectSlicer { sheet: Sheet, slicer: u32, pivots: Vec<Key> },
     /// Change the layout, the style or the name of the PivotTable at `at`. New in 1.60.
     ChangePivot { at: Key, change: crate::PivotEdit },
     /// Move PivotTable: the first cell of the PivotTable at `at` becomes `to`. New in 1.60.

@@ -405,7 +405,7 @@ fn date_texts(look: &DateLook<'_>, table: &mut PivotTable, cache: &PivotCache) {
 }
 
 /// The text of a date item without a caption of its own, in the number format of its labels.
-fn date_text(host: &HostState, table: &PivotTable, cache: &PivotCache, field: usize, item: &calc_doc_model::pivot::PivotFieldItem) -> Option<String> {
+pub(crate) fn date_text(host: &HostState, table: &PivotTable, cache: &PivotCache, field: usize, item: &calc_doc_model::pivot::PivotFieldItem) -> Option<String> {
     let look = DateLook { styles: host.styles(), builtin: &host.builtin_formats, locale: host.entry_environment().profile, date1904: host.declared_date1904() };
     item_date_text(&look, table, cache, field, item.index.filter(|_| item.caption.is_none())?)
 }

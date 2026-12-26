@@ -4140,6 +4140,7 @@ impl HostSession {
     ) -> Result<(), IntentError> {
         let before = self.shown();
         edits.extend(crate::pivot::returning(&self.host, &edits));
+        crate::pivot_slicers::follow(&self.host, &mut edits);
         if let Some((kept, parts)) = crate::tables::keep_empty_rows(&self.host, &edits) {
             edits = kept;
             let after = crate::command::preview_slice(&mut self.host, &edits).map_err(IntentError::Command)?;

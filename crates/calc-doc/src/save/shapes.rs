@@ -532,15 +532,21 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
             String::from_utf8(out).expect("names are UTF-8")
         };
         let (name, held, stated) = (quoted(&shape.name), quoted(&slicer.name), identity(shape, remap));
+        // Excel has shown slicers of PivotTables since 2010 and those of tables since 2013.
+        let (prefix, space, of) = if slicer.pivot.is_some() {
+            ("a14", "http://schemas.microsoft.com/office/drawing/2010/main", "PivotTables")
+        } else {
+            ("sle15", "http://schemas.microsoft.com/office/drawing/2012/slicer", "a table")
+        };
         out.extend(format!(
-            "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:sle15=\"http://schemas.microsoft.com/office/drawing/2012/slicer\">\
-             <mc:Choice Requires=\"sle15\"><xdr:graphicFrame macro={macro_name}><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name={name}{stated}\
+            "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:{prefix}=\"{space}\">\
+             <mc:Choice Requires=\"{prefix}\"><xdr:graphicFrame macro={macro_name}><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name={name}{stated}\
              <xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm>\
              <a:graphic><a:graphicData uri=\"{SLICER}\"><sle:slicer xmlns:sle=\"{SLICER}\" name={held}/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice>\
              <mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"0\" name=\"\"/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr>\
              <xdr:spPr>{xfrm}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val=\"white\"/></a:solidFill><a:ln w=\"1\"><a:solidFill><a:prstClr val=\"green\"/></a:solidFill></a:ln></xdr:spPr>\
              <xdr:txBody><a:bodyPr vertOverflow=\"clip\" horzOverflow=\"clip\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\" sz=\"1100\"/>\
-             <a:t>This shape stands for a slicer of a table, which this version of the program can't show.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent>",
+             <a:t>This shape stands for a slicer of {of}, which this version of the program can't show.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent>",
         ).as_bytes());
         return Ok(());
     }

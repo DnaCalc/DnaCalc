@@ -47,13 +47,15 @@ mod plain;
 mod records;
 mod render;
 mod retained;
+mod slicers;
 use aggregate::Total;
 use axis::render_axes;
 pub use formula::{FormulaIssue, kept_formula};
 pub(crate) use model::data_cell as model_data_cell;
 pub use model::{cube_model, valid_model_snapshot};
 pub use records::{SHORT_DATE, SHORT_DATE_AND_TIME, item_format, item_value, label_format};
-pub use render::{cache_items, item_label, item_number, keep_bases};
+pub use slicers::{items_with_data, list_sliced, slicer_order};
+pub use render::{cache_items, cache_text, item_label, item_number, keep_bases};
 use records::{compare, field_groups, page_allows, page_field_items, resolve};
 use render::{Form, label_text, truthy};
 
