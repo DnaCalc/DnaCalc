@@ -663,7 +663,8 @@ fn formula_while_calculating(
     match root.cell(at) {
         Some(CellInput::Text(text)) => Ok(AutoValue::Text(text.text().clone())),
         input @ Some(CellInput::Formula(formula)) => {
-            let text = normalise_formula(&crate::search::entry_text(input));
+            let entry = crate::search::entry_text(input);
+            let text = normalise_formula(&entry, &stored_add_in_names(&entry));
             let shown = if formula2 {
                 let shown = formula2_source(&text, formula.form(), Some(root), at)?;
                 if r1c1 { convert_text(root, &shown, at, false)? } else { shown }
@@ -726,6 +727,13 @@ pub(super) fn constant_entry_text(input: Option<&CellInput>) -> String {
 /// The functions add-ins registered, each in the case of its registration.
 pub(super) fn own_function_names(host: &crate::HostState) -> Vec<String> {
     host.user_function_descriptors().into_iter().map(|own| own.name).collect()
+}
+
+/// The XLL functions that the stored `formula` calls, for a caller that cannot see which XLLs are loaded: one that
+/// is not loaded loses its `_xll.` too.
+fn stored_add_in_names(formula: &str) -> Vec<String> {
+    let ends = |c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.'));
+    formula.split("_xll.").skip(1).filter_map(|rest| rest.split(ends).next()).map(str::to_owned).collect()
 }
 
 /// The text of a cell's formula as `Range.Formula` gives it (canonical case, no spaces around `:`).
@@ -1006,6 +1014,8 @@ mod tests {
             assert_eq!(normalise_formula(typed, &[]), want, "{typed}");
         }
         assert_eq!(normalise_formula("=SUM(MY_ticks(a1))", &["my_Ticks".to_owned()]), "=SUM(my_Ticks(A1))");
+        let stored = "=sum(_xll.my_Ticks(a1),_xll.Own.Total(2))";
+        assert_eq!(normalise_formula(stored, &stored_add_in_names(stored)), "=SUM(my_Ticks(A1),Own.Total(2))");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
