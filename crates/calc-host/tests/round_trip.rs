@@ -10602,7 +10602,7 @@ mod async_contract {
         book.dispatch(SkinIntent::Recalculate);
         drain(&mut book);
         assert_eq!(calculated(book.host(), at(s, "B1")), Some(CalcValue::number(2.0)));
-        assert_eq!(seen.borrow().first(), Some(&calc_host::TopicKey::new("Probe.Progid", "", &["t"])));
+        assert_eq!(seen.borrow().first(), Some(&calc_host::TopicKey::new("Probe.Progid", "", &["t".to_owned()])));
         let ProjectedValue::Calculated { calculation, .. } = value(book.host(), at(s, "B1")) else {
             panic!("calculated")
         };
