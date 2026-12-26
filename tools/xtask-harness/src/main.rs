@@ -230,6 +230,9 @@ mod workbook_fuzz;
 mod cell_ask;
 #[cfg(not(target_arch = "wasm32"))]
 mod cell_book;
+// `cells versions`: Excel's answers held against those of other Excel versions (dc-ztvv.26).
+#[cfg(not(target_arch = "wasm32"))]
+mod cell_versions;
 #[cfg(not(target_arch = "wasm32"))]
 mod excel_hangs;
 // The question and answer of one formula in one workbook, with every way the service fails (dc-zqans).

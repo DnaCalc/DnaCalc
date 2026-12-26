@@ -201,7 +201,7 @@ fn inside(session: Session, leave: impl Fn() + Copy + Send + Sync + 'static) -> 
         }
         let function = key.key.len() > 1 && key.key.starts_with('F');
         if key.ctrl || key.alt || key.meta || function {
-            return session.key_in_component(&key, Focus::ActionField, None);
+            return session.key_in_component(&key, Focus::Dialog, None);
         }
         let item = ITEMS.iter().find(|(.., letter)| key.key.eq_ignore_ascii_case(letter));
         match key.key.as_str() {
