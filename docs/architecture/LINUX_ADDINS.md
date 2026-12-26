@@ -9,13 +9,14 @@ This is the portable way: what this page says works stays so. If you only want t
 | You write in | You need | Example |
 |---|---|---|
 | C or C++, Excel's C API | a C compiler and our `xlcall.h` | [first.c](../guide/linux/addins/c/first.c) |
+| C++ with [xlOil](https://github.com/cunnane/xlOil) | g++ 11 or later, and one folder | [FirstAddin.cpp](../../migration/xloil-linux/cpp/FirstAddin.cpp) |
 | C#, Visual Basic, F# with [Excel-DNA](https://excel-dna.net) | the .NET SDK 10 and two packages | [csharp](../guide/linux/addins/csharp) |
 | Python with [xlOil](https://github.com/cunnane/xlOil) | Python 3 with numpy, and one folder; no compiler | [Prices.py](../guide/linux/addins/python/Prices.py) |
 
 An add-in in JavaScript, or one that must run in the web page too, is another way: [LINUX.md](../guide/LINUX.md#4-add-ins)
 and [ADDIN_PANES.md](ADDIN_PANES.md).
 
-State on 25 December 2026: 64-bit Intel and AMD only. The Linux versions of Excel-DNA and xlOil are ours, made from their public sources. They are
+State on 26 December 2026: 64-bit Intel and AMD only. The Linux versions of Excel-DNA and xlOil are ours, made from their public sources. They are
 **experimental**: downloads on DNA Calc's own GitHub page, not releases of the two projects, and not in NuGet or PyPI.
 
 ## 1. Get the libraries
@@ -96,6 +97,24 @@ ls bin/Release/net10.0/packed/FirstAddIn.xll       # one file with everything bu
   commands and panes. A member that DNA Calc doesn't have isn't in it, so the compiler tells you, not the user.
 - Native libraries of a NuGet package (SQLite, for one) must lie beside the add-in; [Data](../../crates/calc-form-pane/dotnet/Data) shows it.
 - Who uses the add-in needs the .NET runtime 10, not the SDK.
+
+### C++ with xlOil
+
+xlOil's C++ library makes functions, commands, ribbons and events shorter to write than the C API does. The same source is an add-in for Excel when it is built with
+xlOil on Windows.
+
+```sh
+# The folder for C++ is not among the downloads yet. Section 1 says how to build it.
+mkdir ~/xloil-cpp && tar -xzf ~/linux-addins/packages/xloil-cpp-*.tar.gz -C ~/xloil-cpp --strip-components=1
+~/xloil-cpp/xloil-c++ ~/xloil-cpp/FirstAddin.cpp -o ~/my-addin/FirstAddin.xll
+```
+
+- `xloil-c++` is a script that calls g++ (11 or later) with what xlOil needs. Give it as many files and options as you like.
+- The add-in needs the folder `lib`. It looks beside itself first, so copy `lib` there when you give the add-in away.
+- `thisApp().com()`, Excel's type library, is Visual C++ only. Write `HostObject(thisApp()).get(L"Range", L"A1").put(L"NumberFormat", L"0.00")`
+  instead: `include/xloil/HostObject.h`.
+- An add-in that you have already: build it with `xloil-c++` and change what the compiler names. Files that use the Windows API need their own
+  Linux part.
 
 ### Python with xlOil
 
@@ -223,17 +242,17 @@ to the computer or to what is refused. Not counted as equal are 152 questions to
 |---|---|
 | The registry | read a settings file beside the add-in, or under `$XDG_CONFIG_HOME` |
 | `[DllImport]` of Windows libraries, `Declare` | .NET's own classes, or a Linux library |
-| COM: `CreateObject`, `to_com()`, `win32com`, COM servers, RTD servers registered in Windows | a class of the add-in itself; `ExcelRtdServer` and `xlo.RtdServer` need no COM here |
+| COM: `CreateObject`, `win32com`, COM servers, RTD servers registered in Windows | a class of the add-in itself; `ExcelRtdServer` and `xlo.RtdServer` need no COM here |
 | `Marshal.ReleaseComObject` | `if (Marshal.IsComObject(x)) Marshal.ReleaseComObject(x);`, right on Windows too: off Windows nothing is a COM object |
 | Command bars through `Application.CommandBars` | the ribbon, or `MenuText` |
 | xlOil: `attach_pane` with a Qt or Tk window | the ribbon and commands |
 | WinForms, in panes and dialog boxes | the same form with our controls: [PORTING_FORMS.md](PORTING_FORMS.md) |
 | WPF | a web page pane, or our controls |
-| Excel's objects inside a worksheet function, `Range` as its parameter | take the values as the argument. In Excel this is discouraged too |
-| `Application.Run` of an add-in's command, from an add-in | call your own method |
+| Changing the workbook from a worksheet function. Reading Excel's objects there works with xlOil, in a function that isn't thread-safe; with Excel-DNA it hasn't been tried | a command, as in Excel |
 | Events of a right click, of a sheet about to be deleted, of a workbook that is activated or has closed | a button on the ribbon |
 | Events that can be stopped, in the web page and in `dnacalc serve` | the app |
-| xlOil: functions that belong to one workbook, `xlo.linked_workbook`, status bar, pictures in cells | functions of the add-in |
+| xlOil: pictures in cells | |
+| xlOil: a workbook's own functions are seen by all workbooks while it is open | names that say where they belong |
 
 A call that isn't there gives an error in the cell or an exception that names it. None pretends to work. Report the name at
 <https://github.com/DnaCalc/DnaCalc/issues>.
@@ -258,7 +277,7 @@ changes the workbook happens in a command.
 ## 7. How we know
 
 `migration/linux-addins.sh test` loads all of this in the program and compares the results: Excel-DNA's test add-in and 28 samples, xlOil's functions, live
-data, commands and events, and the first add-ins of this page. It is step 7 of
+data, commands and events, xlOil's own test workbooks and unit tests, and the first add-ins of this page. It is step 7 of
 DNA Calc's nightly build (`tools/xtask/src/nightly.rs`), from the night of 25 December 2026. All three kinds were also tried together in the app's own window. In a
 comparison of 26 cells of one Excel-DNA library with Excel for Windows on 23 December 2026, 21 were equal to the last bit; the others need the registry, a Windows library,
 COM, or are functions that answer later.

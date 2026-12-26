@@ -90,6 +90,8 @@ pub(crate) struct State {
     /// Answers the commands of an add-in that opens or closes, and those that wait for it.
     pub opening: Option<Rc<crate::XlcHandler>>,
     pub early: Vec<(i32, Vec<CalcValue>)>,
+    /// Answers `xlDnaObject` for a worksheet function.
+    pub function_objects: Option<Rc<crate::FunctionObjectHandler>>,
     pub workbook: Option<Rc<dyn MacroWorkbook>>,
     pub workers: Option<Rc<crate::worker::Pool>>,
     pub pending_async: BTreeMap<usize, crate::callbacks::PendingOwner>,
@@ -159,6 +161,7 @@ impl XllHost {
                 worksheet: None,
                 opening: None,
                 early: Vec::new(),
+                function_objects: None,
                 workbook: None,
                 workers: Some(Rc::new(crate::worker::Pool::new())),
                 pending_async: BTreeMap::new(),
@@ -508,6 +511,10 @@ impl XllHost {
     pub fn has_queued_macros_of(&self, which: impl Fn(&RegistrationInfo) -> bool) -> bool {
         crate::callbacks::has_macro_post(|name| self.named(name).is_some_and(|info| which(&info)))
     }
+    /// Whether an add-in registered `name`, in any case.
+    pub fn knows(&self, name: &str) -> bool {
+        self.named(name).is_some()
+    }
     fn named(&self, name: &str) -> Option<RegistrationInfo> {
         let state = self.state.borrow();
         let id = state.names.get(&calc_value::fold_workbook_name(name))?;
@@ -587,6 +594,11 @@ impl XllHost {
         }
         state.xl_set = Some(handler);
         Ok(())
+    }
+    /// What answers `xlDnaObject` while a worksheet function runs. It reads the workbook through
+    /// [`Self::try_with_workbook_context`].
+    pub fn set_function_object_handler(&self, handler: Rc<crate::FunctionObjectHandler>) {
+        self.state.borrow_mut().function_objects = Some(handler);
     }
     /// What answers Excel's commands (`xlc...`) that an add-in calls while it opens or closes, such as `xlcOnKey`. Those
     /// that came before are given to it now.
@@ -894,6 +906,11 @@ impl UserFunction for XllFunction {
     fn state_lane(&self) -> Option<u64> {
         (!self.registration.info.signature.thread_safe)
             .then_some(self.registration.origin.handle as u64)
+    }
+    /// A function on the main thread may call another of its add-in, or itself, as with `xlUDF`.
+    fn permits_reentry(&self) -> bool {
+        let signature = &self.registration.info.signature;
+        !signature.asynchronous && !signature.thread_safe
     }
     fn begin_call(
         &self,

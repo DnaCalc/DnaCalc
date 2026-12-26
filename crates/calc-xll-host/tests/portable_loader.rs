@@ -91,7 +91,7 @@ fn a_recompiled_c_addin_registers_calculates_recalculates_unloads_and_reloads() 
     }
     let mut names: Vec<_> = host.registrations().into_iter().map(|r| r.name).collect();
     names.sort();
-    assert_eq!(names, ["DnaPortableAdd", "DnaPortableGreet", "DnaPortableHostSum"]);
+    assert_eq!(names, ["DnaPortableAdd", "DnaPortableFirstRows", "DnaPortableGreet", "DnaPortableHostSum", "DnaPortableTranspose"]);
     assert!(host.diagnostics().is_empty(), "{:?}", host.diagnostics());
     assert!(host.load(&library).is_err(), "a second load of the same image is refused");
 
@@ -104,11 +104,42 @@ fn a_recompiled_c_addin_registers_calculates_recalculates_unloads_and_reloads() 
     assert_eq!(number(&session, 1, 2), Some(5.0));
     assert_eq!(number(&session, 1, 3), Some(7.0), "Excel12(xlfSum) answered from inside the call");
     assert_eq!(text(&session, 1, 4).as_deref(), Some("Hello, DNA"));
+    // An answer in an argument's place, as xlOil's workbook TestTestAddin.xlsx has it from Excel. The cells keep theirs.
+    enter(&mut session, 3, 1, "3");
+    enter(&mut session, 3, 2, "4");
+    enter(&mut session, 4, 1, "5");
+    enter(&mut session, 4, 2, "6");
+    enter(&mut session, 5, 1, "=SUM(DnaPortableTranspose(A3:B4)*{1,10;100,1000})");
+    enter(&mut session, 5, 2, "=ROWS(DnaPortableFirstRows(1,A3:B4))");
+    enter(&mut session, 5, 3, "=SUM(DnaPortableFirstRows(1,A3:B4))");
+    enter(&mut session, 5, 4, "=B3");
+    assert_eq!(number(&session, 5, 1), Some(3. + 50. + 400. + 6000.));
+    assert_eq!(number(&session, 5, 2), Some(1.));
+    assert_eq!(number(&session, 5, 3), Some(7.));
+    assert_eq!(number(&session, 5, 4), Some(4.));
 
     enter(&mut session, 1, 1, "10");
     assert_eq!(number(&session, 1, 2), Some(13.0));
     assert_eq!(number(&session, 1, 3), Some(23.0));
     assert_eq!(host.live_callback_allocations(), 0, "no callback result leaked");
+
+    // Each call of an add-in's function shows what is finished first. The empty cells read by then may still be filled by
+    // the function that is called: the last one fills C21, which the two before it read.
+    enter(&mut session, 6, 1, "=ROWS(DnaPortableGreet(Z40))");
+    enter(&mut session, 6, 2, "=DnaPortableGreet(\"again\")");
+    enter(&mut session, 19, 1, "=C21+0");
+    enter(&mut session, 20, 1, "=SUM(DnaPortableFirstRows(1,C21:D21))");
+    enter(&mut session, 20, 2, "=DnaPortableTranspose(A3:B4)");
+    for _ in 0..2 {
+        session.dispatch(SkinIntent::Calculate { scope: calc_host::CalcScope::Workbook, selection: calc_host::EvalSelection::ForceAll });
+        while session.has_pending_calculation() {
+            if let calc_host::HostProgress::Failed(why) = session.advance_calculation() {
+                panic!("{why}");
+            }
+        }
+        assert_eq!(text(&session, 6, 2).as_deref(), Some("Hello, again"));
+        assert_eq!([number(&session, 19, 1), number(&session, 20, 1), number(&session, 21, 3)], [Some(6.); 3]);
+    }
 
     session.set_user_functions(calc_host::CallableTable::new());
     host.unload(&library).unwrap();
@@ -148,7 +179,7 @@ fn an_addin_exporting_only_set_excel12_entry_pt_is_bound_before_xl_auto_open() {
     }
     let mut names: Vec<_> = host.registrations().into_iter().map(|r| r.name).collect();
     names.sort();
-    assert_eq!(names, ["DnaPortableAdd", "DnaPortableGreet", "DnaPortableHostSum"]);
+    assert_eq!(names, ["DnaPortableAdd", "DnaPortableFirstRows", "DnaPortableGreet", "DnaPortableHostSum", "DnaPortableTranspose"]);
     let mut session = book();
     session.set_user_functions(host.functions().unwrap());
     enter(&mut session, 1, 1, "2");

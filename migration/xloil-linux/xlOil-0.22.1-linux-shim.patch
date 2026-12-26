@@ -20,8 +20,21 @@ index 220e78e..2cdfbff 100644
      {}
  
      T get(const std::wstring_view& name) const;
+diff --git a/include/xloil/AutoBind.h b/include/xloil/AutoBind.h
+index 0394eea..7f6e684 100644
+--- a/include/xloil/AutoBind.h
++++ b/include/xloil/AutoBind.h
+@@ -85,7 +85,7 @@ namespace xloil
+         ExcelArray array(obj);
+         std::vector<double> result(array.size());
+         std::transform(array.begin(), array.end(), result.begin(), [](auto& x)
+-          { return x.get<double>(); });
++          { return x.template get<double>(); });
+         return result;
+       }
+     };
 diff --git a/include/xloil/DynamicRegister.h b/include/xloil/DynamicRegister.h
-index b772b1d..c4c1590 100644
+index b772b1d..d298365 100644
 --- a/include/xloil/DynamicRegister.h
 +++ b/include/xloil/DynamicRegister.h
 @@ -44,7 +44,7 @@ namespace xloil
@@ -42,7 +55,21 @@ index b772b1d..c4c1590 100644
          return nullptr;
        }
      }
-@@ -96,9 +96,9 @@ namespace xloil
+@@ -78,6 +78,13 @@ namespace xloil
+     {
+       static constexpr bool hasInfo = true;
+     };
++    // Async functions return void: without this one, two others fit them equally well.
++    template <typename... Args>
++    struct ArgTypesDefs<void, const FuncInfo&, Args...>
++      : public ArgTypesDefs<void, Args...>
++    {
++      static constexpr bool hasInfo = true;
++    };
+ 
+     template<typename TFunc>
+     auto hasInfo(int) -> decltype(ArgTypes<TFunc>::hasInfo, std::true_type());
+@@ -96,9 +103,9 @@ namespace xloil
            try
            {
              if constexpr (decltype(hasInfo<TFunc>(0))::value)
@@ -54,7 +81,7 @@ index b772b1d..c4c1590 100644
            }
            catch (const std::exception& e)
            {
-@@ -145,18 +145,18 @@ namespace xloil
+@@ -145,18 +152,18 @@ namespace xloil
      DynamicExcelFunc<TRet> function;
    };
  
@@ -76,7 +103,7 @@ index b772b1d..c4c1590 100644
    {
      function(*info(), args);
      return nullptr;
-@@ -173,6 +173,8 @@ namespace xloil
+@@ -173,6 +180,8 @@ namespace xloil
    {
      DynamicExcelFunc<TRet> _registerFunction;
  
@@ -85,7 +112,7 @@ index b772b1d..c4c1590 100644
    public:
      /// <summary>
      /// Creates a lambda registration builder from a callable and optionally
-@@ -181,7 +183,7 @@ namespace xloil
+@@ -181,7 +190,7 @@ namespace xloil
      /// </summary>
      template <class TFunc>
      RegisterLambda(TFunc func, std::shared_ptr<FuncInfo> info = nullptr)
@@ -313,11 +340,24 @@ index 7740761..2bd4375 100644
        case ExcelType::Multi:   return functor(static_cast<const ArrayVal&>(*this));
        case ExcelType::Missing: return functor(MissingVal());
        case ExcelType::Err:     return functor(CellError(val.err));
+diff --git a/include/xloil/Interface.h b/include/xloil/Interface.h
+index 48ca376..bfa2aa4 100644
+--- a/include/xloil/Interface.h
++++ b/include/xloil/Interface.h
+@@ -242,7 +242,7 @@ namespace xloil
+ /// <see cref="PluginInitFunc"/>.
+ /// </summary>
+ #define XLO_PLUGIN_INIT(...) extern "C" __declspec(dllexport) int \
+-  XLO_PLUGIN_INIT_FUNC##(__VA_ARGS__) noexcept
++  XLO_PLUGIN_INIT_FUNC(__VA_ARGS__) noexcept
+ 
+ #define XLO_PLUGIN_INIT_FUNC xloil_init
+ 
 diff --git a/include/xloil/Log.h b/include/xloil/Log.h
-index 2ee4eca..77da8ad 100644
+index 2ee4eca..03be02a 100644
 --- a/include/xloil/Log.h
 +++ b/include/xloil/Log.h
-@@ -4,11 +4,47 @@
+@@ -4,11 +4,67 @@
  
  #ifdef XLOIL_NO_SPDLOG
  
@@ -330,6 +370,7 @@ index 2ee4eca..77da8ad 100644
 +#include <spdlog/fmt/bundled/format.h>
 +#include <cstdio>
 +#include <cstdlib>
++#include <memory>
 +#include <string>
 +namespace xloil { namespace detail {
 +  // dc-vengg/dc-g5mi9 Linux port: no spdlog (its wide formatting assumes a 32-bit wchar_t). Lines are formatted here
@@ -341,6 +382,8 @@ index 2ee4eca..77da8ad 100644
 +  /// level: "trace", "debug", "info", "warn", "error", "off" (null or empty keeps the current level);
 +  /// file: a path to append to (null or empty writes to stderr). Returns false if the file cannot be opened.
 +  XLOIL_EXPORT bool logConfigure(const char* level, const char* file);
++  /// The file that lines go to, or nothing.
++  XLOIL_EXPORT std::string logFile();
 +  inline std::string logNarrow(const std::wstring& w)
 +  {
 +    std::string out;
@@ -362,6 +405,23 @@ index 2ee4eca..77da8ad 100644
 +  template <class... A> void logFmt(int level, const std::string& f, A&&... a) { logFmt(level, f.c_str(), std::forward<A>(a)...); }
 +  inline void logFmt(int level, const char* f) { logWrite(level, f); }
 +}}
++namespace xloil
++{
++  // The functions of the logger that an add-in calls, in front of the one log that all of xlOil writes here.
++  struct HostLogger {};
++  inline std::shared_ptr<HostLogger> loggerInitialise(const std::string_view& debugLevel, bool = true)
++  {
++    detail::logConfigure(std::string(debugLevel).c_str(), nullptr);
++    return std::make_shared<HostLogger>();
++  }
++  inline void loggerSetFlush(const std::shared_ptr<HostLogger>&, const std::string_view&) {}
++  inline void loggerAddPopupWindowSink(const std::shared_ptr<HostLogger>&) {}
++  /// A path may have Windows' separators. Its folder is made when it isn't there.
++  XLOIL_EXPORT std::wstring loggerAddRotatingFileSink(
++    const std::shared_ptr<HostLogger>& logger,
++    const std::wstring_view& logFilePath, const char* logLevel,
++    size_t maxFileSizeKb, size_t numFiles = 1);
++}
 +#define XLO_TRACE(...) do { if (::xloil::detail::logEnabled(::xloil::detail::LogTrace)) ::xloil::detail::logFmt(::xloil::detail::LogTrace, __VA_ARGS__); } while (0)
 +#define XLO_DEBUG(...) do { if (::xloil::detail::logEnabled(::xloil::detail::LogDebug)) ::xloil::detail::logFmt(::xloil::detail::LogDebug, __VA_ARGS__); } while (0)
 +#define XLO_INFO(...) do { if (::xloil::detail::logEnabled(::xloil::detail::LogInfo)) ::xloil::detail::logFmt(::xloil::detail::LogInfo, __VA_ARGS__); } while (0)
@@ -370,7 +430,7 @@ index 2ee4eca..77da8ad 100644
  
  #else
  
-@@ -17,8 +53,10 @@
+@@ -17,8 +73,10 @@
  
  #define SPDLOG_ACTIVE_LEVEL SPDLOG_LEVEL_TRACE
  
@@ -503,6 +563,26 @@ index c0f31be..2fb7b40 100644
    }
    /// <summary>
    /// Throws if the version of xlOil used to build the plugin does not exactly match
+diff --git a/include/xloil/Register.h b/include/xloil/Register.h
+index 1f116e1..d012959 100644
+--- a/include/xloil/Register.h
++++ b/include/xloil/Register.h
+@@ -134,9 +134,14 @@ namespace xloil
+ /// per DLL containing functions, rather than once for the registering XLL.
+ /// A pragma ensures the function is exported undecorated in x86 and x64
+ /// </summary>
++#ifdef _WIN32
++#define _XLO_EXPORT_UNDECORATED __pragma(comment(linker, "/EXPORT:" __FUNCTION__"=" __FUNCDNAME__))
++#else
++#define _XLO_EXPORT_UNDECORATED
++#endif
+ #define XLO_DEFINE_FREE_CALLBACK() \
+   extern "C" void __stdcall xlAutoFree12(::xloil::ExcelObj* pxFree) { \
+-    __pragma(comment(linker, "/EXPORT:" __FUNCTION__"=" __FUNCDNAME__)) \
++    _XLO_EXPORT_UNDECORATED \
+     try { \
+       delete pxFree; \
+     } catch (...) { } \
 diff --git a/include/xloil/RtdServer.h b/include/xloil/RtdServer.h
 index ba826ab..8068815 100644
 --- a/include/xloil/RtdServer.h
@@ -517,9 +597,18 @@ index ba826ab..8068815 100644
        void wait() override
        {
 diff --git a/include/xloil/StaticRegister.h b/include/xloil/StaticRegister.h
-index 4381e30..b77ca30 100644
+index 4381e30..57ae963 100644
 --- a/include/xloil/StaticRegister.h
 +++ b/include/xloil/StaticRegister.h
+@@ -98,7 +98,7 @@ namespace xloil
+     struct FuncInfoBuilderBase
+     {
+       FuncInfoBuilderBase(size_t nArgs, const int* types);
+-      template<int N> 
++      template<size_t N> 
+       FuncInfoBuilderBase(const std::array<int, N>& types)
+         : FuncInfoBuilderBase(N, types.data())
+       {}
 @@ -236,6 +236,8 @@ namespace xloil
  
    struct FuncInfoBuilder : public FuncInfoBuilderT<FuncInfoBuilder> {};
@@ -600,6 +689,100 @@ index 9dcacb2..c5d328e 100644
  
    typedef __int32 BOOL;			/* Boolean */
    typedef wchar_t XCHAR;			/* Wide Character */
+diff --git a/include/xloil/XllEntryPoint.h b/include/xloil/XllEntryPoint.h
+index 66a37ed..739a925 100644
+--- a/include/xloil/XllEntryPoint.h
++++ b/include/xloil/XllEntryPoint.h
+@@ -24,6 +24,12 @@ std::wstring addInManagerInfo();
+ 
+ inline static bool theXllIsOpen = false;
+ 
++#ifndef _WIN32
++// The host layer of xlOil for Linux: what follows needs the macros that an add-in's file has there.
++extern "C" void xloil_linux_open_xll(const char* path);
++extern "C" void xloil_linux_close_xll(const char* path);
++#endif
++
+ void setDllPath(HMODULE handle)
+ {
+   try
+@@ -36,7 +42,11 @@ void setDllPath(HMODULE handle)
+ 
+     if (!XllInfo::xllPath.empty())
+     {
++#ifdef _WIN32
+       XllInfo::xllName = std::filesystem::path(XllInfo::xllPath).filename();
++#else
++      XllInfo::xllName = xloil::fsWide(xloil::fsPath(XllInfo::xllPath).filename());
++#endif
+       return;
+     }
+   }
+@@ -71,23 +81,33 @@ namespace xloil
+       {
+         Environment::initAppContext();
+           
++#ifdef _WIN32
+         // A statically linked addin is its own core
+         Environment::setCoreHandle(XllInfo::dllHandle);
++#else
++        xloil_linux_open_xll(utf16ToUtf8(XllInfo::xllPath).c_str());
++#endif
+ 
+         // Handle this event even if we have no registered async functions as they could be 
+         // dynamically registered later
+         tryCallExcel(msxll::xlEventRegister,
+           "xlHandleCalculationCancelled", msxll::xleventCalculationCanceled);
+ 
++#ifdef _WIN32
+         // Do this safely in single-thread mode
+         initMessageQueue(Environment::excelProcess().hInstance);
++#endif
+ 
+         lauch();
+ 
+         Environment::registerIntellisense(XllInfo::xllPath.c_str());
+ 
+         std::wstring errorMessages;
++#ifdef _WIN32
+         theFunctions = xloil::detail::registerStaticFuncs(XllInfo::xllName.c_str(), errorMessages);
++#else
++        theFunctions = xloil::detail::registerStaticFuncs(XllInfo::xllPath.c_str(), errorMessages);
++#endif
+         if (!errorMessages.empty())
+           loadFailureLogWindow(XllInfo::dllHandle, errorMessages.c_str(), true);
+ 
+@@ -110,6 +130,10 @@ namespace xloil
+         theAddin.reset();
+ 
+       theFunctions.clear();
++#ifndef _WIN32
++      if (theXllIsOpen)
++        xloil_linux_close_xll(utf16ToUtf8(XllInfo::xllPath).c_str());
++#endif
+       theXllIsOpen = false;
+     }
+   };
+@@ -129,6 +153,19 @@ XLO_ENTRY_POINT(int) DllMain(
+   return TRUE;
+ }
+ 
++#ifndef _WIN32
++// Nothing calls DllMain on Linux.
++namespace
++{
++  const int theDllMainWasCalled = []
++  {
++    Dl_info info;
++    return dladdr((void*)&DllMain, &info)
++      ? DllMain(dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD), DLL_PROCESS_ATTACH, nullptr) : 0;
++  }();
++}
++#endif
++
+ /// <summary>
+ /// xlAutoOpen is how Microsoft Excel loads XLL files.
+ /// When you open an XLL, Microsoft Excel calls the xlAutoOpen
 diff --git a/libs/xlOil_Python/Package/xloil/_core.py b/libs/xlOil_Python/Package/xloil/_core.py
 index fc48110..7315e23 100644
 --- a/libs/xlOil_Python/Package/xloil/_core.py
@@ -639,6 +822,28 @@ index 5f214ec..d75584d 100644
      import ctypes
      import locale
  
+diff --git a/libs/xlOil_Python/Package/xloil/com.py b/libs/xlOil_Python/Package/xloil/com.py
+index 6eee9c6..511b85d 100644
+--- a/libs/xlOil_Python/Package/xloil/com.py
++++ b/libs/xlOil_Python/Package/xloil/com.py
+@@ -1,3 +1,4 @@
++import sys
+ from . import _core
+ 
+ # TODO: support comtypes
+@@ -7,7 +8,11 @@ class _Win32ComConstants:
+         return getattr(constants, name)
+ 
+ 
+-constants = _Win32ComConstants()
++if sys.platform == "win32":
++    constants = _Win32ComConstants()
++else:
++    from ._host_com import Constants
++    constants = Constants()
+ """
+     Contains the numeric value for enums used in the Excel.Application API.
+     For example:
 diff --git a/libs/xlOil_Python/Package/xloil/importer.py b/libs/xlOil_Python/Package/xloil/importer.py
 index af2bdee..cf1be50 100644
 --- a/libs/xlOil_Python/Package/xloil/importer.py
@@ -657,6 +862,32 @@ index af2bdee..cf1be50 100644
          except Exception as e:
              log_except(f"Import failed: {e}")
              raise
+diff --git a/libs/xlOil_SQL/XlArrayTable.cpp b/libs/xlOil_SQL/XlArrayTable.cpp
+index 9adb846..225ae0e 100644
+--- a/libs/xlOil_SQL/XlArrayTable.cpp
++++ b/libs/xlOil_SQL/XlArrayTable.cpp
+@@ -197,7 +197,7 @@ namespace xloil
+     {
+       auto *pCur = (XlTableCursor*)cur;
+       auto *pTab = (const T*)cur->pVtab;
+-      TableReturn<T>::type val = pTab->data(pCur->iRowid, i);
++      typename TableReturn<T>::type val = pTab->data(pCur->iRowid, i);
+       val.visit(ExcelValToSqlType{ ctx });
+       return SQLITE_OK;
+     }
+diff --git a/libs/xlOil_Utils/xloConcat.cpp b/libs/xlOil_Utils/xloConcat.cpp
+index 277571d..87ead06 100644
+--- a/libs/xlOil_Utils/xloConcat.cpp
++++ b/libs/xlOil_Utils/xloConcat.cpp
+@@ -25,7 +25,7 @@ namespace xloil
+       ProcessArgs([&result](auto& argVal)
+       {
+         if (argVal.isNonEmpty())
+-          result += argVal.get<std::wstring>();
++          result += argVal.template get<std::wstring>();
+       }, XLO_ARGS_LIST(XLOCONCAT_NARGS, XLOCONCAT_ARG_NAME));
+     }
+     else
 diff --git a/src/xlOil-COM/RtdAsyncManager.cpp b/src/xlOil-COM/RtdAsyncManager.cpp
 index 7571914..d70be21 100644
 --- a/src/xlOil-COM/RtdAsyncManager.cpp
@@ -693,6 +924,42 @@ index 35ef172..b30bab1 100644
      (void)numPtrArgs;
      return std::string(name);
  #else
+diff --git a/src/xlOil-Funcs/xloLog.cpp b/src/xlOil-Funcs/xloLog.cpp
+index e4a6d24..937e49f 100644
+--- a/src/xlOil-Funcs/xloLog.cpp
++++ b/src/xlOil-Funcs/xloLog.cpp
+@@ -3,8 +3,10 @@
+ #include <xloil/Log.h>
+ #include <xloil/LogWindow.h>
+ #include <xloil-XLL/LogWindowSink.h>
++#ifndef XLOIL_NO_SPDLOG
+ #include <spdlog/sinks/basic_file_sink.h>
+ #include <spdlog/sinks/rotating_file_sink.h>
++#endif
+ 
+ namespace xloil
+ {
+@@ -12,6 +14,12 @@ namespace xloil
+     const ExcelObj& showWindow
+   ))
+   {
++#ifdef XLOIL_NO_SPDLOG
++    // Each line is written at once, and there is no window for them.
++    if (const auto file = detail::logFile(); !file.empty())
++      return returnValue(utf8ToUtf16(file));
++    return returnValue(CellError::NA);
++#else
+     spdlog::default_logger()->flush();
+ 
+     if (showWindow.get<bool>(false))
+@@ -27,6 +35,7 @@ namespace xloil
+         return returnValue(q->filename());
+     }
+     return returnValue(CellError::NA);
++#endif
+   }
+   XLO_FUNC_END(xloLog).threadsafe()
+     .help(L"Flushes the log to file and returns the path of the main log file")
 diff --git a/src/xlOil-XLL/Caller.cpp b/src/xlOil-XLL/Caller.cpp
 index d453dec..60b369b 100644
 --- a/src/xlOil-XLL/Caller.cpp
@@ -962,10 +1229,10 @@ index 348140b..16e19e2 100644
  
 diff --git a/src/xlOilHelpers/GuidUtils_linux.cpp b/src/xlOilHelpers/GuidUtils_linux.cpp
 new file mode 100644
-index 0000000..dda7e11
+index 0000000..956b568
 --- /dev/null
 +++ b/src/xlOilHelpers/GuidUtils_linux.cpp
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,109 @@
 +// Linux replacement for GuidUtils.cpp: the same name-based (RFC 4122 v5, SHA-1) GUIDs without
 +// bcrypt/combaseapi. Part of the dc-vengg Linux patch set.
 +#include "GuidUtils.h"
@@ -1057,16 +1324,10 @@ index 0000000..dda7e11
 +      break;
 +    case GuidToString::BASE62:
 +    {
-+      static const char digits[] = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
-+      std::string out;
-+      const uint64_t* parts = (const uint64_t*)&guid;
-+      for (int i = 0; i < 2; ++i)
-+      {
-+        uint64_t v = parts[i]; std::string s;
-+        do { s += digits[v % 62]; v /= 62; } while (v);
-+        out.append(s.rbegin(), s.rend());
-+      }
-+      snprintf(buf, sizeof buf, "%s", out.c_str());
++      const auto* parts = (const size_t*)&guid;
++      size_t written = unsignedToString<62>(parts[0], buf, sizeof(buf));
++      written += unsignedToString<62>(parts[1], buf + written, sizeof(buf) - written);
++      buf[written] = 0;
 +      break;
 +    }
 +    }
@@ -1081,3 +1342,47 @@ index 0000000..dda7e11
 +    return true;
 +  }
 +}
+diff --git a/tests/Date.cpp b/tests/Date.cpp
+index eaa33e4..5106147 100644
+--- a/tests/Date.cpp
++++ b/tests/Date.cpp
+@@ -39,11 +39,10 @@ namespace Tests
+     TEST_METHOD(Test_DateRoundTrip)
+     {
+       {
+-        int input[] = { 2020, 2, 1, 11, 30, 4, 516 }, *d = std::end(input);
+-        auto serial = excelSerialDateFromYMDHMS(*--d, *--d, *--d, *--d, *--d, *--d, *--d);
++        int input[] = { 2020, 2, 1, 11, 30, 4, 516 };
++        auto serial = excelSerialDateFromYMDHMS(input[0], input[1], input[2], input[3], input[4], input[5], input[6]);
+         int output[_countof(input)];
+-        d = std::end(output);
+-        excelSerialDatetoYMDHMS(serial, *--d, *--d, *--d, *--d, *--d, *--d, *--d);
++        excelSerialDatetoYMDHMS(serial, output[0], output[1], output[2], output[3], output[4], output[5], output[6]);
+         Assert::IsTrue(std::equal(input, std::end(input), output));
+       }
+     }
+diff --git a/tests/TestAddin/CallbackTest.cpp b/tests/TestAddin/CallbackTest.cpp
+index ce7fcb8..e521aab 100644
+--- a/tests/TestAddin/CallbackTest.cpp
++++ b/tests/TestAddin/CallbackTest.cpp
+@@ -1,4 +1,8 @@
++#ifdef _WIN32
+ #include <xloil/ExcelTypeLib.h>
++#else
++#include <xloil/HostObject.h>
++#endif
+ #include <xloil/StaticRegister.h>
+ #include <xloil/ExcelCall.h>
+ #include <xloil/ExcelObj.h>
+@@ -24,7 +28,11 @@ namespace xloil
+         {
+           // Could check range here as well to avoid
+           if (wsName == caller.sheetName())
++#ifdef _WIN32
+             thisApp().com().Range[caller.address().c_str()]->NumberFormat = L"dd-mm-yyyy";
++#else
++            HostObject(thisApp()).get(L"Range", caller.address()).put(L"NumberFormat", L"dd-mm-yyyy");
++#endif
+         }
+       );
+       auto milliSecsDelay = 1000;

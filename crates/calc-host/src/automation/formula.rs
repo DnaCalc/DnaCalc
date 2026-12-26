@@ -179,9 +179,17 @@ impl WorkbookAutomation {
         self.formula_get(target, call, true)
     }
     fn formula_get(&self, target: &ObjectRef, call: &Call<'_>, r1c1: bool) -> Reply {
-        self.with_range(target, |access, _, range, _| {
+        self.with_range(target, |access, meta, range, _| {
             no_args(call)?;
             let area = range.areas()[0];
+            if let Access::Invocation(context) = access
+                && !call.member.name.ends_with("Local")
+                && area.cell_count() <= 1_048_576
+            {
+                let formula2 = call.member.name.starts_with("Formula2");
+                let values = calc_func::area_cells(area).map(|at| formula_while_calculating(*context, &meta.model, at, r1c1, formula2));
+                return Self::shaped(area, values.collect::<Result<_, _>>()?);
+            }
             let cells = Self::session_cells(access, area, "Range.Formula")?;
             let local = call.member.name.ends_with("Local");
             if local && let Access::Session(session, _) = access {
@@ -627,6 +635,43 @@ fn require_formula2_local_profile(host: &crate::HostState, call: &Call<'_>) -> R
         ));
     }
     Ok(())
+}
+
+/// `Range.Formula` of a cell, for a worksheet function that runs.
+fn formula_while_calculating(
+    context: &mut dyn calc_func::UserFunctionContext,
+    root: &calc_doc_model::ModelRoot,
+    mut at: CellKey,
+    r1c1: bool,
+    formula2: bool,
+) -> Reply {
+    if let Some(array) = root.array_containing(at)
+        && array.kind() == ArrayKind::Legacy
+    {
+        at = array.anchor();
+    }
+    match root.cell(at) {
+        Some(CellInput::Text(text)) => Ok(AutoValue::Text(text.text().clone())),
+        input @ Some(CellInput::Formula(formula)) => {
+            let text = normalise_formula(&crate::search::entry_text(input));
+            let shown = if formula2 {
+                let shown = formula2_source(&text, formula.form(), Some(root), at)?;
+                if r1c1 { convert_text(root, &shown, at, false)? } else { shown }
+            } else if r1c1 {
+                convert_text(root, &text, at, false)?
+            } else {
+                crate::shown::table_references(root, at, calc_fml::eval::display_legacy_formula(&text))
+            };
+            Ok(AutoValue::text(&shown))
+        }
+        input @ Some(_) => Ok(AutoValue::text(&constant_entry_text(input))),
+        // What a formula, a data table or a PivotTable elsewhere shows here is not in the document.
+        None => match context.values_of(&ReferenceLike::cell(at)) {
+            Ok(value) if value.is_empty() => Ok(AutoValue::text("")),
+            Ok(_) => Err(AutoError::not_modelled("Range.Formula of a cell that another one fills, inside a worksheet invocation", FORMULA_OWNER)),
+            Err(why) => Err(AutoError::not_modelled(why, FORMULA_OWNER)),
+        },
+    }
 }
 
 /// Show the authored formula through Excel's array-evaluation readback.

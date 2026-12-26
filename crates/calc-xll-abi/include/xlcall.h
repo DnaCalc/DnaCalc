@@ -32,6 +32,7 @@ typedef unsigned char BYTE;
 typedef unsigned short WORD;
 typedef unsigned int DWORD;
 typedef int LONG;
+typedef int INT32;
 typedef unsigned int ULONG;
 typedef unsigned int UINT;
 typedef void *HANDLE;
@@ -275,7 +276,8 @@ typedef struct xloper {
 #define xlRunningOnCluster (18 | xlSpecial)
 #define xlGetInstPtr (19 | xlSpecial)
 
-/* DNA Calc's own: one call on Excel's object model, for a command of an add-in that has no COM.
+/* DNA Calc's own: one call on Excel's object model, for an add-in that has no COM: in a command, and to read
+ * in a worksheet function that isn't thread-safe.
  * crates/calc-object-model/src/addin_calls.rs describes its operands and its answer. Excel has no
  * such function and answers xlretInvXlfn. */
 #define xlDnaObject (0x0D4E | xlSpecial)

@@ -2,6 +2,7 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 extern "C" {
 size_t xl16_wcslen(const wchar_t* s) { size_t n = 0; while (s[n]) ++n; return n; }
@@ -50,6 +51,79 @@ XL_HIDDEN wchar_t* wcsrchr(const wchar_t* s, wchar_t c) noexcept
   const wchar_t* last = nullptr;
   for (;; ++s) { if (*s == c) last = s; if (!*s) return (wchar_t*)last; }
 }
+static bool holds(const wchar_t* set, wchar_t c) { for (; *set; ++set) if (*set == c) return true; return false; }
+XL_HIDDEN size_t wcsspn(const wchar_t* s, const wchar_t* set) noexcept { size_t n = 0; while (s[n] && holds(set, s[n])) ++n; return n; }
+XL_HIDDEN size_t wcscspn(const wchar_t* s, const wchar_t* set) noexcept { size_t n = 0; while (s[n] && !holds(set, s[n])) ++n; return n; }
+XL_HIDDEN wchar_t* wcspbrk(const wchar_t* s, const wchar_t* set) noexcept { s += wcscspn(s, set); return *s ? (wchar_t*)s : nullptr; }
+XL_HIDDEN size_t wcsnlen(const wchar_t* s, size_t most) noexcept { size_t n = 0; while (n < most && s[n]) ++n; return n; }
+XL_HIDDEN wchar_t* wcscpy(wchar_t* d, const wchar_t* s) noexcept { return xl16_wmemcpy(d, s, xl16_wcslen(s) + 1); }
+XL_HIDDEN wchar_t* wcsncpy(wchar_t* d, const wchar_t* s, size_t n) noexcept
+{
+  const size_t length = wcsnlen(s, n);
+  xl16_wmemcpy(d, s, length);
+  xl16_wmemset(d + length, 0, n - length);
+  return d;
+}
+XL_HIDDEN wchar_t* wcscat(wchar_t* d, const wchar_t* s) noexcept { wcscpy(d + xl16_wcslen(d), s); return d; }
+XL_HIDDEN wchar_t* wcsncat(wchar_t* d, const wchar_t* s, size_t n) noexcept
+{
+  wchar_t* end = d + xl16_wcslen(d);
+  const size_t length = wcsnlen(s, n);
+  xl16_wmemcpy(end, s, length);
+  end[length] = 0;
+  return d;
+}
+XL_HIDDEN wchar_t* wcsstr(const wchar_t* s, const wchar_t* part) noexcept
+{
+  const size_t length = xl16_wcslen(part);
+  for (;; ++s) { if (!xl16_wcsncmp(s, part, length)) return (wchar_t*)s; if (!*s) return nullptr; }
+}
+XL_HIDDEN wchar_t* wcsdup(const wchar_t* s) noexcept
+{
+  const size_t size = xl16_wcslen(s) + 1;
+  wchar_t* copy = (wchar_t*)malloc(size * sizeof(wchar_t));
+  return copy ? xl16_wmemcpy(copy, s, size) : nullptr;
+}
+XL_HIDDEN wchar_t* wcstok(wchar_t* s, const wchar_t* set, wchar_t** rest) noexcept
+{
+  if (!s) s = *rest;
+  s += wcsspn(s, set);
+  if (!*s) { *rest = s; return nullptr; }
+  wchar_t* end = s + wcscspn(s, set);
+  *rest = *end ? end + 1 : end;
+  *end = 0;
+  return s;
+}
+
+// Numbers are ASCII, so the narrow function reads them. No number that Excel or C++ writes is longer than this.
+// Read through the C functions by these names: the headers of glibc 2.38 give others, which older systems don't have.
+long plain_strtol(const char*, char**, int) __asm__("strtol");
+unsigned long plain_strtoul(const char*, char**, int) __asm__("strtoul");
+#define XL_NUMBER(T, NARROW, ...) \
+  char narrow[1200]; \
+  size_t n = 0; \
+  for (; n + 1 < sizeof(narrow) && text[n] && text[n] < 128; ++n) narrow[n] = (char)text[n]; \
+  narrow[n] = 0; \
+  char* stop; \
+  const T value = NARROW(narrow, &stop __VA_OPT__(,) __VA_ARGS__); \
+  if (end) *end = (wchar_t*)text + (stop - narrow); \
+  return value;
+XL_HIDDEN long wcstol(const wchar_t* text, wchar_t** end, int base) noexcept { XL_NUMBER(long, plain_strtol, base) }
+XL_HIDDEN unsigned long wcstoul(const wchar_t* text, wchar_t** end, int base) noexcept { XL_NUMBER(unsigned long, plain_strtoul, base) }
+XL_HIDDEN double wcstod(const wchar_t* text, wchar_t** end) noexcept { XL_NUMBER(double, strtod) }
+XL_HIDDEN float wcstof(const wchar_t* text, wchar_t** end) noexcept { XL_NUMBER(float, strtof) }
+// long long is as long as long here.
+static_assert(sizeof(long) == sizeof(long long));
+XL_HIDDEN long long wcstoll(const wchar_t* text, wchar_t** end, int base) noexcept { XL_NUMBER(long long, plain_strtol, base) }
+XL_HIDDEN unsigned long long wcstoull(const wchar_t* text, wchar_t** end, int base) noexcept { XL_NUMBER(unsigned long long, plain_strtoul, base) }
+XL_HIDDEN long __isoc23_wcstol(const wchar_t* text, wchar_t** end, int base) { return wcstol(text, end, base); }
+XL_HIDDEN unsigned long __isoc23_wcstoul(const wchar_t* text, wchar_t** end, int base) { return wcstoul(text, end, base); }
+XL_HIDDEN long long __isoc23_wcstoll(const wchar_t* text, wchar_t** end, int base) { return wcstoll(text, end, base); }
+XL_HIDDEN unsigned long long __isoc23_wcstoull(const wchar_t* text, wchar_t** end, int base) { return wcstoull(text, end, base); }
+XL_HIDDEN long __isoc23_strtol(const char* text, char** end, int base) { return plain_strtol(text, end, base); }
+XL_HIDDEN unsigned long __isoc23_strtoul(const char* text, char** end, int base) { return plain_strtoul(text, end, base); }
+XL_HIDDEN long long __isoc23_strtoll(const char* text, char** end, int base) { return plain_strtol(text, end, base); }
+XL_HIDDEN unsigned long long __isoc23_strtoull(const char* text, char** end, int base) { return plain_strtoul(text, end, base); }
 // std::to_wstring formats one number through it: the format and the result are ASCII. Other formats are refused.
 int xl16_vswprintf(wchar_t* text, size_t size, const wchar_t* format, va_list values)
 {

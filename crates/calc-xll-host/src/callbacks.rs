@@ -886,8 +886,19 @@ fn run(
         }
         XL_DNA_OBJECT => {
             // The program gives an add-in that it unloads the workbook too: closing code takes back what it did there.
+            if frame.kind == FrameKind::Entry {
+                if frame.signature.as_ref().is_some_and(|own| own.thread_safe) {
+                    return Err((NOT_THREAD_SAFE, "dc-4oxcr: a thread-safe function has no object model".into()));
+                }
+                let answer = frame.state.borrow().function_objects.clone();
+                // SAFETY: the guard ends with this statement, before the frame is used again.
+                let _lent = unsafe { enter(frame) };
+                return answer.and_then(|answer| answer(&values)).map(Some).ok_or_else(|| {
+                    (INVALID_FUNCTION, "dc-4oxcr: this program gives worksheet functions no object model".into())
+                });
+            }
             if !matches!(frame.kind, FrameKind::Macro | FrameKind::Lifecycle) {
-                return Err((INVALID_FUNCTION, "dc-4oxcr: an add-in's object model is there in its macros".into()));
+                return Err((INVALID_FUNCTION, "dc-4oxcr: an add-in's object model is there in its macros and functions".into()));
             }
             let workbook = frame.state.borrow().workbook.clone().ok_or_else(|| {
                 (INVALID_FUNCTION, "dc-4oxcr: xlDnaObject has no workbook binding".into())
