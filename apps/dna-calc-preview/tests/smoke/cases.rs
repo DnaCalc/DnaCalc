@@ -27761,6 +27761,34 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=C3]", ""), Check::Text("[data-cell=C5]", "1"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // The rows that a filter leaves can stand far apart, and the sheet stayed blank below the first ones (dc-2y7n7).
+    Case {
+        name: "Rows far apart stand under each other when all between them are hidden",
+        actions: &[
+            Action::Window(1600, 1000),
+            Action::Into("name-box", "B9000"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Into("formula-bar", "far"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B9000]", "far")),
+            Action::Into("name-box", "B90000"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Into("formula-bar", "farther"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B90000]", "farther")),
+            Action::Into("name-box", "2:8999,9001:89999"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::KeyChord("\u{e009}", "9"),
+            Action::Into("name-box", "A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B9000]", "far")),
+            Action::Wait(Check::Text("[data-cell=B90000]", "farther")),
+            Action::Wait(Check::Js("the four rows stand under each other", "(() => { \
+                const tops = [1, 9000, 90000, 90001].map(row => document.querySelector(`[data-cell=A${row}]`)?.getBoundingClientRect()); \
+                return tops.every((box, at) => box && (at === 0 || Math.abs(box.top - tops[at - 1].bottom) < 2)); })()")),
+        ],
+        checks: &[Check::Absent("[data-cell=A5]"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27773,7 +27801,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 715;
+const DIALOG_CASES: usize = 716;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32428,4 +32456,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("pivot-calculated-items", 712),
     dialog_single_case("excel-version-option", 713),
     dialog_single_case("between-workbooks", 714),
+    dialog_single_case("rows-far-apart", 715),
 ];

@@ -151,3 +151,44 @@ fn dc_2y7n7__the_block_around_a_cell_of_a_long_list_is_found_at_once() {
     let found = current_region(book.host().model(), cell(&book, 30_000, 3));
     assert_eq!(found, block(&book, (1, 2), (60_002, 5)));
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__most_rows_of_a_long_list_are_hidden_grouped_and_moved_at_once() {
+    const LAST: u32 = 20_000;
+    let mut book = book();
+    put(&mut book, &[(1, 1, "=ROW()"), (LAST + 1, 2, "below")]);
+    let first = block(&book, (1, 1), (1, 1));
+    let list = block(&book, (2, 1), (LAST, 1));
+    paste(&mut book, &[first], list, false, PasteMode::All).unwrap();
+    let sheet = sheet(&book);
+    let hidden = |book: &HostSession, rows: &[u32]| {
+        let definitions = book.host().model().definitions();
+        rows.iter().map(|row| definitions.axis_layouts().get(sheet, Axis::Rows, *row).hidden()).collect::<Vec<_>>()
+    };
+    let hide = |first: u32, last: u32| SkinIntent::Command(WorkbookCommand::AxisFormat {
+        sheet, rows: true, first, count: last - first + 1, size_bits: None, hidden: Some(true),
+    });
+
+    go(&mut book, hide(2, LAST - 1));
+    assert_eq!(hidden(&book, &[1, 2, LAST - 1, LAST]), [false, true, true, false]);
+    go(&mut book, SkinIntent::Undo);
+    assert_eq!(hidden(&book, &[1, 2, LAST - 1, LAST]), [false; 4]);
+    // The rows under the list, to the end of the sheet.
+    go(&mut book, hide(LAST + 2, LAST_ROW));
+    assert_eq!(hidden(&book, &[1, LAST + 1, LAST + 2, LAST_ROW]), [false, false, true, true]);
+    go(&mut book, SkinIntent::Undo);
+
+    let revision = book.host().revision().get();
+    let change = OutlineChange::Group { first: 2, last: LAST };
+    go(&mut book, SkinIntent::Command(WorkbookCommand::Outline { sheet, rows: true, revision, change }));
+    let level = |row| book.host().model().definitions().axis_layouts().get(sheet, Axis::Rows, row).outline_level();
+    assert_eq!([1, 2, LAST, LAST + 1].map(level), [0, 1, 1, 0]);
+
+    // Cells go in above the whole list, and out again.
+    let area = block(&book, (1, 1), (12_000, 1));
+    go(&mut book, SkinIntent::Command(WorkbookCommand::ShiftCells { area, down: true, insert: true, from_after: false }));
+    assert_eq!(shown(&book, &[(12_000, 1), (12_001, 1), (LAST + 12_000, 1), (LAST + 1, 2)]), "- 12001 32000 below");
+    go(&mut book, SkinIntent::Command(WorkbookCommand::ShiftCells { area, down: true, insert: false, from_after: false }));
+    assert_eq!(shown(&book, &[(1, 1), (LAST, 1), (LAST + 1, 1), (LAST + 1, 2)]), "1 20000 - below");
+}

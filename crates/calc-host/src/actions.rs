@@ -1937,6 +1937,13 @@ fn prepare_axis_visibility(
     Ok(edits)
 }
 
+/// How many rows one command may size, hide or group: each is an entry of its own in the file.
+pub(crate) const MOST_BANDS: u32 = 262_144;
+
+pub(crate) fn too_many_bands() -> String {
+    format!("Change at most {MOST_BANDS} rows at once")
+}
+
 /// Hides or shows the rows from `first` to the end of the sheet, as Excel does: the rows without an entry of their
 /// own are hidden by default, and those that differ are listed (`formats`). The edit that says so, when it changes.
 fn rows_to_the_end(
@@ -1959,9 +1966,9 @@ fn rows_to_the_end(
     };
     if was != hidden {
         // The rows before keep what they show.
-        let before: Vec<_> = (1..first).filter(|row| !layouts.lists_row(sheet, *row)).take(16_385).collect();
-        if before.len() > 16_384 {
-            return Err("Change at most 16384 rows or columns at once".to_owned());
+        let before: Vec<_> = (1..first).filter(|row| !layouts.lists_row(sheet, *row)).take(MOST_BANDS as usize + 1).collect();
+        if before.len() > MOST_BANDS as usize {
+            return Err(too_many_bands());
         }
         for row in before {
             list(row, layouts.get(sheet, crate::Axis::Rows, row));
@@ -2014,8 +2021,8 @@ fn axis_formats(
         .and_then(|n| n.checked_sub(1))
         .filter(|n| first >= 1 && count > 0 && *n <= axis.size())
         .ok_or("The dimensions are outside the worksheet")?;
-    if count > 16_384 {
-        return Err("Change at most 16384 rows or columns at once".to_owned());
+    if count > MOST_BANDS {
+        return Err(too_many_bands());
     }
     if rows {
         check_row_visibility(
