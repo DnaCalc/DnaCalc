@@ -9,6 +9,7 @@
 //! native UI would have to redo. The window chain, the WebView2 host and its bridge are
 //! `calc-platform-desktop`'s; the add-in set is `calc-addin-host`'s.
 mod closing;
+mod dialog_wait;
 mod files;
 mod macro_tools;
 mod manage_addins;
@@ -316,7 +317,9 @@ fn vba_pump(window: std::rc::Weak<Window>) -> Box<dyn FnMut(crate::vba_debug::St
 thread_local! {
     /// Whether a macro's `Application.Wait` holds this thread and the pump below dispatches its messages.
     static HOLDING: Cell<bool> = const { Cell::new(false) };
-    /// Whether an add-in's message box waits for the person, while the add-in's macro has the workbook.
+    /// Whether the page told of Escape while the pump dispatched its messages.
+    static ESCAPED: Cell<bool> = const { Cell::new(false) };
+    /// Whether an add-in's message box or dialog box waits for the person, while the add-in's macro has the workbook.
     static ASKING: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -327,7 +330,8 @@ fn wait_pump(closed: impl Fn() -> bool) -> bool {
     let held = HOLDING.replace(true);
     let escaped = calc_platform_desktop::pump_window_messages();
     HOLDING.set(held);
-    escaped || closed()
+    // With WebView2 the keys go to the browser's process, and only the page sees them.
+    ESCAPED.take() || escaped || closed()
 }
 
 /// An add-in's message box. The program takes no other work until the person answers it, as the add-in's macro has the
@@ -518,6 +522,13 @@ impl App {
 
     /// One message from the page.
     fn request(&self, message: &str) {
+        if dialog_wait::takes(message) {
+            return;
+        }
+        if message == "desktop:escape" {
+            // Elsewhere the window saw the key itself.
+            return ESCAPED.set(cfg!(windows) && HOLDING.get());
+        }
         if HOLDING.get() {
             // The waiting macro may hold the workbook: the page is answered when it has gone on.
             return self.break_held.borrow_mut().push_back((self.window(), message.to_owned()));
@@ -1184,6 +1195,8 @@ Open the download page now?"
             let _others = app.asking();
             ask_for_addin(app.window().frame, text, title, buttons)
         }));
+        let weak = Rc::downgrade(&app);
+        runtime.set_dialog_box(Rc::new(move |form, hear| weak.upgrade().is_some_and(|app| app.show_addin_dialog(form, hear))));
     }
     runtime.let_macros_quit();
     #[cfg(not(windows))]

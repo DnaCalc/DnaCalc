@@ -29,15 +29,13 @@ pub fn leads_nowhere(
         }
         (XL_UDF, [name, ..]) | (XL_SHEET_NM, [name]) if name.as_error().is_some() => Some(Err(INVALID_OPER)),
         (XL_DISABLE_MESSAGES | XL_ENABLE_MESSAGES, []) if command => Some(Ok(CalcValue::logical(true))),
-        // DNA Calc has no toolbars, so none has this name.
-        (XLF_GET_TOOLBAR, [_, name]) if command && name.as_text().is_some() => error(WorksheetErrorCode::Value),
         _ => None,
     }
 }
 
 /// Whether [`leads_nowhere`] looks at this call at all.
 pub fn may_lead_nowhere(function: i32) -> bool {
-    matches!(function, XL_SET | XLF_EVALUATE | XL_UDF | XL_SHEET_NM | XL_DISABLE_MESSAGES | XL_ENABLE_MESSAGES | XLF_GET_TOOLBAR)
+    matches!(function, XL_SET | XLF_EVALUATE | XL_UDF | XL_SHEET_NM | XL_DISABLE_MESSAGES | XL_ENABLE_MESSAGES)
 }
 
 /// Whether `expression` is nothing but the address of a cell, an area, rows or columns, with or without a sheet.

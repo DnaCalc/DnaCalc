@@ -601,9 +601,10 @@ Cache-Control: no-store
             .map_err(|e| e.to_string())
     }
 
-    /// Calls `handler` with each string the page posts (`chrome.webview.postMessage`).
+    /// Calls `handler` with each string the page posts (`chrome.webview.postMessage`), in order and from the message loop.
     pub fn on_message(&self, handler: impl Fn(String) + 'static) -> Result<(), String> {
         let page = self.page.clone();
+        let handler = std::rc::Rc::new(handler);
         let mut token = 0i64;
         unsafe {
             self.view
@@ -615,7 +616,8 @@ Cache-Control: no-store
                             let heard = is_of_page(&take_pwstr(source), &page.borrow());
                             let mut message = PWSTR::null();
                             if heard && args.TryGetWebMessageAsString(&mut message).is_ok() {
-                                handler(take_pwstr(message));
+                                let (handler, message) = (handler.clone(), take_pwstr(message));
+                                crate::later::later(move || handler(message));
                             }
                         }
                         Ok(())
