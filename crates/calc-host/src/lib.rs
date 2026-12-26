@@ -238,6 +238,7 @@ mod copy;
 mod entry;
 mod entry_format;
 mod facts;
+mod font_measures;
 mod goal_seek;
 mod query;
 mod history;

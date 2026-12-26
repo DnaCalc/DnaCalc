@@ -69,11 +69,12 @@ impl WorkbookAutomation {
         });
         for kind in [InvokeKind::Get, InvokeKind::Put] {
             handlers.on("Style", "NumberFormatLocal", kind, |m, t, c| {
-                let same = m.with_target(t, |_, meta| Ok(AutoValue::Bool(super::super::formula::local_formula_syntax_is_invariant(meta.formats.profile))))?;
-                if !matches!(same, AutoValue::Bool(true)) {
-                    return Err(AutoError::not_modelled(format!("{} for this language or separators", c.label()), OWNER));
-                }
-                m.invoke_named(t, "NumberFormat", c.member.invoke, &c.args)
+                let mut profile = None;
+                m.with_target(t, |_, meta| {
+                    profile = meta.formats.profile;
+                    Ok(AutoValue::Empty)
+                })?;
+                m.format_code_local(t, c, profile)
             });
         }
         for member in ["IncludeNumber", "IncludeFont", "IncludeAlignment", "IncludeBorder", "IncludePatterns", "IncludeProtection"] {
@@ -101,7 +102,16 @@ impl WorkbookAutomation {
                 m.change_style(c, index, |index| crate::StyleChange::Part { index, member: c.member.name.clone(), on })
             });
         }
-        for member in ["WrapText", "ShrinkToFit", "Locked", "FormulaHidden"] {
+        handlers.on("Style", "ReadingOrder", InvokeKind::Put, |m, t, c| {
+            format_arity(c, 1)?;
+            let ObjectKey::Style { index, .. } = t.key else { return Err(geometry::type_mismatch()) };
+            let order = reading_order_arg(c)?;
+            m.change_style(c, index, |index| crate::StyleChange::ReadingOrder { index, order })
+        });
+        // A style merges no cells: Excel can neither read nor set this one (Excel 16.0.20729).
+        handlers.on("Style", "MergeCells", InvokeKind::Get, |_, _, _| Err(AutoError::excel(1004, "Unable to get the MergeCells property of the Style class")));
+        handlers.on("Style", "MergeCells", InvokeKind::Put, |_, _, _| Err(AutoError::excel(1004, "Unable to set the MergeCells property of the Style class")));
+        for member in ["WrapText", "ShrinkToFit", "Locked", "FormulaHidden", "AddIndent"] {
             handlers.on("Style", member, InvokeKind::Put, Self::style_put_flag);
         }
         for member in [
@@ -123,6 +133,8 @@ impl WorkbookAutomation {
             "VerticalAlignment",
             "WrapText",
             "ShrinkToFit",
+            "AddIndent",
+            "ReadingOrder",
             "IndentLevel",
             "Orientation",
             "Locked",
@@ -135,6 +147,7 @@ impl WorkbookAutomation {
     /// Changes a style, by its handle.
     pub(super) fn change_style(&self, call: &Call<'_>, index: u32, change: impl Fn(u32) -> crate::StyleChange) -> Reply {
         self.with_write(|session| {
+            style_can_change(session, call)?;
             let place = self.resolve_style_pos(session.host().styles(), index)? as u32;
             let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable { change: change(place) }));
             if let Some(error) = receipt.error {
@@ -225,7 +238,7 @@ impl WorkbookAutomation {
             if let Some(name) = &named
                 && !styles.cell_styles.iter().any(|style| style.name.to_lowercase() == name.to_lowercase())
             {
-                let edits = crate::prepare_cell_style(session.host(), range.areas(), name).map_err(|_| format_error())?;
+                let edits = crate::prepare_cell_style(session.host(), range.areas(), name).map_err(|_| no_such_style())?;
                 return Ok(SessionCommand::Edit { edits });
             }
             let index = match (&named, given) {
@@ -233,7 +246,7 @@ impl WorkbookAutomation {
                     .cell_styles
                     .iter()
                     .position(|s| s.name.to_lowercase() == name.to_lowercase())
-                    .ok_or_else(format_error)?,
+                    .ok_or_else(no_such_style)?,
                 (None, Some((handle, from))) if from == workbook => {
                     self.resolve_style_pos(styles, handle)?
                 }
@@ -276,6 +289,8 @@ impl WorkbookAutomation {
                 | "VerticalAlignment"
                 | "WrapText"
                 | "ShrinkToFit"
+                | "AddIndent"
+                | "ReadingOrder"
                 | "IndentLevel"
                 | "Orientation"
                 | "Locked"
@@ -302,6 +317,10 @@ impl WorkbookAutomation {
                             call,
                         )?),
                         "WrapText" => AutoValue::Bool(alignment.is_some_and(|a| a.wrap_text)),
+                        "AddIndent" => AutoValue::Bool(alignment.is_some_and(|a| a.justify_last_line)),
+                        "ReadingOrder" => AutoValue::I4(reading_order_value(alignment.and_then(|a| a.reading_order))),
+                        // A style that sets no indentation answers Null (Excel 16.0.20729).
+                        "IndentLevel" if alignment.is_none_or(|a| a.indent.is_none()) => AutoValue::Null,
                         "ShrinkToFit" => {
                             AutoValue::Bool(alignment.is_some_and(|a| a.shrink_to_fit))
                         }
@@ -319,7 +338,8 @@ impl WorkbookAutomation {
                                 .and_then(|a| a.text_rotation.as_deref())
                                 .unwrap_or("0");
                             AutoValue::I4(match rotation.parse::<i32>() {
-                                Ok(n @ 0..=90) => n,
+                                Ok(0) => -4128,
+                                Ok(n @ 1..=90) => n,
                                 Ok(n @ 91..=180) => 90 - n,
                                 Ok(255) => XL_VERTICAL_TEXT,
                                 _ => {
@@ -344,7 +364,7 @@ impl WorkbookAutomation {
                         ),
                     }
                 }
-                "BuiltIn" => AutoValue::Bool(style.builtin_id.is_some() && !style.custom_builtin),
+                "BuiltIn" => AutoValue::Bool(style.builtin_id.is_some()),
                 _ => {
                     let base = styles
                         .cell_style_formats
@@ -393,29 +413,36 @@ impl WorkbookAutomation {
                     STYLE_OWNER,
                 ));
             };
-            Ok(AutoValue::I4(
-                session.host().styles().cell_styles.len() as i32
-            ))
+            Ok(AutoValue::I4(listed_styles(session.host().styles()).len() as i32))
         })
     }
 
     /// `Styles(Index)`: a one-based position or a name (compared without regard to case).
     fn styles_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 1)?;
-        // Excel lists every built-in style. Here one enters the workbook when it is asked for.
-        if let AutoValue::Text(name) = call.arg(0) {
-            let name = name.to_string_lossy();
-            self.with_write(|session| {
-                let mut table = (**session.host().styles()).clone();
-                if !table.cell_styles.iter().any(|style| style.name.to_lowercase() == name.to_lowercase())
-                    && calc_doc::cell_styles::use_cell_style(&mut table, &name).is_some()
-                {
-                    session.execute(SessionCommand::Edit { edits: vec![crate::CellEdit::Styles(std::sync::Arc::new(table))] });
-                    self.context_changed(session);
+        // Excel lists every built-in style, in the order of the names. Here one enters the workbook when it is asked for.
+        let name = self.with_write(|session| {
+            let name = match call.arg(0) {
+                AutoValue::Text(name) => name.to_string_lossy(),
+                place => {
+                    let place = geometry::integer(place).map_err(|_| format_error())?;
+                    let names = listed_styles(session.host().styles());
+                    usize::try_from(place - 1).ok().and_then(|place| names.get(place).cloned()).ok_or_else(format_error)?
                 }
-                Ok(AutoValue::Empty)
-            })?;
-        }
+            };
+            let table = session.host().styles();
+            if !table.cell_styles.iter().any(|style| style.name.to_lowercase() == name.to_lowercase())
+                && calc_doc::cell_styles::unused_cell_styles(table).any(|unused| unused.eq_ignore_ascii_case(&name))
+            {
+                let mut table = (**table).clone();
+                crate::format::use_cell_style(session.host(), &mut table, &name);
+                session.execute(SessionCommand::Edit { edits: vec![crate::CellEdit::Styles(std::sync::Arc::new(table))] });
+                self.context_changed(session);
+            }
+            Ok(AutoValue::text(&name))
+        })?;
+        let AutoValue::Text(name) = name else { return Err(format_error()) };
+        let name = name.to_string_lossy().to_lowercase();
         self.with_target(target, |access, meta| {
             let Access::Session(session, _) = access else {
                 return Err(AutoError::not_modelled(
@@ -424,26 +451,8 @@ impl WorkbookAutomation {
                 ));
             };
             let styles = session.host().styles();
-            let found = match call.arg(0) {
-                AutoValue::Text(name) => {
-                    let name = name.to_string_lossy().to_lowercase();
-                    styles
-                        .cell_styles
-                        .iter()
-                        .position(|s| s.name.to_lowercase() == name)
-                }
-                other => {
-                    let n = geometry::integer(other).map_err(|_| {
-                        AutoError::excel(1004, "Application-defined or object-defined error")
-                    })?;
-                    usize::try_from(n - 1)
-                        .ok()
-                        .filter(|n| *n < styles.cell_styles.len())
-                }
-            };
-            let pos = found.ok_or_else(|| {
-                AutoError::excel(1004, "Application-defined or object-defined error")
-            })?;
+            let pos = styles.cell_styles.iter().position(|s| s.name.to_lowercase() == name)
+                .ok_or_else(|| AutoError::excel(9, "Subscript out of range"))?;
             let index = self.style_handle(styles, pos)?;
             Ok(AutoValue::Object(object(
                 "Style",
@@ -505,10 +514,7 @@ impl WorkbookAutomation {
                 }),
             );
             if receipt.error.is_some() {
-                return Err(AutoError::excel(
-                    1004,
-                    "Application-defined or object-defined error",
-                ));
+                return Err(AutoError::excel(1004, "Add method of Styles class failed"));
             }
             self.context_changed(session);
             let styles = session.host().styles();
@@ -599,8 +605,13 @@ impl WorkbookAutomation {
         let patch = super::font::parse_font_patch(call)?;
         patch.validate().map_err(|_| format_error())?;
         let _ = target;
+        // Bold and Italic do it for a style (Excel 16.0.20729).
+        if call.member.name == "FontStyle" {
+            return Err(AutoError::excel(1004, "Unable to set the FontStyle property of the Font class"));
+        }
         let member = call.member.name.as_str();
         self.with_write(|session| {
+            style_can_change(session, call)?;
             let pos = self.resolve_style_pos(session.host().styles(), index)? as u32;
             let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable {
                     change: crate::StyleChange::Font {
@@ -650,11 +661,12 @@ impl WorkbookAutomation {
                 None => styles.fills.first(),
             };
             if member == "TintAndShade" {
-                return super::interior::read_interior_tint(fill).map(AutoValue::R4);
+                return super::interior::read_interior_tint(fill).map(AutoValue::R8);
             }
-            Ok(AutoValue::I4(super::interior::read_interior_member(
-                host, fill, member,
-            )?))
+            if member == "PatternTintAndShade" {
+                return super::interior::read_pattern_tint(fill).map(AutoValue::R8);
+            }
+            super::interior::read_interior_member(host, fill, member).map(|value| color_number(member, value))
         })
     }
 
@@ -669,6 +681,7 @@ impl WorkbookAutomation {
         let _ = target;
         let member = call.member.name.as_str();
         self.with_write(|session| {
+            style_can_change(session, call)?;
             let pos = self.resolve_style_pos(session.host().styles(), index)? as u32;
             let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable {
                     change: crate::StyleChange::Interior {
@@ -719,6 +732,7 @@ impl WorkbookAutomation {
             _ => unreachable!("registered style alignment property"),
         }
         self.with_write(|session| {
+            style_can_change(session, call)?;
             let pos = self.resolve_style_pos(session.host().styles(), index)? as u32;
             let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable {
                     change: crate::StyleChange::Alignment {
@@ -755,6 +769,7 @@ impl WorkbookAutomation {
         };
         let code = code.to_string_lossy();
         self.with_write(|session| {
+            style_can_change(session, call)?;
             let pos = self.resolve_style_pos(session.host().styles(), index)? as u32;
             let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable {
                     change: crate::StyleChange::NumberFormat {
@@ -788,6 +803,7 @@ impl WorkbookAutomation {
         };
         let member = call.member.name.clone();
         self.with_write(|session| {
+            style_can_change(session, call)?;
             let pos = self.resolve_style_pos(session.host().styles(), index)? as u32;
             let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable {
                     change: crate::StyleChange::Flag {
@@ -818,17 +834,7 @@ impl WorkbookAutomation {
             let pos = self.resolve_style_pos(styles, index)?;
             let style = &styles.cell_styles[pos];
             if style.name.eq_ignore_ascii_case("Normal") {
-                return Err(AutoError::excel(
-                    1004,
-                    "Application-defined or object-defined error",
-                ));
-            }
-            if style.builtin_id.is_some() {
-                // Non-Normal built-in style deletion/reset is not yet captured from Excel (dc-lj4j5).
-                return Err(AutoError::not_modelled(
-                    "Style.Delete of a built-in style other than Normal",
-                    STYLE_OWNER,
-                ));
+                return Err(AutoError::excel(1004, "Delete method of Style class failed"));
             }
             let receipt = session.execute(SessionCommand::Command(WorkbookCommand::StyleTable {
                     change: crate::StyleChange::Remove { index: pos as u32 },
@@ -844,4 +850,28 @@ impl WorkbookAutomation {
             Ok(AutoValue::Empty)
         })
     }
+}
+
+/// The names of a workbook's cell styles as Excel lists them: its own and the built-in ones, in alphabetical order.
+fn listed_styles(styles: &calc_doc_model::StyleTable) -> Vec<String> {
+    let unused = calc_doc::cell_styles::unused_cell_styles(styles).map(str::to_owned);
+    let mut names: Vec<_> = styles.cell_styles.iter().map(|style| style.name.clone()).chain(unused).collect();
+    names.sort_by_key(|name| name.to_lowercase());
+    names
+}
+
+/// No style changes while the active sheet is protected (Excel 16.0.20729).
+fn style_can_change(session: &HostSession, call: &Call<'_>) -> Result<(), AutoError> {
+    let active = WorkbookAutomation::session_active_sheet(session);
+    if !active.is_some_and(|sheet| session.host().sheet_contents_protected(sheet)) {
+        return Ok(());
+    }
+    let label = call.label();
+    let (class, member) = label.split_once('.').unwrap_or(("Style", &label));
+    Err(AutoError::excel(1004, format!("Unable to set the {member} property of the {class} class")))
+}
+
+/// A style that the workbook does not have, or no longer has (Excel 16.0.20729).
+fn no_such_style() -> AutoError {
+    AutoError::excel(450, "Wrong number of arguments or invalid property assignment")
 }

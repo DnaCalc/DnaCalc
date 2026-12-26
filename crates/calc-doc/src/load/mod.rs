@@ -47,6 +47,7 @@ pub(crate) mod places;
 pub(crate) mod iso_date;
 mod properties;
 pub(crate) use properties::{custom_properties, document_properties};
+pub use theme::theme_file;
 pub use properties::{CustomProperty, DocumentProperties, PropertiesError, PropertiesOfFile, PropertyKind};
 pub(crate) mod review;
 pub use review::{ReviewLink, ReviewNote, SheetReview};
@@ -63,7 +64,7 @@ mod sparkline;
 pub(crate) mod strings;
 pub(crate) mod styles;
 pub(crate) mod tables;
-mod theme;
+pub(crate) mod theme;
 pub(crate) mod validation;
 
 pub use chart::{Chart, ChartAnchor, ChartData, ChartPlot, ChartSeries, DrawingPoint, SheetCharts};
@@ -121,7 +122,7 @@ const INTERNATIONAL_MACRO_SHEET: &str =
 pub(crate) const SHARED_STRINGS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings";
 const STYLES: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
-const THEME: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
+pub(crate) const THEME: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
 
 /// A `sheetProtection` element as the file holds it (ECMA-376 18.3.1.85): the password hash and which commands the
 /// protection still allows.

@@ -340,9 +340,9 @@ pub(crate) fn extents(grid: &HtmlElement, column_digit: Option<f64>, contents: &
         }
         let style = probe.style();
         if let Some(width) = sample.wrap_width {
-            style
-                .set_property("inline-size", &format!("{width}px"))
-                .ok()?;
+            // A column gets no wider for a text that wraps in it.
+            let property = if column_digit.is_some() { "max-inline-size" } else { "inline-size" };
+            style.set_property(property, &format!("{width}px")).ok()?;
         }
         probe.set_text_content(Some(&sample.text));
         probes.append_child(&probe).ok()?;
@@ -359,7 +359,7 @@ pub(crate) fn extents(grid: &HtmlElement, column_digit: Option<f64>, contents: &
             None => rect.height() + [(sample.borders.top, 3), (sample.borders.bottom, 2)].into_iter()
                 .filter(|&(border, least)| border.is_some_and(|border| super::borders::width(super::borders::line(border).0) >= least))
                 .count() as f64,
-            Some(digit) if sample.face.is_none() && !sample.font.italic => {
+            Some(digit) if sample.face.is_none() && !sample.font.italic && sample.wrap_width.is_none() => {
                 let mut width = digit_run(&sample.text, digit);
                 if width.is_none() && !sample.font.bold {
                     width = label_width(&sample.text, digit);
