@@ -154,6 +154,8 @@ tasks hand over (default 0). A streaming function gives its first value.
 | [Help while a formula is typed](ADDIN_INTELLISENSE.md) | `xlfRegister`'s descriptions, or `<name>.IntelliSense.xml` beside the `.xll` | `ExcelFunction`, `ExcelArgument` | the docstring |
 | The calling cell | `xlfCaller` | `XlCall.xlfCaller` | `xlo.Caller()` |
 | Commands that change the workbook | `xlSet`, `xlc...`: [C_API_COMMANDS.md](C_API_COMMANDS.md) | the same, and `Application`, `Workbook`, `Range` ... | `xlo.app()`, `active_workbook()`, `Range` ... |
+| Files through Excel's objects: `Workbooks.Open`, `SaveAs`, `Shapes.AddPicture2`, with Linux paths | `xlDnaObject` | `Application` ... | `xlo.app().to_com()` |
+| A picture beside the cell that calculates | | | `xlo.insert_cell_image`; return a matplotlib figure or a PIL image after `import xloil.matplotlib` or `xloil.pillow` |
 | Work handed over by another thread | | `ExcelAsyncUtil.QueueAsMacro` | `xlo.excel_callback` |
 | [Events](#events) of the workbook and its sheets | | `Application`, `Workbook` and `Worksheet` events | `xlo.event` |
 | Tabs and buttons on the ribbon | [`xlDnaRibbon`](#the-ribbon), `xlfAddMenu`, `xlfAddCommand` | `ExcelRibbon`, `MenuName`, `MenuText` | `xlo.ExcelGUI` |
@@ -251,7 +253,6 @@ to the computer or to what is refused. Not counted as equal are 152 questions to
 | Changing the workbook from a worksheet function. Reading Excel's objects there works with xlOil, in a function that isn't thread-safe; with Excel-DNA it hasn't been tried | a command, as in Excel |
 | Events of a sheet about to be deleted, of a workbook that has closed | a button on the ribbon |
 | Events that can be stopped, in the web page and in `dnacalc serve` | the app |
-| xlOil: pictures in cells | |
 | xlOil: a workbook's own functions are seen by all workbooks while it is open | names that say where they belong |
 
 A call that isn't there gives an error in the cell or an exception that names it. None pretends to work. Report the name at

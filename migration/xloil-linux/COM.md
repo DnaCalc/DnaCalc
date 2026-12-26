@@ -18,10 +18,10 @@ xlOil calls these early bound, through the classes that Visual C++ makes from Ex
 | | `Visible` | **no**: not in our object model (dc-4ov5z) |
 | | `COMAddIns` | **no**: Windows only (section 2) |
 | | `Name` | yes |
-| Workbook | `Name`, `Path`, `Application`, `Windows`, `Worksheets`, `Activate`, `Save`, `SaveAs`, `Close`, `Workbooks.Open`, `Workbooks.Add` | yes. `SaveAs` and `Open` need a host that gives files |
+| Workbook | `Name`, `Path`, `Application`, `Windows`, `Worksheets`, `Activate`, `Save`, `SaveAs`, `Close`, `Workbooks.Open`, `Workbooks.Add` | yes. The files are the computer's, with the person's rights |
 | | `VBProject` | **no** (section 3) |
 | Worksheet | `Name`, `Parent`, `Cells`, `Range`, `UsedRange`, `Activate`, `Calculate`, `Worksheets.Add` | yes |
-| | `Shapes.Item`, `Shapes.AddPicture2`, `Shape.Name`, `Shape.Delete`, for a picture in a cell | the members are there, the route is **not** (section 5) |
+| | `Shapes.Item`, `Shapes.AddPicture2`, `Shape.Name`, `Shape.Delete`, for a picture in a cell | yes, after the calculation instead of in it (`_host_image.py`) |
 | Range | `Row`, `Column`, `Rows`, `Columns`, `Cells.Item`, `Areas`, `Address`, `Parent`, `Worksheet`, `Value2`, `Formula`, `Formula2`, `FormulaArray`, `HasFormula`, `Clear`, `SpecialCells`, `Left`, `Top`, `Width`, `Height` | yes |
 | Window | `Caption`, `Hwnd`, `Parent`, `Application` | yes. `Hwnd` is 0: there is no window of Windows |
 | Collections | `Count`, `Item`, and `_NewEnum` with `IEnumVARIANT` | `Count` and `Item`; xlOil's iterators count |
@@ -71,7 +71,7 @@ Three kinds of stand-in exist already, and are used by all: `xlDnaObject` (C, C+
 |---|---|---|---|
 | 1. **Excel's classes for C++**, a header made from our description of the object model, in the place of `#import` | `thisApp().com().Range[L"A1"]->NumberFormat = L"0.00"` compiles as it is written for Windows, in any C++ add-in, and most of `AppObjects.cpp` and `ExcelRange.cpp` of xlOil could stay as they are | C++ add-ins that use COM, with xlOil or without | tried in 40 lines: the syntax works in clang with `-fdeclspec` (`__declspec(property)`), not in g++. `_com_ptr_t`, `_variant_t`, `_bstr_t` and `_com_error` have to be written too |
 | 2. **`VBProject`** in the object model: modules, their text, adding and removing | workbook functions of xlOil as on Windows, and the old module goes | macros and COM add-ins that write code | asked for already: dc-oxh8w.41. Must follow the macro security's rule for `project.write` |
-| 3. **Files for add-ins' calls**: `Shapes.AddPicture2`, `Workbooks.Open` by an add-in | with a picture queued to follow the calculation, `insert_cell_image`: matplotlib and PIL pictures in cells | Excel-DNA and Python | `AddPicture2` works in macros. For an add-in it answers that there are no files |
+| 3. **Files for add-ins' calls**: `Shapes.AddPicture2`, `Workbooks.Open` by an add-in | with a picture queued to follow the calculation, `insert_cell_image`: matplotlib and PIL pictures in cells | Excel-DNA and Python | **done**: `crates/calc-skin-host/src/computer_files.rs` for commands of every native add-in, `python/host/_host_image.py` for pictures |
 | 4. **`win32com.client` for Python**: `Dispatch("Excel.Application")`, `constants`, `gencache` in front of `_host_com.py` | Python code that asks for Excel by win32com runs unchanged | xlOil users' own modules, and PyXLL's examples | `_host_com.py` does the work; the module and the name are missing. Under Windows compatibility only, since `win32com` promises all of COM |
 | 5. **`Application.Visible`**, an empty **`COMAddIns`**, `RegisteredFunctions`, the event `WorkbookAfterClose` | fewer exceptions in ordinary code | all | small |
 

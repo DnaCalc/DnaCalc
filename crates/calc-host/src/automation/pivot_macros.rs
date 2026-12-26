@@ -126,6 +126,9 @@ pub(super) fn name_of(table: &PivotTable, cache: &PivotCache, key: PivotFieldKey
 /// Stands for the field in the lists of items of a value field, which has none that show or that do not.
 const NO_ITEMS: u32 = u32::MAX;
 
+/// Stands for the field in an item that is a value field, which `Range.PivotItem` answers for the cells of its values.
+pub(super) const VALUE_ITEMS: u32 = u32::MAX - 1;
+
 /// Where a field stands: the rows, the columns, the report filters or the values, and its place there from zero.
 pub(super) fn orientation(table: &PivotTable, key: PivotFieldKey) -> (i64, Option<usize>) {
     let axis = match key {
@@ -512,6 +515,7 @@ impl WorkbookAutomation {
         handlers.on("PivotTable", "AddFields", Method, Self::add_fields);
         Self::register_pivot_field(handlers);
         Self::register_pivot_members(handlers);
+        Self::register_pivot_cells(handlers);
         Self::register_pivot_groups(handlers);
         Self::register_pivot_calculated(handlers);
         Self::register_pivot_select(handlers);
@@ -889,7 +893,8 @@ impl WorkbookAutomation {
     fn pivot_part(target: &ObjectRef) -> Result<String, AutoError> {
         match Self::report_key(target)?.2 {
             ReportItem::PivotTable(part) | ReportItem::PivotFields(part, _) | ReportItem::PivotField(part, _) | ReportItem::PivotItems(part, ..)
-            | ReportItem::PivotItem(part, ..) | ReportItem::PivotFilters(part, _) | ReportItem::PivotFilter(part, ..) => Ok(part),
+            | ReportItem::PivotItem(part, ..) | ReportItem::PivotFilters(part, _) | ReportItem::PivotFilter(part, ..)
+            | ReportItem::PivotCell(part, _) | ReportItem::PivotItemList(part, ..) | ReportItem::PivotLine(part, ..) => Ok(part),
             _ => Err(geometry::type_mismatch()),
         }
     }
@@ -957,6 +962,10 @@ impl WorkbookAutomation {
         };
         self.read_pivot_host(target, |host, table| {
             let named = matches!(call.member.name.as_str(), "Name" | "Caption" | "Value" | "_Default");
+            if field == VALUE_ITEMS {
+                let name = name_of(table, cache_of(host, table)?, PivotFieldKey::Data(item)).filter(|_| named).ok_or_else(|| unable(call, "PivotItem"))?;
+                return Ok(AutoValue::text(&name));
+            }
             let items = if named { items_of(host, table, field)? } else { unnamed_items(host, table, field)? };
             read((host, table), items.iter().find(|held| number_of(table, field, held.0) == Some(item)).ok_or_else(gone)?)
         })
