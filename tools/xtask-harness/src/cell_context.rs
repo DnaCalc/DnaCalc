@@ -1078,6 +1078,15 @@ fn run_on_this_thread(args: &[String]) -> ExitCode {
             }
         };
     }
+    if args.first().is_some_and(|verb| verb == "versions") {
+        return match crate::cell_versions::run(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("xtask cells versions: {e}\n{}", crate::cell_versions::USAGE);
+                ExitCode::from(2)
+            }
+        };
+    }
     if args.first().is_some_and(|verb| verb == "book") {
         return match crate::cell_book::run(&args[1..]) {
             Ok(()) => ExitCode::SUCCESS,
