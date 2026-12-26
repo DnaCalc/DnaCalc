@@ -9,6 +9,7 @@ use calc_verdict::{Severity, WitnessInvocation};
 use serde_json::{Map, Value, json};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use touchstone_client::Client;
 
@@ -215,10 +216,11 @@ impl Live {
 }
 
 /// `term` in a formula no one has asked before: the service bars a question for an hour once it has missed the
-/// deadline.
+/// deadline. The time sets it apart from those of other runs, the number from another of the same millisecond.
 fn unlike(term: &str) -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    format!("={term}+0*{}", since.as_millis())
+    format!("={term}+0*{}+0*{}", since.as_millis(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 /// A deadline missed at once is an earlier one: the service bars the question for an hour. That says nothing
@@ -363,6 +365,12 @@ mod tests {
         assert!(live.is_ok(), "{:?}", live.err());
         let asked = service.asked.lock().unwrap();
         assert!(asked.len() == 2 && asked[0] != asked[1], "{asked:?}");
+    }
+
+    #[test]
+    fn questions_of_one_millisecond_are_unlike() {
+        let asked: std::collections::HashSet<String> = (0..1000).map(|_| unlike("1")).collect();
+        assert_eq!(asked.len(), 1000);
     }
 
     #[test]

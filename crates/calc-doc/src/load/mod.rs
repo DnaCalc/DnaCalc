@@ -36,7 +36,7 @@ pub(crate) mod conditional;
 mod data_model;
 pub use data_model::TextQueryTable;
 mod error;
-mod external;
+pub(crate) mod external;
 pub(crate) mod identities;
 pub(crate) mod filter;
 pub(crate) mod header_pictures;
@@ -986,6 +986,11 @@ impl LoadedWorkbook {
         review::persons(&self.package)
     }
     /// Whether the source package contains the named part.
+    /// Whether only a password opens the file.
+    pub fn has_password(&self) -> bool {
+        self.package.encryption().is_some_and(|how| !how.is_default())
+    }
+
     pub fn has_part(&self, name: &str) -> bool {
         self.package.part(name).is_some()
     }

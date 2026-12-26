@@ -1810,6 +1810,7 @@ pub(super) fn plan(
     if tables_changed || dimensions_changed {
         super::tables::finish(package, workbook_part, &sheets, base, model, &mut out)?;
     }
+    super::external_links::add(package, workbook_part, base, model, &mut out)?;
     if links_changed || structural.is_some() {
         for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()) {
             // Pure physical axis movement already preserves every original tag through the

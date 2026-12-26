@@ -239,6 +239,18 @@ impl ApplicationHost for Application {
 }
 
 impl AutomationHost for Application {
+    /// A native add-in is a program of this computer, with the person's rights. A page has no files, and neither has a
+    /// worksheet function.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn workbook_files(&self) -> Option<&dyn calc_host::automation::WorkbookFiles> {
+        self.lend.is_none().then_some(&crate::ComputerFiles as _)
+    }
+
+    #[cfg(not(any(windows, target_arch = "wasm32")))]
+    fn path_separator(&self) -> &'static str {
+        "/"
+    }
+
     fn with_invocation(
         &self,
         call: &mut dyn FnMut(&mut dyn calc_func::UserFunctionContext) -> Result<AutoValue, AutoError>,

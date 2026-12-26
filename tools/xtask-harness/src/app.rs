@@ -985,7 +985,16 @@ fn process_is_gone(pid: u32) -> bool {
     {
         !Path::new(&format!("/proc/{pid}")).exists()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        // Signal 0 only asks. A process of another person answers EPERM, so it is there.
+        // A number too large for a process id was never one.
+        libc::pid_t::try_from(pid).map_or(true, |pid| {
+            let answer = unsafe { libc::kill(pid, 0) };
+            answer != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+        })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = pid;
         false // other platforms keep their folders until the run's download root is cleaned

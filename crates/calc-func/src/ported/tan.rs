@@ -11,7 +11,8 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn tan_kernel_matches_std() {
-        assert_eq!(tan_kernel(1.0), 1.0f64.tan());
+    fn tan_kernel_gives_the_nearest_number() {
+        // tan(1) = 1.557407724654902230506..., rounded. Not `f64::tan`: a Mac's own is one ULP below it.
+        assert_eq!(tan_kernel(1.0).to_bits(), 0x3ff8_eb24_5cbe_e3a6);
     }
 }

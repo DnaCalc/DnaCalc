@@ -236,7 +236,12 @@ impl App {
         else {
             return Ok(());
         };
-        let opened = super::read_open_file(&path)?;
+        self.open_path(&path)
+    }
+
+    /// Has the page open the file at `path`, as Open does once the person chose it.
+    fn open_path(&self, path: &Path) -> Result<(), String> {
+        let opened = super::read_open_file(path)?;
         let window = self.window();
         let skin = window.skin.try_borrow().map_err(|_| busy())?;
         let primary = skin.primary().ok_or_else(busy)?;
@@ -266,6 +271,56 @@ impl App {
             // The dialog's message loop is over, so nothing holds the workbook.
             self.with_shown_host(|host| host.choose_files((!paths.is_empty()).then_some(paths)));
             self.post_primary_packets();
+        }
+    }
+
+    /// What Finder and the menu bar asked for. A file that comes before the page has its workbook is the one the program
+    /// starts with, as `--open` names it; anything else waits for the page.
+    #[cfg(target_os = "macos")]
+    pub(super) fn do_what_was_asked(&self) {
+        use calc_platform_desktop::Asked;
+        for asked in calc_platform_desktop::take_asked() {
+            match asked {
+                // At once, and not after what waits for a page: it may be the page that does not come.
+                Asked::Quit => {
+                    if self.quit_all(true) {
+                        self.quit.set(true);
+                    }
+                }
+                other => self.asked.borrow_mut().push_back(other),
+            }
+        }
+        let connected = self.window().skin.try_borrow().is_ok_and(|skin| skin.has_primary());
+        if !connected {
+            // Once the first workbook is read, or in a further window, the file waits and opens beside the others.
+            if self.provisional.borrow().is_none() || self.prepared.borrow().is_some() {
+                return;
+            }
+            let mut asked = self.asked.borrow_mut();
+            let mut opening = self.opening.borrow_mut();
+            if opening.is_none() && let Some(at) = asked.iter().position(|asked| matches!(asked, Asked::Open(_)))
+                && let Some(Asked::Open(path)) = asked.remove(at)
+            {
+                match super::read_open_file(&path) {
+                    Ok(file) => *opening = Some(file),
+                    Err(why) => {
+                        drop((asked, opening));
+                        self.tell(&why);
+                    }
+                }
+            }
+            return;
+        }
+        // One at a time: each may ask the person something.
+        let next = self.asked.borrow_mut().pop_front();
+        match next {
+            Some(Asked::Open(path)) => {
+                if let Err(why) = self.open_path(&path) {
+                    self.tell(&why);
+                }
+            }
+            Some(Asked::Command(command)) => self.post(&format!("desktop:run:{command}"), None),
+            Some(Asked::Quit) | None => {}
         }
     }
 

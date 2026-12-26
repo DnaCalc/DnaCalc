@@ -120,6 +120,16 @@ impl WorkbookAutomation {
         for member in ["Application", "Parent"] {
             handlers.on("ProtectedViewWindows", member, Get, |m, _, c| no_args(c).map(|()| AutoValue::Object(m.application())));
         }
+        // Excel 5's menu bar. Add-ins read it to learn whether a sheet can be worked on. Excel answers the same with no
+        // workbook open. Its menus are not kept here, so they are refused by name.
+        handlers.on("Application", "ActiveMenuBar", Get, |m, t, c| {
+            no_args(c)?;
+            m.with_app_target(t, |_| Ok(AutoValue::Object(object("MenuBar", ObjectKey::Application))))
+        });
+        handlers.on("MenuBar", "Caption", Get, |_, _, c| no_args(c).map(|()| AutoValue::text("Worksheet")));
+        // xlWorksheet.
+        handlers.on("MenuBar", "Index", Get, |_, _, c| no_args(c).map(|()| AutoValue::I4(-4167)));
+        handlers.on("MenuBar", "BuiltIn", Get, |_, _, c| no_args(c).map(|()| AutoValue::Bool(true)));
         handlers.on("Speech", "Speak", Method, |_, _, c| match c.arg(0) {
             AutoValue::Text(_) if c.args.len() <= 4 => Ok(AutoValue::Empty),
             _ => Err(geometry::type_mismatch()),

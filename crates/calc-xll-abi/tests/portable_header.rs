@@ -167,7 +167,13 @@ fn the_length_of_a_text_is_counted_in_its_own_characters_when_optimised() {
     std::fs::write(
         &source,
         r#"#include "xlcall.h"
-size_t wcslen(const wchar_t *chars) { (void)chars; return 99; }
+#ifdef __APPLE__
+/* Apple's headers forbid the name with 16-bit wchar_t, so the stand-in gets only the symbol. */
+size_t stand_in(const wchar_t *chars) __asm__("_wcslen");
+#else
+#define stand_in wcslen
+#endif
+size_t stand_in(const wchar_t *chars) { (void)chars; return 99; }
 __attribute__((noinline)) size_t count(const XCHAR *chars) { return xlcall_wcslen(chars); }
 int main(int argc, char **argv) {
     (void)argv;

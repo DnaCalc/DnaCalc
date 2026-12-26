@@ -13,6 +13,7 @@ OUT=${XLOIL_OUT:-$W/xloil-linux-build}
 OPT=${OPT:--O1}
 X=$REPO/crates/calc-xll-abi/include
 SHIM=$HERE/shim
+COM=$REPO/crates/calc-object-model/cpp
 INC=$OUT/inc
 mkdir -p "$OUT" "$INC"
 ln -sfn "$R/include/xloil" "$INC/xlOil"; ln -sfn "$R/include/xloil" "$INC/xloil"
@@ -23,7 +24,7 @@ ln -sfn "$R/src/xlOil-XLL" "$INC/xloil-xll"
 COMMON="-include $SHIM/wlibc16.h -include $SHIM/compat.h -std=c++20 $OPT -fPIC -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 \
  -D_GLIBCXX_EXTERN_TEMPLATE=0 -DNDEBUG -DXLOIL_NO_SPDLOG -DFMT_HEADER_ONLY=1 -fshort-wchar -fno-strict-aliasing -fpermissive -w $EXTRA \
  -I $INC -I $SHIM -I $R/include -I $R/src -I $R/src/xlOilHelpers -I $R/src/xlOil-XLL -I $R/external/boost-1.67 -I $R/external \
- -I $D/spdlog/include -I $D/tomlplusplus/include -I $D/CTPL -I $D -I $X"
+ -I $D/spdlog/include -I $D/tomlplusplus/include -I $D/CTPL -I $D -I $X -I $COM"
 # libstdc++ exports its own 32-bit std::wstring members; ours are 16-bit. Keep ours private to each library so
 # neither side binds to the other's, and give every library its own copy (wstring_inst.o, wlibc16.o).
 WSTR_MAP=$SHIM/wstring-local.map

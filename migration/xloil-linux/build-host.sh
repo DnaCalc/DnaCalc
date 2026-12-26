@@ -50,6 +50,9 @@ cp "$HERE/cpp/xloil-c++" "$HERE/cpp/FirstAddin.cpp" "$KIT/"
 cp -r "$R/include/xloil" "$KIT/include/"; ln -s xloil "$KIT/include/xlOil"
 python3 "$HERE/../linux-licences.py" mark "$HERE/xlOil-0.22.1-linux-shim.patch" include/xloil "$KIT/include/xloil"
 cp -r "$SHIM/xloil/." "$KIT/include/xloil/"
+# Excel's classes as Visual C++ makes them of the type library, for thisApp().com().
+(cd "$REPO" && cargo xtask object-library --cpp "$OUT/com" > /dev/null)
+cp "$OUT"/com/*.h "$KIT/include/linux/"
 cp "$SHIM"/{Windows.h,combaseapi.h,compat.h,corecrt.h,guiddef.h,oleauto.h,regex,win32_linux.h,wlibc16.h} "$X/xlcall.h" "$KIT/include/linux/"
 mkdir -p "$KIT/include/spdlog/fmt" "$KIT/include/boost"
 cp -r "$D/spdlog/include/spdlog/fmt/bundled" "$KIT/include/spdlog/fmt/"

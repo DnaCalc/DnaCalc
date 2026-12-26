@@ -129,6 +129,10 @@ namespace xloil
       ribbonsAreServedBy(&served);
       py::class_<HostObject>(mod, "_HostObject");
       mod.def("_host_ask", &ask);
+      mod.def("insert_cell_image", [](py::args given, py::kwargs named)
+      {
+        return py::module::import("xloil._host_image").attr("insert_cell_image")(*given, **named);
+      });
       mod.def("_host_thread", &isMainThread);
       mod.def("_ribbon_xll", [] {
         const auto running = isMainThread() ? runningAddin() : std::string();

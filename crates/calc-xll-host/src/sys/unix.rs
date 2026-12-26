@@ -48,9 +48,27 @@ fn loaded_path(handle: *mut c_void) -> Option<PathBuf> {
     let text = unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned();
     (!text.is_empty()).then(|| PathBuf::from(text))
 }
-#[cfg(not(target_os = "linux"))]
+/// dyld doesn't say which file a handle is for, so each loaded image is asked for by its path until
+/// one answers with this handle. dyld keeps flags in a handle's two lowest bits.
+#[cfg(target_os = "macos")]
+fn loaded_path(handle: *mut c_void) -> Option<PathBuf> {
+    let same = |other: *mut c_void| !other.is_null() && (other as usize) & !3 == (handle as usize) & !3;
+    loaded_images().find(|path| same(module_handle_by_path(path)))
+}
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn loaded_path(_handle: *mut c_void) -> Option<PathBuf> {
     None
+}
+/// The paths of the images in this process, the program itself first. Another thread can load or
+/// unload one meanwhile: a number past the end has no name and is left out.
+#[cfg(target_os = "macos")]
+#[allow(deprecated)] // libc names another crate for these; they are dyld's own, documented functions
+fn loaded_images() -> impl Iterator<Item = PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    (0..unsafe { libc::_dyld_image_count() }).filter_map(|index| {
+        let name = unsafe { libc::_dyld_get_image_name(index) };
+        (!name.is_null()).then(|| PathBuf::from(std::ffi::OsStr::from_bytes(unsafe { CStr::from_ptr(name) }.to_bytes())))
+    })
 }
 
 /// The full path of a loaded library whose file name is `name` (no directory part). Windows
@@ -79,7 +97,11 @@ fn loaded_path_by_file_name(name: &str) -> Option<PathBuf> {
     unsafe { libc::dl_iterate_phdr(Some(visit), (&mut search as *mut Search).cast()) };
     search.found
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+fn loaded_path_by_file_name(name: &str) -> Option<PathBuf> {
+    loaded_images().find(|path| path.file_name().is_some_and(|file| file == name))
+}
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn loaded_path_by_file_name(_name: &str) -> Option<PathBuf> {
     None
 }
@@ -136,7 +158,14 @@ pub(crate) fn stack_limits() -> (usize, usize) {
         }
         (base as usize, base as usize + size)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    unsafe {
+        // The address is the stack's high end: it grows down from there.
+        let thread = libc::pthread_self();
+        let high = libc::pthread_get_stackaddr_np(thread) as usize;
+        (high.saturating_sub(libc::pthread_get_stacksize_np(thread)), high)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         (0, 0)
     }
@@ -277,10 +306,28 @@ mod tests {
     /// Native-only: dlopens the C library.
     #[test]
     fn auto_free12_is_looked_up_once_per_module() {
-        let module = Module::open_library("libc.so.6").unwrap();
+        let module = Module::open_library(if cfg!(target_os = "macos") { "libSystem.B.dylib" } else { "libc.so.6" }).unwrap();
         let before = module.address_lookups.get();
         assert!(module.auto_free12().is_err());
         assert!(module.auto_free12().is_err());
         assert_eq!(module.address_lookups.get() - before, 1);
+    }
+    /// Native-only: a module asked for by its file name says which file it is, and one that isn't loaded isn't found.
+    #[test]
+    fn a_loaded_module_is_found_by_its_file_name() {
+        let name = if cfg!(target_os = "macos") { "libSystem.B.dylib" } else { "libc.so.6" };
+        let module = Module::loaded(name).unwrap();
+        assert!(module.path.is_absolute() && module.path.ends_with(name), "{module:?}");
+        assert!(Module::loaded("libno-such-module.so").is_err());
+    }
+    /// Native-only: a local variable lies within the stack's bounds, on this thread and on another.
+    #[test]
+    fn the_stack_bounds_hold_a_local_variable() {
+        let check = || {
+            let (low, high) = stack_limits();
+            assert!((low..high).contains(&(&raw const low as usize)), "{low:#x}..{high:#x}");
+        };
+        check();
+        std::thread::spawn(check).join().unwrap();
     }
 }

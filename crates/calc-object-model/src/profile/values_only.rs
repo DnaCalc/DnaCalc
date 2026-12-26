@@ -75,6 +75,15 @@ impl<H: ApplicationHost> ValuesOnly<H> {
         );
         handlers.on("Application", "Version", InvokeKind::Get, Self::version);
         handlers.on("Application", "Hwnd", InvokeKind::Get, Self::hwnd);
+        handlers.on("Application", "Hinstance", InvokeKind::Get, |m, _, call| {
+            Self::no_args(call)?;
+            Ok(AutoValue::I4(m.host.hinstance() as i32))
+        });
+        // A number that a LongPtr takes. The model has no whole numbers of 64 bits.
+        handlers.on("Application", "HinstancePtr", InvokeKind::Get, |m, _, call| {
+            Self::no_args(call)?;
+            Ok(AutoValue::R8(m.host.hinstance() as f64))
+        });
         handlers.on("Application", "EnableEvents", InvokeKind::Get, Self::events);
         handlers.on(
             "Application",

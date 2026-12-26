@@ -71,6 +71,9 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
             window => window as isize,
         }
     }
+    fn hinstance(&self) -> isize {
+        calc_xll_host::program_instance() as isize
+    }
     fn run(
         &self,
         name: &str,
@@ -123,40 +126,9 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
         })
     }
 }
-/// The files of this computer, for an add-in's own code and for programs that reach DNA Calc over COM: both run with the
-/// person's rights already.
-struct ComputerFiles;
-
-impl calc_host::automation::WorkbookFiles for ComputerFiles {
-    fn full_path(&self, path: &str) -> String {
-        std::path::absolute(path).map_or_else(|_| path.to_owned(), |full| full.display().to_string())
-    }
-    fn exists(&self, path: &str) -> bool {
-        std::path::Path::new(path).exists()
-    }
-    fn read(&self, path: &str) -> Option<Result<Vec<u8>, calc_object_model::AutoError>> {
-        Some(std::fs::read(path).map_err(|why| {
-            let text = match why.kind() {
-                std::io::ErrorKind::NotFound => {
-                    format!("Sorry, we couldn't find {path}. Is it possible it was moved, renamed or deleted?")
-                }
-                _ => format!("Cannot read {path}: {why}"),
-            };
-            calc_object_model::AutoError::excel(1004, text)
-        }))
-    }
-    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), calc_object_model::AutoError> {
-        std::fs::write(path, bytes)
-            .map_err(|why| calc_object_model::AutoError::excel(1004, format!("Cannot write {path}: {why}")))
-    }
-    fn of_program(&self) -> bool {
-        true
-    }
-}
-
 impl calc_host::automation::AutomationHost for DesktopAutomationHost {
     fn workbook_files(&self) -> Option<&dyn calc_host::automation::WorkbookFiles> {
-        Some(&ComputerFiles)
+        Some(&calc_skin_host::ComputerFiles)
     }
     fn with_invocation(
         &self,

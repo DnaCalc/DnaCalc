@@ -78,6 +78,7 @@ def xloil(work):
     deps = os.path.join(work, "xlOil-deps")
     part("xlOil (Apache License 2.0)", read(os.path.join(work, "xlOil", "LICENSE")))
     part("The Linux host layer: DNA Calc, reworked from parts of xlOil", "It is under xlOil's licence, the Apache License 2.0, as above.")
+    part("Excel's classes for C++ (excel_com.h, excel_classes.h) and xlcall.h: DNA Calc (MIT License)", read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "LICENSE")))
     part("The samples and the C API's header: DNA Calc (MIT)", read(OURS))
     # xlOil's sources hold these two, and name their licences without the texts.
     part("NumPy's datetime code, inside libxloil_python.so (BSD)", "Written by Mark Wiebe\nCopyright (c) 2011 by Enthought, Inc.\n"

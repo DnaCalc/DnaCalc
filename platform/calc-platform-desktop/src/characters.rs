@@ -158,8 +158,10 @@ mod tests {
         let wanted = Wanted { family: "Arial".into(), pixels: 13, bold: false, italic: false, characters: vec!['1', ' ', 'l'] };
         let set = draw(&wanted).unwrap();
         assert_eq!(set.glyphs[&' '].width, 0);
-        assert_eq!((set.glyphs[&'1'].advance, set.glyphs[&'1'].height), (7, 9));
+        assert_eq!(set.glyphs[&'1'].advance, 7);
+        // Its outline is 1466 of 2048 units high, 9.3 pixels here. Which whole number that becomes is for Windows to say.
+        assert!((9..=10).contains(&set.glyphs[&'1'].height), "{} pixels high", set.glyphs[&'1'].height);
         assert!(set.glyphs[&'l'].advance < 7);
-        assert!(set.underline.top > 0 && set.strike.top < 0);
+        assert!(set.underline.top > 0 && set.strike.top < 0, "underline at {}, strikethrough at {}", set.underline.top, set.strike.top);
     }
 }

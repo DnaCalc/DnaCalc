@@ -1163,11 +1163,95 @@ pub(crate) fn eval_logest_surface(args: &[CalcValue]) -> Result<CalcValue, Works
     let FitInputs { known_y, known_x, use_const, stats } = shape_first_inputs(args, 2, FitKind::Exponential)?;
     logest_kernel(&known_y, &known_x, use_const, stats)
 }
+
+/// The trend that the fill handle continues (AutoFill with xlLinearTrend or xlGrowthTrend), fitted to the start values
+/// at 1, 2, 3 and so on.
+///
+/// Excel fits it as LINEST or LOGEST does, and stores the fitted first value. Each filled value is the first value and
+/// what the steps from there add to it (or multiply it by). That part has 15 digits, and so has the result.
+#[derive(Clone, Copy, Debug)]
+pub struct FillTrend {
+    growth: bool,
+    first: f64,
+    step: f64,
+}
+
+impl FillTrend {
+    /// Fits two or more start values, as the processor of `mode` does. `None` where a growth has a start value that is
+    /// not positive, or the fit fails.
+    pub fn fit(starts: &[f64], growth: bool, mode: &crate::value::NumericMode) -> Option<Self> {
+        let _answering = excel_numeric::AnsweringAs::mode(mode);
+        let rows = starts.len();
+        let known_y = NumericVector { values: starts.to_vec(), shape: VectorShape::Column(rows) };
+        let known_x = PreparedPredictorInput {
+            predictors: NumericMatrix { rows, cols: 1, values: (1..=rows).map(|x| x as f64).collect() },
+            output_shape: OutputShape::Column(rows),
+        };
+        let fit = if growth { exponential_model_from_data } else { linear_model_from_data };
+        let model = fit(&known_y, &known_x, true).ok()?;
+        let slope = *model.coefficients.first()?;
+        let (first, step) = if growth {
+            let factor = excel_numeric::excel_exp(slope);
+            (excel_numeric::excel_x87_mul(excel_numeric::excel_exp(model.intercept), factor), factor)
+        } else {
+            (excel_numeric::excel_x87_add(model.intercept, slope), slope)
+        };
+        Some(Self { growth, first, step })
+    }
+
+    /// The value `steps` cells after the first start value, or before it where `steps` is negative.
+    pub fn value(&self, steps: i32) -> Option<f64> {
+        let part = if self.growth {
+            // The factor's power by squaring, from the lowest bit of `steps`.
+            let (mut power, mut square, mut left) = (1.0, self.step, steps.unsigned_abs());
+            while left > 0 {
+                if left & 1 == 1 {
+                    power = excel_numeric::excel_x87_mul(power, square);
+                }
+                square = excel_numeric::excel_x87_mul(square, square);
+                left >>= 1;
+            }
+            if steps < 0 { div(1.0, power) } else { power }
+        } else {
+            excel_numeric::excel_x87_mul(self.step, f64::from(steps))
+        };
+        let part = fifteen_digits(part)?;
+        fifteen_digits(if self.growth {
+            excel_numeric::excel_x87_mul(self.first, part)
+        } else {
+            excel_numeric::excel_x87_add(self.first, part)
+        })
+    }
+}
+
+fn fifteen_digits(value: f64) -> Option<f64> {
+    format!("{value:.14e}").parse().ok().filter(|value: &f64| value.is_finite())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::value::ArrayShape;
     use std::collections::BTreeMap;
+
+    /// 680 trends that Excel filled, 380 of them asked for after the rule was found in the first 300.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_filled_trend_has_excels_values() {
+        let mode = crate::value::NumericMode::Model(crate::value::ProcessorModel::Amd);
+        for line in include_str!("../../tests/fixtures/fill_trends.tsv").lines().filter(|line| !line.starts_with('#')) {
+            let fields: Vec<&str> = line.split('\t').collect();
+            let starts: Vec<f64> = fields[1].split(',').map(|n| n.parse::<f64>().unwrap() / 100.0).collect();
+            let first: i32 = fields[2].parse().unwrap();
+            let trend = FillTrend::fit(&starts, fields[0] == "growth", &mode).unwrap();
+            for (at, bits) in fields[3..].iter().enumerate() {
+                let want = f64::from_bits(u64::from_str_radix(bits, 16).unwrap());
+                let steps = first - 1 + at as i32;
+                let got = trend.value(steps).unwrap();
+                assert_eq!(got.to_bits(), want.to_bits(), "{} {starts:?} {steps}: {got:?}, Excel {want:?}", fields[0]);
+            }
+        }
+    }
 
     fn nv(values: Vec<f64>) -> NumericVector {
         let shape = VectorShape::Column(values.len());

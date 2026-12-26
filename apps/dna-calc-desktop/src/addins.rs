@@ -401,13 +401,12 @@ fn registered(native: &AddinHost) -> Vec<(u64, String)> {
     native.registrations().into_iter().map(|one| (one.id, one.name)).collect()
 }
 
-/// What the XLL at `path` gives a workbook, and off Windows its commands too, which the Add-ins window runs there.
+/// What the XLL at `path` gives a workbook, and its commands, which the Add-ins window runs.
 fn xll_features(set: &AddinHost, path: &Path) -> AddinFeatures {
     let own = |all: Vec<(PathBuf, Vec<String>)>| {
         all.into_iter().find(|(held, _)| held == path).map(|(_, names)| names).unwrap_or_default()
     };
-    let functions = AddinFeatures::of(own(set.xll_functions()), false);
-    if cfg!(windows) { functions } else { functions.with_commands(own(set.xll_commands())) }
+    AddinFeatures::of(own(set.xll_functions()), false).with_commands(own(set.xll_commands()))
 }
 
 pub(crate) struct Addins {

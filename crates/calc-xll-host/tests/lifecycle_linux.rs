@@ -30,11 +30,18 @@ fn lines(log: &PathBuf) -> Vec<String> {
     std::fs::read_to_string(log).unwrap_or_default().lines().map(str::to_owned).collect()
 }
 fn mapped(library: &PathBuf) -> bool {
-    let full = std::fs::canonicalize(library).unwrap().to_string_lossy().into_owned();
-    std::fs::read_to_string("/proc/self/maps").unwrap().contains(&full)
+    let full = std::fs::canonicalize(library).unwrap();
+    #[cfg(target_os = "macos")]
+    #[allow(deprecated)] // libc names another crate for these; they are dyld's own, documented functions
+    return (0..unsafe { libc::_dyld_image_count() }).any(|index| {
+        let name = unsafe { libc::_dyld_get_image_name(index) };
+        !name.is_null() && unsafe { std::ffi::CStr::from_ptr(name) }.to_string_lossy() == full.to_string_lossy()
+    });
+    #[cfg(not(target_os = "macos"))]
+    std::fs::read_to_string("/proc/self/maps").unwrap().contains(&*full.to_string_lossy())
 }
 
-// Native-only: runs the system C compiler, dlopens the result and reads /proc/self/maps.
+// Native-only: runs the system C compiler, dlopens the result and reads which images are loaded.
 #[test]
 fn unregister_route_runs_xl_auto_close_only_and_leaves_the_pinned_image_mapped() {
     let _serial = ENV.lock().unwrap();
@@ -49,7 +56,7 @@ fn unregister_route_runs_xl_auto_close_only_and_leaves_the_pinned_image_mapped()
     assert!(mapped(&library), "without xlAutoRemove the add-in's self-pin keeps the image mapped");
 }
 
-// Native-only: runs the system C compiler, dlopens the result and reads /proc/self/maps.
+// Native-only: runs the system C compiler, dlopens the result and reads which images are loaded.
 #[test]
 fn manager_removal_runs_xl_auto_remove_before_xl_auto_close_and_unmaps_the_image() {
     let _serial = ENV.lock().unwrap();

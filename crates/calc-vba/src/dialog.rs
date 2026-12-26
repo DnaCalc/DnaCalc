@@ -104,6 +104,9 @@ pub enum DialogQuestion {
     Until { time: f64 },
     /// A modal UserForm waits for the person's next input, which its own window brings.
     FormInput,
+    /// `Workbooks.Open` opened this workbook, whose own macros run before the call returns. Nobody is asked, and the
+    /// questions of those macros take this one's place.
+    Opening { workbook: u64 },
     /// The run has used up a slice of steps and goes on at the host's next turn. Nobody is asked.
     NextTurn,
 }
@@ -140,6 +143,8 @@ pub enum DialogReply {
     TimeReached,
     /// The form's window has input.
     FormInput,
+    /// The macros that this workbook runs as it opens have ended.
+    Opened { workbook: u64 },
     /// The host's next turn has come.
     NextTurn,
     /// It has, and the person wants the run to stop: VBA's error 18.
@@ -245,7 +250,7 @@ fn ask(
                 DialogReply::Confirmed => Some(DialogAnswer::Text("confirmed".into())),
                 DialogReply::Cancelled => Some(DialogAnswer::Text(String::new())),
                 DialogReply::Unavailable | DialogReply::Sizes(_) | DialogReply::Printed | DialogReply::TimeReached
-                | DialogReply::FormInput | DialogReply::NextTurn | DialogReply::Interrupt => None,
+                | DialogReply::FormInput | DialogReply::Opened { .. } | DialogReply::NextTurn | DialogReply::Interrupt => None,
             };
             record(&mut exchange, answer);
             return match reply {
@@ -303,6 +308,17 @@ pub fn serve(question: impl FnOnce() -> Option<DialogQuestion>) -> Option<Served
         return Some(Served::Later);
     }
     Some(Served::CannotWait)
+}
+
+/// The workbook that the host call being made opened, when it waited for that workbook's macros and goes on now.
+pub fn opened() -> Option<u64> {
+    if !WAITING.is_set() || !wait::repeated() {
+        return None;
+    }
+    let reply = exchange(|exchange| exchange.reply.take_if(|reply| matches!(reply, DialogReply::Opened { .. }))).flatten();
+    let Some(DialogReply::Opened { workbook }) = reply else { return None };
+    wait::take_repeated();
+    Some(workbook)
 }
 
 /// Whether the host call being made is a macro's and can wait for the page.

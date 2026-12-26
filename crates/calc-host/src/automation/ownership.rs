@@ -253,6 +253,10 @@ impl WorkbookAutomation {
 
             // PivotTables.
             Item::PivotFields(part, _) | Item::PivotField(part, _) => ("PivotTable", Item::PivotTable(part.clone())),
+            Item::PivotCell(part, _) => ("PivotTable", Item::PivotTable(part.clone())),
+            Item::PivotItemList(part, at, _) => ("PivotCell", Item::PivotCell(part.clone(), *at)),
+            Item::PivotLine(part, ..) => ("PivotTable", Item::PivotTable(part.clone())),
+            Item::PivotItem(part, super::pivot_macros::VALUE_ITEMS, _) => ("PivotField", Item::PivotField(part.clone(), PivotFieldKey::Values)),
             Item::PivotItems(part, field, _) | Item::PivotItem(part, field, _) | Item::PivotFilters(part, field) | Item::PivotFilter(part, field, _) => {
                 ("PivotField", Item::PivotField(part.clone(), PivotFieldKey::Source(*field)))
             }

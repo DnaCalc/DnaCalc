@@ -5,7 +5,7 @@
 //!
 //! Built with the feature `window`, because a Linux build needs WebKitGTK's headers.
 //!
-//! `mac/` type-checks and has never run (docs/plan/MAC_PLAN.md).
+//! What has been tried on a Mac: docs/plan/MAC_PLAN.md.
 mod messages;
 mod webview;
 
@@ -23,3 +23,6 @@ pub use webview::{Characters, StartingWebView, WebView, WebViewOptions, runtime_
 /// What only a Linux desktop has: which one it is, and its themes.
 #[cfg(target_os = "linux")]
 pub use system::desktop;
+/// What Finder, the Dock and a Mac's menu bar ask of the program.
+#[cfg(target_os = "macos")]
+pub use system::shell::{Asked, take_asked};

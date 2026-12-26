@@ -134,7 +134,7 @@ pub(super) fn begin(session: Session, drawn: Area, event: &PointerEvent) -> bool
         capture: Capture::Stable,
         start: (event.client_x(), event.client_y()),
         started: false,
-        copy: event.ctrl_key(),
+        copy: dna_kit::mac::control_held(&event),
         insert: event.shift_key(),
         target: None,
         menu: false,
@@ -302,7 +302,7 @@ pub(super) fn update(session: Session, event: &PointerEvent) {
     }
     let tab_changed = update_tab_hover(session, state, &mut drag, event);
     let target = destination(session, drag, &viewport, event);
-    let copy = event.ctrl_key();
+    let copy = dna_kit::mac::control_held(event);
     let insert = event.shift_key();
     if starting || reclaimed || tab_changed || target != drag.target || copy != drag.copy || insert != drag.insert {
         drag.target = target;
@@ -349,11 +349,11 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
         };
         let _ = session.run(&Invocation {
             command: CommandId::new("grid.insert-range"),
-            args: serde_json::json!({ "to": to, "shift": axis.shift(), "copy": event.ctrl_key() }),
+            args: serde_json::json!({ "to": to, "shift": axis.shift(), "copy": dna_kit::mac::control_held(&event) }),
         });
         return;
     }
-    let command = if event.ctrl_key() { "grid.copy-range" } else { "grid.move-range" };
+    let command = if dna_kit::mac::control_held(&event) { "grid.copy-range" } else { "grid.move-range" };
     let _ = session.run(&Invocation {
         command: CommandId::new(command),
         args: if drag.sheet == origin { serde_json::json!(to) }

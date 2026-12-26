@@ -81,7 +81,7 @@ pub use calc_vba::files;
 pub use calc_vba::{calcforms, forms as userforms};
 mod command;
 mod book;
-pub use book::{ApplicationOptions, install_application, install_application_in, prepare_plain_workbook, read_object_model_ahead};
+pub use book::{ApplicationOptions, OpenedMacros, install_application, install_application_in, install_application_with, prepare_plain_workbook, read_object_model_ahead};
 
 /// Each control's name, and its left, top, width and height in points.
 type ControlPlaces = Vec<(String, [f64; 4])>;

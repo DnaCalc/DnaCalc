@@ -174,7 +174,7 @@ pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
             if element_at(&event, "[data-dnacalc=new-sheet]").is_some() {
                 let _ = session.command("grid.new-worksheet");
             } else if let Some(entry) = entry_at(session, &event) {
-                click_tab(session, &entry, event.ctrl_key(), event.shift_key());
+                click_tab(session, &entry, dna_kit::mac::control_held(&event), event.shift_key());
             }
         }
         on:contextmenu:capture=move |event: leptos::ev::MouseEvent| {

@@ -346,3 +346,8 @@ Ranges
 Icon
 UserAccess
 UserAccessList
+# Excel 5's menu bar, which add-ins still ask for (dc-17spk.9).
+MenuBar
+MenuBars
+Menus
+Menu

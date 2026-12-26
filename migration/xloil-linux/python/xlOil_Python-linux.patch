@@ -779,3 +779,27 @@ index aa32843..068f5a5 100644
  
  #if PY_VERSION_HEX < 0x03070000
  #define XLO_PUMP_CODE _XLO_PUMP_CODE("asyncio.Task.all_tasks")
+--- a/PyRunLater.cpp
++++ b/PyRunLater.cpp
+@@ -1,6 +1,7 @@
+ #include "PyHelpers.h"
+ #include "PyFuture.h"
+ #include "PyCore.h"
++#include <xlOil/ExcelCall.h>
+ #include <xlOil/ExcelThread.h>
+ #include <xlOil/StringUtils.h>
+ 
+@@ -35,6 +36,13 @@
+           flags |= ExcelRunQueue::XLL_API;
+         if (retryPause == 0)
+           flags |= ExcelRunQueue::NO_RETRY;
++        // COM is busy in Excel while a cell calculates, and so the call follows the calculation.
++        if ((flags & ExcelRunQueue::COM_API) && isMainThread())
++        {
++          const auto [caller, status] = tryCallExcel(msxll::xlfCaller);
++          if (status == 0 && caller.isType(ExcelType::RangeRef))
++            flags |= ExcelRunQueue::ENQUEUE;
++        }
+         return PyFuture<PyObject*>(runExcelThread([callable = PyObjectHolder(callable)]()
+           {
+             py::gil_scoped_acquire getGil;

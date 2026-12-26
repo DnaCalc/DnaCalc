@@ -718,14 +718,14 @@ pub(super) fn layer(
                         style:left=move || pixels(across().map_or(left, |rect| if rect.width == width && rect.height == height { rect.x } else { left }))
                         style:top=move || pixels(down().map_or(top, |rect| if rect.width == width && rect.height == height { rect.y } else { top }))
                         style:width=pixels(width) style:height=pixels(height) style:transform=transform
-                        on:pointerdown=move |event| if movable && (event.ctrl_key() || runs_now(&event).is_none()) { object_drag::press(session, &press_target, Grip::Move, locked, &event) }
+                        on:pointerdown=move |event| if movable && (dna_kit::mac::control_held(&event) || runs_now(&event).is_none()) { object_drag::press(session, &press_target, Grip::Move, locked, &event) }
                         on:contextmenu=move |event| super::object_menu::on_context(session, &context_target, event)
                         on:dblclick=move |_| super::object_draw::double_click(session, &double_target)
                         on:click=move |event: leptos::ev::MouseEvent| {
                             if object_drag::ends(session) {
                                 return;
                             }
-                            if !event.ctrl_key()
+                            if !dna_kit::mac::control_held(&event)
                                 && pressed_child(&event).is_none()
                                 && runs_click(&event).is_some()
                                 && let Some(link) = &link
@@ -735,7 +735,7 @@ pub(super) fn layer(
                                 }
                                 return;
                             }
-                            if !event.ctrl_key() && toggle.is_none() {
+                            if !dna_kit::mac::control_held(&event) && toggle.is_none() {
                                 let how = match (&used, runs_click(&event)) {
                                     (Some(control), _) => form_controls::click(control, &event).map(|how| (control.id, how)),
                                     (None, Some(id)) => Some((id, Some(calc_skin::ObjectUse::Press))),
@@ -751,14 +751,14 @@ pub(super) fn layer(
                                     return;
                                 }
                             }
-                            let invocation = match toggle.filter(|_| !event.ctrl_key()) {
+                            let invocation = match toggle.filter(|_| !dna_kit::mac::control_held(&event)) {
                                 Some(id) => Invocation {
                                     command: CommandId::new("grid.toggle-checkbox"),
                                     args: serde_json::json!((sheet, id)),
                                 },
                                 None => Invocation {
                                     command: CommandId::new("grid.select-object"),
-                                    args: serde_json::json!((&target, event.ctrl_key())),
+                                    args: serde_json::json!((&target, dna_kit::mac::control_held(&event))),
                                 },
                             };
                             if session.run(&invocation).is_ok() && let Some(grid) = focus.get_untracked() {

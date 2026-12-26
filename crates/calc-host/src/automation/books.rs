@@ -80,7 +80,16 @@ pub trait BookFactory {
     /// optional open password (ww21: ignored for unencrypted files). Returns its workbook identity.
     ///
     /// Here and below `read` reads a file as the caller may, or says that the caller has no files of its own.
-    fn open(&self, path: &str, read: ReadFile<'_>, read_only: bool, password: Option<&str>) -> Result<u64, AutoError>;
+    /// `place` is where the program finds the file, by which it knows the workbook's macro security.
+    ///
+    /// The workbook hears that it is open from [`Self::tell_opened`], once it has its name and place.
+    fn open(
+        &self, path: &str, place: Option<&str>, read: ReadFile<'_>, read_only: bool, password: Option<&str>,
+    ) -> Result<u64, AutoError>;
+    /// Tell workbook `id`, which [`Self::open`] or [`Self::open_text`] made, that it is open. Its own macros run now.
+    fn tell_opened(&self, id: u64) -> Told;
+    /// The workbook that the call being made opened, when it waited for that workbook's macros and goes on now.
+    fn goes_on_with(&self) -> Option<u64>;
     /// The text file at `path` as a workbook (`Workbooks.OpenText`).
     fn open_text(&self, _path: &str, _read: ReadFile<'_>, _layout: &crate::text_file::TextLayout) -> Result<u64, AutoError> {
         Err(AutoError::not_modelled("Workbooks.OpenText in this host", "dc-oxh8w.75"))
@@ -89,6 +98,14 @@ pub trait BookFactory {
     fn add_from(&self, path: &str, read: ReadFile<'_>) -> Result<u64, AutoError>;
     /// A new workbook (named `BookN`, no macros) from package bytes: `Worksheet.Copy` to a new workbook.
     fn add_package(&self, bytes: Vec<u8>) -> Result<u64, AutoError>;
+}
+
+/// How far a workbook got that heard that it is open.
+pub enum Told {
+    Ended,
+    /// Its macros run before `Workbooks.Open` returns: the call fails with this for now, and is made again when they
+    /// have ended.
+    Later(AutoError),
 }
 
 /// See [`WorkbookAutomation::locate_book`].
@@ -153,6 +170,8 @@ pub struct HostRuntime {
     /// What the open workbooks publish to each other: each one's own VBA project, under its full name (dc-snz.9).
     pub(crate) open_providers: Rc<crate::open_books::OpenProviders>,
     workbook_made: RefCell<Option<Rc<dyn Fn(u64)>>>,
+    /// The workbooks whose `Workbooks.Open` waits for their macros, each with the workbook that was active before.
+    opening: RefCell<Vec<(u64, Option<u64>)>>,
     /// The one table of tracked `Range` leases, keyed by the workbook that holds them (HOST_LAYERS 5.4).
     pub(crate) leases: RefCell<std::collections::HashMap<(u64, StoredReference), super::RangeLeases>>,
     /// What each open workbook keeps for the callers of it (HOST_LAYERS 5.4): one record per workbook, however many
@@ -216,6 +235,7 @@ impl HostRuntime {
             domain: Default::default(),
             open_providers: Default::default(),
             workbook_made: RefCell::default(),
+            opening: RefCell::default(),
             leases: Default::default(),
             book_state: Default::default(),
             scopes: Default::default(),
@@ -703,6 +723,11 @@ impl HostRuntime {
     /// A macro the application started waits at a prompt, until a [`PausableMacro`] takes it over.
     pub fn hold_for_macro(&self) {
         self.app.macro_waits.set(true);
+    }
+
+    /// The code that waited has ended, and the macro that it held up goes on.
+    pub fn go_on_with_macro(&self) {
+        self.app.macro_waits.set(false);
     }
 
     /// Whether a macro of this application is paused at a prompt. Until it goes on, the application is modal, as
@@ -1370,12 +1395,21 @@ impl WorkbookAutomation {
             };
             let (read_only, password) = open_options(call)?;
             let factory = self.factory()?;
+            if let Some(id) = factory.goes_on_with() {
+                return Ok(Self::book_object(id));
+            }
+            let before = self.runtime().active_workbook();
             let path = self.full_path(&path.to_string_lossy());
+            let place = self.host.workbook_files().map(|files| files.program_path(path.clone()));
             let id = self.make_workbook(|| {
-                factory.open(&path, &|path| self.read_file(path), read_only, password.as_deref())
+                factory.open(&path, place.as_deref(), &|path| self.read_file(path), read_only, password.as_deref())
             })?;
             self.opened_from(id, path);
             set_book_read_only(id, read_only);
+            if let Told::Later(error) = factory.tell_opened(id) {
+                self.runtime().opening.borrow_mut().push((id, before));
+                return Err(error);
+            }
             Ok(Self::book_object(id))
         })
     }
@@ -1391,6 +1425,7 @@ impl WorkbookAutomation {
             })?;
             self.opened_from(id, path);
             set_book_read_only(id, false);
+            factory.tell_opened(id);
             Ok(AutoValue::Empty)
         })
     }
@@ -1430,8 +1465,17 @@ impl WorkbookAutomation {
     /// entered. `told`: the workbook it opened has raised its own events already.
     pub(super) fn switching(&self, told: bool, change: impl FnOnce() -> Reply) -> Reply {
         let runtime = self.runtime();
-        let before = runtime.active_workbook();
+        let mut before = runtime.active_workbook();
         let reply = change()?;
+        // `Workbooks.Open` that waited for the workbook's macros: the switch began before them.
+        if let AutoValue::Object(book) = &reply
+            && let ObjectKey::Workbook(id) = &book.key
+        {
+            let mut opening = runtime.opening.borrow_mut();
+            if let Some(at) = opening.iter().rposition(|(opened, _)| opened == id) {
+                before = opening.remove(at).1;
+            }
+        }
         runtime.tell_switched(before, told);
         Ok(reply)
     }

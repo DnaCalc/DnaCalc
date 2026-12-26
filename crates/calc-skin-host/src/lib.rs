@@ -2,6 +2,8 @@
 
 mod addin_functions;
 mod addin_macros;
+#[cfg(not(target_arch = "wasm32"))]
+mod computer_files;
 mod addin_ribbon;
 mod addins;
 mod agent;
@@ -69,6 +71,8 @@ mod workbook_choices;
 
 pub use addin_functions::AddinFunctions;
 pub use addin_macros::{AddinMacros, LendInvocation};
+#[cfg(not(target_arch = "wasm32"))]
+pub use computer_files::ComputerFiles;
 pub use addin_ribbon::{LivePress, RibbonPress, RibbonRun, XllRibbon, live_press, ribbon_controls};
 pub use addins::{
     AddinChoice, AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, guide_says_it_loads, page_addin_routes,
@@ -2287,6 +2291,7 @@ impl WorkbookPort for Connection {
         {
             let mut state = self.host.borrow_mut();
             state.follow_active_workbook();
+            state.follow_linked_books();
             state.follow_runtime();
             state.draw_sheet_controls();
         }

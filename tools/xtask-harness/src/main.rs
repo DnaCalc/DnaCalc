@@ -171,6 +171,7 @@ mod contract_reference;
 mod skin_reference;
 // Excel's object model as a C# project for add-ins without COM (dc-4oxcr).
 #[cfg(not(target_arch = "wasm32"))]
+mod cpp_library;
 mod interop_library;
 #[cfg(not(target_arch = "wasm32"))]
 mod object_library;

@@ -368,6 +368,18 @@ impl State {
         self.surface_settled.extend(settled);
     }
 
+    /// Takes in what the open workbooks show that the one on show is linked to (dc-z273c), and has what reads it calculated.
+    pub(crate) fn follow_linked_books(&mut self) {
+        let Some(session) = self.runtime.session_of(self.workbook) else { return };
+        let Ok(mut session) = session.try_borrow_mut() else { return };
+        if session.links_behind() && session.follow_links() && session.host().calc_mode() != calc_host::CalcMode::Manual {
+            session.dispatch(calc_host::SkinIntent::Calculate {
+                scope: calc_host::CalcScope::Workbook,
+                selection: calc_host::EvalSelection::DirtyAndVolatile,
+            });
+        }
+    }
+
     /// Puts open workbook `id` on show and sets aside what the window knows of the one that leaves.
     fn show(&mut self, id: u64, opened: Option<Opened>) -> surfaces::Settled {
         let Some(session) = self.runtime.session_of(id) else { return Vec::new() };

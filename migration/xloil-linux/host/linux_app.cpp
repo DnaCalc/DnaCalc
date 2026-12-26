@@ -14,7 +14,6 @@
 #include <xloil/Range.h>
 #include <xloil/Throw.h>
 #include <atomic>
-#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -31,26 +30,23 @@ namespace xloil
   {
     constexpr int xlDnaObject = 0x0D4E | 0x4000;
 
-    struct Object
+    /// What com() gives as well (excel_com.h): the number of an object, 0 for the Application, and its class.
+    struct Object : IDispatch
     {
-      std::atomic<int> refs = 1;
-      double number = 0;                    // 0 is the Application
-      wstring kind;                         // the class: Range, Workbook...
       vector<UnknownObject> parts;          // an enumerator has the collections it walks through,
       vector<int> counts;                   // how many members each has,
       size_t part = 0;                      // and where it is
       int index = 0;
     };
 
+    std::u16string narrow(const wstring& text) { return { reinterpret_cast<const char16_t*>(text.data()), text.size() }; }
+    wstring wide(const std::u16string& text) { return { reinterpret_cast<const wchar_t*>(text.data()), text.size() }; }
+
     Object* object(const UnknownObject& x)
     {
       if (!x.valid()) XLO_THROW("There is no such Excel object");
       return reinterpret_cast<Object*>(x.ptr());
     }
-
-    // An object can be given up on any thread and outside a command. The host hears of it with the next call.
-    std::mutex theUnusedMutex;
-    vector<double> theUnused;
 
     struct Argument
     {
@@ -91,7 +87,7 @@ namespace xloil
     {
       auto found = new Object();
       found->number = table(row, 1).get<double>(0);
-      found->kind = table(row, 0).toString().substr(2);
+      found->kind = narrow(table(row, 0).toString().substr(2));
       return UnknownObject(reinterpret_cast<IUnknown*>(found), true);
     }
 
@@ -104,30 +100,7 @@ namespace xloil
 
     Answer invoke(const Object* target, const wchar_t* member, const wchar_t* how, const vector<Argument>& arguments)
     {
-      vector<double> unused;
-      {
-        std::lock_guard lock(theUnusedMutex);
-        unused.swap(theUnused);
-      }
-      if (!unused.empty())
-      {
-        vector<ExcelObj> release;
-        release.emplace_back(0);
-        for (const auto* word : { L"", L"release", L"" }) release.emplace_back(word);
-        // A call takes no more than 255 operands. The others wait for the next one.
-        while (!unused.empty() && release.size() < 250)
-        {
-          release.emplace_back(unused.back());
-          unused.pop_back();
-        }
-        if (!unused.empty())
-        {
-          std::lock_guard lock(theUnusedMutex);
-          theUnused.insert(theUnused.end(), unused.begin(), unused.end());
-        }
-        callHost(release);
-      }
-
+      dnacalc::release();
       wstring types;
       for (const auto& argument : arguments) types += argument.type + L" ";
       vector<ExcelObj> operands;
@@ -206,7 +179,7 @@ namespace xloil
     {
       auto walk = new Object();
       walk->number = -1;
-      const bool range = object(collection)->kind == L"Range";
+      const bool range = object(collection)->kind == u"Range";
       const auto areas = range ? number(getObject(collection, L"Areas"), L"Count") : 1;
       for (int i = 1; i <= areas; ++i)
         walk->parts.push_back(areas > 1 ? getObject(getObject(collection, L"Areas"), L"Item", { i }) : collection);
@@ -228,7 +201,7 @@ namespace xloil
     return { std::move(answer.value), std::move(answer.held), std::move(answer.kind) };
   }
 
-  wstring HostObject::className() const { return object(_object)->kind; }
+  wstring HostObject::className() const { return wide(object(_object)->kind); }
 
   void detail::UnknownObject::init(IUnknown* ptr, bool steal)
   {
@@ -238,15 +211,7 @@ namespace xloil
 
   void detail::UnknownObject::release()
   {
-    auto held = reinterpret_cast<Object*>(_ptr);
-    _ptr = nullptr;
-    if (!held || --held->refs > 0) return;
-    if (held->number > 0)
-    {
-      std::lock_guard lock(theUnusedMutex);
-      theUnused.push_back(held->number);
-    }
-    delete held;
+    if (auto held = std::exchange(_ptr, nullptr)) held->Release();
   }
 
   // Application
@@ -255,7 +220,7 @@ namespace xloil
   {
     static Application app(reinterpret_cast<Excel::_Application*>([] {
       auto application = new Object();
-      application->kind = L"Application";
+      application->kind = u"Application";
       return application;
     }()));
     return app;
@@ -284,7 +249,7 @@ namespace xloil
   ExcelRange Application::selection()
   {
     auto selected = getObject(*this, L"Selection");
-    if (object(selected)->kind != L"Range") XLO_THROW(L"The selection is a {}, not a range", object(selected)->kind);
+    if (object(selected)->kind != u"Range") XLO_THROW(L"The selection is a {}, not a range", wide(object(selected)->kind));
     return as<ExcelRange>(std::move(selected));
   }
   void Application::quit(bool) { call(*this, L"Quit"); }
@@ -315,7 +280,7 @@ namespace xloil
       if (args[i]->isMissing() || args[i]->isType(ExcelType::Nil)) arguments.emplace_back();
       else arguments.emplace_back(*args[i]);
     auto answer = call(*this, L"Run", arguments);
-    return answer.held.valid() && object(answer.held)->kind == L"Range" ? get(answer.held, L"Value2") : answer.value;
+    return answer.held.valid() && object(answer.held)->kind == u"Range" ? get(answer.held, L"Value2") : answer.value;
   }
   ExcelWorkbook Application::open(const wstring& filepath, bool updateLinks, bool readOnly, wchar_t delimiter)
   {

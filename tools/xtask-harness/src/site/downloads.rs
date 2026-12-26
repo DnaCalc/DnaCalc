@@ -13,8 +13,9 @@ const WEBVIEW2: &str = "Both Windows apps need the Microsoft Edge WebView2 Runti
 const RELEASES: &str = "https://github.com/DnaCalc/DnaCalc/releases";
 /// The version of the published release `linux-v<version>`. Change it when the next one is out, never before.
 const LINUX_RELEASE: &str = "0.2.0";
-/// The published release `windows-v<version>` and its installer. Change them when the next one is out, never before.
-const WINDOWS_RELEASE: (&str, &str) = ("0.3.0", "DNA-Calc-0.3.0.20481-win-x64.msi");
+/// The version of the published release `windows-v<version>`, with its build. A site with a new one is published only
+/// when that release is out.
+const WINDOWS_RELEASE: &str = "0.3.0.20544";
 const PENDING: &str = "Windows installer downloads will appear after signing and clean-machine installation verification.";
 
 #[derive(Deserialize)]
@@ -159,9 +160,9 @@ pub(super) fn linux_files() -> String {
 
 /// The published Windows installer with its link.
 pub(super) fn windows_files() -> String {
-    let (version, file) = WINDOWS_RELEASE;
+    let version = WINDOWS_RELEASE;
     format!(
-        r#"<p><a class="site-button" href="{RELEASES}/download/windows-v{version}/{file}">Download DNA Calc {version} for Windows</a></p><p><a href="{RELEASES}/tag/windows-v{version}">How to install it, what to know before you start and the SHA-256 checksum →</a></p>"#
+        r#"<p><a class="site-button" href="{RELEASES}/download/windows-v{version}/DNA-Calc-{version}-win-x64.msi">Download DNA Calc {version} for Windows</a></p><p><a href="{RELEASES}/tag/windows-v{version}">How to install it, what to know before you start and the SHA-256 checksum →</a></p>"#
     )
 }
 

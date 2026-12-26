@@ -374,6 +374,21 @@ impl ModelRoot {
         })
     }
 
+    /// The same authored revision with what other workbooks hold for its links. That is no part of what was authored:
+    /// it is never undone with cell edits.
+    pub fn with_external_books(&self, books: Vec<Option<crate::ExternalBook>>) -> Arc<Self> {
+        Arc::new(Self {
+            revision: self.revision,
+            sheets: self.sheets.clone(),
+            cells: self.cells.clone(),
+            layout: self.layout.clone(),
+            view_part: self.view_part.clone(),
+            definitions: Arc::new(Definitions::clone(&self.definitions).with_external_books(books)),
+            lineage: self.lineage,
+            edition: self.edition,
+        })
+    }
+
     /// Physical source records at this root. Extent totals use wide arithmetic and never
     /// visit an empty coordinate. Requesting these statistics renders no member text.
     pub fn formula_source_stats(&self) -> crate::FormulaSourceStats {

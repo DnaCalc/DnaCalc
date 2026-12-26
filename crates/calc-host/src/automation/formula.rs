@@ -278,7 +278,10 @@ impl WorkbookAutomation {
                             None => shown,
                         }
                     };
-                    Ok(AutoValue::text(&shown))
+                    Ok(AutoValue::text(&match root {
+                        Some(root) => crate::shown::book_names(root, shown),
+                        None => shown,
+                    }))
                 })
                 .collect::<Result<Vec<_>, AutoError>>()?;
             Self::shaped(area, values)
@@ -572,7 +575,7 @@ impl WorkbookAutomation {
         {
             return Ok(AutoValue::Empty);
         }
-        self.mutate_range(target, call, |session, range| {
+        self.with_linked_files(|| self.mutate_range(target, call, |session, range| {
             if call.args.len() != 1 {
                 return Err(geometry::bad_count());
             }
@@ -624,7 +627,7 @@ impl WorkbookAutomation {
                 }
             }
             Ok(SessionCommand::EnterEntries { entries, form, regional: call.member.name.ends_with("Local") })
-        })
+        }))
     }
 }
 

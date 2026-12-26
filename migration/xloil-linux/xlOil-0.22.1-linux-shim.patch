@@ -33,6 +33,20 @@ index 0394eea..7f6e684 100644
          return result;
        }
      };
+diff --git a/include/xloil/Date.h b/include/xloil/Date.h
+index c0b2f22..01a70f7 100644
+--- a/include/xloil/Date.h
++++ b/include/xloil/Date.h
+@@ -5,7 +5,9 @@
+ #include <time.h>
+ #include <vector>
+ 
++#ifdef _WIN32
+ namespace std { struct tm; }
++#endif
+ namespace xloil
+ {
+   constexpr int XL_MAX_SERIAL_DATE = 2958465; // 31 December 9999
 diff --git a/include/xloil/DynamicRegister.h b/include/xloil/DynamicRegister.h
 index b772b1d..d298365 100644
 --- a/include/xloil/DynamicRegister.h
@@ -122,9 +136,18 @@ index b772b1d..d298365 100644
        _registerFunction = detail::dynamicCallbackFromLambda<TRet, TFunc>(func);
        if (info)
 diff --git a/include/xloil/Events.h b/include/xloil/Events.h
-index cc50594..10fa640 100644
+index cc50594..130ff62 100644
 --- a/include/xloil/Events.h
 +++ b/include/xloil/Events.h
+@@ -135,7 +135,7 @@ namespace xloil
+       /// <returns></returns>
+       auto bind(handler&& h)
+       {
+-        auto thisPtr = shared_from_this();
++        auto thisPtr = this->shared_from_this();
+         return std::static_pointer_cast<const void>(
+           std::shared_ptr<const handler>(
+             (*this) += std::forward<handler>(h),
 @@ -150,7 +150,7 @@ namespace xloil
        /// is destroyed.
        /// </summary>
@@ -676,6 +699,20 @@ index b1b57d7..81cfbcb 100644
    }
  
    namespace detail
+diff --git a/include/xloil/Throw.h b/include/xloil/Throw.h
+index 037a471..5346b14 100644
+--- a/include/xloil/Throw.h
++++ b/include/xloil/Throw.h
+@@ -76,7 +76,7 @@ namespace xloil
+       TMsg&& msg, Args&&... args)
+       : TBase(detail::formatException(std::forward<TMsg>(msg), std::forward<Args>(args)...))
+     {
+-      logException(path, line, func, what());
++      logException(path, line, func, this->what());
+     }
+   };
+ }
+\ No newline at end of file
 diff --git a/include/xloil/XlCallSlim.h b/include/xloil/XlCallSlim.h
 index 9dcacb2..c5d328e 100644
 --- a/include/xloil/XlCallSlim.h

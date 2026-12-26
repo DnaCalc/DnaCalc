@@ -1,4 +1,4 @@
-//! `cargo xtask object-library --out <folder>`: a C# project with Excel's object model for add-ins without COM,
+//! `cargo xtask object-library --out <folder>` (with `--cpp` it is [`crate::cpp_library`]): a C# project with Excel's object model for add-ins without COM,
 //! rebuilt for Linux or for a browser (dc-4oxcr).
 //!
 //! The classes and enumerations come from the object model's descriptor and have the names and the namespace of
@@ -14,7 +14,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::process::ExitCode;
 
-pub const USAGE: &str = "usage: cargo xtask object-library --out <folder>";
+pub const USAGE: &str = "usage: cargo xtask object-library --out <folder>   (C#)
+       cargo xtask object-library --cpp <folder>   (C++)";
 
 const RUNTIME: &str = include_str!("../../../crates/calc-object-model/dotnet/ExcelObject.cs");
 /// Empty, unless the project is built with `-p:DefineConstants=WINDOWS_COMPATIBILITY`.
@@ -41,11 +42,25 @@ pub fn run(args: &[String]) -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::FAILURE;
     };
+    let folder = std::path::Path::new(folder);
+    if flag == "--cpp" {
+        let written = std::fs::create_dir_all(folder)
+            .and_then(|()| crate::cpp_library::files().into_iter().try_for_each(|(name, text)| std::fs::write(folder.join(name), text)));
+        return match written {
+            Ok(()) => {
+                println!("xtask object-library: wrote {}", folder.join("excel_classes.h").display());
+                ExitCode::SUCCESS
+            }
+            Err(why) => {
+                eprintln!("xtask object-library: {}: {why}", folder.display());
+                ExitCode::FAILURE
+            }
+        };
+    }
     if flag != "--out" {
         eprintln!("{USAGE}");
         return ExitCode::FAILURE;
     }
-    let folder = std::path::Path::new(folder);
     let written = std::fs::create_dir_all(folder).and_then(|()| {
         files().into_iter().try_for_each(|(name, text)| std::fs::write(folder.join(name), text))?;
         crate::interop_library::files().into_iter().try_for_each(|(name, text)| {

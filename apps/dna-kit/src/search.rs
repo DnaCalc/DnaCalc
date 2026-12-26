@@ -25,7 +25,7 @@ pub fn found(session: Session, leaves: &[Leaf], text: &str) -> Vec<Found> {
         return Vec::new();
     }
     let ready = session.search("");
-    let keys = |command: &CommandId| session.chords_for(command).iter().map(ToString::to_string).collect::<Vec<_>>().join(" / ");
+    let keys = |command: &CommandId| session.chords_for(command).iter().map(crate::mac::shown).collect::<Vec<_>>().join(" / ");
     let mut found: Vec<Found> = Vec::new();
     for leaf in leaves {
         let label = leaf.label.trim_end_matches("...").to_lowercase();

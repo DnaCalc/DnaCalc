@@ -341,8 +341,15 @@ fn an_argument_after_one_the_function_cannot_take_is_not_read() {
 }
 
 fn mapped(library: &std::path::Path) -> bool {
-    let full = std::fs::canonicalize(library).unwrap().to_string_lossy().into_owned();
-    std::fs::read_to_string("/proc/self/maps").unwrap().contains(&full)
+    let full = std::fs::canonicalize(library).unwrap();
+    #[cfg(target_os = "macos")]
+    #[allow(deprecated)] // libc names another crate for these; they are dyld's own, documented functions
+    return (0..unsafe { libc::_dyld_image_count() }).any(|index| {
+        let name = unsafe { libc::_dyld_get_image_name(index) };
+        !name.is_null() && unsafe { std::ffi::CStr::from_ptr(name) }.to_string_lossy() == full.to_string_lossy()
+    });
+    #[cfg(not(target_os = "macos"))]
+    std::fs::read_to_string("/proc/self/maps").unwrap().contains(&*full.to_string_lossy())
 }
 
 /// Native-only: runs the system C compiler and dlopens the result.
@@ -423,9 +430,11 @@ fn queued_macros_take_no_argument_and_go_with_their_addin() {
 /// once the second is closed.
 #[test]
 fn a_registration_of_another_addins_export_ends_with_that_addin() {
-    let portable = build_addin("lent_addin");
+    // A registration names its files by their full paths; a Mac's temporary folder is behind a link.
+    let portable = std::fs::canonicalize(build_addin("lent_addin")).unwrap();
     let nested = build_fixture("nested_addin").with_file_name("nested_lent.so");
     std::fs::copy(build_fixture("nested_addin"), &nested).unwrap();
+    let nested = std::fs::canonicalize(nested).unwrap();
     let host = XllHost::new(0);
     host.load(&portable).unwrap();
     host.load(&nested).unwrap();

@@ -125,6 +125,25 @@ impl WorkbookAutomation {
             let on = geometry::boolean(value)?;
             m.set_settings(t, |settings| settings.read_only_recommended = Some(on))
         });
+        handlers.on("Workbook", "HasPassword", Get, |m, t, c| {
+            no_args(c)?;
+            m.with_target(t, |access, _| {
+                let host = Self::session_of(access, c)?.host();
+                Ok(AutoValue::Bool(host.settings.password.as_ref().map_or_else(|| host.loaded().has_password(), |own| !own.0.is_empty())))
+            })
+        });
+        // Excel never tells a password, nor whether there is one.
+        for member in ["Password", "WritePassword"] {
+            handlers.on("Workbook", member, Get, |m, t, c| {
+                no_args(c)?;
+                m.of_living(t, || Ok(AutoValue::text("********")))
+            });
+        }
+        handlers.on("Workbook", "Password", Put, |m, t, c| {
+            let [value] = c.args.as_slice() else { return Err(geometry::bad_count()) };
+            let password = value.as_text().ok_or_else(geometry::type_mismatch)?;
+            m.set_settings(t, |settings| settings.password = Some(calc_doc::BookPassword(password.clone())))
+        });
         handlers.on("Workbook", "FullNameURLEncoded", Get, |m, t, c| m.invoke_named(t, "FullName", Get, &c.args));
         // The number of Excel's calculation engine, which `calcPr calcId` has too.
         handlers.on("Workbook", "CalculationVersion", Get, |m, t, c| {

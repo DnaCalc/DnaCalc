@@ -1106,6 +1106,8 @@ impl Planned {
 /// How a snapshot will be written.
 pub struct SavePlan {
     package: Arc<Package>,
+    /// With what the written workbook is encrypted.
+    encryption: Option<crate::encryption::Encryption>,
     /// The saved package's entries, in central directory order.
     entries: Vec<Planned>,
     /// The entries in the order their bytes are written, each with its offset.
@@ -1907,7 +1909,13 @@ pub fn prepare_save(
         .into_iter()
         .map(|(index, offset)| (index, offset as u32))
         .collect();
+    let encryption = match policy.settings.as_ref().and_then(|settings| settings.password.as_ref()).map(|own| own.0.as_str()) {
+        None => package.encryption().cloned(),
+        Some("") => None,
+        Some(password) => Some(crate::encryption::Encryption::with_password(password)),
+    };
     Ok(SavePlan {
+        encryption,
         package: Arc::clone(package),
         entries,
         stored,
@@ -1957,9 +1965,9 @@ fn check_copied(plan: &SavePlan) -> Result<(), WriteError> {
 /// CRC-32 its stored bytes had when the package was opened; each is checked again as it is
 /// copied.
 ///
-/// A workbook that was opened with a password is written encrypted with the same password.
+/// A workbook that was opened with a password is written encrypted with the same password, or with the one it has got since.
 pub fn write(plan: SavePlan, out: &mut dyn PackageWrite) -> Result<SaveReceipt, WriteError> {
-    let Some(encryption) = plan.package.encryption().cloned() else {
+    let Some(encryption) = plan.encryption.clone() else {
         return write_package(plan, out);
     };
     let mut package = Vec::new();

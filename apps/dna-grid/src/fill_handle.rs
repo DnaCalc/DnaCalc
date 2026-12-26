@@ -186,7 +186,7 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
     }
     let args = match target {
         FillTarget::Extend(to) if event.shift_key() => serde_json::json!({ "insert_at": to }),
-        FillTarget::Extend(to) if event.ctrl_key() => serde_json::json!((to, true)),
+        FillTarget::Extend(to) if dna_kit::mac::control_held(&event) => serde_json::json!((to, true)),
         FillTarget::Extend(to) => serde_json::json!(to),
         FillTarget::Clear(to) if event.shift_key() => serde_json::json!({ "delete_tail": to }),
         FillTarget::Clear(to) => serde_json::json!({ "clear_tail": to }),
