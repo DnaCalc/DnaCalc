@@ -1,0 +1,847 @@
+Add2 Shop 2	Shop 1
+Add2 Old 2	Old 2
+Add2 Query - Plain 2	Query - Plain 1
+Add2 Shop 3	Shop1 1
+Add2 Table 3	Table 1
+Add2 Cube 1	Cube 1
+Add2 Text 6	none error 5
+Add2 Page 5	none error 5
+Add2 None 2	none error 5
+Add2  2	Connection 1
+Add2 List 2	List 1
+Add	Added 1
+made	9 Added 1|Connection 1|Cube 1|List 1|Old 2|Query - Plain 1|Shop 1|Shop1 1|Table 1|
+Added Name	String Added
+Added Description	String By Add
+Added Type	Long 1
+Added InModel	Boolean False
+Added RefreshWithRefreshAll	Boolean True
+Added Ranges	0
+Added Ranges(1)	 error 9
+Added OLEDBConnection	OLEDBConnection
+Added OLEDB Connection	String OLEDB;Provider=MSOLEDBSQL;Data Source=nowhere;Initial Catalog=Shop;Integrated Security=SSPI
+Added OLEDB CommandText	String SELECT 2
+Added OLEDB CommandType	Long 2
+Added OLEDB BackgroundQuery	Boolean True
+Added OLEDB EnableRefresh	Boolean False
+Added OLEDB RefreshOnFileOpen	Boolean False
+Added OLEDB RefreshPeriod	Long 0
+Added OLEDB RefreshDate	error 1004
+Added OLEDB Refreshing	Boolean False
+Added OLEDB SavePassword	Boolean False
+Added OLEDB MaintainConnection	Boolean False
+Added OLEDB AlwaysUseConnectionFile	Boolean False
+Added OLEDB SourceConnectionFile	String 
+Added OLEDB SourceDataFile	String 
+Added OLEDB ServerCredentialsMethod	Long 0
+Added OLEDB ServerSSOApplicationID	String 
+Added OLEDB RobustConnect	Long 0
+Added OLEDB LocaleID	error 1004
+Added OLEDB MaxDrillthroughRecords	error 1004
+Added OLEDB RetrieveInOfficeUILang	error 1004
+Added OLEDB UseLocalConnection	Boolean False
+Added OLEDB LocalConnection	error 1004
+Added OLEDB OLAP	Boolean False
+Added OLEDB IsConnected	Boolean False
+Added OLEDB ServerFillColor	error 5
+Added OLEDB ServerFontStyle	error 5
+Added OLEDB ServerNumberFormat	error 5
+Added OLEDB ServerTextColor	error 5
+Added OLEDB Creator	Long 1480803660
+Added OLEDB Parent	WorkbookConnection Application
+Added ODBCConnection	Nothing error 1004
+Added TextConnection	Nothing error 1004
+Added WorksheetDataConnection	Nothing error 1004
+Added ModelConnection	Nothing error 1004
+Added DataFeedConnection	Nothing error 1004
+Added ModelTables	 error 1004
+Connection Name	String Connection
+Connection Description	String 
+Connection Type	Long 1
+Connection InModel	Boolean False
+Connection RefreshWithRefreshAll	Boolean True
+Connection Ranges	0
+Connection Ranges(1)	 error 9
+Connection OLEDBConnection	OLEDBConnection
+Connection OLEDB Connection	String OLEDB;Provider=MSOLEDBSQL;Data Source=nowhere;Initial Catalog=Shop;Integrated Security=SSPI
+Connection OLEDB CommandText	String SELECT 1
+Connection OLEDB CommandType	Long 2
+Connection OLEDB BackgroundQuery	Boolean True
+Connection OLEDB EnableRefresh	Boolean False
+Connection OLEDB RefreshOnFileOpen	Boolean False
+Connection OLEDB RefreshPeriod	Long 0
+Connection OLEDB RefreshDate	error 1004
+Connection OLEDB Refreshing	Boolean False
+Connection OLEDB SavePassword	Boolean False
+Connection OLEDB MaintainConnection	Boolean False
+Connection OLEDB AlwaysUseConnectionFile	Boolean False
+Connection OLEDB SourceConnectionFile	String 
+Connection OLEDB SourceDataFile	String 
+Connection OLEDB ServerCredentialsMethod	Long 0
+Connection OLEDB ServerSSOApplicationID	String 
+Connection OLEDB RobustConnect	Long 0
+Connection OLEDB LocaleID	error 1004
+Connection OLEDB MaxDrillthroughRecords	error 1004
+Connection OLEDB RetrieveInOfficeUILang	error 1004
+Connection OLEDB UseLocalConnection	Boolean False
+Connection OLEDB LocalConnection	error 1004
+Connection OLEDB OLAP	Boolean False
+Connection OLEDB IsConnected	Boolean False
+Connection OLEDB ServerFillColor	error 5
+Connection OLEDB ServerFontStyle	error 5
+Connection OLEDB ServerNumberFormat	error 5
+Connection OLEDB ServerTextColor	error 5
+Connection OLEDB Creator	Long 1480803660
+Connection OLEDB Parent	WorkbookConnection Application
+Connection ODBCConnection	Nothing error 1004
+Connection TextConnection	Nothing error 1004
+Connection WorksheetDataConnection	Nothing error 1004
+Connection ModelConnection	Nothing error 1004
+Connection DataFeedConnection	Nothing error 1004
+Connection ModelTables	 error 1004
+Cube Name	String Cube
+Cube Description	String 
+Cube Type	Long 1
+Cube InModel	Boolean False
+Cube RefreshWithRefreshAll	Boolean True
+Cube Ranges	0
+Cube Ranges(1)	 error 9
+Cube OLEDBConnection	OLEDBConnection
+Cube OLEDB Connection	String OLEDB;Provider=MSOLAP;Data Source=nowhere
+Cube OLEDB CommandText	String Sales
+Cube OLEDB CommandType	Long 1
+Cube OLEDB BackgroundQuery	error 5
+Cube OLEDB EnableRefresh	Boolean False
+Cube OLEDB RefreshOnFileOpen	Boolean False
+Cube OLEDB RefreshPeriod	Long 0
+Cube OLEDB RefreshDate	error 1004
+Cube OLEDB Refreshing	Boolean False
+Cube OLEDB SavePassword	Boolean False
+Cube OLEDB MaintainConnection	Boolean False
+Cube OLEDB AlwaysUseConnectionFile	Boolean False
+Cube OLEDB SourceConnectionFile	String 
+Cube OLEDB SourceDataFile	String 
+Cube OLEDB ServerCredentialsMethod	Long 0
+Cube OLEDB ServerSSOApplicationID	String 
+Cube OLEDB RobustConnect	Long 0
+Cube OLEDB LocaleID	Long 0
+Cube OLEDB MaxDrillthroughRecords	Long 1000
+Cube OLEDB RetrieveInOfficeUILang	Boolean True
+Cube OLEDB UseLocalConnection	Boolean False
+Cube OLEDB LocalConnection	error 1004
+Cube OLEDB OLAP	Boolean True
+Cube OLEDB IsConnected	Boolean False
+Cube OLEDB ServerFillColor	Boolean True
+Cube OLEDB ServerFontStyle	Boolean True
+Cube OLEDB ServerNumberFormat	Boolean True
+Cube OLEDB ServerTextColor	Boolean True
+Cube OLEDB Creator	Long 1480803660
+Cube OLEDB Parent	WorkbookConnection Application
+Cube ODBCConnection	Nothing error 1004
+Cube TextConnection	Nothing error 1004
+Cube WorksheetDataConnection	Nothing error 1004
+Cube ModelConnection	Nothing error 1004
+Cube DataFeedConnection	Nothing error 1004
+Cube ModelTables	 error 1004
+List Name	String List
+List Description	String 
+List Type	Long 1
+List InModel	Boolean False
+List RefreshWithRefreshAll	Boolean True
+List Ranges	0
+List Ranges(1)	 error 9
+List OLEDBConnection	OLEDBConnection
+List OLEDB Connection	String OLEDB;Provider=MSOLEDBSQL;Data Source=nowhere;Initial Catalog=Shop;Integrated Security=SSPI
+List OLEDB CommandText	String SELECT * FROM Items
+List OLEDB CommandType	Long 2
+List OLEDB BackgroundQuery	Boolean True
+List OLEDB EnableRefresh	Boolean False
+List OLEDB RefreshOnFileOpen	Boolean False
+List OLEDB RefreshPeriod	Long 0
+List OLEDB RefreshDate	error 1004
+List OLEDB Refreshing	Boolean False
+List OLEDB SavePassword	Boolean False
+List OLEDB MaintainConnection	Boolean False
+List OLEDB AlwaysUseConnectionFile	Boolean False
+List OLEDB SourceConnectionFile	String 
+List OLEDB SourceDataFile	String 
+List OLEDB ServerCredentialsMethod	Long 0
+List OLEDB ServerSSOApplicationID	String 
+List OLEDB RobustConnect	Long 0
+List OLEDB LocaleID	error 1004
+List OLEDB MaxDrillthroughRecords	error 1004
+List OLEDB RetrieveInOfficeUILang	error 1004
+List OLEDB UseLocalConnection	Boolean False
+List OLEDB LocalConnection	error 1004
+List OLEDB OLAP	Boolean False
+List OLEDB IsConnected	Boolean False
+List OLEDB ServerFillColor	error 5
+List OLEDB ServerFontStyle	error 5
+List OLEDB ServerNumberFormat	error 5
+List OLEDB ServerTextColor	error 5
+List OLEDB Creator	Long 1480803660
+List OLEDB Parent	WorkbookConnection Application
+List ODBCConnection	Nothing error 1004
+List TextConnection	Nothing error 1004
+List WorksheetDataConnection	Nothing error 1004
+List ModelConnection	Nothing error 1004
+List DataFeedConnection	Nothing error 1004
+List ModelTables	 error 1004
+Old Name	String Old
+Old Description	String 
+Old Type	Long 2
+Old InModel	Boolean False
+Old RefreshWithRefreshAll	Boolean True
+Old Ranges	0
+Old Ranges(1)	 error 9
+Old OLEDBConnection	Nothing error 1004
+Old ODBCConnection	ODBCConnection
+Old ODBC Connection	String ODBC;DSN=NoSuchSource;DBQ=C:\none.mdb;UID=me;
+Old ODBC CommandText	String SELECT 1
+Old ODBC CommandType	Long 2
+Old ODBC BackgroundQuery	Boolean True
+Old ODBC EnableRefresh	Boolean False
+Old ODBC RefreshOnFileOpen	Boolean False
+Old ODBC RefreshPeriod	Long 0
+Old ODBC RefreshDate	error 1004
+Old ODBC Refreshing	Boolean False
+Old ODBC SavePassword	Boolean False
+Old ODBC AlwaysUseConnectionFile	Boolean False
+Old ODBC SourceConnectionFile	String 
+Old ODBC SourceData	error 1004
+Old ODBC SourceDataFile	String 
+Old ODBC ServerCredentialsMethod	Long 0
+Old ODBC ServerSSOApplicationID	String 
+Old ODBC RobustConnect	Long 0
+Old ODBC Creator	Long 1480803660
+Old ODBC Parent	WorkbookConnection Application
+Old TextConnection	Nothing error 1004
+Old WorksheetDataConnection	Nothing error 1004
+Old ModelConnection	Nothing error 1004
+Old DataFeedConnection	Nothing error 1004
+Old ModelTables	 error 1004
+Query - Plain Name	String Query - Plain
+Query - Plain Description	String Connection to the 'Plain' query in the workbook.
+Query - Plain Type	Long 1
+Query - Plain InModel	Boolean False
+Query - Plain RefreshWithRefreshAll	Boolean True
+Query - Plain Ranges	0
+Query - Plain Ranges(1)	 error 9
+Query - Plain OLEDBConnection	OLEDBConnection
+Query - Plain OLEDB Connection	String OLEDB;Provider=Microsoft.Mashup.OleDb.1;Data Source=$Workbook$;Location=Plain;Extended Properties=""
+Query - Plain OLEDB CommandText	String SELECT * FROM [Plain]
+Query - Plain OLEDB CommandType	Long 2
+Query - Plain OLEDB BackgroundQuery	Boolean True
+Query - Plain OLEDB EnableRefresh	Boolean False
+Query - Plain OLEDB RefreshOnFileOpen	Boolean False
+Query - Plain OLEDB RefreshPeriod	Long 0
+Query - Plain OLEDB RefreshDate	error 1004
+Query - Plain OLEDB Refreshing	Boolean False
+Query - Plain OLEDB SavePassword	Boolean False
+Query - Plain OLEDB MaintainConnection	Boolean False
+Query - Plain OLEDB AlwaysUseConnectionFile	Boolean False
+Query - Plain OLEDB SourceConnectionFile	String 
+Query - Plain OLEDB SourceDataFile	String 
+Query - Plain OLEDB ServerCredentialsMethod	Long 0
+Query - Plain OLEDB ServerSSOApplicationID	String 
+Query - Plain OLEDB RobustConnect	Long 0
+Query - Plain OLEDB LocaleID	error 1004
+Query - Plain OLEDB MaxDrillthroughRecords	error 1004
+Query - Plain OLEDB RetrieveInOfficeUILang	error 1004
+Query - Plain OLEDB UseLocalConnection	Boolean False
+Query - Plain OLEDB LocalConnection	error 1004
+Query - Plain OLEDB OLAP	Boolean False
+Query - Plain OLEDB IsConnected	Boolean False
+Query - Plain OLEDB ServerFillColor	error 5
+Query - Plain OLEDB ServerFontStyle	error 5
+Query - Plain OLEDB ServerNumberFormat	error 5
+Query - Plain OLEDB ServerTextColor	error 5
+Query - Plain OLEDB Creator	Long 1480803660
+Query - Plain OLEDB Parent	WorkbookConnection Application
+Query - Plain ODBCConnection	Nothing error 1004
+Query - Plain TextConnection	Nothing error 1004
+Query - Plain WorksheetDataConnection	Nothing error 1004
+Query - Plain ModelConnection	Nothing error 1004
+Query - Plain DataFeedConnection	Nothing error 1004
+Query - Plain ModelTables	 error 1004
+Shop Name	String Shop
+Shop Description	String The shop
+Shop Type	Long 1
+Shop InModel	Boolean False
+Shop RefreshWithRefreshAll	Boolean True
+Shop Ranges	0
+Shop Ranges(1)	 error 9
+Shop OLEDBConnection	OLEDBConnection
+Shop OLEDB Connection	String OLEDB;Provider=MSOLEDBSQL;Data Source=nowhere;Initial Catalog=Shop;Integrated Security=SSPI
+Shop OLEDB CommandText	String SELECT * FROM Items
+Shop OLEDB CommandType	Long 2
+Shop OLEDB BackgroundQuery	Boolean True
+Shop OLEDB EnableRefresh	Boolean False
+Shop OLEDB RefreshOnFileOpen	Boolean False
+Shop OLEDB RefreshPeriod	Long 0
+Shop OLEDB RefreshDate	error 1004
+Shop OLEDB Refreshing	Boolean False
+Shop OLEDB SavePassword	Boolean False
+Shop OLEDB MaintainConnection	Boolean False
+Shop OLEDB AlwaysUseConnectionFile	Boolean False
+Shop OLEDB SourceConnectionFile	String 
+Shop OLEDB SourceDataFile	String 
+Shop OLEDB ServerCredentialsMethod	Long 0
+Shop OLEDB ServerSSOApplicationID	String 
+Shop OLEDB RobustConnect	Long 0
+Shop OLEDB LocaleID	error 1004
+Shop OLEDB MaxDrillthroughRecords	error 1004
+Shop OLEDB RetrieveInOfficeUILang	error 1004
+Shop OLEDB UseLocalConnection	Boolean False
+Shop OLEDB LocalConnection	error 1004
+Shop OLEDB OLAP	Boolean False
+Shop OLEDB IsConnected	Boolean False
+Shop OLEDB ServerFillColor	error 5
+Shop OLEDB ServerFontStyle	error 5
+Shop OLEDB ServerNumberFormat	error 5
+Shop OLEDB ServerTextColor	error 5
+Shop OLEDB Creator	Long 1480803660
+Shop OLEDB Parent	WorkbookConnection Application
+Shop ODBCConnection	Nothing error 1004
+Shop TextConnection	Nothing error 1004
+Shop WorksheetDataConnection	Nothing error 1004
+Shop ModelConnection	Nothing error 1004
+Shop DataFeedConnection	Nothing error 1004
+Shop ModelTables	 error 1004
+Shop1 Name	String Shop1
+Shop1 Description	String Again
+Shop1 Type	Long 1
+Shop1 InModel	Boolean False
+Shop1 RefreshWithRefreshAll	Boolean True
+Shop1 Ranges	0
+Shop1 Ranges(1)	 error 9
+Shop1 OLEDBConnection	OLEDBConnection
+Shop1 OLEDB Connection	String OLEDB;Provider=MSOLEDBSQL;Data Source=nowhere;Initial Catalog=Shop;Integrated Security=SSPI
+Shop1 OLEDB CommandText	String Items
+Shop1 OLEDB CommandType	Long 3
+Shop1 OLEDB BackgroundQuery	Boolean True
+Shop1 OLEDB EnableRefresh	Boolean False
+Shop1 OLEDB RefreshOnFileOpen	Boolean False
+Shop1 OLEDB RefreshPeriod	Long 0
+Shop1 OLEDB RefreshDate	error 1004
+Shop1 OLEDB Refreshing	Boolean False
+Shop1 OLEDB SavePassword	Boolean False
+Shop1 OLEDB MaintainConnection	Boolean False
+Shop1 OLEDB AlwaysUseConnectionFile	Boolean False
+Shop1 OLEDB SourceConnectionFile	String 
+Shop1 OLEDB SourceDataFile	String 
+Shop1 OLEDB ServerCredentialsMethod	Long 0
+Shop1 OLEDB ServerSSOApplicationID	String 
+Shop1 OLEDB RobustConnect	Long 0
+Shop1 OLEDB LocaleID	error 1004
+Shop1 OLEDB MaxDrillthroughRecords	error 1004
+Shop1 OLEDB RetrieveInOfficeUILang	error 1004
+Shop1 OLEDB UseLocalConnection	Boolean False
+Shop1 OLEDB LocalConnection	error 1004
+Shop1 OLEDB OLAP	Boolean False
+Shop1 OLEDB IsConnected	Boolean False
+Shop1 OLEDB ServerFillColor	error 5
+Shop1 OLEDB ServerFontStyle	error 5
+Shop1 OLEDB ServerNumberFormat	error 5
+Shop1 OLEDB ServerTextColor	error 5
+Shop1 OLEDB Creator	Long 1480803660
+Shop1 OLEDB Parent	WorkbookConnection Application
+Shop1 ODBCConnection	Nothing error 1004
+Shop1 TextConnection	Nothing error 1004
+Shop1 WorksheetDataConnection	Nothing error 1004
+Shop1 ModelConnection	Nothing error 1004
+Shop1 DataFeedConnection	Nothing error 1004
+Shop1 ModelTables	 error 1004
+Table Name	String Table
+Table Description	String 
+Table Type	Long 1
+Table InModel	Boolean False
+Table RefreshWithRefreshAll	Boolean True
+Table Ranges	0
+Table Ranges(1)	 error 9
+Table OLEDBConnection	OLEDBConnection
+Table OLEDB Connection	String OLEDB;Provider=MSOLEDBSQL;Data Source=nowhere;Initial Catalog=Shop;Integrated Security=SSPI
+Table OLEDB CommandText	String Items
+Table OLEDB CommandType	Long 3
+Table OLEDB BackgroundQuery	Boolean True
+Table OLEDB EnableRefresh	Boolean False
+Table OLEDB RefreshOnFileOpen	Boolean False
+Table OLEDB RefreshPeriod	Long 0
+Table OLEDB RefreshDate	error 1004
+Table OLEDB Refreshing	Boolean False
+Table OLEDB SavePassword	Boolean False
+Table OLEDB MaintainConnection	Boolean False
+Table OLEDB AlwaysUseConnectionFile	Boolean False
+Table OLEDB SourceConnectionFile	String 
+Table OLEDB SourceDataFile	String 
+Table OLEDB ServerCredentialsMethod	Long 0
+Table OLEDB ServerSSOApplicationID	String 
+Table OLEDB RobustConnect	Long 0
+Table OLEDB LocaleID	error 1004
+Table OLEDB MaxDrillthroughRecords	error 1004
+Table OLEDB RetrieveInOfficeUILang	error 1004
+Table OLEDB UseLocalConnection	Boolean False
+Table OLEDB LocalConnection	error 1004
+Table OLEDB OLAP	Boolean False
+Table OLEDB IsConnected	Boolean False
+Table OLEDB ServerFillColor	error 5
+Table OLEDB ServerFontStyle	error 5
+Table OLEDB ServerNumberFormat	error 5
+Table OLEDB ServerTextColor	error 5
+Table OLEDB Creator	Long 1480803660
+Table OLEDB Parent	WorkbookConnection Application
+Table ODBCConnection	Nothing error 1004
+Table TextConnection	Nothing error 1004
+Table WorksheetDataConnection	Nothing error 1004
+Table ModelConnection	Nothing error 1004
+Table DataFeedConnection	Nothing error 1004
+Table ModelTables	 error 1004
+Shop.CommandText = SELECT 5	SELECT 5
+Shop.CommandType = 3	3
+Shop.CommandType = 9	error 5, 3
+Shop.BackgroundQuery = False	False
+Shop.EnableRefresh = False	error 1004, False
+Shop.RefreshOnFileOpen = True	True
+Shop.RefreshOnFileOpen = False	False
+Shop.RefreshPeriod = 15	15
+Shop.RefreshPeriod = -1	error 5, 15
+Shop.RefreshPeriod = 40000	error 5, 15
+Shop.SavePassword = True	True
+Shop.MaintainConnection = False	False
+Shop.AlwaysUseConnectionFile = True	True
+Shop.SourceConnectionFile = C:\none.odc	C:\none.odc
+Shop.SourceDataFile = C:\none.mdb	C:\none.mdb
+Shop.ServerCredentialsMethod = 1	1
+Shop.RobustConnect = 1	1
+Shop.LocaleID = 1031	error 1004, 
+Shop.MaxDrillthroughRecords = 10	error 1004, 
+Shop.RetrieveInOfficeUILang = False	error 1004, 
+Shop.ServerFillColor = False	error 5, 
+Shop.Connection = OLEDB;Provider=MSOLEDBSQL;Data Source=elsewhere;Password=secret;User ID=me	OLEDB;Provider=MSOLEDBSQL;Data Source=elsewhere;Password=secret;User ID=me
+Shop.Connection = Provider=MSOLEDBSQL;Data Source=third	error 1004, OLEDB;Provider=MSOLEDBSQL;Data Source=elsewhere;Password=secret;User ID=me
+Shop.Connection = ODBC;DSN=Other	
+Shop.Connection = 	error 1004, 
+Old.CommandText = SELECT 6	SELECT 6
+Old.CommandType = 3	error 5, 2
+Old.BackgroundQuery = True	True
+Old.RefreshPeriod = 5	5
+Old.Connection = ODBC;DSN=Other;PWD=secret	ODBC;DSN=Other;
+Old.Connection = DSN=Third	error 1004, ODBC;DSN=Other;
+Old.SourceData = SELECT 7	error 1004, 
+Shop.Name = Store	Store
+Store.Name = old	error 5, Store
+Store.Description = A store	A store
+Store.RefreshWithRefreshAll = False	False
+changed	9 Added 1|Connection 1|Cube 1|List 1|Old 2|Query - Plain 1|Shop1 1|Store 2|Table 1|
+table	ExternalData_1
+table Name	String ExternalData_1
+table Connection	String OLEDB;Provider=MSOLEDBSQL;Data Source=nowhere;Initial Catalog=Shop;Integrated Security=SSPI
+table CommandType	Long 2
+table CommandText	String SELECT 3
+table Sql	String SELECT 3
+table QueryType	Long 5
+table FieldNames	Boolean True
+table RowNumbers	Boolean False
+table BackgroundQuery	Boolean False
+table RefreshStyle	Long 1
+table SavePassword	Boolean False
+table SaveData	Boolean True
+table AdjustColumnWidth	Boolean True
+table RefreshPeriod	Long 0
+table PreserveColumnInfo	Boolean False
+table PreserveFormatting	Boolean True
+table MaintainConnection	Boolean True
+table RefreshOnFileOpen	Boolean False
+table EnableRefresh	Boolean True
+table EnableEditing	Boolean True
+table Refreshing	Boolean False
+table FetchedRowOverflow	Boolean False
+table RobustConnect	Long 0
+table SourceConnectionFile	String 
+table SourceDataFile	String 
+table TablesOnlyFromHTML	Boolean True
+table HasAutoFormat	Boolean False
+table EditWebPage	Empty 
+table PostText	error 1004
+table Destination	$H$1
+table ResultRange	 error 1004
+table Parameters	0
+table ListObject	 error 1004
+table Recordset	 error 1004
+table WorkbookConnection	Connection1
+table Parent	Worksheet
+table CommandText put	SELECT 4
+table Connection put	ODBC;DSN=NoSuchSource;DBQ=C:\none.mdb;UID=me;
+web	ExternalData_2
+web Connection	String URL;http://localhost/none
+web QueryType	Long 4
+web CommandType	error 1004
+web CommandText	error 7
+web WebSelectionType	Long 2
+web WebTables	error 1004
+web WebFormatting	Long 1
+web WebPreFormattedTextToColumns	Boolean False
+web WebConsecutiveDelimitersAsOne	Boolean False
+web WebSingleBlockTextImport	Boolean False
+web WebDisableDateRecognition	Boolean False
+web WebDisableRedirections	Boolean True
+web TablesOnlyFromHTML	Boolean True
+web PostText	String 
+web EditWebPage	Empty 
+web SourceConnectionFile	String 
+web set	set
+web then Connection	String URL;http://localhost/none
+web then QueryType	Long 4
+web then CommandType	error 1004
+web then CommandText	error 7
+web then WebSelectionType	Long 3
+web then WebTables	String 1,2
+web then WebFormatting	Long 3
+web then WebPreFormattedTextToColumns	Boolean False
+web then WebConsecutiveDelimitersAsOne	Boolean False
+web then WebSingleBlockTextImport	Boolean True
+web then WebDisableDateRecognition	Boolean True
+web then WebDisableRedirections	Boolean True
+web then TablesOnlyFromHTML	Boolean True
+web then PostText	String 
+web then EditWebPage	Empty 
+web then SourceConnectionFile	String 
+web again	 error 1004
+web wrong	2
+web PostText	a=1
+with tables	11 Added 1|Connection 1|Connection1 2|Connection2 5|Cube 1|List 1|Old 2|Query - Plain 1|Shop1 1|Store 2|Table 1|
+Delete	10
+wrong name	 error 9
+wrong number	 error 9
+save	saved
+opened	8 Added 1|Connection 1|Cube 1|List 1|Old 2|Query - Plain 1|Shop1 1|Store 2|
+opened Added Name	String Added
+opened Added Description	String By Add
+opened Added Type	Long 1
+opened Added InModel	Boolean False
+opened Added RefreshWithRefreshAll	Boolean True
+opened Added Ranges	0
+opened Added Ranges(1)	 error 9
+opened Added OLEDBConnection	OLEDBConnection
+opened Added OLEDB Connection	String OLEDB;Provider=MSOLEDBSQL;Data Source=nowhere;Initial Catalog=Shop;Integrated Security=SSPI
+opened Added OLEDB CommandText	String SELECT 2
+opened Added OLEDB CommandType	Long 2
+opened Added OLEDB BackgroundQuery	Boolean True
+opened Added OLEDB EnableRefresh	Boolean False
+opened Added OLEDB RefreshOnFileOpen	Boolean False
+opened Added OLEDB RefreshPeriod	Long 0
+opened Added OLEDB RefreshDate	error 1004
+opened Added OLEDB Refreshing	Boolean False
+opened Added OLEDB SavePassword	Boolean False
+opened Added OLEDB MaintainConnection	Boolean False
+opened Added OLEDB AlwaysUseConnectionFile	Boolean False
+opened Added OLEDB SourceConnectionFile	String 
+opened Added OLEDB SourceDataFile	String 
+opened Added OLEDB ServerCredentialsMethod	Long 0
+opened Added OLEDB ServerSSOApplicationID	String 
+opened Added OLEDB RobustConnect	Long 0
+opened Added OLEDB LocaleID	error 1004
+opened Added OLEDB MaxDrillthroughRecords	error 1004
+opened Added OLEDB RetrieveInOfficeUILang	error 1004
+opened Added OLEDB UseLocalConnection	Boolean False
+opened Added OLEDB LocalConnection	error 1004
+opened Added OLEDB OLAP	Boolean False
+opened Added OLEDB IsConnected	Boolean False
+opened Added OLEDB ServerFillColor	error 5
+opened Added OLEDB ServerFontStyle	error 5
+opened Added OLEDB ServerNumberFormat	error 5
+opened Added OLEDB ServerTextColor	error 5
+opened Added OLEDB Creator	Long 1480803660
+opened Added OLEDB Parent	WorkbookConnection Application
+opened Added ODBCConnection	Nothing error 1004
+opened Added TextConnection	Nothing error 1004
+opened Added WorksheetDataConnection	Nothing error 1004
+opened Added ModelConnection	Nothing error 1004
+opened Added DataFeedConnection	Nothing error 1004
+opened Added ModelTables	 error 1004
+opened Connection Name	String Connection
+opened Connection Description	String 
+opened Connection Type	Long 1
+opened Connection InModel	Boolean False
+opened Connection RefreshWithRefreshAll	Boolean True
+opened Connection Ranges	0
+opened Connection Ranges(1)	 error 9
+opened Connection OLEDBConnection	OLEDBConnection
+opened Connection OLEDB Connection	String OLEDB;Provider=MSOLEDBSQL;Data Source=nowhere;Initial Catalog=Shop;Integrated Security=SSPI
+opened Connection OLEDB CommandText	String SELECT 1
+opened Connection OLEDB CommandType	Long 2
+opened Connection OLEDB BackgroundQuery	Boolean True
+opened Connection OLEDB EnableRefresh	Boolean False
+opened Connection OLEDB RefreshOnFileOpen	Boolean False
+opened Connection OLEDB RefreshPeriod	Long 0
+opened Connection OLEDB RefreshDate	error 1004
+opened Connection OLEDB Refreshing	Boolean False
+opened Connection OLEDB SavePassword	Boolean False
+opened Connection OLEDB MaintainConnection	Boolean False
+opened Connection OLEDB AlwaysUseConnectionFile	Boolean False
+opened Connection OLEDB SourceConnectionFile	String 
+opened Connection OLEDB SourceDataFile	String 
+opened Connection OLEDB ServerCredentialsMethod	Long 0
+opened Connection OLEDB ServerSSOApplicationID	String 
+opened Connection OLEDB RobustConnect	Long 0
+opened Connection OLEDB LocaleID	error 1004
+opened Connection OLEDB MaxDrillthroughRecords	error 1004
+opened Connection OLEDB RetrieveInOfficeUILang	error 1004
+opened Connection OLEDB UseLocalConnection	Boolean False
+opened Connection OLEDB LocalConnection	error 1004
+opened Connection OLEDB OLAP	Boolean False
+opened Connection OLEDB IsConnected	Boolean False
+opened Connection OLEDB ServerFillColor	error 5
+opened Connection OLEDB ServerFontStyle	error 5
+opened Connection OLEDB ServerNumberFormat	error 5
+opened Connection OLEDB ServerTextColor	error 5
+opened Connection OLEDB Creator	Long 1480803660
+opened Connection OLEDB Parent	WorkbookConnection Application
+opened Connection ODBCConnection	Nothing error 1004
+opened Connection TextConnection	Nothing error 1004
+opened Connection WorksheetDataConnection	Nothing error 1004
+opened Connection ModelConnection	Nothing error 1004
+opened Connection DataFeedConnection	Nothing error 1004
+opened Connection ModelTables	 error 1004
+opened Cube Name	String Cube
+opened Cube Description	String 
+opened Cube Type	Long 1
+opened Cube InModel	Boolean False
+opened Cube RefreshWithRefreshAll	Boolean True
+opened Cube Ranges	0
+opened Cube Ranges(1)	 error 9
+opened Cube OLEDBConnection	OLEDBConnection
+opened Cube OLEDB Connection	String OLEDB;Provider=MSOLAP;Data Source=nowhere
+opened Cube OLEDB CommandText	String Sales
+opened Cube OLEDB CommandType	Long 1
+opened Cube OLEDB BackgroundQuery	error 5
+opened Cube OLEDB EnableRefresh	Boolean False
+opened Cube OLEDB RefreshOnFileOpen	Boolean False
+opened Cube OLEDB RefreshPeriod	Long 0
+opened Cube OLEDB RefreshDate	error 1004
+opened Cube OLEDB Refreshing	Boolean False
+opened Cube OLEDB SavePassword	Boolean False
+opened Cube OLEDB MaintainConnection	Boolean False
+opened Cube OLEDB AlwaysUseConnectionFile	Boolean False
+opened Cube OLEDB SourceConnectionFile	String 
+opened Cube OLEDB SourceDataFile	String 
+opened Cube OLEDB ServerCredentialsMethod	Long 0
+opened Cube OLEDB ServerSSOApplicationID	String 
+opened Cube OLEDB RobustConnect	Long 0
+opened Cube OLEDB LocaleID	Long 0
+opened Cube OLEDB MaxDrillthroughRecords	Long 1000
+opened Cube OLEDB RetrieveInOfficeUILang	Boolean True
+opened Cube OLEDB UseLocalConnection	Boolean False
+opened Cube OLEDB LocalConnection	error 1004
+opened Cube OLEDB OLAP	Boolean True
+opened Cube OLEDB IsConnected	Boolean False
+opened Cube OLEDB ServerFillColor	Boolean True
+opened Cube OLEDB ServerFontStyle	Boolean True
+opened Cube OLEDB ServerNumberFormat	Boolean True
+opened Cube OLEDB ServerTextColor	Boolean True
+opened Cube OLEDB Creator	Long 1480803660
+opened Cube OLEDB Parent	WorkbookConnection Application
+opened Cube ODBCConnection	Nothing error 1004
+opened Cube TextConnection	Nothing error 1004
+opened Cube WorksheetDataConnection	Nothing error 1004
+opened Cube ModelConnection	Nothing error 1004
+opened Cube DataFeedConnection	Nothing error 1004
+opened Cube ModelTables	 error 1004
+opened List Name	String List
+opened List Description	String 
+opened List Type	Long 1
+opened List InModel	Boolean False
+opened List RefreshWithRefreshAll	Boolean True
+opened List Ranges	0
+opened List Ranges(1)	 error 9
+opened List OLEDBConnection	OLEDBConnection
+opened List OLEDB Connection	String OLEDB;Provider=MSOLEDBSQL;Data Source=nowhere;Initial Catalog=Shop;Integrated Security=SSPI
+opened List OLEDB CommandText	String SELECT * FROM Items
+opened List OLEDB CommandType	Long 2
+opened List OLEDB BackgroundQuery	Boolean True
+opened List OLEDB EnableRefresh	Boolean False
+opened List OLEDB RefreshOnFileOpen	Boolean False
+opened List OLEDB RefreshPeriod	Long 0
+opened List OLEDB RefreshDate	error 1004
+opened List OLEDB Refreshing	Boolean False
+opened List OLEDB SavePassword	Boolean False
+opened List OLEDB MaintainConnection	Boolean False
+opened List OLEDB AlwaysUseConnectionFile	Boolean False
+opened List OLEDB SourceConnectionFile	String 
+opened List OLEDB SourceDataFile	String 
+opened List OLEDB ServerCredentialsMethod	Long 0
+opened List OLEDB ServerSSOApplicationID	String 
+opened List OLEDB RobustConnect	Long 0
+opened List OLEDB LocaleID	error 1004
+opened List OLEDB MaxDrillthroughRecords	error 1004
+opened List OLEDB RetrieveInOfficeUILang	error 1004
+opened List OLEDB UseLocalConnection	Boolean False
+opened List OLEDB LocalConnection	error 1004
+opened List OLEDB OLAP	Boolean False
+opened List OLEDB IsConnected	Boolean False
+opened List OLEDB ServerFillColor	error 5
+opened List OLEDB ServerFontStyle	error 5
+opened List OLEDB ServerNumberFormat	error 5
+opened List OLEDB ServerTextColor	error 5
+opened List OLEDB Creator	Long 1480803660
+opened List OLEDB Parent	WorkbookConnection Application
+opened List ODBCConnection	Nothing error 1004
+opened List TextConnection	Nothing error 1004
+opened List WorksheetDataConnection	Nothing error 1004
+opened List ModelConnection	Nothing error 1004
+opened List DataFeedConnection	Nothing error 1004
+opened List ModelTables	 error 1004
+opened Old Name	String Old
+opened Old Description	String 
+opened Old Type	Long 2
+opened Old InModel	Boolean False
+opened Old RefreshWithRefreshAll	Boolean True
+opened Old Ranges	0
+opened Old Ranges(1)	 error 9
+opened Old OLEDBConnection	Nothing error 1004
+opened Old ODBCConnection	ODBCConnection
+opened Old ODBC Connection	String ODBC;DSN=Other;
+opened Old ODBC CommandText	String SELECT 6
+opened Old ODBC CommandType	Long 2
+opened Old ODBC BackgroundQuery	Boolean True
+opened Old ODBC EnableRefresh	Boolean False
+opened Old ODBC RefreshOnFileOpen	Boolean False
+opened Old ODBC RefreshPeriod	Long 5
+opened Old ODBC RefreshDate	error 1004
+opened Old ODBC Refreshing	Boolean False
+opened Old ODBC SavePassword	Boolean False
+opened Old ODBC AlwaysUseConnectionFile	Boolean False
+opened Old ODBC SourceConnectionFile	String 
+opened Old ODBC SourceData	error 1004
+opened Old ODBC SourceDataFile	String 
+opened Old ODBC ServerCredentialsMethod	Long 0
+opened Old ODBC ServerSSOApplicationID	String 
+opened Old ODBC RobustConnect	Long 0
+opened Old ODBC Creator	Long 1480803660
+opened Old ODBC Parent	WorkbookConnection Application
+opened Old TextConnection	Nothing error 1004
+opened Old WorksheetDataConnection	Nothing error 1004
+opened Old ModelConnection	Nothing error 1004
+opened Old DataFeedConnection	Nothing error 1004
+opened Old ModelTables	 error 1004
+opened Query - Plain Name	String Query - Plain
+opened Query - Plain Description	String Connection to the 'Plain' query in the workbook.
+opened Query - Plain Type	Long 1
+opened Query - Plain InModel	Boolean False
+opened Query - Plain RefreshWithRefreshAll	Boolean True
+opened Query - Plain Ranges	0
+opened Query - Plain Ranges(1)	 error 9
+opened Query - Plain OLEDBConnection	OLEDBConnection
+opened Query - Plain OLEDB Connection	String OLEDB;Provider=Microsoft.Mashup.OleDb.1;Data Source=$Workbook$;Location=Plain;Extended Properties=""
+opened Query - Plain OLEDB CommandText	String SELECT * FROM [Plain]
+opened Query - Plain OLEDB CommandType	Long 2
+opened Query - Plain OLEDB BackgroundQuery	Boolean True
+opened Query - Plain OLEDB EnableRefresh	Boolean False
+opened Query - Plain OLEDB RefreshOnFileOpen	Boolean False
+opened Query - Plain OLEDB RefreshPeriod	Long 0
+opened Query - Plain OLEDB RefreshDate	error 1004
+opened Query - Plain OLEDB Refreshing	Boolean False
+opened Query - Plain OLEDB SavePassword	Boolean False
+opened Query - Plain OLEDB MaintainConnection	Boolean False
+opened Query - Plain OLEDB AlwaysUseConnectionFile	Boolean False
+opened Query - Plain OLEDB SourceConnectionFile	String 
+opened Query - Plain OLEDB SourceDataFile	String 
+opened Query - Plain OLEDB ServerCredentialsMethod	Long 0
+opened Query - Plain OLEDB ServerSSOApplicationID	String 
+opened Query - Plain OLEDB RobustConnect	Long 0
+opened Query - Plain OLEDB LocaleID	error 1004
+opened Query - Plain OLEDB MaxDrillthroughRecords	error 1004
+opened Query - Plain OLEDB RetrieveInOfficeUILang	error 1004
+opened Query - Plain OLEDB UseLocalConnection	Boolean False
+opened Query - Plain OLEDB LocalConnection	error 1004
+opened Query - Plain OLEDB OLAP	Boolean False
+opened Query - Plain OLEDB IsConnected	Boolean False
+opened Query - Plain OLEDB ServerFillColor	error 5
+opened Query - Plain OLEDB ServerFontStyle	error 5
+opened Query - Plain OLEDB ServerNumberFormat	error 5
+opened Query - Plain OLEDB ServerTextColor	error 5
+opened Query - Plain OLEDB Creator	Long 1480803660
+opened Query - Plain OLEDB Parent	WorkbookConnection Application
+opened Query - Plain ODBCConnection	Nothing error 1004
+opened Query - Plain TextConnection	Nothing error 1004
+opened Query - Plain WorksheetDataConnection	Nothing error 1004
+opened Query - Plain ModelConnection	Nothing error 1004
+opened Query - Plain DataFeedConnection	Nothing error 1004
+opened Query - Plain ModelTables	 error 1004
+opened Shop1 Name	String Shop1
+opened Shop1 Description	String Again
+opened Shop1 Type	Long 1
+opened Shop1 InModel	Boolean False
+opened Shop1 RefreshWithRefreshAll	Boolean True
+opened Shop1 Ranges	0
+opened Shop1 Ranges(1)	 error 9
+opened Shop1 OLEDBConnection	OLEDBConnection
+opened Shop1 OLEDB Connection	String OLEDB;Provider=MSOLEDBSQL;Data Source=nowhere;Initial Catalog=Shop;Integrated Security=SSPI
+opened Shop1 OLEDB CommandText	String Items
+opened Shop1 OLEDB CommandType	Long 3
+opened Shop1 OLEDB BackgroundQuery	Boolean True
+opened Shop1 OLEDB EnableRefresh	Boolean False
+opened Shop1 OLEDB RefreshOnFileOpen	Boolean False
+opened Shop1 OLEDB RefreshPeriod	Long 0
+opened Shop1 OLEDB RefreshDate	error 1004
+opened Shop1 OLEDB Refreshing	Boolean False
+opened Shop1 OLEDB SavePassword	Boolean False
+opened Shop1 OLEDB MaintainConnection	Boolean False
+opened Shop1 OLEDB AlwaysUseConnectionFile	Boolean False
+opened Shop1 OLEDB SourceConnectionFile	String 
+opened Shop1 OLEDB SourceDataFile	String 
+opened Shop1 OLEDB ServerCredentialsMethod	Long 0
+opened Shop1 OLEDB ServerSSOApplicationID	String 
+opened Shop1 OLEDB RobustConnect	Long 0
+opened Shop1 OLEDB LocaleID	error 1004
+opened Shop1 OLEDB MaxDrillthroughRecords	error 1004
+opened Shop1 OLEDB RetrieveInOfficeUILang	error 1004
+opened Shop1 OLEDB UseLocalConnection	Boolean False
+opened Shop1 OLEDB LocalConnection	error 1004
+opened Shop1 OLEDB OLAP	Boolean False
+opened Shop1 OLEDB IsConnected	Boolean False
+opened Shop1 OLEDB ServerFillColor	error 5
+opened Shop1 OLEDB ServerFontStyle	error 5
+opened Shop1 OLEDB ServerNumberFormat	error 5
+opened Shop1 OLEDB ServerTextColor	error 5
+opened Shop1 OLEDB Creator	Long 1480803660
+opened Shop1 OLEDB Parent	WorkbookConnection Application
+opened Shop1 ODBCConnection	Nothing error 1004
+opened Shop1 TextConnection	Nothing error 1004
+opened Shop1 WorksheetDataConnection	Nothing error 1004
+opened Shop1 ModelConnection	Nothing error 1004
+opened Shop1 DataFeedConnection	Nothing error 1004
+opened Shop1 ModelTables	 error 1004
+opened Store Name	String Store
+opened Store Description	String A store
+opened Store Type	Long 2
+opened Store InModel	Boolean False
+opened Store RefreshWithRefreshAll	Boolean False
+opened Store Ranges	0
+opened Store Ranges(1)	 error 9
+opened Store OLEDBConnection	Nothing error 1004
+opened Store ODBCConnection	ODBCConnection
+opened Store ODBC Connection	String ODBC;DSN=Other
+opened Store ODBC CommandText	String SELECT 5
+opened Store ODBC CommandType	Long 2
+opened Store ODBC BackgroundQuery	Boolean False
+opened Store ODBC EnableRefresh	Boolean False
+opened Store ODBC RefreshOnFileOpen	Boolean False
+opened Store ODBC RefreshPeriod	Long 15
+opened Store ODBC RefreshDate	error 1004
+opened Store ODBC Refreshing	Boolean False
+opened Store ODBC SavePassword	Boolean True
+opened Store ODBC AlwaysUseConnectionFile	Boolean False
+opened Store ODBC SourceConnectionFile	String 
+opened Store ODBC SourceData	error 1004
+opened Store ODBC SourceDataFile	String C:\none.mdb
+opened Store ODBC ServerCredentialsMethod	Long 1
+opened Store ODBC ServerSSOApplicationID	String 
+opened Store ODBC RobustConnect	Long 1
+opened Store ODBC Creator	Long 1480803660
+opened Store ODBC Parent	WorkbookConnection Application
+opened Store TextConnection	Nothing error 1004
+opened Store WorksheetDataConnection	Nothing error 1004
+opened Store ModelConnection	Nothing error 1004
+opened Store DataFeedConnection	Nothing error 1004
+opened Store ModelTables	 error 1004

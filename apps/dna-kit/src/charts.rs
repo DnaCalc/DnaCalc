@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use calc_skin::grid::{Key, Sheet};
-use calc_skin::{Batch, Change, ChartFacts, ModelChange, SourceRef, Stamp};
+use calc_skin::{Batch, Change, ChartFacts, ChartPart, ModelChange, SourceRef, Stamp};
 use leptos::prelude::*;
 
 use crate::Session;
@@ -24,6 +24,49 @@ impl Default for ActiveChart {
     fn default() -> Self {
         Self(RwSignal::new(None))
     }
+}
+
+/// The part of the selected chart that is chosen. It counts for the chart it was chosen in, while that one is selected.
+#[derive(Clone, Copy)]
+struct ChosenPart(RwSignal<Option<(Sheet, String, ChartPart)>>);
+
+impl Default for ChosenPart {
+    fn default() -> Self {
+        Self(RwSignal::new(None))
+    }
+}
+
+/// The chosen part of the chart that is selected alone. None is the chart itself.
+pub fn chosen_part(session: Session) -> Option<ChartPart> {
+    let chart = session.local::<ActiveChart>().0;
+    session.local::<ChosenPart>().0.with(|chosen| {
+        let (sheet, name, part) = chosen.as_ref()?;
+        chart.with(|chart| chart.as_ref().is_some_and(|chart| chart.sheet == *sheet && chart.name == *name)).then_some(*part)
+    })
+}
+
+/// Chooses a part of the chart that is selected alone, or the chart itself.
+pub fn choose_part(session: Session, part: Option<ChartPart>) {
+    let chart = session.local::<ActiveChart>().0.get_untracked();
+    let chosen = session.local::<ChosenPart>().0;
+    let next = part.and_then(|part| chart.map(|chart| (chart.sheet, chart.name.clone(), part)));
+    if chosen.with_untracked(|now| *now != next) {
+        chosen.set(next);
+    }
+}
+
+/// What the Name Box and the formula bar show while objects are selected and no cell: the name of the object, and of a
+/// chart's series its formula.
+pub fn shown_object(session: Session) -> Option<(String, String)> {
+    let target = session.selection()?.target;
+    let (_, names) = target.object_names()?;
+    let name = if let [name] = names { name.clone() } else { String::new() };
+    let series = match chosen_part(session) {
+        Some(ChartPart::Series(series) | ChartPart::Point { series, .. }) => session.local::<ActiveChart>().0
+            .with(|chart| Some(chart.as_ref()?.facts.series.get(series as usize)?.formula.clone())),
+        _ => None,
+    };
+    Some((name, series.unwrap_or_default()))
 }
 
 /// The kind of trendline the ribbon asked for, and its forecast, where the chart has several series. The dialog that asks for the series

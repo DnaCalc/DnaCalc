@@ -202,7 +202,7 @@ pub mod picture_size;
 mod object_copy;
 pub use object_copy::{ChartDestination, ObjectCopy};
 pub use drawing_edit::{DrawingChange, NewObject};
-pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
+pub use chart_design::{ChartDesign, ChartPiece, ObjectsChange, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
 mod chart_source;
 mod command;
 mod domain;

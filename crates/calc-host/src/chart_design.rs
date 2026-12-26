@@ -81,6 +81,106 @@ pub enum ChartDesign {
     },
     /// No trendlines at all.
     NoTrendlines,
+    /// One part goes.
+    Remove(ChartPiece),
+    /// The text of the chart's title or of an axis' title.
+    Text(ChartPiece, String),
+}
+
+/// A part of a chart that can be chosen. An axis has its number in the file, a series its place in the order of the
+/// series.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub enum ChartPiece {
+    Title,
+    Legend,
+    LegendEntry(u32),
+    PlotArea,
+    DataTable,
+    Axis(u32),
+    AxisTitle(u32),
+    Gridlines { axis: u32, minor: bool },
+    Series(usize),
+    Labels(usize),
+    ErrorBars(usize),
+    Trendline { series: usize, line: usize },
+    DropLines,
+    HighLowLines,
+    UpDownBars,
+}
+
+/// Where the series at `place` in the order of the series is held: its plot, and its place there.
+pub fn series_at(chart: &Chart, place: usize) -> Option<(usize, usize)> {
+    let mut order: Vec<_> = chart.plots.iter().enumerate()
+        .flat_map(|(at, plot)| plot.series.iter().enumerate().map(move |(own, series)| (series.index, at, own))).collect();
+    order.sort_unstable();
+    order.get(place).map(|(_, at, own)| (*at, *own))
+}
+
+/// Takes one series out of the chart, with its plot and the axes that only this plot had.
+pub(crate) fn remove_series(chart: &mut Chart, at: usize, own: usize) {
+    let was_primary = !on_secondary(chart, &chart.plots[at]);
+    chart.plots[at].series.remove(own);
+    if chart.plots[at].series.is_empty() && chart.plots.len() > 1 {
+        let gone = chart.plots.remove(at);
+        // Those that stay move to the primary axes when nothing is left there.
+        if !chart.plots.iter().any(|plot| plot.axis_ids == gone.axis_ids) && was_primary {
+            let old = chart.plots[0].axis_ids.clone();
+            chart.plots.iter_mut().filter(|plot| plot.axis_ids == old).for_each(|plot| plot.axis_ids.clone_from(&gone.axis_ids));
+        }
+        let used: Vec<u32> = chart.plots.iter().flat_map(|plot| plot.axis_ids.clone()).collect();
+        chart.axes.retain(|axis| used.contains(&axis.id));
+    }
+}
+
+/// Takes `piece` out of the chart, where that is no more than a change of the chart itself.
+fn removed(chart: &mut Chart, piece: ChartPiece) -> Result<(), String> {
+    const GONE: &str = "This part of the chart no longer exists.";
+    let series = |chart: &Chart, place: usize| series_at(chart, place).ok_or(GONE);
+    match piece {
+        ChartPiece::Series(place) => {
+            let (at, own) = series(chart, place)?;
+            remove_series(chart, at, own);
+        }
+        ChartPiece::Labels(place) => {
+            let (at, own) = series(chart, place)?;
+            let inherited = chart.plots[at].show_values.is_some() || chart.plots[at].labels.is_some();
+            let series = &mut chart.plots[at].series[own];
+            (series.show_values, series.value_labels_source_linked) = (None, false);
+            series.labels = inherited.then(|| ChartLabels { deleted: true, ..Default::default() });
+        }
+        ChartPiece::ErrorBars(place) => {
+            let (at, own) = series(chart, place)?;
+            chart.plots[at].series[own].error_bars.clear();
+        }
+        ChartPiece::Trendline { series: place, line } => {
+            let (at, own) = series(chart, place)?;
+            let lines = &mut chart.plots[at].series[own].trendlines;
+            if line >= lines.len() {
+                return Err(GONE.into());
+            }
+            lines.remove(line);
+        }
+        ChartPiece::Axis(id) => chart.axes.iter_mut().find(|axis| axis.id == id).ok_or(GONE)?.deleted = true,
+        ChartPiece::AxisTitle(id) => {
+            let axis = chart.axes.iter_mut().find(|axis| axis.id == id).ok_or(GONE)?;
+            (axis.title, axis.title_formula) = (None, None);
+        }
+        ChartPiece::Gridlines { axis: id, minor } => {
+            let axis = chart.axes.iter_mut().find(|axis| axis.id == id).ok_or(GONE)?;
+            if minor { axis.minor_gridlines = None } else { (axis.major_gridlines, axis.major_gridline_color) = (None, None) }
+        }
+        ChartPiece::LegendEntry(entry) => {
+            chart.legend_hidden.insert(entry);
+        }
+        ChartPiece::DropLines => chart.plots.iter_mut().for_each(|plot| plot.drop_lines = false),
+        ChartPiece::HighLowLines => chart.plots.iter_mut().for_each(|plot| plot.high_low_lines = false),
+        ChartPiece::UpDownBars => chart.plots.iter_mut().for_each(|plot| plot.up_down_bars = false),
+        ChartPiece::PlotArea => return Err("The plot area cannot be deleted.".into()),
+        ChartPiece::Title | ChartPiece::Legend | ChartPiece::DataTable => return Err(GONE.into()),
+    }
+    chart::forget_removed(chart);
+    Ok(())
 }
 
 /// Whether a plot can have lines and bars between its points: drop lines, high-low lines and up/down bars.
@@ -827,6 +927,27 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             }
             replaced(host, sheet, part, changed)
         }
+        ChartDesign::Remove(ChartPiece::Title) => design(host, sheet, held, &ChartDesign::Title(None)),
+        ChartDesign::Remove(ChartPiece::Legend) => design(host, sheet, held, &ChartDesign::Legend(None)),
+        ChartDesign::Remove(ChartPiece::DataTable) => design(host, sheet, held, &ChartDesign::DataTable(None)),
+        ChartDesign::Remove(ChartPiece::Axis(id)) if !modern => chart::prepare_axis_visible(host, sheet, revision, part, *id, false, None),
+        ChartDesign::Remove(piece) => {
+            let mut changed = held.clone();
+            removed(&mut changed, *piece)?;
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::Text(ChartPiece::Title, text) => design(host, sheet, held, &ChartDesign::Title(Some(text.clone()).filter(|text| !text.is_empty()))),
+        ChartDesign::Text(ChartPiece::AxisTitle(id), text) => {
+            let axis = held.axes.iter().find(|axis| axis.id == *id).ok_or("The axis no longer exists.")?;
+            if host.shown_axis_title(sheet, axis).as_ref() == Some(text) {
+                return Ok(Vec::new());
+            }
+            if modern || text.is_empty() {
+                return with_axis(*id, &|axis| (axis.title, axis.title_formula) = (Some(text.clone()).filter(|text| !text.is_empty()), None));
+            }
+            chart::prepare_axis_labels(host, sheet, revision, part, *id, Some(Some(text.clone())), None)
+        }
+        ChartDesign::Text(..) => Err("Only a title has a text of its own.".into()),
         ChartDesign::DataTable(keys) => {
             if !calc_doc_model::ChartDataTable::offered(&held.plots) {
                 return Err("This kind of chart has no data table.".into());

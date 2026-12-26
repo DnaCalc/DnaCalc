@@ -211,6 +211,8 @@ pub fn automatic_symbol(index: usize) -> &'static str {
 /// One series as the chart shows it now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SeriesView {
+    /// Its number in the chart (`c:idx`).
+    pub index: u32,
     /// A bar's or an area's fill and border, or a line's line.
     pub paint: PaintView,
     /// The points of a line or scatter series that are marked; `None` for a bare line.
@@ -928,6 +930,7 @@ impl HostState {
                                     .map(|(at, marker)| (*at as usize, mark(marker)))
                                     .collect();
                                 Some(SeriesView {
+                                    index: series.index,
                                     paint: PaintView {
                                         // The series' color is said once, and a line's own color is that one.
                                         fill: None,
@@ -1075,6 +1078,18 @@ impl HostState {
     /// area that holds every cell they name, values, categories and names. Excel keeps this
     /// state on the chart; here it is read back from the series' references. `None` for a chart
     /// without a series that names cells.
+    /// `=SERIES(…)` of the `number`th series of a chart, and the cells of its name, its categories and its values.
+    pub fn chart_series_source(&self, sheet: SheetId, series: &calc_doc_model::ChartSeries, number: usize) -> (String, [Option<calc_value::GridArea>; 3]) {
+        let area_of = |data: &Option<ChartData>| {
+            let formula = data.as_ref()?.formula.as_deref()?.trim_start_matches('=');
+            match self.resolve_reference_text(CellKey::new(sheet, 1, 1).ok()?, formula) {
+                crate::ReferenceTarget::Area(area) => Some(area),
+                _ => None,
+            }
+        };
+        (series_formula(series, number), [&series.name, &series.categories, &series.values].map(area_of))
+    }
+
     pub(crate) fn chart_source_of(
         &self,
         sheet: SheetId,

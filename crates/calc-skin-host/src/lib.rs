@@ -1242,6 +1242,7 @@ fn dispatch(state: &mut State, intent: SkinIntent) -> Result<Stamp, Refusal> {
     {
         state.session_mut().set_clock(source());
     }
+    let steps = audit.is_some() || matches!(intent, SkinIntent::Undo | SkinIntent::Redo);
     let receipt = state.session_mut().dispatch(intent);
     if let Some(error) = receipt.error {
         return Err(batch::refusal(error));
@@ -1250,7 +1251,23 @@ fn dispatch(state: &mut State, intent: SkinIntent) -> Result<Stamp, Refusal> {
         state.session_mut().record_trail(vec![audit]).map_err(batch::refusal)?;
     }
     if state.selection_moved() {
+        // A chart or a shape whose change is undone stays selected; a step in the cells shows these.
+        let kept = state.object_selection.clone().filter(|target| steps
+            && receipt.committed.as_ref().is_none_or(|commit| commit.input_writes().is_empty())
+            && target.object_names().is_some_and(|(sheet, names)| {
+                state.session().selection().active.is_some_and(|at| Sheet::of(at.sheet()) == sheet) && state.has_objects(sheet, names)
+            }));
+        if let Some((sheet, names)) = kept.as_ref().and_then(SourceRef::object_names)
+            && state.runtime.active_window(state.workbook) == state.window_number()
+        {
+            state.session_mut().hold_chart_events(true);
+            state.runtime.select_objects(&mut state.session_mut(), state.workbook, sheet.id(), names);
+            state.session_mut().hold_chart_events(false);
+        }
         state.update_selection(SelectionCause::History);
+        if kept.is_some() {
+            state.object_selection = kept;
+        }
     }
     let pending = receipt
         .committed

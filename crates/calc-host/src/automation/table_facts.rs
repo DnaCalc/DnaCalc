@@ -28,7 +28,6 @@ impl WorkbookAutomation {
     pub(super) fn register_table_facts(handlers: &mut Handlers<Self>) {
         use InvokeKind::{Get, Method, Put};
         handlers.on("ListObject", "_Default", Get, |m, t, c| m.table(t, c, |table| AutoValue::text(&table.display_name)));
-        handlers.on("ListObject", "SourceType", Get, |m, t, c| m.table(t, c, |_| AutoValue::I4(1)));
         handlers.on("ListObject", "Active", Get, |m, t, c| {
             no_args(c)?;
             let part = Self::table_part(t)?;

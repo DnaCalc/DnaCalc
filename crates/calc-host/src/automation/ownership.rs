@@ -67,7 +67,7 @@ impl WorkbookAutomation {
                 let (class, collection) = match part {
                     BookPart::Xml(XmlPlace::Part(_)) => ("CustomXMLParts", BookPart::Xml(XmlPlace::Parts(None))),
                     BookPart::Xml(_) => return self.xml_parent(target),
-                    BookPart::Connection(_) if class_name(target) == "TextConnection" => ("WorkbookConnection", part.clone()),
+                    BookPart::Connection(_) if matches!(class_name(target), "TextConnection" | "OLEDBConnection" | "ODBCConnection" | "Ranges") => ("WorkbookConnection", part.clone()),
                     BookPart::TableStyle(_) => ("TableStyles", BookPart::TableStyles),
                     BookPart::Slicers(place) => match super::slicer_objects::parent_of(place) {
                         Some((class, place)) => (class, BookPart::Slicers(place)),
