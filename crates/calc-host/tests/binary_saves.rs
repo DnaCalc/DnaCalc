@@ -414,14 +414,21 @@ fn a_binary_save_writes_added_renamed_moved_and_removed_sheets() {
         sheet(book, None, SheetChange::Add { name: "Extra".into() });
         sheet(book, Some(own), SheetChange::Move { position: 2 });
     });
-    same_as_xml("sheet-removed", &|book| {
+    let remove = |book: &mut HostSession| {
         let own = first(book);
         let tab = book.host().sheets()[0].name().text().to_string_lossy();
         sheet(book, None, SheetChange::Add { name: "Kept".into() });
         let kept = book.host().sheets().last().unwrap().id();
         act(book, SkinIntent::EnterCell { at: CellKey::new(kept, 1, 1).unwrap(), text: format!("='{tab}'!A1") });
         sheet(book, Some(own), SheetChange::Remove);
-    });
+    };
+    same_as_xml("sheet-removed", &remove);
+    // Excel opens no .xlsx with an address after the error.
+    let mut book = open(ORACLE);
+    remove(&mut book);
+    let saved = save(&mut book, SaveFormat::Xml).unwrap();
+    let kept = String::from_utf8(binary_part(&saved, "xl/worksheets/dnaSheet1.xml")).unwrap();
+    assert!(kept.contains("<f>#REF!</f>"), "{kept}");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -498,12 +505,19 @@ fn a_binary_save_writes_entered_formulas_of_many_kinds() {
         "=1+ Macro_one( )",
         "=Macro.Two()",
     ];
-    same_as_xml("formulas", &|book| {
+    let enter = |book: &mut HostSession| {
         let sheet = first(book);
         for (row, text) in FORMULAS.iter().enumerate() {
             act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 40 + row as u32, 8).unwrap(), text: (*text).into() });
         }
-    });
+    };
+    for (file, bytes, flags) in [("features", FEATURES, 1), ("local", LOCAL, 0x0F), ("oracle", ORACLE, 1)] {
+        let saved = binary_part(&same("formulas", file, bytes, &enter), "xl/workbook.bin");
+        // A function that nobody defines is listed as a macro only beside a VBA project: Excel opens no other file.
+        let name: Vec<u8> = "Macro_one".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let at = saved.windows(name.len()).rposition(|bytes| bytes == name).expect("the function's name");
+        assert_eq!(saved[at - 13], flags, "{file}");
+    }
 }
 
 /// The first dynamic array of a workbook brings the metadata it needs, also where the workbook has some of another kind.

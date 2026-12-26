@@ -30,6 +30,7 @@ pub(super) struct Window {
     pub(super) title: RefCell<String>,
     /// What the page was last told of updates.
     pub(super) update_told: RefCell<String>,
+    pub(super) macros: super::macro_tools::WindowMacros,
 }
 
 impl Window {
@@ -67,6 +68,7 @@ impl Window {
             opened: RefCell::default(),
             title: RefCell::default(),
             update_told: RefCell::default(),
+            macros: super::macro_tools::WindowMacros::new(options.edit_macros),
         })
     }
 

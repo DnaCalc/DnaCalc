@@ -87,6 +87,9 @@ impl App {
                 }
                 Ok(())
             }
+            "macros.edit" => self.edit_macros_command(),
+            "macros.choose-editor" => self.choose_editor_command(),
+            "macros.debug" => self.debug_macros_command(),
             other => Err(format!("DNA Calc has no command {other:?}")),
         };
         if let Err(why) = done {
