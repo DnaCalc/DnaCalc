@@ -6,7 +6,8 @@ use dna_skin_runtime::nodes::{CommandNode, NodeKind};
 use dna_kit::arrange::qat;
 use dna_kit::command_bar::{BarKind, command_bar};
 use dna_kit::commands::{Args, CommandId};
-use dna_kit::dialogs::customize_ribbon;
+use dna_kit::dialogs::{customize_ribbon, report};
+use dna_kit::report::About;
 use dna_kit::dialogs::customize_toolbar::ARRANGE;
 use dna_kit::{Session, ViewCommand};
 use dna_skin_runtime::qat::{QatPlacement, QatPosition, QatScope, QatSlot};
@@ -25,6 +26,7 @@ pub(super) const TOGGLE: &str = "qat.toggle";
 pub(super) const REMOVE: &str = "qat.remove";
 pub(super) const POSITION: &str = "qat.position";
 const RESET: &str = "qat.reset";
+pub(super) const TELL: &str = "ribbon.tell-us";
 
 fn text<'a>(args: &'a Value, member: &str) -> Result<&'a str, String> {
     args.get(member).and_then(Value::as_str).ok_or_else(|| format!("{member} is needed"))
@@ -106,6 +108,14 @@ pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
         .args(Args::Schema(json!({
             "type": "object", "properties": { "key": { "type": "string" }, "book": { "type": "boolean" } },
             "required": ["key"], "additionalProperties": false,
+        }))),
+        ViewCommand::global(TELL, "Tell us that a ribbon command is missing", &[], move |invocation| {
+            let missing = text(&invocation.args, "command")?.to_owned();
+            report::open(session, About { missing: vec![missing], met_in: "the ribbon", level: None })
+        })
+        .args(Args::Schema(json!({
+            "type": "object", "properties": { "command": { "type": "string" } },
+            "required": ["command"], "additionalProperties": false,
         }))),
         ViewCommand::global(POSITION, "Put the Quick Access Toolbar above or below the ribbon", &[], move |invocation| {
             let position = match invocation.args.as_str() {

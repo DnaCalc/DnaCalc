@@ -107,6 +107,9 @@ mod browser {
     #[wasm_bindgen(start)]
     pub fn start() -> Result<(), JsValue> {
         let window = web_sys::window().ok_or("No browser window")?;
+        if js_sys::Reflect::has(&window, &"__dnacalcDesktop".into())? {
+            dna_kit::ribbon::RibbonProfile::show_developer();
+        }
         let document = window.document().ok_or("No document")?;
         let root = document
             .get_element_by_id("dna-classic")
