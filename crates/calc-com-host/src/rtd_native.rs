@@ -192,17 +192,17 @@ impl ComServer {
         Ok(answer)
     }
 
-    fn connect_through_dispatch(&self, topic: i32, strings: &mut *mut SAFEARRAY) -> windows::core::Result<VARIANT> {
+    /// The strings go by value: a Python server's second result is written to the first argument that goes by reference,
+    /// and that has to be GetNewValues.
+    fn connect_through_dispatch(&self, topic: i32, strings: *mut SAFEARRAY) -> windows::core::Result<VARIANT> {
         let mut fresh = VARIANT_TRUE;
-        let strings = VARIANT_0_0_0 { pparray: strings };
-        self.ask(
-            CONNECT_DATA,
-            &mut [
-                VARIANT::from(topic),
-                values::tagged(VT_BYREF | VT_ARRAY | VT_VARIANT, strings),
-                values::tagged(VT_BYREF | VT_BOOL, VARIANT_0_0_0 { pboolVal: &mut fresh }),
-            ],
-        )
+        // The strings stay the caller's.
+        let mut arguments = std::mem::ManuallyDrop::new([
+            VARIANT::from(topic),
+            values::tagged(VT_ARRAY | VT_VARIANT, VARIANT_0_0_0 { parray: strings }),
+            values::tagged(VT_BYREF | VT_BOOL, VARIANT_0_0_0 { pboolVal: &mut fresh }),
+        ]);
+        self.ask(CONNECT_DATA, &mut *arguments)
     }
 
     fn refresh_through_dispatch(&self) -> windows::core::Result<(i32, *mut SAFEARRAY)> {
@@ -254,7 +254,7 @@ impl RtdServerObject for ComServer {
             unsafe { self.object.ConnectData(topic, &mut array, &mut fresh, &mut initial) }.ok()
         };
         if result.is_err() {
-            match self.connect_through_dispatch(topic, &mut array) {
+            match self.connect_through_dispatch(topic, array) {
                 Ok(value) => {
                     (self.through_dispatch, initial, result) = (true, value, Ok(()));
                 }
@@ -535,7 +535,8 @@ impl IDispatch_Impl for QueuedServer_Impl {
         let done = match dispid {
             CONNECT_DATA => unsafe {
                 let topic = i32::try_from(&arguments[2])?;
-                self.ConnectData(topic, value(1).pparray, value(0).pboolVal.cast(), result)
+                let mut strings = value(1).parray;
+                self.ConnectData(topic, &mut strings, value(0).pboolVal.cast(), result)
             },
             REFRESH_DATA => unsafe {
                 let mut array = ptr::null_mut();
