@@ -42,7 +42,7 @@ pub use registered_macros::{AddinCommands, CallAddin};
 mod scheduled;
 pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
 pub use books::{
-    AppCalculate, BookFactory, BookRunner, BookTarget, HostRuntime, PausableMacro, ReadFile, opener_events_enabled, macro_and_book, set_book_factory,
+    AppCalculate, BookFactory, BookRunner, BookTarget, Told, HostRuntime, PausableMacro, ReadFile, opener_events_enabled, macro_and_book, set_book_factory,
     set_book_read_only,
 };
 

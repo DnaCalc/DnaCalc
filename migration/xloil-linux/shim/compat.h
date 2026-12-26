@@ -30,4 +30,5 @@ static inline int _wcsnicoll(const wchar_t* a, const wchar_t* b, size_t n){ retu
 static inline int wmemcpy_s(wchar_t* d, size_t, const wchar_t* s, size_t n){ memcpy(d,s,n*sizeof(wchar_t)); return 0; }
 static inline int localtime_s(struct tm* out, const time_t* in){ return localtime_r(in, out) ? 0 : errno; }
 static inline void OutputDebugStringW(const wchar_t* text){ fprintf(stderr, "%s\n", xl_utf8(text).c_str()); }
+using std::nullptr_t;  // clang wants it said
 #include "oleauto.h"

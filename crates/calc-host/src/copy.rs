@@ -1684,6 +1684,8 @@ fn copy_edits_from(
             relocate(source_model, formula, source, target)
         }
     };
+    // The trend of each row or column of start values.
+    let mut trends: BTreeMap<u32, calc_func::FillTrend> = BTreeMap::new();
     for row in top..=to.last().row() {
         for column in left..=to.last().column() {
             let target = CellKey::new(to.sheet(), row, column).expect("inside the target area");
@@ -1781,12 +1783,22 @@ fn copy_edits_from(
                         continue;
                     }
                     if n >= 2 && let Some(ys) = ys {
+                        let line = if down { source.column() } else { source.row() };
+                        let trend = match trends.get(&line) {
+                            Some(trend) => *trend,
+                            None => {
+                                let trend = calc_func::FillTrend::fit(&ys, growth, &host.options.numeric)
+                                    .ok_or(CopyRefusal::Series)?;
+                                trends.insert(line, trend);
+                                trend
+                            }
+                        };
                         let index = if down {
                             i64::from(row) - i64::from(from.first().row())
                         } else {
                             i64::from(column) - i64::from(from.first().column())
                         };
-                        let value = trend_value(&ys, growth, index as f64 + 1.0).ok_or(CopyRefusal::Series)?;
+                        let value = i32::try_from(index).ok().and_then(|steps| trend.value(steps)).ok_or(CopyRefusal::Series)?;
                         edits.push(CellEdit::Set {
                             at: target,
                             input: CellInput::Number(FiniteNumber::new(value).ok_or(CopyRefusal::Series)?),
@@ -2187,30 +2199,6 @@ fn uses_name(text: &str, name: &str) -> bool {
         let after = text[at + name.len()..].chars().next();
         !before.is_some_and(word) && !after.is_some_and(word)
     })
-}
-
-/// The least-squares line (or, for growth, the exponential curve) through `ys` at x = 1..n, at `x`.
-fn trend_value(ys: &[f64], growth: bool, x: f64) -> Option<f64> {
-    let ys: Vec<f64> = if growth {
-        ys.iter().map(|y| if *y > 0.0 { Some(y.ln()) } else { None }).collect::<Option<_>>()?
-    } else {
-        ys.to_vec()
-    };
-    let n = ys.len() as f64;
-    let mean_x = (n + 1.0) / 2.0;
-    let mean_y = ys.iter().sum::<f64>() / n;
-    let (mut sxy, mut sxx) = (0.0, 0.0);
-    for (i, y) in ys.iter().enumerate() {
-        let dx = (i + 1) as f64 - mean_x;
-        sxy += dx * (y - mean_y);
-        sxx += dx * dx;
-    }
-    let slope = sxy / sxx;
-    let at = mean_y + slope * (x - mean_x);
-    let value = if growth { at.exp() } else { at };
-    // Excel stores the fitted value at 15 significant digits (5.33333333333333 is 0x4015555555555552).
-    let value = format!("{value:.14e}").parse::<f64>().ok()?;
-    value.is_finite().then_some(value)
 }
 
 /// The built-in AutoFill lists (en-US); a seed matches an entry in any case, and the case of the
