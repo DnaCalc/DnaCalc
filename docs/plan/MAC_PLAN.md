@@ -458,7 +458,7 @@ Checked in the source on 2026-12-24. Look here first when bits differ.
 | On ARM | In our code |
 |---|---|
 | **Fused multiply-add.** C compilers may join `a*b+c` into one step on ARM, with one rounding | Rust never does so by itself. `mul_add` is written out only where Excel's own runtime uses it (`crt_libm.rs`, `crt_pow.rs`, `double_double.rs`) and gives the same bits everywhere |
-| **The system's mathematics library.** Apple's `sin`, `exp`, `log`, `pow` have other last bits than Linux' or Windows' | No worksheet function returns one. `f64::sin` places new moons and the like in `format/calendars.rs`, `exp` and `ln_1p` serve a limit with a wide margin in `depreciation_family.rs`. Outside functions: the Fill command's growth series (`crates/calc-host/src/copy.rs`) and the axes of charts (`chart.rs`) use them, so a filled growth series can differ in the last bit |
+| **The system's mathematics library.** Apple's `sin`, `exp`, `log`, `pow` have other last bits than Linux' or Windows' | No worksheet function returns one. `f64::sin` places new moons and the like in `format/calendars.rs`, `exp` and `ln_1p` serve a limit with a wide margin in `depreciation_family.rs`. Outside functions the axes of charts (`chart.rs`) and trendlines (`trendline.rs`) use them, which nothing stores in a cell. (The fill handle's trends did until 26 December 2026.) |
 | **NaN.** ARM makes a NaN with a positive sign, x86 a negative one | No cell holds a NaN. It matters only to code that looks at a NaN's bits |
 | **Very small numbers.** Some systems flush them to 0 | macOS does not by default. The tests hold recorded answers down there |
 | **A number too large for an integer** | Rust gives the largest integer on both |
