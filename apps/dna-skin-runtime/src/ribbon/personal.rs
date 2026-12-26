@@ -57,7 +57,7 @@ fn plain(kind: ControlKind, label: &str) -> ControlDef {
 }
 
 impl Tree {
-    /// The built-in tabs with what the person's layer says.
+    /// The built-in tabs with what the person's layer says. A built-in tab with nothing to show is not among them.
     pub fn of(base: &RibbonProfile, layer: Option<&Layer>) -> Self {
         // The tabs that are hidden are in the list too.
         let mut shown = layer.cloned().unwrap_or_default();
@@ -70,7 +70,7 @@ impl Tree {
         let profile = apply(base, std::slice::from_ref(&shown)).profile;
         let label = |place: &Placement| place.label.clone()
             .unwrap_or_else(|| profile.nodes.get(&place.def).map_or_else(|| place.def.clone(), |def| def.label.clone()));
-        let tabs = profile.tabs.iter().map(|tab| Tab {
+        let tabs = profile.tabs.iter().filter(|tab| own(&tab.def) || tab.children.iter().any(|group| !group.hidden)).map(|tab| Tab {
             id: tab.def.clone(),
             label: label(tab),
             own: own(&tab.def),
@@ -239,13 +239,14 @@ mod tests {
         assert_eq!(labels(&tree)[..2], ["Home", "Insert"]);
         let developer = at(&tree, "Developer");
         assert!(!tree.tabs[developer].visible);
+        assert!(!labels(&tree).contains(&"Automate"), "a tab with nothing to show is not offered");
 
-        // Developer is ticked, Insert renamed, Home stands after it, Automate is hidden.
+        // Developer is ticked, Insert renamed, Home stands after it, Help is hidden.
         tree.tabs[developer].visible = true;
         tree.tabs[1].label = "Put in".into();
         tree.tabs.swap(0, 1);
-        let automate = at(&tree, "Automate");
-        tree.tabs[automate].visible = false;
+        let help = at(&tree, "Help");
+        tree.tabs[help].visible = false;
         // Home loses its first group, and its last one stands first.
         let home = at(&tree, "Home");
         tree.tabs[home].groups.remove(0);
@@ -269,7 +270,7 @@ mod tests {
         let shown: Vec<_> = resolved.controls.iter().filter(|control| control.kind == ControlKind::Tab && control.section == super::super::Section::Tabs && !control.hidden)
             .map(|control| control.label.as_str()).collect();
         assert_eq!(shown[..3], ["Put in", "Home", "Mine"]);
-        assert!(shown.contains(&"Developer") && !shown.contains(&"Automate"));
+        assert!(shown.contains(&"Developer") && !shown.contains(&"Help"));
         assert!(resolved.controls.iter().any(|control| control.command.as_deref() == Some("edit.undo") && own_control(&control.def)));
         assert_ne!(profile.id, base.id);
         // The window draws the tab too, with its commands.

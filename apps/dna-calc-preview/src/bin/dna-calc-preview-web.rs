@@ -79,6 +79,19 @@ mod browser {
         path.filter(|path| !path.is_empty()).unwrap_or_else(|| file.name())
     }
 
+    /// What the program did about the macros in a code editor.
+    fn receive_macro_news(window: &web_sys::Window, state: Session) -> Result<(), JsValue> {
+        let hear = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+            let news = js_sys::Reflect::get(&event, &JsValue::from_str("detail")).ok().and_then(|detail| detail.as_string());
+            if let Err(why) = dna_kit::macro_editor::hear(state, &news.unwrap_or_default()) {
+                state.refuse(Refusal::Transport(why));
+            }
+        });
+        window.add_event_listener_with_callback("dnacalc-desktop-macros", hear.as_ref().unchecked_ref())?;
+        hear.forget();
+        Ok(())
+    }
+
     /// Reads every file a file input's `change` event brings, and empties the input so that the same choice counts again.
     fn read_files(event: &web_sys::Event, done: impl FnOnce(Result<Vec<(String, Vec<u8>)>, String>) + 'static) {
         let input: web_sys::HtmlInputElement = event_target(event);
@@ -100,6 +113,9 @@ mod browser {
     #[wasm_bindgen(start)]
     pub fn start() -> Result<(), JsValue> {
         let window = web_sys::window().ok_or("No browser window")?;
+        if js_sys::Reflect::has(&window, &"__dnacalcDesktop".into())? {
+            dna_kit::ribbon::RibbonProfile::show_developer();
+        }
         let document = window.document().ok_or("No document")?;
         let root = document
             .get_element_by_id("dna-classic")
@@ -221,6 +237,9 @@ mod browser {
             let desktop = desktop_command(&window);
             if let Some(command) = &desktop {
                 if let Err(error) = receive_desktop_close(&window, state, command.clone()) {
+                    state.refuse(Refusal::Transport(format!("{error:?}")));
+                }
+                if let Err(error) = receive_macro_news(&window, state) {
                     state.refuse(Refusal::Transport(format!("{error:?}")));
                 }
                 if let Err(error) = receive_desktop_opens(&window, state) {

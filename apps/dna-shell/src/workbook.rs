@@ -338,6 +338,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     session.install(document_chrome::commands(session));
     session.install(vec![dna_kit::page::clock::command(session)]);
     session.install(dna_kit::files::commands(session));
+    session.install(dna_kit::macro_editor::commands(session));
     session.install(dna_kit::workbook_open::commands(session));
     session.install(dna_kit::recovery::commands(session));
     chrome.studio.install(session);
@@ -1077,7 +1078,9 @@ pub fn workbook(
     // The ribbon's own tabs, and with them what the loaded add-ins have on it.
     let shown_tabs = Memo::new(move |_| {
         let profile = ribbon_profile()?;
-        Some((profile.clone(), dna_kit::command_bar::profile_tabs(&profile)?))
+        let mut tabs = dna_kit::command_bar::profile_tabs(&profile)?;
+        tabs.iter_mut().for_each(toolbar_menu::offer);
+        Some((profile, tabs))
     });
     let addins = Memo::new(move |_| dna_kit::addin_ribbon::shown(session));
     let all_tabs = Memo::new(move |_| shown_tabs.with(|shown| shown.as_ref()
@@ -1304,11 +1307,13 @@ pub fn workbook(
                     // With what the person changed of it, and its key tips with it.
                     let profile = ribbon_profile()?;
                     let of = profile.clone();
+                    let mut sets = dna_kit::command_bar::profile_contextual(&profile);
+                    sets.iter_mut().flat_map(|set| &mut set.tabs).for_each(toolbar_menu::offer);
                     Some(view! {
                         <div class="dna-book-bars dna-deck-ribbon"
                             on:contextmenu=move |event| toolbar_menu::open(session, false, &of, Some(chrome.deck_folded.get_untracked()), &event)>
                             {dna_kit::command_bar::ribbon_with(session, format!("{}/ribbon", session.view().0), all_tabs.into(),
-                                dna_kit::command_bar::profile_contextual(&profile),
+                                sets,
                                 dna_kit::command_bar::profile_steps(&profile),
                                 chrome.deck_folded.into(), Callback::new(move |()| chrome.deck_folded.set(false)))}
                         </div>
@@ -1374,6 +1379,7 @@ pub fn workbook(
                 {dna_kit::recovery::bar(session)}
                 {arrangement::bar(session)}
                 {suggestion::bar(session)}
+                {macros::stop_bar(session)}
                 {chrome.macros.message_bar(session)}
                 {move || {
                     let Live::Ready(history) = session.read(chrome.history) else { return None; };

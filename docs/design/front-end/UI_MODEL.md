@@ -43,6 +43,7 @@ Two things lie across the levels and hold no parts of their own:
 ## Rules that keep it clear
 
 1. **One place per command on a view's bars.** The ribbon has a command, or the toolbar has it. The Quick Access Toolbar and keys are the person's shortcuts to it, as in Excel.
+   The ribbon shows what works. What is planned, with a tracker item of its own, is greyed: its tip says that it isn't built yet, and a right click offers "Tell us about this". Everything else of Excel's ribbon is hidden, also a whole tab such as Automate, and keeps its Office name for add-ins and imported settings (`missing` in `excel-365-win-en-us.ribbon.json`).
    A view with nothing in it yet may offer its ways to start in the work area, and a panel holds its own buttons while it stands beside another view.
 2. **Save, Undo and Redo are in the title bar**, because they act on the workbook and not on a view.
 3. **The view menu changes what you see, never the workbook.**
