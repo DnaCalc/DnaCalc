@@ -4,7 +4,7 @@
 use crate::{Session, ViewCommand};
 use calc_skin::{ActionToken, ContributedControl, ContributionPlacement, Invocation as How, SurfaceBody, SurfaceId, SurfaceInput, SurfaceValue, ViewToolbar};
 use dna_skin_runtime::commands::{Args, CommandState, Reading, StateValue};
-use dna_skin_runtime::nodes::{Choice, CommandNode, NodeKind, NodeLine, Unavailable};
+use dna_skin_runtime::nodes::{Choice, CommandNode, NodeKind, NodeLine};
 use dna_skin_runtime::ribbon::{Leaf, Resolved, RibbonProfile, Tip, TipAction};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -187,6 +187,9 @@ impl Making<'_> {
                 held.flat_map(|menu| &menu.children).filter_map(|child| self.node(child)).collect()
             };
             if kind == NodeKind::Menu {
+                if flag(control, "enabled") == Some(false) {
+                    node.args = json!({ "enabled": false });
+                }
                 self.fills(control, &mut node);
                 if node.children.is_empty() {
                     return None;
@@ -230,8 +233,9 @@ impl Making<'_> {
         node.args["fills"] = json!({ "surface": self.of.surface.0, "control": token });
         if node.children.is_empty() {
             let mut waits = CommandNode::of(&format!("{}-waits", node.id), NodeKind::Button, "…");
-            waits.args = json!({ "enabled": false });
-            waits.unavailable = Some(Unavailable { owner: self.of.provider.clone(), reason: "The add-in is filling this menu.".into() });
+            // Off itself, but with a command, so that the menu can open.
+            waits.command = Some(PRESS.into());
+            waits.args = json!({ "enabled": false, "tip": "The add-in is filling this menu." });
             node.children.push(waits);
         }
     }
@@ -526,9 +530,14 @@ fn press(session: Session, args: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether an add-in fills the menu of `node` when it opens.
+pub(crate) fn fills(node: &CommandNode) -> bool {
+    node.args["fills"].is_object()
+}
+
 /// The menu of `node` opens: where its add-in fills it, it does so now.
 pub(crate) fn fill(session: Session, node: &CommandNode) {
-    if node.args["fills"].is_object() {
+    if fills(node) {
         let _ = press(session, &node.args["fills"]);
     }
 }

@@ -311,7 +311,8 @@ impl WorkbookAutomation {
             target.key,
             ObjectKey::Report {
                 item: calc_object_model::ReportItem::ChartBorder(..)
-                    | calc_object_model::ReportItem::SeriesBorder(..),
+                    | calc_object_model::ReportItem::SeriesBorder(..)
+                    | calc_object_model::ReportItem::ChartPaint(_, calc_object_model::Paint::Point(..), _),
                 ..
             }
         ) {
@@ -373,7 +374,8 @@ impl WorkbookAutomation {
             target.key,
             ObjectKey::Report {
                 item: calc_object_model::ReportItem::ChartBorder(..)
-                    | calc_object_model::ReportItem::SeriesBorder(..),
+                    | calc_object_model::ReportItem::SeriesBorder(..)
+                    | calc_object_model::ReportItem::ChartPaint(_, calc_object_model::Paint::Point(..), _),
                 ..
             }
         ) {

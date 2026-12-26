@@ -711,9 +711,12 @@ impl WorkbookAutomation {
     fn clear_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         // A table that is cleared whole goes. Of another one that is cleared in part, the headings get their usual names.
-        let mut headings = false;
+        let (mut headings, mut alone) = (false, false);
         self.with_range(target, |access, _, range, _| {
             if let Access::Session(session, _) = access {
+                alone = range.areas().iter().all(|area| {
+                    Self::tables_of(session, range.sheet()).iter().any(|table| table.header_rows > 0 && header_row(table).intersection(*area) == Some(*area))
+                });
                 headings = Self::tables_of(session, range.sheet()).iter().any(|table| {
                     table.header_rows > 0 && !range.areas().iter().any(|area| area.intersection(table.area) == Some(table.area))
                         && range.areas().iter().any(|area| area.intersection(header_row(table)).is_some())
@@ -723,13 +726,25 @@ impl WorkbookAutomation {
         })?;
         if headings {
             self.clear_contents(target, call)?;
+            if alone {
+                return Ok(AutoValue::Bool(true));
+            }
         }
+        self.clear_sparklines(target)?;
         self.mutate_pre(target, call, OWNER, |session, reference| {
             let range = reference.ok_or_else(geometry::type_mismatch)?;
             self.guard_locked(session, range)?;
             for table in Self::tables_of(session, range.sheet()) {
                 if range.areas().iter().any(|area| area.intersection(table.area) == Some(table.area)) {
                     Self::dispatch_table(session, TableChange::Unlist { part: table.part.clone() })?;
+                }
+            }
+            // A filtered list that is cleared whole loses its filter, and its rows show again (Excel 16.0.20729).
+            let filtered = session.host().model().definitions().auto_filter(range.sheet()).map(|filter| filter.area);
+            if filtered.is_some_and(|held| range.areas().iter().any(|area| area.intersection(held) == Some(held))) {
+                let change = WorkbookCommand::AutoFilter { sheet: range.sheet(), revision: session.host().revision().get(), change: crate::FilterChange::Remove };
+                if let Some(error) = session.execute(SessionCommand::Command(change)).error {
+                    return Err(AutoError::not_modelled(format!("Range.Clear: {error}"), OWNER));
                 }
             }
             Ok(PreWrite::Same)
@@ -762,6 +777,24 @@ impl WorkbookAutomation {
         Ok(AutoValue::Bool(true))
     }
 
+    /// `Clear` takes the sparklines of the range along; `ClearContents` and `ClearFormats` leave them.
+    fn clear_sparklines(&self, target: &ObjectRef) -> Result<(), AutoError> {
+        let mut held = false;
+        self.with_range(target, |access, _, range, _| {
+            if let Access::Session(session, _) = access {
+                let (host, sheet) = (session.host(), range.sheet());
+                held = host.model().definitions().sparklines(sheet).iter().flat_map(|group| &group.sparklines).any(|spark| {
+                    host.sparkline_cell(sheet, &spark.cell).is_some_and(|at| range.areas().iter().any(|area| area.contains(at)))
+                });
+            }
+            Ok(AutoValue::Empty)
+        })?;
+        if held && let AutoValue::Object(groups) = self.invoke_named(target, "SparklineGroups", InvokeKind::Get, &[])? {
+            self.invoke_named(&groups, "Clear", InvokeKind::Method, &[])?;
+        }
+        Ok(())
+    }
+
     fn clear_comments(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let refuse = |why| AutoError::not_modelled(format!("Range.ClearComments: {why}"), OWNER);
@@ -786,6 +819,28 @@ impl WorkbookAutomation {
     }
 
     fn clear_contents(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        // The contents of a whole sheet take its tables along (Excel 16.0.20729: `Cells.ClearContents`).
+        let mut tables = false;
+        self.with_range(target, |access, _, range, _| {
+            if let Access::Session(session, _) = access {
+                let whole = calc_value::GridArea::full_sheet(range.sheet());
+                tables = range.areas().contains(&whole) && !Self::tables_of(session, range.sheet()).is_empty();
+            }
+            Ok(AutoValue::Empty)
+        })?;
+        if tables {
+            return self.mutate_pre(target, call, OWNER, |session, reference| {
+                let range = reference.ok_or_else(geometry::type_mismatch)?;
+                self.guard_locked(session, range)?;
+                for table in Self::tables_of(session, range.sheet()) {
+                    Self::dispatch_table(session, TableChange::Unlist { part: table.part.clone() })?;
+                }
+                Ok(PreWrite::Same)
+            }, |session, reference| {
+                let range = reference.ok_or_else(geometry::type_mismatch)?;
+                self.write_range(session, range, None, RangeValueMode::Value)
+            });
+        }
         self.mutate_areas(target, call, |session, range| {
             if call.args.len() > 1 {
                 return Err(geometry::bad_count());

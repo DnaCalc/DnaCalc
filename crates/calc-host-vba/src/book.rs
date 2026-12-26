@@ -91,6 +91,7 @@ impl BookRunner for OwnedBook {
         if session.notify_before_close() {
             return Ok(false);
         }
+        let format = destination.as_ref().map_or(Ok(calc_host::SaveFormat::Xml), |path| calc_host::automation::closing_format(&session, path));
         let host = session.host();
         if file_backed && host.revision() == host.loaded().model().revision() {
             return Ok(true);
@@ -102,8 +103,9 @@ impl BookRunner for OwnedBook {
                 "dc-oxh8w.75",
             ));
         }
+        let policy = calc_host::SavePolicy { format: format?, ..Default::default() };
         let mut bytes = Vec::new();
-        match session.save_without_after_event(&calc_host::SavePolicy::default(), &mut bytes) {
+        match session.save_without_after_event(&policy, &mut bytes) {
             Ok(_) => {}
             Err(calc_host::SaveFailed::Cancelled) => return Err(AutoError::excel(1004, "Close: the save was cancelled")),
             Err(why) => {

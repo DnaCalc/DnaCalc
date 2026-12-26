@@ -1,0 +1,966 @@
+story	what	Excel 16.0.20729 27
+styles	ShapeStyle = 1	ok
+styles	1 style	ShapeStyle=Long 1; BackgroundStyle=Long 0; 
+styles	1 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	1 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 0; ObjectThemeColor=Long 1; TintAndShade=Single 0; Brightness=Single 0; 
+styles	1 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	1 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	1 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 2	ok
+styles	2 style	ShapeStyle=Long 2; BackgroundStyle=Long 0; 
+styles	2 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	2 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; 
+styles	2 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	2 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	2 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 3	ok
+styles	3 style	ShapeStyle=Long 3; BackgroundStyle=Long 0; 
+styles	3 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	3 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3305961; ObjectThemeColor=Long 6; TintAndShade=Single 0; Brightness=Single 0; 
+styles	3 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	3 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	3 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 4	ok
+styles	4 style	ShapeStyle=Long 4; BackgroundStyle=Long 0; 
+styles	4 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	4 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 2386713; ObjectThemeColor=Long 7; TintAndShade=Single 0; Brightness=Single 0; 
+styles	4 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	4 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	4 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 5	ok
+styles	5 style	ShapeStyle=Long 5; BackgroundStyle=Long 0; 
+styles	5 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	5 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 13999631; ObjectThemeColor=Long 8; TintAndShade=Single 0; Brightness=Single 0; 
+styles	5 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	5 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	5 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 6	ok
+styles	6 style	ShapeStyle=Long 6; BackgroundStyle=Long 0; 
+styles	6 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	6 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 9644960; ObjectThemeColor=Long 9; TintAndShade=Single 0; Brightness=Single 0; 
+styles	6 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	6 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	6 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 7	ok
+styles	7 style	ShapeStyle=Long 7; BackgroundStyle=Long 0; 
+styles	7 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	7 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3057486; ObjectThemeColor=Long 10; TintAndShade=Single 0; Brightness=Single 0; 
+styles	7 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	7 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	7 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 8	ok
+styles	8 style	ShapeStyle=Long 8; BackgroundStyle=Long 0; 
+styles	8 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 0; ObjectThemeColor=Long 1; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	8 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 0; ObjectThemeColor=Long 1; TintAndShade=Single -0.85; Brightness=Single 0; 
+styles	8 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	8 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	8 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 9	ok
+styles	9 style	ShapeStyle=Long 9; BackgroundStyle=Long 0; 
+styles	9 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	9 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+styles	9 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	9 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	9 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 10	ok
+styles	10 style	ShapeStyle=Long 10; BackgroundStyle=Long 0; 
+styles	10 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 3305961; ObjectThemeColor=Long 6; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	10 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 994402; ObjectThemeColor=Long 6; TintAndShade=Single -0.85; Brightness=Single 0; 
+styles	10 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	10 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	10 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 11	ok
+styles	11 style	ShapeStyle=Long 11; BackgroundStyle=Long 0; 
+styles	11 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 2386713; ObjectThemeColor=Long 7; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	11 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 600325; ObjectThemeColor=Long 7; TintAndShade=Single -0.85; Brightness=Single 0; 
+styles	11 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	11 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	11 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 12	ok
+styles	12 style	ShapeStyle=Long 12; BackgroundStyle=Long 0; 
+styles	12 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 13999631; ObjectThemeColor=Long 8; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	12 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 5849090; ObjectThemeColor=Long 8; TintAndShade=Single -0.85; Brightness=Single 0; 
+styles	12 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	12 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	12 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 13	ok
+styles	13 style	ShapeStyle=Long 13; BackgroundStyle=Long 0; 
+styles	13 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 9644960; ObjectThemeColor=Long 9; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	13 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3869761; ObjectThemeColor=Long 9; TintAndShade=Single -0.85; Brightness=Single 0; 
+styles	13 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	13 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	13 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 14	ok
+styles	14 style	ShapeStyle=Long 14; BackgroundStyle=Long 0; 
+styles	14 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 3057486; ObjectThemeColor=Long 10; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	14 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 869404; ObjectThemeColor=Long 10; TintAndShade=Single -0.85; Brightness=Single 0; 
+styles	14 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	14 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	14 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 15	ok
+styles	15 style	ShapeStyle=Long 15; BackgroundStyle=Long 0; 
+styles	15 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 0; ObjectThemeColor=Long 1; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	15 line	Visible=Long -1; Weight=Single 2; DashStyle=Long 1; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; 
+styles	15 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	15 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	15 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 16	ok
+styles	16 style	ShapeStyle=Long 16; BackgroundStyle=Long 0; 
+styles	16 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	16 line	Visible=Long -1; Weight=Single 2; DashStyle=Long 1; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; 
+styles	16 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	16 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	16 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 17	ok
+styles	17 style	ShapeStyle=Long 17; BackgroundStyle=Long 0; 
+styles	17 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 3305961; ObjectThemeColor=Long 6; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	17 line	Visible=Long -1; Weight=Single 2; DashStyle=Long 1; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; 
+styles	17 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	17 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	17 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 18	ok
+styles	18 style	ShapeStyle=Long 18; BackgroundStyle=Long 0; 
+styles	18 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 2386713; ObjectThemeColor=Long 7; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	18 line	Visible=Long -1; Weight=Single 2; DashStyle=Long 1; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; 
+styles	18 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	18 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	18 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 19	ok
+styles	19 style	ShapeStyle=Long 19; BackgroundStyle=Long 0; 
+styles	19 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 13999631; ObjectThemeColor=Long 8; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	19 line	Visible=Long -1; Weight=Single 2; DashStyle=Long 1; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; 
+styles	19 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	19 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	19 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 20	ok
+styles	20 style	ShapeStyle=Long 20; BackgroundStyle=Long 0; 
+styles	20 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 9644960; ObjectThemeColor=Long 9; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	20 line	Visible=Long -1; Weight=Single 2; DashStyle=Long 1; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; 
+styles	20 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	20 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	20 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 21	ok
+styles	21 style	ShapeStyle=Long 21; BackgroundStyle=Long 0; 
+styles	21 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 3057486; ObjectThemeColor=Long 10; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	21 line	Visible=Long -1; Weight=Single 2; DashStyle=Long 1; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; 
+styles	21 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	21 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	21 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 22	ok
+styles	22 style	ShapeStyle=Long 22; BackgroundStyle=Long 0; 
+styles	22 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 10197915; ObjectThemeColor=Long 1; TintAndShade=Single 0.33; Brightness=Single 0; Type=Long 2; 
+styles	22 line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 0; ObjectThemeColor=Long 1; TintAndShade=Single 0; Brightness=Single 0; 
+styles	22 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	22 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	22 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 23	ok
+styles	23 style	ShapeStyle=Long 23; BackgroundStyle=Long 0; 
+styles	23 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 12562332; ObjectThemeColor=Long 5; TintAndShade=Single 0.33; Brightness=Single 0; Type=Long 2; 
+styles	23 line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; 
+styles	23 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	23 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	23 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 24	ok
+styles	24 style	ShapeStyle=Long 24; BackgroundStyle=Long 0; 
+styles	24 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 10795253; ObjectThemeColor=Long 6; TintAndShade=Single 0.33; Brightness=Single 0; Type=Long 2; 
+styles	24 line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 3305961; ObjectThemeColor=Long 6; TintAndShade=Single 0; Brightness=Single 0; 
+styles	24 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	24 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	24 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 25	ok
+styles	25 style	ShapeStyle=Long 25; BackgroundStyle=Long 0; 
+styles	25 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 10400925; ObjectThemeColor=Long 7; TintAndShade=Single 0.33; Brightness=Single 0; Type=Long 2; 
+styles	25 line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 2386713; ObjectThemeColor=Long 7; TintAndShade=Single 0; Brightness=Single 0; 
+styles	25 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	25 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	25 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 26	ok
+styles	26 style	ShapeStyle=Long 26; BackgroundStyle=Long 0; 
+styles	26 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 16109468; ObjectThemeColor=Long 8; TintAndShade=Single 0.33; Brightness=Single 0; Type=Long 2; 
+styles	26 line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 13999631; ObjectThemeColor=Long 8; TintAndShade=Single 0; Brightness=Single 0; 
+styles	26 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	26 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	26 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 27	ok
+styles	27 style	ShapeStyle=Long 27; BackgroundStyle=Long 0; 
+styles	27 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 13148112; ObjectThemeColor=Long 9; TintAndShade=Single 0.33; Brightness=Single 0; Type=Long 2; 
+styles	27 line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 9644960; ObjectThemeColor=Long 9; TintAndShade=Single 0; Brightness=Single 0; 
+styles	27 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	27 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	27 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 28	ok
+styles	28 style	ShapeStyle=Long 28; BackgroundStyle=Long 0; 
+styles	28 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 10540456; ObjectThemeColor=Long 10; TintAndShade=Single 0.33; Brightness=Single 0; Type=Long 2; 
+styles	28 line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 3057486; ObjectThemeColor=Long 10; TintAndShade=Single 0; Brightness=Single 0; 
+styles	28 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	28 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	28 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 29	ok
+styles	29 style	ShapeStyle=Long 29; BackgroundStyle=Long 0; 
+styles	29 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 4539717; ObjectThemeColor=Long 1; TintAndShade=Single 0.06; Brightness=Single 0; Type=Long 2; 
+styles	29 line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 0; ObjectThemeColor=Long 1; TintAndShade=Single 0; Brightness=Single 0; 
+styles	29 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	29 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	29 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 30	ok
+styles	30 style	ShapeStyle=Long 30; BackgroundStyle=Long 0; 
+styles	30 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 9532489; ObjectThemeColor=Long 5; TintAndShade=Single 0.06; Brightness=Single 0; Type=Long 2; 
+styles	30 line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; 
+styles	30 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	30 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	30 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 31	ok
+styles	31 style	ShapeStyle=Long 31; BackgroundStyle=Long 0; 
+styles	31 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 5669613; ObjectThemeColor=Long 6; TintAndShade=Single 0.06; Brightness=Single 0; Type=Long 2; 
+styles	31 line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 3305961; ObjectThemeColor=Long 6; TintAndShade=Single 0; Brightness=Single 0; 
+styles	31 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	31 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	31 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 32	ok
+styles	32 style	ShapeStyle=Long 32; BackgroundStyle=Long 0; 
+styles	32 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 5144138; ObjectThemeColor=Long 7; TintAndShade=Single 0.06; Brightness=Single 0; Type=Long 2; 
+styles	32 line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 2386713; ObjectThemeColor=Long 7; TintAndShade=Single 0; Brightness=Single 0; 
+styles	32 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	32 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	32 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 33	ok
+styles	33 style	ShapeStyle=Long 33; BackgroundStyle=Long 0; 
+styles	33 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 14658119; ObjectThemeColor=Long 8; TintAndShade=Single 0.06; Brightness=Single 0; Type=Long 2; 
+styles	33 line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 13999631; ObjectThemeColor=Long 8; TintAndShade=Single 0; Brightness=Single 0; 
+styles	33 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	33 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	33 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 34	ok
+styles	34 style	ShapeStyle=Long 34; BackgroundStyle=Long 0; 
+styles	34 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 10506668; ObjectThemeColor=Long 9; TintAndShade=Single 0.06; Brightness=Single 0; Type=Long 2; 
+styles	34 line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 9644960; ObjectThemeColor=Long 9; TintAndShade=Single 0; Brightness=Single 0; 
+styles	34 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	34 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	34 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 35	ok
+styles	35 style	ShapeStyle=Long 35; BackgroundStyle=Long 0; 
+styles	35 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 5419878; ObjectThemeColor=Long 10; TintAndShade=Single 0.06; Brightness=Single 0; Type=Long 2; 
+styles	35 line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 3057486; ObjectThemeColor=Long 10; TintAndShade=Single 0; Brightness=Single 0; 
+styles	35 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	35 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	35 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 36	ok
+styles	36 style	ShapeStyle=Long 36; BackgroundStyle=Long 0; 
+styles	36 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 4539717; ObjectThemeColor=Long 1; TintAndShade=Single 0.06; Brightness=Single 0; Type=Long 2; 
+styles	36 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	36 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	36 shadow	Visible=Long -1; Type=Long -2; Style=Long 2; Blur=Single 4.5; OffsetX=Single 9.184851E-17; OffsetY=Single 1.5; Size=Single 100; Transparency=Single 0.37; RGB=Long 0; 
+styles	36 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 37	ok
+styles	37 style	ShapeStyle=Long 37; BackgroundStyle=Long 0; 
+styles	37 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 9532489; ObjectThemeColor=Long 5; TintAndShade=Single 0.06; Brightness=Single 0; Type=Long 2; 
+styles	37 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	37 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	37 shadow	Visible=Long -1; Type=Long -2; Style=Long 2; Blur=Single 4.5; OffsetX=Single 9.184851E-17; OffsetY=Single 1.5; Size=Single 100; Transparency=Single 0.37; RGB=Long 0; 
+styles	37 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 38	ok
+styles	38 style	ShapeStyle=Long 38; BackgroundStyle=Long 0; 
+styles	38 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 5669613; ObjectThemeColor=Long 6; TintAndShade=Single 0.06; Brightness=Single 0; Type=Long 2; 
+styles	38 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	38 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	38 shadow	Visible=Long -1; Type=Long -2; Style=Long 2; Blur=Single 4.5; OffsetX=Single 9.184851E-17; OffsetY=Single 1.5; Size=Single 100; Transparency=Single 0.37; RGB=Long 0; 
+styles	38 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 39	ok
+styles	39 style	ShapeStyle=Long 39; BackgroundStyle=Long 0; 
+styles	39 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 5144138; ObjectThemeColor=Long 7; TintAndShade=Single 0.06; Brightness=Single 0; Type=Long 2; 
+styles	39 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	39 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	39 shadow	Visible=Long -1; Type=Long -2; Style=Long 2; Blur=Single 4.5; OffsetX=Single 9.184851E-17; OffsetY=Single 1.5; Size=Single 100; Transparency=Single 0.37; RGB=Long 0; 
+styles	39 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 40	ok
+styles	40 style	ShapeStyle=Long 40; BackgroundStyle=Long 0; 
+styles	40 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 14658119; ObjectThemeColor=Long 8; TintAndShade=Single 0.06; Brightness=Single 0; Type=Long 2; 
+styles	40 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	40 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	40 shadow	Visible=Long -1; Type=Long -2; Style=Long 2; Blur=Single 4.5; OffsetX=Single 9.184851E-17; OffsetY=Single 1.5; Size=Single 100; Transparency=Single 0.37; RGB=Long 0; 
+styles	40 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 41	ok
+styles	41 style	ShapeStyle=Long 41; BackgroundStyle=Long 0; 
+styles	41 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 10506668; ObjectThemeColor=Long 9; TintAndShade=Single 0.06; Brightness=Single 0; Type=Long 2; 
+styles	41 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	41 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	41 shadow	Visible=Long -1; Type=Long -2; Style=Long 2; Blur=Single 4.5; OffsetX=Single 9.184851E-17; OffsetY=Single 1.5; Size=Single 100; Transparency=Single 0.37; RGB=Long 0; 
+styles	41 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 42	ok
+styles	42 style	ShapeStyle=Long 42; BackgroundStyle=Long 0; 
+styles	42 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 5419878; ObjectThemeColor=Long 10; TintAndShade=Single 0.06; Brightness=Single 0; Type=Long 2; 
+styles	42 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	42 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	42 shadow	Visible=Long -1; Type=Long -2; Style=Long 2; Blur=Single 4.5; OffsetX=Single 9.184851E-17; OffsetY=Single 1.5; Size=Single 100; Transparency=Single 0.37; RGB=Long 0; 
+styles	42 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 43	ok
+styles	43 style	ShapeStyle=Long 43; BackgroundStyle=Long 0; 
+styles	43 fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	43 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	43 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	43 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	43 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 44	ok
+styles	44 style	ShapeStyle=Long 44; BackgroundStyle=Long 0; 
+styles	44 fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	44 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	44 text	RGB=Long 8544277; ObjectThemeColor=Long 5; 
+styles	44 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	44 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 45	ok
+styles	45 style	ShapeStyle=Long 45; BackgroundStyle=Long 0; 
+styles	45 fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	45 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	45 text	RGB=Long 3305961; ObjectThemeColor=Long 6; 
+styles	45 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	45 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 46	ok
+styles	46 style	ShapeStyle=Long 46; BackgroundStyle=Long 0; 
+styles	46 fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	46 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	46 text	RGB=Long 2386713; ObjectThemeColor=Long 7; 
+styles	46 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	46 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 47	ok
+styles	47 style	ShapeStyle=Long 47; BackgroundStyle=Long 0; 
+styles	47 fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	47 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	47 text	RGB=Long 13999631; ObjectThemeColor=Long 8; 
+styles	47 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	47 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 48	ok
+styles	48 style	ShapeStyle=Long 48; BackgroundStyle=Long 0; 
+styles	48 fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	48 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	48 text	RGB=Long 9644960; ObjectThemeColor=Long 9; 
+styles	48 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	48 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 49	ok
+styles	49 style	ShapeStyle=Long 49; BackgroundStyle=Long 0; 
+styles	49 fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	49 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	49 text	RGB=Long 3057486; ObjectThemeColor=Long 10; 
+styles	49 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	49 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 50	ok
+styles	50 style	ShapeStyle=Long 50; BackgroundStyle=Long 0; 
+styles	50 fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	50 line	Visible=Long -1; Weight=Single 0.75; DashStyle=Long 1; RGB=Long 0; ObjectThemeColor=Long 1; TintAndShade=Single 0; Brightness=Single 0; 
+styles	50 text	RGB=Long 0; ObjectThemeColor=Long 1; 
+styles	50 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	50 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 51	ok
+styles	51 style	ShapeStyle=Long 51; BackgroundStyle=Long 0; 
+styles	51 fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	51 line	Visible=Long -1; Weight=Single 0.75; DashStyle=Long 1; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; 
+styles	51 text	RGB=Long 8544277; ObjectThemeColor=Long 5; 
+styles	51 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	51 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 52	ok
+styles	52 style	ShapeStyle=Long 52; BackgroundStyle=Long 0; 
+styles	52 fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	52 line	Visible=Long -1; Weight=Single 0.75; DashStyle=Long 1; RGB=Long 3305961; ObjectThemeColor=Long 6; TintAndShade=Single 0; Brightness=Single 0; 
+styles	52 text	RGB=Long 3305961; ObjectThemeColor=Long 6; 
+styles	52 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	52 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 53	ok
+styles	53 style	ShapeStyle=Long 53; BackgroundStyle=Long 0; 
+styles	53 fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	53 line	Visible=Long -1; Weight=Single 0.75; DashStyle=Long 1; RGB=Long 2386713; ObjectThemeColor=Long 7; TintAndShade=Single 0; Brightness=Single 0; 
+styles	53 text	RGB=Long 2386713; ObjectThemeColor=Long 7; 
+styles	53 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	53 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 54	ok
+styles	54 style	ShapeStyle=Long 54; BackgroundStyle=Long 0; 
+styles	54 fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	54 line	Visible=Long -1; Weight=Single 0.75; DashStyle=Long 1; RGB=Long 13999631; ObjectThemeColor=Long 8; TintAndShade=Single 0; Brightness=Single 0; 
+styles	54 text	RGB=Long 13999631; ObjectThemeColor=Long 8; 
+styles	54 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	54 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 55	ok
+styles	55 style	ShapeStyle=Long 55; BackgroundStyle=Long 0; 
+styles	55 fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	55 line	Visible=Long -1; Weight=Single 0.75; DashStyle=Long 1; RGB=Long 9644960; ObjectThemeColor=Long 9; TintAndShade=Single 0; Brightness=Single 0; 
+styles	55 text	RGB=Long 9644960; ObjectThemeColor=Long 9; 
+styles	55 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	55 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 56	ok
+styles	56 style	ShapeStyle=Long 56; BackgroundStyle=Long 0; 
+styles	56 fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	56 line	Visible=Long -1; Weight=Single 0.75; DashStyle=Long 1; RGB=Long 3057486; ObjectThemeColor=Long 10; TintAndShade=Single 0; Brightness=Single 0; 
+styles	56 text	RGB=Long 3057486; ObjectThemeColor=Long 10; 
+styles	56 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	56 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 57	ok
+styles	57 style	ShapeStyle=Long 57; BackgroundStyle=Long 0; 
+styles	57 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0.5; GradientColorType=Long -2; RGB=Long 0; ObjectThemeColor=Long 1; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	57 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	57 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	57 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	57 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 58	ok
+styles	58 style	ShapeStyle=Long 58; BackgroundStyle=Long 0; 
+styles	58 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0.5; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	58 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	58 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	58 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	58 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 59	ok
+styles	59 style	ShapeStyle=Long 59; BackgroundStyle=Long 0; 
+styles	59 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0.5; GradientColorType=Long -2; RGB=Long 3305961; ObjectThemeColor=Long 6; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	59 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	59 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	59 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	59 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 60	ok
+styles	60 style	ShapeStyle=Long 60; BackgroundStyle=Long 0; 
+styles	60 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0.5; GradientColorType=Long -2; RGB=Long 2386713; ObjectThemeColor=Long 7; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	60 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	60 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	60 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	60 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 61	ok
+styles	61 style	ShapeStyle=Long 61; BackgroundStyle=Long 0; 
+styles	61 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0.5; GradientColorType=Long -2; RGB=Long 13999631; ObjectThemeColor=Long 8; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	61 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	61 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	61 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	61 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 62	ok
+styles	62 style	ShapeStyle=Long 62; BackgroundStyle=Long 0; 
+styles	62 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0.5; GradientColorType=Long -2; RGB=Long 9644960; ObjectThemeColor=Long 9; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	62 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	62 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	62 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	62 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 63	ok
+styles	63 style	ShapeStyle=Long 63; BackgroundStyle=Long 0; 
+styles	63 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0.5; GradientColorType=Long -2; RGB=Long 3057486; ObjectThemeColor=Long 10; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	63 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	63 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	63 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	63 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 64	ok
+styles	64 style	ShapeStyle=Long 64; BackgroundStyle=Long 0; 
+styles	64 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 0; ObjectThemeColor=Long 1; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	64 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	64 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	64 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	64 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 65	ok
+styles	65 style	ShapeStyle=Long 65; BackgroundStyle=Long 0; 
+styles	65 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	65 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	65 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	65 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	65 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 66	ok
+styles	66 style	ShapeStyle=Long 66; BackgroundStyle=Long 0; 
+styles	66 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 3305961; ObjectThemeColor=Long 6; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	66 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	66 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	66 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	66 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 67	ok
+styles	67 style	ShapeStyle=Long 67; BackgroundStyle=Long 0; 
+styles	67 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 2386713; ObjectThemeColor=Long 7; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	67 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	67 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	67 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	67 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 68	ok
+styles	68 style	ShapeStyle=Long 68; BackgroundStyle=Long 0; 
+styles	68 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 13999631; ObjectThemeColor=Long 8; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	68 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	68 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	68 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	68 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 69	ok
+styles	69 style	ShapeStyle=Long 69; BackgroundStyle=Long 0; 
+styles	69 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 9644960; ObjectThemeColor=Long 9; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	69 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	69 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	69 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	69 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 70	ok
+styles	70 style	ShapeStyle=Long 70; BackgroundStyle=Long 0; 
+styles	70 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 3057486; ObjectThemeColor=Long 10; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	70 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	70 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	70 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	70 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 71	ok
+styles	71 style	ShapeStyle=Long 71; BackgroundStyle=Long 0; 
+styles	71 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 0; ObjectThemeColor=Long 1; TintAndShade=Single 0; Brightness=Single -0.33; Type=Long 2; 
+styles	71 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	71 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	71 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	71 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 72	ok
+styles	72 style	ShapeStyle=Long 72; BackgroundStyle=Long 0; 
+styles	72 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 5718030; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single -0.33; Type=Long 2; 
+styles	72 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	72 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	72 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	72 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 73	ok
+styles	73 style	ShapeStyle=Long 73; BackgroundStyle=Long 0; 
+styles	73 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 1197995; ObjectThemeColor=Long 6; TintAndShade=Single 0; Brightness=Single -0.33; Type=Long 2; 
+styles	73 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	73 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	73 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	73 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 74	ok
+styles	74 style	ShapeStyle=Long 74; BackgroundStyle=Long 0; 
+styles	74 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 1591313; ObjectThemeColor=Long 7; TintAndShade=Single 0; Brightness=Single -0.33; Type=Long 2; 
+styles	74 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	74 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	74 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	74 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 75	ok
+styles	75 style	ShapeStyle=Long 75; BackgroundStyle=Long 0; 
+styles	75 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 9398794; ObjectThemeColor=Long 8; TintAndShade=Single 0; Brightness=Single -0.33; Type=Long 2; 
+styles	75 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	75 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	75 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	75 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 76	ok
+styles	76 style	ShapeStyle=Long 76; BackgroundStyle=Long 0; 
+styles	76 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 6430059; ObjectThemeColor=Long 9; TintAndShade=Single 0; Brightness=Single -0.33; Type=Long 2; 
+styles	76 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	76 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	76 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	76 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 77	ok
+styles	77 style	ShapeStyle=Long 77; BackgroundStyle=Long 0; 
+styles	77 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 2060340; ObjectThemeColor=Long 10; TintAndShade=Single 0; Brightness=Single -0.33; Type=Long 2; 
+styles	77 line	Visible=Long 0; Weight=Single -2.147484E+09; DashStyle=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+styles	77 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	77 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	77 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	new style	ShapeStyle=Long 9; BackgroundStyle=Long 0; 
+styles	new fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+styles	new line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+styles	new text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+styles	new shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	new effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+styles	ShapeStyle = 0	error 5 Invalid procedure call or argument
+styles	ShapeStyle = 78	error 5 Invalid procedure call or argument
+styles	ShapeStyle = -2	error 5 Invalid procedure call or argument
+styles	ShapeStyle = 10001	ok
+styles	after wrong numbers style	ShapeStyle=Long 10001; BackgroundStyle=Long 0; 
+styles	after wrong numbers fill	Visible=Long 0; Type=Long -2; Transparency=Single 1; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+styles	after wrong numbers line	Visible=Long -1; Weight=Single 1; DashStyle=Long 1; RGB=Long 0; ObjectThemeColor=Long 1; TintAndShade=Single 0; Brightness=Single 0; 
+styles	after wrong numbers text	RGB=Long 0; ObjectThemeColor=Long 13; 
+styles	after wrong numbers shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+styles	after wrong numbers effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+own	own fill style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+own	own fill fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 255; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+own	own fill line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+own	own fill text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+own	own fill shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+own	own fill effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+own	ShapeStyle = 9	ok
+own	own fill, then a style style	ShapeStyle=Long 9; BackgroundStyle=Long 0; 
+own	own fill, then a style fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+own	own fill, then a style line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+own	own fill, then a style text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+own	own fill, then a style shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+own	own fill, then a style effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+own	ShapeStyle = 9	ok
+own	a style, then own fill style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+own	a style, then own fill fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 255; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+own	a style, then own fill line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+own	a style, then own fill text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+own	a style, then own fill shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+own	a style, then own fill effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+own	ShapeStyle = 9	ok
+own	own shadow, then a style style	ShapeStyle=Long 9; BackgroundStyle=Long 0; 
+own	own shadow, then a style fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+own	own shadow, then a style line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+own	own shadow, then a style text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+own	own shadow, then a style shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+own	own shadow, then a style effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+backgrounds	BackgroundStyle = 1	ok
+backgrounds	1 style	ShapeStyle=Long 0; BackgroundStyle=Long 1; 
+backgrounds	1 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+backgrounds	1 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+backgrounds	1 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+backgrounds	1 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+backgrounds	1 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+backgrounds	BackgroundStyle = 2	ok
+backgrounds	2 style	ShapeStyle=Long 0; BackgroundStyle=Long 2; 
+backgrounds	2 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 15263976; ObjectThemeColor=Long 4; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+backgrounds	2 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+backgrounds	2 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+backgrounds	2 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+backgrounds	2 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+backgrounds	BackgroundStyle = 3	ok
+backgrounds	3 style	ShapeStyle=Long 0; BackgroundStyle=Long 3; 
+backgrounds	3 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 4270094; ObjectThemeColor=Long 3; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+backgrounds	3 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+backgrounds	3 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+backgrounds	3 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+backgrounds	3 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+backgrounds	BackgroundStyle = 4	ok
+backgrounds	4 style	ShapeStyle=Long 0; BackgroundStyle=Long 4; 
+backgrounds	4 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 0; ObjectThemeColor=Long 1; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+backgrounds	4 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+backgrounds	4 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+backgrounds	4 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+backgrounds	4 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+backgrounds	BackgroundStyle = 5	ok
+backgrounds	5 style	ShapeStyle=Long 0; BackgroundStyle=Long 5; 
+backgrounds	5 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 5.000001E-02; Brightness=Single 0; Type=Long 2; 
+backgrounds	5 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+backgrounds	5 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+backgrounds	5 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+backgrounds	5 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+backgrounds	BackgroundStyle = 6	ok
+backgrounds	6 style	ShapeStyle=Long 0; BackgroundStyle=Long 6; 
+backgrounds	6 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 15329769; ObjectThemeColor=Long 4; TintAndShade=Single 5.000001E-02; Brightness=Single 0; Type=Long 2; 
+backgrounds	6 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+backgrounds	6 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+backgrounds	6 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+backgrounds	6 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+backgrounds	BackgroundStyle = 7	ok
+backgrounds	7 style	ShapeStyle=Long 0; BackgroundStyle=Long 7; 
+backgrounds	7 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 6375738; ObjectThemeColor=Long 3; TintAndShade=Single 5.000001E-02; Brightness=Single 0; Type=Long 2; 
+backgrounds	7 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+backgrounds	7 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+backgrounds	7 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+backgrounds	7 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+backgrounds	BackgroundStyle = 8	ok
+backgrounds	8 style	ShapeStyle=Long 0; BackgroundStyle=Long 8; 
+backgrounds	8 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 4144959; ObjectThemeColor=Long 1; TintAndShade=Single 5.000001E-02; Brightness=Single 0; Type=Long 2; 
+backgrounds	8 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+backgrounds	8 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+backgrounds	8 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+backgrounds	8 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+backgrounds	BackgroundStyle = 9	ok
+backgrounds	9 style	ShapeStyle=Long 0; BackgroundStyle=Long 9; 
+backgrounds	9 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 16777215; ObjectThemeColor=Long 2; TintAndShade=Single 6.999999E-02; Brightness=Single 0; Type=Long 2; 
+backgrounds	9 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+backgrounds	9 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+backgrounds	9 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+backgrounds	9 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+backgrounds	BackgroundStyle = 10	ok
+backgrounds	10 style	ShapeStyle=Long 0; BackgroundStyle=Long 10; 
+backgrounds	10 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 15527148; ObjectThemeColor=Long 4; TintAndShade=Single 6.999999E-02; Brightness=Single 0; Type=Long 2; 
+backgrounds	10 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+backgrounds	10 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+backgrounds	10 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+backgrounds	10 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+backgrounds	BackgroundStyle = 11	ok
+backgrounds	11 style	ShapeStyle=Long 0; BackgroundStyle=Long 11; 
+backgrounds	11 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 6771785; ObjectThemeColor=Long 3; TintAndShade=Single 6.999999E-02; Brightness=Single 0; Type=Long 2; 
+backgrounds	11 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+backgrounds	11 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+backgrounds	11 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+backgrounds	11 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+backgrounds	BackgroundStyle = 12	ok
+backgrounds	12 style	ShapeStyle=Long 0; BackgroundStyle=Long 12; 
+backgrounds	12 fill	Visible=Long -1; Type=Long 3; Transparency=Single 0; GradientColorType=Long 4; RGB=Long 5000268; ObjectThemeColor=Long 1; TintAndShade=Single 6.999999E-02; Brightness=Single 0; Type=Long 2; 
+backgrounds	12 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+backgrounds	12 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+backgrounds	12 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+backgrounds	12 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+lines	1	ShapeStyle=Long 10009; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 8544277; ObjectThemeColor=Long 5; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10001	ok
+lines	2	ShapeStyle=Long 10001; Weight=Single 1; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 0; ObjectThemeColor=Long 1; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10002	ok
+lines	3	ShapeStyle=Long 10002; Weight=Single 1; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 8544277; ObjectThemeColor=Long 5; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10003	ok
+lines	4	ShapeStyle=Long 10003; Weight=Single 1; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 3305961; ObjectThemeColor=Long 6; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10004	ok
+lines	5	ShapeStyle=Long 10004; Weight=Single 1; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 2386713; ObjectThemeColor=Long 7; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10005	ok
+lines	6	ShapeStyle=Long 10005; Weight=Single 1; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 13999631; ObjectThemeColor=Long 8; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10006	ok
+lines	7	ShapeStyle=Long 10006; Weight=Single 1; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 9644960; ObjectThemeColor=Long 9; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10007	ok
+lines	8	ShapeStyle=Long 10007; Weight=Single 1; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 3057486; ObjectThemeColor=Long 10; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10008	ok
+lines	9	ShapeStyle=Long 10008; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 0; ObjectThemeColor=Long 1; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10009	ok
+lines	10	ShapeStyle=Long 10009; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 8544277; ObjectThemeColor=Long 5; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10010	ok
+lines	11	ShapeStyle=Long 10010; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 3305961; ObjectThemeColor=Long 6; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10011	ok
+lines	12	ShapeStyle=Long 10011; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 2386713; ObjectThemeColor=Long 7; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10012	ok
+lines	13	ShapeStyle=Long 10012; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 13999631; ObjectThemeColor=Long 8; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10013	ok
+lines	14	ShapeStyle=Long 10013; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 9644960; ObjectThemeColor=Long 9; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10014	ok
+lines	15	ShapeStyle=Long 10014; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 3057486; ObjectThemeColor=Long 10; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10015	ok
+lines	16	ShapeStyle=Long 10015; Weight=Single 2; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 0; ObjectThemeColor=Long 1; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10016	ok
+lines	17	ShapeStyle=Long 10016; Weight=Single 2; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 8544277; ObjectThemeColor=Long 5; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10017	ok
+lines	18	ShapeStyle=Long 10017; Weight=Single 2; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 3305961; ObjectThemeColor=Long 6; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10018	ok
+lines	19	ShapeStyle=Long 10018; Weight=Single 2; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 2386713; ObjectThemeColor=Long 7; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10019	ok
+lines	20	ShapeStyle=Long 10019; Weight=Single 2; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 13999631; ObjectThemeColor=Long 8; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10020	ok
+lines	21	ShapeStyle=Long 10020; Weight=Single 2; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 9644960; ObjectThemeColor=Long 9; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10021	ok
+lines	22	ShapeStyle=Long 10021; Weight=Single 2; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 3057486; ObjectThemeColor=Long 10; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10022	ok
+lines	23	ShapeStyle=Long 10022; Weight=Single 1.5; DashStyle=Long 4; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 0; ObjectThemeColor=Long 1; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10023	ok
+lines	24	ShapeStyle=Long 10023; Weight=Single 1.5; DashStyle=Long 4; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 8544277; ObjectThemeColor=Long 5; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10024	ok
+lines	25	ShapeStyle=Long 10024; Weight=Single 1.5; DashStyle=Long 4; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 3305961; ObjectThemeColor=Long 6; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10025	ok
+lines	26	ShapeStyle=Long 10025; Weight=Single 1.5; DashStyle=Long 4; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 2386713; ObjectThemeColor=Long 7; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10026	ok
+lines	27	ShapeStyle=Long 10026; Weight=Single 1.5; DashStyle=Long 4; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 13999631; ObjectThemeColor=Long 8; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10027	ok
+lines	28	ShapeStyle=Long 10027; Weight=Single 1.5; DashStyle=Long 4; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 9644960; ObjectThemeColor=Long 9; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10028	ok
+lines	29	ShapeStyle=Long 10028; Weight=Single 1.5; DashStyle=Long 4; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 1; RGB=Long 3057486; ObjectThemeColor=Long 10; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10029	ok
+lines	30	ShapeStyle=Long 10029; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 3; RGB=Long 0; ObjectThemeColor=Long 1; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10030	ok
+lines	31	ShapeStyle=Long 10030; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 3; RGB=Long 8544277; ObjectThemeColor=Long 5; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10031	ok
+lines	32	ShapeStyle=Long 10031; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 3; RGB=Long 3305961; ObjectThemeColor=Long 6; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10032	ok
+lines	33	ShapeStyle=Long 10032; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 3; RGB=Long 2386713; ObjectThemeColor=Long 7; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10033	ok
+lines	34	ShapeStyle=Long 10033; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 3; RGB=Long 13999631; ObjectThemeColor=Long 8; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10034	ok
+lines	35	ShapeStyle=Long 10034; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 3; RGB=Long 9644960; ObjectThemeColor=Long 9; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10035	ok
+lines	36	ShapeStyle=Long 10035; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 1; EndArrowheadStyle=Long 3; RGB=Long 3057486; ObjectThemeColor=Long 10; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10036	ok
+lines	37	ShapeStyle=Long 10036; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 3; EndArrowheadStyle=Long 3; RGB=Long 0; ObjectThemeColor=Long 1; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10037	ok
+lines	38	ShapeStyle=Long 10037; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 3; EndArrowheadStyle=Long 3; RGB=Long 8544277; ObjectThemeColor=Long 5; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10038	ok
+lines	39	ShapeStyle=Long 10038; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 3; EndArrowheadStyle=Long 3; RGB=Long 3305961; ObjectThemeColor=Long 6; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10039	ok
+lines	40	ShapeStyle=Long 10039; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 3; EndArrowheadStyle=Long 3; RGB=Long 2386713; ObjectThemeColor=Long 7; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10040	ok
+lines	41	ShapeStyle=Long 10040; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 3; EndArrowheadStyle=Long 3; RGB=Long 13999631; ObjectThemeColor=Long 8; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+lines	ShapeStyle = 10041	ok
+lines	42	ShapeStyle=Long 10041; Weight=Single 1.5; DashStyle=Long 1; BeginArrowheadStyle=Long 3; EndArrowheadStyle=Long 3; RGB=Long 9644960; ObjectThemeColor=Long 9; Brightness=Single 0; Visible=Long 0; Blur=Single 5; 
+glow	none style	ShapeStyle=Long 9; BackgroundStyle=Long 0; 
+glow	none fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+glow	none line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+glow	none text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+glow	none shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+glow	none effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+glow	color	RGB=Long -2147483648; ObjectThemeColor=Long -2; Type=Long -2; 
+glow	Radius = 8	ok
+glow	8 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+glow	8 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+glow	8 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+glow	8 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+glow	8 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+glow	8 effects	glow Radius=Single 8; Transparency=Single 0; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+glow	color	RGB=Long 0; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; 
+glow	RGB = 255	ok
+glow	Transparency = 0.4	ok
+glow	color first style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+glow	color first fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+glow	color first line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+glow	color first text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+glow	color first shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+glow	color first effects	glow Radius=Single 0; Transparency=Single 0.4; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+glow	Radius = 11	ok
+glow	color first, then 11 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+glow	color first, then 11 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+glow	color first, then 11 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+glow	color first, then 11 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+glow	color first, then 11 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+glow	color first, then 11 effects	glow Radius=Single 11; Transparency=Single 0.4; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+glow	color	RGB=Long 255; ObjectThemeColor=Long 0; 
+glow	Radius = 18	ok
+glow	ObjectThemeColor = 6	ok
+glow	Transparency = 0.6	ok
+glow	theme color style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+glow	theme color fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+glow	theme color line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+glow	theme color text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+glow	theme color shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+glow	theme color effects	glow Radius=Single 18; Transparency=Single 0.6; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+glow	Radius = 0	ok
+glow	off style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+glow	off fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+glow	off line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+glow	off text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+glow	off shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+glow	off effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+glow	Radius = -1	error 5 Invalid procedure call or argument
+glow	Radius = 200	error 5 Invalid procedure call or argument
+glow	Transparency = 2	error 5 Invalid procedure call or argument
+glow	wrong numbers style	ShapeStyle=Long 9; BackgroundStyle=Long 0; 
+glow	wrong numbers fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+glow	wrong numbers line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+glow	wrong numbers text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+glow	wrong numbers shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+glow	wrong numbers effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+edges	Type = 0	ok
+edges	0 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+edges	0 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+edges	0 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+edges	0 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+edges	0 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+edges	0 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+edges	Type = 1	ok
+edges	1 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+edges	1 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+edges	1 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+edges	1 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+edges	1 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+edges	1 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 1; Radius=Single 1; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+edges	Type = 2	ok
+edges	2 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+edges	2 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+edges	2 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+edges	2 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+edges	2 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+edges	2 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 2; Radius=Single 2.5; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+edges	Type = 3	ok
+edges	3 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+edges	3 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+edges	3 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+edges	3 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+edges	3 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+edges	3 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 3; Radius=Single 5; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+edges	Type = 4	ok
+edges	4 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+edges	4 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+edges	4 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+edges	4 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+edges	4 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+edges	4 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 4; Radius=Single 10; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+edges	Type = 5	ok
+edges	5 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+edges	5 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+edges	5 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+edges	5 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+edges	5 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+edges	5 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 5; Radius=Single 25; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+edges	Type = 6	ok
+edges	6 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+edges	6 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+edges	6 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+edges	6 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+edges	6 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+edges	6 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 6; Radius=Single 50; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+edges	Radius = 7	ok
+edges	radius 7 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+edges	radius 7 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+edges	radius 7 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+edges	radius 7 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+edges	radius 7 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+edges	radius 7 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 7; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+edges	Radius = 0	ok
+edges	radius 0 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+edges	radius 0 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+edges	radius 0 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+edges	radius 0 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+edges	radius 0 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+edges	radius 0 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+edges	Type = 9	error 5 Invalid procedure call or argument
+edges	Radius = 200	error 5 Invalid procedure call or argument
+edges	wrong style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+edges	wrong fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+edges	wrong line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+edges	wrong text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+edges	wrong shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+edges	wrong effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+reflections	Type = 0	ok
+reflections	0 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+reflections	0 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+reflections	0 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+reflections	0 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+reflections	0 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+reflections	0 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+reflections	Type = 1	ok
+reflections	1 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+reflections	1 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+reflections	1 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+reflections	1 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+reflections	1 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+reflections	1 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 1; Transparency=Single 0.48; Size=Single 35; Offset=Single 0; Blur=Single 0.5; 
+reflections	Type = 2	ok
+reflections	2 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+reflections	2 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+reflections	2 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+reflections	2 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+reflections	2 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+reflections	2 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 2; Transparency=Single 0.5; Size=Single 55; Offset=Single 0; Blur=Single 0.5; 
+reflections	Type = 3	ok
+reflections	3 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+reflections	3 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+reflections	3 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+reflections	3 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+reflections	3 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+reflections	3 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 3; Transparency=Single 0.5; Size=Single 90; Offset=Single 0; Blur=Single 0.5; 
+reflections	Type = 4	ok
+reflections	4 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+reflections	4 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+reflections	4 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+reflections	4 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+reflections	4 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+reflections	4 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 4; Transparency=Single 0.5; Size=Single 38.5; Offset=Single 4; Blur=Single 0.5; 
+reflections	Type = 5	ok
+reflections	5 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+reflections	5 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+reflections	5 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+reflections	5 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+reflections	5 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+reflections	5 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 5; Transparency=Single 0.5; Size=Single 55.5; Offset=Single 4; Blur=Single 0.5; 
+reflections	Type = 6	ok
+reflections	6 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+reflections	6 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+reflections	6 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+reflections	6 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+reflections	6 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+reflections	6 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 6; Transparency=Single 0.5; Size=Single 90; Offset=Single 4; Blur=Single 0.5; 
+reflections	Type = 7	ok
+reflections	7 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+reflections	7 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+reflections	7 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+reflections	7 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+reflections	7 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+reflections	7 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 7; Transparency=Single 0.5; Size=Single 40; Offset=Single 8; Blur=Single 0.5; 
+reflections	Type = 8	ok
+reflections	8 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+reflections	8 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+reflections	8 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+reflections	8 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+reflections	8 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+reflections	8 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 8; Transparency=Single 0.5; Size=Single 55.5; Offset=Single 8; Blur=Single 0.5; 
+reflections	Type = 9	ok
+reflections	9 style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+reflections	9 fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+reflections	9 line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+reflections	9 text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+reflections	9 shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+reflections	9 effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 9; Transparency=Single 0.5; Size=Single 92; Offset=Single 8; Blur=Single 0.5; 
+reflections	Size = 50	ok
+reflections	Transparency = 0.5	ok
+reflections	Offset = 4	ok
+reflections	Blur = 2	ok
+reflections	by numbers style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+reflections	by numbers fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 8544277; ObjectThemeColor=Long 5; TintAndShade=Single 0; Brightness=Single 0; Type=Long 2; 
+reflections	by numbers line	Visible=Long -1; Weight=Single 1.5; DashStyle=Long 1; RGB=Long 3351556; ObjectThemeColor=Long 5; TintAndShade=Single -0.85; Brightness=Single 0; 
+reflections	by numbers text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+reflections	by numbers shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+reflections	by numbers effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long -2; Transparency=Single 0.5; Size=Single 50; Offset=Single 4; Blur=Single 2; 
+picked up	PickUp	error 0 
+picked up	Apply	error 0 
+picked up	applied style	ShapeStyle=Long 0; BackgroundStyle=Long 0; 
+picked up	applied fill	Visible=Long -1; Type=Long 1; Transparency=Single 0; GradientColorType=Long -2; RGB=Long 255; ObjectThemeColor=Long 0; TintAndShade=Single 0; Brightness=Single 0; Type=Long 1; 
+picked up	applied line	Visible=Long -1; Weight=Single 4; DashStyle=Long 1; RGB=Long 5849090; ObjectThemeColor=Long 8; TintAndShade=Single -0.85; Brightness=Single 0; 
+picked up	applied text	RGB=Long 16777215; ObjectThemeColor=Long 2; 
+picked up	applied shadow	Visible=Long 0; Type=Long -2; Style=Long -2; Blur=Single 5; OffsetX=Single 2.079952; OffsetY=Single 2.079952; Size=Single 100; Transparency=Single -2.147484E+09; RGB=Long -2147483648; 
+picked up	applied effects	glow Radius=Single 0; Transparency=Single -2.147484E+09; edge Type=Long 0; Radius=Single 0; reflection Type=Long 0; Transparency=Single -2.147484E+09; Size=Single 100; Offset=Single -2.147484E+09; Blur=Single 0; 
+picked up	applied bold	Long -1

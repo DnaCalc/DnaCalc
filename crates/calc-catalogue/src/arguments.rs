@@ -76,7 +76,8 @@ pub fn omitted_takes_default(spelling: &str, index: usize) -> bool {
 /// `=BYROW({1;2},VSTACK(SUM,MAX))` is 1;1 and `=BYROW({1,2;3,4},INDEX(HSTACK(SUM,MAX),{1;2}))` 3;2);
 /// MAP and MAKEARRAY give #VALUE! for an array there. HYPERLINK gives its friendly name back as it
 /// is (sweep280 money r5 HYPL: `=HYPERLINK("http://x",LAMBDA(x,x))` shows #CALC!, ISERROR of it is
-/// FALSE and TYPE of it 128, while a LAMBDA as the link location is #VALUE!).
+/// FALSE and TYPE of it 128, while a LAMBDA as the link location is #VALUE!). FIELDVALUE of one is
+/// #FIELD!, while one as the field name is #VALUE! (Excel 16.0.20729, functions-after-the-update).
 pub fn takes_value_as_is(spelling: &str, index: usize) -> bool {
     AS_IS.binary_search(&spelling).is_ok()
         || matches!(
@@ -84,6 +85,7 @@ pub fn takes_value_as_is(spelling: &str, index: usize) -> bool {
             ("WRAPROWS" | "WRAPCOLS" | "REDUCE" | "SCAN", 2)
                 | ("BYROW" | "BYCOL" | "HYPERLINK", 1)
                 | ("TEXTSPLIT", 5)
+                | ("FIELDVALUE", 0)
         )
 }
 

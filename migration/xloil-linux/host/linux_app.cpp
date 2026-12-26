@@ -615,15 +615,15 @@ namespace xloil
   {
     static const std::set<wstring> offered{ L"SheetChange", L"SheetCalculate", L"SheetSelectionChange", L"AfterCalculate",
       L"NewWorkbook", L"WorkbookOpen", L"WorkbookBeforeSave", L"WorkbookAfterSave", L"WorkbookBeforeClose", L"WorkbookBeforePrint",
-      L"WorkbookNewSheet", L"SheetActivate", L"SheetDeactivate", L"SheetBeforeDoubleClick" };
+      L"WorkbookNewSheet", L"SheetActivate", L"SheetDeactivate", L"SheetBeforeDoubleClick",
+      L"SheetBeforeRightClick", L"WorkbookActivate", L"WorkbookDeactivate" };
     if (!offered.count(event))
     {
       // The other names are of folders that are watched for changes to Python files, and of xlOil's own events.
       static const auto known = [] {
         std::set<wstring> all;
 #define KNOWN(event) all.insert(Event::event().name())
-        KNOWN(SheetBeforeRightClick); KNOWN(WorkbookAfterClose); KNOWN(WorkbookRename);
-        KNOWN(WorkbookActivate); KNOWN(WorkbookDeactivate);
+        KNOWN(WorkbookAfterClose); KNOWN(WorkbookRename);
 #undef KNOWN
         return all;
       }();
@@ -675,6 +675,9 @@ extern "C" __attribute__((visibility("default"))) short xloilTellEvents()
       else if (event == L"WorkbookBeforeClose") Event::WorkbookBeforeClose().fire(book.c_str(), cancel);
       else if (event == L"WorkbookBeforePrint") Event::WorkbookBeforePrint().fire(book.c_str(), cancel);
       else if (event == L"SheetBeforeDoubleClick") Event::SheetBeforeDoubleClick().fire(sheet.c_str(), ExcelRange(arguments.at(1)), cancel);
+      else if (event == L"SheetBeforeRightClick") Event::SheetBeforeRightClick().fire(sheet.c_str(), ExcelRange(arguments.at(1)), cancel);
+      else if (event == L"WorkbookActivate") Event::WorkbookActivate().fire(book.c_str());
+      else if (event == L"WorkbookDeactivate") Event::WorkbookDeactivate().fire(book.c_str());
       if (event.find(L"Before") != wstring::npos)
       {
         // DNA Calc waits for the answer.

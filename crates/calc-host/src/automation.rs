@@ -79,6 +79,7 @@ mod shape_links;
 mod note_shapes;
 mod sought_formats;
 mod shape_looks;
+mod shape_styles;
 mod sparkline_groups;
 pub(crate) mod object_clipboard;
 mod excel4;
@@ -98,7 +99,7 @@ mod print;
 mod print_files;
 mod program;
 pub use program::{ProgramAutomation, ProgramFiles};
-pub use saving::WorkbookFiles;
+pub use saving::{WorkbookFiles, closing_format};
 pub use print::{WorksheetPrint, with_worksheet_print_output};
 mod book_facts;
 pub(crate) mod information;
@@ -114,11 +115,13 @@ mod chart_more;
 mod chart_parts;
 mod chart_places;
 mod chart_points;
+mod chart_settings;
 mod drawing_facts;
 mod drawing_objects;
 pub(crate) mod freeforms;
 mod chart_layouts;
 mod chart_styles;
+mod collections;
 mod object_sets;
 mod scenarios;
 pub(crate) mod slicer_objects;
@@ -376,6 +379,8 @@ pub struct WorkbookAutomation {
     fallback: ValuesOnly<Rc<dyn AutomationHost>>,
     handlers: &'static Handlers<Self>,
     scope: RefCell<Option<Scope>>,
+    /// The shape whose look `Shape.PickUp` took for `Shape.Apply`.
+    picked_up: RefCell<Option<Box<calc_doc_model::Shape>>>,
     /// Tracker identities are interned. Every acquired wrapper owns one reference; views own
     /// their own acquisition too. The model drops its lease when the projection releases it.
     /// The leases live in the runtime's one table (HOST_LAYERS 5.4); this is the workbook they are held for.
@@ -508,6 +513,7 @@ impl WorkbookAutomation {
             policy,
             host,
             scope: RefCell::new(None),
+            picked_up: RefCell::new(None),
             lease_owner: std::cell::Cell::new(None),
             actor: std::cell::Cell::new(Actor::Face),
             grant: std::cell::Cell::new(crate::runtime::Grant::default()),
@@ -658,6 +664,7 @@ impl WorkbookAutomation {
         Self::register_chart_more(&mut handlers);
         Self::register_chart_groups(&mut handlers);
         Self::register_chart_points(&mut handlers);
+        Self::register_chart_settings(&mut handlers);
         Self::register_chart_places(&mut handlers);
         Self::register_saving(&mut handlers);
         Self::register_sort_object(&mut handlers);
@@ -672,12 +679,14 @@ impl WorkbookAutomation {
         Self::register_query_tables(&mut handlers);
         Self::register_sparklines(&mut handlers);
         Self::register_shape_looks(&mut handlers);
+        Self::register_shape_styles(&mut handlers);
         Self::register_everyday(&mut handlers);
         Self::register_threads(&mut handlers);
         Self::register_drawing_objects(&mut handlers);
         Self::register_chart_layouts(&mut handlers);
         Self::register_chart_styles(&mut handlers);
         Self::register_object_sets(&mut handlers);
+        Self::register_collections(&mut handlers);
         Self::register_scenarios(&mut handlers);
         Self::register_slicer_objects(&mut handlers);
         Self::register_freeforms(&mut handlers);
@@ -2275,6 +2284,14 @@ impl ObjectModel for WorkbookAutomation {
             }) {
                 return refusal;
             }
+            // An add-in asks this at its start too, when no workbook may be open yet.
+            if calc_object_model::command_bars::CommandBars::is_collection(target)
+                && call.member.name.starts_with("Get")
+                && !call.arg(0).as_text().is_some_and(|id| id.eq_ignore_ascii_case("FocusActiveCell"))
+                && let Some(answer) = self.office_control(call)
+            {
+                return answer;
+            }
             let workbook = self.workbook_identity()?;
             let runtime = self.runtime();
             let member = call.member.name.as_str();
@@ -2316,11 +2333,6 @@ impl ObjectModel for WorkbookAutomation {
                     return Err(geometry::bad_count());
                 }
                 return self.execute_sort_clear(call.lcid);
-            }
-            if calc_object_model::command_bars::CommandBars::is_collection(target)
-                && let Some(answer) = self.office_control(call)
-            {
-                return answer;
             }
             return runtime.command_bars.invoke(self.application(), target, call, Some(workbook));
         }
@@ -3152,14 +3164,56 @@ fn function_on(
     worksheet_function::catalogue_call(name, args, &mut services)
 }
 struct SessionCells<'a>(&'a HostSession, bool);
+/// The part of a large area that holds anything, in bands of rows from the top down, none of them larger than one read allows.
+fn held_bands(host: &crate::HostState, area: GridArea) -> Vec<GridArea> {
+    const MOST: u64 = 1_048_576;
+    let sheet = area.sheet();
+    let rectangle = |(top, left, bottom, right): (u32, u32, u32, u32)| {
+        let key = |row, column| CellKey::new(sheet, row, column).expect("a cell of the area");
+        GridArea::new(key(top, left), key(bottom, right)).expect("corners in order")
+    };
+    let mut held: Vec<_> = host.occupied_areas(sheet).into_iter()
+        .filter_map(|part| part.intersection(area))
+        .map(|part| (part.first().row(), part.first().column(), part.last().row(), part.last().column()))
+        .collect();
+    held.sort_unstable();
+    let mut bands: Vec<(u32, u32, u32, u32)> = Vec::new();
+    for part in held {
+        if let Some(band) = bands.last_mut() {
+            let both = (band.0, band.1.min(part.1), band.2.max(part.2), band.3.max(part.3));
+            let small = u64::from(both.2 - both.0 + 1) * u64::from(both.3 - both.1 + 1) <= MOST;
+            if part.0 <= band.2 || (part.0 == band.2 + 1 && small) {
+                *band = both;
+                continue;
+            }
+        }
+        bands.push(part);
+    }
+    bands.into_iter()
+        .flat_map(|(top, left, bottom, right)| {
+            let rows = (MOST / u64::from(right - left + 1)) as u32;
+            (top..=bottom).step_by(rows as usize).map(move |from| (from, left, bottom.min(from.saturating_add(rows - 1)), right))
+        })
+        .map(rectangle)
+        .collect()
+}
+
 impl calc_func::CellReader for SessionCells<'_> {
     fn read_area(
         &mut self,
         area: GridArea,
         visit: &mut dyn FnMut(CellKey, &CalcValue) -> std::ops::ControlFlow<()>,
     ) -> Result<(), calc_func::Unreadable> {
-        let value = read_session(self.0, area, self.1).map_err(|_| calc_func::Unreadable)?;
-        if let Some(array) = value.as_array() {
+        // Beyond what the sheet holds there are only blanks, which nobody waits for: `CountA(Cells)`.
+        let bands = if area.cell_count() > 1024 { held_bands(self.0.host(), area) } else { vec![area] };
+        for area in bands {
+            let value = read_session(self.0, area, self.1).map_err(|_| calc_func::Unreadable)?;
+            let Some(array) = value.as_array() else {
+                if visit(area.first(), &value).is_break() {
+                    return Ok(());
+                }
+                continue;
+            };
             for (index, value) in array.iter_row_major().enumerate() {
                 let at = CellKey::new(
                     area.sheet(),
@@ -3168,11 +3222,9 @@ impl calc_func::CellReader for SessionCells<'_> {
                 )
                 .expect("area cell");
                 if visit(at, value).is_break() {
-                    break;
+                    return Ok(());
                 }
             }
-        } else {
-            let _ = visit(area.first(), &value);
         }
         Ok(())
     }
