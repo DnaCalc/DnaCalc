@@ -318,7 +318,8 @@ pub(super) fn fill(area: Area, geometry: &WorksheetGeometry, (width, height): (i
     let columns = measures.col_at(measures.col_start(first.3) + 1.5 * f64::from(width.max(0)) / scale, super::LAST_COLUMN);
     let (mut last_row, mut last_column) = (last.2.max(rows), last.3.max(columns));
     let frozen = (geometry.frozen_rows.min(super::PAGE_ROWS), geometry.frozen_columns.min(super::PAGE_COLUMNS));
-    let rows = |last: u32| read(first.2, last, frozen.0);
+    // Hidden rows are not read: few rows that a filter left can stand far apart.
+    let rows = |last: u32| measures.count_rows(first.2, last) + u64::from(frozen.0.min(first.2 - 1));
     let columns = |last: u32| read(first.3, last, frozen.1);
     let mut budget = super::TABLE_CELLS;
     if large {
@@ -333,8 +334,8 @@ pub(super) fn fill(area: Area, geometry: &WorksheetGeometry, (width, height): (i
         }
     }
     if rows(last_row) * columns(last_column) > budget {
-        let over = rows(last_row).saturating_sub((budget / columns(last_column)).max(1)) as u32;
-        last_row = last_row.saturating_sub(over).max(last.2);
+        let most = (budget / columns(last_column)).saturating_sub(u64::from(frozen.0.min(first.2 - 1)));
+        last_row = measures.row_after(first.2, last_row, most).max(last.2);
     }
     if rows(last_row) * columns(last_column) > budget {
         let over = columns(last_column).saturating_sub((budget / rows(last_row)).max(1)) as u32;
@@ -852,7 +853,9 @@ impl Position {
         };
         let frozen = (self.rows.first_scrolling - 1, self.columns.first_scrolling - 1);
         let columns = |Area(first, last): Area| read(first.3, last.3, frozen.1);
-        let cells = |area: Area| read(area.0.2, area.1.2, frozen.0) * columns(area);
+        // Hidden rows are not read.
+        let rows = |Area(first, last): Area| self.measures.count_rows(first.2, last.2) + u64::from(frozen.0.min(first.2 - 1));
+        let cells = |area: Area| rows(area) * columns(area);
         // A very large screen, or a very small zoom, has less room around it than one request may ask for.
         let parts = || [1.0, 0.5, 0.2].into_iter().map(|part| within((around.0 * part, around.1 * part)));
         let kept = keep.into_iter().flat_map(|(left, right)| parts().map(move |mut area| {
@@ -864,8 +867,8 @@ impl Position {
             .unwrap_or_else(|| {
                 let mut area = within((0.0, 0.0));
                 let most = if self.large { super::GRID_BUDGET.cells } else { super::TABLE_CELLS };
-                let rows = (most / columns(area)).saturating_sub(u64::from(frozen.0)).max(1) as u32;
-                area.1.2 = area.1.2.min(area.0.2 + rows - 1);
+                let rows = (most / columns(area)).saturating_sub(u64::from(frozen.0));
+                area.1.2 = self.measures.row_after(area.0.2, area.1.2, rows);
                 area
             })
     }

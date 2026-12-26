@@ -26994,7 +26994,9 @@ fn dc_pybuk__a_macro_hides_the_rows_to_the_end_and_shows_them_again() {
     assert_eq!(shown(&model), [true, false, true]);
     assert!(hidden(&model, "24:24") && !hidden(&model, "25:25"));
     // More rows before it than a command may list.
-    assert!(put_font(&model, &range(&model, "40000:1048576"), "Hidden", AutoValue::Bool(true)).is_err());
+    assert!(put_font(&model, &range(&model, "300000:1048576"), "Hidden", AutoValue::Bool(true)).is_err());
+    put_font(&model, &range(&model, "40000:1048576"), "Hidden", AutoValue::Bool(true)).unwrap();
+    assert!(!hidden(&model, "39999:39999") && hidden(&model, "40000:40000"));
     let all = obj(invoke(&model, &range(&model, "1:1048576"), "Rows", vec![]).unwrap());
     put_font(&model, &all, "Hidden", AutoValue::Bool(false)).unwrap();
     assert_eq!(shown(&model), [true; 3]);

@@ -41,7 +41,7 @@ mod unicode;
 mod vm;
 
 use compile::Program;
-pub(crate) use replace::{BadReplacement, Replacement, parse_replacement, substitute};
+pub(crate) use replace::{Replacement, parse_replacement, substitute};
 use vm::{Outcome, Vm};
 
 /// Why a pattern gives no matches.
@@ -51,6 +51,8 @@ pub(crate) enum PatternError {
     Unsupported,
     /// A pattern PCRE2 does not compile: the call is `#VALUE!`.
     Invalid,
+    /// A replaced text longer than Excel builds: the call is `#CALC!`.
+    TooLong,
 }
 use PatternError::Invalid;
 

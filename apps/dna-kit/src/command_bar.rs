@@ -608,7 +608,7 @@ fn bar_view(
 
     let focus_node = move |id: &str| {
         let node = root.get_untracked()
-            .and_then(|bar| bar.query_selector(&format!("[data-node='{id}']")).ok().flatten())
+            .and_then(|bar| bar.query_selector(&format!("[data-node='{}']", quoted(&id))).ok().flatten())
             .and_then(|node| node.dyn_into::<web_sys::HtmlElement>().ok());
         node.is_some_and(|node| node.focus().is_ok())
     };
@@ -950,11 +950,24 @@ fn caption(label: &str, mnemonic: Option<char>) -> AnyView {
     }
 }
 
+/// `value` as it stands between the quotes of a selector. The entry of a cell style has the name that a workbook gave it.
+fn quoted(value: &str) -> String {
+    let mut out = String::new();
+    for c in value.chars() {
+        match c {
+            '\'' | '\\' => out.extend(['\\', c]),
+            _ if c.is_control() => out.push_str(&format!("\\{:x} ", u32::from(c))),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 /// Puts the caret in the box at a place of the ribbon, as its key tip asks. In a narrow window the box can stand in the
 /// menu of its group, which is opened first.
 pub(crate) fn enter_box(place: String) {
     let element = |attribute: &str, id: &str| {
-        document().query_selector(&format!("[{attribute}='{id}']")).ok().flatten()?.dyn_into::<web_sys::HtmlElement>().ok()
+        document().query_selector(&format!("[{attribute}='{}']", quoted(id))).ok().flatten()?.dyn_into::<web_sys::HtmlElement>().ok()
     };
     request_animation_frame(move || {
         if let Some(field) = element("data-node", &place) {
@@ -1473,7 +1486,7 @@ pub fn ribbon_with(
         event.prevent_default();
         event.stop_propagation();
         let tab = strip.get_untracked()
-            .and_then(|strip| strip.query_selector(&format!("[data-ribbon-tab='{}']", ids[to])).ok().flatten())
+            .and_then(|strip| strip.query_selector(&format!("[data-ribbon-tab='{}']", quoted(&ids[to]))).ok().flatten())
             .and_then(|tab| tab.dyn_into::<web_sys::HtmlElement>().ok());
         if let Some(tab) = tab {
             let _ = tab.focus();

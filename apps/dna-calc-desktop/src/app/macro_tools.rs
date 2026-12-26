@@ -114,7 +114,7 @@ impl App {
                 format!("The macros are open in {}. Your edits there change this workbook.", editor.name())
             }
             None => {
-                code_editor::show_folder(folder);
+                calc_platform_desktop::dialogs::show_folder(folder);
                 format!("The macros are in {}. Files you save there change this workbook.", folder.display())
             }
         };

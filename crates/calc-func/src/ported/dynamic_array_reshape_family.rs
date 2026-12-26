@@ -573,6 +573,7 @@ pub fn eval_wraprows_prepared(
     // A maximum width does not pad a vector that already fits in a single row.
     let cols = wrap_count.min(flat.len());
     let rows = flat.len().div_ceil(cols);
+    check_generated_shape(rows, cols)?;
     let mut cells = Vec::with_capacity(rows * cols);
     let mut iter = flat.into_iter();
     for _row in 0..rows {
@@ -598,6 +599,7 @@ pub fn eval_wrapcols_prepared(
     let flat = flatten_cells(&source, false);
     let rows = wrap_count.min(flat.len());
     let cols = flat.len().div_ceil(rows);
+    check_generated_shape(rows, cols)?;
     let mut grid = vec![pad_cell.clone(); rows * cols];
     for (index, cell) in flat.into_iter().enumerate() {
         let row = index % rows;

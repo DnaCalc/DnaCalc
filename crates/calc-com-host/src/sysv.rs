@@ -24,6 +24,7 @@ const REGDB_E_CLASSNOTREG: i32 = 0x8004_0154u32 as i32;
 const CLASS_E_NOAGGREGATION: i32 = 0x8004_0110u32 as i32;
 const E_NOINTERFACE: i32 = 0x8000_4002u32 as i32;
 const E_POINTER: i32 = 0x8000_4003u32 as i32;
+const E_OUTOFMEMORY: i32 = 0x8007_000E_u32 as i32;
 const E_INVALIDARG: i32 = 0x8007_0057u32 as i32;
 const E_UNEXPECTED: i32 = 0x8000_FFFFu32 as i32;
 const E_NOTIMPL: i32 = 0x8000_4001u32 as i32;
@@ -149,7 +150,16 @@ fn sa_layout(dims: usize) -> Layout {
     Layout::from_size_align(size_of::<SafeArray>() + dims * size_of::<SafeArrayBound>(), 8).expect("safearray layout")
 }
 fn sa_data_layout(count: usize) -> Layout {
-    Layout::from_size_align((count * size_of::<Variant>()).max(8), 8).expect("safearray data layout")
+    let size = count.checked_mul(size_of::<Variant>()).unwrap_or(usize::MAX);
+    Layout::from_size_align(size.max(8), 8).expect("safearray data layout")
+}
+/// Memory for `layout`; without any the program ends, as everywhere in Rust.
+fn memory(layout: Layout) -> *mut u8 {
+    let made = unsafe { alloc(layout) };
+    if made.is_null() {
+        std::alloc::handle_alloc_error(layout);
+    }
+    made
 }
 /// Build a `SAFEARRAY(VARIANT)` of the given bounds (first dimension first) and elements in
 /// storage order (first dimension fastest). Takes ownership of the element variants.
@@ -157,8 +167,8 @@ fn sa_create(bounds: &[(u32, i32)], elements: Vec<Variant>) -> *mut SafeArray {
     let count: usize = bounds.iter().map(|b| b.0 as usize).product();
     assert_eq!(count, elements.len());
     unsafe {
-        let header = alloc(sa_layout(bounds.len())) as *mut SafeArray;
-        let data = alloc(sa_data_layout(count)) as *mut Variant;
+        let header = memory(sa_layout(bounds.len())) as *mut SafeArray;
+        let data = memory(sa_data_layout(count)) as *mut Variant;
         ptr::copy_nonoverlapping(elements.as_ptr(), data, count);
         header.write(SafeArray {
             dims: bounds.len() as u16,
@@ -217,6 +227,10 @@ fn variant_array(projection: &Rc<SysvProjection>, pointer: *const SafeArray) -> 
     }
     // Public dimension 1 is the last stored bound.
     let b = a.bounds();
+    let count = b.iter().try_fold(1usize, |count, bound| count.checked_mul(bound.elements as usize));
+    if count.is_none_or(|count| count > isize::MAX as usize / size_of::<Variant>() || count > 0 && a.data.is_null()) {
+        return Err(AutoError::Status(DISP_E_TYPEMISMATCH));
+    }
     let element = |index: usize| from_variant(projection, unsafe { &*a.data.add(index) });
     match a.dims {
         1 => {
@@ -225,7 +239,8 @@ fn variant_array(projection: &Rc<SysvProjection>, pointer: *const SafeArray) -> 
         }
         2 => {
             let (rows, columns) = (b[1].elements as usize, b[0].elements as usize);
-            let mut values = Vec::with_capacity(rows * columns);
+            let mut values = Vec::new();
+            values.try_reserve_exact(rows * columns).map_err(|_| AutoError::Status(E_OUTOFMEMORY))?;
             for row in 0..rows {
                 for column in 0..columns {
                     values.push(element(row + column * rows)?);
@@ -241,27 +256,37 @@ fn variant_array(projection: &Rc<SysvProjection>, pointer: *const SafeArray) -> 
         _ => Err(AutoError::not_modelled("Automation SAFEARRAY rank (E11)", "dc-1nbp.6")),
     }
 }
+/// Lets go of the objects that a result holds and nobody gets.
+fn release_result(projection: &SysvProjection, value: &AutoValue) {
+    match value {
+        AutoValue::Object(object) => projection.model.released(object),
+        AutoValue::Array(array) => array.values.iter().for_each(|value| release_result(projection, value)),
+        _ => {}
+    }
+}
+/// The objects of `array` go into the result, or are let go of when it cannot be made.
 fn array_variant(projection: &Rc<SysvProjection>, array: &calc_object_model::AutoArray) -> Result<Variant, AutoError> {
     use calc_object_model::AutoArrayShape::*;
-    let mut elements = Vec::with_capacity(array.values.len());
-    let convert = |value: &AutoValue| to_variant(projection, value.clone());
-    let pointer = match array.shape {
-        Vector { lower } => {
-            for v in &array.values {
-                elements.push(convert(v)?);
-            }
-            sa_create(&[(array.values.len() as u32, lower)], elements)
-        }
+    // Row-major in the model; column-major in the SAFEARRAY.
+    let (order, bounds): (Vec<usize>, _) = match array.shape {
+        Vector { lower } => ((0..array.values.len()).collect(), vec![(array.values.len() as u32, lower)]),
         Matrix { rows, columns, lower } => {
-            // Row-major in the model; column-major in the SAFEARRAY.
-            for column in 0..columns as usize {
-                for row in 0..rows as usize {
-                    elements.push(convert(&array.values[row * columns as usize + column])?);
-                }
-            }
-            sa_create(&[(rows, lower.0), (columns, lower.1)], elements)
+            let columns_first = (0..columns as usize).flat_map(|column| (0..rows as usize).map(move |row| row * columns as usize + column));
+            (columns_first.collect(), vec![(rows, lower.0), (columns, lower.1)])
         }
     };
+    let mut elements = Vec::with_capacity(order.len());
+    for (done, at) in order.iter().enumerate() {
+        match to_variant(projection, array.values[*at].clone()) {
+            Ok(element) => elements.push(element),
+            Err(why) => {
+                elements.iter_mut().for_each(|element| unsafe { clear_element(element) });
+                order[done + 1..].iter().for_each(|at| release_result(projection, &array.values[*at]));
+                return Err(why);
+            }
+        }
+    }
+    let pointer = sa_create(&bounds, elements);
     Ok(Variant::of(VT_ARRAY | VT_VARIANT, pointer as u64))
 }
 
@@ -274,6 +299,10 @@ const BSTR_HEADER: usize = 12;
 /// # Safety
 /// `units` is null or points at `len` readable `u16`s.
 pub unsafe extern "C" fn sys_alloc_string_len(units: *const u16, len: u32) -> *mut u16 {
+    // The length in bytes, and that of the whole, are 32 bits.
+    if len > (u32::MAX - BSTR_HEADER as u32 - 2) / 2 {
+        return ptr::null_mut();
+    }
     let total = BSTR_HEADER + len as usize * 2 + 2;
     let base = unsafe { alloc(Layout::from_size_align(total, 8).expect("bstr layout")) };
     if base.is_null() {
@@ -724,6 +753,7 @@ fn dispatch_arg(projection: &Rc<SysvProjection>, p: *const c_void) -> Result<Aut
 }
 
 fn from_variant(projection: &Rc<SysvProjection>, v: &Variant) -> Result<AutoValue, AutoError> {
+    let _nested = crate::nesting::enter()?;
     let mismatch = || AutoError::Status(DISP_E_TYPEMISMATCH);
     let (vt, by_ref) = (v.vt & !VT_BYREF, v.vt & VT_BYREF != 0);
     let bits = v.value[0];
@@ -798,6 +828,9 @@ fn to_variant(projection: &Rc<SysvProjection>, value: AutoValue) -> Result<Varia
         AutoValue::Text(t) => {
             let units = t.utf16_code_units();
             let bstr = unsafe { sys_alloc_string_len(units.as_ptr(), units.len() as u32) };
+            if bstr.is_null() {
+                return Err(AutoError::Status(E_OUTOFMEMORY));
+            }
             Variant::of(VT_BSTR, bstr as u64)
         }
         AutoValue::Object(target) => Variant::of(VT_DISPATCH, projection.wrap(target) as u64),
@@ -944,9 +977,7 @@ unsafe fn invoke_inner(
         let value = projection.model.invoke(&wrapper.target, &Call { interface, member, args, lcid })?;
         // An object result is one acquisition: release it when it cannot reach the caller.
         if output.is_null() {
-            if let AutoValue::Object(object) = &value {
-                projection.model.released(object);
-            }
+            release_result(projection, &value);
             return Ok(());
         }
         let variant = match to_variant(projection, value.clone()) {
@@ -1151,9 +1182,7 @@ unsafe fn decode_slot(this: *mut Wrapper, interface: InterfaceId, slot: u16, raw
                 }
             }
             None => {
-                if let AutoValue::Object(o) = &value {
-                    projection.model.released(o);
-                }
+                release_result(projection, &value);
             }
         }
         Ok(())

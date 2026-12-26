@@ -854,7 +854,8 @@ them. Text with a line feed that a macro enters turns `WrapText` on.
   `HostState::theme_colours` and `theme_typeface` answer from it for cells, charts and shapes alike. Fonts with a `scheme` get the
   new typeface.
 - A save writes only the colors and typefaces that differ (`save/theme_part.rs`), or a theme of its own in a workbook without one.
-- `Load` reads a color or font scheme from a file. Refused: typefaces for East Asian and complex scripts, `ApplyTheme`, effects.
+- `Load` reads a color or font scheme from a file, and `ApplyTheme` both, from a theme file (.thmx), a workbook or a theme's XML. The
+  workbook keeps its own effects then. Refused: typefaces for East Asian and complex scripts, effects.
 - Not yet compared with Excel: the errors, and whether cells follow a changed typeface at once.
 
 ## 10zd. The palette, macro sheets, and shapes that fit their text (dc-3zb90)
@@ -1026,6 +1027,42 @@ or form, else behind the keys of the worksheet. `Wait` changes nothing. This is 
 even on Windows, and never the dialogs that say what macros may do. Text the notation does not allow gives error 5, a Guarded macro error 70,
 and a host without a page "not available". NumLock, CapsLock and ScrollLock are the person's and are left alone.
 `xlcSendKeys` stays refused.
+
+### 10zp. Charts in space, pictures as fills, macros named by On properties (26 Dec 2026)
+
+Compared with Excel 16.0.20729 unless it says otherwise.
+
+- **3-D charts.** `ChartType` makes columns, bars, lines, areas and pies in space. `InSpace` (chart_design.rs) makes the flat
+  chart and raises it, with the view that Excel writes for each kind; `save/chart/space.rs` writes the file. Exploded pies and
+  stock charts go the same way. Surfaces, cylinders, cones and pyramids stay refused.
+- **Floor and walls** are `ChartElement::Wall`. A pie in space has them too. A flat chart gives the objects, and each of their
+  members fails with 1004. `Chart.Walls` is both walls: what is set on it goes to each.
+- **A chart that becomes another one.** A chart of a file is written as a new part when its kind changes. `renewed_charts` in the
+  application's state leads the objects a macro holds to that part (`of_renewed_chart`).
+- **Fills.** `UserPicture` keeps the picture in the file and in copies; a missing file is error 440, a line error 5. `PresetGradient`
+  has the 24 tables that Excel writes, and `PresetGradientType` names one by its stops.
+- **`Decorative`, `BlackWhiteMode`** are kept and saved. Nothing draws the second.
+- **`TextEffect`** is the shape's own text. `AddTextEffect` stays refused: its letters have effects that a text run doesn't hold.
+- **`ChartWizard`** takes the galleries and formats that were measured, and refuses the others.
+- **`OnSheetActivate`, `OnSheetDeactivate`, `OnEntry`, `OnDoubleClick`** (registered_macros.rs) name a macro as `OnCalculate` does. An
+  unset one reads Empty. Excel ran none of them for what a macro does. That they run for the person, the sheet's own before
+  the workbook's and the application's, follows Microsoft's description and is not measured.
+
+### 10zq. A followed link (26 Dec 2026)
+
+`Worksheet_FollowHyperlink`, `Workbook_SheetFollowHyperlink` and `Application.SheetFollowHyperlink` run in that order after a
+person followed the link of a cell: the page first goes to the place, or hands the address to the browser, and then tells the
+runtime (`TellLinkFollowed`, contract 1.97), only where `HeardClicks::links` says that somebody listens. `Hyperlink.Follow` in
+a macro tells them too, with the new selection already there. A `HYPERLINK` formula and the link of a shape tell nobody (all
+from Excel 16.0.20729).
+
+### 10zr. What the person has selected (26 Dec 2026)
+
+`Selection` and `ActiveChart` know the drawing objects that a person selected on the page, and the page shows what a macro
+selects. The one place for it is `selected_drawing` in the application's state, with the window's `embedded_chart`:
+`HostRuntime::select_objects` writes it for the page, `selected_objects` reads it. A chart that a person selects gives its
+`ChartArea`, as a click on its area does in Excel; that part is not measured. A range that is selected again after a chart
+raises no `SelectionChange` when its cells are the ones selected before.
 
 ## 11. Open items
 

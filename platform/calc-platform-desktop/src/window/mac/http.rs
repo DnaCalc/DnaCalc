@@ -10,7 +10,7 @@ use objc2_foundation::{
     NSData, NSError, NSHTTPURLResponse, NSMutableURLRequest, NSString, NSURL, NSURLRequest, NSURLResponse, NSURLSession,
     NSURLSessionConfiguration, NSURLSessionDelegate, NSURLSessionTask, NSURLSessionTaskDelegate, ns_string,
 };
-use std::{sync::mpsc, time::Duration};
+use std::{sync::mpsc, time::{Duration, Instant}};
 
 /// The time one step (a connect or a wait for data) may take, in seconds, and the whole answer's.
 const STEP: f64 = 6.0;
@@ -77,15 +77,26 @@ pub fn download(url: &str, most: usize, whole: Duration) -> Option<Response> {
         let answer = error.is_null().then(|| {
             let response = response?.downcast_ref::<NSHTTPURLResponse>()?;
             let location = response.valueForHTTPHeaderField(ns_string!("Location")).map(|text| text.to_string());
+            if body.is_some_and(|body| body.length() > most) {
+                return None;
+            }
             let body = body.map(NSData::to_vec).unwrap_or_default();
-            (body.len() <= most).then_some(Response { status: response.statusCode() as u16, location, body })
+            Some(Response { status: response.statusCode() as u16, location, body })
         });
         let _ = told.send(answer.flatten());
     });
     // SAFETY: the block may run on any thread: all it holds is the channel's sender.
     let task = unsafe { session.dataTaskWithRequest_completionHandler(&request, &done) };
     task.resume();
-    let answer = hears.recv_timeout(whole + Duration::from_secs(1)).ok().flatten();
+    let end = Instant::now() + whole + Duration::from_secs(1);
+    let answer = loop {
+        match hears.recv_timeout(Duration::from_millis(20)) {
+            Ok(answer) => break answer,
+            Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < end && task.countOfBytesReceived() <= most as i64 => {}
+            // Out of time, or more than the most is on its way.
+            Err(_) => break None,
+        }
+    };
     session.invalidateAndCancel();
     answer
 }

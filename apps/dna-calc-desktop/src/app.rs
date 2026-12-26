@@ -324,9 +324,9 @@ thread_local! {
 /// of the page's own workbook is parked instead, and the page goes on meanwhile. Escape stops the wait, as it
 /// interrupts a macro in Excel, and so does closing the window.
 fn wait_pump(closed: impl Fn() -> bool) -> bool {
-    HOLDING.set(true);
+    let held = HOLDING.replace(true);
     let escaped = calc_platform_desktop::pump_window_messages();
-    HOLDING.set(false);
+    HOLDING.set(held);
     escaped || closed()
 }
 
@@ -527,6 +527,11 @@ impl App {
         }
         match message.strip_prefix(FORM_MARK) {
             Some(message) => self.form_message(message),
+            // An add-in's dialog or a call to another program pumps this message while the window's workbook answers
+            // an earlier one or calculates. The program's own commands see to that themselves.
+            None if !message.starts_with("desktop:") && self.window().skin.try_borrow_mut().is_err() => {
+                return self.break_held.borrow_mut().push_back((self.window(), message.to_owned()));
+            }
             None => self.request_to_server(message),
         }
         self.sync_vba_debugging();
@@ -565,10 +570,14 @@ impl App {
 
     /// The page's messages held while VBA was stopped or held the thread, once the stopped call returned, in order.
     fn deliver_held(&self) {
-        if self.in_vba_break() || self.replaying.replace(true) {
+        if self.in_vba_break() || HOLDING.get() || self.replaying.replace(true) {
             return;
         }
         loop {
+            // A window that is still busy would only hold its message again.
+            if self.break_held.borrow().front().is_some_and(|(window, _)| window.skin.try_borrow_mut().is_err()) {
+                break;
+            }
             let next = self.break_held.borrow_mut().pop_front();
             let Some((window, message)) = next else { break };
             let _for = self.serving(&window);
@@ -821,7 +830,9 @@ impl App {
     fn fetched(&self) {
         let completed: Vec<_> =
             self.fetch.take().into_iter().map(|(request, kind, reply)| (request, reply.into_value(kind))).collect();
-        self.complete_async(&completed);
+        if !completed.is_empty() {
+            self.complete_async(&completed);
+        }
     }
 
     /// Hands answers to the cells that wait for them. The numbers of the requests are the program's, so each finds the
@@ -877,6 +888,8 @@ impl App {
     /// Native returns, RTD, calculation and the windows' sizes, once per tick.
     fn tick_server(&self) {
         self.update_ribbon();
+        // Windows can drop the message that says so.
+        self.fetched();
         self.take_in_from_addins();
         // Classic's workbook calculates in the carrier's tick; the provisional one here.
         if let Ok(provisional) = self.provisional.try_borrow()
@@ -948,12 +961,14 @@ impl App {
             addins.native().tell_calculations(ended.cancelled, ended.completed);
         }
         let elapsed = window.skin_tick.replace(Instant::now()).elapsed();
-        let Ok(carrier) = window.skin.try_borrow() else { return };
-        for (channel, control, bytes) in carrier.tick(elapsed, Duration::from_millis(6)) {
+        // Posting can bring a message of the page in at once, so nothing is held then.
+        let (packets, connected) = {
+            let Ok(carrier) = window.skin.try_borrow() else { return };
+            (carrier.tick(elapsed, Duration::from_millis(6)), carrier.primary().is_some())
+        };
+        for (channel, control, bytes) in packets {
             self.post_to(channel, &control, bytes.as_deref());
         }
-        let connected = carrier.primary().is_some();
-        drop(carrier);
         // The macros of a workbook that opened into this new window can show their forms now, in opening order.
         let earlier_loads = self.open_windows().iter().take_while(|open| !std::ptr::eq(Rc::as_ptr(open), window))
             .any(|open| open.given.borrow().is_some());

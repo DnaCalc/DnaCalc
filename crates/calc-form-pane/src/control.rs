@@ -234,17 +234,21 @@ impl IOleObject_Impl for Control_Impl {
         Ok(self.extent.get())
     }
     fn Advise(&self, sink: Ref<'_, IAdviseSink>) -> Result<u32> {
-        let mut advice = self.advice.borrow_mut();
-        if advice.is_none() {
-            *advice = Some(unsafe { CreateOleAdviseHolder()? });
-        }
-        match advice.as_ref() {
-            Some(advice) => unsafe { advice.Advise(sink.as_ref()) },
-            None => none(E_FAIL),
-        }
+        // The sink's own code can call back, so nothing is borrowed while it is told.
+        let held = self.advice.borrow().clone();
+        let advice = match held {
+            Some(advice) => advice,
+            None => {
+                let advice = unsafe { CreateOleAdviseHolder()? };
+                self.advice.replace(Some(advice.clone()));
+                advice
+            }
+        };
+        unsafe { advice.Advise(sink.as_ref()) }
     }
     fn Unadvise(&self, connection: u32) -> Result<()> {
-        match self.advice.borrow().as_ref() {
+        let advice = self.advice.borrow().clone();
+        match advice {
             Some(advice) => unsafe { advice.Unadvise(connection) },
             None => none(E_FAIL),
         }

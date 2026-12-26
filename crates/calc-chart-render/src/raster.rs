@@ -38,14 +38,25 @@ fn fonts() -> Arc<usvg::fontdb::Database> {
     .clone()
 }
 
+/// The most pixels one picture here holds, 256 MiB of them.
+const MOST_PIXELS: u64 = 1 << 26;
+
+fn options() -> usvg::Options<'static> {
+    // A drawing names no files.
+    let image_href_resolver = usvg::ImageHrefResolver { resolve_string: Box::new(|_, _| None), ..Default::default() };
+    usvg::Options { fontdb: fonts(), font_family: "Carlito".into(), image_href_resolver, ..Default::default() }
+}
+
 /// The chart drawn `width` by `height` pixels on white.
 pub fn raster(chart: &ChartView, width: u32, height: u32) -> Result<tiny_skia::Pixmap, String> {
     if width == 0 || height == 0 {
         return Err("an empty picture".into());
     }
+    if u64::from(width) * u64::from(height) > MOST_PIXELS {
+        return Err("a picture too large to draw".into());
+    }
     let svg = chart_svg(chart, f64::from(width), f64::from(height)).replace("Calibri,", "Carlito,");
-    let options = usvg::Options { fontdb: fonts(), font_family: "Carlito".into(), ..Default::default() };
-    let tree = usvg::Tree::from_str(&svg, &options).map_err(|e| e.to_string())?;
+    let tree = usvg::Tree::from_str(&svg, &options()).map_err(|e| e.to_string())?;
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("a picture too large to draw")?;
     pixmap.fill(tiny_skia::Color::WHITE);
     resvg::render(&tree, tiny_skia::Transform::identity(), &mut pixmap.as_mut());
@@ -65,9 +76,8 @@ pub(crate) fn boxes(svg: &str) -> std::collections::BTreeMap<String, [f64; 4]> {
             }
         }
     }
-    let options = usvg::Options { fontdb: fonts(), font_family: "Carlito".into(), ..Default::default() };
     let mut found = Default::default();
-    if let Ok(tree) = usvg::Tree::from_str(&svg.replace("Calibri,", "Carlito,"), &options) {
+    if let Ok(tree) = usvg::Tree::from_str(&svg.replace("Calibri,", "Carlito,"), &options()) {
         read(tree.root(), &mut found);
     }
     found
@@ -75,13 +85,17 @@ pub(crate) fn boxes(svg: &str) -> std::collections::BTreeMap<String, [f64; 4]> {
 
 /// The picture's file bytes in `format`.
 pub fn export(chart: &ChartView, width: u32, height: u32, format: ExportFormat) -> Result<Vec<u8>, String> {
+    let sides = || Ok::<_, String>((u16::try_from(width).map_err(|e| e.to_string())?, u16::try_from(height).map_err(|e| e.to_string())?));
+    if format != ExportFormat::Png {
+        sides()?;
+    }
     let pixmap = raster(chart, width, height)?;
     match format {
         ExportFormat::Png => pixmap.encode_png().map_err(|e| e.to_string()),
         ExportFormat::Jpg => {
             let rgb: Vec<u8> = pixmap.pixels().iter().flat_map(|p| [p.red(), p.green(), p.blue()]).collect();
             let mut out = Vec::new();
-            let (w, h) = (u16::try_from(width).map_err(|e| e.to_string())?, u16::try_from(height).map_err(|e| e.to_string())?);
+            let (w, h) = sides()?;
             jpeg_encoder::Encoder::new(&mut out, 90)
                 .encode(&rgb, w, h, jpeg_encoder::ColorType::Rgb)
                 .map_err(|e| e.to_string())?;
@@ -89,7 +103,7 @@ pub fn export(chart: &ChartView, width: u32, height: u32, format: ExportFormat) 
         }
         ExportFormat::Gif => {
             let mut rgb: Vec<u8> = pixmap.pixels().iter().flat_map(|p| [p.red(), p.green(), p.blue()]).collect();
-            let (w, h) = (u16::try_from(width).map_err(|e| e.to_string())?, u16::try_from(height).map_err(|e| e.to_string())?);
+            let (w, h) = sides()?;
             let mut out = Vec::new();
             {
                 let mut encoder = gif::Encoder::new(&mut out, w, h, &[]).map_err(|e| e.to_string())?;
@@ -179,5 +193,7 @@ mod tests {
         let (h, w) = (u16::from_be_bytes([jpg[sof + 5], jpg[sof + 6]]), u16::from_be_bytes([jpg[sof + 7], jpg[sof + 8]]));
         assert_eq!((w, h), (400, 267));
         assert!(raster(&chart, 0, 10).is_err());
+        assert!(raster(&chart, 20_000, 20_000).is_err());
+        assert!(export(&chart, 70_000, 1, ExportFormat::Jpg).is_err());
     }
 }

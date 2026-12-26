@@ -51,6 +51,8 @@ pub mod kinds {
 
 /// The largest message either end takes: a session file crosses whole, as base64 text.
 pub const LIMIT: usize = 512 << 20;
+/// The most events and refused frames that are kept.
+const MOST_KEPT: usize = 1024;
 
 /// What the page is told when the surrogate is not running (it stopped, and was not restarted).
 pub const NOT_RUNNING: &str =
@@ -592,14 +594,26 @@ impl<W: Wire> Remote<W> {
     /// The surrogate's events since the last call: `rtd` when the page should evaluate again.
     pub fn take_events(&mut self) -> Vec<String> {
         if self.running() {
-            if let Received::Bytes(bytes) = self.wire.receive(Duration::ZERO) {
-                self.link.receive(&bytes);
-            }
-            if let Err(error) = self.take(&mut |_| None) {
-                self.fail(error.to_string());
-            }
+            self.take_what_is_here();
         }
         std::mem::take(&mut self.events)
+    }
+
+    /// Takes what has arrived, without waiting. A closed connection is known only once its last bytes are taken.
+    fn take_what_is_here(&mut self) {
+        let closed = match self.wire.receive(Duration::ZERO) {
+            Received::Bytes(bytes) => {
+                self.link.receive(&bytes);
+                false
+            }
+            Received::Quiet => false,
+            Received::Closed => true,
+        };
+        if let Err(error) = self.take(&mut |_| None) {
+            self.fail(error.to_string());
+        } else if closed {
+            self.fail("the add-in process ended".to_owned());
+        }
     }
 
     /// The surrogate stopped (it exited, or the supervisor ended it): every open call's outcome is
@@ -625,7 +639,11 @@ impl<W: Wire> Remote<W> {
             match next {
                 Incoming::Hello => {}
                 Incoming::Event { payload, .. } => {
-                    self.events.push(String::from_utf8_lossy(&payload).into_owned());
+                    // An event says that something changed: saying it twice before it is heard adds nothing.
+                    let event = String::from_utf8_lossy(&payload).into_owned();
+                    if self.events.len() < MOST_KEPT && !self.events.contains(&event) {
+                        self.events.push(event);
+                    }
                 }
                 Incoming::Refused(refusal) => {
                     if let calc_surrogate_wire::Refusal::Late { request } = &refusal
@@ -633,7 +651,17 @@ impl<W: Wire> Remote<W> {
                     {
                         self.late = None;
                     }
-                    self.refused.push(refusal);
+                    // The surrogate waits for an answer, also to what it should not ask.
+                    if let calc_surrogate_wire::Refusal::Parent { request, .. } = &refusal
+                        && let Ok(bytes) = self.link.decline_callback(*request)
+                        && let Err(why) = self.wire.send(&bytes)
+                    {
+                        self.fail(why);
+                        return Err(WireError::Closed);
+                    }
+                    if self.refused.len() < MOST_KEPT {
+                        self.refused.push(refusal);
+                    }
                 }
                 other => {
                     if let Some(kept) = answer(other) {
@@ -666,6 +694,7 @@ impl<W: Wire> Remote<W> {
             return Ok(Waited::Stopped);
         }
         let deadline = Instant::now() + limit;
+        let mut pumped = Instant::now();
         loop {
             let mut served = Vec::new();
             let taken = self.take(&mut |incoming| match incoming {
@@ -717,16 +746,18 @@ impl<W: Wire> Remote<W> {
                 self.late = Some(id);
                 return Ok(Waited::TimedOut);
             }
+            // The person stopped the add-in process: the caller ends it, and this call's outcome is
+            // unknown. Also a process that never stops talking can be stopped.
+            if pumped.elapsed() >= Duration::from_millis(10) {
+                pumped = Instant::now();
+                if !pump() {
+                    self.fail("stopped by the person".to_owned());
+                    return Ok(Waited::Stopped);
+                }
+            }
             match self.wire.receive(Duration::from_millis(10)) {
                 Received::Bytes(bytes) => self.link.receive(&bytes),
-                Received::Quiet => {
-                    // The person stopped the add-in process: the caller ends it, and this call's
-                    // outcome is unknown.
-                    if !pump() {
-                        self.fail("stopped by the person".to_owned());
-                        return Ok(Waited::Stopped);
-                    }
-                }
+                Received::Quiet => {}
                 Received::Closed => {
                     self.fail("the add-in process ended".to_owned());
                     return Ok(Waited::Stopped);
@@ -741,12 +772,7 @@ impl<W: Wire> Remote<W> {
         if self.late.is_none() {
             return false;
         }
-        if let Received::Bytes(bytes) = self.wire.receive(Duration::ZERO) {
-            self.link.receive(&bytes);
-        }
-        if let Err(error) = self.take(&mut |_| None) {
-            self.fail(error.to_string());
-        }
+        self.take_what_is_here();
         self.late.is_some()
     }
 
@@ -905,6 +931,7 @@ mod tests {
             _path: &Path,
             _project: &[u8],
             _install: bool,
+            _level: dna_onecalc::MacroSecurity,
         ) -> Result<Vec<String>, String> {
             Err("no VBA add-ins here".to_owned())
         }
@@ -914,7 +941,7 @@ mod tests {
         fn loaded_xlam(&self) -> Vec<(PathBuf, Vec<String>)> {
             Vec::new()
         }
-        fn load_vba(&mut self, _name: &str, _source: &str) -> Result<(), String> {
+        fn load_vba(&mut self, _name: &str, _source: &str, _level: dna_onecalc::MacroSecurity) -> Result<(), String> {
             Err("no VBA here".to_owned())
         }
         fn unload_vba(&mut self) {}

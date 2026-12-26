@@ -365,7 +365,10 @@ fn target_names(resolved: &ResolvedTargets) -> String {
 }
 
 fn dependencies(ws: &Workspace, config: &Config, resolved: &ResolvedTargets) -> CheckResult {
-    let mut findings = Vec::new();
+    let mut findings = match std::fs::read_to_string(ws.root.join("Cargo.lock")) {
+        Ok(lock) => repeated_revisions(&lock),
+        Err(e) => vec![format!("Cargo.lock: {e}")],
+    };
     for member in &ws.members {
         if !member.is_portable() && !member.is_native_only() {
             findings.push(format!(
@@ -453,6 +456,24 @@ fn dependencies(ws: &Workspace, config: &Config, resolved: &ResolvedTargets) -> 
         "by_target": details,
     });
     CheckResult::new("dependencies", summary, findings, details)
+}
+
+/// Our own repositories that the lock file takes from more than one commit. CalcForms compiles its VBA with CalcVBA to an
+/// image that DNA Calc loads with CalcVBA, so all of them must have the same one.
+fn repeated_revisions(lock: &str) -> Vec<String> {
+    let mut commits: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for line in lock.lines() {
+        let Some(source) = line.strip_prefix("source = \"git+https://github.com/DnaCalc/") else { continue };
+        if let Some((repository, commit)) = source.trim_end_matches('"').split_once('#') {
+            let name = repository.split(['.', '?']).next().unwrap_or(repository);
+            commits.entry(name).or_default().insert(commit);
+        }
+    }
+    let repeated = commits.into_iter().filter(|(_, commits)| commits.len() > 1);
+    repeated.map(|(name, commits)| {
+        let commits: Vec<_> = commits.into_iter().collect();
+        format!("Cargo.lock takes {name} from {}: name one revision everywhere, also in CalcForms", commits.join(" and "))
+    }).collect()
 }
 
 /// The macros that read another file into the crate as code or text, which the source scans do
@@ -964,6 +985,20 @@ exit code: {:?}
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    /// Native-only: tests a native program.
+    #[test]
+    fn one_repository_of_ours_from_two_commits_is_found() {
+        let lock = |second: &str| format!(
+            "source = \"git+https://github.com/DnaCalc/CalcVBA.git?rev=aa#aa\"\n\
+             source = \"git+https://github.com/DnaCalc/CalcVBA?rev={second}#{second}\"\n\
+             source = \"git+https://github.com/DnaCalc/CalcForms.git?rev=cc#cc\"\n"
+        );
+        assert!(repeated_revisions(&lock("aa")).is_empty());
+        let found = repeated_revisions(&lock("bb"));
+        assert_eq!(found.len(), 1);
+        assert!(found[0].contains("CalcVBA from aa and bb"), "{found:?}");
+    }
 
     fn real_config() -> Config {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("architecture.json");

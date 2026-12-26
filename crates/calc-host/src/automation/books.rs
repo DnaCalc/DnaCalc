@@ -1080,10 +1080,14 @@ pub fn opener_events_enabled() -> bool {
 
 /// Run `open` for `runtime` with the opener's `EnableEvents` visible to the factory, restoring the previous value after.
 fn with_opener_events<T>(runtime: &Rc<HostRuntime>, open: impl FnOnce() -> T) -> T {
-    let previous_opening = OPENING.with(|o| o.borrow_mut().replace(Rc::downgrade(runtime)));
-    let out = open();
-    OPENING.with(|o| *o.borrow_mut() = previous_opening);
-    out
+    struct Restore(Option<std::rc::Weak<HostRuntime>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OPENING.with(|o| *o.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = Restore(OPENING.with(|o| o.borrow_mut().replace(Rc::downgrade(runtime))));
+    open()
 }
 
 /// Install the factory `Workbooks.Add` and `Workbooks.Open` use in this thread's default runtime.
@@ -1296,9 +1300,15 @@ impl WorkbookAutomation {
     }
     pub(super) fn register_books(handlers: &mut Handlers<Self>) {
         handlers.on("Application", "OnKey", InvokeKind::Method, Self::on_key);
-        for owner in ["Application", "Worksheet"] {
-            handlers.on(owner, "OnCalculate", InvokeKind::Get, Self::on_calculate);
-            handlers.on(owner, "OnCalculate", InvokeKind::Put, Self::on_calculate);
+        for (owner, members) in [
+            ("Application", &["OnCalculate", "OnSheetActivate", "OnSheetDeactivate", "OnEntry", "OnDoubleClick"][..]),
+            ("Workbook", &["OnSheetActivate", "OnSheetDeactivate"]),
+            ("Worksheet", &["OnCalculate", "OnSheetActivate", "OnSheetDeactivate", "OnEntry", "OnDoubleClick"]),
+        ] {
+            for member in members {
+                handlers.on(owner, member, InvokeKind::Get, Self::on_moment);
+                handlers.on(owner, member, InvokeKind::Put, Self::on_moment);
+            }
         }
         handlers.on("Application", "OnTime", InvokeKind::Method, Self::schedule_macro);
         handlers.on("Application", "Wait", InvokeKind::Method, Self::wait);
@@ -1514,7 +1524,10 @@ impl WorkbookAutomation {
             let id = match call.arg(0) {
                 AutoValue::Missing => self.make_workbook(|| factory.add())?,
                 AutoValue::Text(path) => {
-                    self.make_workbook(|| factory.add_from(&self.full_path(&path.to_string_lossy()), &|path| self.read_file(path)))?
+                    let path = self.full_path(&path.to_string_lossy());
+                    let id = self.make_workbook(|| factory.add_from(&path, &|path| self.read_file(path)))?;
+                    self.made_from(id, path);
+                    id
                 }
                 other => match template_kind(other) {
                     Some(-4167) => self.make_workbook(|| factory.add_worksheet())?,
@@ -1595,7 +1608,8 @@ impl WorkbookAutomation {
             && let Ok(mut session) = session.try_borrow_mut()
             && reach.level() < session.formula_policy().level()
         {
-            session.set_formula_policy(reach);
+            // The level alone: what was allowed to the other workbook was not allowed to this one.
+            session.set_formula_policy(crate::FormulaPolicy::from_level(reach.level()));
         }
         Ok(id)
     }
@@ -1608,6 +1622,15 @@ impl WorkbookAutomation {
             let macro_enabled = session.host().model().definitions().macro_enabled();
             session.set_file_identity(path.rsplit(['/', '\\']).next().unwrap_or(&path), macro_enabled);
             session.set_file_location(files.program_path(path));
+        }
+    }
+    /// The new workbook `id` was made from the file that this macro names `path`, and may do what that file may.
+    fn made_from(&self, id: u64, path: String) {
+        if let Some(files) = self.host.workbook_files()
+            && let Some(session) = self.runtime().session_of(id)
+            && let Ok(mut session) = session.try_borrow_mut()
+        {
+            session.set_template_location(files.program_path(path));
         }
     }
     fn make_active(&self, id: u64) {

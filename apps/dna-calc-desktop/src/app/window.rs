@@ -44,7 +44,7 @@ impl Window {
             let user_data = calc_platform_desktop::folders::page_data();
             let mut browser_args = options.webview_args.clone();
             if let Some(port) = options.debug_port {
-                browser_args.push_str(&format!(" --remote-debugging-port={port} --remote-allow-origins=*"));
+                browser_args.push_str(&format!(" --remote-debugging-port={port} --remote-allow-origins=http://127.0.0.1:{port},http://localhost:{port}"));
             }
             let options = WebViewOptions { user_data: &user_data, browser_args, look: start_look(), host: HOST };
             WebView::begin(shell.workbook_hwnd(), &options)

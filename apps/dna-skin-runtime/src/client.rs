@@ -449,6 +449,13 @@ impl Client {
         self.complete(request, move |reply| complete(!matches!(reply, Ok(WorkbookReply::Clicked { goes_on: false }))));
     }
 
+    /// Tells the macros and add-ins that the link of the cell `at` was followed ([`WorkbookRequest::TellLinkFollowed`]).
+    pub fn tell_link_followed(&mut self, at: Key) {
+        if let Some(stamp) = self.stamp() {
+            self.complete(WorkbookRequest::TellLinkFollowed { workbook: stamp.workbook, at }, |_| {});
+        }
+    }
+
     /// Asks once and gives the typed answer to `complete`. A dialog's OK uses this where its
     /// outcome is read from the workbook, as Go To Special's is.
     pub fn ask_once<Q: Query>(&mut self, query: Q, complete: impl FnOnce(Result<Answer<Q::Answer>, Refusal>) + 'static) {

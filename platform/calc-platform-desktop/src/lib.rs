@@ -43,10 +43,14 @@ pub mod origin;
 pub mod page_origin;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod start_look;
+#[cfg(not(target_arch = "wasm32"))]
+mod replace;
 pub mod start_time;
 pub mod surrogate;
 #[cfg(windows)]
 mod background;
+#[cfg_attr(not(any(windows, feature = "window")), allow(dead_code))]
+mod jobs;
 #[cfg(windows)]
 pub mod characters;
 #[cfg(windows)]
@@ -66,6 +70,8 @@ mod window;
 #[cfg(windows)]
 pub mod winhttp;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use replace::write_replacing;
 pub use start_look::StartLook;
 pub use bridge::{SEPARATOR, base64, proposed_name, split_message, unbase64};
 #[cfg(all(unix, feature = "window"))]
@@ -78,7 +84,7 @@ pub use background::{Background, WM_BACKGROUND};
 #[cfg(windows)]
 pub use shell::{
     CloseHandler, ObjectHandler, Placement, Shell, client_size, dark_system, enable_window, placement_of, pump_pending,
-    pump_window_messages, set_window_title, window_inside, show_window, window_active, window_visible,
+    pump_window_messages, set_window_title, screen_width, window_inside, show_window, window_active, window_visible,
 };
 #[cfg(windows)]
 pub use task_pane::TaskPane;
@@ -89,6 +95,20 @@ pub use webview::{
     RUNTIME_DOWNLOAD, StartingWebView, ThreadMessage, ThreadTimer, WebView, WebViewOptions, per_monitor_dpi_aware, run_message_loop,
     runtime_version,
 };
+
+/// A folder as the desktop outside Windows opens it: a `file:` address.
+#[cfg_attr(not(all(unix, feature = "window")), allow(dead_code))]
+fn folder_address(folder: &std::path::Path) -> String {
+    let mut address = "file://".to_owned();
+    for byte in folder.as_os_str().as_encoded_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-_.~".contains(byte) {
+            address.push(char::from(*byte));
+        } else {
+            address.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    address
+}
 
 /// The address of `file` of the page that the program itself serves ([`WebView::serve_assets`]).
 #[cfg(any(windows, feature = "window"))]
@@ -209,6 +229,12 @@ fn cores_of_system() -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    /// Native-only: how the desktop outside Windows names a folder.
+    #[test]
+    fn a_folder_has_an_address() {
+        assert_eq!(super::folder_address(std::path::Path::new("/tmp/Bü 1 macros")), "file:///tmp/B%C3%BC%201%20macros");
+    }
+
     use super::*;
 
     #[test]

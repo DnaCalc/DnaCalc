@@ -44,6 +44,17 @@ pub(crate) struct OpenPane {
     later: RefCell<Option<VecDeque<(u64, String)>>>,
 }
 
+impl OpenPane {
+    pub(crate) fn detach(&self, session: &RefCell<HostSession>) {
+        if let Ok(mut session) = session.try_borrow_mut() {
+            self.office.detach(&mut session);
+        }
+    }
+}
+
+/// The most a page may ask while its batch before waits for a measure.
+const MOST_LATER: usize = 256;
+
 pub(crate) type Panes = BTreeMap<SurfaceId, Rc<OpenPane>>;
 
 /// What the frame posts (`client/frame.js` of calc-office-js).
@@ -228,7 +239,10 @@ fn take(state: &Weak<RefCell<State>>, id: SurfaceId, text: &str) {
     match serde_json::from_str(text) {
         Ok(Posted::Request { id: request, request: text }) => {
             if let Some(later) = pane.later.borrow_mut().as_mut() {
-                return later.push_back((request, text));
+                if later.len() < MOST_LATER {
+                    later.push_back((request, text));
+                }
+                return;
             }
             drop(state);
             answer_requests(&shared, id, &pane, (request, text));

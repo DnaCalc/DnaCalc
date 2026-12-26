@@ -30,7 +30,12 @@ pub fn read_header(stream: &mut TcpStream) -> Result<Vec<u8>, String> {
     stream.set_write_timeout(Some(Duration::from_secs(30))).map_err(|error| error.to_string())?;
     stream.set_nodelay(true).map_err(|error| error.to_string())?;
     let mut header = Vec::new();
+    let started = Instant::now();
     while !header.ends_with(b"\r\n\r\n") && header.len() < MAX_HEADER {
+        // The read's own limit starts again with every byte.
+        if started.elapsed() > Duration::from_secs(20) {
+            return Err("the HTTP header takes too long".into());
+        }
         let mut byte = [0];
         stream.read_exact(&mut byte).map_err(|_| "incomplete HTTP header")?;
         header.push(byte[0]);
@@ -118,7 +123,17 @@ pub fn answer_post(
         stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").map_err(|error| error.to_string())?;
     }
     let mut body = vec![0; length];
-    stream.read_exact(&mut body).map_err(|_| "incomplete request")?;
+    let (started, mut read) = (Instant::now(), 0);
+    while read < length {
+        // The read's own limit starts again with every byte.
+        if started.elapsed() > Duration::from_secs(60) {
+            return Err("the request takes too long".into());
+        }
+        match stream.read(&mut body[read..]).map_err(|_| "incomplete request")? {
+            0 => return Err("incomplete request".into()),
+            more => read += more,
+        }
+    }
     let Ok(body) = String::from_utf8(body) else { return reply(&mut stream, "400 Bad Request", "") };
     post.body = body;
 

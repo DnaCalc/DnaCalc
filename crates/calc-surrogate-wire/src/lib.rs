@@ -75,7 +75,8 @@ impl Incarnation {
     /// From [`Incarnation::to_text`].
     pub fn parse(text: &str) -> Option<Self> {
         let (hex, start) = text.split_once('.')?;
-        if hex.len() != 32 || !hex.is_ascii() {
+        // A number's own reader also takes a sign.
+        if hex.len() != 32 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) || !start.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
         let bits = u128::from_str_radix(hex, 16).ok()?;
@@ -289,7 +290,7 @@ impl Decoder {
     pub fn new(limit: usize) -> Self {
         Decoder {
             buffer: Vec::new(),
-            limit,
+            limit: limit.min(usize::MAX - HEADER_LEN),
             failed: None,
         }
     }
@@ -681,6 +682,9 @@ impl ControllerLink {
                 }
             }
             Flow::Request => {
+                if request == 0 || self.callbacks.contains(&request) || self.refused.contains(&request) {
+                    return Err(WireError::Unexpected { flow: Flow::Request, kind });
+                }
                 // A surrogate asks only under the request the controller is waiting on.
                 if !self.open.contains_key(&parent) {
                     self.refused.insert(request);
@@ -888,7 +892,7 @@ mod tests {
         let text = i.to_text();
         assert_eq!(text, "fedcba98765432100123456789abcdef.12");
         assert_eq!(Incarnation::parse(&text), Some(i));
-        for bad in ["", "00.1", "zz", &format!("{}x.1", &text[..31])] {
+        for bad in ["", "00.1", "zz", &format!("{}x.1", &text[..31]), &format!("+{}.1", &text[..31]), &format!("{}.+1", &text[..32])] {
             assert_eq!(Incarnation::parse(bad), None, "{bad}");
         }
     }

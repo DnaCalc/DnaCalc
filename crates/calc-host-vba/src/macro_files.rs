@@ -409,11 +409,10 @@ impl MacroFiles<'_> {
             config.default_directory
         } else {
             needs_unguarded = true;
-            // The level decides at each access, so the paths are the same at every level, but a confined run's
-            // folders are what its level may reach.
-            let whole_home = self.unguarded || !self.confined;
+            // The level decides at each access, so the paths are the same at every level. A confined run reaches
+            // nothing that nobody named: neither the home folder nor the rest of the computer.
             let (defaults, directory) =
-                built_in(policy, home.as_deref(), user, whole_home, !self.confined, &mut directories)?;
+                built_in(policy, home.as_deref(), user, !self.confined, !self.confined, &mut directories)?;
             policy = defaults;
             Some(directory)
         };
@@ -444,6 +443,7 @@ impl MacroFiles<'_> {
                         Mode::Read
                     },
                 };
+                self.confinable(&mount.host, home.as_deref())?;
                 policy = add_mount(policy, mount, &mut directories)?;
                 files = FileSession::new(policy.clone());
             }
@@ -472,6 +472,7 @@ impl MacroFiles<'_> {
             }
             if !picked_dirs.is_empty() {
                 for (index, (host, mode)) in picked_dirs.into_iter().enumerate() {
+                    self.confinable(&host, home.as_deref())?;
                     policy = add_mount(
                         policy,
                         Mount {
@@ -502,6 +503,49 @@ impl MacroFiles<'_> {
                     }
                 })
         });
+        if self.confined && directories.values().any(|(host, _)| host.parent().is_none()) {
+            return Err(fail("a confined run cannot have the whole computer as a mounted folder"));
+        }
         Ok(MacroFilePlan { policy, full_name, starting_directory, needs_unguarded, directories })
+    }
+
+    /// Whether the folder of a file that a confined run works on may be opened to it whole, although nobody named the
+    /// folder itself: not when the person's home folder is in it.
+    fn confinable(&self, folder: &Path, home: Option<&Path>) -> Result<(), String> {
+        let home = home.map(|home| std::fs::canonicalize(home).unwrap_or_else(|_| home.to_owned()));
+        if self.confined && home.is_some_and(|home| home.starts_with(folder)) {
+            return Err(fail(format!(
+                "a confined run would reach everything in {}: put the file in a folder of its own, or name the \
+                 folders to mount",
+                folder.display()
+            )));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    /// Native-only: a confined run is one of the program, with folders of this computer.
+    #[test]
+    fn a_confined_run_never_gets_the_home_folder() {
+        let Some(home) = home_path().filter(|home| home.is_dir()) else { return };
+        let plan = |book: &Path, confined| {
+            MacroFiles { workbook: Some(book), windows_compatibility: true, confined, ..Default::default() }.plan()
+        };
+        let refused = plan(&home.join("Book.xlsm"), true).err().expect("the workbook's folder is the home folder");
+        assert!(refused.contains("a folder of its own"), "{refused}");
+        plan(&home.join("Book.xlsm"), false).map(drop).unwrap();
+
+        let own = std::env::temp_dir().join(format!("dna-calc-confined-{}", std::process::id()));
+        std::fs::create_dir_all(&own).unwrap();
+        let reached = plan(&own.join("Book.xlsm"), true).unwrap().directories;
+        std::fs::remove_dir_all(&own).unwrap();
+        assert!(!reached.is_empty());
+        for (folder, _) in reached.values() {
+            assert!(!home.starts_with(folder), "{} holds the home folder", folder.display());
+        }
     }
 }

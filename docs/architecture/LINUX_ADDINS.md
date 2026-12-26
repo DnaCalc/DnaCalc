@@ -73,8 +73,8 @@ cc -shared -fPIC -fshort-wchar -I../../../../../crates/calc-xll-abi/include \
 - Two habits work only with Microsoft's compiler for Windows, and compile here without a word. A `va_list` is not an array of pointers, and the
   arguments of a function don't lie behind one another in memory (`&px1 + i`). Both crash or give wrong answers on Linux. Copy the arguments into
   an array first: `rgpx[i] = va_arg(list, LPXLOPER12)`, or `LPXLOPER12 rgpx[] = {px1, px2, px3}`.
-- `Excel4` compiles, and every call answers `xlretFailed`, on Windows as well. Use `Excel12`.
-- Functions may take and return the old `XLOPER` (types `P` and `R`). It holds what it holds in Excel: a text of more than 255 characters
+- `Excel4` and `Excel4v` work, so an add-in written for Excel 2003 loads without `Excel12`, and its functions may have the old types `C`,
+  `D`, `F`, `G`, `K`, `O`, `P` and `R`. An `XLOPER` holds what it holds in Excel: a text of more than 255 characters
   becomes `#N/A`, and a reference beyond `IV65536` `#REF!`. Its texts are in code page 1252, not in UTF-8. Not in the browser.
 - Leave out `-fshort-wchar` and `XLOPER12` strings are wrong without a message from the compiler. That is the first thing to check when text looks broken.
 
@@ -196,7 +196,7 @@ An add-in hears of what a person, a macro or another add-in does in the workbook
 | Cells written, calculated, selected | `SheetChange`, `SheetCalculate`, `SheetSelectionChange`, `AfterCalculate` | the same names |
 | A workbook opened, made new, shown or left | `WorkbookOpen`, `NewWorkbook`, `WorkbookActivate`, `WorkbookDeactivate` | the same names |
 | Asked first, and can be stopped | `WorkbookBeforeSave`, `WorkbookBeforeClose`, `WorkbookBeforePrint`, `SheetBeforeDoubleClick`, `SheetBeforeRightClick` | the same names |
-| Afterwards | `WorkbookAfterSave`, `WorkbookNewSheet`, `SheetActivate`, `SheetDeactivate`, `WindowActivate`, `WindowDeactivate` | the same names, without the two of windows |
+| Afterwards | `WorkbookAfterSave`, `WorkbookNewSheet`, `SheetActivate`, `SheetDeactivate`, `SheetFollowHyperlink`, `WindowActivate`, `WindowDeactivate` | the same names, without the two of windows |
 
 `Workbook` and `Worksheet` have theirs in C#: `BeforeSave`, `NewSheet`, `Activate` and so on. Listen in a macro, which `ExcelAsyncUtil.QueueAsMacro` gives in
 `AutoOpen`, because Excel's objects are not there yet while an add-in opens. Samples:

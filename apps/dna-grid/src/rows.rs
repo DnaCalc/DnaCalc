@@ -132,8 +132,7 @@ pub(super) fn rows(
     previous: &[Row],
 ) -> Vec<Row> {
     let segments: Vec<(u32, usize)> = shown.row_bands.iter().copied().enumerate()
-        .flat_map(|(band, (a, b))| (a..=b).map(move |row| (row, 2 * band + usize::from(row <= shown.frozen_rows))))
-        .filter(|&(row, _)| layout.height(row) > 0.).collect();
+        .flat_map(|(band, (a, b))| layout.shown_rows(a, b, 0).into_iter().flat_map(|(a, b)| a..=b).map(move |row| (row, 2 * band + usize::from(row <= shown.frozen_rows)))).collect();
     let slots = merged::slots(merges, &segments, column_segments);
     let mut cells: BTreeMap<u32, Vec<&WorkbookCell>> = BTreeMap::new();
     let mut decorated: BTreeMap<u32, bool> = BTreeMap::new();
@@ -172,6 +171,34 @@ pub(super) fn rows(
             }
         }
     }).collect()
+}
+
+/// The rows of `bands` to read: those that show, the hidden ones beside them, whose lines they share, and the first row of
+/// each merged area. Without the rest, rows that a filter left far apart are read together.
+pub(super) fn to_read(bands: &[(u32, u32)], layout: &GridMetrics, merges: &[Area]) -> Vec<(u32, u32)> {
+    const GAP: u32 = 8;
+    let mut read = Vec::new();
+    for &(first, last) in bands {
+        let shown = layout.shown_rows(first, last, GAP);
+        if let [(top, bottom)] = shown[..] && (top, bottom) == (first, last) {
+            read.push((first, last));
+            continue;
+        }
+        let mut runs: Vec<_> = shown.iter().map(|&(top, bottom)| (top.saturating_sub(1).max(first), (bottom + 1).min(last))).collect();
+        runs.extend(merges.iter().filter(|area| area.1.2 > area.0.2 && (first..=last).contains(&area.0.2)).map(|area| (area.0.2, area.0.2)));
+        if runs.is_empty() {
+            runs.push((first, first));
+        }
+        runs.sort_unstable();
+        let start = read.len();
+        for (top, bottom) in runs {
+            match read[start..].last_mut() {
+                Some((_, end)) if top <= *end + 1 => *end = bottom.max(*end),
+                _ => read.push((top, bottom)),
+            }
+        }
+    }
+    read
 }
 
 /// Changes when the table has all its cells again after a scroll, for what is placed over single cells.
@@ -745,5 +772,18 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_headings_fit_every_row_with_as_many_digits() {
         assert_eq!([1, 100, 999, 1000].map(widest), [999, 999, 999, 9999]);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_2y7n7__rows_that_a_filter_left_far_apart_are_read_without_those_between() {
+        let hidden: Vec<_> = (2..=100_000).filter(|row| *row != 90_000).map(|row| (row, None, true)).collect();
+        let layout = |rows: &[(u32, Option<f64>, bool)]| calc_skin::metrics::sheet_metrics(Some(calc_skin::metrics::SheetBands { rows, ..Default::default() }));
+        let area = |top, bottom| Area(Key(1, 1, top, 1), Key(1, 1, bottom, 2));
+        let read = |merges: &[Area]| to_read(&[(1, 100_032)], &layout(&hidden), merges);
+        assert_eq!(read(&[]), [(1, 2), (89_999, 90_001), (100_000, 100_032)]);
+        assert_eq!(read(&[area(500, 90_000), area(7, 7)]), [(1, 2), (500, 500), (89_999, 90_001), (100_000, 100_032)]);
+        assert_eq!(to_read(&[(1, 1), (5, 40)], &layout(&hidden), &[]), [(1, 1), (5, 5)]);
+        assert_eq!(to_read(&[(1, 3), (65, 128)], &layout(&[(2, Some(30.), false)]), &[]), [(1, 3), (65, 128)]);
     }
 }

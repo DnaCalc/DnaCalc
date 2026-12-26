@@ -165,10 +165,20 @@ pub(crate) fn cached_spill(area: GridArea, values: CalcArray, fixed: bool) -> Sp
     }
 }
 
+/// The most cells an array formula fills, as the largest range lifted as an array.
+const FILL_LIMIT: u64 = 1 << 24;
+
 /// A legacy array formula's result fitted to its fixed `area`, as Excel fills one: a single value
 /// fills every cell, a result of one row is repeated down the rows and one of one column across
-/// the columns, and a cell past the result shows #N/A.
-pub(crate) fn fill_of(area: GridArea, value: &CalcValue) -> Spill {
+/// the columns, and a cell past the result shows #N/A. An area of more than [`FILL_LIMIT`] cells is
+/// refused: a file of one tag can declare one over the whole sheet.
+pub(crate) fn fill_of(area: GridArea, value: &CalcValue) -> Result<Spill, crate::NotModeled> {
+    if area.cell_count() > FILL_LIMIT {
+        return Err(crate::NotModeled::Evaluation(calc_fml::EvalFault::NotModelled {
+            construct: "an array formula over more than 2^24 cells",
+            owner: "dc-b1l",
+        }));
+    }
     let rows = area.row_count() as usize;
     let columns = area.column_count() as usize;
     let mut cells = Vec::with_capacity(rows * columns);
@@ -186,7 +196,7 @@ pub(crate) fn fill_of(area: GridArea, value: &CalcValue) -> Spill {
             cells.push(element.unwrap_or_else(|| CalcValue::error(WorksheetErrorCode::NA)));
         }
     }
-    Spill {
+    Ok(Spill {
         area,
         values: CalcArray::new(
             ArrayShape {
@@ -197,7 +207,7 @@ pub(crate) fn fill_of(area: GridArea, value: &CalcValue) -> Spill {
         )
         .expect("one value per cell of the area"),
         fixed: true,
-    }
+    })
 }
 
 /// The cells of `extent` other than its first, as at most two rectangles: the rest of the first
@@ -484,7 +494,7 @@ mod tests {
             CellKey::new(s, 2, 3).unwrap(),
         )
         .unwrap();
-        let fill = fill_of(area, &row(&[1.0, 2.0]));
+        let fill = fill_of(area, &row(&[1.0, 2.0])).unwrap();
         let at = |r, c| fill.value_at(CellKey::new(s, r, c).unwrap()).clone();
         assert_eq!(at(1, 1), CalcValue::number(1.0));
         assert_eq!(at(2, 2), CalcValue::number(2.0));

@@ -576,6 +576,15 @@ impl EventSource {
         self.cancellable_model(name, args, cancelled, max_steps, lease)
     }
 
+    /// `Worksheet_FollowHyperlink(Target)` or, with the sheet, `Workbook_SheetFollowHyperlink(Sh, Target)`.
+    pub fn link_followed(&self, sheet: Option<ObjectRef>, link: ObjectRef, max_steps: u64) -> Result<(), String> {
+        let name = if sheet.is_some() { "SheetFollowHyperlink" } else { "FollowHyperlink" };
+        let mut args: Vec<_> = sheet.into_iter().chain([link])
+            .map(|object| api::Value::Object(Some(projection::wrap_object(self.model.clone(), object, None))))
+            .collect();
+        self.raise(name, &mut args, None, max_steps, next_lease())
+    }
+
     /// The name of the event of a double click, or of a right click: the worksheet's own, or the one for `any` worksheet.
     pub fn click_event(right: bool, any: bool) -> &'static str {
         match (right, any) {

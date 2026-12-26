@@ -25799,8 +25799,30 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             // Another command shows a form in a pane, and a click there runs a command that writes to the sheet.
             Action::Click("[data-dnacalc='add-in-run'][data-command='ShowOrders']"),
             Action::Wait(Check::Text("[data-dnacalc=add-in-pane] [data-control=said]", "Saved 0")),
+            // The add-in docks it at each side in turn.
+            Action::Click("[data-dnacalc='add-in-run'][data-command='DockOrders']"),
+            Action::Wait(Check::Js("the pane docks at the left and the worksheet has the rest", "(() => { const of = s => document.querySelector(s).getBoundingClientRect(), pane = of('[data-dnacalc=add-in-pane]'), stage = of('.dna-book-stage'), grid = of('.dna-book-work'); return Math.abs(pane.left - stage.left) < 2 && Math.abs(pane.width - 200) < 2 && Math.abs(grid.left - pane.right) < 2 && Math.abs(pane.height - stage.height) < 2; })()")),
+            Action::Click("[data-dnacalc='add-in-run'][data-command='DockOrders']"),
+            Action::Wait(Check::Js("the pane docks at the top and the worksheet has the rest", "(() => { const of = s => document.querySelector(s).getBoundingClientRect(), pane = of('[data-dnacalc=add-in-pane]'), stage = of('.dna-book-stage'), grid = of('.dna-book-work'); return Math.abs(pane.top - stage.top) < 2 && Math.abs(pane.height - 120) < 2 && Math.abs(grid.top - pane.bottom) < 2 && Math.abs(pane.width - stage.width) < 2 && Math.abs(grid.left - stage.left) < 2; })()")),
+            Action::Click("[data-dnacalc='add-in-run'][data-command='DockOrders']"),
+            Action::Wait(Check::Js("the pane docks at the bottom and the worksheet has the rest", "(() => { const of = s => document.querySelector(s).getBoundingClientRect(), pane = of('[data-dnacalc=add-in-pane]'), stage = of('.dna-book-stage'), grid = of('.dna-book-work'); return Math.abs(pane.bottom - stage.bottom) < 2 && Math.abs(pane.height - 120) < 2 && Math.abs(grid.bottom - pane.top) < 2 && Math.abs(grid.top - stage.top) < 2; })()")),
+            Action::Click("[data-dnacalc='add-in-run'][data-command='DockOrders']"),
+            Action::Wait(Check::Js("the pane docks at the right and the worksheet has the rest", "(() => { const of = s => document.querySelector(s).getBoundingClientRect(), pane = of('[data-dnacalc=add-in-pane]'), stage = of('.dna-book-stage'), grid = of('.dna-book-work'); return Math.abs(pane.right - stage.right) < 2 && Math.abs(pane.width - 200) < 2 && Math.abs(grid.right - pane.left) < 2 && Math.abs(grid.bottom - stage.bottom) < 2; })()")),
             Action::Click("dialog-cancel"),
             Action::Wait(Check::Absent("dialog")),
+            // The person makes it float, puts it back, and drags it to another side. The add-in hears each.
+            Action::DoubleClick("[data-dnacalc=add-in-pane] header h2"),
+            Action::Wait(Check::Attr("[data-dnacalc=add-in-pane]", "data-dock", "floating")),
+            Action::Wait(Check::TextContains("[data-cell=G8]", r#""dock":"floating""#)),
+            Action::DoubleClick("[data-dnacalc=add-in-pane] header h2"),
+            Action::Wait(Check::Attr("[data-dnacalc=add-in-pane]", "data-dock", "right")),
+            Action::Drag("[data-dnacalc=add-in-pane] header h2", "[data-cell=C5]"),
+            Action::Wait(Check::Attr("[data-dnacalc=add-in-pane]", "data-dock", "floating")),
+            Action::Drag("[data-dnacalc=add-in-pane] header h2", "[data-dnacalc=add-in-pane-corner]"),
+            Action::Wait(Check::Attr("[data-dnacalc=add-in-pane]", "data-dock", "floating")),
+            Action::Drag("[data-dnacalc=add-in-pane] header h2", "[data-axis='row'][data-band='4']"),
+            Action::Wait(Check::Attr("[data-dnacalc=add-in-pane]", "data-dock", "left")),
+            Action::Wait(Check::TextContains("[data-cell=G8]", r#""dock":"left""#)),
             Action::Click("[data-dnacalc=add-in-pane] [data-control=save]"),
             Action::Wait(Check::Text("[data-dnacalc=add-in-pane] [data-control=said]", "Saved 1")),
             Action::Wait(Check::Text("[data-cell=G5]", "1")),
@@ -27761,6 +27783,34 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=C3]", ""), Check::Text("[data-cell=C5]", "1"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // The rows that a filter leaves can stand far apart, and the sheet stayed blank below the first ones (dc-2y7n7).
+    Case {
+        name: "Rows far apart stand under each other when all between them are hidden",
+        actions: &[
+            Action::Window(1600, 1000),
+            Action::Into("name-box", "B9000"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Into("formula-bar", "far"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B9000]", "far")),
+            Action::Into("name-box", "B90000"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Into("formula-bar", "farther"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B90000]", "farther")),
+            Action::Into("name-box", "2:8999,9001:89999"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::KeyChord("\u{e009}", "9"),
+            Action::Into("name-box", "A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B9000]", "far")),
+            Action::Wait(Check::Text("[data-cell=B90000]", "farther")),
+            Action::Wait(Check::Js("the four rows stand under each other", "(() => { \
+                const tops = [1, 9000, 90000, 90001].map(row => document.querySelector(`[data-cell=A${row}]`)?.getBoundingClientRect()); \
+                return tops.every((box, at) => box && (at === 0 || Math.abs(box.top - tops[at - 1].bottom) < 2)); })()")),
+        ],
+        checks: &[Check::Absent("[data-cell=A5]"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27773,7 +27823,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 715;
+const DIALOG_CASES: usize = 716;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32428,4 +32478,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("pivot-calculated-items", 712),
     dialog_single_case("excel-version-option", 713),
     dialog_single_case("between-workbooks", 714),
+    dialog_single_case("rows-far-apart", 715),
 ];

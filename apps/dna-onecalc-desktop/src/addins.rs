@@ -12,6 +12,7 @@ use calc_fml::CallableTable;
 use calc_value::{CalcValue, CoreRef};
 use calc_xll_host::stage::{c_type, type_code};
 use calc_xll_host::{CallOutcome, CallTrace, RegistrationInfo, ResultRelease};
+use dna_onecalc::MacroSecurity;
 use dna_onecalc::skin::{
     BoundaryArgument, BoundaryCall, BoundaryCallback, BoundaryOutcome, BoundaryParameter,
     BoundaryType, FunctionProvenance,
@@ -75,11 +76,12 @@ impl Libraries for Addins {
         path: &Path,
         project: &[u8],
         install: bool,
+        level: MacroSecurity,
     ) -> Result<Vec<String>, String> {
         let load = self
             .set
             .borrow_mut()
-            .load_vba_addin_part(path, project, install)?;
+            .load_vba_addin_part(path, project, install, level)?;
         Ok(load.notes)
     }
 
@@ -95,10 +97,10 @@ impl Libraries for Addins {
         self.set.borrow().vba_addins()
     }
 
-    fn load_vba(&mut self, name: &str, source: &str) -> Result<(), String> {
+    fn load_vba(&mut self, name: &str, source: &str, level: MacroSecurity) -> Result<(), String> {
         self.set
             .borrow_mut()
-            .load_vba_module(name, source, calc_vba::DEFAULT_STEP_BUDGET)
+            .load_vba_module(name, source, calc_vba::DEFAULT_STEP_BUDGET, level)
     }
 
     fn unload_vba(&mut self) {

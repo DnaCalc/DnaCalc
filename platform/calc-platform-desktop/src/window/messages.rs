@@ -1,6 +1,7 @@
 //! The thread's message loop: the system's events, and beside them the messages for the thread itself (a timer's tick, a
 //! finished [`Background`] job), which only [`run_message_loop`] hands out. A loop inside a dialog or inside
 //! [`pump_window_messages`] leaves those waiting, as Windows' own does.
+use crate::jobs::Jobs;
 use super::system;
 use std::{
     cell::Cell,
@@ -92,6 +93,7 @@ impl TimerWatch {
 /// Jobs that run off the calling thread, and the results of those that have finished.
 pub struct Background<T> {
     asked: Queue,
+    jobs: Jobs,
     done: Arc<Mutex<Vec<T>>>,
 }
 
@@ -104,13 +106,13 @@ impl<T> fmt::Debug for Background<T> {
 impl<T: Send + 'static> Background<T> {
     /// Jobs whose finish is announced to the calling thread.
     pub fn new() -> Self {
-        Self { asked: QUEUE.with(Arc::clone), done: Arc::default() }
+        Self { asked: QUEUE.with(Arc::clone), jobs: Jobs::default(), done: Arc::default() }
     }
 
-    /// Runs `work` on a new thread and queues its result, then tells the thread that made this.
+    /// Runs `work` on another thread and queues its result, then tells the thread that made this.
     pub fn spawn(&self, work: impl FnOnce() -> T + Send + 'static) {
         let (done, asked) = (self.done.clone(), self.asked.clone());
-        std::thread::spawn(move || {
+        self.jobs.add(move || {
             let result = work();
             done.lock().unwrap_or_else(|held| held.into_inner()).push(result);
             post(&asked, ThreadMessage::Background);
@@ -120,6 +122,7 @@ impl<T: Send + 'static> Background<T> {
 
     /// The finished results, oldest first.
     pub fn take(&self) -> Vec<T> {
+        self.jobs.start();
         std::mem::take(&mut *self.done.lock().unwrap_or_else(|held| held.into_inner()))
     }
 }

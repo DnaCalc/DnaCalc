@@ -4,7 +4,7 @@
 use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session, Watch};
 use calc_skin::grid::Area;
-use calc_skin::{ModelChange, query};
+use calc_skin::{ModelChange, SpecialCells, query};
 use leptos::prelude::*;
 
 pub const OPEN: &str = "classic.create-table";
@@ -65,11 +65,13 @@ pub static FAMILY: Family = Family {
 
 /// The range around a single cell.
 #[derive(Clone, Copy, Default)]
-struct Around(RwSignal<Option<Watch<query::DuplicatesIn>>>);
+struct Around(RwSignal<Option<Watch<query::SpecialCellsOf>>>);
 
 fn begin(session: Session, target: &Target) {
     unwatch(session);
-    let watch = session.watch(query::DuplicatesIn { selected: target.areas[0], columns: Vec::new(), header: Some(true) });
+    let watch = session.watch(query::SpecialCellsOf {
+        areas: target.areas.clone(), active: target.active, kind: SpecialCells::CurrentRegion,
+    });
     session.local::<Around>().0.set(Some(watch));
 }
 
@@ -84,7 +86,7 @@ fn unwatch(session: Session) {
 fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
     let Some(watch) = session.local::<Around>().0.get() else { return Live::Loading };
     let area = match session.read(watch) {
-        Live::Ready(answer) => answer.body.area,
+        Live::Ready(answer) => answer.body.areas.first().copied().unwrap_or(target.areas[0]),
         // Empty cells, for one, make a table too.
         Live::Refused(_) => target.areas[0],
         _ => return Live::Loading,

@@ -528,3 +528,84 @@ fn functions_with_the_old_operand_types_answer_as_in_excel() {
     assert_eq!(got, want);
     host.close().unwrap();
 }
+
+/// Native-only: runs the system C compiler and dlopens the result.
+/// An add-in that knows only Excel4 and the types of Excel 2003, with Excel 16.0.20729's answers (dc-17spk.18).
+#[test]
+fn an_addin_for_excel_2003_registers_calls_back_and_answers_as_in_excel() {
+    let library = build_fixture("excel4_addin");
+    let host = XllHost::new(0);
+    host.load(&library).unwrap();
+    let mut session = book();
+    session.set_user_functions(host.functions().unwrap());
+    host.set_sheet(session.host().sheets()[0].id(), "[Book1]Sheet1".into(), true);
+    for (row, column, value) in [(1, 1, "1"), (2, 1, "2"), (4, 1, "text"), (1, 2, "=REPT(\"L\",300)"), (2, 2, "a\u{e9}\u{65e5}")] {
+        enter(&mut session, row, column, value);
+    }
+    let cases = [
+        ("Ask(1)", "0 num 3.5"),
+        ("Ask(2)", "32 err 42"),
+        ("Ask(3)", "0 multi 4x1, free 0 type 80"),
+        ("Ask(4)", "32 err 42"),
+        ("Ask(5)", "0 int 2"),
+        ("Ask(6)", "0 num 40000"),
+        ("Ask(7)", "0 str 13 5b, free 0 type 80"),
+        ("Ask(8)", "0 sref 7 4"),
+        ("Ask(9)", "0 str 255 6b, free 0 type 80"),
+        ("Ask(10)", "32 err 42"),
+        ("Ask(11)", "0 sref 1 0"),
+        ("Ask(12)", "0 err 23"),
+        ("Ask(13)", "0 multi 65535x1, free 0 type 80"),
+        ("Ask(14)", "32 err 42"),
+        ("Ask(15)", "0 sref 1 0"),
+        ("Ask(16)", "0 err 15"),
+        ("Ask(17)", "0 str 1 3f, free 0 type 80"),
+        ("Ask(18)", "0 str 1 c9, free 0 type 80"),
+        ("Ask(19)", "0 num 0"),
+        ("Ask(20)", "0 num 3"),
+        ("Ask(21)", "8 err 15"),
+        ("Ask(22)", "2 err 15"),
+        ("Ask(23)", "4 err 15"),
+        ("Ask(24)", "0"),
+        ("SUM(Give(1))", "50"),
+        ("Chars(1.5)", "3 31"),
+        ("Chars(A5)", "0 00"),
+        ("Chars(B2)", "3 61"),
+        ("Chars(A1:A4)", "1 31"),
+        ("Chars(REPT(\"k\",255))", "255 6b"),
+        ("ERROR.TYPE(Chars(B1))", "3"),
+        ("ERROR.TYPE(Chars(#N/A))", "3"),
+        ("CharsF(TRUE)", "4 54"),
+        ("Counted(\"\u{e9}\")", "1 e9"),
+        ("ERROR.TYPE(Counted(B1))", "3"),
+        ("CountedG(\"abc\")", "3 61"),
+        ("LEN(Long(255))", "255"),
+        ("LEN(Long(300))", "255"),
+        ("ERROR.TYPE(Long(-1))", "6"),
+        ("Short(1)", "\u{e9}\u{20ac}z"),
+        ("LEN(Fill(\"a\"))", "255"),
+        ("Tally(\"abc\")", "3"),
+        ("Grid(1.5)", "1x1 1.5"),
+        ("Grid(\"3\")", "1x1 3"),
+        ("Grid({TRUE,2})", "1x2 1"),
+        ("Grid(C1:D2)", "2x2 0"),
+        ("Grid(SEQUENCE(65537))", "1x1 1"),
+        ("ERROR.TYPE(Grid(A1:A4))", "3"),
+        ("ERROR.TYPE(Grid())", "3"),
+        ("SUM(Made(1))", "21"),
+        ("COLUMNS(Made(1))", "3"),
+        ("SUM(Shrink({1,2;3,4}))", "52"),
+        ("Three(7,A1:A2,9)", "7 2x1 2 9"),
+        ("ERROR.TYPE(Three(7,\"x\",9))", "3"),
+        ("SUM(Cut(0,{1,2;3,4}))", "62"),
+    ];
+    let before = host.live_callback_allocations();
+    for (row, (formula, _)) in (1..).zip(cases) {
+        enter(&mut session, row, 5, &format!("=\"\"&{formula}"));
+    }
+    let got: Vec<_> = (1..).zip(cases).map(|(row, (formula, _))| (formula, text(&session, row, 5))).collect();
+    let want: Vec<_> = cases.iter().map(|(formula, said)| (*formula, Some((*said).to_owned()))).collect();
+    assert_eq!(got, want);
+    assert_eq!(host.live_callback_allocations(), before, "every result went back");
+    host.close().unwrap();
+}
