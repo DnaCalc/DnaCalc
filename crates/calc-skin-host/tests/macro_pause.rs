@@ -1892,3 +1892,143 @@ End Sub
     bench.restore();
     assert_eq!(bench.column(4), ["twice", "twice"]);
 }
+
+/// Entries that a macro adds with `CommandBars` reach the page's right-click menus and its Add-ins tab, run their macros
+/// once and go with their workbook. A menu that the macro opens itself closes with its choice (dc-1r82v).
+#[test]
+fn what_macros_add_to_the_command_bars_reaches_the_page() {
+    let bench = Bench::trusted(&format!("{LOG}
+Public Sub Chosen()
+ With Application.CommandBars.ActionControl
+  Note .Tag & \" \" & .Caption & \" \" & ActiveCell.Address(0, 0)
+ End With
+End Sub
+Public Sub Boxed()
+ With Application.CommandBars.ActionControl
+  Note .Caption & \" \" & .Text & \" \" & .ListIndex
+ End With
+End Sub
+Public Sub Asks()
+ If MsgBox(\"Sure?\", 4) = 6 Then Note \"sure \" & Application.CommandBars.ActionControl.Tag
+End Sub
+Public Sub Change()
+ CommandBars(\"Cell\").Controls(\"&Stamp this\").Delete
+ CommandBars(\"Ply\").Enabled = False
+ With CommandBars.Add(\"Mine\", 5, , True)
+  With .Controls.Add
+   .Caption = \"Picked\": .Tag = \"popup\": .OnAction = \"Chosen\"
+  End With
+  .ShowPopup 40, 60
+ End With
+End Sub
+"), "", "Private Sub Workbook_Open()
+ With Application.CommandBars(\"Cell\").Controls.Add(Type:=1, Before:=1, Temporary:=True)
+  .Caption = \"&Stamp this\": .Tag = \"stamp\": .OnAction = \"Chosen\": .FaceId = 19
+ End With
+ With Application.CommandBars(\"Cell\").Controls.Add(Type:=10, Temporary:=True)
+  .Caption = \"More\": .BeginGroup = True
+  With .Controls.Add(1)
+   .Caption = \"Ask\": .Tag = \"deep\": .OnAction = \"Asks\": .State = -1
+  End With
+  .Controls.Add(1).Caption = \"Nothing\"
+ End With
+ With Application.CommandBars(\"Worksheet Menu Bar\").Controls.Add(Type:=10, Temporary:=True)
+  .Caption = \"&Prices\"
+  With .Controls.Add(1)
+   .Caption = \"Change\": .OnAction = \"Change\"
+  End With
+ End With
+ With Application.CommandBars.Add(\"My bar\", , , True)
+  .Visible = True
+  .Controls.Add 1, 541
+  With .Controls.Add(4)
+   .Caption = \"Region\": .AddItem \"North\": .AddItem \"South\": .ListIndex = 1: .OnAction = \"Boxed\"
+  End With
+  With .Controls.Add(3)
+   .Caption = \"Month\": .AddItem \"May\": .AddItem \"June\": .OnAction = \"Boxed\"
+  End With
+ End With
+End Sub
+");
+    let shown = |controls: &[ContributedControl]| {
+        fn line(control: &ContributedControl) -> String {
+            let text = |name: &str| match control.props.get(name) {
+                Some(SurfaceValue::Text(text)) => text.clone(),
+                Some(SurfaceValue::Boolean(on)) => on.to_string(),
+                Some(SurfaceValue::Number(number)) => number.to_string(),
+                _ => String::new(),
+            };
+            let inner: Vec<_> = control.children.iter().map(line).collect();
+            let off = if text("enabled") == "false" { " off" } else { "" };
+            let (own, held) = (text("officeId"), text("text"));
+            let own = if own.is_empty() { own } else { format!(" is {own}") };
+            let held = if held.is_empty() { held } else { format!("={held}") };
+            format!("{} {}{}{own}{held}{off}{}", control.kind, text("label"), text("faceId"), if inner.is_empty() { String::new() } else { format!(" [{}]", inner.join(", ")) })
+        }
+        controls.iter().map(line).collect::<Vec<_>>().join("; ")
+    };
+    let held = RefCell::new(std::collections::BTreeMap::new());
+    let menus = || {
+        let mut held = held.borrow_mut();
+        for (_, message) in bench.packets() {
+            match message {
+                Message::Surface(SurfaceMessage::Open(request)) => {
+                    let SurfaceBody::Contribution(body) = request.body else { continue };
+                    held.insert(request.id, (request.incarnation, request.revision, body));
+                }
+                Message::Surface(SurfaceMessage::Update { id, incarnation, revision, patch: SurfacePatch::Contribution(body) }) => {
+                    held.insert(id, (incarnation, revision, body));
+                }
+                Message::Surface(SurfaceMessage::Cancel { id, .. }) => drop(held.remove(&id)),
+                _ => {}
+            }
+        }
+        held.values().map(|(_, _, body)| (match &body.placement {
+            ContributionPlacement::Context { menu } => menu.clone(),
+            _ => "ribbon".into(),
+        }, shown(&body.controls))).collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let use_it = |label: &str, how: Invocation| {
+        fn find<'a>(controls: &'a [ContributedControl], label: &str) -> Option<&'a ActionToken> {
+            controls.iter().find_map(|control| match control.props.get("label") {
+                Some(SurfaceValue::Text(text)) if text == label && control.action.is_some() => control.action.as_ref(),
+                _ => find(&control.children, label),
+            })
+        }
+        let held = held.borrow();
+        let (id, action) = held.iter().find_map(|(id, (_, _, body))| Some((*id, find(&body.controls, label)?.clone()))).expect("the entry");
+        bench.ask(WorkbookRequest::SurfaceInput { id, incarnation: held[&id].0, revision: held[&id].1, input: SurfaceInput::Invoke { action, how } }).unwrap();
+        bench.runtime.run_due_scheduled_macro(true).expect("a macro").unwrap();
+        bench.settle();
+    };
+    let press = |label: &str| use_it(label, Invocation::Click);
+    assert_eq!(bench.failures(), Vec::<String>::new());
+    let mut first = menus();
+    assert_eq!(first.remove("ribbon").unwrap(), "tab  [group Menu Commands [menu Prices [button Change]], \
+         group Custom Toolbars [button Row Height...541 is 541, comboBox Region=North [item North, item South], dropDown Month [item May, item June]]]");
+    assert_eq!(first.remove("ContextMenuCell").unwrap(),
+        "contextMenu  [button Stamp this19, separator , menu More [toggleButton Ask, button Nothing off]]");
+    assert!(first.is_empty(), "{first:?}");
+    press("Stamp this");
+    assert_eq!(bench.column(4), ["stamp &Stamp this A1"]);
+    // A macro that waits at a prompt still knows its button.
+    press("Ask");
+    bench.host.show_waiting_prompt();
+    bench.press("Sure?", 6);
+    assert_eq!(bench.column(4), ["stamp &Stamp this A1", "sure deep"]);
+    use_it("Region", Invocation::Text("South".into()));
+    use_it("Region", Invocation::Text("West".into()));
+    use_it("Month", Invocation::Select("1".into()));
+    assert_eq!(bench.column(4)[2..], ["Region South 2", "Region West 0", "Month June 2"]);
+    let ribbon = menus().remove("ribbon").unwrap();
+    assert!(ribbon.contains("comboBox Region=West") && ribbon.contains("dropDown Month=June"), "{ribbon}");
+
+    press("Change");
+    let next = menus();
+    assert_eq!(next["ContextMenuCell"], "contextMenu  [separator , menu More [toggleButton Ask, button Nothing off]]");
+    assert_eq!(next["ContextMenuWorkbookPly"], "contextMenu  off");
+    assert_eq!(next["ShowPopup"], "contextMenu Mine [button Picked]");
+    press("Picked");
+    assert_eq!(bench.column(4)[5], "popup Picked A1");
+    assert!(!menus().contains_key("ShowPopup"));
+}

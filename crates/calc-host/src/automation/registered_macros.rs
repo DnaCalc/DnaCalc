@@ -28,10 +28,17 @@ pub(super) struct RegisteredMacros {
     after_calculation: RefCell<Vec<AfterCalculation>>,
     /// The one macro that waits to run because a sheet calculated. Excel runs one for each calculation.
     due: RefCell<Option<(u64, String)>>,
-    /// Keys that the person pressed, until the program runs their macros.
-    pressed: RefCell<VecDeque<String>>,
+    /// Keys and command bar buttons that the person pressed, until the program runs their macros.
+    pressed: RefCell<VecDeque<Pressed>>,
     message_box: RefCell<Option<calc_object_model::addin_calls::ShowMessage>>,
     missing: RefCell<Missing>,
+}
+
+/// What a person pressed to run a macro.
+pub(super) enum Pressed {
+    Key(String),
+    /// A command bar's button, and the opening of the shortcut menu that it was in.
+    Button { token: u64, opening: Option<u64> },
 }
 
 /// Excel's commands that an add-in called and DNA Calc does not have: all, and those nobody was told of yet.
@@ -54,7 +61,7 @@ impl RegisteredMacros {
         self.due.borrow_mut().take_if(|(owner, _)| *owner == workbook);
     }
 
-    pub(super) fn take_pressed(&self) -> Option<String> {
+    pub(super) fn take_pressed(&self) -> Option<Pressed> {
         self.pressed.borrow_mut().pop_front()
     }
 
@@ -166,7 +173,12 @@ impl HostRuntime {
     /// False when nothing has that key.
     pub fn ask_shortcut(&self, key: &str) -> bool {
         let known = canonical_key(key).filter(|key| self.app.shortcut_bindings.borrow().contains_key(key));
-        known.map(|key| self.registered_macros.pressed.borrow_mut().push_back(key)).is_some()
+        known.map(|key| self.registered_macros.pressed.borrow_mut().push_back(Pressed::Key(key))).is_some()
+    }
+
+    /// Press the button `token` of a command bar as soon as the program has time.
+    pub fn ask_command_bar_button(&self, token: u64, opening: Option<u64>) {
+        self.registered_macros.pressed.borrow_mut().push_back(Pressed::Button { token, opening });
     }
 
     /// Whether what `key` ran is gone for good: a command of an add-in that is no longer loaded.
