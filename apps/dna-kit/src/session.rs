@@ -142,6 +142,9 @@ struct Inner {
     editor_selection: RefCell<Option<EditorSelection>>,
     /// The crash-recovery journal of this session, when the host gave it a store.
     journal: RefCell<Option<dna_skin_runtime::journal::Writer>>,
+    /// The change that the workbook works on now, by its turn, and how many there were.
+    changing: Cell<Option<u64>>,
+    change_turns: Cell<u64>,
 }
 
 /// The format and permission watches of one selection, shared by every command that shows state.
@@ -233,6 +236,7 @@ pub struct Session {
     edit: RwSignal<u64>,
     navigation_flags: RwSignal<u64>,
     seam: RwSignal<u64>,
+    working: RwSignal<bool>,
     notice: RwSignal<u64>,
     look: RwSignal<u64>,
     status: RwSignal<u64>,
@@ -264,6 +268,9 @@ impl FormulaPort for Session {
         });
     }
 }
+
+/// How long a change may take before the status bar says "Working".
+const WORKING_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
 
 fn tick(signal: impl Update<Value = u64>) {
     signal.update(|count| *count = count.wrapping_add(1));
@@ -314,6 +321,8 @@ impl Session {
                 alt_tap: Cell::new(false),
                 alt_letter: RefCell::default(),
                 editor_selection: RefCell::new(None),
+                changing: Cell::new(None),
+                change_turns: Cell::new(0),
                 journal: RefCell::new(None),
             })),
             stamp: RwSignal::new(0),
@@ -322,6 +331,7 @@ impl Session {
             edit: RwSignal::new(0),
             navigation_flags: RwSignal::new(0),
             seam: RwSignal::new(0),
+            working: RwSignal::new(false),
             notice: RwSignal::new(0),
             look: RwSignal::new(0),
             status: RwSignal::new(0),
@@ -427,6 +437,7 @@ impl Session {
         }
         self.replay_type_ahead(&inner);
         self.press_sent_keys();
+        self.time_change(&inner);
     }
 
     fn replay_type_ahead(self, inner: &Inner) {
@@ -968,6 +979,37 @@ impl Session {
     /// A page-local revision for discarding asynchronous work when the draft changes.
     pub fn draft_revision(self) -> u64 {
         self.edit.get()
+    }
+
+    /// Whether a change to the workbook has taken longer than [`WORKING_AFTER`] and still goes on.
+    pub fn working(self) -> bool {
+        self.working.get()
+    }
+
+    /// Follows how long the workbook takes over a change, for [`Self::working`].
+    fn time_change(self, inner: &Inner) {
+        let changing = inner.client.borrow().changing();
+        if changing == inner.changing.get().is_some() {
+            return;
+        }
+        if !changing {
+            inner.changing.set(None);
+            if self.working.get_untracked() {
+                self.working.set(false);
+            }
+            return;
+        }
+        let turn = inner.change_turns.get().wrapping_add(1);
+        inner.change_turns.set(turn);
+        inner.changing.set(Some(turn));
+        if cfg!(target_arch = "wasm32") {
+            set_timeout(move || {
+                let same = self.inner.try_get_value().is_some_and(|inner| inner.changing.get() == Some(turn));
+                if same {
+                    self.working.set(true);
+                }
+            }, WORKING_AFTER);
+        }
     }
 
     pub fn mode(self) -> InputMode {
