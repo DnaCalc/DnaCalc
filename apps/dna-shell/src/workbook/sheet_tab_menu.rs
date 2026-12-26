@@ -48,7 +48,9 @@ impl SheetTabMenu {
             self.0.set(None);
             return true;
         }
-        addin_menus::opens(session, OFFICE);
+        if !addin_menus::opens(session, OFFICE) {
+            return true;
+        }
         self.0.set(Some(Target {
             workbook: stamp.workbook,
             sheet,

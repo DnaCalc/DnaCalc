@@ -2231,6 +2231,9 @@ impl ObjectModel for WorkbookAutomation {
                 return self.active_book_call(target, call)
                     .unwrap_or_else(|| self.execute_selected_cell_filter(call, action));
             }
+            if member == "Execute" && call.member.invoke == InvokeKind::Method {
+                return self.execute_command_bar_control(target);
+            }
             if calc_object_model::command_bars::CommandBars::is_collection(target)
                 && call.member.invoke == InvokeKind::Method
                 && matches!(member, "GetPressedMso" | "ExecuteMso")

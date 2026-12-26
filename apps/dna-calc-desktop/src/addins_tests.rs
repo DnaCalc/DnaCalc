@@ -12,9 +12,14 @@ fn xlam(module: &str) -> Vec<u8> {
 }
 
 fn xlam_with_ribbon(module: &str, ribbon: Option<&str>) -> Vec<u8> {
+    xlam_with(module, "", ribbon)
+}
+
+/// `book`: the code of its ThisWorkbook.
+fn xlam_with(module: &str, book: &str, ribbon: Option<&str>) -> Vec<u8> {
     let modules = [
         SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: module },
-        SourceModule { name: "ThisWorkbook", kind: SourceModuleKind::Workbook, source: "" },
+        SourceModule { name: "ThisWorkbook", kind: SourceModuleKind::Workbook, source: book },
     ];
     let ribbon = calc_doc::SourceRibbon { office_2007: None, office_2010: ribbon.map(str::as_bytes), saved_toolbar: None };
     let book = calc_doc::source_vba_package_with_ribbon(&modules, ribbon).unwrap();
@@ -695,6 +700,10 @@ impl<'a> RibbonPage<'a> {
         use calc_skin::*;
         run_queued(&self.program.native.borrow(), &self.program.macros, &self.program.host);
         self.program.macros.tell_events(&self.program.host, &self.program.addins().desk);
+        // As the program does between its other work.
+        if let Some(ran) = self.program.host.runtime().run_due_scheduled_macro(true) {
+            ran.unwrap();
+        }
         self.program.tick();
         for packet in self.page.next_packets().unwrap() {
             let mut shown = self.shown.borrow_mut();
@@ -858,6 +867,49 @@ fn a_vba_add_in_has_its_ribbon_and_its_entries_of_the_cell_menu() {
     let request = calc_skin::WorkbookRequest::SurfaceInput { id, incarnation, revision, input };
     page.page.handle(calc_skin::Packet { envelope: calc_skin::Envelope::new(8, calc_skin::Message::WorkbookRequest(request)), bytes: None });
     page.until("the menu filled again", |page| page.find("Again 2").is_some());
+
+    program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
+    page.until("the unloading", |page| page.shown.borrow().is_empty());
+}
+
+/// As add-ins of before the ribbon do (dc-sr88m): a menu in the old menu bar and an entry of the cell menu, made when
+/// the add-in opens and taken away when it closes.
+#[cfg(unix)]
+#[test]
+fn a_vba_add_in_puts_its_menu_in_the_old_menu_bar() {
+    use calc_skin::Invocation;
+    const BOOK: &str = r#"
+        Private Sub Workbook_Open()
+            Dim menu As CommandBarPopup
+            Set menu = Application.CommandBars("Worksheet Menu Bar").Controls.Add(Type:=msoControlPopup, Before:=9, Temporary:=True)
+            menu.Caption = "&Old tools"
+            With menu.Controls.Add(Type:=msoControlButton)
+                .Caption = "&Fill it": .OnAction = "FillIt": .Tag = "old": .FaceId = 59
+            End With
+            With Application.CommandBars("Cell").Controls.Add(Type:=msoControlButton, Temporary:=True)
+                .Caption = "Fill from here": .OnAction = "'" & ThisWorkbook.Name & "'!FillIt": .Tag = "cell"
+            End With
+        End Sub
+        Private Sub Workbook_BeforeClose(Cancel As Boolean)
+            On Error Resume Next
+            Application.CommandBars("Worksheet Menu Bar").Controls("&Old tools").Delete
+            Application.CommandBars.FindControl(Tag:="cell").Delete
+        End Sub
+    "#;
+    const MODULE: &str = "Public Sub FillIt()\n ActiveCell.Value = Application.CommandBars.ActionControl.Tag\nEnd Sub\n";
+    let folder = folder("vba-old-menus");
+    let file = folder.join("Old.xlam");
+    std::fs::write(&file, xlam_with(MODULE, BOOK, None)).unwrap();
+    let program = Program::start(&folder, MacroSecurity::Unguarded);
+    program.host.follow_active_workbook();
+    let page = RibbonPage::open(&program);
+    program.browse(&file, MacroSecurity::Unguarded);
+    page.until("its entries", |page| page.find("Fill it").is_some() && page.find("Fill from here").is_some());
+
+    page.press("Fill it", Invocation::Click);
+    page.until("the first macro", |_| program.shown(1) == "old");
+    page.press("Fill from here", Invocation::Click);
+    page.until("the second macro", |_| program.shown(1) == "cell");
 
     program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
     page.until("the unloading", |page| page.shown.borrow().is_empty());
