@@ -97,6 +97,31 @@ impl WorkbookAutomation {
             super::Access::Invocation(_) => Err(AutoError::not_modelled("a worksheet function of a macro in a formula", "dc-snz.2")),
         })
     }
+    /// `xlfEvaluate` in a command of an add-in: a reference stays one, and `!B38` is on the active sheet, as on a macro sheet.
+    pub fn xl_evaluate(&self, expression: &str) -> Result<CalcValue, AutoError> {
+        use calc_engine::{InspectionRefusal, NotModeled};
+        let text = expression.strip_prefix('=').unwrap_or(expression).trim();
+        let text = text.strip_prefix('!').unwrap_or(text);
+        let refused = |why: String| AutoError::not_modelled(format!("EVALUATE of {expression}: {why}"), "dc-snz.2");
+        let sheet = self.macro_sheet().ok_or_else(|| refused("no worksheet is active".into()))?;
+        let anchor = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+        self.with_access(|access| match access {
+            super::Access::Session(session, _) => {
+                if let calc_fml::reference::TextReference::Area(area) = session.host().resolve_reference_text(anchor, text) {
+                    return Ok(CalcValue::reference(ReferenceLike::area(area)));
+                }
+                let open = session.host().inspect_formula(anchor).map_err(|why| refused(why.to_string()))?;
+                match open.evaluate_reference(&format!("={text}")) {
+                    Ok(value) => Ok(value),
+                    Err(InspectionRefusal::NotModeled(NotModeled::Compile(calc_fml::CompileError::Rejected { .. }))) => {
+                        Ok(CalcValue::error(WorksheetErrorCode::Value))
+                    }
+                    Err(why) => Err(refused(crate::inspection_reason(&why).to_string())),
+                }
+            }
+            super::Access::Invocation(_) => Err(refused("a macro in a formula".into())),
+        })
+    }
     /// The cells the person has selected, or the active cell, for the C API's `xlfSelection` and `xlfActiveCell`.
     pub fn xl_selected(&self, whole: bool) -> Result<ReferenceLike, AutoError> {
         let meta = self.metadata()?;

@@ -208,3 +208,23 @@ fn commands_do_what_excels_commands_do() {
     assert!(different.is_subset(&seen), "a name in the list is no question");
     assert!(wrong.is_empty(), "{} answers are not as expected:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// dc-unq82: what the samples of Excel's SDK (Generic, Example) do and few other add-ins. Native-only: compiles a C add-in
+/// and loads it.
+#[test]
+fn a_command_does_what_the_samples_of_the_sdk_do() {
+    let addin = native_addin::build_from("sdk_idioms_addin");
+    let book = addin.with_file_name("info.xlsm");
+    let front = part_text(BOOK, "xl/workbook.xml").replacen("<workbookView ", "<workbookView activeTab=\"2\" ", 1);
+    std::fs::write(&book, replace_part(BOOK, "xl/workbook.xml", front.as_bytes())).unwrap();
+    let cells = ["B1", "B2", "B3", "B4", "B5", "B6", "B7"].map(|cell| format!("Data!{cell}"));
+    let (book, addin) = (book.to_str().unwrap(), addin.to_str().unwrap());
+    let (_, said) = dnacalc(&["set", book, "Data!A1", "Test Text", "--out", book]);
+    let mut args = vec!["run", book, "--macro", "idioms", "--addin", addin, "--macro-level", "unguarded", "--json"];
+    args.extend(cells.iter().map(String::as_str));
+    let (report, more) = dnacalc(&args);
+    let got: Vec<_> = report["cells"].as_array().unwrap_or_else(|| panic!("{said}{more}")).iter().map(|cell| cell["value"]["value"].clone()).collect();
+    // SET.NAME's status, the name's second item, a reference (8), what the cell holds, no refusal of it by ALERT, XOR, and the menu's entry.
+    let want = serde_json::json!([0.0, "Fry", 8.0, "Test Text", 0.0, false, 1.0]);
+    assert_eq!(Value::Array(got), want, "{more}");
+}
