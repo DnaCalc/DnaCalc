@@ -1139,9 +1139,10 @@ fn width_conversion(site: &Site<'_>, a: &[CalcValue], widens: bool) -> Step<Calc
     // read as empty text.
     let text = text_arg(site, a, 0)?;
     // No language can change the width of a string with no characters (Excel captures of ASC("") and
-    // DBCS("")), and ASC, which only narrows, leaves ASCII as it is.
+    // DBCS("")), and ASC, which only narrows, leaves ASCII as it is under every profile.
     let units = text.utf16_code_units();
-    let settled = units.is_empty() || !widens && units.len() <= 255 && units.iter().all(|&unit| unit < 0x80);
+    let known = site.environment().is_some_and(|e| e.profile.is_some());
+    let settled = units.is_empty() || known && !widens && units.len() <= 255 && units.iter().all(|&unit| unit < 0x80);
     if !settled && double_byte_language(site) {
         return Err(site.not_modelled(None));
     }
