@@ -8064,6 +8064,12 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
     fn caller(&self) -> Option<CellKey> {
         self.run.reader.caller()
     }
+    fn caller_area(&self) -> Option<calc_func::value::GridArea> {
+        let at = self.run.reader.caller()?;
+        // An array entered over other cells is a formula entered again, so this is no fact to record.
+        let array = self.run.reader.unrecorded_workbook_facts().and_then(|facts| facts.array_area(at));
+        Some(array.unwrap_or(calc_func::value::GridArea::cell(at)))
+    }
     fn environment(&self) -> Option<calc_func::locale::CalcEnvironment> {
         self.run.reader.environment()
     }

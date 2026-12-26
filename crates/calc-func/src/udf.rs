@@ -527,6 +527,10 @@ pub struct AppSettings {
 pub trait UserFunctionContext {
     /// Return the formula cell responsible for the call, if available.
     fn caller(&self) -> Option<CellKey>;
+    /// The cells of the formula responsible for the call: more than one for an array formula entered over a range.
+    fn caller_area(&self) -> Option<crate::value::GridArea> {
+        self.caller().map(crate::value::GridArea::cell)
+    }
     /// The calculation's settings: the workbook's date system, the host's locale profile and the
     /// clock. `None` when the host gives none; a call that needs one of them refuses.
     fn environment(&self) -> Option<crate::locale::CalcEnvironment> {

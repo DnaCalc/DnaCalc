@@ -1502,14 +1502,19 @@ impl WorkbookAutomation {
                         "Application.ThisCell has no cell in an add-in function",
                     ));
                 }
-                Access::Invocation(context) => context.caller(),
+                // An array formula entered over a range calls from all of its cells.
+                Access::Invocation(context) => context.caller_area(),
                 _ if !this_cell && SHAPE_CALLER.is_set() => {
                     return Ok(SHAPE_CALLER.with(AutoValue::text));
                 }
-                _ => self.invocation.get(),
+                Access::Session(session, _) => self.invocation.get().map(|at| {
+                    let array = session.host().model().array_containing(at);
+                    let array = array.filter(|array| !this_cell && array.kind() == calc_doc_model::ArrayKind::Legacy);
+                    array.map_or(GridArea::cell(at), |array| array.area())
+                }),
             };
             match caller {
-                Some(at) => self.acquire(access, &ReferenceLike::cell(at), RangeAxis::Cells),
+                Some(area) => self.acquire(access, &ReferenceLike::area(area), RangeAxis::Cells),
                 None => Ok(AutoValue::Error(2023)),
             }
         })

@@ -575,16 +575,16 @@ unsafe fn publish(
         return Ok(XlOper12::integer(value.as_number().unwrap_or(0.) as i32));
     }
     if function == XLF_CALLER {
-        if let Some(cell) = frame.context.as_ref().and_then(|c| c.caller()) {
+        if let Some(area) = frame.context.as_ref().and_then(|c| c.caller_area()) {
             return Ok(XlOper12 {
                 value: XlValue12 {
                     single_reference: XlSRef12 {
                         count: 1,
                         rectangle: XlRef12 {
-                            row_first: (cell.row() - 1) as i32,
-                            row_last: (cell.row() - 1) as i32,
-                            col_first: (cell.column() - 1) as i32,
-                            col_last: (cell.column() - 1) as i32,
+                            row_first: (area.first().row() - 1) as i32,
+                            row_last: (area.last().row() - 1) as i32,
+                            col_first: (area.first().column() - 1) as i32,
+                            col_last: (area.last().column() - 1) as i32,
                         },
                     },
                 },
@@ -977,8 +977,8 @@ fn run(
             if frame.state.borrow().values_only && frame.context.is_some() {
                 return Err((FAILED, VALUES_ONLY_CALLER.into()));
             }
-            match frame.context.as_ref().and_then(|c| c.caller()) {
-                Some(c) => CalcValue::reference(ReferenceLike::cell(c)),
+            match frame.context.as_ref().and_then(|c| c.caller_area()) {
+                Some(area) => CalcValue::reference(ReferenceLike::area(area)),
                 None => CalcValue::error(WorksheetErrorCode::Ref),
             }
         }

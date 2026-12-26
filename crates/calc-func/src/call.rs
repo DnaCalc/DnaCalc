@@ -316,6 +316,12 @@ pub trait WorkbookFacts: Send + Sync + fmt::Debug {
         std::sync::Arc::from([])
     }
 
+    /// The cells of the array formula entered over a range that `cell` belongs to. None by default.
+    fn array_area(&self, cell: CellKey) -> Option<calc_value::GridArea> {
+        let _ = cell;
+        None
+    }
+
     /// The calculation mode, which INFO("recalc") reads.
     fn calculation_mode(&self) -> Option<CalculationMode>;
 
