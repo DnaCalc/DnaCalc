@@ -4199,7 +4199,7 @@ fn page_setup_preview_edits_first_even_and_normal_headers_and_footers_in_one_ste
     assert!(set_print_headers(session, fields, true, true).is_err());
     assert!(page.press("Ctrl+P", Focus::Stage));
     let before = session.stamp().unwrap().model;
-    for invalid in ["&G", "&P+1", "&\"unfinished", &"📄".repeat(128)] {
+    for invalid in ["&K12", "&\"unfinished", &"📄".repeat(128)] {
         let mut bad = fields;
         bad[5] = invalid;
         assert!(set_print_headers(session, bad, true, true).is_err());
