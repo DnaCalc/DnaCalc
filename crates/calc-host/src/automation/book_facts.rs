@@ -380,6 +380,7 @@ impl WorkbookAutomation {
             "ColorIndex" => match geometry::integer(call.arg(0))? {
                 -4142 => None,
                 index @ 1..=56 => Some(calc_doc_model::StyleColor { indexed: Some((index + 7).to_string()), ..Default::default() }),
+                0 | 57.. => return Err(AutoError::excel(9, "Subscript out of range")),
                 _ => return Err(refused()),
             },
             // A tint of 0 leaves the color as it is, which is what the recorder writes.

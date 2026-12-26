@@ -789,6 +789,11 @@ fn bool_format_arg(call: &Call<'_>, member: &str) -> Result<bool, AutoError> {
     }
 }
 
+/// What Excel says of a `ColorIndex` that no palette entry has (16.0.20729, 26 December 2026, dc-jiaqa).
+fn index_error() -> AutoError {
+    AutoError::excel(9, "Subscript out of range")
+}
+
 fn format_error() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
 }
