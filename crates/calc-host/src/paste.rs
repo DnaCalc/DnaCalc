@@ -729,15 +729,14 @@ pub fn prepare_fill_handle_choice(
         lists,
         ..FillMode::default()
     };
+    let ask = |ask| (true, FillMode { modifier: FillSeriesModifier::Ask(ask), ..default });
     let (series, mode) = match choice {
         FillHandleChoice::Copy => (false, default),
-        FillHandleChoice::Series => (
-            true,
-            FillMode {
-                modifier: FillSeriesModifier::Ask(calc_func::FillAsk::Series),
-                ..default
-            },
-        ),
+        FillHandleChoice::Series => ask(calc_func::FillAsk::Series),
+        FillHandleChoice::Days => ask(calc_func::FillAsk::Days),
+        FillHandleChoice::Weekdays => ask(calc_func::FillAsk::Weekdays),
+        FillHandleChoice::Months => ask(calc_func::FillAsk::Months),
+        FillHandleChoice::Years => ask(calc_func::FillAsk::Years),
         FillHandleChoice::LinearTrend | FillHandleChoice::GrowthTrend => (
             true,
             FillMode {
@@ -766,19 +765,6 @@ pub fn prepare_fill_handle_choice(
     };
     let source = PasteSource::Fill { from, down, series };
     prepare_paste_plan(host, source, to, mode.paste, false, mode)
-}
-
-/// Fill dates by day, weekday, month or year, as `Range.AutoFill` is asked to.
-pub(crate) fn prepare_fill_by(
-    host: &HostState,
-    from: GridArea,
-    to: GridArea,
-    down: bool,
-    ask: calc_func::FillAsk,
-    lists: &[Vec<String>],
-) -> Result<PastePlan, String> {
-    let mode = FillMode { modifier: FillSeriesModifier::Ask(ask), lists, ..FillMode::default() };
-    prepare_paste_plan(host, PasteSource::Fill { from, down, series: true }, to, PasteMode::All, false, mode)
 }
 
 fn prepare_paste_plan(

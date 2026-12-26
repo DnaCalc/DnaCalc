@@ -1067,6 +1067,10 @@ pub struct WorkbookCell {
     /// Only General may shorten a number to fewer decimals or scientific notation.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub general_number: bool,
+    /// The number is entered, not calculated, and its format shows it as a date, so the fill handle can continue it by
+    /// days, weekdays, months or years. New in 1.94.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub entered_date: bool,
     /// The worksheet's authored Wrap Text setting.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wrap_text: bool,
@@ -3358,7 +3362,7 @@ pub enum Operation {
         workbook: WorkbookId,
         copy: u64,
         from: Area,
-        /// The marked cells are in another open workbook. New in 1.94.
+        /// The marked cells are in another open workbook. New in 1.95.
         #[serde(default)]
         elsewhere: bool,
     },
@@ -3495,7 +3499,7 @@ pub struct CopyMarkArea {
     #[serde(default)]
     pub copy: Option<u64>,
     /// The cells are in another open workbook, whose page numbered them `copy` (`None` when a macro marked them).
-    /// `sheet` is that workbook's. New in 1.94.
+    /// `sheet` is that workbook's. New in 1.95.
     #[serde(default)]
     pub elsewhere: bool,
 }

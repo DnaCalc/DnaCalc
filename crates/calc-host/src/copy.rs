@@ -968,6 +968,12 @@ fn fill_shown(code: &str) -> FillShown {
     }
 }
 
+/// Whether the fill handle takes a number of this format for a date, so that it can go on by days, weekdays, months or
+/// years. A time alone is not a date.
+pub fn shows_date(code: &str) -> bool {
+    matches!(fill_shown(code), FillShown::Date | FillShown::Month | FillShown::DateTime)
+}
+
 pub(crate) fn date_format(code: &str) -> bool {
     let mut quoted = false;
     let mut escaped = false;
