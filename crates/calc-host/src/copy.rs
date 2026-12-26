@@ -1557,6 +1557,9 @@ pub(crate) fn move_outside_references(
     Ok(())
 }
 
+/// What a table is called while its formulas go to where its copy will be.
+const PASSING: &str = "_xldnaCopiedTable";
+
 fn copy_edits_from(
     host: &HostState,
     from: GridArea,
@@ -1719,7 +1722,7 @@ fn copy_edits_from(
             calc_engine::relocate_formula(root, formula, source, target)
         }
     };
-    let formula_text = |source: CellKey, target: CellKey, formula| {
+    let placed_formula = |source: CellKey, target: CellKey, formula: &calc_doc_model::FormulaText| {
         if let Some(between) = &between {
             if arrives {
                 return Some(between.formula(formula, source));
@@ -1734,6 +1737,25 @@ fn copy_edits_from(
         } else {
             relocate(source_model, formula, source, target)
         }
+    };
+    let whole_cells = include_metadata && mode == PasteMode::All && !(partial || transpose);
+    let tables = match whole_cells {
+        true if cut => crate::tables::cut(host, from, to).map_err(CopyRefusal::Chart)?,
+        true => crate::tables::copied(host, source_model, shape, to),
+        false => Vec::new(),
+    };
+    let of_table = |formula: &calc_doc_model::FormulaText, old: &str, new: &str| {
+        let text = calc_fml::reference::rename_table(&formula.text().to_string_lossy(), old, new).ok().flatten()?;
+        formula.rewritten(calc_value::ExcelText::from_utf16_code_units(text.encode_utf16().collect())).ok()
+    };
+    // The formulas of a copied table read the copy.
+    let formula_text = |source: CellKey, target: CellKey, formula: &calc_doc_model::FormulaText| {
+        let table = tables.iter().find(|copied| copied.table.area.contains(target));
+        // On the way the table has a name that the other workbook doesn't know.
+        let passing = between.is_some() || table.is_some_and(|table| table.old != table.table.display_name);
+        let table = table.filter(|_| passing).and_then(|table| Some((of_table(formula, &table.old, PASSING)?, table)));
+        let placed = placed_formula(source, target, table.as_ref().map_or(formula, |(formula, _)| formula))?;
+        Some(table.and_then(|(_, table)| of_table(&placed, PASSING, &table.table.display_name)).unwrap_or(placed))
     };
     // The trend of each row or column of start values.
     let mut trends: BTreeMap<u32, calc_func::FillTrend> = BTreeMap::new();
@@ -2092,6 +2114,15 @@ fn copy_edits_from(
     }
     if !texts.is_empty() {
         edits.push(CellEdit::TextSources(texts));
+    }
+    if !tables.is_empty() {
+        let mut all = model.definitions().tables().to_vec();
+        all.retain(|table| !(cut && tables.iter().any(|moved| moved.old == table.display_name)));
+        for copied in tables.iter().cloned() {
+            let at = copied.table.area.first();
+            all.push(copied.placed(&formula_text).ok_or(CopyRefusal::Unrelocatable { at })?);
+        }
+        edits.insert(0, CellEdit::Tables(all));
     }
     if let Some(between) = between {
         edits.splice(0..0, between.names());

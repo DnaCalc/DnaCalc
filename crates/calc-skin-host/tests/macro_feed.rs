@@ -2330,6 +2330,20 @@ fn dc_mlgfi__a_window_pastes_what_the_window_of_another_workbook_copied_or_cut()
     commit(&one, ModelChange::Enter { at: at(from, 1, 1), text: "6".into(), over: true }).unwrap();
     mark(&two);
     assert_eq!(text(&two, to, 4, 6).0, "12");
+    // It reads the same cell when rows come or go there, and what Undo brings back does too (dc-c2k3y).
+    let row = |change| {
+        let sheet = first.borrow().host().sheets()[0].id();
+        let edit = calc_host::CellEdit::Axis(calc_doc_model::AxisEdit::new(sheet, calc_doc_model::Axis::Rows, change, 1, 2).unwrap());
+        assert!(first.borrow_mut().dispatch(calc_host::SkinIntent::Edit { edits: vec![edit] }).accepted());
+        mark(&two);
+    };
+    row(calc_doc_model::AxisChange::Insert);
+    assert_eq!((formula(&second, 4, 6).as_deref(), text(&two, to, 4, 6).0.as_str()), (Some("=[one.xlsx]Sheet1!A4"), "12"));
+    two.run(Operation::Undo).unwrap();
+    assert_eq!(formula(&second, 4, 6), None);
+    one.run(Operation::Undo).unwrap();
+    two.run(Operation::Redo).unwrap();
+    assert_eq!((formula(&second, 4, 6).as_deref(), text(&two, to, 4, 6).0.as_str()), (Some("=[one.xlsx]Sheet1!A2"), "12"));
     for _ in 0..3 {
         two.run(Operation::Undo).unwrap();
     }
@@ -2354,4 +2368,37 @@ fn dc_mlgfi__a_window_pastes_what_the_window_of_another_workbook_copied_or_cut()
     one.run(Operation::Undo).unwrap();
     assert_eq!((formula(&first, 2, 1).as_deref(), formula(&first, 5, 5).as_deref()), (Some("=A1*2"), Some("=A2+1")));
     assert_eq!(text(&one, from, 5, 5).0, "13");
+
+    // A cut table is one in the other workbook too, and both files hold what the windows show.
+    let table = |row, column, text: &str| {
+        commit(&one, ModelChange::Enter { at: at(from, row, column), text: text.into(), over: true }).unwrap();
+    };
+    for (row, column, entry) in [(11, 1, "Item"), (11, 2, "Amount"), (12, 1, "x"), (12, 2, "5"), (13, 1, "y"), (13, 2, "9")] {
+        table(row, column, entry);
+    }
+    let whole = {
+        let session = first.borrow();
+        let key = |row, column| calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, column).unwrap();
+        calc_host::value::GridArea::new(key(11, 1), key(13, 2)).unwrap()
+    };
+    let create = calc_host::TableChange::Create { area: whole, name: "Sales".into() };
+    let revision = first.borrow().host().revision().get();
+    let made = first.borrow_mut().dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::Table { revision, change: create }));
+    assert!(made.accepted(), "{:?}", made.error);
+    mark(&one);
+    let cut = area(from, 11, 1, 13, 2);
+    one.run(Operation::CutCells { workbook: stamp(&one).workbook, copy: 9, from: cut }).unwrap();
+    mark(&two);
+    two.run(Operation::PasteCut { workbook: there, to: area(to, 20, 1, 20, 1) }).unwrap();
+    let tables = |session: &HostSession| {
+        session.host().model().definitions().tables().iter()
+            .map(|table| (table.display_name.clone(), table.area.first().row(), table.area.last().row())).collect::<Vec<_>>()
+    };
+    for (session, expected) in [(&first, vec![]), (&second, vec![("Sales".to_owned(), 20, 22)])] {
+        assert_eq!(tables(&session.borrow()), expected);
+        let mut bytes = Vec::new();
+        session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        let again = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        assert_eq!(tables(&again), expected, "saved and opened again");
+    }
 }
