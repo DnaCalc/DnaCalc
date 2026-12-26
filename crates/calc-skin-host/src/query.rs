@@ -2744,6 +2744,15 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometr
     geometry_with_plan(host, id, plan.as_ref())
 }
 
+/// Whether the page measures the letters in a cell for its row: they are larger than the Normal style's, or wrap.
+fn measured_letters(host: &HostState) -> impl Fn(CellKey) -> bool + '_ {
+    let normal = crate::cell_format::normal_face(host).map_or(20., |face| face.line());
+    move |at| {
+        host.cell_alignment(at).is_some_and(|alignment| alignment.wrap_text)
+            || crate::cell_format::cell_face(host, host.cell_style(at)).is_some_and(|face| face.line() > normal)
+    }
+}
+
 fn geometry_with_plan(
     host: &HostState,
     id: calc_host::value::SheetId,
@@ -2776,11 +2785,19 @@ fn geometry_with_plan(
             ..Default::default()
         })).col_width / digit
     });
+    let measured = measured_letters(host);
     WorksheetGeometry {
         rows: size
             .into_iter()
             .flat_map(|g| g.rows.iter())
-            .map(|(&row, format)| (row, format.height, format.hidden))
+            // The page measures the letters of a row that grew itself, which is more exact than the host's estimate.
+            .map(|(&row, format)| {
+                let own = host.row_grew(id, row) && CellKey::new(id, row, 1).ok()
+                    .zip(CellKey::new(id, row, calc_host::value::MAX_COLUMNS).ok())
+                    .and_then(|(first, last)| GridArea::new(first, last).ok())
+                    .is_some_and(|area| host.model().cells(area).into_iter().flatten().any(|(at, _)| measured(at)));
+                (row, format.height.filter(|_| !own), format.hidden)
+            })
             .collect(),
         rows_hidden: size.is_some_and(|g| g.rows_hidden),
         columns: size

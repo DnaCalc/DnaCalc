@@ -184,8 +184,8 @@ impl WorkbookAutomation {
             Item::ChartBorder(part, plot) => painted(part, if *plot { &Paint::Plot } else { &Paint::Area }),
             Item::ChartPaint(part, paint, level) => match level {
                 PaintLevel::Interior | PaintLevel::Format => painted(part, paint),
-                PaintLevel::Fill | PaintLevel::Line => ("ChartFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Format)),
-                PaintLevel::ForeColor => ("FillFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Fill)),
+                PaintLevel::Fill | PaintLevel::Line | PaintLevel::Shadow => ("ChartFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Format)),
+                PaintLevel::ForeColor | PaintLevel::Stops => ("FillFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Fill)),
                 PaintLevel::LineColor => ("LineFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Line)),
             },
 

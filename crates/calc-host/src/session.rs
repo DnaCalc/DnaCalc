@@ -4187,6 +4187,11 @@ impl HostSession {
             let after = crate::command::preview_slice(&mut self.host, &edits).map_err(IntentError::Command)?;
             edits.extend(crate::chart_points::follow_visibility(&self.host, &after));
         }
+        let rows = if coordinates.is_empty() { crate::row_growth::touched(&self.host, &edits) } else { Default::default() };
+        if !rows.is_empty() {
+            let after = crate::command::preview_slice(&mut self.host, &edits).map_err(IntentError::Command)?;
+            edits.extend(crate::row_growth::follow_letters(&self.host, &after, &rows));
+        }
         crate::command::as_displayed(&self.host, &[], &mut edits);
         let mut inverse = inverse(&self.host.model, &Way::of(&self.host), &edits);
         if let Ok(inverse) = &mut inverse {

@@ -206,6 +206,7 @@ impl WorkbookAutomation {
             }
         }
         on("DataLabel", "Caption", Get, |m, t, c| m.invoke_named(t, "Text", Get, &c.args));
+        on("DataLabel", "Caption", Put, |m, t, c| m.invoke_named(t, "Text", Put, &c.args));
 
         // Series.
         on("Series", "PlotColorIndex", Get, |m, t, c| {

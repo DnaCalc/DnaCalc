@@ -1005,11 +1005,7 @@ impl WorkbookAutomation {
             let (workbook, sheet, _) = Self::report_key(t)?;
             Ok(report(workbook, sheet, "Shape", ReportItem::FormControl(id)))
         });
-        on("Shapes", "AddChart", Method, |m, t, c| {
-            let mut args = vec![AutoValue::Missing];
-            args.extend(c.args.iter().cloned());
-            m.invoke_named(t, "AddChart2", Method, &args)
-        });
+        on("Shapes", "AddChart", Method, Self::shapes_add_chart2);
         for (collection, _) in COLLECTIONS {
             on("Worksheet", collection, Method, |m, t, c| {
                 let (workbook, sheet, _) = Self::report_key(t)?;
@@ -2238,8 +2234,9 @@ pub(super) fn with_transparency(colour: ShapeColour, clear: f64) -> ShapeColour 
 
 /// MsoLineDashStyle and DrawingML's preset dashes.
 pub(super) const DASHES: &[(i32, &str)] = &[
-    (1, "solid"), (2, "sysDash"), (3, "sysDot"), (4, "dash"), (5, "dashDot"), (6, "lgDashDotDot"), (7, "lgDash"), (8, "lgDashDot"),
-    (10, "sysDash"), (11, "sysDot"), (12, "sysDashDot"),
+    (1, "solid"), (10, "sysDash"), (11, "sysDot"), (12, "sysDashDot"), (4, "dash"), (5, "dashDot"), (6, "lgDashDotDot"), (7, "lgDash"), (8, "lgDashDot"),
+    // The square and the round dots of older versions, which read as the ones above.
+    (2, "sysDash"), (3, "sysDot"),
 ];
 
 /// MsoArrowheadStyle and DrawingML's line ends.

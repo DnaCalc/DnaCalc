@@ -68,9 +68,22 @@ pub(super) fn plot_type(plot: &ChartPlot, marks: bool) -> Option<i32> {
         ("lineChart", _) if marks => of(65, 66, 67),
         ("lineChart", _) => of(4, 63, 64),
         ("areaChart", _) => of(1, 76, 77),
+        ("radarChart", _) => match plot.style.as_deref() {
+            Some("marker") => 81,
+            Some("filled") => 82,
+            _ => -4151,
+        },
         ("pieChart", _) => 5,
         ("doughnutChart", _) => -4120,
-        ("scatterChart", _) => -4169,
+        ("scatterChart", _) => match plot.series.first() {
+            Some(series) if !crate::chart_styles::bare(series, true) => match (series.smooth, series.marker.as_ref().and_then(|marker| marker.symbol.as_deref()) != Some("none")) {
+                (true, true) => 72,
+                (true, false) => 73,
+                (false, true) => 74,
+                (false, false) => 75,
+            },
+            _ => -4169,
+        },
         _ => return None,
     })
 }
@@ -128,6 +141,8 @@ fn formula_source(text: &str, numbers: bool) -> Result<Option<ChartSeriesSource>
     }
     let item = |text: &String| match text.strip_prefix('"').and_then(|text| text.strip_suffix('"')) {
         Some(text) => Ok(Some(text.replace("\"\"", "\""))),
+        // `#N/A` in the place of a number is a point without one.
+        None if numbers && text.eq_ignore_ascii_case("#N/A") => Ok(Some("#N/A".to_owned())),
         None if words || text.parse::<f64>().is_ok_and(f64::is_finite) => Ok(Some(text.clone())),
         None => Err(bad()),
     };
@@ -178,12 +193,16 @@ impl WorkbookAutomation {
         on("ChartGroup", "GapWidth", Put, |m, t, c| {
             m.put_group_number(t, c, 0..=500, |plot, value| (plot.kind == "barChart").then(|| plot.bar_gap = value as u32))
         });
-        on("ChartGroup", "Overlap", Get, |m, t, c| m.group_number(t, c, |plot| (plot.kind == "barChart").then_some(plot.bar_overlap)));
+        on("ChartGroup", "Overlap", Get, |m, t, c| m.group_number(t, c, |plot| Some(match plot.kind.as_str() {
+            "barChart" => plot.bar_overlap,
+            "pieChart" | "doughnutChart" => 0,
+            _ => 100,
+        })));
         on("ChartGroup", "Overlap", Put, |m, t, c| {
             m.put_group_number(t, c, -100..=100, |plot, value| (plot.kind == "barChart").then(|| plot.bar_overlap = value as i32))
         });
         on("ChartGroup", "DoughnutHoleSize", Get, |m, t, c| {
-            m.group_number(t, c, |plot| (plot.kind == "doughnutChart").then_some(i32::from(plot.hole)))
+            m.group_number(t, c, |plot| Some(if plot.kind == "doughnutChart" { i32::from(plot.hole) } else { 0 }))
         });
         on("ChartGroup", "DoughnutHoleSize", Put, |m, t, c| {
             m.put_group_number(t, c, 10..=90, |plot, value| (plot.kind == "doughnutChart").then(|| plot.hole = value as u8))

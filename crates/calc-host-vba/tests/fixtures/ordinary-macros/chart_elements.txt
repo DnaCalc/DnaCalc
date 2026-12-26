@@ -127,3 +127,47 @@ Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlVa
 
 # axis_title_restyled | Units/14/255
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): a.HasTitle = True: a.AxisTitle.Font.Size = 14: a.AxisTitle.Font.Color = vbRed: Set c = Again(): c.Axes(xlValue).AxisTitle.Text = "Units": ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\more.xlsm": Set c = Workbooks.Open(ThisWorkbook.Path & "\more.xlsm").Worksheets("Data").ChartObjects(1).Chart: Set t = c.Axes(xlValue).AxisTitle: r = t.Text & "/" & t.Font.Size & "/" & t.Font.Color
+
+# trendline_with_a_name_and_a_format | Trend/False/0.00/y = 1.90x + 9.93|R² = 0.98/Linear (Qty)/True
+Dim c As Chart, t As Trendline: Range("A1:B4").Value = [{"Item","Qty";"a",12;"b",13.4;"c",15.8}]
+Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.ChartType = xlColumnClustered: c.SetSourceData Range("A1:B4")
+Set t = c.SeriesCollection(1).Trendlines.Add(Type:=xlLinear, DisplayEquation:=True, DisplayRSquared:=True, Name:="Trend")
+r = t.Name & "/" & t.NameIsAuto & "/": t.DataLabel.NumberFormat = "0.00": r = r & t.DataLabel.NumberFormat & "/" & Replace(t.DataLabel.Text, vbLf, "|")
+t.NameIsAuto = True: r = r & "/" & t.Name & "/" & t.NameIsAuto
+
+# trendline_line | -4118/255/3/-1/2.25/4/65280/1.5/10/-4142
+Dim c As Chart, t As Trendline: Range("A1:B4").Value = [{"Item","Qty";"a",12;"b",13.4;"c",15.8}]
+Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.ChartType = xlLine: c.SetSourceData Range("A1:B4")
+Set t = c.SeriesCollection(1).Trendlines.Add: r = t.Border.LineStyle
+t.Border.Color = vbRed: r = r & "/" & t.Border.Color: t.Format.Line.Weight = 3: r = r & "/" & t.Format.Line.Weight & "/" & t.Format.Line.Visible
+With t.Format.Line: .ForeColor.RGB = vbGreen: .Weight = 2.25: .DashStyle = msoLineDash: r = r & "/" & .Weight & "/" & .DashStyle & "/" & .ForeColor.RGB: End With
+c.SeriesCollection(1).HasErrorBars = True: With c.SeriesCollection(1).ErrorBars: .Format.Line.Weight = 1.5: r = r & "/" & .Format.Line.Weight: .Format.Line.DashStyle = msoLineSysDash: r = r & "/" & .Format.Line.DashStyle: .Border.LineStyle = xlNone: r = r & "/" & .Border.LineStyle: End With
+
+# trendline_saved | Trend/0.0/255/3/4/3/65280/2
+Dim c As Chart, t As Trendline, b As Workbook: Range("A1:B4").Value = [{"Item","Qty";"a",12;"b",13.4;"c",15.8}]
+Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.ChartType = xlColumnClustered: c.SetSourceData Range("A1:B4"): c.SeriesCollection(1).HasErrorBars = True
+Set t = c.SeriesCollection(1).Trendlines.Add(DisplayEquation:=True): ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\t1.xlsm"
+Set b = Workbooks.Open(ThisWorkbook.Path & "\t1.xlsm"): Set c = b.Worksheets(1).ChartObjects(1).Chart: Set t = c.SeriesCollection(1).Trendlines(1)
+t.Name = "Trend": t.DataLabel.NumberFormat = "0.0": t.Border.Color = vbRed: t.Format.Line.Weight = 3: t.Format.Line.DashStyle = msoLineDash
+With c.SeriesCollection(1).ErrorBars: .Format.Line.ForeColor.RGB = vbGreen: .Format.Line.Weight = 3: .EndStyle = xlNoCap: End With
+b.SaveCopyAs ThisWorkbook.Path & "\t2.xlsm": b.Close False: Set b = Workbooks.Open(ThisWorkbook.Path & "\t2.xlsm"): Set c = b.Worksheets(1).ChartObjects(1).Chart: Set t = c.SeriesCollection(1).Trendlines(1)
+r = t.Name & "/" & t.DataLabel.NumberFormat & "/" & t.Border.Color & "/" & t.Format.Line.Weight & "/" & t.Format.Line.DashStyle
+With c.SeriesCollection(1).ErrorBars: r = r & "/" & .Format.Line.Weight & "/" & .Format.Line.ForeColor.RGB & "/" & .EndStyle: End With
+b.Close False
+
+# labels_with_words_of_their_own | 12/First/Second!/False/255/True/0/Second!/True/13.4
+Dim c As Chart, s As Series: Range("A1:B4").Value = [{"Item","Qty";"a",12;"b",13.4;"c",15.8}]
+Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.ChartType = xlXYScatter: c.SetSourceData Range("A1:B4"): Set s = c.SeriesCollection(1)
+s.HasDataLabels = True: r = s.Points(1).DataLabel.Text: s.Points(1).DataLabel.Text = "First": r = r & "/" & s.Points(1).DataLabel.Caption
+With s.Points(2).DataLabel: .Characters.Text = "Second!": r = r & "/" & .Text & "/" & .AutoText: .Font.Color = vbRed: .Format.TextFrame2.TextRange.Font.Bold = msoTrue: r = r & "/" & .Font.Color & "/" & .Font.Bold: End With
+r = r & "/" & s.Points(3).DataLabel.Font.Color & "/" & s.Points(2).DataLabel.Text: s.Points(2).DataLabel.AutoText = True: r = r & "/" & s.Points(2).DataLabel.AutoText & "/" & s.Points(2).DataLabel.Text
+
+# labels_with_words_saved | West & co/255/12/two|lines/a, 15.8/9
+Dim c As Chart, s As Series, b As Workbook: Range("A1:B4").Value = [{"Item","Qty";"a",12;"b",13.4;"c",15.8}]
+Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.ChartType = xlColumnClustered: c.SetSourceData Range("A1:B4"): Set s = c.SeriesCollection(1): s.HasDataLabels = True
+With s.Points(1).DataLabel: .Text = "West & co": .Font.Color = vbRed: .Font.Size = 12: End With
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\l1.xlsm": Set b = Workbooks.Open(ThisWorkbook.Path & "\l1.xlsm"): Set s = b.Worksheets(1).ChartObjects(1).Chart.SeriesCollection(1)
+s.Points(2).DataLabel.Text = "two" & vbLf & "lines": s.Points(3).DataLabel.ShowCategoryName = True: s.Points(3).DataLabel.Font.Size = 9
+b.SaveCopyAs ThisWorkbook.Path & "\l2.xlsm": b.Close False: Set b = Workbooks.Open(ThisWorkbook.Path & "\l2.xlsm"): Set s = b.Worksheets(1).ChartObjects(1).Chart.SeriesCollection(1)
+With s.Points(1).DataLabel: r = .Text & "/" & .Font.Color & "/" & .Font.Size: End With
+r = r & "/" & Replace(s.Points(2).DataLabel.Text, vbLf, "|") & "/" & Replace(s.Points(3).DataLabel.Text, "c, ", "a, ") & "/" & s.Points(3).DataLabel.Font.Size: b.Close False

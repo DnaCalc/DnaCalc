@@ -116,7 +116,23 @@ impl WorkbookAutomation {
         } else {
             Self::no_labels(plot_shows, labels.as_ref())
         };
-        self.labels_command(target, call, next)
+        self.labels_command(target, call, next)?;
+        self.dress(target, call)
+    }
+
+    /// `Series.HasLeaderLines`: lines from labels that were moved to their points.
+    pub(super) fn series_leader_lines(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let (labels, ..) = self.labels_state(target)?;
+        let held = labels.filter(shows);
+        if call.member.invoke == InvokeKind::Get {
+            no_args(call)?;
+            return Ok(AutoValue::Bool(held.is_some_and(|labels| labels.leaders)));
+        }
+        let on = geometry::boolean(one_value(call)?)?;
+        match held {
+            Some(labels) if labels.leaders != on => self.labels_command(target, call, Some(ChartLabels { leaders: on, ..labels })),
+            _ => Ok(AutoValue::Empty),
+        }
     }
 
     /// `Series.ApplyDataLabels(Type)`: xlDataLabelsShowNone (-4142), ShowValue (2, the default), ShowPercent (3),
@@ -238,7 +254,8 @@ impl WorkbookAutomation {
                 .iter()
                 .flat_map(|p| p.series.iter())
                 .nth(place)
-                .map(|s| s.values.len().max(s.categories.len()))
+                // Six names and three values are three points (Excel 16.0.20729).
+                .map(|s| if s.values.is_empty() { s.categories.len() } else { s.values.len() })
                 .ok_or_else(|| AutoError::excel(424, "Object required"))
         })
     }
@@ -254,11 +271,57 @@ impl WorkbookAutomation {
         let (part, (place, _)) = (Self::chart_token(target)?, self.series_at(target)?);
         let text = self.read_host(target, |s, sheet, _| {
             let view = s.host().chart_view_by_part(sheet, &part, true).ok_or_else(|| AutoError::excel(424, "Object required"))?;
-            Ok(view.plots.into_iter().flat_map(|plot| plot.series).nth(place).and_then(|series| series.label_values.into_iter().nth(point)?))
+            Ok(view.plots.into_iter().flat_map(|plot| plot.series).nth(place).and_then(|series| {
+                // A text of its own, or that of the cell it shows.
+                if labels.source.is_some() {
+                    let own = &series.labels.as_ref()?.points.iter().find(|(at, _)| *at as usize == point)?.1;
+                    return own.source.as_ref()?.cache.first().cloned().flatten();
+                }
+                let mut parts = Vec::new();
+                if labels.series { parts.push(series.name.clone()) }
+                if labels.category {
+                    parts.push(match series.categories.get(point).and_then(Option::as_ref) {
+                        Some(value) => match value.core_ref() {
+                            calc_doc_model::value::CoreRef::Text(text) => text.to_string_lossy(),
+                            calc_doc_model::value::CoreRef::Number(number) => number.to_string(),
+                            _ => return None,
+                        },
+                        None => (point + 1).to_string(),
+                    });
+                }
+                if labels.value { parts.push(series.label_values.get(point)?.clone()?) }
+                if labels.percent {
+                    let total: f64 = series.values.iter().flatten().filter(|value| **value > 0.).sum();
+                    parts.push(format!("{}%", (series.values.get(point).copied().flatten()? / total * 100.).round()));
+                }
+                Some(parts.join(labels.separator.as_deref().unwrap_or(", ")))
+            }))
         })?;
-        text.filter(|_| labels == ChartLabels { value: true, points: labels.points.clone(), position: labels.position.clone(), ..Default::default() })
-            .map(|text| AutoValue::text(&text))
-            .ok_or_else(|| AutoError::not_modelled("DataLabel.Text of this label", "dc-oxh8w.58"))
+        text.map(|text| AutoValue::text(&text)).ok_or_else(|| AutoError::not_modelled("DataLabel.Text of this label", "dc-oxh8w.58"))
+    }
+
+    /// `DataLabel.Text = text`: the point's label has a text of its own from then on.
+    pub(super) fn label_put_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let text = super::report::text_arg(one_value(call)?)?.replace("\r\n", "\n").replace('\r', "\n");
+        if matches!(&target.key, ObjectKey::Report { item: calc_object_model::ReportItem::Trendline(..), .. }) {
+            return Err(AutoError::not_modelled("DataLabel.Text of a trendline", "dc-3zb90"));
+        }
+        self.labels_edit(target, call, |labels| {
+            labels.source = Some(calc_doc_model::ChartData { cache: vec![Some(text.clone())], ..Default::default() });
+        })
+    }
+
+    /// `DataLabel.AutoText`: whether the label says what its parts are, and not a text of its own.
+    pub(super) fn label_auto_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.member.invoke == InvokeKind::Get {
+            no_args(call)?;
+            return self.labels_read(target, |labels| AutoValue::Bool(labels.source.is_none()));
+        }
+        if geometry::boolean(one_value(call)?)? {
+            return self.labels_edit(target, call, |labels| labels.source = None);
+        }
+        let text = self.invoke_named(target, "Text", InvokeKind::Get, &[])?;
+        self.invoke_named(target, "Text", InvokeKind::Put, &[text])
     }
 
     /// `DataLabels.Count`: the labels of a series are one per point.
@@ -436,7 +499,8 @@ impl WorkbookAutomation {
         Ok(match (kind.as_str(), grouping.as_deref()) {
             ("barChart" | "bar3DChart", Some("stacked" | "percentStacked")) => &[-4108, 3, 4],
             ("barChart" | "bar3DChart", _) => &[2, -4108, 3, 4],
-            ("lineChart" | "line3DChart" | "scatterChart" | "radarChart", _) => {
+            ("radarChart", _) => &[2],
+            ("lineChart" | "line3DChart" | "scatterChart", _) => {
                 &[-4152, -4108, -4131, 0, 1]
             }
             ("pieChart" | "pie3DChart", _) => &[5, -4108, 3, 2],
@@ -455,6 +519,8 @@ impl WorkbookAutomation {
                 .find(|(_, name)| *name == p)
                 .map(|(code, _)| AutoValue::I4(*code))
                 .ok_or_else(|| AutoError::not_modelled(format!("DataLabels.Position {p}"), POINTS)),
+            // The labels of a doughnut and of areas are in the middle, and stay there.
+            None if self.real_chart(target, |chart| chart.plots.iter().all(|plot| matches!(plot.kind.as_str(), "doughnutChart" | "areaChart")))? => Ok(AutoValue::I4(-4108)),
             None => match self.position_choices(target)?.first() {
                 Some(code) => Ok(AutoValue::I4(*code)),
                 None => Err(AutoError::excel(
@@ -485,6 +551,9 @@ impl WorkbookAutomation {
     /// `DataLabels.NumberFormat`: the code the labels state; "General" when they state none (they follow the source).
     pub(super) fn labels_number_format(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        if let Some(format) = self.trendline_format(target)? {
+            return Ok(AutoValue::text(&format));
+        }
         let format = self.labels_read(target, |l| l.number_format.clone())?;
         Ok(AutoValue::text(
             format.as_ref().map_or("General", |(code, _)| code.as_str()),
@@ -498,6 +567,9 @@ impl WorkbookAutomation {
                 1004,
                 "Unable to set the NumberFormat property of the DataLabels class",
             ));
+        }
+        if self.trendline_format(target)?.is_some() {
+            return self.put_trendline_format(target, call, &code);
         }
         self.labels_edit(target, call, |l| {
             l.number_format = Some((code.clone(), false))
