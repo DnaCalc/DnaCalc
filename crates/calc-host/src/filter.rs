@@ -381,6 +381,18 @@ pub enum FilterChange {
         /// Color text to resolve into a differential format.
         color: String,
     },
+    /// Filter one column by a fill or font color as `Range.AutoFilter` does, first enabling the filter over `area` when
+    /// there is none.
+    EnableColor {
+        /// Range containing the header row and the data rows, used only when no filter exists.
+        area: GridArea,
+        /// One-based worksheet column.
+        column: u32,
+        /// Match the fill when true or the font when false.
+        cell_color: bool,
+        /// The color; empty for no fill, or for the automatic font color.
+        color: String,
+    },
     /// Filter the chosen range using a cell's effective fill or font colour.
     SelectedColor {
         /// Range to use when enabling AutoFilter.
@@ -519,6 +531,7 @@ pub(crate) fn prepare_for(
             let color = effective_filter_color(host, at, cell_color, &formats, &context)?;
             (FilterChange::Color { column: at.column(), cell_color, color: color.unwrap_or_default() }, Some(area))
         }
+        FilterChange::EnableColor { area, column, cell_color, color } => (FilterChange::Color { column, cell_color, color }, Some(area)),
         change => (change, None),
     };
     let mut staged_styles = None;
@@ -935,7 +948,7 @@ pub(crate) fn apply(
                         if color.auto || crate::conditional::resolve(host, color).is_none() {
                             return Err(refusal("a conditional colour cannot be resolved"));
                         }
-                        color_value(host, Some(color), None)?;
+                        color_value(host, Some(color))?;
                     }
                 }
             }
@@ -1416,7 +1429,6 @@ fn effective_filter_color(
                         indexed: Some(index.to_string()),
                         ..Default::default()
                     }),
-                    None,
                 )?
                 .ok_or_else(|| {
                     refusal("a conditional indexed colour cannot be resolved")
@@ -1430,11 +1442,10 @@ fn effective_filter_color(
 fn color_value(
     host: &HostState,
     color: Option<&calc_doc_model::StyleColor>,
-    automatic: Option<&str>,
 ) -> Result<Option<String>, String> {
     match color {
-        None => Ok(automatic.map(str::to_owned)),
-        Some(c) if c.auto => Ok(automatic.map(str::to_owned)),
+        None => Ok(None),
+        Some(c) if c.auto => Ok(None),
         Some(c) => host
             .resolved_style_color(c)
             .map(Some)
@@ -1445,7 +1456,10 @@ fn font_color(
     host: &HostState,
     font: Option<&calc_doc_model::Font>,
 ) -> Result<Option<String>, String> {
-    color_value(host, font.and_then(|f| f.color.as_ref()), Some("#000000"))
+    // The automatic color, and the text color of the theme that a cell has before anybody colors it. Black that somebody
+    // chose is a color of its own (Excel 16.0.20729).
+    let color = font.and_then(|font| font.color.as_ref()).filter(|color| !(color.theme.as_deref() == Some("1") && color.tint.is_none()));
+    color_value(host, color)
 }
 fn fill_color(
     host: &HostState,
@@ -1459,7 +1473,7 @@ fn fill_color(
     }
     match fill.pattern_type.as_deref().unwrap_or("none") {
         "none" => Ok(None),
-        "solid" => color_value(host, fill.fg_color.as_ref(), None)?
+        "solid" => color_value(host, fill.fg_color.as_ref())?
             .map(Some)
             .ok_or_else(|| refusal("solid fill colour is unavailable")),
         _ => Err(refusal("colour filtering on pattern fills is not modelled")),

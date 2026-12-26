@@ -324,6 +324,11 @@ impl Factory {
             runtime.regional_options(),
         )
         .map_err(|why| fail(format!("'{name}' could not be opened: {why:?}")))?;
+        // A page that shows the workbook brings its own clock later; a macro's TODAY and date filters read this one.
+        let mut session = session;
+        if let Some(now) = calc_vba::files::native_vba_clock()() {
+            session.set_clock(Some(now));
+        }
         let session = Rc::new(RefCell::new(session));
         let id = runtime.adopt(session.clone());
         let placement = crate::Placement::in_runtime(&runtime, id).with_context(self.options.context.clone());

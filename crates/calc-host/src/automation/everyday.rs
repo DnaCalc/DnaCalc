@@ -5,7 +5,7 @@ use super::*;
 use InvokeKind::{Get, Method};
 
 /// The row headings and the column headings of a new window, and what stands above them, in pixels at 96 dpi.
-const HEADINGS: (f64, f64) = (26.0, 20.0);
+pub(super) const HEADINGS: (f64, f64) = (26.0, 20.0);
 
 impl WorkbookAutomation {
     pub(super) fn register_everyday(handlers: &mut Handlers<Self>) {

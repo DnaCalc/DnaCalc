@@ -212,6 +212,7 @@ impl WorkbookAutomation {
         };
         let (top_labels, left_labels) = (optional_bool(call.arg(2), false)?, optional_bool(call.arg(3), false)?);
         let sources: Vec<_> = sources.values.iter().map(|source| source.as_text().ok_or_else(geometry::type_mismatch)).collect::<Result<_, _>>()?;
+        let asked = std::cell::RefCell::new(Vec::new());
         self.edit_range(target, call, |model, session, range| {
             let host = session.host();
             let to = range.areas()[0].first();
@@ -219,16 +220,24 @@ impl WorkbookAutomation {
                 let text = calc_engine::convert_formula_reference_type(
                     host.model(), source, to, calc_fml::reference::ReferenceNotation::R1C1, calc_fml::reference::ReferenceNotation::A1, None,
                 );
+                if let Some(text) = &text {
+                    asked.borrow_mut().push(text.clone());
+                }
                 match text.map(|text| host.resolve_reference_text(to, &text)) {
                     Some(calc_fml::reference::TextReference::Area(area)) => Ok(area),
                     _ => Err(failed("Range", "Consolidate")),
                 }
             };
+            asked.borrow_mut().clear();
             let sources = sources.iter().map(area).collect::<Result<Vec<_>, _>>()?;
             model.guard_edit(session, range.sheet(), crate::ProtectedEdit::Cells(range.areas()))?;
             session.prepare_consolidate(to, &crate::Consolidation { function, sources, top_labels, left_labels })
                 .map_err(|why| AutoError::excel(1004, why))
         })?;
+        let held = (optional_number(call.arg(1), -4157)? as i32, asked.into_inner(), [top_labels, left_labels, false]);
+        if let AutoValue::Object(ObjectRef { key: ObjectKey::Worksheet { sheet, .. }, .. }) = self.invoke_named(target, "Worksheet", InvokeKind::Get, &[])? {
+            self.with_book_state(|state| state.consolidated.insert(sheet, held));
+        }
         Ok(AutoValue::Bool(true))
     }
 

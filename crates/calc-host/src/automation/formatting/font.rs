@@ -50,6 +50,9 @@ impl WorkbookAutomation {
     }
 
     fn get_font_property(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if let Some(value) = self.sought_color(target, call)? {
+            return Ok(value);
+        }
         if super::conditions::is_condition_part(target) {
             return self.condition_font_get(target, call);
         }
@@ -128,6 +131,9 @@ impl WorkbookAutomation {
     }
 
     fn put_font_property(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if let Some(value) = self.sought_color(target, call)? {
+            return Ok(value);
+        }
         if super::conditions::is_condition_part(target) {
             return self.condition_font_put(target, call);
         }

@@ -164,10 +164,15 @@ impl WorkbookAutomation {
         }
         handlers.on("Filter", "On", Get, |m, t, c| m.filter(t, c, |held| Ok(AutoValue::Bool(held.is_some()))));
         handlers.on("Filter", "Count", Get, |m, t, c| {
-            m.filter(t, c, |held| Ok(AutoValue::I4(criteria_of(held)?.len() as i32)))
+            m.filter(t, c, |held| Ok(AutoValue::I4(match held {
+                Some(FilterCriteria::Color { .. } | FilterCriteria::Icon { .. } | FilterCriteria::Average { .. } | FilterCriteria::Calendar { .. }) => 1,
+                Some(FilterCriteria::Dates { groups, values, blank }) => (groups.len() + values.len() + usize::from(*blank)) as i32,
+                _ => criteria_of(held)?.len() as i32,
+            })))
         });
         handlers.on("Filter", "Operator", Get, |m, t, c| {
             // XlAutoFilterOperator; 0 for a single criterion.
+            let colored = m.color_of_filter(t).is_ok_and(|color| color.is_some());
             m.filter(t, c, |held| Ok(AutoValue::I4(match held {
                 Some(FilterCriteria::Custom { and, predicates }) if predicates.len() > 1 => if *and { 1 } else { 2 },
                 Some(FilterCriteria::Top { top, percent, .. }) => match (top, percent) {
@@ -177,11 +182,41 @@ impl WorkbookAutomation {
                     (false, true) => 6,
                 },
                 Some(FilterCriteria::Values { values, .. }) if values.len() > 1 => 7,
+                Some(FilterCriteria::Color { cell_color, .. }) => match (cell_color, colored) {
+                    (true, true) => 8,
+                    (false, true) => 9,
+                    (true, false) => 12,
+                    (false, false) => 13,
+                },
+                Some(FilterCriteria::Icon { index, .. }) => if index.is_some() { 10 } else { 14 },
+                Some(FilterCriteria::Average { .. } | FilterCriteria::Calendar { .. }) => 11,
                 _ => 0,
             })))
         });
         handlers.on("Filter", "Criteria1", Get, |m, t, c| {
+            let (workbook, sheet, item) = Self::report_key(t)?;
+            let color = m.color_of_filter(t).ok().flatten();
             m.filter(t, c, |held| {
+                match held {
+                    Some(FilterCriteria::Color { cell_color: true, .. }) => return Ok(report(workbook, sheet, "Interior", item.clone())),
+                    // A font color is told as a number, an automatic one as black.
+                    Some(FilterCriteria::Color { .. }) => {
+                        return Ok(AutoValue::I4(color.as_deref().and_then(super::chart_format::bgr).unwrap_or(0)));
+                    }
+                    Some(FilterCriteria::Icon { index: None, .. }) => return Ok(AutoValue::Empty),
+                    Some(FilterCriteria::Icon { set, index: Some(index) }) => {
+                        let set = super::formatting::ICON_SETS.iter().position(|held| held == set).ok_or_else(no_criterion)?;
+                        let part = calc_object_model::BookPart::Icon(set as u8 + 1, *index as u8 + 1);
+                        return Ok(AutoValue::Object(object("Icon", ObjectKey::BookPart { workbook, part })));
+                    }
+                    // XlDynamicFilterCriteria.
+                    Some(FilterCriteria::Average { above, .. }) => return Ok(AutoValue::I4(if *above { 33 } else { 34 })),
+                    Some(FilterCriteria::Calendar { period, .. }) => {
+                        let at = calc_doc_model::CALENDAR_PERIODS.iter().position(|held| held == period);
+                        return at.map(|at| AutoValue::I4(at as i32 + 1)).ok_or_else(no_criterion);
+                    }
+                    _ => {}
+                }
                 let mut criteria = criteria_of(held)?;
                 if matches!(held, Some(FilterCriteria::Values { .. })) && criteria.len() > 1 {
                     let count = criteria.len() as u32;
@@ -193,6 +228,7 @@ impl WorkbookAutomation {
             })
         });
         handlers.on("Filter", "Criteria2", Get, |m, t, c| {
+            // Excel does not tell the dates that Range.AutoFilter took.
             m.filter(t, c, |held| {
                 let criteria = criteria_of(held)?;
                 if !matches!(held, Some(FilterCriteria::Custom { .. })) { return Err(no_criterion()) }
@@ -296,6 +332,26 @@ impl WorkbookAutomation {
         })
     }
 
+    /// The color a color filter keeps, as `RRGGBB`; None for no fill, or for the automatic font color.
+    pub(super) fn color_of_filter(&self, target: &ObjectRef) -> Result<Option<String>, AutoError> {
+        self.read_host(target, |session, sheet, item| {
+            let ReportItem::Filter(_, index) = item else { return Err(geometry::type_mismatch()) };
+            let filter = held_filter(session, sheet, item)?;
+            let Some(FilterCriteria::Color { dxf_id, cell_color }) = filter.columns.get(&(filter.area.first().column() + index)) else {
+                return Err(no_criterion());
+            };
+            let host = session.host();
+            let color = host.styles().differential_formats.get(*dxf_id as usize).and_then(|format| {
+                if *cell_color {
+                    format.fill.as_ref().and_then(|fill| fill.fg_color.clone().or_else(|| fill.bg_color.clone()))
+                } else {
+                    format.font.as_ref().and_then(|font| font.color.clone())
+                }
+            });
+            Ok(color.filter(|color| !color.auto).and_then(|color| host.resolved_style_color(&color)).map(|color| color.trim_start_matches('#').to_owned()))
+        })
+    }
+
     fn filter(&self, target: &ObjectRef, call: &Call<'_>, read: impl Fn(Option<&FilterCriteria>) -> Reply) -> Reply {
         no_args(call)?;
         self.read_host(target, |session, sheet, item| {
@@ -335,7 +391,7 @@ fn held_filter(session: &HostSession, sheet: SheetId, item: &ReportItem) -> Resu
 /// The criteria as `Range.AutoFilter` takes them.
 fn criteria_of(held: Option<&FilterCriteria>) -> Result<Vec<String>, AutoError> {
     Ok(match held.ok_or_else(no_criterion)? {
-        FilterCriteria::Values { values, blank } => {
+        FilterCriteria::Values { values, blank } | FilterCriteria::Dates { values, blank, .. } => {
             values.iter().map(|text| format!("={text}")).chain(blank.then(|| "=".to_owned())).collect()
         }
         FilterCriteria::Custom { predicates, .. } => predicates.iter()
@@ -352,6 +408,6 @@ fn criteria_of(held: Option<&FilterCriteria>) -> Result<Vec<String>, AutoError> 
             })
             .collect(),
         FilterCriteria::Top { value, .. } => vec![value.clone()],
-        _ => return Err(AutoError::not_modelled("Filter.Criteria1 of a color, icon, date or dynamic filter", RANGES)),
+        FilterCriteria::Color { .. } | FilterCriteria::Icon { .. } | FilterCriteria::Average { .. } | FilterCriteria::Calendar { .. } => return Err(no_criterion()),
     })
 }

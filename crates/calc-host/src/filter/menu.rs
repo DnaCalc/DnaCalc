@@ -60,8 +60,6 @@ pub struct FilterMenu {
     pub color: Option<String>,
 }
 
-const AUTOMATIC: &str = "#000000";
-
 /// The menu of the filter arrow in the header cell `at`.
 pub fn filter_menu(host: &HostState, at: CellKey) -> Result<FilterMenu, String> {
     let (filter, table) = filter_on_header(host, at).ok_or("Select an AutoFilter header first")?;
@@ -73,7 +71,6 @@ pub fn filter_menu(host: &HostState, at: CellKey) -> Result<FilterMenu, String> 
         let mut colors: Vec<ColumnColor> = Vec::new();
         for (mark, &cell) in cell_marks(host, at.sheet(), &cells, kind)?.into_iter().zip(&cells) {
             let CellMark::Color(color) = mark else { continue };
-            let color = color.filter(|color| kind == MarkKind::Fill || color != AUTOMATIC);
             if colors.iter().all(|(known, _)| *known != color) {
                 colors.push((color, cell));
             }
@@ -108,7 +105,7 @@ pub fn filter_menu(host: &HostState, at: CellKey) -> Result<FilterMenu, String> 
             if *cell_color {
                 fill_color(host, format.and_then(|format| format.fill.as_ref()))?
             } else {
-                font_color(host, format.and_then(|format| format.font.as_ref()))?.filter(|color| color != AUTOMATIC)
+                font_color(host, format.and_then(|format| format.font.as_ref()))?
             }
         }
         _ => None,

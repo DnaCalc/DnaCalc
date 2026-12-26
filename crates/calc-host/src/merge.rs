@@ -205,7 +205,8 @@ impl HostState {
         let mut plan = crate::prepare_paste_oriented(self, source, to, mode, transpose)?;
         // No Borders and All Merging Conditional Formats change how
         // styles are copied, but still transfer the entire cell.
-        if mode.base() != crate::PasteMode::All {
+        // Formats alone merge cells as well, and the cells under them keep what they hold.
+        if !matches!(mode.base(), crate::PasteMode::All | crate::PasteMode::Formats) {
             return Ok(plan);
         }
         let to = plan.target();
