@@ -129,9 +129,10 @@ impl SkinHost {
 
 /// The workbook format that a file's extension names.
 fn format_of(full_name: &str) -> Option<SpreadsheetFormat> {
-    use SpreadsheetFormat::{Xlam, Xlsm, Xlsx, Xltm, Xltx};
-    let (_, extension) = full_name.rsplit_once('.')?;
-    [Xlsx, Xlsm, Xltx, Xltm, Xlam].into_iter().find(|format| format.extension().eq_ignore_ascii_case(extension))
+    match SaveFormat::of_file(full_name)? {
+        SaveFormat::Spreadsheet(format) => Some(format),
+        _ => None,
+    }
 }
 
 /// Writes the workbook of `session` as the file `full_name` and gives it that name and place. `Ok(false)` when a
@@ -145,6 +146,10 @@ fn save_session(
     write: impl FnOnce(&[u8]) -> Result<(), String>,
 ) -> Result<bool, String> {
     let name = full_name.rsplit(['/', '\\']).next().unwrap_or(full_name);
+    // Excel refuses a file whose name says another format.
+    if format_of(full_name) != Some(format) {
+        return Err(format!("{name} is not a name for an .{} file. DNA Calc saves .xlsx, .xlsm, .xltx, .xltm and .xlam files.", format.extension()));
+    }
     let mut bytes = Vec::new();
     let policy = SavePolicy {
         format: SaveFormat::Spreadsheet(format),

@@ -390,6 +390,19 @@ pub enum SaveFormat {
     Xlsb,
 }
 
+impl SaveFormat {
+    /// The format that the extension of the file `path` stands for. Excel refuses a file of another format under it.
+    pub fn of_file(path: &str) -> Option<Self> {
+        use SpreadsheetFormat::{Xlam, Xlsm, Xlsx, Xltm, Xltx};
+        let (_, extension) = path.rsplit(['/', '\\']).next()?.rsplit_once('.')?;
+        if extension.eq_ignore_ascii_case("xlsb") {
+            return Some(Self::Xlsb);
+        }
+        let mut formats = [Xlsx, Xlsm, Xltx, Xltm, Xlam].into_iter();
+        formats.find(|format| format.extension().eq_ignore_ascii_case(extension)).map(Self::Spreadsheet)
+    }
+}
+
 /// The format and bounds a save is planned under.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavePolicy {
@@ -744,7 +757,7 @@ impl fmt::Display for SaveRefusal {
                 "VBA or Excel macro sheets would be lost; choose .xlsm or .xltm ({owner})"
             ),
             Self::BinarySourceRequired => {
-                f.write_str("XLSB output requires an original XLSB package (dc-snz.14)")
+                f.write_str("Only a workbook that was opened from an .xlsb file can be saved as one (dc-snz.14). Save as .xlsx or .xlsm.")
             }
             Self::BinaryChangesNotModelled { detail, owner } => write!(
                 f,
@@ -1768,6 +1781,9 @@ pub fn prepare_save(
                 }
             }
             changes = beside;
+            if let Some(relocation) = &policy.relocation {
+                relocate::links(original, &mut changes, relocation)?;
+            }
             let workbook = workbook_part_named(original)?;
             if let (Some(views), Some(edit)) = (protected, &snapshot.edit) {
                 protect_binary(original, workbook, edit, views, &mut changes)?;
@@ -1797,7 +1813,10 @@ pub fn prepare_save(
                 part: workbook.to_owned(),
                 detail: format!("the changed VBA project cannot be written: {detail}"),
             })?;
-        changes.rewritten.insert(part.to_owned(), project.to_vec());
+        // A save without macros has left the part out.
+        if !changes.removed.iter().any(|gone| gone == part) {
+            changes.rewritten.insert(part.to_owned(), project.to_vec());
+        }
     }
     for (part, state) in snapshot.edit.iter().flat_map(|edit| edit.active_x.states.iter()) {
         if package.part(part).is_some() && !changes.removed.contains(part) {

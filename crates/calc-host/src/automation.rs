@@ -99,7 +99,7 @@ mod print;
 mod print_files;
 mod program;
 pub use program::{ProgramAutomation, ProgramFiles};
-pub use saving::WorkbookFiles;
+pub use saving::{WorkbookFiles, closing_format};
 pub use print::{WorksheetPrint, with_worksheet_print_output};
 mod book_facts;
 pub(crate) mod information;
