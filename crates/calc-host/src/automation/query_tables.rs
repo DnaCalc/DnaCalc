@@ -358,8 +358,7 @@ impl WorkbookAutomation {
             if c.args.len() > 1 {
                 return Err(geometry::bad_count());
             }
-            m.refresh_query(t)?;
-            Ok(AutoValue::Bool(true))
+            Ok(AutoValue::Bool(m.refresh_query(t)?))
         });
         handlers.on("QueryTable", "Delete", Method, |m, t, c| {
             no_args(c)?;
@@ -461,7 +460,10 @@ impl WorkbookAutomation {
             let workbook = Self::queries_book(t)?;
             let id = connection_of(&queries, m.place_in(t, &queries)?).ok_or_else(failed)?.id;
             for table in queries.tables.iter().filter(|table| table.connection == id) {
-                m.refresh_query(&of_sheet(workbook, table.sheet, "QueryTable", ReportItem::QueryTable(table.key)))?;
+                // Excel raises no event here (16.0.20729).
+                let query = of_sheet(workbook, table.sheet, "QueryTable", ReportItem::QueryTable(table.key));
+                m.can_refresh(&query)?;
+                m.read_query(&query)?;
             }
             Ok(AutoValue::Empty)
         });
@@ -490,7 +492,7 @@ impl WorkbookAutomation {
 
     fn queries_book(target: &ObjectRef) -> Result<u64, AutoError> {
         match &target.key {
-            ObjectKey::Report { workbook, .. } | ObjectKey::BookPart { workbook, .. } => Ok(*workbook),
+            ObjectKey::Report { workbook, .. } | ObjectKey::BookPart { workbook, .. } | ObjectKey::Workbook(workbook) => Ok(*workbook),
             _ => Err(geometry::type_mismatch()),
         }
     }
@@ -723,7 +725,64 @@ impl WorkbookAutomation {
     }
 
     /// Reads the text file again and puts its fields in the cells of the query.
-    fn refresh_query(&self, target: &ObjectRef) -> Result<(), AutoError> {
+    /// The query table, as the source of an event.
+    pub fn event_query(&self, sheet: SheetId, key: u32) -> Result<ObjectRef, AutoError> {
+        Ok(of_sheet(self.workbook_identity()?, sheet, "QueryTable", ReportItem::QueryTable(key)))
+    }
+
+    /// Tells the listeners of the query table. Answers whether one cancelled the refresh.
+    fn tell_refresh(&self, target: &ObjectRef, success: Option<bool>) -> Result<bool, AutoError> {
+        let (_, sheet, item) = Self::report_key(target)?;
+        let ReportItem::QueryTable(key) = item else { return Err(failed()) };
+        let mut cancelled = false;
+        self.with_write(|session| {
+            cancelled = session.notify_document_event(crate::DocumentEvent::QueryTable { sheet, key, success });
+            Ok(AutoValue::Empty)
+        })?;
+        Ok(cancelled)
+    }
+
+    /// Reads the query's file again. Answers false when a `BeforeRefresh` handler cancelled that.
+    fn refresh_query(&self, target: &ObjectRef) -> Result<bool, AutoError> {
+        self.can_refresh(target)?;
+        if self.tell_refresh(target, None)? {
+            return Ok(false);
+        }
+        // Excel asks before it looks at `EnableRefresh` (16.0.20729).
+        if self.query_table(target)?.attributes.get("disableRefresh").is_some_and(|text| on(text)) {
+            return Err(failed());
+        }
+        let read = self.read_query(target);
+        if !matches!(&read, Err(AutoError::NotModelled { .. })) {
+            self.tell_refresh(target, Some(read.is_ok()))?;
+        }
+        read.map(|()| true)
+    }
+
+    /// `Workbook.RefreshAll` for a workbook whose connections are all to text files. False where there are none, or others too.
+    pub(super) fn refresh_text_queries(&self, target: &ObjectRef) -> Result<bool, AutoError> {
+        let Ok(queries) = self.held_queries(target) else { return Ok(false) };
+        if queries.tables.is_empty() || queries.connections.iter().any(|own| own.element != "textPr") {
+            return Ok(false);
+        }
+        let workbook = Self::queries_book(target)?;
+        // The one made last goes first, and a file that is gone stops nothing (Excel 16.0.20729).
+        for table in queries.tables.iter().rev() {
+            let own = queries.connections.iter().find(|own| own.id == table.connection);
+            let left_out = own.is_none_or(|own| own.attributes.get(":refreshAll").is_some_and(|text| !on(text)));
+            if left_out || table.attributes.get("disableRefresh").is_some_and(|text| on(text)) {
+                continue;
+            }
+            let query = of_sheet(workbook, table.sheet, "QueryTable", ReportItem::QueryTable(table.key));
+            match self.refresh_query(&query) {
+                Err(AutoError::NotModelled { .. }) => return Ok(false),
+                Ok(_) | Err(_) => {}
+            }
+        }
+        Ok(true)
+    }
+
+    fn can_refresh(&self, target: &ObjectRef) -> Result<(), AutoError> {
         let queries = self.held_queries(target)?;
         let place = self.place_in(target, &queries)?;
         let Place::Query(index) = place else { return Err(failed()) };
@@ -735,9 +794,16 @@ impl WorkbookAutomation {
         if table.attributes.get("rowNumbers").is_some_and(|text| on(text)) {
             return Err(AutoError::not_modelled("QueryTable.Refresh with RowNumbers", QUERIES));
         }
-        if table.attributes.get("disableRefresh").is_some_and(|text| on(text)) {
-            return Err(failed());
-        }
+        Ok(())
+    }
+
+    fn read_query(&self, target: &ObjectRef) -> Result<(), AutoError> {
+        // A handler of `BeforeRefresh` may have changed the query.
+        let queries = self.held_queries(target)?;
+        let place = self.place_in(target, &queries)?;
+        let Place::Query(index) = place else { return Err(failed()) };
+        let table = &queries.tables[index];
+        let connection = connection_of(&queries, place).ok_or_else(failed)?;
         let layout = text_layout(connection)?;
         let path = self.full_path(connection.source.get("sourceFile").map_or("", String::as_str));
         let missing = || AutoError::excel(1004, "Excel cannot find the text file to refresh this external data range.\n\nCheck to make sure the text file has not been moved or renamed, then try the refresh again.");
@@ -765,8 +831,7 @@ impl WorkbookAutomation {
         let style = table.attributes.get("growShrinkType").map_or("insertDelete", String::as_str);
         self.make_room(target, before, after, style)?;
         let AutoValue::Object(cells) = self.area_object(target, after)? else { return Err(failed()) };
-        self.invoke_named(&cells, "ClearContents", Method, &[])?;
-        self.put_fields(target, first, &read)?;
+        self.put_fields(target, after, &read)?;
         let name = table.attributes.get("name").cloned().unwrap_or_default();
         if before != Some(after) {
             self.name_result(target, &name, after)?;
@@ -836,10 +901,12 @@ impl WorkbookAutomation {
         Ok(())
     }
 
-    fn put_fields(&self, target: &ObjectRef, first: CellKey, read: &crate::text_file::TextFields) -> Result<(), AutoError> {
+    /// What was in `area` goes in the same change, so that a handler hears of one.
+    fn put_fields(&self, target: &ObjectRef, area: GridArea, read: &crate::text_file::TextFields) -> Result<(), AutoError> {
+        let first = area.first();
         let at = |(row, column): (u32, u32)| CellKey::new(first.sheet(), first.row() + row, first.column() + column).map_err(|_| failed());
         let mut formats: BTreeMap<&str, BTreeSet<(u32, u32)>> = BTreeMap::new();
-        let mut values = Vec::new();
+        let mut values = vec![CellEdit::Clear { area }];
         for field in &read.fields {
             if let Some(format) = &field.format {
                 formats.entry(format).or_default().insert((first.row() + field.row, first.column() + field.column));
@@ -857,6 +924,7 @@ impl WorkbookAutomation {
             self.invoke_named(&range, "NumberFormat", Put, &[AutoValue::text(format)])?;
         }
         self.with_write(|session| {
+            self.guard_locked(session, &ReferenceLike::from_areas(vec![area]).map_err(|_| failed())?)?;
             let receipt = session.dispatch(SkinIntent::Edit { edits: values.clone() });
             if receipt.accepted() { Ok(AutoValue::Empty) } else { Err(failed()) }
         })?;

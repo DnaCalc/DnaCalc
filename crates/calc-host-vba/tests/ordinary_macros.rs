@@ -166,13 +166,22 @@ fn run_level(
     locale: Option<calc_host::FormatProfile>, sheets: &[&str], parts: &str, body: &str, backend: calc_vba::Backend,
     level: calc_macro_security::VbaPolicy, macro_code: bool,
 ) -> String {
+    run_classes(locale, sheets, parts, ("Watcher", WATCHER), body, backend, level, macro_code)
+}
+
+/// The same with another class than the watcher.
+#[allow(clippy::too_many_arguments)]
+fn run_classes(
+    locale: Option<calc_host::FormatProfile>, sheets: &[&str], parts: &str, class: (&str, &str), body: &str, backend: calc_vba::Backend,
+    level: calc_macro_security::VbaPolicy, macro_code: bool,
+) -> String {
     let module = format!(
         "{parts}\nPrivate Function Body() As Variant\n Dim r As Variant\n{body}\n Body = r\nEnd Function\n\
          Public Function Answer() As String\n Dim r As Variant\n r = Body()\n If IsNull(r) Then Answer = \"Null\" Else Answer = CStr(r)\nEnd Function\n",
     );
     let module = calc_doc::SourceModule { name: "Module1", kind: calc_doc::SourceModuleKind::Standard, source: &module };
     let book = calc_doc::SourceModule { name: "ThisWorkbook", kind: calc_doc::SourceModuleKind::Workbook, source: BOOK };
-    let watcher = calc_doc::SourceModule { name: "Watcher", kind: calc_doc::SourceModuleKind::Class, source: WATCHER };
+    let watcher = calc_doc::SourceModule { name: class.0, kind: calc_doc::SourceModuleKind::Class, source: class.1 };
     let bytes = calc_doc::source_vba_package_for_sheets(sheets, &[module, book, watcher]).unwrap();
     // The macros' files are in memory, and the workbooks they make, open and save are there too.
     let name = r"C:\Users\Browser\Documents\macros.xlsm";
@@ -269,6 +278,20 @@ fn macro_code_is_closed_unless_the_person_opens_it() {
     ] {
         let given = run_level(None, &["Data"], "", body, calc_vba::Backend::Interpreter, level, allowed);
         assert_eq!(given, answer, "{level:?} {allowed}");
+    }
+}
+
+/// What the listeners of a query table hear when it is refreshed, in both engines, compared with Excel 16.0.20729.
+#[test]
+fn query_events() {
+    let code = |file: &str| file.split_once("Option Explicit").expect("the code follows its header").1.replace("\r\n", "\n");
+    let parts = format!("Public Trail As String\n{}", code(include_str!("fixtures/query-events/QueryEventQuestions.bas")));
+    let class = code(include_str!("fixtures/query-events/QueryListener.cls"));
+    let body = "Call AskQueryEvents: Open ThisWorkbook.Path & Application.PathSeparator & \"query-event-questions.tsv\" For Input As #7: r = Input(LOF(7), #7): Close #7";
+    let answers = include_str!("fixtures/query-events/query-event-answers.tsv");
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let ours = run_classes(None, &["Data"], &parts, ("QueryListener", &class), body, backend, calc_macro_security::VbaPolicy::Full, false);
+        assert_eq!(ours.replace("\r\n", "\n").trim_end(), answers.trim_end(), "{backend:?}");
     }
 }
 
