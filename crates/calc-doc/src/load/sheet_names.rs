@@ -1,8 +1,9 @@
 //! Where a package names a sheet in content that neither the model nor the writer changes (dc-1nbp.17, dc-971p).
 //!
 //! A rename or removal of a sheet rewrites the cells' formulas, defined names, tables, rules and chart series. What
-//! other parts say, such as the target of a shape's click or a control's linked cell, is kept as it was read. The edit
-//! is refused only where such content names the sheet itself.
+//! other parts say, such as a control's linked cell, is kept as it was read. The edit is refused only where such content
+//! names the sheet itself. A hyperlink is no such content: Excel leaves its target too (16.0.20729.20116, 26 Dec 2026, a
+//! cell's link to `Data!B2` and `=HYPERLINK("#Data!B2")` after Data was renamed and after it was deleted).
 use std::collections::BTreeSet;
 
 use super::LoadedSheet;
@@ -179,14 +180,12 @@ fn related(
     source: &str,
     names: &[String],
     charts_unread: bool,
-    links: bool,
     seen: &mut BTreeSet<String>,
 ) -> Option<&'static str> {
     let rels = package.relationships_of(Some(source))?;
     for relationship in rels.items() {
         let kind = relationship.kind.rsplit('/').next().unwrap_or("");
         let what = match kind {
-            "hyperlink" => "a hyperlink",
             "drawing" | "vmlDrawing" | "chartUserShapes" => "a drawing or a control",
             "control" | "ctrlProp" | "activeXControlBinary" => "a control",
             "oleObject" | "package" => "an embedded object",
@@ -197,7 +196,7 @@ fn related(
             _ => "a part of the file",
         };
         if relationship.mode == TargetMode::External || relationship.target.starts_with('#') {
-            if (links || kind != "hyperlink") && names_a_sheet(&without_percent(&plain(&relationship.target)), names) {
+            if kind != "hyperlink" && names_a_sheet(&without_percent(&plain(&relationship.target)), names) {
                 return Some(what);
             }
             continue;
@@ -218,7 +217,7 @@ fn related(
                 _ => return Some(what),
             }
         }
-        if let Some(found) = related(package, part, names, charts_unread, links, seen) {
+        if let Some(found) = related(package, part, names, charts_unread, seen) {
             return Some(found);
         }
     }
@@ -232,7 +231,7 @@ pub(crate) fn on_sheet(package: &Package, sheet: &LoadedSheet, unread_formulas: 
     naming(package, sheet, unread_formulas, names, false)
 }
 
-/// [`on_sheet`] for a move of cells on one of `names`, without links, extension lists and charts.
+/// [`on_sheet`] for a move of cells on one of `names`, without extension lists and charts.
 pub(crate) fn to_cells(package: &Package, sheet: &LoadedSheet, unread_formulas: bool, names: &[String]) -> Option<&'static str> {
     naming(package, sheet, unread_formulas, names, true)
 }
@@ -246,14 +245,14 @@ fn naming(package: &Package, sheet: &LoadedSheet, unread_formulas: bool, names: 
     let kept = |name: &str| match name {
         "conditionalFormatting" => unread_rules,
         "sheetData" => unread_formulas,
-        "hyperlinks" | "extLst" if cells => false,
+        "hyperlinks" => false,
+        "extLst" if cells => false,
         name => !REWRITTEN.contains(&name),
     };
     match element_naming(&xml, names, kept) {
         Ok(None) => {}
         Ok(Some(element)) => {
             return Some(match element.as_str() {
-                "hyperlinks" => "a hyperlink",
                 "conditionalFormatting" | "extLst" => "a rule or a sparkline",
                 "sheetData" => "a formula DNA Calc can't read",
                 "controls" | "oleObjects" => "a control",
@@ -263,7 +262,7 @@ fn naming(package: &Package, sheet: &LoadedSheet, unread_formulas: bool, names: 
         }
         Err(()) => return Some("a part of the file"),
     }
-    related(package, part, names, !cells && sheet.charts().unread != 0, !cells, &mut BTreeSet::new())
+    related(package, part, names, !cells && sheet.charts().unread != 0, &mut BTreeSet::new())
 }
 
 /// What outside the sheets names one of the sheets `names` and would keep the old name, in words.
@@ -275,7 +274,7 @@ pub(crate) fn in_workbook(package: &Package, workbook: &str, names: &[String]) -
         return Some(what);
     }
     match element_naming(&xml, names, |name| !matches!(name, "sheets" | "definedNames")) {
-        Ok(None) => related(package, workbook, names, false, true, &mut BTreeSet::new()),
+        Ok(None) => related(package, workbook, names, false, &mut BTreeSet::new()),
         _ => Some("a setting of the workbook"),
     }
 }

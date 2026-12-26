@@ -43,14 +43,24 @@ impl SaveRelocation {
     }
 
     fn target(&self, value: &str) -> Option<String> {
-        // An absolute URI, an absolute filesystem path or a fragment has its own base.
-        if value.is_empty() || value.starts_with(['/', '\\']) || value.contains([':', '?', '#']) {
-            return None;
-        }
         let source = match self.held.get(value) {
             Some(folder) => folder.as_ref()?,
             None => &self.source,
         };
+        // The file moves and the place in it stays: Excel takes `notes.html#cost` along as `../notes.html` with the
+        // location `cost` (16.0.20729.20116, 26 Dec 2026), which a target with a fragment says too.
+        match value.split_once('#') {
+            Some((file, place)) => Some(format!("{}#{place}", self.file(file, source)?)),
+            None => self.file(value, source),
+        }
+    }
+
+    /// The path of the file `value`, which is relative to `source`, from the destination.
+    fn file(&self, value: &str, source: &[String]) -> Option<String> {
+        // An absolute URI, an absolute filesystem path or a fragment alone has its own base.
+        if value.is_empty() || value.starts_with(['/', '\\']) || value.contains([':', '?']) {
+            return None;
+        }
         let mut target: Vec<_> = source.iter().map(String::as_str).collect();
         for piece in value.split(['/', '\\']) {
             match piece {

@@ -34594,9 +34594,21 @@ fn dc_971p__a_sheet_is_renamed_unless_unread_content_names_it() {
     assert!(outcome(&package(first), rename()).unwrap().contains(r#"name="Plan""#));
     assert!(!outcome(&package(first), calc_host::SheetChange::Remove).unwrap().contains("plan"));
     let second = r#"<hyperlink ref="A1" location="'r&amp;d''s PLAN'!B2" display="there"/>"#;
-    let refused = outcome(&package(second), rename()).unwrap_err();
-    assert!(refused.contains("a hyperlink on the sheet 'Sheet1' names it"), "{refused}");
-    assert!(outcome(&package(second), calc_host::SheetChange::Remove).is_err());
+    // A link keeps the target it has, as in Excel.
+    for change in [rename(), calc_host::SheetChange::Remove] {
+        let mut book = session(&package(second));
+        let sheet = book.host().sheets()[1].id();
+        let command = calc_host::WorkbookCommand::Sheet { sheet: Some(sheet), change };
+        assert!(book.dispatch(SkinIntent::Command(command)).accepted());
+        assert!(part_text(&saved_bytes(&mut book), "xl/worksheets/sheet1.xml").contains(second));
+    }
+    let consolidation = r#"<dataConsolidate><dataRefs count="1"><dataRef ref="A1" sheet="r&amp;d's plan"/></dataRefs></dataConsolidate>"#;
+    let named = package_with_part_from(&package(first), "xl/worksheets/sheet1.xml", |xml| {
+        xml.replace("<hyperlinks>", &format!("{consolidation}<hyperlinks>"))
+    });
+    let refused = outcome(&named, rename()).unwrap_err();
+    assert!(refused.contains("a consolidation on the sheet 'Sheet1' names it"), "{refused}");
+    assert!(outcome(&named, calc_host::SheetChange::Remove).is_err());
 }
 
 /// Some programs write a sheet's AutoFilter range with `$`, which Excel's own files don't have.
