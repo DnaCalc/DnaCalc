@@ -505,6 +505,14 @@ pub enum BookPart {
     IconSets,
     /// One of them, by its `XlIconSet` number.
     IconSet(u8),
+    /// One of its icons: the set, and the icon counted from one.
+    Icon(u8, u8),
+    /// `Workbook.PublishObjects`.
+    AllPublished,
+    /// One of them, by a number of its own.
+    Published(u32),
+    /// `Workbook.WebOptions`.
+    WebOptions,
     /// `Workbook.VBProject` or something in it, or `Application.VBE`. (dc-oxh8w.41)
     Code(CodePlace),
     /// `Workbook.Queries`. (dc-3zb90)
@@ -668,6 +676,8 @@ pub enum ReportItem {
     Filters(Option<String>),
     /// The filter of one column, counted from zero.
     Filter(Option<String>, u32),
+    /// How the workbook's window with that number shows the sheet (`Window.SheetViews`).
+    View(u32),
     /// The `Sort` object of the worksheet, its filter or a table.
     Sort(SortPlace),
     /// The sort keys a program collects there.

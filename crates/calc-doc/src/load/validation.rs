@@ -15,7 +15,7 @@ fn flag(element: &XmlElement, name: &str) -> bool {
     matches!(element.attribute(name).map(str::trim), Some("1" | "true"))
 }
 
-fn from_attributes(element: &XmlElement) -> Validation {
+pub(crate) fn from_attributes(element: &XmlElement) -> Validation {
     let text = |name: &str| {
         element
             .attribute(name)
@@ -36,6 +36,7 @@ fn from_attributes(element: &XmlElement) -> Validation {
         error: text("error"),
         prompt_title: text("promptTitle"),
         prompt: text("prompt"),
+        ime_mode: text("imeMode").filter(|mode| mode != "noControl"),
         formula1: None,
         formula2: None,
     }

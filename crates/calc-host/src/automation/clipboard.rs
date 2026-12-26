@@ -418,13 +418,13 @@ impl WorkbookAutomation {
             if combine.link && clip.cut {
                 return Err(AutoError::excel(1004, "Paste method of Worksheet class failed"));
             }
-            let plan = prepare_paste_oriented(
-                session.host(),
-                if combine.link { PasteSource::Link(snapshot) } else { PasteSource::Snapshot { snapshot, cut: clip.cut } },
-                to,
-                mode,
-                transpose,
-            )
+            let plan = if combine.link {
+                prepare_paste_oriented(session.host(), PasteSource::Link(snapshot), to, mode, transpose)
+            } else if combine.options == PasteCellOptions::default() {
+                session.host().prepare_range_transfer(snapshot, to, clip.cut, transpose, mode)
+            } else {
+                prepare_paste_oriented(session.host(), PasteSource::Snapshot { snapshot, cut: clip.cut }, to, mode, transpose)
+            }
             .map_err(|why| AutoError::excel(1004, format!("{member} failed: {why}")))?;
             let plan = if combine.options != PasteCellOptions::default() {
                 if clip.cut {

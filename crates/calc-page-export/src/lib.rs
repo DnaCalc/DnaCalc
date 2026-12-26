@@ -5,11 +5,13 @@ use calc_func::cell_text;
 use calc_func::locale::DateSystem;
 pub use calc_grid_draw::Fonts;
 use calc_grid_draw::{Clock, DrawingList, PRINTER_DPI, Paper, page, pdf, picture};
-use calc_host::page_export::{CellPicture, PagedObject, PageExport, PagePart, set_cell_painter, set_page_exporter};
+use calc_host::page_export::{CellPicture, PagedObject, PageExport, PagePart, set_cell_painter, set_page_exporter, set_web_page_writer};
 use calc_host::value::{CalcValue, SheetId};
 use calc_host::{FormatProfile, HostSession};
 use calc_skin::{ObjectRect, Refusal, WorksheetPrint, metrics::GridMetrics};
 use std::cell::RefCell;
+
+mod web_page;
 
 /// The serial number of a time as a workbook stores it for a note: `2025-11-30T14:05:09.12`, in UTC.
 fn serial(text: &str) -> Option<f64> {
@@ -118,6 +120,7 @@ pub fn install(fonts: fn() -> Result<Fonts, String>, now: fn() -> f64) {
     let _ = PROGRAM.set(Program { fonts, now });
     set_page_exporter(export);
     set_cell_painter(cells);
+    set_web_page_writer(web_page::write);
 }
 
 thread_local!(static FONTS: RefCell<Option<Fonts>> = const { RefCell::new(None) });

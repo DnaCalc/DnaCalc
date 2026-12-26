@@ -15169,8 +15169,8 @@ fn check_sort_at_outline_tile(summary_above: bool) {
 fn dc_971p_64__sort_options_only_compare_visible_keys_around_hidden_merges_and_arrays() {
     use calc_host::SortOptions;
     check_sort_with_hidden_labels("Off list", &[
-        SortOptions { case_sensitive: false, custom_orders: vec![vec!["High".into(), "Low".into()]] },
-        SortOptions { case_sensitive: true, custom_orders: vec![] },
+        SortOptions { case_sensitive: false, custom_orders: vec![vec!["High".into(), "Low".into()]], ..Default::default() },
+        SortOptions { case_sensitive: true, custom_orders: vec![], ..Default::default() },
     ]);
 }
 
@@ -22449,7 +22449,7 @@ fn dc_971p_40__deleting_rule_origin_rebases_surviving_cells_and_keeps_rules_when
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_40__raw_validation_edits_refuse_bad_coordinates_and_source_attribute_changes() {
+fn dc_971p_40__raw_validation_edits_refuse_bad_coordinates_and_a_missing_limit() {
     let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
         xml.replace("</worksheet>",r#"<dataValidations count="1"><dataValidation type="whole" showErrorMessage="1" sqref="Z1"><formula1>1</formula1><formula2>9</formula2></dataValidation></dataValidations></worksheet>"#)
     });
@@ -22458,13 +22458,10 @@ fn dc_971p_40__raw_validation_edits_refuse_bad_coordinates_and_source_attribute_
     let old = book.host().model().definitions().validations(s).to_vec();
     let revision = book.host().revision();
     let depth = book.history_depth();
-    for malformed in 0..3 {
+    for malformed in 0..2 {
         let mut rules = old.clone();
         if malformed == 0 {
             rules[0].areas = vec![(0, 1, 1, 1)];
-        } else if malformed == 1 {
-            rules[0].allow_blank = !rules[0].allow_blank;
-            rules[0].show_error = false;
         } else {
             rules[0].formula2 = None;
         }
@@ -27199,6 +27196,7 @@ fn dc_971p_38__case_sensitive_ascii_uses_lowercase_first_and_restores_rows() {
             options: SortOptions {
                 case_sensitive: true,
                 custom_orders: Vec::new(),
+                ..Default::default()
             },
         }))
     };
@@ -27295,6 +27293,7 @@ fn dc_971p_38__custom_lists_use_exact_matches_secondary_keys_and_atomic_refusals
             options: SortOptions {
                 case_sensitive: false,
                 custom_orders: vec![custom_order],
+                ..Default::default()
             },
         }))
     };
@@ -27362,7 +27361,7 @@ fn dc_q4i5y__a_custom_list_sorts_what_is_not_in_it_after_it() {
             keys: vec![SortKey { column: 1, descending }],
             header: false,
             revision: book.host().revision().get(),
-            options: SortOptions { case_sensitive, custom_orders: vec![list.map(str::to_owned).to_vec()] },
+            options: SortOptions { case_sensitive, custom_orders: vec![list.map(str::to_owned).to_vec()], ..Default::default() },
         }));
         assert!(receipt.accepted(), "{receipt:?}");
         (1..=14).map(|row| match value(book.host(), at_(s, &format!("B{row}"))) {
@@ -27391,7 +27390,7 @@ fn dc_q4i5y__match_case_takes_only_the_texts_a_list_spells_alike() {
         keys: vec![SortKey { column: 1, descending: false }],
         header: false,
         revision: book.host().revision().get(),
-        options: SortOptions { case_sensitive: true, custom_orders: vec![["low", "medium", "high"].map(str::to_owned).to_vec()] },
+        options: SortOptions { case_sensitive: true, custom_orders: vec![["low", "medium", "high"].map(str::to_owned).to_vec()], ..Default::default() },
     }));
     assert!(receipt.accepted(), "{receipt:?}");
     for (row, text) in (1..).zip(["low", "medium", "high", "7", "High", "MEDIUM"]) {
@@ -27433,6 +27432,7 @@ fn dc_971p_38__case_sort_keeps_digits_prefixes_z_and_value_kinds_in_order() {
         options: SortOptions {
             case_sensitive: true,
             custom_orders: Vec::new(),
+            ..Default::default()
         },
     }));
     assert!(receipt.accepted(), "{receipt:?}");

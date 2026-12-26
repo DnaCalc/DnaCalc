@@ -215,6 +215,7 @@ fn run_classes(
     .unwrap()
     .unwrap();
     owner.clone().install(&mut session);
+    session.set_clock(calc_vba::files::native_vba_clock()());
     // The program measures the text for AutoFit; here every row and column fits one size.
     let sizes = |_: &calc_host::HostState, axis, _, cells: Vec<calc_value::CellKey>| {
         let size = |cell: &calc_value::CellKey| match axis {
@@ -399,7 +400,8 @@ fn sheets_between_books() {
 fn questions(code: &str, body: &str, file: &str, excel: &str, known: &str, until: &str, backend: calc_vba::Backend) -> Vec<String> {
     let code = code.split_once("Option Explicit").expect("the code follows its header").1.replace("\r\n", "\n");
     let read = format!("Open ThisWorkbook.Path & Application.PathSeparator & \"{file}\" For Input As #7: r = Input(LOF(7), #7): Close #7");
-    let ours = run_book(None, &["Sheet1"], &code, &format!("{body}: {read}"), backend).replace('\r', "");
+    let locale = calc_host::FormatProfile::for_culture("en-US");
+    let ours = run_book(locale, &["Sheet1"], &code, &format!("{body}: {read}"), backend).replace('\r', "");
     if let Ok(folder) = std::env::var("DNACALC_ANSWERS") {
         std::fs::write(format!("{folder}/{file}"), &ours).unwrap();
     }
@@ -945,6 +947,27 @@ fn connection_questions() {
     let (excel, known) = (include_str!("fixtures/connections/excel.tsv"), include_str!("fixtures/connections/known.txt"));
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         let wrong = questions(code, "Call AskConnections", "connection-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// Filters and sorting by color, icon and date, and small members, as Excel 16.0.20729 answered.
+#[test]
+fn filter_sort_questions() {
+    let code = include_str!("fixtures/filter-sort/FilterSortQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/filter-sort/excel.tsv"), include_str!("fixtures/filter-sort/known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskFilterSort", "filter-sort-questions.tsv", excel, known, "", backend);
+        assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+#[test]
+fn small_member_questions() {
+    let code = include_str!("fixtures/filter-sort/SmallMemberQuestions.bas");
+    let (excel, known) = (include_str!("fixtures/filter-sort/small.tsv"), include_str!("fixtures/filter-sort/small-known.txt"));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let wrong = questions(code, "Call AskSmallMembers", "small-member-questions.tsv", excel, known, "", backend);
         assert!(wrong.is_empty(), "{backend:?}, {} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 }

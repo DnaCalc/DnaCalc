@@ -398,9 +398,9 @@ impl WorkbookAutomation {
         if !clip.cut {
             self.mutate(target, call, |session, _| {
                 self.guard_area(session, room)?;
-                crate::prepare_paste_oriented(
-                    session.host(), crate::PasteSource::Snapshot { snapshot: &clip.snapshots[0], cut: false },
-                    super::clipboard::pasted_part("Insert", clip.area, clip.snapshots[0].area(), room)?, crate::PasteMode::All, false,
+                session.host().prepare_range_transfer(
+                    &clip.snapshots[0], super::clipboard::pasted_part("Insert", clip.area, clip.snapshots[0].area(), room)?, false, false,
+                    crate::PasteMode::All,
                 )
                 .map(|plan| SessionCommand::Command(WorkbookCommand::Paste(plan)))
                 .map_err(|why| AutoError::excel(1004, format!("{} failed: {why}", call.label())))
@@ -531,8 +531,8 @@ impl WorkbookAutomation {
         {
             return Err(bad());
         }
-        if method != 1 || number(12, 0)? != 0 || number(13, 0)? != 0 || number(14, 0)? != 0 {
-            return refuse("SortMethod and DataOption");
+        if method != 1 {
+            return refuse("by stroke count");
         }
         let case_sensitive = match call.arg(9) {
             AutoValue::Missing | AutoValue::Empty => false,
@@ -540,7 +540,8 @@ impl WorkbookAutomation {
             _ => return Err(geometry::type_mismatch()),
         };
         let mut keys = Vec::new();
-        for (key, order) in [(0usize, 1usize), (2, 4), (5, 6)] {
+        let mut texts_as_numbers = Vec::new();
+        for (key, order, option) in [(0usize, 1usize, 12usize), (2, 4, 13), (5, 6, 14)] {
             let key = call.arg(key);
             if key.is_missing() {
                 continue;
@@ -567,6 +568,7 @@ impl WorkbookAutomation {
                 }
             };
             keys.push((held.clone(), descending));
+            texts_as_numbers.push(number(option, 0)? == 1);
         }
         // Protection's rule for a Sort is met below, on the area it widens to.
         self.mutate_range_guarded(target, call, super::OWNER, |_, _| Ok(()), |session, range| {
@@ -637,6 +639,8 @@ impl WorkbookAutomation {
                 options: SortOptions {
                     case_sensitive,
                     custom_orders: if custom.is_empty() { Vec::new() } else { vec![custom.clone()] },
+                    texts_as_numbers: texts_as_numbers.clone(),
+                    ..Default::default()
                 },
             }))
         })?;

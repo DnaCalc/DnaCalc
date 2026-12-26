@@ -49,6 +49,11 @@ pub(super) fn is_note(note: &ReviewNote) -> bool {
     !note.compatibility && !note.source.as_ref().is_some_and(|source| source.threaded())
 }
 
+/// XlIMEMode, by the names a file has.
+const INPUT_METHODS: [&str; 11] = [
+    "noControl", "on", "off", "disabled", "hiragana", "fullKatakana", "halfKatakana", "fullAlpha", "halfAlpha", "fullHangul", "halfHangul",
+];
+
 impl WorkbookAutomation {
     pub(super) fn register_range_rules(handlers: &mut Handlers<Self>) {
         use InvokeKind::{Get, Method, Put};
@@ -106,6 +111,14 @@ impl WorkbookAutomation {
                 m.change_validation(t, c, |_, rule| { rule.$field = (!text.is_empty()).then(|| text.clone()); Ok(()) })
             });
         )*} }
+        handlers.on("Validation", "IMEMode", Get, |m, t, c| {
+            m.validation(t, c, |rule| AutoValue::I4(rule.ime_mode.as_ref().and_then(|mode| INPUT_METHODS.iter().position(|held| held == mode)).unwrap_or(0) as i32))
+        });
+        handlers.on("Validation", "IMEMode", Put, |m, t, c| {
+            let mode = usize::try_from(geometry::integer(c.arg(0))?).ok().and_then(|mode| INPUT_METHODS.get(mode));
+            let Some(mode) = mode else { return Ok(AutoValue::Empty) };
+            m.change_validation(t, c, |_, rule| { rule.ime_mode = (*mode != "noControl").then(|| (*mode).to_owned()); Ok(()) })
+        });
         texts!("ErrorTitle", error_title, 32; "ErrorMessage", error, 255; "InputTitle", prompt_title, 32; "InputMessage", prompt, 255);
 
         handlers.on("Range", "AddComment", Method, Self::add_comment);
@@ -380,6 +393,7 @@ impl WorkbookAutomation {
                 error: None,
                 prompt_title: None,
                 prompt: None,
+                ime_mode: None,
                 formula1: None,
                 formula2: None,
             };

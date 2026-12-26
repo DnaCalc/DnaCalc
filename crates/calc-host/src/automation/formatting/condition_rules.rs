@@ -37,7 +37,7 @@ pub(super) fn class_of(kind: &str) -> &'static str {
 }
 
 /// The icon sets in the order of XlIconSet from 1, with the names a file has.
-const ICON_SETS: [&str; 20] = [
+pub(in crate::automation) const ICON_SETS: [&str; 20] = [
     "3Arrows", "3ArrowsGray", "3Flags", "3TrafficLights1", "3TrafficLights2", "3Signs", "3Symbols", "3Symbols2", "4Arrows",
     "4ArrowsGray", "4RedToBlack", "4Rating", "4TrafficLights", "5Arrows", "5ArrowsGray", "5Rating", "5Quarters", "3Stars",
     "3Triangles", "5Boxes",
@@ -574,6 +574,23 @@ impl WorkbookAutomation {
                 Ok(AutoValue::I4(if c.member.name == "ID" { i32::from(id) } else { icons_of(id) as i32 }))
             });
         }
+        for member in ["Item", "_Default"] {
+            handlers.on("IconSet", member, Get, |_, t, c| {
+                format_arity(c, 1)?;
+                let ObjectKey::BookPart { workbook, part: BookPart::IconSet(set) } = t.key else { return Err(geometry::type_mismatch()) };
+                let index = geometry::integer(c.arg(0))?;
+                if !(1..=icons_of(set) as i64).contains(&index) {
+                    return Err(AutoError::excel(9, "Subscript out of range"));
+                }
+                Ok(AutoValue::Object(object("Icon", ObjectKey::BookPart { workbook, part: BookPart::Icon(set, index as u8) })))
+            });
+        }
+        // Its place in the set, from one.
+        handlers.on("Icon", "Index", Get, |_, t, c| {
+            format_arity(c, 0)?;
+            let ObjectKey::BookPart { part: BookPart::Icon(_, index), .. } = t.key else { return Err(geometry::type_mismatch()) };
+            Ok(AutoValue::I4(i32::from(index)))
+        });
     }
 
     /// `AddTop10`, `AddColorScale` and the others, with what Excel starts them with.
