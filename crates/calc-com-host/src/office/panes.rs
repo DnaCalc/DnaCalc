@@ -2,23 +2,8 @@
 //! the add-in's control ([`TaskPanes`]).
 use super::*;
 use crate::interfaces::ICustomTaskPaneConsumer;
+use crate::pane_sizes::{Follows, PanePlace, Sized};
 use windows::core::IUnknown;
-
-/// `MsoCTPDockPosition`.
-const DOCK_LEFT: i32 = 0;
-const DOCK_TOP: i32 = 1;
-const DOCK_RIGHT: i32 = 2;
-const DOCK_BOTTOM: i32 = 3;
-
-/// Where a pane is. `dock` is `MsoCTPDockPosition` and `restrict` `MsoCTPDockPositionRestrict`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PanePlace {
-    pub visible: bool,
-    pub dock: i32,
-    pub restrict: i32,
-    pub width: i32,
-    pub height: i32,
-}
 
 /// The program's side of the panes. It must not call the add-in or the object model back from within a call.
 pub trait TaskPanes {
@@ -33,12 +18,15 @@ pub trait TaskPanes {
     ) -> std::result::Result<IUnknown, i32>;
     fn change(&self, pane: u64, place: PanePlace);
     fn delete(&self, pane: u64);
+    /// How long and how high a docked pane can be in the active window, in the unit of [`PanePlace`]: a pixel at 100 %
+    /// scaling.
+    fn room(&self) -> Option<(i32, i32)>;
 }
 
 pub(super) struct PaneData {
     title: ExcelText,
     control: IUnknown,
-    place: Cell<PanePlace>,
+    place: Cell<Sized>,
     /// The add-in whose factory made it.
     owner: u64,
 }
@@ -84,11 +72,10 @@ impl Office {
             return values::mismatch();
         };
         let panes = self.task_panes()?;
-        // Excel's own start: docked right, not shown.
-        let place = PanePlace { visible: false, dock: DOCK_RIGHT, restrict: 0, width: 300, height: 300 };
+        let sized = Sized::new();
         let pane = self.make(self.state()?.application(), Role::Pane)?;
         let key = Self::key(&pane);
-        let made = panes.create(key, &control.to_string_lossy(), &title.to_string_lossy(), place);
+        let made = panes.create(key, &control.to_string_lossy(), &title.to_string_lossy(), sized.place);
         let control = match made {
             Ok(control) => control,
             Err(code) => {
@@ -96,13 +83,19 @@ impl Office {
                 return Err(AutoError::Status(code));
             }
         };
-        let data = PaneData { title: title.clone(), control, place: Cell::new(place), owner };
+        let data = PaneData { title: title.clone(), control, place: Cell::new(sized), owner };
         pane.pane.replace(Some(Rc::new(data)));
         Ok(AutoValue::Object(pane.target.clone()))
     }
 
     fn pane(&self, target: &ObjectRef) -> Result<Rc<PaneData>> {
-        self.node(target)?.pane.borrow().clone().ok_or(AutoError::Disconnected)
+        let pane = self.node(target).ok().and_then(|node| node.pane.borrow().clone());
+        // Excel's own answer.
+        pane.ok_or_else(|| AutoError::excel(424, "The taskpane has been deleted or is otherwise no longer valid."))
+    }
+
+    fn pane_room(&self) -> Option<(i32, i32)> {
+        self.panes.borrow().clone()?.room()
     }
 
     fn pane_title(&self, target: &ObjectRef, _: &Call<'_>) -> Result<AutoValue> {
@@ -115,40 +108,40 @@ impl Office {
     }
 
     fn pane_get(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue> {
-        let place = self.pane(target)?.place.get();
+        let sized = self.pane(target)?.place.get();
         Ok(match call.member.name.as_str() {
-            "Visible" => AutoValue::Bool(place.visible),
-            "Width" if matches!(place.dock, DOCK_TOP | DOCK_BOTTOM) => AutoValue::I4(0),
-            "Height" if matches!(place.dock, DOCK_LEFT | DOCK_RIGHT) => AutoValue::I4(0),
-            "Width" => AutoValue::I4(place.width),
-            "Height" => AutoValue::I4(place.height),
-            "DockPosition" => AutoValue::I4(place.dock),
-            _ => AutoValue::I4(place.restrict),
+            "Visible" => AutoValue::Bool(sized.place.visible),
+            "Width" => AutoValue::I4(sized.size(self.pane_room()).0),
+            "Height" => AutoValue::I4(sized.size(self.pane_room()).1),
+            "DockPosition" => AutoValue::I4(sized.place.dock),
+            _ => AutoValue::I4(sized.place.restrict),
         })
     }
 
     fn pane_put(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue> {
+        let mut sized = self.pane(target)?.place.get();
         let value = values::number(call.arg(0))?;
         let number = value as i32;
-        let mut place = self.pane(target)?.place.get();
         let known = |last: i32| if (0..=last).contains(&number) { Ok(number) } else { failure(E_INVALIDARG) };
+        let follows = |side: &'static str| move |_: Follows| AutoError::Excel {
+            number: E_FAIL.0,
+            description: format!("The specified {side} is invalid or cannot be set because of the current dock position."),
+        };
         match call.member.name.as_str() {
-            "Visible" => place.visible = value != 0.0,
-            // A pane at the side has no height of its own, and one at the top or bottom no width.
-            "Width" if matches!(place.dock, DOCK_TOP | DOCK_BOTTOM) => return failure(E_FAIL),
-            "Height" if matches!(place.dock, DOCK_LEFT | DOCK_RIGHT) => return failure(E_FAIL),
-            "Width" => place.width = number.max(0),
-            "Height" => place.height = number.max(0),
-            "DockPosition" => place.dock = known(4)?,
-            _ => place.restrict = known(3)?,
+            "Visible" => sized.show(value != 0.0),
+            "Width" => sized.set_width(number, self.pane_room()).map_err(follows("width"))?,
+            "Height" => sized.set_height(number).map_err(follows("height"))?,
+            "DockPosition" => sized.dock(known(4)?),
+            _ => sized.place.restrict = known(3)?,
         }
-        self.move_pane(target, place, true)?;
+        self.move_pane(target, sized, true)?;
         Ok(AutoValue::Empty)
     }
 
     /// The pane is at `place` now: tell the program, when the add-in put it there, and then the add-in's handlers.
-    fn move_pane(&self, target: &ObjectRef, place: PanePlace, tell: bool) -> Result<()> {
-        let before = self.pane(target)?.place.replace(place);
+    fn move_pane(&self, target: &ObjectRef, sized: Sized, tell: bool) -> Result<()> {
+        let before = self.pane(target)?.place.replace(sized).place;
+        let place = sized.place;
         if before == place {
             return Ok(());
         }
@@ -174,12 +167,15 @@ impl Office {
     /// The person moved, sized or closed the pane `key`.
     pub(crate) fn pane_moved(&self, key: u64, change: impl FnOnce(&mut PanePlace)) -> Result<()> {
         let target = ObjectRef::new(id(Role::Pane.interface()), ObjectKey::Host(key));
-        let mut place = self.pane(&target)?.place.get();
+        let mut sized = self.pane(&target)?.place.get();
+        let mut place = sized.place;
         change(&mut place);
-        self.move_pane(&target, place, false)
+        sized.put(place);
+        self.move_pane(&target, sized, false)
     }
 
     fn pane_delete(&self, target: &ObjectRef, _: &Call<'_>) -> Result<AutoValue> {
+        self.pane(target)?;
         self.end_pane(&*self.node(target)?);
         Ok(AutoValue::Empty)
     }
