@@ -61,6 +61,19 @@ index b6ab888..d4df2ea 100644
                  {
                      string name = Path.GetFileName(path);
                      // The host looks for its .dna beside the .xll under the .xll's own name (Windows: the packed resource "__MAIN__").
+diff --git a/Source/ExcelDna.Host.Linux/host_linux.cpp b/Source/ExcelDna.Host.Linux/host_linux.cpp
+index 2bc6c97..433ec82 100644
+--- a/Source/ExcelDna.Host.Linux/host_linux.cpp
++++ b/Source/ExcelDna.Host.Linux/host_linux.cpp
+@@ -265,7 +265,7 @@ static load_assembly_and_get_function_pointer_fn getLoadAssembly()
+ static load_assembly_and_get_function_pointer_fn getLoadAssemblyOnce()
+ {
+ 	std::string fxr = findHostfxr();
+-	if (fxr.empty()) { ShowHostError(".NET runtime not found: install .NET 6 or later or set DOTNET_ROOT."); return nullptr; }
++	if (fxr.empty()) { ShowHostError(".NET runtime not found: install .NET 10 or later, or set DOTNET_ROOT to the folder that has it."); return nullptr; }
+ 	void* lib = dlopen(fxr.c_str(), RTLD_NOW | RTLD_LOCAL);
+ 	if (!lib) { ShowHostError(std::string("Loading ") + fxr + " failed: " + dlerror()); return nullptr; }
+ 	auto init = (hostfxr_initialize_for_runtime_config_fn)dlsym(lib, "hostfxr_initialize_for_runtime_config");
 diff --git a/Source/ExcelDna.Integration/CApiApplication.cs b/Source/ExcelDna.Integration/CApiApplication.cs
 index 6b2ebdb..ef6df2f 100644
 --- a/Source/ExcelDna.Integration/CApiApplication.cs

@@ -1,0 +1,107 @@
+area layout 6	axis2
+area made by ChartObjects.Add	s2 s3
+area style 277	s1 s2 s3
+area style 278	s1 s2 s3
+area style 279	s1 s2 s3
+area style 283	s1 s2 s3
+area style 284	s1 s2 s3
+area style 285	s1 s2 s3
+bar style 217	s1 s2 s3
+bar style 222	s1 s2 s3
+column colours 9	colour s1 s2 s3 
+column older style 1	s1 s3
+column older style 17	s1 s3
+column older style 25	s1 s2 s3
+column older style 26	s1 s2 s3
+column older style 27	s1 s2 s3
+column older style 28	s1 s2 s3
+column older style 29	s1 s2 s3
+column older style 30	s1 s2 s3
+column older style 31	s1 s2 s3
+column older style 32	s1 s2 s3
+column older style 33	s1 s2 s3
+column older style 35	plot
+column older style 36	plot
+column older style 37	plot
+column older style 38	plot
+column older style 39	plot
+column older style 40	plot
+column older style 41	colour s1 s2 s3
+column older style 42	s1 s2 s3
+column older style 43	s1 s2 s3
+column older style 44	s1 s2 s3
+column older style 45	s1 s2 s3
+column older style 46	s1 s2 s3
+column older style 47	s1 s2 s3
+column older style 48	s1 s2 s3
+column older style 9	s1 s3
+column style 203	s1 s2 s3
+column style 204	s1 s2 s3 title
+column style 209	s1 s2 s3
+column style 300 tried	gap
+column style 353 tried	area axis1 axis2 gap legend s1 s2 s3 style title 
+column style 48 tried	s1 s2 s3
+column_stacked layout 1	gap
+column_stacked style 299	axis2 s1 s2 s3
+column_stacked style 304	s1 s2 s3
+doughnut made by ChartObjects.Add	title
+doughnut style 252	s1
+doughnut style 253	s1
+doughnut style 257	s1
+doughnut style 259	s1
+doughnut style 260	p2 p3 p4 p5
+layout 3 of another type	gap
+line layout 1	gap
+line layout 10	gap
+line layout 12	gap
+line layout 3	gap
+line layout 4	gap
+line layout 5	gap
+line layout 7	gap
+line layout 9	gap
+line style 228	gap
+line style 229	gap s1 s2 s3
+line style 230	gap
+line style 231	gap
+line style 233	s1 s2 s3
+line style 234	s2 s3
+line style 235	gap
+line style 236	gap
+line style 238	s1 s2 s3
+line_markers layout 1	gap
+line_markers made by AddChart2	gap
+line_markers style 227	gap
+line_markers style 228	gap
+line_markers style 229	gap s1 s2 s3
+line_markers style 230	gap
+line_markers style 231	gap
+line_markers style 232	gap
+line_markers style 233	gap s1 s2 s3
+line_markers style 234	gap s2 s3
+line_markers style 235	gap
+line_markers style 236	gap
+line_markers style 237	gap
+line_markers style 238	gap s1 s2 s3
+line_markers style 239	gap
+pie made by ChartObjects.Add	title
+pie older style 2	title
+pie older style 26	s1 title
+pie older style 42	s1 title
+pie style 252	s1
+pie style 253	s1
+pie style 257	s1
+pie style 259	s1
+pie style 260	p2 p3 p4 p5
+pie style 261	s1
+radar made by AddChart	axis2
+radar made by ChartObjects.Add	s1 s2 s3
+radar style 321	gap s1 s2 s3
+radar style 323	axis2
+radar style 324	gap
+scatter layout 3	s1 s2 s3
+scatter layout 9	s1 s2 s3
+scatter style 242	axis2
+scatter style 247	s1 s2 s3
+scatter style 248	s1 s2 s3
+scatter style 249	axis1 axis2
+scatter_lines made by ChartObjects.Add	s1 s2 s3

@@ -1,0 +1,120 @@
+# march_coloured_hidden | 6;12,18,9,22,15,27;826015,826015,AD0BF0,826015,826015,826015/5;12,9,22,15,27;826015,AD0BF0,826015,826015,826015/6
+Dim c As Chart: Set c = Months(): c.SeriesCollection(1).Points(3).Format.Fill.ForeColor.RGB = &HAD0BF0: r = Told(c): Rows(3).Hidden = True: r = r & "/" & Told(c): Rows(3).Hidden = False: r = r & "/" & c.SeriesCollection(1).Points.Count
+Body = r
+End Function
+Private Function Months() As Chart
+Dim at: at = Array(12, 18, 9, 22, 15, 27): Dim i: Range("A1:B1").Value = Array("Month", "Sales")
+For i = 0 To 5: Cells(i + 2, 1).Value = Array("Jan", "Feb", "Mar", "Apr", "May", "Jun")(i): Cells(i + 2, 2).Value = at(i): Next
+Range("A1:B7").Select: Set Months = ActiveSheet.Shapes.AddChart2(201, 51, 250, 10, 360, 216).Chart: Months.SetSourceData Range("A1:B7")
+End Function
+Private Function Told(ByVal c As Chart) As String
+Dim s As Series, v, i, a, b: Set s = c.SeriesCollection(1)
+For Each v In s.Values: a = a & "," & v: Next
+For i = 1 To s.Points.Count: b = b & "," & Hex(s.Points(i).Format.Fill.ForeColor.RGB): Next
+Told = s.Points.Count & ";" & Mid(a, 2) & ";" & Mid(b, 2)
+End Function
+Private Function Unused()
+Dim r
+# march_coloured_filtered | 5;12,9,22,15,27;826015,AD0BF0,826015,826015,826015
+Dim c As Chart: Set c = Months(): c.SeriesCollection(1).Points(3).Format.Fill.ForeColor.RGB = &HAD0BF0: Range("A1:B7").AutoFilter 1, "<>Feb": r = Told(c)
+Body = r
+End Function
+Private Function Months() As Chart
+Dim at: at = Array(12, 18, 9, 22, 15, 27): Dim i: Range("A1:B1").Value = Array("Month", "Sales")
+For i = 0 To 5: Cells(i + 2, 1).Value = Array("Jan", "Feb", "Mar", "Apr", "May", "Jun")(i): Cells(i + 2, 2).Value = at(i): Next
+Range("A1:B7").Select: Set Months = ActiveSheet.Shapes.AddChart2(201, 51, 250, 10, 360, 216).Chart: Months.SetSourceData Range("A1:B7")
+End Function
+Private Function Told(ByVal c As Chart) As String
+Dim s As Series, v, i, a, b: Set s = c.SeriesCollection(1)
+For Each v In s.Values: a = a & "," & v: Next
+For i = 1 To s.Points.Count: b = b & "," & Hex(s.Points(i).Format.Fill.ForeColor.RGB): Next
+Told = s.Points.Count & ";" & Mid(a, 2) & ";" & Mid(b, 2)
+End Function
+Private Function Unused()
+Dim r
+# a_literal_with_an_error | 3/=SERIES(Data!$B$1,Data!$A$2:$A$7,{1,#N/A,3},1)
+Dim c As Chart: Set c = Months(): c.SeriesCollection(1).Formula = "=SERIES(Data!$B$1,Data!$A$2:$A$7,{1,#N/A,3},1)": r = c.SeriesCollection(1).Points.Count & "/" & c.SeriesCollection(1).Formula
+Body = r
+End Function
+Private Function Months() As Chart
+Dim at: at = Array(12, 18, 9, 22, 15, 27): Dim i: Range("A1:B1").Value = Array("Month", "Sales")
+For i = 0 To 5: Cells(i + 2, 1).Value = Array("Jan", "Feb", "Mar", "Apr", "May", "Jun")(i): Cells(i + 2, 2).Value = at(i): Next
+Range("A1:B7").Select: Set Months = ActiveSheet.Shapes.AddChart2(201, 51, 250, 10, 360, 216).Chart: Months.SetSourceData Range("A1:B7")
+End Function
+Private Function Told(ByVal c As Chart) As String
+Dim s As Series, v, i, a, b: Set s = c.SeriesCollection(1)
+For Each v In s.Values: a = a & "," & v: Next
+For i = 1 To s.Points.Count: b = b & "," & Hex(s.Points(i).Format.Fill.ForeColor.RGB): Next
+Told = s.Points.Count & ";" & Mid(a, 2) & ";" & Mid(b, 2)
+End Function
+Private Function Unused()
+Dim r
+# dates_a_day_apart | -4105/0/True/0/44927/44947
+Dim c As Chart, a As Axis: Set c = Months(): Range("A2:A7").ClearContents: Range("A2").Value = DateSerial(2023, 1, 1): Range("A3").Value = DateSerial(2023, 1, 2): Range("A4").Value = DateSerial(2023, 1, 21): c.SetSourceData Range("A1:B4"): Set a = c.Axes(1)
+r = a.CategoryType & "/" & a.BaseUnit & "/" & a.BaseUnitIsAuto & "/" & a.MajorUnitScale & "/" & a.MinimumScale & "/" & a.MaximumScale
+Body = r
+End Function
+Private Function Months() As Chart
+Dim at: at = Array(12, 18, 9, 22, 15, 27): Dim i: Range("A1:B1").Value = Array("Month", "Sales")
+For i = 0 To 5: Cells(i + 2, 1).Value = Array("Jan", "Feb", "Mar", "Apr", "May", "Jun")(i): Cells(i + 2, 2).Value = at(i): Next
+Range("A1:B7").Select: Set Months = ActiveSheet.Shapes.AddChart2(201, 51, 250, 10, 360, 216).Chart: Months.SetSourceData Range("A1:B7")
+End Function
+Private Function Told(ByVal c As Chart) As String
+Dim s As Series, v, i, a, b: Set s = c.SeriesCollection(1)
+For Each v In s.Values: a = a & "," & v: Next
+For i = 1 To s.Points.Count: b = b & "," & Hex(s.Points(i).Format.Fill.ForeColor.RGB): Next
+Told = s.Points.Count & ";" & Mid(a, 2) & ";" & Mid(b, 2)
+End Function
+Private Function Unused()
+Dim r
+# cut_all_values | //12/18//=SERIES(Data!$B$1,Data!$A$2:$A$7,Data!$D$2:$D$7,1)/6;12,18,9,22,15,27;AD0BF0,826015,826015,826015,826015,826015
+Dim c As Chart: Set c = Months(): c.SeriesCollection(1).Points(1).Format.Fill.ForeColor.RGB = &HAD0BF0: Range("B2:B7").Cut Range("D2"): r = Range("B2").Value & "/" & Range("B3").Value & "/" & Range("D2").Value & "/" & Range("D3").Value & "/" & Range("E3").Value & "/" & c.SeriesCollection(1).Formula & "/" & Told(c)
+Body = r
+End Function
+Private Function Months() As Chart
+Dim at: at = Array(12, 18, 9, 22, 15, 27): Dim i: Range("A1:B1").Value = Array("Month", "Sales")
+For i = 0 To 5: Cells(i + 2, 1).Value = Array("Jan", "Feb", "Mar", "Apr", "May", "Jun")(i): Cells(i + 2, 2).Value = at(i): Next
+Range("A1:B7").Select: Set Months = ActiveSheet.Shapes.AddChart2(201, 51, 250, 10, 360, 216).Chart: Months.SetSourceData Range("A1:B7")
+End Function
+Private Function Told(ByVal c As Chart) As String
+Dim s As Series, v, i, a, b: Set s = c.SeriesCollection(1)
+For Each v In s.Values: a = a & "," & v: Next
+For i = 1 To s.Points.Count: b = b & "," & Hex(s.Points(i).Format.Fill.ForeColor.RGB): Next
+Told = s.Points.Count & ";" & Mid(a, 2) & ";" & Mid(b, 2)
+End Function
+Private Function Unused()
+Dim r
+# cut_one_value | /18/12///=SERIES(Data!$B$1,Data!$A$2:$A$7,Data!$B$2:$B$7,1)/6;,18,9,22,15,27;826015,826015,826015,826015,826015,826015
+Dim c As Chart: Set c = Months(): c.SeriesCollection(1).Points(1).Format.Fill.ForeColor.RGB = &HAD0BF0: Range("B2").Cut Range("D2"): r = Range("B2").Value & "/" & Range("B3").Value & "/" & Range("D2").Value & "/" & Range("D3").Value & "/" & Range("E3").Value & "/" & c.SeriesCollection(1).Formula & "/" & Told(c)
+Body = r
+End Function
+Private Function Months() As Chart
+Dim at: at = Array(12, 18, 9, 22, 15, 27): Dim i: Range("A1:B1").Value = Array("Month", "Sales")
+For i = 0 To 5: Cells(i + 2, 1).Value = Array("Jan", "Feb", "Mar", "Apr", "May", "Jun")(i): Cells(i + 2, 2).Value = at(i): Next
+Range("A1:B7").Select: Set Months = ActiveSheet.Shapes.AddChart2(201, 51, 250, 10, 360, 216).Chart: Months.SetSourceData Range("A1:B7")
+End Function
+Private Function Told(ByVal c As Chart) As String
+Dim s As Series, v, i, a, b: Set s = c.SeriesCollection(1)
+For Each v In s.Values: a = a & "," & v: Next
+For i = 1 To s.Points.Count: b = b & "," & Hex(s.Points(i).Format.Fill.ForeColor.RGB): Next
+Told = s.Points.Count & ";" & Mid(a, 2) & ";" & Mid(b, 2)
+End Function
+Private Function Unused()
+Dim r
+# cut_the_whole_table | //Month/Jan/12/=SERIES(Data!$E$2,Data!$D$3:$D$8,Data!$E$3:$E$8,1)/6;12,18,9,22,15,27;AD0BF0,826015,826015,826015,826015,826015
+Dim c As Chart: Set c = Months(): c.SeriesCollection(1).Points(1).Format.Fill.ForeColor.RGB = &HAD0BF0: Range("A1:B7").Cut Range("D2"): r = Range("B2").Value & "/" & Range("B3").Value & "/" & Range("D2").Value & "/" & Range("D3").Value & "/" & Range("E3").Value & "/" & c.SeriesCollection(1).Formula & "/" & Told(c)
+Body = r
+End Function
+Private Function Months() As Chart
+Dim at: at = Array(12, 18, 9, 22, 15, 27): Dim i: Range("A1:B1").Value = Array("Month", "Sales")
+For i = 0 To 5: Cells(i + 2, 1).Value = Array("Jan", "Feb", "Mar", "Apr", "May", "Jun")(i): Cells(i + 2, 2).Value = at(i): Next
+Range("A1:B7").Select: Set Months = ActiveSheet.Shapes.AddChart2(201, 51, 250, 10, 360, 216).Chart: Months.SetSourceData Range("A1:B7")
+End Function
+Private Function Told(ByVal c As Chart) As String
+Dim s As Series, v, i, a, b: Set s = c.SeriesCollection(1)
+For Each v In s.Values: a = a & "," & v: Next
+For i = 1 To s.Points.Count: b = b & "," & Hex(s.Points(i).Format.Fill.ForeColor.RGB): Next
+Told = s.Points.Count & ";" & Mid(a, 2) & ";" & Mid(b, 2)
+End Function
+Private Function Unused()
+Dim r

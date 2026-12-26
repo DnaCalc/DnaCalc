@@ -302,7 +302,7 @@ Recommendation: **0.2.0**, as RELEASES.md section 3 says: the 2026-11-09 sites s
 
 **6. Update notices?** Answered by the owner on 26 December 2026: DNA Calc updates itself, through a small updater of our own, with
 a button in the title bar. [APP_UPDATES.md](../architecture/APP_UPDATES.md) has the design and what a release then has to publish.
-It is off until the owner's public key is in the program. What was recommended before:
+The owner gave the public keys on 26 December 2026. What was recommended before:
 
 Recommendation: **none inside the app for the first preview.** The downloads page and
 `winget upgrade` carry it. For the second preview: at most once a day the app fetches a small static

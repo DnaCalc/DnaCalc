@@ -334,6 +334,10 @@ pub enum PaintLevel {
     Line,
     /// `Format.Line.ForeColor` (`ColorFormat`). (dc-3zb90)
     LineColor,
+    /// `Format.Shadow` (`ShadowFormat`). (dc-3zb90)
+    Shadow,
+    /// `Format.Fill.GradientStops`. (dc-3zb90)
+    Stops,
 }
 
 /// A part of a chart that has a text or a look of its own. (dc-3zb90)
@@ -357,6 +361,12 @@ pub enum ChartElement {
     Gridlines(u8, bool),
     /// The data labels of a series, by its key.
     Labels(u32),
+    /// The label of a point: the key of its series, and the point counted from 0.
+    Label(u32, u32),
+    /// A trendline of a series, by the key of that and its place, counted from 0.
+    Trendline(u32, u32),
+    /// The error bars of a series, by its key.
+    ErrorBars(u32),
 }
 
 /// Which side of a [`ChartElement`] an object is, where its interface does not tell. (dc-3zb90)
@@ -448,6 +458,10 @@ pub enum SlicerPlace {
     OfCache(String),
     /// The `Slicers` of the table with that number.
     OfTable(u32),
+    /// The `Slicers` of the PivotTable with that part.
+    OfPivot(String),
+    /// The `SlicerPivotTables` of a cache.
+    PivotTables(String),
     /// A `Slicer`, by its name.
     Slicer(String),
 }

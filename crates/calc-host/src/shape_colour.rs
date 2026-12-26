@@ -91,12 +91,10 @@ pub fn style_line_weight(index: i64, lines: &[i64]) -> Option<i64> {
     lines.get(i).copied().filter(|&w| w > 0).or_else(|| [6_350, 12_700, 19_050].get(i).copied())
 }
 
-fn to_hsl(rgb: u32) -> (f64, f64, f64) {
-    let (r, g, b) = (
-        f64::from((rgb >> 16) & 255) / 255.0,
-        f64::from((rgb >> 8) & 255) / 255.0,
-        f64::from(rgb & 255) / 255.0,
-    );
+/// Red, green and blue from 0 to 1.
+type Channels = [f64; 3];
+
+fn to_hsl([r, g, b]: Channels) -> (f64, f64, f64) {
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let l = (max + min) / 2.0;
     let d = max - min;
@@ -114,7 +112,7 @@ fn to_hsl(rgb: u32) -> (f64, f64, f64) {
     (h, s, l)
 }
 
-fn from_hsl(h: f64, s: f64, l: f64) -> u32 {
+fn from_hsl(h: f64, s: f64, l: f64) -> Channels {
     let (s, l) = (s.clamp(0.0, 1.0), l.clamp(0.0, 1.0));
     let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
     let h6 = h.rem_euclid(360.0) / 60.0;
@@ -128,30 +126,23 @@ fn from_hsl(h: f64, s: f64, l: f64) -> u32 {
         _ => (c, 0.0, x),
     };
     let m = l - c / 2.0;
-    let byte = |v: f64| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u32;
-    (byte(r) << 16) | (byte(g) << 8) | byte(b)
+    [r + m, g + m, b + m]
 }
 
-fn decode(byte: u32) -> f64 {
-    let c = f64::from(byte) / 255.0;
+fn decode(c: f64) -> f64 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
-fn encode(linear: f64) -> u32 {
+fn encode(linear: f64) -> f64 {
     let c = linear.clamp(0.0, 1.0);
-    let v = if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-    (v * 255.0).round().clamp(0.0, 255.0) as u32
+    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
 }
 
-fn linear(rgb: u32, f: impl Fn(f64) -> f64) -> u32 {
-    let channel = |shift: u32| encode(f(decode((rgb >> shift) & 255)));
-    (channel(16) << 16) | (channel(8) << 8) | channel(0)
-}
-
-/// `rgb` after `modifiers` (name, `val`), in order. Consecutive HSL modifiers (`lumMod` then `lumOff`)
-/// share one HSL value and are rounded to 8-bit channels once.
+/// `rgb` after `modifiers` (name, `val`), in order. Only the outcome is rounded to
+/// 8-bit channels (compared with the colors of Excel 16.0.20729's chart styles).
 pub fn modify(rgb: u32, modifiers: &[(String, i64)]) -> Resolved {
-    let (mut rgb, mut alpha) = (rgb, 1.0f64);
+    let mut channels: Channels = [16, 8, 0].map(|shift| f64::from((rgb >> shift) & 255) / 255.0);
+    let mut alpha = 1.0f64;
     let mut hsl: Option<(f64, f64, f64)> = None;
     for (name, value) in modifiers {
         let fraction = *value as f64 / 100_000.0;
@@ -161,12 +152,12 @@ pub fn modify(rgb: u32, modifiers: &[(String, i64)]) -> Resolved {
         );
         if !hsl_modifier {
             if let Some((h, s, l)) = hsl.take() {
-                rgb = from_hsl(h, s, l);
+                channels = from_hsl(h, s, l);
             }
         }
         match name.as_str() {
             "lumMod" | "lumOff" | "lum" | "satMod" | "satOff" | "sat" | "hueMod" | "hueOff" | "hue" => {
-                let (mut h, mut s, mut l) = hsl.unwrap_or_else(|| to_hsl(rgb));
+                let (mut h, mut s, mut l) = hsl.unwrap_or_else(|| to_hsl(channels));
                 match name.as_str() {
                     "lumMod" => l *= fraction,
                     "lumOff" => l += fraction,
@@ -180,8 +171,8 @@ pub fn modify(rgb: u32, modifiers: &[(String, i64)]) -> Resolved {
                 }
                 hsl = Some((h, s.clamp(0.0, 1.0), l.clamp(0.0, 1.0)));
             }
-            "tint" => rgb = linear(rgb, |c| 1.0 - (1.0 - c) * fraction),
-            "shade" => rgb = linear(rgb, |c| c * fraction),
+            "tint" => channels = channels.map(|c| encode(1.0 - (1.0 - decode(c)) * fraction)),
+            "shade" => channels = channels.map(|c| encode(decode(c) * fraction)),
             "alpha" => alpha = fraction,
             "alphaMod" => alpha *= fraction,
             "alphaOff" => alpha += fraction,
@@ -189,8 +180,10 @@ pub fn modify(rgb: u32, modifiers: &[(String, i64)]) -> Resolved {
         }
     }
     if let Some((h, s, l)) = hsl {
-        rgb = from_hsl(h, s, l);
+        channels = from_hsl(h, s, l);
     }
+    // Half of white is 7F.
+    let rgb = channels.iter().fold(0, |rgb, c| (rgb << 8) | (c * 255.0 - 1e-6).round().clamp(0.0, 255.0) as u32);
     Resolved { rgb, alpha: alpha.clamp(0.0, 1.0) }
 }
 
@@ -238,8 +231,8 @@ mod tests {
         assert_eq!(modify(0x4472C4, &m(&[("shade", 100_000)])).rgb, 0x4472C4);
         assert_eq!(modify(0x4472C4, &m(&[("tint", 0)])).rgb, 0xFFFFFF);
         assert_eq!(modify(0x4472C4, &m(&[("shade", 0)])).rgb, 0x000000);
-        // Zero saturation is the grey of the same luminance; modifiers run in order.
-        assert_eq!(modify(0xFF0000, &m(&[("satMod", 0)])).rgb, 0x808080);
+        // Zero saturation is the grey of the same luminance, and Excel takes a half down; modifiers run in order.
+        assert_eq!(modify(0xFF0000, &m(&[("satMod", 0)])).rgb, 0x7F7F7F);
         assert_eq!(modify(0x808080, &m(&[("alphaMod", 50_000), ("alphaMod", 50_000)])).alpha, 0.25);
         // A modifier this module does not know changes nothing.
         assert_eq!(modify(0x123456, &m(&[("comp", 0)])).rgb, 0x123456);
