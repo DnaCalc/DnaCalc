@@ -141,9 +141,11 @@ cargo test -p dnacalc
 
 - **The numbers must match to the last bit.** A difference in the last bit is a real error. [Section 4](#4-the-numbers-on-an-m-processor)
   is about this and has the order to go in.
-- Tests of `xtask-harness` that fail for reasons that are not the Mac's (seen 2026-12-26): `cell_measurements_reject_known_paint_damage` needs Python
-  with Pillow and NumPy; `a_missed_clock_is_asked_again_as_another_question` fails now and then, when a fast machine gives the same time twice;
-  `one_run_at_a_time_works_in_a_folder` failed once in 7 runs. Two tests of `site::marketing` need a commit that a shallow clone lacks.
+- One test of `xtask-harness` needs Python with Pillow and NumPy, and a Mac has no program named `python`. Give it one of its own:
+  `python3 -m venv ~/paint-python && ~/paint-python/bin/pip install pillow numpy`, then
+  `export DNACALC_PAINT_PYTHON=~/paint-python/bin/python` before `cargo xtask check`.
+- Seen to fail now and then: `a_missed_clock_is_asked_again_as_another_question` (2 of 6 runs: a fast machine gives the same time twice) and
+  `one_run_at_a_time_works_in_a_folder` (once). Two tests of `site::marketing` need a commit that a shallow clone lacks.
 - A test that asserts what only Linux does fails here for that reason. Give it the Mac's branch
   (`#[cfg(target_os = "macos")]`) with what is right for the Mac. Never switch a test off to get past it.
 - `cargo xtask check` must pass at the end. It is written for Windows and Linux; repair what it assumes.
@@ -525,7 +527,7 @@ Add a line for each step you did: date, macOS version, Mac model, commit, what y
 | 2026-12-25 | type check (section 6) | Linux | ed2c9da14 | the same two pass |
 | 2026-12-26 | step 1 | Mac with M3 Ultra, macOS 27.3 | 71f699463, with changes | `dnacalc diff` of the workbook there: 1,436 of 1,436 match, none refused |
 | 2026-12-25 | step 2 | Mac with M3 Ultra, macOS 27.3 | bc1ca910d, with changes | the first run of all tests, without the window: 8,150 pass, 19 fail, 29 left out. Thirteen of the 19 are repaired, their tests rerun; the other six are not about the Mac |
-| 2026-12-26 | step 2 | Mac with M3 Ultra, macOS 27.3 | 71f699463, with changes | `cargo xtask check`: 3,003 pass, 3 fail (step 2 names them), 17 left out. The whole set of tests was not run again |
+| 2026-12-26 | step 2 | Mac with M3 Ultra, macOS 27.3 | 71f699463, with changes | `cargo xtask check` passes: 3,006 pass, none fails, 17 left out. A run before it had three failures: the Python of step 2 was missing, and two tests that fail now and then. The whole set of tests was not run again |
 | 2026-12-25 | step 4 | Mac with M3 Ultra, macOS 27.3 | bc1ca910d, with changes | 1, 2, 4 and 6 work, and Save and Save As. The window stayed blank at the very first start and at none of the 16 after it; the cause is not known. Not tried: 5 (copy to TextEdit), 7, 8 (print) |
 | 2026-12-26 | step 4 | Mac with M3 Ultra, macOS 27.3 | a5d8dbbf5, with changes | two workbooks, each in its own window: File, New; closing the newer one; Quit with a change asks, Cancel keeps both, Don't Save ends the program |
 | 2026-12-26 | step 5 | Mac with M3 Ultra, macOS 27.3 | a5d8dbbf5, with changes | 1 to 4 written, in a pull request of its own. Not tried: a double-click in Finder, trackpad, two screens, input methods |
