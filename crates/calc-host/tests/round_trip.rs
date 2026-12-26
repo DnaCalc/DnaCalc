@@ -24840,6 +24840,12 @@ fn dc_v3ikr_27__a_name_inside_let_shows_its_intersection() {
         ("=LET(x,SUM(Block),x+1)", "=LET(x,SUM(Block),x+1)"),
         ("=IF(TRUE,Block)", "=@IF(TRUE,Block)"),
         ("=LET(x,Block+1,LET(y,Block,x+y))", "=LET(x,@Block+1,LET(y,Block,x+@y))"),
+        // Functions of an add-in (Excel 16.0.20729).
+        ("=Own.Fn()", "=@Own.Fn()"),
+        ("=Own.Fn(D1,D2)", "=@Own.Fn(D1,D2)"),
+        ("=Own.Fn(D1:D2,1)", "=@Own.Fn(D1:D2,1)"),
+        ("=1+Own.Fn()", "=1+@Own.Fn()"),
+        ("=SUM(Own.Fn(2,2))", "=SUM(Own.Fn(2,2))"),
     ] {
         let read = calc_fml::eval::explicit_legacy_intersections(stored, |name| {
             (name == "Block").then_some("Data!$B$4:$C$9")

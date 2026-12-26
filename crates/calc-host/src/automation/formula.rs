@@ -704,21 +704,26 @@ fn own_formula(
         return None;
     }
     let reference = CalcValue::reference(ReferenceLike::cell(at));
-    // GET.FORMULA is the R1C1 form; item 6 of GET.CELL is what the formula bar shows.
-    let answer = if r1c1 {
-        context.information(calc_xll_values::XLF_GET_FORMULA, &[reference], Some(at.sheet()))
-    } else {
-        // The bar is in the R1C1 form when the person chose that.
-        let workspace = context.information(calc_xll_values::XLF_GET_WORKSPACE, &[CalcValue::number(4.)], None);
-        if workspace.ok()?.as_logical()? {
+    let mut ask = |function, operands: &[CalcValue]| context.information(function, operands, Some(at.sheet())).ok();
+    let text = if call.member.name.starts_with("Formula2") {
+        // Item 6 of GET.CELL is what the formula bar shows, in the R1C1 form when the person chose that.
+        let bar_r1c1 = ask(calc_xll_values::XLF_GET_WORKSPACE, &[CalcValue::number(4.)])?.as_logical()?;
+        if bar_r1c1 != r1c1 {
             return None;
         }
-        context.information(calc_xll_values::XLF_GET_CELL, &[CalcValue::number(6.), reference], Some(at.sheet()))
+        ask(calc_xll_values::XLF_GET_CELL, &[CalcValue::number(6.), reference])?
+    } else {
+        // GET.FORMULA has no `@` either, and is always in the R1C1 form.
+        let own = ask(calc_xll_values::XLF_GET_FORMULA, &[reference.clone()])?;
+        if r1c1 {
+            own
+        } else {
+            let (from, to) = (CalcValue::logical(false), CalcValue::logical(true));
+            ask(calc_xll_values::XLF_FORMULA_CONVERT, &[own, from, to, CalcValue::missing(), reference])?
+        }
     };
-    let text = answer.ok()?.as_text()?.to_string_lossy();
-    // The bar shows `@` where Range.Formula has none.
-    let same = text.starts_with('=') && (call.member.name.starts_with("Formula2") || !text.contains('@'));
-    same.then(|| AutoValue::text(&text))
+    let text = text.as_text()?.to_string_lossy();
+    text.starts_with('=').then(|| AutoValue::text(&text))
 }
 
 fn access_model<'a>(access: &'a Access<'_>) -> Option<&'a calc_doc_model::ModelRoot> {

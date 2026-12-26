@@ -141,6 +141,8 @@ impl XllFunction {
             calc_xll_abi::log(|| format!("run -> operand type {kind:#x}, {value:?}"));
         }
         match ran {
+            // Application.Run gives Null for it, where a formula gets 0 (PyXLL's macros without a result, Excel 16.0.20729).
+            NativeReturn::Value(_, XL_MISSING) => Ok((CalcValue::missing(), false)),
             NativeReturn::Value(value, kind) => Ok((value, kind == XL_INT)),
             NativeReturn::Pending(_) => {
                 Err("dc-snz.23: async Application.Run has no admitted continuation".into())

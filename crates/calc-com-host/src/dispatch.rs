@@ -434,7 +434,7 @@ unsafe fn write_abi(
                     return values::mismatch();
                 };
                 (raw as *mut windows::core::BSTR)
-                    .write(windows::core::BSTR::from_wide(text.utf16_code_units()));
+                    .write(values::bstr(text.utf16_code_units()));
             }
             TypeRef::Base(base) => match base.as_str() {
                 "BOOL" => {

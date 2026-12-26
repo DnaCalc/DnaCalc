@@ -81,6 +81,9 @@ impl ApplicationHost for ApplicationServices {
             .host
             .run(name, &args)
             .map_err(|why| AutoError::excel(1004, why))?;
+        if value.is_missing() {
+            return Ok(AutoValue::Null);
+        }
         values::from_calc(&value, integer)
     }
     fn events_enabled(&self) -> bool {

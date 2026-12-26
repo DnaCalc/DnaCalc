@@ -13,6 +13,11 @@ use windows::{
 pub(crate) fn status(error: windows::core::Error) -> AutoError {
     AutoError::Status(error.code().0)
 }
+/// A text for a COM client. `BSTR::from_wide` makes a null pointer of an empty one, which .NET reads as `null`; Excel gives a
+/// text without characters.
+pub(crate) fn bstr(units: &[u16]) -> BSTR {
+    unsafe { SysAllocStringLen(Some(units)) }
+}
 pub(crate) fn mismatch<T>() -> Result<T, AutoError> {
     Err(AutoError::Status(DISP_E_TYPEMISMATCH.0))
 }
@@ -74,7 +79,7 @@ pub(crate) fn to_variant(objects: &dyn Objects, value: &AutoValue) -> Result<VAR
             },
         ),
         AutoValue::Date(value) => tagged(VT_DATE, VARIANT_0_0_0 { date: *value }),
-        AutoValue::Text(value) => BSTR::from_wide(value.utf16_code_units()).into(),
+        AutoValue::Text(value) => bstr(value.utf16_code_units()).into(),
         AutoValue::Error(number) => tagged(
             VT_ERROR,
             VARIANT_0_0_0 {
