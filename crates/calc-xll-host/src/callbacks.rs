@@ -1081,10 +1081,22 @@ fn run(
             ))
         }
         XL_ABORT => {
-            if args.len() > 1 {
-                return Err((INVALID_COUNT, "xlAbort expects zero or one argument".into()));
-            }
-            CalcValue::logical(false)
+            // Excel 16.0.20729 takes only a logical value, and FALSE forgets the Escape that it tells of.
+            let keep = match values.first().filter(|keep| !keep.is_missing() && !keep.is_empty()) {
+                Some(keep) => keep.as_logical().ok_or((INVALID_OPER, "xlAbort takes TRUE or FALSE".to_owned()))?,
+                None => true,
+            };
+            let workbook = frame.state.borrow().workbook.clone().filter(|_| frame.kind == FrameKind::Macro);
+            CalcValue::logical(workbook.is_some_and(|workbook| workbook.interrupted(keep)))
+        }
+        XLF_DIALOG_BOX if frame.kind == FrameKind::Macro => {
+            require(1)?;
+            let (workbook, defined) = {
+                let state = frame.state.borrow();
+                (state.workbook.clone(), state.defined.clone())
+            };
+            let workbook = workbook.ok_or((INVALID_FUNCTION, "dc-yovfx: DIALOG.BOX has no workbook binding".to_owned()))?;
+            workbook.dialog(&values[0], &|name| defined.get(&calc_value::fold_workbook_name(name)).cloned())?
         }
         XL_STACK => {
             require(0)?;

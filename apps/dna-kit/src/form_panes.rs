@@ -149,7 +149,7 @@ fn pane(session: Session, id: SurfaceId, edges: Edges, title: Memo<String>, widt
     });
     let closed = move || session.surface_input(id, SurfaceInput::Closed, |_| {});
     if modal {
-        return dialog(title, form, failed, ready, tell, closed);
+        return dialog(title, form, failed, Signal::stored(None), ready, tell, closed);
     }
     // Escape gives the keys back to the sheet. An open list takes it first.
     let on_key = Callback::new(move |(input, _): (KeyInput, Option<String>)| {
@@ -214,10 +214,11 @@ fn pane(session: Session, id: SurfaceId, edges: Edges, title: Memo<String>, widt
 
 /// A form as a dialog box. The add-in answers "accept" (Enter), "cancel" (Escape) and "closing" (the close button),
 /// or it does not: a second click on the close button closes the box of an add-in that says nothing.
-fn dialog(
+pub(crate) fn dialog(
     title: Memo<String>,
     form: RwSignal<Option<Form>>,
     failed: RwSignal<Option<String>>,
+    first: Signal<Option<String>>,
     ready: Memo<bool>,
     tell: impl Fn(Value) + Copy + Send + Sync + 'static,
     close: impl Fn() + Copy + Send + Sync + 'static,
@@ -231,12 +232,15 @@ fn dialog(
         form.track();
         asked.set_value(false);
     });
-    // The keys go to the first control, and not to the close button, which the browser would choose.
+    // The keys go to `first`, or to the first control, and not to the close button, which the browser would choose.
     let handle = Handle::default();
     let shows = Memo::new(move |_| ready.get() && form.with(Option::is_some));
     Effect::new(move |_| {
         if shows.get() {
-            handle.focus_beside(None, true);
+            match first.get() {
+                Some(first) => handle.focus(&first),
+                None => handle.focus_beside(None, true),
+            }
         }
     });
     let leave = move |_| {
