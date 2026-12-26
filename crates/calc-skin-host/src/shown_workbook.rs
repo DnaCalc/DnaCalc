@@ -499,7 +499,7 @@ impl State {
         }
         self.shelf.given = self.shelf.functions;
         if let Some(mut functions) = self.external_functions.clone() {
-            let added = self.macros.installed_functions().map_or(Ok(()), |own| functions.add_from(&own));
+            let added = self.macros.installed_functions().map_or(Ok(()), |own| functions.put_over(&own));
             match added {
                 Ok(()) => { self.session_mut().set_user_functions(functions); }
                 Err(why) => eprintln!("The add-ins' functions are not in this workbook: {why}"),

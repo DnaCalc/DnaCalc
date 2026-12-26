@@ -32,6 +32,7 @@ typedef unsigned char BYTE;
 typedef unsigned short WORD;
 typedef unsigned int DWORD;
 typedef int LONG;
+typedef int INT32;
 typedef unsigned int ULONG;
 typedef unsigned int UINT;
 typedef void *HANDLE;
@@ -128,6 +129,13 @@ typedef struct xloper12 {
     DWORD xltype;
 } XLOPER12, *LPXLOPER12;
 
+/* An array of numbers by itself: what a function gets for K%, row by row in as many numbers as array really has. */
+typedef struct _FP12 {
+    INT32 rows;
+    INT32 columns;
+    double array[1];
+} FP12;
+
 /* xltype values */
 #define xltypeNum 0x0001
 #define xltypeStr 0x0002
@@ -193,7 +201,8 @@ typedef struct xloper12 {
 #define xlRunningOnCluster (18 | xlSpecial)
 #define xlGetInstPtr (19 | xlSpecial)
 
-/* DNA Calc's own: one call on Excel's object model, for a command of an add-in that has no COM.
+/* DNA Calc's own: one call on Excel's object model, for an add-in that has no COM: in a command, and to read
+ * in a worksheet function that isn't thread-safe.
  * crates/calc-object-model/src/addin_calls.rs describes its operands and its answer. Excel has no
  * such function and answers xlretInvXlfn. */
 #define xlDnaObject (0x0D4E | xlSpecial)

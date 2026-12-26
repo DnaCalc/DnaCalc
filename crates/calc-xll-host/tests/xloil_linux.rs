@@ -164,7 +164,17 @@ fn the_xloil_libraries_import_no_32_bit_wide_string_routine() {
             .collect()
     };
     let mut checked = 0;
-    for name in ["libxloil_core.so", "libxloil_host.so", "xloil_udf_test.so", "xloil_py_test.xll"] {
+    for name in [
+        "libxloil_core.so",
+        "libxloil_host.so",
+        "libxloil_python.so",
+        "xlOil_Functions.so",
+        "xlOil_SQL.so",
+        "xlOil_Utils.so",
+        "TestAddin.xll",
+        "xloil_udf_test.so",
+        "xloil_py_test.xll",
+    ] {
         let file = dir.join(name);
         if !file.exists() {
             continue;
@@ -172,7 +182,7 @@ fn the_xloil_libraries_import_no_32_bit_wide_string_routine() {
         checked += 1;
         for symbol in nm(&file, "--undefined-only") {
             let base = symbol.split('@').next().unwrap();
-            let wide_libc = ["wmem", "wcs", "__wmem", "__wcs", "__swprintf", "__vswprintf", "__mbsrtowcs", "mbsrtowcs"]
+            let wide_libc = ["wmem", "wcs", "__wmem", "__wcs", "__swprintf", "__vswprintf", "__mbsrtowcs", "mbsrtowcs", "__isoc23_"]
                 .iter()
                 .any(|p| base.starts_with(p));
             assert!(!wide_libc, "{name} imports {symbol}: glibc's 32-bit wide-string routine");

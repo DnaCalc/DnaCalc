@@ -73,12 +73,19 @@ fn cased(site: &Site<'_>, a: &[CalcValue], kernel: fn(&ExcelText) -> ExcelText) 
 }
 
 /// The byte functions (LENB, LEFTB, RIGHTB, MIDB, FINDB, SEARCHB, REPLACEB) count as their
-/// character twins do (Excel 16.0.20527 under en-ZA, the catalogue's sheet dczsn3_bytes), unless
-/// the language is a double-byte one, where Excel counts a double-byte character as two bytes:
-/// refused under the ja-JP, ko-KR and zh-CN profiles (bead dc-zsn.3).
-fn single_byte(site: &Site<'_>) -> Step<()> {
+/// character twins do (Excel 16.0.20527 under en-ZA, the catalogue's sheet dczsn3_bytes; 16.0.20729
+/// under ja-JP with a system code page of another language). With a double-byte system code page a
+/// double-byte character counts as two bytes, and under the ja-JP, ko-KR and zh-CN profiles this
+/// host doesn't say which page it has: there only ASCII text is read, which counts the same under
+/// both (dc-nq3s7).
+fn single_byte(site: &Site<'_>, a: &[CalcValue]) -> Step<()> {
     match site.environment().and_then(|e| e.profile.as_ref()) {
-        Some(p) if matches!(p.id, LocaleId::JaJp | LocaleId::KoKr | LocaleId::ZhCn | LocaleId::ZhTw) => {
+        Some(p)
+            if matches!(p.id, LocaleId::JaJp | LocaleId::KoKr | LocaleId::ZhCn | LocaleId::ZhTw)
+                && (0..a.len()).any(|at| {
+                    text_arg(site, a, at).is_ok_and(|text| text.utf16_code_units().iter().any(|&unit| unit >= 0x80))
+                }) =>
+        {
             Err(site.not_modelled(None))
         }
         _ => Ok(()),
@@ -528,13 +535,13 @@ ported_shared_family! {
     7 right_fn |s, a, sv| { lotus_text(&a[..1], sv)?; right(s, a) }
     8 mid_fn |s, a, sv| { lotus_text(&a[..1], sv)?; mid(s, a, false) }
     9 lenb_fn |s, a, sv| {
-        single_byte(s)?;
+        single_byte(s, a)?;
         let text = text_arg(s, a, 0)?;
         s.number(text.len_utf16_code_units() as f64)
     }
-    10 leftb_fn |s, a, sv| { single_byte(s)?; left(s, a) }
-    11 rightb_fn |s, a, sv| { single_byte(s)?; right(s, a) }
-    12 midb_fn |s, a, sv| { single_byte(s)?; mid(s, a, true) }
+    10 leftb_fn |s, a, sv| { single_byte(s, a)?; left(s, a) }
+    11 rightb_fn |s, a, sv| { single_byte(s, a)?; right(s, a) }
+    12 midb_fn |s, a, sv| { single_byte(s, a)?; mid(s, a, true) }
     13 upper_fn |s, a, sv| { lotus_text(&a[..1], sv)?; cased(s, a, k::upper) }
     14 lower_fn |s, a, sv| { lotus_text(&a[..1], sv)?; cased(s, a, k::lower) }
     15 proper_fn |s, a, sv| { lotus_text(&a[..1], sv)?; cased(s, a, k::proper) }
@@ -563,15 +570,15 @@ ported_shared_family! {
         Ok(CalcValue::logical(left.utf16_code_units() == right.utf16_code_units()))
     }
     20 find_fn |s, a, sv| { lotus_text(&a[..2], sv)?; find(s, a, false) }
-    21 findb_fn |s, a, sv| { single_byte(s)?; find(s, a, true) }
+    21 findb_fn |s, a, sv| { single_byte(s, a)?; find(s, a, true) }
     22 search_fn |s, a, sv| { lotus_text(&a[..2], sv)?; search(s, a, false) }
-    23 searchb_fn |s, a, sv| { single_byte(s)?; search(s, a, true) }
+    23 searchb_fn |s, a, sv| { single_byte(s, a)?; search(s, a, true) }
     24 replace_fn |s, a, sv| {
         lotus_text(&a[..1], sv)?;
         replace(s, a, false)
     }
     25 replaceb_fn |s, a, sv| {
-        single_byte(s)?;
+        single_byte(s, a)?;
         replace(s, a, true)
     }
     26 substitute_fn |s, a, sv| {
