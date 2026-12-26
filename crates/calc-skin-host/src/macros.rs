@@ -75,6 +75,7 @@ impl MacroSession {
 
     pub(super) fn set_policy(&mut self, policy: MacroPolicy) {
         self.policy = policy;
+        self.choices.default.set(Some(policy.for_any_file()));
     }
 
     pub(super) fn carrier(&self) -> Option<MacroCarrier> {
@@ -197,7 +198,7 @@ impl SkinHost {
             return Err(Refusal::PolicyRefused);
         }
         state.macros.carrier = Some(carrier);
-        state.macros.policy = policy;
+        state.macros.set_policy(policy);
         let choice = {
             let session = state.session();
             let has_project = session.host().loaded().has_vba_project();
@@ -285,7 +286,7 @@ impl State {
         self.prepare_file_session();
         if let Some(project) = project.filter(|project| project.runs_file_project()) {
             self.macros.installed = true;
-            self.macros.grant = Some(ProjectGrant::trust_all(self.macros.policy.trust_source(), VbaPolicy::Guarded));
+            self.macros.grant = project.grant().cloned();
             self.macros.project = Some(project);
         } else if has_project {
             self.session_mut().set_macros_disabled(true);
