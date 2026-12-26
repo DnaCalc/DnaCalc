@@ -94,16 +94,18 @@ pub(crate) enum EventShape {
     Object,
     Boolean,
     BooleanByRef,
+    Long,
 }
 
 /// The shapes of an Excel document event's arguments, or `None` when one is a scalar the event
-/// callback cannot carry (Long, String, enumerations).
+/// callback cannot carry (String, enumerations).
 fn event_shape(member: &Member) -> Option<Vec<EventShape>> {
     member
         .arguments()
         .map(|param| match param.ty.as_str() {
             "BOOL" => Some(EventShape::Boolean),
             "BOOL*" => Some(EventShape::BooleanByRef),
+            "I4" => Some(EventShape::Long),
             ty => {
                 let base = ty.strip_suffix('*')?;
                 let scalar = base.starts_with("enum:")
@@ -127,6 +129,8 @@ pub(crate) fn event_for_object<'a>(
         "WorkbookEvents"
     } else if bare.eq_ignore_ascii_case("Application") {
         "AppEvents"
+    } else if bare.eq_ignore_ascii_case("Chart") && CHART_EVENTS.iter().any(|event| event.eq_ignore_ascii_case(event_name)) {
+        "ChartEvents"
     } else {
         return None;
     };
@@ -146,23 +150,18 @@ fn event_member<'a>(descriptor: &'a Descriptor, events: &str, event_name: &str) 
         .find(|member| member.name.eq_ignore_ascii_case(event_name))
 }
 
-/// The events of a chart sheet, which no committed description lists.
-const CHART_EVENTS: [&str; 13] = [
-    "Activate", "BeforeDoubleClick", "BeforeRightClick", "Calculate", "Deactivate", "DragOver", "DragPlot",
-    "MouseDown", "MouseMove", "MouseUp", "Resize", "Select", "SeriesChange",
-];
+/// The events of a chart that this host raises.
+const CHART_EVENTS: [&str; 4] = ["Activate", "Deactivate", "Resize", "Select"];
 
 /// Whether `event_name` is an Excel event of `host_document_type` that this host can't raise. Any other name after the
 /// prefix, such as the `Handler` of `Worksheet_Handler`, is a procedure like the rest of the module's.
 pub(crate) fn is_undelivered_document_event(host_document_type: &str, event_name: &str) -> bool {
     let bare = bare_type(host_document_type);
-    let of_a_chart = bare.eq_ignore_ascii_case("Chart")
-        && CHART_EVENTS.iter().any(|event| event.eq_ignore_ascii_case(event_name));
-    let of_a_book = ["DocEvents", "WorkbookEvents"]
+    let of_a_document = ["DocEvents", "WorkbookEvents", "ChartEvents"]
         .into_iter()
-        .zip(["Worksheet", "Workbook"])
+        .zip(["Worksheet", "Workbook", "Chart"])
         .any(|(events, ty)| bare.eq_ignore_ascii_case(ty) && event_member(Descriptor::get(), events, event_name).is_some());
-    (of_a_chart || of_a_book) && !is_delivered_document_event(host_document_type, event_name)
+    of_a_document && !is_delivered_document_event(host_document_type, event_name)
 }
 
 /// Whether `event_name` is an Excel event of `host_document_type` the project may handle. The
@@ -749,10 +748,27 @@ impl TypeLibResolver for DescriptorTypeLibResolver {
     fn resolve(&self, request: &TypeLibResolveRequest) -> Option<TypeLibMetadataBlob> {
         match Self::match_library(request)? {
             "DnaCalcObjects" => Self::resolve_dnacalc_objects(request),
+            library if request.importlib_hint.as_deref() == Some(DATA_OBJECT_ONLY) => {
+                let ours = |name: &str| ["DataObject", "IDataAutoWrapper"].iter().any(|own| own.eq_ignore_ascii_case(name));
+                if !request.requested_coclass.as_deref().is_none_or(ours) {
+                    return None;
+                }
+                let mut blob = self.resolve_descriptor_library(library, request)?;
+                blob.coclass_names.retain(|name| ours(name));
+                if request.requested_coclass.is_none() {
+                    blob.constants.clear();
+                    blob.enum_type_names.clear();
+                }
+                Some(blob)
+            }
             library => self.resolve_descriptor_library(library, request),
         }
     }
 }
+
+/// The `import_lib` of a reference to the MSForms library that gives its DataObject and nothing
+/// else: beside CalcForms, whose library has the controls and the constants.
+pub(crate) const DATA_OBJECT_ONLY: &str = "MSForms DataObject";
 
 /// First token of the members the VBE adds to a UserForm; FM20's type library does not declare
 /// them (CalcForms FM20 facts, `FormEvents` "does not include Initialize, Activate, Deactivate,

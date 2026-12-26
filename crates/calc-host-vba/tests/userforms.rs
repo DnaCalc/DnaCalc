@@ -1251,6 +1251,79 @@ fn a_macro_loads_and_unloads_a_form_it_never_shows() {
     assert_eq!(cell(&session, 1).as_deref(), Some(expected));
 }
 
+/// The clipboard's object is of the same library as the forms, and ordinary macros use it in projects with and without them.
+/// The place code in `UserForm_Initialize` that names the form itself: while another copy opens, the name makes the form's own.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_form_names_itself_while_it_initializes() {
+    let form = r#"Attribute VB_PredeclaredId = True
+Private Sub UserForm_Initialize()
+    ThisWorkbook.Worksheets(1).Range("A1").Value2 = ThisWorkbook.Worksheets(1).Range("A1").Value2 & "I"
+    With OrderForm
+        .Top = Application.Top + 125
+        .Left = Application.Left + 25
+    End With
+    Dim ws As Worksheet
+    For Each ws In ActiveWorkbook.Sheets
+        ColourList.AddItem ws.Name
+    Next ws
+End Sub
+"#;
+    let module = |name: &str, target, source: &str| ModuleSource { name: name.into(), target, source: source.into() };
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        for (go, expected) in [
+            ("Load OrderForm\n r = OrderForm.Top & \"/\" & OrderForm.ColourList.ListCount", "I125/1"),
+            ("Dim a As New OrderForm\n r = a.ColourList.ListCount & \"/\" & OrderForm.Top", "II1/125"),
+        ] {
+            let go = format!("Public Sub Go()\n Dim r As String\n {go}\n With ThisWorkbook.Worksheets(1).Range(\"A1\")\n .Value2 = .Value2 & r\n End With\nEnd Sub\n");
+            let modules = [module("OrderForm", ModuleTarget::Form, form), module("Module1", ModuleTarget::Standard, &go)];
+            let mut session = opened();
+            let runtime = calc_host::automation::HostRuntime::new();
+            let placement = calc_host_vba::Placement::new_book_in(&runtime);
+            let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
+            let project =
+                prepare_with_forms(&placement, session.host(), "Self.xlsm", &modules, &designs, 1_000_000, Some(backend)).unwrap();
+            project.clone().install(&mut session);
+            let record = project.run_procedure(&mut session, "Module1.Go", &[]);
+            assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{go}: {:?} {:?}", record.outcome, cell(&session, 1));
+            assert_eq!(cell(&session, 1).as_deref(), Some(expected), "{go}");
+        }
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_uses_the_clipboards_object_beside_a_form() {
+    const GO: &str = r#"Public Sub Go()
+    Dim out As MSForms.DataObject, box As MSForms.TextBox
+    Set out = New MSForms.DataObject
+    out.SetText "copied"
+    out.PutInClipboard
+    Dim back As New DataObject
+    back.GetFromClipboard
+    Set box = Nothing
+    ThisWorkbook.Worksheets(1).Range("A1").Value2 = back.GetText & back.GetFormat(1)
+End Sub
+"#;
+    let module = |name: &str, target, source: &str| ModuleSource { name: name.into(), target, source: source.into() };
+    let go = module("Module1", ModuleTarget::Standard, GO);
+    let form = module("OrderForm", ModuleTarget::Form, LOAD_CODE);
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        for modules in [vec![go.clone()], vec![form.clone(), go.clone()]] {
+            let mut session = opened();
+            let runtime = calc_host::automation::HostRuntime::new();
+            let placement = calc_host_vba::Placement::new_book_in(&runtime);
+            let designs = if modules.len() > 1 { BTreeMap::from([("OrderForm".to_owned(), order_form())]) } else { BTreeMap::new() };
+            let project =
+                prepare_with_forms(&placement, session.host(), "Copy.xlsm", &modules, &designs, 1_000_000, Some(backend)).unwrap();
+            project.clone().install(&mut session);
+            let record = project.run_procedure(&mut session, "Module1.Go", &[]);
+            assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{} modules: {:?}", modules.len(), record.outcome);
+            assert_eq!(cell(&session, 1).as_deref(), Some("copiedTrue"));
+        }
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_5dhht_two_live_copies_have_their_own_controls_and_events() {

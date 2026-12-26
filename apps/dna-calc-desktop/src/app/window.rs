@@ -210,6 +210,8 @@ impl App {
             let _for = app.serving(&window);
             app.post(&format!("{}{message}", super::FORM_MARK), None);
         }));
+        // The clipboard that the macros' DataObject has, at Unguarded.
+        calc_vba::data_object::set_text_clipboard(Some(Rc::new(SystemClipboard)));
     }
 
     /// The window whose page shows the form that `message` is about: the one whose macro opened it.
@@ -245,6 +247,18 @@ impl FormMessage {
             .or_else(|| form("state").map(Self::About))
             .or_else(|| message.get("close")?.as_u64().map(Self::Closes))
             .unwrap_or(Self::Other)
+    }
+}
+
+struct SystemClipboard;
+
+impl calc_vba::data_object::TextClipboard for SystemClipboard {
+    fn text(&self) -> Option<String> {
+        calc_platform_desktop::clipboard::text()
+    }
+
+    fn set_text(&self, text: &str) -> Result<(), String> {
+        calc_platform_desktop::clipboard::set_text(text)
     }
 }
 

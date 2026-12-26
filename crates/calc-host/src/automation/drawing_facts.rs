@@ -365,7 +365,7 @@ enum Drawn {
 impl HostRuntime {
     /// A person selected these drawing objects of the sheet, so that `Selection` and `ActiveChart` are what they see. A chart is
     /// open by then, as after a click in Excel: its area is the selection.
-    pub fn select_objects(&self, session: &HostSession, workbook: u64, sheet: SheetId, names: &[String]) {
+    pub fn select_objects(&self, session: &mut HostSession, workbook: u64, sheet: SheetId, names: &[String]) {
         let mut found: Vec<_> = names.iter().filter_map(|name| WorkbookAutomation::drawing_named(session, sheet, name)).collect();
         let (class, item) = match found.len() {
             0 => return,
@@ -382,12 +382,14 @@ impl HostRuntime {
         if let AutoValue::Object(chosen) = report(workbook, sheet, class, item) {
             *self.app.selected_drawing.borrow_mut() = Some((workbook, sheet, chosen));
         }
+        session.notify_active_chart(None, false);
     }
 
     /// A person went back to the cells.
-    pub fn select_no_object(&self, session: &HostSession) {
+    pub fn select_no_object(&self, session: &mut HostSession) {
         session.set_selected_chart(None);
         self.app.selected_drawing.borrow_mut().take();
+        session.notify_active_chart(None, false);
     }
 
     /// The names of the drawing objects that are selected on the sheet in front, by a person or a macro.
@@ -1613,9 +1615,12 @@ impl WorkbookAutomation {
                 ("ChartArea", ReportItem::ChartArea(part.clone()))
             }
             _ => {
+                let AutoValue::Object(chosen) = report(workbook, sheet, interface, item.clone()) else { return Err(gone()) };
+                *self.runtime().app.selected_drawing.borrow_mut() = Some((workbook, sheet, chosen));
                 let chart = Self::shape_id_of(target).ok().and_then(crate::chart_shapes::place_of).map(|(part, _)| (sheet, part));
                 self.with_write(|session| {
                     session.set_selected_chart(chart.clone());
+                    session.notify_active_chart(None, false);
                     Ok(AutoValue::Empty)
                 })?;
                 (interface, item)

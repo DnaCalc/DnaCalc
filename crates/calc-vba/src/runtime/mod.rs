@@ -279,14 +279,16 @@ impl Module {
                 // CalcForms stands in the place of the MSForms type library.
                 if calcforms {
                     refs.push(calcforms_calcvba_adapter::office::library_reference());
-                } else if references.msforms {
+                }
+                // After it, for the DataObject, which is no control.
+                if references.msforms || calcforms {
                     refs.push(sym::ProjectReference::TypeLibrary {
                         name: "MSForms".into(),
                         guid: Some(format!("{{{}}}", crate::office::MSFORMS_LIBRARY)),
                         version_major: None,
                         version_minor: None,
                         lcid: None,
-                        import_lib: None,
+                        import_lib: calcforms.then(|| crate::descriptor::DATA_OBJECT_ONLY.into()),
                     });
                 }
                 if uses_dnacalc_objects {
@@ -409,6 +411,7 @@ impl Module {
                 if native.parameter_types.iter().any(|ty| {
                     !matches!(ty, calcvba_com::TypeLibParamType::Boolean
                         | calcvba_com::TypeLibParamType::Object
+                        | calcvba_com::TypeLibParamType::Long
                         | calcvba_com::TypeLibParamType::ByRefBoolean)
                 }) {
                     return Err(Error::UnsupportedSignature(format!(

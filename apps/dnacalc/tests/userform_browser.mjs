@@ -72,7 +72,8 @@ try {
   await openWorkbook(resolve(workbook));
   if (basename(workbook) === "messages.xlsm") await message("Before the form", "Yes");
   const sheet = basename(workbook).startsWith("sheet-");
-  if (!sheet) await until("the form", () => js(`Boolean(document.querySelector(".dnacalc-uf-window"))`));
+  // The window comes first and its drawing after it: a click before that finds no control.
+  if (!sheet) await until("the form", () => js(`Boolean(document.querySelector(".dnacalc-uf-client canvas")?.style.width)`));
   await page.sleep(400);
   if (sheet) {
     await (basename(workbook) === "sheet-buttons.xlsm" ? sheetButtons() : sheetControls());

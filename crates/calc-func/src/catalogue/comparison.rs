@@ -414,7 +414,7 @@ pub(crate) fn text_order(a: &[u16], b: &[u16]) -> Option<Ordering> {
 /// grouping that compares only the texts sharing a key (UNIQUE): the weights the second pass
 /// compares but the diacritics (texts the first pass holds equal differ in ASCII case alone,
 /// which the weights ignore), or `None` when the collation builds none for `text`.
-pub(super) fn text_bucket(text: &[u16]) -> Option<Vec<u8>> {
+pub(crate) fn text_bucket(text: &[u16]) -> Option<Vec<u8>> {
     if text.iter().any(|&code| sort_key::refused(code)) {
         return None;
     }

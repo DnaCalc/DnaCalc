@@ -14,6 +14,7 @@ pub use calcvba_host::wasm_code::coroutine::enter as enter_from_page;
 pub use runtime::set_forms_code_source;
 pub mod calcforms;
 mod context;
+pub mod data_object;
 pub mod debug;
 mod descriptor;
 pub mod dialog;
