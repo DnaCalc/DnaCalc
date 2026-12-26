@@ -1224,8 +1224,22 @@ impl FillTrend {
     }
 }
 
-fn fifteen_digits(value: f64) -> Option<f64> {
-    format!("{value:.14e}").parse().ok().filter(|value: &f64| value.is_finite())
+/// `value` with the 15 significant digits that Excel shows, as it stores them in a filled cell: the digits as a whole
+/// number, times or over a power of ten in the x87's extended format.
+pub(crate) fn fifteen_digits(value: f64) -> Option<f64> {
+    let text = format!("{value:.14e}");
+    let (digits, power) = text.split_once('e')?;
+    let whole: f64 = digits.replace('.', "").parse().ok()?;
+    let power = power.parse::<i32>().ok()? - 14;
+    let ten = |power: i32| 10f64.powi(power);
+    match power {
+        0 => Some(whole),
+        // The powers of ten that are exact.
+        1..=22 => Some(excel_numeric::excel_x87_mul(whole, ten(power))),
+        -22..=-1 => Some(div(whole, ten(-power))),
+        _ => text.parse().ok(),
+    }
+    .filter(|value: &f64| value.is_finite())
 }
 
 #[cfg(test)]

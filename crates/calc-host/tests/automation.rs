@@ -6280,6 +6280,59 @@ fn dc_xki2a__select_and_activate_expand_to_the_whole_merge() {
     }
 }
 
+/// Range.AutoFill stores Excel's own bits for numbers, dates and times, by the start cells' format and the type asked
+/// (Excel 16.0.20729, 26 December 2026). The rules themselves are compared in calc-func, `fill_line`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_17spk_23__autofill_has_excels_bits_for_numbers_dates_and_times() {
+    // The format, the type, the divisor of the start values, the start values times it, the first cell compared (1 is
+    // the first start value, 0 the cell above it), and its bits and those of the two after it.
+    let fills: &[(&str, i32, f64, &[i64], i32, [u64; 3])] = &[
+        ("General", 0, 10.0, &[1, 2], 3, [0x3fd3333333333333, 0x3fd999999999999a, 0x3fe0000000000000]),
+        ("General", 0, 10.0, &[3, 2], 3, [0x3fb999999999999a, 0x0000000000000000, 0xbfb999999999999a]),
+        ("General", 0, 100.0, &[63, -3, 335], 4, [0x4010258bf258bf29, 0x4015962fc962fc9a, 0x401b06d3a06d3a0b]),
+        ("hh:mm:ss", 0, 1440.0, &[540], 2, [0x3fdaaaaaaaaaaab1, 0x3fdd55555555554f, 0x3fe0000000000000]),
+        ("hh:mm:ss", 0, 1440.0, &[540, 600], -2, [0x3fd0000000000000, 0x3fd2aaaaaaaaaab1, 0x3fd555555555554f]),
+        ("dd/mm/yyyy hh:mm:ss", 0, 86400.0, &[3976333200, 3976334100], 3, [0x40e678ccaaaa6c87, 0x40e678ccffffa2cb, 0x40e678cd5554d90f]),
+        ("dd/mm/yyyy", 0, 1.0, &[46053, 46081], 3, [0x40e6840000000000, 0x40e687c000000000, 0x40e68ba000000000]),
+        ("hh:mm", 0, 24.0, &[36], 2, [0x3ff8aaaaaaaaaaba, 0x3ff9555555555546, 0x3ffa000000000000]),
+        ("dd/mm/yyyy", 0, 1440.0, &[540, 555], 3, [0x0000000000000000, 0x0000000000000000, 0x0000000000000000]),
+        ("mmm-yy", 0, 1.0, &[46023], 2, [0x40e67cc000000000, 0x40e6804000000000, 0x40e6842000000000]),
+        ("mmm", 0, 1.0, &[46037], 2, [0x40e67ac000000000, 0x40e67ae000000000, 0x40e67b0000000000]),
+        ("yyyy-mm-dd", 6, 1.0, &[46022], 2, [0x40e678e000000000, 0x40e6790000000000, 0x40e6796000000000]),
+        ("dd/mm/yyyy hh:mm:ss", 7, 86400.0, &[3976333200], 2, [0x40e67ca000000000, 0x40e6802000000000, 0x40e6840000000000]),
+        ("dd/mm/yyyy", 8, 1.0, &[45351], 2, [0x40e6528000000000, 0x40e6802000000000, 0x40e6adc000000000]),
+        ("dd/mm/yyyy", 6, 1.0, &[46024, 46028], 3, [0x40e679e000000000, 0x40e67a6000000000, 0x40e67ac000000000]),
+        ("dd/mm/yyyy", 0, 1.0, &[2958460], 6, [0x4146924080000000, 0x4146923e00000000, 0x4146923e00000000]),
+        ("yyyy-mm-dd hh:mm", 2, 1440.0, &[66272220, 66272280, 66272380], 4, [0x40e678cc00000000, 0x40e678cc00000000, 0x40e678cc00000000]),
+    ];
+    for &(format, kind, divisor, starts, first, want) in fills {
+        let starts: Vec<f64> = starts.iter().map(|&start| start as f64 / divisor).collect();
+        let (from, to) = (first.min(1), (first + 2).max(starts.len() as i32));
+        let got = auto_filled(format, kind, &starts, from, to);
+        for (i, want) in want.into_iter().enumerate() {
+            let got = got[(first - from) as usize + i];
+            assert_eq!(got.to_bits(), want, "{format} {starts:?} type {kind}, cell {}: {got} for {}", first + i as i32, f64::from_bits(want));
+        }
+    }
+}
+
+/// The cells `from` to `to` of a column after AutoFill of start values in cells 1 and on.
+fn auto_filled(format: &str, kind: i32, starts: &[f64], from: i32, to: i32) -> Vec<f64> {
+    let (_, model, _) = blank_report();
+    let cells = |first: i32, last: i32| range(&model, &format!("A{}:A{}", first + 200, last + 200));
+    let source = cells(1, starts.len() as i32);
+    put_font(&model, &source, "NumberFormat", AutoValue::text(format)).unwrap();
+    for (i, start) in starts.iter().enumerate() {
+        invoke_kind(&model, &cells(i as i32 + 1, i as i32 + 1), "Value2", InvokeKind::Put, vec![AutoValue::R8(*start)]).unwrap();
+    }
+    invoke_kind(&model, &source, "AutoFill", InvokeKind::Method, vec![AutoValue::Object(cells(from, to)), AutoValue::I4(kind)]).unwrap();
+    (from..=to).map(|cell| match invoke(&model, &cells(cell, cell), "Value2", vec![]).unwrap() {
+        AutoValue::R8(value) => value,
+        other => panic!("{other:?}"),
+    }).collect()
+}
+
 /// Excel Range.AutoFill extends the series based on the source inside the destination.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
