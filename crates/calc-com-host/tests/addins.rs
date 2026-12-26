@@ -211,6 +211,9 @@ impl TaskPanes for Panes {
     fn delete(&self, _: u64) {
         self.log.borrow_mut().push("deleted".into());
     }
+    fn room(&self) -> Option<(i32, i32)> {
+        Some((1000, 600))
+    }
 }
 
 /// DNA Calc's application with one new workbook, as far as an add-in meets it.

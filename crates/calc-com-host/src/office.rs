@@ -32,7 +32,7 @@ use windows::{
 mod panes;
 mod ribbon;
 mod vsto;
-pub use panes::{PanePlace, TaskPanes};
+pub use panes::TaskPanes;
 pub use ribbon::ComRibbon;
 
 type Result<T> = std::result::Result<T, AutoError>;
@@ -313,7 +313,10 @@ impl Office {
                 Some(NO_WORKBOOK),
             );
         }
-        if let ObjectKey::Host(_) = target.key {
+        // A deleted pane answers in its own way.
+        if let ObjectKey::Host(_) = target.key
+            && target.interface != id(Role::Pane.interface())
+        {
             self.node(target)?;
         }
         self.handlers.dispatch(self, target, call, "dc-snz.2")

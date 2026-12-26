@@ -385,11 +385,42 @@ constant typed into an empty cell that no formula reads. F9 with nothing changed
 
 - **Why an entry took so long in four of them:** they use volatile functions (`INDIRECT`, `OFFSET`, `CELL`, `NOW`),
   and nearly every formula depends on one, so each calculation has nearly everything to do. That is so in Excel too.
-  The engine does not stop at a volatile formula whose value stayed the same (RECALC_CONTRACT.md, rule 10).
+  At that time the engine did not stop at a volatile formula whose value stayed the same.
 - **Finding what is due** took 70% of an entry in 65f64401: every dynamic array looked through all readers below and
   beside it, because it might spill there. Now only the arrays whose reach lies in no other array's do.
 - **Certificates** took 40% in 1268b889. Its formulas read some 64,000 different, overlapping stretches of columns,
   so what was found for one stretch served no other. They now share pieces of 32 rows.
+
+### With a clock that runs, and results that are kept (dc-h25d7.9)
+
+The times above were too good: that program's clock stood still, while the app sets the clock before every calculation.
+With a clock that runs, the seconds for one entry on 26 December, one thread, nothing else running, the means of two
+runs (one for 65f64401 before):
+
+| Workbook | Before | After |
+|---|---:|---:|
+| 65f64401 | 446 | 3.1 |
+| 1268b889 | 48.8 | 4.6 |
+| 4be1cbbb | 5.0 | 4.4 |
+| 4c44e222 | 5.0 | 4.4 |
+| 614ef562 | 0.91 | 0.64 |
+| The other five | 0.02 to 0.38 | the same |
+
+- **The clock:** a new time marked everything below a volatile formula, with a walk of its own for every such formula.
+  Now one walk marks them all. In the two worst workbooks a full calculation gains as much.
+- **Kept results:** a formula that is due only because formulas it reads were due keeps its result when they all gave
+  the value they had, bit for bit (RECALC_CONTRACT.md, rule 10). Random workbooks calculated with and without this
+  give the same values and the same stale marks.
+- **Ordinary workbooks:** the first version made them up to 14% slower. Now a formula looks for a result to keep only
+  once another in the same calculation has given its old value. Six growth shapes with 100,000 formulas take as long
+  as before, within a few per cent of noise.
+- **Not gained yet:** formulas of arrays are always calculated, and a sum may start before what it reads is ready and
+  begin again.
+
+**WEEKNUM beside another WEEKNUM** (F3, Excel 16.0.20729): what `=WEEKNUM(45000,30)` gives depends on the order. With
+`=WEEKNUM(45000,2)` entered before it, it is 12; entered after it, #NUM!. As `=WEEKNUM(45000,30)+0*A1` it changes from
+#NUM! to 12 between two full calculations with nothing edited. DNA Calc gives no answer after such a calculation, on
+purpose.
 
 ## What a formula's needs could save (dc-h25d7.7)
 
@@ -415,9 +446,9 @@ workbook was changed; "read nothing that changed" leaves out volatile formulas a
   formulas or more, in 2 more than 10,000; ten workbooks have two thirds of the saving. Elsewhere an edit is already
   quick. In 1268b889, 4be1cbbb, 4c44e222 and 65f64401 nearly all of an entry's calculation would go.
 - **An upper limit:** what is due still has to be found and put in order, and the comparison costs something.
-- **It changes a rule.** RECALC_CONTRACT.md, rule 10, excludes stopping at an unchanged value. The declared needs give
+- **It changes a rule.** RECALC_CONTRACT.md, rule 10, excluded stopping at an unchanged value. The declared needs give
   what a safe version lacks: a formula may be passed over only if everything it calls asks for nothing but values that
-  stay fixed. Followed up in dc-h25d7.9.
+  stay fixed. Done in dc-h25d7.9.
 
 ## Timing baseline
 

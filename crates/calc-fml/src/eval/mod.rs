@@ -572,6 +572,52 @@ impl CompiledPlan {
             })
     }
 
+    /// Whether the result follows from what the formula reads of cells and names, its place and the settings of
+    /// the calculation: nothing it may call is volatile, a user function, a host service or a function
+    /// handed on, and every entry it may call declares only services whose answers stay fixed (dc-h25d7.9).
+    /// The environment's clock is not among the settings: a date without its year takes this year's.
+    pub fn follows_from_reads(&self) -> bool {
+        use calc_catalogue::{ContextFacility as Uses, conditional, lookup};
+        self.blocks.iter().flatten().all(|instruction| match instruction {
+            Instruction::UserCall { .. }
+            | Instruction::External(_)
+            | Instruction::Function(_)
+            | Instruction::Lambda { .. }
+            | Instruction::Invoke { .. } => false,
+            Instruction::Call { target, .. } | Instruction::LazyCall { target, .. } => {
+                // These ask the host only whether a sheet is another workbook's, which the certificate
+                // records, or for the formula's own place.
+                let place = [
+                    lookup::MATCH,
+                    lookup::ROW,
+                    lookup::COLUMN,
+                    conditional::COUNTIF,
+                    conditional::COUNTIFS,
+                    conditional::SUMIF,
+                    conditional::SUMIFS,
+                    conditional::AVERAGEIF,
+                    conditional::AVERAGEIFS,
+                ]
+                .contains(&target.0.id());
+                !target.0.traits().volatile
+                    && target.0.context_facilities().is_some_and(|uses| {
+                        uses.iter().all(|uses| {
+                            matches!(
+                                uses,
+                                Uses::NumericMode
+                                    | Uses::Cells
+                                    | Uses::Environment
+                                    | Uses::NumberSeparators
+                                    | Uses::LotusEvaluation
+                                    | Uses::WeekReset
+                            ) || place && matches!(uses, Uses::Host)
+                        })
+                    })
+            }
+            _ => true,
+        })
+    }
+
     /// Every catalogue entry the plan names as a value and does not call itself, for a function such
     /// as MAP or a LET name to call (`=MAP(A1:A3,WEBSERVICE)`), in defined names' formulas included.
     pub fn function_values(&self) -> impl Iterator<Item = FunctionCallTarget<'static>> + '_ {

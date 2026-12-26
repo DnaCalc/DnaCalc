@@ -56,7 +56,7 @@ fn refuse<T>(why: impl Into<String>) -> Outcome<T> {
 
 /// The ANSI code page conversion Excel applies: unmappable characters become `?`.
 #[cfg(windows)]
-fn to_ansi(units: &[u16]) -> Vec<u8> {
+pub(crate) fn to_ansi(units: &[u16]) -> Vec<u8> {
     if units.is_empty() {
         return Vec::new();
     }
@@ -91,7 +91,7 @@ fn to_ansi(units: &[u16]) -> Vec<u8> {
     out
 }
 #[cfg(windows)]
-fn from_ansi(bytes: &[u8]) -> Vec<u16> {
+pub(crate) fn from_ansi(bytes: &[u8]) -> Vec<u16> {
     if bytes.is_empty() {
         return Vec::new();
     }
@@ -128,7 +128,7 @@ const CP1252_HIGH: [u16; 32] = [
     0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
 ];
 #[cfg(not(windows))]
-fn to_ansi(units: &[u16]) -> Vec<u8> {
+pub(crate) fn to_ansi(units: &[u16]) -> Vec<u8> {
     units
         .iter()
         .map(|&unit| match unit {
@@ -141,7 +141,7 @@ fn to_ansi(units: &[u16]) -> Vec<u8> {
         .collect()
 }
 #[cfg(not(windows))]
-fn from_ansi(bytes: &[u8]) -> Vec<u16> {
+pub(crate) fn from_ansi(bytes: &[u8]) -> Vec<u16> {
     bytes
         .iter()
         .map(|&byte| match byte {
@@ -235,6 +235,7 @@ struct Storage {
     ints: Vec<Box<i32>>,
     fp: Vec<Box<[f64]>>,
     arena: Arena,
+    old: crate::old::Operands,
 }
 fn pointer<T>(boxed: &mut Box<T>) -> usize {
     &mut **boxed as *mut T as usize
@@ -334,6 +335,7 @@ fn prepare(
             let oper = storage.arena.oper(value, sheets).map_err(Fail::Refuse)?;
             Prepared::Pointer(storage.arena.store(oper) as usize)
         }
+        Oper | OperReference => Prepared::Pointer(storage.old.pass(value, sheets, None).map_err(Fail::Refuse)?),
         other => return refuse(format!("type {other:?} is not modelled for CALL")),
     })
 }
@@ -446,7 +448,12 @@ unsafe fn invoke(
         XllType::InPlace(n) => {
             let at = pointer_slot(usize::from(n) - 1)
                 .ok_or_else(|| Fail::Refuse("dc-snz.2: in-place return needs a pointer".into()))?;
-            unsafe { read_pointer(signature.arguments[usize::from(n) - 1], at)? }
+            match signature.arguments[usize::from(n) - 1] {
+                XllType::Oper | XllType::OperReference => {
+                    unsafe { crate::old::read(at, &frame.state.borrow().sheets, sheet) }.map_err(Fail::Refuse)?
+                }
+                kind => unsafe { read_pointer(kind, at)? },
+            }
         }
         XllType::Oper12 | XllType::Oper12Reference => {
             let oper = word as *mut XlOper12;
@@ -469,6 +476,16 @@ unsafe fn invoke(
                 copy.map_err(Fail::Refuse)?
             }
         }
+        XllType::Oper | XllType::OperReference => {
+            let copy = unsafe { crate::old::read(word, &frame.state.borrow().sheets, sheet) };
+            if word != 0 && unsafe { crate::old::flags(word) } & DLL_FREE != 0 {
+                match module.address("xlAutoFree") {
+                    Ok(free) => unsafe { auto_free(frame, module, free, word as *mut XlOper12) },
+                    Err(why) => return refuse(format!("DLLFree result without xlAutoFree: {why}")),
+                }
+            }
+            copy.map_err(Fail::Refuse)?
+        }
         kind => {
             if word == 0 {
                 CalcValue::error(WorksheetErrorCode::Num)
@@ -480,7 +497,7 @@ unsafe fn invoke(
     Ok(calc_xll_values::normalize_return(value))
 }
 
-/// Give a DLLFree result back to its add-in's `xlAutoFree12`, in a frame that serves only
+/// Give a DLLFree result back to its add-in's `xlAutoFree12`, or an `XLOPER` to its `xlAutoFree`, in a frame that serves only
 /// `xlFree`, as for a formula's own result (`invoke.rs`).
 unsafe fn auto_free(
     frame: &mut Frame<'_>,
