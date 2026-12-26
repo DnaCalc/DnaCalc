@@ -678,6 +678,19 @@ pub struct ColorPalette {
     pub rows: Vec<Vec<ThemeSwatch>>,
 }
 
+/// See [`WorkbookSummary::heard_clicks`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeardClicks {
+    pub double: bool,
+    pub right: bool,
+}
+
+impl HeardClicks {
+    fn none(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The reply to a committed change to the workbook's sheets: the stamp it produced, with the sheet and
 /// selection the host left this window on. A client shows them as they are and selects nothing itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -747,6 +760,10 @@ pub struct WorkbookSummary {
     /// Ctrl+Shift+K. New in 1.82.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub macro_keys: Vec<String>,
+    /// The clicks that a macro or an add-in listens to: ask with [`crate::WorkbookRequest::TellClick`] before one of them does
+    /// anything. New in 1.91.
+    #[serde(default, skip_serializing_if = "HeardClicks::none")]
+    pub heard_clicks: HeardClicks,
     pub edited: bool,
     pub layout_edited: bool,
     pub date1904: bool,
@@ -2121,9 +2138,16 @@ pub enum ModelChange {
     InsertPivotFrom { source: String, at: Key, to: Option<Key> },
     /// Give the PivotTable at `at` these fields in its four areas. New in 1.60.
     ArrangePivot { at: Key, arrangement: crate::PivotArrangement },
-    /// Insert > Slicer: a slicer for each of these columns, counted from 0, of the table at `at`. The first has its corner
+    /// Insert > Slicer: a slicer for each of these columns, counted from 0, of the table at `at`, and from 1.90 of these
+    /// fields of the data of the PivotTable at `at`. The first has its corner
     /// at the cell `corner` of the table's sheet, each next one a little lower and to the right. New in 1.81.
     InsertSlicers { at: Key, columns: Vec<u32>, corner: Key },
+    /// A click in the slicer `slicer` of PivotTables on `sheet`: they show these items alone (`SlicerItem::item`), or all
+    /// when there are none. New in 1.90.
+    ChooseSlicerItems { sheet: Sheet, slicer: u32, items: Vec<u32> },
+    /// Report Connections: the slicer `slicer` on `sheet` filters the PivotTables with these first cells alone
+    /// (`SlicerObject::pivots`). New in 1.90.
+    ConnectSlicer { sheet: Sheet, slicer: u32, pivots: Vec<Key> },
     /// Change the layout, the style or the name of the PivotTable at `at`. New in 1.60.
     ChangePivot { at: Key, change: crate::PivotEdit },
     /// Move PivotTable: the first cell of the PivotTable at `at` becomes `to`. New in 1.60.

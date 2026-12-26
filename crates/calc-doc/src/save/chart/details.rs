@@ -45,10 +45,34 @@ pub(super) fn retain(before: &Chart, retained: &mut Chart) {
     (retained.looks.title_over, retained.looks.legend_over) = (before.looks.title_over, before.looks.legend_over);
     retained.looks.blanks = before.looks.blanks;
     retained.looks.rounded = before.looks.rounded;
+    (retained.looks.style, retained.looks.colors) = (before.looks.style, before.looks.colors);
     retained.element_paint.clone_from(&before.element_paint);
     retained.element_turn.clone_from(&before.element_turn);
     retained.element_place.clone_from(&before.element_place);
     retained.legend_hidden.clone_from(&before.legend_hidden);
+}
+
+/// The chart's part with the number of an older style. A newer one is in a part of its own, and leaves the number 2 here.
+pub(super) fn styled(bytes: Vec<u8>, style: u16) -> Vec<u8> {
+    let number = if (1..=48).contains(&style) { style } else { 2 };
+    let Ok(mut text) = String::from_utf8(bytes.clone()) else { return bytes };
+    let Some(head) = text.find(":chart>") else { return bytes };
+    let mut from = 0;
+    let mut found = false;
+    while let Some(at) = text[from..].find(":style val=\"").map(|at| from + at + ":style val=\"".len()).filter(|at| *at < head) {
+        let Some(end) = text[at..].find('"').map(|end| at + end) else { break };
+        let newer = text[at..end].parse::<u16>().is_ok_and(|held| held > 100);
+        text.replace_range(at..end, &(number + if newer { 100 } else { 0 }).to_string());
+        (from, found) = (at, true);
+    }
+    if !found && number != 2 {
+        let at = text[..head].rfind('<').unwrap_or(head);
+        // The prefix that the chart's own elements have.
+        let prefix = text[at + 1..head].to_owned();
+        let at = [":clrMapOvr", ":pivotSource", ":protection"].iter().filter_map(|name| text[..at].find(&format!("<{prefix}{name}"))).min().unwrap_or(at);
+        text.insert_str(at, &format!("<{prefix}:style val=\"{number}\"/>"));
+    }
+    text.into_bytes()
 }
 
 /// The axis after the change with what this module writes as it was before.
@@ -108,6 +132,7 @@ pub(super) fn created(chart: &Chart, major_tick: &str, crosses: impl Fn(&ChartAx
     (written.looks.title_over, written.looks.legend_over) = (false, false);
     written.looks.blanks = ChartBlanks::Gap;
     written.looks.rounded = false;
+    written.looks.style = 0;
     written.element_paint.clear();
     written.element_turn.clear();
     written.element_place.clear();
@@ -429,6 +454,9 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
         let mut element = Element { part: xml, bytes, target: "space".into(), order: SPACE };
         element.number("roundedCorners", Some(if after.looks.rounded { "1" } else { "0" }))?;
         bytes = element.bytes;
+    }
+    if before.looks.style != after.looks.style {
+        bytes = styled(bytes, after.looks.style);
     }
     if before.looks.blanks != after.looks.blanks {
         let mut element = Element { part: xml, bytes, target: "chart".into(), order: CHART };

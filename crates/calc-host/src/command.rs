@@ -1359,7 +1359,7 @@ fn stage_slice<T>(
                 .all_conditional_rules()
                 .flat_map(|(_, r)| r)
                 .any(|source| {
-                    calc_doc::conditional_rule(source).is_ok_and(|r| r.extension_id.is_some())
+                    calc_doc::conditional_rule(source).is_ok_and(|r| r.has_unheld_extension())
                 }))
     {
         return Err(CommandError::Document(EditError::SheetOperation(
@@ -1843,8 +1843,8 @@ fn keeps_the_sheet_name(host: &HostState, sheet: calc_value::SheetId, removes: b
     if removes && model.layout().blocks().iter().any(|block| block.anchor().is_some_and(|at| at.sheet() == sheet)) {
         return Some("The sheet can't be deleted: a layout block stands on it".to_owned());
     }
-    if removes && let Some(table) = model.definitions().pivots().sheet(sheet).and_then(|held| held.tables.iter().find(|table| host.loaded.slicer_filters(&table.name))) {
-        return Some(format!("The sheet can't be deleted: a slicer or timeline filters its PivotTable {}", table.name));
+    if removes && let Some(table) = model.definitions().pivots().sheet(sheet).and_then(|held| held.tables.iter().find(|table| host.loaded.unread_pivot_filter(&table.name))) {
+        return Some(format!("The sheet can't be deleted: a timeline or a slicer of a data model filters its PivotTable {}", table.name));
     }
     for loaded in host.loaded.sheets() {
         let id = loaded.id();
@@ -1857,7 +1857,7 @@ fn keeps_the_sheet_name(host: &HostState, sheet: calc_value::SheetId, removes: b
             return Some(format!("The sheet can't be {edit}: the formulas of a macro sheet may name it"));
         }
         let rules = model.definitions().conditional_rules(id).iter().any(|source| {
-            calc_doc::conditional_rule(source).is_ok_and(|rule| rule.extension_id.is_some())
+            calc_doc::conditional_rule(source).is_ok_and(|rule| rule.has_unheld_extension())
                 && source
                     .formulas
                     .iter()

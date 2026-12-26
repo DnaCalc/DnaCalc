@@ -191,6 +191,7 @@ pub const FAMILIES: &[&Family] = &[
     &edit_ranges::FAMILY,
     &insert_pivot::FAMILY,
     &insert_slicer::FAMILY,
+    &insert_slicer::CONNECTIONS,
     &insert_pivot::MOVE,
     &insert_pivot::SOURCE,
     &pivot_value::FAMILY,

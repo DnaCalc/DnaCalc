@@ -4140,6 +4140,7 @@ impl HostSession {
     ) -> Result<(), IntentError> {
         let before = self.shown();
         edits.extend(crate::pivot::returning(&self.host, &edits));
+        crate::pivot_slicers::follow(&self.host, &mut edits);
         if let Some((kept, parts)) = crate::tables::keep_empty_rows(&self.host, &edits) {
             edits = kept;
             let after = crate::command::preview_slice(&mut self.host, &edits).map_err(IntentError::Command)?;
@@ -4185,6 +4186,11 @@ impl HostSession {
         if coordinates.is_empty() && crate::chart_points::may_move(&self.host, &edits) {
             let after = crate::command::preview_slice(&mut self.host, &edits).map_err(IntentError::Command)?;
             edits.extend(crate::chart_points::follow_visibility(&self.host, &after));
+        }
+        let rows = if coordinates.is_empty() { crate::row_growth::touched(&self.host, &edits) } else { Default::default() };
+        if !rows.is_empty() {
+            let after = crate::command::preview_slice(&mut self.host, &edits).map_err(IntentError::Command)?;
+            edits.extend(crate::row_growth::follow_letters(&self.host, &after, &rows));
         }
         crate::command::as_displayed(&self.host, &[], &mut edits);
         let mut inverse = inverse(&self.host.model, &Way::of(&self.host), &edits);

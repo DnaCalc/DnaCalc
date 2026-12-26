@@ -1,8 +1,9 @@
 //! The Classic worksheet object menu is an interaction with the current selection.
 
 use calc_skin::{DrawingKind, SourceRef, WorkbookId};
+use dna_kit::addin_menus::{self, Menus};
 use dna_kit::charts::ActiveChart;
-use dna_kit::{paste_special, InputMode, Invocation, Session, ViewCommand, commands::CommandId};
+use dna_kit::{paste_special, worksheet_menu::Row, InputMode, Invocation, Session, ViewCommand, commands::CommandId};
 use leptos::{prelude::*, wasm_bindgen::JsCast};
 
 use super::object_draw::{ActiveDrawing, takes_text};
@@ -36,6 +37,9 @@ const DRAWING: [(&str, &str); 7] = [
     ("classic.alt-text", "View Alt Text..."),
 ];
 
+/// The entries for a slicer.
+const SLICER: [(&str, &str); 2] = [("classic.slicer-connections", "Report Connections..."), ("grid.delete-objects", "Remove Slicer")];
+
 fn entries(session: Session) -> Vec<(&'static str, &'static str)> {
     let chart = session.local::<ActiveChart>().0.with(Option::is_some);
     let kinds = session.selection_targets();
@@ -43,6 +47,8 @@ fn entries(session: Session) -> Vec<(&'static str, &'static str)> {
     let copied = !kinds.is_empty() && kinds.iter().all(|kind| kind == "shape" || kind == "picture" || kind == "chart");
     let count = session.selection().and_then(|selection| Some(selection.target.object_names()?.1.len())).unwrap_or(0);
     let alone = session.mounted::<ActiveDrawing>().0.get();
+    let slicer = alone.as_deref().and_then(|object| object.slicer.as_ref()).map(|slicer| !slicer.pivots.is_empty());
+    let slicer = SLICER.into_iter().filter(move |(command, _)| slicer.is_some_and(|pivots| pivots || *command != "classic.slicer-connections"));
     let fits = move |command: &str| match command {
         "grid.edit-shape-text" => alone.as_deref().is_some_and(takes_text),
         "grid.group-objects" => count > 1,
@@ -56,11 +62,40 @@ fn entries(session: Session) -> Vec<(&'static str, &'static str)> {
     };
     let clipboard = CLIPBOARD.into_iter()
         .filter(|(command, _)| copied && (*command != paste_special::PASTE || paste_special::can_paste(session, false)));
-    clipboard.chain(CHART.into_iter().filter(|_| chart)).chain(drawn).filter(offered).chain([(SHOW_PANE, "Selection Pane")]).collect()
+    clipboard.chain(CHART.into_iter().filter(|_| chart)).chain(drawn).chain(slicer).filter(offered).chain([(SHOW_PANE, "Selection Pane")]).collect()
+}
+
+/// What Office calls the menu of the selected objects, for the entries of add-ins.
+fn office(session: Session) -> Menus {
+    let kinds = session.selection_targets();
+    let all = |kind: &str| !kinds.is_empty() && kinds.iter().all(|known| known == kind);
+    if session.mounted::<ActiveDrawing>().0.get_untracked().is_some_and(|object| object.kind == DrawingKind::Group) {
+        &["ContextMenuObjectsGroup"]
+    } else if all("chart") {
+        &["ContextMenuChartArea"]
+    } else if all("picture") {
+        &["ContextMenuPicture"]
+    } else if all("control") {
+        &["ContextMenuFormControl"]
+    } else {
+        &["ContextMenuShape"]
+    }
+}
+
+/// The entries with those of the add-ins.
+fn rows(session: Session) -> Vec<Row> {
+    addin_menus::with_addins(session, untrack(|| office(session)), entries(session).into_iter().map(|(command, label)| Row::new(command, label)).collect())
 }
 
 /// Runs an entry of the open menu, which closes it.
 fn choose(session: Session, command: &'static str) {
+    let office = untrack(|| office(session));
+    if untrack(|| rows(session)).iter().any(|row| row.command == command && row.added.is_some()) {
+        if cancel(session) {
+            addin_menus::run(session, office, command);
+        }
+        return;
+    }
     if command == SHOW_PANE || cancel(session) {
         let _ = session.command(command);
     }
@@ -116,6 +151,7 @@ fn open(session: Session, target: SourceRef, x: i32, y: i32) -> Result<(), Strin
             return Ok(());
         }
     }
+    addin_menus::opens(session, untrack(|| office(session)));
     session.mounted::<ObjectMenu>().0.set(Some(Menu {
         workbook,
         target,
@@ -258,8 +294,8 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCo
         .in_component(COMPONENT),
         ViewCommand::new(view, "grid.object-menu.choose", "Apply Object Menu Choice", &["Enter", "Space"], move |_| {
             let marked = marked();
-            if let Some((command, _)) = entries(session).into_iter().find(|(command, _)| marked.as_deref() == Some(*command)) {
-                choose(session, command);
+            if let Some(row) = rows(session).into_iter().find(|row| marked.as_deref() == Some(row.command)) {
+                choose(session, row.command);
             }
             Ok(())
         })
@@ -297,8 +333,8 @@ pub(super) fn view(session: Session) -> impl IntoView {
             });
         }
     });
-    move || state.get().map(|menu| dna_kit::worksheet_menu::panel_with_submenus(
-        COMPONENT, "Worksheet Object", (menu.x, menu.y),
+    move || state.get().map(|menu| addin_menus::panel(
+        session, untrack(|| office(session)), COMPONENT, "Worksheet Object", (menu.x, menu.y),
         move || entries(session).into_iter().map(|entry| (entry, None)),
         move |command| choose(session, command), |_| None, |_| {},
     ))

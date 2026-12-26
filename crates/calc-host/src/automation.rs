@@ -52,7 +52,7 @@ pub use crate::automation::clipboard::PageCopy;
 pub use crate::automation::find::FindSettings;
 pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription};
 mod formatting;
-pub use formatting::with_autofit_measurement;
+pub use formatting::{set_autofit_measurement, with_autofit_measurement};
 mod protection;
 pub use crate::runtime::{Actor, CallerContext, FileOrigin, Grant, ViewCommand};
 mod window;
@@ -62,6 +62,7 @@ mod list_rows;
 mod autofilter;
 mod chart_axes;
 mod chart_export;
+mod chart_fills;
 mod chart_format;
 mod chart_labels;
 mod chart_sheets;
@@ -115,9 +116,10 @@ mod drawing_facts;
 mod drawing_objects;
 pub(crate) mod freeforms;
 mod chart_layouts;
+mod chart_styles;
 mod object_sets;
 mod scenarios;
-mod slicer_objects;
+pub(crate) mod slicer_objects;
 mod built_in_dialogs;
 pub(crate) use drawing_facts::auto_shape_name;
 pub(crate) mod small_objects;
@@ -207,7 +209,7 @@ pub trait AutomationHost: ApplicationHost {
 
     /// Print or preview a worksheet on the page that runs the macro. `begin` raises BeforePrint and says
     /// whether the job goes on. It is called again when a handler of the event waited. `None` when no page runs the macro.
-    fn print_worksheet(&self, _sheet: SheetId, _preview: bool, _begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
+    fn print_worksheet(&self, _sheet: SheetId, _areas: &[GridArea], _preview: bool, _begin: &mut dyn FnMut() -> bool) -> Option<Result<(), AutoError>> {
         None
     }
 
@@ -641,6 +643,7 @@ impl WorkbookAutomation {
         Self::register_threads(&mut handlers);
         Self::register_drawing_objects(&mut handlers);
         Self::register_chart_layouts(&mut handlers);
+        Self::register_chart_styles(&mut handlers);
         Self::register_object_sets(&mut handlers);
         Self::register_scenarios(&mut handlers);
         Self::register_slicer_objects(&mut handlers);
@@ -1068,6 +1071,7 @@ impl WorkbookAutomation {
             | ObjectKey::SheetGroup { workbook: id, .. }
             | ObjectKey::PivotCache { workbook: id, .. }
             | ObjectKey::Style { workbook: id, .. }
+            | ObjectKey::StyleEdge { workbook: id, .. }
             | ObjectKey::BookPart { workbook: id, .. }
             | ObjectKey::Name { workbook: id, .. } => Some(id),
             ObjectKey::Worksheet { workbook, sheet } => {
@@ -1891,6 +1895,7 @@ impl WorkbookAutomation {
             let (held, axis) = match &target.key {
                 ObjectKey::Range(held)
                 | ObjectKey::RangeFormat(held)
+                | ObjectKey::ShownFormat(held)
                 | ObjectKey::Characters { reference: held, .. }
                 | ObjectKey::RangeEdge {
                     reference: held, ..
@@ -2270,7 +2275,7 @@ impl ObjectModel for WorkbookAutomation {
         if let Some(answer) = self.shape_link_member(target, call) {
             return answer;
         }
-        if let Some(answer) = self.chart_element_member(target, call) {
+        if let Some(answer) = self.chart_fill_member(target, call).or_else(|| self.chart_element_member(target, call)) {
             return answer;
         }
         if let Some(handler) = self.handlers.get(call.interface, call.member) {
@@ -2336,6 +2341,7 @@ impl ObjectModel for WorkbookAutomation {
         }
         if let ObjectKey::Range(reference)
         | ObjectKey::RangeFormat(reference)
+        | ObjectKey::ShownFormat(reference)
         | ObjectKey::Characters { reference, .. }
         | ObjectKey::RangeEdge { reference, .. }
         | ObjectKey::RangeView { reference, .. }
@@ -2406,6 +2412,8 @@ pub enum ApplicationEvent<'a> {
     SheetActivation { sheet: SheetId, active: bool },
     /// A cell was double-clicked; a handler may cancel its default action.
     SheetBeforeDoubleClick { target: &'a [GridArea] },
+    /// Cells were right-clicked; a handler may keep the menu from opening.
+    SheetBeforeRightClick { target: &'a [GridArea] },
     /// A sheet was added to the originating workbook.
     WorkbookNewSheet { sheet: SheetId },
     /// The originating workbook is about to be saved; a handler may cancel it.
@@ -2434,6 +2442,11 @@ pub trait ApplicationEventObserver {
         event: ApplicationEvent<'_>,
         cancel: &mut bool,
     ) -> Result<(), String>;
+
+    /// Whether it listens to `event` of the application, `SheetBeforeRightClick` for one.
+    fn hears(&self, _event: &str) -> bool {
+        true
+    }
 }
 
 impl HostRuntime {
@@ -2479,6 +2492,15 @@ impl ApplicationEventSource {
 }
 
 impl WorkbookEventObserver for ApplicationEventSource {
+    fn hears_clicks(&self, right: bool) -> bool {
+        let event = if right { "SheetBeforeRightClick" } else { "SheetBeforeDoubleClick" };
+        let observers = self.0.runtime();
+        observers.application_event_observers.borrow().values()
+            .filter(|entry| entry.registration.strong_count() > 0)
+            .filter_map(|entry| entry.observer.upgrade())
+            .any(|observer| observer.hears(event))
+    }
+
     fn workbook_open(&self, session: &mut HostSession) -> Result<(), String> {
         self.deliver(session, ApplicationEvent::WorkbookOpen, &mut false)
     }
@@ -2516,6 +2538,7 @@ impl WorkbookEventObserver for ApplicationEventSource {
                 at = [GridArea::cell(cell)];
                 ApplicationEvent::SheetBeforeDoubleClick { target: &at }
             }
+            E::BeforeRightClick { ref areas } => ApplicationEvent::SheetBeforeRightClick { target: areas },
             E::NewSheet { sheet } => ApplicationEvent::WorkbookNewSheet { sheet },
             E::SheetActivate { sheet } => ApplicationEvent::SheetActivation { sheet, active: true },
             E::SheetDeactivate { sheet } => ApplicationEvent::SheetActivation { sheet, active: false },
@@ -2582,14 +2605,15 @@ impl AutomationObserver {
             .map_err(|error: AutoError| error.description())
     }
 
-    fn before_double_click(&self, session: &mut HostSession, at: CellKey, cancel: &mut bool) -> Result<(), String> {
-        let sheet = at.sheet();
-        let target = ReferenceLike::from_areas(vec![GridArea::cell(at)]).map_err(|error| error.to_string())?;
+    /// A click that can be cancelled: `own` on the worksheet, `whole` on the workbook and the application.
+    fn before_click(&self, session: &mut HostSession, areas: &[GridArea], [own, whole]: [&str; 2], cancel: &mut bool) -> Result<(), String> {
+        let sheet = areas.first().ok_or("Nothing was clicked")?.sheet();
+        let target = ReferenceLike::from_areas(areas.to_vec()).map_err(|error| error.to_string())?;
         self.model.context_changed(session);
         let sources = || Ok::<_, AutoError>([
-            (self.model.worksheet_object(sheet)?, "DocEvents", "BeforeDoubleClick"),
-            (self.model.workbook_object()?, "WorkbookEvents", "SheetBeforeDoubleClick"),
-            (self.model.application(), "AppEvents", "SheetBeforeDoubleClick"),
+            (self.model.worksheet_object(sheet)?, "DocEvents", own),
+            (self.model.workbook_object()?, "WorkbookEvents", whole),
+            (self.model.application(), "AppEvents", whole),
         ]);
         let mut told = Ok(());
         for (source, interface, event) in sources().map_err(|error| error.description())? {
@@ -2665,6 +2689,10 @@ impl AutomationObserver {
 }
 
 impl WorkbookEventObserver for AutomationObserver {
+    fn hears_clicks(&self, _right: bool) -> bool {
+        true
+    }
+
     fn context_changed(&self, session: &HostSession) {
         self.model.context_changed(session);
     }
@@ -2740,7 +2768,12 @@ impl WorkbookEventObserver for AutomationObserver {
             }
             crate::DocumentEvent::SheetActivate { sheet } => return self.sheet_shown(session, sheet, "Activate", "SheetActivate"),
             crate::DocumentEvent::SheetDeactivate { sheet } => return self.sheet_shown(session, sheet, "Deactivate", "SheetDeactivate"),
-            crate::DocumentEvent::BeforeDoubleClick { at } => return self.before_double_click(session, at, cancel),
+            crate::DocumentEvent::BeforeDoubleClick { at } => {
+                return self.before_click(session, &[GridArea::cell(at)], ["BeforeDoubleClick", "SheetBeforeDoubleClick"], cancel);
+            }
+            crate::DocumentEvent::BeforeRightClick { ref areas } => {
+                return self.before_click(session, areas, ["BeforeRightClick", "SheetBeforeRightClick"], cancel);
+            }
         };
         let name = if active { "WindowActivate" } else { "WindowDeactivate" };
         let events_enabled = session.workbook_events_switch();

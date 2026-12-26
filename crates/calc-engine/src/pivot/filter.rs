@@ -23,6 +23,15 @@ fn active(table: &PivotTable) -> impl Iterator<Item = &PivotFilter> {
 
 /// The layout of `table`, with its filters.
 pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, PivotIssue> {
+    // Choices that contradict each other leave the line and the column of grand totals (Excel 16.0.20729, dc-p1ef1.17).
+    if slicers::leave_nothing(table, cache)? {
+        let mut empty = without_rows(table, render::layout(&slicers::unfiltered(table), cache)?)?;
+        if axis_fields(&table.column_fields).next().is_some() {
+            empty = without_columns(table, empty)?;
+        }
+        slicers::refilter(table, &mut empty.table);
+        return Ok(empty);
+    }
     if table.filters.is_empty() {
         return render::layout(table, cache);
     }
@@ -70,31 +79,36 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
     Ok(empty)
 }
 
+/// The items of `field` that are one text in several spellings, each with the one of the first record.
+pub(super) fn first_spellings(cache: &PivotCache, field: usize) -> BTreeMap<u32, u32> {
+    let mut first = BTreeMap::new();
+    let (Some(snapshot), Some(source)) = (cache.snapshot.as_deref(), cache.fields.get(field).filter(|source| source.group.is_none())) else { return first };
+    let mut texts: Vec<_> = (0..).zip(&source.items).filter(|(_, item)| matches!(item, PivotItem::Text(_))).collect();
+    texts.sort_by(|a, b| records::compare(a.1, b.1).unwrap_or(Ordering::Equal));
+    let same = texts.chunk_by(|a, b| records::compare(a.1, b.1) == Some(Ordering::Equal)).filter(|same| same.len() > 1);
+    // The spellings by their group, until the records say which one is first.
+    let groups: BTreeMap<u32, usize> = same.enumerate().flat_map(|(group, same)| same.iter().map(move |(item, _)| (*item, group))).collect();
+    if groups.is_empty() {
+        return first;
+    }
+    let mut of_group = BTreeMap::new();
+    for record in &snapshot.records {
+        if let Some(PivotItem::Index(item)) = record.get(field)
+            && let Some(group) = groups.get(item)
+        {
+            of_group.entry(*group).or_insert(*item);
+        }
+    }
+    first.extend(groups.iter().filter_map(|(item, group)| Some((*item, *of_group.get(group)?))));
+    first
+}
+
 /// The cache with one spelling of each text on the axes of `table`, that of the first record, as the table shows them: "abc"
 /// and "ABC" are one item. `None` when it has no text in two spellings.
 pub(super) fn one_spelling(table: &PivotTable, cache: &PivotCache) -> Option<PivotCache> {
     let snapshot = cache.snapshot.as_deref()?;
-    let mut spellings = BTreeMap::<usize, BTreeMap<u32, u32>>::new();
-    for field in axis_fields(&table.row_fields).chain(axis_fields(&table.column_fields)) {
-        let Some(source) = cache.fields.get(field).filter(|source| source.group.is_none()) else { continue };
-        let mut texts: Vec<_> = (0..).zip(&source.items).filter(|(_, item)| matches!(item, PivotItem::Text(_))).collect();
-        texts.sort_by(|a, b| records::compare(a.1, b.1).unwrap_or(Ordering::Equal));
-        let same = texts.chunk_by(|a, b| records::compare(a.1, b.1) == Some(Ordering::Equal)).filter(|same| same.len() > 1);
-        // The spellings by their group, until the records say which one is first.
-        let groups: BTreeMap<u32, usize> = same.enumerate().flat_map(|(group, same)| same.iter().map(move |(item, _)| (*item, group))).collect();
-        if groups.is_empty() {
-            continue;
-        }
-        let mut first = BTreeMap::new();
-        for record in &snapshot.records {
-            if let Some(PivotItem::Index(item)) = record.get(field)
-                && let Some(group) = groups.get(item)
-            {
-                first.entry(*group).or_insert(*item);
-            }
-        }
-        spellings.insert(field, groups.iter().filter_map(|(item, group)| Some((*item, *first.get(group)?))).collect());
-    }
+    let spellings: BTreeMap<usize, BTreeMap<u32, u32>> = axis_fields(&table.row_fields).chain(axis_fields(&table.column_fields))
+        .map(|field| (field, first_spellings(cache, field))).filter(|(_, spellings)| !spellings.is_empty()).collect();
     if spellings.is_empty() {
         return None;
     }

@@ -305,6 +305,29 @@ fn chart_places() {
     all_run(include_str!("fixtures/ordinary-macros/chart_places.txt"));
 }
 
+/// Excel 16.0.20729's answers on rows that grow with their letters, old borders, gradients, split windows and lists.
+#[test]
+fn loose_ends() {
+    let mut wrong = Vec::new();
+    for case in include_str!("fixtures/ordinary-macros/loose_ends.txt").trim_start_matches("# ").split("\n# ") {
+        let (head, body) = case.split_once('\n').unwrap();
+        let (name, expected) = head.split_once(" | ").unwrap();
+        for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+            let answer = sheet_answer(body, backend);
+            if !answer.trim_end().eq_ignore_ascii_case(expected.trim_end()) {
+                wrong.push(format!("{name} in {backend:?}: {answer}, expected {expected}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Excel 16.0.20729's answers on colored points of rows that hide, on cut cells under a chart, dates and literals (dc-emxvs).
+#[test]
+fn chart_review() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_review.txt"));
+}
+
 #[test]
 fn header_pictures() {
     all_run(include_str!("fixtures/ordinary-macros/header_pictures.txt"));
@@ -339,6 +362,12 @@ fn workbook() {
 #[test]
 fn pivots() {
     all_run(include_str!("fixtures/ordinary-macros/pivots.txt"));
+}
+
+/// The steps of pivot-slicers.ps1 as macros take them, with what Excel 16.0.20729 showed after each.
+#[test]
+fn pivot_slicers() {
+    all_run_with(include_str!("fixtures/ordinary-macros/pivot_slicers.bas"), include_str!("fixtures/ordinary-macros/pivot_slicers.txt"));
 }
 
 /// What `Parent`, `Application` and `Creator` of each kind of object answer (dc-3zb90).
@@ -399,6 +428,24 @@ fn books() {
 #[test]
 fn application_events() {
     all_run(include_str!("fixtures/ordinary-macros/application_events.txt"));
+}
+
+/// Cell styles that are changed while cells have them (dc-lj4j5), also in a file that is saved and opened again.
+#[test]
+fn style_changes() {
+    all_run(include_str!("fixtures/ordinary-macros/style_changes.txt"));
+}
+
+/// Conditional formats as the macro recorder writes them (dc-3zb90), and changes to rules already made.
+#[test]
+fn conditional_rules() {
+    all_run(include_str!("fixtures/ordinary-macros/conditional_rules.txt"));
+}
+
+/// What is behind and around data labels, and the looks of a data table, also saved and opened again (dc-3zb90).
+#[test]
+fn chart_label_boxes() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_label_boxes.txt"));
 }
 
 /// Titles, axes, legends and their looks (dc-3zb90), also in a workbook that was saved and opened again.

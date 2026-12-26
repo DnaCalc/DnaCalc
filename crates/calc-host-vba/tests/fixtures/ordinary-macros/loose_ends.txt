@@ -1,0 +1,40 @@
+# gradient_degrees | 0:0,0,2/0.2:844000,0.2,2/0.4:B55A00,0.4,2/0.5:C86400,0.5,2/0.6:D5957C,0.6,2/0.8:EBD3CB,0.8,2/1:FFFFFF,1,2/
+ Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): s.Fill.ForeColor.RGB = RGB(0, 100, 200): For Each i In Array(0, 0.2, 0.4, 0.5, 0.6, 0.8, 1): s.Fill.OneColorGradient 1, 1, i: r = r & i & ":" & Hex(s.Fill.BackColor.RGB) & "," & s.Fill.GradientDegree & "," & s.Fill.GradientStops.Count & "/": Next
+# gradient_variants | 1:90,2,FF,FF00/2:270,2,FF,FF00/3:90,3,FF,FF00/4:270,3,FF,FF00/
+ Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): For i = 1 To 4: s.Fill.TwoColorGradient 1, i: s.Fill.ForeColor.RGB = 255: s.Fill.BackColor.RGB = 65280: r = r & i & ":" & s.Fill.GradientAngle & "," & s.Fill.GradientStops.Count & "," & Hex(s.Fill.GradientStops(1).Color.RGB) & "," & Hex(s.Fill.GradientStops(2).Color.RGB) & "/": Next
+# duplicate_is | Shape/Rectangle 2/22/22/2
+ Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): Set t = s.Duplicate: r = TypeName(t) & "/" & t.Name & "/" & t.Left & "/" & t.Top & "/" & w.Shapes.Count: On Error Resume Next: r = r & "/" & s.Duplicate.Count & "/" & Err.Number
+# old_border_weights | 1:7.874016E-05,1/2:0.75,2/-4138:1.35,-4138/4:1.95,4/
+ Set s = w.Ovals.Add(10, 10, 60, 40): For Each i In Array(1, 2, -4138, 4): s.Border.Weight = i: r = r & i & ":" & s.ShapeRange.Line.Weight & "," & s.Border.Weight & "/": Next
+# old_border_styles | 1:0,1,-1,1/-4115:0,7,-1,-4115/4:0,8,-1,4/5:0,6,-1,5/-4118:0,4,-1,-4118/-4142:0,4,0,-4142/-4119:1004,4,0,-4142/
+ Set s = w.Rectangles.Add(10, 10, 60, 40): For Each i In Array(1, -4115, 4, 5, -4118, -4142, -4119): On Error Resume Next: s.Border.LineStyle = i: r = r & i & ":" & Err.Number & "," & s.ShapeRange.Line.DashStyle & "," & s.ShapeRange.Line.Visible & "," & s.Border.LineStyle & "/": Err.Clear: Next
+# old_border_from_line | 0.25:2/0.5:2/0.75:2/1:2/1.25:-4138/1.5:-4138/2:4/2.25:4/3:4/6:4/
+ Set s = w.Rectangles.Add(10, 10, 60, 40): For Each i In Array(0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.25, 3, 6): s.ShapeRange.Line.Weight = i: r = r & i & ":" & s.Border.Weight & "/": Next
+# old_interior | 3/1/3/-4142/0/FF0000/-1
+ Set s = w.Rectangles.Add(10, 10, 60, 40): s.Interior.Color = 255: r = s.Interior.ColorIndex & "/" & s.Interior.Pattern & "/" & s.Interior.PatternColorIndex: s.Interior.ColorIndex = xlNone: r = r & "/" & s.Interior.ColorIndex & "/" & s.ShapeRange.Fill.Visible: s.Interior.ColorIndex = 5: r = r & "/" & Hex(s.ShapeRange.Fill.ForeColor.RGB) & "/" & s.ShapeRange.Fill.Visible
+# curve_auto_two | 10,10 18.33,10 51.67,1.67 60,10 60,60 
+ With w.Shapes.BuildFreeform(1, 10, 10): .AddNodes 1, 0, 60, 10: .AddNodes 1, 0, 60, 60: Set s = .ConvertToShape: End With: For i = 1 To s.Nodes.Count: t = s.Nodes(i).Points: r = r & Round(t(1, 1), 2) & "," & Round(t(1, 2), 2) & " ": Next
+# curve_auto_line_first | 10,10 60,10 60,60 
+ With w.Shapes.BuildFreeform(0, 10, 10): .AddNodes 0, 0, 60, 10: .AddNodes 1, 0, 60, 60: Set s = .ConvertToShape: End With: For i = 1 To s.Nodes.Count: t = s.Nodes(i).Points: r = r & Round(t(1, 1), 2) & "," & Round(t(1, 2), 2) & " ": Next
+# curve_auto_one | 10,10 60,40 
+ With w.Shapes.BuildFreeform(1, 10, 10): .AddNodes 1, 0, 60, 40: Set s = .ConvertToShape: End With: For i = 1 To s.Nodes.Count: t = s.Nodes(i).Points: r = r & Round(t(1, 1), 2) & "," & Round(t(1, 2), 2) & " ": Next
+# curve_auto_four | 10,10 26.67,10 93.33,1.67 110,10 126.67,18.33 118.33,43.33 110,60 101.67,76.67 76.67,110 60,110 43.33,110 20.42,70.42 10,60 
+ With w.Shapes.BuildFreeform(1, 10, 10): .AddNodes 1, 0, 110, 10: .AddNodes 1, 0, 110, 60: .AddNodes 1, 0, 60, 110: .AddNodes 1, 0, 10, 60: Set s = .ConvertToShape: End With: For i = 1 To s.Nodes.Count: t = s.Nodes(i).Points: r = r & Round(t(1, 1), 2) & "," & Round(t(1, 2), 2) & " ": Next
+# curve_auto_straight | 10,10 40,10 100,10 
+ With w.Shapes.BuildFreeform(1, 10, 10): .AddNodes 1, 0, 40, 10: .AddNodes 1, 0, 100, 10: Set s = .ConvertToShape: End With: For i = 1 To s.Nodes.Count: t = s.Nodes(i).Points: r = r & Round(t(1, 1), 2) & "," & Round(t(1, 2), 2) & " ": Next
+# row_grows_whole | 12:15.75/14:18.75/18:24/24:31.5/30:39/11:15/courier:26.25
+ w.Range("A1").Value = "Hello": For Each i In Array(12, 14, 18, 24, 30): w.Range("A1").Font.Size = i: r = r & i & ":" & w.Range("A1").RowHeight & "/": Next: w.Range("A1").Font.Size = 11: r = r & "11:" & w.Range("A1").RowHeight: w.Range("A2").Value = "Hello": w.Range("A2").Font.Name = "Courier New": w.Range("A2").Font.Size = 20: r = r & "/courier:" & w.Range("A2").RowHeight
+# row_grows_part | 12:15.75/14:18.75/18:24/24:31.5/
+ For Each i In Array(12, 14, 18, 24): w.Cells(i, 1).Value = "Hello": w.Cells(i, 1).Characters(1, 2).Font.Size = i: r = r & i & ":" & w.Cells(i, 1).RowHeight & "/": Next
+# row_grows_wrap | 60/30/True/20
+ w.Range("A1").Value = "one two three four five six seven": w.Range("A1").WrapText = True: r = w.Range("A1").RowHeight: w.Range("A2").Value = "one" & vbLf & "two": r = r & "/" & w.Range("A2").RowHeight & "/" & w.Range("A2").WrapText: w.Range("A3").RowHeight = 20: w.Range("A3").Font.Size = 30: r = r & "/" & w.Range("A3").RowHeight
+# row_grows_empty | 39/26.25/26.25/15
+ w.Range("A1").Font.Size = 30: r = w.Range("A1").RowHeight: w.Range("A2:C2").Font.Size = 20: r = r & "/" & w.Range("A2").RowHeight: w.Rows(3).Font.Size = 20: r = r & "/" & w.Range("A3").RowHeight: w.Range("A1").ClearFormats: r = r & "/" & w.Range("A1").RowHeight
+# lock_aspect_top | 0/0/0
+ Set s = w.Shapes.AddShape(1, 10, 10, 90, 60): s.Left = -5: s.Top = -5: r = s.Left & "/" & s.Top: s.IncrementLeft -20: r = r & "/" & s.Left
+# text_names | $J$3,$J$1:$J$2/$A$1,$A$1/8/$J$1:$J$3/$A$1:$B$2,$B$2:$C$3
+ r = w.Range("J3,J1:J2").Address & "/" & w.Range("A1,A1").Address & "/" & w.Range("A1:B2,B2:C3").Cells.Count & "/" & Union(w.Range("J3"), w.Range("J1:J2")).Address & "/" & Union(w.Range("A1:B2"), w.Range("B2:C3")).Address
+# name_hidden | False/1/True/=Data!$A$1
+ b.Names.Add "Away", "=1", False: r = b.Names("Away").Visible & "/" & b.Names.Count: b.Names("Away").Visible = True: r = r & "/" & b.Names("Away").Visible: b.Names.Add Name:="Near", RefersToLocal:="=Data!$A$1": r = r & "/" & b.Names("Near").RefersTo
+# list_text | 2
+ Set o = w.DropDowns.Add(10, 10, 100, 20): o.List = Array("a", "b"): o.ListIndex = 2: On Error Resume Next: r = o.Value: r = r & "/" & o.Text & "/" & Err.Number: Err.Clear: r = r & "/" & o.Caption & "/" & Err.Number: Err.Clear: Set o = w.ListBoxes.Add(10, 60, 100, 60): o.List = Array("a", "b"): o.ListIndex = 2: r = r & "/" & o.Text & "/" & Err.Number

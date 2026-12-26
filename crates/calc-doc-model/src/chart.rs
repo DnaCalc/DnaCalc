@@ -59,8 +59,12 @@ pub struct ChartTrendline {
     /// Its equation and its R² stand beside the line (`c:dispEq`, `c:dispRSqr`).
     pub shows_equation: bool,
     pub shows_r_squared: bool,
-    /// Its line's `a:solidFill` colour (`RRGGBB` or a scheme colour's name).
-    pub colour: Option<String>,
+    /// What its line is drawn with. A color is `RRGGBB` or a scheme color's name.
+    pub paint: ChartPaint,
+    /// `c:name`: a name of its own, in the place of the one that says its kind and series (dc-3zb90).
+    pub name: Option<String>,
+    /// `c:trendlineLbl`'s `c:numFmt`: the number format of its equation, unless that is `General` (dc-3zb90).
+    pub label_format: Option<String>,
 }
 
 /// What a `c:dLbls` shows (dc-zjsg.6), for drawing: the parts of each label, where it sits and what separates its
@@ -81,14 +85,19 @@ pub struct ChartLabels {
     pub number_format: Option<(String, bool)>,
     /// `txPr`: how the labels are written, where they say so themselves.
     pub text: ChartTextStyle,
+    /// `spPr`: what is behind and around each label. Labels that say they have neither fill nor line say nothing here.
+    pub paint: ChartPaint,
     /// The `c:dLbl` overrides of single points, by `c:idx` (dc-zjsg.6): each with its own parts, position and separator
-    /// (its text is not held).
+    /// (dc-3zb90).
     pub points: Vec<(u32, ChartLabels)>,
-    /// The cell a single point's label shows (`c:tx/c:strRef`), with the text the file cached.
+    /// The cell a single point's label shows (`c:tx/c:strRef`), with the text the file cached; without a formula the text
+    /// is the label's own (`c:tx/c:rich`).
     pub source: Option<ChartData>,
     /// How far a single point's label was moved from its own place (`c:layout`): right and down, as parts of the chart's
     /// width and height.
     pub moved: Option<(String, String)>,
+    /// `showLeaderLines`: lines from labels that were moved to their points.
+    pub leaders: bool,
 }
 
 /// One `c:errBars` of a series (dc-zjsg.6), as the file states it.
@@ -135,7 +144,7 @@ pub struct ChartPaint {
     pub fill: Option<String>,
     /// `a:alpha` of the fill's color, in 100000ths: how opaque it is.
     pub alpha: Option<u32>,
-    /// `a:gradFill`; `fill` is then its first color.
+    /// `a:gradFill` or `a:pattFill`; `fill` is then its first color.
     pub gradient: Option<ChartGradient>,
     /// `a:noFill`: what lies behind shows through.
     pub no_fill: bool,
@@ -179,6 +188,8 @@ pub struct ChartGradient {
     pub angle: Option<i32>,
     /// `a:path`: the colors run from the middle outward.
     pub path: bool,
+    /// `a:pattFill`: no gradient but a pattern of this preset, whose lines have the first color and whose ground the second.
+    pub pattern: Option<String>,
 }
 
 /// A point with a look of its own whose number changed as rows or columns of its series were hidden or shown: the numbers
@@ -541,6 +552,11 @@ pub struct ChartLooks {
     pub titled: bool,
     /// `c:dispBlanksAs`.
     pub blanks: ChartBlanks,
+    /// The chart style, as `Chart.ChartStyle` counts it: 1 to 48 (`c:style`), or the number of the style part of the
+    /// newer ones, from 201. 0 where the chart says none.
+    pub style: u16,
+    /// The number of its color part (`Chart.ChartColor`), 0 without one.
+    pub colors: u8,
     /// `c16r3:dispNaAsBlank`: a cell with #N/A is drawn as an empty one.
     pub na_as_blank: bool,
 }

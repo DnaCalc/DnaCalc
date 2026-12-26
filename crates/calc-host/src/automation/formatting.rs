@@ -10,6 +10,7 @@ mod condition_rules;
 mod conditions;
 pub(super) mod font;
 pub(super) mod interior;
+mod shown;
 mod merge;
 pub(super) use conditions::is_condition_part;
 pub(super) use interior::{color_bgr, color_index};
@@ -26,6 +27,15 @@ const AUTOFIT_OWNER: &str = "dc-igr0p";
 type FitMeasurement<'a> = dyn Fn(&HostState, Axis, SheetId, Vec<CellKey>) -> Result<Vec<(u32, u64)>, String> + 'a;
 
 scoped_tls_hkt::scoped_thread_local!(static AUTOFIT_MEASUREMENT: for<'a> &'a FitMeasurement<'a>);
+
+/// What measures where neither the request nor the page does, such as for a COM add-in that can't wait for the page.
+static PROGRAM_MEASUREMENT: std::sync::OnceLock<fn(&HostState, Axis, SheetId, Vec<CellKey>) -> Result<Vec<(u32, u64)>, String>> =
+    std::sync::OnceLock::new();
+
+/// Supply the text measurement of this program, once.
+pub fn set_autofit_measurement(measure: fn(&HostState, Axis, SheetId, Vec<CellKey>) -> Result<Vec<(u32, u64)>, String>) {
+    let _ = PROGRAM_MEASUREMENT.set(measure);
+}
 
 /// Supply text measurement for the workbook commands issued by an application request.
 pub fn with_autofit_measurement<R>(measure: &FitMeasurement<'_>, command: impl FnOnce() -> R) -> R {
@@ -490,7 +500,10 @@ impl WorkbookAutomation {
             let unavailable = |reason: &str| AutoError::not_modelled(
                 format!("Range.AutoFit: {reason}"), AUTOFIT_OWNER,
             );
-            if let Some(sizes) = self.host.fit_contents(area, axis == Axis::Rows) {
+            let own = AUTOFIT_MEASUREMENT.is_set() || PROGRAM_MEASUREMENT.get().is_some();
+            let served = self.host.fit_contents(area, axis == Axis::Rows)
+                .filter(|sizes| !(own && matches!(sizes, Err(AutoError::NotModelled { .. }))));
+            if let Some(sizes) = served {
                 return Ok(SessionCommand::Command(WorkbookCommand::FitContents {
                     sheet,
                     rows: axis == Axis::Rows,
@@ -498,7 +511,7 @@ impl WorkbookAutomation {
                     sizes: sizes?.into_iter().map(|(band, size)| (band, size.to_bits())).collect(),
                 }));
             }
-            if !AUTOFIT_MEASUREMENT.is_set() {
+            if !own {
                 return Err(unavailable("no displayed text measurement is available"));
             }
             if axis == Axis::Columns
@@ -518,8 +531,10 @@ impl WorkbookAutomation {
             let sizes = if keys.is_empty() {
                 Vec::new()
             } else {
-                AUTOFIT_MEASUREMENT.with(|measure| measure(host, axis, sheet, keys))
-                    .map_err(|reason| unavailable(&reason))?
+                match PROGRAM_MEASUREMENT.get() {
+                    Some(measure) if !AUTOFIT_MEASUREMENT.is_set() => measure(host, axis, sheet, keys),
+                    _ => AUTOFIT_MEASUREMENT.with(|measure| measure(host, axis, sheet, keys)),
+                }.map_err(|reason| unavailable(&reason))?
             };
             if sizes.len() > bands.len() || sizes.iter().any(|(index, _)| !bands.contains(index)) {
                 return Err(unavailable("the measurement included an unrequested band"));
@@ -619,8 +634,7 @@ impl WorkbookAutomation {
             let mut uniform = None;
             for at in samples {
                 let code = host
-                    .styles()
-                    .number_format_code(host.cell_style(at))
+                    .style_number_format(host.styles(), host.cell_style(at))
                     .ok_or_else(|| {
                         AutoError::not_modelled(
                             "Range.NumberFormat for an unknown format ID",

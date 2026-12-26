@@ -86,7 +86,6 @@ impl WorkbookAutomation {
     pub(super) fn paint_line(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         match Self::chart_paint_of(target) {
-            Some((Paint::Point(..), _)) => Err(AutoError::not_modelled("the line of one point", super::chart_groups::OWNER)),
             Some((paint, PaintLevel::Format)) => self.paint_child(target, paint, PaintLevel::Line, "LineFormat"),
             _ => Err(geometry::type_mismatch()),
         }
@@ -143,9 +142,9 @@ impl WorkbookAutomation {
                     })?;
                     Ok(AutoValue::R4((pixels * 0.75) as f32))
                 }
-                (None, None) => Err(unstated()),
+                (None, None) => Ok(AutoValue::R4(i32::MIN as f32)),
             },
-            "RGB" => match border.color.as_deref().and_then(bgr) {
+            "RGB" => match border.color.as_deref().map_or(Ok(None), |color| self.chart_shows(target, color))? {
                 Some(color) => Ok(AutoValue::I4(color)),
                 None => match Self::chart_paint_of(target) {
                     // The line of a line chart has the color of its series.
@@ -202,7 +201,7 @@ impl WorkbookAutomation {
         self.put_border(&line, call, border)
     }
 
-    fn paint_child(
+    pub(super) fn paint_child(
         &self,
         target: &ObjectRef,
         paint: Paint,
@@ -307,7 +306,7 @@ impl WorkbookAutomation {
             })?,
         };
         let value = color
-            .and_then(|c| bgr(&c))
+            .map_or(Ok(None), |c| self.chart_shows(target, &c))?
             .ok_or_else(|| AutoError::excel(424, "Object required"))?;
         Ok(AutoValue::I4(value))
     }
@@ -316,7 +315,7 @@ impl WorkbookAutomation {
     pub(super) fn interior_color(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if matches!(
             target.key,
-            ObjectKey::RangeFormat(_) | ObjectKey::Style { .. }
+            ObjectKey::RangeFormat(_) | ObjectKey::ShownFormat(_) | ObjectKey::Style { .. }
         ) || super::formatting::is_condition_part(target)
         {
             return self.range_interior_get(target, call);
@@ -334,7 +333,7 @@ impl WorkbookAutomation {
     pub(super) fn interior_put_color(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if matches!(
             target.key,
-            ObjectKey::RangeFormat(_) | ObjectKey::Style { .. }
+            ObjectKey::RangeFormat(_) | ObjectKey::ShownFormat(_) | ObjectKey::Style { .. }
         ) || super::formatting::is_condition_part(target)
         {
             return self.range_interior_put(target, call);
@@ -540,13 +539,13 @@ impl WorkbookAutomation {
                 if series && border.color.is_none() {
                     return Err(unstated("Border.Color"));
                 }
-                let rgb = border.color.as_deref().unwrap_or(DEFAULT_BORDER_COLOR);
+                let shown = self.chart_shows(target, border.color.as_deref().unwrap_or(DEFAULT_BORDER_COLOR))?
+                    .ok_or_else(|| AutoError::excel(424, "Object required"))?;
                 if call.member.name == "Color" {
-                    return bgr(rgb)
-                        .map(AutoValue::I4)
-                        .ok_or_else(|| AutoError::excel(424, "Object required"));
+                    return Ok(AutoValue::I4(shown));
                 }
-                Ok(AutoValue::I4(palette_index(rgb)?))
+                let bgr = shown as u32;
+                Ok(AutoValue::I4(palette_index(&format!("{:02X}{:02X}{:02X}", bgr & 0xFF, (bgr >> 8) & 0xFF, bgr >> 16))?))
             }
             _ => Err(geometry::type_mismatch()),
         }

@@ -48,7 +48,7 @@ fn command(book: &mut HostSession, make: impl FnOnce(&HostSession) -> WorkbookCo
     assert!(receipt.accepted(), "{:?}", receipt.error);
 }
 
-fn shape(book: &mut HostSession, sheet: SheetId, change: ShapeChange) {
+pub(super) fn shape(book: &mut HostSession, sheet: SheetId, change: ShapeChange) {
     command(book, |b| WorkbookCommand::Shape {
         sheet,
         revision: b.host().revision().get(),

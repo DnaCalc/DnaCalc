@@ -99,7 +99,11 @@ pub(super) fn data_table(table: &calc_doc_model::ChartDataTable, namespace: &str
     ] {
         bytes.extend(format!("<c:{name} val=\"{}\"/>", u8::from(on)).into_bytes());
     }
-    bytes.extend(outline(None, &table.paint));
+    if table.paint.fill.is_some() || table.paint.no_fill || table.paint.dash.is_some() {
+        bytes.extend(super::looks::paint_xml(&table.paint));
+    } else {
+        bytes.extend(outline(None, &table.paint));
+    }
     if table.text != Default::default() {
         bytes.extend(font::fresh(&table.text));
     }
@@ -205,7 +209,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             if !indices.insert(s.index)
                 || s.fill
                     .as_deref()
-                    .is_some_and(|s| s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .is_some_and(|s| !super::colour::known(s))
             {
                 return Err(fail("Use distinct series indices and RGB colours"));
             }
@@ -397,7 +401,12 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             if p.kind == "lineChart" && line != ChartBorder::default() && !line.none {
                 line.color = line.color.or_else(|| s.fill.clone());
             }
-            series.extend(colour::fresh_series(s.fill.as_deref(), &line));
+            // A gradient has no place in the series' one color.
+            let gradient = s.paint.gradient.as_ref().filter(|_| s.fill.is_none()).and_then(|_| colour::of_paint(&s.paint));
+            match &gradient {
+                Some(fill) => series.extend(colour::fresh_fill(Some(fill), &line)),
+                None => series.extend(colour::fresh_series(s.fill.as_deref(), &line)),
+            }
             if bubble {
                 series.extend(colour::see_through(s));
             }
@@ -1191,7 +1200,7 @@ pub(crate) fn add_with(
         )?;
         if chart.copy_of.is_some() {
             super::copied::companions(package, chart, out)?;
-        } else if modern::is_modern(chart) {
+        } else if modern::is_modern(chart) || chart.looks.style > 48 {
             for companion in modern::companions(chart)? {
                 parts::put_part(package, out, &companion.part, companion.bytes);
                 parts::ensure_content_type(package, out, &companion.part, companion.content_type)?;

@@ -13,8 +13,8 @@ use std::{
 };
 
 /// One download: the address and the most bytes it may have. The answer is the whole body of a plain success, no redirect
-/// followed; anything else is an error to show in a log.
-pub type Get<'a> = dyn Fn(&str, u64) -> Result<Vec<u8>, String> + 'a;
+/// followed; `None` when the site says that there is no such file; anything else is an error to show in a log.
+pub type Get<'a> = dyn Fn(&str, u64) -> Result<Option<Vec<u8>>, String> + 'a;
 
 /// What asking came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,8 +31,9 @@ impl Place {
     /// Looks for a release above this program's build, and prepares it.
     pub fn check(&self, get: &Get<'_>) -> Result<Found, String> {
         let site = &self.program.site;
-        let list = get(&format!("{site}{LIST}"), MOST_LIST)?;
-        let signature = get(&format!("{site}{SIGNATURE}"), MOST_LIST)?;
+        // Before the first release's list is out there is none.
+        let Some(list) = get(&format!("{site}{LIST}"), MOST_LIST)? else { return Ok(Found::Nothing) };
+        let signature = get(&format!("{site}{SIGNATURE}"), MOST_LIST)?.ok_or("the list of the update has no signature")?;
         let keys: Vec<_> = self.program.keys.iter().map(String::as_str).collect();
         let release = read_signed(&list, &signature, &keys, &self.program.product)?;
         if release.build <= self.program.build || self.has_refused(release.build) {
@@ -90,7 +91,7 @@ impl Place {
     }
 
     fn fetch(&self, sent: &Sent, get: &Get<'_>) -> Result<Vec<u8>, String> {
-        let bytes = get(&format!("{}{}", self.program.site, sent.file), sent.size)?;
+        let bytes = get(&format!("{}{}", self.program.site, sent.file), sent.size)?.ok_or_else(|| format!("{} is not on the site", sent.file))?;
         if bytes.len() as u64 != sent.size || sha256(&bytes) != sent.sha256 {
             return Err(format!("{} is not the file that the release has", sent.file));
         }

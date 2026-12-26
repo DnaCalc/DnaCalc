@@ -163,6 +163,7 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
         calculated_items: Vec::new(),
         attributes: attrs(&root),
         unsupported: Vec::new(),
+        slicer_id: None,
         snapshot: None,
     };
     if let Some(user) = root.attribute("refreshedBy") {
@@ -234,6 +235,9 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
                             .iter()
                             .any(|attr| attr.name.namespace.is_some());
                     *step += 1;
+                }
+                if path.len() == 2 && path[0] == "extLst" && e.name.local == "pivotCacheDefinition" {
+                    cache.slicer_id = e.attribute("pivotCacheId").and_then(|id| id.parse().ok());
                 }
                 if e.name.namespace.as_deref() == Some(M) {
                     match (
@@ -1181,6 +1185,7 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
         style,
         formats,
         unsupported,
+        slicers: BTreeSet::new(),
     })
 }
 

@@ -334,6 +334,9 @@ const GRADIENT: &str = "gradient:";
 fn gradient_fill(gradient: &calc_host::chart::GradientView) -> String {
     let mut text = GRADIENT.to_owned();
     match gradient.angle {
+        _ if gradient.pattern.is_some() => {
+            let _ = write!(text, "={}", gradient.pattern.as_deref().unwrap_or_default());
+        }
         Some(angle) => { let _ = write!(text, "{angle}"); }
         None => text.push_str("middle"),
     }
@@ -359,8 +362,22 @@ fn with_gradients(svg: String) -> String {
     let mut defs = String::new();
     for (at, gradient) in known.iter().enumerate() {
         let mut parts = gradient.split(';');
+        let first = parts.next().unwrap_or_default();
+        if let Some(preset) = first.strip_prefix('=') {
+            // Eight by eight points of a pattern, as it shows on a screen.
+            let mut colors = parts.filter_map(|stop| stop.split_once(','));
+            let (lines, ground) = (colors.next().map_or("000000", |(_, color)| color), colors.next().map_or("FFFFFF", |(_, color)| color));
+            let _ = write!(defs, "<pattern id=\"gradient-{at}\" width=\"8\" height=\"8\" patternUnits=\"userSpaceOnUse\"><rect width=\"8\" height=\"8\" fill=\"#{ground}\"/><path fill=\"#{lines}\" d=\"");
+            for (y, row) in calc_skin::pattern_cells(preset).into_iter().enumerate() {
+                for x in (0..8).filter(|x| row & 0x80 >> x != 0) {
+                    let _ = write!(defs, "M{x} {y}h1v1h-1z");
+                }
+            }
+            defs.push_str("\"/></pattern>");
+            continue;
+        }
         // It runs over the box of what it fills, from edge to edge in its direction.
-        let kind = match parts.next().unwrap_or_default().parse::<f64>() {
+        let kind = match first.parse::<f64>() {
             Ok(angle) => {
                 let (y, x) = angle.to_radians().sin_cos();
                 let half = (x.abs() + y.abs()) / 2.;
@@ -374,7 +391,8 @@ fn with_gradients(svg: String) -> String {
             }
         };
         for (place, color) in parts.filter_map(|stop| stop.split_once(',')) {
-            let _ = write!(defs, "<stop offset=\"{place}\" stop-color=\"#{color}\"/>");
+            let (color, clear) = color.split_once('/').map_or((color, String::new()), |(color, part)| (color, format!(" stop-opacity=\"{part}\"")));
+            let _ = write!(defs, "<stop offset=\"{place}\" stop-color=\"#{color}\"{clear}/>");
         }
         let _ = write!(defs, "</{kind}>");
     }
@@ -1012,6 +1030,28 @@ fn point_of(tag: &str) -> Option<(usize, usize)> {
     Some((number_in(tag, "data-series").unwrap_or(0.) as usize, point as usize))
 }
 
+/// The labels whose text has several lines, each line below the one before, about the place of a single one.
+fn lines_of_labels(svg: String) -> String {
+    const LINE: f64 = 1.2;
+    let mut result = String::with_capacity(svg.len());
+    let mut rest = svg.as_str();
+    while let Some(start) = rest.find("<text data-dnacalc=\"chart-") {
+        let Some((tag, end)) = rest[start..].find('>').zip(rest[start..].find("</text>")).map(|(tag, end)| (start + tag + 1, start + end)) else { break };
+        result.push_str(&rest[..tag]);
+        let text = &rest[tag..end];
+        match number_in(&rest[start..tag], "x").filter(|_| text.contains('\n') && !text.contains('<')) {
+            Some(x) => for (at, line) in text.split('\n').enumerate() {
+                let down = if at == 0 { -(text.matches('\n').count() as f64) * LINE / 2. } else { LINE };
+                let _ = write!(result, "<tspan x=\"{x:.1}\" dy=\"{down:.2}em\">{line}</tspan>");
+            },
+            None => result.push_str(text),
+        }
+        rest = &rest[end..];
+    }
+    result.push_str(rest);
+    result
+}
+
 /// The labels of single points that someone moved, at their places.
 fn moved_labels(svg: String, chart: &ChartView, width: f64, height: f64) -> String {
     let moved: std::collections::HashMap<(usize, usize), (f64, f64)> = chart.plots.iter().flat_map(|plot| &plot.series).enumerate()
@@ -1038,6 +1078,55 @@ fn moved_labels(svg: String, chart: &ChartView, width: f64, height: f64) -> Stri
         }
         result.push_str(&tag);
         rest = &rest[end + 1..];
+    }
+    result.push_str(rest);
+    result
+}
+
+/// What is behind and around the labels that say so: a box with a little room on each side of the text.
+fn behind_labels(svg: String, chart: &ChartView) -> String {
+    let all: Vec<_> = chart.plots.iter().flat_map(|plot| &plot.series).map(|series| series.labels.as_ref()).collect();
+    if all.iter().flatten().all(|labels| labels.paint == Default::default() && labels.points.iter().all(|(_, point)| point.paint == Default::default())) {
+        return svg;
+    }
+    let mut result = String::with_capacity(svg.len() * 2);
+    let mut rest = svg.as_str();
+    while let Some(start) = rest.find("<text data-dnacalc=\"chart-") {
+        let Some((open, end)) = rest[start..].find('>').zip(rest[start..].find("</text>")).map(|(open, end)| (start + open, start + end)) else { break };
+        result.push_str(&rest[..start]);
+        let tag = &rest[start..open];
+        if (tag.contains("chart-value-label") || tag.contains("chart-data-label"))
+            && let Some((series, point)) = point_of(tag)
+            && let Some(labels) = all.get(series).copied().flatten()
+            && let (Some(x), Some(y)) = (number_in(tag, "x"), number_in(tag, "y"))
+        {
+            let own = labels.points.iter().find(|(at, _)| *at as usize == point).map_or(labels, |(_, own)| own);
+            let fill = own.paint.fill.as_ref().filter(|_| !own.paint.no_fill);
+            let line = own.paint.line.as_ref().filter(|_| !own.paint.no_line);
+            if fill.is_some() || line.is_some() {
+                let size = own.text.size.or(labels.text.size).map_or(12., |size| f64::from(size) / 75.);
+                let lines: Vec<&str> = rest[open + 1..end].split('\n').collect();
+                let width = lines.iter().map(|line| text_width(line, size)).fold(0., f64::max) + size * 0.7;
+                let height = size * (1.2 * lines.len() as f64 + 0.35);
+                let left = match (tag.contains("text-anchor=\"middle\""), tag.contains("text-anchor=\"end\"")) {
+                    (true, _) => x - width / 2.,
+                    (_, true) => x - width + size * 0.35,
+                    _ => x - size * 0.35,
+                };
+                let stroke = own.paint.width.map_or(1., |emu| f64::from(emu) / 9525.);
+                let clear = own.paint.alpha.map(|alpha| format!(" fill-opacity=\"{:.2}\"", f64::from(alpha) / 100_000.)).unwrap_or_default();
+                let _ = write!(
+                    result,
+                    "<rect data-dnacalc=\"chart-label-paint\" x=\"{left:.1}\" y=\"{:.1}\" width=\"{width:.1}\" height=\"{height:.1}\" fill=\"{}\"{clear} stroke=\"{}\" stroke-width=\"{stroke:.2}\"{}/>",
+                    y - size * 0.36 - height / 2.,
+                    fill.map_or_else(|| "none".to_owned(), |color| format!("#{color}")),
+                    line.map_or_else(|| "none".to_owned(), |color| format!("#{color}")),
+                    dashes(own.paint.dash.as_deref(), stroke),
+                );
+            }
+        }
+        result.push_str(&rest[start..end]);
+        rest = &rest[end..];
     }
     result.push_str(rest);
     result
@@ -1072,7 +1161,7 @@ fn marks(chart: &ChartView, width: f64, height: f64) -> Places {
 
 /// The chart's markup, `width` by `height` pixels.
 pub fn chart_svg(chart: &ChartView, width: f64, height: f64) -> String {
-    let mut svg = moved_labels(with_gradients(render_chart(chart, width, height, None)), chart, width, height);
+    let mut svg = lines_of_labels(behind_labels(moved_labels(with_gradients(render_chart(chart, width, height, None)), chart, width, height), chart));
     if !chart.shapes.is_empty()
         && let Some(end) = svg.rfind("</svg>")
     {
@@ -1288,7 +1377,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     let trends_from = entries.len();
     if !pie && !varies {
         entries.extend(listed.iter().flat_map(|(_, series)| {
-            series.trendlines.iter().map(|(line, color)| (trendline_name(line, &series.name), color.clone()))
+            series.trendlines.iter().map(|(line, color)| (trendline_name(line, &series.name), trendline_stroke(line, color)))
         }));
     }
     // The key of a line is a line, with the series' marker; of all else a square in its fill.
@@ -1318,7 +1407,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     let key_width = if entries.len() > trends_from || keys.iter().flatten().any(|series| !series.paint.no_line && !series.paint.no_fill) { 27. } else { 7. };
     let key = |entry: usize, color: &str, middle: f64| match keys.get(entry).copied().flatten() {
         _ if entry >= trends_from => {
-            format!("<line x1=\"1\" y1=\"{middle:.1}\" x2=\"{key_width}\" y2=\"{middle:.1}\" stroke=\"#{color}\" {TRENDLINE_STROKE}/>")
+            format!("<line x1=\"1\" y1=\"{middle:.1}\" x2=\"{key_width}\" y2=\"{middle:.1}\" {color}/>")
         }
         Some(series) if series.paint.no_fill && series.marker.is_none() => {
             format!("<rect x=\"0\" y=\"{:.1}\" width=\"7\" height=\"7\" {}/>", middle - 3.5, filled(&series.paint, None, color))
@@ -1890,6 +1979,9 @@ fn error_bar_svg(svg: &mut String, series: usize, point: usize, from: (f64, f64)
 
 /// The name of a trendline in the legend.
 fn trendline_name(line: &calc_host::ChartTrendline, series: &str) -> String {
+    if let Some(name) = &line.name {
+        return name.clone();
+    }
     let kind = match line.kind.as_str() {
         "exp" => "Expon.".to_owned(),
         "log" => "Log.".to_owned(),
@@ -1903,13 +1995,27 @@ fn trendline_name(line: &calc_host::ChartTrendline, series: &str) -> String {
 
 const TRENDLINE_STROKE: &str = "stroke-width=\"2\" stroke-dasharray=\"0 4\" stroke-linecap=\"round\"";
 
+/// How a trendline's line is drawn. One that states nothing is dotted and 1.5 points wide.
+fn trendline_stroke(line: &calc_host::ChartTrendline, color: &str) -> String {
+    let paint = &line.paint;
+    if paint.no_line {
+        return "stroke=\"none\"".into();
+    }
+    if *paint == Default::default() || paint.width == Some(19_050) && paint.dash.as_deref() == Some("sysDot") {
+        return format!("stroke=\"#{color}\" {TRENDLINE_STROKE}");
+    }
+    let width = paint.width.map_or(1., |emu| f64::from(emu) / 9525.);
+    let cap = if paint.dash.as_deref() == Some("sysDot") { " stroke-linecap=\"round\"" } else { "" };
+    format!("stroke=\"#{color}\" stroke-width=\"{width:.2}\"{}{cap}", dashes(paint.dash.as_deref(), width))
+}
+
 /// The equation and the R² of a trendline over its last point, within `right`.
 fn trendline_label(out: &mut String, chart: &ChartView, line: &calc_host::ChartTrendline, xy: &[(f64, f64)], drawn: &[(f64, f64)], right: f64) {
     if !line.shows_equation && !line.shows_r_squared {
         return;
     }
     let (Some(fitted), Some((x, y))) = (calc_host::trendline::Fitted::new(line, xy), drawn.last()) else { return };
-    let lines = fitted.label(line);
+    let lines = fitted.label(line, &chart.format_profile, chart.date_system);
     let pixels = font_pixels(chart);
     let wide = lines.iter().map(|line| text_width(&line.iter().map(|(text, _)| text.as_str()).collect::<String>(), pixels)).fold(0., f64::max);
     let x = x.min(right - wide / 2. - 2.);
@@ -1930,14 +2036,14 @@ fn trendline_label(out: &mut String, chart: &ChartView, line: &calc_host::ChartT
 }
 
 /// A trendline's path in the plot: Excel's default look, a dotted line 1.5 points wide in the series' colour.
-fn trendline_svg(svg: &mut String, series: usize, colour: &str, points: &[(f64, f64)]) {
+fn trendline_svg(svg: &mut String, series: usize, line: &calc_host::ChartTrendline, colour: &str, points: &[(f64, f64)]) {
     let mut d = String::new();
     for (k, (x, y)) in points.iter().enumerate() {
         let _ = write!(d, "{}{x:.1} {y:.1} ", if k == 0 { "M" } else { "L" });
     }
     let _ = write!(
         svg,
-        "<path data-dnacalc=\"chart-trendline\" data-series=\"{series}\" d=\"{d}\" fill=\"none\" stroke=\"#{colour}\" {TRENDLINE_STROKE}/>"
+        "<path data-dnacalc=\"chart-trendline\" data-series=\"{series}\" d=\"{d}\" fill=\"none\" {}/>", trendline_stroke(line, colour)
     );
 }
 
@@ -2619,7 +2725,7 @@ fn category_marks(
                     if let Some(label) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) {
                         if horizontal {
                             let (x, anchor) = if v >= 0. { (to - 4., "end") } else { (to + 4., "start") };
-                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\"{}>{}</text>", i + offset, y + h / 2. + 4., label_look(series), escape(label));
+                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\"{}>{}</text>", i + offset, y + h / 2. + 4., label_look(series, j), escape(label));
                         } else {
                             // A column's label sits past its end (outEnd) unless the file puts it inside (Excel's default,
                             // dw2 Windows item 8), at the middle or at the base.
@@ -2629,7 +2735,7 @@ fn category_marks(
                                 Some("inBase") => if v >= 0. { from - 4. } else { from + 12. },
                                 _ => if v >= 0. { to - 4. } else { to + 12. },
                             };
-                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{:.1}\" y=\"{y:.1}\" text-anchor=\"middle\"{}>{}</text>", i + offset, x + w / 2., label_look(series), escape(label));
+                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{:.1}\" y=\"{y:.1}\" text-anchor=\"middle\"{}>{}</text>", i + offset, x + w / 2., label_look(series, j), escape(label));
                         }
                     }
                 }
@@ -2695,7 +2801,7 @@ fn category_marks(
                     shapes.push_str("/>");
                     let composed = own_label(series, j, v);
                     if plot.kind == ChartKind::Line && let Some(label) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) {
-                        let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}>{}</text>", y - 4., label_look(series), escape(label));
+                        let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}>{}</text>", y - 4., label_look(series, j), escape(label));
                     }
                     if plot.stacked {
                         base[j] += v / totals[j];
@@ -2840,7 +2946,7 @@ fn category_marks(
                     .into_iter()
                     .map(|(x, y)| if horizontal { (value_at(y), at_x(x)) } else { (at_x(x), value_at(y)) })
                     .collect();
-                trendline_svg(svg, i + offset, colour, &drawn);
+                trendline_svg(svg, i + offset, t, colour, &drawn);
                 trendline_label(&mut trend_labels, chart, t, &xy, &drawn, x1);
             }
         }
@@ -3497,7 +3603,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
                 let _ = write!(
                     data_labels,
                     "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{lx:.1}\" y=\"{ly:.1}\" text-anchor=\"{anchor}\"{}>{}</text>",
-                    label_look(series),
+                    label_look(series, j),
                     escape(text)
                 );
             }
@@ -3613,7 +3719,7 @@ fn pie_ring(
                 labels,
                 "<text data-dnacalc=\"chart-data-label\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\"{}>{}</text>",
                 y + 4.0,
-                label_look(series),
+                label_look(series, j),
                 escape(&text)
             );
         }
@@ -3638,8 +3744,9 @@ fn label_pixels(chart: &ChartView, series: &calc_host::chart::SeriesView) -> f64
 }
 
 /// The attributes that write a series' data labels as the file says. The chart's own look fills in what it leaves out.
-fn label_look(series: &calc_host::chart::SeriesView) -> String {
-    series.labels.as_ref().map_or_else(|| format!(" fill=\"{TEXT}\""), |labels| text_look(&labels.text))
+fn label_look(series: &calc_host::chart::SeriesView, j: usize) -> String {
+    let own = |labels: &calc_host::ChartLabels| labels.points.iter().find(|(at, _)| *at as usize == j).map(|(_, own)| text_look(&own.text));
+    series.labels.as_ref().map_or_else(|| format!(" fill=\"{TEXT}\""), |labels| own(labels).unwrap_or_else(|| text_look(&labels.text)))
 }
 /// The color, size, weight, slant and font of a text.
 fn text_look(text: &calc_host::chart::ChartTextStyle) -> String {
@@ -3726,7 +3833,7 @@ fn point_label(out: &mut String, series: &calc_host::chart::SeriesView, (i, j): 
     let _ = write!(
         out,
         "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"{anchor}\"{}>{}</text>",
-        label_look(series),
+        label_look(series, j),
         escape(text)
     );
 }
@@ -3945,7 +4052,7 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
             xy.sort_by(|a, b| a.0.total_cmp(&b.0));
             let Some(points) = trendline_points(t, &xy, low, high) else { continue };
             let drawn: Vec<(f64, f64)> = points.into_iter().filter(|(x, y)| within(*x) || yscale.position(*y).is_some()).map(|(x, y)| (px(x), py(y))).collect();
-            trendline_svg(svg, i + offset, colour, &drawn);
+            trendline_svg(svg, i + offset, t, colour, &drawn);
             trendline_label(&mut data_labels, chart, t, &xy, &drawn, x1);
         }
     }
@@ -5486,6 +5593,12 @@ mod tests {
     }
 
     /// Native-only: the axis arithmetic and escaping, without a page.
+    #[test]
+    fn a_label_with_two_lines_has_a_line_for_each() {
+        let drawn = lines_of_labels("<g><text data-dnacalc=\"chart-value-label\" x=\"5.0\" y=\"9.0\">Best\n4</text><text data-dnacalc=\"chart-title\" x=\"1\">T</text></g>".into());
+        assert_eq!(drawn, "<g><text data-dnacalc=\"chart-value-label\" x=\"5.0\" y=\"9.0\"><tspan x=\"5.0\" dy=\"-0.60em\">Best</tspan><tspan x=\"5.0\" dy=\"1.20em\">4</tspan></text><text data-dnacalc=\"chart-title\" x=\"1\">T</text></g>");
+    }
+
     #[test]
     fn axes_round_out_and_text_is_escaped() {
         assert_eq!(axis(0.0, 27.0), (0.0, 30.0, 5.0));

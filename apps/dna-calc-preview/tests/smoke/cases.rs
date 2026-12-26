@@ -11598,6 +11598,22 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic right click on a row heading opens Excel's menu for rows, and its Insert adds one",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "'moves down"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "moves down")),
+            Action::ContextClick("[aria-rowindex='3'] th[scope='row']", false),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Wait(Check::Js("the menu lists Excel's commands for rows",
+                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')].map(e => e.dataset.command).join() === 'classic.cut-cells,classic.copy-cells,classic.paste-all,classic.paste-special,classic.insert-rows,classic.delete-rows,grid.clear-contents,classic.format-cells,classic.row-height,grid.hide-rows,grid.unhide-rows'")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.insert-rows']"),
+            Action::Wait(Check::Text("[data-cell=B3]", "moves down")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=worksheet-cell-menu]"), Check::Text("[data-cell=B2]", "")],
+    },
+    Case {
         name: "Classic cell menu Define Name opens New Name on the selection and defines one name",
         actions: &[
             Action::Click("[data-cell=B1]"),
@@ -27564,6 +27580,42 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-p1ef1.17: the numbers are those of Excel's own answers for this workbook.
+    Case {
+        name: "A slicer filters its PivotTables, Report Connections lets one go, and Insert Slicer makes one for another field",
+        actions: &[
+            Action::Window(1600, 1000),
+            Action::Upload("open-file", "crates/calc-host/tests/fixtures/pivot/slicers/shared-second-connected.xlsx"),
+            Action::Wait(Check::Text("[data-cell=A7]", "East")),
+            Action::Wait(Check::Attr("[data-slicer=Region] [data-slicer-item=West]", "aria-pressed", "false")),
+            Action::Click("[data-slicer=Region] [data-slicer-item=West]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A7]", "West")),
+            Action::Wait(Check::Text("[data-cell=B21]", "20")),
+            Action::ContextClick("[data-slicer=Region]", false),
+            Action::Click("[data-dnacalc=worksheet-object-menu] [data-command='classic.slicer-connections']"),
+            Action::Wait(Check::Rendered("[data-dialog='slicer-connections'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dnacalc='slicer-connection']:nth-of-type(1)"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Click("[data-slicer=Region] [data-slicer-item=South]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B21]", "9")),
+            Action::Wait(Check::Text("[data-cell=A7]", "West")),
+            Action::Click("[data-cell=A7]"),
+            Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableSort.SlicerCreate"]),
+            Action::Wait(Check::Rendered("[data-dialog='insert-slicer'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dnacalc='insert-slicer-column']:nth-of-type(2)"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Count("[data-slicer]", 2)),
+            Action::Click("[data-slicer=Product] [data-slicer-item=Nuts]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B7]", "55")),
+            Action::Click("[data-slicer=Product] [data-slicer-clear]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B7]", "20")),
+            Action::ContextClick("[data-slicer=Product]", false),
+            Action::Click("[data-dnacalc=worksheet-object-menu] [data-command='grid.delete-objects']"),
+            Action::Wait(Check::Count("[data-slicer]", 1)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Text("[data-cell=B21]", "9")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27576,7 +27628,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 711;
+const DIALOG_CASES: usize = 712;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32219,4 +32271,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("function-help", 708),
     dialog_single_case("add-in-function-help", 709),
     dialog_single_case("pivot-calculated", 710),
+    dialog_single_case("pivot-slicers", 711),
 ];

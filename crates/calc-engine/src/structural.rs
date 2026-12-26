@@ -23,6 +23,7 @@ use calc_fml::reference::{
     transform_name,
 };
 use calc_value::{CellKey, ExcelText, GridArea, SheetId};
+use std::collections::BTreeSet;
 
 /// The formula rewriter of structural edits: CalcFml's reference transform over the root before
 /// the edit.
@@ -347,6 +348,33 @@ pub fn reference_sites(root: &ModelRoot, formula: &str, at: CellKey) -> Vec<(usi
             Some((site.span.start as usize, site.span.end() as usize, area))
         })
         .collect()
+}
+
+/// The rows and the columns at which a cell that has the relative formula `formula` of the cell `at` begins or ends to
+/// read a row or a column of `area`: between two of them all cells read `area` alike.
+pub fn reading_breaks(root: &ModelRoot, formula: &str, at: CellKey, area: GridArea) -> (BTreeSet<u32>, BTreeSet<u32>) {
+    use calc_fml::reference::{AxisRef, FormulaAnchor, ReferenceShape, bind_references};
+    let whole = format!("={}", formula.strip_prefix('=').unwrap_or(formula));
+    let (mut rows, mut columns) = (BTreeSet::new(), BTreeSet::new());
+    let add = |into: &mut BTreeSet<u32>, axis: AxisRef, first: u32, last: u32| {
+        if let AxisRef::Relative(offset) = axis {
+            into.extend([first, last + 1].into_iter().filter_map(|edge| u32::try_from(i64::from(edge) - i64::from(offset)).ok()));
+        }
+    };
+    let (first, last) = (area.first(), area.last());
+    let sites = bind_references(&calc_fml::parse_formula(&whole), ReferenceNotation::A1, FormulaAnchor::new(at), &SnapshotCatalog::new(root));
+    for shape in sites.into_iter().filter_map(|site| Some(site.binding.ok()?.shape)) {
+        let (down, across) = match shape {
+            ReferenceShape::Cell(cell) => (vec![cell.row], vec![cell.column]),
+            ReferenceShape::Area { first, last } => (vec![first.row, last.row], vec![first.column, last.column]),
+            ReferenceShape::Rows { first, last } => (vec![first, last], Vec::new()),
+            ReferenceShape::Columns { first, last } => (Vec::new(), vec![first, last]),
+            ReferenceShape::Deleted => continue,
+        };
+        down.into_iter().for_each(|axis| add(&mut rows, axis, first.row(), last.row()));
+        across.into_iter().for_each(|axis| add(&mut columns, axis, first.column(), last.column()));
+    }
+    (rows, columns)
 }
 
 /// Whether a reference of `formula`, entered at `at`, a table's name too, has cells of `area`.

@@ -311,7 +311,25 @@ fn read_chart(
     budget: &mut PointBudget,
 ) -> Result<Chart, LoadError> {
     let xml = read_xml(package, part)?;
-    read_chart_xml_within(&xml, part, name, anchor, budget)
+    let mut chart = read_chart_xml_within(&xml, part, name, anchor, budget)?;
+    for used in package.relationships_of(Some(part)).iter().flat_map(|own| own.items()) {
+        let Some(number) = used.resolved.as_deref().filter(|_| used.kind.contains("/2011/relationships/chart")).and_then(|part| companion_number(package, part)) else { continue };
+        match used.kind.rsplit('/').next() {
+            Some("chartStyle") => chart.looks.style = number,
+            Some("chartColorStyle") => chart.looks.colors = u8::try_from(number).unwrap_or_default(),
+            _ => {}
+        }
+    }
+    Ok(chart)
+}
+
+/// The `id` of a chart's style or color part.
+fn companion_number(package: &Package, part: &str) -> Option<u16> {
+    let bytes = package.read_part(part).ok()?;
+    let start = std::str::from_utf8(&bytes[..bytes.len().min(4096)]).or_else(|error| std::str::from_utf8(&bytes[..error.valid_up_to()])).ok()?;
+    let root = &start[start.find("Style ").or_else(|| start.find("Style\n"))?..];
+    let root = &root[..root.find('>')?];
+    root.split_once(" id=\"")?.1.split_once('"')?.0.parse().ok()
 }
 
 /// The chart in `xml`, the part of `chart` as a save has it so far; `None` where it is no classic chart.
@@ -713,7 +731,7 @@ fn read_chart_xml_within(
             };
             if let Some(target) = target {
                 let mut turn = None;
-                let (style, complex, _) = read_text_style_shape(&mut events, &mut turn)?;
+                let (style, complex, _) = read_text_style_shape(&mut events, &mut turn, &mut None)?;
                 put_turn(&mut chart, &target, turn);
                 if complex {
                     chart.element_text_complex.insert(target.clone());
@@ -1046,11 +1064,17 @@ fn read_chart_xml_within(
                     }
                 }
             }
-            (Some("solidFill"), "srgbClr" | "schemeClr")
-                if path.len() >= 4 && path[path.len() - 4..] == ["trendline", "spPr", "ln", "solidFill"] =>
-            {
+            (Some("trendline"), "name") => {
+                let name = events.text()?;
                 if let Some(line) = plot.and_then(|plot| plot.series.last_mut()).and_then(|s| s.trendlines.last_mut()) {
-                    line.colour = val;
+                    line.name = Some(name).filter(|name| !name.is_empty());
+                }
+                continue;
+            }
+            (Some("trendlineLbl"), "numFmt") => {
+                let code = element.attribute("formatCode").map(str::to_owned).filter(|code| !code.eq_ignore_ascii_case("general"));
+                if let Some(line) = plot.and_then(|plot| plot.series.last_mut()).and_then(|s| s.trendlines.last_mut()) {
+                    line.label_format = code;
                 }
             }
             (Some("ser"), "idx" | "order")
@@ -1315,6 +1339,8 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
         number_format: Option<(String, bool)>,
         source: Option<ChartData>,
         moved: Option<(String, String)>,
+        text: calc_doc_model::ChartTextStyle,
+        paint: Option<calc_doc_model::ChartPaint>,
     }
     let mut in_layout = false;
     let mut shown = calc_doc_model::ChartLabels::default();
@@ -1337,6 +1363,34 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
         match events.next()? {
             Some(XmlEvent::Start(element)) if depth == 0 && element.name.is(CHART_NAMESPACE, "txPr") => {
                 shown.text = read_text_style(events)?;
+                valid = false;
+            }
+            Some(XmlEvent::Start(element)) if depth == 0 && element.name.is(CHART_NAMESPACE, "spPr") => {
+                shown.paint = read_label_paint(events)?;
+                valid = false;
+            }
+            Some(XmlEvent::Start(element)) if depth == 1 && point.is_some() && element.name.is(CHART_NAMESPACE, "spPr") => {
+                let own = read_label_paint(events)?;
+                if let Some(point) = &mut point {
+                    point.paint = Some(own);
+                }
+                valid = false;
+            }
+            // How a point's own label is written, and its own words.
+            Some(XmlEvent::Start(element)) if depth == 1 && point.is_some() && element.name.is(CHART_NAMESPACE, "txPr") => {
+                let own = read_text_style(events)?;
+                if let Some(point) = &mut point {
+                    merge_font(&mut point.text, own);
+                }
+                valid = false;
+            }
+            Some(XmlEvent::Start(element)) if depth == 2 && linked_text == ["tx"] && element.name.is(CHART_NAMESPACE, "rich") => {
+                let mut words = Some(String::new());
+                let (own, ..) = read_text_style_shape(events, &mut None, &mut words)?;
+                if let Some(point) = &mut point {
+                    merge_font(&mut point.text, own);
+                    point.source = words.map(|words| ChartData { cache: vec![Some(words)], ..Default::default() });
+                }
                 valid = false;
             }
             Some(XmlEvent::Start(element)) => {
@@ -1372,6 +1426,10 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
                 } else if depth > 2 && !linked_text.is_empty() {
                     linked_text.push(element.name.local.as_str().to_owned());
                 }
+                // Since Excel 2013 labels of any chart can have lines, which an extension says.
+                if depth == 3 && point.is_none() && element.name.local.as_str() == "showLeaderLines" {
+                    shown.leaders |= matches!(element.attribute("val"), Some("1" | "true") | None);
+                }
                 if depth == 1 && element.name.namespace.as_deref() == Some(CHART_NAMESPACE) {
                     let on = matches!(element.attribute("val"), Some("1" | "true") | None);
                     match element.name.local.as_str() {
@@ -1381,6 +1439,7 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
                         "showPercent" => (shown.percent, stated[3]) = (on, true),
                         "dLblPos" => shown.position = element.attribute("val").map(str::to_owned),
                         "delete" => shown.deleted = on,
+                        "showLeaderLines" => shown.leaders |= on,
                         "numFmt" => shown.number_format = number_format(),
                         "separator" => in_separator = true,
                         _ => {}
@@ -1448,10 +1507,16 @@ fn read_simple_value_labels(events: &mut Events<'_>, older: bool) -> Result<(boo
             separator: p.separator.or_else(|| shown.separator.clone()),
             deleted: p.deleted.unwrap_or(shown.deleted),
             number_format: p.number_format,
-            text: shown.text.clone(),
+            text: {
+                let mut text = shown.text.clone();
+                merge_font(&mut text, p.text);
+                text
+            },
+            paint: p.paint.unwrap_or_else(|| shown.paint.clone()),
             points: Vec::new(),
-            source: p.source.filter(|source| source.formula.is_some()),
+            source: p.source,
             moved: p.moved,
+            leaders: false,
         };
         shown.points.push((p.idx, resolved));
     }
@@ -1945,6 +2010,7 @@ fn read_paint(
                 return;
             }
             (["spPr", rest @ ..], _) => (Some(&mut series.paint), rest),
+            (["trendline", "spPr", rest @ ..], _) => (series.trendlines.last_mut().map(|line| &mut line.paint), rest),
             (["errBars", "spPr", rest @ ..], _) => (series.error_bars.last_mut().map(|bars| &mut bars.paint), rest),
             (["marker", "spPr", rest @ ..], _) => (series.marker.as_mut().map(|marker| &mut marker.paint), rest),
             (["dPt", "marker", "spPr", rest @ ..], _) => (series.point_markers.last_mut().map(|(_, marker)| &mut marker.paint), rest),
@@ -1954,6 +2020,15 @@ fn read_paint(
     } else {
         match (names, local) {
             ([], "roundedCorners") => return chart.looks.rounded = on,
+            // Excel 2010 and later count from 101 in a choice of their own, beside the number for older readers.
+            ([] | ["AlternateContent", "Choice" | "Fallback"], "style") => {
+                let number = val.and_then(|value| value.trim().parse::<u16>().ok()).unwrap_or_default();
+                let number = if number > 100 { number - 100 } else { number };
+                if (1..=48).contains(&number) && chart.looks.style == 0 {
+                    chart.looks.style = number;
+                }
+                return;
+            }
             (["chart"], "title") => {
                 chart.looks.titled = true;
                 return chart.looks.title_over = !chart.looks.older;
@@ -2050,7 +2125,42 @@ fn read_paint(
             _ => return,
         }
     };
-    let Some(paint) = paint else { return };
+    if let Some(paint) = paint {
+        paint_part(paint, rest, element, local, val);
+    }
+}
+
+/// The `c:spPr` of data labels, whose start tag was read. No fill and no line is what labels have anyway.
+fn read_label_paint(events: &mut Events<'_>) -> Result<calc_doc_model::ChartPaint, LoadError> {
+    let mut paint = calc_doc_model::ChartPaint::default();
+    let mut names: Vec<String> = Vec::new();
+    loop {
+        match events.next()? {
+            Some(XmlEvent::Start(element)) => {
+                let local = element.name.local.as_str().to_owned();
+                let path: Vec<&str> = names.iter().map(String::as_str).collect();
+                if local == "schemeClr" {
+                    let (color, _) = scheme_colour(events, &element)?;
+                    paint_part(&mut paint, &path, &element, &local, color.as_deref());
+                } else {
+                    paint_part(&mut paint, &path, &element, &local, element.attribute("val"));
+                    names.push(local);
+                }
+            }
+            Some(XmlEvent::End(_)) => {
+                if names.pop().is_none() {
+                    let nothing = paint.no_fill && paint.no_line && paint.fill.is_none() && paint.line.is_none();
+                    return Ok(if nothing { calc_doc_model::ChartPaint::default() } else { paint });
+                }
+            }
+            Some(XmlEvent::Text(_)) => {}
+            None => return Err(events.invalid("the part ends inside the look of labels")),
+        }
+    }
+}
+
+/// One start tag of a `c:spPr`, `rest` the path to it from there.
+fn paint_part(paint: &mut calc_doc_model::ChartPaint, rest: &[&str], element: &XmlElement, local: &str, val: Option<&str>) {
     if element.name.namespace.as_deref() != Some("http://schemas.openxmlformats.org/drawingml/2006/main") {
         return;
     }
@@ -2067,6 +2177,16 @@ fn read_paint(
         }
         (["solidFill", "srgbClr"], "alpha") => paint.alpha = val.and_then(|alpha| alpha.parse().ok()),
         ([], "gradFill") => paint.gradient = Some(Default::default()),
+        ([], "pattFill") => {
+            paint.gradient = Some(calc_doc_model::ChartGradient { pattern: Some(element.attribute("prst").unwrap_or("pct50").to_owned()), ..Default::default() });
+        }
+        (["pattFill", side @ ("fgClr" | "bgClr")], "srgbClr" | "schemeClr") => {
+            let Some(gradient) = &mut paint.gradient else { return };
+            if *side == "fgClr" {
+                paint.fill = color();
+            }
+            gradient.stops.push((gradient.stops.len() as u32, color()));
+        }
         (["gradFill", ..], _) => {
             let Some(gradient) = &mut paint.gradient else { return };
             let number = |name: &str| element.attribute(name).and_then(|n| n.parse().ok());
@@ -2115,7 +2235,7 @@ fn scheme_colour(events: &mut Events<'_>, element: &XmlElement) -> Result<(Optio
     }
 }
 fn read_text_style(events: &mut Events<'_>) -> Result<calc_doc_model::ChartTextStyle, LoadError> {
-    read_text_style_shape(events, &mut None).map(|(_, _, legacy)| legacy)
+    read_text_style_shape(events, &mut None, &mut None).map(|(_, _, legacy)| legacy)
 }
 /// One start tag of the text of an axis title, `names` the path to it below `c:rich`: what a run says of its font counts
 /// over the paragraph.
@@ -2190,9 +2310,11 @@ fn put_turn(chart: &mut Chart, target: &str, turn: Option<i32>) {
 }
 
 /// `turn` receives `a:bodyPr rot`.
+/// `words`, where they are asked for, get the text itself, unless a part of it is a field.
 fn read_text_style_shape(
     events: &mut Events<'_>,
     turn: &mut Option<i32>,
+    words: &mut Option<String>,
 ) -> Result<
     (
         calc_doc_model::ChartTextStyle,
@@ -2230,6 +2352,21 @@ fn read_text_style_shape(
                 let names = path.iter().map(String::as_str).collect::<Vec<_>>();
                 if names.is_empty() && local == "p" {
                     paragraphs += 1;
+                    if paragraphs > 1 && let Some(words) = words {
+                        words.push('\n');
+                    }
+                }
+                match (names.as_slice(), local) {
+                    (["p", "r"], "t") if words.is_some() => {
+                        let text = events.text()?;
+                        words.get_or_insert_default().push_str(&text);
+                        continue;
+                    }
+                    (["p"], "br") => {
+                        if let Some(words) = words { words.push('\n') }
+                    }
+                    (["p"], "fld") => *words = None,
+                    _ => {}
                 }
                 if names.is_empty() && local == "bodyPr" {
                     *turn = e.attribute("rot").and_then(|rot| rot.parse().ok());

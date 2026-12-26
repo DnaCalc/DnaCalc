@@ -27,7 +27,7 @@ pub const EVENTS: [(&str, &str, &[&str]); 3] = [
         &[
             "SheetChange", "SheetCalculate", "SheetSelectionChange", "AfterCalculate", "WindowActivate", "WindowDeactivate",
             "NewWorkbook", "WorkbookOpen", "WorkbookBeforeSave", "WorkbookAfterSave", "WorkbookBeforeClose", "WorkbookBeforePrint",
-            "WorkbookNewSheet", "SheetActivate", "SheetDeactivate", "SheetBeforeDoubleClick",
+            "WorkbookNewSheet", "SheetActivate", "SheetDeactivate", "SheetBeforeDoubleClick", "SheetBeforeRightClick",
             "WorkbookActivate", "WorkbookDeactivate",
         ],
     ),
@@ -36,11 +36,11 @@ pub const EVENTS: [(&str, &str, &[&str]); 3] = [
         "WorkbookEvents",
         &[
             "SheetChange", "SheetCalculate", "SheetSelectionChange", "WindowActivate", "WindowDeactivate", "BeforeSave", "AfterSave",
-            "BeforeClose", "BeforePrint", "NewSheet", "SheetActivate", "SheetDeactivate", "SheetBeforeDoubleClick", "Activate",
+            "BeforeClose", "BeforePrint", "NewSheet", "SheetActivate", "SheetDeactivate", "SheetBeforeDoubleClick", "SheetBeforeRightClick", "Activate",
             "Deactivate",
         ],
     ),
-    ("_Worksheet", "DocEvents", &["Change", "Calculate", "SelectionChange", "Activate", "Deactivate", "BeforeDoubleClick"]),
+    ("_Worksheet", "DocEvents", &["Change", "Calculate", "SelectionChange", "Activate", "Deactivate", "BeforeDoubleClick", "BeforeRightClick"]),
 ];
 
 /// Whether `event` waits for its handlers, which can cancel what follows it.

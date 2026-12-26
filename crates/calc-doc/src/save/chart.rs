@@ -295,12 +295,8 @@ fn source_with_xml(
         paint.line.clone_from(&held.line);
         (paint.alpha, paint.no_fill, paint.no_line) = (held.alpha, held.no_fill, held.no_line);
     }
-    // A table under the plot comes and goes; one that stays changes its keys alone.
-    if let (Some(old), Some(new)) = (&before.data_table, &after.data_table) {
-        retained.data_table = Some(calc_doc_model::ChartDataTable { keys: old.keys, ..new.clone() });
-    } else {
-        retained.data_table = before.data_table.clone();
-    }
+    // A table under the plot comes and goes; one that stays changes its lines, keys and looks (`table_changes`).
+    retained.data_table = before.data_table.clone();
     if after.data_table.is_some() && !calc_doc_model::ChartDataTable::offered(&after.plots) {
         return Err(invalid("This kind of chart has no data table (dc-zjsg)"));
     }
@@ -1046,6 +1042,7 @@ pub(super) fn finish(
                     }
                 }
                 out.rewritten.insert(old.part.clone(), bytes);
+                modern::restyled(package, old, new, out)?;
             }
         }
     }
@@ -1208,7 +1205,7 @@ fn plot_area(
             (XmlEvent::Start(e), span) if e.name.is(C, "dTable") => {
                 table_seen = true;
                 match (&before.data_table, &after.data_table) {
-                    (Some(old), Some(new)) if old.keys != new.keys => table_keys(reader, new.keys, patches)?,
+                    (Some(old), Some(new)) if old != new => table_changes(reader, old, new, patches)?,
                     (_, None) => {
                         let end = reader.element_end()?;
                         patches.push(((span.0, end), Vec::new()));
@@ -1259,27 +1256,54 @@ fn plot_area(
     }
 }
 /// Rewrites whether the rows of an open `c:dTable` begin with legend keys, and reads it to its end.
-fn table_keys(reader: &mut Reader<'_>, keys: bool, patches: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
-    let fresh = format!("<c:showKeys xmlns:c=\"{C}\" val=\"{}\"/>", u8::from(keys)).into_bytes();
-    let (mut written, mut at) = (false, None);
+fn table_changes(
+    reader: &mut Reader<'_>,
+    before: &calc_doc_model::ChartDataTable,
+    after: &calc_doc_model::ChartDataTable,
+    patches: &mut Vec<Patch>,
+) -> Result<(), SaveRefusal> {
+    // In the order the format has them.
+    let mut changes: Vec<(&str, Vec<u8>)> = Vec::new();
+    for (name, old, new) in [
+        ("showHorzBorder", before.horizontal, after.horizontal),
+        ("showVertBorder", before.vertical, after.vertical),
+        ("showOutline", before.outline, after.outline),
+        ("showKeys", before.keys, after.keys),
+    ] {
+        if old != new {
+            changes.push((name, fresh_number(name, if new { "1" } else { "0" })));
+        }
+    }
+    if before.paint != after.paint {
+        changes.push(("spPr", if after.paint == Default::default() { Vec::new() } else { looks::paint_xml(&after.paint) }));
+    }
+    if before.text != after.text {
+        changes.push(("txPr", if after.text == Default::default() { Vec::new() } else { font::fresh(&after.text) }));
+    }
+    let order = ["showHorzBorder", "showVertBorder", "showOutline", "showKeys", "spPr", "txPr", "extLst"];
+    let place = |name: &str| order.iter().position(|one| *one == name).unwrap_or(order.len());
+    let mut next = 0;
+    let mut insert_before = |limit: usize, at: usize, patches: &mut Vec<Patch>| {
+        while next < changes.len() && place(changes[next].0) < limit {
+            patches.push(((at, at), changes[next].1.clone()));
+            next += 1;
+        }
+        let same = next < changes.len() && place(changes[next].0) == limit;
+        next += usize::from(same);
+        same.then(|| changes[next - 1].1.clone())
+    };
     while let Some((event, span)) = reader.next()? {
         match event {
-            XmlEvent::Start(e) if e.name.is(C, "showKeys") => {
-                let end = reader.element_end()?;
-                patches.push(((span.0, end), if written { Vec::new() } else { fresh.clone() }));
-                written = true;
-            }
             XmlEvent::Start(e) => {
-                if ["spPr", "txPr", "extLst"].iter().any(|name| e.name.is(C, name)) {
-                    at.get_or_insert(span.0);
+                let limit = if e.name.namespace.as_deref() == Some(C) { place(&e.name.local) } else { order.len() };
+                let fresh = insert_before(limit, span.0, patches);
+                let end = reader.element_end()?;
+                if let Some(fresh) = fresh {
+                    patches.push(((span.0, end), fresh));
                 }
-                reader.element_end()?;
             }
             XmlEvent::End(_) => {
-                if !written {
-                    let at = at.unwrap_or(span.0);
-                    patches.push(((at, at), fresh));
-                }
+                insert_before(order.len(), span.0, patches);
                 return Ok(());
             }
             _ => {}
@@ -1561,14 +1585,22 @@ fn label_format_xml(format: &(String, bool)) -> Vec<u8> {
     bytes.extend_from_slice(if format.1 { b" sourceLinked=\"1\"/>" } else { b" sourceLinked=\"0\"/>" });
     bytes
 }
+/// `c:spPr` of labels with something behind or around them.
+fn label_paint_xml(labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
+    if labels.paint == Default::default() { Vec::new() } else { looks::paint_xml(&labels.paint) }
+}
 /// One `c:dLbl`: the label of the point `idx` as `labels` states it (dc-oxh8w.29).
 fn point_xml(idx: u32, labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
     let mut bytes = format!("<c:dLbl xmlns:c=\"{C}\"><c:idx val=\"{idx}\"/>").into_bytes();
     if !labels.deleted {
         bytes.extend(label_layout_xml(labels.moved.as_ref()));
-        bytes.extend(label_source_xml(labels.source.as_ref()));
+        bytes.extend(label_source_xml(labels));
         if let Some(format) = labels.number_format.as_ref() {
             bytes.extend(label_format_xml(format));
+        }
+        bytes.extend(label_paint_xml(labels));
+        if labels.text != Default::default() && !own_words(labels) {
+            bytes.extend(font::fresh(&labels.text));
         }
     }
     bytes.extend(labels_group(labels));
@@ -1587,13 +1619,17 @@ fn labels_xml(labels: &calc_doc_model::ChartLabels, look: &[u8]) -> Vec<u8> {
         bytes.extend(label_format_xml(format));
     }
     if !labels.deleted {
-        if look.is_empty() && labels.text != Default::default() {
+        bytes.extend(label_paint_xml(labels));
+        if labels.text != Default::default() {
             bytes.extend(font::fresh(&labels.text));
         } else {
             bytes.extend_from_slice(look);
         }
     }
     bytes.extend(labels_group(labels));
+    if labels.leaders && !labels.deleted {
+        bytes.extend(fresh_number("showLeaderLines", "1"));
+    }
     bytes.extend_from_slice(b"</c:dLbls>");
     bytes
 }
@@ -1676,8 +1712,11 @@ fn labels_patch(
                 if before.moved != point.moved {
                     changes.push(("layout", label_layout_xml(point.moved.as_ref())));
                 }
-                if before.source != point.source {
-                    changes.push(("tx", label_source_xml(point.source.as_ref())));
+                if before.source != point.source || own_words(point) && before.text != point.text {
+                    changes.push(("tx", label_source_xml(point)));
+                }
+                if before.text != point.text && !own_words(point) {
+                    changes.push(("txPr", font::fresh(&point.text)));
                 }
                 put_label_children(&retained.children, retained.close, changes, patches);
             }
@@ -1744,6 +1783,9 @@ fn label_changes(
     if before.number_format != after.number_format {
         changes.push(("numFmt", after.number_format.as_ref().map(label_format_xml).unwrap_or_default()));
     }
+    if before.paint != after.paint {
+        changes.push(("spPr", label_paint_xml(after)));
+    }
     if before.position != after.position {
         changes.push(("dLblPos", after.position.as_deref().map(|at| fresh_number("dLblPos", at)).unwrap_or_default()));
     }
@@ -1756,6 +1798,9 @@ fn label_changes(
             }
         }
         changes.extend(["showLegendKey", "showBubbleSize"].into_iter().filter(|name| !stated(name)).map(|name| (name, fresh_number(name, "0"))));
+    }
+    if before.leaders != after.leaders {
+        changes.push(("showLeaderLines", fresh_number("showLeaderLines", if after.leaders { "1" } else { "0" })));
     }
     if before.separator != after.separator {
         changes.push(("separator", after.separator.as_deref().map(separator_xml).unwrap_or_default()));
@@ -1770,9 +1815,17 @@ fn label_layout_xml(moved: Option<&(String, String)>) -> Vec<u8> {
     let Some((x, y)) = moved else { return Vec::new() };
     format!("<c:layout xmlns:c=\"{C}\"><c:manualLayout><c:x val=\"{}\"/><c:y val=\"{}\"/></c:manualLayout></c:layout>", plain_text(x), plain_text(y)).into_bytes()
 }
-/// `c:tx` of a point's label that shows a cell.
-fn label_source_xml(source: Option<&ChartData>) -> Vec<u8> {
-    data_xml_with("tx", source.filter(|source| source.formula.is_some()), true)
+/// Whether a point's label has a text of its own, which carries its font.
+fn own_words(labels: &calc_doc_model::ChartLabels) -> bool {
+    labels.source.as_ref().is_some_and(|source| source.formula.is_none())
+}
+/// `c:tx` of a point's label that shows a cell or has a text of its own.
+fn label_source_xml(labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
+    let Some(source) = &labels.source else { return Vec::new() };
+    if source.formula.is_some() {
+        return data_xml_with("tx", Some(source), true);
+    }
+    font::words("tx", source.cache.first().and_then(Option::as_deref).unwrap_or_default(), &labels.text)
 }
 fn data_xml(slot: &str, data: Option<&ChartData>) -> Vec<u8> {
     data_xml_with(slot, data, false)
@@ -1889,7 +1942,7 @@ fn series_source(
                     && (kind == next_kind || series_child(next_kind, "trendline"))
                 {
                     let place = children.iter().filter(|(n, _)| n.is(C, "trendline")).count();
-                    analysis::patch_trendline(reader, s.0, place, before, after, patches)?
+                    analysis::patch_trendline(xml, reader, s.0, place, before, after, patches)?
                 } else if kind == next_kind && before.marker != after.marker && e.name.is(C, "marker") && before.marker.is_some() {
                     looks::patch_marker(xml, reader, s, before.marker.as_ref().expect("a marker"), after.marker.as_ref(), patches)?
                 } else if kind == next_kind && (before.points != after.points || before.exploded != after.exploded || before.point_markers != after.point_markers) && e.name.is(C, "dPt") {

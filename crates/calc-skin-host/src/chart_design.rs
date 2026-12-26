@@ -143,7 +143,6 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
                     forward: line.forward.clone(),
                     backward: line.backward.clone(),
                     intercept: line.intercept.clone(),
-                    colour: None,
                     ..Default::default()
                 },
             }

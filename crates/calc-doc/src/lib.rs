@@ -122,6 +122,7 @@ mod session;
 mod session_look;
 mod source;
 mod strict;
+mod usual_form;
 pub mod pivot_style;
 pub mod table_style;
 pub mod cell_styles;
@@ -157,14 +158,16 @@ pub use opc::{
 };
 pub use policy::{OpenPolicy, PackageLimits};
 pub use office_ui::{CUSTOM_UI_2006, CUSTOM_UI_2009, OfficeUi, UiElement, UiId, UiPlace};
-pub use calc_xml::{RibbonDocument, RibbonElement, RibbonKind};
+pub use calc_xml::{
+    LiveRibbon, RibbonAnswer, RibbonArgument, RibbonDocument, RibbonElement, RibbonInput, RibbonKind, RibbonQuestion,
+};
 pub use save::file_form::{
     FileForm, FileFormError, file_form, file_form_with_links, file_form_with_lookup,
 };
 pub use save::{
     ActiveXChanges, ActiveXPlace, DocumentSnapshot, SaveFormat, SavePlan, SavePolicy, SaveReceipt, SaveRefusal, SaveRelocation, SaveViews,
     SheetProtectionSave, SpreadsheetFormat, StructuralEdits, WriteError, conditional_rule,
-    merge_template_sheets, new_archive, new_condition_rule, new_conditional_rule, new_visual_rule, BarFill, VisualRule, VisualThreshold, icon_count, prepare_save,
+    merge_template_sheets, new_archive, new_condition_rule, new_conditional_rule, new_visual_rule, period_formula, BarFill, BarRule, VisualRule, VisualThreshold, icon_count, prepare_save,
     rename_template_sheet, write,
 };
 pub use session::{
@@ -193,6 +196,10 @@ pub struct OpenedDocument {
 }
 
 impl OpenedDocument {
+    pub(crate) fn of(package: Package) -> Self {
+        OpenedDocument { package: Arc::new(package), legacy: None }
+    }
+
     /// Borrow the opened workbook's underlying OPC package.
     pub fn package(&self) -> &Package {
         &self.package

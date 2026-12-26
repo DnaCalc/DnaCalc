@@ -46,14 +46,13 @@ fn time(text: &str) -> Option<f64> {
     parts.next().is_none().then_some(time)
 }
 
-/// The serial number of `text`: a date, a date and time joined by `T`, or a time alone. `None` for
-/// any other text, a time zone other than `Z`, and a date before the date system begins or after
-/// the year 9999.
-pub(crate) fn serial(text: &str, date1904: bool) -> Option<f64> {
+/// The days from 1 January 1970, `None` for a time alone, and the part of the day `text` says: a date, a date and time
+/// joined by `T`, or a time. `None` for any other text and a time zone other than `Z`: Excel repairs a workbook with one.
+fn read(text: &str) -> Option<(Option<i64>, f64)> {
     let text = text.trim_matches([' ', '\t', '\r', '\n']);
     let (date, clock) = match text.split_once('T') {
         Some((date, clock)) => (date, Some(clock)),
-        None if text.contains(':') => return time(text),
+        None if text.contains(':') => return Some((None, time(text)?)),
         None => (text, None),
     };
     let mut parts = date.split('-');
@@ -63,22 +62,57 @@ pub(crate) fn serial(text: &str, date1904: bool) -> Option<f64> {
     if parts.next().is_some() {
         return None;
     }
-    let days = days(year, month, day)?;
-    let day = if date1904 {
-        days + 24_107
-    } else {
-        // Serial 60 is the 29 February 1900 that never was: the days before it count one less.
-        let serial = days + 25_569;
-        if serial > 60 { serial } else { serial - 1 }
+    let days = match (year, month, day) {
+        // Excel's calendar has the day, whose serial number is 60.
+        (1900, 2, 29) => return Some((Some(LEAP_DAY_1900), clock.map_or(Some(0.0), time)?)),
+        _ => days(year, month, day)?,
+    };
+    Some((Some(days), clock.map_or(Some(0.0), time)?))
+}
+
+/// Stands for 29 February 1900, a day no calendar has.
+const LEAP_DAY_1900: i64 = i64::MIN;
+
+/// The serial number of a transitional workbook's date `text`. `None` for a text [`read`] doesn't know and for a date
+/// before the date system begins.
+pub(crate) fn serial(text: &str, date1904: bool) -> Option<f64> {
+    let (date, clock) = read(text)?;
+    let Some(days) = date else {
+        return Some(clock);
+    };
+    let day = match (days, date1904) {
+        (LEAP_DAY_1900, false) => 60,
+        (LEAP_DAY_1900, true) => return None,
+        (days, true) => days + 24_107,
+        (days, false) => {
+            // The days before 29 February 1900 count one less.
+            let serial = days + 25_569;
+            if serial > 60 { serial } else { serial - 1 }
+        }
     };
     let first = i64::from(!date1904);
-    (day >= first).then_some(())?;
-    Some(day as f64 + clock.map_or(Some(0.0), time)?)
+    (day >= first).then_some(day as f64 + clock)
+}
+
+/// The serial number of a strict workbook's date `text`. Excel counts there from 30 December 1899 without the day that
+/// never was, so that 28 February 1900 is 60 and 1 January 1900 is 2, and a workbook counting from 1904 has 0 for all
+/// that comes before, a time alone included (16.0.20729.20116, 26 Dec 2026).
+pub(crate) fn strict_serial(text: &str, date1904: bool) -> Option<f64> {
+    let (date, clock) = read(text)?;
+    if date == Some(LEAP_DAY_1900) {
+        return None;
+    }
+    let serial = date.map_or(0, |days| days + 25_569) as f64 + clock;
+    if date1904 {
+        Some((serial - 1462.0).max(0.0))
+    } else {
+        (serial >= 0.0).then_some(serial)
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::serial;
+    use super::{serial, strict_serial};
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -86,6 +120,7 @@ mod tests {
         for (text, expected) in [
             ("1900-01-01", 1.0),
             ("1900-02-28", 59.0),
+            ("1900-02-29", 60.0),
             ("1900-03-01", 61.0),
             ("1904-01-01", 1462.0),
             ("2012-03-04T12:00:00Z", 40972.5),
@@ -98,11 +133,28 @@ mod tests {
         assert_eq!(serial("1904-01-01", true), Some(0.0));
         assert_eq!(serial("1904-01-02T12:00:00", true), Some(1.5));
         for text in [
-            "", "soon", "2012-3-4", "2012-02-30", "1900-02-29", "1899-12-31", "2012-03-04T24:00:00",
+            "", "soon", "2012-3-4", "2012-02-30", "1899-12-31", "2012-03-04T24:00:00",
             "2012-03-04T12:00:00+02:00", "2012-03-04 12:00:00", "2012-03-04T", "12:00:00.", "+012-03-04",
         ] {
             assert_eq!(serial(text, false), None, "{text}");
         }
         assert_eq!(serial("1903-12-31", true), None);
+        // As Excel read them in a strict workbook that counts from 1900 and in one that counts from 1904.
+        for (text, from_1900, from_1904) in [
+            ("2012-03-04", 40972.0, 39510.0),
+            ("2012-03-04T12:00:00Z", 40972.5, 39510.5),
+            ("12:00:00", 0.5, 0.0),
+            ("1904-01-01", 1462.0, 0.0),
+            ("1900-03-01", 61.0, 0.0),
+            ("1900-02-28", 60.0, 0.0),
+            ("1900-01-01", 2.0, 0.0),
+            ("1899-12-31", 1.0, 0.0),
+            ("1899-12-30T12:00:00", 0.5, 0.0),
+        ] {
+            assert_eq!((strict_serial(text, false), strict_serial(text, true)), (Some(from_1900), Some(from_1904)), "{text}");
+        }
+        for text in ["1900-02-29", "2012-02-30", "2012-03-04T12:00:00+02:00", "2012-03-04 12:00:00"] {
+            assert_eq!(strict_serial(text, false), None, "{text}");
+        }
     }
 }

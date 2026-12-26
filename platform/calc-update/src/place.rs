@@ -53,7 +53,7 @@ pub struct Place {
 pub struct Running {
     path: PathBuf,
     // Dropped after `path` is removed on Unix, before it on Windows, where a file that is open stays.
-    file: Option<File>,
+    file: Option<Held>,
 }
 
 impl Drop for Running {
@@ -92,8 +92,33 @@ const WELL: &str = "started-well";
 pub const LIST: &str = "release.json";
 pub const SIGNATURE: &str = "release.json.minisig";
 
-pub(crate) fn lock_file(path: &Path) -> io::Result<File> {
-    OpenOptions::new().create(true).truncate(false).read(true).write(true).open(path)
+/// A file whose lock ends with it. On Unix closing the file is not enough: a program that this one is just starting has a
+/// copy of every open file for a moment, and the lock with it, so it has to be let go in so many words.
+#[derive(Debug)]
+pub struct Held(File);
+
+impl From<File> for Held {
+    fn from(file: File) -> Self {
+        Self(file)
+    }
+}
+
+impl std::ops::Deref for Held {
+    type Target = File;
+
+    fn deref(&self) -> &File {
+        &self.0
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+pub(crate) fn lock_file(path: &Path) -> io::Result<Held> {
+    OpenOptions::new().create(true).truncate(false).read(true).write(true).open(path).map(Held)
 }
 
 /// A file of settings or state, read whole; `None` when there is none.
@@ -172,7 +197,7 @@ impl Place {
             if name.starts_with(&own) {
                 continue;
             }
-            match File::open(entry.path()) {
+            match File::open(entry.path()).map(Held) {
                 Ok(file) if file.try_lock().is_ok() => {
                     let _ = fs::remove_file(entry.path());
                 }

@@ -7047,7 +7047,8 @@ fn dc_piw0_10__q15_text_runs_carry_the_host_language() {
         let drawing_xml = saved_part(&mut session, "xl/drawings/");
         assert!(chart_xml.contains("<c:lang val=\"en-US\"/>"), "{chart_xml}");
         assert!(
-            chart_xml.contains(&format!("<a:p><a:pPr><a:defRPr/></a:pPr><a:r><a:rPr lang=\"{tag}\"/><a:t>T</a:t></a:r></a:p>")),
+            // The run has the letters of the chart's style and the language.
+            chart_xml.contains(&format!("<a:r><a:rPr sz=\"1400\" b=\"0\" i=\"0\" lang=\"{tag}\">")) && chart_xml.contains("</a:rPr><a:t>T</a:t></a:r></a:p>"),
             "{tag}: {chart_xml}"
         );
         for words in ["shape text", "box text"] {
@@ -13242,8 +13243,9 @@ fn dc_oxh8w_29__a_macro_labels_single_points_and_reads_default_positions() {
         (52, Some(-4108)),
         (4, Some(-4152)),
         (5, Some(5)),
-        (-4120, None),
-        (1, None),
+        // Excel 16.0.20729: those of a doughnut and of areas are in the middle.
+        (-4120, Some(-4108)),
+        (1, Some(-4108)),
     ] {
         let (host, model, sheet) = blank_report();
         fill(
@@ -13382,6 +13384,10 @@ fn dc_oxh8w_31__chart_area_plot_area_and_series_fills() {
             } else {
                 "RGB"
             };
+            // `RGB` is a Long: a fraction is rounded before Excel sees it.
+            if member == "RGB" && matches!(bad, AutoValue::R8(_)) {
+                continue;
+            }
             let r = invoke_kind(&model, &target, member, InvokeKind::Put, vec![bad.clone()]);
             assert!(
                 matches!(r, Err(AutoError::Excel { number: 1004, .. })),
@@ -19332,7 +19338,7 @@ fn dc_lj4j5__style_number_format_put() {
         InvokeKind::Put,
         vec![AutoValue::text("0.0")],
     );
-    assert!(matches!(r, Err(AutoError::NotModelled { .. })), "{r:?}");
+    assert!(matches!(r, Ok(AutoValue::Empty)), "{r:?}");
     let r = invoke_kind(
         &model,
         &mine,
@@ -19419,7 +19425,7 @@ fn dc_lj4j5__style_flag_puts() {
         InvokeKind::Put,
         vec![AutoValue::Bool(true)],
     );
-    assert!(matches!(r, Err(AutoError::NotModelled { .. })), "{r:?}");
+    assert!(matches!(r, Ok(AutoValue::Empty)), "{r:?}");
     let r = invoke_kind(
         &model,
         &mine,
@@ -22924,16 +22930,7 @@ fn dc_iq8o8__writing_an_unused_imported_style_does_not_break_save() {
     ];
     for (member, value) in writes {
         let r = invoke_kind(&reopened, &imported, member, InvokeKind::Put, vec![value]);
-        assert!(
-            matches!(
-                r,
-                Err(AutoError::NotModelled {
-                    owner: "dc-lj4j5",
-                    ..
-                })
-            ),
-            "{member}: {r:?}"
-        );
+        assert!(matches!(r, Ok(AutoValue::Empty)), "{member}: {r:?}");
     }
     let mut saved = Vec::new();
     reopened_host
@@ -22941,6 +22938,14 @@ fn dc_iq8o8__writing_an_unused_imported_style_does_not_break_save() {
         .borrow_mut()
         .save(&SavePolicy::default(), &mut saved)
         .expect("Save still works");
+    // The file holds the changed style.
+    let (_, again) = setup_session(HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap());
+    let book = obj(invoke(&again, &again.application(), "ActiveWorkbook", vec![]).unwrap());
+    let styles = obj(invoke(&again, &book, "Styles", vec![]).unwrap());
+    let held = obj(invoke_kind(&again, &styles, "Item", InvokeKind::Get, vec![AutoValue::text("Mine9")]).unwrap());
+    assert_eq!(text(&again, &held, "NumberFormat"), "0.0");
+    assert!(matches!(invoke(&again, &held, "WrapText", vec![]), Ok(AutoValue::Bool(true))));
+    assert!(matches!(invoke(&again, &held, "Locked", vec![]), Ok(AutoValue::Bool(false))));
 }
 
 /// rw12 finding 7 (dc-6q9t4): every write path meets the protection of its own destination, not of what it reads.

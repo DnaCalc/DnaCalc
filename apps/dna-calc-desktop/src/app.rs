@@ -643,9 +643,12 @@ impl App {
         {
             return;
         }
+        let files = shown.macros.editing.try_borrow().ok()
+            .and_then(|editing| editing.as_ref().filter(|editing| editing.edits(window)).map(crate::macro_editing::MacroEditing::files))
+            .unwrap_or_default();
         // Requests reach the agent on the 8 ms tick (`tick` calls `idle`), so the waker has
         // nothing to post.
-        match crate::vba_debug::VbaDebugging::start(window, std::sync::Arc::new(|| {}), vba_pump(Rc::downgrade(&shown))) {
+        match crate::vba_debug::VbaDebugging::start(window, files, std::sync::Arc::new(|| {}), vba_pump(Rc::downgrade(&shown))) {
             Ok(started) => {
                 eprintln!(
                     "dna-calc-desktop: Debug VBA: attach an IDE to process {} ({})",
@@ -710,15 +713,8 @@ impl App {
         if let Some(command) = message.strip_prefix("desktop:") {
             return self.desktop_command(command);
         }
-        if let Some(token) = message.strip_prefix("ribbon:") {
-            if let Ok(token) = token.parse() {
-                self.update_ribbon(Some(token));
-            }
-            return;
-        }
         if is_skin_handshake(message) {
             note("the page connects");
-            self.com.page_connects();
             // A page that loads again gets an empty workbook, and the one it had goes.
             let had = window.workbook.get();
             let given = window.given.take();
@@ -846,7 +842,7 @@ impl App {
 
     /// Native returns, RTD, calculation and the windows' sizes, once per tick.
     fn tick_server(&self) {
-        self.update_ribbon(None);
+        self.update_ribbon();
         self.take_in_from_addins();
         // Classic's workbook calculates in the carrier's tick; the provisional one here.
         if let Ok(provisional) = self.provisional.try_borrow()
