@@ -42,6 +42,15 @@ pub fn built_in_cell_styles() -> &'static [BuiltInCellStyle] {
     &BUILT_IN
 }
 
+/// The built-in cell styles that Excel lists for a workbook which does not hold them yet. Hyperlink and Followed Hyperlink
+/// are listed once a cell has them (Excel 16.0.20729).
+pub fn unused_cell_styles(table: &StyleTable) -> impl Iterator<Item = &'static str> + '_ {
+    BUILT_IN.iter().filter(|style| {
+        !style.heading.is_empty() && !table.removed_styles.contains(&style.builtin_id)
+            && !table.cell_styles.iter().any(|held| held.builtin_id == Some(style.builtin_id) || held.name.eq_ignore_ascii_case(style.name))
+    }).map(|style| style.name)
+}
+
 /// The place of the style `name` in the workbook's cell styles: its own, or the built-in one, which is added
 /// when the workbook does not hold it yet. `None` when there is no such style.
 pub fn use_cell_style(table: &mut StyleTable, name: &str) -> Option<usize> {
@@ -51,7 +60,7 @@ pub fn use_cell_style(table: &mut StyleTable, name: &str) -> Option<usize> {
     if held.is_some() {
         return held;
     }
-    let style = built_in?;
+    let style = built_in.filter(|style| !table.removed_styles.contains(&style.builtin_id))?;
     // The first cell style format is Normal's, also in a workbook that does not name it.
     if table.cell_style_formats.is_empty() {
         table.cell_style_formats.push(CellFormat::default());

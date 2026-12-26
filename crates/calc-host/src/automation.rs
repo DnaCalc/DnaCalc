@@ -71,6 +71,7 @@ pub(crate) mod formula;
 pub(crate) mod custom_xml;
 mod more_members;
 mod book_settings;
+mod themes;
 mod query_tables;
 mod everyday;
 mod threads;
@@ -317,9 +318,16 @@ struct BookView {
     /// The sheets that are chart sheets (dc-oxh8w.23); the rest of a workbook's sheets are worksheets.
     chart_sheets: Rc<Vec<SheetId>>,
     dialog_sheets: Rc<Vec<SheetId>>,
+    macro_sheets: Rc<Vec<SheetId>>,
     /// Each chart sheet's chart part.
     chart_parts: Rc<Vec<(SheetId, String)>>,
     document_properties: crate::state::LaterProperties,
+}
+
+/// The macro sheets of a workbook, which `Worksheets` leaves out.
+fn macro_sheets(host: &crate::HostState) -> Vec<SheetId> {
+    let own = |id: &SheetId| host.loaded().sheet(*id).is_some_and(|sheet| sheet.is_macro_sheet());
+    host.model().sheets().iter().map(|sheet| sheet.id()).filter(own).collect()
 }
 
 /// The sheets of the workbook that open as `kind` (`chart sheet` or `dialog sheet`): a chart sheet is the model's
@@ -637,6 +645,7 @@ impl WorkbookAutomation {
         Self::register_app_members(&mut handlers);
         Self::register_more_members(&mut handlers);
         Self::register_book_settings(&mut handlers);
+        Self::register_themes(&mut handlers);
         Self::register_query_tables(&mut handlers);
         Self::register_sparklines(&mut handlers);
         Self::register_shape_looks(&mut handlers);
@@ -932,6 +941,7 @@ impl WorkbookAutomation {
             workbook,
             chart_sheets: Rc::new(sheet_kinds(host, "chart sheet")),
             dialog_sheets: Rc::new(sheet_kinds(host, "dialog sheet")),
+            macro_sheets: Rc::new(macro_sheets(host)),
             chart_parts: Rc::new(chart_parts(host)),
             document_properties: host.document_properties_later(),
         });
@@ -988,6 +998,7 @@ impl WorkbookAutomation {
             workbook,
             chart_sheets: Rc::new(sheet_kinds(session.host(), "chart sheet")),
             dialog_sheets: Rc::new(sheet_kinds(session.host(), "dialog sheet")),
+            macro_sheets: Rc::new(macro_sheets(session.host())),
             chart_parts: Rc::new(chart_parts(session.host())),
             document_properties: session.host().document_properties_later(),
         });
@@ -1065,6 +1076,7 @@ impl WorkbookAutomation {
             | ObjectKey::Worksheets(id)
             | ObjectKey::Charts(id)
             | ObjectKey::DialogSheets(id)
+            | ObjectKey::MacroSheets(id)
             | ObjectKey::Names(id)
             | ObjectKey::Styles(id)
             | ObjectKey::BookWindow { workbook: id, .. }
