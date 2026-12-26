@@ -19,7 +19,7 @@ calc-skin = { path = "../calc-skin" }
 calc-vba = { path = "../calc-vba" }
 calc-macro-security = { path = "../calc-macro-security" }
 calc-value = { path = "../calc-value" }
-calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "34b07731722793e0ac34038f291e100d66f1e8fd" }
+calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "49047a072426b104409b833770d6d3cb35210d29" }
 cfb = "=0.10.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
