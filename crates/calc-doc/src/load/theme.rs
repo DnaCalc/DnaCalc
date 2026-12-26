@@ -32,6 +32,19 @@ pub(crate) fn read_theme_parts(package: &Package, part: &str) -> Result<Theme, L
     parts_of(&read_xml(package, part)?)
 }
 
+/// The fills and shadows of the format scheme of the theme part `part`; those of Excel's own theme for a workbook without one.
+pub(crate) fn read_formats(package: &Package, part: Option<&str>) -> calc_doc_model::ThemeFormats {
+    let read = |xml: &crate::xml::XmlPart| super::drawing::theme_formats(xml).unwrap_or_default();
+    match part {
+        Some(part) => read_xml(package, part).map(|xml| read(&xml)).unwrap_or_default(),
+        None => read(&crate::xml::XmlPart::new(
+            "theme.xml".into(),
+            include_bytes!("office_formats.xml").to_vec(),
+            crate::xml::XmlLimits::default(),
+        )),
+    }
+}
+
 /// The colors and typefaces of a file that has a theme, a color scheme or a font scheme.
 pub fn theme_file(bytes: &[u8]) -> Option<calc_doc_model::ThemeLooks> {
     let xml = crate::xml::XmlPart::new("theme.xml".into(), bytes.to_vec(), crate::xml::XmlLimits::default());

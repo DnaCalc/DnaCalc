@@ -1,4 +1,4 @@
-//! Cell styles, fills with their gradients, `Range.AutoFormat` and conditional formats, against what Excel 16.0.20729
+//! Cell styles, fills with their gradients, `Range.AutoFormat`, conditional formats and the looks of shapes, against what Excel 16.0.20729
 //! answered on 26 December 2026 in the region South Africa (dc-3zb90). In `fixtures/format-answers`, each `.bas` holds the
 //! questions as Excel got them, the `.tsv` of the same name Excel's answers, and `.known.txt` the lines that DNA Calc
 //! still answers otherwise, named by their first columns and, for one that comes again, its number.
@@ -58,3 +58,4 @@ macro_rules! answers {
 answers!(conditional_formats, "conditions", "AskConditions", "cond-format-questions.tsv", Interpreter);
 answers!(cell_styles, "styles", "AskStyles", "style-questions.tsv", Jit);
 answers!(fills_and_auto_formats, "looks", "AskLooks", "look-questions.tsv", Jit);
+answers!(shape_styles, "shapes", "AskShapeStyles", "shape-style-questions.tsv", Jit);

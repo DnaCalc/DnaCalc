@@ -184,7 +184,7 @@ impl WorkbookAutomation {
         }
         on("Series", "Smooth", Get, |m, t, c| {
             no_args(c)?;
-            if !m.of_kind(t, &["lineChart", "scatterChart", "areaChart"])? {
+            if !m.of_kind(t, &["lineChart", "scatterChart", "areaChart", "bubbleChart", "line3DChart"])? {
                 return Err(failed(c, "Series"));
             }
             Ok(AutoValue::Bool(m.series_at(t)?.1.smooth))
@@ -195,9 +195,6 @@ impl WorkbookAutomation {
         });
         on("Series", "InvertIfNegative", Get, |m, t, c| {
             no_args(c)?;
-            if !m.of_kind(t, &["barChart", "bubbleChart"])? {
-                return Err(failed(c, "Series"));
-            }
             Ok(AutoValue::Bool(m.series_at(t)?.1.invert))
         });
         on("Series", "InvertIfNegative", Put, |m, t, c| {
@@ -207,9 +204,6 @@ impl WorkbookAutomation {
         for class in ["Series", "Point"] {
             on(class, "Explosion", Get, |m, t, c| {
                 no_args(c)?;
-                if !m.of_kind(t, &["pieChart", "doughnutChart"])? {
-                    return Err(failed(c, class_name(t)));
-                }
                 let (series, point) = (m.series_at(t)?.1, Self::point_of(t));
                 let of = |at: Option<u32>| series.exploded.iter().find(|(held, _)| *held == at).map(|(_, percent)| *percent);
                 Ok(AutoValue::I4(of(point).or_else(|| of(None)).unwrap_or(0) as i32))

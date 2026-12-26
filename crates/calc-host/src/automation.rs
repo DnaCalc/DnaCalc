@@ -79,6 +79,7 @@ mod shape_links;
 mod note_shapes;
 mod sought_formats;
 mod shape_looks;
+mod shape_styles;
 mod sparkline_groups;
 pub(crate) mod object_clipboard;
 mod excel4;
@@ -114,6 +115,7 @@ mod chart_more;
 mod chart_parts;
 mod chart_places;
 mod chart_points;
+mod chart_settings;
 mod drawing_facts;
 mod drawing_objects;
 pub(crate) mod freeforms;
@@ -376,6 +378,8 @@ pub struct WorkbookAutomation {
     fallback: ValuesOnly<Rc<dyn AutomationHost>>,
     handlers: &'static Handlers<Self>,
     scope: RefCell<Option<Scope>>,
+    /// The shape whose look `Shape.PickUp` took for `Shape.Apply`.
+    picked_up: RefCell<Option<Box<calc_doc_model::Shape>>>,
     /// Tracker identities are interned. Every acquired wrapper owns one reference; views own
     /// their own acquisition too. The model drops its lease when the projection releases it.
     /// The leases live in the runtime's one table (HOST_LAYERS 5.4); this is the workbook they are held for.
@@ -508,6 +512,7 @@ impl WorkbookAutomation {
             policy,
             host,
             scope: RefCell::new(None),
+            picked_up: RefCell::new(None),
             lease_owner: std::cell::Cell::new(None),
             actor: std::cell::Cell::new(Actor::Face),
             grant: std::cell::Cell::new(crate::runtime::Grant::default()),
@@ -658,6 +663,7 @@ impl WorkbookAutomation {
         Self::register_chart_more(&mut handlers);
         Self::register_chart_groups(&mut handlers);
         Self::register_chart_points(&mut handlers);
+        Self::register_chart_settings(&mut handlers);
         Self::register_chart_places(&mut handlers);
         Self::register_saving(&mut handlers);
         Self::register_sort_object(&mut handlers);
@@ -672,6 +678,7 @@ impl WorkbookAutomation {
         Self::register_query_tables(&mut handlers);
         Self::register_sparklines(&mut handlers);
         Self::register_shape_looks(&mut handlers);
+        Self::register_shape_styles(&mut handlers);
         Self::register_everyday(&mut handlers);
         Self::register_threads(&mut handlers);
         Self::register_drawing_objects(&mut handlers);

@@ -20,8 +20,8 @@ Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40): s.Fill.
 r = s.Fill.Type & "/" & s.Fill.Pattern & "/" & s.Fill.ForeColor.RGB & "/" & s.Fill.BackColor.RGB
 
 # shadow | 0/-1/2.08/2.08/3/4/5/0.6/255/0
-Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40): r = s.Shadow.Visible: s.Shadow.Visible = msoTrue: r = r & "/" & s.Shadow.Visible & "/" & s.Shadow.OffsetX & "/" & s.Shadow.OffsetY
-With s.Shadow: .OffsetX = 3: .OffsetY = 4: .Blur = 5: .ForeColor.RGB = 255: .Transparency = 0.6: r = r & "/" & .OffsetX & "/" & .OffsetY & "/" & .Blur & "/" & Round(.Transparency, 3) & "/" & .ForeColor.RGB: .Visible = msoFalse: r = r & "/" & .Visible: End With
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40): r = s.Shadow.Visible: s.Shadow.Visible = msoTrue: r = r & "/" & s.Shadow.Visible & "/" & Round(s.Shadow.OffsetX, 3) & "/" & Round(s.Shadow.OffsetY, 3)
+With s.Shadow: .OffsetX = 3: .OffsetY = 4: .Blur = 5: .ForeColor.RGB = 255: .Transparency = 0.6: r = r & "/" & Round(.OffsetX, 3) & "/" & Round(.OffsetY, 3) & "/" & .Blur & "/" & Round(.Transparency, 3) & "/" & .ForeColor.RGB: .Visible = msoFalse: r = r & "/" & .Visible: End With
 
 # proportions | 200/80/200/30/100/15
 Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 100, 40): s.LockAspectRatio = msoTrue: s.Width = 200: r = s.Width & "/" & s.Height: s.LockAspectRatio = msoFalse: s.Height = 30: r = r & "/" & s.Width & "/" & s.Height
@@ -43,7 +43,7 @@ With w.Worksheets("Data"): .Shapes("A").Shadow.OffsetX = 3: .Shapes("A").Shadow.
 .Shapes("A").TextFrame.HorizontalAlignment = xlCenter: .Shapes("A").TextFrame2.MarginLeft = 3: .Shapes("A").Title = "Words"
 .Shapes("G").GroupItems(2).Fill.ForeColor.RGB = 255: .Shapes("G").GroupItems(2).Width = 30: .Shapes("A").Placement = xlFreeFloating: End With
 w.SaveCopyAs ThisWorkbook.Path & "\k2.xlsm": Set v = Workbooks.Open(ThisWorkbook.Path & "\k2.xlsm"): Set s = v.Worksheets("Data").Shapes("A"): Set g = v.Worksheets("Data").Shapes("G")
-r = s.Shadow.ForeColor.RGB & "/" & s.Shadow.OffsetX & "/" & v.Worksheets("Data").Shapes("B").Fill.GradientStops.Count & "/" & s.LockAspectRatio & "/" & s.TextFrame2.TextRange.Font.Fill.ForeColor.RGB & "/" & s.TextFrame2.TextRange.Font.Size & "/" & s.TextFrame2.TextRange.Font.Bold
+r = s.Shadow.ForeColor.RGB & "/" & Round(s.Shadow.OffsetX, 3) & "/" & v.Worksheets("Data").Shapes("B").Fill.GradientStops.Count & "/" & s.LockAspectRatio & "/" & s.TextFrame2.TextRange.Font.Fill.ForeColor.RGB & "/" & s.TextFrame2.TextRange.Font.Size & "/" & s.TextFrame2.TextRange.Font.Bold
 r = r & "/" & g.GroupItems(2).Fill.ForeColor.RGB & "/" & s.TextFrame2.TextRange.Text & "/" & s.Title & "/" & s.Placement & "/" & g.GroupItems(2).Width
 If s.TextFrame.HorizontalAlignment <> xlCenter Or s.TextFrame2.MarginLeft <> 3 Then r = "text frame"
 

@@ -108,6 +108,7 @@ impl WorkbookAutomation {
         let item = match Self::chart_paint_of(target) {
             Some((Paint::Series(key), _)) => ReportItem::SeriesBorder(part, key),
             Some((paint @ (Paint::Area | Paint::Plot), _)) => ReportItem::ChartBorder(part, paint == Paint::Plot),
+            Some((paint @ Paint::Point(..), _)) => ReportItem::ChartPaint(part, paint, PaintLevel::Line),
             _ => return Err(geometry::type_mismatch()),
         };
         Ok(object("Border", ObjectKey::Report { workbook, sheet, item }))
@@ -481,6 +482,17 @@ impl WorkbookAutomation {
                 })?
                 .ok_or_else(|| AutoError::excel(424, "Object required"))
             }
+            ObjectKey::Report { item: ReportItem::ChartPaint(_, Paint::Point(key, point), _), .. } => {
+                let (key, point) = (*key, *point);
+                self.real_chart(target, |chart| {
+                    let place = Self::series_place(chart, key)?;
+                    let series = chart.plots.iter().flat_map(|plot| &plot.series).nth(place).ok_or_else(|| AutoError::excel(424, "Object required"))?;
+                    let own = series.points.iter().find(|(at, _)| *at == point).map(|(_, paint)| calc_doc_model::ChartBorder {
+                        none: paint.no_line, color: paint.line.clone(), dash: paint.dash.clone(), width: paint.width,
+                    });
+                    Ok(own.filter(|own| *own != Default::default()).unwrap_or_else(|| series.line.clone()))
+                })?
+            }
             _ => Err(geometry::type_mismatch()),
         }
     }
@@ -494,7 +506,7 @@ impl WorkbookAutomation {
         let series = matches!(
             target.key,
             ObjectKey::Report {
-                item: ReportItem::SeriesBorder(..),
+                item: ReportItem::SeriesBorder(..) | ReportItem::ChartPaint(_, Paint::Point(..), _),
                 ..
             }
         );
@@ -525,7 +537,9 @@ impl WorkbookAutomation {
                 })
             }
             "Weight" => {
-                let width = border.width.unwrap_or(9525);
+                // A point of a line is as thick as the line (Excel 16.0.20729).
+                let point = matches!(Self::chart_paint_of(target), Some((Paint::Point(..), _)));
+                let width = border.width.unwrap_or(if point && self.is_line(target)? { 38100 } else { 9525 });
                 let pick = WEIGHTS
                     .iter()
                     .min_by_key(|(_, w)| w.abs_diff(width))
@@ -537,6 +551,9 @@ impl WorkbookAutomation {
                     return Ok(AutoValue::I4(-4105));
                 }
                 if series && border.color.is_none() {
+                    if let Some((paint @ Paint::Point(..), _)) = Self::chart_paint_of(target) {
+                        return if self.is_line(target)? { self.paint_color(target, call, paint) } else { Ok(AutoValue::I4(-2)) };
+                    }
                     return Err(unstated("Border.Color"));
                 }
                 let shown = self.chart_shows(target, border.color.as_deref().unwrap_or(DEFAULT_BORDER_COLOR))?
@@ -635,6 +652,18 @@ impl WorkbookAutomation {
     fn put_border(&self, target: &ObjectRef, call: &Call<'_>, border: calc_doc_model::ChartBorder) -> Reply {
         if matches!(target.key, ObjectKey::Report { item: ReportItem::ChartElement(..), .. }) {
             return self.put_element_border(target, call, border);
+        }
+        if let Some((Paint::Point(key, point), _)) = Self::chart_paint_of(target) {
+            return self.change_chart(target, call, |chart| {
+                let points = &mut super::chart_groups::series_mut(chart, key)?.points;
+                if !points.iter().any(|(at, _)| *at == point) {
+                    points.push((point, Default::default()));
+                    points.sort_by_key(|(at, _)| *at);
+                }
+                let paint = &mut points.iter_mut().find(|(at, _)| *at == point).expect("put there above").1;
+                (paint.no_line, paint.line, paint.dash, paint.width) = (border.none, border.color.clone(), border.dash.clone(), border.width);
+                Ok(())
+            });
         }
         let part = Self::chart_token(target)?;
         let (_, sheet, _) = Self::report_key(target)?;

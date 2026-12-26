@@ -22,6 +22,14 @@ pub enum ShapeLook {
     Shadow,
     /// `Shape.Shadow.ForeColor` (`ColorFormat`).
     ShadowColour,
+    /// `Shape.Glow` (`GlowFormat`).
+    Glow,
+    /// `Shape.Glow.Color` (`ColorFormat`).
+    GlowColour,
+    /// `Shape.SoftEdge` (`SoftEdgeFormat`).
+    SoftEdge,
+    /// `Shape.Reflection` (`ReflectionFormat`).
+    Reflection,
     /// `Shape.Fill.BackColor` (`ColorFormat`).
     BackColour,
     /// `Shape.Fill.GradientStops`.

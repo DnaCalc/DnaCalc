@@ -365,6 +365,7 @@ impl WorkbookAutomation {
             .find(|(i, _)| *i == point)
             .map(|(_, own)| ChartLabels {
                 number_format: own.number_format.clone().or_else(|| labels.number_format.clone()),
+                turn: own.turn.or(labels.turn),
                 ..own.clone()
             });
         Ok(Some(own.unwrap_or_else(|| ChartLabels {
@@ -611,7 +612,8 @@ impl WorkbookAutomation {
     pub(super) fn labels_separator(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let separator = self.labels_read(target, |l| l.separator.clone())?;
-        Ok(AutoValue::text(separator.as_deref().unwrap_or(",")))
+        // Without one of their own: xlDataLabelSeparatorDefault.
+        Ok(separator.as_deref().map_or(AutoValue::I4(1), AutoValue::text))
     }
     pub(super) fn labels_put_separator(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let text = super::report::text_arg(one_value(call)?)?;
