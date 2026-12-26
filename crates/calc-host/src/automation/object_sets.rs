@@ -36,10 +36,19 @@ pub(super) fn mixed(value: &AutoValue) -> Reply {
     })
 }
 
-/// `XlBorderWeight` and the width in points of the line that stands for it. The hairline is not compared with Excel yet.
-const WEIGHTS: [(i64, f64); 4] = [(1, 0.25), (2, 0.75), (-4138, 1.5), (4, 2.25)];
-/// `XlLineStyle` and `MsoLineDashStyle`. Not compared with Excel yet.
-const DASHES: [(i64, i32); 5] = [(1, 1), (-4115, 4), (4, 5), (5, 6), (-4118, 3)];
+/// `XlBorderWeight` and the width in points that Excel 16.0.20729 gives the line for it. The hairline is one EMU.
+const WEIGHTS: [(i64, f64); 4] = [(1, 1.0 / 12_700.0), (2, 0.75), (-4138, 1.35), (4, 1.95)];
+/// The weight of a line of so many points: by whole pixels, one thin, two medium, more thick.
+fn weight_of(points: f64) -> i32 {
+    match (points / 0.75).round() as i64 {
+        _ if points < 0.01 => 1,
+        ..2 => 2,
+        2 => -4138,
+        _ => 4,
+    }
+}
+/// `XlLineStyle` and the `MsoLineDashStyle` that Excel 16.0.20729 gives the line for it.
+const DASHES: [(i64, i32); 5] = [(1, 1), (-4115, 7), (4, 8), (5, 6), (-4118, 4)];
 
 impl WorkbookAutomation {
     pub(super) fn register_object_sets(handlers: &mut Handlers<Self>) {
@@ -417,8 +426,8 @@ impl WorkbookAutomation {
             no_args(call)?;
             return Ok(match call.member.name.as_str() {
                 "Color" | "_Default" => AutoValue::R8(geometry::integer(&self.invoke_named(&colour()?, "RGB", Get, &[])?)? as f64),
-                "ColorIndex" | "Pattern" | "LineStyle" if !shown()? => AutoValue::I4(NONE as i32),
-                "ColorIndex" => AutoValue::I4(super::chart_format::palette_index(&hex(geometry::integer(&self.invoke_named(&colour()?, "RGB", Get, &[])?)?))?),
+                "ColorIndex" | "Pattern" | "PatternColorIndex" | "LineStyle" if !shown()? => AutoValue::I4(NONE as i32),
+                "ColorIndex" | "PatternColorIndex" => AutoValue::I4(super::chart_format::palette_index(&hex(geometry::integer(&self.invoke_named(&colour()?, "RGB", Get, &[])?)?))?),
                 "Pattern" if !line => AutoValue::I4(1),
                 "LineStyle" if line => {
                     let dash = geometry::integer(&self.invoke_named(&side, "DashStyle", Get, &[])?)?;
@@ -426,8 +435,7 @@ impl WorkbookAutomation {
                 }
                 "Weight" if line => {
                     let points = super::report_draw::number(&self.invoke_named(&side, "Weight", Get, &[])?)?;
-                    let near = WEIGHTS.iter().min_by(|a, b| (a.1 - points).abs().total_cmp(&(b.1 - points).abs()));
-                    AutoValue::I4(near.map_or(2, |(weight, _)| *weight as i32))
+                    AutoValue::I4(weight_of(points))
                 }
                 _ => return Err(AutoError::not_modelled(format!("{} of a shape", call.label()), "dc-3zb90")),
             });
@@ -452,7 +460,7 @@ impl WorkbookAutomation {
             "LineStyle" if line => {
                 let style = geometry::integer(value)?;
                 let (_, dash) = DASHES.iter().find(|(own, _)| *own == style)
-                    .ok_or_else(|| AutoError::not_modelled(format!("{} of a shape with this style", call.label()), "dc-3zb90"))?;
+                    .ok_or_else(|| AutoError::excel(1004, "Unable to set the LineStyle property of the Border class"))?;
                 show(true)?;
                 self.invoke_named(&side, "DashStyle", Put, &[AutoValue::I4(*dash)])
             }

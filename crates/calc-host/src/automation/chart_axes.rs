@@ -152,7 +152,8 @@ impl WorkbookAutomation {
         if group == 1 {
             return self.real_chart(target, |chart| {
                 AutoValue::Bool(in_combination(chart).unwrap_or_else(|| {
-                    axis_of(chart, kind).is_some_and(|axis| !axis.deleted)
+                    // A radar chart has no axis of categories to a macro (Excel 16.0.20729).
+                    !(kind == 1 && chart.plots.first().is_some_and(|plot| plot.kind == "radarChart")) && axis_of(chart, kind).is_some_and(|axis| !axis.deleted)
                 }))
             });
         }
@@ -284,12 +285,30 @@ impl WorkbookAutomation {
             )
         })?;
         if kind != "valAx" {
-            return Err(super::chart_elements::method_failed(call));
+            return match (scale, self.shown_days(target)?) {
+                (Scale::Minimum, Some((first, _))) => Ok(AutoValue::R8(value.and_then(|v| v.parse().ok()).unwrap_or(first))),
+                (Scale::Maximum, Some((_, last))) => Ok(AutoValue::R8(value.and_then(|v| v.parse().ok()).unwrap_or(last))),
+                _ => Err(super::chart_elements::method_failed(call)),
+            };
         }
         match value.and_then(|v| v.parse::<f64>().ok()) {
             Some(v) => Ok(AutoValue::R8(v)),
             None => Ok(AutoValue::R8(self.computed_scale(target, scale)?)),
         }
+    }
+
+    /// The first and the last date of an axis that counts days; `None` for one of names.
+    pub(super) fn shown_days(&self, target: &ObjectRef) -> Result<Option<(f64, f64)>, AutoError> {
+        let (part, id) = (Self::chart_token(target)?, self.axis_read(target, "BaseUnit", |axis| axis.id)?);
+        self.read_host(target, |session, sheet, _| {
+            let view = session.host().chart_view_by_part(sheet, &part, true).ok_or_else(|| AutoError::excel(424, "Object required"))?;
+            if !view.axes.iter().any(|axis| axis.id == id && axis.kind == "dateAx") {
+                return Ok(None);
+            }
+            let dates = view.plots.iter().filter(|plot| plot.axis_ids.contains(&id)).flat_map(|plot| &plot.series).flat_map(|series| &series.categories)
+                .filter_map(|name| name.as_ref()?.as_number());
+            Ok(dates.fold(None, |held: Option<(f64, f64)>, date| Some(held.map_or((date, date), |(first, last)| (first.min(date), last.max(date))))))
+        })
     }
 
     /// The renderer's scale for the axis: what Excel reads while a setting is automatic (dc-oxh8w.23).
@@ -528,7 +547,8 @@ impl WorkbookAutomation {
             call,
             Some(on.then(|| "Axis Title".to_owned())),
             None,
-        )
+        )?;
+        self.dress(target, call)
     }
     pub(super) fn axis_title(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;

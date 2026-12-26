@@ -7047,7 +7047,8 @@ fn dc_piw0_10__q15_text_runs_carry_the_host_language() {
         let drawing_xml = saved_part(&mut session, "xl/drawings/");
         assert!(chart_xml.contains("<c:lang val=\"en-US\"/>"), "{chart_xml}");
         assert!(
-            chart_xml.contains(&format!("<a:p><a:pPr><a:defRPr/></a:pPr><a:r><a:rPr lang=\"{tag}\"/><a:t>T</a:t></a:r></a:p>")),
+            // The run has the letters of the chart's style and the language.
+            chart_xml.contains(&format!("<a:r><a:rPr sz=\"1400\" b=\"0\" i=\"0\" lang=\"{tag}\">")) && chart_xml.contains("</a:rPr><a:t>T</a:t></a:r></a:p>"),
             "{tag}: {chart_xml}"
         );
         for words in ["shape text", "box text"] {
@@ -13242,8 +13243,9 @@ fn dc_oxh8w_29__a_macro_labels_single_points_and_reads_default_positions() {
         (52, Some(-4108)),
         (4, Some(-4152)),
         (5, Some(5)),
-        (-4120, None),
-        (1, None),
+        // Excel 16.0.20729: those of a doughnut and of areas are in the middle.
+        (-4120, Some(-4108)),
+        (1, Some(-4108)),
     ] {
         let (host, model, sheet) = blank_report();
         fill(
@@ -13382,6 +13384,10 @@ fn dc_oxh8w_31__chart_area_plot_area_and_series_fills() {
             } else {
                 "RGB"
             };
+            // `RGB` is a Long: a fraction is rounded before Excel sees it.
+            if member == "RGB" && matches!(bad, AutoValue::R8(_)) {
+                continue;
+            }
             let r = invoke_kind(&model, &target, member, InvokeKind::Put, vec![bad.clone()]);
             assert!(
                 matches!(r, Err(AutoError::Excel { number: 1004, .. })),

@@ -372,7 +372,16 @@ impl WorkbookAutomation {
                 ));
             }
             self.write_range(session, range, call.args.last(), RangeValueMode::Value)
-        })
+        })?;
+        self.wrap_lines(target, call)
+    }
+    /// A text of several lines wraps its cell when a macro enters it (Excel 16.0.20729).
+    fn wrap_lines(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let broken = |value: &AutoValue| matches!(value, AutoValue::Text(text) if text.to_string_lossy().contains('\n'));
+        if call.args.last().is_some_and(broken) {
+            self.invoke_named(target, "WrapText", InvokeKind::Put, &[AutoValue::Bool(true)])?;
+        }
+        Ok(AutoValue::Empty)
     }
     fn put_value2(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.mutate_values(target, call, |session, range| {
@@ -380,7 +389,8 @@ impl WorkbookAutomation {
                 return Err(geometry::bad_count());
             }
             self.write_range(session, range, call.args.last(), RangeValueMode::Value2)
-        })
+        })?;
+        self.wrap_lines(target, call)
     }
     /// `Range.CopyFromRecordset(Data, MaxRows, MaxColumns)`. The caller that knows the recordset reads it and passes
     /// what its `GetRows` answers: an array whose first dimension is the fields and whose second is the records. They

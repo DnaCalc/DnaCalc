@@ -52,7 +52,7 @@ pub use crate::automation::clipboard::PageCopy;
 pub use crate::automation::find::FindSettings;
 pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription};
 mod formatting;
-pub use formatting::with_autofit_measurement;
+pub use formatting::{set_autofit_measurement, with_autofit_measurement};
 mod protection;
 pub use crate::runtime::{Actor, CallerContext, FileOrigin, Grant, ViewCommand};
 mod window;
@@ -62,6 +62,7 @@ mod list_rows;
 mod autofilter;
 mod chart_axes;
 mod chart_export;
+mod chart_fills;
 mod chart_format;
 mod chart_labels;
 mod chart_sheets;
@@ -115,9 +116,10 @@ mod drawing_facts;
 mod drawing_objects;
 pub(crate) mod freeforms;
 mod chart_layouts;
+mod chart_styles;
 mod object_sets;
 mod scenarios;
-mod slicer_objects;
+pub(crate) mod slicer_objects;
 mod built_in_dialogs;
 pub(crate) use drawing_facts::auto_shape_name;
 pub(crate) mod small_objects;
@@ -641,6 +643,7 @@ impl WorkbookAutomation {
         Self::register_threads(&mut handlers);
         Self::register_drawing_objects(&mut handlers);
         Self::register_chart_layouts(&mut handlers);
+        Self::register_chart_styles(&mut handlers);
         Self::register_object_sets(&mut handlers);
         Self::register_scenarios(&mut handlers);
         Self::register_slicer_objects(&mut handlers);
@@ -2270,7 +2273,7 @@ impl ObjectModel for WorkbookAutomation {
         if let Some(answer) = self.shape_link_member(target, call) {
             return answer;
         }
-        if let Some(answer) = self.chart_element_member(target, call) {
+        if let Some(answer) = self.chart_fill_member(target, call).or_else(|| self.chart_element_member(target, call)) {
             return answer;
         }
         if let Some(handler) = self.handlers.get(call.interface, call.member) {

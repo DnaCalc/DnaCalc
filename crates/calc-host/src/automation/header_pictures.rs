@@ -26,6 +26,11 @@ fn failed(call: &Call<'_>, verb: &str) -> AutoError {
     AutoError::excel(1004, format!("Unable to {verb} the {} property of the Graphic class", call.member.name))
 }
 
+/// The nearest number of whole pixels to `emu`, at least one, in EMU.
+fn whole_pixels(emu: f64) -> i64 {
+    ((emu / 9_525.0).round() as i64).max(1) * 9_525
+}
+
 /// `Contrast`, from 0 to 1, of a VML `gain`.
 fn contrast(gain: i64) -> f64 {
     let gain = gain as f64 / VML_ONE as f64;
@@ -99,7 +104,9 @@ impl WorkbookAutomation {
         no_args(call)?;
         let member = call.member.name.as_str();
         let Some(picture) = self.held_header_picture(target)? else {
-            return if member == "Filename" { Ok(AutoValue::text("")) } else { Err(failed(call, "get")) };
+            // One that never had an image has nothing to read; one that lost it says so with an empty name.
+            let lost = self.runtime().app.emptied_pictures.borrow().contains(&target.key);
+            return if member == "Filename" && lost { Ok(AutoValue::text("")) } else { Err(failed(call, "get")) };
         };
         let share = |part: i64| part as f64 / VML_ONE as f64;
         Ok(match member {
@@ -112,8 +119,9 @@ impl WorkbookAutomation {
             "ColorType" => AutoValue::I4(match (picture.grayscale, picture.bilevel) {
                 (_, true) => 3,
                 (true, _) => 2,
-                _ if (picture.gain, picture.black_level) == WASHED => 4,
-                _ => 1,
+                _ if (picture.gain, picture.black_level) == (VML_ONE, 0) => 1,
+                // Levels of someone's own.
+                _ => -2,
             }),
             crop => {
                 let side = side(crop);
@@ -136,9 +144,14 @@ impl WorkbookAutomation {
             Self::change_header_picture(&mut picture, call, value)?;
             Some(picture)
         };
+        let emptied = picture.is_none();
         self.print_change(sheet, call.label(), |_| {
             Ok(PageSetupChange { pictures: vec![(place.clone(), picture.clone())], ..Default::default() })
-        })
+        })?;
+        if emptied {
+            self.runtime().app.emptied_pictures.borrow_mut().push(target.key.clone());
+        }
+        Ok(AutoValue::Empty)
     }
 
     /// The picture in the file that `value` names, in its own size. An empty name takes the picture away.
@@ -181,17 +194,18 @@ impl WorkbookAutomation {
         match member {
             "Width" | "Height" => {
                 // The largest that paper has room for is far below this.
-                if !(number > 0.0 && number <= 100_000.0) {
+                if !(0.0..=100_000.0).contains(&number) {
                     return Err(failed(call, "set"));
                 }
-                let size = ((number * EMU).round() as i64).max(1);
+                // Excel keeps whole pixels, at least one.
+                let size = whole_pixels(number * EMU);
                 let (own, other) = if member == "Width" {
                     (&mut picture.width, &mut picture.height)
                 } else {
                     (&mut picture.height, &mut picture.width)
                 };
                 if picture.keeps_shape {
-                    *other = ((*other as f64 * size as f64 / *own as f64).round() as i64).max(1);
+                    *other = whole_pixels(*other as f64 * size as f64 / *own as f64);
                 }
                 *own = size;
             }
@@ -208,10 +222,15 @@ impl WorkbookAutomation {
             "ColorType" => {
                 let kind = geometry::integer(value)?;
                 if !(1..=4).contains(&kind) {
-                    return Err(failed(call, "set"));
+                    return Err(AutoError::excel(-2147024809, "The specified value is out of range."));
                 }
-                (picture.grayscale, picture.bilevel) = (kind == 2, kind == 3);
-                (picture.gain, picture.black_level) = if kind == 4 { WASHED } else { (VML_ONE, 0) };
+                // Excel answers gray for a washed out picture, and gray keeps the levels it finds.
+                (picture.grayscale, picture.bilevel) = (matches!(kind, 2 | 4), kind == 3);
+                match kind {
+                    4 => (picture.gain, picture.black_level) = WASHED,
+                    1 => (picture.gain, picture.black_level) = (VML_ONE, 0),
+                    _ => {}
+                }
             }
             crop => {
                 let side = side(crop);

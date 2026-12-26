@@ -14,7 +14,7 @@ const LOOKS: &str = "dc-3zb90";
 const EMU: f64 = 12_700.0;
 
 /// `MsoThemeColorIndex` and the scheme's names. A drawing's text and background colours are the dark and light ones.
-const THEME: [(i64, &str); 16] = [
+pub(super) const THEME: [(i64, &str); 16] = [
     (1, "dk1"), (2, "lt1"), (3, "dk2"), (4, "lt2"), (5, "accent1"), (6, "accent2"), (7, "accent3"), (8, "accent4"), (9, "accent5"),
     (10, "accent6"), (11, "hlink"), (12, "folHlink"), (13, "tx1"), (14, "bg1"), (15, "tx2"), (16, "bg2"),
 ];
@@ -70,7 +70,7 @@ pub(super) fn text_colour(shape: &Shape) -> ShapeColour {
         .unwrap_or_else(|| scheme(if shape.style.is_none() && shape.kind == ShapeKind::Shape { "lt1" } else { "dk1" }))
 }
 
-fn base(colour: &ShapeColour) -> &ShapeColour {
+pub(super) fn base(colour: &ShapeColour) -> &ShapeColour {
     match colour {
         ShapeColour::Modified(held, _) => base(held),
         plain => plain,
@@ -78,17 +78,21 @@ fn base(colour: &ShapeColour) -> &ShapeColour {
 }
 
 /// How much lighter (up to 1) or darker (down to -1) than its base the colour is: Excel writes it as `lumMod` and `lumOff`.
-fn brightness(colour: &ShapeColour) -> f64 {
+pub(super) fn brightness(colour: &ShapeColour) -> f64 {
     let ShapeColour::Modified(_, modifiers) = colour else { return 0.0 };
     let value = |wanted: &str| modifiers.iter().find(|(name, _)| name == wanted).map(|(_, value)| *value as f64 / 100_000.0);
+    // Other changes to the color, and more than all of its light, are no brightness to a macro (Excel 16.0.20729).
+    let others = modifiers.iter().any(|(name, _)| !matches!(name.as_str(), "lumMod" | "lumOff" | "alpha"));
     match (value("lumMod"), value("lumOff")) {
+        _ if others => 0.0,
+        (Some(share), None) if share > 1.0 => 0.0,
         (_, Some(lighter)) => lighter,
         (Some(share), None) => share - 1.0,
         (None, None) => 0.0,
     }
 }
 
-fn with_brightness(colour: &ShapeColour, by: f64) -> ShapeColour {
+pub(super) fn with_brightness(colour: &ShapeColour, by: f64) -> ShapeColour {
     let clear = transparency(colour);
     let share = |value: f64| (value * 100_000.0).round() as i64;
     let modifiers = match by {
@@ -158,7 +162,7 @@ fn gradient_kind(held: &ShapeGradient) -> (i64, i64) {
 }
 
 /// `colour` made lighter by `by` up to 1, or darker down to -1, as `TintAndShade` says it.
-fn with_tint(colour: &ShapeColour, by: f64) -> ShapeColour {
+pub(super) fn with_tint(colour: &ShapeColour, by: f64) -> ShapeColour {
     let clear = transparency(colour);
     let share = |value: f64| (value * 100_000.0).round() as i64;
     let plain = base(colour).clone();
@@ -170,7 +174,7 @@ fn with_tint(colour: &ShapeColour, by: f64) -> ShapeColour {
     with_transparency(colour, clear)
 }
 
-fn tint(colour: &ShapeColour) -> f64 {
+pub(super) fn tint(colour: &ShapeColour) -> f64 {
     let ShapeColour::Modified(_, held) = colour else { return 0.0 };
     held.iter().find_map(|(name, value)| match name.as_str() {
         "tint" => Some(1.0 - *value as f64 / 100_000.0),

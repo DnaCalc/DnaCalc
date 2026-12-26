@@ -3616,7 +3616,8 @@ pub(crate) fn prepare_create_layout(
         .entry(destination.sheet())
         .or_default()
         .tables
-        .push(layout.table);
+        // The newest is the first of `Worksheet.PivotTables` (Excel's answers on slicers, dc-p1ef1).
+        .insert(0, layout.table);
     // Nonblank cells or another pivot in the way: the new pivot takes its one corner cell (measured, ovl-create-onto-nonblank).
     let blocked = preflight_output_collapsing(host, before, &after, source, cache_id, added, &[])?;
     collapse(&mut after, &blocked);
