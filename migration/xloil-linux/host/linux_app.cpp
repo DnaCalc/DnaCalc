@@ -31,7 +31,7 @@ namespace xloil
     constexpr int xlDnaObject = 0x0D4E | 0x4000;
 
     /// What com() gives as well (excel_com.h): the number of an object, 0 for the Application, and its class.
-    struct Object : IDispatch
+    struct Object : dnacalc::HostObject
     {
       vector<UnknownObject> parts;          // an enumerator has the collections it walks through,
       vector<int> counts;                   // how many members each has,

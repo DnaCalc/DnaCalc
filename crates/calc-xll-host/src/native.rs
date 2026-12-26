@@ -92,6 +92,8 @@ pub(crate) struct State {
     pub early: Vec<(i32, Vec<CalcValue>)>,
     /// Answers `xlDnaObject` for a worksheet function.
     pub function_objects: Option<Rc<crate::FunctionObjectHandler>>,
+    /// What VBA runs, for an add-in whose library that VBA calls.
+    pub vba: Option<RunningVba>,
     pub workbook: Option<Rc<dyn MacroWorkbook>>,
     /// The workbook that a macro only looks at where `workbook` gives none.
     pub shown: Option<ShownWorkbook>,
@@ -117,6 +119,15 @@ pub(crate) struct State {
 }
 /// Gives the workbook in front, or none.
 pub type ShownWorkbook = Rc<dyn Fn() -> Option<Rc<dyn MacroWorkbook>>>;
+
+/// The VBA that runs on this thread.
+#[derive(Clone)]
+pub struct RunningVba {
+    /// Lends the call of the formula whose VBA function runs. `false` when no formula calls VBA.
+    pub formula: Rc<dyn Fn(&mut dyn FnMut(&mut dyn UserFunctionContext)) -> bool>,
+    /// The workbook whose macro runs.
+    pub workbook: ShownWorkbook,
+}
 impl State {
     /// The workbook that the information functions of a macro read.
     pub fn looked_at(&self) -> Option<Rc<dyn MacroWorkbook>> {
@@ -174,6 +185,7 @@ impl XllHost {
                 opening: None,
                 early: Vec::new(),
                 function_objects: None,
+                vba: None,
                 workbook: None,
                 shown: None,
                 workers: Some(Rc::new(crate::worker::Pool::new())),
@@ -618,6 +630,12 @@ impl XllHost {
     /// [`Self::try_with_workbook_context`].
     pub fn set_function_object_handler(&self, handler: Rc<crate::FunctionObjectHandler>) {
         self.state.borrow_mut().function_objects = Some(handler);
+    }
+    /// Give what VBA runs, for an add-in's library that VBA calls with a `Declare`: the C API answers there as in a command
+    /// or in a worksheet function. The host that was given it last serves the VBA of this thread.
+    pub fn set_running_vba(&self, running: RunningVba) {
+        self.state.borrow_mut().vba = Some(running);
+        crate::callbacks::serve_macros(&self.state);
     }
     /// What answers Excel's commands (`xlc...`) that an add-in calls while it opens or closes, such as `xlcOnKey`. Those
     /// that came before are given to it now.

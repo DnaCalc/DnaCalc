@@ -925,6 +925,28 @@ index 277571d..87ead06 100644
        }, XLO_ARGS_LIST(XLOCONCAT_NARGS, XLOCONCAT_ARG_NAME));
      }
      else
+diff --git a/src/xlOil-COM/ComVariant.cpp b/src/xlOil-COM/ComVariant.cpp
+index db8b56c..2de96fd 100644
+--- a/src/xlOil-COM/ComVariant.cpp
++++ b/src/xlOil-COM/ComVariant.cpp
+@@ -103,7 +103,7 @@ namespace xloil
+       SafeArrayUnaccessData(_ptr);
+     }
+ 
+-    std::pair<size_t, size_t> SafeArrayAccessor<VARIANT>::trimmedSize() const
++    template<> std::pair<size_t, size_t> SafeArrayAccessor<VARIANT>::trimmedSize() const
+     {
+       auto nrows = this->rows;
+       auto ncols = this->cols;
+@@ -257,7 +257,7 @@ namespace xloil
+           VARIANT_TRUE, VARIANT_TRUE, Excel::xlA1, VARIANT_TRUE));
+ 
+         if (allowRange)
+-          return ExcelObj(std::move(xlRef));
++          return ExcelObj(static_cast<const ExcelObj&>(xlRef));
+         else
+           // Probably faster than variantToExcelObj(pRange->Value2).
+           return xlRef.value(); 
 diff --git a/src/xlOil-COM/RtdAsyncManager.cpp b/src/xlOil-COM/RtdAsyncManager.cpp
 index 7571914..d70be21 100644
 --- a/src/xlOil-COM/RtdAsyncManager.cpp
@@ -939,6 +961,178 @@ index 7571914..d70be21 100644
  #else
          // spin
  #endif
+diff --git a/src/xlOil-COM/WorkbookScopeFunctions.cpp b/src/xlOil-COM/WorkbookScopeFunctions.cpp
+index 6d998df..578dcad 100644
+--- a/src/xlOil-COM/WorkbookScopeFunctions.cpp
++++ b/src/xlOil-COM/WorkbookScopeFunctions.cpp
+@@ -28,6 +28,7 @@ namespace xloil
+     {
+       bool checkRegistryKeys()
+       {
++#ifdef _WIN32
+         auto excelVersion = Environment::excelProcess().version;
+         auto regKey = fmt::format(L"Software\\Microsoft\\Office\\{0}.0\\Excel\\Security\\AccessVBOM", excelVersion);
+         DWORD currentUser = 666, localMachine = 666;
+@@ -36,6 +37,7 @@ namespace xloil
+         if (currentUser == 0 || localMachine == 0)
+           XLO_THROW("Allow access to VBA Object Model in "
+             "File > Options > Trust Center > Trust Center Settings > Macro Settings");
++#endif
+         return true;
+       }
+       
+@@ -87,11 +89,11 @@ namespace xloil
+         VBIDE::_VBProjectPtr vbProj;
+         try
+         {
+-          vbProj = workbook.com().VBProject;
++          vbProj = workbook.com().GetVBProject();
+         }
+         catch (const _com_error& e)
+         {
+-          if (e.Error() == 0x800A03EC) // Name not found
++          if (e.Error() == (HRESULT)0x800A03EC) // Name not found
+             XLO_THROW("Could not get VBProject object: allow access to the VBA Object Model in "
+               "Excel > File > Options > Trust Center > Trust Center Settings > Macro Settings");
+           throw;
+@@ -99,21 +101,21 @@ namespace xloil
+         struct _VBComponent* vbFound = 0;
+         _VBComponentPtr vbMod;
+         auto startLine = 1;
+-        if (SUCCEEDED(vbProj->VBComponents->raw_Item(_variant_t(vbaModuleName), &vbFound)))
++        if (SUCCEEDED(vbProj->GetVBComponents()->raw_Item(_variant_t(vbaModuleName), &vbFound)))
+         {
+-          vbMod = vbProj->VBComponents->Item(vbaModuleName);
++          vbMod = vbProj->GetVBComponents()->Item(vbaModuleName);
+           if (!append)
+-            vbMod->CodeModule->DeleteLines(1, vbMod->CodeModule->CountOfLines);
++            vbMod->GetCodeModule()->DeleteLines(1, vbMod->GetCodeModule()->GetCountOfLines());
+           else
+-            startLine = vbMod->CodeModule->CountOfLines + 1;
++            startLine = vbMod->GetCodeModule()->GetCountOfLines() + 1;
+         }
+         else
+         {
+-          vbMod = vbProj->VBComponents->Add(vbext_ct_StdModule);
++          vbMod = vbProj->GetVBComponents()->Add(vbext_ct_StdModule);
+           vbMod->PutName(vbaModuleName);
+         }
+ 
+-        Writer writer{ startLine, vbMod->CodeModule };
++        Writer writer{ startLine, vbMod->GetCodeModule() };
+         if (startLine == 1)
+           writer.write(L"Declare PtrSafe Function localFunctionEntryPoint "
+             "Lib \"xloil.dll\" "
+@@ -180,13 +182,13 @@ namespace xloil
+ 
+         auto workbook = thisApp().workbooks().get(workbookName);
+ 
+-        auto vbProj = workbook.com().VBProject;
++        auto vbProj = workbook.com().GetVBProject();
+           
+-        for (auto i = 1; i <= vbProj->VBComponents->Count; ++i)
++        for (auto i = vbProj->GetVBComponents()->GetCount(); i > 0; --i)
+         {
+-          auto item = vbProj->VBComponents->Item(i);
+-          if (wcs::compare(item->Name, theAutoGenModulePrefix, wcs::length(theAutoGenModulePrefix)) == 0)
+-            vbProj->VBComponents->Remove(item);
++          auto item = vbProj->GetVBComponents()->Item(i);
++          if (wcs::compare(item->GetName(), theAutoGenModulePrefix, wcs::length(theAutoGenModulePrefix)) == 0)
++            vbProj->GetVBComponents()->Remove(item);
+         }
+       }
+       XLO_RETHROW_COM_ERROR;
+diff --git a/src/xlOil-Dynamic/LocalFunctions.cpp b/src/xlOil-Dynamic/LocalFunctions.cpp
+index 471753b..25e7de3 100644
+--- a/src/xlOil-Dynamic/LocalFunctions.cpp
++++ b/src/xlOil-Dynamic/LocalFunctions.cpp
+@@ -10,7 +10,9 @@
+ #include <xlOil-COM/WorkbookScopeFunctions.h>
+ #include <xlOil-XLL/Intellisense.h>
+ #include <xloil/ExcelThread.h>
++#ifdef _WIN32
+ #include <oleacc.h>
++#endif
+ #include <map>
+ 
+ using std::wstring;
+@@ -22,6 +24,13 @@ using std::move;
+ 
+ namespace xloil
+ {
++#ifndef _WIN32
++  // host/linux_local_functions.cpp: functions of the add-in in the place of a module in the workbook.
++  bool workbookRunsFunctions(const wchar_t* workbookName);
++  void offerToAllWorkbooks(const std::shared_ptr<const WorksheetFuncSpec>& function);
++  void withdrawFromAllWorkbooks(intptr_t registerId);
++#endif
++
+   // GLOBALS
+   namespace
+   {
+@@ -33,7 +42,12 @@ namespace xloil
+     void unregisterLocalFuncs(LocalFunctionMap& toRemove)
+     {
+       for (auto& [k, v] : toRemove)
++      {
+         theLocalFuncRegistry.erase(v->registerId());
++#ifndef _WIN32
++        withdrawFromAllWorkbooks(v->registerId());
++#endif
++      }
+     }
+ 
+     bool theIsExecutingLocalFunction = false;
+@@ -114,6 +128,15 @@ namespace xloil
+         action
+     ]() mutable
+     {
++#ifndef _WIN32
++      if (!workbookRunsFunctions(workbookName.c_str()))
++      {
++        unregisterLocalFuncs(toRemove);
++        for (auto& f : funcsToWrite)
++          offerToAllWorkbooks(f->spec());
++        return;
++      }
++#endif
+       if (action == LocalFuncs::CLEAR_MODULES)
+         COM::removeExistingXlOilVBA(workbookName.c_str());
+ 
+@@ -125,7 +148,11 @@ namespace xloil
+         !rewriteVBAModule);
+       for (auto& f : funcsToWrite)
+         theLocalFuncRegistry.emplace(f->registerId(), f->spec());
++#ifdef _WIN32
+     });
++#else
++    }, ExcelRunQueue::XLL_API);
++#endif
+ 
+     // FuncInfo for Intellisense
+     vector<shared_ptr<const FuncInfo>> funcInfos;
+@@ -147,7 +174,11 @@ namespace xloil
+     runExcelThread([toRemove = move(toRemove)]() mutable
+       {
+         unregisterLocalFuncs(toRemove);
++#ifdef _WIN32
+       });
++#else
++      }, ExcelRunQueue::XLL_API);
++#endif
+   }
+ 
+   bool isExecutingLocalFunction() 
+@@ -157,6 +188,9 @@ namespace xloil
+ }
+ 
+ using namespace xloil;
++#ifndef _WIN32
++extern "C" __attribute__((visibility("default")))
++#endif
+ int __stdcall localFunctionEntryPoint(
+   const intptr_t* funcId,
+   VARIANT* returnVal,
 diff --git a/src/xlOil-Dynamic/PEHelper.h b/src/xlOil-Dynamic/PEHelper.h
 index 35ef172..b30bab1 100644
 --- a/src/xlOil-Dynamic/PEHelper.h

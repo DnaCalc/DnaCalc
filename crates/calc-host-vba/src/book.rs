@@ -521,6 +521,11 @@ impl BookFactory for Factory {
             Renewed::Lent(session) => Ok(install(session, changed.events)?.map(|project| project as Rc<dyn std::any::Any>)),
         }
     }
+    fn runs_unguarded(&self, id: u64) -> bool {
+        let project = self.runtime.upgrade().and_then(|runtime| runtime.running_project_of(id));
+        project.and_then(|project| project.downcast::<WorkbookEvents>().ok())
+            .is_some_and(|project| project.grant().is_some_and(|grant| grant.policy() == calc_macro_security::VbaPolicy::Full))
+    }
     fn add(&self) -> Result<u64, AutoError> {
         let n = self.next_number(&self.blank, "Book");
         self.create(&format!("Book{n}"), calc_doc::blank_package(), None, false, None, false)
