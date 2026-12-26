@@ -87,6 +87,15 @@ pub enum DocumentEvent {
         /// What happened.
         event: ChartEvent,
     },
+    /// A macro refreshes a query table. A handler may cancel it before. (dc-3zb90)
+    QueryTable {
+        /// Its sheet.
+        sheet: SheetId,
+        /// Its key ([`calc_doc::QueryTable`]).
+        key: u32,
+        /// Afterwards, whether the data came. `None` before.
+        success: Option<bool>,
+    },
     /// A worksheet or chart sheet was added.
     NewSheet {
         /// The new sheet.
@@ -1183,7 +1192,7 @@ impl HostSession {
         if matches!(event, DocumentEvent::SheetActivate { .. }) {
             self.notify_active_chart(None, false);
         }
-        if !matches!(event, DocumentEvent::BeforeClose | DocumentEvent::BeforePrint) {
+        if !matches!(event, DocumentEvent::BeforeClose | DocumentEvent::BeforePrint | DocumentEvent::QueryTable { success: None, .. }) {
             self.notify(Notice::Document(event));
             return false;
         }

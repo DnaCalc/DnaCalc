@@ -1583,6 +1583,15 @@ impl WorkbookEvents {
                     self.lend(session, || source.numbers_event(name, numbers, steps))?;
                 }
             }
+            E::QueryTable { sheet, key, success } => {
+                let query = self.automation.event_query(sheet, key).map_err(|error| error.description())?;
+                if let Some(source) = EventSource::heard(self.automation.clone(), query) {
+                    match success {
+                        None => cancel = self.lend(session, || source.before_refresh(steps))?,
+                        Some(success) => self.lend(session, || source.after_refresh(success, steps))?,
+                    }
+                }
+            }
             E::FollowHyperlink { at } => {
                 let link = |session: &calc_host::HostSession| {
                     self.automation.event_hyperlink(session, at).map_err(|error| error.description())
@@ -1803,7 +1812,7 @@ impl WorkbookEventHandler for WorkbookEvents {
         self.require_automatic_events()?;
         // What a handler may cancel is decided before the host goes on, so these do not wait. Only the call of a
         // macro that prints is made again.
-        if matches!(event, E::BeforeClose)
+        if matches!(event, E::BeforeClose | E::QueryTable { success: None, .. })
             || matches!(event, E::BeforePrint) && !calc_vba::dialog::call_can_wait()
         {
             self.document_events(session, event)
