@@ -721,6 +721,21 @@ fn measured_denial(frame: &Frame<'_>, function: i32) -> Option<i32> {
     }
 }
 
+/// [`calc_xll_values::leads_nowhere`] for a call from this frame.
+fn measured_value(frame: &Frame<'_>, function: i32, args: &[*mut XlOper12]) -> Option<Result<CalcValue, i32>> {
+    if !calc_xll_values::may_lead_nowhere(function) {
+        return None;
+    }
+    let state = frame.state.borrow();
+    let sheet = current_sheet(&frame.context);
+    let operands = args.iter().map(|own| unsafe { from_oper(*own, &state.sheets, sheet) }.ok()).collect::<Option<Vec<_>>>()?;
+    let is_open = |book: &str| {
+        let held = format!("[{}]", book.to_lowercase());
+        state.sheet_names.values().any(|name| name.to_lowercase().starts_with(&held))
+    };
+    calc_xll_values::leads_nowhere(function, &operands, frame.signature.as_ref(), frame.kind == FrameKind::Macro, is_open)
+}
+
 /// The reply to one callback inside a frame (xlfCall and REGISTER.ID excepted, `call.rs`).
 unsafe fn answer(
     frame: &mut Frame<'_>,
@@ -733,6 +748,16 @@ unsafe fn answer(
     }
     if calc_xll_values::too_many_arguments(function, args.len()) {
         return CallbackReply { write: ResultWrite::Error(15), ..CallbackReply::status(INVALID_COUNT) };
+    }
+    if let Some(value) = measured_value(frame, function, args) {
+        return match value {
+            Err(status) => CallbackReply { write: ResultWrite::Error(15), ..CallbackReply::status(status) },
+            Ok(_) if no_result => CallbackReply::status(SUCCESS),
+            Ok(value) => match unsafe { publish(frame, function, args, &value) } {
+                Ok(oper) => CallbackReply::operand(oper),
+                Err(why) => CallbackReply::refused(FAILED, why),
+            },
+        };
     }
     if function == XL_GET_INST_PTR {
         if !args.is_empty() {

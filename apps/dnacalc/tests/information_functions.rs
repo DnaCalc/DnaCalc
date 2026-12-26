@@ -217,14 +217,18 @@ fn a_command_does_what_the_samples_of_the_sdk_do() {
     let book = addin.with_file_name("info.xlsm");
     let front = part_text(BOOK, "xl/workbook.xml").replacen("<workbookView ", "<workbookView activeTab=\"2\" ", 1);
     std::fs::write(&book, replace_part(BOOK, "xl/workbook.xml", front.as_bytes())).unwrap();
-    let cells = ["B1", "B2", "B3", "B4", "B5", "B6", "B7"].map(|cell| format!("Data!{cell}"));
+    let cells = ["B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "B10", "B11", "B12", "D1", "B50"].map(|cell| format!("Data!{cell}"));
     let (book, addin) = (book.to_str().unwrap(), addin.to_str().unwrap());
     let (_, said) = dnacalc(&["set", book, "Data!A1", "Test Text", "--out", book]);
+    let (_, more_said) = dnacalc(&["set", book, "Data!D1", "=Nowhere()", "--addin", addin, "--macro-level", "unguarded", "--out", book]);
+    let said = said + &more_said;
     let mut args = vec!["run", book, "--macro", "idioms", "--addin", addin, "--macro-level", "unguarded", "--json"];
     args.extend(cells.iter().map(String::as_str));
     let (report, more) = dnacalc(&args);
     let got: Vec<_> = report["cells"].as_array().unwrap_or_else(|| panic!("{said}{more}")).iter().map(|cell| cell["value"]["value"].clone()).collect();
     // SET.NAME's status, the name's second item, a reference (8), what the cell holds, no refusal of it by ALERT, XOR, and the menu's entry.
-    let want = serde_json::json!([0.0, "Fry", 8.0, "Test Text", 0.0, false, 1.0]);
+    // Then what Excel 16.0.20729 answers to calls that lead nowhere: SELECT and xlUDF of an error, a name in a book that is not
+    // open, a toolbar, the scroll bars, and a formula whose function writes a cell and returns an error Excel does not have.
+    let want = serde_json::json!([0.0, "Fry", 8.0, "Test Text", 0.0, false, 1.0, 32.0, 8.0, "Ref", "Value", 0.0, "Num", null]);
     assert_eq!(Value::Array(got), want, "{more}");
 }
