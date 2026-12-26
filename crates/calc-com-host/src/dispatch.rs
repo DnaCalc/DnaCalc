@@ -1,5 +1,6 @@
 //! Descriptor decoding for vtables and IDispatch. Both produce the same Call.
 use crate::{
+    enumeration::NEW_ENUM,
     projection::State,
     runtime::{Wrapper, abi, error},
     values::{self, Objects},
@@ -14,7 +15,7 @@ use windows::{
         Foundation::*,
         System::{Com::*, Variant::*},
     },
-    core::{GUID, HRESULT, Interface, PCWSTR},
+    core::{GUID, HRESULT, IUnknown, Interface, PCWSTR},
 };
 
 fn pick(interface: InterfaceId, dispid: i32, flags: u16) -> Option<&'static Member> {
@@ -179,6 +180,12 @@ pub(crate) unsafe extern "system" fn invoke(
             return DISP_E_MEMBERNOTFOUND;
         };
         calc_xll_abi::log(|| format!("{}.{} {flags:#x} asked", type_name(&wrapper.target), member.name));
+        if member.dispid == NEW_ENUM && let Some(items) = unsafe { enumerator(this) } {
+            if !output.is_null() {
+                unsafe { output.write(items.into()) };
+            }
+            return S_OK;
+        }
         let result = (|| {
             let _lease = state.office.prepare(&wrapper.target, member)?;
             let _arguments = state.argument_scope();
@@ -255,6 +262,14 @@ pub(crate) unsafe extern "system" fn invoke(
     })
 }
 
+/// What `For Each` over the object goes through.
+unsafe fn enumerator(this: *mut Wrapper) -> Option<IUnknown> {
+    let interface = unsafe { &*this }.target.interface;
+    let raw = this.cast::<c_void>();
+    let collection = unsafe { IDispatch::from_raw_borrowed(&raw) }?.clone();
+    crate::enumeration::items(interface, collection)
+}
+
 pub(crate) unsafe fn decode_slot(
     this: *mut Wrapper,
     interface: InterfaceId,
@@ -269,6 +284,17 @@ pub(crate) unsafe fn decode_slot(
     let Some(member) = Descriptor::get().member_by_slot(interface, slot) else {
         return E_UNEXPECTED;
     };
+    // `_NewEnum` has only its result.
+    if member.dispid == NEW_ENUM && let Some(items) = unsafe { enumerator(this) } {
+        let place = member.params.iter().zip(raw).find(|(param, _)| param.has(ParamFlag::Retval));
+        return match place {
+            Some((_, &place)) if place != 0 => {
+                unsafe { (place as usize as *mut *mut c_void).write(items.into_raw()) };
+                S_OK
+            }
+            _ => E_POINTER,
+        };
+    }
     let result = (|| {
         let _lease = state.office.prepare(&wrapper.target, member)?;
         let _arguments = state.argument_scope();

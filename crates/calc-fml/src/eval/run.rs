@@ -8374,6 +8374,17 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         arguments: &[CalcValue],
         owner: &'static str,
     ) -> Result<CalcValue, String> {
+        // `WorksheetFunction.RTD` in a function: the calling formula reads the topic, as with a typed RTD().
+        if name.eq_ignore_ascii_case("RTD") {
+            let mut values = Vec::with_capacity(arguments.len());
+            for argument in arguments {
+                values.push(match argument.as_reference() {
+                    Some(reference) => self.argument_values_of(reference)?,
+                    None => argument.clone(),
+                });
+            }
+            return calc_func::read_rtd_call(self, &values, true).map(|read| read.value);
+        }
         let target = calc_func::catalogue()
             .resolve_surface(calc_func::Notation::Call, &name.to_ascii_uppercase())
             .map_err(|_| self.refuse_by("an unknown worksheet callback", owner))?;

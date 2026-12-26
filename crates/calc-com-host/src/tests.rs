@@ -710,6 +710,11 @@ impl ObjectModel for WorkbookFixture {
                     .map(|p| p.0)
                     .unwrap_or(""),
             )),
+            (ObjectKey::Range(_), "Areas", _) => Ok(AutoValue::Object(ObjectRef::new(id("Areas"), target.key.clone()))),
+            (ObjectKey::Range(_), "Count", _) if target.interface == id("Areas") => Ok(AutoValue::I4(2)),
+            (ObjectKey::Range(_), "Item", _) if target.interface == id("Areas") => Ok(AutoValue::Object(Self::range())),
+            (ObjectKey::Range(_), "Item", _) => Ok(call.arg(0).clone()),
+            (ObjectKey::Range(_), "CountLarge", _) => Ok(AutoValue::I4(4)),
             (ObjectKey::Range(_), "Address", _) => {
                 Ok(AutoValue::text(&calc_object_model::geometry::address(
                     &Self::reference(),
@@ -814,6 +819,31 @@ fn workbook_ranges_project_metadata_values_and_type_information() {
 
 /// Native-only: arguments for a property that has none go to the default member of its object, in
 /// order (`Application.Workbooks("Book1")` as one IDispatch::Invoke), and the object is released.
+#[test]
+fn for_each_goes_over_a_collection_and_over_every_area_of_a_range() {
+    let _apartment = Apartment::new();
+    let projection = projection();
+    let _model = workbook(&projection);
+    let app = projection.application().unwrap();
+    // The fixture's range has two areas of four cells.
+    let range = dispatch(call(&app, "Range", DISPATCH_PROPERTYGET, vec![VARIANT::from("A1:B2,D1:E2")]).unwrap());
+    let items = IUnknown::try_from(&get(&range, "_NewEnum")).unwrap().cast::<IEnumVARIANT>().unwrap();
+    let mut next = |wanted: usize| {
+        let (mut found, mut given) = (vec![VARIANT::default(); wanted], 0);
+        let answer = unsafe { items.Next(&mut found, &mut given) };
+        found.truncate(given as usize);
+        (answer, found.iter().map(|item| i32::try_from(item).unwrap()).collect::<Vec<_>>())
+    };
+    assert_eq!(next(1), (S_OK, vec![1]));
+    assert_eq!(next(4), (S_OK, vec![2, 3, 4, 1]));
+    assert_eq!(next(9), (S_FALSE, vec![2, 3, 4]));
+    assert_eq!(next(1), (S_FALSE, vec![]));
+    unsafe { items.Reset() }.unwrap();
+    assert_eq!(unsafe { items.Skip(5) }, S_OK);
+    assert!(unsafe { items.Clone() }.is_ok());
+    assert_eq!(next(1), (S_OK, vec![2]));
+}
+
 #[test]
 fn arguments_of_a_property_without_any_go_to_its_objects_default_member() {
     let _apartment = Apartment::new();

@@ -10572,6 +10572,42 @@ mod async_contract {
             "only two topics: {seen:?}"
         );
     }
+    /// `WorksheetFunction.RTD` in a function reads the topic for the formula that calls it, as its own RTD() would.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_function_reads_a_topic_through_the_worksheet_function() {
+        #[derive(Debug)]
+        struct ThroughWorksheetFunction;
+        impl UserFunction for ThroughWorksheetFunction {
+            fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
+                panic!("the calling formula is required")
+            }
+            fn call_with_context(
+                &self,
+                _: &[CalcValue],
+                context: &mut dyn UserFunctionContext,
+            ) -> Result<CalcValue, String> {
+                let text = |text: &str| CalcValue::text(calc_host::value::ExcelText::from_interop_assignment(text));
+                context.worksheet_function("RTD", &[text("Probe.Progid"), text(""), text("t")])
+            }
+        }
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().sheets()[0].id();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        book.set_rtd_connector(Rc::new(NamingConnector(seen.clone())));
+        let mut functions = calc_fml::CallableTable::new();
+        functions.register("Through", Rc::new(ThroughWorksheetFunction)).unwrap();
+        book.set_user_functions(functions);
+        enter(&mut book, at(s, "B1"), "=Through()+1");
+        book.dispatch(SkinIntent::Recalculate);
+        drain(&mut book);
+        assert_eq!(calculated(book.host(), at(s, "B1")), Some(CalcValue::number(2.0)));
+        assert_eq!(seen.borrow().first(), Some(&calc_host::TopicKey::new("Probe.Progid", "", &["t"])));
+        let ProjectedValue::Calculated { calculation, .. } = value(book.host(), at(s, "B1")) else {
+            panic!("calculated")
+        };
+        assert_eq!(calculation.stamp().unwrap().reads.external_inputs.len(), 1, "a refresh calculates the cell again");
+    }
     /// A volatile cell and a newly connected topic (dc-5rwgm): the connection's own ConnectData
     /// value is admitted in the step that read it and is no new volatile epoch, so the volatile
     /// cell computed in that step stays certified. A later refresh is one: the volatile cell
@@ -24859,6 +24895,7 @@ fn dc_v3ikr_27__a_name_inside_let_shows_its_intersection() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_ro7b2__an_xll_function_is_stored_with_its_prefix_and_shown_without() {
+    #[derive(Debug)]
     struct Total;
     impl calc_fml::UserFunction for Total {
         fn call(&self, args: &[CalcValue]) -> Result<CalcValue, String> {
@@ -24869,6 +24906,7 @@ fn dc_ro7b2__an_xll_function_is_stored_with_its_prefix_and_shown_without() {
     let s = book.host().sheets()[0].id();
     let mut functions = calc_fml::CallableTable::new();
     functions.register_provider(calc_fml::CallableProvider::Xll, None, "Own.Total", Rc::new(Total), None).unwrap();
+    functions.register_provider(calc_fml::CallableProvider::Xll, None, "_xll.Own.Total", Rc::new(Total), None).unwrap();
     functions.register_provider(calc_fml::CallableProvider::Vba, None, "Macro", Rc::new(Total), None).unwrap();
     book.set_user_functions(functions);
     let rows = [

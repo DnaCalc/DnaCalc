@@ -93,6 +93,8 @@ mod automation;
 #[cfg(windows)]
 mod dispatch;
 #[cfg(windows)]
+mod enumeration;
+#[cfg(windows)]
 mod events;
 #[cfg(windows)]
 pub mod in_process;
