@@ -106,6 +106,16 @@ impl VbaAddin {
             .snapshot(&self.events, &mut self.session.borrow_mut())
     }
 
+    /// Changes when [`Self::ribbon_snapshot`] gives something new: the add-in asked for it, or the person set a control.
+    pub fn ribbon_revision(&self) -> u64 {
+        self.ribbon.as_ref().ok().and_then(Option::as_ref).map_or(0, AddinRibbon::revision)
+    }
+
+    /// The menu `menu` of `shown` opens. Whether its content is asked for each time, and so again now.
+    pub fn ribbon_opens(&self, shown: &crate::RibbonDocument, menu: &str) -> bool {
+        self.ribbon.as_ref().ok().and_then(Option::as_ref).is_some_and(|ribbon| ribbon.opens(shown, menu))
+    }
+
     /// Send an action to one of the controls in this installed add-in's ribbon.
     pub fn invoke_ribbon(&self, id: &str, input: crate::RibbonInput, in_table: bool) -> Result<(), String> {
         self.ribbon.as_ref().ok().and_then(Option::as_ref)

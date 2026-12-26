@@ -2,7 +2,7 @@
 
 use super::worksheet_menu::{focus_grid, focus_item_in};
 use calc_skin::{ModelChange, PivotCell, Refusal, address, grid::Key, query};
-use dna_kit::{edits, worksheet_menu::Row, InputMode, Seam, Session, ViewCommand, dialog::Target, dialogs::{define_name, format_cells, hyperlink, insert_delete, protection, review}};
+use dna_kit::{addin_menus::{self, Menus}, edits, worksheet_menu::Row, InputMode, Seam, Session, ViewCommand, dialog::Target, dialogs::{define_name, format_cells, hyperlink, insert_delete, protection, review}};
 use std::borrow::Cow;
 use leptos::{
     ev::{MouseEvent, PointerEvent},
@@ -64,8 +64,32 @@ const ITEMS: [Item; 19] = [
     (hyperlink::LINK_TO_RANGE, "Link to this Range"),
 ];
 
+/// Excel's menu of a row heading and that of a column heading differ in these.
+const HEADING_ITEMS: [[Item; 11]; 2] = {
+    use dna_kit::dialogs::insert_delete::{DELETE_COLUMNS, DELETE_ROWS, INSERT_COLUMNS, INSERT_ROWS};
+    const fn items(insert: &'static str, delete: &'static str, size: Item, hide: &'static str, unhide: &'static str) -> [Item; 11] {
+        [
+            ITEMS[0], ITEMS[1], ITEMS[2], ITEMS[3], (insert, "Insert"), (delete, "Delete"), ("grid.clear-contents", "Clear Contents"),
+            (dna_kit::dialogs::format_cells::OPEN, "Format Cells…"), size, (hide, "Hide"), (unhide, "Unhide"),
+        ]
+    }
+    [
+        items(INSERT_ROWS, DELETE_ROWS, ("classic.row-height", "Row Height…"), "grid.hide-rows", "grid.unhide-rows"),
+        items(INSERT_COLUMNS, DELETE_COLUMNS, ("classic.column-width", "Column Width…"), "grid.hide-columns", "grid.unhide-columns"),
+    ]
+};
+
+/// What was right-clicked.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Cell,
+    Row,
+    Column,
+}
+
 #[derive(Clone)]
 struct Menu {
+    part: Part,
     target: Target,
     threaded: Option<bool>,
     link: Option<(calc_skin::Stamp, calc_skin::CellHyperlink)>,
@@ -75,6 +99,8 @@ struct Menu {
     locked: bool,
     /// The cell belongs to a PivotTable, whose cells have entries of their own.
     pivot: Option<PivotCell>,
+    /// What Office calls the menu of such a cell, for the entries of add-ins.
+    office: Menus,
     x: i32,
     y: i32,
 }
@@ -133,7 +159,20 @@ impl Submenu {
 /// The entries as the menu shows them.
 fn rows(session: Session, items: impl IntoIterator<Item = Entry>) -> Vec<Row> {
     let cell = pivot(session);
-    items.into_iter().map(|(command, label)| Row { command, label, off: disabled(session, command), checked: cell.as_ref().is_some_and(|cell| super::pivot_menu::ticked(session, cell, command)) }).collect()
+    items.into_iter().map(|(command, label)| Row {
+        off: disabled(session, command),
+        checked: cell.as_ref().is_some_and(|cell| super::pivot_menu::ticked(session, cell, command)),
+        ..Row::new(command, label)
+    }).collect()
+}
+
+fn office(session: Session) -> Menus {
+    session.mounted::<CellMenu>().0.with_untracked(|menu| menu.as_ref().map_or(&[] as Menus, |menu| menu.office))
+}
+
+/// The entries of the menu itself, with those of the add-ins.
+fn all_rows(session: Session) -> Vec<Row> {
+    addin_menus::with_addins(session, office(session), rows(session, items(session)))
 }
 
 /// What the PivotTable says of the cell whose menu is open.
@@ -161,6 +200,12 @@ fn disabled(session: Session, action: &str) -> Option<&'static str> {
                     format_cells::OPEN => !allowed.format_cells,
                     hyperlink::OPEN => menu.locked || !allowed.insert_hyperlinks,
                     super::pivot_menu::REFRESH | super::pivot_menu::REMOVE | super::pivot_menu::REMOVE_VALUES | super::pivot_menu::DELETE | SUMMARIZE | SHOW => true,
+                    dna_kit::dialogs::insert_delete::INSERT_ROWS => !allowed.insert_rows,
+                    dna_kit::dialogs::insert_delete::INSERT_COLUMNS => !allowed.insert_columns,
+                    dna_kit::dialogs::insert_delete::DELETE_ROWS => !allowed.delete_rows,
+                    dna_kit::dialogs::insert_delete::DELETE_COLUMNS => !allowed.delete_columns,
+                    "classic.row-height" | "grid.hide-rows" | "grid.unhide-rows" => !allowed.format_rows,
+                    "classic.column-width" | "grid.hide-columns" | "grid.unhide-columns" => !allowed.format_columns,
                     paste_special::OPEN | "grid.clear-contents" | super::column_entries::OPEN | define_name::OPEN => menu.locked,
                     _ => false,
                 };
@@ -263,16 +308,21 @@ fn collapse(session: Session) -> bool {
     true
 }
 
-fn current_items(session: Session) -> Vec<Entry> {
+fn current_rows(session: Session) -> Vec<Row> {
     if let Some(open) = session.mounted::<CellMenu>().1.get_untracked()
         && focused().is_some_and(|id| open.items(session).iter().any(|&(command, _)| command == id))
     {
-        return open.items(session);
+        return rows(session, open.items(session));
     }
-    items(session).collect()
+    all_rows(session)
 }
 
 fn items(session: Session) -> impl Iterator<Item = Entry> {
+    let heading = session.mounted::<CellMenu>().0.with_untracked(|menu| match menu.as_ref()?.part {
+        Part::Cell => None,
+        Part::Row => Some(HEADING_ITEMS[0]),
+        Part::Column => Some(HEADING_ITEMS[1]),
+    });
     let pivot = pivot(session).map(|cell| super::pivot_menu::items(session, &cell, [COPY, SORT, SUMMARIZE, SHOW, FILTER, DETAIL, MOVE]));
     let read_only = session
         .summary()
@@ -283,7 +333,7 @@ fn items(session: Session) -> impl Iterator<Item = Entry> {
         .with_untracked(|menu| menu.as_ref().and_then(|menu| menu.threaded));
     let notes = protection::sheet_allowance(session).is_none_or(|allowed| allowed.objects);
     pivot
-        .unwrap_or_else(|| ITEMS.map(|(command, label)| (command, label.into())).to_vec())
+        .unwrap_or_else(|| heading.as_ref().map_or(&ITEMS[..], |items| items).iter().map(|&(command, label)| (command, label.into())).collect())
         .into_iter()
         .filter_map(move |(command, label)| {
             if command == review::NOTE.command {
@@ -306,16 +356,22 @@ fn items(session: Session) -> impl Iterator<Item = Entry> {
         .filter(move |&(command, _)| !read_only || command == COPY)
 }
 
-fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
+fn open(session: Session, part: Part, x: i32, y: i32) -> Result<(), String> {
     if session.mode() != InputMode::Ready || !matches!(session.seam(), Seam::Idle) {
         return Err("Finish the current worksheet action first.".into());
     }
     let target = Target::selection(session)?;
     // A view that declares a menu for a cell shows its own in place of this one.
-    if dna_kit::command_bar::open_view_menu(session, "cell", (x, y)) {
+    let name = match part {
+        Part::Cell => "cell",
+        Part::Row => "row",
+        Part::Column => "column",
+    };
+    if dna_kit::command_bar::open_view_menu(session, name, (x, y)) {
         return Ok(());
     }
     session.mounted::<CellMenu>().1.set(None);
+    let mut office: Menus = &["ContextMenuCell"];
     // Use the accepted tile at the selection's revision for both the
     // annotation caption and the hyperlink, including Shift+F10.
     let mut threaded = None;
@@ -323,7 +379,12 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
     let mut clear = None;
     let mut reapply = false;
     let mut in_pivot = false;
-    if let Some(window) = session.mounted::<CellMenu>().2.get_untracked() {
+    match part {
+        Part::Cell => {}
+        Part::Row => office = &["ContextMenuRow"],
+        Part::Column => office = &["ContextMenuColumn"],
+    }
+    if let Some(window) = session.mounted::<CellMenu>().2.get_untracked().filter(|_| part == Part::Cell) {
         window.with_untracked(|shown| {
             let Some(shown) = shown else { return };
             let stamp = shown.stamp(session);
@@ -336,6 +397,11 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
             }
             let Some(geometry) = &shown.geometry else { return };
             in_pivot = super::contains_cell(&geometry.pivot_tables, target.active);
+            if in_pivot {
+                office = &["ContextMenuPivotTable"];
+            } else if geometry.table_bounds.iter().any(|(whole, _)| super::contains_cell(std::slice::from_ref(whole), target.active)) {
+                office = &["ContextMenuListRange"];
+            }
             if let Some(area) = geometry.auto_filter_areas.iter()
                 .find(|area| super::contains_cell(std::slice::from_ref(*area), target.active))
             {
@@ -354,7 +420,8 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
     let menu_keys = move || session.menu_opens("[data-dnacalc=worksheet-cell-menu]", move || {
         session.mounted::<CellMenu>().0.try_with_untracked(Option::is_some) == Some(true)
     });
-    let menu = Menu { threaded, link, clear, reapply, locked: false, pivot: None, target, x, y };
+    addin_menus::opens(session, office);
+    let menu = Menu { part, threaded, link, clear, reapply, locked: false, pivot: None, office, target, x, y };
     if in_pivot {
         session.ask_in_turn(query::PivotCellAt { at: menu.target.active }, move |answer| {
             if session.mode() != InputMode::Ready || Target::selection(session).as_ref() != Ok(&menu.target) {
@@ -404,11 +471,8 @@ fn open_selected(session: Session) -> Result<(), String> {
         .flatten()
         .ok_or("Show the selected cell first.")?;
     let bounds = cell.get_bounding_client_rect();
-    open(
-        session,
-        bounds.left().round() as i32,
-        bounds.bottom().round() as i32,
-    )
+    open_heard(session, Part::Cell, bounds.left().round() as i32, bounds.bottom().round() as i32, true);
+    Ok(())
 }
 
 fn clicked_cell(session: Session, event: &MouseEvent) -> Option<Key> {
@@ -440,7 +504,7 @@ pub(super) fn on_context(session: Session, event: &MouseEvent) {
     }
 }
 
-fn open_at(session: Session, at: Key, x: i32, y: i32) -> bool {
+pub(super) fn open_at(session: Session, at: Key, x: i32, y: i32) -> bool {
     if session.mode() != InputMode::Ready {
         return false;
     }
@@ -448,10 +512,20 @@ fn open_at(session: Session, at: Key, x: i32, y: i32) -> bool {
         let dna_kit::Live::Ready(geometry) = session.worksheet_geometry() else { return false };
         super::select_cell_or_merge(session, at, &geometry.body.merges);
     }
-    open(session, x, y).is_ok()
+    open_heard(session, Part::Cell, x, y, false);
+    true
 }
 
-/// A right click on a row or column heading: the menu the view declares for it, where it declares one. The
+/// Open the menu, unless a macro that listens to right clicks does something else.
+fn open_heard(session: Session, part: Part, x: i32, y: i32, says_why_not: bool) {
+    session.click(super::selected_areas(session), true, move || {
+        if let Err(reason) = open(session, part, x, y) && says_why_not {
+            session.refuse(calc_skin::Refusal::Invalid { reason });
+        }
+    });
+}
+
+/// A right click on a row or column heading: the menu the view declares for it, or else Excel's. The
 /// heading is selected first unless its row or column is selected whole already.
 fn heading_context(session: Session, event: &MouseEvent) {
     let Some(heading) = event.target().and_then(|target| target.dyn_into::<Element>().ok())
@@ -466,7 +540,6 @@ fn heading_context(session: Session, event: &MouseEvent) {
         heading.get_attribute("data-sheet-column").and_then(|letters| address::parse_address(&format!("{letters}1"))).map(|(_, column)| column)
     };
     let Some(index) = index else { return };
-    let target = if rows { "row" } else { "column" };
     let whole = super::selected_areas(session).iter().any(|area| {
         let calc_skin::grid::Area(first, last) = *area;
         if rows {
@@ -475,7 +548,7 @@ fn heading_context(session: Session, event: &MouseEvent) {
             first.2 == 1 && last.2 == super::LAST_ROW && (first.3..=last.3).contains(&index)
         }
     });
-    if !dna_kit::command_bar::open_view_menu(session, target, (event.client_x(), event.client_y())) {
+    if session.mode() != InputMode::Ready || !matches!(session.seam(), Seam::Idle) {
         return;
     }
     if !whole {
@@ -484,6 +557,7 @@ fn heading_context(session: Session, event: &MouseEvent) {
             args: serde_json::json!([[rows, index], "replace", null]),
         });
     }
+    open_heard(session, if rows { Part::Row } else { Part::Column }, event.client_x(), event.client_y(), false);
     event.prevent_default();
     event.stop_propagation();
 }
@@ -500,7 +574,7 @@ fn take_menu(session: Session) -> Option<Menu> {
 }
 
 pub(super) fn escape(session: Session) -> bool {
-    collapse(session) || cancel(session)
+    addin_menus::close(session, COMPONENT) || collapse(session) || cancel(session)
 }
 
 // Session locals survive a view switch. Dismiss both levels when the grid unmounts.
@@ -535,11 +609,15 @@ fn choose(session: Session, action: &'static str) -> Result<(), String> {
         expand(session, action, true);
         return Ok(());
     }
+    let office = office(session);
     let menu = take_menu(session).ok_or("Open the worksheet cell menu first.")?;
     if Target::selection(session).as_ref() != Ok(&menu.target) {
         return Err(
             "The worksheet or selection changed. Open the worksheet cell menu again.".into(),
         );
+    }
+    if addin_menus::run(session, office, action) {
+        return Ok(());
     }
     // The target command publishes its own refusal, including its user-facing label.
     if let Some(at) = menu.clear.filter(|_| action == CLEAR) {
@@ -558,17 +636,17 @@ fn choose(session: Session, action: &'static str) -> Result<(), String> {
 
 fn move_focus(session: Session, next: bool) {
     let current = focused();
-    let visible: Vec<_> = current_items(session).into_iter().filter(|item| disabled(session, item.0).is_none()).collect();
+    let visible: Vec<_> = current_rows(session).into_iter().filter(Row::takes_keys).map(|row| row.command).collect();
     if visible.is_empty() { return; }
-    if visible.iter().any(|item| item.0 == SORT) {
+    if visible.contains(&SORT) {
         collapse(session);
     }
     let step = if next { 1 } else { visible.len() - 1 };
     let index = visible
         .iter()
-        .position(|&(command, _)| current.as_deref() == Some(command))
+        .position(|&command| current.as_deref() == Some(command))
         .map_or(0, |index| (index + step) % visible.len());
-    focus_item_in(COMPONENT, visible[index].0);
+    focus_item_in(COMPONENT, visible[index]);
 }
 
 pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewCommand> {
@@ -588,11 +666,11 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<Vie
             &["Enter", "Space"],
             move |_| {
                 let current = focused();
-                if let Some((command, _)) = current_items(session)
+                if let Some(row) = current_rows(session)
                     .into_iter()
-                    .find(|&(command, _)| current.as_deref() == Some(command))
+                    .find(|row| current.as_deref() == Some(row.command))
                 {
-                    choose(session, command)?;
+                    choose(session, row.command)?;
                 }
                 Ok(())
             },
@@ -676,9 +754,9 @@ pub(super) fn view(session: Session, window: Memo<Option<super::VisibleWorksheet
         if menu.get().is_some() {
             request_animation_frame(move || {
                 if menu.try_get_untracked().flatten().is_some()
-                    && let Some((command, _)) = items(session).next()
+                    && let Some(row) = all_rows(session).into_iter().find(Row::takes_keys)
                 {
-                    focus_item_in(COMPONENT, command);
+                    focus_item_in(COMPONENT, row.command);
                 }
             });
         }
@@ -691,7 +769,9 @@ pub(super) fn view(session: Session, window: Memo<Option<super::VisibleWorksheet
     };
     move || {
         menu.get().map(|menu| {
-            let panel = dna_kit::worksheet_menu::panel_with_submenus(
+            let panel = addin_menus::panel(
+                session,
+                menu.office,
                 COMPONENT,
                 "Worksheet cell commands",
                 (menu.x, menu.y),

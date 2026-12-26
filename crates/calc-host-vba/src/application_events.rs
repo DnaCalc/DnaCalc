@@ -24,6 +24,10 @@ impl ApplicationEventObserver for WorkbookEvents {
         }
         self.tell_application(origin, session, event, cancel)
     }
+
+    fn hears(&self, event: &str) -> bool {
+        self.application_events.as_ref().is_some_and(|source| source.is_heard(event))
+    }
 }
 
 fn name(event: ApplicationEvent<'_>) -> &'static str {
@@ -37,6 +41,7 @@ fn name(event: ApplicationEvent<'_>) -> &'static str {
         E::SheetActivation { active: true, .. } => "SheetActivate",
         E::SheetActivation { active: false, .. } => "SheetDeactivate",
         E::SheetBeforeDoubleClick { .. } => "SheetBeforeDoubleClick",
+        E::SheetBeforeRightClick { .. } => "SheetBeforeRightClick",
         E::WorkbookNewSheet { .. } => "WorkbookNewSheet",
         E::WorkbookBeforeSave { .. } => "WorkbookBeforeSave",
         E::WorkbookAfterSave { .. } => "WorkbookAfterSave",
@@ -95,14 +100,14 @@ impl WorkbookEvents {
                         (vec![origin.sheet_object(sheet)?], None, None)
                     }
                     E::SheetSelectionChange { target, .. } | E::SheetChange { target, .. }
-                    | E::SheetBeforeDoubleClick { target } => of_range(target)?,
+                    | E::SheetBeforeDoubleClick { target } | E::SheetBeforeRightClick { target } => of_range(target)?,
                 })
             })()
             .map_err(|error: calc_object_model::AutoError| error.description())?;
             let cancels = matches!(
                 event,
-                E::SheetBeforeDoubleClick { .. } | E::WorkbookBeforeSave { .. } | E::WorkbookBeforePrint
-                    | E::WorkbookBeforeClose
+                E::SheetBeforeDoubleClick { .. } | E::SheetBeforeRightClick { .. } | E::WorkbookBeforeSave { .. }
+                    | E::WorkbookBeforePrint | E::WorkbookBeforeClose
             );
             origin.with_event_session(session, self.file_project, || {
                 source.application_event(name, objects, target, flag, cancels.then_some(cancel), self.max_steps)

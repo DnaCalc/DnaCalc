@@ -241,6 +241,25 @@ impl App {
     }
 }
 
+/// The id and label of each button that can be used, in the menus too.
+fn buttons(ribbons: &[calc_com_host::ComRibbon]) -> Vec<(String, String)> {
+    fn within(element: &calc_xml::RibbonElement, found: &mut Vec<(String, String)>) {
+        if ["enabled", "visible"].iter().any(|name| element.attribute(name) == Some("false")) {
+            return;
+        }
+        if let (calc_xml::RibbonKind::Button, Some(id), Some(_)) = (element.kind, element.attribute("id"), element.attribute("onAction")) {
+            found.push((id.into(), element.attribute("label").unwrap_or(id).into()));
+        }
+        element.children.iter().for_each(|child| within(child, found));
+    }
+    let mut found = Vec::new();
+    ribbons.iter().for_each(|shown| {
+        assert!(shown.errors.is_empty(), "{}: {:?}", shown.progid, shown.errors);
+        within(&shown.ribbon.root, &mut found);
+    });
+    found
+}
+
 #[test]
 #[ignore = "needs the key name of an installed VSTO add-in for Excel in VSTO_ADDIN, and Microsoft's VSTO runtime"]
 fn an_installed_vsto_addin_connects_with_microsofts_runtime() {
@@ -251,12 +270,12 @@ fn an_installed_vsto_addin_connects_with_microsofts_runtime() {
     let connected = app.projection.connect_com_addin(&progid, true);
     let object = app.projection.com_addins().unwrap().into_iter().find(|addin| addin.progid.eq_ignore_ascii_case(&progid));
     println!("{progid}: {connected:?} {object:?}\n  said {:?}", answers.take());
-    let buttons = app.projection.ribbon_buttons();
+    let buttons = app.projection.com_ribbons().map(|ribbons| buttons(&ribbons));
     println!("  buttons {buttons:?}");
     // Its commands are somebody's own, so only the one named here is run.
     let press = std::env::var("VSTO_PRESS").unwrap_or_default();
-    for button in buttons.iter().flatten().filter(|button| !press.is_empty() && button.label == press) {
-        let clicked = app.projection.click_ribbon(button.token);
+    for (id, _) in buttons.iter().flatten().filter(|(_, label)| !press.is_empty() && *label == press) {
+        let clicked = app.projection.use_ribbon(&progid, id, calc_xml::RibbonInput::Click);
         std::thread::sleep(std::time::Duration::from_millis(200));
         println!("  {press}: {clicked:?} {:?}", answers.take());
         let session = app.session.borrow();
@@ -300,16 +319,16 @@ fn netoffice_samples_connect_show_their_ribbon_and_answer_its_buttons() {
         let (projection, panes) = (&app.projection, &app.panes);
 
         let connected = projection.connect_com_addin(progid, true);
-        let buttons = projection.ribbon_buttons();
-        println!("{progid}: {connected:?}\n  buttons {:?}", buttons.as_ref().map(|all| all.iter().map(|one| one.label.clone()).collect::<Vec<_>>()));
+        let buttons = projection.com_ribbons().map(|ribbons| buttons(&ribbons));
+        println!("{progid}: {connected:?}\n  buttons {buttons:?}");
         let said = answers.take();
         println!("  said {said:?}");
         // The samples show a message box for whatever goes wrong in them.
         let mut worked = connected.is_ok() && buttons.is_ok() && said.is_empty();
-        for button in buttons.unwrap_or_default() {
-            let clicked = projection.click_ribbon(button.token);
+        for (id, label) in buttons.unwrap_or_default() {
+            let clicked = projection.use_ribbon(progid, &id, calc_xml::RibbonInput::Click);
             std::thread::sleep(std::time::Duration::from_millis(200));
-            println!("  {}: {clicked:?} {:?}", button.label, answers.take());
+            println!("  {label}: {clicked:?} {:?}", answers.take());
             worked &= clicked.is_ok();
         }
         println!("  panes {:?}", panes.log.borrow());

@@ -33,6 +33,7 @@ mod panes;
 mod ribbon;
 mod vsto;
 pub use panes::{PanePlace, TaskPanes};
+pub use ribbon::ComRibbon;
 
 type Result<T> = std::result::Result<T, AutoError>;
 fn failure<T>(code: HRESULT) -> Result<T> {
@@ -110,7 +111,7 @@ struct Addin {
     ui_requested: Cell<bool>,
     xml: RefCell<String>,
     ribbon_initialized: Cell<bool>,
-    ribbon: RefCell<Option<Rc<ribbon::LiveRibbon>>>,
+    ribbon: RefCell<Option<Rc<ribbon::Provided>>>,
 }
 impl Drop for Addin {
     fn drop(&mut self) {
@@ -1228,6 +1229,25 @@ mod tests {
         }
     }
 
+    /// The buttons that a page shows as usable.
+    fn labels(projection: &crate::Projection) -> Vec<String> {
+        fn within(element: &calc_xml::RibbonElement, labels: &mut Vec<String>) {
+            if ["enabled", "visible"].iter().any(|name| element.attribute(name) == Some("false")) {
+                return;
+            }
+            if element.kind == calc_xml::RibbonKind::Button {
+                labels.push(element.attribute("label").unwrap_or_default().into());
+            }
+            element.children.iter().for_each(|child| within(child, labels));
+        }
+        let mut labels = Vec::new();
+        for shown in projection.com_ribbons().unwrap() {
+            assert!(shown.errors.is_empty(), "{:?}", shown.errors);
+            within(&shown.ribbon.root, &mut labels);
+        }
+        labels
+    }
+
     /// Microsoft's VSTO runtime as we know it from its documentation: it loads one add-in, whose ribbon is a service.
     #[implement(IManagedAddin, IServiceProvider, Agile = false)]
     struct Runtime {
@@ -1293,10 +1313,8 @@ mod tests {
         assert!(office.connect_startup(&collection).is_empty());
         assert_eq!(seen.get(), application.as_raw() as usize);
 
-        let buttons = projection.ribbon_buttons().unwrap();
-        assert_eq!(buttons.len(), 1);
-        assert_eq!(buttons[0].label, "Run test");
-        projection.click_ribbon(buttons[0].token).unwrap();
+        assert_eq!(labels(&projection), ["Run test"]);
+        projection.use_ribbon("fixture", "run", calc_xml::RibbonInput::Click).unwrap();
         assert!(trace.calls.borrow().contains(&("onAction", 0)));
         // The runtime loads, and the add-in's own class is not called as another add-in is.
         assert!(!trace.calls.borrow().iter().any(|(call, _)| *call == "connection" || *call == "startup"));
@@ -1305,7 +1323,7 @@ mod tests {
         assert_eq!(office.connect(&refused, Connection::AfterStartup), Err(AutoError::Status(E_ACCESSDENIED.0)));
         office.connect(&node, Connection::UserClosed).unwrap();
         assert_eq!(*loads.borrow(), ["load C:\\Sample.vsto|vstolocal", "load refused", "unload"]);
-        assert!(projection.ribbon_buttons().unwrap().is_empty());
+        assert!(projection.com_ribbons().unwrap().is_empty());
         unsafe { CoRevokeClassObject(cookie) }.unwrap();
         drop(projection);
     }
@@ -1379,11 +1397,8 @@ mod tests {
             [("connection", 1), ("update", 0), ("startup", 0)]
         );
 
-        let buttons = projection.ribbon_buttons().unwrap();
-        assert_eq!(buttons.len(), 1);
-        assert_eq!(buttons[0].label, "Run test");
-        assert!(buttons[0].enabled && buttons[0].visible);
-        projection.click_ribbon(buttons[0].token).unwrap();
+        assert_eq!(labels(&projection), ["Run test"]);
+        projection.use_ribbon("fixture", "run", calc_xml::RibbonInput::Click).unwrap();
         let ui = trace.ribbon.borrow().clone().unwrap();
         let mut arg = VARIANT::from("run");
         let params = DISPPARAMS {
@@ -1404,9 +1419,9 @@ mod tests {
             )
         }
         .unwrap();
-        assert_eq!(projection.ribbon_buttons().unwrap(), buttons);
+        assert_eq!(labels(&projection), ["Run test"]);
         projection.close_addins().unwrap();
-        assert!(projection.click_ribbon(buttons[0].token).is_err());
+        assert!(projection.use_ribbon("fixture", "run", calc_xml::RibbonInput::Click).is_err());
         assert_eq!(
             *trace.calls.borrow(),
             [

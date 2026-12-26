@@ -678,6 +678,19 @@ pub struct ColorPalette {
     pub rows: Vec<Vec<ThemeSwatch>>,
 }
 
+/// See [`WorkbookSummary::heard_clicks`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeardClicks {
+    pub double: bool,
+    pub right: bool,
+}
+
+impl HeardClicks {
+    fn none(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The reply to a committed change to the workbook's sheets: the stamp it produced, with the sheet and
 /// selection the host left this window on. A client shows them as they are and selects nothing itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -747,6 +760,10 @@ pub struct WorkbookSummary {
     /// Ctrl+Shift+K. New in 1.82.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub macro_keys: Vec<String>,
+    /// The clicks that a macro or an add-in listens to: ask with [`crate::WorkbookRequest::TellClick`] before one of them does
+    /// anything. New in 1.91.
+    #[serde(default, skip_serializing_if = "HeardClicks::none")]
+    pub heard_clicks: HeardClicks,
     pub edited: bool,
     pub layout_edited: bool,
     pub date1904: bool,

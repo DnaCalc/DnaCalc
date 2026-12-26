@@ -530,7 +530,7 @@ fn dc_gm23w__an_add_in_can_stop_a_save_and_a_close() {
     }));
     let events = [
         "WorkbookBeforeSave", "WorkbookAfterSave", "WorkbookBeforeClose", "WorkbookBeforePrint", "WorkbookNewSheet", "SheetActivate",
-        "SheetDeactivate", "SheetBeforeDoubleClick", "WorkbookOpen", "NewWorkbook",
+        "SheetDeactivate", "SheetBeforeDoubleClick", "SheetBeforeRightClick", "WorkbookOpen", "NewWorkbook",
     ];
     listen(&host, &events).unwrap();
     let take = |host: &SkinHost| {
@@ -558,10 +558,17 @@ fn dc_gm23w__an_add_in_can_stop_a_save_and_a_close() {
     assert_eq!(take(&host), expected);
     let at = session(&mut |session| {
         let at = CellKey::new(session.host().sheets()[0].id(), 3, 2).unwrap();
-        session.notify_before_double_click(at).unwrap()
+        session.notify_before_double_click(at).unwrap() == Some(true)
     });
     assert!(!at);
     assert_eq!(take(&host), ["SheetBeforeDoubleClick Sheet1 $B$3 false"]);
+    let stopped = session(&mut |session| {
+        let at = CellKey::new(session.host().sheets()[0].id(), 3, 2).unwrap();
+        assert!(session.hears_clicks(true));
+        session.notify_before_right_click(vec![calc_host::value::GridArea::cell(at)]).unwrap() == Some(true)
+    });
+    assert!(!stopped);
+    assert_eq!(take(&host), ["SheetBeforeRightClick Sheet1 $B$3 false"]);
     // A sheet that a macro adds becomes the active one.
     macros.run(&host, Some("A"), "ADD", |workbook| {
         let (class, sheets) = ask(workbook.as_ref(), &[CalcValue::number(0.), text("Worksheets"), text("get"), text("")]).remove(0);

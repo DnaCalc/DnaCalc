@@ -569,6 +569,31 @@ impl State {
             self.session_mut().dispatch(calc_host::SkinIntent::Recalculate);
         }
         self.record_macro_changes(before, &start.procedure);
+        let click = self.session_mut().take_click();
+        if let (Some((event, false)), Some(connection)) = (click, start.connection) {
+            use calc_host::DocumentEvent as E;
+            let (at, right) = match event {
+                E::BeforeDoubleClick { at } => (Some(at), false),
+                E::BeforeRightClick { areas } => (areas.first().map(|area| area.first()), true),
+                _ => (None, false),
+            };
+            if let Some(at) = at {
+                self.ended_clicks.push((connection, calc_skin::ViewRequest::FinishClick { at: calc_skin::grid::Key::of(at), right }));
+            }
+        }
+    }
+
+    /// The person clicked `areas`, and nothing else has come of it yet. Whether the page goes on with what the click does.
+    pub(crate) fn tell_click(&mut self, areas: Vec<calc_skin::grid::Area>, right: bool) -> Result<bool, Refusal> {
+        let areas = areas.into_iter().map(crate::grid_area).collect::<Result<Vec<_>, _>>()?;
+        let first = *areas.first().ok_or_else(|| crate::invalid("Nothing was clicked."))?;
+        let before = self.stamp();
+        let told = {
+            let mut session = self.session_mut();
+            if right { session.notify_before_right_click(areas) } else { session.notify_before_double_click(first.first()) }
+        };
+        self.record_macro_changes(before, if right { "BeforeRightClick" } else { "BeforeDoubleClick" });
+        Ok(told.map_err(|reason| Refusal::Excel { reason })? == Some(false))
     }
 
     /// Let the modeless forms of the workbook's project take their windows' input.
@@ -614,7 +639,7 @@ impl State {
     }
 
     pub(crate) fn has_macro_result(&self, connection: u64) -> bool {
-        self.macro_results.iter().any(|done| done.connection == connection)
+        self.macro_results.iter().any(|done| done.connection == connection) || self.ended_clicks.iter().any(|(own, _)| *own == connection)
     }
 }
 
@@ -746,6 +771,18 @@ pub(crate) fn show_started(host: &Rc<RefCell<State>>, connection: Option<u64>) {
 }
 
 impl Connection {
+    /// This page goes on with its clicks whose macro waited and has ended.
+    pub(crate) fn take_ended_clicks(&self, state: &mut State) {
+        let (own, rest) = std::mem::take(&mut state.ended_clicks).into_iter().partition(|(connection, _)| *connection == self.id);
+        state.ended_clicks = rest;
+        let own: Vec<(u64, calc_skin::ViewRequest)> = own;
+        if !own.is_empty() {
+            let mut local = self.local.borrow_mut();
+            local.macro_ended = true;
+            local.macro_views.extend(own.into_iter().map(|(_, request)| request));
+        }
+    }
+
     /// Whether `message` may pass while a macro waits at a prompt: its answer, and what only looks.
     pub(crate) fn passes_waiting_macro(message: &Message) -> bool {
         use WorkbookRequest as R;

@@ -66,7 +66,7 @@ mod wire_session;
 mod workbook_choices;
 
 pub use addin_macros::AddinMacros;
-pub use addin_ribbon::{RibbonPress, RibbonRun, XllRibbon, ribbon_controls};
+pub use addin_ribbon::{LivePress, RibbonPress, RibbonRun, XllRibbon, live_press, ribbon_controls};
 pub use addins::{
     AddinChoice, AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, guide_says_it_loads, page_addin_routes,
     vba_addin_features,
@@ -235,6 +235,8 @@ struct State {
     waiting_macro: Option<waiting_macro::WaitingMacro>,
     /// How the runs that paused ended, until their connections send it.
     macro_results: Vec<waiting_macro::MacroResult>,
+    /// Clicks whose macro waited and has ended, by the connection that told of them.
+    ended_clicks: Vec<(u64, ViewRequest)>,
     /// The files macros wrote where a page granted a name to save under, for that page.
     written_files: Vec<file_grants::Written>,
 }
@@ -821,6 +823,7 @@ impl SkinHost {
                 surface_settled: Vec::new(),
                 waiting_macro: None,
                 macro_results: Vec::new(),
+                ended_clicks: Vec::new(),
                 written_files: Vec::new(),
             })),
         })
@@ -2743,6 +2746,7 @@ impl Connection {
             // unacknowledged.
             (Some(agreed), Ok(mut state)) => {
                 state.post_pane_events();
+                self.take_ended_clicks(&mut state);
                 state
                     .surfaces
                     .take(self.id)
@@ -3066,6 +3070,19 @@ impl Connection {
             WorkbookRequest::Navigate(target) => {
                 self.navigate(target)?;
                 WorkbookReply::Accepted
+            }
+            WorkbookRequest::TellClick { workbook, areas, right } => {
+                if !matches!(self.origin, Origin::User { .. }) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                let mut state = self.host.borrow_mut();
+                self.check_write(&state)?;
+                if workbook != state.stamp().workbook {
+                    return Err(invalid("This click was in another workbook."));
+                }
+                let goes_on = state.tell_click(areas, right)?;
+                self.local.borrow_mut().macro_ended = true;
+                WorkbookReply::Clicked { goes_on }
             }
             WorkbookRequest::ReviewMacro { procedure } => {
                 WorkbookReply::MacroReview(self.review_macro(procedure)?)

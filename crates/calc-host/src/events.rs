@@ -68,6 +68,11 @@ pub enum DocumentEvent {
         /// Cell nearest the double-click.
         at: CellKey,
     },
+    /// Cells of a worksheet were right-clicked; a handler may keep the menu from opening.
+    BeforeRightClick {
+        /// What is selected by then: the cell under the pointer, or the selection around it.
+        areas: Vec<GridArea>,
+    },
     /// A worksheet or chart sheet was added.
     NewSheet {
         /// The new sheet.
@@ -133,6 +138,10 @@ pub trait WorkbookEventHandler {
         _target: &[GridArea],
     ) -> Result<(), String> {
         Ok(())
+    }
+    /// Whether [`Self::document_event`] has a handler of double clicks, or of right clicks.
+    fn hears_clicks(&self, _right: bool) -> bool {
+        true
     }
     /// Tell the project's own listeners to the application that a calculation ended.
     fn after_calculate(&self, _session: &mut HostSession) -> Result<(), String> {
@@ -212,6 +221,10 @@ pub trait WorkbookEventObserver {
         _target: &[GridArea],
     ) -> Result<(), String> {
         Ok(())
+    }
+    /// Whether [`Self::document_event`] may do something at a double click, or at a right click.
+    fn hears_clicks(&self, _right: bool) -> bool {
+        false
     }
     /// Observe a document event after the owning handler and take part in cancellation.
     fn document_event(
@@ -476,6 +489,8 @@ pub(crate) struct WorkbookEventState {
     automation_print: bool,
     /// Whether the macro's `BeforePrint` told last was cancelled.
     print_cancelled: bool,
+    /// The click told last, once its handlers have ended, and whether one of them cancelled it.
+    click: Option<(DocumentEvent, bool)>,
     /// An event of the running host call waits, so the call's later events queue behind it.
     holding: bool,
     /// The waiting events with those behind them: one queue for each host call that raised them, innermost first.
@@ -506,6 +521,7 @@ impl Default for WorkbookEventState {
             active_change: None,
             automation_print: false,
             print_cancelled: false,
+            click: None,
             holding: false,
             paused: Vec::new(),
         }
@@ -645,6 +661,9 @@ impl HostSession {
         };
         if matches!(notice, Notice::Document(DocumentEvent::BeforePrint)) {
             self.workbook_events.print_cancelled = cancel;
+        }
+        if let Notice::Document(event @ (DocumentEvent::BeforeDoubleClick { .. } | DocumentEvent::BeforeRightClick { .. })) = &notice {
+            self.workbook_events.click = Some((event.clone(), cancel));
         }
         if changes {
             let change = std::mem::replace(&mut self.workbook_events.active_change, enclosing);
@@ -1097,10 +1116,7 @@ impl HostSession {
 
     /// Raise a document event, calling the owning handler before the observers.
     pub(crate) fn notify_document_event(&mut self, event: DocumentEvent) -> bool {
-        if !matches!(
-            event,
-            DocumentEvent::BeforeClose | DocumentEvent::BeforePrint | DocumentEvent::BeforeDoubleClick { .. }
-        ) {
+        if !matches!(event, DocumentEvent::BeforeClose | DocumentEvent::BeforePrint) {
             self.notify(Notice::Document(event));
             return false;
         }
@@ -1166,14 +1182,38 @@ impl HostSession {
         self.notify_document_event(DocumentEvent::BeforeClose)
     }
 
-    /// Fire the worksheet event before taking the grid double-click's default action.
-    pub fn notify_before_double_click(&mut self, at: CellKey) -> Result<bool, String> {
-        if !self.host.model().sheet_by_id(at.sheet()).is_some_and(|sheet| {
-            sheet.kind() == calc_doc_model::SheetKind::Worksheet
-        }) {
-            return Err("The double-click target worksheet is unavailable".into());
+    /// Tell the macros and add-ins that a person double-clicked `at`, before the double click does anything. Whether one of
+    /// them cancelled that; `None` while a handler waits at a question ([`Self::take_click`] knows later).
+    pub fn notify_before_double_click(&mut self, at: CellKey) -> Result<Option<bool>, String> {
+        self.notify_click(at.sheet(), DocumentEvent::BeforeDoubleClick { at })
+    }
+
+    /// The same for a right click, before its menu opens. `areas` is what is selected by then.
+    pub fn notify_before_right_click(&mut self, areas: Vec<GridArea>) -> Result<Option<bool>, String> {
+        let sheet = areas.first().ok_or("Nothing was right-clicked")?.sheet();
+        self.notify_click(sheet, DocumentEvent::BeforeRightClick { areas })
+    }
+
+    fn notify_click(&mut self, sheet: SheetId, event: DocumentEvent) -> Result<Option<bool>, String> {
+        let kind = self.host.model().sheet_by_id(sheet).map(|sheet| sheet.kind());
+        if kind != Some(calc_doc_model::SheetKind::Worksheet) {
+            return Err("The clicked worksheet is unavailable".into());
         }
-        Ok(self.notify_document_event(DocumentEvent::BeforeDoubleClick { at }))
+        self.workbook_events.click = None;
+        self.notify_document_event(event);
+        Ok(self.take_click().map(|(_, cancelled)| cancelled))
+    }
+
+    /// The click whose handlers have ended since it was told, and whether one of them cancelled it.
+    pub fn take_click(&mut self) -> Option<(DocumentEvent, bool)> {
+        self.workbook_events.click.take()
+    }
+
+    /// Whether a macro or an add-in listens to double clicks, or to right clicks. An add-in that may listen counts.
+    pub fn hears_clicks(&self, right: bool) -> bool {
+        self.workbook_events_enabled()
+            && (self.workbook_events.owner.as_ref().is_some_and(|owner| owner.hears_clicks(right))
+                || self.workbook_events.observers.values().any(|observer| observer.hears_clicks(right)))
     }
 
     /// A person pressed Print. Build the print snapshot after this event returns unless cancelled.

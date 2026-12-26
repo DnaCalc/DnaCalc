@@ -321,6 +321,11 @@ impl RibbonProfile {
         installed().lock().ok()?.get(id).map(|(_, resolved)| *resolved)
     }
 
+    /// The built-in profile's controls.
+    pub fn excel_resolved() -> &'static Resolved {
+        Self::resolved(&Self::excel().id).expect("the built-in profile")
+    }
+
     /// A registered profile by its keymap profile name: the built-in one, or one given to [`Self::install`].
     pub fn named(id: &str) -> Option<&'static Self> {
         if id == Self::excel().id {

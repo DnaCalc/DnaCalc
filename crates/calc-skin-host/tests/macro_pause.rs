@@ -1243,6 +1243,93 @@ End Sub
     assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
 }
 
+/// A double click and a right click reach the sheet, the workbook and the application before they do anything. A handler
+/// cancels what the click does, and one that asks first decides it when it has its answer.
+#[test]
+fn macros_hear_a_click_before_it_does_anything() {
+    let bench = Bench::trusted(LOG, "Private Sub Worksheet_BeforeDoubleClick(ByVal Target As Range, Cancel As Boolean)
+ Note \"sheet \" & Target.Address(0, 0)
+ If Target.Row = 2 Then Cancel = True
+ If Target.Row = 3 Then Cancel = (MsgBox(\"Tick?\", 4) = 6)
+End Sub
+Private Sub Worksheet_BeforeRightClick(ByVal Target As Range, Cancel As Boolean)
+ Note \"right \" & Target.Address(0, 0)
+ Cancel = Target.Count > 1
+End Sub
+", "Private WithEvents App As Application
+Private Sub Workbook_Open()
+ Set App = Application
+End Sub
+Private Sub Workbook_SheetBeforeDoubleClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)
+ Note \"book \" & Sh.Name & \" \" & Cancel
+ If Target.Row = 4 Then MsgBox \"Book\"
+End Sub
+Private Sub App_SheetBeforeRightClick(ByVal Sh As Object, ByVal Target As Range, Cancel As Boolean)
+ Note \"app \" & Target.Address(0, 0) & \" \" & Cancel
+End Sub
+");
+    let WorkbookReply::Answer(answer) = bench.summary().unwrap() else { panic!() };
+    assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks { double: true, right: true });
+    let click = |rows: (u32, u32), right: bool| {
+        let Sheet(slot, generation) = bench.sheet();
+        bench.packets();
+        let areas = vec![Area(Key(slot, generation, rows.0, 1), Key(slot, generation, rows.1, 1))];
+        let workbook = bench.session.borrow().host().skin_stamp().workbook;
+        let reply = bench.ask(WorkbookRequest::TellClick { workbook, areas, right });
+        bench.settle();
+        match reply.unwrap() {
+            WorkbookReply::Clicked { goes_on } => goes_on,
+            other => panic!("{other:?}"),
+        }
+    };
+    let logged = || {
+        let logged = bench.column(4);
+        let mut session = bench.session.borrow_mut();
+        let sheet = session.host().sheets()[0].id();
+        let column = calc_host::value::GridArea::new(CellKey::new(sheet, 1, 4).unwrap(), CellKey::new(sheet, 20, 4).unwrap()).unwrap();
+        session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Clear { area: column }] });
+        logged
+    };
+    let finished = || -> Vec<ViewRequest> {
+        bench.packets().into_iter().filter_map(|(_, message)| match message {
+            Message::Frame(frame) => Some(frame.events.into_iter().filter_map(|event| match event {
+                Event::MacroView(request) => Some(request),
+                _ => None,
+            }).collect::<Vec<_>>()),
+            _ => None,
+        }).flatten().collect()
+    };
+    assert!(click((1, 1), false));
+    assert_eq!(logged(), ["sheet A1", "book Cases False"]);
+    assert!(!click((2, 2), false));
+    assert_eq!(logged(), ["sheet A2", "book Cases True"]);
+    assert!(click((1, 1), true));
+    assert_eq!(logged(), ["right A1", "app A1 False"]);
+    assert!(!click((1, 2), true));
+    assert_eq!(logged(), ["right A1:A2", "app A1:A2 True"]);
+
+    // The click waits with its macro. A no leaves it its own effect, which the page is told of then.
+    for (answer, says) in [(6, "book Cases True"), (7, "book Cases False")] {
+        assert!(!click((3, 3), false));
+        bench.press("Tick?", answer);
+        let told = finished();
+        assert_eq!(logged(), ["sheet A3", says]);
+        let Sheet(slot, generation) = bench.sheet();
+        let own = ViewRequest::FinishClick { at: Key(slot, generation, 3, 1), right: false };
+        assert_eq!(told, if answer == 7 { vec![own] } else { Vec::new() });
+    }
+    assert!(!click((4, 4), false));
+    bench.press("Book", 1);
+    assert_eq!(finished().len(), 1);
+    assert_eq!(logged(), ["sheet A4", "book Cases False"]);
+    assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
+
+    // Nobody listens in a workbook without such handlers.
+    let quiet = Bench::trusted(LOG, ASKS, BOOK);
+    let WorkbookReply::Answer(answer) = quiet.summary().unwrap() else { panic!() };
+    assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks::default());
+}
+
 /// Three `Application` variables, the one set last first. The second clears a variable and then asks: it goes
 /// on as itself, and the third hears the event once, whichever variable was cleared.
 #[test]

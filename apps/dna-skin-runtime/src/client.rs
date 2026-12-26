@@ -434,6 +434,17 @@ impl Client {
         std::mem::take(&mut self.completions)
     }
 
+    /// Tells the macros and add-ins of a click ([`WorkbookRequest::TellClick`]). `complete` learns whether the page goes on
+    /// with it, which it also does when the workbook can't tell anyone now.
+    pub fn tell_click(&mut self, areas: Vec<Area>, right: bool, complete: impl FnOnce(bool) + 'static) {
+        let Some(stamp) = self.stamp() else {
+            self.completions.push(Box::new(move || complete(true)));
+            return;
+        };
+        let request = WorkbookRequest::TellClick { workbook: stamp.workbook, areas, right };
+        self.complete(request, move |reply| complete(!matches!(reply, Ok(WorkbookReply::Clicked { goes_on: false }))));
+    }
+
     /// Asks once and gives the typed answer to `complete`. A dialog's OK uses this where its
     /// outcome is read from the workbook, as Go To Special's is.
     pub fn ask_once<Q: Query>(&mut self, query: Q, complete: impl FnOnce(Result<Answer<Q::Answer>, Refusal>) + 'static) {

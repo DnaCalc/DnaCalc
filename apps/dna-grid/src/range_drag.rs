@@ -22,6 +22,8 @@ struct Drag {
     copy: bool,
     insert: bool,
     target: Option<Area>,
+    /// The browser asked for the menu as the button went down, as it does off Windows. A press that drags nothing opens it.
+    menu: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -135,6 +137,7 @@ pub(super) fn begin(session: Session, drawn: Area, event: &PointerEvent) -> bool
         copy: event.ctrl_key(),
         insert: event.shift_key(),
         target: None,
+        menu: false,
     }));
     true
 }
@@ -315,6 +318,9 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
         return;
     };
     state.set(None);
+    if !drag.started && drag.menu {
+        super::cell_menu::open_at(session, drag.grabbed, event.client_x(), event.client_y());
+    }
     if !drag.started || !same_workbook(session, drag) {
         return;
     }
@@ -398,6 +404,11 @@ pub(super) fn suppress_context_menu(session: Session, event: &leptos::ev::MouseE
         || session.mounted::<RangeDrag>().0.get_untracked().is_some_and(|drag| drag.button == 2)
     {
         event.prevent_default();
+        session.mounted::<RangeDrag>().0.update(|drag| {
+            if let Some(drag) = drag {
+                drag.menu = !event.shift_key();
+            }
+        });
     }
 }
 

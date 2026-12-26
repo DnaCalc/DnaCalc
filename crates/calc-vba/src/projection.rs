@@ -64,6 +64,7 @@ struct Session {
 const APPLICATION_EVENTS: &[&str] = &[
     "NewWorkbook", "WorkbookOpen", "WorkbookActivate", "WorkbookDeactivate", "WindowActivate", "WindowDeactivate",
     "SheetActivate", "SheetDeactivate", "SheetSelectionChange", "SheetChange", "SheetCalculate", "SheetBeforeDoubleClick",
+    "SheetBeforeRightClick",
     "WorkbookNewSheet", "WorkbookBeforeSave", "WorkbookAfterSave", "WorkbookBeforePrint", "WorkbookBeforeClose",
     "AfterCalculate",
 ];

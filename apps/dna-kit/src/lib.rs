@@ -1,5 +1,6 @@
 //! Strand components, the workbook session as signals, and the registration surface for views.
 
+pub mod addin_menus;
 pub mod addin_ribbon;
 pub mod arrange;
 mod assistant;

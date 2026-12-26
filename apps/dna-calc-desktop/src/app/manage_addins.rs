@@ -132,6 +132,10 @@ impl AddinProgram for App {
         self.connect_com_addin(progid, connect)
     }
 
+    fn press_com(&self, progid: &str, press: &calc_skin_host::RibbonPress) -> Result<(), String> {
+        self.press_com_ribbon(progid, press)
+    }
+
     fn run_command(&self, addin: &str, command: &str, workbook: calc_skin::WorkbookId) -> Result<(), String> {
         self.run_addin_command(addin, command, workbook)
     }

@@ -154,12 +154,13 @@ All behaviour described here is verified from the application code (`apps/dna-ca
 
 - **Open:** Right-click a cell, row/column header, or sheet corner, or press `Shift+F10` in the grid.
 - **Selection rule:** Right-clicking inside an existing selection keeps the selection; right-clicking outside selects the clicked cell (or header band). `Shift+Right-click` opens the browser's own context menu instead.
-- **Commands:** `Copy`, `Cut`, `Paste table text…`, `Clear contents`, `Insert cells…`, `Delete cells…`, `Find…`, `Go to…`, and `Rules & review`. When a worksheet is protected or uneditable, write items are disabled and the reason is shown below the menu.
+- **Commands:** Excel's, in Excel's order, for a cell or for a row or column heading. One that DNA Calc lacks, or that a protected sheet refuses, is greyed out and says why.
+- **Add-ins:** What an add-in puts in this menu, a table's, a PivotTable's, a sheet tab's or an object's shows there while the add-in is loaded.
 - **Keyboard:** `ArrowUp`/`ArrowDown`/`Home`/`End` move focus among enabled items; `Escape` or `Tab` closes the menu and returns focus to the grid.
 
 ### Differences from Excel today
 
-- Contains the 9 commands above only; Paste Special choices, Format Cells, Hide/Unhide, Freeze, Filter/Sort, Notes/Comments, and Merge commands are not in the context menu (`dc-971p`, `dc-971p.73`).
+- There is no small formatting toolbar above the menu (`dc-971p`).
 
 ---
 
