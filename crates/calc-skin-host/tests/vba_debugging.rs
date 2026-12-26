@@ -90,6 +90,9 @@ fn dc_omcmb__the_window_project_goes_under_the_debugger_and_keeps_its_edit() {
     for (name, format) in [("Debugged.xlsx", calc_host::SpreadsheetFormat::Xlsx), ("Debugged.xlsx", calc_host::SpreadsheetFormat::Xlsm), ("Debugged.xlsb", calc_host::SpreadsheetFormat::Xlsm)] {
         assert!(host.save_as(name, format, |_| panic!("{name} was written")).is_err());
     }
+    assert!(host.file().unwrap().macros);
+    assert_eq!(host.save_without_macros("Debugged.xlsx", calc_host::SpreadsheetFormat::Xlsx, |_| Ok(())), Ok(true));
+    assert!(host.file().unwrap().macros, "the open workbook keeps them");
     assert_eq!(host.save_as("Debugged.xlsm", calc_host::SpreadsheetFormat::Xlsm, |_| Ok(())), Ok(true));
     assert!(!host.file().unwrap().unsaved);
     // The module as the VBE shows it: no Attribute lines.
