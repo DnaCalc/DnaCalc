@@ -13,6 +13,8 @@ It changes nothing of an installed DNA Calc: the trial has its own program folde
 #>
 param(
     [Parameter(Mandatory = $true, Position = 0)][ValidateSet('Start', 'Status', 'Damage', 'Repair', 'Stop', 'Serve')][string]$Step,
+    # Serve only: somebody else starts the programs, on a desktop of their own for example. They need LOCALAPPDATA=<Work>\data.
+    [switch]$NoStart,
     [string]$Work = (Join-Path ([IO.Path]::GetTempPath()) 'dna-update-trial')
 )
 $ErrorActionPreference = 'Stop'
@@ -40,33 +42,50 @@ function Start-Books {
     } finally { $env:LOCALAPPDATA = $before }
 }
 
-function Send-Answer($context) {
-    $name = $context.Request.Url.AbsolutePath.TrimStart('/')
+# A plain socket, because Windows can hold the address back from its own web server (`netsh http show urlacl`).
+function Send-Answer($client) {
+    $client.ReceiveTimeout = 5000
+    $stream = $client.GetStream()
+    $reader = New-Object IO.StreamReader($stream, [Text.Encoding]::ASCII)
+    $first = $reader.ReadLine()
+    while ($reader.ReadLine()) { }
+    $name = "$first".Split(' ')[1].TrimStart('/')
     $path = Join-Path $Kit $name
-    $answer = $context.Response
-    if ($name -notmatch '^updates/dna-calc-windows-x64/[A-Za-z0-9._-]+$' -or -not (Test-Path -LiteralPath $path)) {
-        $answer.StatusCode = 404
-        $bytes = [byte[]]@()
-    } else {
+    $status = '404 Not Found'
+    $bytes = [byte[]]@()
+    if ($name -match '^updates/dna-calc-windows-x64/[A-Za-z0-9._-]+$' -and (Test-Path -LiteralPath $path)) {
+        $status = '200 OK'
         $bytes = [IO.File]::ReadAllBytes($path)
         if ($name.EndsWith('/release.json') -and (Test-Path -LiteralPath $Damaged)) {
             $bytes = [Text.Encoding]::UTF8.GetBytes([Text.Encoding]::UTF8.GetString($bytes).Replace("the trial's new version", "the trial's bad version"))
         }
     }
-    Add-Content -LiteralPath $Log ('{0:HH:mm:ss} {1} {2} {3}' -f (Get-Date), $answer.StatusCode, $bytes.Length, $name)
-    $answer.ContentLength64 = $bytes.Length
-    $answer.OutputStream.Write($bytes, 0, $bytes.Length)
-    $answer.Close()
+    Add-Content -LiteralPath $Log ('{0:HH:mm:ss} {1} {2} {3}' -f (Get-Date), $status, $bytes.Length, $name)
+    $head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $status`r`nContent-Length: $($bytes.Length)`r`nConnection: close`r`n`r`n")
+    $stream.Write($head, 0, $head.Length)
+    $stream.Write($bytes, 0, $bytes.Length)
+    $stream.Flush()
+}
+
+# Whether the server gives the list; a trial without it would say nothing about the updater.
+function Test-Server {
+    foreach ($try in 1..20) {
+        Start-Sleep -Milliseconds 500
+        try {
+            $answer = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 'http://localhost:8099/updates/dna-calc-windows-x64/release.json'
+            if ($answer.StatusCode -eq 200) { return $true }
+        } catch { }
+    }
+    return $false
 }
 
 switch ($Step) {
     'Serve' {
-        $listener = New-Object Net.HttpListener
-        $listener.Prefixes.Add('http://localhost:8099/')
+        $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 8099)
         $listener.Start()
         while ($true) {
-            $context = $listener.GetContext()
-            try { Send-Answer $context } catch { Add-Content -LiteralPath $Log "failed: $_" }
+            $client = $listener.AcceptTcpClient()
+            try { Send-Answer $client } catch { Add-Content -LiteralPath $Log "failed: $_" } finally { $client.Close() }
         }
     }
     'Start' {
@@ -79,7 +98,8 @@ switch ($Step) {
         $server = Start-Process -FilePath $shell -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass',
             '-File', ('"' + $PSCommandPath + '"'), 'Serve', '-Work', ('"' + $Work + '"')
         Set-Content -LiteralPath $Pid_ $server.Id
-        Start-Books
+        if (-not (Test-Server)) { throw 'the server of the trial does not answer on port 8099: run Stop, and see what holds the port' }
+        if (-not $NoStart) { Start-Books }
         'Two DNA Calcs start. Change a cell in Two. "Update ready" comes to the title bars in about half a minute.'
     }
     'Status' {
