@@ -6,7 +6,7 @@ use calc_host::automation::HostRuntime;
 use calc_host::value::{CalcValue, CellKey, CoreValue};
 use calc_host::{
     CalcMode, CalcScope, CallableTable, EvalSelection, HostOptions, HostProgress, HostSession, MemorySource,
-    OpenPolicy, PreparedWorkbook, ProjectedCell, ProjectedValue, ProjectionRequest, SavePolicy,
+    OpenPolicy, PreparedWorkbook, ProjectedCell, ProjectedValue, ProjectionRequest, SaveFormat, SavePolicy,
     Selection, SheetVisibility, SkinIntent,
 };
 use calc_macro_security::{MacroSecurity, VbaPolicy};
@@ -597,13 +597,29 @@ pub(crate) fn save(session: &mut HostSession, source: &str, path: &str) -> Resul
     let relocation = session.relocation_to(&destination.to_string_lossy()).or_else(|| source.parent().zip(destination.parent()).and_then(|(from, to)| {
         calc_host::SaveRelocation::between(from, to)
     }));
-    let policy = SavePolicy { relocation, ..Default::default() };
+    // The name says which kind of file is written: Excel opens no other kind under it. An .xlsx or .xltx holds no
+    // macros, as in Excel, and `saved` tells the person so.
+    let format = SaveFormat::of_file(path).unwrap_or_default();
+    let policy = SavePolicy { relocation, format, drop_macros: true, ..Default::default() };
     let mut bytes: Vec<u8> = Vec::new();
     session
         .save(&policy, &mut bytes)
         .map_err(|e| fail(format!("the save was refused: {e}")))?;
     std::fs::write(path, &bytes).map_err(|e| fail(format!("cannot write {path}: {e}")))?;
     Ok(bytes.len())
+}
+
+/// [`save`] for a command's report. Macros that the new file cannot hold are named there and on the error stream.
+pub(crate) fn saved(session: &mut HostSession, source: &str, path: &str) -> Result<Value, Failure> {
+    let macros_left_out = session.host().loaded().has_vba_project()
+        && matches!(SaveFormat::of_file(path), Some(SaveFormat::Spreadsheet(format)) if !format.macro_enabled());
+    let bytes = save(session, source, path)?;
+    let mut report = json!({"path": path, "bytes": bytes});
+    if macros_left_out {
+        report["macros_left_out"] = json!(true);
+        eprintln!("dnacalc: {path} was saved without the workbook's macros, which this kind of file cannot hold. Save to a name ending in .xlsm to keep them.");
+    }
+    Ok(report)
 }
 
 fn sheet_name(session: &HostSession, cell: CellKey) -> String {

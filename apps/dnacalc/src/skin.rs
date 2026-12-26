@@ -287,9 +287,9 @@ fn anchors(book: &str, rest: &[String], bind: bool) -> Result<serde_json::Value,
     }).collect();
     let mut report = serde_json::json!({ "book": book, "anchors": listed });
     if let Some(out) = out {
-        let written = host.with_session(calc_skin::SelectionCause::Open, |session| crate::session::save(session, book, out))?;
+        let written = host.with_session(calc_skin::SelectionCause::Open, |session| crate::session::saved(session, book, out))?;
         report["bound"] = serde_json::json!(bound);
-        report["saved"] = serde_json::json!({ "path": out, "bytes": written });
+        report["saved"] = written;
     }
     Ok(report)
 }

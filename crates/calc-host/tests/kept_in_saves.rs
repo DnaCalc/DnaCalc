@@ -580,3 +580,39 @@ fn a_formula_over_an_absent_table_is_marked_only_when_an_input_changes() {
         }
     }
 }
+
+/// A link to a file beside the workbook leads there from another folder too, in a binary workbook as in the others.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1nzde__a_binary_workbook_saved_to_another_folder_keeps_its_links() {
+    let rels = "xl/worksheets/_rels/sheet1.bin.rels";
+    let features = include_bytes!("../../calc-doc/tests/fixtures/dc_5sr/features.xlsb");
+    let bytes = with(features, rels, "https://example.com/", "notes.txt");
+    for changed in [false, true] {
+        let mut book = open(&bytes);
+        book.set_file_location("/work/plans/Book.xlsb".into());
+        if changed {
+            enter(&mut book, 40, 1, "7");
+        }
+        let policy = SavePolicy { format: SaveFormat::Xlsb, relocation: book.relocation_to("/work/Book.xlsb"), ..SavePolicy::default() };
+        let saved = saved_as(&mut book, &policy).unwrap();
+        let again = open(&saved);
+        let links = &again.host().loaded().sheets()[0].review().links;
+        assert!(links.iter().any(|link| link.target.as_deref() == Some("plans/notes.txt")), "changed: {changed}: {links:?}");
+    }
+}
+
+/// A project that was edited in this session is left out as the file's own is.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1nzde__an_edited_project_is_left_out_of_a_file_without_macros() {
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsm");
+    let mut book = open(bytes);
+    let project = book.host().vba_project(&Default::default()).unwrap().unwrap().bytes.to_vec();
+    book.set_vba_project(project);
+    let mut policy = SavePolicy { format: SaveFormat::of_file("/a.b/Book.XLSX").unwrap(), ..SavePolicy::default() };
+    assert!(saved_as(&mut book, &policy).unwrap_err().contains("MacroLoss"), "not without a word");
+    policy.drop_macros = true;
+    let saved = open(&saved_as(&mut book, &policy).unwrap());
+    assert!(!saved.host().loaded().has_vba_project());
+}

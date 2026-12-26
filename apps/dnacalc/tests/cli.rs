@@ -343,6 +343,55 @@ fn dialog_workbook(file: &str, source: &str) -> String {
     path
 }
 
+/// A saved file is of the kind that its name says, as Excel demands. One that holds no macros is written without them,
+/// and the person is told.
+#[test]
+fn dc_1nzde__the_name_of_the_saved_file_says_its_format() {
+    use calc_doc::model::value::{IdAllocator, SheetId};
+    use std::sync::Arc;
+    let book = dialog_workbook("named-format.xlsm", "Public Sub Fill()\r\nRange(\"B1\").Value = 5\r\nEnd Sub\r\n");
+    let holds = |path: &str| {
+        let bytes = std::fs::read(path).unwrap();
+        let doc = calc_doc::open(Arc::new(calc_doc::MemorySource::new(bytes)), &calc_doc::OpenPolicy::default()).unwrap();
+        let loaded = calc_doc::load(&doc, &mut IdAllocator::<SheetId>::new()).unwrap();
+        let types = doc.package().parts().iter().filter(|part| part.content_type().is_some_and(|kind| kind.contains("vba"))).count();
+        assert_eq!(types > 0, loaded.has_vba_project());
+        (loaded.spreadsheet_format().extension(), loaded.has_vba_project())
+    };
+    for (name, kind, macros) in [
+        ("named-format-out.xlsx", "xlsx", false),
+        ("named-format-out.XLTX", "xltx", false),
+        ("named-format-out.xlsm", "xlsm", true),
+        ("named-format-out.xltm", "xltm", true),
+        // No kind of workbook: the workbook's own.
+        ("named-format-out.tmp", "xlsm", true),
+    ] {
+        let out = temp(name);
+        for command in [
+            &["recalc", &book, "--out", &out, "--json"][..],
+            &["set", &book, "A1", "7", "--out", &out, "--json"],
+            &["run", &book, "--macro", "Dialogs.Fill", "--macro-level", "guarded", "--out", &out, "--json"],
+        ] {
+            let _ = std::fs::remove_file(&out);
+            let (report, code, text) = dnacalc(command);
+            assert_eq!(code, 0, "{text}");
+            assert_eq!(holds(&out), (kind, macros), "{command:?}");
+            let told = if macros { Value::Null } else { json!(true) };
+            assert_eq!(report["saved"]["macros_left_out"], told, "{command:?}");
+        }
+    }
+    // A binary workbook stays one, and no other becomes one.
+    let binary = root().join("crates/calc-doc/tests/fixtures/vba_udf_names/local.xlsb");
+    let out = temp("named-format-out.xlsb");
+    let (report, code, text) = dnacalc(&["recalc", binary.to_str().unwrap(), "--out", &out, "--json"]);
+    assert!(code < 2 && report["saved"]["bytes"].is_u64(), "{text}");
+    let bytes = std::fs::read(&out).unwrap();
+    assert!(bytes.windows(15).any(|name| name == b"xl/workbook.bin"));
+    let (_, code, text) = dnacalc(&["recalc", &book, "--out", &out, "--json"]);
+    assert!(code != 0 && text.contains(".xlsb"), "{text}");
+    assert_eq!(std::fs::read(&out).unwrap(), bytes, "a refused save leaves the file");
+}
+
 /// The PDFs that a macro writes with `ExportAsFixedFormat` (dc-3zb90): a sheet, a range and the workbook, of 3, 1 and 4
 /// pages, two pages of the sheet, and an empty sheet.
 #[test]
@@ -817,7 +866,7 @@ fn headless_dialogs_report_an_unanswered_call_even_when_vba_handles_it() {
 #[test]
 fn set_recalculates_dependents_and_saves_a_file_diff_reads_back() {
     let book = inbook("dna-simple.xlsm");
-    let out = temp("set.xlsx");
+    let out = temp("set.xlsm");
     let (report, code, _) = dnacalc(&["set", &book, "A1", "=SimpleNeg(10)", "--macro-level", "guarded", "--out", &out, "--json"]);
     assert_eq!(code, 0, "{report}");
     assert_eq!(report["cells"][0]["value"]["value"], -10.0);
@@ -856,7 +905,7 @@ fn text_shows_what_the_file_holds() {
 
 #[test]
 fn text_gives_one_line_a_cell_and_changes_only_where_the_workbook_did() {
-    let (before, after) = (temp("text-before.xlsx"), temp("text-after.xlsx"));
+    let (before, after) = (temp("text-before.xlsm"), temp("text-after.xlsm"));
     let set = |from: &str, to: &str, entries: &[&str]| {
         let (report, code, _) = dnacalc(&[&["set", from][..], entries, &["--out", to, "--json"]].concat());
         assert!(code < 2, "{report}");
