@@ -45,7 +45,7 @@ pub struct MacroReview {
     /// A single use on the carrier that reviewed it.
     pub approval: Option<u64>,
     /// Whether Unguarded macros and add-ins may read and change macro code. `None` where no macro can: in a page, say.
-    /// New in 1.94.
+    /// New in 1.95.
     #[serde(default)]
     pub code_access: Option<bool>,
 }

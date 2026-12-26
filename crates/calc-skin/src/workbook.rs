@@ -3267,7 +3267,7 @@ pub enum Operation {
     /// The default: the level of what the person has not decided about. On a page, that of its workbooks.
     SetMacroSecurity(crate::MacroSecurity),
     /// Whether Unguarded macros and add-ins may read and change macro code (`Workbook.VBProject`), on this computer.
-    /// New in 1.94.
+    /// New in 1.95.
     SetMacroCodeAccess(bool),
     /// Let the macros of this file run, as far as the program allows. [`Operation::SetWorkbookMacros`] says how far.
     EnableFileMacros { workbook: WorkbookId },
