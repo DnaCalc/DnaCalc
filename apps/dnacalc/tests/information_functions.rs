@@ -232,3 +232,17 @@ fn a_command_does_what_the_samples_of_the_sdk_do() {
     let want = serde_json::json!([0.0, "Fry", 8.0, "Test Text", 0.0, false, 1.0, 32.0, 8.0, "Ref", "Value", 0.0, "Num", null]);
     assert_eq!(Value::Array(got), want, "{more}");
 }
+
+/// dc-17spk.18: a command of an add-in for Excel 2003 names cells without their sheet, which is the active one. Native-only:
+/// compiles a C add-in and loads it.
+#[test]
+fn a_command_for_excel_2003_writes_and_selects_cells_of_the_active_sheet() {
+    let addin = native_addin::build_from("excel4_command_addin");
+    let book = addin.with_file_name("old.xlsm");
+    std::fs::write(&book, BOOK).unwrap();
+    let (book, addin) = (book.to_str().unwrap(), addin.to_str().unwrap());
+    let (report, said) = dnacalc(&["run", book, "--macro", "Old", "--addin", addin, "--macro-level", "unguarded", "--json", "B1", "B2", "B3"]);
+    let cells = report["cells"].as_array().unwrap_or_else(|| panic!("{said}"));
+    let got: Vec<_> = cells.iter().map(|cell| cell["value"]["value"].clone()).collect();
+    assert_eq!(Value::Array(got), serde_json::json!(["caf\u{e9}", 2.0, 7.0]), "{said}");
+}
