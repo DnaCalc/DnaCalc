@@ -41,6 +41,13 @@ impl Points {
 /// One change to the drawing objects of a sheet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShapeChange {
+    /// A new object that lies in a chart.
+    InChart {
+        /// The chart's part.
+        part: String,
+        /// The object, its place in points from the chart's corner.
+        change: Box<ShapeChange>,
+    },
     /// The shape shows the text of the cell `link` (`Sheet1!$A$1`); `None` leaves it the text it has.
     TextLink {
         /// The shape's identity.
@@ -67,6 +74,21 @@ pub enum ShapeChange {
         flips: (bool, bool),
         /// `None`: Excel's default name for the kind.
         name: Option<String>,
+    },
+    /// A new shape drawn from its own paths, its rectangle in points.
+    AddFreeform {
+        /// The paths.
+        geometry: Box<calc_doc_model::CustomGeometry>,
+        /// The horizontal offset from the worksheet’s left edge, in points.
+        left: Points,
+        /// The vertical offset from the worksheet’s top edge, in points.
+        top: Points,
+        /// The rectangle width in points.
+        width: Points,
+        /// The rectangle height in points.
+        height: Points,
+        /// Its name.
+        name: String,
     },
     /// A new picture of the image `bytes` (`content_type` `image/png`, `image/jpeg`, ...), its rectangle in points
     /// Insert a slicer of its ordinary size with its top left corner at this point.
@@ -189,6 +211,22 @@ pub enum ShapeChange {
         /// The replacement text formatting.
         body: Box<calc_doc_model::ShapeBody>,
     },
+    /// Where a click on the object leads.
+    Link {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// The link, or none.
+        link: Option<calc_doc_model::ShapeLink>,
+    },
+    /// Whether the sheet's protection covers the object, and whether it prints with the sheet; `None` leaves it.
+    Follows {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// Covered by the protection.
+        locked: Option<bool>,
+        /// Printed.
+        prints: Option<bool>,
+    },
     /// Whether the shape moves and sizes with cells: `None` or `twoCell`, `oneCell` (moves only), `absolute` (neither).
     EditAs {
         /// The drawing object ID on this sheet.
@@ -293,7 +331,8 @@ pub enum ShapeOrder {
 }
 
 /// The file's own top-level objects (identity and kind).
-struct Stored(std::collections::BTreeMap<u32, ShapeKind>);
+#[derive(Default)]
+pub(crate) struct Stored(std::collections::BTreeMap<u32, ShapeKind>);
 
 impl Stored {
     fn of(host: &HostState, sheet: SheetId) -> Self {
@@ -314,7 +353,7 @@ fn contains_kept(shape: &Shape) -> bool {
 
 /// Whether Excel stores the anchor of a shape turned by `rotation` as the shape's box turned a quarter (from 45 up to
 /// 135 degrees, and from 225 up to 315).
-fn quarter(rotation: i64) -> bool {
+pub(crate) fn quarter(rotation: i64) -> bool {
     (45.0..135.0).contains(&(rotation as f64 / 60_000.0).rem_euclid(180.0))
 }
 
@@ -967,7 +1006,7 @@ impl HostState {
                 if child.id == id { Some(place) } else { within(child, place, id) }
             })
         }
-        self.shapes(sheet).iter().find_map(|shape| {
+        self.shapes_beside(sheet, id).iter().find_map(|shape| {
             let place = self.shape_rectangle(sheet, shape).into();
             if shape.id == id { Some(place) } else { within(shape, place, id) }
         })
@@ -1581,11 +1620,22 @@ pub(crate) fn prepare(
     if host.loaded().workbook_part().ends_with(".bin") {
         return Err(refusal("Save as XLSX and reopen before adding shapes"));
     }
+    let (chart, change) = crate::chart_shapes::within(change)?;
+    if let Some(part) = chart {
+        return crate::chart_shapes::prepare(host, sheet, &part, change);
+    }
     let frame = Frame::new(host, sheet);
-    let mut shapes = frame.current(host, host.shapes(sheet));
     // The file's own top-level objects, by identity (a deleted one's identity is never issued again, so one is
     // stored while it is at the top level with its kind): a stored one's rectangle is its anchor's.
     let originals = &Stored::of(host, sheet);
+    let shapes = changed(host, sheet, frame.current(host, host.shapes(sheet)), originals, host.next_drawing_id(sheet), change)?;
+    finish(host, sheet, &frame, originals, shapes)
+}
+
+/// `shapes` after `change`, a new one with the number `next`.
+pub(crate) fn changed(
+    host: &HostState, sheet: SheetId, mut shapes: Vec<Shape>, originals: &Stored, next: u32, change: ShapeChange,
+) -> Result<Vec<Shape>, String> {
     let find = |shapes: &[Shape], id: u32| -> Result<usize, String> {
         let index = shapes
             .iter()
@@ -1622,9 +1672,25 @@ pub(crate) fn prepare(
     if refused {
         return Err(refusal("A slicer can be moved and sized, but not grouped, turned or given another outline or a macro"));
     }
-    let next_id = || -> u32 { host.next_drawing_id(sheet) };
+    let next_id = || next;
     let finite = |v: f64| v.is_finite() && (-1.0e7..=1.0e7).contains(&v);
     match change {
+        ShapeChange::AddFreeform { geometry, left, top, width, height, name } => {
+            let place = (left.get(), top.get(), width.get(), height.get());
+            if ![place.0, place.1, place.2, place.3].into_iter().all(finite) || place.0 < 0.0 || place.1 < 0.0 {
+                return Err(refusal("Use a position and size on the worksheet"));
+            }
+            let anchor = ChartAnchor::Absolute { x: 0, y: 0, width: 0, height: 0 };
+            let mut shape = Shape::new(next_id(), name, ShapeKind::Shape, anchor);
+            shape.geometry = None;
+            shape.custom_geometry = Some(*geometry);
+            shape.lang = Some(host.run_language());
+            set_place(host, sheet, &mut shape, false, place);
+            let from = host.point_at(sheet, place.0, place.1);
+            let to = host.point_at(sheet, place.0 + place.2, place.1 + place.3);
+            shape.anchor = ChartAnchor::TwoCell { from, to };
+            shapes.push(shape);
+        }
         ShapeChange::Add {
             kind,
             geometry,
@@ -1720,30 +1786,14 @@ pub(crate) fn prepare(
             let id = next_id();
             let from = host.point_at(sheet, left, top);
             let to = host.point_at(sheet, left + width, top + height);
-            let mut shape = Shape::new(
-                id,
-                name.unwrap_or_else(|| format!("Picture {}", id - 1)),
-                ShapeKind::Picture,
-                ChartAnchor::TwoCell { from, to },
-            );
+            let name = name.unwrap_or_else(|| format!("Picture {}", id - 1));
+            let mut shape = picture(id, name, ChartAnchor::TwoCell { from, to }, [left, top, width, height], content_type, bytes);
             // Excel anchors an inserted picture to move with its cells without sizing with them.
             shape.edit_as = Some("oneCell".into());
-            shape.lock_aspect = true;
-            shape.geometry = Some("rect".into());
-            shape.offset = (emu_of(left), emu_of(top));
-            shape.extent = (emu_of(width), emu_of(height));
             shape.description = description;
-            shape.media = Some(calc_doc_model::ShapePicture {
-                image: Some(calc_doc_model::PictureMedia {
-                    part: String::new(),
-                    content_type,
-                    size: bytes.len() as u64,
-                    bytes,
-                }),
-                svg: None,
-                crop: [0; 4],
-                link,
-            });
+            if let Some(media) = &mut shape.media {
+                media.link = link;
+            }
             shapes.push(shape);
         }
         ShapeChange::Delete { id } => {
@@ -1800,7 +1850,7 @@ pub(crate) fn prepare(
             let wanted = [left, top, width, height].map(|side| side.map(Points::get));
             if !shapes.iter().any(|shape| shape.id == id) {
                 place_in_group(host, sheet, &mut shapes, id, wanted, originals)?;
-                return finish(host, sheet, &frame, originals, shapes);
+                return Ok(shapes);
             }
             let index = find_editable(&shapes, id, true)?;
             let stored = originals.holds(&shapes[index]);
@@ -1847,6 +1897,12 @@ pub(crate) fn prepare(
         }
         ShapeChange::Body { id, body } => {
             anywhere(&mut shapes, id)?.body = *body;
+        }
+        ShapeChange::Link { id, link } => anywhere(&mut shapes, id)?.link = link,
+        ShapeChange::Follows { id, locked, prints } => {
+            let index = find_editable(&shapes, id, true)?;
+            let shape = &mut shapes[index];
+            (shape.locked, shape.prints) = (locked.unwrap_or(shape.locked), prints.unwrap_or(shape.prints));
         }
         ShapeChange::EditAs { id, edit_as } => {
             let index = find_editable(&shapes, id, true)?;
@@ -2135,8 +2191,9 @@ pub(crate) fn prepare(
             }
             reroute(host, sheet, &mut shapes, index, originals);
         }
+        ShapeChange::InChart { .. } => return Err(refusal("The chart no longer exists")),
     }
-    finish(host, sheet, &frame, originals, shapes)
+    Ok(shapes)
 }
 
 /// The edit that gives the sheet `shapes`, read through `frame`.
@@ -2514,4 +2571,18 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
         }
     }
     out
+}
+
+/// A picture as a program puts one on a sheet or in a chart, its place and size in points.
+pub(crate) fn picture(
+    id: u32, name: String, anchor: ChartAnchor, [left, top, width, height]: [f64; 4], content_type: String, bytes: std::sync::Arc<[u8]>,
+) -> Shape {
+    let mut shape = Shape::new(id, name, ShapeKind::Picture, anchor);
+    shape.lock_aspect = true;
+    shape.geometry = Some("rect".into());
+    shape.offset = (emu_of(left), emu_of(top));
+    shape.extent = (emu_of(width), emu_of(height));
+    let image = calc_doc_model::PictureMedia { part: String::new(), content_type, size: bytes.len() as u64, bytes };
+    shape.media = Some(calc_doc_model::ShapePicture { image: Some(image), svg: None, crop: [0; 4], link: None });
+    shape
 }

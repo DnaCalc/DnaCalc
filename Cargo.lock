@@ -676,10 +676,12 @@ dependencies = [
 name = "calc-chart-render"
 version = "0.2.0"
 dependencies = [
+ "base64 0.22.1",
  "calc-doc",
  "calc-fml",
  "calc-func",
  "calc-host",
+ "calc-skin",
  "calc-value",
  "gif",
  "jpeg-encoder",

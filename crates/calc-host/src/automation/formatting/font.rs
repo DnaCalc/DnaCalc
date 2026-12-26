@@ -59,6 +59,9 @@ impl WorkbookAutomation {
         if let ObjectKey::Style { index, .. } = target.key {
             return self.style_font_get(target, call, index);
         }
+        if let Some(read) = self.part_font_get(target, call)? {
+            return Ok(read);
+        }
         let member = call.member.name.as_str();
         match member {
             "Bold" | "Italic" => self.read_format(target, call, AutoValue::Bool, |host, style| {
@@ -131,7 +134,77 @@ impl WorkbookAutomation {
         if let ObjectKey::Style { index, .. } = target.key {
             return self.style_font_put(target, call, index);
         }
+        if let ObjectKey::Characters { reference, start, length } = &target.key {
+            return self.part_font_put(&object("Range", ObjectKey::Range(reference.clone())), call, *start, *length);
+        }
         self.put_format(target, call, || parse_font_patch(call))
+    }
+
+    /// A property of the font of `Characters`, or of cells with a text whose parts have looks of their own.
+    /// `None` where the cells' formats tell it.
+    fn part_font_get(&self, target: &ObjectRef, call: &Call<'_>) -> Result<Option<AutoValue>, AutoError> {
+        let part = match target.key {
+            ObjectKey::Characters { start, length, .. } => Some((start - 1, length)),
+            _ => None,
+        };
+        let mut found = None;
+        self.with_range(target, |access, _, range, _| {
+            format_arity(call, 0)?;
+            let Access::Session(session, _) = access else { return Ok(AutoValue::Empty) };
+            let host = session.host();
+            let area = range.areas()[0];
+            let single = range.areas().len() == 1 && area.cell_count() == 1;
+            let fonts = if let Some((from, length)) = part {
+                let to = length.map_or(u32::MAX, |length| from.saturating_add(length));
+                crate::rich_text::fonts(host, area.first(), from, to)
+            } else {
+                let mut fonts = Vec::new();
+                for &at in host.model().definitions().text_sources().keys() {
+                    if range.areas().iter().any(|area| area.contains(at)) && !host.text_runs(at).is_empty() {
+                        fonts.extend(crate::rich_text::fonts(host, at, 0, u32::MAX));
+                    }
+                }
+                if fonts.is_empty() {
+                    return Ok(AutoValue::Empty);
+                }
+                if !single {
+                    for at in format_samples(host, range.areas()).map_err(|reason| AutoError::not_modelled(reason, OWNER))? {
+                        fonts.extend(cell_font(host, host.cell_style(at))?.cloned());
+                    }
+                }
+                fonts
+            };
+            let mut first: Option<AutoValue> = None;
+            for font in &fonts {
+                let value = read_font_member(host, Some(font), call)?;
+                if first.as_ref().is_some_and(|first| format!("{first:?}") != format!("{value:?}")) {
+                    first = Some(AutoValue::Null);
+                    break;
+                }
+                first = Some(value);
+            }
+            found = first;
+            Ok(AutoValue::Empty)
+        })?;
+        Ok(found)
+    }
+
+    fn part_font_put(&self, target: &ObjectRef, call: &Call<'_>, start: u32, length: Option<u32>) -> Reply {
+        format_arity(call, 1)?;
+        let from = start - 1;
+        let to = length.map_or(u32::MAX, |length| from.saturating_add(length));
+        self.mutate_format_areas(target, call, OWNER, |session, range| {
+            let patch = parse_font_patch(call)?;
+            patch.validate().map_err(|_| format_error())?;
+            let host = session.host();
+            let at = range.areas()[0].first();
+            if crate::rich_text::text(host, at).is_none() {
+                // A number, and a text that a formula gives, have one look.
+                return Err(AutoError::excel(1004, format!("Unable to set the {} property of the Font class", call.member.name)));
+            }
+            let edits = crate::rich_text::format_part(host, at, from, to, &patch).map_err(|reason| AutoError::not_modelled(reason, OWNER))?;
+            Ok(SessionCommand::Edit { edits })
+        })
     }
 }
 

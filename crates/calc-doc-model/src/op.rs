@@ -31,7 +31,8 @@ pub struct NameRestoration {
 /// One authored change to a workbook.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum WorkbookOp {
-    /// Retained rich/phonetic text records, replaced atomically with moved inputs.
+    /// Rich and phonetic text records of these cells, beside those the workbook holds. Setting or
+    /// clearing a cell drops its record, so they follow the inputs they belong to.
     SetTextSources(std::collections::BTreeMap<CellKey, std::sync::Arc<[u8]>>),
     /// The immutable style table, committed atomically with cell style assignments.
     SetStyles(std::sync::Arc<crate::StyleTable>),

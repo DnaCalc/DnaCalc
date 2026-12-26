@@ -62,6 +62,8 @@ pub(crate) struct AppState {
     pub(super) can_quit: Cell<bool>,
     /// `Application.Quit` was called: whether the person is asked about changed workbooks.
     pub(super) quit_asked: Cell<Option<bool>>,
+    /// The workbooks whose own macros closed them, and whether the person is asked about their changes.
+    pub(super) closes_asked: RefCell<Vec<(u64, bool)>>,
     /// `Application.EnableCancelKey`: an active macro's setting. Idle Excel reads xlInterrupt.
     pub(crate) cancel_key: Cell<Option<CancelKey>>,
     /// `Application.StatusBar`: the text set, or None for the default status.
@@ -74,6 +76,8 @@ pub(crate) struct AppState {
     pub user_name: RefCell<String>,
     /// The custom lists programs added (`Application.AddCustomList`), after Excel's own four.
     pub custom_lists: RefCell<Vec<Vec<String>>>,
+    /// The program shows its own file dialogs for macros.
+    pub file_dialogs_shown: Cell<bool>,
     /// The add-ins that the program lists, and those that macros added to them.
     pub addin_source: RefCell<Option<crate::automation::AddinSource>>,
     pub added_addins: RefCell<Vec<crate::automation::KnownAddin>>,
@@ -89,9 +93,14 @@ pub(crate) struct AppState {
     pub custom_xml: RefCell<BTreeMap<(u64, String), crate::automation::custom_xml::OpenItem>>,
     /// The shape or Forms control a program selected (`Shape.Select`), with its workbook and sheet, until cells are selected.
     pub selected_drawing: RefCell<Option<(u64, calc_value::SheetId, calc_object_model::ObjectRef)>>,
+    /// The freeforms that programs are building, by their number: points on the sheet, in points.
+    pub freeforms: RefCell<Vec<Vec<crate::automation::freeforms::Segment>>>,
     /// The second colour a program gave the fill of a shape that shows one, for the gradient it asks for next, by workbook,
     /// sheet and shape.
     pub fill_backs: RefCell<BTreeMap<(u64, calc_value::SheetId, u32), calc_doc_model::ShapeColour>>,
+    /// What `Application.FindFormat` and `ReplaceFormat` ask for, in the order it was asked: the part, the member and its
+    /// value.
+    pub sought_formats: RefCell<[Vec<(calc_object_model::SoughtPart, String, calc_object_model::AutoValue)>; 2]>,
     /// `Range.ID`, which Excel does not save.
     pub range_ids: RefCell<BTreeMap<(u64, calc_value::CellKey), String>>,
     /// `Application.ReferenceStyle`: the coordinate notation used by the workbook display.
@@ -134,12 +143,14 @@ impl Default for AppState {
             display_alerts: Cell::new(true),
             can_quit: Cell::new(false),
             quit_asked: Cell::new(None),
+            closes_asked: RefCell::default(),
             cancel_key: Cell::new(None),
             status_bar: RefCell::new(None),
             caption: RefCell::default(),
             table_typing: Rc::default(),
             user_name: RefCell::new("User".into()),
             custom_lists: RefCell::default(),
+            file_dialogs_shown: Cell::default(),
             addin_source: RefCell::default(),
             added_addins: RefCell::default(),
             kept: RefCell::default(),
@@ -149,7 +160,9 @@ impl Default for AppState {
             custom_xml: RefCell::default(),
             range_ids: RefCell::default(),
             selected_drawing: RefCell::default(),
+            freeforms: RefCell::default(),
             fill_backs: RefCell::default(),
+            sought_formats: RefCell::default(),
             reference_style: Cell::new(ReferenceStyle::A1),
             mouse_pointer: Cell::new(MousePointer::Default),
             focus_cell: Cell::new(false),

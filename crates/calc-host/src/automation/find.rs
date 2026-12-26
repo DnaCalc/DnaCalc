@@ -24,6 +24,8 @@ pub(crate) struct FindState {
     order: i64,
     what: Option<String>,
     match_case: bool,
+    /// Only cells with `Application.FindFormat`, which `FindNext` does not ask for again.
+    format: bool,
 }
 
 impl Default for FindState {
@@ -35,6 +37,7 @@ impl Default for FindState {
             order: XL_BY_ROWS,
             what: None,
             match_case: false,
+            format: false,
         }
     }
 }
@@ -74,6 +77,7 @@ impl HostRuntime {
             order: if settings.by_columns { XL_BY_COLUMNS } else { XL_BY_ROWS },
             what: settings.what,
             match_case: settings.match_case,
+            format: false,
         };
     }
 }
@@ -143,17 +147,15 @@ impl WorkbookAutomation {
         if flag(7)? {
             return Err(AutoError::not_modelled("Range.Find MatchByte", OWNER));
         }
-        if flag(8)? {
-            return Err(AutoError::not_modelled("Range.Find SearchFormat", OWNER));
-        }
         let state = FindState {
             look_in,
             look_at,
             order,
             what: Some(what),
             match_case,
+            format: flag(8)?,
         };
-        *self.runtime().app.find.borrow_mut() = state.clone();
+        *self.runtime().app.find.borrow_mut() = FindState { format: false, ..state.clone() };
         self.find_from(target, call.arg(1), &state, direction == XL_PREVIOUS)
     }
 
@@ -182,8 +184,59 @@ impl WorkbookAutomation {
         state: &FindState,
         previous: bool,
     ) -> Reply {
+        let hits = self.find_hits(target, after, state, previous, state.format)?;
+        let mut hit = None;
+        for at in hits {
+            if !state.format || self.has_sought_format(target, at)? {
+                hit = Some(at);
+                break;
+            }
+        }
+        match hit {
+            None => Ok(AutoValue::Empty),
+            Some(at) => self.with_target(target, |access, _| {
+                self.acquire(
+                    access,
+                    &ReferenceLike::area(GridArea::cell(at)),
+                    RangeAxis::Cells,
+                )
+            }),
+        }
+    }
+
+    /// The cells of the range with the text and the format that Replace looks for.
+    pub(super) fn sought_cells(&self, target: &ObjectRef, settings: &FindSettings, format: bool) -> Result<Vec<CellKey>, AutoError> {
+        let state = FindState {
+            look_in: XL_FORMULAS,
+            look_at: if settings.whole { XL_WHOLE } else { XL_PART },
+            order: XL_BY_ROWS,
+            what: settings.what.clone(),
+            match_case: settings.match_case,
+            format,
+        };
+        let mut cells = Vec::new();
+        for at in self.find_hits(target, &AutoValue::Missing, &state, false, true)? {
+            if !format || self.has_sought_format(target, at)? {
+                cells.push(at);
+            }
+        }
+        cells.sort_unstable_by_key(|at| (at.row(), at.column()));
+        Ok(cells)
+    }
+
+    /// The first cell with the text, or every one, in the order of the search. Without a text to look for, and only then,
+    /// a search for a format visits the empty cells of the used range too.
+    fn find_hits(
+        &self,
+        target: &ObjectRef,
+        after: &AutoValue,
+        state: &FindState,
+        previous: bool,
+        every: bool,
+    ) -> Result<Vec<CellKey>, AutoError> {
         let what = state.what.clone().unwrap_or_default();
-        let mut hit: Option<CellKey> = None;
+        let any = what.is_empty() && state.format;
+        let mut hits = Vec::new();
         self.with_range(target, |access, _, range, _| {
             if range.area_count() != 1 {
                 return Err(AutoError::not_modelled(
@@ -238,7 +291,9 @@ impl WorkbookAutomation {
             // The occupied cells of the range, in search order.
             let mut cells: BTreeSet<(u32, u32)> = BTreeSet::new();
             let mut candidates: Vec<GridArea> = Vec::new();
-            if state.look_in == XL_FORMULAS {
+            if any {
+                candidates.extend(host.used_extent(area.sheet()));
+            } else if state.look_in == XL_FORMULAS {
                 candidates.extend(
                     host.input_cells(area.sheet())
                         .into_iter()
@@ -303,6 +358,10 @@ impl WorkbookAutomation {
                 backwards.extend(cells.range(pivot..).rev().copied());
                 order = backwards;
             }
+            if any {
+                hits = order.iter().map(|&k| to_cell(k)).collect();
+                return Ok(AutoValue::Empty);
+            }
             let projected = crate::project(
                 host,
                 &ProjectionRequest {
@@ -328,21 +387,14 @@ impl WorkbookAutomation {
                     state.look_at == XL_WHOLE,
                     true,
                 ) {
-                    hit = Some(at);
-                    break;
+                    hits.push(at);
+                    if !every {
+                        break;
+                    }
                 }
             }
             Ok(AutoValue::Empty)
         })?;
-        match hit {
-            None => Ok(AutoValue::Empty),
-            Some(at) => self.with_target(target, |access, _| {
-                self.acquire(
-                    access,
-                    &ReferenceLike::area(GridArea::cell(at)),
-                    RangeAxis::Cells,
-                )
-            }),
-        }
+        Ok(hits)
     }
 }

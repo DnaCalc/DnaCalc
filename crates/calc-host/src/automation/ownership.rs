@@ -12,7 +12,7 @@
 use super::formatting::condition_rule_class;
 use super::report::report;
 use super::*;
-use calc_object_model::{BookPart, ElementFace, Handler, Paint, PaintLevel, PivotFieldKey, ReportItem, ShapeLook, SortPlace, SparkPart, SparkPlace, VisualPart, XmlPlace};
+use calc_object_model::{BookPart, ElementFace, Handler, NotePart, ThreadPart, Paint, PaintLevel, PivotFieldKey, ReportItem, ShapeLook, SortPlace, SparkPart, SparkPlace, VisualPart, XmlPlace};
 
 const OWNERSHIP: &str = "dc-3zb90";
 
@@ -47,12 +47,12 @@ impl WorkbookAutomation {
         }
     }
 
-    fn owned_application(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(super) fn owned_application(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_app_target(target, |_| self.fallback.application_member(target, call))
     }
 
     /// The creator code of every object of Excel, "XCEL".
-    fn owned_creator(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(super) fn owned_creator(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_app_target(target, |_| {
             no_args(call)?;
             Ok(AutoValue::I4(0x5843_454C))
@@ -187,12 +187,16 @@ impl WorkbookAutomation {
 
             // Drawings. A shape's frames and formats are held by the shape's key or its number.
             Item::Shape(id) | Item::FormControl(id) => match class {
-                "TextFrame" | "TextFrame2" => ("Shape", item.clone()),
+                "TextFrame" | "TextFrame2" | "OLEFormat" => ("Shape", item.clone()),
                 "Font" if matches!(item, Item::Shape(_)) => ("Characters", item.clone()),
                 "Characters" | "Font" => {
                     (self.read_host(target, |session, sheet, item| Self::drawing_class(session, sheet, item))?, item.clone())
                 }
                 "Font2" | "ParagraphFormat2" => ("TextRange2", Item::TextRange2(*id)),
+                _ if crate::chart_shapes::place_of(*id).is_some() => {
+                    let (part, _) = crate::chart_shapes::place_of(*id).expect("asked above");
+                    ("Chart", Item::Chart(part))
+                }
                 _ => return self.sheet_parent(target, sheet),
             },
             Item::TextFrame2(id) | Item::FillFormat(id) | Item::LineFormat(id) | Item::ConnectorFormat(id) | Item::Adjustments(id) => {
@@ -226,6 +230,27 @@ impl WorkbookAutomation {
             Item::PivotItems(part, field, _) | Item::PivotItem(part, field, _) | Item::PivotFilters(part, field) | Item::PivotFilter(part, field, _) => {
                 ("PivotField", Item::PivotField(part.clone(), PivotFieldKey::Source(*field)))
             }
+
+            Item::HeaderPage(_) => ("PageSetup", Item::PageSetup),
+            Item::HeaderText(first, _) => ("Page", Item::HeaderPage(*first)),
+
+            Item::ChartShapes(part) => ("Chart", Item::Chart(part.clone())),
+            Item::ShapeLink(id) => ("Shape", Item::Shape(*id)),
+
+            // Threaded comments.
+            Item::Thread(cell, ThreadPart::Comment) => {
+                return self.with_target(target, |access, _| self.acquire(access, &ReferenceLike::cell(*cell), RangeAxis::Cells));
+            }
+            Item::Thread(cell, _) => ("CommentThreaded", Item::Thread(*cell, ThreadPart::Comment)),
+
+            // The box of a note.
+            Item::Note(cell, part) => match *part {
+                NotePart::Box => return self.sheet_parent(target, sheet),
+                NotePart::Fill | NotePart::Frame => ("Shape", Item::Note(*cell, NotePart::Box)),
+                NotePart::Colour => ("FillFormat", Item::Note(*cell, NotePart::Fill)),
+                NotePart::Characters(..) => ("TextFrame", Item::Note(*cell, NotePart::Frame)),
+                NotePart::Font(from, count) => ("Characters", Item::Note(*cell, NotePart::Characters(from, count))),
+            },
 
             // Sparklines.
             Item::Sparklines(place) => {
@@ -261,7 +286,7 @@ impl WorkbookAutomation {
     }
 
     /// The worksheet, dialog sheet or chart sheet the object is on.
-    fn sheet_parent(&self, target: &ObjectRef, sheet: SheetId) -> Reply {
+    pub(super) fn sheet_parent(&self, target: &ObjectRef, sheet: SheetId) -> Reply {
         self.with_target(target, |_, meta| Self::project_sheet(meta, sheet))
     }
 }

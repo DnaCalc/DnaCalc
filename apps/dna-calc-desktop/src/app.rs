@@ -469,7 +469,7 @@ impl App {
     }
 
     /// What Classic's workbook has published since: its frames and tiles, for the page.
-    fn post_primary_packets(&self) {
+    pub(super) fn post_primary_packets(&self) {
         let window = self.window();
         let packets = match window.skin.try_borrow() {
             Ok(carrier) => carrier.primary().map(|skin| skin.drain_packets()).unwrap_or_default(),
@@ -839,6 +839,7 @@ impl App {
         self.sync_macro_editing();
         self.sync_vba_debugging();
         self.deliver_held();
+        self.serve_macro_files();
         self.serve_addins();
     }
 
@@ -986,6 +987,7 @@ Open the download page now?"
         calc_platform_desktop::macro_security::policy(&settings, o.trust_macros, o.macros);
     let fetch = Rc::new(ThreadedFetch::new());
     let runtime = calc_host::automation::HostRuntime::thread_default();
+    runtime.show_file_dialogs();
     let mut session = calc_host::HostSession::open(
         std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
         &calc_host::OpenPolicy::default(),
@@ -1146,6 +1148,7 @@ Open the download page now?"
             timer.check();
             if app.finish_pending_close()
                 || app.quits_when_asked()
+                || app.closes_when_asked()
             {
                 app.quit.set(true);
             }

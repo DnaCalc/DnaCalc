@@ -80,6 +80,49 @@ impl SparkPlace {
     }
 }
 
+/// A part of a `CellFormat`. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SoughtPart {
+    /// The `CellFormat`.
+    Itself,
+    /// Its `Font`.
+    Font,
+    /// Its `Interior`.
+    Interior,
+    /// Its `Borders`.
+    Borders,
+    /// One `Border`, by its `XlBordersIndex`.
+    Border(i32),
+}
+
+/// A threaded comment, one of its replies by its number from 1, or all of them. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ThreadPart {
+    /// `CommentThreaded`.
+    Comment,
+    /// One of its `Replies`.
+    Reply(u32),
+    /// Its `Replies`.
+    Replies,
+}
+
+/// The box of a note (`Comment.Shape`) or a part of it. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NotePart {
+    /// `Shape`.
+    Box,
+    /// `Shape.Fill`.
+    Fill,
+    /// `Shape.Fill.ForeColor`.
+    Colour,
+    /// `Shape.TextFrame`.
+    Frame,
+    /// `TextFrame.Characters`: the first character from zero and how many.
+    Characters(u32, u32),
+    /// Their `Font`.
+    Font(u32, u32),
+}
+
 /// What an object denotes. Workbook objects name session identities; they are resolved again on
 /// every call, so a structural edit or a closed workbook is seen, never a stale copy.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -202,6 +245,8 @@ pub enum ObjectKey {
         /// Which part.
         part: BookPart,
     },
+    /// `Application.FindFormat` (`false`) or `ReplaceFormat` (`true`), or a part of it. (dc-3zb90)
+    SoughtFormat(bool, SoughtPart),
     /// The application's WorksheetFunction object.
     WorksheetFunction,
     /// The application's MultiThreadedCalculation object.
@@ -236,6 +281,7 @@ impl ObjectKey {
                     | ReportItem::ListObject(_)
                     | ReportItem::ListColumn(..)
                     | ReportItem::Shapes
+                    | ReportItem::ChartShapes(_)
                     | ReportItem::Shape(_)
             ),
             _ => false,
@@ -441,6 +487,12 @@ pub enum SortPlace {
 pub enum ReportItem {
     /// The notes of the sheet. (dc-jiaqa)
     Comments,
+    /// The threaded comments of the sheet. (dc-3zb90)
+    Threads,
+    /// The threaded comment of that cell, or a part of it.
+    Thread(CellKey, ThreadPart),
+    /// The box of the note in that cell, or a part of it. (dc-3zb90)
+    Note(CellKey, NotePart),
     /// The color of the sheet's tab.
     Tab,
     /// How the sheet's rows and columns are grouped.
@@ -562,6 +614,10 @@ pub enum ReportItem {
     ChartShape(String),
     /// The worksheet's shapes collection.
     Shapes,
+    /// The shapes that lie in a chart, by chart part. (dc-3zb90)
+    ChartShapes(String),
+    /// The hyperlink of the shape with that drawing ID.
+    ShapeLink(u32),
     /// A worksheet shape identified by its drawing ID.
     Shape(u32),
     /// A Forms control as a member of the worksheet drawing collection, by shape ID.
@@ -570,8 +626,16 @@ pub enum ReportItem {
     Controls(ControlClass),
     /// Several members of `Shapes` at once (`Shapes.Range`, `Selection.ShapeRange`).
     ShapeRange(Vec<ReportItem>),
+    /// What a member of several shapes gives for all of them (`Shapes.Range(...).Fill.ForeColor`): the shapes, and the
+    /// members from a shape to it.
+    ShapeRangePart(Vec<ReportItem>, Vec<String>),
     /// The colour of the text of the shape with that drawing ID (`Font2.Fill`).
     ShapeTextColour(u32),
+    /// A freeform being built (`Shapes.BuildFreeform`), by its number, and the drawing it is for.
+    Freeform(u32, Box<ReportItem>),
+    /// The worksheet's scenarios, and one of them by its name.
+    Scenarios,
+    Scenario(String),
     /// The worksheet's collection of ActiveX controls and embedded objects.
     OleObjects,
     /// An ActiveX control or embedded object of the worksheet, by its name.
@@ -596,6 +660,10 @@ pub enum ReportItem {
     PageSetup,
     /// The `Pages` collection of the worksheet's `PageSetup` (dc-oxh8w.45).
     Pages,
+    /// `PageSetup.FirstPage` (`true`) or `EvenPage` (`false`). (dc-3zb90)
+    HeaderPage(bool),
+    /// One of the six header and footer texts of that page, counted from zero.
+    HeaderText(bool, u8),
     /// One page, identified by its one-based position in the worksheet's print plan.
     Page(u32),
     /// The worksheet's `HPageBreaks` (`true`) or `VPageBreaks` (`false`) collection.

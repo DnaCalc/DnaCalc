@@ -217,6 +217,7 @@ pub(super) fn rewrite(
     tab: Option<u32>,
     moves: Option<super::Moves<'_>>,
     source: &Source<'_>,
+    fonts: &[Node],
 ) -> Written<(Vec<u8>, bool)> {
     let spans = spans(part)?;
     let (head, held, tail) = blocks(&spans)?;
@@ -245,7 +246,7 @@ pub(super) fn rewrite(
         let own: Vec<&Block> = held.iter().filter(|block| SECTIONS[block.place].2 == name).collect();
         if name == "sheetData" {
             let block = own.first().ok_or("no BrtBeginSheetData")?;
-            uncalculated = cells(&mut out, part, &spans, block, &old, &new, &formulas, source, default_height)?;
+            uncalculated = cells(&mut out, part, &spans, block, &old, &new, &formulas, source, fonts, default_height)?;
             continue;
         }
         let unchanged = old.raw(name) == new.raw(name)
@@ -538,6 +539,7 @@ fn cells(
     new: &Outline<'_>,
     formulas: &Formulas<'_>,
     source: &Source<'_>,
+    fonts: &[Node],
     default_height: u16,
 ) -> Written<bool> {
     let records = row_records(part, spans, block.records.clone())?;
@@ -553,7 +555,7 @@ fn cells(
         records.range(row + 1..).next().map_or(spans[block.records.end - 1].start, |(_, next)| next.start)
     };
     let mut before = Rows { outline: old, read: BTreeMap::new() };
-    let mut writer = Cells { part, spans, records: &records, formulas, source, arrays: &arrays, kept: BTreeMap::new(), uncalculated: false.into() };
+    let mut writer = Cells { part, spans, records: &records, formulas, source, fonts, arrays: &arrays, kept: BTreeMap::new(), uncalculated: false.into() };
     writer.groups(new, &mut before, &same)?;
     // The begin record, with what leads into it.
     out.extend_from_slice(&part[block.start..spans[block.records.start].end]);
@@ -589,6 +591,8 @@ struct Cells<'a> {
     records: &'a BTreeMap<u32, RowRecords>,
     formulas: &'a Formulas<'a>,
     source: &'a Source<'a>,
+    /// The fonts of the styles, which the stretches of a text name.
+    fonts: &'a [Node],
     arrays: &'a [Area],
     /// The shared formulas that stay shared, by their index in the new part: where they start now.
     kept: BTreeMap<String, (u32, u32)>,
@@ -596,6 +600,7 @@ struct Cells<'a> {
     uncalculated: std::cell::Cell<bool>,
 }
 
+const RICH_TEXT: u16 = 62;
 const SHARED: u16 = 427;
 const ARRAY: u16 = 426;
 const TABLE: u16 = 428;
@@ -813,13 +818,43 @@ impl Cells<'_> {
             }
             ("str", Some(value)) => CellValue::Text(super::units(value)),
             ("inlineStr", _) => {
-                let text = node.child("is").and_then(|is| is.child("t")).ok_or("text with looks of its own in a cell")?;
-                CellValue::Text(super::units(&text.text))
+                let text = node.child("is").ok_or("a text without its letters")?;
+                if let Some(plain) = text.child("t") {
+                    CellValue::Text(super::units(&plain.text))
+                } else {
+                    self.rich(&mut body, text)?;
+                    out.extend(body.record(RICH_TEXT));
+                    return Ok(());
+                }
             }
             (other, _) => return Err(format!("a value of the type {other}")),
         };
         body.0.extend(constant.bytes());
         out.extend(body.record(constant.constant_kind()));
+        Ok(())
+    }
+
+    /// A text (RichStr, 2.5.122) whose stretches have fonts of their own.
+    fn rich(&self, body: &mut Body, text: &Node) -> Written<()> {
+        text.only(&[], &["r"])?;
+        let (mut units, mut runs) = (Vec::new(), Vec::new());
+        for run in &text.children {
+            run.only(&[], &["rPr", "t"])?;
+            match run.child("rPr") {
+                Some(look) => {
+                    let font = super::styles::text_font(self.fonts, look).ok_or("the font of a part of a text")?;
+                    runs.push((u16::try_from(units.len()).map_err(|_| "a long text")?, font));
+                }
+                // Only the first stretch may follow the cell.
+                None if units.is_empty() => {}
+                None => return Err("a part of a text without a font of its own".to_owned()),
+            }
+            units.extend(super::units(run.child("t").map_or("", |text| &text.text)));
+        }
+        body.u8(1).units(&units).u32(runs.len() as u32);
+        for (start, font) in runs {
+            body.u16(start).u16(font);
+        }
         Ok(())
     }
 

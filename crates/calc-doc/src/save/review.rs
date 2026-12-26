@@ -137,6 +137,7 @@ fn read_style(bytes: &[u8]) -> Result<NoteStyle, SaveRefusal> {
                         "strike" => style.strike = flag,
                         "color" => style.color = e.attribute("rgb").map(str::to_owned),
                         "sz" => style.size = e.attribute("val").map(str::to_owned),
+                        "rFont" => style.font = e.attribute("val").map(str::to_owned),
                         _ => {}
                     }
                 }
@@ -201,6 +202,11 @@ fn style_xml(style: &NoteStyle) -> Result<Vec<u8>, SaveRefusal> {
                                 format!("<{prefix}color rgb=\"{}\"/>", rgba(color)).as_bytes(),
                             );
                         }
+                    } else if let Some((tag, wanted)) = style_value(style, &e.name) {
+                        seen.insert(tag.to_owned());
+                        if e.attribute("val") != Some(wanted) {
+                            splice.replace((span.0, end), value_xml(&prefix, tag, wanted).as_bytes());
+                        }
                     }
                 }
                 (XmlEvent::End(_), span) => {
@@ -218,6 +224,11 @@ fn style_xml(style: &NoteStyle) -> Result<Vec<u8>, SaveRefusal> {
                         && let Some(color) = &style.color
                     {
                         add.extend(format!("<{prefix}color rgb=\"{}\"/>", rgba(color)).as_bytes());
+                    }
+                    for (tag, wanted) in [("sz", &style.size), ("rFont", &style.font)] {
+                        if let Some(wanted) = wanted && !seen.contains(tag) {
+                            add.extend(value_xml(&prefix, tag, wanted).as_bytes());
+                        }
                     }
                     splice.replace((span.0, span.0), &add);
                     break;
@@ -242,11 +253,26 @@ fn style_xml(style: &NoteStyle) -> Result<Vec<u8>, SaveRefusal> {
         if style.underline {
             add.extend(format!("<{prefix}u/>").as_bytes());
         }
+        for (tag, wanted) in [("sz", &style.size), ("rFont", &style.font)] {
+            if let Some(wanted) = wanted {
+                add.extend(value_xml(&prefix, tag, wanted).as_bytes());
+            }
+        }
         let mut out = tag.rebuilt(&[], false);
         out.extend(add);
         out.extend(format!("</{prefix}rPr>").as_bytes());
         Ok(out)
     }
+}
+/// The size or font a style states, for the run property of that name.
+fn style_value<'a>(style: &'a NoteStyle, name: &crate::xml::XmlName) -> Option<(&'static str, &'a str)> {
+    [("sz", &style.size), ("rFont", &style.font)].into_iter()
+        .find(|(tag, _)| name.is(MAIN_NAMESPACE, tag))
+        .and_then(|(tag, value)| Some((tag, value.as_deref()?)))
+}
+fn value_xml(prefix: &str, tag: &str, value: &str) -> String {
+    let value = value.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
+    format!("<{prefix}{tag} val=\"{value}\"/>")
 }
 fn rgba(color: &str) -> String {
     let color = color.trim_start_matches('#');
@@ -876,7 +902,6 @@ pub(super) fn finish(
             .collect::<BTreeSet<_>>();
         let mut shape_moves = BTreeMap::new();
         let mut opened = BTreeMap::new();
-        let mut placed = BTreeMap::new();
         for old in base
             .definitions()
             .review_notes(sheet.id())
@@ -884,13 +909,13 @@ pub(super) fn finish(
             .filter(|n| !n.source.as_ref().is_some_and(ReviewSource::threaded))
         {
             if let Some(new) = notes.iter().find(|n| identity_matches(old, n)) {
-                if new.shown != old.shown {
-                    opened.insert((new.at.row(), new.at.column()), new.shown);
-                }
-                if new.frame != old.frame
-                    && let Some(frame) = &new.frame
-                {
-                    placed.insert((new.at.row(), new.at.column()), frame.anchor(new.at));
+                let change = NoteBox {
+                    shown: (new.shown != old.shown).then_some(new.shown),
+                    // The box as it should stand; an edit of rows or columns may have moved the one in the file already.
+                    frame: new.frame.clone().filter(|_| new.frame != old.frame).map(|frame| (frame.anchor(new.at), frame)),
+                };
+                if change.shown.is_some() || change.frame.is_some() {
+                    opened.insert((new.at.row(), new.at.column()), change);
                 }
                 let (r, c) = (old.at.row(), old.at.column());
                 let origin = if let Some(m) = &moves[index] {
@@ -913,7 +938,7 @@ pub(super) fn finish(
             .into_iter()
             .map(|at| shape_moves.get(&at).copied().unwrap_or(at))
             .collect::<BTreeSet<_>>();
-        if desired_positions != previous_positions || !shape_moves.is_empty() || !opened.is_empty() || !placed.is_empty() {
+        if desired_positions != previous_positions || !shape_moves.is_empty() || !opened.is_empty() {
             let removed = previous_positions
                 .difference(&desired_positions)
                 .copied()
@@ -926,7 +951,6 @@ pub(super) fn finish(
                 &removed,
                 &shape_moves,
                 &opened,
-                &placed,
                 out,
             )?;
         }
@@ -940,8 +964,7 @@ fn finish_vml(
     notes: &[&ReviewNote],
     removed: &BTreeSet<(u32, u32)>,
     moves: &BTreeMap<(u32, u32), (u32, u32)>,
-    opened: &BTreeMap<(u32, u32), bool>,
-    placed: &BTreeMap<(u32, u32), [u32; 8]>,
+    opened: &BTreeMap<(u32, u32), NoteBox>,
     out: &mut Changes,
 ) -> Result<(), SaveRefusal> {
     let name = related(package, sheet, "/vmlDrawing")
@@ -954,10 +977,10 @@ fn finish_vml(
         let moved = move_note_shapes(&xml, moves)?;
         xml.with_bytes(moved)
     };
-    let xml = if opened.is_empty() && placed.is_empty() {
+    let xml = if opened.is_empty() {
         xml
     } else {
-        let shown = change_note_shapes(&xml, opened, placed)?;
+        let shown = change_note_shapes(&xml, opened)?;
         xml.with_bytes(shown)
     };
     let mut shape_sources =
@@ -1056,7 +1079,7 @@ fn finish_vml(
                 Some("none") => "filled=\"f\"".to_owned(),
                 fill => format!("fillcolor=\"#{}\"", fill.unwrap_or("ffffe1")),
             };
-            added.extend(format!("<v:shape xmlns:v=\"{VML}\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"{EXCEL}\" id=\"{id}\" type=\"#{type_id}\" style=\"position:absolute;width:144pt;height:72pt;visibility:{}\" {fill} o:insetmode=\"auto\"><v:fill color2=\"#ffffe1\"/><v:shadow on=\"t\" color=\"black\" obscured=\"t\"/><v:path o:connecttype=\"none\"/><v:textbox style=\"mso-direction-alt:auto\"><div style=\"text-align:left\"/></v:textbox><x:ClientData ObjectType=\"Note\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>{anchor}</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>{row}</x:Row><x:Column>{col}</x:Column>{}</x:ClientData></v:shape>",if note.shown{"visible"}else{"hidden"},if note.shown{"<x:Visible/>"}else{""}).as_bytes());
+            added.extend(format!("<v:shape xmlns:v=\"{VML}\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"{EXCEL}\" id=\"{id}\" type=\"#{type_id}\" style=\"position:absolute;width:144pt;height:72pt;visibility:{}\" {fill} o:insetmode=\"auto\"><v:fill color2=\"#ffffe1\"/><v:shadow on=\"t\" color=\"black\" obscured=\"t\"/><v:path o:connecttype=\"none\"/><v:textbox style=\"mso-direction-alt:auto{}\"><div style=\"text-align:left\"/></v:textbox><x:ClientData ObjectType=\"Note\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>{anchor}</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>{row}</x:Row><x:Column>{col}</x:Column>{}</x:ClientData></v:shape>",if note.shown{"visible"}else{"hidden"},if frame.auto_size{FITS_TEXT}else{""},if note.shown{"<x:Visible/>"}else{""}).as_bytes());
         }
     }
     let current = xml.with_bytes(splice.finish());
@@ -1109,41 +1132,45 @@ fn finish_vml(
     }
     Ok(())
 }
-/// Opens or closes the boxes of the notes at the cells of `opened`: `x:Visible` in the client data, and `visibility` in
-/// the style of the shape. Those of `placed` get another `x:Anchor` where theirs differs. Every other byte stays.
+/// The style of a text box whose shape fits its text.
+const FITS_TEXT: &str = ";mso-fit-shape-to-text:t";
+/// What a note's box in the file is changed to.
+struct NoteBox {
+    shown: Option<bool>,
+    /// The numbers of its `x:Anchor`, and its fill and whether it fits its text.
+    frame: Option<([u32; 8], calc_doc_model::NoteFrame)>,
+}
+/// Open or close the boxes of the notes at those cells, and give them their place and fill. The rest of each box stays.
 fn change_note_shapes(
     xml: &XmlPart,
-    opened: &BTreeMap<(u32, u32), bool>,
-    placed: &BTreeMap<(u32, u32), [u32; 8]>,
+    changes: &BTreeMap<(u32, u32), NoteBox>,
 ) -> Result<Vec<u8>, SaveRefusal> {
     let source = xml.bytes();
     let mut reader = Reader::new(xml);
     let mut replacements: Vec<((usize, usize), Vec<u8>)> = Vec::new();
-    // The start tag of the shape being read, and its style.
-    let mut shape = None;
+    // The start tag of the shape being read with its style, and that of its text box.
+    let (mut shape, mut text_box) = (None, None);
     while let Some((event, span)) = reader.next()? {
         let XmlEvent::Start(e) = event else { continue };
         if e.name.is(VML, "shape") {
             shape = Some((span, e.attribute("style").unwrap_or_default().to_owned()));
+            text_box = None;
+            continue;
+        }
+        if e.name.is(VML, "textbox") {
+            text_box = Some((span, e.attribute("style").unwrap_or_default().to_owned()));
             continue;
         }
         if !e.name.is(EXCEL, "ClientData") || e.attribute("ObjectType") != Some("Note") {
             continue;
         }
-        let (mut row, mut column, mut marks) = (None, None, Vec::new());
-        let mut anchor: Option<((usize, usize), Vec<Option<u32>>)> = None;
+        let (mut row, mut column, mut anchor, mut marks) = (None, None, None, Vec::new());
         let end = loop {
             match reader.expect()? {
                 (XmlEvent::Start(e), at) if e.name.is(EXCEL, "Visible") => marks.push((at.0, reader.element_end()?)),
-                (XmlEvent::Start(e), _) if e.name.is(EXCEL, "Anchor") => loop {
-                    match reader.expect()? {
-                        (XmlEvent::Text(text), span) => {
-                            anchor = Some((span, text.split(',').map(|number| number.trim().parse().ok()).collect()));
-                        }
-                        (XmlEvent::Start(_), _) => return Err(reader.invalid("A note shape coordinate has nested content")),
-                        (XmlEvent::End(_), _) => break,
-                    }
-                },
+                (XmlEvent::Start(e), at) if e.name.is(EXCEL, "Anchor") => {
+                    anchor = Some((at.0, reader.element_end()?));
+                }
                 (XmlEvent::Start(e), _) if e.name.is(EXCEL, "Row") || e.name.is(EXCEL, "Column") => {
                     let to = if e.name.local == "Row" { &mut row } else { &mut column };
                     loop {
@@ -1162,34 +1189,59 @@ fn change_note_shapes(
             }
         };
         let (Some(row), Some(column)) = (row, column) else { continue };
-        if let Some(corners) = placed.get(&(row, column)) {
-            let text = corners.map(|number| number.to_string()).join(", ");
-            match anchor {
-                Some((_, held)) if held == corners.map(Some) => {}
-                Some((span, _)) => replacements.push((span, text.into_bytes())),
-                None => replacements.push(((end, end), format!("<Anchor xmlns=\"{EXCEL}\">{text}</Anchor>").into_bytes())),
+        let (Some(change), Some((tag_span, style))) = (changes.get(&(row, column)), shape.take()) else { continue };
+        let tag = RawTag::parse(&source[tag_span.0..tag_span.1]);
+        let mut attributes: Vec<(&str, Option<String>)> = Vec::new();
+        if let Some(shown) = change.shown {
+            let style: Vec<_> = without(&style, "visibility")
+                .chain([if shown { "visibility:visible" } else { "visibility:hidden" }])
+                .collect();
+            attributes.push(("style", Some(style.join(";"))));
+            replacements.extend(marks.into_iter().map(|mark| (mark, Vec::new())));
+            if shown {
+                replacements.push(((end, end), format!("<Visible xmlns=\"{EXCEL}\"/>").into_bytes()));
             }
         }
-        let (Some(&shown), Some((tag_span, style))) = (opened.get(&(row, column)), shape.take()) else { continue };
-        let tag = RawTag::parse(&source[tag_span.0..tag_span.1]);
-        let style: Vec<_> = style
-            .split(';')
-            .filter(|part| !part.trim().is_empty() && part.split(':').next().map(str::trim) != Some("visibility"))
-            .chain([if shown { "visibility:visible" } else { "visibility:hidden" }])
-            .collect();
-        replacements.push((tag_span, tag.rebuilt(&[("style", Some(&style.join(";")))], tag.is_empty())));
-        replacements.extend(marks.into_iter().map(|mark| (mark, Vec::new())));
-        if shown {
-            replacements.push(((end, end), format!("<Visible xmlns=\"{EXCEL}\"/>").into_bytes()));
+        if let Some((numbers, frame)) = &change.frame {
+            match frame.fill.as_deref() {
+                Some("none") => attributes.push(("filled", Some("f".into()))),
+                Some(fill) => attributes.extend([("filled", None), ("fillcolor", Some(format!("#{}", fill.to_ascii_lowercase())))]),
+                None => {}
+            }
+            let numbers = numbers.map(|number| number.to_string()).join(", ");
+            let anchored = format!("<Anchor xmlns=\"{EXCEL}\">{numbers}</Anchor>").into_bytes();
+            let stands = |span: &(usize, usize)| {
+                let held = std::str::from_utf8(&source[span.0..span.1]).unwrap_or_default();
+                let held = held.split_once('>').and_then(|(_, rest)| rest.split_once('<')).map_or("", |(text, _)| text);
+                held.split(',').map(str::trim).eq(numbers.split(", "))
+            };
+            match anchor {
+                Some(span) if stands(&span) => {}
+                Some(span) => replacements.push((span, anchored)),
+                None => replacements.push(((end, end), anchored)),
+            }
+            if let Some((span, style)) = &text_box {
+                let tag = RawTag::parse(&source[span.0..span.1]);
+                let mut style: Vec<_> = without(style, "mso-fit-shape-to-text").collect();
+                if frame.auto_size {
+                    style.push(FITS_TEXT.trim_start_matches(';'));
+                }
+                replacements.push((*span, tag.rebuilt(&[("style", Some(&style.join(";")))], tag.is_empty())));
+            }
         }
+        let attributes: Vec<_> = attributes.iter().map(|(name, value)| (*name, value.as_deref())).collect();
+        replacements.push((tag_span, tag.rebuilt(&attributes, tag.is_empty())));
     }
-    // The splice goes through the source once.
-    replacements.sort_by_key(|(range, _)| range.0);
+    replacements.sort_by_key(|(range, _)| *range);
     let mut splice = Splice::new(source);
     for (range, bytes) in replacements {
         splice.replace(range, &bytes);
     }
     Ok(splice.finish())
+}
+/// The parts of a VML style but the one called `name`.
+fn without<'a>(style: &'a str, name: &'a str) -> impl Iterator<Item = &'a str> {
+    style.split(';').filter(move |part| !part.trim().is_empty() && part.split(':').next().map(str::trim) != Some(name))
 }
 /// Coordinates and source text spans of an unambiguous legacy note shape. Keeping the source
 /// spans lets row permutations preserve the original box, identity and all other shape fields.
@@ -1733,9 +1785,35 @@ mod tests {
             text.replace(&format!("<Visible xmlns=\"{EXCEL}\"/>"), "<x:Visible/>").replace('"', "'")
         };
         let expected = |part: XmlPart| text(part.bytes().to_vec());
-        let opened = change_note_shapes(&part(closed, closed), &BTreeMap::from([((2, 1), true)]), &BTreeMap::new()).unwrap();
+        let opened = change_note_shapes(&part(closed, closed), &BTreeMap::from([((2, 1), NoteBox { shown: Some(true), frame: None })])).unwrap();
         assert_eq!(text(opened), expected(part(open, closed)));
-        let shut = change_note_shapes(&part(open, open), &BTreeMap::from([((3, 1), false)]), &BTreeMap::new()).unwrap();
+        let shut = change_note_shapes(&part(open, open), &BTreeMap::from([((3, 1), NoteBox { shown: Some(false), frame: None })])).unwrap();
         assert_eq!(text(shut), expected(part(open, closed)));
+    }
+
+    /// The place, fill and fit of a box that came with the file; the note beside it stays as it was.
+    #[test]
+    fn a_note_box_is_placed_and_filled() {
+        let shape = |anchor: &str, fill: &str, fits: &str| {
+            format!(
+                "<v:shape id='s1' {fill} style='visibility:hidden'><v:fill/><v:textbox style='mso-direction-alt:auto{fits}'><div/></v:textbox><x:ClientData ObjectType='Note'>{anchor}<x:Row>1</x:Row><x:Column>0</x:Column></x:ClientData></v:shape>"
+            )
+        };
+        let old = shape("<x:Anchor>1, 2, 3, 4, 5, 6, 7, 8</x:Anchor>", "filled='f'", "");
+        let xml = format!(
+            "<xml xmlns:v='{VML}' xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:x='{EXCEL}'>{old}{}</xml>",
+            old.replace("<x:Row>1<", "<x:Row>2<")
+        );
+        let part = XmlPart::from_bytes("xl/drawings/vmlDrawing1.vml", xml.clone().into_bytes());
+        let numbers = [2, 0, 1, 0, 4, 0, 5, 0];
+        let at = calc_doc_model::value::CellKey::new(calc_doc_model::value::SheetId::from_parts(0, 0), 2, 1).unwrap();
+        let mut frame = calc_doc_model::NoteFrame::of_anchor(at, numbers, Some("FF8000".into()));
+        frame.auto_size = true;
+        let changes = BTreeMap::from([((2, 1), NoteBox { shown: None, frame: Some((numbers, frame)) })]);
+        let text = String::from_utf8(change_note_shapes(&part, &changes).unwrap()).unwrap().replace('"', "'");
+        assert!(text.contains(&format!("<Anchor xmlns='{EXCEL}'>2, 0, 1, 0, 4, 0, 5, 0</Anchor>")), "{text}");
+        assert!(text.contains("fillcolor='#ff8000'") && text.contains("mso-fit-shape-to-text:t"), "{text}");
+        assert_eq!(text.matches("filled='f'").count(), 1, "{text}");
+        assert_eq!(text.matches("1, 2, 3, 4, 5, 6, 7, 8").count(), 1, "{text}");
     }
 }

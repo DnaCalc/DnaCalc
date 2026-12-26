@@ -357,7 +357,7 @@ impl WorkbookAutomation {
     }
 
     /// The areas of a `SparklineGroups`, with its workbook.
-    fn spark_areas(&self, target: &ObjectRef) -> Result<(u64, Vec<GridArea>), AutoError> {
+    pub(super) fn spark_areas(&self, target: &ObjectRef) -> Result<(u64, Vec<GridArea>), AutoError> {
         let mut found = (0, Vec::new());
         self.with_range(target, |_, _, range, _| {
             found = (self.workbook_identity()?, range.areas().to_vec());
