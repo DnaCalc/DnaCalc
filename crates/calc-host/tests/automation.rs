@@ -2459,7 +2459,7 @@ fn profiles_leave_refusal_recording_to_the_projection_once_per_call() {
     INVOCATION.set(&refusals, || {
         let app = model.application();
         let member = Descriptor::get()
-            .member(app.interface, "DDEAppReturnCode", InvokeKind::Get)
+            .member(app.interface, "SmartArtColors", InvokeKind::Get)
             .unwrap();
         let error = model
             .invoke(
@@ -23670,7 +23670,7 @@ fn dc_p7gpy_remaining_host_and_automation_refusals_cite_open_beads() {
     // 2. automation.rs fallback unmodelled member -> dc-oxh8w (was closed dc-1nbp.5)
     let (_host, model, _) = blank_report();
     let app = model.application();
-    let unknown = invoke(&model, &app, "DDEAppReturnCode", vec![]);
+    let unknown = invoke(&model, &app, "SmartArtColors", vec![]);
     assert!(
         matches!(&unknown, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w"),
         "unmodelled fallback member must cite open dc-oxh8w: {unknown:?}"

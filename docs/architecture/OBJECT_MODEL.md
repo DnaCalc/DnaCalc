@@ -948,6 +948,43 @@ Excel 16.0.20729 answered 171 questions about AutoFit and Clear and 1,571 about 
 - Not as in Excel: wrapped text that is also turned (Excel wraps it at the height of the row), and letters of sizes and
   fonts that are not installed here.
 
+### 10zj. The cells of PivotTables (26 Dec 2026)
+
+`Range.PivotCell`, `PivotField`, `PivotItem`, `PivotTable` and `LocationInTable` are in `automation/pivot_cells.rs`, with the
+row and column lines of a cell. Excel 16.0.20729 answered for every cell of twelve layouts; `format_answers.rs` replays them
+(`fixtures/format-answers/pivot-cells`), and all of them are equal. What one would not guess:
+
+- `Range.PivotTable` answers only inside the table and its filters, `PivotCell` as well, else error 1004.
+- A cell's `PivotCellType` says what stands there, `LocationInTable` where: the caption of values on columns is a
+  `xlPivotCellPivotField` at `xlColumnHeader`.
+- `RowItems` and `ColumnItems` hold the items from the outermost field to the cell's own, none for a grand total.
+
+### 10zk. Features that nobody uses here, and passwords (26 Dec 2026)
+
+`automation/plain_facts.rs` is a table of what Excel answers for shared workbooks, mailers, document servers and the like in a
+workbook that has none of them. Setting one to the value it has is let through; another value is refused by name. A workbook
+gets a password to open with `SaveAs` or `Workbook.Password`, and `Workbooks.Open` takes one. The file is encrypted as Excel
+does it (AES-256, 100,000 rounds). `Workbook.Password` reads as eight stars, whatever it is.
+
+### 10zl. Links to other workbooks (dc-z273c, 26 Dec 2026)
+
+A formula that names a workbook by its file (`='[Prices.xlsx]Sheet1'!A1`) makes a link, whoever enters it. The formula is held
+with the link's number, as in a file, and shown as Excel shows it: `[Prices.xlsx]Sheet1!A1` while that workbook is open,
+`'C:\Data\[Prices.xlsx]Sheet1'!A1` while it is closed (`shown::book_names`).
+
+- The values of a link are no part of what was authored: `ModelRoot::with_external_books` replaces them within a revision, so
+  they are not undone, and following them leaves the workbook saved. `Workbook.UpdateLink` marks it as changed.
+- `linked_books.rs` takes them in. While the source is open they follow: a macro's call on the linked workbook, and each
+  picture a page takes, first look whether the source has another revision or other results (`links_behind`). A link that came
+  with a file does so only where the workbook's formulas may reach outside.
+- A closed workbook is read when a macro that may read files enters the formula, and by `UpdateLink` and `ChangeLink`. Where
+  nothing is known of it, the formula gives #REF!, as in Excel once the person closes its file window.
+- A link made here holds whole sheets while the workbook is open; a save writes the cells that formulas read
+  (`trim_links`, `calc-doc save/external_links.rs`).
+
+Not there yet: a person's formula to a closed file asks for no file; names of another workbook (`[Book.xlsx]!Rate`) make no
+link; FORMULATEXT shows the link's number.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

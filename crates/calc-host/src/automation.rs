@@ -69,6 +69,8 @@ mod chart_sheets;
 pub(crate) mod find;
 pub(crate) mod formula;
 pub(crate) mod custom_xml;
+mod link_values;
+mod mail_links;
 mod more_members;
 mod book_settings;
 mod themes;
@@ -92,8 +94,10 @@ mod pictures;
 mod pivot_macros;
 mod pivot_calculated_members;
 mod pivot_group_members;
+mod pivot_cells;
 mod pivot_members;
 mod pivot_select;
+mod plain_facts;
 mod pivot_tables;
 mod print;
 mod print_files;
@@ -674,6 +678,9 @@ impl WorkbookAutomation {
         Self::register_addin_list(&mut handlers);
         Self::register_app_members(&mut handlers);
         Self::register_more_members(&mut handlers);
+        Self::register_plain_facts(&mut handlers);
+        Self::register_mail_links(&mut handlers);
+        Self::register_link_values(&mut handlers);
         Self::register_book_settings(&mut handlers);
         Self::register_themes(&mut handlers);
         Self::register_query_tables(&mut handlers);
@@ -1002,6 +1009,7 @@ impl WorkbookAutomation {
             }
             self.runtime().join_scope(&identity)
         };
+        session.share_open_books(&self.runtime().open_providers, workbook);
         // The session's selection is its window's: the table's cell for the workbook's first window.
         session.share_selection(self.runtime().windows.selection_cell(crate::runtime::window_table::WindowId::first(workbook)));
         self.runtime().windows.retain_visible_tabs(workbook, session.host().model());
@@ -1899,7 +1907,20 @@ impl WorkbookAutomation {
         }
         let old = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
         let replacement = call.arg(1).as_text().ok_or_else(geometry::type_mismatch)?;
-        self.with_write(|session| {
+        // A link that has values takes those of the other workbook with it.
+        let values = self.with_target(target, |access, meta| {
+            let own = self.book_full_name(meta);
+            let _ = &access;
+            Ok(AutoValue::Bool(meta.model.definitions().external_books().any(|(_, book)| {
+                let target = book.target.as_deref().or(book.absolute_target.as_deref());
+                book.sheets.iter().any(|sheet| !sheet.cells.is_empty() || sheet.refresh_error)
+                    && target.and_then(|target| crate::linked_books::full_path(target, &own)).is_some_and(|path| calc_value::workbook_names_equal(&path, &old))
+            })))
+        })?;
+        if matches!(values, AutoValue::Bool(true)) {
+            return self.take_link_values(target, call, &|path| calc_value::workbook_names_equal(path, &old), Some(&replacement));
+        }
+        let changed = self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
             let full_name = self.book_full_name(&meta);
@@ -1931,7 +1952,10 @@ impl WorkbookAutomation {
                 revision: session.host().revision().get(),
                 cause: Box::new(cause),
             })
-        })
+        })?;
+        // The values come along where the file can be read.
+        let _ = self.take_link_values(target, call, &|path| calc_value::workbook_names_equal(path, &replacement), None);
+        Ok(changed)
     }
     fn worksheet_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
@@ -2275,6 +2299,7 @@ impl ObjectModel for WorkbookAutomation {
         let newest = if self.handlers.implements(call.interface, call.member) { None } else { call.newest() };
         let call = newest.as_ref().unwrap_or(call);
         self.policy.check(call)?;
+        self.follow_open_links(call);
         if calc_object_model::command_bars::CommandBars::handles(target, call) {
             if let Some(refusal) = self.host.with_invocation(&mut |_| {
                 Err(AutoError::not_modelled(
