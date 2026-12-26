@@ -51,7 +51,7 @@ mod layout_tests {
         assert!(!GENERATED_LAYOUTS.is_empty());
         for &(index, slots) in GENERATED_LAYOUTS {
             let id = InterfaceId(index);
-            assert_eq!(descriptor.ty(id).vtable_slots, Some(slots));
+            assert_eq!(descriptor.vtable_slots(id), Some(slots));
             for slot in 7..slots {
                 assert!(
                     descriptor.member_by_slot(id, slot).is_some(),

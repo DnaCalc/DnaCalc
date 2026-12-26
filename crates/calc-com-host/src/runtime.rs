@@ -30,6 +30,11 @@ pub(crate) fn guid(id: InterfaceId) -> GUID {
         data4: g.data4,
     }
 }
+/// Whether `iid` is the interface `at` itself, or the hidden one with its members in slots.
+fn is_interface(at: InterfaceId, iid: &GUID) -> bool {
+    let own = guid(at);
+    *iid == own || iid.data2 == 1 && *iid == GUID { data2: 1, ..own } && Descriptor::get().direct_members(at).is_some()
+}
 pub(crate) fn id(name: &str) -> InterfaceId {
     let descriptor = Descriptor::get();
     descriptor.default_interface(descriptor.id(name).expect("descriptor interface"))
@@ -174,7 +179,7 @@ pub(crate) unsafe fn query_raw(this: *mut Wrapper, iid: &GUID, out: *mut *mut c_
     let mut matches = *iid == IUnknown::IID || *iid == IDispatch::IID;
     while let Some(at) = interface {
         // DNA Calc's own library describes every interface as a dispatch interface.
-        matches |= generated_vtable(at).is_some() && *iid == guid(at) || *iid == typeinfo::own_iid(guid(at));
+        matches |= generated_vtable(at).is_some() && is_interface(at, iid) || *iid == typeinfo::own_iid(guid(at));
         interface = descriptor
             .ty(at)
             .base
@@ -287,8 +292,7 @@ unsafe extern "system" fn type_info(
     out: *mut *mut c_void,
 ) -> HRESULT {
     abi(|| {
-        // Before the pointer is touched: PyXLL calls this with leftover arguments (index 0x4e2c6aa0, pointer 0x9)
-        // when it sets `Interior.Color`, and goes on after a refusal.
+        // Before the pointer is touched.
         if index != 0 {
             return DISP_E_BADINDEX;
         }
@@ -338,7 +342,7 @@ unsafe extern "system" fn supports(this: *mut TearOff, iid: *const GUID) -> HRES
         let descriptor = Descriptor::get();
         let mut interface = Some(owner.target.interface);
         while let Some(at) = interface {
-            if generated_vtable(at).is_some() && unsafe { *iid } == guid(at) {
+            if generated_vtable(at).is_some() && is_interface(at, unsafe { &*iid }) {
                 return S_OK;
             }
             interface = descriptor

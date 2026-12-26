@@ -7889,9 +7889,10 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         /// The C API's statuses "failed" and "a cell is not calculated yet".
         const FAILED: i32 = 32;
         const UNCALCED: i32 = 64;
-        let mut host = ReaderHost { shared: self.run.reader };
         let without = || (FAILED, format!("dc-9x1fr: macro function {function} needs a workbook"));
-        let facts = host.workbook_facts().ok_or_else(without)?;
+        // Not a fact that the formula rests on: Excel does not calculate it again when the answer changes, and a function
+        // that draws a plot beside its cell would otherwise run again after each step of drawing it.
+        let facts = self.run.reader.unrecorded_workbook_facts().ok_or_else(without)?;
         let view = self.run.user_view.clone();
         let mut waits = false;
         let answer = facts.information(function, operands, home, view, &mut |cell| {

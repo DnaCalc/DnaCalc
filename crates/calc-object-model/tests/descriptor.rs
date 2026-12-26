@@ -33,6 +33,17 @@ fn range_and_events_are_dispinterfaces() {
     assert!(d.ty(range).dispatch_only);
     assert_eq!(d.ty(range).vtable_slots, Some(7));
     assert_eq!(d.member(range, "Value2", InvokeKind::Get).map(|m| m.dispid), Some(0x56C));
+    // The hidden interface with the same members in slots, which PyXLL calls for `Interior.Color`.
+    let interior = d.id("Interior").expect("Interior");
+    assert_eq!((d.ty(interior).vtable_slots, d.vtable_slots(interior)), (Some(7), Some(31)));
+    let color = d.member_by_slot(interior, 11).expect("the slot that sets Color");
+    assert_eq!((color.name.as_str(), color.invoke, color.params.len(), color.ret.as_str()), ("Color", InvokeKind::Put, 1, "HRESULT"));
+    let shape = |slot| -> Vec<_> {
+        d.member_by_slot(range, slot).unwrap().params.iter().map(|p| (p.ty.as_str(), p.has(ParamFlag::Lcid), p.has(ParamFlag::Retval))).collect()
+    };
+    assert_eq!(shape(182), [("I4", true, false), ("VARIANT*", false, true)], "Value2 is read");
+    assert_eq!(shape(183), [("I4", true, false), ("VARIANT", false, false)], "Value2 is set");
+    assert_eq!(d.direct_members(d.id("_Worksheet").unwrap()).map(<[_]>::len), None);
     let events = d.id("AppEvents").expect("AppEvents");
     assert_eq!(d.ty(events).kind, TypeKind::Dispatch);
     assert_eq!(d.dispid_of(events, "SheetChange"), Some(0x61C));

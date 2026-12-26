@@ -524,6 +524,7 @@ impl Projection {
 
     pub fn close_addins(&self) -> Result<(), String> {
         self.state.apartment.check().map_err(message)?;
+        self.state.office.end_pane_windows();
         let xll = self.state.host.close();
         let office = self.state.office.close().map_err(message);
         xll.and(office)

@@ -578,7 +578,11 @@ unsafe extern "C" fn query_interface(this: *mut Wrapper, iid: *const Guid, out: 
     while let Some(id) = at {
         let guid = calc_object_model::Guid::parse(&descriptor.ty(id).guid);
         described |= generated_sysv_vtable(id).is_some()
-            && guid.is_some_and(|g| (g.data1, g.data2, g.data3, g.data4) == (iid.data1, iid.data2, iid.data3, iid.data4));
+            && guid.is_some_and(|g| {
+                // The hidden interface with the same members in slots has 1 as its second group.
+                let second = g.data2 == iid.data2 || iid.data2 == 1 && descriptor.direct_members(id).is_some();
+                second && (g.data1, g.data3, g.data4) == (iid.data1, iid.data3, iid.data4)
+            });
         at = descriptor.ty(id).base.as_deref().and_then(|base| descriptor.id(base));
     }
     if iid == IID_ICONNECTIONPOINTCONTAINER {

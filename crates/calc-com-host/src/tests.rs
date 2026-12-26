@@ -357,7 +357,7 @@ fn every_advertised_interface_has_exact_descriptor_vtable_length() {
     let _apartment = Apartment::new();
     let projection = projection();
     projection.verify_layout().unwrap();
-    for (interface, ty) in Descriptor::get()
+    for (interface, _) in Descriptor::get()
         .types()
         .filter(|(id, _)| runtime::advertised(*id))
     {
@@ -372,7 +372,7 @@ fn every_advertised_interface_has_exact_descriptor_vtable_length() {
         let held = unsafe { IUnknown::from_raw(raw) };
         assert_eq!(
             runtime::layout(interface).unwrap().len(),
-            ty.vtable_slots.unwrap() as usize
+            Descriptor::get().vtable_slots(interface).unwrap() as usize
         );
         assert!(
             runtime::layout(interface)
