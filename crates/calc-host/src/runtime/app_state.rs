@@ -148,6 +148,9 @@ pub(crate) struct AppState {
     pub last_goto: RefCell<Option<(u64, calc_func::StoredReference)>>,
     /// What was selected before the last times `Goto` went somewhere: workbook, sheet and address, the latest first.
     pub previous: RefCell<Vec<(String, String, String)>>,
+    /// The ranges people may change that got another title while a macro held them: the workbook, the sheet and the title
+    /// before, and the one since.
+    pub retitled_ranges: RefCell<Vec<((u64, calc_value::SheetId, String), String)>>,
     /// Application.OnKey, held here even when another workbook is active.
     pub shortcut_bindings: RefCell<BTreeMap<String, (u64, String)>>,
     pub shortcut_generation: Cell<u64>,
@@ -214,6 +217,7 @@ impl Default for AppState {
             copied_objects: RefCell::new(None),
             last_goto: RefCell::new(None),
             previous: RefCell::new(Vec::new()),
+            retitled_ranges: RefCell::new(Vec::new()),
             shortcut_bindings: RefCell::default(),
             shortcut_generation: Cell::new(0),
             custom_undo: RefCell::default(),

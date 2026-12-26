@@ -237,6 +237,9 @@ pub enum TableSource {
 pub struct Table {
     pub id: u32,
     pub style: TableStyle,
+    /// What a person or a macro wrote about the table: the comment, and the title and the description of its alternative
+    /// text. Empty where there is none.
+    pub words: TableWords,
     pub filter: Option<crate::AutoFilter>,
     pub totals_functions: Vec<Option<String>>,
     pub totals_labels: Vec<Option<String>>,
@@ -280,6 +283,13 @@ pub struct Table {
     pub columns: Vec<String>,
 }
 
+/// The texts about a table that no cell shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct TableWords {
+    pub comment: String,
+    pub title: String,
+    pub description: String,
+}
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TableStyle {
     pub name: Option<String>,

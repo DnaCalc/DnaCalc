@@ -1,0 +1,120 @@
+AddConnector 1	1 -2 1 -1 10,10 40x50
+AddConnector 2	2 -2 1 -1 10,10 40x50
+AddConnector 3	3 -2 1 -1 10,10 40x50
+AddConnector 4	Nothing error 1004 The specified value is out of range.
+Ends of a new one	0 -1 0 -1
+BeginConnect	-1 1 0 -1 50,20 0x40
+EndConnect	-1 1 -1 3 50,20 180x140
+RerouteConnections	-1 4 -1 2 80,40 120x100
+Type = 2	2 80,40 120x100 1
+Its adjustment	0.5
+Type = 3	3 80,40 120x100 1
+Its adjustment	0.5
+Type = 1	1 80,40 120x100 0
+Type = 4	1 error -2147024809 The specified value is out of range.
+Type = 0	1 error -2147024809 The specified value is out of range.
+BeginDisconnect	0 -1 -1 2 80,40 120x100
+BeginDisconnect again	0 -1 -1 2
+RerouteConnections with one end	0 -1 -1 2 80,40 120x100 error -2147024809 This member can only be accessed for a connector.
+The shape let go moves	80,40 120x100
+The other shape moves	100,40 120x100
+EndDisconnect	0 -1 0 -1 100,40 120x100
+RerouteConnections of a shape	-1 4 -1 2 100,40 120x100
+Rerouted, one above the other	-1 3 -1 1 45,60 25x240 h
+Rerouted, side by side	-1 2 -1 7 70,320 130x5 h
+Rerouted, one on the other	-1 1 -1 1 45,300 0x0
+ConnectorFormat of a shape	 error -2147024809 This member can only be accessed for a connector.
+RerouteConnections without connectors	done error -2147024809 This member can only be accessed for a connector.
+A line	-1 1
+A closed shape	4: 20,30 100,30 100,80 50,110 | 20,30 80x80
+SetPosition	4: 20,30 150,20 100,80 50,110 | 20,20 130x90
+SetPosition of the first	4: 30,40 150,20 100,80 50,110 | 30,20 120x90
+SetPosition of none	4: 30,40 150,20 100,80 50,110 | 30,20 120x90 error -2147467259 Method 'SetPosition' of object 'ShapeNodes' failed
+Insert	5: 30,40 150,20 120,60 100,80 50,110 | 30,20 120x90
+Insert after the first	6: 30,40 60,30 150,20 120,60 100,80 50,110 | 30,20 120x90
+Insert after the last	7: 30,40 60,30 150,20 120,60 100,80 50,110 20,90 | 20,20 130x90
+Delete	6: 30,40 60,30 120,60 100,80 50,110 20,90 | 20,30 100x80
+Delete the first	5: 60,30 120,60 100,80 50,110 20,90 | 20,30 100x80
+Delete the last	4: 60,30 120,60 100,80 50,110 | 50,30 70x80
+Delete none	4: 60,30 120,60 100,80 50,110 | 50,30 70x80 error -2147467259 Method 'Delete' of object 'ShapeNodes' failed
+Delete down to nothing 1	3: 120,60 100,80 50,110 | 50,60 70x50
+Delete down to nothing 2	2: 100,80 50,110 | 50,80 50x30
+Delete down to nothing 3	2: 100,80 50,110 | 50,80 50x30
+Delete down to nothing 4	2: 100,80 50,110 | 50,80 50x30
+Delete down to nothing 5	2: 100,80 50,110 | 50,80 50x30
+An open line	4: 20,30 100,30 100,80 50,110 | 20,30 80x80
+Delete its first	3: 100,30 100,80 50,110 | 50,30 50x80
+Insert at its end	4: 100,30 100,80 50,110 20,150 | 20,30 80x120
+SetPosition of its last	4: 100,30 100,80 50,110 5,150 | 5,30 95x120
+Insert a curve	7: 100,30c 60,10c 70,80c 90,20c 100,80 50,110 5,150 | 5,20 95x130
+SetPosition of a handle	7: 100,30c 60,10c 80,90c 90,20c 100,80 50,110 5,150 | 5,20 95x130
+Delete a node of a curve	4: 100,30 100,80 50,110 5,150 | 5,30 95x120
+Insert of an unknown kind	4: 20,30 100,30 100,80 50,110 | 20,30 80x80 error -2147024809 The specified value is out of range.
+Twice as wide	4: 20,30 180,30 180,80 80,110 | 20,30 160x80
+SetPosition then	4: 20,30 150,20 180,80 80,110 | 20,20 160x90
+SetPosition turned	4: 135,165 115,245 85,325 55,225 | 15,205 160x80
+Nodes of a rectangle	5
+CellControl	CellControl Range
+Type of none	0
+SetCheckbox	2
+The values then	[False][x][True]
+Type of some	Empty
+Format and text	General 
+ClearContents	2 Empty
+RemoveControls	0 [Empty][False][True]
+ClearFormats	0 [False][False][True]
+Clear	0 [Empty][Empty][Empty]
+Copy	2 False
+SetCheckbox on a protected sheet	2
+RemoveControls on a protected sheet	2 error 1004 Application-defined or object-defined error
+DisplayFormat	2 -4128 True True False -5002 False 0.00
+Of merged and mixed cells	True Null Null
+Characters	 error 1004 Unable to get the Text property of the Characters class
+A bold rule	True True Bold
+A bold rule, not italic	True True False
+A bold italic rule	True True True
+Style 144	PivotStyleDark28
+Style 145	SlicerStyleLight1
+Style 146	SlicerStyleLight2
+Style 147	SlicerStyleLight3
+Style 148	SlicerStyleLight4
+Style 149	SlicerStyleLight5
+Style 150	SlicerStyleLight6
+Style 151	SlicerStyleOther1
+Style 152	SlicerStyleOther2
+Style 153	SlicerStyleDark1
+Style 154	SlicerStyleDark2
+Style 155	SlicerStyleDark3
+Style 156	SlicerStyleDark4
+Style 157	SlicerStyleDark5
+Style 158	SlicerStyleDark6
+Style 159	TimeSlicerStyleLight1
+Style 160	TimeSlicerStyleLight2
+Style 161	TimeSlicerStyleLight3
+Style 162	TimeSlicerStyleLight4
+Style 163	TimeSlicerStyleLight5
+Style 164	TimeSlicerStyleLight6
+Style 165	TimeSlicerStyleDark1
+Style 166	TimeSlicerStyleDark2
+Style 167	TimeSlicerStyleDark3
+Style 168	TimeSlicerStyleDark4
+Style 169	TimeSlicerStyleDark5
+Style 170	TimeSlicerStyleDark6
+StripeSize without a format	 error 438 Object doesn't support this property or method
+StripeSize = 0	0
+StripeSize = 1	1
+StripeSize = 2	2
+StripeSize = 3	3
+StripeSize = 4	4
+StripeSize = 5	5
+StripeSize = 6	6
+StripeSize = 7	7
+StripeSize = 8	8
+StripeSize = 9	9
+StripeSize = 10	9 error 5 Invalid procedure call or argument
+Clear	False
+Font.Bold of a part without a format	True True
+A border of a part without a format	1
+Duplicate without a name	 error 91 Object variable or With block variable not set
+Its error	7 Out of memory
+A table where the default is none	[]

@@ -9,7 +9,7 @@
 //! the active cell (RUN-ON-WINDOWS.txt, cl5 dc-tqcvu).
 use super::super::report::report;
 use super::borders::{
-    BOTTOM, DIAGONAL_DOWN, DIAGONAL_UP, LEFT, LINES, RIGHT, TOP, WEIGHTS, edge_property,
+    BOTTOM, DIAGONAL_DOWN, DIAGONAL_UP, INSIDE_HORIZONTAL, INSIDE_VERTICAL, LEFT, LINES, RIGHT, TOP, WEIGHTS, edge_property,
     indexed_color, pick, rgb_color, side,
 };
 use super::interior::color_bgr;
@@ -18,7 +18,7 @@ use crate::{
     ConditionalChange, EdgeChange, EdgesPatch, SessionCommand, WorkbookCommand,
 };
 use calc_doc_model::{DifferentialFormat, Fill, StyleColor};
-use calc_object_model::ReportItem;
+use calc_object_model::{BookPart, ReportItem, StylePart};
 
 /// Owner of the rule types, members and operations this port refuses.
 const REMAINDER: &str = "dc-jupjv";
@@ -177,7 +177,8 @@ pub(super) fn condition_index(target: &ObjectRef) -> Result<u32, AutoError> {
     }
 }
 
-/// True when `target` is the `Interior`, `Font`, `Borders` or `Border` of a `FormatCondition`.
+/// True when `target` is the `Interior`, `Font`, `Borders` or `Border` of a `FormatCondition` or of a table style's element:
+/// both are differential formats.
 pub(in crate::automation) fn is_condition_part(target: &ObjectRef) -> bool {
     matches!(
         &target.key,
@@ -187,11 +188,22 @@ pub(in crate::automation) fn is_condition_part(target: &ObjectRef) -> bool {
                 | ReportItem::ConditionBorders(_)
                 | ReportItem::ConditionBorder(..),
             ..
-        }
+        } | ObjectKey::BookPart { part: BookPart::StyleElement(..), .. }
     )
 }
 
 /// Subtract `cut` from `area`, yielding up to four non-overlapping rectangular strips.
+/// The one border that `target` is; `None` for all four.
+fn part_edge(target: &ObjectRef) -> Result<Option<i32>, AutoError> {
+    match &target.key {
+        ObjectKey::Report { item: ReportItem::ConditionBorders(_), .. }
+        | ObjectKey::BookPart { part: BookPart::StyleElement(_, _, StylePart::Borders), .. } => Ok(None),
+        ObjectKey::Report { item: ReportItem::ConditionBorder(_, edge), .. }
+        | ObjectKey::BookPart { part: BookPart::StyleElement(_, _, StylePart::Border(edge)), .. } => Ok(Some(*edge)),
+        _ => Err(geometry::type_mismatch()),
+    }
+}
+
 fn subtract_area(area: GridArea, cut: GridArea) -> Vec<GridArea> {
     let Some(inter) = area.intersection(cut) else {
         return vec![area];
@@ -272,6 +284,22 @@ pub(super) fn condition_of(kind: i32, at: &str, call: &Call<'_>) -> Result<Optio
         3..=17 if TYPES.iter().any(|(v, _)| *v == kind) => return Ok(None),
         _ => return Err(refused()),
     }))
+}
+
+/// A solid fill of a differential format has its color in bgColor, where a cell's has it in fgColor.
+fn turn_solid(fill: &mut Fill) {
+    if fill.pattern_type.as_deref().is_none_or(|kind| kind == "solid") {
+        std::mem::swap(&mut fill.fg_color, &mut fill.bg_color);
+    }
+}
+
+/// Whether a format says that something is on, or off.
+fn stated(said: Option<(bool, bool)>) -> AutoValue {
+    match said {
+        Some((true, _)) => AutoValue::Bool(true),
+        Some((_, true)) => AutoValue::Bool(false),
+        _ => AutoValue::Null,
+    }
 }
 
 impl WorkbookAutomation {
@@ -938,6 +966,14 @@ impl WorkbookAutomation {
         call: &Call<'_>,
     ) -> Reply {
         format_arity(call, 1)?;
+        if let ObjectKey::BookPart { workbook, part: BookPart::StyleElement(name, kind, _) } = &target.key {
+            let edge = integral_format_arg(call)?;
+            if !(DIAGONAL_DOWN..=INSIDE_HORIZONTAL).contains(&edge) {
+                return Err(refused());
+            }
+            let part = BookPart::StyleElement(name.clone(), *kind, StylePart::Border(edge));
+            return self.with_target(target, |_, _| Ok(AutoValue::Object(object("Border", ObjectKey::BookPart { workbook: *workbook, part: part.clone() }))));
+        }
         let ObjectKey::Report {
             workbook,
             sheet,
@@ -973,28 +1009,10 @@ impl WorkbookAutomation {
         call: &Call<'_>,
     ) -> Reply {
         format_arity(call, 0)?;
-        let ObjectKey::Report { ref item, .. } = target.key else {
-            return Err(geometry::type_mismatch());
-        };
-        let (index, edges): (u32, &[i32]) = match *item {
-            ReportItem::ConditionBorders(n) => (n, &[LEFT, TOP, BOTTOM, RIGHT]),
-            ReportItem::ConditionBorder(n, e) => (
-                n,
-                std::slice::from_ref(match e {
-                    DIAGONAL_DOWN => &DIAGONAL_DOWN,
-                    DIAGONAL_UP => &DIAGONAL_UP,
-                    LEFT => &LEFT,
-                    TOP => &TOP,
-                    BOTTOM => &BOTTOM,
-                    _ => &RIGHT,
-                }),
-            ),
-            _ => return Err(geometry::type_mismatch()),
-        };
+        let one = part_edge(target)?;
+        let edges = one.as_ref().map_or(&[LEFT, TOP, BOTTOM, RIGHT][..], std::slice::from_ref);
         let member = call.member.name.as_str();
-        self.read_host(target, |session, sheet, _| {
-            let (_, rule) = rule_at(session, sheet, index)?;
-            let dxf = dxf_of(session, &rule)?;
+        self.with_part_format(target, call, |session, dxf| {
             let mut uniform = None;
             for &edge in edges {
                 let value = edge_property(session.host(), side(dxf.border.as_ref(), edge), member)?;
@@ -1013,9 +1031,6 @@ impl WorkbookAutomation {
         call: &Call<'_>,
     ) -> Reply {
         format_arity(call, 1)?;
-        let ObjectKey::Report { ref item, .. } = target.key else {
-            return Err(geometry::type_mismatch());
-        };
         let mut change = EdgeChange::default();
         match call.member.name.as_str() {
             "LineStyle" => change.line = Some(pick(LINES, integral_format_arg(call)?)?),
@@ -1024,27 +1039,42 @@ impl WorkbookAutomation {
             _ => change.color = Some(indexed_color(integral_format_arg(call)?)?),
         }
         let mut patch = EdgesPatch::default();
-        match *item {
-            ReportItem::ConditionBorders(_) => {
+        let edge = part_edge(target)?;
+        if matches!(edge, Some(DIAGONAL_UP | DIAGONAL_DOWN)) && matches!(target.key, ObjectKey::BookPart { .. }) {
+            return Err(AutoError::excel(1004, format!("Unable to set the {} property of the Border class", call.member.name)));
+        }
+        match edge {
+            None => {
                 patch.left = Some(change.clone());
                 patch.top = Some(change.clone());
                 patch.bottom = Some(change.clone());
                 patch.right = Some(change);
             }
-            ReportItem::ConditionBorder(_, edge) => match edge {
+            Some(edge) => match edge {
                 LEFT => patch.left = Some(change),
                 RIGHT => patch.right = Some(change),
                 TOP => patch.top = Some(change),
                 BOTTOM => patch.bottom = Some(change),
                 DIAGONAL_UP => patch.diagonal_up = Some(change),
                 DIAGONAL_DOWN => patch.diagonal_down = Some(change),
+                // The lines between the rows and columns of a table style's part; see below.
+                INSIDE_VERTICAL => patch.left = Some(change),
+                INSIDE_HORIZONTAL => patch.top = Some(change),
                 _ => return Err(refused()),
             },
-            _ => return Err(geometry::type_mismatch()),
         }
         self.condition_edit(target, move |dxf| {
             let border = dxf.border.get_or_insert_with(Default::default);
-            crate::format_edges::apply(border, &patch).map_err(|_| refused())
+            // An inside line is changed in the place of an outer one.
+            let turn = |border: &mut calc_doc_model::Border| match edge {
+                Some(INSIDE_VERTICAL) => std::mem::swap(&mut border.left, &mut border.vertical),
+                Some(INSIDE_HORIZONTAL) => std::mem::swap(&mut border.top, &mut border.horizontal),
+                _ => {}
+            };
+            turn(border);
+            let done = crate::format_edges::apply(border, &patch).map_err(|_| refused());
+            turn(border);
+            done
         })
     }
 
@@ -1055,12 +1085,17 @@ impl WorkbookAutomation {
         call: &Call<'_>,
     ) -> Reply {
         format_arity(call, 0)?;
-        let index = condition_index(target)?;
         let member = call.member.name.clone();
-        self.read_host(target, |session, sheet, _| {
-            let (_, rule) = rule_at(session, sheet, index)?;
-            let dxf = dxf_of(session, &rule)?;
+        self.with_part_format(target, call, |session, dxf| {
+            let fill = dxf.fill.as_ref();
+            let none = fill.is_some_and(|fill| fill.pattern_type.as_deref() == Some("none"));
             match member.as_str() {
+                // Without a pattern the color is not seen, but its tint stays (Excel 16.0.20729).
+                "Color" if none => Ok(AutoValue::R8(f64::from(0x00FF_FFFF))),
+                "ColorIndex" | "ThemeColor" | "Pattern" | "PatternColorIndex" | "PatternThemeColor" if none => Ok(AutoValue::I4(-4142)),
+                "Pattern" if fill.is_none_or(|fill| fill.pattern_type.is_none() && fill.gradient.is_none()) => Ok(AutoValue::Null),
+                "TintAndShade" if fill.is_none_or(|fill| fill.bg_color.is_none()) => Ok(AutoValue::Null),
+                "PatternColor" | "PatternColorIndex" | "PatternThemeColor" | "PatternTintAndShade" if fill.is_none_or(|fill| fill.fg_color.is_none()) => Ok(AutoValue::Null),
                 // ww21 Condition.Interior.Color: unset fill answers 0.
                 "Color" => {
                     let bg = dxf.fill.as_ref().and_then(|f| f.bg_color.as_ref());
@@ -1070,12 +1105,15 @@ impl WorkbookAutomation {
                     let bg = dxf.fill.as_ref().and_then(|f| f.bg_color.as_ref());
                     Ok(AutoValue::R8(super::read_style_tint(bg)?))
                 }
-                "ThemeColor" => super::read_theme_color(dxf.fill.as_ref().and_then(|f| f.bg_color.as_ref()))
-                    .map(AutoValue::I4).ok_or_else(|| AutoError::not_modelled("ThemeColor of a fill without one", REMAINDER)),
-                _ => Err(AutoError::not_modelled(
-                    format!("FormatCondition.Interior.{member}"),
-                    REMAINDER,
-                )),
+                _ => {
+                    let Some(mut fill) = dxf.fill.clone() else { return Ok(AutoValue::Null) };
+                    turn_solid(&mut fill);
+                    fill.pattern_type.get_or_insert_with(|| "solid".into());
+                    if member == "PatternTintAndShade" {
+                        return Ok(AutoValue::R8(super::interior::read_pattern_tint(Some(&fill))?));
+                    }
+                    super::interior::read_interior_member(session.host(), Some(&fill), &member).map(AutoValue::I4)
+                }
             }
         })
     }
@@ -1089,15 +1127,20 @@ impl WorkbookAutomation {
         let patch = super::interior::parse_interior_patch(call)?;
         self.condition_edit(target, move |dxf| {
             let mut fill = dxf.fill.take().unwrap_or_default();
-            // A solid fill of a differential format has its color in bgColor, where a cell's has it in fgColor.
-            let turn = |fill: &mut Fill| {
-                if fill.pattern_type.as_deref().is_none_or(|kind| kind == "solid") {
-                    std::mem::swap(&mut fill.fg_color, &mut fill.bg_color);
-                }
-            };
-            turn(&mut fill);
+            if patch.pattern.as_deref() == Some("none") {
+                fill.pattern_type = Some("none".into());
+                dxf.fill = Some(fill);
+                return Ok(());
+            }
+            let plain = fill.pattern_type.is_none() && patch.pattern.is_none();
+            turn_solid(&mut fill);
+            fill.pattern_type.get_or_insert_with(|| "solid".into());
             let mut fill = crate::format::interior_fill(&fill, &patch).map_err(|_| refused())?;
-            turn(&mut fill);
+            turn_solid(&mut fill);
+            // A color alone says nothing of a pattern.
+            if plain {
+                fill.pattern_type = None;
+            }
             dxf.fill = Some(fill);
             Ok(())
         })
@@ -1110,14 +1153,14 @@ impl WorkbookAutomation {
         call: &Call<'_>,
     ) -> Reply {
         format_arity(call, 0)?;
-        let index = condition_index(target)?;
         let member = call.member.name.clone();
-        self.read_host(target, |session, sheet, _| {
-            let (_, rule) = rule_at(session, sheet, index)?;
-            let dxf = dxf_of(session, &rule)?;
+        self.with_part_format(target, call, |session, dxf| {
             match member.as_str() {
-                "Bold" => Ok(AutoValue::Bool(dxf.font.as_ref().is_some_and(|f| f.bold))),
-                "Italic" => Ok(AutoValue::Bool(dxf.font.as_ref().is_some_and(|f| f.italic))),
+                // Null for what the format leaves to the cell.
+                "Bold" => Ok(stated(dxf.font.as_ref().map(|f| (f.bold, f.bold_off)))),
+                "Italic" => Ok(stated(dxf.font.as_ref().map(|f| (f.italic, f.italic_off)))),
+                "FontStyle" if dxf.font.as_ref().is_none_or(|f| !(f.bold || f.bold_off) || !(f.italic || f.italic_off)) => Ok(AutoValue::Null),
+                "Color" | "ColorIndex" | "ThemeColor" | "TintAndShade" if dxf.font.as_ref().is_none_or(|f| f.color.is_none()) => Ok(AutoValue::Null),
                 "Underline" => Ok(AutoValue::I4(format_enum_value(
                     super::font::UNDERLINES,
                     dxf.font.as_ref().and_then(|f| f.underline.as_deref()),
@@ -1128,10 +1171,12 @@ impl WorkbookAutomation {
                     dxf.font.as_ref().and_then(|f| f.color.as_ref()),
                     0,
                 )?))),
-                _ => Err(AutoError::not_modelled(
-                    format!("FormatCondition.Font.{member}"),
-                    REMAINDER,
-                )),
+                // Neither a rule nor a table style changes these.
+                "Name" | "Size" | "Superscript" | "Subscript" | "ThemeFont" => Ok(AutoValue::Null),
+                _ => match &dxf.font {
+                    None => Ok(AutoValue::Null),
+                    font => super::font::read_font_member(session.host(), font.as_ref(), call),
+                },
             }
         })
     }
@@ -1145,6 +1190,7 @@ impl WorkbookAutomation {
         let member = call.member.name.clone();
         match member.as_str() {
             "Bold" | "Italic" => {
+                // The two go together: what the other was not said to be, it is not (Excel 16.0.20729).
                 let on = geometry::boolean(call.arg(0)).map_err(|_| refused())?;
                 self.condition_edit(target, move |dxf| {
                     let font = dxf.font.get_or_insert_with(Default::default);
@@ -1155,6 +1201,8 @@ impl WorkbookAutomation {
                         font.italic = on;
                         font.italic_off = !on;
                     }
+                    font.bold_off = !font.bold;
+                    font.italic_off = !font.italic;
                     Ok(())
                 })
             }
@@ -1180,7 +1228,7 @@ impl WorkbookAutomation {
                 })
             }
             // A rule can change neither the font nor its size.
-            "Name" | "Size" | "Superscript" | "Subscript" | "ThemeFont" => Err(refused()),
+            "Name" | "Size" | "Superscript" | "Subscript" | "ThemeFont" => Err(AutoError::excel(1004, format!("Unable to set the {member} property of the Font class"))),
             _ => {
                 let patch = super::font::parse_font_patch(call)?;
                 self.condition_edit(target, move |dxf| {
@@ -1192,12 +1240,35 @@ impl WorkbookAutomation {
         }
     }
 
+    /// The format that `target` is a part of, a rule's or a table style's element's.
+    fn with_part_format(&self, target: &ObjectRef, call: &Call<'_>, read: impl Fn(&HostSession, &DifferentialFormat) -> Reply) -> Reply {
+        if let ObjectKey::BookPart { part: BookPart::StyleElement(name, kind, inside), .. } = &target.key {
+            return self.with_target(target, |access, _| {
+                let session = Self::session_of(access, call)?;
+                let format = crate::automation::table_styles::format_of(session, name, *kind)?.filter(|format| *format != DifferentialFormat::default());
+                // A part without a format has an Interior to read, but neither a Font nor Borders (Excel 16.0.20729).
+                if format.is_none() && !matches!(inside, StylePart::Interior) {
+                    return Err(refused());
+                }
+                read(session, &format.unwrap_or_default())
+            });
+        }
+        let index = condition_index(target)?;
+        self.read_host(target, |session, sheet, _| {
+            let (_, rule) = rule_at(session, sheet, index)?;
+            read(session, &dxf_of(session, &rule)?)
+        })
+    }
+
     /// Change the rule's own differential format and write it back.
     pub(super) fn condition_edit(
         &self,
         target: &ObjectRef,
         edit: impl Fn(&mut DifferentialFormat) -> Result<(), AutoError>,
     ) -> Reply {
+        if let ObjectKey::BookPart { part: BookPart::StyleElement(name, kind, _), .. } = &target.key {
+            return self.change_style_element(target, name, *kind, edit);
+        }
         let index = condition_index(target)?;
         let (_, sheet, _) = Self::report_key(target)?;
         let mut current = None;

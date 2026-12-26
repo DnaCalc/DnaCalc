@@ -7,7 +7,7 @@ use super::{
     text::{RawTag, Splice, xstring_attribute},
 };
 use crate::{
-    load::{LoadedSheet, MAIN_NAMESPACE},
+    load::{LoadedSheet, MAIN_NAMESPACE, tables::{WORDS_EXT, X14}},
     opc::Package,
     xml::{XmlEvent, XmlLimits, XmlPart},
 };
@@ -54,6 +54,12 @@ fn root(xml: &XmlPart, table: &Table, empty: bool) -> Result<Vec<u8>, SaveRefusa
         &table.display_name.encode_utf16().collect::<Vec<_>>(),
         false,
     );
+    let tag = if table.words.comment.is_empty() {
+        let tag = RawTag::parse(&tag);
+        tag.rebuilt(&[("comment", None)], tag.is_empty())
+    } else {
+        RawTag::parse(&tag).rebuilt_xstring("comment", &table.words.comment.encode_utf16().collect::<Vec<_>>(), false)
+    };
     let mut splice = Splice::new(xml.bytes());
     splice.replace(span, &tag);
     Ok(splice.finish())
@@ -400,6 +406,22 @@ fn without_query(package: &Package, out: &mut Changes, xml: &XmlPart, part: &str
     Ok(splice.finish())
 }
 
+/// The table's extensions with its alternative text; the others stay as they are.
+fn extensions(xml: &XmlPart, table: &Table) -> Result<Vec<u8>, SaveRefusal> {
+    let is_words = |e: &crate::xml::XmlElement| e.attribute("uri").is_some_and(|uri| uri.eq_ignore_ascii_case(WORDS_EXT));
+    let mut body = super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, "ext") && !is_words(e))?.concat();
+    if !table.words.title.is_empty() || !table.words.description.is_empty() {
+        body.extend_from_slice(format!("<ext uri=\"{WORDS_EXT}\" xmlns:x14=\"{X14}\"><x14:table").as_bytes());
+        for (name, text) in [("altText", &table.words.title), ("altTextSummary", &table.words.description)] {
+            if !text.is_empty() {
+                body.extend_from_slice(format!(" {name}=").as_bytes());
+                xstring_attribute(&text.encode_utf16().collect::<Vec<_>>(), &mut body);
+            }
+        }
+        body.extend_from_slice(b"/></ext>");
+    }
+    Ok(if body.is_empty() { body } else { [&format!("<extLst xmlns=\"{MAIN_NAMESPACE}\">").into_bytes()[..], &body, b"</extLst>"].concat() })
+}
 fn style(xml: &XmlPart, table: &Table) -> Result<Vec<u8>, SaveRefusal> {
     let old = super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, "tableStyleInfo"))?
         .into_iter()
@@ -523,6 +545,10 @@ pub(super) fn finish(
                 &style(&xml, table)?,
                 &["extLst"],
             )?);
+        }
+        let words = |t: &Table| (t.words.title.clone(), t.words.description.clone());
+        if old.map(words).unwrap_or_default() != words(table) {
+            xml = xml.with_bytes(parts::root_child(&xml, "table", "extLst", &extensions(&xml, table)?, &[])?);
         }
         if matches!(table.source, Some(TableSource::Query { .. })) && old.is_none_or(|t| t.columns.len() != table.columns.len() || t.column_ids != table.column_ids) {
             xml = xml.with_bytes(query_fields(package, out, &xml, table)?);

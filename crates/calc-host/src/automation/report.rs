@@ -1085,7 +1085,16 @@ impl WorkbookAutomation {
     }
     fn table_put_style(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let part = Self::table_part(target)?;
-        let style = text_arg(call.args.last().ok_or_else(geometry::bad_count)?)?;
+        let style = match call.args.last().ok_or_else(geometry::bad_count)? {
+            AutoValue::Object(ObjectRef { key: ObjectKey::BookPart { part: calc_object_model::BookPart::TableStyle(name), .. }, .. }) => name.clone(),
+            other => text_arg(other)?,
+        };
+        let mut known = style.is_empty().then(String::new);
+        self.read_host(target, |session, _, _| {
+            known = known.take().or_else(|| super::table_styles::known(session.host().styles(), &style).filter(|style| session.host().has_table_style(style)));
+            Ok(AutoValue::Empty)
+        })?;
+        let style = known.ok_or_else(|| AutoError::excel(450, "Wrong number of arguments or invalid property assignment"))?;
         self.table_options(call, &part, |o| o.style = style.clone())
     }
     fn table_child(

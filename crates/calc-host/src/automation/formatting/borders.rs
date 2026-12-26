@@ -16,8 +16,8 @@ pub(in crate::automation) const LEFT: i32 = 7;
 pub(in crate::automation) const TOP: i32 = 8;
 pub(in crate::automation) const BOTTOM: i32 = 9;
 pub(in crate::automation) const RIGHT: i32 = 10;
-const INSIDE_VERTICAL: i32 = 11;
-const INSIDE_HORIZONTAL: i32 = 12;
+pub(super) const INSIDE_VERTICAL: i32 = 11;
+pub(super) const INSIDE_HORIZONTAL: i32 = 12;
 const OUTSIDE_SIDES: &[(i32, BorderSide)] = &[
     (LEFT, BorderSide::Left),
     (TOP, BorderSide::Top),
@@ -155,6 +155,8 @@ pub(in crate::automation) fn side(border: Option<&Border>, edge: i32) -> Option<
         RIGHT => border.right.as_ref(),
         TOP => border.top.as_ref(),
         BOTTOM => border.bottom.as_ref(),
+        INSIDE_VERTICAL => border.vertical.as_ref(),
+        INSIDE_HORIZONTAL => border.horizontal.as_ref(),
         DIAGONAL_UP => border.diagonal.as_ref().filter(|_| border.diagonal_up),
         _ => border.diagonal.as_ref().filter(|_| border.diagonal_down),
     }

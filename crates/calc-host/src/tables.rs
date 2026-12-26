@@ -104,6 +104,17 @@ pub enum TableChange {
         /// New name of the existing table.
         name: String,
     },
+    /// `ListObject.Comment`, `AlternativeText` and `Summary`: the texts about the table that no cell shows.
+    Words {
+        /// Package part name identifying the existing table.
+        part: String,
+        /// The comment of the table.
+        comment: String,
+        /// The title of its alternative text.
+        title: String,
+        /// The description of its alternative text.
+        description: String,
+    },
     /// Convert to Range, `ListObject.Unlist`: as [`TableChange::Unlist`], and the cells keep what the table's style
     /// gave them as formats of their own.
     Convert {
@@ -1184,6 +1195,7 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         column_formulas: vec![None; columns.len()],
         column_formats: vec![None; columns.len()],
         column_ids: (1..=columns.len() as u32).collect(),
+        words: Default::default(),
         last_column_id: columns.len() as u32,
         source: None,
         totals_formulas: vec![None; columns.len()],
@@ -1191,7 +1203,11 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         insert_row: false,
         columns,
         style: TableStyle {
-            name: Some("TableStyleMedium2".into()),
+            // The workbook's own choice, when it has made one.
+            name: match host.styles().table_styles.as_ref().and_then(|styles| styles.default_table_style.clone()) {
+                Some(none) if none == "None" => None,
+                own => Some(own.filter(|style| host.has_table_style(style)).unwrap_or_else(|| "TableStyleMedium2".into())),
+            },
             row_stripes: true,
             ..Default::default()
         },
@@ -1363,6 +1379,7 @@ pub(crate) fn prepare(
                 | TableChange::Total { part, .. }
                 | TableChange::RenameColumn { part, .. }
                 | TableChange::Rename { part, .. }
+                | TableChange::Words { part, .. }
                 | TableChange::CalculatedColumn { part, .. } => part,
                 _ => unreachable!(),
             };
@@ -1832,6 +1849,9 @@ pub(crate) fn prepare(
                     table.totals_functions[i] = (!function.is_empty()).then_some(function);
                     table.totals_labels[i] = None;
                     table.totals_formulas[i] = None;
+                }
+                TableChange::Words { comment, title, description, .. } => {
+                    table.words = calc_doc_model::TableWords { comment, title, description };
                 }
                 TableChange::Rename { name, .. } => {
                     if name == old.name {

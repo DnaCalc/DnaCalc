@@ -393,6 +393,10 @@ impl WorkbookAutomation {
         cell: &crate::ProjectedCell,
         at: CellKey,
     ) -> Result<String, AutoError> {
+        // A checkbox shows no text (Excel 16.0.20729).
+        if host.checkbox(at) && cell.value().shown().is_some_and(|value| value.as_logical().is_some()) {
+            return Ok(String::new());
+        }
         let width = host.column_characters(at.sheet(), at.column());
         Self::text_in_width(host, cell, at, Some(width))
     }

@@ -1182,6 +1182,46 @@ Mail macros publish a range, read the page back and put it in a message. Its `di
 - `RangeFromPoint` gave the cell under a shape that the same macro had just added. Here it gives the shape.
 - `Workbooks.Add(1)` makes a workbook of one sheet. Copy, Paste and Paste Special by macro keep merged cells.
 
+### 10zz. Table styles, ranges that people may change, and the texts about a table (26 Dec 2026)
+
+`automation/table_styles.rs` and `sheet_edit_ranges.rs`; `ListObject.Comment`, `AlternativeText` and `Summary` are in
+`table_facts.rs`, held as `TableWords`. All of it is saved and read back.
+
+- A style made by a macro holds differential formats. `Interior`, `Font` and `Borders` of its elements go through the same
+  code as those of conditional formats (`formatting/conditions.rs`, `with_part_format`).
+- The formats of a built-in style come from the tables that draw it (`built_in_element` in calc-doc).
+- Styles of one's own for slicers and timelines are refused by name.
+- A range that people may change goes by its title. The Windows users who need no password are kept from the file and
+  not told.
+- `DisplayFormat` tells what the style of a table or PivotTable gives a cell too, below the cell's own format
+  (`shown.rs`). Its borders are still the cell's own.
+- `AutoCorrect.AddReplacement` waits: DNA Calc corrects no words while a person types, so a list would do nothing.
+
+Excel 16.0.20729 answered 156 questions about these (`calc-host-vba/tests/fixtures/table-styles`; `known.txt` lists the five
+answers that still differ). What one would not guess:
+
+- There are 170 built-in styles: those of tables, PivotTables, slicers and timelines, in that order. The workbook's own follow.
+- A new style is offered nowhere until the macro says so, but tables can have it. The name of a built-in style may be taken.
+- A part without a format has an `Interior` to read (all Null), but no `Font`, `Borders` or `StripeSize` (error 438).
+- A color alone sets no pattern: `Interior.Pattern` stays Null. Bold and italic are always set together.
+- Tables of a style that is deleted take the workbook's default style. An unknown default style is none.
+- `Duplicate` without a name fails with "Out of memory".
+- `AllowEditRanges.Add` takes the address of a range of any sheet, for its own sheet.
+- Values pasted on a merged cell must have its size.
+
+### 10zza. Ends of connectors, points of freeform shapes and checkboxes in cells (26 Dec 2026)
+
+`automation/freeforms.rs` and `small_objects.rs`; 120 questions in `fixtures/connectors`, `known.txt` lists what differs.
+
+- `ConnectorFormat.Type` changes the preset, `RerouteConnections` takes the two sites nearest to each other. Of a shape it is
+  for all connectors that join it.
+- `ShapeNodes.SetPosition`, `Insert` and `Delete` rewrite the path of a freeform with one path (`ShapeChange::Reshape`). Points
+  are read as the shape is turned, and set as if it were not. The box of a changed shape reaches as far as its curves, that
+  of a new one as far as their handles. A curve goes with any of its three points. Two points always stay.
+- When one end of a connector is free and the shape at the other end is moved by a macro, Excel moves the whole connector.
+  Ours stretches it.
+- `Range.CellControl.SetCheckbox` works on a protected sheet, `RemoveControls` does not. A checkbox has no `Range.Text`.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

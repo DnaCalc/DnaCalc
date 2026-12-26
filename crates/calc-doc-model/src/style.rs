@@ -150,7 +150,7 @@ pub struct CellStyle {
     pub hidden: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TableStyles {
     pub count: Option<u32>,
     pub default_table_style: Option<String>,
