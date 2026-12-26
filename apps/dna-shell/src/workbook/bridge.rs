@@ -40,7 +40,7 @@ pub fn name_box(session: Session) -> impl IntoView {
     let names = dna_kit::name_box::Names::watch(session);
     let known = session.local::<KnownNames>().0;
     Effect::new(move |_| known.set(names.list()));
-    let shown = move || names.of_selection().or_else(|| session.active().map(a1)).unwrap_or_default();
+    let shown = move || dna_kit::charts::shown_object(session).map(|(name, _)| name).or_else(|| names.of_selection()).or_else(|| session.active().map(a1)).unwrap_or_default();
     // What is typed next goes into the cell.
     let to_cells = move || {
         if let Some(stage) = session.local::<super::sheet_tabs::StageNode>().0.get_untracked() {
@@ -67,7 +67,12 @@ pub fn name_box(session: Session) -> impl IntoView {
             on:keydown=move |event: leptos::ev::KeyboardEvent| match event.key().as_str() {
                 "Enter" => {
                     let text = event_target_value(&event);
+                    let changed = typed.with_untracked(Option::is_some);
                     typed.set(None);
+                    // The name of an object is no place to go to.
+                    if !changed && untrack(|| dna_kit::charts::shown_object(session)).is_some() {
+                        return to_cells();
+                    }
                     dna_kit::dialogs::define_name::enter_name_box(session, text);
                     to_cells();
                 }
@@ -123,8 +128,13 @@ pub fn formula_bar(session: Session) -> impl IntoView {
                 let size = size.get();
                 size.expanded.then(|| format!("{}px", size.pixels))
             }
-            prop:value=move || session.entry() + bar.suffix().unwrap_or_default()
+            prop:value=move || match dna_kit::charts::shown_object(session).filter(|_| session.edit().is_none()) {
+                Some((_, formula)) => formula,
+                None => session.entry() + bar.suffix().unwrap_or_default(),
+            }
+            // The cell under an object is not what is selected.
             prop:readOnly=move || session.summary().is_some_and(|book| book.capabilities.read_only)
+                || session.edit().is_none() && dna_kit::charts::shown_object(session).is_some()
             on:input=move |event| {
                 let field: leptos::web_sys::HtmlTextAreaElement = event_target(&event);
                 bar.update_caret();

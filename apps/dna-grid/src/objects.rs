@@ -617,7 +617,7 @@ pub(super) fn layer(
                 let dragged_name = name.clone();
                 let dragged = move || movable.then(|| object_drag::shown(session, sheet, &dragged_name, whole)).flatten()
                     .map(|rect| calc_skin::ObjectRect { x: rect.x - column.origin, y: rect.y - row.origin, ..rect });
-                let (across, down, dragged_place, outlined) = (dragged.clone(), dragged.clone(), dragged.clone(), dragged);
+                let (across, down, dragged_place, chart_dragged, outlined) = (dragged.clone(), dragged.clone(), dragged.clone(), dragged.clone(), dragged);
                 let handles = (movable && primary && object.visual.degrees() == 0.0).then(|| {
                     let held = name.clone();
                     let chosen = move || session.selection().is_some_and(|selection| selection.target.object_names()
@@ -671,6 +671,12 @@ pub(super) fn layer(
                                 on:pointerdown=move |event| bars.press(session, sheet, &pressed, &event)/>
                         }.into_any()
                     }
+                };
+                let parts = match &object.visual {
+                    Visual::Image { url, picture: None } => Some(super::chart_parts::layer(
+                        session, object.source.clone(), url.clone(), calc_skin::ObjectRect { x: left, y: top, width, height }, chart_dragged,
+                    )),
+                    _ => None,
                 };
                 let choices = control.filter(|control| control.kind == "Drop").map(|control| {
                     let (target, menu_target) = (object.source.clone(), object.source.clone());
@@ -771,6 +777,7 @@ pub(super) fn layer(
                         <span class="dna-object-outline" aria-hidden="true" style:left=pixels(rect.x) style:top=pixels(rect.y)
                             style:width=pixels(rect.width) style:height=pixels(rect.height)></span>
                     })}
+                    {parts}
                     {handles}
                     {choices}
                     {buttons}

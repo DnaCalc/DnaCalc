@@ -2669,6 +2669,36 @@ pub enum ChartEdit {
     Trendline(Option<Trendline>),
     /// The table of the numbers under the chart, with or without the legend's keys, or none. New in 1.58.
     DataTable(Option<bool>),
+    /// A part that was chosen goes. New in 1.98.
+    Remove(ChartPart),
+    /// The text of a title of the chart or of any of its axes. New in 1.98.
+    Text { part: ChartPart, text: String },
+}
+
+/// A part of a chart that a person can choose. An axis has the number it has in [`crate::ChartFacts::axes`], a series
+/// its place in [`crate::ChartFacts::series`]. New in 1.98.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChartPart {
+    Title,
+    Legend,
+    /// One line of the legend, by the number of its series, or of its point where the points have the colors.
+    LegendEntry(u32),
+    PlotArea,
+    DataTable,
+    Axis(u32),
+    AxisTitle(u32),
+    Gridlines { axis: u32, minor: bool },
+    Series(u32),
+    /// One mark of a series, by its place in the series.
+    Point { series: u32, point: u32 },
+    /// The labels of a series.
+    Labels(u32),
+    ErrorBars(u32),
+    /// One of a series' trendlines, by its place among them.
+    Trendline { series: u32, line: u32 },
+    DropLines,
+    HighLowLines,
+    UpDownBars,
 }
 
 /// The lines a line or area chart draws from its points. New in 1.58.

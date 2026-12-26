@@ -42,6 +42,8 @@ mod places;
 mod styles;
 mod tables;
 mod charts;
+mod chart_parts;
+mod chart_ranges;
 mod checkboxes;
 mod reviews;
 mod column_completion;
@@ -1427,7 +1429,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
 /// Close a worksheet gesture through the shell's Escape command.
 pub fn cancel_interaction(session: Session) -> bool {
     if axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
-        || range_drop::cancel(session) || range_drag::cancel_active(session) || object_drag::cancel(session) || open_notes::cancel(session) || object_draw::cancel(session)
+        || range_drop::cancel(session) || range_drag::cancel_active(session) || object_drag::cancel(session) || chart_ranges::cancel(session) || chart_parts::cancel(session) || open_notes::cancel(session) || object_draw::cancel(session)
         || object_select::cancel(session)
         || column_entries::cancel(session) || object_menu::cancel(session)
         || cell_menu::escape(session) || border_pen::cancel(session)
@@ -2402,6 +2404,10 @@ fn worksheet(
                     Live::Ready(answer) => {
                         let selected = charts::selected(&answer.body, sheet, names).map(std::sync::Arc::new);
                         if chart.with_untracked(|held| *held != selected) {
+                            let name = |chart: &Option<std::sync::Arc<dna_kit::charts::SelectedChart>>| chart.as_ref().map(|chart| (chart.sheet, chart.name.clone()));
+                            if chart.with_untracked(name) != name(&selected) {
+                                dna_kit::charts::choose_part(session, None);
+                            }
                             chart.set(selected);
                         }
                         let alone = |name: &String| answer.body.drawings.iter().find(|drawing| drawing.name == *name);
@@ -2420,6 +2426,7 @@ fn worksheet(
                 charts::drawn(session, sheet, &answer.body);
             }
             if kinds.is_none() && chart.with_untracked(Option::is_some) {
+                dna_kit::charts::choose_part(session, None);
                 chart.set(None);
             }
             if kinds.is_none() && drawing.with_untracked(Option::is_some) {
@@ -3558,6 +3565,10 @@ fn worksheet(
                 let pivot_frames = move || pivot_frame::layer(frame_geometry.as_ref()?, active, objects::Viewport {
                     page: layer_page.get(), layout: &frame_layout, column_scale, frozen_rows, frozen_columns, scroll: chart_scroll, range,
                 });
+                let ranges_layout = layout.clone();
+                let chart_ranges = editable.then(|| move || chart_ranges::layer(session, objects::Viewport {
+                    page: layer_page.get(), layout: &ranges_layout, column_scale, frozen_rows, frozen_columns, scroll: chart_scroll, range,
+                }));
                 let drawing_layout = layout.clone();
                 let drawing = move || object_draw::surface(session, objects::Viewport {
                     page: layer_page.get(), layout: &drawing_layout, column_scale, frozen_rows, frozen_columns, scroll: chart_scroll, range,
@@ -3842,6 +3853,7 @@ fn worksheet(
                     </div>
                     {reach}
                     {pivot_frames}
+                    {chart_ranges}
                     {selection}
                     {picking}
                     {move || {

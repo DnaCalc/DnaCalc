@@ -148,7 +148,7 @@ fn trendline(session: Session, label: &str, kind: TrendlineKind, forward: Option
     design(session, label, |_| ChartEdit::Trendline(Some(line)))
 }
 
-fn design(session: Session, label: &str, change: impl FnOnce(&SelectedChart) -> ChartEdit) -> Result<(), String> {
+pub(super) fn design(session: Session, label: &str, change: impl FnOnce(&SelectedChart) -> ChartEdit) -> Result<(), String> {
     let chart = session.local::<ActiveChart>().0.get_untracked().ok_or("Select one chart.")?;
     let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
     let change = ModelChange::ChangeChart { sheet: chart.sheet, name: chart.name.clone(), change: change(&chart) };

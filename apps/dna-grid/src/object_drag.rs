@@ -14,8 +14,8 @@ use leptos::wasm_bindgen::JsCast;
 
 use super::model_batch;
 
-const ROWS: u32 = 1_048_576;
-const COLUMNS: u32 = 16_384;
+pub(super) const ROWS: u32 = 1_048_576;
+pub(super) const COLUMNS: u32 = 16_384;
 
 /// How far the pointer goes before a press becomes a drag, in screen pixels.
 pub(super) const SLACK: f64 = 3.0;
@@ -311,6 +311,9 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         ViewCommand::new(view, "grid.delete-objects", "Delete Objects", &["Delete"], move |_| {
             let selection = session.selection().ok_or("Select a worksheet object first.")?;
             let (sheet, names) = selection.target.object_names().ok_or("Select a worksheet object first.")?;
+            if super::chart_parts::remove(session)? {
+                return Ok(());
+            }
             let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
             session.submit(model_batch(stamp, "Delete Objects", ModelChange::DeleteObjects { sheet, names: names.to_vec() }));
             Ok(())

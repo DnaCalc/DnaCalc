@@ -27830,6 +27830,62 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // The parts of a chart: chosen by clicks, written in, taken away, and its cells outlined on the sheet.
+    Case {
+        name: "Classic chooses, deletes and writes in the parts of a chart",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Month\u{e007}Jan\u{e007}Feb\u{e007}Mar\u{e007}"),
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "North\u{e007}12\u{e007}15\u{e007}9\u{e007}"),
+            Action::Click("[data-cell=C1]"),
+            Action::Keys("grid", "South\u{e007}7\u{e007}9\u{e007}14\u{e007}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=C4]", "14")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}\u{e008}\u{e010}\u{e000}"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e000}"),
+            Action::Wait(Check::Js("[data-dnacalc=chart-parts] [data-chart-text=title] is there", "document.querySelector(\"[data-dnacalc=chart-parts] [data-chart-text=title]\")")),
+            // The chart has the Name Box, and its cells are outlined.
+            Action::Wait(Check::Value("name-box", "Chart 1")),
+            Action::Wait(Check::Value("formula-bar", "")),
+            Action::Wait(Check::Js("names, categories and values are outlined", "(() => { \
+                const boxes = Object.fromEntries([...document.querySelectorAll('.dna-chart-range')].map(e => [e.dataset.range, e.getBoundingClientRect()])); \
+                const cell = name => document.querySelector(`[data-cell=${name}]`).getBoundingClientRect(); \
+                const over = (box, first, last) => box && Math.abs(box.left - cell(first).left) < 3 && Math.abs(box.top - cell(first).top) < 3 \
+                    && Math.abs(box.right - cell(last).right) < 3 && Math.abs(box.bottom - cell(last).bottom) < 3; \
+                return over(boxes.names, 'B1', 'C1') && over(boxes.categories, 'A2', 'A4') && over(boxes.values, 'B2', 'C4'); })()")),
+            // A series, and then one of its points.
+            Action::Click("[data-dnacalc=chart-parts] [data-series='1'][data-point='2']"),
+            Action::Wait(Check::Value("formula-bar", "=SERIES(Sheet1!$C$1,Sheet1!$A$2:$A$4,Sheet1!$C$2:$C$4,2)")),
+            Action::Wait(Check::Js("three columns have dots", "document.querySelectorAll('.dna-chart-dot').length === 12")),
+            Action::Click("[data-dnacalc=chart-parts] [data-series='1'][data-point='2']"),
+            Action::Wait(Check::Js("one column has dots", "document.querySelectorAll('.dna-chart-dot').length === 4")),
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Js("the series is gone and the chart is there",
+                "document.querySelector('[data-dnacalc=chart-parts]') && !document.querySelector(\"[data-dnacalc=chart-parts] [data-series='1']\")")),
+            // Undo leaves the chart selected.
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Js("[data-dnacalc=chart-parts] [data-series='1'][data-point='2'] is there", "document.querySelector(\"[data-dnacalc=chart-parts] [data-series='1'][data-point='2']\")")),
+            // The second click on a title writes in it.
+            Action::Click("[data-dnacalc=chart-parts] [data-chart-text=title]"),
+            Action::Wait(Check::Js(".dna-chart-chosen is there", "document.querySelector(\".dna-chart-chosen\")")),
+            Action::Click("[data-dnacalc=chart-parts] [data-chart-text=title]"),
+            Action::Wait(Check::Js("[data-dnacalc=chart-title-text] is there", "document.querySelector(\"[data-dnacalc=chart-title-text]\")")),
+            Action::Into("chart-title-text", "Sales"),
+            Action::Keys("chart-title-text", "\u{e00c}"),
+            Action::Wait(Check::Text("[data-dnacalc=chart-parts] [data-chart-text=title]", "Sales")),
+            // Delete takes the title away, Escape goes back to the chart, and Delete then takes the chart.
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Js("the title is gone", "document.querySelector('[data-dnacalc=chart-parts]') && !document.querySelector('[data-dnacalc=chart-parts] [data-chart-text=title]')")),
+            Action::Click("[data-dnacalc=chart-parts] [data-entry='0'] text"),
+            Action::Wait(Check::Js(".dna-chart-chosen is there", "document.querySelector(\".dna-chart-chosen\")")),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Absent(".dna-chart-chosen")),
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Absent("[data-worksheet-chart]")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Absent(".dna-chart-range")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27842,7 +27898,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 717;
+const DIALOG_CASES: usize = 718;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -32499,4 +32555,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("between-workbooks", 714),
     dialog_single_case("rows-far-apart", 715),
     dialog_single_case("filter-in-turn", 716),
+    dialog_single_case("chart-parts", 717),
 ];
