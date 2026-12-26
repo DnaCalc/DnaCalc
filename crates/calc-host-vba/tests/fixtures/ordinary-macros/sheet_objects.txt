@@ -131,7 +131,9 @@ Set c = ActiveWorkbook.SlicerCaches.Add(l, "Region"): Set s = c.Slicers.Add(w, ,
 r = ActiveWorkbook.SlicerCaches.Count & " " & c.Name & " " & c.FilterCleared & "|" & c.SlicerItems.Count & " " & c.SlicerItems(1).Name
 c.SlicerItems("West").Selected = False: r = r & "|" & c.VisibleSlicerItems(1).Name & " " & c.VisibleSlicerItems.Count
 r = r & "|" & c.SlicerItems("West").Selected & " " & w.Rows(2).Hidden
-For Each i In c.SlicerItems: i.Selected = (i.Name = "West"): Next
+c.ClearManualFilter: For Each i In c.SlicerItems
+If i.Name <> "West" Then i.Selected = False
+Next
 r = r & "|" & c.VisibleSlicerItems.Count & " " & c.VisibleSlicerItems(1).Caption
 ActiveWorkbook.SlicerCaches("Slicer_Region").ClearManualFilter: r = r & "|" & c.FilterCleared
 c.Delete: r = r & "|" & ActiveWorkbook.SlicerCaches.Count

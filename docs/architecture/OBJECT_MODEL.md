@@ -721,6 +721,20 @@ Not compared with Excel yet; the questions are in `/mnt/project-files/object-mod
   remove threads as well as notes; whether Excel's `ClearNotes` does is still to be asked.
 - `ThisWorkbook.Close` names the workbook to the program by the number of its open file, not by the one Automation uses.
 
+## 10t. Whole collections, scenarios, drawn shapes and slicers (dc-3zb90)
+
+- `CheckBoxes.Value = xlOff`, `TextBoxes.Delete` or `Shapes.Range(...).Fill.ForeColor.RGB` reach every member (`object_sets.rs`). A
+  value read from several members that differ is Null. The changes of one call are one step to undo. `TextBoxes`, `Rectangles` and
+  `DrawingObjects("name")` are there; the old `Lines`, `Ovals`, `Arcs` and `DrawingObjects` without a name wait for the descriptor.
+- Scenarios (`scenarios.rs`) keep their cells, values, comment, owner and protection in the sheet's `<scenarios>`. `Show` writes the
+  values as typed entries. `CreateSummary` is refused.
+- `AddPolyline`, `AddCurve` and `BuildFreeform` (`freeforms.rs`) make one `custGeom` path in the box around its points; a path that
+  ends where it began is closed. `Nodes` is refused.
+- Slicers (`slicer_objects.rs`) are those of tables. What is chosen is the filter of the table's column, so a slicer has nothing of
+  its own to choose. `SlicerCaches.Add2` makes a cache that lives in the session only until its first `Slicers.Add`, because the file
+  has no cache without a slicer here. Slicers of PivotTables are kept in the file and not listed.
+- None of this is compared with Excel yet.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.
