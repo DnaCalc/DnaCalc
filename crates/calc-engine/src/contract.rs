@@ -1690,7 +1690,7 @@ pub(crate) fn reads_unchanged_at(
     cut: &RequirementCut,
     volatile_inputs: u64,
 ) -> bool {
-    reads_stand_at(state, inputs, progress, stamp, facts, Some(cut), volatile_inputs, &|_| false, true)
+    reads_stand_at(state, inputs, progress, stamp, facts, Some(cut), volatile_inputs, &|_| false, &|_| false, true)
 }
 
 pub(crate) fn certificate_valid_at(
@@ -1706,7 +1706,7 @@ pub(crate) fn certificate_valid_at(
     // An unfinished formula that may still fill an empty cell read here, when that is no fault yet.
     awaited: &dyn Fn(CellKey) -> bool,
 ) -> bool {
-    reads_stand_at(state, inputs, progress, stamp, facts, cut, volatile_inputs, provisional, false)
+    reads_stand_at(state, inputs, progress, stamp, facts, cut, volatile_inputs, provisional, awaited, false)
 }
 
 /// [`certificate_valid_at`]; with `values`, only what was read has to stand, not that nothing has
@@ -1720,6 +1720,7 @@ fn reads_stand_at(
     cut: Option<&RequirementCut>,
     volatile_inputs: u64,
     provisional: &dyn Fn(&calc_fml::RtdRead) -> bool,
+    awaited: &dyn Fn(CellKey) -> bool,
     values: bool,
 ) -> bool {
     if inputs.revision() != state.revision() {
