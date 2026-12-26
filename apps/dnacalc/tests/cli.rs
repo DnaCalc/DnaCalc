@@ -2433,6 +2433,66 @@ fn xloils_own_test_workbooks_calculate_as_in_excel() {
     assert_eq!(json!(told), json!(["OK", "Pythian"]), "{report}");
 }
 
+/// Native-only: `xloil.insert_cell_image`, which puts matplotlib's and PIL's pictures beside a cell, and a command that opens another
+/// workbook through Excel's objects. A picture follows the calculation, and a second calculation leaves one of it.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD and PYTHONEXECUTABLE"]
+fn xloils_pictures_in_cells_and_other_workbooks() {
+    let kit = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit");
+    let at = PathBuf::from(temp("xloil-pictures"));
+    let _ = std::fs::remove_dir_all(&at);
+    std::fs::create_dir_all(&at).unwrap();
+    let addin = kit.join("PicturesTest.xll");
+    std::fs::copy(kit.join("MyFunctions.xll"), &addin).unwrap();
+    std::fs::write(kit.join("PicturesTest.py"), r#"
+import base64, os
+import xloil as xlo
+
+DOT = base64.b64decode("R0lGODlhAQABAIAAAP8AAAAAACwAAAAAAQABAAACAkQBADs=")
+
+def write(path):
+    with open(path, "wb") as file:
+        file.write(DOT)
+
+@xlo.func(macro=True)
+def DOT_HERE(size, origin):
+    return xlo.insert_cell_image(write, size=size, origin=origin)
+
+@xlo.func(macro=True)
+def BESIDE(value):
+    xlo.excel_callback(lambda: xlo.active_worksheet().__setitem__("H1", value))
+    return value
+
+@xlo.func(command=True)
+def ReadOther():
+    app = xlo.app().to_com()
+    other = app.Workbooks.Open(os.path.join(os.path.dirname(app.ActiveWorkbook.FullName), "other.xlsx"))
+    found = other.Worksheets(1).Shapes.Count
+    other.Close(False)
+    app.ActiveSheet.Range("H2").Value = found
+"#).unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dna-calc-preview/tests/fixtures/diff.xlsx");
+    let book = at.join("book.xlsx");
+    std::fs::copy(source, &book).unwrap();
+    let run = |arguments: &[&str]| -> Value {
+        let ran = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+            .env_remove("PYTHONPATH").env("XLOIL_SETTINGS_DIR", &at)
+            .args(arguments)
+            .args(["--json", "--macro-level", "unguarded", "--addin", addin.to_str().unwrap()])
+            .output().unwrap();
+        serde_json::from_slice(&ran.stdout).unwrap_or_else(|_| panic!("{ran:?}"))
+    };
+    let (book, other) = (book.to_str().unwrap(), at.join("other.xlsx"));
+    let set = run(&["set", book, "G5", "=DOT_HERE(\"cell\",\"top\")", "G9", "=DOT_HERE(\"img\",\"bottom\")", "G1", "=BESIDE(4)",
+        "G2", "=H1", "--out", other.to_str().unwrap()]);
+    let values: Vec<_> = (0..4).map(|cell| set["cells"][cell]["value"]["value"].clone()).collect();
+    assert_eq!(json!(values), json!(["XLOIMG_G5", "XLOIMG_G9", 4.0, 4.0]), "{set}");
+    let read = run(&["run", book, "--macro", "ReadOther", "H2"]);
+    let _ = (std::fs::remove_file(&addin), std::fs::remove_file(kit.join("PicturesTest.py")));
+    assert_eq!(read["cells"][0]["value"]["value"], json!(2.0), "{read}");
+}
+
 /// Native-only: xlOil's folder for authors in C++, as they use it: the script compiles the first example.
 #[cfg(target_os = "linux")]
 #[test]
