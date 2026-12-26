@@ -1685,6 +1685,7 @@ fn detect_period(y: &[f64]) -> usize {
         })
         .collect();
     let crest_in = |first: usize, last: usize| argmax_slice(&correlation, first, last);
+    let falls_beyond = |lag: usize| lag + 2 < n && correlation[lag + 1] > correlation[lag + 2];
     let is_crest = |lag: usize| lag + 1 < n && correlation[lag] > correlation[lag - 1] && correlation[lag] > correlation[lag + 1];
     // The power of the frequency nearest to one cycle a lag.
     let own_power = |lag: usize| {
@@ -1749,7 +1750,7 @@ fn detect_period(y: &[f64]) -> usize {
                 // A short hill counts where the correlation goes on falling after it, or where two
                 // periods on there is another.
                 let falls = match lag {
-                    4 => correlation[5] > correlation[6],
+                    4 => falls_beyond(4),
                     5 => is_crest(5) && line_fit(&[6, 7, 8, 9], &correlation).0 < 0.0,
                     _ => false,
                 };
@@ -1760,7 +1761,7 @@ fn detect_period(y: &[f64]) -> usize {
                         return false;
                     }
                     let second = crest_in(from, to);
-                    second / 2 == lag && second + 2 < n && correlation[second + 1] > correlation[second + 2]
+                    second / 2 == lag && falls_beyond(second)
                 };
                 if !(falls || repeats()) || (lag == 3 && spans_three.is_none()) {
                     continue;
@@ -1776,11 +1777,14 @@ fn detect_period(y: &[f64]) -> usize {
             }
             let crest = crest_in(twice.first, twice.last);
             let half = crest / 2;
-            // The correlation has to be on the rise over the two lags before that crest.
+            // That crest stands above the two lags before it and the one after, and for a short period
+            // the correlation goes on falling.
             if (4..=last_lag).contains(&half)
                 && half != last
                 && correlation[half] > LEAST_CORRELATION
+                && is_crest(crest)
                 && correlation[crest] > correlation[crest - 2]
+                && (half > SHORT || falls_beyond(crest))
             {
                 push_unique(&mut seasons, half);
             }
@@ -1797,9 +1801,9 @@ fn detect_period(y: &[f64]) -> usize {
         if stays { kept } else { next }
     });
     if let Some(season) = long_season {
-        // A short period competes with it as two long ones do. The spectrum's own period also wins with
-        // more than twice its power, if it is not the only hill or if it is two cycles of the
-        // spectrum's period, whose half falls between two lags.
+        // A period of 4 or 5 competes with it as two long ones do, one of 3 by its power alone. The
+        // spectrum's own period also wins with more than twice its power, if it is not the only hill
+        // or if it is two cycles of the spectrum's period, whose half falls between two lags.
         let halves = [season / 2, season.div_ceil(2)];
         let is_double = season % 2 == 1
             && halves.contains(&top_period)
@@ -1810,7 +1814,8 @@ fn detect_period(y: &[f64]) -> usize {
         }
         let loses_to = |short: usize| {
             let (power, short_power) = (own_power(season), own_power(short));
-            short_power > 2.0 * power || (correlation[short] > correlation[season] && power <= 2.0 * short_power)
+            short_power > 2.0 * power
+                || (short > 3 && correlation[short] > correlation[season] && power <= 2.0 * short_power)
         };
         if !seasons.iter().any(|&short| short <= SHORT && loses_to(short)) {
             return season;
