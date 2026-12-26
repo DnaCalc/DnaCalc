@@ -201,6 +201,10 @@ pub trait ObjectModel {
     }
     /// Record a tagged value when it returns from VBA to the workbook host.
     fn record_observation_tag(&self, _tag: std::num::NonZeroU32) {}
+    /// The arguments that the last member call changed, by their places: those a caller passed ByRef get them.
+    fn take_changed_arguments(&self) -> Vec<(usize, AutoValue)> {
+        Vec::new()
+    }
     /// Go on with the event the last member call raised, whose handler waited for an answer.
     fn resume_events(&self) {}
     /// The projection released its last wrapper of `target` (a Range releases its tracker slot).
@@ -234,6 +238,17 @@ impl<C> Handlers<C> {
         Self::default()
     }
     /// Register `interface.member` for `kind`. Panics when the descriptor has no such member.
+    pub fn on_in(&mut self, library: &str, interface: &str, member: &str, kind: InvokeKind, handler: Handler<C>) -> &mut Self {
+        let descriptor = Descriptor::get();
+        let id = descriptor.id_in(library, interface)
+            .unwrap_or_else(|| panic!("object model: no interface {library}.{interface} in the descriptor")); // ubs:ignore - As `on`.
+        let id = descriptor.default_interface(id);
+        let found = descriptor.member(id, member, kind)
+            .unwrap_or_else(|| panic!("object model: no {kind:?} {library}.{interface}.{member} in the descriptor")); // ubs:ignore - As `on`.
+        self.table.insert((id, found.dispid, kind), handler);
+        self
+    }
+    /// Register one member of one interface.
     pub fn on(
         &mut self,
         interface: &str,

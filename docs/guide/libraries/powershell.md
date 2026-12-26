@@ -128,7 +128,7 @@ $excel.ActiveWorkbook.Worksheets.Count
 ## Settings and errors
 
 `$dna` is the engine of the session, and has every function as a method. `Import-Module DnaCalc -ArgumentList Amd` gives
-the last bits of AMD's processors on every machine. An Excel error is a value; a call that DNA Calc refuses is an error of
+the last bits of AMD's processors on every machine, and `-ArgumentList Default, 2611` the answers of that version of Excel. An Excel error is a value; a call that DNA Calc refuses is an error of
 PowerShell.
 
 ```powershell

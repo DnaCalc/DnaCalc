@@ -192,6 +192,16 @@ impl<'a> Frame<'a> {
         if too_many_arguments(function, operands.len()) {
             return Ok(Reply { status: INVALID_COUNT, write: Write::Error(15) });
         }
+        if may_lead_nowhere(function)
+            && let Some(values) = operands.iter().map(|own| own.value.clone().ok()).collect::<Option<Vec<_>>>()
+            && let Some(answer) = leads_nowhere(function, &values, self.signature(), self.workbook.is_some(), |_| true)
+        {
+            return Ok(match answer {
+                Ok(_) if !wanted => Write::Nothing.into(),
+                Ok(value) => Write::Value(value).into(),
+                Err(status) => Reply { status, write: Write::Error(15) },
+            });
+        }
         match function {
             XL_SHEET_ID => return self.sheet_id(&operands),
             XL_SHEET_NM => return self.sheet_name(&operands),

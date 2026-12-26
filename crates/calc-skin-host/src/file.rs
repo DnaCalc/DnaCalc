@@ -41,7 +41,7 @@ impl SkinHost {
             name: session.host().model().definitions().workbook_name().unwrap_or("Book1").to_owned(),
             location: session.file_location().map(str::to_owned),
             format: state.save_format.unwrap_or_else(|| session.host().loaded().spreadsheet_format()),
-            macros: session.host().loaded().has_vba_project(),
+            macros: session.host().has_vba_project(),
             unsaved: stamp.model != state.saved_at.model || !session.is_saved() || state.macros.edited,
         })
     }
@@ -118,7 +118,7 @@ impl SkinHost {
                 name: session.host().model().definitions().workbook_name().unwrap_or("Book1").to_owned(),
                 format: format.unwrap_or_else(|| session.host().loaded().spreadsheet_format()),
                 location,
-                macros: session.host().loaded().has_vba_project(),
+                macros: session.host().has_vba_project(),
                 unsaved: !session.is_saved() || held.is_some_and(|held| held.changed(&session)),
             }))
         }).collect()

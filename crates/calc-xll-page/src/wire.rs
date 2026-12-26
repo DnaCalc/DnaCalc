@@ -160,12 +160,9 @@ impl<'a> In<'a> {
             }
             4 => {
                 let code = self.i32()?;
-                let value = WorksheetErrorCode::all()
-                    .into_iter()
-                    .find(|error| error_number(*error) == Some(code))
-                    .map(CalcValue::error)
-                    .ok_or_else(|| format!("dc-snz.2: unknown XLL error {code}"));
-                Operand { kind: XL_ERR, sheet: None, value }
+                // Excel takes a number that is not one of its errors' as #NUM!.
+                let error = WorksheetErrorCode::all().into_iter().find(|error| error_number(*error) == Some(code));
+                plain(XL_ERR, CalcValue::error(error.unwrap_or(WorksheetErrorCode::Num)))
             }
             5 => {
                 let (rows, cols) = (self.u32()? as usize, self.u32()? as usize);

@@ -1,0 +1,120 @@
+one	=G9 to M20	=L17
+one	=G9 to D30	=C27
+one	=$G$9 to M20	=$G$9
+one	=$G$9 to D30	=$G$9
+one	=$G9 to M20	=$G9
+one	=$G9 to D30	=$G9
+one	=G$9 to M20	=G$9
+one	=G$9 to D30	=G$9
+one	=J10 to M20	=M20
+one	=J10 to D30	=D30
+one	=J13 to M20	=P20
+one	=J13 to D30	=G30
+one	=G9:I10 to M20	=L17:M19
+one	=G9:I10 to D30	=C27:D29
+one	=SUM(G9:I10) to M20	=SUM(L17:M19)
+one	=SUM(G9:I10) to D30	=SUM(C27:D29)
+one	=SUM($G$9:$I$10) to M20	=SUM($G$9:$I$10)
+one	=SUM($G$9:$I$10) to D30	=SUM($G$9:$I$10)
+one	=SUM($G9:$I10) to M20	=SUM($G9:$I10)
+one	=SUM($G9:$I10) to D30	=SUM($G9:$I10)
+one	=SUM(G$9:I$10) to M20	=SUM(G$9:I$10)
+one	=SUM(G$9:I$10) to D30	=SUM(G$9:I$10)
+one	=SUM($G$9:J10) to M20	=SUM($L$17:M20)
+one	=SUM($G$9:J10) to D30	=SUM($C$27:D30)
+one	=SUM(G9:$J$10) to M20	=SUM(L17:$M$20)
+one	=SUM(G9:$J$10) to D30	=SUM(C27:$D$30)
+one	=SUM(G:G) to M20	=SUM($D17:$XFD17)
+one	=SUM(G:G) to D30	=SUM(#REF!)
+one	=SUM($G:$G) to M20	=SUM($G:$G)
+one	=SUM($G:$G) to D30	=SUM($G:$G)
+one	=SUM(9:9) to M20	=SUM(L$11:L$1048576)
+one	=SUM(9:9) to D30	=SUM(C$21:C$1048576)
+one	=SUM($9:$9) to M20	=SUM($9:$9)
+one	=SUM($9:$9) to D30	=SUM($9:$9)
+one	=SUM(G:I) to M20	=SUM($D17:$XFD19)
+one	=SUM(G:I) to D30	=SUM(#REF!)
+one	=Other!G9 to M20	=Other!L17
+one	=Other!G9 to D30	=Other!C27
+one	=SUM(Other!$G9:I$10) to M20	=SUM(Other!$G9:I$10)
+one	=SUM(Other!$G9:I$10) to D30	=SUM(Other!$G9:I$10)
+one	=G9# to M20	=L17#
+one	=G9# to D30	=C27#
+one	=SUM(G9,$H9,I$9) to M20	=SUM(L17,$H9,I$9)
+one	=SUM(G9,$H9,I$9) to D30	=SUM(C27,$H9,I$9)
+one	=A1 to M20	=D11
+one	=A1 to D30	=#REF!
+one	=B3 to M20	=F12
+one	=B3 to D30	=#REF!
+one	=SUM(A1:J10) to M20	=SUM(D11:M20)
+one	=SUM(A1:J10) to D30	=SUM(#REF!)
+one	=SUM(I10:G9) to M20	=SUM(L17:M19)
+one	=SUM(I10:G9) to D30	=SUM(C27:D29)
+one	=INDEX(G9:I10,2,1) to M20	=INDEX(L17:M19,2,1)
+one	=INDEX(G9:I10,2,1) to D30	=INDEX(C27:D29,2,1)
+one	=OFFSET(G9,1,0) to M20	=OFFSET(L17,1,0)
+one	=OFFSET(G9,1,0) to D30	=OFFSET(C27,1,0)
+one	=ROW() to M20	=ROW()
+one	=ROW() to D30	=ROW()
+one	=Named to M20	=Named
+one	=Named to D30	=Named
+one	=NamedRelative to M20	=NamedRelative
+one	=NamedRelative to D30	=NamedRelative
+block	=G9	=M19|=M19
+block	=$G$9	=$G$9|=$G$9
+block	=$G9	=$G9|=$G9
+block	=G$9	=G$9|=G$9
+block	=J10	=N22|=N22
+block	=J13	=Q22|=Q22
+block	=G9:I10	=M19:N21|=M19:N21
+block	=SUM(G9:I10)	=SUM(M19:N21)|=SUM(M19:N21)
+block	=SUM($G$9:$I$10)	=SUM($M$19:$N$21)|=SUM($M$19:$N$21)
+block	=SUM($G9:$I10)	=SUM(M$19:N$21)|=SUM(M$19:N$21)
+block	=SUM(G$9:I$10)	=SUM($M19:$N21)|=SUM($M19:$N21)
+block	=SUM($G$9:J10)	=SUM($M$19:N22)|=SUM($M$19:N22)
+block	=SUM(G9:$J$10)	=SUM(M19:$N$22)|=SUM(M19:$N$22)
+block	=SUM(G:G)	=SUM($E19:$XFD19)|=SUM($E19:$XFD19)
+block	=SUM($G:$G)	=SUM($G:$G)|=SUM($G:$G)
+block	=SUM(9:9)	=SUM(M$13:M$1048576)|=SUM(M$13:M$1048576)
+block	=SUM($9:$9)	=SUM($9:$9)|=SUM($9:$9)
+block	=SUM(G:I)	=SUM($E19:$XFD21)|=SUM($E19:$XFD21)
+block	=Other!G9	=Other!M19|=Other!M19
+block	=SUM(Other!$G9:I$10)	=SUM(Other!$G9:I$10)|=SUM(Other!$G9:I$10)
+block	=G9#	=M19#|=M19#
+block	=SUM(G9,$H9,I$9)	=SUM(M19,M$20,$M21)|=SUM(M19,M$20,$M21)
+block	=A1	=E13|=E13
+block	=B3	=G14|=G14
+block	=SUM(A1:J10)	=SUM(E13:N22)|=SUM(E13:N22)
+block	=SUM(I10:G9)	=SUM(M19:N21)|=SUM(M19:N21)
+block	=INDEX(G9:I10,2,1)	=INDEX(M19:N21,2,1)|=INDEX(M19:N21,2,1)
+block	=OFFSET(G9,1,0)	=OFFSET(M19,1,0)|=OFFSET(M19,1,0)
+block	=ROW()	=ROW()|=ROW()
+other sheet	=G9	=L17
+other sheet	=$G$9	=$G$9
+other sheet	=$G9	=$G9
+other sheet	=G$9	=G$9
+other sheet	=J10	=M20
+other sheet	=J13	=P20
+other sheet	=G9:I10	=L17:M19
+other sheet	=SUM(G9:I10)	=SUM(L17:M19)
+other sheet	=SUM($G$9:$I$10)	=SUM($G$9:$I$10)
+other sheet	=SUM($G9:$I10)	=SUM($G9:$I10)
+other sheet	=SUM(G$9:I$10)	=SUM(G$9:I$10)
+other sheet	=SUM($G$9:J10)	=SUM($L$17:M20)
+other sheet	=SUM(G9:$J$10)	=SUM(L17:$M$20)
+other sheet	=SUM(G:G)	=SUM($D17:$XFD17)
+other sheet	=SUM($G:$G)	=SUM($G:$G)
+other sheet	=SUM(9:9)	=SUM(L$11:L$1048576)
+other sheet	=SUM($9:$9)	=SUM($9:$9)
+other sheet	=SUM(G:I)	=SUM($D17:$XFD19)
+other sheet	=Other!G9	=Other!L17
+other sheet	=SUM(Other!$G9:I$10)	=SUM(Other!$G9:I$10)
+other sheet	=G9#	=L17#
+other sheet	=SUM(G9,$H9,I$9)	=SUM(L17,$H9,I$9)
+other sheet	=A1	=D11
+other sheet	=B3	=F12
+other sheet	=SUM(A1:J10)	=SUM(D11:M20)
+other sheet	=SUM(I10:G9)	=SUM(L17:M19)
+other sheet	=INDEX(G9:I10,2,1)	=INDEX(L17:M19,2,1)
+other sheet	=OFFSET(G9,1,0)	=OFFSET(L17,1,0)
+other sheet	=ROW()	=ROW()

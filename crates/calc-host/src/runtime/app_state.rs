@@ -91,6 +91,16 @@ pub(crate) struct AppState {
     pub file_dialogs: RefCell<BTreeMap<i32, crate::automation::small_objects::PickerState>>,
     /// The custom XML items a program has opened as trees, by workbook and item ID.
     pub custom_xml: RefCell<BTreeMap<(u64, String), crate::automation::custom_xml::OpenItem>>,
+    /// The macros of the workbooks as macros read and change them, and whether a person allows that.
+    pub macro_code: RefCell<BTreeMap<u64, crate::automation::macro_code::OpenCode>>,
+    pub macro_code_access: Cell<bool>,
+    pub next_module: Cell<u32>,
+    /// The workbooks whose macros a macro has changed.
+    pub changed_code: RefCell<BTreeMap<u64, crate::automation::books::ChangedCode>>,
+    /// Whether one of them has changed since its macros were last made to run.
+    pub code_waits: Cell<bool>,
+    /// What the last member call changed of its arguments.
+    pub changed_arguments: RefCell<Vec<(usize, calc_object_model::AutoValue)>>,
     /// The shape or Forms control a program selected (`Shape.Select`), with its workbook and sheet, until cells are selected.
     pub selected_drawing: RefCell<Option<(u64, calc_value::SheetId, calc_object_model::ObjectRef)>>,
     /// The slicer caches that programs added and that no slicer uses yet, with their workbook.
@@ -159,6 +169,12 @@ impl Default for AppState {
             asked_splits: RefCell::default(),
             file_dialogs: RefCell::default(),
             custom_xml: RefCell::default(),
+            macro_code: RefCell::default(),
+            macro_code_access: Cell::new(false),
+            next_module: Cell::new(0),
+            changed_code: RefCell::default(),
+            code_waits: Cell::new(false),
+            changed_arguments: RefCell::default(),
             range_ids: RefCell::default(),
             selected_drawing: RefCell::default(),
             new_slicer_caches: RefCell::default(),

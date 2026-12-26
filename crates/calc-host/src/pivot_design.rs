@@ -504,7 +504,7 @@ pub fn pivot_value_look(host: &HostState, at: CellKey, measure: u32) -> Option<P
         .unwrap_or_else(|| "General".into());
     let bases = table.row_fields.iter().chain(&table.column_fields).filter_map(|&field| usize::try_from(field).ok()).map(|field| {
         let items = table.fields[field].items.iter().enumerate()
-            .filter(|(_, item)| item.kind == "data" && !item.hidden)
+            .filter(|(_, item)| item.kind == "data")
             .filter_map(|(place, _)| Some((place as u32, calc_engine::pivot::item_label(table, cache, field, place).ok()?)))
             .collect();
         (field as u32, name(field), items)

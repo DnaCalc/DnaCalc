@@ -98,7 +98,7 @@ clang++ -std=c++17 -shared -fPIC -fshort-wchar -fdeclspec -I$abi -Iexcel-cpp \
 The samples of Microsoft's Excel 2013 SDK were built this way in December 2026. `EXAMPLE.C` needs no change. `FRAMEWRK.C`, with its handy `Excel12f` and
 `TempStr12`, needs an array in place of its two `va_list` casts. `GENERIC.C` needs an array in `FuncSum`, and its native dialog box left out.
 File names are the other thing: Linux tells `FRAMEWRK.H` from `framewrk.h`. What they do that DNA Calc doesn't have: toolbars
-(`xlfAddToolbar`), `xlfDialogBox`, `xlcWorkspace`, and functions that take or return the old `XLOPER` (types `P` and `R`).
+(`xlfAddToolbar`), `xlfDialogBox`, and functions that take or return the old `XLOPER` (types `P` and `R`). For the rest, their functions and commands answer as in Excel 16.0.20729, compared there.
 
 ### C# with Excel-DNA
 
@@ -233,7 +233,8 @@ describes `xlDnaRibbon`, and [ribbon_addin.c](../../crates/calc-xll-host/tests/f
 All 19 can be called by their C API numbers (`xlfGetCell` and so on). 13 give real answers: `GET.CELL`, `GET.WORKBOOK`, `GET.DOCUMENT`,
 `GET.WORKSPACE`, `GET.WINDOW`, `GET.OBJECT`, `GET.NAME`, `GET.DEF`, `GET.FORMULA`, `GET.NOTE`, `GET.PIVOT.TABLE`, `GET.PIVOT.FIELD` and
 `GET.PIVOT.ITEM`. `GET.BAR` gives only the number of the active menu bar, and `GET.LINK.INFO` is `#VALUE!`, as in Excel for a workbook
-without DDE links. `GET.CHART.ITEM`, `GET.TOOL`, `GET.TOOLBAR` and `GET.MOVIE` are always refused. `DOCUMENTS`, `WINDOWS`, `NAMES`,
+without DDE links. `GET.CHART.ITEM`, `GET.TOOL` and `GET.MOVIE` are always refused, and so is `GET.TOOLBAR`, but for a toolbar
+by name in a command: `#VALUE!`, as in Excel when there is none of that name. `DOCUMENTS`, `WINDOWS`, `NAMES`,
 `LINKS` and `TEXTREF` answer too. A command may ask them, and a worksheet function that is a macro type (`#` in its type text, `IsMacroType = true` in
 Excel-DNA). Any other worksheet function gets `xlretInvXlfn`, as in Excel. A formula in a defined name may use them too.
 

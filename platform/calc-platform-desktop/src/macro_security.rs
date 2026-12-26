@@ -34,6 +34,20 @@ pub fn save(folder: &Path, level: MacroSecurity) -> std::io::Result<()> {
     std::fs::write(folder.join(FILE), format!("{}\n", level.key()))
 }
 
+const CODE_FILE: &str = "macro-code-access.txt";
+
+/// Whether the person lets macros and add-ins read and change macro code: Excel's "Trust access to the VBA project object
+/// model" (dc-oxh8w.41). None stored yet is no.
+pub fn code_access(folder: &Path) -> bool {
+    std::fs::read_to_string(folder.join(CODE_FILE)).is_ok_and(|text| text.trim() == "allowed")
+}
+
+/// Stores that choice in `folder`.
+pub fn save_code_access(folder: &Path, allowed: bool) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)?;
+    std::fs::write(folder.join(CODE_FILE), if allowed { "allowed\n" } else { "off\n" })
+}
+
 /// The level in force at start-up: the stored one, or the level pinned by `--trust-macros`
 /// (`flag`) or `DNACALC_TRUST_ALL_MACROS=1` (Unguarded), or by `--macros LEVEL` (`option`).
 pub fn policy(folder: &Path, flag: bool, option: Option<MacroSecurity>) -> MacroPolicy {
@@ -70,6 +84,18 @@ mod tests {
         assert_eq!(load(&folder), MacroSecurity::Off);
         std::fs::write(folder.join(FILE), "\u{0}garbage").unwrap();
         assert_eq!(load(&folder), MacroSecurity::Off);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Native-only: it writes the per-user file.
+    #[test]
+    fn macro_code_is_closed_until_the_person_opens_it() {
+        let folder = folder("code");
+        assert!(!code_access(&folder));
+        for allowed in [true, false] {
+            save_code_access(&folder, allowed).unwrap();
+            assert_eq!(code_access(&folder), allowed);
+        }
         let _ = std::fs::remove_dir_all(&folder);
     }
 

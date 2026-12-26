@@ -4,7 +4,7 @@
 use super::{ModuleSource, ProjectGrant, WorkbookEvents};
 use calc_host::{
     HostSession, MemorySource, OpenPolicy,
-    automation::{AppCalculate, BookFactory, BookRunner, Told},
+    automation::{AppCalculate, BookFactory, BookRunner, ChangedCode, Renewed, Told},
 };
 use calc_host::automation::ReadFile;
 use calc_host::text_file::{TextFormat, TextLayout};
@@ -160,6 +160,9 @@ impl BookRunner for LentBook {
         model.with_event_session(&mut session, events.file_project, || {
             events.application_run(procedure, &[])
         })
+    }
+    fn running_project(&self) -> Option<Rc<dyn std::any::Any>> {
+        Some(self.0.upgrade()?)
     }
     fn knows(&self, request: &str) -> bool {
         self.0.upgrade().is_some_and(|events| events.has_procedure(request))
@@ -442,7 +445,60 @@ impl Factory {
     }
 }
 
+impl Factory {
+    /// The project of a workbook as a macro has changed it.
+    fn changed_project(&self, id: u64, host: &calc_host::HostState, before: Option<&WorkbookEvents>, changed: &ChangedCode, events: bool) -> Result<Option<Rc<WorkbookEvents>>, String> {
+        let runtime = self.runtime.upgrade().ok_or("the application is gone")?;
+        // A file whose macros don't run gets none through a change. Only an Unguarded macro changes code, so what it
+        // writes into a workbook without macros runs as it does itself.
+        let grant = match before.and_then(WorkbookEvents::grant) {
+            Some(grant) => grant.clone(),
+            None if changed.written => ProjectGrant::trust_all("code that a macro wrote", calc_macro_security::VbaPolicy::Full),
+            None => return Ok(None),
+        };
+        let placement = crate::Placement::in_runtime(&runtime, id).with_context(self.options.context.clone());
+        let name = host.model().definitions().workbook_name().unwrap_or("Book1");
+        crate::prepare_file_project_with_events(&placement, &grant, host, name, self.options.max_steps, self.options.backend, events)
+            .map_err(|why| why.to_string())
+    }
+}
+
 impl BookFactory for Factory {
+    fn renew(&self, id: u64, session: Renewed<'_>, changed: &ChangedCode) -> Result<Option<Rc<dyn std::any::Any>>, String> {
+        let runtime = self.runtime.upgrade().ok_or("the application is gone")?;
+        let before = runtime.running_project_of(id).and_then(|project| project.downcast::<WorkbookEvents>().ok());
+        let install = |session: &mut HostSession, events: bool| -> Result<Option<Rc<WorkbookEvents>>, String> {
+            let Some(project) = self.changed_project(id, session.host(), before.as_deref(), changed, session.workbook_events_enabled())? else {
+                return Ok(None);
+            };
+            if before.as_ref().is_some_and(|before| before.waits_for_page()) {
+                project.wait_for_page();
+            }
+            let mut functions = session.host().user_functions().clone();
+            functions.put_over(&project.functions())?;
+            if events {
+                project.clone().install_with_registry(session, functions);
+            } else {
+                session.set_project_functions(Some(project.functions()));
+                session.set_user_functions(functions);
+            }
+            Ok(Some(project))
+        };
+        match session {
+            Renewed::Free(session) => {
+                let project = install(&mut session.borrow_mut(), true)?;
+                if let Some(project) = project {
+                    project.opened_by_program.set(true);
+                    project.adopt_shared_with_saver(session, false, self.options.saver.clone());
+                    runtime.code_renewed(id);
+                }
+                Ok(None)
+            }
+            // The running macro's variables are in its own project. The changed one hears the events only when a module
+            // that hears them is another now.
+            Renewed::Lent(session) => Ok(install(session, changed.events)?.map(|project| project as Rc<dyn std::any::Any>)),
+        }
+    }
     fn add(&self) -> Result<u64, AutoError> {
         let n = self.next_number(&self.blank, "Book");
         self.create(&format!("Book{n}"), calc_doc::blank_package(), None, false, None, false)

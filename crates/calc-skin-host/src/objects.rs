@@ -352,7 +352,7 @@ fn bits(values: Vec<Option<f64>>) -> Vec<Option<u64>> {
         .collect()
 }
 
-fn frame(place: ChartPlace) -> ObjectFrame {
+pub(crate) fn frame(place: ChartPlace) -> ObjectFrame {
     let corner = |corner: ChartCorner| ObjectCorner {
         cell: Key::of(corner.cell),
         dx: corner.dx,

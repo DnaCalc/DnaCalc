@@ -781,9 +781,9 @@ impl WorkbookAutomation {
                     &meta.model, &definition.formula, origin, A1, R1C1,
                 )
                 .ok_or_else(|| AutoError::not_modelled(format!("{} formula syntax", call.label()), OWNER))?;
-                return Ok(AutoValue::text(&format!("={formula}")));
+                return Ok(AutoValue::text(&crate::shown_name(&meta.model, &formula)));
             }
-            Ok(AutoValue::text(&format!("={}", definition.formula)))
+            Ok(AutoValue::text(&crate::shown_name(&meta.model, &definition.formula)))
         })
     }
     fn name_application(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

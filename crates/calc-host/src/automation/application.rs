@@ -5,8 +5,6 @@ use crate::facts::EXCEL_OPERATING_SYSTEM;
 use calc_object_model::{FileDialog, file_types};
 use crate::runtime::app_state::CancelKey;
 
-/// The Excel build the captures record (16.0.20527).
-const EXCEL_BUILD: i32 = 20527;
 /// The calculation engine version the captures record (`calcId`).
 const EXCEL_CALCULATION_VERSION: i32 = crate::state::CALCULATION_ENGINE as i32;
 
@@ -777,11 +775,11 @@ impl WorkbookAutomation {
         })
     }
 
-    /// `Application.Build`: the build number of the Excel the captures were taken from
-    /// (Excel 16.0.20527, the version `Application.Version` reports).
+    /// `Application.Build`: the build number of the Excel version the application answers as, the newest known
+    /// unless another is chosen (`Application.DnaCalcExcelVersion`).
     fn get_build(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
-        Ok(AutoValue::I4(EXCEL_BUILD))
+        Ok(AutoValue::I4(self.runtime().excel_version().build() as i32))
     }
 
     /// `Application.Calculation`: xlCalculationAutomatic (-4105), xlCalculationManual (-4135) or

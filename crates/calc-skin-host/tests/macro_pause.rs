@@ -172,6 +172,9 @@ impl Bench {
         Self::with_file(carrier, package(module, sheet, workbook), runtime)
     }
     fn with_file(carrier: calc_skin_host::MacroCarrier, file: Vec<u8>, runtime: Rc<HostRuntime>) -> Self {
+        Self::at_level(MacroSecurity::Guarded, carrier, file, runtime)
+    }
+    fn at_level(level: MacroSecurity, carrier: calc_skin_host::MacroCarrier, file: Vec<u8>, runtime: Rc<HostRuntime>) -> Self {
         let blank = HostSession::open(
             Arc::new(MemorySource::new(calc_host::blank_package())),
             &OpenPolicy::default(),
@@ -180,7 +183,7 @@ impl Bench {
         let session = Rc::new(RefCell::new(blank));
         let issued = runtime.adopt(session.clone());
         let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
-        let policy = MacroPolicy::pinned_for_serve(MacroSecurity::Guarded);
+        let policy = MacroPolicy::pinned_for_serve(level);
         host.start_file_macros(carrier, policy, calc_skin_host::FileOrigin::Unknown).unwrap();
         let page = connect(&host);
         let bench = Self { runtime, session, host, page, next: Cell::new(1) };
@@ -1202,6 +1205,39 @@ fn a_file_a_macro_writes_goes_to_the_page_that_named_it() {
     let prompt = bench.prompt();
     assert!(matches!(&prompt.body, SurfaceBody::FilePrompt(FilePrompt { suggested_name: Some(name), .. }) if name == "Events.xlsm"), "{prompt:?}");
     bench.answer(&prompt, SurfaceAnswer::Cancelled).unwrap();
+}
+
+/// A macro changes the workbook's own macros: the window runs them as they are now.
+#[test]
+fn macros_that_a_macro_changed_run_in_the_window() {
+    let module = "Public Sub Report()
+ Range(\"A1\").Value = \"before\"
+End Sub
+Public Sub Rewrite()
+ Dim m As Object, s As Long
+ Set m = ThisWorkbook.VBProject.VBComponents(\"Module1\").CodeModule
+ m.ReplaceLine 2, \" Range(\"\"A1\"\").Value = \"\"after\"\"\"
+ Set m = ThisWorkbook.VBProject.VBComponents(\"Sheet1\").CodeModule
+ s = m.CreateEventProc(\"Change\", \"Worksheet\")
+ m.InsertLines s + 1, \" If Target.Column = 4 Then Target.Offset(0, 1).Value = \"\"heard\"\"\"
+End Sub
+";
+    let bench = Bench::at_level(MacroSecurity::Unguarded, calc_skin_host::MacroCarrier::Desktop, package(module, "", ""), HostRuntime::new());
+    let run = |name| match bench.start(name).1 {
+        Some(Message::WorkbookReply(WorkbookReply::MacroRun(run))) => run.error,
+        other => panic!("{name}: {other:?}"),
+    };
+    let error = run("Rewrite");
+    assert!(matches!(&error, Some(Refusal::Excel { reason }) if reason.contains("not trusted")), "{error:?}");
+
+    bench.runtime.set_macro_code_access(true);
+    for (name, shown) in [("Report", "before"), ("Rewrite", "before"), ("Report", "after")] {
+        assert_eq!(run(name), None, "{name}");
+        assert_eq!(bench.cell(1, 1), shown, "{name}");
+    }
+    bench.enter(2, 4, "1").unwrap();
+    assert_eq!(bench.cell(2, 5), "heard");
+    assert!(bench.failures().is_empty(), "{:?}", bench.failures());
 }
 
 #[test]

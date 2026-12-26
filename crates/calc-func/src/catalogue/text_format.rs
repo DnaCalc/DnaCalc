@@ -1952,6 +1952,7 @@ mod tests {
         let env = |profile: FormatProfile| CalcEnvironment {
             date_system: DateSystem::System1900,
             compatibility_version: 1,
+            excel_version: crate::ExcelVersion::NEWEST,
             profile: Some(profile),
             now: None,
         };

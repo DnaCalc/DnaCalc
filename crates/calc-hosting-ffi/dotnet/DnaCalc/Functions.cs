@@ -22,24 +22,28 @@ public enum DnaCalcProcessor
 }
 
 /// <summary>Excel's worksheet functions. Each is a method, `excel.PMT(...)`; <see cref="Call"/> takes a name.
-/// An engine belongs to the thread that made it.</summary>
+/// An engine belongs to the thread that made it. `excelVersion` is the version of Excel whose answers it gives, by Microsoft's
+/// name for it, 2611 for one; 0 is the newest that DNA Calc knows.</summary>
 public unsafe partial class DnaCalcFunctions : IDisposable
 {
     internal nint Handle;
 
-    public DnaCalcFunctions(string locale = "en-US", DateTime? now = null, ulong seed = 0, bool date1904 = false, DnaCalcProcessor processor = DnaCalcProcessor.Default)
+    public DnaCalcFunctions(string locale = "en-US", DateTime? now = null, ulong seed = 0, bool date1904 = false, DnaCalcProcessor processor = DnaCalcProcessor.Default, int excelVersion = 0)
     {
         fixed (char* name = locale)
         {
-            Settings settings = new() { Size = (uint)sizeof(Settings), Date1904 = date1904 ? 1u : 0, Locale = name, Now = now?.ToOADate() ?? 0, Seed = seed, Processor = (uint)processor };
+            Settings settings = new() { Size = (uint)sizeof(Settings), Date1904 = date1904 ? 1u : 0, Locale = name, Now = now?.ToOADate() ?? 0, Seed = seed, Processor = (uint)processor, ExcelVersion = (uint)excelVersion };
             int status = Native.dna_engine_new(&settings, out Handle);
-            if (status == 2) throw new DnaCalcException($"This library cannot calculate as the processor: {processor}");
+            if (status == 2) throw new DnaCalcException($"This library cannot calculate as the processor {processor} and Excel version {(excelVersion == 0 ? "newest" : excelVersion)}");
             if (status != 0) throw new DnaCalcException($"The settings are not valid: {locale}");
         }
     }
 
     /// <summary>Whose last bits the answers have: never <see cref="DnaCalcProcessor.Default"/>.</summary>
     public DnaCalcProcessor Processor => (DnaCalcProcessor)Native.dna_processor(Handle);
+
+    /// <summary>The version of Excel whose answers it gives, 2611 for one.</summary>
+    public int ExcelVersion => (int)Native.dna_excel_version(Handle);
 
     /// <summary>Calls a worksheet function. An answer is a double, string, bool or <see cref="DnaCalcError"/>, or an object[,] of them.
     /// Arrays go in cells where a parameter takes only cells.</summary>

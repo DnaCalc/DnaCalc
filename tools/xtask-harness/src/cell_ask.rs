@@ -404,7 +404,9 @@ pub(crate) fn ours(cells: &Map<String, Value>, formulas: &[String], settings: &V
     std::panic::set_hook(Box::new(|_| {}));
     let answers = in_parallel(formulas.len(), |i| {
         let answer = catch_unwind(AssertUnwindSafe(|| {
-            evaluate(&case(cells, &formulas[i]), locale, clock)
+            let mut case = case(cells, &formulas[i]);
+            case["excel_build"] = settings["capture_provenance"]["excel_build"].clone();
+            evaluate(&case, locale, clock)
         }))
         .unwrap_or_else(|panic| {
             let text = panic.downcast_ref::<String>().cloned();

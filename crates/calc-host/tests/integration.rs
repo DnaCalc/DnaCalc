@@ -158,3 +158,6 @@ mod validation;
 
 #[path = "addin_object_calls.rs"]
 mod addin_object_calls;
+
+#[path = "whole_columns.rs"]
+mod whole_columns;

@@ -93,7 +93,7 @@ never lift a level silently.
 | `CreateObject`, `GetObject`, `New` of an outside class (`com.activate`) | n/a | origins (a)-(c) only; (d) gets 429 | allowed |
 | `SendKeys` (`ui.keys`) | n/a | refused | allowed |
 | `Workbooks.Open` of a URL, `FollowHyperlink`, XMLHTTP (`network`) | n/a | refused until a projected class exists | allowed |
-| `VBProject`, `VBComponents.Import` (`project.write`) | n/a | refused | allowed |
+| `VBProject`, `VBComponents.Import` (`project.write`) | n/a | refused | allowed once the person turned on access to macro code (off by default, as in Excel) |
 | `RegisterXLL`, `Application.Run` of an unloaded add-in | refused | refused | allowed |
 | Load an XLL or COM add-in | refused | refused | allowed |
 | JavaScript custom function or pane | refused | sandbox, mediated bridges | sandbox, open bridges |

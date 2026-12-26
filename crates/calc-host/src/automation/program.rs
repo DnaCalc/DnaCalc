@@ -6,7 +6,7 @@
 //! session lent for the call. What no workbook answers goes to a desk, a scope that has none.
 use super::books::BookOf;
 use super::*;
-use calc_func::Processor;
+use calc_func::{ExcelVersion, Processor};
 use calc_object_model::{Member, Param, ParamFlag};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -22,12 +22,15 @@ pub trait ProgramFiles {
 /// bits the application calculates. It reads 1 (this machine), 2 (Intel's model) or 3 (AMD's model), and takes 0 for
 /// the default too: the numbers of the C library's `dna_settings.processor`.
 const PROCESSOR: &str = "DnaCalcProcessor";
+/// `Application.DnaCalcExcelVersion`, ours too: the version of Excel whose answers the application gives, 2611 for
+/// one. It takes 0 for the newest known, as the C library's `dna_settings.excel_version` does.
+const EXCEL_VERSION: &str = "DnaCalcExcelVersion";
 
 /// The members the type library lacks. The dispatch identifier is far from any that Excel's Application uses.
-static OWN_MEMBERS: LazyLock<[Member; 2]> = LazyLock::new(|| {
-    let member = |invoke, value| Member {
-        name: PROCESSOR.into(),
-        dispid: 0x0DCA_0001,
+static OWN_MEMBERS: LazyLock<[Member; 4]> = LazyLock::new(|| {
+    let member = |name: &str, dispid, invoke, value| Member {
+        name: name.into(),
+        dispid,
         invoke,
         reach: Vec::new(),
         needs: Vec::new(),
@@ -41,8 +44,10 @@ static OWN_MEMBERS: LazyLock<[Member; 2]> = LazyLock::new(|| {
     };
     let value = |ty: &str, flags| Param { name: Some("RHS".into()), ty: ty.into(), flags, default: None };
     [
-        member(InvokeKind::Get, value("I4*", vec![ParamFlag::Out, ParamFlag::Retval])),
-        member(InvokeKind::Put, value("I4", vec![ParamFlag::In])),
+        member(PROCESSOR, 0x0DCA_0001, InvokeKind::Get, value("I4*", vec![ParamFlag::Out, ParamFlag::Retval])),
+        member(PROCESSOR, 0x0DCA_0001, InvokeKind::Put, value("I4", vec![ParamFlag::In])),
+        member(EXCEL_VERSION, 0x0DCA_0002, InvokeKind::Get, value("I4*", vec![ParamFlag::Out, ParamFlag::Retval])),
+        member(EXCEL_VERSION, 0x0DCA_0002, InvokeKind::Put, value("I4", vec![ParamFlag::In])),
     ]
 });
 
@@ -197,6 +202,31 @@ impl ProgramAutomation {
         Ok(AutoValue::Empty)
     }
 
+    /// `Application.DnaCalcExcelVersion`, with the reach of [`ProgramAutomation::processor`].
+    fn excel_version(&self, call: &Call<'_>) -> Reply {
+        if call.member.invoke == InvokeKind::Get {
+            no_args(call)?;
+            return Ok(AutoValue::I4(self.runtime.excel_version().name() as i32));
+        }
+        let asked = geometry::integer(call.arg(0))?;
+        let version = if asked == 0 { Some(ExcelVersion::NEWEST) } else { u32::try_from(asked).ok().and_then(ExcelVersion::named) };
+        let Some(version) = version else {
+            let known = ExcelVersion::known().map(|version| version.to_string()).collect::<Vec<_>>().join(", ");
+            return Err(AutoError::excel(
+                1004,
+                format!(
+                    "Unable to set the DnaCalcExcelVersion property of the Application class: it takes 0 (the newest) \
+                     or one of {known}"
+                ),
+            ));
+        };
+        self.runtime.set_excel_version(version);
+        for id in self.runtime.open_workbook_ids() {
+            self.lent(id, |model| model.settle_excel_version(version))?;
+        }
+        Ok(AutoValue::Empty)
+    }
+
     /// `Application.Run`: the workbook that has the macro runs it, with its own session.
     fn run(&self, call: &Call<'_>) -> Reply {
         let name = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
@@ -266,6 +296,7 @@ impl ProgramAutomation {
             }
             ("Application", "Run", _) => return self.run(call),
             ("Application", PROCESSOR, _) => return self.processor(call),
+            ("Application", EXCEL_VERSION, _) => return self.excel_version(call),
             ("Workbook", _, ObjectKey::Workbook(id)) => {
                 self.book(*id)?;
                 match member {

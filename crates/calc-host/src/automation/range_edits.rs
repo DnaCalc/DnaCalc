@@ -4,7 +4,6 @@ use super::range_facts::{RANGES, failed};
 use super::*;
 use crate::{CellEdit, ClearWhat, FillHandleChoice, OutlineChange, SessionCommand, SpecialKind, WorkbookCommand};
 use calc_doc_model::Axis;
-use calc_func::FillAsk;
 
 pub(super) fn optional_bool(value: &AutoValue, default: bool) -> Result<bool, AutoError> {
     match value {
@@ -386,19 +385,18 @@ impl WorkbookAutomation {
             return Err(geometry::bad_count());
         }
         // XlAutoFillType.
-        let mut by = None;
         let choice = match optional_number(call.arg(1), 0)? {
             0 => None,
             1 => Some(FillHandleChoice::Copy),
             2 => Some(FillHandleChoice::Series),
             3 => Some(FillHandleChoice::FormatsOnly),
             4 => Some(FillHandleChoice::WithoutFormatting),
+            5 => Some(FillHandleChoice::Days),
+            6 => Some(FillHandleChoice::Weekdays),
+            7 => Some(FillHandleChoice::Months),
+            8 => Some(FillHandleChoice::Years),
             9 => Some(FillHandleChoice::LinearTrend),
             10 => Some(FillHandleChoice::GrowthTrend),
-            kind @ 5..=8 => {
-                by = Some([FillAsk::Days, FillAsk::Weekdays, FillAsk::Months, FillAsk::Years][kind as usize - 5]);
-                None
-            }
             11 => return Err(AutoError::not_modelled("Range.AutoFill Type", RANGES)),
             _ => return Err(failed("Range", "AutoFill")),
         };
@@ -435,10 +433,9 @@ impl WorkbookAutomation {
             let extension = GridArea::new(first, last).expect("the part of the destination outside the source");
             self.guard_area(session, extension)?;
             let lists = self.custom_lists();
-            let plan = match (choice, by) {
-                (None, Some(ask)) => crate::paste::prepare_fill_by(session.host(), *source, extension, down, ask, &lists),
-                (None, None) => crate::prepare_fill_handle(session.host(), *source, extension, down, false, &lists),
-                (Some(choice), _) => {
+            let plan = match choice {
+                None => crate::prepare_fill_handle(session.host(), *source, extension, down, false, &lists),
+                Some(choice) => {
                     crate::prepare_fill_handle_choice(session.host(), *source, extension, down, choice, &lists)
                 }
             };

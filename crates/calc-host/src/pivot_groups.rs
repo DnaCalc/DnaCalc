@@ -16,7 +16,7 @@ const CANNOT: &str = "Cannot group that selection.";
 const STEP: &str = "Number must be greater than zero.";
 const ORDER: &str = "The end number must be greater than the start number.";
 /// What Excel says itself when it cannot group.
-pub(crate) const MESSAGES: [&str; 3] = [CANNOT, STEP, ORDER];
+pub(crate) const MESSAGES: [&str; 4] = [CANNOT, STEP, ORDER, crate::pivot_calculated::GROUPED];
 
 /// How Group divides a field of numbers or dates.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -825,6 +825,9 @@ pub(crate) fn group_field(host: &HostState, table: &PivotTable, field: usize, ch
     let base = root(saved, field);
     relayout_all(host, pivots, table, Some(base), |state, cache| match edit {
         PivotGroupEdit::Ranges(asked) => {
+            if !cache.calculated_items.is_empty() {
+                return Err(crate::pivot_calculated::GROUPED.into());
+            }
             if levels(cache, base).len() > 1 && period_fields(cache, base).is_empty() {
                 // Excel 16.0.20729 refuses it on the group, its items and the others.
                 return Err(CANNOT.into());

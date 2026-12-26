@@ -68,7 +68,12 @@ names that hold a LAMBDA get the same card, with the words their author gave the
 **Processor.** Some functions, such as LN and TAN, can give results in Excel that are 1 ULP apart on a computer with an Intel processor and one with
 an AMD processor. An ULP, a unit in the last place, is the step from one number that a cell can hold to the next. The two results look the same
 at 15 digits, but such a difference can grow in later formulas or change what an IF decides. DNA Calc can calculate as either: **File**,
-**Options**, **Processor…**. Choose the one whose results you need to reproduce.
+**Options**, **Processor and Excel Version…**. Choose the one whose results you need to reproduce.
+
+**Excel version.** Microsoft now and then changes what a function gives. `=DATE(10000,0,31)`, for example, is 31 December 9999 up to version 2609 of
+Excel and `#NUM!` from version 2610 on. DNA Calc gives the results of the newest version it knows. To reproduce those of an older one, choose it in
+the same place, from 2606 on. In Excel, **File**, **Account** shows which version it is. We know of two such changes so far, in DATE and FIELDVALUE,
+and add others as we find them.
 
 **Updates.** DNA Calc on your computer looks for a newer version of itself when it starts and every few hours, and fetches it while you work.
 When it is ready, a button **Update ready** stands in the title bar. The button shows what is new, and you choose: *Restart now* closes DNA Calc and

@@ -901,6 +901,7 @@ dependencies = [
  "calc-verdict",
  "calc-xll-values",
  "calc-xml",
+ "calcvba-office",
  "miniz_oxide 0.8.9",
  "scoped-tls-hkt",
  "serde_json",

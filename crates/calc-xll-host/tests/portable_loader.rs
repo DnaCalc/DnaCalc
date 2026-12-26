@@ -372,7 +372,7 @@ fn an_export_run_through_xlf_call_may_call_back_and_gets_its_memory_again() {
         let said = host.diagnostics()[before..].join("; ");
         assert!(said.contains(because), "{name}: {said}");
     };
-    refused("NestedCallsUnreadable", "99");
+    refused("NestedCallsUnreadable", "XLL type 0x20");
     assert_eq!(run("NestedFreed"), Ok(2.0), "the unreadable result went back too");
     refused("NestedCallsTooLong", "40000");
     assert_eq!(run("NestedOuter"), Ok(42.0));

@@ -25,7 +25,7 @@ fn pdf_name(name: &str) -> String {
 
 impl WorkbookAutomation {
     pub(super) fn register_print_files(handlers: &mut Handlers<Self>) {
-        for interface in ["Workbook", "Worksheet", "Range"] {
+        for interface in ["Workbook", "Worksheet", "Range", "Chart"] {
             handlers.on(interface, "ExportAsFixedFormat", Method, Self::export_fixed);
         }
         for member in ["PrintOut", "PrintPreview"] {
@@ -108,6 +108,14 @@ impl WorkbookAutomation {
             ObjectKey::Workbook(_) => self.visible_sheets(target)?.into_iter().map(|sheet| (sheet, part.clone())).collect(),
             ObjectKey::Worksheet { workbook, sheet } => {
                 self.with_selected(*workbook, *sheet)?.into_iter().map(|sheet| (sheet, part.clone())).collect()
+            }
+            ObjectKey::Report { .. } => {
+                let part = Self::chart_token(target)?;
+                self.read_host(target, |session, sheet, _| {
+                    let charts = session.host().model().definitions().charts(sheet);
+                    let chart = charts.iter().find(|chart| chart.part == part).ok_or_else(|| AutoError::excel(424, "Object required"))?;
+                    Ok(vec![(sheet, PagePart::Object(crate::page_export::PagedObject::Chart(chart.name.clone())))])
+                })?
             }
             _ => {
                 let mut areas = Vec::new();

@@ -91,7 +91,8 @@ typedef struct dna_settings {
     double now;            /* a fixed date and time for NOW and TODAY, as an Excel serial number */
     uint64_t seed;         /* a fixed start for RAND */
     uint32_t processor;    /* one of DNA_PROCESSOR_ */
-    uint32_t reserved;     /* 0 */
+    uint32_t excel_version; /* the version of Excel whose answers it gives, by Microsoft's name for it: 2611. 0 is the
+                            * newest the library knows. DNA_REFUSED for a version it does not know. */
 } dna_settings;
 
 /* Excel's logarithms, powers, exponentials and trigonometry use four instructions that Intel's and AMD's processors
@@ -108,6 +109,7 @@ uint32_t DNA_API dna_version(void); /* 1 */
 int32_t DNA_API dna_engine_new(const dna_settings *settings, dna_engine **engine);
 void DNA_API dna_engine_free(dna_engine *engine); /* and all that belongs to it; do not use a pointer to any of it again */
 uint32_t DNA_API dna_processor(const dna_engine *engine); /* which one is in use: THIS, INTEL or AMD */
+uint32_t DNA_API dna_excel_version(const dna_engine *engine); /* which one is in use, never 0 */
 const dna_char *DNA_API dna_last_error(const dna_engine *engine); /* valid until the next call on the engine */
 void DNA_API dna_free(const dna_table *answer);
 

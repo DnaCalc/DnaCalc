@@ -48,6 +48,12 @@ impl WorkbookAutomation {
             ("Duplicate", Self::duplicate_object),
         ];
         handlers.on("Range", "CopyPicture", Method, Self::copy_cells_picture);
+        for class in ["Shape", "Picture", "GroupObject"] {
+            handlers.on(class, "CopyPicture", Method, |m, t, c| {
+                // The picture of a chart comes from the chart itself.
+                if Self::chart_token(t).is_ok() { m.copy_chart_picture(t, c) } else { m.copy_shape_picture(t, c) }
+            });
+        }
         handlers.on("Chart", "Paste", Method, Self::paste_in_chart);
         for class in ["ChartObject", "Chart"] {
             handlers.on(class, "CopyPicture", Method, Self::copy_chart_picture);
@@ -185,6 +191,23 @@ impl WorkbookAutomation {
         Ok(AutoValue::Bool(true))
     }
 
+    /// `Shape.CopyPicture(Appearance, Format)`.
+    fn copy_shape_picture(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let (screen, dpi) = Self::picture_look(call, false)?;
+        let painter = crate::page_export::cell_painter().ok_or_else(|| failed(call, "this program cannot draw shapes"))?;
+        let ReportItem::Shape(id) = Self::report_key(target)?.2 else { return Err(failed(call, "a picture of this object is not made yet")) };
+        let bytes = self.read_host(target, |session, sheet, _| {
+            let cells = GridArea::cell(CellKey::new(sheet, 1, 1).map_err(|_| busy())?);
+            let picture = crate::page_export::CellPicture { sheet, cells, object: Some(crate::page_export::PagedObject::Shape(id)), screen, dpi };
+            painter(session, &picture).map_err(|why| AutoError::excel(1004, format!("CopyPicture method of {} class failed: {why}", class_of(call))))
+        })?;
+        let pixels = |at: usize| bytes.get(at..at + 4).map_or(0, |four| u32::from_be_bytes([four[0], four[1], four[2], four[3]]));
+        let points = |pixels: u32| f64::from(pixels) * 72.0 / f64::from(dpi);
+        // The width and the height of a PNG file stand after its first 16 bytes.
+        let size = (points(pixels(16)), points(pixels(20)));
+        self.hold_picture(bytes, size)
+    }
+
     /// `Range.CopyPicture(Appearance, Format)`.
     fn copy_cells_picture(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let (screen, dpi) = Self::picture_look(call, false)?;
@@ -196,7 +219,7 @@ impl WorkbookAutomation {
             let (cells, host) = (*cells, session.host());
             let corner = |row: u32, column: u32| host.cell_corner(cells.sheet(), row, column);
             let (from, to) = (corner(cells.first().row(), cells.first().column()), corner(cells.last().row() + 1, cells.last().column() + 1));
-            let picture = crate::page_export::CellPicture { sheet: cells.sheet(), cells, screen, dpi };
+            let picture = crate::page_export::CellPicture { sheet: cells.sheet(), cells, object: None, screen, dpi };
             let bytes = painter(session, &picture).map_err(|why| AutoError::excel(1004, format!("CopyPicture method of Range class failed: {why}")))?;
             // One pixel more than the cells: the line at their end.
             drawn = Some((bytes, (to.0 - from.0 + 0.75, to.1 - from.1 + 0.75)));

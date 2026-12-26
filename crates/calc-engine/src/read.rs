@@ -325,6 +325,7 @@ mod provider_tests {
             file_name: Some("probe.xlam".into()),
             sheets: Vec::new(),
             defined_names: Vec::new(),
+            ..Default::default()
         };
         let definitions = calc_doc_model::Definitions::default()
             .with_external_books(vec![Some(book("original")), Some(book("other"))]);
