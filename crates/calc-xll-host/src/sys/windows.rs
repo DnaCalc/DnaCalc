@@ -160,6 +160,14 @@ pub(crate) fn keep_net_loader() -> bool {
             if shim.is_null() {
                 return false;
             }
+            // One load is one count, and an add-in that lets go once too often takes it. Pinned, it stays.
+            let pin = |library: &str| {
+                let mut module = std::ptr::null_mut();
+                GetModuleHandleExW(PIN, name(library).as_ptr(), &mut module) != 0
+            };
+            if !pin("mscoree.dll") {
+                return false;
+            }
             let create = GetProcAddress(shim, c"CLRCreateInstance".as_ptr().cast());
             if create.is_null() {
                 return false;
@@ -168,8 +176,7 @@ pub(crate) fn keep_net_loader() -> bool {
             let create = std::mem::transmute::<*mut c_void, Create>(create);
             let mut host = std::ptr::null_mut();
             create(&CLASS, &INTERFACE, &mut host);
-            let mut module = std::ptr::null_mut();
-            GetModuleHandleExW(PIN, name("mscoreei.dll").as_ptr(), &mut module) != 0
+            pin("mscoreei.dll")
         }
     })
 }
