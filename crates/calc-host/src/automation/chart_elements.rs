@@ -1161,6 +1161,46 @@ impl WorkbookAutomation {
         self.part_select(target, call)
     }
 
+    /// How the `Select` event of a chart names a part of it: its `XlChartItem`, and the two numbers that say which one it is.
+    /// The ones of titles of axes, data tables, legend entries, trendlines and labels are from the documentation, the
+    /// others from Excel 16.0.20729.
+    fn chart_item(&self, target: &ObjectRef) -> Option<[i32; 3]> {
+        let ObjectKey::Report { item, .. } = &target.key else { return None };
+        let place = || Some(self.series_number(target, self.series_at(target).ok()?.0).ok()? as i32 + 1);
+        let axis = |kind: u8| [1 + i32::from(kind > 2), i32::from((kind - 1) % 2) + 1];
+        Some(match item {
+            ReportItem::ChartArea(_) | ReportItem::ChartElement(_, ChartElement::Area, _) => [2, 0, 0],
+            ReportItem::PlotArea(_) => [19, 0, 0],
+            ReportItem::ChartTitle(_) | ReportItem::ChartElement(_, ChartElement::Title, _) => [4, 0, 0],
+            ReportItem::Chart(_) if class_name(target) == "Legend" => [24, 0, 0],
+            ReportItem::Chart(_) if class_name(target) == "DataTable" => [7, 0, 0],
+            ReportItem::ChartElement(_, ChartElement::Legend, _) => [24, 0, 0],
+            ReportItem::ChartElement(_, ChartElement::Table, _) => [7, 0, 0],
+            ReportItem::ChartElement(_, ChartElement::Wall(Wall::Floor), _) => [23, 0, 0],
+            ReportItem::ChartElement(_, ChartElement::Wall(_), _) => [5, 0, 0],
+            ReportItem::Axis(_, kind) | ReportItem::TickLabels(_, kind) | ReportItem::ChartElement(_, ChartElement::Axis(kind) | ChartElement::TickLabels(kind), _) => {
+                let [group, of] = axis(*kind);
+                [21, group, of]
+            }
+            ReportItem::AxisTitle(_, kind) | ReportItem::ChartElement(_, ChartElement::AxisTitle(kind), _) => {
+                let [group, of] = axis(*kind);
+                [17, group, of]
+            }
+            ReportItem::ChartElement(_, ChartElement::Gridlines(kind, minor), _) => {
+                let [group, of] = axis(*kind);
+                [if *minor { 16 } else { 15 }, group, of]
+            }
+            ReportItem::LegendEntry(_, entry) => [12, *entry as i32 + 1, 0],
+            ReportItem::Series(..) => [3, place()?, -1],
+            ReportItem::Point(_, _, point) => [3, place()?, *point as i32 + 1],
+            ReportItem::Trendline(_, _, line) => [8, place()?, *line as i32 + 1],
+            ReportItem::ErrorBars(..) => [9, place()?, 0],
+            ReportItem::DataLabels(..) => [0, place()?, -1],
+            ReportItem::DataLabel(_, _, point) => [0, place()?, *point as i32 + 1],
+            _ => return None,
+        })
+    }
+
     /// `Select` of what is known to be in the chart, or of a series, a point or an entry of the legend.
     pub(super) fn part_select(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
@@ -1171,7 +1211,7 @@ impl WorkbookAutomation {
         let own_sheet = matches!(self.with_target(target, |_, meta| Ok(AutoValue::Bool(meta.chart_sheets.contains(&sheet))))?, AutoValue::Bool(true));
         if !own_sheet {
             let chart = object("ChartObject", ObjectKey::Report { workbook, sheet, item: ReportItem::ChartObject(part) });
-            self.chart_object_activate(&chart, &call.with(Vec::new()))?;
+            self.select_embedded_chart(&chart, true, Some((target, self.chart_item(target))))?;
         }
         *self.runtime().app.selected_drawing.borrow_mut() = Some((workbook, sheet, target.clone()));
         Ok(if class_name(target) == "DataTable" { AutoValue::Empty } else { AutoValue::Bool(true) })

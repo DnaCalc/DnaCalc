@@ -54,6 +54,8 @@ mod jobs;
 #[cfg(windows)]
 pub mod characters;
 #[cfg(windows)]
+pub mod clipboard;
+#[cfg(windows)]
 pub mod dialogs;
 #[cfg(windows)]
 mod shell;

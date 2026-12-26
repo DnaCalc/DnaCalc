@@ -336,7 +336,7 @@ fn optional_text(value: &Variant) -> Option<String> {
     (value.vtype() != calcvba_runtime::VarType::Empty).then(|| text_argument(value)).flatten()
 }
 
-fn long_argument(value: &Variant) -> Option<i32> {
+pub(crate) fn long_argument(value: &Variant) -> Option<i32> {
     super::runtime::coerce_argument(value.clone(), &OxTy::Long).ok()?.as_i32()
 }
 

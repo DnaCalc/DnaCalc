@@ -14,9 +14,7 @@
 use crate::locale::{
     DateSystem as WorkbookDateSystem, excel_serial_from_ymd, ymd_from_excel_serial,
 };
-use crate::ported::excel_numeric::{
-    excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
-};
+use crate::ported::excel_numeric::{excel_exp, excel_log, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
 use crate::ported::real_policy::{excel_stored_div, excel_stored_mul, excel_stored_or_zero, excel_underflow_to_zero};
 use crate::value::{CalcValue, CoreValue, WorksheetErrorCode};
 
@@ -306,6 +304,28 @@ fn period(c: Ctx) -> Result<Period, BondCoreEvalError> {
 /// See `work/w109/G6-solvers/YIELD_PRICE_FORWARD_KERNEL.md` and
 /// `work/w109/G6-b2b3/agentV_results.md`.
 pub(super) fn excel_bond_pow(base: f64, exp: f64) -> f64 {
+    BondDiscount::new(base).at(exp)
+}
+
+/// [`excel_bond_pow`] at one base and many exponents: the base's logarithm is taken once, as a
+/// yield search asks for thousands of discounts at each trial yield.
+pub(super) struct BondDiscount {
+    base: f64,
+    log: std::cell::OnceCell<f64>,
+}
+
+impl BondDiscount {
+    pub(super) fn new(base: f64) -> Self {
+        Self { base, log: std::cell::OnceCell::new() }
+    }
+
+    /// `base^exp`, as [`excel_bond_pow`] says.
+    pub(super) fn at(&self, exp: f64) -> f64 {
+        bond_pow(self.base, exp, || *self.log.get_or_init(|| excel_log(self.base)))
+    }
+}
+
+fn bond_pow(base: f64, exp: f64, log: impl Fn() -> f64) -> f64 {
     if exp == 0.5 {
         return crate::ported::excel_numeric::excel_sqrt_staged(base);
     }
@@ -315,9 +335,9 @@ pub(super) fn excel_bond_pow(base: f64, exp: f64) -> f64 {
         return if exp >= 0.0 { p } else { excel_x87_div(1.0, p) };
     }
     if exp < 0.0 {
-        excel_x87_div(1.0, crate::ported::excel_numeric::excel_pow_chain(base, -exp))
+        excel_x87_div(1.0, excel_exp(excel_x87_mul(-exp, log())))
     } else {
-        crate::ported::excel_numeric::excel_pow_chain(base, exp)
+        excel_exp(excel_x87_mul(exp, log()))
     }
 }
 fn pcomp_disc(rate: f64, yld: f64, red: f64, c: Ctx, p: Period) -> Result<f64, BondCoreEvalError> {
@@ -604,16 +624,17 @@ pub(super) fn yield_seed(yrs: f64, rate: f64, price: f64) -> f64 {
 /// -0.136; with redemption 1E+307 and price 100 it is #NUM! (sweep280 money r4 ODDFY-OVF).
 pub(super) fn yield_slope(base: f64, off: f64, n: i64, cp: f64, red: f64, f: f64) -> Option<(f64, bool)> {
     let (mul, div) = (excel_stored_mul, excel_stored_div);
+    let discount = BondDiscount::new(base);
     let mut t_cp = 0.0_f64;
     for k in 0..n {
-        let disc1 = excel_bond_pow(base, excel_x87_add(off, (k + 1) as f64));
+        let disc1 = discount.at(excel_x87_add(off, (k + 1) as f64));
         let denom = mul(f, disc1);
         if !disc1.is_finite() || !denom.is_finite() {
             return None;
         }
         t_cp = excel_x87_add(t_cp, div(mul(excel_x87_add(off, k as f64), cp), denom));
     }
-    let r_denom = mul(f, excel_bond_pow(base, excel_x87_add(off, n as f64)));
+    let r_denom = mul(f, discount.at(excel_x87_add(off, n as f64)));
     if !r_denom.is_finite() || !t_cp.is_finite() {
         return None;
     }

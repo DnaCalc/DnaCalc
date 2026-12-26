@@ -996,6 +996,7 @@ impl WorkbookEvents {
         {
             session.set_formula_policy(calc_host::FormulaPolicy::guarded());
         }
+        calc_vba::region::set_region(session.host().entry_environment().profile);
         self.sync_current_directory(session);
         // The project is what this workbook offers the other open workbooks' qualified calls (dc-snz.9).
         session.set_project_functions(Some(self.functions()));
@@ -1439,7 +1440,7 @@ fn prepare_project_compiled(
         }
         let source = EventSource::for_object(automation.clone(), obj)?;
         owner.project.attach_document(&module, &source)?;
-        if kind == ModuleKind::Worksheet {
+        if matches!(kind, ModuleKind::Worksheet | ModuleKind::Chart) {
             owner.sheets.insert(sheet, source);
         }
     }
@@ -1576,6 +1577,22 @@ impl WorkbookEvents {
                 let told = if right { ApplicationEvent::SheetBeforeRightClick { target } } else { ApplicationEvent::SheetBeforeDoubleClick { target } };
                 tell(session, told, &mut cancel)?;
             }
+            E::Chart { sheet, ref part, event } => {
+                let chart = self.automation.event_chart(sheet, part).map_err(|error| error.description())?;
+                if let Some(source) = EventSource::heard(self.automation.clone(), chart) {
+                    let (name, numbers) = event.parts();
+                    self.lend(session, || source.numbers_event(name, numbers, steps))?;
+                }
+            }
+            E::QueryTable { sheet, key, success } => {
+                let query = self.automation.event_query(sheet, key).map_err(|error| error.description())?;
+                if let Some(source) = EventSource::heard(self.automation.clone(), query) {
+                    match success {
+                        None => cancel = self.lend(session, || source.before_refresh(steps))?,
+                        Some(success) => self.lend(session, || source.after_refresh(success, steps))?,
+                    }
+                }
+            }
             E::FollowHyperlink { at } => {
                 let link = |session: &calc_host::HostSession| {
                     self.automation.event_hyperlink(session, at).map_err(|error| error.description())
@@ -1612,6 +1629,11 @@ impl WorkbookEvents {
                     self.lend(session, || {
                         source.plain_model(own, steps)
                     })?;
+                } else if let Some(source) = self.automation.sheet_object(sheet).ok()
+                    .and_then(|sheet| EventSource::heard(self.automation.clone(), sheet))
+                {
+                    // A chart sheet that a macro made has no module.
+                    self.lend(session, || source.plain_model(own, steps))?;
                 }
                 if self.events_on(session)
                     && let Some(book) = &self.book
@@ -1791,7 +1813,7 @@ impl WorkbookEventHandler for WorkbookEvents {
         self.require_automatic_events()?;
         // What a handler may cancel is decided before the host goes on, so these do not wait. Only the call of a
         // macro that prints is made again.
-        if matches!(event, E::BeforeClose)
+        if matches!(event, E::BeforeClose | E::QueryTable { success: None, .. })
             || matches!(event, E::BeforePrint) && !calc_vba::dialog::call_can_wait()
         {
             self.document_events(session, event)

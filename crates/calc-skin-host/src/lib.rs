@@ -894,6 +894,7 @@ impl SkinHost {
                 next_watch: 1,
                 next_publication: 1,
                 awaiting_tiles: None,
+                previewed: None,
                 last_client_seq: 0,
                 last_scroll_seq: 0,
                 macro_review: Default::default(),
@@ -1187,6 +1188,38 @@ struct Local {
     /// A password for the next operation that names it ([`WorkbookRequest::HoldSecret`]), and the last handle given.
     secret: Option<(calc_skin::SecretHandle, protection::Secret)>,
     last_secret: u64,
+    /// What the last preview prepared, for the commit of the same change. Any request that can change what a
+    /// preparation reads lets it go.
+    previewed: Option<Previewed>,
+}
+
+/// A change as a preview prepared it, and what that was made from.
+struct Previewed {
+    request: Batch,
+    base: Stamp,
+    selection_seq: u64,
+    copied: Option<CopiedCells>,
+    prepared: batch::Prepared,
+}
+
+impl Previewed {
+    /// The preparation, if `request` is the same change of the same workbook, selection and copy.
+    fn of(self, request: &Batch, state: &State, copied: Option<&CopiedCells>) -> Option<batch::Prepared> {
+        let same_copy = match (&self.copied, copied) {
+            (None, None) => true,
+            (Some(then), Some(now)) => {
+                (then.workbook, then.id) == (now.workbook, now.id) && Rc::ptr_eq(&then.snapshots, &now.snapshots)
+            }
+            _ => false,
+        };
+        let same = same_copy
+            && self.base == state.stamp()
+            && self.selection_seq == state.selection_seq
+            && (self.request.workbook, self.request.base) == (request.workbook, request.base)
+            && (&self.request.expects, self.request.selection_seq) == (&request.expects, request.selection_seq)
+            && self.request.changes == request.changes;
+        same.then_some(self.prepared)
+    }
 }
 
 struct CopiedCells {
@@ -1394,8 +1427,11 @@ impl Connection {
                 *area = calc_skin::grid::expand_for_merges(*area, merges.iter().copied());
             }
         }
+        if objects.is_some() {
+            state.session_mut().hold_chart_events(true);
+        }
         // A page's own gesture is a runtime command like any other face's (HOST_LAYERS 4.10, 5.5).
-        state
+        let selected = state
             .runtime
             .execute_view(
                 calc_host::automation::Actor::User,
@@ -1405,12 +1441,17 @@ impl Connection {
                     selection: HostSelection { active: Some(active), areas },
                 },
             )
-            .map_err(|error| Refusal::Excel { reason: error.description() })?;
+            .map_err(|error| Refusal::Excel { reason: error.description() });
         if let Some((sheet, names)) = objects
+            && selected.is_ok()
             && state.runtime.active_window(state.workbook) == state.window_number()
         {
-            state.runtime.select_objects(&state.session(), state.workbook, sheet.id(), names);
+            state.runtime.select_objects(&mut state.session_mut(), state.workbook, sheet.id(), names);
         }
+        if objects.is_some() {
+            state.session_mut().hold_chart_events(false);
+        }
+        selected?;
         state.update_selection(cause);
         if objects.is_some() {
             state.object_selection = Some(target);
@@ -1510,7 +1551,7 @@ impl WorkbookPort for Connection {
                 // Object selection overlays the window's cells. They already
                 // contain the right areas and active cell, even after Tab.
                 if state.object_selection.is_some() {
-                    state.runtime.select_no_object(&state.session());
+                    state.runtime.select_no_object(&mut state.session_mut());
                     state.update_selection(SelectionCause::Open);
                 }
                 return Ok(());
@@ -1601,7 +1642,8 @@ impl WorkbookPort for Connection {
     fn preview(&self, request: &Batch, depth: PreviewDepth) -> Result<Preview, Refusal> {
         let mut state = self.host.borrow_mut();
         let base = state.stamp();
-        let local = self.local.borrow();
+        let mut local = self.local.borrow_mut();
+        local.previewed = None;
         let access = if !state.read_only && self.policy == WritePolicy::Propose
             && matches!(self.origin, Origin::Agent { .. })
         {
@@ -1610,7 +1652,7 @@ impl WorkbookPort for Connection {
             self.check_write(&state)
         };
         let copied = copied_cells(&state);
-        let mut staged = match access.and_then(|()| self.holds_objects(&state, request)).and_then(|()| {
+        let staged = match access.and_then(|()| self.holds_objects(&state, request)).and_then(|()| {
             batch::prepare(&mut state, request, copied.as_ref())
         }) {
             Ok(staged) => staged,
@@ -1624,10 +1666,14 @@ impl WorkbookPort for Connection {
                 refusal: Some(refusal),
             }),
         };
+        let mut preview = staged.preview.clone();
         if let PreviewDepth::WithEffects { budget } = depth {
-            effects::append(state.session().host(), &mut staged.preview, staged.after, budget);
+            effects::append(state.session().host(), &mut preview, staged.after.clone(), budget);
         }
-        Ok(staged.preview)
+        local.previewed = Some(Previewed {
+            request: request.clone(), base, selection_seq: state.selection_seq, copied, prepared: staged,
+        });
+        Ok(preview)
     }
 
     fn commit(&self, request: Batch) -> Result<Stamp, Refusal> {
@@ -1656,10 +1702,14 @@ impl WorkbookPort for Connection {
             return receipt;
         }
         let copied = copied_cells(&state);
+        let previewed = local.previewed.take().and_then(|previewed| previewed.of(&request, &state, copied.as_ref()));
         let result =
             (|| {
                 self.holds_objects(&state, &request)?;
-                let mut prepared = batch::prepare(&mut state, &request, copied.as_ref())?;
+                let mut prepared = match previewed {
+                    Some(prepared) => prepared,
+                    None => batch::prepare(&mut state, &request, copied.as_ref())?,
+                };
                 let Some(kind) = prepared.preview.kind() else {
                     return Ok(before);
                 };
@@ -2698,6 +2748,12 @@ impl Connection {
         });
         if entered.is_ok() && gate.is_ok() && self.acts(&packet.envelope.message) {
             self.host.borrow().focus_scope();
+        }
+        if !matches!(packet.envelope.message, Message::WorkbookRequest(
+            WorkbookRequest::Preview { .. } | WorkbookRequest::Commit(_) | WorkbookRequest::Ask { .. } | WorkbookRequest::Watch { .. }
+            | WorkbookRequest::Unwatch(_) | WorkbookRequest::AcknowledgeTiles { .. } | WorkbookRequest::ReportScroll { .. }
+        )) && let Ok(mut local) = self.local.try_borrow_mut() {
+            local.previewed = None;
         }
         let result = match (packet.envelope.message, packet.bytes) {
             _ if entered.is_err() => Err(entered.as_ref().err().cloned().expect("refused")),

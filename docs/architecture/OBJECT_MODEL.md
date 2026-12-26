@@ -583,7 +583,11 @@ puts an object without a destination, and how far `Duplicate` moves a chart.
   and fixed widths, waits for it also with `BackgroundQuery:=True`, and moves the cells beside or below as `RefreshStyle`
   says. The cells filled are those of the sheet's defined name with the query's name. `TextFileTrailingMinusNumbers`,
   `TextFileVisualLayout`, `CommandType` and `RefreshWithRefreshAll` have no place in the file and are forgotten with it.
-  `Workbook.RefreshAll` still reads the file's own comma queries only.
+  `Workbook.RefreshAll` refreshes them one after another and then the PivotTables, when all connections are to text files.
+- `BeforeRefresh` and `AfterRefresh` reach a `WithEvents` variable of the workbook's own project and an add-in's listener
+  (`RefreshEvents`), for `QueryTable.Refresh` and `RefreshAll`, not for
+  `WorkbookConnection.Refresh`. The listener set last is asked first, and the next one sees the `Cancel` it left. 20 answers of
+  Excel 16.0.20729 are in tests/fixtures/query-events of calc-host-vba.
 - A shape or text box shows the text of a cell (`Shape::text_link`, the file's `textlink`), on the page and in macros
   (`Rectangle.Formula`, `TextBox.Formula`, reached through `Selection`). The reference follows inserted rows, moved cells,
   renamed and copied sheets. A text given to the shape ends it.
@@ -1063,6 +1067,21 @@ selects. The one place for it is `selected_drawing` in the application's state, 
 `HostRuntime::select_objects` writes it for the page, `selected_objects` reads it. A chart that a person selects gives its
 `ChartArea`, as a click on its area does in Excel; that part is not measured. A range that is selected again after a chart
 raises no `SelectionChange` when its cells are the ones selected before.
+
+### 10zs. Events of charts (26 Dec 2026)
+
+`Activate`, `Deactivate`, `Select` and `Resize` reach a `WithEvents` variable that holds a chart, the module of a chart sheet, and
+a listener in an add-in (`ChartEvents`). In the workbook's own project only: a variable of another project hears nothing yet. The
+other events of `ChartEvents` are refused by name when the variable is set, and in the module of a chart sheet.
+
+- `HostSession::notify_active_chart` is the one place that tells them. Excel tells the active chart `Deactivate` and `Activate`
+  each time a macro selects it or a part of it, also when it was active already. `Select` follows when the part is another one
+  than the last one of that chart; a chart that was never active had none, so its first `Activate` is followed by `Select 2,0,0`.
+- A handler finds the new selection in `Selection`. `SelectionChange` of the sheet comes before `Deactivate` of the chart. Between
+  two sheets the chart hears between `SheetDeactivate` and `SheetActivate`.
+- `Chart.Deselect` changes nothing that a macro can see. `Resize` comes after a new width or height.
+- Not done: Excel makes a chart active again when its sheet comes back, `Calculate` and `SeriesChange`, and the events of the mouse.
+- `Select` names a part by `XlChartItem` and two numbers (`chart_item`, automation/chart_elements.rs).
 
 ## 11. Open items
 

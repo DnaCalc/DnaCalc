@@ -197,6 +197,8 @@ pub fn prepare_edit(model: &ModelRoot, batch: &OpBatch) -> Result<PreparedEdit, 
     check_arrays(model, batch)?;
     check_data_tables(model, batch)?;
     let edited = model.apply(batch).map_err(EditError::Model)?;
+    // What the copies of a formula share, for those that read well.
+    let mut read = std::collections::HashSet::new();
     for (operation, op) in batch.operations.iter().enumerate() {
         if let WorkbookOp::SetCell {
             input: CellInput::Error(code),
@@ -209,17 +211,19 @@ pub fn prepare_edit(model: &ModelRoot, batch: &OpBatch) -> Result<PreparedEdit, 
                 code: *code,
             });
         }
-        let (WorkbookOp::SetCell {
-            input: CellInput::Formula(formula),
-            ..
-        }
-        | WorkbookOp::SetArray {
-            input: CellInput::Formula(formula),
-            ..
-        }) = op
-        else {
-            continue;
+        let (formula, at) = match op {
+            WorkbookOp::SetCell { input: CellInput::Formula(formula), at } => (formula, *at),
+            WorkbookOp::SetArray { input: CellInput::Formula(formula), array } => (formula, array.anchor()),
+            _ => continue,
         };
+        let text = formula.rendered();
+        if text.utf16_code_units().len() <= FORMULA_MAX_UTF16_CODE_UNITS
+            && let Some(key) = String::from_utf16(text.utf16_code_units()).ok()
+                .and_then(|text| calc_fml::reference::written_alike_key(&text, at))
+            && !read.insert(key)
+        {
+            continue;
+        }
         check_formula(formula).map_err(|check| match check {
             FormulaCheck::TooLong(units) => EditError::FormulaTooLong { operation, units },
             FormulaCheck::Syntax(message) => EditError::FormulaSyntax { operation, message },
