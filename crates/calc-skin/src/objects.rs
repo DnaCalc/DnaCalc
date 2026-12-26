@@ -284,6 +284,9 @@ pub struct DrawingObject {
     /// A click runs its assigned macro. New in 1.63.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_macro: bool,
+    /// Where a click leads, when it runs no macro. New in 1.85.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Box<crate::CellHyperlink>>,
     /// An ActiveX control that works: the file's macros are on. New in 1.61.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<Box<LiveControl>>,
@@ -411,6 +414,45 @@ pub struct FormControlObject {
     pub max: Option<i64>,
     pub increment: Option<i64>,
     pub has_macro: bool,
+    /// How a button's caption is written, where the workbook states it.
+    /// ADDED in contract minor 85.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_look: Option<CaptionLook>,
+    /// The items chosen in a list that allows several, from 1; `selected` says nothing there.
+    /// ADDED in contract minor 85.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<Vec<u32>>,
+    /// It can't be used, and is drawn grey.
+    /// ADDED in contract minor 85.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
+}
+
+/// The font and place of a button's caption.
+/// ADDED in contract minor 85.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CaptionLook {
+    /// The font; `None` is the system's.
+    pub font: Option<CaptionFont>,
+    /// `left`, `center`, `right`, `justify` or `distributed`.
+    pub across: Option<String>,
+    /// `top`, `center`, `bottom`, `justify` or `distributed`.
+    pub down: Option<String>,
+}
+
+/// The font of a button's caption.
+/// ADDED in contract minor 85.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CaptionFont {
+    pub face: String,
+    /// In points.
+    pub size: f64,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strikethrough: bool,
+    /// `#RRGGBB`.
+    pub color: String,
 }
 
 /// One object in worksheet pixels, before clipping to a pane or print region.

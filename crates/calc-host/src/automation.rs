@@ -71,6 +71,11 @@ pub(crate) mod custom_xml;
 mod more_members;
 mod book_settings;
 mod query_tables;
+mod everyday;
+mod threads;
+mod shape_links;
+mod note_shapes;
+mod sought_formats;
 mod shape_looks;
 mod sparkline_groups;
 pub(crate) mod object_clipboard;
@@ -105,6 +110,11 @@ mod chart_more;
 mod chart_parts;
 mod chart_points;
 mod drawing_facts;
+mod drawing_objects;
+pub(crate) mod freeforms;
+mod object_sets;
+mod scenarios;
+mod slicer_objects;
 mod built_in_dialogs;
 pub(crate) use drawing_facts::auto_shape_name;
 pub(crate) mod small_objects;
@@ -622,6 +632,15 @@ impl WorkbookAutomation {
         Self::register_query_tables(&mut handlers);
         Self::register_sparklines(&mut handlers);
         Self::register_shape_looks(&mut handlers);
+        Self::register_everyday(&mut handlers);
+        Self::register_threads(&mut handlers);
+        Self::register_drawing_objects(&mut handlers);
+        Self::register_object_sets(&mut handlers);
+        Self::register_scenarios(&mut handlers);
+        Self::register_slicer_objects(&mut handlers);
+        Self::register_freeforms(&mut handlers);
+        Self::register_shape_links(&mut handlers);
+        Self::register_sought_formats(&mut handlers);
         Self::register_object_clipboard(&mut handlers);
         Self::register_excel4(&mut handlers);
         Self::register_book_facts(&mut handlers);
@@ -2069,13 +2088,15 @@ impl WorkbookAutomation {
                     .all(|range| range.areas().iter().any(|area| area.contains(cell)));
                 return Ok(contained.then_some(ReferenceLike::cell(cell)));
             }
-            if ranges.iter().any(|range| range.areas().len() != 1) {
-                return Err(AutoError::not_modelled("Application.Intersect with multi-area ranges", OWNER));
-            }
-            let area = ranges[1..].iter().try_fold(ranges[0].areas()[0], |area, next| {
-                area.intersection(next.areas()[0])
+            // Every area of a range meets every area of the next one.
+            let areas = ranges[1..].iter().fold(ranges[0].areas().to_vec(), |areas, next| {
+                areas.iter().flat_map(|area| next.areas().iter().filter_map(|other| area.intersection(*other))).collect()
             });
-            Ok(area.map(ReferenceLike::area))
+            if areas.is_empty() {
+                return Ok(None);
+            }
+            ReferenceLike::from_areas(areas).map(Some)
+                .map_err(|_| AutoError::excel(1004, "Intersect method of Application class failed"))
         })
     }
 
@@ -2216,6 +2237,18 @@ impl ObjectModel for WorkbookAutomation {
         }
         if let Some(routed) = self.foreign_call(target, call) {
             return routed;
+        }
+        if let Some(answer) = self.sought_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.note_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.shapes_part_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.shape_link_member(target, call) {
+            return answer;
         }
         if let Some(answer) = self.chart_element_member(target, call) {
             return answer;

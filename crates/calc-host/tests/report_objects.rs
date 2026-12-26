@@ -4248,7 +4248,7 @@ fn dw5_dc_zjsg_14__one_cell_and_absolute_chart_anchors_rewrite_on_save() {
             && (abs_rect_after.3 - abs_rect.3).abs() < 1e-6,
         "{abs_rect:?} {abs_rect_after:?}"
     );
-    // 6. Renaming the frame is saved (dc-oxh8w.59, Excel ww22/ww24); other non-anchor frame changes are still refused.
+    // 6. Renaming the frame is saved (dc-oxh8w.59, Excel ww22/ww24), and so is how it follows the cells (Shape.Placement).
     let mut renamed = sd_before.clone();
     renamed.name = "Renamed frame".into();
     assert!(
@@ -4259,14 +4259,14 @@ fn dw5_dc_zjsg_14__one_cell_and_absolute_chart_anchors_rewrite_on_save() {
             .is_ok(),
         "a frame name edit is patched into the drawing"
     );
-    let mut bad = sd_before.clone();
-    bad.edit_as = Some("twoCell".into());
+    let mut placed = sd_before.clone();
+    placed.edit_as = Some("twoCell".into());
     assert!(
         cx_reloaded
             .host()
             .loaded()
-            .check_chart_properties(sheet, &bad)
-            .is_err(),
-        "non-anchor, non-name frame edits must remain refused"
+            .check_chart_properties(sheet, &placed)
+            .is_ok(),
+        "how the frame follows the cells is patched into the drawing"
     );
 }

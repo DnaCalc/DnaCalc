@@ -3239,7 +3239,7 @@ fn sort_rows(
             }
         }
         edits.extend(
-            crate::CopySnapshot::sorted_row_edits(host, band(source_row), band(target_row))
+            crate::CopySnapshot::sorted_edits(host, band(source_row), band(target_row))
                 .map_err(|e| e.to_string())?,
         );
     }
@@ -3287,7 +3287,7 @@ fn rows_with_mark_first(
 }
 
 /// `formula` at `at` over the values the cells show, those the file holds among them.
-fn evaluate_shown(host: &HostState, formula: &str, at: CellKey) -> Result<CalcValue, calc_engine::NotModeled> {
+pub(crate) fn evaluate_shown(host: &HostState, formula: &str, at: CellKey) -> Result<CalcValue, calc_engine::NotModeled> {
     let read = calc_engine::DetachedReadPolicy::DisplayedValues;
     let context = calc_engine::DetachedEvaluationContext::new(&host.engine, host.model(), read)?;
     calc_engine::DetachedFormula::compile_dynamic(host.model(), formula, at)?.evaluate_in(&context, at)
@@ -3674,7 +3674,7 @@ pub(crate) fn sort_formula_references_supported(
     true
 }
 
-fn sort_label(column: u32, row: u32) -> String {
+pub(crate) fn sort_label(column: u32, row: u32) -> String {
     let mut col = column;
     let mut chars = Vec::new();
     while col > 0 {
@@ -3778,6 +3778,6 @@ fn custom_order_list(host: &HostState, data: GridArea, order: &[String]) -> Resu
 }
 
 /// A measured function's name as a file writes its call (`_xlfn.XMATCH`), from the catalogue.
-fn file_call_name(id: calc_catalogue::FunctionId) -> String {
+pub(crate) fn file_call_name(id: calc_catalogue::FunctionId) -> String {
     calc_catalogue::file_call_name_by_id(id).expect("a function with a measured file form")
 }

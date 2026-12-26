@@ -123,6 +123,7 @@ mod tests {
                 wrap_text: false,
                 font_effects: Default::default(),
                 face: None,
+                pieces: Vec::new(),
                 row_face: None,
                 font_color: None,
                 solid_fill: None,

@@ -238,13 +238,18 @@ const NOTE_LABELS: f64 = 44.;
 const COMMENT_LABELS: f64 = 78.;
 
 fn note_width(c: char) -> f64 {
+    character_width(c, NOTE_TYPE)
+}
+
+/// The width of a character in type of that size.
+pub(crate) fn character_width(c: char, size: f64) -> f64 {
     let thousandths = match c {
         ' '..='~' => NOTE_WIDTHS[c as usize - 32],
         '\u{80}'..='\u{24f}' => 800,
         '\u{10000}'.. => 1400,
         _ => 1000,
     };
-    f64::from(thousandths) / 1000. * NOTE_TYPE
+    f64::from(thousandths) / 1000. * size
 }
 
 /// The lines of a note on a notes page: its own line breaks, and a break at a space, or inside a word longer than the
