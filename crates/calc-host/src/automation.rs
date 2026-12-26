@@ -114,6 +114,7 @@ mod drawing_objects;
 pub(crate) mod freeforms;
 mod object_sets;
 mod scenarios;
+mod slicer_objects;
 mod built_in_dialogs;
 pub(crate) use drawing_facts::auto_shape_name;
 pub(crate) mod small_objects;
@@ -636,6 +637,7 @@ impl WorkbookAutomation {
         Self::register_drawing_objects(&mut handlers);
         Self::register_object_sets(&mut handlers);
         Self::register_scenarios(&mut handlers);
+        Self::register_slicer_objects(&mut handlers);
         Self::register_freeforms(&mut handlers);
         Self::register_shape_links(&mut handlers);
         Self::register_sought_formats(&mut handlers);

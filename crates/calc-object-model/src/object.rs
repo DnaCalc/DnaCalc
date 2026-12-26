@@ -415,10 +415,31 @@ pub enum BookPart {
     Property(bool, u32),
     /// `Workbook.CustomXMLParts` or something in it (dc-3zb90).
     Xml(XmlPlace),
+    /// `Workbook.SlicerCaches` or something in it. (dc-3zb90)
+    Slicers(SlicerPlace),
     /// `Workbook.IconSets`.
     IconSets,
     /// One of them, by its `XlIconSet` number.
     IconSet(u8),
+}
+
+/// `SlicerCaches` and the objects in it. A cache goes by its name, and an item by its value: `None` is the empty cells'.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum SlicerPlace {
+    /// `Workbook.SlicerCaches`.
+    Caches,
+    /// A `SlicerCache`.
+    Cache(String),
+    /// Its `SlicerItems`, or only those that are chosen.
+    Items(String, bool),
+    /// A `SlicerItem`.
+    Item(String, Option<String>),
+    /// The `Slicers` of a cache.
+    OfCache(String),
+    /// The `Slicers` of the table with that number.
+    OfTable(u32),
+    /// A `Slicer`, by its name.
+    Slicer(String),
 }
 
 /// A part of a color scale, data bar or icon set.

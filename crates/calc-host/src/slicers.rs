@@ -119,6 +119,43 @@ pub(crate) fn settle(host: &HostState, sheet: SheetId, shapes: &mut [Shape]) -> 
         .collect()
 }
 
+/// A name for the cache of a new slicer of the column `title`, unlike those of the workbook and `others`.
+pub(crate) fn free_cache(host: &HostState, title: &str, others: &[String]) -> String {
+    let names = host.model().definitions().name_table();
+    let plain: String = title.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '.' { c } else { '_' }).collect();
+    unlike(&format!("Slicer_{plain}"), "", |name| {
+        names.lookup(NameScope::Workbook, name).is_some() || others.iter().any(|other| other.eq_ignore_ascii_case(name))
+            || slicers(host).any(|(_, _, slicer)| slicer.cache.eq_ignore_ascii_case(name))
+    })
+}
+
+/// A slicer on `sheet` as a new one is, for a column of a table.
+pub(crate) fn new_slicer(host: &HostState, sheet: SheetId, title: &str, cache: String, (table, column): (u32, u32)) -> Slicer {
+    let held = |name: &str| slicers(host).any(|(_, _, slicer)| slicer.name.eq_ignore_ascii_case(name)) || host.shapes(sheet).iter().any(|shape| shape.name == name);
+    Slicer {
+        name: unlike(title, " ", held),
+        caption: Some(title.to_owned()),
+        columns: 1,
+        row_height: Slicer::ROW_HEIGHT,
+        show_caption: true,
+        locked: false,
+        style: None,
+        cache,
+        table,
+        column,
+        descending: false,
+        custom_lists: true,
+        cross_filter: CrossFilter::default(),
+        hide_without_data: false,
+    }
+}
+
+/// The slicers of the workbook with their sheets and shapes.
+pub(crate) fn slicers(host: &HostState) -> impl Iterator<Item = (SheetId, u32, &Slicer)> {
+    host.model().sheets().iter().map(|sheet| sheet.id())
+        .flat_map(|sheet| host.shapes(sheet).iter().filter_map(move |shape| Some((sheet, shape.id, shape.slicer.as_deref()?))))
+}
+
 impl HostSession {
     /// Insert > Slicer: a slicer for each of these columns, counted from 0, of the table at `at`. The first has its corner
     /// at the cell `corner` and each next one stands a little lower and to the right.
@@ -134,30 +171,9 @@ impl HostSession {
             Ok((step, *table.column_ids.get(column).ok_or("The table has no such column")?, table.columns[column].clone()))
         }).collect::<Result<Vec<_>, String>>()?;
         self.prepare_steps(columns, |host, (step, column, title)| {
-            let held = || every(host, sheet, host.shapes(sheet));
-            let names = host.model().definitions().name_table();
-            let cache = held().find(|slicer| (slicer.table, slicer.column) == (id, column)).map_or_else(|| {
-                let plain: String = title.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '.' { c } else { '_' }).collect();
-                unlike(&format!("Slicer_{plain}"), "", |name| {
-                    names.lookup(NameScope::Workbook, name).is_some() || held().any(|slicer| slicer.cache.eq_ignore_ascii_case(name))
-                })
-            }, |slicer| slicer.cache.clone());
-            let slicer = Slicer {
-                name: unlike(&title, " ", |name| held().any(|slicer| slicer.name.eq_ignore_ascii_case(name)) || host.shapes(sheet).iter().any(|shape| shape.name == name)),
-                caption: Some(title),
-                columns: 1,
-                row_height: Slicer::ROW_HEIGHT,
-                show_caption: true,
-                locked: false,
-                style: None,
-                cache,
-                table: id,
-                column,
-                descending: false,
-                custom_lists: true,
-                cross_filter: CrossFilter::default(),
-                hide_without_data: false,
-            };
+            let cache = every(host, sheet, host.shapes(sheet)).find(|slicer| (slicer.table, slicer.column) == (id, column))
+                .map_or_else(|| free_cache(host, &title, &[]), |slicer| slicer.cache.clone());
+            let slicer = new_slicer(host, sheet, &title, cache, (id, column));
             let corner = DrawingPoint { column: corner.column() - 1, column_offset: 0, row: corner.row() - 1, row_offset: 0 };
             let (left, top, ..) = host.anchor_rectangle(sheet, &ChartAnchor::TwoCell { from: corner, to: corner });
             let point = |from: f64| crate::Points::new(from + 15.0 * step as f64);

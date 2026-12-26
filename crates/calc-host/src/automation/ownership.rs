@@ -69,6 +69,10 @@ impl WorkbookAutomation {
                     BookPart::Xml(_) => return self.xml_parent(target),
                     BookPart::Connection(_) if class_name(target) == "TextConnection" => ("WorkbookConnection", part.clone()),
                     BookPart::TableStyle(_) => ("TableStyles", BookPart::TableStyles),
+                    BookPart::Slicers(place) => match super::slicer_objects::parent_of(place) {
+                        Some((class, place)) => (class, BookPart::Slicers(place)),
+                        None => return self.slicer_parent(target, call),
+                    },
                     BookPart::IconSet(_) => ("IconSets", BookPart::IconSets),
                     _ => return self.book_parent(target, *workbook),
                 };
@@ -107,7 +111,7 @@ impl WorkbookAutomation {
         }
     }
 
-    fn book_parent(&self, target: &ObjectRef, workbook: u64) -> Reply {
+    pub(super) fn book_parent(&self, target: &ObjectRef, workbook: u64) -> Reply {
         self.with_target(target, |_, _| Ok(AutoValue::Object(object("Workbook", ObjectKey::Workbook(workbook)))))
     }
 

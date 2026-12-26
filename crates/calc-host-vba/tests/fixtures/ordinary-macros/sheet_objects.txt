@@ -123,3 +123,25 @@ s.Show: r = r & "|" & w.Range("B1").Value & " " & w.Range("B2").Value
 r = r & "|" & w.Scenarios(1).Comment & "|" & s.Name & " " & s.Index
 s.ChangeScenario w.Range("B1"), Array(7): w.Scenarios("Low").Show: r = r & "|" & w.Range("B1").Value & " " & w.Range("B2").Value
 s.Delete: r = r & "|" & w.Scenarios.Count
+# a slicer of a table made and used by a macro | 1 Slicer_Region True|3 East|East 2|False True|1 West|True|0
+Dim w As Worksheet, l As ListObject, c As SlicerCache, s As Slicer, i As SlicerItem
+Set w = ActiveSheet: w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2): w.Range("A4:B4").Value = Array("North", 3)
+Set l = w.ListObjects.Add(xlSrcRange, w.Range("A1:B4"), , xlYes)
+Set c = ActiveWorkbook.SlicerCaches.Add(l, "Region"): Set s = c.Slicers.Add(w, , , "Where", 10, 200, 120, 150)
+r = ActiveWorkbook.SlicerCaches.Count & " " & c.Name & " " & c.FilterCleared & "|" & c.SlicerItems.Count & " " & c.SlicerItems(1).Name
+c.SlicerItems("West").Selected = False: r = r & "|" & c.VisibleSlicerItems(1).Name & " " & c.VisibleSlicerItems.Count
+r = r & "|" & c.SlicerItems("West").Selected & " " & w.Rows(2).Hidden
+For Each i In c.SlicerItems: i.Selected = (i.Name = "West"): Next
+r = r & "|" & c.VisibleSlicerItems.Count & " " & c.VisibleSlicerItems(1).Caption
+ActiveWorkbook.SlicerCaches("Slicer_Region").ClearManualFilter: r = r & "|" & c.FilterCleared
+c.Delete: r = r & "|" & ActiveWorkbook.SlicerCaches.Count
+# how a slicer looks | Where 2 20 False SlicerStyleDark2|200 10 120 150|Region Region|Table|Where to 1|3 4
+Dim w As Worksheet, l As ListObject, s As Slicer
+Set w = ActiveSheet: w.Range("A1:B1").Value = Array("Region", "Units"): w.Range("A2:B2").Value = Array("West", 1): w.Range("A3:B3").Value = Array("East", 2)
+Set l = w.ListObjects.Add(xlSrcRange, w.Range("A1:B3"), , xlYes)
+Set s = ActiveWorkbook.SlicerCaches.Add2(l, "Region").Slicers.Add(w, , , "Where", 10, 200, 120, 150)
+s.NumberOfColumns = 2: s.RowHeight = 20: s.DisplayHeader = False: s.Style = "SlicerStyleDark2"
+r = s.Caption & " " & s.NumberOfColumns & " " & s.RowHeight & " " & s.DisplayHeader & " " & s.Style.Name & "|" & s.Left & " " & s.Top & " " & s.Width & " " & s.Height
+r = r & "|" & s.Name & " " & s.SlicerCache.SourceName & "|" & Left(s.SlicerCache.ListObject.Name, 5)
+s.Caption = "Where to": r = r & "|" & l.Slicers(1).Caption & " " & l.Slicers.Count
+s.SlicerCache.SortItems = xlSlicerSortDescending: s.SlicerCache.CrossFilterType = xlSlicerCrossFilterHideButtonsWithNoData: r = r & "|" & s.SlicerCache.SortItems & " " & s.SlicerCache.CrossFilterType

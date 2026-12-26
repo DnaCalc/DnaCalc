@@ -91,6 +91,13 @@ pub enum ShapeChange {
         name: String,
     },
     /// A new picture of the image `bytes` (`content_type` `image/png`, `image/jpeg`, ...), its rectangle in points
+    /// Give a slicer other settings; its place stays.
+    Slicer {
+        /// The shape's identity.
+        id: u32,
+        /// The settings.
+        slicer: Box<calc_doc_model::Slicer>,
+    },
     /// Insert a slicer of its ordinary size with its top left corner at this point.
     AddSlicer {
         slicer: Box<calc_doc_model::Slicer>,
@@ -1734,6 +1741,13 @@ pub(crate) fn changed(
             );
             (shape.flip_horizontal, shape.flip_vertical) = flips;
             shapes.push(shape);
+        }
+        ShapeChange::Slicer { id, slicer } => {
+            let shape = shapes.iter_mut().find(|shape| shape.id == id && shape.slicer.is_some()).ok_or_else(|| refusal("The slicer no longer exists"))?;
+            if shape.name == shape.slicer.as_ref().map_or("", |held| &held.name) {
+                shape.name.clone_from(&slicer.name);
+            }
+            shape.slicer = Some(slicer);
         }
         ShapeChange::AddSlicer { slicer, left, top } => {
             // The size that Excel 16.0.20625 gives one.
