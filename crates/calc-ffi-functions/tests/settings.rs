@@ -12,7 +12,7 @@ struct Later {
     now: f64,
     seed: u64,
     processor: u32,
-    reserved: u32,
+    excel_version: u32,
     new: [u32; 2],
 }
 
@@ -22,7 +22,7 @@ fn start(size: usize, new: [u32; 2]) -> i32 {
     status
 }
 
-fn engine(size: usize, processor: u32, reserved: u32, new: [u32; 2]) -> (i32, *mut f::Engine) {
+fn engine(size: usize, processor: u32, excel_version: u32, new: [u32; 2]) -> (i32, *mut f::Engine) {
     let locale: Vec<u16> = "en-ZA\0".encode_utf16().collect();
     let given = Later {
         size: size as u32,
@@ -31,7 +31,7 @@ fn engine(size: usize, processor: u32, reserved: u32, new: [u32; 2]) -> (i32, *m
         now: 46_000.5,
         seed: 7,
         processor,
-        reserved,
+        excel_version,
         new,
     };
     let mut engine = null_mut();
@@ -103,8 +103,32 @@ fn an_engine_calculates_as_the_processor_it_was_given() {
         assert_eq!(used, if this == OK { 1 } else { 3 });
         unsafe { f::dna_engine_free(engine) };
     }
-    // A processor of a later version, and the reserved field.
+    // A processor of a later version.
     assert_eq!(engine(today, 4, 0, [0, 0]).0, REFUSED);
-    assert_eq!(engine(today, 0, 1, [0, 0]).0, REFUSED);
     assert_eq!(unsafe { f::dna_processor(null()) }, 0);
+}
+
+/// DATE(10000,0,31), which Excel gives as 31 December 9999 up to version 2609 and as #NUM! from 2610 on.
+#[test]
+fn an_engine_answers_as_the_version_of_excel_it_was_given() {
+    let today = size_of::<Settings>();
+    let name: Vec<u16> = "DATE\0".encode_utf16().collect();
+    let number = |number| Value { kind: 1, state: 0, length: 0, payload: Payload { number } };
+    let given = [number(10_000.), number(0.), number(31.)];
+    for (asked, used, day) in [(2609, 2609, Some(2_958_465.)), (2610, 2610, None), (0, 2612, None)] {
+        let (status, engine) = engine(today, 0, asked, [0, 0]);
+        assert_eq!(status, OK);
+        let mut answer: *const Table = null();
+        unsafe {
+            assert_eq!(f::dna_excel_version(engine), used);
+            assert_eq!(f::dna_call(engine, name.as_ptr(), given.as_ptr(), 3, &mut answer), OK);
+            let cell = &*(*answer).cells;
+            assert_eq!((cell.kind == 1).then(|| cell.payload.number), day, "{asked}");
+            f::dna_free(answer);
+            f::dna_engine_free(engine);
+        }
+    }
+    // A version that is not known, and no engine.
+    assert_eq!(engine(today, 0, 2600, [0, 0]).0, REFUSED);
+    assert_eq!(unsafe { f::dna_excel_version(null()) }, 0);
 }

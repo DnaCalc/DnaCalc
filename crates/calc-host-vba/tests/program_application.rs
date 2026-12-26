@@ -366,6 +366,46 @@ fn the_application_calculates_as_the_processor_a_program_chooses() {
     assert_eq!(chosen(), by_default);
 }
 
+/// `Application.DnaCalcExcelVersion` is ours too. DATE(10000,0,31) is 31 December 9999 up to 2609 and #NUM! from 2610 on
+/// (docs/design/excel-versions.md), and `Application.Build` is the chosen version's.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_application_answers_as_the_excel_version_a_program_chooses() {
+    let client = client();
+    let app = client.model.application();
+    let own = |invoke, args| {
+        let named = |own: &&calc_object_model::Member| own.name == "DnaCalcExcelVersion" && own.invoke == invoke;
+        let member = client.model.own_members(&app).iter().find(named).unwrap();
+        client.model.invoke(&app, &Call { interface: app.interface, member, args, lcid: 0 })
+    };
+    let choose = |number| own(InvokeKind::Put, vec![AutoValue::I4(number)]);
+    let now = || match (own(InvokeKind::Get, vec![]), client.app("Build", "get", vec![])) {
+        (Ok(AutoValue::I4(version)), Ok(AutoValue::I4(build))) => (version, build),
+        other => panic!("{other:?}"),
+    };
+    let day = |book: &ObjectRef| match client.value(book, "A1") {
+        AutoValue::R8(value) => Some(value),
+        _ => None,
+    };
+    let newest = now();
+    assert_eq!(newest, (2612, 20729));
+    // Chosen before there is a workbook, then with two open, calculated by hand only.
+    choose(2609).unwrap();
+    let (first, second) = (client.add(), client.add());
+    for book in [&first, &second] {
+        client.put(book, "A1", AutoValue::text("=N(DATE(10000,0,31))"));
+    }
+    assert_eq!((now(), day(&first), day(&second)), ((2609, 20430), Some(2_958_465.), Some(2_958_465.)));
+    client.app("Calculation", "put", vec![AutoValue::I4(-4135)]).unwrap();
+    choose(2610).unwrap();
+    assert_eq!((now(), day(&first), day(&second)), ((2610, 20527), None, None));
+    for refused in [-1, 2600] {
+        assert!(matches!(choose(refused), Err(AutoError::Excel { number: 1004, .. })));
+    }
+    choose(0).unwrap();
+    assert_eq!(now(), newest);
+}
+
 /// An add-in or another program asks this of Excel's own controls at its start, before there is a workbook.
 #[test]
 fn dc_1r82v__excels_controls_answer_with_and_without_a_workbook() {

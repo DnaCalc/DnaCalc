@@ -209,6 +209,7 @@ pub fn coerce(value: CalcValue, kind: u32) -> Result<CalcValue, (i32, String)> {
         (CoreRef::Text(t), XL_NUM | XL_INT) => {
             let environment = calc_func::locale::CalcEnvironment {
                 compatibility_version: 1,
+                excel_version: calc_func::ExcelVersion::NEWEST,
                 date_system: calc_func::locale::DateSystem::System1900,
                 profile: calc_func::locale::FormatProfile::for_culture("en-US"),
                 now: None,

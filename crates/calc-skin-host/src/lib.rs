@@ -2034,6 +2034,16 @@ impl WorkbookPort for Connection {
                 state.runtime.set_processor(chosen).map_err(refused)?;
                 return Ok(stamp);
             }
+            Operation::SetExcelVersion(name) => {
+                self.check_write(&state)?;
+                let Some(version) = calc_func::ExcelVersion::named(name) else {
+                    return Err(Refusal::Excel { reason: format!("DNA Calc does not know Excel version {name}") });
+                };
+                let stamp = dispatch(&mut state, SkinIntent::SetExcelVersion(version))?;
+                // The application's other workbooks, and those it opens later.
+                state.runtime.set_excel_version(version);
+                return Ok(stamp);
+            }
             Operation::SetTableTyping(typing) => {
                 self.check_write(&state)?;
                 state.session().set_table_typing(calc_host::TableTyping { grow: typing.grow, fill: typing.fill });

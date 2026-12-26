@@ -10,8 +10,8 @@ public enum DnaCalcMacroLevel { Off, Guarded, Unguarded }
 /// <summary>One application: its settings, its functions and its open workbooks.</summary>
 public unsafe class DnaCalcEngine : DnaCalcFormulas
 {
-    public DnaCalcEngine(string locale = "en-US", DateTime? now = null, ulong seed = 0, DnaCalcMacroLevel macros = DnaCalcMacroLevel.Off, DnaCalcProcessor processor = DnaCalcProcessor.Default)
-        : base(locale, now, seed, processor: processor)
+    public DnaCalcEngine(string locale = "en-US", DateTime? now = null, ulong seed = 0, DnaCalcMacroLevel macros = DnaCalcMacroLevel.Off, DnaCalcProcessor processor = DnaCalcProcessor.Default, int excelVersion = 0)
+        : base(locale, now, seed, processor: processor, excelVersion: excelVersion)
     {
         if (macros != DnaCalcMacroLevel.Off) Check(Native.dna_allow_macros(Handle, (uint)macros));
     }

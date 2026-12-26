@@ -50,6 +50,8 @@ export interface Settings {
     /** Whose processor's last bits the answers have: a model of Intel's (very close, not exact) or of AMD's, the default.
      * "this", the machine's own, is not available in WebAssembly. */
     processor?: "default" | "intel" | "amd";
+    /** The version of Excel whose answers it gives, by Microsoft's name for it: 2611. The default is the newest known. */
+    excelVersion?: number;
 }
 export interface FunctionInfo { name: string; signature: string; description: string; fewest: number; most: number; volatile: boolean; available: boolean }
 export interface ParameterInfo { name: string; optional: boolean; repeats: boolean; onlyCells: boolean }
@@ -64,6 +66,7 @@ export interface CallHere { name: string; signature: string; description: string
 export class Formulas {
     constructor(settings?: Settings);
     readonly processor: "intel" | "amd";
+    readonly excelVersion: number;
     /** Call a worksheet function by its name. */
     fn(name: string, ...given: Argument[]): Answer;
     list(): FunctionInfo[];

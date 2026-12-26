@@ -19,6 +19,9 @@ pub struct HostOptions {
     /// [`calc_func::Processor::numeric_mode`] gives the one that calculates as a processor's maker.
     /// A saved file does not hold it, and values read from a file stand until they are recalculated.
     pub numeric: NumericMode,
+    /// The version of Excel whose answers the workbook's functions give, for as long as it is open. A saved
+    /// file does not hold it either.
+    pub excel_version: calc_func::ExcelVersion,
     /// The most formula cells an edit may leave the workbook holding when it adds formula cells:
     /// an edit that adds more formula cells than it removes and leaves more than this is refused
     /// before anything commits ([`crate::CommandError::FormulaBudget`]). An edit that adds none
@@ -40,12 +43,13 @@ pub struct HostOptions {
 }
 
 impl HostOptions {
-    /// Only what the application's workbooks share, the regional settings and whose processor they
-    /// calculate as, the others at their defaults: what another workbook of the same application
+    /// Only what the application's workbooks share, the regional settings, whose processor they
+    /// calculate as and which version of Excel, the others at their defaults: what another workbook of the same application
     /// opens with.
     pub fn regional(&self) -> HostOptions {
         HostOptions {
             numeric: self.numeric.clone(),
+            excel_version: self.excel_version,
             locale: self.locale,
             time_leading_zero: self.time_leading_zero,
             ..HostOptions::default()
@@ -1084,6 +1088,7 @@ impl HostState {
     pub fn entry_environment(&self) -> CalcEnvironment {
         CalcEnvironment {
             compatibility_version: self.loaded.compatibility_version(),
+            excel_version: self.options.excel_version,
             date_system: if self.declared_date1904() {
                 FmlDateSystem::System1904
             } else {
@@ -1092,6 +1097,12 @@ impl HostState {
             profile: self.options.locale,
             now: self.clock,
         }
+    }
+
+    /// Answers as `version` of Excel from the next recalculation on. The caller has every formula calculated.
+    pub(crate) fn set_excel_version(&mut self, version: calc_func::ExcelVersion) {
+        self.options.excel_version = version;
+        self.engine.set_environment(Some(self.entry_environment()));
     }
 
     /// Sets the clock NOW and TODAY read, as a 1900-system serial date and time. The evaluator

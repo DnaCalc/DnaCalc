@@ -538,6 +538,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         | Operation::CalculateObserved => "Calculate",
         Operation::SetCalculation(_) => "Calculation options",
         Operation::SetProcessor(_) => "Processor",
+        Operation::SetExcelVersion(_) => "Excel version",
         Operation::SetTableTyping(_) => "AutoCorrect Options",
         Operation::RefreshAll { .. } => "Refresh All",
         Operation::CancelCalculation => "Cancel calculation",

@@ -170,6 +170,7 @@ impl Application {
             runtime.set_regional_options(&HostOptions {
                 locale: Some(locale),
             numeric: engine.numeric.clone(),
+            excel_version: engine.excel_version,
                 ..HostOptions::default()
             });
             let loader = self.reader.get().map(|(read, user)| {
@@ -210,6 +211,7 @@ impl Application {
         let options = HostOptions {
             locale: Some(locale),
             numeric: engine.numeric.clone(),
+            excel_version: engine.excel_version,
             ..HostOptions::default()
         };
         let source = Arc::new(MemorySource::new(bytes).named(name));
@@ -889,7 +891,7 @@ mod tests {
                 now: 0.0,
                 seed: 0,
                 processor,
-                reserved: 0,
+                excel_version: 0,
             };
             let mut engine = std::ptr::null_mut();
             let mut formula = std::ptr::null_mut();
@@ -932,7 +934,7 @@ mod tests {
             now: 0.0,
             seed: 0,
             processor: 0,
-            reserved: 0,
+            excel_version: 0,
         };
         unsafe {
             assert_eq!(dna_engine_new(&settings, (&raw mut engine).cast()), 0);
