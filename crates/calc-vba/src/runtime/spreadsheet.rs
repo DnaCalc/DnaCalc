@@ -773,7 +773,10 @@ impl UiInteractionHal for SpreadsheetHost {
     }
 
     fn send_keys_variant(&self, keys: Variant, wait: Variant) -> HalResult<Variant> {
-        self.base.ui().send_keys_variant(keys, wait)
+        // DNA Calc's own window presses them, as for `Application.SendKeys`. The system would give them to
+        // whichever program is in front.
+        projection::send_keys(self.model()?.as_ref(), &keys, &wait).map_err(|error| fault(error.number, error.description))?;
+        Ok(Variant::empty())
     }
 
     fn app_activate_variant(&self, title: Variant, wait: Variant) -> HalResult<Variant> {

@@ -2357,6 +2357,12 @@ impl WorkbookPort for Connection {
         local.macro_ended = false;
         let mut updates = Vec::new();
         let mut events: Vec<_> = if held { Vec::new() } else { local.macro_views.drain(..).map(Event::MacroView).collect() };
+        // A macro that waits at a prompt or has ended leaves its keys to the page; nothing is drawn for them.
+        if state.runtime.has_sent_keys() && self.presses_keys() {
+            let keys = state.runtime.take_sent_keys().into_iter()
+                .map(|calc_host::automation::SentKey { key, ctrl, alt, shift }| calc_skin::PressedKey { key, ctrl, alt, shift });
+            events.push(Event::MacroView(ViewRequest::PressKeys { keys: keys.collect() }));
+        }
         let prior = local.last_stamp;
         let selection_changed = local.last_selection != state.selection_seq;
         let chart_changed = local.last_chart_sheet != state.chart_sheet;
@@ -2591,8 +2597,16 @@ impl Connection {
         let person = matches!(self.origin, Origin::User { .. });
         let settled = self.host.borrow_mut().surfaces.attach(self.id, agreement.has(SURFACES), person);
         *self.agreement.borrow_mut() = Some(agreement);
+        if self.presses_keys() {
+            self.host.borrow().runtime.takes_sent_keys();
+        }
         surfaces::run(settled);
         Ok(reply)
+    }
+
+    /// A person's page, which presses the keys that macros send.
+    fn presses_keys(&self) -> bool {
+        matches!(self.origin, Origin::User { .. }) && self.agreement.borrow().as_ref().is_some_and(|agreed| agreed.minor >= 96)
     }
 
     /// Settle this build's own version and features on the connection, exactly as a client's Hello with them
@@ -2782,7 +2796,7 @@ impl Connection {
         if !session.screen_updating() && !local.macro_ended && local.last_stamp.is_some() {
             return state.feed.has_pending() || local.last_status != Some(state.status_seq);
         }
-        if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() || state.should_show().is_some() {
+        if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() || state.runtime.has_sent_keys() && self.presses_keys() || state.should_show().is_some() {
             return true;
         }
         let Some(last) = local.last_stamp else { return false };
