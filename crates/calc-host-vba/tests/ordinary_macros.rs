@@ -842,6 +842,12 @@ fn sought_formats() {
     all_run(include_str!("fixtures/ordinary-macros/sought_formats.txt"));
 }
 
+/// `ColorIndex = 0` and its neighbours, and addresses in full-width characters: Excel's answers (16.0.20729, en-ZA, dc-jiaqa).
+#[test]
+fn colour_index() {
+    all_run(include_str!("fixtures/ordinary-macros/colour_index.txt"));
+}
+
 /// Members that recorded macros and add-ins use every day (dc-3zb90). Not asked of Excel yet.
 #[test]
 fn everyday() {
