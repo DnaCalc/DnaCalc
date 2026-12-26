@@ -1187,6 +1187,58 @@ End Sub
     assert_eq!(said(books[1]), ["", "", "active"]);
 }
 
+/// Excel 16.0.20729 (review-questions.tsv, 26 Dec 2026) on what a bare name means in the code of a workbook, a sheet and
+/// a module, with that workbook active and with another one.
+#[test]
+fn dc_jiaqa__a_bare_name_means_what_excel_says_while_another_workbook_is_active() {
+    let book = "Public Function Ask() As String
+    Ask = Worksheets(1).Name & \"/\" & Sheets.Count & \"/\" & ActiveSheet.Name & \"/\" & Range(\"A1\").Value & \"/\" & Name
+End Function
+Private Sub Workbook_Open()
+    Worksheets(1).Name = \"First of B\"
+    Worksheets(1).Range(\"A1\").Value = \"B first A1\"
+    Worksheets.Add After:=Worksheets(1)
+    Worksheets(2).Range(\"A1\").Value = \"B second A1\"
+    Worksheets(1).Activate
+    Dim here As String, there As String, other As Workbook
+    here = Ask() & \";\" & Sheet1.Ask() & \";\" & AskPlain()
+    Set other = Workbooks.Add
+    other.Worksheets(1).Name = \"First of A\"
+    other.Worksheets(1).Range(\"A1\").Value = \"A first A1\"
+    other.Worksheets.Add Before:=other.Worksheets(1)
+    other.Worksheets(1).Name = \"Sheet3\"
+    other.Worksheets.Add After:=other.Worksheets(2)
+    other.Worksheets(2).Activate
+    there = Ask() & \";\" & Sheet1.Ask() & \";\" & AskPlain()
+    Application.StatusBar = here & \"|\" & there
+End Sub
+";
+    let sheet = "Public Function Ask() As String
+    Ask = Range(\"A1\").Value & \"/\" & Cells(1, 1).Value & \"/\" & Worksheets(1).Name & \"/\" & ActiveSheet.Name
+End Function
+";
+    let module = "Public Function AskPlain() As String
+    AskPlain = Worksheets(1).Name & \"/\" & Sheets.Count & \"/\" & Range(\"A1\").Value
+End Function
+";
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", module), ("PrivateModule", "Option Private Module\n"), ("Sheet1", sheet), ("ThisWorkbook", book),
+    ]));
+    let source = Arc::new(MemorySource::new(bytes));
+    let host = SkinHost::new(HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap());
+    let level = MacroPolicy::stored(MacroSecurity::Guarded);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, level, calc_host_vba::FileOrigin::Local).unwrap();
+    let said = host.runtime().status_bar().unwrap();
+    let said: Vec<Vec<&str>> = said.split('|').map(|part| part.split(';').collect()).collect();
+    // The code of a sheet here is the first sheet's, where Excel was asked about the second's.
+    let own = |answer: &str| answer.rsplit_once('/').unwrap().0.to_owned();
+    assert_eq!(own(said[0][0]), "First of B/2/First of B/B first A1");
+    assert_eq!(own(said[1][0]), "First of B/2/First of B/A first A1");
+    assert_eq!(said[0][0].rsplit('/').next(), said[1][0].rsplit('/').next(), "the workbook's own name");
+    assert_eq!(said[0][1..], ["B first A1/B first A1/First of B/First of B", "First of B/2/B first A1"]);
+    assert_eq!(said[1][1..], ["B first A1/B first A1/Sheet3/First of A", "Sheet3/3/A first A1"]);
+}
+
 /// A workbook that a macro opens has the level of its own file, not the level of the workbook that opened it, and its macros
 /// run as it comes on show. A lower default ends the macros of workbooks that are not on show.
 #[test]
