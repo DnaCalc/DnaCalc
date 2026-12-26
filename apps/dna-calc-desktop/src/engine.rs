@@ -427,7 +427,7 @@ pub fn run(
     let mut functions = vba_addins.functions(&addins.callables_with_early_execution(early_execution)?)?;
     match &project {
         Some(project) => {
-            functions.add_from(&project.functions())?;
+            functions.put_over(&project.functions())?;
             project.clone().install_with_registry(&mut book, functions);
         }
         None => book.set_user_functions(functions),

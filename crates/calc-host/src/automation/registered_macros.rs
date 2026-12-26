@@ -6,7 +6,7 @@ use super::{HostRuntime, Reply, WorkbookAutomation, book_name};
 use super::shortcut::canonical_key;
 use crate::{HostSession, WorkbookEventObserver};
 use calc_object_model::{AutoError, AutoValue, Call, ObjectRef, geometry};
-use calc_value::{SheetId, workbook_names_equal};
+use calc_value::{CalcValue, SheetId, workbook_names_equal};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, VecDeque};
 use std::rc::{Rc, Weak};
@@ -19,12 +19,16 @@ pub trait AddinCommands {
     fn run(&self, name: &str) -> Result<(), String>;
 }
 
+/// Calls what a loaded add-in registered under a name, a command or a function, now. `None` when none has that name.
+pub type CallAddin = Rc<dyn Fn(&str, &[CalcValue]) -> Option<Result<CalcValue, String>>>;
+
 /// The owner of a macro that belongs to no workbook: an add-in's command.
 pub(super) const NO_WORKBOOK: u64 = 0;
 
 #[derive(Default)]
 pub(super) struct RegisteredMacros {
     commands: RefCell<Option<Rc<dyn AddinCommands>>>,
+    call: RefCell<Option<CallAddin>>,
     after_calculation: RefCell<Vec<AfterCalculation>>,
     /// The one macro that waits to run because a sheet calculated. Excel runs one for each calculation.
     due: RefCell<Option<(u64, String)>>,
@@ -103,6 +107,16 @@ impl HostRuntime {
     /// Install the commands of the program's add-ins, which a key, a time or a calculation can run.
     pub fn set_addin_commands(&self, commands: Rc<dyn AddinCommands>) {
         self.registered_macros.commands.replace(Some(commands));
+    }
+
+    /// Give the way for an add-in's command to call another, or a function, with `Application.Run`.
+    pub fn set_addin_calls(&self, call: CallAddin) {
+        self.registered_macros.call.replace(Some(call));
+    }
+
+    pub(super) fn call_addin(&self, name: &str, arguments: &[CalcValue]) -> Option<Result<CalcValue, String>> {
+        let call = self.registered_macros.call.borrow().clone()?;
+        call(name, arguments)
     }
 
     /// Give the way to show an add-in's message box: its text, its title and `MsgBox`'s number for the buttons.
