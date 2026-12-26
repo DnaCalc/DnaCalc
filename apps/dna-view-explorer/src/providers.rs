@@ -8,6 +8,23 @@ use calc_skin::{
 };
 use leptos::prelude::*;
 
+/// The registered functions in the form that the help beside the formula reads.
+pub(crate) fn described(functions: &[ProviderFunction]) -> calc_skin::FunctionList {
+    calc_skin::FunctionList {
+        functions: functions.iter()
+            .map(|function| calc_skin::FunctionFacts {
+                // The provider's own spelling begins the signature.
+                name: function.signature.split('(').next().filter(|name| !name.is_empty()).unwrap_or(&function.name).to_owned(),
+                origin: function.origin.rsplit(['/', '\\']).next().unwrap_or_default().to_owned(),
+                description: function.description.clone(),
+                help_topic: function.help_topic.clone(),
+                arguments: function.arguments.clone(),
+                ..calc_skin::FunctionFacts::default()
+            })
+            .collect(),
+    }
+}
+
 /// One word of the cabinet: a registered function with where it came from. A native add-in's
 /// function shows its registration (type text, procedure, each parameter's C type); any other
 /// provider's function crosses as values and says so.

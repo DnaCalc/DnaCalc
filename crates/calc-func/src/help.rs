@@ -22,6 +22,11 @@ pub fn help(target: FunctionCallTarget<'_>) -> Option<&'static FunctionHelp> {
     calc_catalogue::declaration(target.id()).and_then(calc_catalogue::DeclarationRef::help)
 }
 
+/// What an argument of a named function is for, by the argument's name in the signature.
+pub fn argument_description(target: FunctionCallTarget<'_>, argument: &str) -> Option<&'static str> {
+    help(target).and_then(|help| calc_catalogue::argument_help(help.spelling, argument))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{HELP, description, description_of, help_of};

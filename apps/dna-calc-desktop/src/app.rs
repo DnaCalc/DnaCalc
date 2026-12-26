@@ -445,6 +445,7 @@ impl App {
         // Read the machine clock at open and at each requested calculation.
         let wire = calc_skin_host::WireSession::from_host(host);
         wire.host().set_wall_clock(calc_platform_desktop::local_serial_clock);
+        wire.host().set_function_info_reader(calc_addin_host::function_info_beside);
         wire.host().set_number_shortcuts(crate::carrier::computer_shortcuts());
         if let Some(functions) = self.functions.borrow().clone() {
             wire.host().set_external_functions(functions)?;
@@ -1065,6 +1066,7 @@ Open the download page now?"
     )
     .ok_or("the runtime did not hold the blank workbook")?;
     provisional.set_wall_clock(calc_platform_desktop::local_serial_clock);
+    provisional.set_function_info_reader(calc_addin_host::function_info_beside);
     // As in Excel, a start for a COM client brings no add-ins: the client loads what it needs.
     let addin_list =
         crate::addins::Addins::new(runtime.clone(), &addins, vba_addins, &settings, !o.embedding, macro_policy);

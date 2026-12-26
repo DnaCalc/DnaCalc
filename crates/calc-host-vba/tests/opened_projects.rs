@@ -3317,7 +3317,7 @@ fn file_project_discovers_described_procedures_in_xml_and_binary() {
             assert_eq!(described.origin, "VBA module Module1");
             assert_eq!(described.description, description);
             assert_eq!(described.category, category);
-            assert_eq!(described.signature(), format!("{spelling}(x)"));
+            assert_eq!(described.signature(), format!("{spelling}([x])"), "the code says Optional");
         }
         assert!(functions.bind(None, "SetMetadataViaVba").is_none());
         enter(&mut session, 1, 4, "=Module1.MetaFunc(2)");

@@ -180,3 +180,20 @@ fn a_js_add_in_with_a_taken_name_is_refused_and_a_distinct_one_loads() {
     assert!(table.contains("Probe.RUN") && table.contains("Other.RUN") && table.contains("DnaPortableAdd"));
     host.close_addins().unwrap();
 }
+
+/// Native-only: runs the system C compiler and dlopens the result.
+#[test]
+fn an_xll_is_described_by_the_file_beside_it() {
+    let library = build_addin();
+    std::fs::write(library.with_file_name("Portable_Addin.IntelliSense.xml"), r#"<IntelliSense xmlns="http://schemas.excel-dna.net/intellisense/1.0">
+        <FunctionInfo><Function Name="dnaportableadd" Description="Adds two numbers" HelpTopic="https://example.com/add!0">
+            <Argument Name="first" Description="The one"/><Argument Name="[second]" Description="The other"/>
+        </Function></FunctionInfo></IntelliSense>"#).unwrap();
+    let mut host = AddinHost::new(&Document { workbook: "Book1", active_sheet: Some("Sheet1"), sheets: &[] }).unwrap();
+    host.load(&library).unwrap();
+    let table = host.callables().unwrap();
+    let function = table.descriptor(None, "DnaPortableAdd").unwrap();
+    assert_eq!((function.description.as_str(), function.help_topic.as_str()), ("Adds two numbers", "https://example.com/add"));
+    assert_eq!(function.signature(), "DnaPortableAdd(first, [second])");
+    assert_eq!(function.parameters[1].description, "The other");
+}

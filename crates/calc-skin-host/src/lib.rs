@@ -14,6 +14,7 @@ mod drawing_edit;
 mod column_filter;
 mod conditional;
 mod find;
+mod functions;
 mod slicers;
 mod special_cells;
 mod comparison;
@@ -76,6 +77,7 @@ pub use own_windows::OwnWindows;
 pub use pace::Pace;
 pub use query::{autofit_contents, cells_as_page, print_pages};
 pub use macros::{MacroCarrier, RunningProject};
+pub use functions::FunctionInfoReader;
 pub use office_addins::{LoadedOfficeAddin, OfficeAddins, OfficeEngine, OfficeGives, join_functions};
 pub use office_connection::OfficeConnection;
 pub use office_panes::OfficePane;
@@ -213,6 +215,9 @@ struct State {
     /// What NOW and TODAY read: the time of day, sampled when a workbook opens and when the person
     /// calculates. Without one the workbook has no time.
     wall_clock: Option<fn() -> Option<f64>>,
+    /// What the file beside the workbook says of its functions, and how the program reads that file.
+    function_info: RefCell<functions::Beside>,
+    function_info_reader: Option<functions::FunctionInfoReader>,
     number_shortcuts: NumberShortcuts,
     /// The surfaces open on this window's views and what each connection has yet to be sent (UI_PLAN U0.02).
     surfaces: surfaces::Surfaces,
@@ -803,6 +808,8 @@ impl SkinHost {
                 shelf: Default::default(),
                 clock: None,
                 wall_clock: None,
+                function_info: RefCell::default(),
+                function_info_reader: None,
                 number_shortcuts: NumberShortcuts::default(),
                 surfaces: Default::default(),
                 panes: Default::default(),
@@ -850,6 +857,7 @@ impl SkinHost {
                 last_look: state.look_revision,
                 last_proposal: 0,
                 last_addins: 0,
+                last_functions: 0,
                 last_keys: 0,
                 last_macro: 0,
                 next_watch: 1,
@@ -990,6 +998,11 @@ impl SkinHost {
         state.session_mut().set_clock(source());
     }
 
+    /// How this program reads the file that stands beside a workbook and describes its functions.
+    pub fn set_function_info_reader(&self, read: FunctionInfoReader) {
+        self.state.borrow_mut().function_info_reader = Some(read);
+    }
+
     /// Adds the local RTD clock for this workbook and subsequent opens on the carrier.
     pub fn enable_model_clock(&self) {
         let mut state = self.state.borrow_mut();
@@ -1124,6 +1137,7 @@ struct Local {
     last_look: u64,
     last_proposal: u64,
     last_addins: u64,
+    last_functions: u64,
     last_keys: u64,
     last_macro: u64,
     next_watch: u64,
@@ -2284,6 +2298,7 @@ impl WorkbookPort for Connection {
         let macro_changed = local.last_macro != state.macros.epoch;
         let addins = state.addins.as_ref().map_or(0, |desk| desk.revision());
         let addins_changed = local.last_addins != addins;
+        let functions_changed = local.last_functions != state.shelf.functions();
         let keys = state.runtime.shortcut_generation();
         let keys_changed = local.last_keys != keys;
         let proposals_changed = local.last_proposal != state.proposal_revision;
@@ -2306,6 +2321,7 @@ impl WorkbookPort for Connection {
                 && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::AgentChat | WorkbookQuery::Summary))
                 && !(controls_changed && matches!(slot.query, WorkbookQuery::Objects { .. }))
                 && !(addins_changed && matches!(slot.query, WorkbookQuery::Addins))
+                && !((functions_changed || macro_changed) && matches!(slot.query, WorkbookQuery::Functions))
                 && !(baseline_changed && matches!(
                     slot.query,
                     WorkbookQuery::NumericComparison { .. }
@@ -2405,6 +2421,7 @@ impl WorkbookPort for Connection {
         local.last_save = state.save_revision;
         local.last_proposal = state.proposal_revision;
         local.last_addins = addins;
+        local.last_functions = state.shelf.functions();
         local.last_keys = keys;
         local.last_macro = state.macros.epoch;
         if updates.is_empty() && events.is_empty() && prior == Some(stamp) {
@@ -2708,6 +2725,7 @@ impl Connection {
             || local.last_look != state.look_revision
             || local.last_macro != state.macros.epoch
             || local.last_proposal != state.proposal_revision
+            || local.last_functions != state.shelf.functions()
             || local.last_addins != state.addins.as_ref().map_or(0, |desk| desk.revision())
             || local.last_keys != state.runtime.shortcut_generation()
     }

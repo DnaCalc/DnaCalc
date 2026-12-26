@@ -407,6 +407,8 @@ pub enum WorkbookQuery {
     Properties,
     /// The add-ins of the program. New in 1.45.
     Addins,
+    /// The functions of add-ins, VBA code and LAMBDA names that a formula can call. New in 1.88.
+    Functions,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
     /// workbook states none.
     PageSetup {
