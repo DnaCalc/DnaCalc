@@ -64,6 +64,8 @@ mod coerce;
 mod cube;
 mod decimal;
 mod declared;
+mod excel_version;
+pub use excel_version::ExcelVersion;
 mod fetch;
 mod file_prefix;
 mod float_status;

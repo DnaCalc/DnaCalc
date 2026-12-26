@@ -1222,10 +1222,17 @@ impl WorkbookAutomation {
     }
     /// Calculate this workbook as `processor` to the end.
     pub(super) fn settle_processor(&self, processor: calc_func::Processor) -> Result<(), AutoError> {
-        let label = "Application.DnaCalcProcessor";
         let mode = processor.numeric_mode().map_err(|why| AutoError::excel(1004, why.to_string()))?;
+        self.settle_setting("Application.DnaCalcProcessor", SessionCommand::SetNumericMode(mode))
+    }
+    /// Calculate this workbook as `version` of Excel to the end.
+    pub(super) fn settle_excel_version(&self, version: calc_func::ExcelVersion) -> Result<(), AutoError> {
+        self.settle_setting("Application.DnaCalcExcelVersion", SessionCommand::SetExcelVersion(version))
+    }
+    /// Give this workbook a setting that calculates it again, to the end.
+    fn settle_setting(&self, label: &str, setting: SessionCommand) -> Result<(), AutoError> {
         self.with_write(|session| {
-            let receipt = session.execute(SessionCommand::SetNumericMode(mode.clone()));
+            let receipt = session.execute(setting.clone());
             Self::settle_as(session, receipt.recalc, label)?;
             self.context_changed(session);
             Ok(AutoValue::Empty)

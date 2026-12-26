@@ -9593,7 +9593,7 @@ mod xlc {
         let app = model.application();
         assert!(matches!(
             invoke(&model, &app, "Build", vec![]),
-            Ok(AutoValue::I4(20527))
+            Ok(AutoValue::I4(20729))
         ));
         let err = invoke(&model, &app, "Build", vec![AutoValue::I4(1)]).unwrap_err();
         assert_eq!(err.number(), 1004);

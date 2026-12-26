@@ -1049,6 +1049,7 @@ pub fn workbook(
     chrome.studio.follow_workbook(session);
     chrome.studio.follow_file_skin(session);
     dna_kit::processor::restore(session);
+    dna_kit::excel_version::restore(session);
     dna_kit::table_typing::restore(session);
     let frame = NodeRef::<leptos::html::Div>::new();
     // The chrome wears the look of the view with the focus.

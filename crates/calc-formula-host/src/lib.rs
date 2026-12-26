@@ -35,6 +35,7 @@ pub use session::{
 pub fn environment(culture: &str, now: Option<f64>, date_1904: bool) -> CalcEnvironment {
     CalcEnvironment {
         compatibility_version: 1,
+        excel_version: calc_func::ExcelVersion::NEWEST,
         date_system: if date_1904 {
             DateSystem::System1904
         } else {

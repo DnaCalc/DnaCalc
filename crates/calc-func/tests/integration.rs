@@ -11,6 +11,9 @@ mod argument_reading;
 #[path = "declared_services.rs"]
 mod declared_services;
 
+#[path = "excel_versions.rs"]
+mod excel_versions;
+
 #[path = "f1_engineering.rs"]
 mod f1_engineering;
 

@@ -36,6 +36,7 @@ fn host() -> CalcEnvironment {
 fn host_with_group(group: &str) -> CalcEnvironment {
     CalcEnvironment {
         compatibility_version: 1,
+        excel_version: calc_func::ExcelVersion::NEWEST,
         date_system: DateSystem::System1900,
         profile: Some(
             FormatProfile::for_culture("en-ZA")
