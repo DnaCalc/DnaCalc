@@ -66,19 +66,21 @@ impl Arena {
             xltype: XL_STR,
         })
     }
+    /// A blank cell is 0; text, a logical value or an error has no number.
     pub fn fp12(&mut self, value: &CalcValue) -> Result<*mut Fp12, String> {
+        let number = |value: &CalcValue| if value.is_empty() { Some(0.) } else { value.as_number() };
         let (rows, columns, values) = if let Some(array) = value.as_array() {
             let shape = array.shape();
             let values = (0..shape.rows)
                 .flat_map(|r| (0..shape.cols).map(move |c| array.get(r, c).unwrap()))
-                .map(|v| v.as_number().ok_or("FP12 requires numbers".to_owned()))
+                .map(|v| number(v).ok_or("FP12 requires numbers".to_owned()))
                 .collect::<Result<Vec<_>, _>>()?;
             (shape.rows, shape.cols, values)
         } else {
             (
                 1,
                 1,
-                vec![value.as_number().ok_or("FP12 requires numbers")?],
+                vec![number(value).ok_or("FP12 requires numbers")?],
             )
         };
         let rows = i32::try_from(rows).map_err(|_| "FP12 too tall")?;
