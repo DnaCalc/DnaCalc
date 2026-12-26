@@ -627,6 +627,39 @@ impl WorkbookAutomation {
             m.control_only(t)?;
             m.drawing_part(t, c, "ControlFormat")
         });
+        // `TextEffect`: the shape's text as the older WordArt members see it. DNA Calc does not keep whether the
+        // text is bent, so `PresetShape` stays refused.
+        on("Shape", "TextEffect", Get, |m, t, c| m.drawing_part(t, c, "TextEffectFormat"));
+        for member in ["Text", "FontName", "FontSize", "FontBold", "FontItalic"] {
+            for kind in [Get, Put] {
+                on("TextEffectFormat", member, kind, |m, t, c| {
+                    let text = m.text_of_effect(t)?;
+                    let (object, member) = match c.member.name.as_str() {
+                        "Text" => (text, "Text"),
+                        font => {
+                            let AutoValue::Object(own) = m.invoke_named(&text, "Font", Get, &[])? else { return Err(gone()) };
+                            (own, font.trim_start_matches("Font"))
+                        }
+                    };
+                    m.invoke_named(&object, member, c.member.invoke, &c.args)
+                });
+            }
+        }
+        for kind in [Get, Put] {
+            on("TextEffectFormat", "Alignment", kind, |m, t, c| {
+                // `MsoTextEffectAlignment` and the `MsoParagraphAlignment` of the paragraphs have the same first three.
+                if c.member.invoke == Put && !matches!(geometry::integer(one(c)?)?, 1..=3) {
+                    return Err(AutoError::not_modelled(c.label(), SHAPES));
+                }
+                let AutoValue::Object(paragraphs) = m.invoke_named(&m.text_of_effect(t)?, "ParagraphFormat", Get, &[])? else { return Err(gone()) };
+                m.invoke_named(&paragraphs, "Alignment", c.member.invoke, &c.args)
+            });
+        }
+        on("TextEffectFormat", "Tracking", Get, |m, t, c| no_args(c).and_then(|()| m.text_of_effect(t)).map(|_| AutoValue::R4(1.0)));
+        for member in ["KernedPairs", "NormalizedHeight", "RotatedChars"] {
+            on("TextEffectFormat", member, Get, |m, t, c| no_args(c).and_then(|()| m.text_of_effect(t)).map(|_| AutoValue::I4(0)));
+        }
+        on("TextEffectFormat", "PresetTextEffect", Get, |m, t, c| no_args(c).and_then(|()| m.text_of_effect(t)).map(|_| AutoValue::I4(-2)));
         // TextFrame and its Characters; TextFrame2 with TextRange2, Font2 and ParagraphFormat2.
         on("TextFrame", "Characters", Method, Self::drawing_characters);
         for frame in ["TextFrame", "TextFrame2"] {
@@ -833,6 +866,7 @@ impl WorkbookAutomation {
                 calc_doc_model::ShapeFill::Style | calc_doc_model::ShapeFill::Solid(_) => return Ok(AutoValue::Empty),
                 calc_doc_model::ShapeFill::Gradient(held) => held.stops.first().map(|(_, colour)| colour.clone()),
                 calc_doc_model::ShapeFill::Pattern(held) => Some(held.foreground.unwrap_or(ShapeColour::Rgb(0))),
+                calc_doc_model::ShapeFill::Picture(_) => Some(ShapeColour::Rgb(0xffffff)),
                 _ => None,
             };
             let colour = colour.ok_or_else(|| AutoError::not_modelled("FillFormat.Solid of a picture or no fill", SHAPES))?;
@@ -972,13 +1006,13 @@ impl WorkbookAutomation {
             Ok(report(workbook, sheet, "Shape", ReportItem::Shape(id)))
         });
         for member in [
-            "Fill", "Line", "TextFrame", "TextFrame2", "ConnectorFormat", "Adjustments", "Chart", "Shadow", "PictureFormat", "GroupItems", "ParentGroup",
+            "Fill", "Line", "TextFrame", "TextFrame2", "ConnectorFormat", "Adjustments", "Chart", "Shadow", "PictureFormat", "GroupItems", "ParentGroup", "TextEffect",
         ] {
             on("ShapeRange", member, Get, |m, t, c| {
                 no_args(c)?;
                 match m.ranged(t)?.as_slice() {
                     [shape] => m.invoke_named(shape, &c.member.name, Get, &[]),
-                    [_, ..] if matches!(c.member.name.as_str(), "Fill" | "Line" | "TextFrame" | "TextFrame2" | "Shadow" | "PictureFormat") => {
+                    [_, ..] if matches!(c.member.name.as_str(), "Fill" | "Line" | "TextFrame" | "TextFrame2" | "TextEffect" | "Shadow" | "PictureFormat") => {
                         m.part_of_shapes(t, &c.member.name)
                     }
                     _ => Err(AutoError::not_modelled(format!("{} of several shapes", c.label()), SHAPES)),
@@ -987,7 +1021,7 @@ impl WorkbookAutomation {
         }
         for (member, kind) in [
             ("Name", Get), ("Left", Get), ("Top", Get), ("Width", Get), ("Height", Get), ("Visible", Get), ("Rotation", Get), ("Type", Get),
-            ("AutoShapeType", Get), ("AlternativeText", Get), ("LockAspectRatio", Get), ("ZOrderPosition", Get), ("ID", Get),
+            ("AutoShapeType", Get), ("AlternativeText", Get), ("LockAspectRatio", Get), ("Decorative", Get), ("BlackWhiteMode", Get), ("ZOrderPosition", Get), ("ID", Get),
             ("HorizontalFlip", Get), ("VerticalFlip", Get), ("HasChart", Get), ("Connector", Get), ("Title", Get), ("Child", Get),
         ] {
             on("ShapeRange", member, kind, |m, t, c| {
@@ -1007,7 +1041,7 @@ impl WorkbookAutomation {
         }
         for (member, kind) in [
             ("Name", Put), ("Left", Put), ("Top", Put), ("Width", Put), ("Height", Put), ("Visible", Put), ("Rotation", Put), ("AlternativeText", Put), ("Title", Put),
-            ("LockAspectRatio", Put), ("Delete", Method), ("IncrementLeft", Method), ("IncrementTop", Method), ("IncrementRotation", Method),
+            ("LockAspectRatio", Put), ("Decorative", Put), ("BlackWhiteMode", Put), ("Delete", Method), ("IncrementLeft", Method), ("IncrementTop", Method), ("IncrementRotation", Method),
             ("Flip", Method), ("ScaleWidth", Method), ("ScaleHeight", Method),
         ] {
             on("ShapeRange", member, kind, |m, t, c| {
@@ -1293,6 +1327,17 @@ impl WorkbookAutomation {
         match Self::drawn(target)? {
             Drawn::Control(id) => Ok(id),
             _ => Err(AutoError::excel(1004, "Application-defined or object-defined error")),
+        }
+    }
+
+    /// The text behind a `TextEffect`.
+    fn text_of_effect(&self, target: &ObjectRef) -> Result<ObjectRef, AutoError> {
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        let AutoValue::Object(shape) = report(workbook, sheet, "Shape", ReportItem::Shape(Self::shape_id_of(target)?)) else { return Err(gone()) };
+        let AutoValue::Object(frame) = self.invoke_named(&shape, "TextFrame2", Get, &[])? else { return Err(gone()) };
+        match self.invoke_named(&frame, "TextRange", Get, &[])? {
+            AutoValue::Object(text) => Ok(text),
+            _ => Err(gone()),
         }
     }
 

@@ -161,44 +161,32 @@ impl WorkbookAutomation {
     /// The chart part a chart-valued report object denotes.
     pub(super) fn chart_token(target: &ObjectRef) -> Result<String, AutoError> {
         match &target.key {
-            ObjectKey::Report {
-                item:
-                    ReportItem::ChartObject(part)
-                    | ReportItem::Chart(part)
-                    | ReportItem::ChartTitle(part)
-                    | ReportItem::ChartShape(part)
-                    | ReportItem::ChartShapes(part)
-                    | ReportItem::SeriesCollection(part)
-                    | ReportItem::FullSeriesCollection(part)
-                    | ReportItem::Series(part, _)
-                    | ReportItem::DataLabels(part, _)
-                    | ReportItem::DataLabel(part, ..)
-                    | ReportItem::ChartGroups(part, _)
-                    | ReportItem::ChartGroup(part, _)
-                    | ReportItem::Points(part, _)
-                    | ReportItem::Point(part, ..)
-                    | ReportItem::Trendlines(part, _)
-                    | ReportItem::Trendline(part, ..)
-                    | ReportItem::ErrorBars(part, _)
-                    | ReportItem::ChartArea(part)
-                    | ReportItem::PlotArea(part)
-                    | ReportItem::ChartPaint(part, ..)
-                    | ReportItem::ChartBorder(part, _)
-                    | ReportItem::SeriesInterior(part, _)
-                    | ReportItem::SeriesBorder(part, _)
-                    | ReportItem::Axis(part, _)
-                    | ReportItem::AxisTitle(part, _)
-                    | ReportItem::TickLabels(part, _)
-                    | ReportItem::ChartElement(part, ..)
-                    | ReportItem::LegendEntry(part, _),
-                ..
-            } => Ok(part.clone()),
             ObjectKey::Report { item: ReportItem::ChartSheet, .. } => Err(AutoError::not_modelled(
                 "the plot of this imported chart sheet",
                 "dc-zjsg",
             )),
+            ObjectKey::Report { item, .. } => item.chart_part().map(str::to_owned).ok_or_else(geometry::type_mismatch),
             _ => Err(geometry::type_mismatch()),
         }
+    }
+
+    /// The same object of the chart that took the place of `target`'s: a chart of a file gets another part when it
+    /// becomes one of another kind, and a macro goes on with the object it has. `None` where nothing changed.
+    pub(super) fn of_renewed_chart(&self, target: &ObjectRef) -> Option<ObjectRef> {
+        let runtime = self.runtime();
+        let renewed = runtime.app.renewed_charts.borrow();
+        let ObjectKey::Report { workbook, sheet, item } = &target.key else { return None };
+        let mut part = renewed.get(&(*workbook, item.chart_part()?.to_owned()))?;
+        // An undo brings the first one back.
+        if self.real_chart(target, |_| ()).is_ok() {
+            return None;
+        }
+        while let Some(next) = renewed.get(&(*workbook, part.clone())) {
+            part = next;
+        }
+        let mut item = item.clone();
+        item.chart_part_mut()?.clone_from(part);
+        Some(ObjectRef { key: ObjectKey::Report { workbook: *workbook, sheet: *sheet, item }, ..target.clone() })
     }
 
     fn charts_of(session: &HostSession, sheet: SheetId) -> Vec<calc_doc_model::Chart> {
@@ -666,6 +654,25 @@ impl WorkbookAutomation {
         }
         let kinds = [(53, "column-percent"), (59, "bar-percent"), (63, "line-stacked"), (64, "line-percent"), (77, "area-percent"),
             (15, "bubble"), (-4151, "radar"), (81, "radar-markers"), (82, "radar-filled")];
+        let kinds: Vec<_> = kinds.into_iter().chain(IN_SPACE).collect();
+        if matches!(xl, 88 | 89) {
+            // High, low and closing prices, with the opening ones before them for the second.
+            if self.real_chart(target, |chart| chart.plots.iter().map(|plot| plot.series.len()).sum::<usize>())? as i64 != xl - 85 {
+                return Err(AutoError::excel(-2147467259, "Method 'ChartType' of object '_Chart' failed"));
+            }
+            return self.design_chart(target, call, &[crate::ChartDesign::Kind("stock".into())]);
+        }
+        if matches!(xl, 69 | 70 | 80) {
+            // The slices stand apart.
+            let whole = match xl { 69 => 5, 70 => -4102, _ => -4120 };
+            self.invoke_named(target, "ChartType", InvokeKind::Put, &[AutoValue::I4(whole)])?;
+            return self.change_chart(target, call, |chart| {
+                for series in chart.plots.iter_mut().flat_map(|plot| &mut plot.series) {
+                    series.exploded = vec![(None, 25)];
+                }
+                Ok(())
+            });
+        }
         if let Some((_, kind)) = kinds.iter().find(|(known, _)| *known == xl) {
             return self.design_chart(target, call, &[crate::ChartDesign::Kind((*kind).into())]);
         }
@@ -1601,6 +1608,7 @@ impl WorkbookAutomation {
         let (kind, stacked, then) = match chart_kind(if xl == -1 { 51 } else { xl }) {
             Ok((kind, stacked)) => (kind, stacked, None),
             Err(_) if matches!(xl, 53 | 59 | 63..=67 | 77 | 81 | 82 | -4151) => ("column", false, Some(xl)),
+            Err(_) if matches!(xl, 69 | 70 | 80) || IN_SPACE.iter().any(|(known, _)| *known == xl) => ("column", false, Some(xl)),
             Err(_) if matches!(xl, 72..=75) => ("scatter", false, Some(xl)),
             Err(error) => return Err(error),
         };
@@ -2596,6 +2604,12 @@ impl WorkbookAutomation {
         self.connect(t, c, false)
     }
 }
+
+/// `XlChartType` of the charts in space that DNA Calc makes, by the chart commands' kinds.
+const IN_SPACE: [(i64, &str); 12] = [
+    (54, "column-3d"), (55, "column-3d-stacked"), (56, "column-3d-percent"), (-4100, "column-3d-deep"), (60, "bar-3d"), (61, "bar-3d-stacked"),
+    (62, "bar-3d-percent"), (-4101, "line-3d"), (-4098, "area-3d"), (78, "area-3d-stacked"), (79, "area-3d-percent"), (-4102, "pie-3d"),
+];
 
 /// Whether `value` is a member of `XlChartType`.
 pub(super) fn is_xl_chart_type(value: i64) -> bool {

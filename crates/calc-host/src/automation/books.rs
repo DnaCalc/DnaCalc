@@ -1296,9 +1296,15 @@ impl WorkbookAutomation {
     }
     pub(super) fn register_books(handlers: &mut Handlers<Self>) {
         handlers.on("Application", "OnKey", InvokeKind::Method, Self::on_key);
-        for owner in ["Application", "Worksheet"] {
-            handlers.on(owner, "OnCalculate", InvokeKind::Get, Self::on_calculate);
-            handlers.on(owner, "OnCalculate", InvokeKind::Put, Self::on_calculate);
+        for (owner, members) in [
+            ("Application", &["OnCalculate", "OnSheetActivate", "OnSheetDeactivate", "OnEntry", "OnDoubleClick"][..]),
+            ("Workbook", &["OnSheetActivate", "OnSheetDeactivate"]),
+            ("Worksheet", &["OnCalculate", "OnSheetActivate", "OnSheetDeactivate", "OnEntry", "OnDoubleClick"]),
+        ] {
+            for member in members {
+                handlers.on(owner, member, InvokeKind::Get, Self::on_moment);
+                handlers.on(owner, member, InvokeKind::Put, Self::on_moment);
+            }
         }
         handlers.on("Application", "OnTime", InvokeKind::Method, Self::schedule_macro);
         handlers.on("Application", "Wait", InvokeKind::Method, Self::wait);
