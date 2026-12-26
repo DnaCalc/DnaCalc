@@ -83,6 +83,12 @@ static BUILT_IN: LazyLock<Vec<(String, Formats)>> = LazyLock::new(|| {
     styles
 });
 
+/// The format that the built-in PivotTable style `style` gives `part` (`ST_TableStyleType`).
+pub(crate) fn built_in_part(style: &str, part: &str) -> Option<DifferentialFormat> {
+    let part = Part::named(part)?;
+    BUILT_IN.iter().find(|(name, _)| name.eq_ignore_ascii_case(style))?.1.get(&part).map(|(_, format)| format.clone())
+}
+
 /// The names of the built-in PivotTable styles, in Excel's order: Light, Medium, Dark.
 pub fn built_in_pivot_styles() -> impl Iterator<Item = &'static str> {
     BUILT_IN.iter().map(|(name, _)| name.as_str())

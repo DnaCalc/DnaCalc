@@ -135,7 +135,7 @@ impl HostRuntime {
 
 impl WorkbookAutomation {
     /// Makes the macros that a macro has changed run, as VBA compiles changed code when something asks for it.
-    pub(super) fn run_changed_code(&self) {
+    pub fn run_changed_code(&self) {
         let runtime = self.runtime();
         if !runtime.app.code_waits.replace(false) {
             return;

@@ -2443,6 +2443,7 @@ impl WorkbookPort for Connection {
         surfaces::run(settled);
         {
             let mut state = self.host.borrow_mut();
+            state.follow_changed_code();
             state.follow_linked_books();
             state.follow_runtime();
             state.draw_sheet_controls();

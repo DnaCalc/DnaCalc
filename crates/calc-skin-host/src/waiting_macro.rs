@@ -620,6 +620,7 @@ impl State {
 
     /// Bring what the page is told up to what a macro has done since `before`.
     pub(crate) fn record_macro_changes(&mut self, before: Stamp, procedure: &str) {
+        self.follow_changed_code();
         self.controls.due = true;
         self.collect_written_files();
         if self.selection_moved() {

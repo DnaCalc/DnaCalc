@@ -73,7 +73,7 @@ fn wrong_password() -> AutoError {
     )
 }
 
-fn protection_refusal(refusal: ProtectionRefusal) -> AutoError {
+pub(super) fn protection_refusal(refusal: ProtectionRefusal) -> AutoError {
     match refusal {
         ProtectionRefusal::WrongPassword => wrong_password(),
         ProtectionRefusal::PasswordNeeded => AutoError::not_modelled("The password prompt of a protected sheet or workbook", OWNER),

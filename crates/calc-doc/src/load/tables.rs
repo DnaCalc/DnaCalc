@@ -6,7 +6,11 @@ use super::{Events, LoadError, MAIN_NAMESPACE, address, read_xml, sheet::collaps
 use crate::opc::{Package, TargetMode};
 use crate::xml::XmlEvent;
 use calc_doc_model::value::{CellKey, GridArea, SheetId};
-use calc_doc_model::{Table, TableSource, TableStyle};
+use calc_doc_model::{Table, TableSource, TableStyle, TableWords};
+
+/// The extension that holds a table's alternative text.
+pub(crate) const WORDS_EXT: &str = "{504A1905-F514-4f6f-8877-14C23A59335A}";
+pub(crate) const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 
 pub(crate) const TABLE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table";
@@ -82,6 +86,7 @@ fn read_table(
     let mut totals_functions = Vec::new();
     let mut totals_labels = Vec::new();
     let mut style = TableStyle::default();
+    let mut words = TableWords { comment: root.attribute("comment").map(decode).unwrap_or_default(), ..TableWords::default() };
     let mut filter = None;
     let mut sorted = Vec::new();
     let mut manual = None;
@@ -198,7 +203,22 @@ fn read_table(
             // The table's alternative text.
             Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "extLst") => {
                 opaque = true;
-                events.skip()?;
+                let mut depth = 1;
+                while depth > 0 {
+                    match events.next()? {
+                        Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "ext") => depth += 1,
+                        Some(XmlEvent::Start(e)) => {
+                            if e.name.is(X14, "table") {
+                                words.title = e.attribute("altText").map(decode).unwrap_or_default();
+                                words.description = e.attribute("altTextSummary").map(decode).unwrap_or_default();
+                            }
+                            events.skip()?;
+                        }
+                        Some(XmlEvent::End(_)) => depth -= 1,
+                        Some(XmlEvent::Text(_)) => {}
+                        None => return Err(events.invalid("table extensions end unexpectedly")),
+                    }
+                }
             }
             Some(XmlEvent::Start(_)) => {
                 opaque = true;
@@ -215,6 +235,7 @@ fn read_table(
         Table {
             id,
             style,
+            words,
             filter,
             totals_functions,
             totals_labels,
@@ -427,7 +448,7 @@ pub(super) fn position_metadata_supported(
                     loop {
                         match events.next()? {
                             // The table's alternative text (MS-XLSX 2.6.52).
-                            Some(XmlEvent::Start(e)) if e.attribute("uri").is_some_and(|uri| uri.eq_ignore_ascii_case("{504A1905-F514-4f6f-8877-14C23A59335A}")) => events.skip()?,
+                            Some(XmlEvent::Start(e)) if e.attribute("uri").is_some_and(|uri| uri.eq_ignore_ascii_case(WORDS_EXT)) => events.skip()?,
                             Some(XmlEvent::Text(s)) if s.trim().is_empty() => {}
                             Some(XmlEvent::End(_)) => break,
                             _ => return Ok(false),

@@ -3040,3 +3040,113 @@ fn cli_runs_windows_excel_dna_addins_with_windows_compatibility() {
     let (report, said) = run("embed-true/bin/Release/net472/publish/WindowsAddIn-AddIn64-packed.xll", &[]);
     assert!(format!("{report}{said}").contains("Windows compatibility can try it as it is"), "{report}{said}");
 }
+
+/// A house style for tables, a range that people may change and the texts about a table are in the saved file
+/// (dc-3zb90).
+#[test]
+fn a_macro_s_table_style_is_saved() {
+    let folder = PathBuf::from(temp("macro-table-style"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let book = dialog_workbook(
+        "macro-table-style.xlsm",
+        r#"Public Function MakeAndRead(ByVal folder As String) As String
+ Dim made As Workbook, again As Workbook, style As TableStyle, list As ListObject
+ Set made = Workbooks.Add(1)
+ Set style = made.TableStyles.Add("House")
+ style.ShowAsAvailablePivotTableStyle = True
+ With style.TableStyleElements(xlHeaderRow)
+  .Interior.Color = RGB(31, 78, 121)
+  .Font.Color = vbWhite
+  .Font.Bold = True
+  .Borders(xlEdgeBottom).LineStyle = xlContinuous
+ End With
+ With style.TableStyleElements(xlRowStripe1)
+  .Interior.ThemeColor = xlThemeColorAccent1
+  .Interior.TintAndShade = 0.8
+  .StripeSize = 2
+ End With
+ With made.Sheets(1)
+  .Range("A1:B5").Value = 3
+  .Range("A1:B1").Value = Array("Item", "Price")
+  Set list = .ListObjects.Add(xlSrcRange, .Range("A1:B5"), , xlYes)
+  list.TableStyle = "House"
+  list.Comment = "Prices"
+  list.AlternativeText = "Fruit & <more>"
+  list.Summary = "Two" & vbLf & "lines"
+  .Protection.AllowEditRanges.Add "Prices", .Range("B2:B5,D1"), "key"
+  .Protect "sheet"
+ End With
+ made.DefaultTableStyle = "House"
+ made.SaveAs folder & "house.xlsx", xlOpenXMLWorkbook
+ made.Close False
+ Set again = Workbooks.Open(folder & "house.xlsx")
+ Set style = again.TableStyles("House")
+ Set list = again.Sheets(1).ListObjects(1)
+ MakeAndRead = style.ShowAsAvailablePivotTableStyle & " " & again.DefaultTableStyle & " " & list.TableStyle & " " & list.Comment _
+  & " " & list.AlternativeText & " " & Replace(list.Summary, vbLf, "|") & " " & Hex(style.TableStyleElements(xlHeaderRow).Interior.Color) _
+  & " " & style.TableStyleElements(xlHeaderRow).Font.Bold & " " & style.TableStyleElements(xlRowStripe1).StripeSize _
+  & " " & style.TableStyleElements(xlTotalRow).HasFormat & " " & Hex(again.Sheets(1).Range("A1").DisplayFormat.Interior.Color)
+ With again.Sheets(1).Protection.AllowEditRanges(1)
+  MakeAndRead = MakeAndRead & " " & .Title & " " & .Range.Address & " " & .Range.AllowEdit
+  .Unprotect "key"
+  MakeAndRead = MakeAndRead & " " & .Range.AllowEdit
+ End With
+ again.Close False
+End Function"#,
+    );
+    let (report, code, _) = dnacalc(&[
+        "run", &book, "--macro", "MakeAndRead", "--arg", &format!("{}/", folder.display()), "--macro-level", "unguarded", "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        report["result"]["value"].as_str().unwrap_or_default(),
+        "True House House Prices Fruit & <more> Two|lines 794E1F True 2 False 794E1F Prices $B$2:$B$5,$D$1 False True",
+    );
+}
+
+/// The points of a freeform shape changed by a macro are in the saved file, whether the shape is new or was read from a file.
+#[test]
+fn a_macro_s_points_of_a_shape_are_saved() {
+    let folder = PathBuf::from(temp("macro-shape-points"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let book = dialog_workbook(
+        "macro-shape-points.xlsm",
+        r#"Public Function MakeAndRead(ByVal folder As String) As String
+ Dim made As Workbook, again As Workbook
+ Set made = Workbooks.Add(1)
+ With made.Sheets(1).Shapes.BuildFreeform(msoEditingAuto, 20, 30)
+  .AddNodes msoSegmentLine, msoEditingAuto, 100, 30
+  .AddNodes msoSegmentLine, msoEditingAuto, 100, 80
+  .AddNodes msoSegmentLine, msoEditingAuto, 20, 30
+  .ConvertToShape
+ End With
+ With made.Sheets(1).Shapes.AddConnector(msoConnectorStraight, 10, 10, 50, 60)
+  .ConnectorFormat.Type = msoConnectorElbow
+ End With
+ made.Sheets(1).Shapes.AddShape msoShapeRectangle, 200, 100, 40, 20
+ made.SaveAs folder & "one.xlsx", xlOpenXMLWorkbook
+ made.Close False
+ Set again = Workbooks.Open(folder & "one.xlsx")
+ again.Sheets(1).Shapes(1).Nodes.SetPosition 2, 150, 20
+ again.Sheets(1).Shapes(2).ConnectorFormat.Type = msoConnectorCurve
+ again.Sheets(1).Shapes(2).ConnectorFormat.EndConnect again.Sheets(1).Shapes(3), 2
+ again.SaveAs folder & "two.xlsx", xlOpenXMLWorkbook
+ again.Close False
+ Set again = Workbooks.Open(folder & "two.xlsx")
+ Dim i As Long, at As Variant
+ For i = 1 To again.Sheets(1).Shapes(1).Nodes.Count
+  at = again.Sheets(1).Shapes(1).Nodes(i).Points
+  MakeAndRead = MakeAndRead & Round(at(1, 1)) & "," & Round(at(1, 2)) & " "
+ Next i
+ With again.Sheets(1).Shapes(2)
+  MakeAndRead = MakeAndRead & .ConnectorFormat.Type & " " & .ConnectorFormat.EndConnectionSite & " " & .Left & " " & .Width
+ End With
+ again.Close False
+End Function"#,
+    );
+    let (report, code, _) = dnacalc(&[
+        "run", &book, "--macro", "MakeAndRead", "--arg", &format!("{}/", folder.display()), "--macro-level", "unguarded", "--json",
+    ]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["result"]["value"].as_str().unwrap_or_default(), "20,30 150,20 100,80 3 2 10 190");
+}

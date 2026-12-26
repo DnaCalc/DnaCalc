@@ -159,6 +159,10 @@ fn rewritable(stored: &Shape, now: &Shape) -> bool {
     (same.decorative, same.black_white) = (stored.decorative, stored.black_white.clone());
     // A connector unglued (its shape deleted) or glued anew.
     (same.begin, same.end) = (stored.begin, stored.end);
+    // The points of a freeform.
+    if stored.custom_geometry.is_some() && now.custom_geometry.is_some() {
+        same.custom_geometry = stored.custom_geometry.clone();
+    }
     // An elbow rerouted to another class takes other adjust values with it.
     if stored.kind == ShapeKind::Connector {
         (same.geometry, same.adjust) = (stored.geometry.clone(), stored.adjust.clone());
@@ -479,6 +483,12 @@ fn object_patches(
         }
         element.push_str("</a:avLst></a:prstGeom>");
         out.push(((ix.els[g].start, ix.els[g].end), element.into_bytes()));
+    }
+    if now.custom_geometry != stored.custom_geometry {
+        let (Some(own), Some(g)) = (&now.custom_geometry, ix.child(props, "custGeom")) else {
+            return Err(refuse("The points of a shape are rewritten only where the file states them"));
+        };
+        out.push(((ix.els[g].start, ix.els[g].end), shapes::own_geometry(own).into_bytes()));
     }
     if now.text != stored.text {
         text_patches(ix, at, obj, stored, now, out)?;
