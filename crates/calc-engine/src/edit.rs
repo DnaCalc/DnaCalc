@@ -953,8 +953,9 @@ fn table_rows_change(inputs: &ModelRoot, next: &[calc_doc_model::Table]) -> bool
     rows(inputs.definitions().tables()) != rows(next)
 }
 
-/// The formulas a batch gives another number format, when the published results are rounded to
-/// the formats their cells show (dc-c9oeh); none otherwise, where a format changes no value.
+/// The formulas whose own cell a batch gives another number format, when the published results are rounded to
+/// the formats their cells show (dc-c9oeh); none otherwise, where a format changes no value. A cell an array fills
+/// keeps its value until the array is calculated for another reason (Excel 16.0.20729, dc-v3ikr.45).
 fn rounded_again(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -1002,16 +1003,7 @@ fn rounded_again(
     state
         .nodes()
         .filter(|node| !leaving.contains(&node.id()))
-        .filter(|node| {
-            let area = state.spills.get(node.anchor()).map_or(GridArea::cell(node.anchor()), crate::Spill::area);
-            if styles_after.is_none() {
-                return formats_after.keys().any(|at| area.contains(*at) && shows_another(*at));
-            }
-            (area.first().row()..=area.last().row()).any(|row| {
-                (area.first().column()..=area.last().column())
-                    .any(|column| CellKey::new(area.sheet(), row, column).is_ok_and(shows_another))
-            })
-        })
+        .filter(|node| (styles_after.is_some() || formats_after.contains_key(&node.anchor())) && shows_another(node.anchor()))
         .map(|node| node.id())
         .collect()
 }

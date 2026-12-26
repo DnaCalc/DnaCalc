@@ -106,6 +106,14 @@ impl MacroEditing {
         &self.project
     }
 
+    /// The modules' files, for the debugger: name, path and the text the workbook has.
+    pub fn files(&self) -> Vec<(String, String, String)> {
+        self.modules
+            .iter()
+            .map(|(name, module)| (name.clone(), module.file.to_string_lossy().into_owned(), module.text.clone()))
+            .collect()
+    }
+
     /// Whether this edits the workbook the window now shows. A window that is busy is taken to show
     /// it still.
     pub fn edits(&self, window: &SkinHost) -> bool {

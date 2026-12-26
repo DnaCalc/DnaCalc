@@ -33,7 +33,7 @@ use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
-use calc_vba::debug::{DebugSession, module_code};
+use calc_vba::debug::{DebugSession, file_code, module_code};
 use calcvba_debug_agent::SessionDebugger;
 use calcvba_debug_agent::hosted;
 
@@ -45,6 +45,11 @@ pub const HOST: &str = "dna-calc";
 pub struct Options {
     /// What the handshake names as the debuggee: the workbook.
     pub program: String,
+    /// Modules an editor has open as files: the module's name, the file's path and its text. A
+    /// breakpoint in such a file stops the module, and a stop is shown in the file. A file whose
+    /// lines are not the module's ([`calc_vba::debug::DebugModule::has_lines_of`]) is left out:
+    /// that module is shown by its reference, as one without a file.
+    pub files: Vec<(String, String, String)>,
     /// Called on a transport thread when an adapter attaches or sends a request: the host wakes
     /// its owner thread, which calls [`DebugHost::idle`] when no VBA runs.
     pub wake: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -78,13 +83,27 @@ impl DebugHost {
     /// runs the project's VBA, stops there and must call [`Self::idle`] when woken.
     pub fn listen(session: DebugSession, options: Options) -> io::Result<Self> {
         let modules = session.modules().to_vec();
+        let files: Vec<_> = options
+            .files
+            .into_iter()
+            .filter(|(name, _, text)| {
+                modules.iter().any(|compiled| compiled.name.eq_ignore_ascii_case(name) && compiled.has_lines_of(text))
+            })
+            .collect();
+        let (paths, texts): (Vec<_>, Vec<_>) =
+            files.into_iter().map(|(name, path, text)| ((name.clone(), path), (name, text))).unzip();
+        let in_files: Vec<String> = paths.iter().map(|(name, _)| name.clone()).collect();
         // The agent gives an edited module's whole text; the workbook keeps its code.
         let on_edit = options.on_edit.map(|mut on_edit| {
             Box::new(move |module: &str, text: &str| {
-                let code = modules
-                    .iter()
-                    .find(|compiled| compiled.name.eq_ignore_ascii_case(module))
-                    .map_or_else(|| module_code(text), |compiled| compiled.code(text));
+                let code = if in_files.iter().any(|name| name.eq_ignore_ascii_case(module)) {
+                    file_code(text)
+                } else {
+                    modules
+                        .iter()
+                        .find(|compiled| compiled.name.eq_ignore_ascii_case(module))
+                        .map_or_else(|| module_code(text), |compiled| compiled.code(text))
+                };
                 on_edit(module, &code);
             }) as hosted::OnEdit
         });
@@ -93,8 +112,8 @@ impl DebugHost {
             hosted::Options {
                 host: HOST.into(),
                 program: options.program,
-                // A workbook's modules have no file: the adapter shows them by reference.
-                paths: Vec::new(),
+                paths,
+                texts,
                 wake: options.wake,
                 pump: options.pump,
                 on_edit,

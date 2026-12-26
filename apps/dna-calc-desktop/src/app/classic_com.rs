@@ -53,6 +53,21 @@ impl App {
         Ok(())
     }
 
+    /// A macro or an outside program makes a workbook. The add-ins hear of it before the call returns.
+    pub(super) fn hear_new_workbooks(self: &Rc<Self>) {
+        let runtime = HostRuntime::thread_default();
+        let app = Rc::downgrade(self);
+        runtime.on_workbook_made(Rc::new(move |workbook| {
+            let Some(app) = app.upgrade() else { return };
+            // While an add-in loads, the workbook is bound as one that a person opened.
+            let Ok(addins) = app.addins.try_borrow() else { return };
+            match crate::automation::hear_new_workbook(&addins, &HostRuntime::thread_default(), workbook) {
+                Ok(bound) => drop(app.com.kept.borrow_mut().insert(workbook, bound)),
+                Err(why) => eprintln!("dna-calc-desktop: COM for a new workbook: {why}"),
+            }
+        }));
+    }
+
     /// Another of the open workbooks came on show: COM clients and add-ins reach it as the active one. The object model
     /// of the one that left stays, because clients may hold its objects.
     pub(super) fn switch_classic_automation(&self) {
@@ -79,8 +94,9 @@ impl App {
             None => {
                 let access = SessionAccess::Session(Rc::downgrade(&session));
                 let made = crate::automation::bind_automation(&addins, access, &runtime, workbook)?;
-                session.try_borrow_mut().map_err(|_| "the workbook is busy")?
-                    .set_workbook_event_observer(Some(made.1.clone()));
+                let mut session = session.try_borrow_mut().map_err(|_| "the workbook is busy")?;
+                session.set_workbook_event_observer(Some(made.1.clone()));
+                crate::automation::announce_workbook(&addins, &made, &mut session);
                 made
             }
         };
@@ -131,7 +147,12 @@ impl App {
         if previous.as_ref().is_some_and(|(shown, _)| *shown != seen.0)
             && let Ok(mut held) = session.try_borrow_mut()
         {
-            held.set_workbook_event_observer(Some(self.com.observer.borrow().clone()));
+            let bound = (self.com.automation.borrow().clone(), self.com.observer.borrow().clone());
+            held.set_workbook_event_observer(Some(bound.1.clone()));
+            if let Ok(addins) = self.addins.try_borrow() {
+                bound.0.context_changed(&held);
+                crate::automation::announce_workbook(&addins, &bound, &mut held);
+            }
         }
         if let Ok(held) = session.try_borrow() {
             self.com.automation.borrow().context_changed(&held);

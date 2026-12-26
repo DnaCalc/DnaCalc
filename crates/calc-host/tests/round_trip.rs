@@ -35605,6 +35605,50 @@ fn dc_c9oeh__precision_as_displayed_follows_the_format_and_the_save() {
     }
 }
 
+/// Each cell of a spill or an array is rounded to its own format, and another format for one of them changes nothing
+/// until everything is calculated (Excel 16.0.20729, 26 December 2026, en-ZA).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_45__precision_as_displayed_rounds_each_cell_of_an_array() {
+    use calc_host::{FormatPatch, WorkbookCommand as W};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let area = |cells: &str| {
+        let (first, last) = cells.split_once(':').unwrap_or((cells, cells));
+        GridArea::new(at(s, first), at(s, last)).unwrap()
+    };
+    let format = |book: &mut HostSession, cells: &str, code: &str| {
+        let patch = FormatPatch { number_format: Some(code.into()), ..Default::default() };
+        let receipt = book.dispatch(SkinIntent::Command(W::FormatCells { areas: vec![area(cells)], patch }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    };
+    for (cells, code) in [("A1", "0.00"), ("A2:A3", "0"), ("C1", "0.00"), ("E1", "0.00"), ("E2:E3", "0")] {
+        format(&mut book, cells, code);
+    }
+    assert!(book.dispatch(SkinIntent::SetDisplayedPrecision).accepted());
+    for (cell, text) in [("A1", "=SEQUENCE(3)/3"), ("C1", "=SUM(A1:A3)"), ("C2", "=A2*3")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    let array = calc_doc_model::ArrayFormula::new(area("E1:E3"), calc_doc_model::ArrayKind::Legacy);
+    let formula = calc_doc_model::FormulaText::new(calc_value::ExcelText::from_interop_assignment("SEQUENCE(3)/3")).unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::SetArray { array, formula }] }).accepted());
+    let shows = |book: &HostSession, cells: [&str; 5], values: [f64; 5]| {
+        for (cell, expected) in cells.into_iter().zip(values) {
+            assert_eq!(session_calculated(book, at(s, cell)), Some(CalcValue::number(expected)), "{cell}");
+        }
+    };
+    let cells = ["A1", "A2", "A3", "C1", "C2"];
+    shows(&book, cells, [0.33, 1., 1., 2.33, 3.]);
+    format(&mut book, "A2", "0.000");
+    shows(&book, cells, [0.33, 1., 1., 2.33, 3.]);
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    shows(&book, cells, [0.33, 1., 1., 2.33, 3.]);
+    let all = SkinIntent::Calculate { scope: calc_host::CalcScope::Workbook, selection: calc_host::EvalSelection::ForceAll };
+    assert!(book.dispatch(all).accepted());
+    shows(&book, cells, [0.33, 0.667, 1., 2., 2.001]);
+    shows(&book, ["E1", "E2", "E3", "E1", "E1"], [0.33, 1., 1., 0.33, 0.33]);
+}
+
 fn written_formula(book: &HostSession, at: CellKey) -> String {
     match book.host().model().cell(at) {
         Some(CellInput::Formula(formula)) => format!("={}", formula.text().to_string_lossy()),
