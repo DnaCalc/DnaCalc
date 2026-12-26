@@ -190,7 +190,7 @@ fn header(paper: &Paper<'_>, index: usize, footer: bool, faces: &mut Vec<Arc<Fac
     let print = paper.print;
     let plan = &print.plan;
     let context = HeaderContext {
-        page: paper.number(index), pages: paper.total, sheet: &print.sheet, book: &print.book,
+        page: paper.number(index), pages: paper.total, sheet: &print.sheet, book: &print.book, path: &print.path, theme: &print.theme,
         date: &paper.clock.date, time: &paper.clock.time,
     };
     let sections = header_runs(page_header(&print.settings, index, context.page, footer), &context)?;
@@ -201,7 +201,12 @@ fn header(paper: &Paper<'_>, index: usize, footer: bool, faces: &mut Vec<Arc<Fac
         (67.2, 67.2)
     };
     let (from, to) = (paper.px(from), paper.px(plan.paper_width - to));
+    let size = |picture: &calc_skin::PrintHeaderPicture| {
+        let by = if scaled { plan.scale } else { 1. };
+        (paper.px(picture.width * by), paper.px(picture.height * by))
+    };
     for (section, runs) in sections.into_iter().enumerate() {
+        let picture = print.header_picture(index, footer, section);
         // The lines of the section, each of runs of one look.
         let mut lines: Vec<Vec<(CellFace, calc_skin::print::HeaderRun)>> = vec![Vec::new()];
         for run in runs {
@@ -216,7 +221,10 @@ fn header(paper: &Paper<'_>, index: usize, footer: bool, faces: &mut Vec<Arc<Fac
             }
         }
         let height = |line: &[(CellFace, calc_skin::print::HeaderRun)]| line.iter()
-            .map(|(face, run)| face.line() * run.points / face.size * paper.dpi / 96. * if scaled { plan.scale } else { 1. })
+            .map(|(face, run)| match picture.filter(|_| run.picture) {
+                Some(picture) => size(picture).1,
+                None => face.line() * run.points / face.size * paper.dpi / 96. * if scaled { plan.scale } else { 1. },
+            })
             .fold(0., f64::max);
         let total: f64 = lines.iter().map(|line| height(line)).sum();
         let mut y = if footer { paper.px(plan.paper_height - plan.margins[5]) - total } else { paper.px(plan.margins[4]) };
@@ -224,10 +232,23 @@ fn header(paper: &Paper<'_>, index: usize, footer: bool, faces: &mut Vec<Arc<Fac
             let styles: Vec<_> = line.iter()
                 .map(|(face, run)| Style { face, size: paper.em(run.points, scaled), bold: run.bold, italic: run.italic }).collect();
             let written: Vec<Line> = line.iter().zip(&styles).map(|((_, run), style)| paper.fonts.line(*style, &run.text)).collect();
-            let width: f64 = written.iter().map(|line| line.width).sum();
-            let ascent = styles.iter().map(Style::ascent).fold(0., f64::max);
+            // A picture stands in the line like a letter, on the line that the text stands on.
+            let shown = |run: &calc_skin::print::HeaderRun| picture.filter(|_| run.picture).map(size);
+            let width: f64 = line.iter().zip(&written).map(|((_, run), written)| shown(run).map_or(written.width, |(width, _)| width)).sum();
+            let ascent = line.iter().zip(&styles).map(|((_, run), style)| shown(run).map_or_else(|| style.ascent(), |(_, height)| height))
+                .fold(0., f64::max);
             let mut x = match section { 0 => from, 1 => (from + to - width) / 2., _ => to - width };
             for (((_, run), style), written) in line.iter().zip(&styles).zip(&written) {
+                if run.picture {
+                    let Some(picture) = picture else { continue };
+                    let (width, height) = size(picture);
+                    let place = Rect::between(x, y + ascent - height, x + width, y + ascent);
+                    let page = Rect::between(0., 0., paper.px(plan.paper_width), paper.px(plan.paper_height));
+                    out.push(crate::objects::picture(paper.fonts, &picture.image, place, page, paper.gray())
+                        .ok_or("A picture of the header or footer cannot be read for printing.")?);
+                    x += width;
+                    continue;
+                }
                 let part = |at: usize| run.color.get(at..at + 2).and_then(|part| u8::from_str_radix(part, 16).ok()).unwrap_or(0);
                 let look = Look {
                     style: *style, color: paper.color([part(1), part(3), part(5)]), strike: run.strike,

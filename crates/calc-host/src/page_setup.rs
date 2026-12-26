@@ -11,6 +11,8 @@ pub struct PageSetupChange {
     pub attributes: Vec<(String, String, Option<String>)>,
     /// Header or footer field names and their replacement text.
     pub headers: Vec<(String, String)>,
+    /// The pictures of header and footer sections, by [`calc_doc_model::header_picture_place`]. `None` takes one away.
+    pub pictures: Vec<(String, Option<calc_doc_model::HeaderPicture>)>,
     /// Replacement horizontal page breaks. `None` leaves the current breaks in place.
     pub row_breaks: Option<Vec<PageBreak>>,
     /// Replacement vertical page breaks. `None` leaves the current breaks in place.
@@ -72,6 +74,7 @@ pub(crate) fn prepare(
     let print_names_only = (change.print_area.is_some() || change.print_titles.is_some())
         && change.attributes.is_empty()
         && change.headers.is_empty()
+        && change.pictures.is_empty()
         && change.row_breaks.is_none()
         && change.column_breaks.is_none();
     let worksheet = host.loaded().sheet(sheet).is_some_and(|loaded| {
@@ -98,6 +101,12 @@ pub(crate) fn prepare(
                 ExcelText::from_utf16_code_units(value.encode_utf16().collect()),
             );
         }
+    }
+    for (place, picture) in change.pictures {
+        match picture {
+            Some(picture) => setup.pictures.insert(place, picture),
+            None => setup.pictures.remove(&place),
+        };
     }
     if let Some(breaks) = change.row_breaks {
         setup.row_breaks = breaks;

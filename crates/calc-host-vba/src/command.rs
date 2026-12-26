@@ -1080,7 +1080,11 @@ fn run_result(
             format!("Cannot run the macro '{name}' with these arguments."),
         )),
         // Excel's own number for it (CalcVBA's `Error::Ended`).
-        Err(ProcedureError::Ended) => Err(AutoError::excel(0x800A_9C68_u32 as i32, "Application-defined or object-defined error")),
+        // VBA code that asked for the macro ends with it, as after `End` in a procedure it called itself.
+        Err(ProcedureError::Ended) => {
+            calc_vba::events::end_running_code();
+            Err(AutoError::excel(calc_vba::events::RUN_ENDED, "Application-defined or object-defined error"))
+        }
         Err(ProcedureError::Backend(why)) if why.contains("reentry") => {
             // CalcVBA's dynamic call is not reentrant (dc-80m0f).
             Err(AutoError::not_modelled(

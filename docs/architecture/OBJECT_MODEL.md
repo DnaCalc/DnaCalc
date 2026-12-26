@@ -750,6 +750,18 @@ Not compared with Excel yet; the questions are in `/mnt/project-files/object-mod
   `__PrintOut`. An add-in built for an older Excel calls the old number. `Call::newest` turns such a call into one of the newest form
   where the old one has no handler of its own; the old forms lack only parameters at the end.
 
+## 10v. Pictures in headers and footers, and a macro that closes its own workbook (dc-3zb90, dc-oxh8w.75)
+
+- `PageSetup.LeftHeaderPicture` and the other five, also of the first and the even pages, are `Graphic` objects
+  (`header_pictures.rs`). A picture is in `PageSetup::pictures` under its place (`LH`, `CFFIRST`...); in the file it is a drawing of
+  its own, named by `legacyDrawingHF`, and not that of the notes and controls. It shows only where the text has `&G`. Preview,
+  printing and PDF draw it, behind the cells where it reaches down to them.
+- `&Z` is the folder of the file, `&P+2` a page number moved up, `&K01+040` a color of the theme with its shade.
+- In Excel the code goes with its workbook. When a macro closes the workbook it is in, nothing after the `Close` runs, also not in the
+  procedures that called it, and no `On Error` sees it; a program that started the macro gets 0x800A9C68, as after `End`.
+  `calc_vba::events::end_running_code` does this from inside a call. The workbook itself closes when the run has ended. An
+  `Application.Run` of a macro that ended this way ends its caller too.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.
