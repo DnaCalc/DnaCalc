@@ -27213,7 +27213,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-field-settings']", true)),
             Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-group']")),
             Action::KeyChord("", "\u{e00c}"),
-            // An item of a sorted field moves, and the field is sorted no more.
+            // An item of a sorted field takes the place that the one above it has in the order from before the sort, and
+            // the field is sorted no more (Excel 16.0.20729).
             Action::ContextClick("[data-cell=B6]", false),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-sort']"),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-sort-descending']"),
@@ -27221,7 +27222,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::ContextClick("[data-cell=A7]", false),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-move']"),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-item-back']"),
-            Action::WaitWorkbook(Check::Text("[data-cell=A6]", "North")),
+            Action::WaitWorkbook(Check::Text("[data-cell=A6]", "Center")),
+            Action::Wait(Check::Text("[data-cell=A7]", "North")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::WaitWorkbook(Check::Text("[data-cell=A6]", "East")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
