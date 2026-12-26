@@ -39,7 +39,8 @@ def fails():
 def fillCells():
     excel = xlo.app().to_com()
     excel.Range("AB1").Value = 7
-    excel.Range("AC1:AC2").Value = 2.5
+    excel.Range("AB2:AC2").Value = 2.5
+    excel.Range("AC1").Value = 1
     formulas = ["=addUp(AB1:AC2)", "=addUp(AB1,40)", '=greet("Zo\u00eb")', "=SUM(grid(3))", "=where(AB1:AC2)", "=firstCell(AB1:AC2)",
                 '=IF(ISNUMBER(SEARCH("no good",fails())),"no good","?")']
     for row, formula in enumerate(formulas, 1):

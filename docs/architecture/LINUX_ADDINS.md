@@ -79,7 +79,7 @@ cc -shared -fPIC -fshort-wchar -I../../../../../crates/calc-xll-abi/include \
 - Leave out `-fshort-wchar` and `XLOPER12` strings are wrong without a message from the compiler. That is the first thing to check when text looks broken.
 
 **Excel's objects in C++.** Code that writes `sheet->Range[L"A1"]->NumberFormat = L"0.00"`, with the classes that Visual C++ makes by `#import`, keeps that
-code. In place of the `#import` lines it includes our `excel_classes.h`: all of Excel's and Office's classes and constants under the same names,
+code. In place of the `#import` lines it includes our `excel_classes.h`: all of Excel's, Office's and the VBA editor's (`VBIDE`) classes and constants under the same names,
 with `_variant_t`, `_bstr_t`, `SAFEARRAY`, the `...Ptr` types and `_com_error`. The example fills a table, sorts it, adds a chart and reads it back:
 [objects.cpp](../guide/linux/addins/cpp/objects.cpp).
 
@@ -95,7 +95,18 @@ clang++ -std=c++17 -shared -fPIC -fshort-wchar -fdeclspec -I$abi -Iexcel-cpp \
 - `DnaCalcApplication()` gives the `Application` of the running DNA Calc, in a command, an event or, to read, a worksheet function.
 - A member that DNA Calc doesn't have compiles, and throws a `_com_error` that names it when it is called.
 - An optional argument that you leave out is left out. Visual C++ passes the type library's default there. Give the ones that matter, on both systems.
+- Methods that answer an object have their `raw_` form too, such as `raw_Item`, which gives an `HRESULT` and throws nothing.
 - There are no events and no `CreateInstance`, and collections have `Count` and `Item`, without `_NewEnum`.
+
+**VBA that calls your library.** Macros of a workbook can call functions that your add-in exports, as in Excel: `Declare PtrSafe Function Price Lib "pricing.dll" (...)`.
+On Linux DNA Calc takes `pricing.so` or `libpricing.so` from the workbook's folder, or else the library of that name that an add-in has loaded, wherever it is.
+
+- It needs macro security at Unguarded, a setting of DNA Calc ([macros.md](../user/macros.md)).
+- A `Variant` is the `VARIANT` of `excel_com.h`, and texts and arrays in it are its `BSTR` and `SAFEARRAY`. Change or return them with its functions
+  (`SysAllocStringLen`, `VariantClear`, `SafeArrayCreate`), because VBA frees them. A cell that a formula passes is an `IDispatch`: `Excel::RangePtr cells(value.pdispVal)`.
+- The C API and `DnaCalcApplication()` answer while the library runs, as in a command. When a cell called the VBA function, they answer as in a worksheet
+  function. `xlfCall` fails there.
+- An add-in can write such VBA itself, through `Workbook.VBProject`, once the person allows changes of macro code. xlOil gives a workbook its own Python functions this way.
 
 The samples of Microsoft's Excel 2013 SDK were built this way in December 2026. `EXAMPLE.C` needs no change. `FRAMEWRK.C`, with its handy `Excel12f` and
 `TempStr12`, needs an array in place of its two `va_list` casts. `GENERIC.C` needs an array in `FuncSum`, and its native dialog box left out.
@@ -190,6 +201,7 @@ tasks hand over (default 0). A streaming function gives its first value.
 | Commands that change the workbook | `xlSet`, `xlc...`: [C_API_COMMANDS.md](C_API_COMMANDS.md); C++: `excel_classes.h` | the same, and `Application`, `Workbook`, `Range` ... | `xlo.app()`, `active_workbook()`, `Range` ... |
 | Files through Excel's objects: `Workbooks.Open`, `SaveAs`, `Shapes.AddPicture2`, with Linux paths | `excel_classes.h`, `xlDnaObject` | `Application` ... | `xlo.app().to_com()` |
 | A picture beside the cell that calculates | | | `xlo.insert_cell_image`; return a matplotlib figure or a PIL image after `import xloil.matplotlib` or `xloil.pillow` |
+| Functions that only one workbook has | VBA in the workbook that calls the library, see above | | functions in a `.py` file beside the workbook, with the same name |
 | Work handed over by another thread | | `ExcelAsyncUtil.QueueAsMacro` | `xlo.excel_callback` |
 | [Events](#events) of the workbook and its sheets | | `Application`, `Workbook` and `Worksheet` events | `xlo.event` |
 | Tabs and buttons on the ribbon | [`xlDnaRibbon`](#the-ribbon), `xlfAddMenu`, `xlfAddCommand` | `ExcelRibbon`, `MenuName`, `MenuText` | `xlo.ExcelGUI` |

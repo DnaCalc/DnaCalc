@@ -2544,7 +2544,7 @@ fn xloils_own_test_workbooks_calculate_as_in_excel() {
     let xloil = build.join("kit/xlOil.xll");
     let python = compared("AutoSheets/PythonTest.xlsx", &xloil);
     let expected = [
-        ("B3", "all the checks"), ("B51", "Office's product code"), ("D51", "Office's product code"),
+        ("B3", "all the checks"), 
         ("D19", "a file's name"), ("G42", "a file's name"), ("D43", "a file's name"), ("C53", "a file's name"),
         ("D53", "a file's name"), ("J60", "a file's name"), ("K63", "a file's name"), ("C129", "a file's name"),
         ("D129", "a file's name"),
@@ -2557,7 +2557,7 @@ fn xloils_own_test_workbooks_calculate_as_in_excel() {
     ];
     let unexpected: Vec<_> = different(&python).into_iter().filter(|cell| expected.iter().all(|(own, _)| own != cell)).collect();
     assert_eq!(unexpected, Vec::<String>::new());
-    assert_eq!(python["matched"].as_u64(), Some(157));
+    assert_eq!(python["matched"].as_u64(), Some(159));
     // A cell loads another file, and the functions of that file calculate at once.
     let book = at.join("PythonTest.xlsx");
     let import = "=xloImport(pyWbPath()&\"/TestModule.py\",\"*\")";
@@ -2603,7 +2603,7 @@ fn xloils_functions_of_one_workbook() {
         let cells = report["cells"].as_array().unwrap_or_else(|| panic!("{report}"));
         (cells.iter().map(|cell| cell["value"]["value"].clone()).collect(), cells[0]["formula"].as_str().unwrap().to_owned())
     };
-    let expected = |module: &str| json!([12.0, 47.0, "Hello Zo\u{eb}", 15.0, "$AB$1:$AC$2", "7.0", "no good", module]);
+    let expected = |module: &str| json!([13.0, 47.0, "Hello Zo\u{eb}", 15.0, "$AB$1:$AC$2", "7.0", "no good", module]);
     let saved = at.join("saved.xlsm");
     let access = ["--macro-code-access", "--out", saved.to_str().unwrap()];
     // A saved workbook brings the module of its last session, which xlOil writes again.
