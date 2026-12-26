@@ -68,3 +68,5 @@ v = s.Adjustments.Item(2): r = r & "2 " & Err.Number & " " & Err.Description & "
 s.Adjustments.Item(1) = 7: r = r & s.Adjustments.Item(1) & " " & Err.Number & " ": s.Adjustments.Item(1) = -1: r = r & s.Adjustments.Item(1) & " " & Err.Number
 # action_of_another_book | Book2!AskAll/'Sales 2026.xlsm'!AskAll
 With ActiveSheet.Shapes.AddShape(1, 10, 10, 50, 20): .OnAction = "'Book2'!AskAll": r = .OnAction: .OnAction = "'Sales 2026.xlsm'!AskAll": r = r & "/" & .OnAction: End With
+# menu_bar_of_excel_5 | MenuBar/Worksheet/-4167/True/1480803660/Application
+With Application.ActiveMenuBar: r = TypeName(Application.ActiveMenuBar) & "/" & .Caption & "/" & .Index & "/" & .BuiltIn & "/" & .Creator & "/" & TypeName(.Parent): End With
