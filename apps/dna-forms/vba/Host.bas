@@ -654,6 +654,19 @@ Public Sub ChangeTree(ByVal Name As String, ByVal Items As String)
     mSetting = False
 End Sub
 
+' How high a row of a list is, in hundredths of a point, and the first row in view.
+' CalcForms keeps the height to itself, so this is its rule (OxListView.TextPixels) once more.
+Public Function ListPlace(ByVal Name As String) As String
+    Dim X As MSForms.IOxControl, List As MSForms.ListBox, High As Long, Ratio As Double
+    Set X = mForm.ControlByName(Name)
+    Set List = X
+    Ratio = 1.207
+    If LCase(List.FontName) = "arial" Then Ratio = 1.117
+    High = Int(Int(CDbl(List.FontSize) * 96 / 72 + 0.0001) * Ratio + 0.5)
+    If List.ListStyle = fmListStyleOption And High < 17 Then High = 17
+    ListPlace = CStr(High * 75) & "," & CStr(List.TopIndex)
+End Function
+
 ' The marked row, how far the rows are scrolled and the size that they want, in hundredths of a point.
 Public Function MenuState(ByVal Name As String) As String
     Dim X As Object, Wide As Single

@@ -2361,7 +2361,7 @@ fn xloils_own_test_workbooks_calculate_as_in_excel() {
         ("D19", "a file's name"), ("G42", "a file's name"), ("D43", "a file's name"), ("C53", "a file's name"),
         ("D53", "a file's name"), ("J60", "a file's name"), ("K63", "a file's name"), ("C129", "a file's name"),
         ("D129", "a file's name"),
-        ("D91", "one of two dates, 1 ULP: not yet compared with this xlOil in Excel"),
+        ("D91", "an older version saved it: xlOil 0.22.1 in Excel gives what this one gives"),
         ("E100", "a thread"), ("F100", "a thread"), ("G100", "a thread"),
         ("B103", "a Windows path, tried below"), ("D103", "a Windows path"), ("B104", "a Windows path"),
         ("D104", "a Windows path"), ("D105", "a Windows path"), ("D106", "a Windows path"),

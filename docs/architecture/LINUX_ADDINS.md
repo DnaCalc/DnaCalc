@@ -170,8 +170,8 @@ An add-in hears of what a person, a macro or another add-in does in the workbook
 | | Excel-DNA | xlOil |
 |---|---|---|
 | Cells written, calculated, selected | `SheetChange`, `SheetCalculate`, `SheetSelectionChange`, `AfterCalculate` | the same names |
-| A workbook opened or made new | `WorkbookOpen`, `NewWorkbook` | the same names |
-| Asked first, and can be stopped | `WorkbookBeforeSave`, `WorkbookBeforeClose`, `WorkbookBeforePrint`, `SheetBeforeDoubleClick`, `SheetBeforeRightClick` | the same names, without the right click |
+| A workbook opened, made new, shown or left | `WorkbookOpen`, `NewWorkbook`, `WorkbookActivate`, `WorkbookDeactivate` | the same names |
+| Asked first, and can be stopped | `WorkbookBeforeSave`, `WorkbookBeforeClose`, `WorkbookBeforePrint`, `SheetBeforeDoubleClick`, `SheetBeforeRightClick` | the same names |
 | Afterwards | `WorkbookAfterSave`, `WorkbookNewSheet`, `SheetActivate`, `SheetDeactivate`, `WindowActivate`, `WindowDeactivate` | the same names, without the two of windows |
 
 `Workbook` and `Worksheet` have theirs in C#: `BeforeSave`, `NewSheet`, `Activate` and so on. Listen in a macro, which `ExcelAsyncUtil.QueueAsMacro` gives in
@@ -249,7 +249,7 @@ to the computer or to what is refused. Not counted as equal are 152 questions to
 | WinForms, in panes and dialog boxes | the same form with our controls: [PORTING_FORMS.md](PORTING_FORMS.md) |
 | WPF | a web page pane, or our controls |
 | Changing the workbook from a worksheet function. Reading Excel's objects there works with xlOil, in a function that isn't thread-safe; with Excel-DNA it hasn't been tried | a command, as in Excel |
-| Events of a right click, of a sheet about to be deleted, of a workbook that is activated or has closed | a button on the ribbon |
+| Events of a sheet about to be deleted, of a workbook that has closed | a button on the ribbon |
 | Events that can be stopped, in the web page and in `dnacalc serve` | the app |
 | xlOil: pictures in cells | |
 | xlOil: a workbook's own functions are seen by all workbooks while it is open | names that say where they belong |

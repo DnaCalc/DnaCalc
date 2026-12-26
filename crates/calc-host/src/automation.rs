@@ -2282,6 +2282,14 @@ impl ObjectModel for WorkbookAutomation {
             }) {
                 return refusal;
             }
+            // An add-in asks this at its start too, when no workbook may be open yet.
+            if calc_object_model::command_bars::CommandBars::is_collection(target)
+                && call.member.name.starts_with("Get")
+                && !call.arg(0).as_text().is_some_and(|id| id.eq_ignore_ascii_case("FocusActiveCell"))
+                && let Some(answer) = self.office_control(call)
+            {
+                return answer;
+            }
             let workbook = self.workbook_identity()?;
             let runtime = self.runtime();
             let member = call.member.name.as_str();
@@ -2323,11 +2331,6 @@ impl ObjectModel for WorkbookAutomation {
                     return Err(geometry::bad_count());
                 }
                 return self.execute_sort_clear(call.lcid);
-            }
-            if calc_object_model::command_bars::CommandBars::is_collection(target)
-                && let Some(answer) = self.office_control(call)
-            {
-                return answer;
             }
             return runtime.command_bars.invoke(self.application(), target, call, Some(workbook));
         }
