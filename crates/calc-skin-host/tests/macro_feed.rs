@@ -7,7 +7,7 @@
 use calc_host::automation::{HostRuntime, RuntimeEvent};
 use calc_host::portability::{HostKind, HostProfile};
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
-use calc_skin::grid::Key;
+use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::Query;
 use calc_skin::*;
 use calc_skin_host::SkinHost;
@@ -1025,10 +1025,10 @@ End Sub
     assert_eq!(listed(&four), "A.xlsx! B.xlsm *C.xlsx");
 }
 
-/// A macro opens two workbooks that show a modal form as they open. Each form comes when its own window's page is
-/// there and the one before it closed, and takes its input.
+/// `Workbooks.Open` returns when the opened workbook's own opening macro has ended (Excel 16.0.20729 answers the same). A
+/// form of that macro shows in the page of the workbook whose macro opens it, one at a time.
 #[test]
-fn dc_gun61__a_form_of_a_workbook_that_a_macro_opens_closes_in_its_own_window() {
+fn dc_gun61__a_macro_waits_for_the_form_of_a_workbook_that_it_opens() {
     use calc_host::automation::HostRuntime;
     let folder = std::env::temp_dir().join(format!("dna-calc-opened-forms-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
@@ -1040,7 +1040,9 @@ fn dc_gun61__a_form_of_a_workbook_that_a_macro_opens_closes_in_its_own_window() 
     let opener = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
         ("Module1", r#"Public Sub Both()
     Workbooks.Open ThisWorkbook.Path & Application.PathSeparator & "One.xlsm"
+    ThisWorkbook.Worksheets(1).Range("A1").Value2 = Workbooks("One.xlsm").Worksheets(1).Range("B1").Value2
     Workbooks.Open ThisWorkbook.Path & Application.PathSeparator & "Two.xlsm"
+    ThisWorkbook.Worksheets(1).Range("A2").Value2 = ActiveWorkbook.Name & ActiveWorkbook.Worksheets(1).Range("B1").Value2
 End Sub
 "#),
         ("PrivateModule", "Option Private Module\n"),
@@ -1071,26 +1073,40 @@ End Sub
     page.welcome().unwrap();
     let ask = WorkbookRequest::ReviewMacro { procedure: Some("Module1.Both".into()) };
     let Message::WorkbookReply(WorkbookReply::MacroReview(review)) = request(&page, 2, ask) else { panic!() };
-    page.run(Operation::RunMacro { approval: review.approval.unwrap() }).unwrap();
+    // A carrier that can get the reply later.
+    let run = WorkbookRequest::Run(Operation::RunMacro { approval: review.approval.unwrap() });
+    let packet = Packet { envelope: Envelope::new(3, Message::WorkbookRequest(run)), bytes: None };
+    assert!(page.handle_later(packet).is_none());
+
+    let cell = |row: u32| {
+        let Sheet(slot, generation) = first.with_session(SelectionCause::Open, |book| Sheet::of(book.host().sheets()[0].id()));
+        let at = Key(slot, generation, row, 1);
+        let query = query::Cells { interest: Interest::Area(Area(at, at)) };
+        let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+        let answer = query::Cells::decode(page.ask(query.request(), budget).unwrap()).unwrap();
+        answer.body.cells.first().map(|cell| cell.shown.value.display()).unwrap_or_default()
+    };
+    for at in 0..2 {
+        assert!(runtime.macro_waits());
+        assert_eq!((forms("open").len(), first.without_window()), (at + 1, None));
+        assert_eq!((cell(1), cell(2)), (if at == 1 { "after" } else { "" }.to_owned(), String::new()));
+        let form = forms("open")[at];
+        assert!(link.take(serde_json::json!({ "form": form, "event": "close" }).to_string()).unwrap());
+        assert!(first.form_input_came().unwrap());
+        assert!(forms("close").contains(&form));
+    }
+    assert!(!runtime.macro_waits());
+    assert_eq!((cell(1), cell(2)), ("after".to_owned(), "Two.xlsmafter".to_owned()));
 
     let waiting = first.without_window().unwrap();
     assert_eq!(waiting.len(), 2);
-    let windows: Vec<_> = waiting.into_iter().map(|id| first.beside(id).unwrap()).collect();
-    assert!(forms("open").is_empty() && !runtime.macro_waits(), "no page shows them yet");
     let failures = |host: &SkinHost| host.with_session(SelectionCause::Open, |book| book.workbook_event_failures().failures.len());
-    for (at, window) in windows.iter().enumerate() {
-        assert!(window.start_with_page());
-        assert!(runtime.macro_waits());
-        assert_eq!(runtime.active_workbook(), window.shown_workbook());
-        assert!(windows.iter().all(|other| !other.start_with_page()), "the next one waits");
-        assert_eq!(forms("open").len(), at + 1);
-        let form = forms("open")[at];
-        assert!(link.take(serde_json::json!({ "form": form, "event": "close" }).to_string()).unwrap());
-        assert!(!first.form_input_came().unwrap(), "the form is not this window's");
-        assert!(window.form_input_came().unwrap());
-        assert!(!runtime.macro_waits());
-        assert_eq!((forms("close").contains(&form), failures(window)), (true, 0));
+    for id in waiting {
+        let window = first.beside(id).unwrap();
+        assert!(window.file_macros_enabled() && !window.start_with_page(), "its opening macro has run");
+        assert_eq!(failures(&window), 0);
     }
+    assert_eq!(forms("open").len(), 2);
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -1308,6 +1324,74 @@ End Function
     assert_eq!(said[0][0].rsplit('/').next(), said[1][0].rsplit('/').next(), "the workbook's own name");
     assert_eq!(said[0][1..], ["B first A1/B first A1/First of B/First of B", "First of B/2/B first A1"]);
     assert_eq!(said[1][1..], ["B first A1/B first A1/Sheet3/First of A", "Sheet3/3/A first A1"]);
+}
+
+/// A workbook that opens another as it opens itself, which opens a third with a form: each waits for the next, and hears
+/// what it did. The one left hears that it is left.
+#[test]
+fn dc_gun61__workbooks_that_open_each_other_wait_for_each_other() {
+    let folder = std::env::temp_dir().join(format!("dna-calc-opened-chain-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let folder = std::fs::canonicalize(folder).unwrap();
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/dnacalc/tests/fixtures/userforms/controls.xlsm"), folder.join("Last.xlsm"),
+    ).unwrap();
+    let book = |next: &str| vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", ""),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", &format!(r#"Private Sub Workbook_Open()
+    Dim opened As Workbook
+    Set opened = Workbooks.Open(ThisWorkbook.Path & Application.PathSeparator & "{next}")
+    ThisWorkbook.Worksheets(1).Range("B1").Value2 = "after " & opened.Name & " " & opened.Worksheets(1).Range("B1").Value2
+End Sub
+Private Sub Workbook_Deactivate()
+    ThisWorkbook.Worksheets(1).Range("B2").Value2 = "left"
+End Sub
+"#)),
+    ]));
+    std::fs::write(folder.join("Middle.xlsm"), book("Last.xlsm")).unwrap();
+    let mut session = HostSession::open_named(
+        Arc::new(MemorySource::new(book("Middle.xlsm"))), &OpenPolicy::default(), HostOptions::default(), "First.xlsm",
+    ).unwrap();
+    session.set_file_location(folder.join("First.xlsm").to_string_lossy().into_owned());
+    let runtime = HostRuntime::new();
+    let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
+    let host = SkinHost::attach(runtime.clone(), workbook, false, HostProfile::new(HostKind::local())).unwrap();
+    let sent = Rc::new(RefCell::new(Vec::<serde_json::Value>::new()));
+    let link = calc_vba::calcforms::MessageLink::start({
+        let sent = sent.clone();
+        move |message| sent.borrow_mut().push(serde_json::from_str(&message).unwrap())
+    });
+    host.remember_choices(Rc::new(Files(Kept::default())), None);
+    host.keep_to_own_window(&Rc::default());
+    host.start_file_macros(
+        calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(MacroSecurity::Unguarded), calc_host_vba::FileOrigin::Local,
+    ).unwrap();
+    host.show_waiting_prompt();
+    assert!(runtime.macro_waits());
+    assert_eq!(runtime.open_workbook_ids().len(), 3);
+    let form = sent.borrow().iter().find_map(|message| message.get("open").map(|open| open["form"].clone())).expect("a form");
+    assert!(link.take(serde_json::json!({ "form": form, "event": "close" }).to_string()).unwrap());
+    assert!(host.form_input_came().unwrap());
+    assert!(!runtime.macro_waits());
+    let texts = |id: u64| {
+        let session = runtime.session_of(id).unwrap();
+        let session = session.borrow();
+        assert!(session.workbook_event_failures().failures.is_empty(), "{:?}", session.workbook_event_failures().failures);
+        let sheet = session.host().sheets()[0].id();
+        [1, 2].map(|row| {
+            match session.host().model().cell(calc_host::value::CellKey::new(sheet, row, 2).unwrap()) {
+                Some(calc_host::CellInput::Text(text)) => text.text().to_string_lossy(),
+                other => format!("{other:?}"),
+            }
+        })
+    };
+    let ids = runtime.open_workbook_ids();
+    let (first, middle) = (texts(ids[0]), texts(ids[1]));
+    assert_eq!(first, ["after Middle.xlsm after Last.xlsm after", "left"]);
+    assert_eq!(middle, ["after Last.xlsm after", "left"]);
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 /// The choices kept for each workbook, with its file on this computer.
