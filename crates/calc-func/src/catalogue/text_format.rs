@@ -1124,7 +1124,8 @@ fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 }
 
 /// ASC and DBCS change character widths only under a double-byte language; under every other
-/// profile Excel gives the text as it is (Excel 16.0.20527 under en-ZA, the catalogue's sheet
+/// profile, and under ja-JP with a system code page of another language (16.0.20729, dc-nq3s7),
+/// Excel gives the text as it is (Excel 16.0.20527 under en-ZA, the catalogue's sheet
 /// dczsn3_bytes: full-width and half-width forms, kana, CJK and Hangul are kept). Under the
 /// ja-JP, ko-KR and zh-CN profiles they are refused (bead dc-zsn.3).
 ///
@@ -1133,13 +1134,15 @@ fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 /// 127 emoji and "a" the text, of 256 a's typed or in a cell, of 128 emoji and of 255 a's and
 /// U+0000 #VALUE!); a lone surrogate is kept. The limit is measured under en-ZA only, so a
 /// double-byte language refuses a long text as it refuses a short one.
-fn width_conversion(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
+fn width_conversion(site: &Site<'_>, a: &[CalcValue], widens: bool) -> Step<CalcValue> {
     // An argument's error comes first, whatever the language; a blank cell and a left-out argument
     // read as empty text.
     let text = text_arg(site, a, 0)?;
-    // No editing language can change the width of a string with no characters.
-    // Retained Excel captures independently confirm ASC("") and DBCS("").
-    if !text.utf16_code_units().is_empty() && double_byte_language(site) {
+    // No language can change the width of a string with no characters (Excel captures of ASC("") and
+    // DBCS("")), and ASC, which only narrows, leaves ASCII as it is.
+    let units = text.utf16_code_units();
+    let settled = units.is_empty() || !widens && units.len() <= 255 && units.iter().all(|&unit| unit < 0x80);
+    if !settled && double_byte_language(site) {
         return Err(site.not_modelled(None));
     }
     if text.len_utf16_code_units() > 255 {
@@ -1880,8 +1883,8 @@ ported_shared_family! {
     6 valuetotext_fn |s, a, sv| { valuetotext(s, a) }
     7 arraytotext_fn |s, a, sv| { arraytotext(s, a, sv) }
     8 bahttext_fn |s, a, sv| { bahttext(s, a) }
-    9 asc_fn |s, a, sv| { width_conversion(s, a) }
-    10 dbcs_fn |s, a, sv| { width_conversion(s, a) }
+    9 asc_fn |s, a, sv| { width_conversion(s, a, false) }
+    10 dbcs_fn |s, a, sv| { width_conversion(s, a, true) }
     // JIS: Excel 16.0.20527 for Windows answers #NAME? to every call (the fn1-jis bank rows,
     // text, number, logical and empty arguments alike), so the name is held as absent. JIS is not
     // in the dispatch table (Excel holds no such name), no spelling resolves to it (a formula
