@@ -42,7 +42,7 @@ it no log is written.
 Unifying them costs little before the first release and a migration after it. Section 3 proposes one
 function that decides the data root; the portable mode and the macOS seam both need it.
 
-Every product says version 0.2.0 since 25 December 2026.
+Every product says version 0.3.0 since 26 December 2026.
 
 ## 2. Route (a): the signed Windows installer
 
