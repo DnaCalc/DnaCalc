@@ -18,7 +18,7 @@
 //! An error only matters once a substitution is made: without a match the text comes back as it is.
 
 use super::parse::{is_name_char, is_name_start};
-use super::PatternError::{self, Invalid, Unsupported};
+use super::PatternError::{self, Invalid, TooLong};
 use super::{RegexMatch, RegexMatches};
 use crate::ported::text_kernels as tk;
 use crate::value::ExcelText;
@@ -53,16 +53,15 @@ enum Piece {
     End,
 }
 
-/// A replacement PCRE2 rejects is [`Invalid`], `#VALUE!` once a substitution is made. One nested deeper than
-/// [`NEST_LIMIT`] is `Unsupported`.
+/// A replacement PCRE2 rejects is [`Invalid`], `#VALUE!` once a substitution is made.
 type Read<T> = Result<T, PatternError>;
 
-/// How deep `${n:-...}` and `${n:+...}` may stand inside each other: a limit of this engine, which reads them by recursion.
-const NEST_LIMIT: usize = 250;
+/// How deep `${n:-...}` and `${n:+...}` may stand inside each other; one deeper is `#VALUE!` (Excel 16.0.20729).
+const NEST_LIMIT: usize = 10;
 
-/// The longest text a call builds, in characters: a limit of this engine. The arguments of one call can ask for
-/// terabytes.
-const OUTPUT_LIMIT: usize = 1 << 24;
+/// The longest text a call builds, in UTF-16 code units (Excel 16.0.20729: 65,535 characters stand in the cell and are
+/// saved whole, 65,536 are `#CALC!`).
+const OUTPUT_LIMIT: usize = 65_535;
 
 struct Reader<'a> {
     p: &'a [char],
@@ -165,7 +164,7 @@ impl Reader<'_> {
                 }
                 self.depth += 1;
                 if self.depth > NEST_LIMIT {
-                    return Err(Unsupported);
+                    return Err(Invalid);
                 }
                 let piece = if self.eat('-') {
                     let unset = self.pieces(&['}'])?;
@@ -454,7 +453,7 @@ impl Context<'_> {
         let chars = &self.matches.chars;
         for piece in pieces {
             if out.len() + forcing.pending.len() > OUTPUT_LIMIT {
-                return Err(Unsupported);
+                return Err(TooLong);
             }
             let range = match piece {
                 Piece::Text(ch) => {
@@ -500,7 +499,7 @@ impl Context<'_> {
 }
 
 /// The text with the selected matches replaced. Excel has no length cap at a cell's 32,767 characters
-/// (LEN(REGEXREPLACE(REPT("a",20000),"a","bb")) is 40000); a text past [`OUTPUT_LIMIT`] is `Unsupported`.
+/// (LEN(REGEXREPLACE(REPT("a",20000),"a","bb")) is 40000); a text past [`OUTPUT_LIMIT`] is [`TooLong`].
 pub(crate) fn substitute(matches: &RegexMatches, selected: &[RegexMatch], replacement: &Replacement) -> Read<Vec<char>> {
     let pieces = replacement.0.as_ref().map_err(|error| *error)?;
     let chars = &matches.chars;
@@ -515,5 +514,5 @@ pub(crate) fn substitute(matches: &RegexMatches, selected: &[RegexMatch], replac
         cursor = end.max(cursor);
     }
     out.extend_from_slice(&chars[cursor.min(chars.len())..]);
-    Ok(out)
+    if out.iter().map(|ch| ch.len_utf16()).sum::<usize>() > OUTPUT_LIMIT { Err(TooLong) } else { Ok(out) }
 }

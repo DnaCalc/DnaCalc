@@ -51,6 +51,8 @@ pub(crate) enum PatternError {
     Unsupported,
     /// A pattern PCRE2 does not compile: the call is `#VALUE!`.
     Invalid,
+    /// A replaced text longer than Excel builds: the call is `#CALC!`.
+    TooLong,
 }
 use PatternError::Invalid;
 

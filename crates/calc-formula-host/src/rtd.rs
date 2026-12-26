@@ -13,6 +13,7 @@ use calc_fml::rtd::{RtdDisposition, RtdEvent, RtdLedger};
 use calc_fml::{RtdConnection, RtdConnector, RtdLease, RtdRead, TopicKey};
 use calc_func::value::{CalcValue, CellKey};
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 /// One RTD value the session admitted: its topic, lease and sequence, and the value.
@@ -23,6 +24,9 @@ pub struct RtdAdmission {
     pub sequence: u64,
     pub value: CalcValue,
 }
+
+/// The most admissions kept for an owner that has not asked for them.
+const MOST_ADMISSIONS: usize = 1 << 16;
 
 type Connected = Rc<RefCell<Vec<(TopicKey, RtdLease, u64, CalcValue)>>>;
 
@@ -35,7 +39,8 @@ pub(crate) struct SessionRtd {
     reads: Vec<RtdRead>,
     invocations: std::collections::BTreeSet<u64>,
     unread: Vec<(TopicKey, RtdLease)>,
-    admissions: Vec<RtdAdmission>,
+    /// The latest [`MOST_ADMISSIONS`] since the owner last asked.
+    admissions: VecDeque<RtdAdmission>,
 }
 
 /// The owner's connector with a record of every provisional value it returned, which the session
@@ -149,7 +154,10 @@ impl SessionRtd {
         );
         if disposition == RtdDisposition::Accepted {
             self.ledger = next;
-            self.admissions.push(RtdAdmission {
+            if self.admissions.len() == MOST_ADMISSIONS {
+                self.admissions.pop_front();
+            }
+            self.admissions.push_back(RtdAdmission {
                 topic,
                 lease,
                 sequence,
@@ -189,6 +197,6 @@ impl SessionRtd {
     }
 
     pub(crate) fn take_admissions(&mut self) -> Vec<RtdAdmission> {
-        std::mem::take(&mut self.admissions)
+        std::mem::take(&mut self.admissions).into()
     }
 }

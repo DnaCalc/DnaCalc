@@ -1,4 +1,4 @@
-use super::PatternError::{Invalid, Unsupported};
+use super::PatternError::{Invalid, TooLong, Unsupported};
 use super::*;
 
 fn all(text: &str, pattern: &str) -> Result<Vec<String>, PatternError> {
@@ -191,16 +191,16 @@ fn nested_negated_classes_compile_as_expressions() {
     assert_eq!(regex_matches("-", "(?[[a--]])", true, true).map(|_| ()), Err(Invalid));
 }
 
-/// What nests or chains in one extended class is read by recursion, so it is held to this engine's limits: a longer
-/// one is refused, not read until the stack ends.
+/// Round brackets in an extended class go as deep as Excel's (16.0.20729). What else nests or chains in one is read by
+/// recursion, so it is held to this engine's limits: a longer one is refused, not read until the stack ends.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn deep_extended_classes_are_refused() {
     let compiled = |pattern: String| parse_regex_pattern(&pattern, true).map(|_| ());
     let nested = |open: &str, close: &str, count: usize| format!("(?[{}[a]{}])", open.repeat(count), close.repeat(count));
-    assert_eq!(compiled(nested("(", ")", 200)), Ok(()));
+    assert_eq!(compiled(nested("(", ")", 13)), Ok(()));
     assert_eq!(compiled(nested("!", "", 200)), Ok(()));
-    assert_eq!(compiled(nested("(", ")", 16_000)), Err(Unsupported));
+    assert_eq!(compiled(nested("(", ")", 14)), Err(Invalid));
     assert_eq!(compiled(nested("!", "", 32_000)), Err(Unsupported));
     for operator in ["+", "&", "-", "^"] {
         assert_eq!(compiled(format!("(?[[a]{}])", format!("{operator}[a]").repeat(900))), Ok(()));
@@ -248,11 +248,11 @@ fn replacements_are_held_to_a_depth_and_a_length() {
         substitute(&matches, &matches.found, &parse_replacement(replacement)).map(|out| out.len())
     };
     let nested = |count: usize| format!("{}x{}", "${1:-".repeat(count), "}".repeat(count));
-    assert_eq!(replaced("a", "a|(b)", &nested(200)), Ok(1));
-    assert_eq!(replaced("a", "a|(b)", &nested(5_000)), Err(Unsupported));
+    assert_eq!(replaced("a", "a|(b)", &nested(10)), Ok(1));
+    assert_eq!(replaced("a", "a|(b)", &nested(11)), Err(Invalid));
     let long = "a".repeat(32_000);
-    assert_eq!(replaced(&long, "a", &"x".repeat(32_000)), Err(Unsupported));
-    assert_eq!(replaced(&long, "a", &format!("\\U{}", "x".repeat(32_000))), Err(Unsupported));
-    assert_eq!(replaced(&long, "a+", &"$0".repeat(500)), Ok(16_000_000));
-    assert_eq!(replaced(&long, "a+", &"$0".repeat(16_000)), Err(Unsupported));
+    assert_eq!(replaced(&long, "a", &"x".repeat(32_000)), Err(TooLong));
+    assert_eq!(replaced(&long, "a", &format!("\\U{}", "x".repeat(32_000))), Err(TooLong));
+    assert_eq!(replaced(&long, "a+", &format!("$0$0{}", "x".repeat(1_535))), Ok(65_535));
+    assert_eq!(replaced(&long, "a+", &format!("$0$0{}", "x".repeat(1_536))), Err(TooLong));
 }

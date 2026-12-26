@@ -992,7 +992,7 @@ fn compiled_regex(
 
 fn regex_exit(site: &Site<'_>, error: k::PatternError) -> Exit {
     match error {
-        k::PatternError::Invalid => Exit::Error(WorksheetErrorCode::Value),
+        k::PatternError::Invalid | k::PatternError::TooLong => Exit::Error(WorksheetErrorCode::Value),
         k::PatternError::Unsupported => site.not_modelled(Some(1)),
     }
 }
@@ -1120,6 +1120,7 @@ fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             Ok(CalcValue::text(ExcelText::from_utf16_code_units(units)))
         }
         Err(k::PatternError::Invalid) => fail(WorksheetErrorCode::Value),
+        Err(k::PatternError::TooLong) => fail(WorksheetErrorCode::Calc),
         Err(k::PatternError::Unsupported) => Err(site.not_modelled(Some(2))),
     }
 }

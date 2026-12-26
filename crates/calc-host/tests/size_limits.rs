@@ -48,11 +48,12 @@ fn formulas_over_the_whole_sheet_answer_or_refuse() {
         "=SCAN(0,A:XFD,LAMBDA(a,x,a+x))",
         "=MAP(SEQUENCE(1000000),SEQUENCE(1,1000000),LAMBDA(x,y,x))",
         "=PIVOTBY(SEQUENCE(9000),SEQUENCE(9000),SEQUENCE(9000),SUM)",
-        "=LEN(REGEXREPLACE(REPT(\"a\",32767),\"a\",REPT(\"b\",32767)))",
     ] {
         enter(&mut book, 1, 1, text);
         assert_eq!(shown(&book, 1, 1), "refused", "{text}");
     }
+    enter(&mut book, 1, 1, "=LEN(REGEXREPLACE(REPT(\"a\",32767),\"a\",REPT(\"b\",32767)))");
+    assert_eq!(shown(&book, 1, 1), "Error(Calc)");
     // One cell to the right the sheet has no room, whatever its cells hold.
     enter(&mut book, 1, 1, "");
     enter(&mut book, 2, 2, "=A:XFD");
@@ -105,4 +106,48 @@ fn a_data_table_follows_a_chain_of_thousands_of_formulas() {
     let edits = table(&book, 4);
     assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
     assert_eq!((shown(&book, 2, 4), shown(&book, 3, 4)), ("Number(4009.0)".into(), "Number(4019.0)".into()));
+}
+
+/// Native-only: opens a package through the desktop reader.
+#[test]
+fn rtd_values_that_nobody_asks_for_are_not_all_kept() {
+    let mut book = with_rows("");
+    let topic = calc_host::TopicKey::new("Probe.Progid", "", &["t".to_owned()]);
+    let last = 70_000;
+    for sequence in 1..=last {
+        book.update_rtd(topic.clone(), calc_host::RtdLease(1), sequence, calc_host::value::CalcValue::number(1.0));
+    }
+    let kept = book.take_rtd_admissions();
+    assert_eq!((kept.len(), kept.last().unwrap().sequence), (65_536, last));
+    assert!(book.take_rtd_admissions().is_empty());
+}
+
+/// Native-only: opens a package through the desktop reader.
+#[test]
+fn calls_of_a_value_nest_as_deep_as_calls_of_a_name() {
+    let mut book = with_rows("");
+    let nested = |depth: usize| format!("={}7{}", "LAMBDA(x,x)(".repeat(depth), ")".repeat(depth));
+    enter(&mut book, 1, 1, &nested(64));
+    assert_eq!(shown(&book, 1, 1), "Number(7.0)");
+    let at = at(&book, 1, 1);
+    for depth in [65, 600] {
+        assert!(!book.dispatch(SkinIntent::EnterCell { at, text: nested(depth).into() }).accepted(), "{depth}");
+    }
+}
+
+/// Native-only: opens a package through the desktop reader.
+#[test]
+fn a_mean_of_the_largest_and_smallest_numbers_is_a_number() {
+    // Excel 16.0.20729.
+    let mut book = with_rows("");
+    for (text, mean) in [
+        ("=GEOMEAN(SEQUENCE(1000,1,1E300,0))", 1e300),
+        ("=GEOMEAN(SEQUENCE(1000,1,9.9E307,0))", 9.9e307),
+        ("=GEOMEAN(SEQUENCE(1000,1,1E-300,0))", 1e-300),
+        ("=GEOMEAN(SEQUENCE(1000,1,1E-307,0))", 1e-307),
+        ("=GEOMEAN({1E200,1E200})", 1e200),
+    ] {
+        enter(&mut book, 1, 1, text);
+        assert_eq!(shown(&book, 1, 1), format!("Number({mean:?})"), "{text}");
+    }
 }
