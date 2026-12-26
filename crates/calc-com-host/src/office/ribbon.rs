@@ -1,26 +1,29 @@
 use super::*;
-use crate::ribbon::{Button, Place, Ribbon, RibbonButton};
+use crate::projection::message;
 use calc_object_model::Descriptor;
+use calc_xml::{LiveRibbon, RibbonAnswer, RibbonArgument, RibbonDocument, RibbonInput, RibbonQuestion, XmlPart};
+use std::collections::BTreeMap;
+use windows::Win32::System::Com::STATFLAG_NONAME;
+use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
+use windows::Win32::System::Com::{STATSTG, STREAM_SEEK_SET};
+use windows::Win32::System::Ole::IPicture;
+use windows::Win32::System::Variant::{VAR_CHANGE_FLAGS, VT_BOOL, VT_BSTR, VT_DISPATCH, VT_EMPTY, VT_NULL, VT_UNKNOWN, VariantChangeType};
 
-pub(super) struct LiveRibbon {
+/// The ribbon of one connected add-in.
+pub(super) struct Provided {
     ui: Rc<Node>,
-    buttons: Vec<LiveButton>,
+    live: LiveRibbon,
+    /// The object of each control that the add-in was asked about, by id and tag.
+    controls: RefCell<BTreeMap<(String, String), Rc<Node>>>,
 }
 
-struct LiveButton {
-    spec: Button,
-    control: Rc<Node>,
-    tab: Rc<Node>,
-    group: Rc<Node>,
-    revision: Cell<u64>,
-    view: RefCell<Option<RibbonButton>>,
-}
-
-impl LiveButton {
-    fn invalidate(&self) {
-        self.revision.set(self.revision.get().wrapping_add(1));
-        self.view.take();
-    }
+/// What a COM add-in has on the ribbon.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ComRibbon {
+    pub progid: String,
+    pub ribbon: RibbonDocument,
+    /// What its callbacks failed at. Their controls are off.
+    pub errors: Vec<String>,
 }
 
 impl Office {
@@ -102,11 +105,7 @@ impl Office {
                 _ => return values::mismatch(),
             },
         };
-        for button in &ribbon.buttons {
-            if id.as_deref().is_none_or(|id| [&button.spec.id, &button.spec.group.id, &button.spec.tab.id].iter().any(|known| *known == id)) {
-                button.invalidate();
-            }
-        }
+        ribbon.live.invalidate(id.as_deref());
         self.mark_ribbon_changed();
         Ok(AutoValue::Empty)
     }
@@ -114,8 +113,7 @@ impl Office {
     pub(super) fn forget_ribbon(&self, addin: &Addin) {
         if let Some(ribbon) = addin.ribbon.take() {
             let mut nodes = self.nodes.borrow_mut();
-            for node in std::iter::once(&ribbon.ui).chain(ribbon.buttons.iter().flat_map(|b| [&b.control, &b.tab, &b.group]))
-            {
+            for node in std::iter::once(&ribbon.ui).chain(ribbon.controls.borrow().values()) {
                 node.deleted.set(true);
                 nodes.remove(&Self::key(node));
             }
@@ -128,32 +126,16 @@ impl Office {
         if xml.is_empty() || data.ribbon_initialized.replace(true) {
             return Ok(());
         }
-        let parsed = Ribbon::parse(&xml).map_err(|error| {
+        let parsed = RibbonDocument::parse(&XmlPart::from_bytes("ribbon", xml.into_bytes())).map_err(|error| {
             AutoError::excel(1004, format!("{} ribbon XML: {error}", data.progid))
         })?;
+        let on_load = parsed.root.attribute("onLoad").filter(|name| !name.is_empty()).map(str::to_owned);
         let ui = self.make(node.target.clone(), Role::RibbonUi)?;
-        let mut buttons = Vec::new();
-        for spec in parsed.buttons {
-            let make = |id: &str, tag: &str| -> Result<_> {
-                let control = self.make(node.target.clone(), Role::RibbonControl)?;
-                control.ribbon_id.replace(text(id));
-                control.ribbon_tag.replace(text(tag));
-                Ok(control)
-            };
-            buttons.push(LiveButton {
-                control: make(&spec.id, &spec.tag)?,
-                tab: make(&spec.tab.id, &spec.tab.tag)?,
-                group: make(&spec.group.id, &spec.group.tag)?,
-                spec,
-                revision: Cell::new(0),
-                view: RefCell::default(),
-            });
-        }
-        let ribbon = Rc::new(LiveRibbon { ui, buttons });
+        let ribbon = Rc::new(Provided { ui, live: LiveRibbon::new(parsed), controls: RefCell::default() });
         data.ribbon.replace(Some(ribbon.clone()));
-        if let Some(name) = parsed.on_load {
+        if let Some(name) = on_load {
             // An add-in without the callback, or whose callback fails, keeps its ribbon.
-            let loaded = self.ribbon_invoke(data, &name, &ribbon.ui);
+            let loaded = self.wrapped(&ribbon.ui).and_then(|ui| self.ribbon_invoke(data, &name, vec![ui]));
             if !data.connected.get() {
                 loaded?;
             }
@@ -161,7 +143,12 @@ impl Office {
         Ok(())
     }
 
-    fn ribbon_invoke(&self, data: &Addin, name: &str, argument: &Node) -> Result<VARIANT> {
+    fn wrapped(&self, node: &Node) -> Result<VARIANT> {
+        Ok(VARIANT::from(self.state()?.wrap(&node.target)?))
+    }
+
+    /// Call the add-in's procedure `name` with `arguments`, in their order.
+    fn ribbon_invoke(&self, data: &Addin, name: &str, mut arguments: Vec<VARIANT>) -> Result<VARIANT> {
         let generation = data.generation.get();
         let _lease = data.lease.borrow().clone();
         // The ribbon of a VSTO add-in is an object of its own.
@@ -179,10 +166,11 @@ impl Office {
         if generation != data.generation.get() || !data.connected.get() {
             return failure(E_ABORT);
         }
-        let mut arg = VARIANT::from(self.state()?.wrap(&argument.target)?);
+        // The last one comes first.
+        arguments.reverse();
         let params = DISPPARAMS {
-            rgvarg: &mut arg,
-            cArgs: 1,
+            rgvarg: arguments.as_mut_ptr(),
+            cArgs: arguments.len() as u32,
             ..Default::default()
         };
         let mut result = VARIANT::default();
@@ -207,110 +195,134 @@ impl Office {
         Ok(result)
     }
 
-    fn ribbon_button(&self, data: &Addin, button: &LiveButton) -> Result<RibbonButton> {
-        if let Some(view) = button.view.borrow().as_ref() {
-            return Ok(view.clone());
-        }
-        let revision = button.revision.get();
-        let spec = &button.spec;
-        let get_bool = |callback: &Option<String>, control: &Node, default| -> Result<bool> {
-            if let Some(callback) = callback {
-                let result = self.ribbon_invoke(data, callback, control)?;
-                return bool::try_from(&result).map_err(status);
+    fn ribbon_control(&self, node: &Node, ribbon: &Provided, id: &str, tag: &str) -> Result<VARIANT> {
+        let key = (id.to_owned(), tag.to_owned());
+        let known = ribbon.controls.borrow().get(&key).cloned();
+        let control = match known {
+            Some(control) => control,
+            None => {
+                let control = self.make(node.target.clone(), Role::RibbonControl)?;
+                control.ribbon_id.replace(text(id));
+                control.ribbon_tag.replace(text(tag));
+                ribbon.controls.borrow_mut().insert(key, control.clone());
+                control
             }
-            Ok(default)
         };
-        let get_text = |callback: &Option<String>, control: &Node, default: &str| -> Result<String> {
-            if let Some(callback) = callback {
-                let result = self.ribbon_invoke(data, callback, control)?;
-                return Ok(BSTR::try_from(&result).map_err(status)?.to_string());
-            }
-            Ok(default.to_owned())
-        };
-        let place = |place: &Place, control: &Node| -> Result<(String, bool)> {
-            Ok((get_text(&place.get_label, control, &place.label)?, get_bool(&place.get_visible, control, place.visible)?))
-        };
-        let (tab, tab_visible) = place(&spec.tab, &button.tab)?;
-        let (group, group_visible) = place(&spec.group, &button.group)?;
-        let view = RibbonButton {
-            token: Self::key(&button.control),
-            tab,
-            group,
-            label: get_text(&spec.get_label, &button.control, &spec.label)?,
-            enabled: get_bool(&spec.get_enabled, &button.control, spec.enabled)? && spec.on_action.is_some(),
-            visible: get_bool(&spec.get_visible, &button.control, spec.visible)? && tab_visible && group_visible,
-        };
-        if revision == button.revision.get() {
-            button.view.replace(Some(view.clone()));
-        }
-        Ok(view)
+        self.wrapped(&control)
     }
 
-    pub fn ribbon_buttons(&self) -> Result<Vec<RibbonButton>> {
+    fn ribbon_answer(&self, node: &Node, data: &Addin, ribbon: &Provided, question: RibbonQuestion<'_>) -> RibbonAnswer {
+        let asked = || {
+            let mut arguments = match question.image {
+                Some(name) => vec![VARIANT::from(name)],
+                None => vec![self.ribbon_control(node, ribbon, question.id, question.tag)?],
+            };
+            arguments.extend(question.index.map(|index| VARIANT::from(index as i32)));
+            self.ribbon_invoke(data, question.callback, arguments)
+        };
+        asked().and_then(|said| said_text(&said)).map_err(message)
+    }
+
+    /// The connected add-ins that have a ribbon.
+    fn ribbon_addins(&self) -> Result<Vec<(Rc<Node>, Rc<Addin>)>> {
+        if self.addin_mode.get() == AddinMode::Disabled || self.addins.get().is_none() {
+            return Ok(Vec::new());
+        }
+        let collection = self.addins()?;
+        let nodes = self.children(&collection).into_iter();
+        Ok(nodes.filter_map(|node| {
+            let data = node.addin.borrow().clone().filter(|data| data.connected.get())?;
+            Some((node, data))
+        }).collect())
+    }
+
+    pub fn com_ribbons(&self) -> Result<Vec<ComRibbon>> {
         if self.addin_mode.get() == AddinMode::Disabled || self.addins.get().is_none() {
             return Ok(Vec::new());
         }
         self.ribbons()?;
-        let collection = self.addins()?;
-        let mut buttons = Vec::new();
-        for node in self.children(&collection) {
-            let Some(data) = node
-                .addin
-                .borrow()
-                .clone()
-                .filter(|data| data.connected.get())
-            else {
-                continue;
-            };
+        let mut ribbons = Vec::new();
+        for (node, data) in self.ribbon_addins()? {
             self.initialize_ribbon(&node, &data)?;
-            let Some(ribbon) = data.ribbon.borrow().clone() else {
-                continue;
-            };
-            for button in &ribbon.buttons {
-                buttons.push(self.ribbon_button(&data, button)?);
+            let Some(provided) = data.ribbon.borrow().clone() else { continue };
+            let (ribbon, errors) = provided.live.snapshot(&mut |question| self.ribbon_answer(&node, &data, &provided, question));
+            // Its answers can have ended it.
+            if data.connected.get() {
+                ribbons.push(ComRibbon { progid: data.progid.clone(), ribbon, errors });
             }
         }
-        Ok(buttons)
+        Ok(ribbons)
     }
 
-    pub fn click_ribbon(&self, token: u64) -> Result<()> {
-        if self.addin_mode.get() == AddinMode::Disabled {
-            return failure(E_ACCESSDENIED);
+    fn with_ribbon<T>(&self, progid: &str, with: impl FnOnce(&Node, &Addin, &Provided, &RibbonDocument) -> std::result::Result<T, String>) -> std::result::Result<T, String> {
+        let addins = self.ribbon_addins().map_err(message)?;
+        let (node, data) = addins.into_iter().find(|(_, data)| data.progid.eq_ignore_ascii_case(progid)).ok_or("The add-in is not loaded.")?;
+        let provided = data.ribbon.borrow().clone().ok_or("The add-in has no buttons.")?;
+        let (shown, _) = provided.live.snapshot(&mut |question| self.ribbon_answer(&node, &data, &provided, question));
+        with(&node, &data, &provided, &shown)
+    }
+
+    pub fn use_ribbon(&self, progid: &str, id: &str, input: RibbonInput) -> std::result::Result<(), String> {
+        self.with_ribbon(progid, |node, data, provided, shown| {
+            let call = provided.live.used(shown, id, input, false)?;
+            self.mark_ribbon_changed();
+            let tag = tag_of(&shown.root, id).unwrap_or_default();
+            let mut arguments = vec![self.ribbon_control(node, provided, id, tag).map_err(message)?];
+            arguments.extend(call.arguments.into_iter().map(|argument| match argument {
+                RibbonArgument::Bool(on) => VARIANT::from(on),
+                RibbonArgument::Text(text) => VARIANT::from(text.as_str()),
+                RibbonArgument::Number(number) => VARIANT::from(number as i32),
+            }));
+            self.ribbon_invoke(data, &call.callback, arguments).map(drop).map_err(|why| format!("{}: {}", call.callback, message(why)))
+        })
+    }
+
+    pub fn ribbon_menu_opens(&self, progid: &str, menu: &str) -> std::result::Result<(), String> {
+        self.with_ribbon(progid, |_, _, provided, shown| {
+            if provided.live.opens(shown, menu) {
+                self.mark_ribbon_changed();
+            }
+            Ok(())
+        })
+    }
+}
+
+fn tag_of<'a>(element: &'a calc_xml::RibbonElement, id: &str) -> Option<&'a str> {
+    if element.id() == Some(id) {
+        return element.attribute("tag");
+    }
+    element.children.iter().find_map(|child| tag_of(child, id))
+}
+
+/// A callback's result as the text of an attribute.
+fn said_text(said: &VARIANT) -> Result<Option<String>> {
+    match said.vt() {
+        VT_EMPTY | VT_NULL => Ok(None),
+        VT_BOOL => Ok(Some(bool::try_from(said).map_err(status)?.to_string())),
+        VT_BSTR => Ok(Some(BSTR::try_from(said).map_err(status)?.to_string())),
+        // A picture. One that the page cannot show is as good as none.
+        VT_DISPATCH | VT_UNKNOWN => Ok(windows::core::IUnknown::try_from(said).ok().and_then(|object| picture_file(&object).ok()).and_then(crate::picture::address)),
+        _ => {
+            let mut told = VARIANT::default();
+            unsafe { VariantChangeType(&mut told, said, VAR_CHANGE_FLAGS(0), VT_BSTR) }.map_err(status)?;
+            Ok(Some(BSTR::try_from(&told).map_err(status)?.to_string()))
         }
-        let control = self.node(&ObjectRef::new(
-            id("IRibbonControl"),
-            ObjectKey::Host(token),
-        ))?;
-        if control.target.interface != id("IRibbonControl") {
-            return failure(E_INVALIDARG);
-        }
-        let addin = self.node(&control.parent)?;
-        let data = addin
-            .addin
-            .borrow()
-            .clone()
-            .filter(|data| data.connected.get())
-            .ok_or(AutoError::Disconnected)?;
-        let ribbon = data
-            .ribbon
-            .borrow()
-            .clone()
-            .ok_or(AutoError::Disconnected)?;
-        let button = ribbon
-            .buttons
-            .iter()
-            .find(|button| Self::key(&button.control) == token)
-            .ok_or(AutoError::Disconnected)?;
-        let view = self.ribbon_button(&data, button)?;
-        if !view.enabled || !view.visible {
-            return failure(E_ACCESSDENIED);
-        }
-        let action = button
-            .spec
-            .on_action
-            .as_deref()
-            .ok_or(AutoError::Status(E_ACCESSDENIED.0))?;
-        self.ribbon_invoke(&data, action, &control)?;
-        Ok(())
+    }
+}
+
+/// The file that a picture object writes of itself.
+fn picture_file(object: &windows::core::IUnknown) -> windows::core::Result<Vec<u8>> {
+    let picture: IPicture = object.cast()?;
+    unsafe {
+        let stream = CreateStreamOnHGlobal(Default::default(), true)?;
+        picture.SaveAsFile(&stream, true)?;
+        let mut about = STATSTG::default();
+        stream.Stat(&mut about, STATFLAG_NONAME)?;
+        let mut bytes = vec![0; about.cbSize as usize];
+        stream.Seek(0, STREAM_SEEK_SET, None)?;
+        let mut read = 0;
+        stream.Read(bytes.as_mut_ptr().cast(), bytes.len() as u32, Some(&mut read)).ok()?;
+        bytes.truncate(read as usize);
+        Ok(bytes)
     }
 }

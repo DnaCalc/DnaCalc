@@ -8,11 +8,16 @@ use calc_skin_host::SkinHost;
 use std::sync::Arc;
 
 fn xlam(module: &str) -> Vec<u8> {
-    let book = calc_doc::source_vba_package(&[
+    xlam_with_ribbon(module, None)
+}
+
+fn xlam_with_ribbon(module: &str, ribbon: Option<&str>) -> Vec<u8> {
+    let modules = [
         SourceModule { name: "Module1", kind: SourceModuleKind::Standard, source: module },
         SourceModule { name: "ThisWorkbook", kind: SourceModuleKind::Workbook, source: "" },
-    ])
-    .unwrap();
+    ];
+    let ribbon = calc_doc::SourceRibbon { office_2007: None, office_2010: ribbon.map(str::as_bytes), saved_toolbar: None };
+    let book = calc_doc::source_vba_package_with_ribbon(&modules, ribbon).unwrap();
     let source = calc_doc::open(Arc::new(MemorySource::new(book)), &Default::default()).unwrap();
     let policy = SavePolicy { format: SaveFormat::Spreadsheet(SpreadsheetFormat::Xlam), ..Default::default() };
     let mut bytes = Vec::new();
@@ -66,6 +71,9 @@ impl AddinProgram for Program {
     fn connect_com(&self, progid: &str, connect: bool) -> Result<(), String> {
         self.connected.borrow_mut().push((progid.into(), connect));
         Ok(())
+    }
+    fn press_com(&self, progid: &str, press: &RibbonPress) -> Result<(), String> {
+        Err(format!("{progid}: {press:?}"))
     }
     fn run_command(&self, addin: &str, command: &str, workbook: WorkbookId) -> Result<(), String> {
         run_on(&self.native, &self.macros, &self.host, addin, command, workbook)
@@ -783,6 +791,76 @@ fn a_recompiled_xll_has_buttons_on_the_ribbon() {
     program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
     page.tick();
     assert!(page.shown.borrow().is_empty(), "{:?}", page.shown);
+}
+
+/// Native-only: the VBA of an add-in file says what its tab and its entries of the cell menu show, fills a menu each time
+/// it opens, and hears what the person does there.
+#[cfg(unix)]
+#[test]
+fn a_vba_add_in_has_its_ribbon_and_its_entries_of_the_cell_menu() {
+    use calc_skin::{Invocation, SurfaceValue};
+    const MENU: &str = r#"
+        Private ui As IRibbonUI, count As Long
+        Public Sub Loaded(ribbon As IRibbonUI)
+            Set ui = ribbon
+        End Sub
+        Public Sub LabelOf(control As IRibbonControl, ByRef returned)
+            returned = control.Tag & " " & count
+        End Sub
+        Public Sub Recent(control As IRibbonControl, ByRef returned)
+            count = count + 1
+            returned = "<menu xmlns=""http://schemas.microsoft.com/office/2009/07/customui"">" & _
+                "<button id=""again"" tag=""T"" label=""Again " & count & """ onAction=""Go""/></menu>"
+        End Sub
+        Public Sub Go(control As IRibbonControl)
+            ActiveCell.Value = control.ID & "/" & control.Tag
+            ui.InvalidateControl "label"
+        End Sub
+        Public Sub Follow(control As IRibbonControl, pressed As Boolean)
+            ActiveCell.Value = "pressed " & pressed
+        End Sub
+    "#;
+    let xml = r#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="Loaded">
+        <ribbon><tabs><tab id="mine" label="Mine"><group id="g" label="Work">
+            <button id="label" tag="Run" getLabel="LabelOf" onAction="Go"/>
+        </group></tab></tabs></ribbon>
+        <contextMenus><contextMenu idMso="ContextMenuCell">
+            <button idMso="FormatCellsDialog" visible="false"/>
+            <toggleButton id="follow" label="Follow" insertBeforeMso="Cut" onAction="Follow"/>
+            <dynamicMenu id="recent" label="Recent" getContent="Recent" invalidateContentOnDrop="true"/>
+        </contextMenu></contextMenus></customUI>"#;
+    let folder = folder("vba-ribbon");
+    let file = folder.join("Menus.xlam");
+    std::fs::write(&file, xlam_with_ribbon(MENU, Some(xml))).unwrap();
+    let program = Program::start(&folder, MacroSecurity::Unguarded);
+    // As the program does: only then do the macros of an add-in reach the person's workbook.
+    program.host.follow_active_workbook();
+    let page = RibbonPage::open(&program);
+    program.browse(&file, MacroSecurity::Unguarded);
+    page.until("its entries", |page| page.find("Again 1").is_some());
+    assert!(page.find("Run 0").is_some() || page.find("Run 1").is_some(), "{:#?}", page.shown);
+
+    page.press("Again 1", Invocation::Click);
+    assert_eq!(program.shown(1), "again/T");
+    page.until("the new label", |page| page.find("Run 1").is_some());
+    page.press("Follow", Invocation::Toggle(true));
+    assert_eq!(program.shown(1), "pressed True");
+    page.until("the mark", |page| page.find("Follow").unwrap().0.props.get("pressed") == Some(&SurfaceValue::Boolean(true)));
+
+    // The page says that the cell menu opens.
+    let menu = page.shown.borrow().iter().find_map(|(id, (incarnation, revision, controls))| {
+        let menu = controls.iter().find(|control| control.kind == "contextMenu")?;
+        assert_eq!((menu.id.as_str(), menu.children.len()), ("ContextMenuCell", 3));
+        Some((menu.action.clone().unwrap(), *id, *incarnation, *revision))
+    });
+    let (action, id, incarnation, revision) = menu.unwrap();
+    let input = calc_skin::SurfaceInput::Invoke { action, how: Invocation::Click };
+    let request = calc_skin::WorkbookRequest::SurfaceInput { id, incarnation, revision, input };
+    page.page.handle(calc_skin::Packet { envelope: calc_skin::Envelope::new(8, calc_skin::Message::WorkbookRequest(request)), bytes: None });
+    page.until("the menu filled again", |page| page.find("Again 2").is_some());
+
+    program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
+    page.until("the unloading", |page| page.shown.borrow().is_empty());
 }
 
 /// Native-only: the ribbon class of an Excel-DNA add-in rebuilt for Linux is asked for its labels, states and pictures as

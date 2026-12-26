@@ -160,7 +160,10 @@ pictures as Excel does, shows the tab, and calls `onAction` when the person uses
 
 What is shown: tabs of the add-in's own and groups in the program's tabs (`idMso="TabHome"`); buttons, toggle buttons, check boxes, menus
 (a `dynamicMenu` is filled once, before it opens), split buttons, lists, combo and edit boxes. A gallery is a list, and a label is a button that does nothing.
-Not shown: the File page, context menus, tabs that belong to a selection, `startFromScratch`. `ActivateTab` does nothing: the
+Entries of the right-click menus (`contextMenus`) show in the menus of a cell, a table's cell, a PivotTable, a row, a column, a sheet tab,
+a shape, a picture, a chart and a form control, at the place that `insertBeforeMso` and `insertAfterMso` name; `visible="false"` on one of
+Excel's own entries hides it.
+Not shown: the File page, tabs that belong to a selection, `startFromScratch`. `ActivateTab` does nothing: the
 person chooses the tab.
 
 Pictures are the bytes of a PNG, SVG, GIF, JPEG or ICO file, or one of Office's names (`imageMso`) that DNA Calc has a picture for. In C#

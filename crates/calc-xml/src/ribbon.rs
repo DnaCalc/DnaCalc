@@ -107,7 +107,7 @@ impl RibbonKind {
             SplitButton => matches!(child, Button | ToggleButton | Menu),
             ComboBox => child == Item,
             DropDown => matches!(child, Item | Button),
-            Group | Box | Menu | ContextMenu => matches!(
+            Group | Box | Menu | DynamicMenu | ContextMenu => matches!(
                 child,
                 Button
                     | ToggleButton
@@ -146,6 +146,22 @@ impl RibbonElement {
             saved_toolbar: false,
             children: Vec::new(),
         }
+    }
+
+    /// Read the `menu` that a dynamic menu's `getContent` callback gave.
+    pub fn parse_menu(xml: &str) -> Result<Self, String> {
+        let part = XmlPart::from_bytes("menu", xml.as_bytes().to_vec());
+        let mut reader = part.reader();
+        let root = match reader.next_event().map_err(|why| why.to_string())? {
+            Some(XmlEvent::Start(root)) if root.name.local == "menu" => root,
+            _ => return Err("expected a menu".into()),
+        };
+        let namespace = match root.name.namespace.as_deref() {
+            Some(ns @ (RIBBON_2006 | RIBBON_2009)) => ns,
+            _ => return Err("expected a menu in an Office ribbon namespace".into()),
+        };
+        let children = read_children(&mut reader, namespace, RibbonKind::Menu, false)?;
+        Ok(Self { kind: RibbonKind::Menu, attributes: attributes(root.attributes), saved_toolbar: false, children })
     }
 
     /// A property or a callback name as declared on this element.

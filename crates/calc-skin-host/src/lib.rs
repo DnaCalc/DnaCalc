@@ -66,7 +66,7 @@ mod wire_session;
 mod workbook_choices;
 
 pub use addin_macros::AddinMacros;
-pub use addin_ribbon::{RibbonPress, RibbonRun, XllRibbon, ribbon_controls};
+pub use addin_ribbon::{LivePress, RibbonPress, RibbonRun, XllRibbon, live_press, ribbon_controls};
 pub use addins::{
     AddinChoice, AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, guide_says_it_loads, page_addin_routes,
     vba_addin_features,
