@@ -42,7 +42,7 @@ pub(crate) fn calling<T>(arguments: &[Variant], call: impl FnOnce() -> T) -> (T,
     (result, ANSWER.take())
 }
 
-fn is_missing(value: &Variant) -> bool {
+pub(crate) fn is_missing(value: &Variant) -> bool {
     matches!(crate::projection::variant_to_auto(value), Ok(AutoValue::Missing))
 }
 

@@ -749,10 +749,27 @@ impl TypeLibResolver for DescriptorTypeLibResolver {
     fn resolve(&self, request: &TypeLibResolveRequest) -> Option<TypeLibMetadataBlob> {
         match Self::match_library(request)? {
             "DnaCalcObjects" => Self::resolve_dnacalc_objects(request),
+            library if request.importlib_hint.as_deref() == Some(DATA_OBJECT_ONLY) => {
+                let ours = |name: &str| ["DataObject", "IDataAutoWrapper"].iter().any(|own| own.eq_ignore_ascii_case(name));
+                if !request.requested_coclass.as_deref().is_none_or(ours) {
+                    return None;
+                }
+                let mut blob = self.resolve_descriptor_library(library, request)?;
+                blob.coclass_names.retain(|name| ours(name));
+                if request.requested_coclass.is_none() {
+                    blob.constants.clear();
+                    blob.enum_type_names.clear();
+                }
+                Some(blob)
+            }
             library => self.resolve_descriptor_library(library, request),
         }
     }
 }
+
+/// The `import_lib` of a reference to the MSForms library that gives its DataObject and nothing
+/// else: beside CalcForms, whose library has the controls and the constants.
+pub(crate) const DATA_OBJECT_ONLY: &str = "MSForms DataObject";
 
 /// First token of the members the VBE adds to a UserForm; FM20's type library does not declare
 /// them (CalcForms FM20 facts, `FormEvents` "does not include Initialize, Activate, Deactivate,
