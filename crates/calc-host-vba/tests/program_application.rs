@@ -3,7 +3,7 @@
 use calc_func::UserFunctionContext;
 use calc_host::HostSession;
 use calc_host::automation::{
-    Actor, AutomationHost, CallerContext, FileOrigin, Grant, HostRuntime, ProgramAutomation, ProgramFiles,
+    Actor, AutomationHost, CallerContext, FileOrigin, Grant, HostRuntime, ProgramAutomation, ProgramFiles, WorkbookAutomation,
 };
 use calc_host_vba::{ApplicationOptions, ProjectGrant, install_application_in};
 use calc_macro_security::MacroSecurity;
@@ -242,6 +242,35 @@ fn events_reach_the_program_and_nothing_is_left_behind() {
     let runtime = Rc::downgrade(&client.runtime);
     drop(client);
     assert!(runtime.upgrade().is_none(), "the application ends with its model");
+}
+
+/// An add-in hears of the workbook that its own macro makes, before the call returns.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_jiaqa__a_listener_of_every_workbook_hears_of_a_new_one_from_its_start() {
+    let client = client();
+    let heard = Rc::new(Heard::default());
+    let kept = Rc::new(RefCell::new(Vec::new()));
+    let (events, disk, runtime, models) = (heard.clone(), client.disk.clone(), Rc::downgrade(&client.runtime), kept.clone());
+    client.runtime.on_workbook_made(Rc::new(move |id| {
+        let runtime = runtime.upgrade().unwrap();
+        let session = runtime.session_of(id).unwrap();
+        let host = Rc::new(Program { disk: disk.clone(), events: Cell::new(true) });
+        let model = Rc::new(WorkbookAutomation::with_runtime(host, &runtime));
+        let mut session = session.borrow_mut();
+        model.context_changed_from_host_in(session.host(), session.file_full_name(), Some(id));
+        session.set_workbook_event_observer(Some(model.observer_from_start(events.clone())));
+        models.borrow_mut().push(model);
+    }));
+    let told = || {
+        let mut told = heard.0.take();
+        // The workbook and the application both have events named WindowActivate and WindowDeactivate.
+        told.retain(|event| event.contains("Workbook") || event.contains("Window"));
+        told.dedup();
+        told
+    };
+    client.add();
+    assert_eq!(told(), ["NewWorkbook", "WorkbookActivate", "WindowActivate"]);
 }
 
 /// `Application.DnaCalcProcessor` is ours, so the type library has no such member and a client asks for it by name.

@@ -90,6 +90,11 @@ impl Client {
 
 /// Attach by process id and set a breakpoint at `line` of `module`.
 pub fn attached(module: &str, line: u32) -> Client {
+    attached_to(&json!({"name": module}), line)
+}
+
+/// As [`attached`], for a module the IDE names by `source` (a file: its `path`).
+pub fn attached_to(source: &Value, line: u32) -> Client {
     let mut client = Client::start();
     client.request(
         "initialize",
@@ -99,7 +104,7 @@ pub fn attached(module: &str, line: u32) -> Client {
     client.event("initialized");
     let breakpoints = client.request(
         "setBreakpoints",
-        json!({"source": {"name": module}, "breakpoints": [{"line": line}]}),
+        json!({"source": source, "breakpoints": [{"line": line}]}),
     );
     assert_eq!(
         breakpoints["breakpoints"][0]["verified"], true,

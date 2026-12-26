@@ -123,14 +123,26 @@ impl DesktopSession {
         Ok(())
     }
 
+    /// What the window had to recover is restored or discarded: only new changes bring it back.
+    pub(crate) fn settled(&self) -> std::io::Result<()> {
+        if self.window() == 1 || self.held.borrow().is_some() {
+            return Ok(());
+        }
+        self.forget_mark()
+    }
+
+    fn forget_mark(&self) -> std::io::Result<()> {
+        match std::fs::remove_file(mark(&self.profile, self.window())) {
+            Err(why) if why.kind() != std::io::ErrorKind::NotFound => Err(why),
+            _ => Ok(()),
+        }
+    }
+
     pub(crate) fn closed(&self) -> std::io::Result<()> {
         std::fs::write(self.closed_path(), &self.id)?;
         if self.window() != 1 {
             drop(self.held.take());
-            match std::fs::remove_file(mark(&self.profile, self.window())) {
-                Err(why) if why.kind() != std::io::ErrorKind::NotFound => return Err(why),
-                _ => {}
-            }
+            self.forget_mark()?;
         }
         Ok(())
     }
@@ -202,6 +214,14 @@ mod tests {
         drop(second);
         assert_eq!(lost_windows(&root), [2]);
         assert_eq!(free_window(&root, &[]), 3);
+        // It came back, and the person discarded what it had.
+        let again = session(&root, 2);
+        again.settled().unwrap();
+        assert!(lost_windows(&root).is_empty());
+        again.has_changes().unwrap();
+        again.settled().unwrap();
+        drop(again);
+        assert_eq!(lost_windows(&root), [2], "its new changes bring it back");
         std::fs::remove_dir_all(root).unwrap();
     }
 }
