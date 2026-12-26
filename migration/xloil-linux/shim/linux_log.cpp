@@ -1,6 +1,7 @@
 // dc-g5mi9: the Linux log sink behind xloil/Log.h (built without spdlog): level filter, optional file, UTF-8 lines.
 // Lives in libxloil_core so every xlOil library (core, xlOil_Python, add-ins) writes through one sink.
 #include <xloil/Log.h>
+#include <xloil/StringUtils.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -118,3 +119,34 @@ namespace xloil { namespace detail {
     return ok;
   }
 }}
+
+namespace xloil
+{
+  std::string detail::logFile()
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_file ? g_path : std::string();
+  }
+
+  std::wstring loggerAddRotatingFileSink(
+    const std::shared_ptr<HostLogger>&, const std::wstring_view& logFilePath, const char* logLevel, size_t maxFileSizeKb, size_t numFiles)
+  {
+    auto path = utf16ToUtf8(std::wstring(logFilePath));
+    std::replace(path.begin(), path.end(), '\\', '/');
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+    detail::logConfigure(logLevel, path.c_str(), maxFileSizeKb, numFiles);
+    return utf8ToUtf16(detail::logFile());
+  }
+}
+
+#include <xloil/LogWindow.h>
+
+namespace xloil
+{
+  /// There is no window: what went wrong while an add-in was opened goes to the log.
+  void loadFailureLogWindow(HINSTANCE, const std::wstring_view& msg, bool)
+  {
+    detail::logWrite(detail::LogError, utf16ToUtf8(std::wstring(msg)));
+  }
+}

@@ -2297,6 +2297,109 @@ fn a_python_file_in_the_xloil_folder_is_an_add_in() {
     assert_eq!((value(0), value(1)), (6.5.into(), "from another thread".into()), "{text}");
 }
 
+/// Native-only: the workbooks that xlOil tests itself with, against the values that Excel saved in them. What differs is
+/// listed with its reason. `migration/linux-addins.sh test` runs it.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD, XLOIL_PYTHON_PACKAGE, and numpy, pandas and tzdata"]
+fn xloils_own_test_workbooks_calculate_as_in_excel() {
+    let build = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD"));
+    let package = PathBuf::from(std::env::var("XLOIL_PYTHON_PACKAGE").expect("XLOIL_PYTHON_PACKAGE"));
+    let tests = package.join("../../../tests");
+    let at = PathBuf::from(temp("xloil-books"));
+    let _ = std::fs::remove_dir_all(&at);
+    std::fs::create_dir_all(&at).unwrap();
+    // Each in a process of its own: Python starts once in one.
+    let run = |addin: &Path, arguments: &[&str]| -> Value {
+        let ran = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+            .env_remove("PYTHONPATH")
+            .env("XLOIL_SETTINGS_DIR", &at)
+            .args(arguments)
+            .args(["--json", "--macro-level", "unguarded", "--addin", addin.to_str().unwrap()])
+            .output()
+            .unwrap();
+        serde_json::from_slice(&ran.stdout).unwrap_or_else(|_| panic!("{ran:?}"))
+    };
+    let different = |report: &Value| -> Vec<String> {
+        let cells = report["cells"].as_array().unwrap().iter().filter(|cell| cell["status"] != "matched");
+        cells.map(|cell| cell["cell"].as_str().unwrap().rsplit('!').next().unwrap().to_owned()).collect()
+    };
+    let compared = |book: &str, addin: &Path| {
+        let own = at.join(Path::new(book).file_name().unwrap());
+        std::fs::copy(tests.join(book), &own).unwrap();
+        run(addin, &["diff", own.to_str().unwrap()])
+    };
+
+    // C++. The name of a kept database has the workbook's name in it.
+    let sql = compared("AutoSheets/TestSQL.xlsx", &build.join("kit-cpp/xlOil.xll"));
+    assert_eq!((sql["matched"].as_u64(), different(&sql)), (Some(57), vec!["E22".into(), "E23".into()]));
+    // A sheet that sorts random numbers.
+    let utils = compared("AutoSheets/TestUtils.xlsx", &build.join("kit-cpp/xlOil.xll"));
+    let others = utils["cells"].as_array().unwrap().iter()
+        .filter(|cell| cell["status"] != "matched" && !cell["cell"].as_str().unwrap().starts_with("Sort!")).count();
+    assert_eq!((utils["matched"].as_u64(), others), (Some(453), 1), "one is the name of a kept value");
+    // testTranspose: the saved values are not the transpose of its argument, ours are.
+    let own = compared("TestAddin/TestTestAddin.xlsx", &build.join("TestAddin.xll"));
+    assert_eq!((own["matched"].as_u64(), different(&own)), (Some(22), ["B11", "C11", "C12"].map(String::from).to_vec()));
+
+    // Python: the workbook brings the file beside it.
+    std::fs::write(at.join("xlOil.ini"), "[Addin]\nPlugins=[\"xlOil_Python\"]\n[xlOil_Python]\nWorkbookModule=\"*.py\"\n").unwrap();
+    let sheets = tests.join("AutoSheets");
+    let code = std::fs::read_to_string(sheets.join("PythonTest.py")).unwrap();
+    let code = code.replace("ctypes.windll.kernel32.GetCurrentThreadId(None)", "__import__('threading').get_native_id()");
+    std::fs::write(at.join("PythonTest.py"), code).unwrap();
+    std::fs::copy(sheets.join("TestModule.py"), at.join("TestModule.py")).unwrap();
+    let xloil = build.join("kit/xlOil.xll");
+    let python = compared("AutoSheets/PythonTest.xlsx", &xloil);
+    let expected = [
+        ("B3", "all the checks"), ("B51", "Office's product code"), ("D51", "Office's product code"),
+        ("D19", "a file's name"), ("G42", "a file's name"), ("D43", "a file's name"), ("C53", "a file's name"),
+        ("D53", "a file's name"), ("J60", "a file's name"), ("K63", "a file's name"), ("C129", "a file's name"),
+        ("D129", "a file's name"),
+        ("D91", "one of two dates, 1 ULP: not yet compared with this xlOil in Excel"),
+        ("E100", "a thread"), ("F100", "a thread"), ("G100", "a thread"),
+        ("B103", "a Windows path, tried below"), ("D103", "a Windows path"), ("B104", "a Windows path"),
+        ("D104", "a Windows path"), ("D105", "a Windows path"), ("D106", "a Windows path"),
+        ("C117", "a fault of an older xlOil"), ("D117", "a fault of an older xlOil"), ("C127", "a fault of an older xlOil"),
+        ("D127", "a fault of an older xlOil"),
+    ];
+    let unexpected: Vec<_> = different(&python).into_iter().filter(|cell| expected.iter().all(|(own, _)| own != cell)).collect();
+    assert_eq!(unexpected, Vec::<String>::new());
+    assert_eq!(python["matched"].as_u64(), Some(157));
+    // A cell loads another file, and the functions of that file calculate at once.
+    let book = at.join("PythonTest.xlsx");
+    let import = "=xloImport(pyWbPath()&\"/TestModule.py\",\"*\")";
+    let report = run(&xloil, &[
+        "set", book.to_str().unwrap(), "Test 1!D103", import, "Test 1!AZ1", "=AND(B94,B103,B104)", "Test 1!AZ2", "=D106",
+    ]);
+    assert_eq!((&report["cells"][1]["value"]["value"], &report["cells"][2]["value"]["value"]), (&json!(true), &json!(16.0)), "{report}");
+    // The button that runs xlOil's own test of commands: ranges, formulas, calculation and Application.Run.
+    let report = run(&xloil, &["run", book.to_str().unwrap(), "--macro", "pyPressRunTests", "Test 1!G1", "Test 1!H1"]);
+    let told: Vec<_> = (0..2).map(|cell| report["cells"][cell]["value"]["value"].clone()).collect();
+    assert_eq!(json!(told), json!(["OK", "Pythian"]), "{report}");
+}
+
+/// Native-only: xlOil's folder for authors in C++, as they use it: the script compiles the first example.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD"]
+fn xloils_folder_for_cpp_authors_compiles_an_add_in() {
+    let kit = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit-cpp");
+    let at = PathBuf::from(temp("xloil-cpp"));
+    std::fs::create_dir_all(&at).unwrap();
+    let addin = at.join("FirstAddin.xll");
+    let compiled = std::process::Command::new(kit.join("xloil-c++"))
+        .arg(kit.join("FirstAddin.cpp")).arg("-o").arg(&addin).output().unwrap();
+    assert!(compiled.status.success(), "{compiled:?}");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dna-calc-preview/tests/fixtures/diff.xlsx");
+    let ran = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+        .args(["set", source.to_str().unwrap(), "Z1", "=greetFrom(\"Linux\")", "Z2", "=meanAbove({1,5,7},4)"])
+        .args(["--json", "--macro-level", "unguarded", "--addin", addin.to_str().unwrap()])
+        .output().unwrap();
+    let report: Value = serde_json::from_slice(&ran.stdout).unwrap_or_else(|_| panic!("{ran:?}"));
+    assert_eq!((&report["cells"][0]["value"]["value"], &report["cells"][1]["value"]["value"]), (&json!("Hello from C++, Linux!"), &json!(6.0)), "{report}");
+}
+
 /// Native-only: the first add-ins of docs/architecture/LINUX_ADDINS.md, which `migration/linux-addins.sh test` built.
 #[cfg(target_os = "linux")]
 #[test]

@@ -312,6 +312,7 @@ pub(crate) fn submit(
                     worksheet: None,
                     opening: None,
                     early: Vec::new(),
+                    function_objects: None,
                     workbook: None,
                     workers: None,
                     pending_async: BTreeMap::new(),

@@ -3478,6 +3478,14 @@ pub fn publish_ready(
                 Some(&work.requirements),
                 work.volatile_input_version,
                 &|_| false,
+                // The call that waits for this prefix may itself fill an empty cell read here. Its readers are
+                // calculated again when it does.
+                &|at| {
+                    prefix
+                        && state.node_at(at).is_some_and(|producer| {
+                            work.progress.is_scheduled(producer) && !work.progress.is_evaluated(producer)
+                        })
+                },
             )
         });
         let permitted = if prefix {
@@ -3665,6 +3673,7 @@ pub fn finish(
                 work.facts_version,
                 Some(&work.requirements),
                 work.volatile_input_version,
+                &|_| false,
                 &|_| false,
             ) {
                 return Err(RecalcFailure::InvalidCertificate {
@@ -8361,6 +8370,7 @@ fn certificate_broken(
                         connector.provisional_pending(&read.topic, read.lease, read.sequence)
                     })
                 },
+                &|_| false,
             )
         })
 }

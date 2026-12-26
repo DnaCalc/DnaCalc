@@ -187,19 +187,36 @@ impl AddinMacros {
                 on.set(false);
             }
         }
-        let application = Rc::new(Application { events, model: RefCell::default() });
-        let model = Rc::new(WorkbookAutomation::with_caller(application.clone(), runtime, context));
-        application.model.replace(Rc::downgrade(&model));
+        let model = Application::model(events, None, runtime, context);
         *last = Some((workbook, model.clone()));
         model
     }
 }
 
 /// The application's switches belong to the runtime, and the session comes with each run.
-struct Application {
+pub(crate) struct Application {
     events: Rc<Cell<bool>>,
+    /// `None` for commands: no cell calculates while they run.
+    lend: Option<LendInvocation>,
     /// The model that it belongs to, which knows the open workbooks.
     model: RefCell<Weak<WorkbookAutomation>>,
+}
+
+/// Gives the call of the worksheet function that runs to its argument, once. `Ok(false)` when none runs.
+pub type LendInvocation = Rc<dyn Fn(&mut dyn FnMut(&mut dyn calc_func::UserFunctionContext)) -> Result<bool, String>>;
+
+impl Application {
+    pub(crate) fn model(
+        events: Rc<Cell<bool>>,
+        lend: Option<LendInvocation>,
+        runtime: &Rc<HostRuntime>,
+        context: CallerContext,
+    ) -> Rc<WorkbookAutomation> {
+        let application = Rc::new(Self { events, lend, model: RefCell::default() });
+        let model = Rc::new(WorkbookAutomation::with_caller(application.clone(), runtime, context));
+        application.model.replace(Rc::downgrade(&model));
+        model
+    }
 }
 
 impl ApplicationHost for Application {
@@ -224,9 +241,13 @@ impl ApplicationHost for Application {
 impl AutomationHost for Application {
     fn with_invocation(
         &self,
-        _: &mut dyn FnMut(&mut dyn calc_func::UserFunctionContext) -> Result<AutoValue, AutoError>,
+        call: &mut dyn FnMut(&mut dyn calc_func::UserFunctionContext) -> Result<AutoValue, AutoError>,
     ) -> Option<Result<AutoValue, AutoError>> {
-        None
+        let mut answer = None;
+        match self.lend.as_ref()?(&mut |context| answer = Some(call(context))) {
+            Err(why) => Some(Err(AutoError::not_modelled(why, "dc-4oxcr"))),
+            Ok(_) => answer,
+        }
     }
 
     fn date_from_text(&self, text: &str) -> Option<f64> {

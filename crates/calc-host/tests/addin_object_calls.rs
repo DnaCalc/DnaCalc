@@ -106,6 +106,13 @@ fn an_add_in_without_com_edits_and_reads_cells() {
 
         // A released object is gone, and the others stay.
         let held = objects.held();
+        // A language without the type library asks what a member is, and for a constant's value.
+        assert_eq!(call(all, "Offset", "describe", "", &[]), ("v".into(), vec![text("property RowOffset? ColumnOffset?")]));
+        assert_eq!(call(all, "value2", "describe", "", &[]), ("v".into(), vec![text("property")]));
+        assert_eq!(call(all, "Clear", "describe", "", &[]), ("v".into(), vec![text("method")]));
+        assert_eq!(call(all, "Nothing", "describe", "", &[]).0, "x");
+        assert_eq!(call(0., "xlUp", "constant", "", &[]), ("i".into(), vec![number(-4162.)]));
+        assert_eq!(call(0., "xlNothing", "constant", "", &[]).0, "x");
         call(0., "", "release", "", &[number(all), number(9_999.)]);
         assert_eq!(objects.held(), held - 1);
         assert_eq!(call(all, "Count", "get", "", &[]).0, "x");

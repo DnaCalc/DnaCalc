@@ -1040,6 +1040,14 @@ Open the download page now?"
             let runtime = opening.upgrade().ok_or((calc_xll_abi::FAILED, "DNA Calc is closing".to_owned()))?;
             calc_host::c_api_macros::opening_xlc(&runtime, command, operands)
         }));
+        #[cfg(not(windows))]
+        {
+            runtime.set_addin_calls(set.calls());
+            set.serve_function_objects(|lend| {
+                let functions = calc_skin_host::AddinFunctions::follow(&runtime, lend);
+                Rc::new(move |operands| functions.call(operands))
+            });
+        }
         com::admit(&set, &crate::addins::com_admission_at_start(macro_policy))?;
         for xll in &o.xlls {
             let level = macro_policy.level();

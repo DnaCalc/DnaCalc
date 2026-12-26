@@ -32,6 +32,7 @@ typedef unsigned char BYTE;
 typedef unsigned short WORD;
 typedef unsigned int DWORD;
 typedef int LONG;
+typedef int INT32;
 typedef unsigned int ULONG;
 typedef unsigned int UINT;
 typedef void *HANDLE;
@@ -127,6 +128,13 @@ typedef struct xloper12 {
     } val;
     DWORD xltype;
 } XLOPER12, *LPXLOPER12;
+
+/* An array of numbers by itself: what a function gets for K%, row by row in as many numbers as array really has. */
+typedef struct _FP12 {
+    INT32 rows;
+    INT32 columns;
+    double array[1];
+} FP12;
 
 /* xltype values */
 #define xltypeNum 0x0001
