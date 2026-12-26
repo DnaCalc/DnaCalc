@@ -710,7 +710,31 @@ impl WorkbookAutomation {
     }
     fn clear_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.mutate_areas(target, call, |session, range| {
+        // A table that is cleared whole goes. Of another one that is cleared in part, the headings get their usual names.
+        let mut headings = false;
+        self.with_range(target, |access, _, range, _| {
+            if let Access::Session(session, _) = access {
+                headings = Self::tables_of(session, range.sheet()).iter().any(|table| {
+                    table.header_rows > 0 && !range.areas().iter().any(|area| area.intersection(table.area) == Some(table.area))
+                        && range.areas().iter().any(|area| area.intersection(header_row(table)).is_some())
+                });
+            }
+            Ok(AutoValue::Empty)
+        })?;
+        if headings {
+            self.clear_contents(target, call)?;
+        }
+        self.mutate_pre(target, call, OWNER, |session, reference| {
+            let range = reference.ok_or_else(geometry::type_mismatch)?;
+            self.guard_locked(session, range)?;
+            for table in Self::tables_of(session, range.sheet()) {
+                if range.areas().iter().any(|area| area.intersection(table.area) == Some(table.area)) {
+                    Self::dispatch_table(session, TableChange::Unlist { part: table.part.clone() })?;
+                }
+            }
+            Ok(PreWrite::Same)
+        }, |session, reference| {
+            let range = reference.ok_or_else(geometry::type_mismatch)?;
             let host = session.host();
             let areas = range.areas();
             if areas
@@ -724,7 +748,15 @@ impl WorkbookAutomation {
             }
             check_clear_merges(host, &range)?;
             let refuse = |why: String| AutoError::not_modelled(format!("Range.Clear: {why}"), OWNER);
-            let edits = crate::prepare_clear(host, &range, crate::ClearWhat::All).map_err(refuse)?;
+            let mut edits = crate::prepare_clear(host, &range, crate::ClearWhat::All).map_err(refuse)?;
+            let kept: Vec<_> = Self::tables_of(session, range.sheet()).iter().filter(|table| table.header_rows > 0).map(header_row).collect();
+            if !kept.is_empty() {
+                edits = edits.into_iter().flat_map(|edit| match edit {
+                    CellEdit::Clear { area } => super::formatting::subtract_areas(&[area], &kept).into_iter()
+                        .map(|area| CellEdit::Clear { area }).collect(),
+                    edit => vec![edit],
+                }).collect();
+            }
             Ok(SessionCommand::Edit { edits })
         })?;
         Ok(AutoValue::Bool(true))
@@ -1334,39 +1366,29 @@ fn check_clear_merges(host: &HostState, range: &ReferenceLike) -> Result<(), Aut
 }
 
 /// Keep clear operations away from worksheet features whose edit is unavailable.
+/// The row of a table's headings.
+fn header_row(table: &calc_doc_model::Table) -> GridArea {
+    let first = table.area.first();
+    CellKey::new(first.sheet(), first.row(), table.area.last().column()).ok().and_then(|last| GridArea::new(first, last).ok())
+        .unwrap_or(table.area)
+}
+
 fn clear_has_attached_features(host: &HostState, area: GridArea) -> bool {
     let sheet = area.sheet();
     let definitions = host.model().definitions();
     let intersects = |other: GridArea| area.intersection(other).is_some();
-    // A bounded clear adds a local style override without changing the imported band.
-    let may_change_axis_defaults = area.row_count() == calc_value::MAX_ROWS
-        || area.column_count() == calc_value::MAX_COLUMNS
-        || !host.axis_edits.is_empty();
     let special_sheet_or_import = host.loaded().sheet(sheet).is_some_and(|loaded| {
         let review = loaded.review();
         loaded.is_macro_sheet()
             || loaded.preserved_kind().is_some()
             || review.conditional_extensions
             || !review.unsupported.is_empty()
-            || (may_change_axis_defaults
-                && loaded.default_styles().any(|run| {
-                    run.format != 0 && (intersects(run.area) || !host.axis_edits.is_empty())
-                }))
-    });
-    let authored_axis_style = host.styles().runs.iter().any(|run| {
-        run.format != 0
-            && intersects(run.area)
-            && (run.area.row_count() == calc_value::MAX_ROWS
-                || run.area.column_count() == calc_value::MAX_COLUMNS)
     });
     // Protection has been met already: Clear needs every cell unlocked, as a value write does (mvf1 protection matrix).
     special_sheet_or_import
-        || authored_axis_style
-        || !definitions.sparklines(sheet).is_empty()
-        || definitions
-            .tables()
-            .iter()
-            .any(|table| intersects(table.area))
+        || definitions.sparklines(sheet).iter().flat_map(|group| &group.sparklines).any(|spark| {
+            host.sparkline_cell(sheet, &spark.cell).is_some_and(|at| area.contains(at))
+        })
 }
 
 /// The measured C1 arrays are clipped or padded within the destination.

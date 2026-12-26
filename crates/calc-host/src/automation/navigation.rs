@@ -21,6 +21,9 @@ impl WorkbookAutomation {
             InvokeKind::Get,
             Self::dialog_sheets,
         );
+        for class in ["Workbook", "Application"] {
+            handlers.on(class, "Excel4MacroSheets", InvokeKind::Get, Self::macro_sheets);
+        }
         handlers.on("Workbook", "Sheets", InvokeKind::Get, Self::sheets);
         handlers.on("Workbook", "Names", InvokeKind::Get, Self::names);
         handlers.on("Worksheet", "Names", InvokeKind::Get, Self::worksheet_names);
@@ -180,6 +183,16 @@ impl WorkbookAutomation {
             )))
         })
     }
+    fn macro_sheets(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_target(target, |_, meta| {
+            no_args(call)?;
+            let workbook = match target.key {
+                ObjectKey::Application => self.active_book_id(meta.workbook)?,
+                _ => meta.workbook,
+            };
+            Ok(AutoValue::Object(object("Sheets", ObjectKey::MacroSheets(workbook))))
+        })
+    }
     fn dialog_sheets(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
@@ -202,6 +215,7 @@ impl WorkbookAutomation {
     ) -> Vec<&'a calc_doc_model::SheetEntry> {
         let chart = |s: &&calc_doc_model::SheetEntry| meta.chart_sheets.contains(&s.id());
         let dialog = |s: &&calc_doc_model::SheetEntry| meta.dialog_sheets.contains(&s.id());
+        let program = |s: &&calc_doc_model::SheetEntry| meta.macro_sheets.contains(&s.id());
         let all = meta.model.sheets().iter();
         match &target.key {
             ObjectKey::SheetGroup { sheets, .. } => {
@@ -209,7 +223,8 @@ impl WorkbookAutomation {
             }
             ObjectKey::Charts(_) => all.filter(chart).collect(),
             ObjectKey::DialogSheets(_) => all.filter(dialog).collect(),
-            ObjectKey::Worksheets(_) => all.filter(|s| !chart(s) && !dialog(s)).collect(),
+            ObjectKey::MacroSheets(_) => all.filter(program).collect(),
+            ObjectKey::Worksheets(_) => all.filter(|s| !chart(s) && !dialog(s) && !program(s)).collect(),
             _ => all.collect(),
         }
     }

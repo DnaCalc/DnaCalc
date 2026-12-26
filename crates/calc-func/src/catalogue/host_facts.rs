@@ -13,8 +13,9 @@
 //! is one: calc-doc's reader leaves a workbook cell holding a linked data type unloaded, so a
 //! formula reading it is refused before FIELDVALUE runs. Measured in Excel 16.0.20430 through COM
 //! on 2026-10-25 (`Range.Formula2`, read through ERROR.TYPE; the catalogue oracle's dcb1l_language
-//! rows): FIELDVALUE of a number, a text, a logical, an error (`NA()`), a blank cell or a LAMBDA is
-//! #FIELD! whatever the field name, and an error given as the field name is the result
+//! rows): FIELDVALUE of a number, a text, a logical, a blank cell or a LAMBDA is
+//! #FIELD! whatever the field name, an error given as the field name is the result, and so is an
+//! error given as the value since Excel 16.0.20729 (it was #FIELD! up to 16.0.20625)
 //! (`FIELDVALUE(1/0,NA())` is #N/A); arrays at either argument lift in a dynamic-array formula,
 //! and a legacy formula intersects them first, wherever the call is (CalcFml's legacy places).
 
@@ -464,14 +465,16 @@ fn info(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
 }
 
 /// FIELDVALUE: #FIELD!, since no value the model holds is a linked data type (see the module
-/// documentation), or the error given as the field name: the value is not read, an error there
-/// too, and an omitted value or field is no field (Excel 16.0.20625, sweep280 cfr2 N11 and whole
-/// r7 arr1: `=FIELDVALUE(1/0,"price")`, `=FIELDVALUE(,"price")`, `=FIELDVALUE(3,)` and
-/// `=FIELDVALUE(,)` are #FIELD!, `=FIELDVALUE(#N/A,#DIV/0!)` #DIV/0!).
+/// documentation), or the error given as the field name, and else the error given as the value. An
+/// omitted value or field is no field (Excel 16.0.20625, sweep280 cfr2 N11 and whole r7 arr1:
+/// `=FIELDVALUE(,"price")`, `=FIELDVALUE(3,)` and `=FIELDVALUE(,)` are #FIELD!,
+/// `=FIELDVALUE(#N/A,#DIV/0!)` #DIV/0!). Up to that build an error given as the value was #FIELD!
+/// too; since 16.0.20729 it is the result (functions-missing-arguments, 90 answers:
+/// `=FIELDVALUE(1/0,"a")` and `=FIELDVALUE(E1,)` with 1/0 in E1 are #DIV/0!).
 fn fieldvalue(a: &[CalcValue]) -> Step<CalcValue> {
     match a[1].core_ref() {
         CoreRef::Error(code) => fail(code),
-        _ => fail(WorksheetErrorCode::Field),
+        _ => fail(a[0].as_error().unwrap_or(WorksheetErrorCode::Field)),
     }
 }
 

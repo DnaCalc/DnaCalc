@@ -165,6 +165,9 @@ pub(in crate::automation) fn side(border: Option<&Border>, edge: i32) -> Option<
     }
 }
 
+/// An edge that a style does not have.
+const NO_EDGE: i32 = -1;
+
 impl WorkbookAutomation {
     pub(super) fn register_range_borders(handlers: &mut Handlers<Self>) {
         handlers.on("Range", "Borders", InvokeKind::Get, Self::range_borders);
@@ -186,6 +189,10 @@ impl WorkbookAutomation {
                 );
             }
         }
+        // An older name for the kind of line.
+        for kind in [InvokeKind::Get, InvokeKind::Put] {
+            handlers.on("Borders", "Value", kind, |m, t, c| m.invoke_named(t, "LineStyle", c.member.invoke, &c.args));
+        }
         // ww23: Borders.Count is 6 for a cell and for a range alike.
         handlers.on("Borders", "Count", InvokeKind::Get, Self::borders_count);
         handlers.on(
@@ -200,22 +207,27 @@ impl WorkbookAutomation {
     /// `Range.Borders` does.
     pub(super) fn style_edge(index: i32) -> Result<i32, AutoError> {
         Ok(match index {
-            -4131 => LEFT,
-            -4152 => RIGHT,
-            -4160 => TOP,
-            -4107 => BOTTOM,
-            DIAGONAL_DOWN..=RIGHT => index,
+            1 | -4131 => LEFT,
+            2 | -4152 => RIGHT,
+            3 | -4160 => TOP,
+            4 | -4107 => BOTTOM,
+            DIAGONAL_DOWN | DIAGONAL_UP => index,
+            // Excel takes the numbers of a range's edges and does nothing with them (Excel 16.0.20729).
+            LEFT..=INSIDE_HORIZONTAL => NO_EDGE,
             _ => return Err(format_error()),
         })
     }
 
     fn style_edges(edge: i32) -> impl Iterator<Item = i32> {
-        [LEFT, RIGHT, TOP, BOTTOM].into_iter().filter(move |one| edge == 0 || *one == edge).chain((edge == DIAGONAL_DOWN || edge == DIAGONAL_UP).then_some(edge))
+        [LEFT, RIGHT, TOP, BOTTOM, DIAGONAL_DOWN, DIAGONAL_UP].into_iter().filter(move |one| edge == 0 || *one == edge)
     }
 
     fn style_border_get(&self, call: &Call<'_>, index: u32, edge: i32) -> Reply {
         format_arity(call, 0)?;
         let member = call.member.name.as_str();
+        if edge == NO_EDGE {
+            return Ok(AutoValue::I4(if member == "Weight" { 2 } else { -4142 }));
+        }
         self.with_write(|session| {
             let host = session.host();
             let styles = host.styles();
@@ -225,7 +237,7 @@ impl WorkbookAutomation {
             for edge in Self::style_edges(edge) {
                 let side = side(border, edge);
                 let value = if member == "TintAndShade" {
-                    f64::from(super::read_style_tint(side.and_then(|side| side.color.as_ref()))?)
+                    super::read_style_tint(side.and_then(|side| side.color.as_ref()))?
                 } else {
                     f64::from(edge_property(host, side, member)?)
                 };
@@ -234,12 +246,15 @@ impl WorkbookAutomation {
                 }
                 held = Some(value);
             }
-            held.map(|value| if member == "TintAndShade" { AutoValue::R4(value as f32) } else { AutoValue::I4(value as i32) }).ok_or_else(format_error)
+            held.map(|value| if member == "TintAndShade" { AutoValue::R8(value) } else { super::color_number(member, value as i32) }).ok_or_else(format_error)
         })
     }
 
     fn style_border_put(&self, call: &Call<'_>, index: u32, edge: i32) -> Reply {
         let change = border_change(call)?;
+        if edge == NO_EDGE {
+            return Ok(AutoValue::Empty);
+        }
         let mut edges = EdgesPatch::default();
         for edge in Self::style_edges(edge) {
             set_edge(&mut edges, edge, &change);
@@ -333,7 +348,7 @@ impl WorkbookAutomation {
                             let border = cell_border(host, host.cell_style(at))?;
                             let side = side(border, strip.edge);
                             let value = if member == "TintAndShade" {
-                                f64::from(super::read_style_tint(side.and_then(|side| side.color.as_ref()))?)
+                                super::read_style_tint(side.and_then(|side| side.color.as_ref()))?
                             } else {
                                 f64::from(edge_property(host, side, member)?)
                             };
@@ -346,7 +361,7 @@ impl WorkbookAutomation {
                 }
             }
             let value = uniform.ok_or_else(format_error)?;
-            Ok(if member == "TintAndShade" { AutoValue::R4(value as f32) } else { AutoValue::I4(value as i32) })
+            Ok(if member == "TintAndShade" { AutoValue::R8(value) } else { super::color_number(member, value as i32) })
         })
     }
 
@@ -377,7 +392,7 @@ impl WorkbookAutomation {
                 match strips(area, edge) {
                     Ok(list) => out.extend(
                         list.into_iter()
-                            .map(|s| (s.area, patch_for(s.edge, &change))),
+                              .map(|s| (vec![s.area], patch_for(s.edge, &change))),
                     ),
                     Err(_) if index == 0 => {}
                     Err(error) => return Err(error),
@@ -435,18 +450,18 @@ impl WorkbookAutomation {
                 out.extend(
                     strips(area, edge)?
                         .into_iter()
-                        .map(|s| (s.area, patch_for(s.edge, &change))),
+                          .map(|s| (vec![s.area], patch_for(s.edge, &change))),
                 );
             }
             Ok(out)
         })
     }
 
-    fn write_edges(
+    pub(super) fn write_edges(
         &self,
         target: &ObjectRef,
         call: &Call<'_>,
-        plan: impl Fn(GridArea) -> Result<Vec<(GridArea, FormatPatch)>, AutoError>,
+        plan: impl Fn(GridArea) -> Result<Vec<(Vec<GridArea>, FormatPatch)>, AutoError>,
     ) -> Reply {
         let neither =
             |_: &HostSession, _: Option<ReferenceLike>| -> Result<SessionCommand, AutoError> {
@@ -470,10 +485,10 @@ impl WorkbookAutomation {
                 for area in range.areas() {
                     stages.extend(plan(*area)?);
                 }
-                for (area, patch) in stages {
+                for (areas, patch) in stages {
                     patch.validate().map_err(|_| format_error())?;
                     let receipt = session.execute(SessionCommand::Command(WorkbookCommand::FormatCells {
-                            areas: vec![area],
+                            areas,
                             patch,
                         }),
                     );

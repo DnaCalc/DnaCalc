@@ -9,7 +9,7 @@ use super::shape_looks::{style_fill, text_colour};
 use super::*;
 use crate::{CellEdit, ControlUse, Points, SessionCommand, ShapeChange, ShapeOrder, WorkbookCommand};
 use InvokeKind::{Get, Method, Put};
-use calc_doc_model::{ChartAnchor, ControlFont, ControlList, ControlLook, FormControl, Shape, ShapeBody, ShapeColour, ShapeKind};
+use calc_doc_model::{ChartAnchor, ControlFont, ControlList, ControlLook, FormControl, Shape, ShapeBody, ShapeColour, ShapeFit, ShapeKind};
 use calc_object_model::{ControlClass, Handler, ReportItem};
 
 const SHAPES: &str = "dc-zjsg";
@@ -667,24 +667,64 @@ impl WorkbookAutomation {
                 }
                 m.shape_body(t, |_, _| Ok(AutoValue::I4(1)))
             });
-            // A shape keeps its size: 0 (msoAutoSizeNone), or False in the older frame.
+            // msoAutoSizeNone, msoAutoSizeShapeToFitText and msoAutoSizeTextToFitShape; the older frame knows the first two.
             on(frame, "AutoSize", Get, |m, t, c| {
                 no_args(c)?;
                 if let Drawn::Control(id) = Self::drawn(t)? {
                     return m.read_host(t, |session, sheet, _| Self::control_of(session, sheet, id).map(|_| AutoValue::Bool(false)));
                 }
-                m.shape_body(t, |_, _| Ok(if t.interface == Descriptor::get().id("TextFrame").unwrap_or(t.interface) { AutoValue::Bool(false) } else { AutoValue::I4(0) }))
+                let older = t.interface == Descriptor::get().id("TextFrame").unwrap_or(t.interface);
+                m.shape_body(t, |shape, body| Ok(match body.fit {
+                    ShapeFit::Shape if older && shape.kind == ShapeKind::Shape && shape.text.is_none() => return Err(AutoError::excel(1004, "")),
+                    fit if older => AutoValue::Bool(fit == ShapeFit::Shape),
+                    ShapeFit::None => AutoValue::I4(0),
+                    ShapeFit::Shape => AutoValue::I4(1),
+                    ShapeFit::Text => AutoValue::I4(2),
+                }))
             });
             on(frame, "AutoSize", Put, |m, t, c| {
-                if truth(one(c)?)? {
-                    return Err(AutoError::not_modelled(format!("{} that fits the text", c.label()), SHAPES));
-                }
+                let older = t.interface == Descriptor::get().id("TextFrame").unwrap_or(t.interface);
+                let fit = if older {
+                    if truth(one(c)?)? { ShapeFit::Shape } else { ShapeFit::None }
+                } else {
+                    match geometry::integer(one(c)?)? {
+                        0 => ShapeFit::None,
+                        1 => ShapeFit::Shape,
+                        2 => ShapeFit::Text,
+                        _ => return Err(out_of_range()),
+                    }
+                };
                 if let Drawn::Control(id) = Self::drawn(t)? {
+                    if fit != ShapeFit::None {
+                        return Err(AutoError::not_modelled(format!("{} of a control that fits the text", c.label()), SHAPES));
+                    }
                     return m.read_host(t, |session, sheet, _| Self::control_of(session, sheet, id).map(|_| AutoValue::Empty));
                 }
-                m.shape_body(t, |_, _| Ok(AutoValue::Empty))
+                m.change_body(t, c, |_, body| {
+                    // The older frame also stops breaking the lines, and breaks them again (Excel 16.0.20729).
+                    if older && (fit == ShapeFit::Shape || fit != body.fit) {
+                        body.wrap = Some(if fit == ShapeFit::Shape { "none" } else { "square" }.into());
+                    }
+                    body.fit = fit;
+                    Ok(())
+                })
             });
         }
+        on("TextFrame", "AutoMargins", Get, |m, t, c| {
+            no_args(c)?;
+            m.shape_body(t, |_, body| {
+                Ok(AutoValue::Bool([body.left_inset, body.top_inset, body.right_inset, body.bottom_inset].iter().all(Option::is_none)))
+            })
+        });
+        on("TextFrame", "AutoMargins", Put, |m, t, c| {
+            let usual = truth(one(c)?)?;
+            m.change_body(t, c, |_, body| {
+                if usual {
+                    (body.left_inset, body.top_inset, body.right_inset, body.bottom_inset) = (None, None, None, None);
+                }
+                Ok(())
+            })
+        });
         for member in ["HorizontalAlignment", "VerticalAlignment"] {
             on("TextFrame", member, Get, Self::frame_alignment);
             on("TextFrame", member, Put, Self::frame_put_alignment);
@@ -1541,7 +1581,7 @@ impl WorkbookAutomation {
         })
     }
 
-    fn change_body(
+    pub(in crate::automation) fn change_body(
         &self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&Shape, &mut ShapeBody) -> Result<(), AutoError>,
     ) -> Reply {
         let id = Self::shape_only(target)?;
