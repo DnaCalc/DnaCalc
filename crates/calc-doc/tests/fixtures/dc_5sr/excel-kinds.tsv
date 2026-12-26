@@ -170,6 +170,7 @@ _xlfn.IMTAN	q
 _xlfn.MODE.MULT		a
 _xlfn.MODE.SNGL		a
 _xlfn.MUNIT	s	
+_xlfn.NETWORKDAYS.INTL	qqvx	
 _xlfn.RANDARRAY		s
 _xlfn.SEQUENCE		s
 _xlfn.SHEETS	y	
@@ -184,6 +185,7 @@ _xlfn.TOCOL	yss
 _xlfn.TOROW	yss	
 _xlfn.UNIQUE	ass	
 _xlfn.VSTACK		y
+_xlfn.WORKDAY.INTL	qqvx	
 _xlfn.WRAPCOLS	ass	
 _xlfn.WRAPROWS	ass	
 _xlfn.XLOOKUP	syyxss	

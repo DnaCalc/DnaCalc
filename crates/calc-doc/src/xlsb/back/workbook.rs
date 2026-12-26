@@ -219,14 +219,17 @@ impl<'a> Workbook<'a> {
                 shared.names.push(super::super::formula::NameRef { name: name.clone(), sheet: None });
             }
             Missing::Name(name) => {
-                let future = calc_catalogue::strip_ascii_prefix(name, "_xlfn.").is_some();
+                let function = calc_catalogue::strip_ascii_prefix(name, "_xlfn.").is_some();
+                // The names that a LET or a LAMBDA gives.
+                let future = function || calc_catalogue::strip_ascii_prefix(name, "_xlpm.").is_some();
                 if !future && name.starts_with('_') && name.contains('.') {
                     return Err(format!("the name {name}"));
                 }
                 let own = if future {
                     let mut body = Body::default();
-                    // fHidden, fFunc, fProc and fFutureFunction; the formula #NAME?.
-                    body.u32(0x0002_000B).u8(0).u32(u32::MAX).wide(name);
+                    // fHidden, fFunc, fProc and fFutureFunction, or fHidden, fProc, fCalcExp and fFutureFunction; the
+                    // formula #NAME?.
+                    body.u32(if function { 0x0002_000B } else { 0x0002_0019 }).u8(0).u32(u32::MAX).wide(name);
                     put_formula(&mut body, &(vec![0x1C, 0x1D], Vec::new()));
                     for _ in 0..5 {
                         body.nullable(None);
@@ -238,12 +241,12 @@ impl<'a> Workbook<'a> {
                 self.names.push(Slot { held: None, node: None, own: Some(own) });
                 shared.names.push(super::super::formula::NameRef { name: name.clone(), sheet: None });
             }
-            Missing::Sheet(tab) => {
+            Missing::Sheets(first, last) => {
                 let own = shared.supbooks.iter().position(|book| matches!(book, SupBook::This)).unwrap_or_else(|| {
                     shared.supbooks.push(SupBook::This);
                     shared.supbooks.len() - 1
                 });
-                let xti = Xti { supbook: own as u32, first: *tab as i32, last: *tab as i32 };
+                let xti = Xti { supbook: own as u32, first: *first as i32, last: *last as i32 };
                 self.xti.push(xti);
                 shared.xti.push(xti);
             }
