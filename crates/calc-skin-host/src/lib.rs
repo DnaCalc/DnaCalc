@@ -1775,6 +1775,9 @@ impl WorkbookPort for Connection {
                 if room > 0 {
                     state.session_mut().join_room(room, &before_paste);
                 }
+                if let [Change::Model(ModelChange::ListPivotFormulas { .. })] = request.changes.as_slice() && let Some(sheet) = prepared.show {
+                    state.session_mut().fit_formula_list(sheet, before_paste);
+                }
                 if let Some((area, outside, before)) = joins
                     && state.session().any_filled(&outside)
                 {

@@ -3,7 +3,7 @@
 
 use crate::pivot::{append_layout_formats, cache_with_records, fail, free_table_name, page_block_edits, part_names, preflight_output_collapsing, PivotSheet};
 use crate::pivot_design::table_with;
-use crate::{BorderPatch, CellEdit, FormatPatch, HostSession};
+use crate::{BeforePaste, BorderPatch, CellEdit, FormatPatch, HostSession};
 use calc_doc_model::{SheetEdit, SheetName};
 use calc_value::{CellKey, GridArea, SheetId};
 use std::collections::BTreeSet;
@@ -22,8 +22,7 @@ type List = (&'static str, &'static str, Vec<(String, String)>);
 
 impl HostSession {
     /// Plan the worksheet left of `before` that lists the calculated fields and items of the PivotTable at `at`.
-    /// `widths` are the widths of its columns in digits of the Normal font; a column without one keeps the ordinary width.
-    pub fn prepare_pivot_formula_list(&self, at: CellKey, before: SheetId, widths: &[f64]) -> Result<PivotSheet, String> {
+    pub fn prepare_pivot_formula_list(&self, at: CellKey, before: SheetId) -> Result<PivotSheet, String> {
         let host = self.host();
         let lists = lists(host, at)?;
         let name = self.next_default_sheet_name();
@@ -62,9 +61,15 @@ impl HostSession {
             edits.push(CellEdit::Set { at, input });
             edits.extend(format.map(|format| CellEdit::SetFormat { at, format: Some(format) }));
         }
-        edits.extend(crate::pivot_detail::fitted_columns(host, sheet, widths.iter().copied().take(3))?);
         let at = key(1, 1)?;
         Ok(PivotSheet { sheet, name, at, selected: GridArea::cell(at), edits })
+    }
+
+    /// Have the columns of the formulas that the last step listed on `sheet` fitted. The note under them does not count.
+    pub fn fit_formula_list(&mut self, sheet: SheetId, before: BeforePaste) {
+        let cells: Vec<_> = self.host().model().sheet_cells(sheet).into_iter().flatten().map(|(at, _)| at).collect();
+        let last = cells.iter().map(|at| at.row()).max().unwrap_or(0).saturating_sub(NOTE[3].0 + 1);
+        self.fit_listed(cells.into_iter().filter(|at| at.row() <= last).collect(), before);
     }
 
     /// Plan the worksheet left of `before` with a copy of the PivotTable at `at` whose report filter `field` shows the item at the

@@ -108,7 +108,7 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.make_pivot_sheet(t, c, |session, table, active| {
                 // Without a page no text can be measured, so the columns keep the ordinary width.
-                session.prepare_pivot_formula_list(table.area.first(), active, &[]).map_err(refused(c))
+                session.prepare_pivot_formula_list(table.area.first(), active).map_err(refused(c))
             })?;
             Ok(AutoValue::Empty)
         });

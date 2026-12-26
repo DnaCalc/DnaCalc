@@ -2846,7 +2846,7 @@ fn prepare_one(
                             let before = session.selection().active.map_or(at.sheet(), |active| active.sheet());
                             session.prepare_pivot_filter_page(at, *field, *item, before)
                         }
-                        _ => session.prepare_pivot_formula_list(at, at.sheet(), &[]),
+                        _ => session.prepare_pivot_formula_list(at, at.sheet()),
                     }.map_err(|reason| Refusal::Excel { reason })?;
                     inserted = Some((Sheet::of(plan.sheet), plan.name));
                     show = Some(plan.sheet);

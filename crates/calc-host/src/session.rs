@@ -500,6 +500,8 @@ pub struct SkinMove {
 struct PivotFit {
     step: u64,
     parts: Vec<String>,
+    /// Cells that are no PivotTable's: those of a new sheet with lists.
+    listed: Vec<CellKey>,
     before: BeforePaste,
 }
 
@@ -2101,7 +2103,16 @@ impl HostSession {
     /// (Autofit column widths on update).
     pub fn pivot_cells_to_fit(&self) -> std::collections::BTreeMap<SheetId, Vec<CellKey>> {
         let fit = self.pivot_fit.as_ref().filter(|fit| fit.step == self.history.step() && !self.history.macro_running());
-        fit.map(|fit| crate::pivot::fitted_cells(&self.host, &fit.parts)).unwrap_or_default()
+        let mut cells = fit.map(|fit| crate::pivot::fitted_cells(&self.host, &fit.parts)).unwrap_or_default();
+        for at in fit.into_iter().flat_map(|fit| &fit.listed) {
+            cells.entry(at.sheet()).or_insert_with(Vec::new).push(*at);
+        }
+        cells
+    }
+
+    /// Have the columns of `listed`, cells of the sheet that the last step made, fitted too. `before` is the workbook before it.
+    pub(crate) fn fit_listed(&mut self, listed: Vec<CellKey>, before: BeforePaste) {
+        self.pivot_fit = Some(PivotFit { step: self.history.step(), parts: Vec::new(), listed, before });
     }
 
     /// Make the widths just set for [`Self::pivot_cells_to_fit`] part of the step that laid out the PivotTables.
@@ -4263,7 +4274,7 @@ impl HostSession {
             let step = self.history.step();
             match &mut self.pivot_fit {
                 Some(fit) if fit.step == step => fit.parts.extend(laid_out),
-                fit => *fit = Some(PivotFit { step, parts: laid_out, before }),
+                fit => *fit = Some(PivotFit { step, parts: laid_out, listed: Vec::new(), before }),
             }
         }
         self.after_commit(receipt, undo_entry);
