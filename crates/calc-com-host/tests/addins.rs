@@ -214,6 +214,9 @@ impl TaskPanes for Panes {
     fn room(&self) -> Option<(i32, i32)> {
         Some((1000, 600))
     }
+    fn screen(&self) -> Option<i32> {
+        Some(1920)
+    }
 }
 
 /// DNA Calc's application with one new workbook, as far as an add-in meets it.

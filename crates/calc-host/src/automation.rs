@@ -2586,6 +2586,8 @@ pub enum ApplicationEvent<'a> {
     SheetBeforeDoubleClick { target: &'a [GridArea] },
     /// Cells were right-clicked; a handler may keep the menu from opening.
     SheetBeforeRightClick { target: &'a [GridArea] },
+    /// A person followed the link of a cell.
+    SheetFollowHyperlink { at: CellKey },
     /// A sheet was added to the originating workbook.
     WorkbookNewSheet { sheet: SheetId },
     /// The originating workbook is about to be saved; a handler may cancel it.
@@ -2663,14 +2665,22 @@ impl ApplicationEventSource {
     }
 }
 
-impl WorkbookEventObserver for ApplicationEventSource {
-    fn hears_clicks(&self, right: bool) -> bool {
-        let event = if right { "SheetBeforeRightClick" } else { "SheetBeforeDoubleClick" };
-        let observers = self.0.runtime();
-        observers.application_event_observers.borrow().values()
+impl ApplicationEventSource {
+    fn hears(&self, event: &str) -> bool {
+        self.0.runtime().application_event_observers.borrow().values()
             .filter(|entry| entry.registration.strong_count() > 0)
             .filter_map(|entry| entry.observer.upgrade())
             .any(|observer| observer.hears(event))
+    }
+}
+
+impl WorkbookEventObserver for ApplicationEventSource {
+    fn hears_clicks(&self, right: bool) -> bool {
+        self.hears(if right { "SheetBeforeRightClick" } else { "SheetBeforeDoubleClick" })
+    }
+
+    fn hears_links(&self) -> bool {
+        self.hears("SheetFollowHyperlink")
     }
 
     fn workbook_open(&self, session: &mut HostSession) -> Result<(), String> {
@@ -2711,6 +2721,9 @@ impl WorkbookEventObserver for ApplicationEventSource {
                 ApplicationEvent::SheetBeforeDoubleClick { target: &at }
             }
             E::BeforeRightClick { ref areas } => ApplicationEvent::SheetBeforeRightClick { target: areas },
+            // The application has no event of a chart or a query table.
+            E::Chart { .. } | E::QueryTable { .. } => return Ok(()),
+            E::FollowHyperlink { at } => ApplicationEvent::SheetFollowHyperlink { at },
             E::NewSheet { sheet } => ApplicationEvent::WorkbookNewSheet { sheet },
             E::SheetActivate { sheet } => ApplicationEvent::SheetActivation { sheet, active: true },
             E::SheetDeactivate { sheet } => ApplicationEvent::SheetActivation { sheet, active: false },
@@ -2766,7 +2779,7 @@ impl AutomationObserver {
                 // A chart sheet has events of another interface.
                 let mut told = match self.model.worksheet_object(sheet) {
                     Ok(worksheet) if self.model.sheet_object(sheet)? == worksheet => self.events.raise(&worksheet, "DocEvents", own, &[]),
-                    _ => Ok(()),
+                    _ => self.events.raise(&self.model.sheet_object(sheet)?, "ChartEvents", own, &[]),
                 };
                 let args = [AutoValue::Object(self.model.sheet_object(sheet)?)];
                 for (source, interface) in [(self.model.workbook_object()?, "WorkbookEvents"), (self.model.application(), "AppEvents")] {
@@ -2804,6 +2817,28 @@ impl AutomationObserver {
             told = told.and(raised);
         }
         told.map_err(|error| error.description())
+    }
+
+    /// `FollowHyperlink(Target)` of the worksheet, then `SheetFollowHyperlink(Sh, Target)` of the workbook and the Application.
+    fn link_followed(&self, session: &mut HostSession, at: CellKey) -> Result<(), AutoError> {
+        self.model.context_changed(session);
+        let worksheet = self.model.worksheet_object(at.sheet())?;
+        let mut told = Ok(());
+        for (source, interface, event) in [
+            (worksheet.clone(), "DocEvents", "FollowHyperlink"),
+            (self.model.workbook_object()?, "WorkbookEvents", "SheetFollowHyperlink"),
+            (self.model.application(), "AppEvents", "SheetFollowHyperlink"),
+        ] {
+            if !session.workbook_events_enabled() {
+                break;
+            }
+            let mut args = vec![AutoValue::Object(self.model.event_hyperlink(session, at)?)];
+            if interface != "DocEvents" {
+                args.insert(0, AutoValue::Object(worksheet.clone()));
+            }
+            told = told.and(self.model.with_event_session(session, false, || self.events.raise(&source, interface, event, &args)));
+        }
+        told
     }
 
     fn before_close(&self, session: &mut HostSession, cancel: &mut bool) -> Result<(), String> {
@@ -2864,6 +2899,10 @@ impl AutomationObserver {
 
 impl WorkbookEventObserver for AutomationObserver {
     fn hears_clicks(&self, _right: bool) -> bool {
+        true
+    }
+
+    fn hears_links(&self) -> bool {
         true
     }
 
@@ -2947,6 +2986,25 @@ impl WorkbookEventObserver for AutomationObserver {
             crate::DocumentEvent::SheetDeactivate { sheet } => return self.sheet_shown(session, sheet, "Deactivate", "SheetDeactivate"),
             crate::DocumentEvent::BeforeDoubleClick { at } => {
                 return self.before_click(session, &[GridArea::cell(at)], ["BeforeDoubleClick", "SheetBeforeDoubleClick"], cancel);
+            }
+            crate::DocumentEvent::Chart { sheet, ref part, event } => {
+                return self.model.with_event_session(session, false, || {
+                    let (name, args) = event.parts();
+                    let args: Vec<_> = args.iter().map(|value| AutoValue::I4(*value)).collect();
+                    self.events.raise(&self.model.event_chart(sheet, part)?, "ChartEvents", name, &args)
+                }).map_err(|error: AutoError| error.description());
+            }
+            crate::DocumentEvent::QueryTable { sheet, key, success } => {
+                return self.model.with_event_session(session, false, || {
+                    let query = self.model.event_query(sheet, key)?;
+                    match success {
+                        None => self.events.raise_with_cancel(&query, "RefreshEvents", "BeforeRefresh", &[], cancel),
+                        Some(success) => self.events.raise(&query, "RefreshEvents", "AfterRefresh", &[AutoValue::Bool(success)]),
+                    }
+                }).map_err(|error: AutoError| error.description());
+            }
+            crate::DocumentEvent::FollowHyperlink { at } => {
+                return self.link_followed(session, at).map_err(|error| error.description());
             }
             crate::DocumentEvent::BeforeRightClick { ref areas } => {
                 return self.before_click(session, areas, ["BeforeRightClick", "SheetBeforeRightClick"], cancel);

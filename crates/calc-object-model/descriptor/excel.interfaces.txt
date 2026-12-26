@@ -11,6 +11,9 @@ Sheets
 _Worksheet
 Worksheet          # coclass
 DocEvents
+ChartEvents
+RefreshEvents
+OLEObjectEvents
 Range
 Font
 Interior
@@ -346,6 +349,17 @@ Ranges
 Icon
 UserAccess
 UserAccessList
+# The older collections of drawn objects, reached from Worksheet and Chart (dc-3zb90).
+DrawingObjects
+Ovals
+Oval
+Lines
+Line
+Drawings
+Drawing
+GroupObjects
+Arcs
+Arc
 # Excel 5's menu bar, which add-ins still ask for (dc-17spk.9).
 MenuBar
 MenuBars

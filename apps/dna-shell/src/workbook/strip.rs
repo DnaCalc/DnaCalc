@@ -456,7 +456,8 @@ fn reader(session: Session, place: Place, items: Memo<Vec<StripItem>>, item: Str
         StripItem::Mode => Memo::new(move |_| {
             let replaced = items.with(|items| items.contains(&StripItem::ApplicationStatus))
                 && session.mode() == InputMode::Ready && session.application_status().is_some();
-            vec![Part { shown: !replaced, ..Part::text("mode", session.mode().label()) }]
+            let text = if session.mode() == InputMode::Ready && session.working() { "Working" } else { session.mode().label() };
+            vec![Part { shown: !replaced, ..Part::text("mode", text) }]
         }),
         StripItem::GroupedSheets => Memo::new(move |_| {
             let grouped = session.selection().map_or(0, |selection| selection.grouped.len());

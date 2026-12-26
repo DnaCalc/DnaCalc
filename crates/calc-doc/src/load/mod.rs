@@ -662,6 +662,32 @@ pub struct LoadedWorkbook {
     repairs: Vec<LoadRepair>,
     /// The workbook-scoped defined names no layout save removes.
     fixed_names: Vec<String>,
+    answers: Arc<Answers>,
+}
+
+/// What was read from the file's worksheet parts for one command, for the next: a long list takes seconds to read.
+#[derive(Debug, Default)]
+struct Answers {
+    sortable: Answer<bool>,
+    places: Answer<Option<places::SheetPlaces>>,
+    /// Whether the part has any hyperlink, read or not.
+    linked: Answer<bool>,
+}
+
+#[derive(Debug, Default)]
+struct Answer<T>(std::sync::Mutex<BTreeMap<SheetId, T>>);
+
+impl<T: Clone> Answer<T> {
+    fn of(&self, sheet: SheetId, read: impl FnOnce() -> T) -> T {
+        let held = self.0.lock().ok().and_then(|held| held.get(&sheet).cloned());
+        held.unwrap_or_else(|| {
+            let answer = read();
+            if let Ok(mut held) = self.0.lock() {
+                held.insert(sheet, answer.clone());
+            }
+            answer
+        })
+    }
 }
 
 /// Whether `sheet` has formulas that only its part holds.
@@ -924,6 +950,13 @@ impl LoadedWorkbook {
         links: &[calc_doc_model::ReviewLink],
     ) -> Result<(), crate::SaveRefusal> {
         if let Some(source) = self.sheet(sheet) {
+            if links.is_empty() && source.review().links.is_empty() && !self.answers.linked.of(sheet, || {
+                self.package.read_xml(source.part().name()).map_or(true, |xml| {
+                    std::str::from_utf8(xml.bytes()).map_or(true, |text| text.contains("hyperlink"))
+                })
+            }) {
+                return Ok(());
+            }
             let xml = self.package.read_xml(source.part().name()).map_err(|e| {
                 crate::SaveRefusal::InvalidPart {
                     part: source.part().name().into(),
@@ -956,6 +989,7 @@ impl LoadedWorkbook {
         previous: &ModelRoot,
     ) -> Result<(), calc_doc_model::ApplyError> {
         self.model = previous.with_imported_worksheets(&self.model)?;
+        self.answers = Arc::default();
         Ok(())
     }
     /// Whether the review drawing is shared.
@@ -1118,7 +1152,9 @@ impl LoadedWorkbook {
     /// The objects and extension settings that stand on cells of `sheet`, by the cells of the file. `None` where one
     /// can't be read.
     pub fn sheet_places(&self, sheet: SheetId) -> Option<places::SheetPlaces> {
-        self.sheet(sheet).map_or(Some(Default::default()), |loaded| places::read(&self.package, loaded.part().name()))
+        self.answers.places.of(sheet, || {
+            self.sheet(sheet).map_or(Some(Default::default()), |loaded| places::read(&self.package, loaded.part().name()))
+        })
     }
 
     fn cell_position_metadata_supported(
@@ -1192,6 +1228,10 @@ impl LoadedWorkbook {
         if notes && self.check_sorted_note_shapes(sheet, self.model().definitions().review_notes(sheet)).is_err() {
             return false;
         }
+        self.answers.sortable.of(sheet, || self.cells_can_be_sorted(sheet))
+    }
+
+    fn cells_can_be_sorted(&self, sheet: SheetId) -> bool {
         let Some(sheet) = self.sheet(sheet) else {
             return true;
         };
@@ -3147,6 +3187,7 @@ fn load_as_it_is(
         model.with_view_part(Arc::new(view_part))
     };
     Ok(LoadedWorkbook {
+        answers: Arc::default(),
         package: Arc::clone(document.package_arc()),
         model,
         workbook_part: workbook,

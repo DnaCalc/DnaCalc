@@ -27,8 +27,9 @@ mod calendars;
 mod code;
 pub(crate) mod datetime;
 mod names;
+mod accents;
 mod region_codes;
-pub(crate) use names::region_months;
+pub(crate) use names::{month_name, region_months, tagged_designator, weekday_name};
 pub(crate) use region_codes::invariant as invariant_code;
 mod numerals;
 mod tagged_calendar_names;
@@ -2849,7 +2850,7 @@ pub(crate) fn text(
         && let Some(body) = Some(sections.sections[index].body.as_str())
             .filter(|body| literal_scientific_parts(body).is_some_and(|(mantissa, _, _)| !mantissa.contains('.') || profile.decimal_separator == "."))
     {
-        return literal_scientific(profile, if magnitude { value.abs() } else { value }, body);
+        return literal_scientific(profile, if magnitude { value.abs() } else { value }, body).map(|shown| accents::as_written(shown, code));
     }
     let own = sections.for_number(value).ok().and_then(|choice| choice.section);
     if fraction_rejected(&sections, own, &code_profile) {
@@ -2949,6 +2950,10 @@ fn calendar_and_body<'a>(
 }
 
 fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &str) -> Rendered {
+    render_code(profile, system, value, code).map(|shown| accents::as_written(shown, code))
+}
+
+fn render_code(profile: &FormatProfile, system: DateSystem, value: f64, code: &str) -> Rendered {
     use datetime::DateTimeFormat::{DateTime, NamedDateTime, Other};
     if !value.is_finite() {
         return Err(Failure::Value);
@@ -3891,4 +3896,3 @@ mod tests {
         }
     }
 }
-

@@ -169,7 +169,7 @@ fn scoped_context<T>(
     call: impl FnOnce() -> Result<T, Error>,
 ) -> Result<T, Error> {
     let refused = RefCell::new(None);
-    let result = CONTEXT.set((context, &refused, available), call);
+    let result = crate::region::in_region(|| CONTEXT.set((context, &refused, available), call));
     match refused.into_inner() {
         Some(message) => Err(Error::HostRefused(message)),
         None => result,
@@ -287,6 +287,8 @@ pub(crate) struct SpreadsheetHost {
     /// Whether a program may have the portable classes CalcVBA offers where there is no system
     /// COM. Guarded refuses them, as it refuses every outside class (OBJECT_MODEL.md 8a).
     offers_portable_classes: bool,
+    /// A macro's DataObject reaches the person's clipboard.
+    reaches_clipboard: bool,
     /// The record of outside requests: the load's audit log when it has a policy.
     audit: calcvba_hal::AuditHandle,
     /// Native Declare is available only while loading a Windows project in Full mode.
@@ -439,6 +441,7 @@ impl SpreadsheetHost {
             external_model,
             com,
             offers_portable_classes,
+            reaches_clipboard: context.policy() != Some(crate::policy::PolicyMode::Safe),
             audit: context.audit().cloned().unwrap_or_default(),
             native_dynlink,
             // Empty until a portable class registers (dc-8svfs.8): `New Excel.Application` in
@@ -625,6 +628,7 @@ impl SpreadsheetHost {
 impl HostServices for SpreadsheetHost {
     fn is_host_class(&self, target: &str) -> bool {
         target.eq_ignore_ascii_case(descriptor::GLOBAL_GUID_TEXT)
+            || crate::data_object::is_class(target)
             || self.calcforms && crate::calcforms::is_own_class(target)
     }
     fn permits_com_activation(&self) -> bool {
@@ -633,7 +637,10 @@ impl HostServices for SpreadsheetHost {
     /// CalcVBA's portable classes, made by the host that serves the project's files: they see the
     /// same mounts and current directory as `Open` and `Dir`.
     fn create_offered_object(&self, prog_id: &str) -> HalResult<Option<Variant>> {
-        if self.offers_portable_classes {
+        if crate::data_object::is_class(prog_id) {
+            let made = crate::data_object::create(self.reaches_clipboard);
+            Ok(Some(Variant::from_object_ref(made.object_ref())))
+        } else if self.offers_portable_classes {
             self.base.create_offered_object(prog_id)
         } else {
             Ok(None)
@@ -948,6 +955,9 @@ impl ComHal for SpreadsheetHost {
     }
 
     fn create_object_variant(&self, name: Variant) -> HalResult<Variant> {
+        if name.as_bstr().is_some_and(|text| crate::data_object::is_class(&text.as_str())) {
+            return Ok(Variant::from_object_ref(crate::data_object::create(self.reaches_clipboard).object_ref()));
+        }
         if self.calcforms
             && let Some(made) = name
                 .as_bstr()

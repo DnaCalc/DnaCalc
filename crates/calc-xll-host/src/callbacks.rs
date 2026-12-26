@@ -951,7 +951,8 @@ fn run(
     }
     let values = {
         let state = frame.state.borrow();
-        let sheet = if function == XL_SET && frame.kind == FrameKind::Macro {
+        // In a command a reference without a sheet is on the active one.
+        let sheet = if frame.kind == FrameKind::Macro {
             state.workbook.as_ref().and_then(|workbook| workbook.active_sheet()).or(state.active_sheet)
         } else {
             current_sheet(&frame.context)

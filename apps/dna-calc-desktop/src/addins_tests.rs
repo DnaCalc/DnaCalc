@@ -656,7 +656,7 @@ fn a_native_add_ins_commands_edit_the_workbook_and_show_panes() {
 
     program.browse(&library, level);
     let loaded = program.only();
-    assert_eq!(loaded.features.commands, ["FillSquares", "OrdersEvent", "ShowOrders", "ShowWeb", "WebEvent"], "{loaded:?}");
+    assert_eq!(loaded.features.commands, ["DockOrders", "FillSquares", "OrdersEvent", "ShowOrders", "ShowWeb", "WebEvent"], "{loaded:?}");
     let run = |command: &str| {
         program.addins().desk.ask_run(loaded.id.clone(), command.into(), program.host.workbook()).unwrap();
         program.settle();

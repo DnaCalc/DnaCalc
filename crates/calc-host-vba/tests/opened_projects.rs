@@ -4769,7 +4769,8 @@ fn legacy_chart_sheet_binds_its_document_when_the_plot_is_unavailable() {
 }
 
 /// An .xls with a worksheet Data (A1 = 17) and a chart sheet Trend whose VBA document module ChartProbe holds
-/// `chart_source`; Module1 has Probe, ProbeName (activates the chart sheet) and ReadMark (Data!B1).
+/// `chart_source`; Module1 has Probe, ProbeName (activates the worksheet, where a
+/// session before this one may have left the chart sheet in front, then the chart sheet) and ReadMark (Data!B1).
 fn legacy_chart_book(three_dimensional: bool, chart_source: &str) -> Vec<u8> {
     use calc_doc::{SourceModule, SourceModuleKind};
     use std::io::{Cursor, Read, Write};
@@ -4827,7 +4828,7 @@ fn legacy_chart_book(three_dimensional: bool, chart_source: &str) -> Vec<u8> {
             name: "Module1",
             kind: SourceModuleKind::Standard,
             source: "Public Function Probe() As Long\n Probe = ChartProbe.ChartType\nEnd Function\n\
-                     Public Function ProbeName() As String\n ChartProbe.Activate\n ProbeName = ActiveChart.Name\nEnd Function\n\
+                     Public Function ProbeName() As String\n Worksheets(\"Data\").Activate\n ChartProbe.Activate\n ProbeName = ActiveChart.Name\nEnd Function\n\
                      Public Function ReadMark() As Variant\n ReadMark = Worksheets(\"Data\").Range(\"B1\").Value\nEnd Function\n",
         },
         SourceModule {
@@ -4922,12 +4923,11 @@ fn check_legacy_chart_document(three_dimensional: bool) {
     }
 }
 
-/// mvr1 finding 5 (dc-u1il1): Excel runs a chart sheet module's `Chart_Activate` when the chart sheet is activated. DNA
-/// Calc must run it too, or refuse the project at admission; it must never admit the handler and skip it. Today it is
-/// refused at admission (an Excel event that is not raised here, dc-hsa5.12) on both backends.
+/// mvr1 finding 5 (dc-u1il1): Excel runs a chart sheet module's `Chart_Activate` when the chart sheet is activated, and so
+/// does DNA Calc on both backends. It must never admit a handler and skip it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn chart_sheet_activate_handler_runs_or_the_project_is_refused() {
+fn chart_sheet_activate_handler_runs() {
     let bytes = legacy_chart_book(
         false,
         "Private Sub Chart_Activate()\n Worksheets(\"Data\").Range(\"B1\").Value = 7\nEnd Sub\n",
@@ -4944,20 +4944,14 @@ fn chart_sheet_activate_handler_runs_or_the_project_is_refused() {
             100_000,
             Some(backend),
         );
-        let project = match project {
-            Err(refusal) => {
-                assert!(refusal.to_string().contains("Chart_Activate"), "{backend:?}: {refusal}");
-                continue;
-            }
-            Ok(project) => project.expect("the file has a project"),
-        };
+        let project = project.unwrap_or_else(|refusal| panic!("{backend:?}: {refusal}")).expect("the file has a project");
         let shown = project.run_procedure(&mut session, "Module1.ProbeName", &[]).outcome;
         assert!(matches!(shown, calc_host_vba::Outcome::Success(_)), "{backend:?}: {shown:?}");
         let mark = project.run_procedure(&mut session, "Module1.ReadMark", &[]).outcome;
         assert_eq!(
             mark,
             calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Number(7.0)),
-            "{backend:?}: Chart_Activate was admitted and did not run"
+            "{backend:?}: Chart_Activate did not run"
         );
     }
 }

@@ -21,6 +21,8 @@ pub trait TaskPanes {
     /// How long and how high a docked pane can be in the active window, in the unit of [`PanePlace`]: a pixel at 100 %
     /// scaling.
     fn room(&self) -> Option<(i32, i32)>;
+    /// How wide the screen is that the active window is on, in the same unit.
+    fn screen(&self) -> Option<i32>;
 }
 
 pub(super) struct PaneData {
@@ -141,7 +143,7 @@ impl Office {
         };
         match call.member.name.as_str() {
             "Visible" => sized.show(value != 0.0),
-            "Width" => sized.set_width(number, self.pane_room()).map_err(follows("width"))?,
+            "Width" => sized.set_width(number, self.panes.borrow().clone().and_then(|panes| panes.screen())).map_err(follows("width"))?,
             "Height" => sized.set_height(number).map_err(follows("height"))?,
             "DockPosition" => sized.dock(known(4)?),
             _ => sized.place.restrict = known(3)?,

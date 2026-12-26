@@ -8859,6 +8859,65 @@ fn a_page_copy_is_the_runtimes_marked_copy() {
     assert!(paste(3, c1).is_err());
 }
 
+/// The commit of a change uses what its preview prepared, unless anything it was made from has changed since.
+/// Native-only: drives the runtime's clipboard.
+#[test]
+fn dc_2y7n7_2__a_commit_after_its_preview_is_the_commit_alone() {
+    use calc_host::automation::{Actor, AppCommand, HostRuntime};
+    use calc_host::portability::{HostKind, HostProfile};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let run = |previews: bool| {
+        let source = Arc::new(MemorySource::new(blank_package()));
+        let session = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let sheet = Sheet::of(session.host().sheets()[0].id());
+        let runtime = HostRuntime::new();
+        let book = Rc::new(RefCell::new(session));
+        let issued = runtime.adopt(book.clone());
+        let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
+        let (page, other) = (port(&host), port(&host));
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        page.commit(batch(1, vec![enter(at(1, 1), "5")])).unwrap();
+        page.commit(batch(2, vec![enter(at(1, 3), "=A1*2")])).unwrap();
+        while host.advance() {}
+        let stamp = || page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        page.run(Operation::CopyCells { workbook: stamp().workbook, copy: 1, from: Area(at(1, 3), at(1, 3)) }).unwrap();
+        let paste = |number, row| {
+            let change = ModelChange::PasteCopied { copy: 1, to: Area(at(1, row), at(40, row)), contents: PasteContents::Formulas };
+            let mut paste = batch(number, vec![Change::Model(change)]);
+            (paste.workbook, paste.base) = (Some(stamp().workbook), Some(stamp().model));
+            paste
+        };
+        let previewed = |paste: &Batch| {
+            if previews {
+                assert_eq!(page.preview(paste, PreviewDepth::WritesOnly).unwrap().writes.len(), 40);
+            }
+        };
+        let first = paste(3, 4);
+        previewed(&first);
+        page.commit(first).unwrap();
+        // Another connection's entry between the two: the paste was made for the workbook before it.
+        let second = paste(4, 5);
+        previewed(&second);
+        other.commit(batch(1, vec![enter(at(2, 1), "7")])).unwrap();
+        let after = page.commit(second).is_ok();
+        // The copy is gone between the two.
+        let third = paste(5, 6);
+        previewed(&third);
+        runtime.execute_app(Actor::Macro, AppCommand::ClearMark).unwrap();
+        assert!(page.commit(third).is_err());
+        while host.advance() {}
+        let book = book.borrow();
+        let held: Vec<_> = (1..=41).flat_map(|row| (1..=6).map(move |column| (row, column))).map(|(row, column)| {
+            let at = calc_host::value::CellKey::new(sheet.id(), row, column).unwrap();
+            calc_host::shown_formula(book.host().model(), at)
+        }).collect();
+        assert_eq!(held[39 * 6 + 3].as_deref(), Some("=B40*2"));
+        (after, held)
+    };
+    assert_eq!(run(true), run(false));
+}
+
 /// dc-6974d: a page on window 2 edits and undoes against window 2's selection: the history entry records the
 /// selection window 2 held, and Undo brings window 2 (not window 1) back to it.
 /// Native-only: drives the runtime's window table.

@@ -11,7 +11,7 @@
 use crate::locale::{
     DateSystem as WorkbookDateSystem, excel_serial_from_ymd, ymd_from_excel_serial,
 };
-use crate::ported::bond_core_family::{excel_bond_pow, years_to_maturity, yield_seed, yield_slope};
+use crate::ported::bond_core_family::{BondDiscount, years_to_maturity, yield_seed, yield_slope};
 use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
 use crate::ported::real_policy::{excel_stored_div, excel_stored_mul};
 use crate::value::CalcValue;
@@ -350,25 +350,38 @@ fn validate_positive_inputs(values: &[f64]) -> Result<(), OddBondEvalError> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn oddfprice_inner(
+/// What ODDFPRICE reads off its dates, which no yield changes: ODDFYIELD's search walks the coupon
+/// schedule once and prices many yields on it.
+struct OddFirstSchedule {
+    /// The days of the coupon period settlement is in.
+    e: f64,
+    /// The first coupon's days over the period's length: `DFC` for a short first period (divided
+    /// by `e` when priced), the sum of `DCi/NLi` for a long one.
+    first: f64,
+    /// The accrued share of the first period: `A/E`, or the sum of `Ai/NLi`.
+    accrued: f64,
+    /// Settlement to the next coupon date over `e`.
+    y: f64,
+    /// `N` of the short branch, or the coupons after the first one of the long branch.
+    n: f64,
+    /// The long branch's whole periods from settlement to the first coupon; none for a short one.
+    nq: Option<f64>,
+}
+
+fn odd_first_schedule(
     settlement: i64,
     maturity: i64,
     issue: i64,
     first_coupon: i64,
-    rate: f64,
-    yld: f64,
-    redemption: f64,
     frequency: i64,
     basis: DayCountBasis,
-) -> Result<f64, OddBondEvalError> {
+) -> Result<OddFirstSchedule, OddBondEvalError> {
     // Adapted from ExcelFinancialFunctions `oddFPrice` (oddbonds.fs).
     // Two branches: a short odd first coupon (DFC < E) and a
     // long one spanning multiple quasi-coupon periods (DFC > E). The long branch
     // sums per-period day-count fractions (`dci/nl`) — this is exactly what the
     // earlier single-period-length closed form got materially wrong for the
     // actual-day bases (where quasi periods have unequal actual lengths).
-    let m = frequency as f64;
     let months_per_coupon = 12 / frequency;
     let e = coup_days(settlement, first_coupon, frequency, basis)?;
     if e <= 0.0 {
@@ -381,47 +394,13 @@ fn oddfprice_inner(
     if dfc == e {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
-    // Excel 16.0.20625 forms the growth factor on the x87 (dc-rndzd): 1 + y/m within 2^-64 of a
-    // binary64 midpoint rounds to the midpoint and then to even (ODDFPRICE 760 ULP on a 301-year
-    // first period).
-    let x = excel_x87_add(yld / m, 1.0);
-    if !(x > 0.0) || !x.is_finite() {
-        return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
-    }
-
-    // Like the regular bond, store each operation from x87 before the
-    // next one. At a first discount of 1.0125^84 the quotient can round
-    // to a binary64 midpoint in extended precision (dc-rndzd).
-    // Every product and quotient is stored as +0 below the normal range, while the sums keep a
-    // subnormal, as in PRICE (excel_stored_mul; sweep280, Excel 16.0.20625: ODDFPRICE(45850,47724,
-    // 45800,45898,0,0.5,3E-308,2,0) is 0, its redemption term about 1E-309, and
-    // ODDFPRICE(45850,47724,45800,45898,3E-308,0.01,3E-308,2,0) is 00a5a25d0470790f, its accrued
-    // (a/e)*(rate/m) of 4E-309 stored as +0 before the 100 scales it back).
-    let (mul, div) = (excel_stored_mul, excel_stored_div);
-    let coupon = div(mul(100.0, rate), m);
-    let (term1, term2, term3, term4) = if dfc < e {
+    let div = excel_stored_div;
+    if dfc < e {
         // Short odd first coupon.
         let n = number_of_coupons(settlement, maturity, frequency)?;
         let dsc = day_count_non_negative(settlement, first_coupon, basis)?;
         let a = day_count(issue, settlement, basis)?;
-        let y = div(dsc, e);
-        let p1 = excel_bond_pow(x, excel_x87_add(n - 1.0, y));
-        let p2 = excel_bond_pow(x, y);
-        if !p1.is_finite() || !p2.is_finite() {
-            return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
-        }
-        let term1 = div(redemption, p1);
-        let term2 = div(div(mul(coupon, dfc), e), p2);
-        let mut term3 = 0.0;
-        for index in aggr_indices(2, n as i64) {
-            let pk = excel_bond_pow(x, excel_x87_add(index as f64 - 1.0, y));
-            if !pk.is_finite() {
-                return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
-            }
-            term3 = excel_x87_add(term3, div(coupon, pk));
-        }
-        let term4 = mul(mul(div(a, e), div(rate, m)), 100.0);
-        (term1, term2, term3, term4)
+        Ok(OddFirstSchedule { e, first: dfc, accrued: div(a, e), y: div(dsc, e), n, nq: None })
     } else {
         // Long odd first coupon: accumulate day-count fractions over each quasi
         // period (walking back from first_coupon), then discount.
@@ -470,24 +449,60 @@ fn oddfprice_inner(
         };
         let nq = whole_coupon_count(first_coupon, settlement, months_per_coupon)?;
         let n = number_of_coupons(first_coupon, maturity, frequency)?;
-        let y = div(dsc, e);
-        let p1 = excel_bond_pow(x, excel_x87_add(excel_x87_add(y, nq), n));
-        let p2 = excel_bond_pow(x, excel_x87_add(nq, y));
-        if !p1.is_finite() || !p2.is_finite() {
-            return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
-        }
-        let term1 = div(redemption, p1);
-        let term2 = div(mul(coupon, dcnl), p2);
+        Ok(OddFirstSchedule { e, first: dcnl, accrued: anl, y: div(dsc, e), n, nq: Some(nq) })
+    }
+}
+
+fn oddfprice_inner(
+    schedule: &OddFirstSchedule,
+    rate: f64,
+    yld: f64,
+    redemption: f64,
+    frequency: i64,
+) -> Result<f64, OddBondEvalError> {
+    let &OddFirstSchedule { e, first, accrued, y, n, nq } = schedule;
+    let m = frequency as f64;
+    // Excel 16.0.20625 forms the growth factor on the x87 (dc-rndzd): 1 + y/m within 2^-64 of a
+    // binary64 midpoint rounds to the midpoint and then to even (ODDFPRICE 760 ULP on a 301-year
+    // first period).
+    let x = excel_x87_add(yld / m, 1.0);
+    if !(x > 0.0) || !x.is_finite() {
+        return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
+    }
+
+    // Like the regular bond, store each operation from x87 before the
+    // next one. At a first discount of 1.0125^84 the quotient can round
+    // to a binary64 midpoint in extended precision (dc-rndzd).
+    // Every product and quotient is stored as +0 below the normal range, while the sums keep a
+    // subnormal, as in PRICE (excel_stored_mul; sweep280, Excel 16.0.20625: ODDFPRICE(45850,47724,
+    // 45800,45898,0,0.5,3E-308,2,0) is 0, its redemption term about 1E-309, and
+    // ODDFPRICE(45850,47724,45800,45898,3E-308,0.01,3E-308,2,0) is 00a5a25d0470790f, its accrued
+    // (a/e)*(rate/m) of 4E-309 stored as +0 before the 100 scales it back).
+    let (mul, div) = (excel_stored_mul, excel_stored_div);
+    let coupon = div(mul(100.0, rate), m);
+    // The discount of a coupon, or #NUM! where it overflows.
+    let discounts = BondDiscount::new(x);
+    let discount = |periods: f64| {
+        let factor = discounts.at(periods);
+        if factor.is_finite() { Ok(factor) } else { Err(OddBondEvalError::Domain(WorksheetErrorCode::Num)) }
+    };
+    let (term1, term2, term3, term4) = if let Some(nq) = nq {
+        let p1 = discount(excel_x87_add(excel_x87_add(y, nq), n))?;
+        let p2 = discount(excel_x87_add(nq, y))?;
         let mut term3 = 0.0;
         for index in aggr_indices(1, n as i64) {
-            let pk = excel_bond_pow(x, excel_x87_add(index as f64 + nq, y));
-            if !pk.is_finite() {
-                return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
-            }
-            term3 = excel_x87_add(term3, div(coupon, pk));
+            term3 = excel_x87_add(term3, div(coupon, discount(excel_x87_add(index as f64 + nq, y))?));
         }
-        let term4 = mul(coupon, anl);
-        (term1, term2, term3, term4)
+        (div(redemption, p1), div(mul(coupon, first), p2), term3, mul(coupon, accrued))
+    } else {
+        let p1 = discount(excel_x87_add(n - 1.0, y))?;
+        let p2 = discount(y)?;
+        let mut term3 = 0.0;
+        for index in aggr_indices(2, n as i64) {
+            term3 = excel_x87_add(term3, div(coupon, discount(excel_x87_add(index as f64 - 1.0, y))?));
+        }
+        let term4 = mul(mul(accrued, div(rate, m)), 100.0);
+        (div(redemption, p1), div(div(mul(coupon, first), e), p2), term3, term4)
     };
 
     let price = excel_x87_sub(excel_x87_add(excel_x87_add(term1, term2), term3), term4);
@@ -545,17 +560,8 @@ pub fn oddfprice_kernel(
     if previous != first_coupon as f64 {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
-    oddfprice_inner(
-        settlement,
-        maturity,
-        issue,
-        first_coupon,
-        rate,
-        yld,
-        redemption,
-        frequency,
-        basis,
-    )
+    let schedule = odd_first_schedule(settlement, maturity, issue, first_coupon, frequency, basis)?;
+    oddfprice_inner(&schedule, rate, yld, redemption, frequency)
 }
 
 /// One stored step of the odd-last price and yield formulas ([`excel_stored_or_zero`]):
@@ -768,6 +774,8 @@ pub fn oddfyield_kernel(
     let dsc_dir = day_count(settlement_serial, first_coupon_serial, basis_enum)?;
     let off = div(dsc_dir, e);
     let cp = div(mul(100.0, rate), f);
+    let schedule =
+        odd_first_schedule(settlement_serial, maturity_serial, issue_serial, first_coupon_serial, freq, basis_enum)?;
 
     for iter in 0..100u32 {
         // The same x87 growth factor as the price (dc-rndzd).
@@ -775,17 +783,7 @@ pub fn oddfyield_kernel(
         if !(base > 0.0) || !base.is_finite() {
             return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
         }
-        let price = oddfprice_inner(
-            settlement_serial,
-            maturity_serial,
-            issue_serial,
-            first_coupon_serial,
-            rate,
-            y,
-            redemption,
-            freq,
-            basis_enum,
-        )?;
+        let price = oddfprice_inner(&schedule, rate, y, redemption, freq)?;
         // YIELD's slope over the regular coupons, each term over f times its discount, and its
         // rule for a redemption term that overflows (bond_core_family::yield_slope). As in
         // YIELD, each integer is added to the original fraction: for off = 1/366, (off + 1) + 1

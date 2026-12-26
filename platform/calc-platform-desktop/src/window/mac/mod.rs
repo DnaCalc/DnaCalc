@@ -1,4 +1,5 @@
 //! The window, the dialogs and the events of a Mac: AppKit. docs/plan/MAC_PLAN.md says what has been tried on a Mac.
+pub mod clipboard;
 pub mod dialogs;
 pub mod http;
 pub(super) mod shell;

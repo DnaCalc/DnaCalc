@@ -668,18 +668,26 @@ impl WorkbookAutomation {
         let value = call.arg(0);
         match member {
             "Zoom" => {
-                let n = geometry::integer(value)?;
-                if !(10..=400).contains(&n) {
+                // True fits the selected cells in the window, as Zoom to Selection does.
+                let fits = matches!(value, AutoValue::Bool(true));
+                let area = fits.then(|| self.runtime().windows.selection_cell(window).borrow().current.areas.first().copied()).flatten();
+                let zoom = if fits { 100 } else { geometry::integer(value)? };
+                if !(10..=400).contains(&zoom) || fits && area.is_none_or(|area| area.sheet() != sheet) {
                     return Err(refused());
                 }
-                let zoom = n as u16;
                 return self.with_write(|session| {
+                    let zoom = area.map_or(zoom as u16, |area| fitting_zoom(session.host(), &area));
+                    let cell = self.window_view_cell(window, session);
                     if window.number == 1 {
                         HostRuntime::apply_view(self.actor(), session, &ViewCommand::Zoom { workbook, window: 1, sheet, percent: zoom })?;
                     } else {
-                        let cell = self.window_view_cell(window, session);
                         let mode = session.host().sheet_view_with(sheet, &cell).unwrap_or_default().active_mode();
                         cell.borrow_mut().entry(sheet).or_default().zooms.set(mode, zoom);
+                    }
+                    if let Some(area) = area
+                        && session.host().sheet_view_with(sheet, &cell).unwrap_or_default().frozen.is_none()
+                    {
+                        self.set_window_scroll(session, window, sheet, false, (area.first().row(), area.first().column()))?;
                     }
                     Ok(AutoValue::Empty)
                 });
@@ -938,4 +946,16 @@ impl WorkbookAutomation {
             Ok(AutoValue::Empty)
         })
     }
+}
+
+/// The zoom at which `area` fits in the window. No page tells the host how large its window is, so this takes the size that
+/// `Window.UsableWidth` and `UsableHeight` answer, less the headings and scroll bars.
+fn fitting_zoom(host: &crate::HostState, area: &calc_value::GridArea) -> u16 {
+    const HEADINGS_AND_BARS: (f64, f64) = (36.0, 30.0);
+    let room = |member, taken| kept::window_default(member).and_then(|size| size.as_number()).unwrap_or(0.0) - taken;
+    let size = |axis, first, last| super::range_facts::run_points(host, area.sheet(), axis, first, last);
+    let (first, last) = (area.first(), area.last());
+    let across = room("UsableWidth", HEADINGS_AND_BARS.0) / size(crate::Axis::Columns, first.column(), last.column());
+    let down = room("UsableHeight", HEADINGS_AND_BARS.1) / size(crate::Axis::Rows, first.row(), last.row());
+    (across.min(down) * 100.0).floor().clamp(10.0, 400.0) as u16
 }

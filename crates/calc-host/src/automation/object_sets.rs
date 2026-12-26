@@ -394,8 +394,17 @@ impl WorkbookAutomation {
                     }
                     Ok(())
                 })?;
+                self.with_write(|session| {
+                    session.set_selected_chart(None);
+                    Ok(AutoValue::Empty)
+                })?;
                 let AutoValue::Object(chosen) = report(workbook, sheet, "DrawingObjects", ReportItem::ShapeRange(items)) else { return Err(busy()) };
                 *self.runtime().app.selected_drawing.borrow_mut() = Some((workbook, sheet, chosen));
+                self.with_write(|session| {
+                    session.set_selected_chart(None);
+                    session.notify_active_chart(None, false);
+                    Ok(AutoValue::Empty)
+                })?;
                 Ok(())
             }
         }

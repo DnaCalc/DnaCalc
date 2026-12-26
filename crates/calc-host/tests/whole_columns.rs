@@ -192,3 +192,37 @@ fn dc_2y7n7__most_rows_of_a_long_list_are_hidden_grouped_and_moved_at_once() {
     go(&mut book, SkinIntent::Command(WorkbookCommand::ShiftCells { area, down: true, insert: false, from_after: false }));
     assert_eq!(shown(&book, &[(1, 1), (LAST, 1), (LAST + 1, 1), (LAST + 1, 2)]), "1 20000 - below");
 }
+
+/// A copy among many reads as the same copy alone: each kind of formula is worked out in full once only.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7_2__a_copy_among_many_is_the_copy_alone() {
+    let formulas = [
+        "=A1*2", "=SUM($A$20:A18)", "=SUM(A1:B2)+$B$1", "=LET(A1,2,A1+B3)", "=A1048560", "=\"A1\"&A1", "=A1:A3", "=SEQUENCE(1)+A1",
+        "=SUM(A:A)+A2", "=IF(A1>B$20,A$25:A26,1)", "=LOG10(A5)", "=INDEX(A1:A30,ROW())", "=A19#", "=SUM(A1:.B30)", "=@A1:A3", "=XFB1",
+    ];
+    for formula in formulas {
+        let stored = |together: bool| {
+            let mut book = book();
+            put(&mut book, &[(1, 4, formula)]);
+            let from = [block(&book, (1, 4), (1, 4))];
+            if together {
+                let to = block(&book, (2, 5), (30, 7));
+                paste(&mut book, &from, to, false, PasteMode::Formulas).unwrap();
+            } else {
+                for (row, column) in (2..=30).flat_map(|row| (5..=7).map(move |column| (row, column))) {
+                    let to = block(&book, (row, column), (row, column));
+                    paste(&mut book, &from, to, false, PasteMode::Formulas).unwrap();
+                }
+            }
+            let model = book.host().model();
+            (2..=30).flat_map(|row| (5..=7).map(move |column| (row, column))).map(|(row, column)| {
+                let at = cell(&book, row, column);
+                (format!("{:?}", model.cell(at)), model.array_containing(at).map(|array| array.kind()), shown_formula(model, at))
+            }).collect::<Vec<_>>()
+        };
+        let (many, alone) = (stored(true), stored(false));
+        assert_eq!(many, alone, "{formula}");
+        assert!(many.iter().all(|cell| cell.2.is_some()), "{formula}");
+    }
+}

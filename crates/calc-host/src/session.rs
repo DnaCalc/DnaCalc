@@ -44,7 +44,7 @@ use calc_doc_model::{
     ArrayFormula, ArrayKind, AuthoredRevision, AxisEdit, CellInput, FormulaForm, FormulaText,
 };
 use calc_engine::{CalcTick, Unobserved, WorkBudget};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::Arc;
 use std::{cell::{Cell, RefCell}, rc::Rc};
@@ -3597,7 +3597,7 @@ impl HostSession {
     /// typed or pasted into a cell, so the engine spills its result. A formula whose text the
     /// parser does not read is left as typed, for the edit to refuse.
     pub(crate) fn authored(&self, edit: CellEdit) -> CellEdit {
-        Self::authored_with_names(&self.host.model, &self.host.functions, edit, &BTreeMap::new())
+        Self::authored_with_names(&self.host.model, &self.host.functions, edit, &BTreeMap::new(), &mut Default::default())
     }
 
     fn authored_edits(&self, edits: Vec<CellEdit>) -> Vec<CellEdit> {
@@ -3659,9 +3659,10 @@ impl HostSession {
             .into_iter()
             .map(|(key, mut values)| (key, values.pop_front()))
             .collect();
+        let mut as_written = HashMap::new();
         edits
             .into_iter()
-            .map(|edit| Self::authored_with_names(model, functions, edit, &names))
+            .map(|edit| Self::authored_with_names(model, functions, edit, &names, &mut as_written))
             .collect()
     }
 
@@ -3670,7 +3671,34 @@ impl HostSession {
         functions: &calc_fml::CallableTable,
         edit: CellEdit,
         names: &BTreeMap<calc_doc_model::value::NameKey, Option<String>>,
+        // The formulas that are stored as they are written, by what their copies share, and whether they are dynamic.
+        as_written: &mut HashMap<String, bool>,
     ) -> CellEdit {
+        let shared = match &edit {
+            CellEdit::Set { at, input: CellInput::Formula(formula) } => {
+                let text = String::from_utf16(formula.text().utf16_code_units()).ok();
+                text.and_then(|text| calc_fml::reference::written_alike_key(&text, *at)).map(|key| {
+                    let form = formula.is_form_explicit().then(|| formula.form());
+                    format!("{:?} {form:?} {:?} {key}", at.sheet(), crate::shown::own_table(model, *at))
+                })
+            }
+            _ => None,
+        };
+        let entered = |at, text: FormulaText, dynamic| match dynamic {
+            true => CellEdit::SetArray {
+                array: ArrayFormula::new(GridArea::cell(at), ArrayKind::Dynamic { collapsed: false }),
+                formula: text,
+            },
+            false => CellEdit::Set { at, input: CellInput::Formula(text) },
+        };
+        if let (CellEdit::Set { at, input: CellInput::Formula(formula) }, Some(&dynamic)) =
+            (&edit, shared.as_ref().and_then(|key| as_written.get(key)))
+        {
+            let form = if dynamic { calc_doc_model::FormulaForm::Dynamic } else { calc_doc_model::FormulaForm::Legacy };
+            if let Ok(text) = FormulaText::with_form(formula.text().clone(), form) {
+                return entered(*at, text, dynamic);
+            }
+        }
         let file_form = |formula: &FormulaText, sheet| {
             let lookup = |qualifier: Option<&str>, spelling: &str| {
                 let local = match qualifier {
@@ -3741,17 +3769,14 @@ impl HostSession {
                 at,
                 input: CellInput::Formula(formula),
             } => match file_form(&stored(&formula, at), at.sheet()) {
-                Some((text, true)) => CellEdit::SetArray {
-                    array: ArrayFormula::new(
-                        GridArea::cell(at),
-                        ArrayKind::Dynamic { collapsed: false },
-                    ),
-                    formula: text,
-                },
-                Some((text, false)) => CellEdit::Set {
-                    at,
-                    input: CellInput::Formula(text),
-                },
+                Some((text, dynamic)) => {
+                    if text.text() == formula.text()
+                        && let Some(key) = shared
+                    {
+                        as_written.insert(key, dynamic);
+                    }
+                    entered(at, text, dynamic)
+                }
                 None => CellEdit::Set {
                     at,
                     input: CellInput::Formula(formula),
@@ -4947,8 +4972,9 @@ impl HostSession {
                 return Err(IntentError::UnknownSheet(sheet));
             }
         }
-        if self.selection() != selection
-            || self.active_chart().is_some()
+        // The cells that were selected before a chart are, for SelectionChange, still selected (Excel 16.0.20729).
+        let moved = self.selection() != selection || self.active_chart().is_some();
+        if moved
             || self.view.borrow().borrow().embedded_chart.is_some()
         {
             // A workbook in which nothing was selected yet shows the sheet it was saved with.
@@ -4963,7 +4989,7 @@ impl HostSession {
                 self.notify_document_event(crate::DocumentEvent::SheetDeactivate { sheet: old });
                 self.notify_document_event(crate::DocumentEvent::SheetActivate { sheet: new });
             }
-            if !switched {
+            if moved && !switched {
                 let sheet = self.selection()
                     .active
                     .map(|at| at.sheet())
@@ -4983,6 +5009,7 @@ impl HostSession {
                     self.notify_workbook_selection_changed(sheet, &target);
                 }
             }
+            self.notify_active_chart(None, false);
         }
         Ok(())
     }

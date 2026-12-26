@@ -583,7 +583,11 @@ puts an object without a destination, and how far `Duplicate` moves a chart.
   and fixed widths, waits for it also with `BackgroundQuery:=True`, and moves the cells beside or below as `RefreshStyle`
   says. The cells filled are those of the sheet's defined name with the query's name. `TextFileTrailingMinusNumbers`,
   `TextFileVisualLayout`, `CommandType` and `RefreshWithRefreshAll` have no place in the file and are forgotten with it.
-  `Workbook.RefreshAll` still reads the file's own comma queries only.
+  `Workbook.RefreshAll` refreshes them one after another and then the PivotTables, when all connections are to text files.
+- `BeforeRefresh` and `AfterRefresh` reach a `WithEvents` variable of the workbook's own project and an add-in's listener
+  (`RefreshEvents`), for `QueryTable.Refresh` and `RefreshAll`, not for
+  `WorkbookConnection.Refresh`. The listener set last is asked first, and the next one sees the `Cancel` it left. 20 answers of
+  Excel 16.0.20729 are in tests/fixtures/query-events of calc-host-vba.
 - A shape or text box shows the text of a cell (`Shape::text_link`, the file's `textlink`), on the page and in macros
   (`Rectangle.Formula`, `TextBox.Formula`, reached through `Selection`). The reference follows inserted rows, moved cells,
   renamed and copied sheets. A text given to the shape ends it.
@@ -854,7 +858,8 @@ them. Text with a line feed that a macro enters turns `WrapText` on.
   `HostState::theme_colours` and `theme_typeface` answer from it for cells, charts and shapes alike. Fonts with a `scheme` get the
   new typeface.
 - A save writes only the colors and typefaces that differ (`save/theme_part.rs`), or a theme of its own in a workbook without one.
-- `Load` reads a color or font scheme from a file. Refused: typefaces for East Asian and complex scripts, `ApplyTheme`, effects.
+- `Load` reads a color or font scheme from a file, and `ApplyTheme` both, from a theme file (.thmx), a workbook or a theme's XML. The
+  workbook keeps its own effects then. Refused: typefaces for East Asian and complex scripts, effects.
 - Not yet compared with Excel: the errors, and whether cells follow a changed typeface at once.
 
 ## 10zd. The palette, macro sheets, and shapes that fit their text (dc-3zb90)
@@ -1046,6 +1051,37 @@ Compared with Excel 16.0.20729 unless it says otherwise.
 - **`OnSheetActivate`, `OnSheetDeactivate`, `OnEntry`, `OnDoubleClick`** (registered_macros.rs) name a macro as `OnCalculate` does. An
   unset one reads Empty. Excel ran none of them for what a macro does. That they run for the person, the sheet's own before
   the workbook's and the application's, follows Microsoft's description and is not measured.
+
+### 10zq. A followed link (26 Dec 2026)
+
+`Worksheet_FollowHyperlink`, `Workbook_SheetFollowHyperlink` and `Application.SheetFollowHyperlink` run in that order after a
+person followed the link of a cell: the page first goes to the place, or hands the address to the browser, and then tells the
+runtime (`TellLinkFollowed`, contract 1.97), only where `HeardClicks::links` says that somebody listens. `Hyperlink.Follow` in
+a macro tells them too, with the new selection already there. A `HYPERLINK` formula and the link of a shape tell nobody (all
+from Excel 16.0.20729).
+
+### 10zr. What the person has selected (26 Dec 2026)
+
+`Selection` and `ActiveChart` know the drawing objects that a person selected on the page, and the page shows what a macro
+selects. The one place for it is `selected_drawing` in the application's state, with the window's `embedded_chart`:
+`HostRuntime::select_objects` writes it for the page, `selected_objects` reads it. A chart that a person selects gives its
+`ChartArea`, as a click on its area does in Excel; that part is not measured. A range that is selected again after a chart
+raises no `SelectionChange` when its cells are the ones selected before.
+
+### 10zs. Events of charts (26 Dec 2026)
+
+`Activate`, `Deactivate`, `Select` and `Resize` reach a `WithEvents` variable that holds a chart, the module of a chart sheet, and
+a listener in an add-in (`ChartEvents`). In the workbook's own project only: a variable of another project hears nothing yet. The
+other events of `ChartEvents` are refused by name when the variable is set, and in the module of a chart sheet.
+
+- `HostSession::notify_active_chart` is the one place that tells them. Excel tells the active chart `Deactivate` and `Activate`
+  each time a macro selects it or a part of it, also when it was active already. `Select` follows when the part is another one
+  than the last one of that chart; a chart that was never active had none, so its first `Activate` is followed by `Select 2,0,0`.
+- A handler finds the new selection in `Selection`. `SelectionChange` of the sheet comes before `Deactivate` of the chart. Between
+  two sheets the chart hears between `SheetDeactivate` and `SheetActivate`.
+- `Chart.Deselect` changes nothing that a macro can see. `Resize` comes after a new width or height.
+- Not done: Excel makes a chart active again when its sheet comes back, `Calculate` and `SeriesChange`, and the events of the mouse.
+- `Select` names a part by `XlChartItem` and two numbers (`chart_item`, automation/chart_elements.rs).
 
 ## 11. Open items
 

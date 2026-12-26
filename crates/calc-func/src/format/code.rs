@@ -383,7 +383,7 @@ pub(crate) fn split(code: &str) -> Vec<String> {
 
 /// `code` compiled with the decimal and group tokens of its regional settings.
 pub(crate) fn compile(code: &str, decimal: char, group: Option<char>) -> Result<Code, Failure> {
-    let raw = split(code);
+    let raw = split(&super::accents::plain(code, decimal, group)?);
     if raw.len() > 4 {
         return Err(Failure::Value);
     }
@@ -705,6 +705,8 @@ fn section_kind(section: &[char], decimal: char, group: Option<char>) -> Result<
     let mut open_exponent = false;
     let mut exponent_seen = false;
     let mut digit_seen = false;
+    // A `:` takes no digit after it but the parts of a second (`:.0`, which is a time without a field).
+    let mut colon = false;
     let mut first = true;
     let (mut items, mut run) = (0usize, Run::None);
     let item = |items: &mut usize, run: &mut Run, next: Run| {
@@ -753,7 +755,8 @@ fn section_kind(section: &[char], decimal: char, group: Option<char>) -> Result<
                 if calendar {
                     return reject;
                 }
-                if kind == Some(Kind::Date) && c == '0' && seconds_point {
+                if (kind == Some(Kind::Date) || colon) && c == '0' && seconds_point {
+                    date(&mut kind)?;
                     point_now = true;
                     sub_second_places += 1;
                     if sub_second_places > 3 {
@@ -761,6 +764,9 @@ fn section_kind(section: &[char], decimal: char, group: Option<char>) -> Result<
                     }
                     item(&mut items, &mut run, Run::Digits);
                 } else {
+                    if colon {
+                        return reject;
+                    }
                     number(&mut kind)?;
                     digit_or_point = true;
                     digit_seen = true;
@@ -776,8 +782,8 @@ fn section_kind(section: &[char], decimal: char, group: Option<char>) -> Result<
                 at += 1;
             }
             _ if c == decimal => {
-                if kind == Some(Kind::Date) || calendar {
-                    point_now = kind == Some(Kind::Date);
+                if kind == Some(Kind::Date) || calendar || colon {
+                    point_now = kind == Some(Kind::Date) || colon;
                     sub_second_places = 0;
                     item(&mut items, &mut run, if point_now { Run::Digits } else { Run::Literal });
                 } else {
@@ -788,6 +794,11 @@ fn section_kind(section: &[char], decimal: char, group: Option<char>) -> Result<
                 at += 1;
             }
             _ if Some(c) == group && run == Run::Digits => at += 1,
+            ':' => {
+                colon = true;
+                item(&mut items, &mut run, Run::Literal);
+                at += 1;
+            }
             // An exponent takes a digit before it and one after it (`E-0` and `0E-` are rejected).
             'E' => {
                 if !matches!(section.get(at + 1), Some('+' | '-')) || !digit_seen || exponent_seen {
@@ -845,11 +856,11 @@ fn section_kind(section: &[char], decimal: char, group: Option<char>) -> Result<
                     at += 1;
                 }
             }
-            _ if matches!(lower(at), Some('y' | 'b' | 'e' | 'd' | 'm' | 'h' | 's' | super::region_codes::MONTH | super::region_codes::MINUTE)) => {
+            _ if matches!(lower(at), Some('y' | 'b' | 'e' | 'g' | 'd' | 'm' | 'h' | 's' | super::region_codes::MONTH | super::region_codes::MINUTE)) => {
                 date(&mut kind)?;
                 // A run of one letter is one field (`dddd`).
                 let letter = lower(at);
-                let run_length = (at..n).take_while(|&i| lower(i) == letter).count();
+                let run_length = (at..n).take_while(|&i| lower(i) == letter && section[i] != 'E').count();
                 item(&mut items, &mut run, Run::None);
                 at += run_length;
             }
