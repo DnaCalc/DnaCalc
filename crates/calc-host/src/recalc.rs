@@ -556,9 +556,10 @@ impl RecordingConnector {
 }
 impl HostState {
     /// The RTD values admitted since the last call, in admission order: those the owner
-    /// delivered and those the host admitted for a connection made during evaluation.
+    /// delivered and those the host admitted for a connection made during evaluation. An owner
+    /// that never asks finds the latest [`MOST_ADMISSIONS`].
     pub fn take_rtd_admissions(&mut self) -> Vec<RtdAdmission> {
-        std::mem::take(&mut self.rtd_admissions)
+        std::mem::take(&mut self.rtd_admissions).into()
     }
     /// The owner's capability to join or start RTD topics while this host evaluates.
     /// It also registers the built-in `RTD`, which reads through the same connector.
@@ -647,6 +648,9 @@ pub struct RtdAdmission {
     pub value: calc_doc_model::value::CalcValue,
 }
 
+/// The most admissions kept for an owner that has not asked for them.
+pub(crate) const MOST_ADMISSIONS: usize = 1 << 16;
+
 /// Admissions observed by the workbook owner for one subscription lease.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RtdReceipt {
@@ -712,7 +716,10 @@ impl HostState {
                 receipt.first_unix_ms = receipt.first_unix_ms.or(Some(now));
                 receipt.last_unix_ms = Some(now);
             }
-            self.rtd_admissions.push(RtdAdmission {
+            if self.rtd_admissions.len() == MOST_ADMISSIONS {
+                self.rtd_admissions.pop_front();
+            }
+            self.rtd_admissions.push_back(RtdAdmission {
                 topic,
                 lease,
                 sequence,

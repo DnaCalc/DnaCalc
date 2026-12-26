@@ -26,6 +26,8 @@ mod undo_values;
 mod uncalculated;
 #[path = "kept_in_saves.rs"]
 mod kept_in_saves;
+#[path = "size_limits.rs"]
+mod size_limits;
 #[path = "binary_saves.rs"]
 mod binary_saves;
 #[path = "kept_in_charts.rs"]
@@ -158,3 +160,6 @@ mod validation;
 
 #[path = "addin_object_calls.rs"]
 mod addin_object_calls;
+
+#[path = "whole_columns.rs"]
+mod whole_columns;

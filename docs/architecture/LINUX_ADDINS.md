@@ -73,7 +73,9 @@ cc -shared -fPIC -fshort-wchar -I../../../../../crates/calc-xll-abi/include \
 - Two habits work only with Microsoft's compiler for Windows, and compile here without a word. A `va_list` is not an array of pointers, and the
   arguments of a function don't lie behind one another in memory (`&px1 + i`). Both crash or give wrong answers on Linux. Copy the arguments into
   an array first: `rgpx[i] = va_arg(list, LPXLOPER12)`, or `LPXLOPER12 rgpx[] = {px1, px2, px3}`.
-- `Excel4` and the old `XLOPER` compile, and every call answers `xlretFailed`, on Windows as well. Use `Excel12`.
+- `Excel4` and `Excel4v` work, so an add-in written for Excel 2003 loads without `Excel12`, and its functions may have the old types `C`,
+  `D`, `F`, `G`, `K`, `O`, `P` and `R`. An `XLOPER` holds what it holds in Excel: a text of more than 255 characters
+  becomes `#N/A`, and a reference beyond `IV65536` `#REF!`. Its texts are in code page 1252, not in UTF-8. Not in the browser.
 - Leave out `-fshort-wchar` and `XLOPER12` strings are wrong without a message from the compiler. That is the first thing to check when text looks broken.
 
 **Excel's objects in C++.** Code that writes `sheet->Range[L"A1"]->NumberFormat = L"0.00"`, with the classes that Visual C++ makes by `#import`, keeps that
@@ -98,7 +100,7 @@ clang++ -std=c++17 -shared -fPIC -fshort-wchar -fdeclspec -I$abi -Iexcel-cpp \
 The samples of Microsoft's Excel 2013 SDK were built this way in December 2026. `EXAMPLE.C` needs no change. `FRAMEWRK.C`, with its handy `Excel12f` and
 `TempStr12`, needs an array in place of its two `va_list` casts. `GENERIC.C` needs an array in `FuncSum`, and its native dialog box left out.
 File names are the other thing: Linux tells `FRAMEWRK.H` from `framewrk.h`. What they do that DNA Calc doesn't have: toolbars
-(`xlfAddToolbar`), `xlfDialogBox`, `xlcWorkspace`, and functions that take or return the old `XLOPER` (types `P` and `R`).
+(`xlfAddToolbar`) and `xlfDialogBox`. For the rest, their functions and commands answer as in Excel 16.0.20729, compared there.
 
 ### C# with Excel-DNA
 
@@ -194,7 +196,7 @@ An add-in hears of what a person, a macro or another add-in does in the workbook
 | Cells written, calculated, selected | `SheetChange`, `SheetCalculate`, `SheetSelectionChange`, `AfterCalculate` | the same names |
 | A workbook opened, made new, shown or left | `WorkbookOpen`, `NewWorkbook`, `WorkbookActivate`, `WorkbookDeactivate` | the same names |
 | Asked first, and can be stopped | `WorkbookBeforeSave`, `WorkbookBeforeClose`, `WorkbookBeforePrint`, `SheetBeforeDoubleClick`, `SheetBeforeRightClick` | the same names |
-| Afterwards | `WorkbookAfterSave`, `WorkbookNewSheet`, `SheetActivate`, `SheetDeactivate`, `WindowActivate`, `WindowDeactivate` | the same names, without the two of windows |
+| Afterwards | `WorkbookAfterSave`, `WorkbookNewSheet`, `SheetActivate`, `SheetDeactivate`, `SheetFollowHyperlink`, `WindowActivate`, `WindowDeactivate` | the same names, without the two of windows |
 
 `Workbook` and `Worksheet` have theirs in C#: `BeforeSave`, `NewSheet`, `Activate` and so on. Listen in a macro, which `ExcelAsyncUtil.QueueAsMacro` gives in
 `AutoOpen`, because Excel's objects are not there yet while an add-in opens. Samples:
@@ -233,7 +235,8 @@ describes `xlDnaRibbon`, and [ribbon_addin.c](../../crates/calc-xll-host/tests/f
 All 19 can be called by their C API numbers (`xlfGetCell` and so on). 13 give real answers: `GET.CELL`, `GET.WORKBOOK`, `GET.DOCUMENT`,
 `GET.WORKSPACE`, `GET.WINDOW`, `GET.OBJECT`, `GET.NAME`, `GET.DEF`, `GET.FORMULA`, `GET.NOTE`, `GET.PIVOT.TABLE`, `GET.PIVOT.FIELD` and
 `GET.PIVOT.ITEM`. `GET.BAR` gives only the number of the active menu bar, and `GET.LINK.INFO` is `#VALUE!`, as in Excel for a workbook
-without DDE links. `GET.CHART.ITEM`, `GET.TOOL`, `GET.TOOLBAR` and `GET.MOVIE` are always refused. `DOCUMENTS`, `WINDOWS`, `NAMES`,
+without DDE links. `GET.CHART.ITEM`, `GET.TOOL` and `GET.MOVIE` are always refused, and so is `GET.TOOLBAR`, but for a toolbar
+by name in a command: `#VALUE!`, as in Excel when there is none of that name. `DOCUMENTS`, `WINDOWS`, `NAMES`,
 `LINKS` and `TEXTREF` answer too. A command may ask them, and a worksheet function that is a macro type (`#` in its type text, `IsMacroType = true` in
 Excel-DNA). Any other worksheet function gets `xlretInvXlfn`, as in Excel. A formula in a defined name may use them too.
 

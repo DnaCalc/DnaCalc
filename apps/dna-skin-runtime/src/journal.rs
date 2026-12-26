@@ -518,7 +518,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::Undo => "Undo",
         Operation::Redo => "Redo",
         Operation::Revert(_) => "Revert",
-        Operation::SetMacroSecurity(_) => "Macro security",
+        Operation::SetMacroSecurity(_) | Operation::SetMacroCodeAccess(_) => "Macro security",
         Operation::EnableFileMacros { .. } | Operation::SetWorkbookMacros { .. } => "Enable file macros",
         Operation::SetWindowsCompatibility { .. } => "Windows compatibility",
         Operation::SwitchWorkbook { .. } => "Switch Windows",
@@ -538,6 +538,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         | Operation::CalculateObserved => "Calculate",
         Operation::SetCalculation(_) => "Calculation options",
         Operation::SetProcessor(_) => "Processor",
+        Operation::SetExcelVersion(_) => "Excel version",
         Operation::SetTableTyping(_) => "AutoCorrect Options",
         Operation::RefreshAll { .. } => "Refresh All",
         Operation::CancelCalculation => "Cancel calculation",
@@ -550,6 +551,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::ToggleFreezePanes { .. } | Operation::FreezeLeadingBand { .. } => "Freeze Panes",
         Operation::CopyCells { .. } | Operation::CopyAreas { .. } | Operation::CopyObjects { .. } | Operation::TakeMarkedCopy { .. } => "Copy",
         Operation::CutCells { .. } => "Cut",
+        Operation::PasteCut { .. } => "Paste",
         Operation::Protect { .. } => "Protection",
         Operation::Unprotect { .. } => "Unprotect",
         Operation::ChangeEditRange { .. } => "Allow Edit Ranges",
@@ -718,7 +720,7 @@ impl Recovered {
                 }
                 Step::Run(mut operation) => {
                     // Whoever marked the cells is not there in a recovered workbook: the page copies them itself.
-                    if let Operation::TakeMarkedCopy { workbook, copy, from } = operation {
+                    if let Operation::TakeMarkedCopy { workbook, copy, from, .. } = operation {
                         operation = Operation::CopyCells { workbook, copy, from };
                     }
                     match &mut operation {

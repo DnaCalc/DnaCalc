@@ -30,6 +30,11 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
   engine for its life; no file remembers it. `dna_processor` tells which is in use. Every wrapper has it as one
   optional setting; the COM server has it as a property of its application. The shape is ours and the owner may change it.
   Models: docs/design/x87-in-calc-func.md.
+- **The Excel version** (dc-ztvv.26): a few functions answer differently from one version of Excel to the next, so
+  `dna_settings.excel_version` chooses whose answers an engine gives: 2611, the name Microsoft gives the version, or 0
+  for the newest known. A version that the library does not know is refused, never replaced. It has the reach of the
+  processor, `dna_excel_version` tells which is in use, and the wrappers carry it in the same way. Which versions and
+  which changes: docs/design/excel-versions.md.
 - **C# names** begin with `DnaCalc` for now (`DnaCalcEngine`, `DnaCalcWorkbook`), because `Engine`, `Formula`
   and `Workbook` clash with other libraries; the owner is still choosing between that and `Dna`.
 - **C# values** follow Excel-DNA (`DnaCalcError`, `DnaCalcEmpty`, `object[,]` from 0), and
@@ -63,6 +68,8 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
     `dna_settings.processor`. Setting it calculates every open workbook again, in manual calculation too. The type
     library does not have it, because that describes Excel's interfaces, so a client reaches it by name:
     `CreateObject` in a script, `As Object` in VBA. The program's own COM server does not have it yet.
+  - `Application.DnaCalcExcelVersion`, ours in the same way, reads and takes the version of Excel whose answers the
+    application gives, 2611 for one, and takes 0 for the newest known. `Application.Build` then gives that version's build.
   - `tests/com_client.c` checks all of this from C on Windows, and `examples/loan.vbs` is a script.
 - **JavaScript** (`js/`, trial) is the same three C libraries compiled for `wasm32-unknown-unknown`, with no
   binding generator: `js/library.js` reads and writes `dna_value` in the module's memory, as the Python wrapper

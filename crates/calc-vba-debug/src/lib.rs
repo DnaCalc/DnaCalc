@@ -4,7 +4,7 @@
 //! project's `prepare_file_project_for_debugging`) hands its [`DebugSession`] to [`DebugHost::listen`].
 //! The host is CalcVBA's own (`calcvba_debug_agent::SessionDebugger`, which the Excel XLL host
 //! uses too): it listens on a loopback port and writes the rendezvous file
-//! (`<temp>/calcvba-debug/<pid>.json`), so a debug adapter (`calcvba-cli dap`, which DNA Kode
+//! (`<pid>.json`, in the user's folder that CalcVBA's `calcvba_debug_wire::rendezvous_path` names), so a debug adapter (`calcvba-cli dap`, which DNA Kode
 //! starts) attaches by process id, and installs the agent in the session's VM.
 //!
 //! A recalculation that calls one of the project's worksheet functions stops in place at a
@@ -22,7 +22,7 @@
 //! `End` does, so its formula gets `#VALUE!` as in Excel; the session then resets the project's
 //! module-level and Static state and keeps the agent, its breakpoints and the attached IDE.
 //!
-//! Native only: the agent listens on a socket and the rendezvous file lives in the temp folder.
+//! Native only: the agent listens on a socket and the rendezvous file lives in a folder of the user's.
 
 #[cfg(target_arch = "wasm32")]
 compile_error!(

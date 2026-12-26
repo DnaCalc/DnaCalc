@@ -89,6 +89,9 @@ pub enum WorkbookRequest {
         areas: Vec<crate::grid::Area>,
         right: bool,
     },
+    /// The person followed the link of a cell, and the page has shown its place or handed over its address: the macros and
+    /// add-ins hear of it. A page tells when [`crate::HeardClicks::links`] says that somebody listens. New in 1.97.
+    TellLinkFollowed { workbook: crate::WorkbookId, at: crate::grid::Key },
     ReviewMacro { procedure: Option<String> },
     Preview {
         batch: Batch,

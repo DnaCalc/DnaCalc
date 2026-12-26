@@ -187,7 +187,8 @@ impl FormDesign {
         let is_name = |name: &&String| {
             name.starts_with(char::is_alphabetic) && name.chars().all(|letter| letter.is_alphanumeric() || letter == '_')
         };
-        own.chain(self.saved.missing.iter().filter(is_name)).map(String::as_str)
+        // They come from the file and go into the text of a module.
+        own.chain(&self.saved.missing).filter(is_name).map(String::as_str)
     }
 }
 
@@ -565,7 +566,7 @@ fn view(id: i32) -> Option<Rc<dyn FormView>> {
 /// Tell a window its caption, its size and its drawing, each where it changed. Gives whether the
 /// drawing did: what a screen reader hears of the form then differs too.
 fn changed(id: i32, caption: String, size: [f64; 2]) -> Result<bool, String> {
-    let scene = if DRAWN.with(|drawn| drawn.replace(false)) { surface().snapshot()?.scene } else { None };
+    let scene = if DRAWN.with(|drawn| drawn.replace(false)) { surface().scene()? } else { None };
     let (view, new_caption, post, pictures) = WINDOWS.with(|windows| {
         let mut windows = windows.borrow_mut();
         let window = windows
@@ -731,11 +732,11 @@ pub(crate) fn draw_sheet(
     let scene = if known.is_some_and(|known| known.scene == now.scene) {
         None
     } else {
-        let mut scene = surface().snapshot().ok()?.scene;
+        let mut scene = surface().scene().ok()?;
         if scene.as_ref().is_none_or(|scene| scene.frame_hash != now.scene) {
             // Another form drew since.
             now = turn("repaint")?;
-            scene = surface().snapshot().ok()?.scene;
+            scene = surface().scene().ok()?;
         }
         scene
     };

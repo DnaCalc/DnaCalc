@@ -208,15 +208,18 @@ impl AddinWorkbook {
     }
 }
 
-fn marked(sheet: SheetId, mark: u32) -> SheetId {
-    SheetId::from_parts(sheet.slot(), sheet.generation() | mark << BOOK_BIT)
+/// None where the sheet's own number reaches the mark: 4,096 sheets were deleted before it.
+fn marked(sheet: SheetId, mark: u32) -> Option<SheetId> {
+    (sheet.generation() >> BOOK_BIT == 0).then(|| SheetId::from_parts(sheet.slot(), sheet.generation() | mark << BOOK_BIT))
 }
 
 /// An answer of a workbook as an add-in gets it.
-fn outward(answer: CalcValue, mark: u32) -> CalcValue {
-    match answer.as_reference().filter(|_| mark != 0) {
-        Some(own) => CalcValue::reference(on_sheet(own, marked(own.areas()[0].sheet(), mark))),
-        None => answer,
+fn outward(answer: CalcValue, mark: u32) -> Result<CalcValue, String> {
+    match answer.as_reference() {
+        Some(own) => marked(own.areas()[0].sheet(), mark)
+            .map(|sheet| CalcValue::reference(on_sheet(own, sheet)))
+            .ok_or_else(|| "dc-17spk.17: a sheet after 4,096 deleted ones is not modelled for add-ins".into()),
+        None => Ok(answer),
     }
 }
 
@@ -229,7 +232,7 @@ fn on_sheet(reference: &ReferenceLike, sheet: SheetId) -> ReferenceLike {
 impl MacroWorkbook for AddinWorkbook {
     fn active_sheet(&self) -> Option<SheetId> {
         let (model, mark) = self.front().ok()?;
-        self.lent(&model, || model.macro_sheet()).ok()?.map(|sheet| marked(sheet, mark))
+        self.lent(&model, || model.macro_sheet()).ok()?.and_then(|sheet| marked(sheet, mark))
     }
     fn sheet_name(&self, sheet: SheetId) -> Result<String, String> {
         let (model, own) = self.home_of(sheet)?;
@@ -237,7 +240,7 @@ impl MacroWorkbook for AddinWorkbook {
     }
     fn sheet_named(&self, name: &str) -> Option<SheetId> {
         let named = |(model, mark): (Rc<WorkbookAutomation>, u32)| {
-            self.lent(&model, || model.sheet_by_text(name)).ok()?.map(|sheet| marked(sheet, mark))
+            self.lent(&model, || model.sheet_by_text(name)).ok()?.and_then(|sheet| marked(sheet, mark))
         };
         let front = self.front().ok().and_then(named);
         // A name without its workbook is one of the workbook in front.
@@ -280,21 +283,21 @@ impl MacroWorkbook for AddinWorkbook {
     fn worksheet(&self, name: &str, operands: &[CalcValue]) -> Result<CalcValue, String> {
         let (model, mark, operands) = self.addressed(operands)?;
         let answer = self.lent(&model, || model.xl_worksheet(name, &operands))?.map_err(|why| why.description())?;
-        Ok(outward(answer, mark))
+        outward(answer, mark)
     }
     fn evaluate(&self, expression: &str) -> Result<CalcValue, String> {
         let (model, mark) = self.front()?;
         let answer = self.lent(&model, || model.xl_evaluate(expression))?.map_err(|why| why.description())?;
-        Ok(outward(answer, mark))
+        outward(answer, mark)
     }
     fn look(&self, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
         use calc_xll_values::{FAILED, INVALID_COUNT, XLF_SELECTION, is_information};
         let failed = |why: calc_object_model::AutoError| (FAILED, why.description());
         let (model, mark, operands) = self.addressed(operands).map_err(|why| (FAILED, why))?;
-        let outward = |answer| outward(answer, mark);
+        let outward = |answer| outward(answer, mark).map_err(|why| (FAILED, why));
         let ask = || {
             if is_information(function) {
-                return model.xl_information(function, &operands).map_err(failed)?.map(outward);
+                return model.xl_information(function, &operands).map_err(failed)?.and_then(outward);
             }
             if !operands.is_empty() {
                 return Err((INVALID_COUNT, "ACTIVE.CELL and SELECTION take no arguments".into()));
@@ -306,7 +309,7 @@ impl MacroWorkbook for AddinWorkbook {
                     _ => Err((FAILED, "dc-9x1fr: ACTIVE.CELL while a chart sheet is active is not modelled".into())),
                 };
             }
-            model.xl_selected(function == XLF_SELECTION).map(CalcValue::reference).map(outward).map_err(failed)
+            model.xl_selected(function == XLF_SELECTION).map(CalcValue::reference).map_err(failed).and_then(outward)
         };
         self.lent(&model, ask).map_err(|why| (FAILED, why))?
     }
@@ -542,7 +545,7 @@ pub fn measured_xlc(
             "CALCULATE.DOCUMENT" | "CALCULATE.NOW" | "CANCEL.COPY" | "CLEAR" | "COLUMN.WIDTH" | "COPY" | "CUT" | "DEFINE.NAME"
             | "DELETE.NAME" | "ECHO" | "EDIT.DELETE" | "FILE.CLOSE" | "FORMAT.NUMBER" | "FORMULA" | "FORMULA.ARRAY" | "FORMULA.GOTO"
             | "INSERT" | "NEW" | "OPTIONS.CALCULATION" | "PASTE" | "PASTE.SPECIAL" | "ROW.HEIGHT" | "SELECT" | "SELECT.SPECIAL"
-            | "WORKBOOK.ACTIVATE" | "WORKBOOK.INSERT" | "WORKBOOK.NAME" | "WORKBOOK.SELECT",
+            | "WORKBOOK.ACTIVATE" | "WORKBOOK.INSERT" | "WORKBOOK.NAME" | "WORKBOOK.SELECT" | "WORKSPACE",
             0,
             _,
         ) => {}

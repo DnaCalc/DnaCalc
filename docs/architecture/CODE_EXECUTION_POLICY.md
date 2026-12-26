@@ -99,7 +99,7 @@ exist in CalcVBA's HAL capability table.
 | `settings` | `GetSetting`, `SaveSetting` and other registry access |
 | `ffi` | `Declare`, and `AddressOf` passed to native code |
 | `com.activate` | Creating or binding an origin (c) or (d) object |
-| `ui.keys` | `SendKeys` |
+| `ui.keys` | `SendKeys`: keys for DNA Calc's own window, never for another program |
 | `network` *(new)* | HTTP, sockets, URLs opened by any member (XMLHTTP, WinHttp, `Workbooks.Open "https://..."`, `FollowHyperlink`) |
 | `project.write` *(new)* | Changing VBA code or references (`VBProject`, `VBComponents.Import`), in this or another workbook |
 | `ui.dialog` | Message and input dialogs |

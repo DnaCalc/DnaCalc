@@ -42,6 +42,7 @@ fn name(event: ApplicationEvent<'_>) -> &'static str {
         E::SheetActivation { active: false, .. } => "SheetDeactivate",
         E::SheetBeforeDoubleClick { .. } => "SheetBeforeDoubleClick",
         E::SheetBeforeRightClick { .. } => "SheetBeforeRightClick",
+        E::SheetFollowHyperlink { .. } => "SheetFollowHyperlink",
         E::WorkbookNewSheet { .. } => "WorkbookNewSheet",
         E::WorkbookBeforeSave { .. } => "WorkbookBeforeSave",
         E::WorkbookAfterSave { .. } => "WorkbookAfterSave",
@@ -91,6 +92,9 @@ impl WorkbookEvents {
                     | E::WorkbookBeforeClose => (vec![book()?], None, None),
                     E::WorkbookBeforeSave { save_as_ui: flag } | E::WorkbookAfterSave { success: flag } => {
                         (vec![book()?], None, Some(flag))
+                    }
+                    E::SheetFollowHyperlink { at } => {
+                        (vec![origin.worksheet_object(at.sheet())?, origin.event_hyperlink(session, at)?], None, None)
                     }
                     E::WorkbookNewSheet { sheet } => (vec![book()?, origin.sheet_object(sheet)?], None, None),
                     E::WindowActivation { window, .. } => {

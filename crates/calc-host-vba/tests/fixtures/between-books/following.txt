@@ -1,0 +1,10 @@
+before: =[Source]Data!A3=3 ; =SUM([Source]Data!$A$2:$A$4)=9 ; ='[Source]Other One'!B3+A1=33 ; =SUM([Source]Data!A:A)=21 ; =Rate=20 ; = ; = ; = ; Rate ='[Source]Other One'!$B$2
+row inserted: =[Source]Data!A4=3 ; =SUM([Source]Data!$A$3:$A$5)=9 ; ='[Source]Other One'!B3+A1=33 ; =SUM([Source]Data!A:A)=21 ; =Rate=20 ; = ; = ; = ; Rate ='[Source]Other One'!$B$2
+the read row deleted: =[Source]Data!#REF!=#REF! ; =SUM([Source]Data!$A$3:$A$4)=6 ; ='[Source]Other One'!B3+A1=#REF! ; =SUM([Source]Data!A:A)=18 ; =Rate=20 ; = ; = ; = ; Rate ='[Source]Other One'!$B$2
+column inserted: =[Source]Data!#REF!=#REF! ; =SUM([Source]Data!$B$3:$B$4)=6 ; ='[Source]Other One'!B3+A1=#REF! ; =SUM([Source]Data!B:B)=18 ; =Rate=20 ; = ; = ; = ; Rate ='[Source]Other One'!$B$2
+renamed: =[Source]Data!#REF!=#REF! ; =SUM([Source]Data!$B$3:$B$4)=6 ; ='[Source]It''s new'!B3+A1=#REF! ; =SUM([Source]Data!B:B)=18 ; =Rate=20 ; = ; = ; = ; Rate ='[Source]It''s new'!$B$2
+cell moved: =[Source]Data!#REF!=#REF! ; =SUM([Source]Data!$B$3:$B$4)=6 ; ='[Source]It''s new'!B3+A1=#REF! ; =SUM([Source]Data!B:B)=18 ; =Rate=20 ; = ; = ; = ; Rate ='[Source]It''s new'!$D$5
+cell moved to the other sheet: =[Source]Data!#REF!=#REF! ; =SUM([Source]Data!$B$3:$B$4)=6 ; =[Source]Data!F9+A1=#REF! ; =SUM([Source]Data!B:B)=18 ; =Rate=20 ; = ; = ; = ; Rate ='[Source]It''s new'!$D$5
+cells inserted: =[Source]Data!#REF!=#REF! ; =SUM([Source]Data!$B$3:$B$4)=6 ; =[Source]Data!F9+A1=#REF! ; =SUM([Source]Data!B:B)=18 ; =Rate=20 ; = ; = ; = ; Rate ='[Source]It''s new'!$D$7
+another formula: =[Source]Data!#REF!=#REF! ; =SUM([Source]Data!$B$3:$B$4)=6 ; =[Source]Data!F9+A1=#REF! ; =SUM([Source]Data!B:B)=18 ; =Rate=20 ; =[Source]Data!B2=1 ; = ; = ; Rate ='[Source]It''s new'!$D$7
+and one more row: =[Source]Data!#REF!=#REF! ; =SUM([Source]Data!$B$4:$B$5)=6 ; =[Source]Data!F10+A1=#REF! ; =SUM([Source]Data!B:B)=18 ; =Rate=20 ; =[Source]Data!B3=1 ; = ; = ; Rate ='[Source]It''s new'!$D$7

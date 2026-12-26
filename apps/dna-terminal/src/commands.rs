@@ -421,10 +421,6 @@ impl Window {
             Edit::Nothing => Ok(()),
             Edit::Ask(command) => self.command_result(command),
             Edit::Change(change) => self.submit(label, vec![change]),
-            Edit::Review(change) => {
-                let batch = self.batch(label, vec![change])?;
-                told(self.update(|client| client.submit_for_review(batch)))
-            }
             Edit::Operate(operation) => told(self.operate(operation)),
         }
     }

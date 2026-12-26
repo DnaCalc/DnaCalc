@@ -1,8 +1,8 @@
 //! A pointer drag from the corner of one worksheet selection.
 
-use super::worksheet_menu::{self, focus_grid, focus_item};
+use super::worksheet_menu::{focus_grid, focus_item};
 use calc_skin::{DeleteShift, FillHandleChoice, InsertShift, ModelChange, Stamp, grid::{Area, Key, Sheet}};
-use dna_kit::{InputMode, Invocation, Seam, Session, ViewCommand, commands::CommandId};
+use dna_kit::{worksheet_menu::{Choice, panel_with_submenus}, InputMode, Invocation, Seam, Session, ViewCommand, commands::CommandId};
 use leptos::{
     ev::{MouseEvent, PointerEvent}, leptos_dom::helpers::request_animation_frame, prelude::*,
     wasm_bindgen::JsCast, web_sys::Element,
@@ -46,20 +46,40 @@ struct Menu {
 #[derive(Clone, Copy, Default)]
 struct FillMenu(RwSignal<Option<Menu>>);
 
+/// Whether the start cells hold a date, which only the workbook can tell. Until it has answered, they do not.
+#[derive(Clone, Copy, Default)]
+struct StartsWithDate(RwSignal<bool>);
+
+const NO_DATE: &str = "Start from a cell that holds a date.";
+
 const MENU_COMPONENT: &str = "fill-handle-menu";
 #[derive(Clone, Copy)]
 enum MenuAction {
     Fill(FillHandleChoice),
+    FlashFill,
     SeriesDialog,
 }
 
-const MENU_ITEMS: [(MenuAction, &str, &str); 7] = [
+impl MenuAction {
+    fn needs_date(self) -> bool {
+        matches!(self, Self::Fill(
+            FillHandleChoice::Days | FillHandleChoice::Weekdays | FillHandleChoice::Months | FillHandleChoice::Years
+        ))
+    }
+}
+
+const MENU_ITEMS: [(MenuAction, &str, &str); 12] = [
     (MenuAction::Fill(FillHandleChoice::Copy), "grid.fill-handle-copy", "Copy Cells"),
     (MenuAction::Fill(FillHandleChoice::Series), "grid.fill-handle-series", "Fill Series"),
     (MenuAction::Fill(FillHandleChoice::FormatsOnly), "grid.fill-handle-formats", "Fill Formatting Only"),
     (MenuAction::Fill(FillHandleChoice::WithoutFormatting), "grid.fill-handle-without-formats", "Fill Without Formatting"),
+    (MenuAction::Fill(FillHandleChoice::Days), "grid.fill-handle-days", "Fill Days"),
+    (MenuAction::Fill(FillHandleChoice::Weekdays), "grid.fill-handle-weekdays", "Fill Weekdays"),
+    (MenuAction::Fill(FillHandleChoice::Months), "grid.fill-handle-months", "Fill Months"),
+    (MenuAction::Fill(FillHandleChoice::Years), "grid.fill-handle-years", "Fill Years"),
     (MenuAction::Fill(FillHandleChoice::LinearTrend), "grid.fill-handle-linear-trend", "Linear Trend"),
     (MenuAction::Fill(FillHandleChoice::GrowthTrend), "grid.fill-handle-growth-trend", "Growth Trend"),
+    (MenuAction::FlashFill, "grid.fill-handle-flash-fill", "Flash Fill"),
     (MenuAction::SeriesDialog, "grid.fill-handle-series-dialog", "Series…"),
 ];
 
@@ -181,6 +201,7 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
             session.mounted::<FillMenu>().0.set(Some(Menu {
                 stamp: drag.stamp, from: drag.from, to, x: event.client_x(), y: event.client_y(),
             }));
+            find_dates(session, drag);
         }
         return;
     }
@@ -194,6 +215,26 @@ pub(super) fn finish(session: Session, event: &PointerEvent) {
     let _ = session.run(&Invocation {
         command: CommandId::new("grid.fill-handle"),
         args,
+    });
+}
+
+/// Learn whether the start cells of the open menu hold a date.
+fn find_dates(session: Session, drag: Drag) {
+    let found = session.mounted::<StartsWithDate>().0;
+    found.set(false);
+    // The first cells tell: a long selection is not read to its end.
+    let Area(first, last) = drag.from;
+    let end = Key(last.0, last.1, last.2.min(first.2 + 99), last.3.min(first.3 + 99));
+    let request = calc_skin::query::Cells { interest: calc_skin::Interest::Area(Area(first, end)) };
+    session.ask_in_turn(request, move |result| {
+        let menu = session.mounted::<FillMenu>().0.try_get_untracked().flatten();
+        if !menu.is_some_and(|menu| menu.stamp == drag.stamp && menu.from == drag.from) {
+            return;
+        }
+        match result {
+            Ok(answer) => found.set(answer.body.cells.iter().any(|cell| cell.entered_date)),
+            Err(why) => session.refuse(why),
+        }
     });
 }
 
@@ -214,7 +255,8 @@ fn double_click(session: Session, event: MouseEvent) {
     let request = calc_skin::query::SpecialCellsOf {
         areas: vec![from], active, kind: calc_skin::SpecialCells::CurrentRegion,
     };
-    session.ask_once(request, move |result| {
+    // The cells under a long list are read in one go: there are few beside the list to fill.
+    session.ask_once_with_budget(request, dna_kit::LIST_BUDGET, move |result| {
         if !current() { return; }
         let region = match result {
             Ok(answer) if answer.stamp == stamp => answer.body,
@@ -229,7 +271,7 @@ fn double_click(session: Session, event: MouseEvent) {
         let start = Key(first.0, first.1, last.2 + 1, first.3);
         let mut end = Key(first.0, first.1, right.2, last.3);
         let request = calc_skin::query::Cells { interest: calc_skin::Interest::Area(Area(start, end)) };
-        session.ask_once(request, move |result| {
+        session.ask_once_with_budget(request, dna_kit::LIST_BUDGET, move |result| {
             if !current() { return; }
             let window = match result {
                 Ok(answer) if answer.stamp == stamp => answer.body,
@@ -364,6 +406,11 @@ pub(super) fn commit(session: Session, invocation: &Invocation) -> Result<(), St
             },
             expanded_selection(from, to),
         )
+    } else if let Some(value) = invocation.args.get("flash_fill") {
+        let to: Area = serde_json::from_value(value.clone()).map_err(|_| "Choose an area to fill.")?;
+        // The start cells are the examples.
+        let selected = expanded_selection(from, to);
+        (ModelChange::FlashFill { selected }, selected)
     } else {
         let (to, invert_series): (Area, bool) =
             serde_json::from_value::<Area>(invocation.args.clone())
@@ -394,6 +441,9 @@ pub(super) fn commit(session: Session, invocation: &Invocation) -> Result<(), St
 }
 
 fn choose(session: Session, action: MenuAction) -> Result<(), String> {
+    if action.needs_date() && !session.mounted::<StartsWithDate>().0.get_untracked() {
+        return Err(NO_DATE.into());
+    }
     let menu = close_menu(session).ok_or("Right-drag the Fill Handle first.")?;
     if session.stamp() != Some(menu.stamp) || source(session) != Some(menu.from) {
         return Err("The selection changed. Right-drag the Fill Handle again.".into());
@@ -402,6 +452,10 @@ fn choose(session: Session, action: MenuAction) -> Result<(), String> {
         MenuAction::Fill(choice) => commit(session, &Invocation {
             command: CommandId::new("grid.fill-handle"),
             args: serde_json::json!({ "choice": (menu.to, choice) }),
+        }),
+        MenuAction::FlashFill => commit(session, &Invocation {
+            command: CommandId::new("grid.fill-handle"),
+            args: serde_json::json!({ "flash_fill": menu.to }),
         }),
         MenuAction::SeriesDialog => {
             let direction = insert_direction(menu.from, menu.to).ok_or("Drag to an adjacent worksheet area.")?;
@@ -428,16 +482,12 @@ pub(super) fn menu_commands(view: &dna_kit::view::Scope, session: Session) -> Ve
         }
     }).when("mode:ready && writable").in_component(MENU_COMPONENT));
     commands.extend([
-        ("grid.focus-fill-choice", "Next Fill Choice", "ArrowDown", 1),
-        ("grid.previous-fill-choice", "Previous Fill Choice", "ArrowUp", MENU_ITEMS.len() - 1),
-    ].map(|(id, label, key, step)| {
+        ("grid.focus-fill-choice", "Next Fill Choice", "ArrowDown", true),
+        ("grid.previous-fill-choice", "Previous Fill Choice", "ArrowUp", false),
+    ].map(|(id, label, key, next)| {
         ViewCommand::new(view, id, label, &[key], move |_| {
             if session.mounted::<FillMenu>().0.get_untracked().is_some() {
-                let current = document().active_element()
-                    .and_then(|node| node.get_attribute("data-command"));
-                let next = MENU_ITEMS.iter().position(|(_, command, _)| current.as_deref() == Some(*command))
-                    .map_or(0, |index| (index + step) % MENU_ITEMS.len());
-                focus_item(MENU_ITEMS[next].1);
+                dna_kit::worksheet_menu::focus_beside(&format!("[data-dnacalc='{MENU_COMPONENT}']"), next);
             }
             Ok(())
         }).when("mode:ready").in_component(MENU_COMPONENT)
@@ -454,9 +504,17 @@ pub(super) fn menu(session: Session) -> impl IntoView {
             });
         }
     });
-    move || menu.get().map(|menu| worksheet_menu::panel(
-        session, MENU_COMPONENT, "Fill Handle", menu.x, menu.y,
-        MENU_ITEMS.into_iter().map(|(_, command, label)| (command, label)),
+    let dated = session.mounted::<StartsWithDate>().0;
+    move || menu.get().map(|menu| panel_with_submenus(
+        MENU_COMPONENT, "Fill Handle", (menu.x, menu.y),
+        move || MENU_ITEMS.map(|(action, command, label)| -> Choice {
+            ((command, label), (action.needs_date() && !dated.get()).then_some(NO_DATE))
+        }),
+        move |command| {
+            let _ = session.command(command);
+        },
+        |_| None,
+        |_| {},
     ))
 }
 

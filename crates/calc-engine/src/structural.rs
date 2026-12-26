@@ -203,9 +203,24 @@ pub fn relocate_formula(
     from: CellKey,
     to: CellKey,
 ) -> Option<FormulaText> {
+    placed(root, formula, |text, catalog| calc_fml::reference::relocated(text, from, to, catalog))
+}
+
+/// [`relocate_formula`] for a copy of the cells `source` that is pasted with rows and columns exchanged.
+pub fn relocate_formula_transposed(
+    root: &ModelRoot, formula: &FormulaText, source: GridArea, from: CellKey, to: CellKey,
+) -> Option<FormulaText> {
+    placed(root, formula, |text, catalog| calc_fml::reference::relocated_transposed(text, source, from, to, catalog))
+}
+
+fn placed(
+    root: &ModelRoot,
+    formula: &FormulaText,
+    place: impl FnOnce(&str, &dyn calc_fml::reference::ReferenceCatalog) -> Option<String>,
+) -> Option<FormulaText> {
     let text = String::from_utf16(formula.text().utf16_code_units()).ok()?;
     let catalog = SnapshotCatalog::new(root).for_formula(formula);
-    let placed = calc_fml::reference::relocated(&text, from, to, &catalog)?;
+    let placed = place(&text, &catalog)?;
     // A copy keeps the source's unbound qualifiers (dc-s2nf4).
     formula
         .rewritten(ExcelText::from_utf16_code_units(placed.encode_utf16().collect()))
@@ -250,6 +265,37 @@ pub fn move_references(
     formula
         .rewritten(ExcelText::from_utf16_code_units(moved.encode_utf16().collect()))
         .ok()
+}
+
+/// The text of a formula of `root` as another workbook holds it, with every qualifier as `qualify` gives it. It was in
+/// the cell `at`, which `moving` takes to the other workbook when it is a cut. `None` when it stays as it is.
+pub fn formula_for_workbook(
+    root: &ModelRoot,
+    formula: &FormulaText,
+    at: CellKey,
+    moving: Option<&StructuralEdit>,
+    qualify: calc_fml::reference::Qualify<'_>,
+) -> Option<FormulaText> {
+    let text = String::from_utf16(formula.text().utf16_code_units()).ok()?;
+    let catalog = SnapshotCatalog::new(root).for_formula(formula);
+    let next = calc_fml::reference::transform_for_workbook(&text, at, moving, &catalog, qualify)?;
+    formula.rewritten(ExcelText::from_utf16_code_units(next.encode_utf16().collect())).ok()
+}
+
+/// [`formula_for_workbook`] for what the defined name of `scope` refers to.
+pub fn name_for_workbook(
+    root: &ModelRoot,
+    formula: &str,
+    scope: NameScope,
+    moving: Option<&StructuralEdit>,
+    qualify: calc_fml::reference::Qualify<'_>,
+) -> Option<String> {
+    let sheet = match scope {
+        NameScope::Sheet(sheet) => sheet,
+        NameScope::Workbook => root.sheets().first()?.id(),
+    };
+    let text = formula.strip_prefix('=').unwrap_or(formula);
+    calc_fml::reference::transform_name_for_workbook(text, sheet, moving, &SnapshotCatalog::new(root), qualify)
 }
 
 /// The formula a move of the cells of `area` to `to` leaves the defined name of `scope` with,

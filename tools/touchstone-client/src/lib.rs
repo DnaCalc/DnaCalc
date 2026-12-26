@@ -29,7 +29,7 @@ use std::net::{Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -160,6 +160,16 @@ impl Arg {
             | Arg::Range { rows, cols, .. }
             | Arg::ArrayExpr { rows, cols, .. } => rows * cols,
             _ => 1,
+        }
+    }
+    /// Whether it holds as many values as its rows and columns say.
+    fn is_whole(&self) -> bool {
+        match self {
+            Arg::Array { rows, cols, bits } => rows.checked_mul(*cols) == Some(bits.len()),
+            Arg::Range { rows, cols, cells } | Arg::ArrayExpr { rows, cols, cells } => {
+                rows.checked_mul(*cols) == Some(cells.len())
+            }
+            _ => true,
         }
     }
 }
@@ -592,9 +602,21 @@ fn submit_frames(id: &str, request: &Request) -> Vec<Value> {
         .collect()
 }
 
+/// The service's answer is not what its letter says. It is no answer of Excel's then.
+fn broken(kind: &str, value: &Value) -> Answer {
+    let mut shown = value.to_string();
+    if let Some((end, _)) = shown.char_indices().nth(40) {
+        shown.truncate(end);
+    }
+    Answer::Unread { reason: format!("the service sent {shown} as a {kind}") }
+}
+
 fn answer_from(letter: char, value: &Value) -> Answer {
     match letter {
-        'n' => Answer::Number(u64::from_str_radix(value.as_str().unwrap_or("0"), 16).unwrap_or(0)),
+        'n' => match value.as_str().filter(|bits| bits.len() == 16).map(|bits| u64::from_str_radix(bits, 16)) {
+            Some(Ok(bits)) => Answer::Number(bits),
+            _ => broken("number", value),
+        },
         't' => {
             let text = value.as_str().unwrap_or("");
             if text.contains(LONE_SURROGATE_MARK) {
@@ -605,8 +627,11 @@ fn answer_from(letter: char, value: &Value) -> Answer {
                 Answer::Text(text.to_string())
             }
         }
-        'b' => Answer::Boolean(value.as_bool().unwrap_or(false)),
-        'e' => Answer::Error(value.as_str().unwrap_or("").to_string()),
+        'b' => value.as_bool().map_or_else(|| broken("boolean", value), Answer::Boolean),
+        'e' => match value.as_str() {
+            Some(code) if !code.is_empty() => Answer::Error(code.to_string()),
+            _ => broken("error", value),
+        },
         'z' => Answer::Blank,
         'm' => {
             let rows = value["r"].as_u64().unwrap_or(0) as usize;
@@ -776,7 +801,12 @@ impl Connector {
             hello["lane"] = json!(lane);
         }
         stream.write_all(&pack(b'H', &hello))?;
+        let started = Instant::now();
         loop {
+            // The socket's own limit starts again with each frame.
+            if started.elapsed() > SOCKET_TIMEOUT {
+                return Err(Error::Timeout);
+            }
             let mut header = [0; 4];
             stream.read_exact(&mut header)?;
             let size = u32::from_be_bytes(header) as usize;
@@ -792,7 +822,7 @@ impl Connector {
                     .sweep_supported
                     .store(body["sweep"] == json!(true), Ordering::Relaxed);
                 if let Some(envs) = body["envs"].as_object() {
-                    shared.envs.lock().unwrap().extend(envs.clone());
+                    held(&shared.envs).extend(envs.clone());
                 }
                 stream.set_timeouts(None, Some(SOCKET_TIMEOUT))?;
                 return Ok(stream);
@@ -807,11 +837,11 @@ impl Connector {
 
 impl Shared {
     fn close(&self, reason: String) {
-        let mut writer = self.writer.lock().unwrap();
+        let mut writer = held(&self.writer);
         if let Ok(Some(stream)) = std::mem::replace(&mut *writer, Err(reason.clone())) {
             stream.shutdown();
         }
-        for (_, slot) in self.slots.lock().unwrap().drain() {
+        for (_, slot) in held(&self.slots).drain() {
             self.fail(slot, Error::Connection(reason.clone()));
         }
     }
@@ -827,7 +857,7 @@ impl Shared {
     }
 
     fn reply(&self, slot: Slot) -> Reply {
-        let known_envs = self.envs.lock().unwrap();
+        let known_envs = held(&self.envs);
         let env = slot
             .env_id
             .as_ref()
@@ -882,15 +912,12 @@ impl Shared {
             self.close("sweep broker connection ended".into());
             return;
         }
-        let mut writer = self.writer.lock().unwrap();
+        let mut writer = held(&self.writer);
         let Ok(connection) = &mut *writer else {
             stream.shutdown();
             return;
         };
-        let pending: Vec<_> = self
-            .slots
-            .lock()
-            .unwrap()
+        let pending: Vec<_> = held(&self.slots)
             .values_mut()
             .map(|slot| {
                 // The new stream supplies the entire reply, from cache or a restarted broker.
@@ -915,7 +942,7 @@ impl Shared {
         let mut delay = Duration::from_millis(50);
         loop {
             thread::sleep(delay);
-            if self.writer.lock().unwrap().is_err() {
+            if held(&self.writer).is_err() {
                 return Err("the client was dropped".into());
             }
             match connector.open(name, self) {
@@ -966,7 +993,8 @@ impl Drop for Client {
 /// A request in flight.
 pub struct Handle {
     receiver: Receiver<RequestResult>,
-    sweep_slot: Option<(Arc<Shared>, String)>,
+    /// Where the request stands until it is answered.
+    slot: (Arc<Shared>, String),
 }
 
 impl Handle {
@@ -988,10 +1016,10 @@ impl Handle {
         match self.receiver.recv_timeout(timeout) {
             Ok(result) => result,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                let partial = self.sweep_slot.and_then(|(shared, id)| {
-                    let slot = shared.slots.lock().unwrap().remove(&id)?;
-                    shared.partial_reply(slot)
-                });
+                // Nobody waits any more, so it is not asked again on a new connection either.
+                let (shared, id) = self.slot;
+                let slot = held(&shared.slots).remove(&id);
+                let partial = slot.and_then(|slot| shared.partial_reply(slot));
                 self.receiver
                     .try_recv()
                     .unwrap_or(Err((Error::Timeout, partial)))
@@ -1044,7 +1072,7 @@ impl Client {
         });
         let name = format!("rust-{}", std::process::id());
         let mut reader = connector.open(&name, &shared)?;
-        *shared.writer.lock().unwrap() = Ok(Some(reader.try_clone()?));
+        *held(&shared.writer) = Ok(Some(reader.try_clone()?));
         let reader_shared = Arc::clone(&shared);
         thread::spawn(move || {
             let mut result = reader_shared.read(&mut reader);
@@ -1062,7 +1090,7 @@ impl Client {
                     break;
                 }
                 {
-                    let mut writer = reader_shared.writer.lock().unwrap();
+                    let mut writer = held(&reader_shared.writer);
                     let Ok(connection) = &mut *writer else {
                         break;
                     };
@@ -1112,11 +1140,14 @@ impl Client {
     /// Sends a request and returns at once.
     pub fn submit(&self, request: Request) -> Result<Handle, Error> {
         let sweep = matches!(request.priority, Some(Priority::Sweep));
+        if !request.rows.iter().flatten().all(Arg::is_whole) {
+            return Err(Error::Protocol("an array or a range without a value for each of its cells".into()));
+        }
         if sweep {
             self.require_sweep()?;
         }
         let id = {
-            let mut next = self.next.lock().unwrap();
+            let mut next = held(&self.next);
             *next += 1;
             format!(
                 "{:016x}{:08x}{:08x}",
@@ -1129,13 +1160,16 @@ impl Client {
             .iter()
             .map(|frame| pack(b'S', frame))
             .collect();
+        if frames.iter().any(|frame| frame.len() > MAX_FRAME) {
+            return Err(Error::Protocol(format!("one call needs more than {MAX_FRAME} bytes")));
+        }
         let (sender, receiver) = channel();
         let calls = request.rows.len();
-        let mut writer = self.shared.writer.lock().unwrap();
+        let mut writer = held(&self.shared.writer);
         let connection = writer
             .as_mut()
             .map_err(|reason| Error::Connection(reason.clone()))?;
-        self.shared.slots.lock().unwrap().insert(
+        held(&self.shared.slots).insert(
             id.clone(),
             Slot {
                 request_id: id.clone(),
@@ -1163,7 +1197,7 @@ impl Client {
         }
         Ok(Handle {
             receiver,
-            sweep_slot: sweep.then(|| (Arc::clone(&self.shared), id)),
+            slot: (Arc::clone(&self.shared), id),
         })
     }
 
@@ -1184,13 +1218,18 @@ impl Client {
 
     /// The environment entry (Excel version, build, CPU, calculation settings) for an `env_id`.
     pub fn env(&self, env_id: &str) -> Option<Value> {
-        self.shared.envs.lock().unwrap().get(env_id).cloned()
+        held(&self.shared.envs).get(env_id).cloned()
     }
 
     /// Environment entries advertised by the service, including historical workers.
     pub fn environments(&self) -> HashMap<String, Value> {
-        self.shared.envs.lock().unwrap().clone()
+        held(&self.shared.envs).clone()
     }
+}
+
+/// What `shared` holds, also after a thread that held it panicked.
+fn held<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn nanos() -> u128 {
@@ -1204,16 +1243,13 @@ fn route(shared: &Shared, kind: u8, body: Value) {
     match kind {
         b'E' => {
             if let Some(id) = body["env_id"].as_str() {
-                shared
-                    .envs
-                    .lock()
-                    .unwrap()
+                held(&shared.envs)
                     .insert(id.to_string(), body["env"].clone());
             }
         }
         b'A' => {
             let id = body["id"].as_str().unwrap_or("").to_string();
-            let mut slots = shared.slots.lock().unwrap();
+            let mut slots = held(&shared.slots);
             let Some(slot) = slots.get_mut(&id) else {
                 return;
             };
@@ -1227,7 +1263,7 @@ fn route(shared: &Shared, kind: u8, body: Value) {
                 let ty: Vec<char> = g["ty"].as_str().unwrap_or("").chars().collect();
                 let values = g["v"].as_array().cloned().unwrap_or_default();
                 let positions: Vec<usize> = match (g["o"].as_u64(), g["i"].as_array()) {
-                    (Some(o), _) => (o as usize..o as usize + ty.len()).collect(),
+                    (Some(o), _) => (o..=u64::MAX).take(ty.len()).filter_map(|p| usize::try_from(p).ok()).collect(),
                     (None, Some(list)) => list
                         .iter()
                         .filter_map(|p| p.as_u64().map(|p| p as usize))
@@ -1289,7 +1325,7 @@ fn route(shared: &Shared, kind: u8, body: Value) {
         }
         b'D' => {
             let id = body["id"].as_str().unwrap_or("").to_string();
-            let mut slots = shared.slots.lock().unwrap();
+            let mut slots = held(&shared.slots);
             let Some(slot) = slots.remove(&id) else {
                 return;
             };
@@ -1305,7 +1341,7 @@ fn route(shared: &Shared, kind: u8, body: Value) {
         }
         b'X' => {
             let id = body["id"].as_str().unwrap_or("").to_string();
-            let mut slots = shared.slots.lock().unwrap();
+            let mut slots = held(&shared.slots);
             let Some(slot) = slots.remove(&id) else {
                 return;
             };

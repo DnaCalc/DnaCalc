@@ -272,7 +272,9 @@ impl UserFunctionInvocation for AsyncCall {
 
 impl Drop for AsyncCall {
     fn drop(&mut self) {
-        self.addin.state.borrow_mut().waiting.remove(&self.request);
+        if let Ok(mut state) = self.addin.state.try_borrow_mut() {
+            state.waiting.remove(&self.request);
+        }
     }
 }
 

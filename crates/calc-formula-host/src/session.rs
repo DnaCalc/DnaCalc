@@ -690,8 +690,8 @@ impl Session {
     fn republish(&mut self) {
         let mut table = self.published.clone();
         if let Some(module) = &self.vba_module {
-            // If the owner takes one of its names, retain the owner's complete table.
-            let _ = table.add_from(module);
+            // A name the owner takes keeps the owner's function.
+            table.add_unclaimed_from(module);
         }
         if let Some(load) = self.project.as_ref().and_then(|p| p.load.as_ref()) {
             let functions = load.project.functions();
@@ -1446,8 +1446,10 @@ impl Session {
             self.traced = Some(recorder.finish(&plan));
         }
         // The session's own formula is the one whose RTD reads are kept; a part evaluated for
-        // F9 or the trace reads the inputs but changes none of the session's connection state.
-        if recording.is_some() && formula == self.formula {
+        // F9 or the trace gives up what it connected.
+        if recording.is_some() && formula != self.formula {
+            self.rtd.finish_part();
+        } else if recording.is_some() {
             let calls = rtd_effects
                 .invocations()
                 .iter()

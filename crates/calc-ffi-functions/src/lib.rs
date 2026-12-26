@@ -3,12 +3,13 @@
 #![allow(clippy::missing_safety_doc)]
 
 mod direct;
+mod fpu;
 #[cfg(target_arch = "wasm32")]
 pub mod page;
 pub mod value;
 
 use calc_func::locale::{CalcEnvironment, DateSystem, FormatProfile};
-use calc_func::{FunctionFault, Notation, Processor, RandomSource};
+use calc_func::{ExcelVersion, FunctionFault, Notation, Processor, RandomSource};
 use calc_value::{CalcValue, NumericMode, WorksheetErrorCode};
 use direct::Cells;
 use std::any::Any;
@@ -48,7 +49,7 @@ pub struct Settings {
     pub now: f64,
     pub seed: u64,
     pub processor: u32,
-    pub reserved: u32,
+    pub excel_version: u32,
 }
 
 /// What a larger library keeps with the engine.
@@ -70,8 +71,12 @@ pub struct Engine {
     pub processor: Processor,
     /// `processor` for the calculations.
     pub numeric: NumericMode,
+    /// The version of Excel whose answers a calculation gives. It never changes either.
+    pub excel_version: ExcelVersion,
     random: Rc<Cell<u64>>,
     parts: RefCell<Vec<Rc<dyn Part>>>,
+    /// The calls that run now, one in another where a function of the program calls back.
+    running: Cell<usize>,
     /// In UTF-16 with a zero at its end.
     error: RefCell<Vec<u16>>,
 }
@@ -150,6 +155,7 @@ impl Engine {
         let epoch = if self.date_1904 { 1462. } else { 0. };
         CalcEnvironment {
             compatibility_version: 1,
+            excel_version: self.excel_version,
             date_system: if self.date_1904 {
                 DateSystem::System1904
             } else {
@@ -282,6 +288,13 @@ pub unsafe fn values<'a>(values: *const Value, count: u32) -> Done<&'a [Value]> 
     Ok(unsafe { std::slice::from_raw_parts(values, count as usize) })
 }
 
+impl Engine {
+    /// Whether this call comes from a function of the program that a calculation calls.
+    pub fn calculating(&self) -> bool {
+        self.running.get() > 1
+    }
+}
+
 pub unsafe fn give(answer: *mut *const Table, table: Table) -> Done<()> {
     if answer.is_null() {
         return Err(bad("there is no place for the answer"));
@@ -298,7 +311,12 @@ pub unsafe fn on(engine: *const Engine, call: impl FnOnce(&Engine) -> Done<()>) 
     if engine.thread != std::thread::current().id() {
         return WRONG_THREAD;
     }
-    let done = catch_unwind(AssertUnwindSafe(|| call(engine)));
+    engine.running.set(engine.running.get() + 1);
+    let done = {
+        let _host = fpu::HostState::take();
+        catch_unwind(AssertUnwindSafe(|| call(engine)))
+    };
+    engine.running.set(engine.running.get() - 1);
     let done = done.unwrap_or_else(|panic| {
         let why = panic.downcast_ref::<String>().cloned();
         let why = why.or_else(|| panic.downcast_ref::<&str>().map(|why| (*why).to_owned()));
@@ -382,9 +400,16 @@ pub unsafe extern "system" fn dna_engine_new(
     let Ok(numeric) = processor.numeric_mode() else {
         return REFUSED;
     };
-    if given.is_some_and(|given| given.reserved != 0) {
-        return REFUSED;
+    if given.is_some_and(|given| !given.now.is_finite()) {
+        return BAD_ARGUMENT;
     }
+    let excel_version = match given.map_or(0, |given| given.excel_version) {
+        0 => ExcelVersion::NEWEST,
+        name => match ExcelVersion::named(name) {
+            Some(version) => version,
+            None => return REFUSED,
+        },
+    };
     let seed = given.map(|given| given.seed).filter(|seed| *seed != 0);
     let made = Engine {
         thread: std::thread::current().id(),
@@ -394,8 +419,10 @@ pub unsafe extern "system" fn dna_engine_new(
         seed,
         processor,
         numeric,
+        excel_version,
         random: Rc::new(Cell::new(seed.unwrap_or_else(|| system_clock().to_bits()))),
         parts: Default::default(),
+        running: Cell::new(0),
         error: RefCell::new(vec![0]),
     };
     unsafe { *engine = Box::into_raw(Box::new(made)) };
@@ -405,11 +432,19 @@ pub unsafe extern "system" fn dna_engine_new(
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_engine_free(engine: *mut Engine) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        if !engine.is_null() {
-            let parts = std::mem::take(&mut *unsafe { &*engine }.parts.borrow_mut());
-            drop(parts);
-            drop(unsafe { Box::from_raw(engine) });
+        let Some(held) = (unsafe { engine.as_ref() }) else { return };
+        // Nothing of the engine may be touched from another thread, nor go while a call runs on it.
+        if held.thread != std::thread::current().id() {
+            return;
         }
+        if held.running.get() > 0 {
+            *held.error.borrow_mut() = value::terminated("the engine is calculating");
+            return;
+        }
+        let parts = std::mem::take(&mut *held.parts.borrow_mut());
+        let _host = fpu::HostState::take();
+        drop(parts);
+        drop(unsafe { Box::from_raw(engine) });
     }));
 }
 
@@ -424,21 +459,29 @@ pub unsafe extern "system" fn dna_processor(engine: *const Engine) -> u32 {
     }
 }
 
+/// The version of Excel whose answers the engine gives, 2611 for one; 0 without an engine.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn dna_excel_version(engine: *const Engine) -> u32 {
+    unsafe { engine.as_ref() }.map_or(0, |engine| engine.excel_version.name())
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_last_error(engine: *const Engine) -> *const u16 {
-    static NO_ENGINE: [u16; 10] = [
-        b'n' as u16,
-        b'o' as u16,
-        b' ' as u16,
-        b'e' as u16,
-        b'n' as u16,
-        b'g' as u16,
-        b'i' as u16,
-        b'n' as u16,
-        b'e' as u16,
-        0,
-    ];
-    unsafe { engine.as_ref() }.map_or(NO_ENGINE.as_ptr(), |engine| engine.error.borrow().as_ptr())
+    const fn words<const N: usize>(text: &[u8; N]) -> [u16; N] {
+        let (mut units, mut at) = ([0; N], 0);
+        while at < N {
+            units[at] = text[at] as u16;
+            at += 1;
+        }
+        units
+    }
+    static NO_ENGINE: [u16; 10] = words(b"no engine\0");
+    static OTHER_THREAD: [u16; 35] = words(b"the engine belongs to other thread\0");
+    match unsafe { engine.as_ref() } {
+        None => NO_ENGINE.as_ptr(),
+        Some(engine) if engine.thread != std::thread::current().id() => OTHER_THREAD.as_ptr(),
+        Some(engine) => engine.error.borrow().as_ptr(),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -520,7 +563,7 @@ pub unsafe extern "system" fn dna_parameters(
 /// Copy `size` bytes, for VBA, which reads no memory at an address. The two places can overlap.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_copy(to: *mut c_void, from: *const c_void, size: usize) {
-    if size != 0 {
+    if size != 0 && !to.is_null() && !from.is_null() {
         unsafe { std::ptr::copy(from.cast::<u8>(), to.cast::<u8>(), size) };
     }
 }
@@ -531,9 +574,11 @@ pub unsafe extern "system" fn dna_length(text: *const u16) -> usize {
     if text.is_null() {
         return 0;
     }
-    (0..)
-        .find(|at| unsafe { *text.add(*at) } == 0)
-        .expect("a text ends")
+    let mut length = 0;
+    while unsafe { *text.add(length) } != 0 {
+        length += 1;
+    }
+    length
 }
 
 /// Write `made` and a zero to `to`, all or nothing, and say how long it is.
@@ -585,7 +630,7 @@ pub unsafe extern "system" fn dna_to_utf8(
     room: usize,
     length: *mut usize,
 ) -> i32 {
-    if from.is_null() && units != 0 {
+    if from.is_null() && units != 0 || units > isize::MAX as usize / 2 {
         return BAD_ARGUMENT;
     }
     let units = if units == 0 {

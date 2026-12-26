@@ -283,7 +283,7 @@ fn regex_text(site: &Site<'_>, index: usize, item: Item<'_>) -> Step<String> {
 
 fn regex_error(site: &Site<'_>, error: PatternError) -> Exit {
     match error {
-        PatternError::Invalid => Exit::Error(WorksheetErrorCode::Value),
+        PatternError::Invalid | PatternError::TooLong => Exit::Error(WorksheetErrorCode::Value),
         PatternError::Unsupported => site.not_modelled(Some(0)),
     }
 }

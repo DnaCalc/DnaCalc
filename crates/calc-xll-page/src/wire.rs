@@ -149,7 +149,10 @@ impl<'a> In<'a> {
     pub fn operand(&mut self, sheets: &SheetMap, here: Option<SheetId>) -> Result<Operand, String> {
         let plain = |kind, value| Operand { kind, sheet: None, value: Ok(value) };
         Ok(match self.u8()? {
-            0 => plain(XL_NUM, CalcValue::number(f64::from_le_bytes(self.array()?))),
+            0 => {
+                let number = f64::from_le_bytes(self.array()?);
+                plain(XL_NUM, if number.is_finite() { CalcValue::number(number) } else { CalcValue::error(WorksheetErrorCode::Num) })
+            }
             1 => plain(XL_BOOL, CalcValue::logical(self.u8()? != 0)),
             2 => plain(XL_NIL, CalcValue::empty()),
             3 => {
@@ -160,12 +163,9 @@ impl<'a> In<'a> {
             }
             4 => {
                 let code = self.i32()?;
-                let value = WorksheetErrorCode::all()
-                    .into_iter()
-                    .find(|error| error_number(*error) == Some(code))
-                    .map(CalcValue::error)
-                    .ok_or_else(|| format!("dc-snz.2: unknown XLL error {code}"));
-                Operand { kind: XL_ERR, sheet: None, value }
+                // Excel takes a number that is not one of its errors' as #NUM!.
+                let error = WorksheetErrorCode::all().into_iter().find(|error| error_number(*error) == Some(code));
+                plain(XL_ERR, CalcValue::error(error.unwrap_or(WorksheetErrorCode::Num)))
             }
             5 => {
                 let (rows, cols) = (self.u32()? as usize, self.u32()? as usize);
@@ -173,9 +173,16 @@ impl<'a> In<'a> {
                     .checked_mul(cols)
                     .filter(|count| (1..=MAX_CELLS).contains(count))
                     .ok_or("invalid or oversized XLL array")?;
+                // Each value takes a byte or more.
+                if count > self.0.len() {
+                    return Err("truncated add-in message".into());
+                }
                 let mut cells = Vec::with_capacity(count);
                 let mut fault = None;
                 for _ in 0..count {
+                    if self.0.first() == Some(&5) {
+                        return Err("nested XLL array/reference".into());
+                    }
                     match self.operand(sheets, here)?.value {
                         Ok(cell) if cell.as_array().is_some() || cell.as_reference().is_some() => {
                             return Err("nested XLL array/reference".into());

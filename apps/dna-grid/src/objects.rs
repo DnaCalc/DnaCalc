@@ -731,7 +731,7 @@ pub(super) fn layer(
                                 && let Some(link) = &link
                             {
                                 if let Some(stamp) = session.stamp() {
-                                    super::hyperlinks::follow(session, stamp, link);
+                                    super::hyperlinks::follow(session, stamp, link, None);
                                 }
                                 return;
                             }

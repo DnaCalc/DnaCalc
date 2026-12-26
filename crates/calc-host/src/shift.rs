@@ -64,8 +64,8 @@ fn prepare_shift(
         return Err("Cell shifts on protected worksheets are unavailable (dc-971p)".into());
     }
     // Each new cell gets a format; a delete goes by the occupied cells, counted below.
-    if table.is_none() && insert && area.cell_count() > 10000 {
-        return Err("Insert at most 10000 cells at once".into());
+    if table.is_none() && insert && area.cell_count() > 1_000_000 {
+        return Err("Insert at most 1000000 cells at once".into());
     }
     let end = CellKey::new(
         area.sheet(),
@@ -149,8 +149,8 @@ fn prepare_shift(
         }));
     }
     // A table's own command moves as many cells as the table and what is under it have.
-    if table.is_none() && positions.len() > 100000 {
-        return Err("Shift at most 100000 occupied or styled cells at once".into());
+    if table.is_none() && positions.len() > 1_000_000 {
+        return Err("Shift at most 1000000 occupied or styled cells at once".into());
     }
     if insert && positions.iter().any(|at| edit.cell(*at).is_none()) {
         return Err(crate::tables::says::OFF_THE_SHEET.into());

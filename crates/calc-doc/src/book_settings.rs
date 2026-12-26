@@ -33,6 +33,8 @@ pub struct BookSettings {
     pub password: Option<BookPassword>,
     /// The custom properties of the sheets, each a name and a text, in their order.
     pub sheets: BTreeMap<SheetId, Vec<(String, String)>>,
+    /// The names of the sheets' modules in the VBA project, where they changed. The workbook's is the attribute `codeName`.
+    pub code_names: BTreeMap<SheetId, String>,
     /// The other workbooks, by the numbers formulas give them, whose links were broken. A save leaves out each one that
     /// no formula names any more, and numbers the others anew.
     pub broken_links: BTreeSet<u32>,

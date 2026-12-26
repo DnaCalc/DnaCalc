@@ -89,8 +89,13 @@ fn cell_label(host: &HostState, at: CellKey) -> String {
     )
 }
 
-const SEARCH_CELLS: usize = 100_000;
-const SEARCH_CHARACTERS: usize = 5_000_000;
+/// Enough for lists of a few hundred thousand rows.
+const SEARCH_CELLS: usize = 2_000_000;
+/// Characters read times those of the pattern.
+const SEARCH_CHARACTERS: u64 = 2_000_000_000;
+const REPLACED_CHARACTERS: usize = 50_000_000;
+/// How many cells are read before they are compared, so that Find Next stops soon after its match.
+const SEARCH_STEP: usize = 4_096;
 const SEARCH_HITS: usize = 1000;
 /// A replacement cannot proceed if the search or the expanded text exceeds its budget.
 pub const REPLACE_LIMIT: &str = "Narrow the search before replacing; the result set exceeds the search limit";
@@ -463,39 +468,41 @@ fn match_cells(
     mode: SearchMode,
     mut text_for: impl FnMut(&ProjectedCell) -> String,
 ) -> Result<SearchMatches, String> {
-    let page = crate::project(host, &ProjectionRequest { cells: candidates })
-        .map_err(|e| e.to_string())?;
-    let (mut rows, mut scanned, mut characters) = (Vec::new(), 0usize, 0usize);
+    let (mut rows, mut scanned, mut characters) = (Vec::new(), 0usize, 0u64);
     let mut total = 0;
-    let pattern_work = options.text.chars().count().max(1);
-    for cell in page.cells() {
-        let text = text_for(cell);
-        characters += text.chars().count().saturating_mul(pattern_work);
-        if characters > SEARCH_CHARACTERS {
-            partial = true;
-            break;
-        }
-        scanned += 1;
-        if matches(
-            &text,
-            &options.text,
-            options.case_sensitive,
-            options.whole,
-            options.wildcards,
-        ) {
-            let index = total;
-            total += 1;
-            match mode {
-                SearchMode::List if rows.len() == SEARCH_HITS => {
-                    partial = true;
-                    break;
-                }
-                SearchMode::Page(offset) if index < offset || rows.len() == SEARCH_HITS => continue,
-                _ => {}
+    let pattern_work = options.text.chars().count().max(1) as u64;
+    'cells: for candidates in candidates.chunks(SEARCH_STEP) {
+        let page = crate::project(host, &ProjectionRequest { cells: candidates.to_vec() })
+            .map_err(|e| e.to_string())?;
+        for cell in page.cells() {
+            let text = text_for(cell);
+            characters = characters.saturating_add((text.chars().count() as u64).saturating_mul(pattern_work));
+            if characters > SEARCH_CHARACTERS {
+                partial = true;
+                break 'cells;
             }
-            rows.push(cell.clone());
-            if matches!(mode, SearchMode::Next(active) if cell.at() != active) {
-                break;
+            scanned += 1;
+            if matches(
+                &text,
+                &options.text,
+                options.case_sensitive,
+                options.whole,
+                options.wildcards,
+            ) {
+                let index = total;
+                total += 1;
+                match mode {
+                    SearchMode::List if rows.len() == SEARCH_HITS => {
+                        partial = true;
+                        break 'cells;
+                    }
+                    SearchMode::Page(offset) if index < offset || rows.len() == SEARCH_HITS => continue,
+                    _ => {}
+                }
+                rows.push(cell.clone());
+                if matches!(mode, SearchMode::Next(active) if cell.at() != active) {
+                    break 'cells;
+                }
             }
         }
     }
@@ -582,7 +589,7 @@ pub fn replace_edits(
         }
         // A short pattern can expand to a much larger replacement in every cell.
         output_characters = output_characters.saturating_add(text.chars().count());
-        if output_characters > SEARCH_CHARACTERS {
+        if output_characters > REPLACED_CHARACTERS {
             return Err(REPLACE_LIMIT.into());
         }
         // `+A1` stays text here, unlike when it is typed, and a Text cell takes numbers.

@@ -547,7 +547,7 @@ gridlines beside `Gridline 1` and `Gridline 4`, and names of secondary axes.
   add-ins can call, formulas in R1C1 form, the ribbon through `SHOW.TOOLBAR`, and a cell of a closed workbook, which is
   opened for the question with events off and closed again.
 
-Not there: `DisplayRightToLeft` (the display is not mirrored), `SendKeys`, `UpdateLink`, `LinkInfo`, `SetBackgroundPicture`,
+Not there: `DisplayRightToLeft` (the display is not mirrored), `UpdateLink`, `LinkInfo`, `SetBackgroundPicture`,
 `FindFormat` and `ReplaceFormat`.
 
 Excel has not answered questions about this section yet. To ask: two custom properties with one name, what kinds of value
@@ -854,7 +854,8 @@ them. Text with a line feed that a macro enters turns `WrapText` on.
   `HostState::theme_colours` and `theme_typeface` answer from it for cells, charts and shapes alike. Fonts with a `scheme` get the
   new typeface.
 - A save writes only the colors and typefaces that differ (`save/theme_part.rs`), or a theme of its own in a workbook without one.
-- `Load` reads a color or font scheme from a file. Refused: typefaces for East Asian and complex scripts, `ApplyTheme`, effects.
+- `Load` reads a color or font scheme from a file, and `ApplyTheme` both, from a theme file (.thmx), a workbook or a theme's XML. The
+  workbook keeps its own effects then. Refused: typefaces for East Asian and complex scripts, effects.
 - Not yet compared with Excel: the errors, and whether cells follow a changed typeface at once.
 
 ## 10zd. The palette, macro sheets, and shapes that fit their text (dc-3zb90)
@@ -984,6 +985,84 @@ with the link's number, as in a file, and shown as Excel shows it: `[Prices.xlsx
 
 Not there yet: a person's formula to a closed file asks for no file; names of another workbook (`[Book.xlsx]!Rate`) make no
 link; FORMULATEXT shows the link's number.
+
+### 10zm. Pictures of shapes, and a chart as a page (26 Dec 2026)
+
+`CopyPicture` of a Shape, a Picture or a group, and `Chart.ExportAsFixedFormat`, draw one object alone: `PagePart::Object`
+(calc-host page_export.rs) names it, `object_as_page` (calc-skin-host query.rs) makes a page that holds only it, and
+calc-page-export draws it. A turned shape's picture is as large as its corners reach. A chart's PDF is one landscape page with
+margins of 0.7 and 0.75 inches, and the chart keeps its proportions; how Excel fits it on the page has not been asked.
+
+### 10zn. The macros of a workbook, and the VBA editor (26 Dec 2026)
+
+`Workbook.VBProject` and `Application.VBE` give the objects of the library VBIDE: the project with its components, code
+modules, properties, references, and the editor's windows and panes. The types are in `descriptor/vbide.json`, the handlers in
+calc-host `automation/macro_code.rs`, and what a module's text says (procedures, declarations, Excel's spacing of entered
+code) in `automation/module_text.rs`. Where VBIDE and Excel both have a type of one name (`Window`), a handler is registered
+with `Handlers::on_in`.
+
+- **Who may.** A macro at the level Unguarded, and only after the person allowed it (`HostRuntime::set_macro_code_access`, from
+  `Operation::SetMacroCodeAccess` or `dnacalc run --macro-code-access`). Everything else gets Excel's error 1004,
+  "Programmatic access to Visual Basic Project is not trusted". The setting belongs to the program, as in Excel, not to a workbook.
+- **What is changed.** An `OpenCode` for each workbook holds the project as calcvba-office reads it. A change is made on a copy,
+  written as the bytes of `vbaProject.bin` and put into the workbook, so a save has it and a change that fails changes nothing.
+  A workbook without macros gets its first project this way, with a code name for each sheet. A copied sheet or a new one gets
+  its module when the project is next asked for.
+- **When changed code runs.** `ChangedCode` (automation/books.rs) notes the changed modules. The next call that is not a read
+  prepares the project again (`BookFactory::renew`), as VBA compiles changed code only when something asks for it. A
+  workbook whose macros are not running takes the new project whole, and its module variables start empty. A workbook whose own
+  macro is running keeps that project and its variables: only the changed modules run in a second project beside it, until
+  the macro ends. A file whose macros the person has not allowed does not get to run through a change.
+- **Not there.** UserForms can't be added, imported or exported this way; the values of a document module's properties that are
+  objects; the editor's own menus. `CodePanes` lists every module, where Excel counts those that were opened.
+
+Tests: `macro_code` in calc-host-vba tests/format_answers.rs replays Excel's answers, `macros_write_macros` runs whole macros.
+
+### 10zo. Keys that a macro presses (26 Dec 2026)
+
+`Application.SendKeys` and VBA's `SendKeys` are one member: `automation/send_keys.rs` reads Excel's notation and keeps the keys in the
+runtime. The next frame of a person's page takes them as `ViewRequest::PressKeys` (contract 1.96), when the macro has ended or waits at a prompt.
+`Session::press_sent_keys` presses them one at a time, because a key may open the dialog that the next one is for: in the open dialog
+or form, else behind the keys of the worksheet. `Wait` changes nothing. This is on purpose not Excel's: the keys never reach another program, not
+even on Windows, and never the dialogs that say what macros may do. Text the notation does not allow gives error 5, a Guarded macro error 70,
+and a host without a page "not available". NumLock, CapsLock and ScrollLock are the person's and are left alone.
+`xlcSendKeys` stays refused.
+
+### 10zp. Charts in space, pictures as fills, macros named by On properties (26 Dec 2026)
+
+Compared with Excel 16.0.20729 unless it says otherwise.
+
+- **3-D charts.** `ChartType` makes columns, bars, lines, areas and pies in space. `InSpace` (chart_design.rs) makes the flat
+  chart and raises it, with the view that Excel writes for each kind; `save/chart/space.rs` writes the file. Exploded pies and
+  stock charts go the same way. Surfaces, cylinders, cones and pyramids stay refused.
+- **Floor and walls** are `ChartElement::Wall`. A pie in space has them too. A flat chart gives the objects, and each of their
+  members fails with 1004. `Chart.Walls` is both walls: what is set on it goes to each.
+- **A chart that becomes another one.** A chart of a file is written as a new part when its kind changes. `renewed_charts` in the
+  application's state leads the objects a macro holds to that part (`of_renewed_chart`).
+- **Fills.** `UserPicture` keeps the picture in the file and in copies; a missing file is error 440, a line error 5. `PresetGradient`
+  has the 24 tables that Excel writes, and `PresetGradientType` names one by its stops.
+- **`Decorative`, `BlackWhiteMode`** are kept and saved. Nothing draws the second.
+- **`TextEffect`** is the shape's own text. `AddTextEffect` stays refused: its letters have effects that a text run doesn't hold.
+- **`ChartWizard`** takes the galleries and formats that were measured, and refuses the others.
+- **`OnSheetActivate`, `OnSheetDeactivate`, `OnEntry`, `OnDoubleClick`** (registered_macros.rs) name a macro as `OnCalculate` does. An
+  unset one reads Empty. Excel ran none of them for what a macro does. That they run for the person, the sheet's own before
+  the workbook's and the application's, follows Microsoft's description and is not measured.
+
+### 10zq. A followed link (26 Dec 2026)
+
+`Worksheet_FollowHyperlink`, `Workbook_SheetFollowHyperlink` and `Application.SheetFollowHyperlink` run in that order after a
+person followed the link of a cell: the page first goes to the place, or hands the address to the browser, and then tells the
+runtime (`TellLinkFollowed`, contract 1.97), only where `HeardClicks::links` says that somebody listens. `Hyperlink.Follow` in
+a macro tells them too, with the new selection already there. A `HYPERLINK` formula and the link of a shape tell nobody (all
+from Excel 16.0.20729).
+
+### 10zr. What the person has selected (26 Dec 2026)
+
+`Selection` and `ActiveChart` know the drawing objects that a person selected on the page, and the page shows what a macro
+selects. The one place for it is `selected_drawing` in the application's state, with the window's `embedded_chart`:
+`HostRuntime::select_objects` writes it for the page, `selected_objects` reads it. A chart that a person selects gives its
+`ChartArea`, as a click on its area does in Excel; that part is not measured. A range that is selected again after a chart
+raises no `SelectionChange` when its cells are the ones selected before.
 
 ## 11. Open items
 

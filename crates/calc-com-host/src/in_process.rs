@@ -139,7 +139,7 @@ fn type_library() -> PathBuf {
 /// `DllRegisterServer`: registers this file for the current user, and writes the type library.
 pub fn register() -> Result<(), String> {
     let (dll, tlb) = (library_path()?, type_library());
-    let folder = tlb.parent().expect("it is in a folder");
+    let folder = tlb.parent().ok_or("the type library has no folder")?;
     std::fs::create_dir_all(folder).map_err(|why| format!("{}: {why}", folder.display()))?;
     crate::write_type_library(&tlb)?;
     let mut own = HkcuClasses::OWN;

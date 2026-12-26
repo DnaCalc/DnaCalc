@@ -1577,6 +1577,9 @@ fn pivotby(
     // grand total row first ([`worked_order`]; Excel 16.0.20625, eval1 q4, a and c under x, b and d
     // under y: `=PIVOTBY(G1:G4,H1:H4,I1:I4,SUM,0,0,-1,0)`, rows d, c, b, a, is #NUM! at c x, the
     // first cell of the first column that holds a row, not at d y).
+    if (row_lines.len() as u64).saturating_mul(columns.len() as u64).saturating_mul(width as u64) > super::kit::GRID_LIMIT {
+        return Err(site.not_modelled(None));
+    }
     let mut cells = vec![vec![Vec::with_capacity(width); columns.len()]; row_lines.len()];
     for c in worked_order(&columns) {
         let (column, col_parent) = (&columns[c], &column_parents[c]);

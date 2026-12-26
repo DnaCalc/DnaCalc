@@ -75,29 +75,6 @@ impl Editor {
     }
 }
 
-/// Shows a folder in the desktop's file manager.
-#[cfg(any(windows, feature = "window"))]
-pub fn show_folder(folder: &Path) {
-    calc_platform_desktop::dialogs::open_url(&address(folder));
-}
-
-/// A folder as the desktop opens it: its path on Windows, a `file:` address elsewhere.
-fn address(folder: &Path) -> String {
-    let folder = folder.to_string_lossy();
-    if cfg!(windows) {
-        return folder.into_owned();
-    }
-    let mut address = "file://".to_owned();
-    for byte in folder.bytes() {
-        if byte.is_ascii_alphanumeric() || b"/-_.~".contains(&byte) {
-            address.push(char::from(byte));
-        } else {
-            address.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    address
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,9 +93,6 @@ mod tests {
         std::fs::remove_file(&program).unwrap();
         assert_eq!(chosen(&settings), None, "an editor that is gone is asked about again");
         assert!(Editor("DnaKode.IDE.exe".into()).is_dna_kode());
-        if cfg!(unix) {
-            assert_eq!(address(Path::new("/tmp/Bü 1 macros")), "file:///tmp/B%C3%BC%201%20macros");
-        }
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

@@ -205,14 +205,27 @@ fn act(session: Session, state: &State, id: FieldId) {
         Err(message) => return dialog::say(session, message),
     };
     if id == EVERY {
+        let every = query::FindIn { offset: 0, scope: scope(&target), options: options.clone() };
         let batch = target.batch("Replace All", ModelChange::Replace {
             scope: scope(&target),
             options,
             replacement: state.text(WITH).to_owned(),
             only: None,
         });
-        // Every replacement is reviewed in the seam before the workbook changes.
-        session.submit_for_review(batch);
+        session.ask_once_with_budget(every, crate::LIST_BUDGET, move |answer| {
+            if Target::selection(session).as_ref() != Ok(&target) {
+                return;
+            }
+            let total = match answer {
+                Ok(answer) if answer.body.total > 0 => answer.body.total,
+                Ok(_) => return say_failure(session, Refusal::Excel { reason: NOT_FOUND.into() }),
+                Err(reason) => return say_failure(session, reason),
+            };
+            session.submit_then(batch, move || {
+                let cells = if total == 1 { "1 cell".to_owned() } else { format!("{total} cells") };
+                dialog::say(session, format!("Replaced in {cells}."));
+            });
+        });
         return;
     }
     let replacement = (id == ONE).then(|| state.text(WITH).to_owned());
@@ -234,7 +247,7 @@ fn list(session: Session, target: Target, query: query::FindIn, size: Option<usi
     let found = session.local::<Found>();
     let request = found.request.get_untracked().wrapping_add(1);
     found.request.set(request);
-    session.ask_once(query.clone(), move |answer| {
+    session.ask_once_with_budget(query.clone(), crate::LIST_BUDGET, move |answer| {
         if found.request.get_untracked() != request || Target::selection(session).as_ref() != Ok(&target) {
             return;
         }
@@ -285,7 +298,7 @@ fn search(session: Session, target: Target, options: FindOptions, id: FieldId, r
         return list(session, target, query, None);
     }
     let step = query::FindNext { scope: scope(&target), options: options.clone(), active: target.active };
-    session.ask_once(step, move |answer| {
+    session.ask_once_with_budget(step, crate::LIST_BUDGET, move |answer| {
         // The bar is modeless. A late reply must not apply an old match to a new selection.
         if Target::selection(session).as_ref() != Ok(&target) {
             return;

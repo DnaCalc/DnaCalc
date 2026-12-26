@@ -40,7 +40,7 @@ pub(super) fn retain_plot(before: &ChartPlot, retained: &mut ChartPlot) -> Resul
     if before.vary_colors != retained.vary_colors && before.kind != "stockChart" {
         retained.vary_colors = before.vary_colors;
     }
-    if before.kind == "barChart" {
+    if matches!(before.kind.as_str(), "barChart" | "bar3DChart") {
         if retained.bar_gap > 500 || !(-100..=100).contains(&retained.bar_overlap) {
             return Err("Use a gap from 0 to 500 and an overlap from -100 to 100");
         }
@@ -84,19 +84,19 @@ pub(super) fn retain_series(kind: &str, before: &ChartSeries, retained: &mut Cha
     if matches!(kind, "lineChart" | "scatterChart") {
         retained.smooth = before.smooth;
     }
-    if matches!(kind, "barChart" | "bubbleChart") {
+    if matches!(kind, "barChart" | "bubbleChart" | "bar3DChart") {
         retained.invert = before.invert;
-        if kind == "barChart" {
+        if matches!(kind, "barChart" | "bar3DChart") {
             if retained.invert_color.as_deref().is_some_and(|color| !colour::known(color)) {
                 return Err("This color below zero is not modelled (dc-zjsg)");
             }
             retained.invert_color.clone_from(&before.invert_color);
         }
     }
-    if matches!(kind, "pieChart" | "doughnutChart") {
+    if matches!(kind, "pieChart" | "doughnutChart" | "pie3DChart") {
         retained.exploded.clone_from(&before.exploded);
     }
-    if matches!(kind, "barChart" | "bubbleChart" | "pieChart" | "doughnutChart") {
+    if matches!(kind, "barChart" | "bubbleChart" | "pieChart" | "doughnutChart" | "bar3DChart" | "pie3DChart") {
         let held = |index: u32| before.points.iter().find(|(at, _)| *at == index).map_or(&nothing, |(_, paint)| paint);
         if retained.points.iter().any(|(index, paint)| !plain(held(*index), paint))
             || before.points.iter().any(|(index, _)| !retained.points.iter().any(|(at, _)| at == index))

@@ -82,7 +82,7 @@ pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
 pub use own_windows::OwnWindows;
 pub use pace::Pace;
-pub use query::{autofit_contents, cells_as_page, print_pages};
+pub use query::{autofit_contents, cells_as_page, object_as_page, print_pages};
 pub use macros::{MacroCarrier, RunningProject};
 pub use functions::FunctionInfoReader;
 pub use office_addins::{LoadedOfficeAddin, OfficeAddins, OfficeEngine, OfficeGives, join_functions};
@@ -190,6 +190,8 @@ struct State {
     chart_sheet: Option<Sheet>,
     // The selected chart and the underlying worksheet cursor remain distinct.
     object_selection: Option<SourceRef>,
+    /// The drawing objects that the runtime had selected when this was last looked at.
+    runtime_objects: Option<SourceRef>,
     selection_cause: SelectionCause,
     selection_sender: Option<u64>,
     touches: VecDeque<Touch>,
@@ -314,6 +316,20 @@ impl State {
     fn selection_moved(&self) -> bool {
         let (selection, chart_sheet, grouped) = self.window_selection();
         self.selection != selection || self.chart_sheet != chart_sheet || self.grouped != grouped
+            || self.runtime_objects != self.chosen_objects()
+    }
+
+    /// The drawing objects that a macro finds selected now. They are those of the active window.
+    fn chosen_objects(&self) -> Option<SourceRef> {
+        if self.runtime.active_window(self.workbook) != self.window_number() {
+            return None;
+        }
+        let (sheet, mut names) = self.runtime.selected_objects(&self.session(), self.workbook)?;
+        let sheet = Sheet::of(sheet);
+        Some(match names.len() {
+            1 => SourceRef::Object { sheet, name: names.remove(0) },
+            _ => SourceRef::Objects { sheet, names },
+        })
     }
 
     /// The number of the window this connection's view commands act on now.
@@ -353,7 +369,8 @@ impl State {
 
     fn update_selection(&mut self, cause: SelectionCause) {
         (self.selection, self.chart_sheet, self.grouped) = self.window_selection();
-        self.object_selection = None;
+        self.runtime_objects = self.chosen_objects();
+        self.object_selection = self.runtime_objects.clone();
         self.selection_seq += 1;
         self.selection_cause = cause;
         self.selection_sender = None;
@@ -374,7 +391,7 @@ impl State {
                 self.status_seq += 1;
             }
             if let RuntimeEvent::CopyMark(mark) = &entry.event {
-                self.copy_mark = mark.filter(|mark| mark.workbook == self.workbook);
+                self.copy_mark = *mark;
                 self.copy_mark_seq += 1;
                 marked = Some(*mark);
             }
@@ -390,7 +407,7 @@ impl State {
             }
         }
         // A macro can mark the very cells the page did.
-        let held = self.runtime.page_copy_id();
+        let held = self.runtime.page_copy_id_of(self.workbook);
         if marked.is_some_and(|now| self.page_mark.is_some_and(|page| page.area != now || held != Some(page.copy))) {
             self.page_mark = None;
         }
@@ -767,7 +784,7 @@ impl SkinHost {
         };
         let feed = runtime.subscribe();
         let status = runtime.status_bar();
-        let copy_mark = runtime.marked_copy().filter(|mark| mark.workbook == workbook);
+        let copy_mark = runtime.marked_copy();
         Some(Self {
             next_connection: Cell::new(1),
             offer: RefCell::default(),
@@ -776,6 +793,7 @@ impl SkinHost {
                 grouped,
                 chart_sheet,
                 object_selection: None,
+                runtime_objects: None,
                 session,
                 runtime,
                 workbook,
@@ -969,14 +987,17 @@ impl SkinHost {
         }
         // The project of a macro that waits for something else runs nothing meanwhile, and neither do its forms.
         let before = {
-            let state = self.state.borrow();
+            // A message can come while a call of this workbook's waits: the form takes its input at the next one.
+            let Ok(state) = self.state.try_borrow() else { return Ok(false) };
             if state.runtime.macro_waits() {
                 return Ok(false);
             }
             state.stamp()
         };
         let taken = calc_host_vba::calcforms::serve_modeless();
-        self.state.borrow_mut().record_macro_changes(before, "UserForm");
+        if let Ok(mut state) = self.state.try_borrow_mut() {
+            state.record_macro_changes(before, "UserForm");
+        }
         self.show_waiting_prompt();
         taken.map(|()| true)
     }
@@ -1219,8 +1240,18 @@ fn dispatch(state: &mut State, intent: SkinIntent) -> Result<Stamp, Refusal> {
 /// What a page's Copy left on the runtime's clipboard (the one owner of the marked copy): `None` once anything cleared it
 /// or a macro's own `Range.Copy` replaced it.
 fn copied_cells(state: &State) -> Option<CopiedCells> {
-    let (page, snapshots) = state.runtime.page_copy()?;
-    Some(CopiedCells { workbook: WorkbookId(page.workbook), id: page.id, snapshots })
+    let (page, snapshots) = state.runtime.page_copy(state.workbook)?;
+    Some(CopiedCells { workbook: state.stamp().workbook, id: page.id, snapshots })
+}
+
+impl State {
+    /// Whether `batch` pastes cells that were copied in another workbook.
+    fn pastes_from_elsewhere(&self, batch: &Batch) -> bool {
+        batch.changes.iter().any(|change| matches!(change, Change::Model(ModelChange::PasteCopied { .. })))
+            && copied_cells(self).is_some_and(|copied| {
+                copied.snapshots.iter().any(|snapshot| !snapshot.is_of(self.session().host()))
+            })
+    }
 }
 
 fn capture_copy(state: &State, areas: &[GridArea]) -> Result<Vec<CopySnapshot>, Refusal> {
@@ -1233,10 +1264,13 @@ fn capture_copy(state: &State, areas: &[GridArea]) -> Result<Vec<CopySnapshot>, 
     }
     // Recovery replays the explicit sheets, independently of the current selection.
     let per_sheet = cell_format::areas_per_sheet(areas, None)?;
-    for area in &areas[..per_sheet] {
-        batch::check_group_size(*area, areas.len())?;
+    let mut copies = Vec::new();
+    for ranges in areas.chunks(per_sheet) {
+        let copy = capture(ranges)?;
+        batch::check_group_size(copy.area(), areas.len())?;
+        copies.push(copy);
     }
-    areas.chunks(per_sheet).map(capture).collect()
+    Ok(copies)
 }
 
 pub struct Connection {
@@ -1372,6 +1406,11 @@ impl Connection {
                 },
             )
             .map_err(|error| Refusal::Excel { reason: error.description() })?;
+        if let Some((sheet, names)) = objects
+            && state.runtime.active_window(state.workbook) == state.window_number()
+        {
+            state.runtime.select_objects(&state.session(), state.workbook, sheet.id(), names);
+        }
         state.update_selection(cause);
         if objects.is_some() {
             state.object_selection = Some(target);
@@ -1471,6 +1510,7 @@ impl WorkbookPort for Connection {
                 // Object selection overlays the window's cells. They already
                 // contain the right areas and active cell, even after Tab.
                 if state.object_selection.is_some() {
+                    state.runtime.select_no_object(&state.session());
                     state.update_selection(SelectionCause::Open);
                 }
                 return Ok(());
@@ -1868,6 +1908,10 @@ impl WorkbookPort for Connection {
                 self.choose_macro_mode(&mut state, mode)?;
                 return Ok(before);
             }
+            Operation::SetMacroCodeAccess(allowed) => {
+                self.allow_macro_code(&state, allowed)?;
+                return Ok(before);
+            }
             Operation::Addin(command) => {
                 if let AddinCommand::Run { id, command } = command {
                     self.check_write(&state)?;
@@ -2032,6 +2076,16 @@ impl WorkbookPort for Connection {
                 let stamp = dispatch(&mut state, SkinIntent::SetNumericMode(numeric))?;
                 // The application's other workbooks, and those it opens later.
                 state.runtime.set_processor(chosen).map_err(refused)?;
+                return Ok(stamp);
+            }
+            Operation::SetExcelVersion(name) => {
+                self.check_write(&state)?;
+                let Some(version) = calc_func::ExcelVersion::named(name) else {
+                    return Err(Refusal::Excel { reason: format!("DNA Calc does not know Excel version {name}") });
+                };
+                let stamp = dispatch(&mut state, SkinIntent::SetExcelVersion(version))?;
+                // The application's other workbooks, and those it opens later.
+                state.runtime.set_excel_version(version);
                 return Ok(stamp);
             }
             Operation::SetTableTyping(typing) => {
@@ -2204,7 +2258,7 @@ impl WorkbookPort for Connection {
                 state.copied_objects = Some((self.id, copy, objects));
                 return Ok(before);
             }
-            Operation::TakeMarkedCopy { workbook, copy, from } => {
+            Operation::TakeMarkedCopy { workbook, copy, from, elsewhere } => {
                 if workbook != before.workbook {
                     return Err(Refusal::StaleSelection);
                 }
@@ -2213,10 +2267,10 @@ impl WorkbookPort for Connection {
                 let bounds = (area.sheet(), area.first().row(), area.first().column(), area.last().row(), area.last().column());
                 let marked = state.runtime.marked_copy().filter(|mark| {
                     !mark.cut
-                        && mark.workbook == state.workbook
+                        && (mark.workbook != state.workbook) == elsewhere
                         && (mark.sheet, mark.top, mark.left, mark.bottom, mark.right) == bounds
                 });
-                let page = calc_host::automation::PageCopy { workbook: workbook.0, id: copy, areas: vec![area] };
+                let page = calc_host::automation::PageCopy { workbook: state.workbook, id: copy, areas: vec![area] };
                 if marked.is_none() || !state.runtime.give_copy_to_page(page) {
                     return Err(invalid("The copied cells are no longer marked. Copy them again."));
                 }
@@ -2227,6 +2281,31 @@ impl WorkbookPort for Connection {
                 }
                 self.local.borrow_mut().last_copy_mark = None;
                 return Ok(before);
+            }
+            Operation::PasteCut { workbook, to } => {
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                let to = grid_area(to)?;
+                let entry = HistoryEntry {
+                    id: EntryId(0),
+                    at: before,
+                    label: "Cut and Paste".into(),
+                    origin: self.origin.clone(),
+                    kind: ChangeKind::Model,
+                    targets: vec![Target::Source(batch::source_area(to))],
+                    cells_touched: to.cell_count(),
+                    reversibility: Reversibility::Reversible,
+                    group: None,
+                    proposal_unit: None,
+                    unreviewed: self.policy == WritePolicy::ApplyThenReview,
+                };
+                let runtime = Rc::clone(&state.runtime);
+                let receipt = runtime.paste_cut_of_another(state.workbook, to, entry).map_err(|reason| Refusal::Excel { reason })?;
+                let pending = receipt.committed.as_ref().map_or_else(Vec::new, |commit| commit.pending().to_vec());
+                state.record_calculation(before, receipt.recalc.as_ref());
+                state.record_touch(before, None, pending);
+                return Ok(state.stamp());
             }
             operation @ (Operation::CopyCells { .. } | Operation::CopyAreas { .. } | Operation::CutCells { .. }) => {
                 let cut = matches!(operation, Operation::CutCells { .. });
@@ -2240,16 +2319,17 @@ impl WorkbookPort for Connection {
                     return Err(Refusal::StaleSelection);
                 }
                 let areas = from.into_iter().map(grid_area).collect::<Result<Vec<_>, _>>()?;
-                if let Some((previous, _)) = state.runtime.page_copy().filter(|(page, _)| page.workbook == workbook.0) {
+                if let Some((previous, _)) = state.runtime.page_copy(state.workbook) {
                     if copy == previous.id && areas == previous.areas {
                         return Ok(before);
                     }
-                    if copy <= previous.id {
+                    // Each page counts on its own.
+                    if copy <= previous.id && state.page_mark.is_none_or(|mark| mark.connection == self.id) {
                         return Err(invalid("The clipboard request has expired."));
                     }
                 }
                 let snapshots = capture_copy(&state, &areas)?;
-                let page = calc_host::automation::PageCopy { workbook: workbook.0, id: copy, areas };
+                let page = calc_host::automation::PageCopy { workbook: state.workbook, id: copy, areas };
                 let mark = calc_host::automation::MarkedCopy::from_page(state.workbook, snapshots, page, cut)
                     .ok_or_else(|| invalid("Select cells to copy."))?;
                 // What other faces did first is taken in first, so it cannot end this mark.
@@ -2288,9 +2368,14 @@ impl WorkbookPort for Connection {
     }
 
     fn next_frame(&self) -> Result<Option<Frame>, Refusal> {
-        {
+        let settled = {
             let mut state = self.host.borrow_mut();
             state.follow_active_workbook();
+            std::mem::take(&mut state.surface_settled)
+        };
+        surfaces::run(settled);
+        {
+            let mut state = self.host.borrow_mut();
             state.follow_linked_books();
             state.follow_runtime();
             state.draw_sheet_controls();
@@ -2304,6 +2389,12 @@ impl WorkbookPort for Connection {
         local.macro_ended = false;
         let mut updates = Vec::new();
         let mut events: Vec<_> = if held { Vec::new() } else { local.macro_views.drain(..).map(Event::MacroView).collect() };
+        // A macro that waits at a prompt or has ended leaves its keys to the page; nothing is drawn for them.
+        if state.runtime.has_sent_keys() && self.presses_keys() {
+            let keys = state.runtime.take_sent_keys().into_iter()
+                .map(|calc_host::automation::SentKey { key, ctrl, alt, shift }| calc_skin::PressedKey { key, ctrl, alt, shift });
+            events.push(Event::MacroView(ViewRequest::PressKeys { keys: keys.collect() }));
+        }
         let prior = local.last_stamp;
         let selection_changed = local.last_selection != state.selection_seq;
         let chart_changed = local.last_chart_sheet != state.chart_sheet;
@@ -2394,7 +2485,9 @@ impl WorkbookPort for Connection {
         }
         if local.last_copy_mark != Some(state.copy_mark_seq) {
             local.last_copy_mark = Some(state.copy_mark_seq);
-            let copy = state.page_mark.filter(|mark| mark.connection == self.id).map(|mark| mark.copy);
+            let own = state.page_mark.filter(|mark| mark.connection == self.id).map(|mark| mark.copy);
+            let elsewhere = state.copy_mark.is_some_and(|mark| mark.workbook != state.workbook) && own.is_none();
+            let copy = if elsewhere { state.runtime.page_copy_id() } else { own };
             events.push(Event::CopyMark {
                 mark: state.copy_mark.map(|m| CopyMarkArea {
                     sheet: Sheet::of(m.sheet),
@@ -2404,6 +2497,7 @@ impl WorkbookPort for Connection {
                     right: m.right,
                     cut: m.cut,
                     copy,
+                    elsewhere,
                 }),
             });
         }
@@ -2517,6 +2611,7 @@ impl Connection {
             local.awaiting_tiles = None;
             local.last_client_seq = 0;
             local.last_scroll_seq = 0;
+            local.secret = None;
         }
         let mut capabilities = query::capabilities(&state);
         capabilities.supported.retain(|capability| agreement.admits(capability).is_ok());
@@ -2535,8 +2630,16 @@ impl Connection {
         let person = matches!(self.origin, Origin::User { .. });
         let settled = self.host.borrow_mut().surfaces.attach(self.id, agreement.has(SURFACES), person);
         *self.agreement.borrow_mut() = Some(agreement);
+        if self.presses_keys() {
+            self.host.borrow().runtime.takes_sent_keys();
+        }
         surfaces::run(settled);
         Ok(reply)
+    }
+
+    /// A person's page, which presses the keys that macros send.
+    fn presses_keys(&self) -> bool {
+        matches!(self.origin, Origin::User { .. }) && self.agreement.borrow().as_ref().is_some_and(|agreed| agreed.minor >= 96)
     }
 
     /// Settle this build's own version and features on the connection, exactly as a client's Hello with them
@@ -2726,7 +2829,7 @@ impl Connection {
         if !session.screen_updating() && !local.macro_ended && local.last_stamp.is_some() {
             return state.feed.has_pending() || local.last_status != Some(state.status_seq);
         }
-        if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() || state.should_show().is_some() {
+        if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() || state.runtime.has_sent_keys() && self.presses_keys() || state.should_show().is_some() {
             return true;
         }
         let Some(last) = local.last_stamp else { return false };
@@ -2905,7 +3008,7 @@ impl Connection {
         })?;
         let file = self.host.borrow_mut().macros.take_file(&name, &bytes);
         let origin = file.as_ref().map(|(_, origin)| *origin).unwrap_or_default();
-        let has_project = session.host().loaded().has_vba_project();
+        let has_project = session.host().has_vba_project();
         let choice = self.host.borrow().choice_for(
             file.as_ref().map(|(path, _)| path.as_str()),
             origin,
@@ -2977,7 +3080,7 @@ impl Connection {
         state.page_mark = None;
         state.copied_objects = None;
         let replaced = state.workbook;
-        if state.runtime.page_copy().is_some()
+        if state.runtime.page_copy(replaced).is_some()
             || state.runtime.marked_copy().is_some_and(|mark| mark.workbook == replaced)
         {
             let _ = state.runtime.execute_app(calc_host::automation::Actor::User, calc_host::automation::AppCommand::ClearMark);
@@ -3095,6 +3198,21 @@ impl Connection {
                 self.local.borrow_mut().macro_ended = true;
                 WorkbookReply::Clicked { goes_on }
             }
+            WorkbookRequest::TellLinkFollowed { workbook, at } => {
+                if !matches!(self.origin, Origin::User { .. }) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                let mut state = self.host.borrow_mut();
+                self.check_write(&state)?;
+                if workbook != state.stamp().workbook {
+                    return Err(invalid("This link was in another workbook."));
+                }
+                let before = state.stamp();
+                state.session_mut().notify_hyperlink_followed(at.cell().ok_or_else(|| invalid("Invalid worksheet cell"))?);
+                state.record_macro_changes(before, "FollowHyperlink");
+                self.local.borrow_mut().macro_ended = true;
+                WorkbookReply::Accepted
+            }
             WorkbookRequest::ReviewMacro { procedure } => {
                 WorkbookReply::MacroReview(self.review_macro(procedure)?)
             }
@@ -3111,8 +3229,12 @@ impl Connection {
             WorkbookRequest::Commit(batch) => {
                 let sheets = batch::changes_sheets(&batch);
                 let before = self.host.borrow().stamp();
+                let elsewhere = self.host.borrow().pastes_from_elsewhere(&batch);
                 let stamp = self.commit(batch)?;
-                self.host.borrow_mut().journals(before, stamp);
+                // The journal alone cannot bring back what another workbook held.
+                if !elsewhere {
+                    self.host.borrow_mut().journals(before, stamp);
+                }
                 match sheets.then(|| self.receipt(stamp)).flatten() {
                     Some(receipt) => WorkbookReply::Receipt(receipt),
                     None => WorkbookReply::Stamp(stamp),

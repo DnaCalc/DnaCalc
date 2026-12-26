@@ -20,6 +20,7 @@ CalcValue supplies the shared worksheet values, identities and coordinates used 
   formulas produce, pass to function arguments and hold in cells (`NUM.SUBNORMAL.*`); typed
   input, cell writes and file constants hold -0 and subnormals as +0 (`NUM.SUBNORMAL.CELL-WRITE`,
   `NUM.NEGZERO.CELL`), and no worksheet route produces -0 (`NUM.NEGZERO.PRODUCERS`). NaN appears
-  only as the qualified Excel overflow number (`excel_overflow_number`); infinities never.
+  only as the qualified Excel overflow number (`excel_overflow_number`). GEOMEAN alone gives an infinity,
+  which Excel holds in its cell: here a cell and every argument that takes a number refuse it.
 
 Surface: d5c55beafa7e5c79 at 4fb74eaf

@@ -4,7 +4,7 @@
 use super::{ModuleSource, ProjectGrant, WorkbookEvents};
 use calc_host::{
     HostSession, MemorySource, OpenPolicy,
-    automation::{AppCalculate, BookFactory, BookRunner, Told},
+    automation::{AppCalculate, BookFactory, BookRunner, ChangedCode, Renewed, Told},
 };
 use calc_host::automation::ReadFile;
 use calc_host::text_file::{TextFormat, TextLayout};
@@ -115,7 +115,7 @@ impl BookRunner for OwnedBook {
         }
         // AfterSave follows the write: it reports whether the file reached its destination.
         let written = match &self.saver {
-            Some(saver) => saver(destination, &bytes),
+            Some(saver) => calc_vba::files::running_macros_may(true, destination).and_then(|()| saver(destination, &bytes)),
             None => self.events.project.write_file(destination, &bytes).unwrap_or_else(|| Err("the workbook has no files".into())),
         };
         session.notify_after_save(written.is_ok());
@@ -160,6 +160,9 @@ impl BookRunner for LentBook {
         model.with_event_session(&mut session, events.file_project, || {
             events.application_run(procedure, &[])
         })
+    }
+    fn running_project(&self) -> Option<Rc<dyn std::any::Any>> {
+        Some(self.0.upgrade()?)
     }
     fn knows(&self, request: &str) -> bool {
         self.0.upgrade().is_some_and(|events| events.has_procedure(request))
@@ -259,7 +262,7 @@ pub struct ApplicationOptions {
     pub max_steps: u64,
     pub backend: Option<calc_vba::Backend>,
     /// The file bytes of a path that `Workbooks.Open` names and that the calling macro's own files, read at its macro
-    /// level, don't hold: a page has its file store here. The loader checks the level itself.
+    /// level, don't hold: a page has its file store here. It is not asked for a macro whose level bars files.
     pub loader: Option<Rc<dyn Fn(&str) -> Result<Vec<u8>, String>>>,
     /// Writes saved bytes when `Workbook.Close(SaveChanges:=True)` saves a workbook; `None` refuses.
     pub saver: Option<FileSaver>,
@@ -340,34 +343,38 @@ impl Factory {
         if let Some(project) = &own {
             project.wait_for_page();
         }
-        let project = match grant {
-            _ if own.is_some() => own,
-            Some(grant) => crate::prepare_file_project_with_events(
-                &placement,
-                grant,
-                session.borrow().host(),
-                name,
-                self.options.max_steps,
-                self.options.backend,
-                session.borrow().workbook_events_enabled(),
-            )
-            .map_err(|why| fail(why.to_string()))?,
-            None => None,
-        };
-        let events = match project {
-            Some(project) => {
-                project.clone().install(&mut session.borrow_mut());
-                project
-            }
-            None => prepare_plain_workbook(
-                &placement,
-                session.borrow().host(),
-                name,
-                self.options.max_steps,
-                self.options.backend,
-            )
-            .map_err(fail)?,
-        };
+        let made = (|| {
+            let project = match grant {
+                _ if own.is_some() => own,
+                Some(grant) => crate::prepare_file_project_with_events(
+                    &placement,
+                    grant,
+                    session.borrow().host(),
+                    name,
+                    self.options.max_steps,
+                    self.options.backend,
+                    session.borrow().workbook_events_enabled(),
+                )
+                .map_err(|why| fail(why.to_string()))?,
+                None => None,
+            };
+            Ok(match project {
+                Some(project) => {
+                    project.clone().install(&mut session.borrow_mut());
+                    project
+                }
+                None => prepare_plain_workbook(
+                    &placement,
+                    session.borrow().host(),
+                    name,
+                    self.options.max_steps,
+                    self.options.backend,
+                )
+                .map_err(fail)?,
+            })
+        })();
+        // A workbook whose macros can't be prepared is not one of the open ones.
+        let events = made.inspect_err(|_: &AutoError| runtime.detach_workbook(id))?;
         debug_assert_eq!(events.automation.workbook_identity()?, id);
         calc_host::automation::set_book_read_only(id, read_only);
         events.adopt_shared_with_saver(session.clone(), true, self.options.saver.clone());
@@ -393,8 +400,17 @@ fn template_stem(path: &str) -> &str {
 }
 
 impl Factory {
+    fn grant_for(&self, path: &str) -> Option<&ProjectGrant> {
+        self.options.grant.as_ref().filter(|grant| grant.covers(path))
+    }
+
     fn read(&self, path: &str, read: ReadFile<'_>) -> Result<Vec<u8>, AutoError> {
-        match (read(path), &self.options.loader) {
+        let own = read(path);
+        if self.options.loader.is_some() && !matches!(own, Some(Ok(_))) {
+            calc_vba::files::running_macros_may(false, path)
+                .map_err(|why| AutoError::excel(1004, format!("'{path}' could not be opened: {why}")))?;
+        }
+        match (own, &self.options.loader) {
             (Some(Ok(bytes)), _) => Ok(bytes),
             (Some(Err(why)), Some(loader)) => loader(path).map_err(|_| why),
             (Some(Err(why)), None) => Err(why),
@@ -442,7 +458,60 @@ impl Factory {
     }
 }
 
+impl Factory {
+    /// The project of a workbook as a macro has changed it.
+    fn changed_project(&self, id: u64, host: &calc_host::HostState, before: Option<&WorkbookEvents>, changed: &ChangedCode, events: bool) -> Result<Option<Rc<WorkbookEvents>>, String> {
+        let runtime = self.runtime.upgrade().ok_or("the application is gone")?;
+        // A file whose macros don't run gets none through a change. Only an Unguarded macro changes code, so what it
+        // writes into a workbook without macros runs as it does itself.
+        let grant = match before.and_then(WorkbookEvents::grant) {
+            Some(grant) => grant.clone(),
+            None if changed.written => ProjectGrant::trust_all("code that a macro wrote", calc_macro_security::VbaPolicy::Full),
+            None => return Ok(None),
+        };
+        let placement = crate::Placement::in_runtime(&runtime, id).with_context(self.options.context.clone());
+        let name = host.model().definitions().workbook_name().unwrap_or("Book1");
+        crate::prepare_file_project_with_events(&placement, &grant, host, name, self.options.max_steps, self.options.backend, events)
+            .map_err(|why| why.to_string())
+    }
+}
+
 impl BookFactory for Factory {
+    fn renew(&self, id: u64, session: Renewed<'_>, changed: &ChangedCode) -> Result<Option<Rc<dyn std::any::Any>>, String> {
+        let runtime = self.runtime.upgrade().ok_or("the application is gone")?;
+        let before = runtime.running_project_of(id).and_then(|project| project.downcast::<WorkbookEvents>().ok());
+        let install = |session: &mut HostSession, events: bool| -> Result<Option<Rc<WorkbookEvents>>, String> {
+            let Some(project) = self.changed_project(id, session.host(), before.as_deref(), changed, session.workbook_events_enabled())? else {
+                return Ok(None);
+            };
+            if before.as_ref().is_some_and(|before| before.waits_for_page()) {
+                project.wait_for_page();
+            }
+            let mut functions = session.host().user_functions().clone();
+            functions.put_over(&project.functions())?;
+            if events {
+                project.clone().install_with_registry(session, functions);
+            } else {
+                session.set_project_functions(Some(project.functions()));
+                session.set_user_functions(functions);
+            }
+            Ok(Some(project))
+        };
+        match session {
+            Renewed::Free(session) => {
+                let project = install(&mut session.borrow_mut(), true)?;
+                if let Some(project) = project {
+                    project.opened_by_program.set(true);
+                    project.adopt_shared_with_saver(session, false, self.options.saver.clone());
+                    runtime.code_renewed(id);
+                }
+                Ok(None)
+            }
+            // The running macro's variables are in its own project. The changed one hears the events only when a module
+            // that hears them is another now.
+            Renewed::Lent(session) => Ok(install(session, changed.events)?.map(|project| project as Rc<dyn std::any::Any>)),
+        }
+    }
     fn add(&self) -> Result<u64, AutoError> {
         let n = self.next_number(&self.blank, "Book");
         self.create(&format!("Book{n}"), calc_doc::blank_package(), None, false, None, false)
@@ -469,7 +538,7 @@ impl BookFactory for Factory {
         };
         let name = format!("{stem}{count}");
         // ww21 Workbooks.Add.Template: a workbook made from Data.xlsx is named Data1 (empty Path).
-        let made = self.create(&name, bytes, self.options.grant.as_ref(), false, None, false);
+        let made = self.create(&name, bytes, self.grant_for(path), false, None, false);
         if made.is_err() {
             if let Some(now) = self.stems.borrow_mut().get_mut(&key) {
                 if *now == count {
@@ -492,7 +561,7 @@ impl BookFactory for Factory {
         }
         // ww21 Workbooks.Open.password.unencrypted: Password is ignored for unencrypted files.
         let password = password.filter(|password| !password.is_empty());
-        self.create_with_password(path, bytes, password, self.options.grant.as_ref(), read_only, place, true)
+        self.create_with_password(path, bytes, password, self.grant_for(path), read_only, place, true)
     }
     fn tell_opened(&self, id: u64) -> Told {
         use calc_vba::dialog::{Served, serve};

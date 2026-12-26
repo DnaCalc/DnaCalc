@@ -17,7 +17,9 @@ thread_local! {
 /// The file the person chooses to open, or `None` when they cancel.
 pub fn open_file(owner: *mut c_void, title: &str, filters: &[FileFilter<'_>]) -> Result<Option<PathBuf>, String> {
     let dialog = chooser(owner, title, filters, FileChooserAction::Open, "_Open");
-    Ok(ask(&dialog))
+    let chosen = ask(&dialog);
+    close(&dialog);
+    Ok(chosen)
 }
 
 /// The file the person chooses to save as (asking before it replaces one), or `None` when they cancel.
@@ -32,7 +34,16 @@ pub fn save_file(
 pub fn save_file_named(
     owner: *mut c_void, title: &str, filters: &[FileFilter<'_>], name: &str, extension: &str,
 ) -> Result<Option<PathBuf>, String> {
-    save_in(&chooser(owner, title, filters, FileChooserAction::Save, "_Save"), name, extension)
+    let dialog = chooser(owner, title, filters, FileChooserAction::Save, "_Save");
+    let chosen = save_in(&dialog, name, extension);
+    close(&dialog);
+    chosen
+}
+
+/// GTK keeps every window until it is destroyed.
+fn close(dialog: &gtk::FileChooserDialog) {
+    // SAFETY: nothing uses the dialog after this.
+    unsafe { dialog.destroy() };
 }
 
 fn save_in(dialog: &gtk::FileChooserDialog, name: &str, extension: &str) -> Result<Option<PathBuf>, String> {
@@ -198,6 +209,21 @@ fn boxed(owner: Option<&gtk::Window>, title: &str, text: &str, buttons: Buttons,
 
 /// Opens `url` in the person's default program for it.
 pub fn open_url(url: &str) {
+    if !crate::page_origin::is_web_address(url) {
+        eprintln!("dna-calc: {url:?} is no web address");
+        return;
+    }
+    open(url);
+}
+
+/// Shows a folder in the desktop's file manager.
+pub fn show_folder(folder: &Path) {
+    if folder.is_dir() {
+        open(&crate::folder_address(folder));
+    }
+}
+
+fn open(url: &str) {
     if let Err(why) = gtk::gio::AppInfo::launch_default_for_uri(url, None::<&gtk::gio::AppLaunchContext>) {
         eprintln!("dna-calc: cannot open {url}: {why}");
     }

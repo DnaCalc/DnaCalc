@@ -1810,14 +1810,24 @@ pub fn prepare_save(
         let workbook = workbook_part_named(package)?;
         let part = crate::vba::part_name(package, workbook)
             .map_err(|error| error.to_string())
-            .and_then(|part| part.ok_or_else(|| "the package has no VBA project part".to_owned()))
             .map_err(|detail| SaveRefusal::InvalidPart {
                 part: workbook.to_owned(),
                 detail: format!("the changed VBA project cannot be written: {detail}"),
             })?;
-        // A save without macros has left the part out.
-        if !changes.removed.iter().any(|gone| gone == part) {
-            changes.rewritten.insert(part.to_owned(), project.to_vec());
+        match part {
+            // A save without macros has left the part out.
+            Some(part) if changes.removed.iter().any(|gone| gone == part) => {}
+            Some(part) => {
+                changes.rewritten.insert(part.to_owned(), project.to_vec());
+            }
+            // The first macro of the workbook.
+            None if matches!(policy.format, SaveFormat::Xlsb) || matches!(policy.format, SaveFormat::Spreadsheet(format) if format.macro_enabled()) => {
+                let part = "xl/vbaProject.bin";
+                changes.added.push((part.to_owned(), project.to_vec()));
+                parts::ensure_content_type(package, &mut changes, part, crate::vba::VBA_PROJECT_CONTENT_TYPE)?;
+                parts::ensure_relationship(package, &mut changes, workbook, crate::vba::VBA_PROJECT, part)?;
+            }
+            None => {}
         }
     }
     for (part, state) in snapshot.edit.iter().flat_map(|edit| edit.active_x.states.iter()) {

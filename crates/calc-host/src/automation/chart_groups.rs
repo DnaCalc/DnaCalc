@@ -54,6 +54,10 @@ pub(super) fn marks(plot: &ChartPlot, series: &ChartSeries) -> bool {
     }
 }
 
+fn apart(plot: &ChartPlot) -> bool {
+    !plot.series.is_empty() && plot.series.iter().all(|series| series.exploded.iter().any(|(point, percent)| point.is_none() && *percent > 0))
+}
+
 /// The `XlChartType` of `series` in `plot`.
 pub(super) fn plot_type(plot: &ChartPlot, marks: bool) -> Option<i32> {
     let grouping = plot.grouping.as_deref();
@@ -73,8 +77,16 @@ pub(super) fn plot_type(plot: &ChartPlot, marks: bool) -> Option<i32> {
             Some("filled") => 82,
             _ => -4151,
         },
-        ("pieChart", _) => 5,
-        ("doughnutChart", _) => -4120,
+        // Slices that all stand apart are a type of their own.
+        ("pieChart", _) => if apart(plot) { 69 } else { 5 },
+        ("doughnutChart", _) => if apart(plot) { 80 } else { -4120 },
+        ("pie3DChart", _) => if apart(plot) { 70 } else { -4102 },
+        ("bar3DChart", _) if grouping == Some("standard") => -4100,
+        ("bar3DChart", Some("bar")) => of(60, 61, 62),
+        ("bar3DChart", _) => of(54, 55, 56),
+        ("line3DChart", _) => -4101,
+        ("stockChart", _) => if plot.up_down_bars { 89 } else { 88 },
+        ("area3DChart", _) => of(-4098, 78, 79),
         ("scatterChart", _) => match plot.series.first() {
             Some(series) if !crate::chart_styles::bare(series, true) => match (series.smooth, series.marker.as_ref().and_then(|marker| marker.symbol.as_deref()) != Some("none")) {
                 (true, true) => 72,

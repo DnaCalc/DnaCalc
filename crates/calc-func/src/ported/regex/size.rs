@@ -24,7 +24,7 @@
 //! - Classes and repeats: [`class`] and [`repeat`].
 
 use super::class::{Class, Item, Set, SetOp};
-use super::compile::width;
+use super::compile::Widths;
 use super::parse::{Cond, Node, Verb};
 
 /// The longest compiled pattern, in code units.
@@ -54,7 +54,7 @@ fn exact(n: u64) -> Units {
 /// the first holds the list as 2 units (Excel: a class of six characters from U+0100 is 13, and
 /// `(?:[...]){3}` 35, 17 for its first copy and 9 for each other; `(?:(?:[...]){2}){2}` 52).
 pub(super) fn pattern(root: &Node) -> Units {
-    Sizer { root }.node(root, 0).plus(exact(5 + lists(root)))
+    Sizer { widths: Widths::of(root) }.node(root, 0).plus(exact(5 + lists(root)))
 }
 
 /// What the classes written as lists of characters hold beyond the 2 units of working code each.
@@ -96,7 +96,7 @@ enum Single {
 }
 
 struct Sizer<'n> {
-    root: &'n Node,
+    widths: Widths<'n>,
 }
 
 impl Sizer<'_> {
@@ -158,7 +158,7 @@ impl Sizer<'_> {
                 body => vec![body],
             };
             for branch in branches {
-                units = units.plus(exact(match width(self.root, branch, 0) {
+                units = units.plus(exact(match self.widths.width(branch, 0) {
                     Ok((0, Some(0))) => 0,
                     Ok((low, Some(high))) if low == high => 2,
                     _ => 3,

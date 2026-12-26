@@ -64,7 +64,8 @@ fn serve(listener: TcpListener) {
                     let n = g["n"].as_u64().unwrap() as usize;
                     let v = g["v"].as_array().unwrap();
                     let values: Vec<Value> = (0..n).map(|i| v[i * width].clone()).collect();
-                    let mut answer = json!({"ty": "n".repeat(n), "v": values});
+                    let kind = if g["k"].as_str().unwrap().starts_with('s') { "t" } else { "n" };
+                    let mut answer = json!({"ty": kind.repeat(n), "v": values});
                     if let Some(o) = g.get("o") {
                         answer["o"] = o.clone();
                     } else {
@@ -222,7 +223,7 @@ fn ask_returns_answers_in_request_order_across_frames_and_shapes() {
     for (row, answer) in rows.iter().zip(&reply.rows) {
         match (&row[0], answer) {
             (Arg::Number(bits), Answer::Number(got)) => assert_eq!(bits, got),
-            (Arg::Text(_), Answer::Number(_)) => {} // the stand-in answers text rows with the number letter
+            (Arg::Text(sent), Answer::Text(got)) => assert_eq!(sent, got),
             other => panic!("unexpected pair {other:?}"),
         }
     }

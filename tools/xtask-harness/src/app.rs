@@ -270,7 +270,8 @@ const BINDGEN_VERSION: &str = "wasm-bindgen 0.2.117";
 const PROFILE: &str = "web";
 
 /// `DNACALC_WEB_PROFILE=dev` builds the page in the development profile: minutes instead of the release
-/// build's half hour, for looking at a change. Published pages never set it.
+/// build's half hour, for looking at a change. Published pages never set it. Set it also for a run
+/// over a page built that way (`--bundle`), so that the cases wait as long as such a page needs.
 fn profile() -> String {
     std::env::var("DNACALC_WEB_PROFILE").ok().filter(|name| !name.is_empty()).unwrap_or_else(|| PROFILE.into())
 }
@@ -294,7 +295,17 @@ fn settle() -> Duration {
         } else {
             SETTLE_SECONDS
         },
-    )
+    ) * slow_page()
+}
+
+/// How many times longer a page in the development profile may take. Its calculation is unoptimised: on
+/// 26 December 2026 the Sales notebook group took 332 seconds on one machine and 52 on another there, and 20
+/// in an optimised page; opening the Inherited workbook took 63 seconds against 24. With the release waits
+/// eight cases of the views failed on such a page that pass on an optimised one.
+const DEV_PAGE: u32 = 8;
+
+fn slow_page() -> u32 {
+    if profile() == "dev" { DEV_PAGE } else { 1 }
 }
 
 /// How long a step over a workbook from outside the repository may take.
@@ -2855,7 +2866,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             Ok(())
         }
         Action::Wait(check) => wait_for(app, session, check, settle()).map_or(Ok(()), Err),
-        Action::WaitWorkbook(check) => wait_for(app, session, check, Duration::from_secs(120)).map_or(Ok(()), Err),
+        Action::WaitWorkbook(check) => wait_for(app, session, check, Duration::from_secs(120) * slow_page()).map_or(Ok(()), Err),
         Action::Print(selection) => {
             act_click(app, session, "[data-ribbon-tab=f]")?;
             const ITEM: &str = "[data-dnacalc=file-page] [data-command='file.print']";

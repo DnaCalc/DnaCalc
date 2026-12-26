@@ -673,6 +673,10 @@ impl Binder<'_> {
             return Some(Err(BindError::QualifiedNonReference));
         };
         if is_ref_error(target) {
+            // `[1]Sheet2!#REF!`: of another workbook it stands for nothing at all.
+            if matches!(qualifier, Qualifier::External) && !self.in_array_constant {
+                return Some(Ok(ReferenceOperand { sheet: SheetTarget::Deleted, shape: ReferenceShape::Deleted }));
+            }
             // `Sheet2!#REF!`: a reference on that sheet whose cells were deleted.
             return Some(self.sheet_target(&qualifier).map(|sheet| ReferenceOperand {
                 sheet,

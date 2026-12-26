@@ -245,7 +245,7 @@ fn external_cell_styles_follow_their_entries_through_undo_and_save() {
             (2, CellStyle { underline: Some(true), strike: Some(true), ..Default::default() }),
             (last, CellStyle { background: Some([255, 204, 102]), ..Default::default() }),
         ].into(),
-        local_copy: None,
+        copy: None,
     };
     let paste = |last| {
         assert!(!page.press("Ctrl+V", Focus::Stage));
@@ -329,7 +329,7 @@ fn dc_971p_74_number_formats_borders_and_merged_cells_are_pasted_with_the_table(
                 ..Default::default()
             }),
         ].into(),
-        local_copy: None,
+        copy: None,
     };
     let title = CellStyle { bold: Some(true), merge: Some((1, 2)), ..Default::default() };
     let paste = |title| {
@@ -391,7 +391,7 @@ fn dc_971p_74_number_formats_borders_and_merged_cells_are_pasted_with_the_table(
 }
 
 fn table(rows: Vec<Vec<String>>) -> Input {
-    Input::Table { styles: Default::default(), rows, local_copy: None }
+    Input::Table { styles: Default::default(), rows, copy: None }
 }
 
 fn hold_menu_paste(page: &Page) -> Box<dyn FnOnce(Option<Input>)> {
@@ -485,9 +485,9 @@ fn the_current_table_reuses_its_formula_and_a_cut_can_only_move_once() {
         }),
         read: None,
     });
-    let send = |rows, local_copy| {
+    let send = |rows, copy| {
         assert!(!page.press("Ctrl+V", Focus::Stage));
-        assert!(system_clipboard::paste_event(session, Input::Table { styles: Default::default(), rows, local_copy }));
+        assert!(system_clipboard::paste_event(session, Input::Table { styles: Default::default(), rows, copy }));
         page.settle();
     };
     enter(&page, 1, 1, "7");
@@ -574,7 +574,7 @@ fn rapid_paste_uses_the_latest_copy_while_the_browser_still_reports_the_previous
     assert_ne!(old.id, new.id);
     select(&page, (3, 1), (3, 1));
     assert!(!page.press("Ctrl+V", Focus::Stage));
-    assert!(system_clipboard::paste_event(session, Input::Table { styles: Default::default(), rows: old.rows, local_copy: Some(old.id) }));
+    assert!(system_clipboard::paste_event(session, Input::Table { styles: Default::default(), rows: old.rows, copy: Some(old.id) }));
     page.settle();
     written(true);
     assert_eq!(page.shown(page.at(3, 1)), "new");
@@ -676,7 +676,7 @@ fn grouped_paste_writes_the_table_once_and_undo_restores_each_sheets_cells() {
             (0, CellStyle { bold: Some(true), ..Default::default() }),
             (3, CellStyle { background: Some([255, 204, 102]), ..Default::default() }),
         ].into(),
-        local_copy: None,
+        copy: None,
     }));
     page.settle();
     assert_eq!(session.stamp().unwrap().model.0, before + 1);

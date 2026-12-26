@@ -8,6 +8,7 @@
 //! messages mean is the application's.
 use crate::assets::{Assets, content_type, requested_name};
 use crate::bridge::{SEPARATOR, base64, proposed_name};
+use crate::page_origin::{is_web_address, origin_of, same_origin};
 use crate::{
     shell,
     start_time::note,
@@ -63,6 +64,8 @@ pub struct WebView {
     environment: ICoreWebView2Environment,
     /// The scripts of [`Self::add_script`] that the browser has not confirmed, and the first error it gave.
     scripts: Rc<RefCell<(usize, Option<String>)>>,
+    /// The address of the page that [`Self::navigate`] loaded. The view stays on its origin, and only it is heard.
+    page: Rc<RefCell<String>>,
 }
 
 /// A browser on its way: its processes start while the program does something else ([`WebView::begin`]).
@@ -274,7 +277,9 @@ impl WebView {
             controller,
             environment,
             scripts: Rc::default(),
+            page: Rc::default(),
         };
+        this.stay_on_page()?;
         // Between two pages the browser shows this instead of white.
         if let Ok(controller) = this.controller.cast::<ICoreWebView2Controller2>() {
             let [r, g, b] = this.look.ground;
@@ -419,7 +424,7 @@ impl WebView {
                             let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
                             args.PermissionKind(&mut kind)?;
                             if kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ
-                                && crate::page_origin::same_origin(&uri, &origin)
+                                && same_origin(&uri, &origin)
                             {
                                 args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
                             }
@@ -475,7 +480,7 @@ impl WebView {
             view.SetVirtualHostNameToFolderMapping(
                 *host.as_ref().as_pcwstr(),
                 *folder.as_ref().as_pcwstr(),
-                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW,
+                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS,
             )
         }
         .map_err(|e| e.to_string())
@@ -566,17 +571,50 @@ Cache-Control: no-store
         }
     }
 
+    /// Keeps the view on the page: a link elsewhere opens in the person's browser, and anything else is dropped.
+    fn stay_on_page(&self) -> Result<(), String> {
+        let page = self.page.clone();
+        let navigates = NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut target = PWSTR::null();
+            unsafe { args.Uri(&mut target) }?;
+            let target = take_pwstr(target);
+            let page = page.borrow().clone();
+            // Before there is a page, the view shows the test of its own drawing.
+            if !page.is_empty() && !is_of_page(&target, &page) {
+                unsafe { args.SetCancel(true) }?;
+                open_outside(&target);
+            }
+            Ok(())
+        }));
+        let opens = NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut target = PWSTR::null();
+            unsafe { args.Uri(&mut target) }?;
+            unsafe { args.SetHandled(true) }?;
+            open_outside(&take_pwstr(target));
+            Ok(())
+        }));
+        let (mut first, mut second) = (0i64, 0i64);
+        unsafe { self.view.add_NavigationStarting(&navigates, &mut first) }
+            .and_then(|()| unsafe { self.view.add_NewWindowRequested(&opens, &mut second) })
+            .map_err(|e| e.to_string())
+    }
+
     /// Calls `handler` with each string the page posts (`chrome.webview.postMessage`).
     pub fn on_message(&self, handler: impl Fn(String) + 'static) -> Result<(), String> {
-        let handler = Rc::new(handler);
+        let page = self.page.clone();
         let mut token = 0i64;
         unsafe {
             self.view
                 .add_WebMessageReceived(
                     &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
                         if let Some(args) = args {
+                            let mut source = PWSTR::null();
+                            args.Source(&mut source)?;
+                            let heard = is_of_page(&take_pwstr(source), &page.borrow());
                             let mut message = PWSTR::null();
-                            if args.TryGetWebMessageAsString(&mut message).is_ok() {
+                            if heard && args.TryGetWebMessageAsString(&mut message).is_ok() {
                                 handler(take_pwstr(message));
                             }
                         }
@@ -632,6 +670,9 @@ Cache-Control: no-store
                                     );
                                 }
                                 let _ = args.SetHandled(true);
+                            } else {
+                                // Without a usable name it is not saved elsewhere instead.
+                                let _ = args.SetCancel(true);
                             }
                         }
                     }
@@ -714,8 +755,23 @@ Cache-Control: no-store
             let mut token = 0i64;
             unsafe { self.view.add_ContentLoading(&shows, &mut token) }.map_err(|e| e.to_string())?;
         }
+        url.clone_into(&mut self.page.borrow_mut());
         let wide = CoTaskMemPWSTR::from(url);
         unsafe { self.view.Navigate(*wide.as_ref().as_pcwstr()) }.map_err(|e| e.to_string())
+    }
+}
+
+/// Whether `url` is the page itself or one of its origin.
+fn is_of_page(url: &str, page: &str) -> bool {
+    match origin_of(page) {
+        Some(origin) => same_origin(url, &origin),
+        None => url == page,
+    }
+}
+
+fn open_outside(url: &str) {
+    if is_web_address(url) {
+        crate::dialogs::open_url(url);
     }
 }
 

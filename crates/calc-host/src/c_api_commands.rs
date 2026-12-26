@@ -98,6 +98,7 @@ pub const COMMANDS: &[XlcCommand] = &[
     c(55, "xlcInsert", "INSERT", 2, "Range.Insert"),
     c(61, "xlcDefineName", "DEFINE.NAME", 7, "Names.Add"),
     c(63, "xlcFormulaGoto", "FORMULA.GOTO", 2, "_Application.Goto"),
+    c(95, "xlcWorkspace", "WORKSPACE", 16, "Window.DisplayVerticalScrollBar"),
     c(96, "xlcFormula", "FORMULA", 2, "Range.FormulaR1C1"),
     c(97, "xlcFormulaFill", "FORMULA.FILL", 2, "Range.FormulaR1C1"),
     c(98, "xlcFormulaArray", "FORMULA.ARRAY", 2, "Range.FormulaArray"),
@@ -211,6 +212,7 @@ pub fn execute(model: &dyn ObjectModel, ordinal: u16, operands: &[AutoValue]) ->
             55 => run.shift("Insert", [-4161, -4121]),
             61 => run.define_name(),
             63 => run.formula_goto(),
+            95 => run.workspace(),
             96 => run.formula(false),
             97 => run.formula(true),
             98 => run.formula_array(),
@@ -438,6 +440,23 @@ impl Run<'_> {
         self.method(&book, "Save", vec![])
     }
 
+    // WORKSPACE (fixed, decimals, r1c1, scroll, ...): the scroll bars. An omitted operand keeps what is there.
+    fn workspace(&self) -> Result<(), XlcError> {
+        if (0..self.operands.len()).any(|index| index != 3 && !self.operand(index).is_missing()) {
+            return Err(refuse("WORKSPACE with operands other than the scroll bars"));
+        }
+        if self.operand(3).is_missing() {
+            return Ok(());
+        }
+        let on = geometry::boolean(self.operand(3)).map_err(|_| XlcError::Operand("logical operand"))?;
+        let window = self.object(&self.application(), "ActiveWindow")?;
+        let done = ["DisplayVerticalScrollBar", "DisplayHorizontalScrollBar"]
+            .into_iter()
+            .try_for_each(|bar| self.put(&window, bar, AutoValue::Bool(on)));
+        self.model.released(&window);
+        done
+    }
+
     // ECHO (logical): screen updating. C2 measured an omitted operand toggling the current value.
     fn echo(&self) -> Result<(), XlcError> {
         let app = self.application();
@@ -573,6 +592,10 @@ impl Run<'_> {
     fn select(&self) -> Result<(), XlcError> {
         if self.operand(0).is_missing() {
             return Err(refuse("SELECT without a selection"));
+        }
+        // Excel 16.0.20729 answers 32, as for a selection that it cannot make.
+        if matches!(self.operand(0), AutoValue::Error(_)) {
+            return Err(AutoError::excel(1004, "Select method of Range class failed").into());
         }
         for index in [0, 1] {
             if self

@@ -1,7 +1,7 @@
 //! The interface descriptor: one source of interface facts for every projection.
 //!
 //! `descriptor/*.json` is written by `tools/com-descriptor` from the installed type libraries
-//! (Excel 16.0, Office 2.8, Add-in Designer 1.0; the source file version is recorded in each
+//! (Excel 16.0, Office 2.8, Add-in Designer 1.0, VBIDE 5.3; the source file version is recorded in each
 //! file). Names and ABI facts only: no documentation strings. To advertise another interface,
 //! add its name to `descriptor/<library>.interfaces.txt` and regenerate; never hand-edit the JSON.
 
@@ -540,6 +540,7 @@ const OFFICE: &[u8] = include_bytes!("../descriptor/office.json");
 const ADDIN_DESIGNER: &[u8] = include_bytes!("../descriptor/addin-designer.json");
 const ACCESSIBILITY: &[u8] = include_bytes!("../descriptor/accessibility.json");
 const MSFORMS: &[u8] = include_bytes!("../descriptor/msforms.json");
+const VBIDE: &[u8] = include_bytes!("../descriptor/vbide.json");
 
 const REACH: &[u8] = include_bytes!("../descriptor/reach.json");
 const NEEDS: &[u8] = include_bytes!("../descriptor/needs.json");
@@ -554,7 +555,7 @@ struct Overlay<T> {
 }
 
 impl Descriptor {
-    /// The committed descriptor (Excel, Office, Add-in Designer, Accessibility, MSForms), parsed once.
+    /// The committed descriptor (Excel, Office, Add-in Designer, Accessibility, MSForms, VBIDE), parsed once.
     pub fn get() -> &'static Descriptor {
         static DESCRIPTOR: OnceLock<Descriptor> = OnceLock::new();
         DESCRIPTOR.get_or_init(|| {
@@ -567,6 +568,7 @@ impl Descriptor {
                 text(ADDIN_DESIGNER),
                 text(ACCESSIBILITY),
                 text(MSFORMS),
+                text(VBIDE),
             ])
             .expect("committed object-model descriptor is valid JSON");
             let reach = descriptor.load_overlay(REACH, "reach", |member, values| member.reach = values)

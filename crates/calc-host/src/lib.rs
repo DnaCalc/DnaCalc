@@ -116,6 +116,7 @@
 #![warn(missing_docs)]
 
 mod actions;
+mod between_books;
 mod runtime;
 pub mod automation;
 pub mod c_api_commands;
@@ -204,6 +205,7 @@ pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_
 mod chart_source;
 mod command;
 mod domain;
+mod link_positions;
 mod linked_books;
 mod open_books;
 pub use domain::{CalculationDomain, DomainError, DomainProgress, DomainSaveId, DomainWorkbookId};
@@ -264,8 +266,8 @@ pub mod validation;
 pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView};
 pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch, dispatch_slice};
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
-pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination, keep_locks};
-pub use shown::{shown_formula, shown_formula_text};
+pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination, keep_locks, shows_date};
+pub use shown::{shown_formula, shown_formula_text, shown_name};
 pub use entry_format::{entered, shows_percent, EntryRoute, TypedEntry};
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};
 pub use history::{Irreversible, IrreversibleReason, Selection};

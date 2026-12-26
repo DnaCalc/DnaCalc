@@ -57,7 +57,7 @@ pub(crate) struct Registration {
     pub module: Rc<Module>,
     pub origin: Rc<Module>,
     pub uses: Cell<u32>,
-    pub cif: Option<libffi::middle::Cif>,
+    pub cif: libffi::middle::Cif,
     /// A thread-safe function that asked xlfRtd on a calculation thread runs on the owner's
     /// thread from then on (dc-8lrg4): Excel serves a connected topic there.
     pub rtd_on_owner: Cell<bool>,
@@ -120,6 +120,8 @@ pub(crate) type Shared = Rc<RefCell<State>>;
 pub(crate) struct CallbackAllocation {
     pub owner: usize,
     pub _arena: Arena,
+    /// The memory of a result that `Excel4` gave out.
+    pub _old: crate::old::Operands,
 }
 // SAFETY: the arena is plain heap storage that native code reaches only through the raw
 // pointers handed out with it; the host never dereferences them after publication. Moving the
@@ -234,7 +236,8 @@ impl XllHost {
                 registration.uses.set(uses);
             }
             return Err(format!(
-                "xlAutoOpen returned zero: {}",
+                "xlAutoOpen returned zero: {}. The add-in says only that it could not start. One made with Excel-DNA can \
+                 name a version of .NET in its .dna file that is not installed here",
                 module.path.display()
             ));
         }
@@ -336,7 +339,7 @@ impl XllHost {
         state
             .allocations
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|_, allocation| allocation.owner != module.handle as usize);
     }
     pub fn functions(&self) -> Result<UserFunctions, String> {
@@ -647,7 +650,7 @@ impl XllHost {
         self.state.borrow().ribbon_revision
     }
     pub fn live_callback_allocations(&self) -> usize {
-        self.state.borrow().allocations.lock().unwrap().len()
+        self.state.borrow().allocations.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len()
     }
     pub fn runtime_delay_releases(&self) -> usize {
         XLOIL_DELAY_RELEASES.load(Ordering::Acquire)
@@ -682,7 +685,7 @@ impl XllHost {
                 if !held.completion.active.load(Ordering::Acquire) {
                     return None;
                 }
-                let value = held.completion.result.lock().unwrap().clone()?;
+                let value = held.completion.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()?;
                 (!held.completion.forwarded.swap(true, Ordering::AcqRel)).then_some(AsyncReturn {
                     request: request as u64,
                     value: value.map(calc_xll_values::normalize_return),
@@ -847,6 +850,11 @@ impl XllHost {
 }
 impl Drop for XllHost {
     fn drop(&mut self) {
+        if self.state.try_borrow_mut().is_err() {
+            // A panic ends a call that uses the state. What the state holds stays loaded.
+            std::mem::forget(self.state.clone());
+            return;
+        }
         if let Err(e) = self.close() {
             self.state.borrow_mut().refusal(e);
             // A parked invocation can outlive its host handle. Keep native code

@@ -9,7 +9,7 @@ const PROCESSORS = ["default", "this", "intel", "amd"];
 
 export class Functions {
     #open = true;
-    constructor(library, { locale = "en-US", now = 0, seed = 0, date1904 = false, processor = "default" } = {}) {
+    constructor(library, { locale = "en-US", now = 0, seed = 0, date1904 = false, processor = "default", excelVersion = 0 } = {}) {
         const which = PROCESSORS.indexOf(processor);
         if (which < 0) throw new DnaCalcError(`no such processor: ${processor}`);
         this.library = library;
@@ -21,9 +21,9 @@ export class Functions {
             view.setFloat64(settings + 16, now, true);
             view.setBigUint64(settings + 24, BigInt(seed), true);
             view.setUint32(settings + 32, which, true);
-            view.setUint32(settings + 36, 0, true);
+            view.setUint32(settings + 36, excelVersion, true);
             const status = c.dna_engine_new(settings, call.out);
-            if (status === 2) throw new DnaCalcError(`this library cannot calculate as the processor "${processor}"`);
+            if (status === 2) throw new DnaCalcError(`this library cannot calculate as the processor "${processor}" and Excel version ${excelVersion || "newest"}`);
             if (status) throw new DnaCalcError(`the settings are not valid: ${locale}`);
             return library.view.getUint32(call.out, true);
         });
@@ -33,6 +33,9 @@ export class Functions {
 
     /** Whose last bits the answers have: "intel" or "amd" here. */
     get processor() { return PROCESSORS[this.call((_, c) => c.dna_processor(this.handle))]; }
+
+    /** The version of Excel whose answers it gives, 2611 for one. */
+    get excelVersion() { return this.call((_, c) => c.dna_excel_version(this.handle)); }
 
     /** @internal */
     check(status) {

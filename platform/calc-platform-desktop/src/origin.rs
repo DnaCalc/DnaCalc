@@ -86,6 +86,17 @@ pub fn mark_of_the_web(path: &Path) -> io::Result<Option<u32>> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "malformed MOTW"))
 }
 
+/// Marks a file that this program writes from bytes of unknown origin, as Windows marks a downloaded one. Only Windows
+/// has such marks.
+pub fn mark_as_from_elsewhere(path: &Path) -> io::Result<()> {
+    if !cfg!(windows) {
+        return Ok(());
+    }
+    let mut stream = default_data_path(path).as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    std::fs::write(std::path::PathBuf::from(stream), "[ZoneTransfer]\r\nZoneId=3\r\n")
+}
+
 /// Exactly one ZoneId under ZoneTransfer, bounded to the five Windows security zones.
 pub fn zone_of(text: &str) -> Option<u32> {
     if text.len() as u64 > MAX_ZONE_BYTES {
@@ -147,42 +158,30 @@ pub fn is_network_path(path: &Path) -> bool {
 
 fn network_path_with_drive_type(path: &Path, drive_type: impl FnOnce(&[u16]) -> u32) -> bool {
     let bytes = path.as_os_str().as_encoded_bytes();
-    let disk = |bytes: &[u8]| {
-        bytes
-            .first()
-            .copied()
-            .filter(u8::is_ascii_alphabetic)
-            .filter(|_| bytes.get(1) == Some(&b':'))
-    };
-    let letter = disk(bytes).or_else(|| {
-        // Verbatim and device namespace drive paths still name the mapped volume.
-        (bytes.len() >= 6
-            && bytes[0] == 92
-            && bytes[1] == 92
-            && matches!(bytes[2], b'?' | b'.')
-            && bytes[3] == 92)
-            .then(|| disk(&bytes[4..]))
-            .flatten()
+    let separator = |b: &u8| matches!(b, b'\\' | b'/');
+    let double = bytes.len() >= 3 && bytes[..2].iter().all(separator);
+    // The verbatim (`\\?\`) and the device namespace (`\\.\`) name drives, and the network as `UNC`.
+    let inside = (double && matches!(bytes[2], b'?' | b'.') && bytes.get(3).is_some_and(separator)).then(|| {
+        let rest = &bytes[4..];
+        match rest.get(..6).filter(|name| name.eq_ignore_ascii_case(b"Global")).and(rest.get(6)) {
+            Some(end) if separator(end) => &rest[7..],
+            _ => rest,
+        }
     });
-    if let Some(letter) = letter {
-        let root = [u16::from(letter), b':' as u16, 92, 0];
-        if drive_type(&root) == 4 {
-            return true;
-        } // DRIVE_REMOTE
+    let named = inside.unwrap_or(bytes);
+    if let [letter, b':', ..] = named
+        && letter.is_ascii_alphabetic()
+    {
+        const DRIVE_REMOTE: u32 = 4;
+        return drive_type(&[u16::from(*letter), u16::from(b':'), u16::from(b'\\'), 0]) == DRIVE_REMOTE;
     }
-    let text = path.as_os_str().to_string_lossy();
-    let bytes = text.as_bytes();
-    let separator = |b: u8| b == b'\\' || b == b'/';
-    if bytes.len() < 3 || !separator(bytes[0]) || !separator(bytes[1]) {
-        return false;
-    }
-    match bytes[2] {
-        b'?' => text[3..].get(..5).is_some_and(|unc| {
-            unc.eq_ignore_ascii_case("\\UNC\\") || unc.eq_ignore_ascii_case("/UNC/")
-        }),
-        b'.' if bytes.get(3).copied().is_some_and(separator) => false,
-        b if separator(b) => false,
-        _ => true,
+    match inside {
+        // `GLOBALROOT` reaches any device by its kernel name, the network's too.
+        Some(named) => {
+            let first = named.split(separator).next().unwrap_or_default();
+            first.eq_ignore_ascii_case(b"UNC") || first.eq_ignore_ascii_case(b"GLOBALROOT")
+        }
+        None => double && !separator(&bytes[2]),
     }
 }
 
@@ -295,6 +294,11 @@ mod tests {
             ("//server/share/book.xlsm", true),
             (r"\\?\UNC\server\share\book.xlsm", true),
             (r"\\?\unc\server\share\book.xlsm", true),
+            (r"\\?\UNC/server\share\book.xlsm", true),
+            (r"\\.\UNC\server\share\book.xlsm", true),
+            (r"//./unc/server/share/book.xlsm", true),
+            (r"\\?\Global\UNC\server\share\book.xlsm", true),
+            (r"\\?\GLOBALROOT\Device\Mup\server\share\book.xlsm", true),
             (r"\\?\C:\Users\me\book.xlsm", false),
             (r"\\.\C:\book.xlsm", false),
             (r"C:\Users\me\book.xlsm", false),

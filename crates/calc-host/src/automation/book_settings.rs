@@ -182,7 +182,20 @@ impl WorkbookAutomation {
             let AutoValue::Object(cells) = m.invoke_named(t, "Range", Get, &[])? else { return Err(geometry::type_mismatch()) };
             let AutoValue::Object(sheet) = m.invoke_named(&cells, "Worksheet", Get, &[])? else { return Err(geometry::type_mismatch()) };
             let AutoValue::Object(book) = m.invoke_named(&sheet, "Parent", Get, &[])? else { return Err(geometry::type_mismatch()) };
-            m.follow(&book, &address, &place)
+            // Known before the link is followed: the sheet and the cell of the link itself.
+            let at = std::cell::Cell::new(None);
+            m.with_range(t, |_, _, range, _| {
+                at.set(Some(range.areas()[0].first()));
+                Ok(AutoValue::Empty)
+            })?;
+            let followed = m.follow(&book, &address, &place)?;
+            m.with_write(|session| {
+                if let Some(at) = at.get() {
+                    session.notify_hyperlink_followed(at);
+                }
+                Ok(AutoValue::Empty)
+            })?;
+            Ok(followed)
         });
     }
 
@@ -281,7 +294,9 @@ impl WorkbookAutomation {
 
     /// The links that a program broke and that nothing names any more, so that `LinkSources` leaves them out.
     pub(super) fn broken_links(session: &HostSession) -> Vec<u32> {
-        session.host().settings.broken_links.iter().copied().filter(|number| !names_book(session.host().model(), *number)).collect()
+        // One that a formula entered here made lasts only as long as something names it.
+        let links = session.host().settings.broken_links.iter().chain(session.links_made());
+        links.copied().filter(|number| !names_book(session.host().model(), *number)).collect()
     }
 
     /// `Workbook.BreakLink(Name, Type)`: the formulas that read the other workbook become their values. Names and rules keep

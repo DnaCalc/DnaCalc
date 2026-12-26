@@ -44,10 +44,11 @@ Private Type DnaSettings
     Now As Double
     Seed As Double
     Processor As Long
-    Reserved As Long
+    ExcelVersion As Long
 End Type
 
 Private Declare PtrSafe Function dna_processor_of Lib "dnacalc" Alias "dna_processor" (ByVal engine As LongPtr) As Long
+Private Declare PtrSafe Function dna_excel_version_of Lib "dnacalc" Alias "dna_excel_version" (ByVal engine As LongPtr) As Long
 Private Declare PtrSafe Function dna_engine_new Lib "dnacalc" (ByVal settings As LongPtr, ByRef engine As LongPtr) As Long
 Private Declare PtrSafe Function dna_last_error Lib "dnacalc" (ByVal engine As LongPtr) As LongPtr
 Private Declare PtrSafe Function dna_length Lib "dnacalc" (ByVal text As LongPtr) As LongPtr
@@ -64,6 +65,7 @@ Private Declare PtrSafe Function dna_get Lib "dnacalc" (ByVal book As LongPtr, B
 
 Private m_engine As LongPtr
 Private m_processor As Long
+Private m_excel_version As Long
 
 ' One worksheet function. An argument can be a value or an array; leave one out as in DnaCall("PMT", r, n, pv, , 1).
 Public Function DnaCall(ByVal name As String, ParamArray arguments() As Variant) As Variant
@@ -104,6 +106,18 @@ End Sub
 ' Which one is in use: 1, 2 or 3.
 Public Function DnaProcessor() As Long
     DnaProcessor = dna_processor_of(Engine())
+End Function
+
+' The version of Excel whose answers it gives, by Microsoft's name for it, 2611 for one; 0 is the newest that DNA Calc
+' knows. Choose before anything else is called; it then stays.
+Public Sub DnaUseExcelVersion(ByVal version As Long)
+    If m_engine <> 0 Then Err.Raise 5, "DnaCalc", "Choose the Excel version before anything else is called."
+    m_excel_version = version
+End Sub
+
+' Which one is in use, 2611 for one.
+Public Function DnaExcelVersion() As Long
+    DnaExcelVersion = dna_excel_version_of(Engine())
 End Function
 
 Public Function DnaWorkbookNew() As LongPtr
@@ -158,7 +172,8 @@ Private Function Engine() As LongPtr
     If m_engine = 0 Then
         settings.Size = LenB(settings)
         settings.Processor = m_processor
-        If dna_engine_new(VarPtr(settings), m_engine) <> 0 Then Err.Raise 5, "DnaCalc", "DNA Calc did not start."
+        settings.ExcelVersion = m_excel_version
+        If dna_engine_new(VarPtr(settings), m_engine) <> 0 Then Err.Raise 5, "DnaCalc", "DNA Calc did not start: it may not have the chosen processor or know the Excel version."
     End If
     Engine = m_engine
 End Function

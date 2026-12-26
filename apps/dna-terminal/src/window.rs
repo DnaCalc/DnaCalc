@@ -329,6 +329,12 @@ impl Window {
         if changed {
             self.pump();
         }
+        let requests = self.0.client.borrow_mut().take_macro_views();
+        for request in requests {
+            if let calc_skin::ViewRequest::PressKeys { keys } = request {
+                self.press_sent(keys);
+            }
+        }
         changed
     }
 
@@ -357,7 +363,7 @@ impl Window {
     /// What the terminal's own title says: the file, with a star when it changed since it was saved.
     pub(crate) fn title(&self) -> String {
         self.summary().map_or_else(|| "DNA Calc".into(), |book| {
-            format!("{}{} - DNA Calc", if book.edited || book.layout_edited { "*" } else { "" }, book.name)
+            format!("{}{} - DNA Calc", if book.edited || book.layout_edited { "*" } else { "" }, book.name).replace(char::is_control, " ")
         })
     }
 

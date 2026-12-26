@@ -17,9 +17,17 @@ In both the page draws the frame: the title, the cross, the edge that sizes it. 
 `xlDnaPane` (`crates/calc-xll-abi/include/xlcall.h`), and what CreateCTP asks for, come to the same place
 (`crates/calc-skin-host/src/form_panes.rs`, `apps/dna-kit/src/form_panes.rs`).
 
-- Docked at the right or floating. Left, top and bottom are shown at the right for now, and `DockPosition` says so.
+- Docked at the left, top, right or bottom, or floating. The person drags the title away from the edge and to another, or double
+  clicks it to float the pane and to put it back, and sizes a floating pane by its right edge and lower right corner.
+  `DockPositionRestrict` holds for the person, not for the add-in. Panes at the top and bottom go over the whole width. The formula
+  bar and the sheet tabs stay outside, where Excel has a pane beside its formula bar.
 - The person's cross hides the pane: `Visible` is False then and `VisibleStateChange` fires. The add-in shows it again.
-- `Width` and `Height` are in points. A pane at the side has no height: reading it gives 0 and setting it fails.
+- In the Windows app `Width` and `Height` are pixels at 100 % scaling, with Excel's own rules, measured in Excel 16.0.20729 on 26 December
+  2026 (`crates/calc-com-host/src/pane_sizes.rs`): a new pane says 0 by 0, and is 216 wide when it is first shown. At a side
+  `Width` can be set, 80 at least, and `Height` is what the window gives and can't be set; at the top or bottom the other
+  way round. A pane keeps its depth when it goes to another edge. A floating pane starts at 216 by 242. A docked pane
+  is at most 976 wide on a screen of 1,920, whatever the window; that this is half the screen and 16 is a guess from one screen.
+- Off Windows they are in points still. A pane at the side has no height there: reading it gives 0 and setting it fails.
 
 ## WebView2 off Windows
 
@@ -30,7 +38,10 @@ Microsoft's package. `dotnet/WebViewPane` is an example with one source for Exce
 What the author changes, tried with [BrowserPane](https://github.com/govert/BrowserPane), whose source files compile unchanged:
 - the project gets a second target, `net10.0`, that refers to `DnaCalc.WebView2.csproj` and Excel-DNA's packages for Linux, as
   `WebViewPane.csproj` does;
-- the `.dna` file needs no change: Excel-DNA's packages for Linux pack the libraries that the project refers to;
+- the `.dna` file needs no list of libraries: Excel-DNA's packages for Linux pack the libraries that the project refers to;
+- a `.dna` file names one runtime (`RuntimeVersion`: v4.0 for the .NET Framework, v6.0 for .NET). A project for both keeps the
+  `.dna` file for one, and gives the other build an `ExcelAddInFileName` of its own and `None Remove`, as `WebViewPane.csproj`
+  does: Excel-DNA's package then writes that `.dna` file itself;
 - the pages come with the add-in: as text, as a resource or in a folder.
 
 Works as in WebView2:
@@ -71,14 +82,13 @@ does here. Govert, 25 December 2026: not to copy the fault of the focus.
 | 10 | While a cell is edited the object model refuses calls (0x800AC472) and the pane is disabled | calls are refused the same | Waiting and trying again works. `QueueAsMacro` is better in both |
 | 11 | Office sets `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` for its process, so a user data folder shared with another program fails with 0x8007139F ([5770](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5770)) | not copied: DNA Calc sets no such variable | A folder of the add-in's own is right in both |
 | 12 | A pane belongs to one workbook window, so add-ins keep one for each `ActiveWindow.Hwnd` | one window shows all workbooks, and a pane stays when the person goes to another workbook | Keeping one for each window makes one pane |
-| 13 | A floating pane opens far too small | not copied: 300 by 300 points, or what the add-in said | Setting the size again: harmless |
+| 13 | A floating pane opens far too small | the same: 216 by 242, or what the add-in said | Setting the size again: harmless |
 | 14 | A write by the add-in empties the undo list | not copied, see [ADDIN_PANES.md](ADDIN_PANES.md) | |
 | 15 | 64-bit Excel 2010 crashes when an add-in ends with panes open | not copied | Deleting them in OnDisconnection: right in both |
 
 In the Windows app a pane with Windows Forms controls, of a VSTO add-in, was tried on 26 December 2026: it opens, closes, shows its controls
 in Windows' own colors, and they work. The rest of the app's column is what the code intends until the tests on Windows
-say so: WebView2, keys, sizes and floating. Still to be measured in Excel: the start sizes of a new pane, the order of `CTPFactoryAvailable` among the calls at
-the start, and `Height` of a docked pane.
+say so: WebView2, keys, sizes and floating. Still to be measured in Excel: the order of `CTPFactoryAvailable` among the calls at the start.
 
 ## In the Windows app
 

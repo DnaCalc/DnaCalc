@@ -46,6 +46,16 @@ pub struct AddinHost {
     profile: calc_vba::Profile,
 }
 
+/// How VBA that runs at `level` is loaded.
+fn vba_context(level: MacroSecurity) -> Result<calc_vba::LoadContext, String> {
+    let mode = match level {
+        MacroSecurity::Off => return Err("VBA doesn't run while macro security is Off.".into()),
+        MacroSecurity::Guarded => calc_vba::policy::PolicyMode::Safe,
+        MacroSecurity::Unguarded => calc_vba::policy::PolicyMode::Full,
+    };
+    Ok(calc_vba::LoadContext::default().with_policy(mode))
+}
+
 /// What loading a VBA add-in did: its worksheet functions, and what its workbook events did or
 /// what this host does not deliver of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -393,14 +403,15 @@ impl AddinHost {
     }
 
     /// Compiles a VBA standard module and publishes its public functions with the others. A module
-    /// of the same name is replaced; a module that does not compile changes nothing.
+    /// of the same name is replaced; a module that does not compile changes nothing. Its code runs at `level`.
     pub fn load_vba_module(
         &mut self,
         name: &str,
         source: &str,
         max_steps: u64,
+        level: MacroSecurity,
     ) -> Result<(), String> {
-        let functions = calc_vba::load_module_with_profile(name, source, max_steps, self.profile)?;
+        let functions = calc_vba::load_module_in(&vba_context(level)?, name, source, max_steps, None, self.profile)?;
         // A failed publication must leave the same code callable as the session
         // will write on save. VBA module names are case insensitive.
         let previous = self
@@ -444,12 +455,13 @@ impl AddinHost {
     /// then `Workbook_AddinInstall` when `install` (the person loaded the add-in, as Excel's
     /// Add-ins dialog installs one; a session reopening its list only opens it). A project that
     /// does not compile loads nothing; a failing event is reported and the add-in stays loaded,
-    /// as Excel keeps an add-in whose `Workbook_Open` raised an error.
+    /// as Excel keeps an add-in whose `Workbook_Open` raised an error. Its code, those events included, runs at `level`.
     pub fn load_vba_addin(
         &mut self,
         path: &Path,
         project: &calc_vba::OfficeProject,
         install: bool,
+        level: MacroSecurity,
     ) -> Result<VbaAddinLoad, String> {
         if self.vba_addins.iter().any(|(held, _)| held == path) {
             return Err(format!("{} is already loaded", path.display()));
@@ -459,7 +471,7 @@ impl AddinHost {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let load = calc_vba::events::load_office_project(
-            &Default::default(),
+            &vba_context(level)?,
             project,
             &name,
             calc_vba::DEFAULT_STEP_BUDGET,
@@ -500,9 +512,10 @@ impl AddinHost {
         path: &Path,
         part: &[u8],
         install: bool,
+        level: MacroSecurity,
     ) -> Result<VbaAddinLoad, String> {
         let project = calc_vba::read_office_project(part)?;
-        self.load_vba_addin(path, &project, install)
+        self.load_vba_addin(path, &project, install, level)
     }
 
     /// Removes a VBA add-in's functions; `false` when none was loaded from `path`.
@@ -588,7 +601,6 @@ impl AddinHost {
     }
 
     /// Build the callable view for an owner that has selected an execution level.
-    /// The legacy VBA add-in loaders do not give the project a Guarded execution policy.
     pub fn callables_for_policy(&self, level: MacroSecurity) -> Result<CallableTable, String> {
         self.collect_callables(level, &[])
     }
@@ -807,6 +819,7 @@ mod tests {
             "Module1",
             calc_vba::EXAMPLE_MODULE,
             calc_vba::DEFAULT_STEP_BUDGET,
+            MacroSecurity::Unguarded,
         )
         .unwrap();
         let table = host.callables().unwrap();
@@ -817,10 +830,11 @@ mod tests {
             "Module1",
             calc_vba::EXAMPLE_MODULE,
             calc_vba::DEFAULT_STEP_BUDGET,
+            MacroSecurity::Unguarded,
         )
         .unwrap();
         assert_eq!(host.callables().unwrap().names().count(), before);
-        assert!(host.load_vba_module("Broken", "Function (", 1000).is_err());
+        assert!(host.load_vba_module("Broken", "Function (", 1000, MacroSecurity::Unguarded).is_err());
         assert_eq!(host.vba_modules().collect::<Vec<_>>(), ["Module1"]);
         assert!(host.unload_vba_module("Module1"));
         assert!(!host.unload_vba_module("Module1"));
@@ -841,6 +855,7 @@ mod tests {
             "Module1",
             calc_vba::EXAMPLE_MODULE,
             calc_vba::DEFAULT_STEP_BUDGET,
+            MacroSecurity::Unguarded,
         )
         .unwrap();
         host.enable_rtd().unwrap();

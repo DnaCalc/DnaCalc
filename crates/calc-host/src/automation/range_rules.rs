@@ -230,6 +230,16 @@ impl WorkbookAutomation {
         Ok(AutoValue::Object(object(interface, ObjectKey::RangeFormat(self.retain_range(access, range)?))))
     }
 
+    /// The link of the cell `at`, for the handlers of an event.
+    pub fn event_hyperlink(&self, session: &HostSession, at: CellKey) -> Result<ObjectRef, AutoError> {
+        self.context_changed(session);
+        let link = session.host().model().definitions().review_links(at.sheet()).iter().find(|link| link.area.contains(at)).ok_or_else(refused)?;
+        match self.component_at(&mut Access::Session(session, false), &ReferenceLike::area(link.area), "Hyperlink")? {
+            AutoValue::Object(link) => Ok(link),
+            _ => unreachable!("a component is an object"),
+        }
+    }
+
     /// An object a worksheet has one of.
     pub(super) fn sheet_part(&self, target: &ObjectRef, call: &Call<'_>, interface: &str, item: ReportItem) -> Reply {
         no_args(call)?;

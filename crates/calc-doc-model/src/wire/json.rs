@@ -78,6 +78,12 @@ impl<'de> Visitor<'de> for NodeVisitor {
         while let Some(member) = members.next_entry::<String, Node>()? {
             out.push(member);
         }
+        // serde_json with its `arbitrary_precision` feature hands a number over as an object of this one member.
+        if let [(name, Node::Text(_))] = out.as_slice()
+            && name == "$serde_json::private::Number"
+        {
+            return Ok(Node::OtherNumber);
+        }
         Ok(Node::Object(out))
     }
 }

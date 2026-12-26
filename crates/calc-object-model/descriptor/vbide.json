@@ -1,0 +1,5953 @@
+{
+ "library": {
+  "name": "VBIDE",
+  "guid": "{0002E157-0000-0000-C000-000000000046}",
+  "version": "5.3",
+  "lcid": 0,
+  "source_file": "C:\\Program Files\\Microsoft Office\\Root\\VFS\\ProgramFilesCommonX86\\Microsoft Shared\\VBA\\VBA6\\VBE6EXT.OLB",
+  "file_version": "7.1.11.58"
+ },
+ "types": [
+  {
+   "name": "Application",
+   "kind": "dispatch",
+   "guid": "{0002E158-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 8,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Version",
+     "dispid": 100,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstrReturn",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "VBE",
+   "kind": "dispatch",
+   "guid": "{0002E166-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "dispatchable"
+   ],
+   "base": "Application",
+   "vtable_slots": 21,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "VBProjects",
+     "dispid": 107,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppptReturn",
+       "type": "VBProjects**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "CommandBars",
+     "dispid": 108,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppcbs",
+       "type": "Office.CommandBars**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "CodePanes",
+     "dispid": 109,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppCodePanes",
+       "type": "CodePanes**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Windows",
+     "dispid": 110,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppwnsVBWindows",
+       "type": "Windows**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Events",
+     "dispid": 111,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppevtEvents",
+       "type": "Events**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ActiveVBProject",
+     "dispid": 201,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppptReturn",
+       "type": "VBProject**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ActiveVBProject",
+     "dispid": 201,
+     "invoke": "putref",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppptReturn",
+       "type": "VBProject*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "SelectedVBComponent",
+     "dispid": 202,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppscReturn",
+       "type": "VBComponent**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "MainWindow",
+     "dispid": 204,
+     "invoke": "get",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppwin",
+       "type": "Window**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ActiveWindow",
+     "dispid": 205,
+     "invoke": "get",
+     "slot": 17,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppwinActive",
+       "type": "Window**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ActiveCodePane",
+     "dispid": 206,
+     "invoke": "get",
+     "slot": 18,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppCodePane",
+       "type": "CodePane**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ActiveCodePane",
+     "dispid": 206,
+     "invoke": "putref",
+     "slot": 19,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppCodePane",
+       "type": "CodePane*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Addins",
+     "dispid": 209,
+     "invoke": "get",
+     "slot": 20,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpppAddIns",
+       "type": "Addins**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "Window",
+   "kind": "dispatch",
+   "guid": "{0002E16B-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 31,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "VBE",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Collection",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "Windows**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Close",
+     "dispid": 99,
+     "invoke": "method",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Caption",
+     "dispid": 100,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrTitle",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Visible",
+     "dispid": 106,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pfVisible",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Visible",
+     "dispid": 106,
+     "invoke": "put",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pfVisible",
+       "type": "BOOL",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Left",
+     "dispid": 101,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plLeft",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Left",
+     "dispid": 101,
+     "invoke": "put",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plLeft",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Top",
+     "dispid": 103,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plTop",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Top",
+     "dispid": 103,
+     "invoke": "put",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plTop",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Width",
+     "dispid": 105,
+     "invoke": "get",
+     "slot": 17,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plWidth",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Width",
+     "dispid": 105,
+     "invoke": "put",
+     "slot": 18,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plWidth",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Height",
+     "dispid": 107,
+     "invoke": "get",
+     "slot": 19,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plHeight",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Height",
+     "dispid": 107,
+     "invoke": "put",
+     "slot": 20,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plHeight",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "WindowState",
+     "dispid": 109,
+     "invoke": "get",
+     "slot": 21,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plWindowState",
+       "type": "enum:vbext_WindowState[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "WindowState",
+     "dispid": 109,
+     "invoke": "put",
+     "slot": 22,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plWindowState",
+       "type": "enum:vbext_WindowState[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "SetFocus",
+     "dispid": 111,
+     "invoke": "method",
+     "slot": 23,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Type",
+     "dispid": 112,
+     "invoke": "get",
+     "slot": 24,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pKind",
+       "type": "enum:vbext_WindowType[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "SetKind",
+     "dispid": 113,
+     "invoke": "method",
+     "slot": 25,
+     "hidden": true,
+     "restricted": true,
+     "params": [
+      {
+       "name": "eKind",
+       "type": "enum:vbext_WindowType[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "LinkedWindows",
+     "dispid": 116,
+     "invoke": "get",
+     "slot": 26,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppwnsCollection",
+       "type": "LinkedWindows**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "LinkedWindowFrame",
+     "dispid": 117,
+     "invoke": "get",
+     "slot": 27,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppwinFrame",
+       "type": "Window**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Detach",
+     "dispid": 118,
+     "invoke": "method",
+     "slot": 28,
+     "hidden": true,
+     "restricted": true,
+     "params": [],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Attach",
+     "dispid": 119,
+     "invoke": "method",
+     "slot": 29,
+     "hidden": true,
+     "restricted": true,
+     "params": [
+      {
+       "name": "lWindowHandle",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "HWnd",
+     "dispid": 120,
+     "invoke": "get",
+     "slot": 30,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plWindowHandle",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_Windows_old",
+   "kind": "dispatch",
+   "guid": "{0002E16A-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 12,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "VBE",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Parent",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppptReturn",
+       "type": "Application**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "method",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lppcReturn",
+       "type": "Window**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 201,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lplReturn",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "method",
+     "slot": 11,
+     "hidden": false,
+     "restricted": true,
+     "params": [
+      {
+       "name": "lppiuReturn",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_Windows",
+   "kind": "dispatch",
+   "guid": "{F57B7ED0-D8AB-11D1-85DF-00C04F98F42C}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "dispatchable"
+   ],
+   "base": "_Windows_old",
+   "vtable_slots": 13,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "CreateToolWindow",
+     "dispid": 300,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "AddInInst",
+       "type": "AddIn*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ProgId",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Caption",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "GuidPosition",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "DocObj",
+       "type": "IDispatch**",
+       "flags": [
+        "in",
+        "out"
+       ]
+      },
+      {
+       "name": "lppcReturn",
+       "type": "Window**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_LinkedWindows",
+   "kind": "dispatch",
+   "guid": "{0002E16C-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 14,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "VBE",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Parent",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppptReturn",
+       "type": "Window**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "method",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lppcReturn",
+       "type": "Window**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 201,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lplReturn",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "method",
+     "slot": 11,
+     "hidden": false,
+     "restricted": true,
+     "params": [
+      {
+       "name": "lppiuReturn",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Remove",
+     "dispid": 202,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Window",
+       "type": "Window*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Add",
+     "dispid": 203,
+     "invoke": "method",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Window",
+       "type": "Window*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "Events",
+   "kind": "dispatch",
+   "guid": "{0002E167-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 9,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "ReferencesEvents",
+     "dispid": 202,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "VBProject",
+       "type": "VBProject*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "prceNew",
+       "type": "ReferencesEvents**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "CommandBarEvents",
+     "dispid": 205,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "CommandBarControl",
+       "type": "IDispatch*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "prceNew",
+       "type": "CommandBarEvents**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_dispVBProjectsEvents",
+   "kind": "dispatch",
+   "guid": "{0002E103-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 7,
+   "dispatch_only": true,
+   "members": [
+    {
+     "name": "ItemAdded",
+     "dispid": 1,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "VBProject",
+       "type": "VBProject*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "ItemRemoved",
+     "dispid": 2,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "VBProject",
+       "type": "VBProject*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "ItemRenamed",
+     "dispid": 3,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "VBProject",
+       "type": "VBProject*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "OldName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "ItemActivated",
+     "dispid": 4,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "VBProject",
+       "type": "VBProject*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    }
+   ]
+  },
+  {
+   "name": "_dispVBComponentsEvents",
+   "kind": "dispatch",
+   "guid": "{0002E116-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 7,
+   "dispatch_only": true,
+   "members": [
+    {
+     "name": "ItemAdded",
+     "dispid": 1,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "VBComponent",
+       "type": "VBComponent*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "ItemRemoved",
+     "dispid": 2,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "VBComponent",
+       "type": "VBComponent*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "ItemRenamed",
+     "dispid": 3,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "VBComponent",
+       "type": "VBComponent*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "OldName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "ItemSelected",
+     "dispid": 4,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "VBComponent",
+       "type": "VBComponent*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "ItemActivated",
+     "dispid": 5,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "VBComponent",
+       "type": "VBComponent*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "ItemReloaded",
+     "dispid": 6,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "VBComponent",
+       "type": "VBComponent*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    }
+   ]
+  },
+  {
+   "name": "_dispReferencesEvents",
+   "kind": "dispatch",
+   "guid": "{0002E118-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 7,
+   "dispatch_only": true,
+   "members": [
+    {
+     "name": "ItemAdded",
+     "dispid": 1,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Reference",
+       "type": "Reference*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "ItemRemoved",
+     "dispid": 2,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Reference",
+       "type": "Reference*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    }
+   ]
+  },
+  {
+   "name": "_dispCommandBarControlEvents",
+   "kind": "dispatch",
+   "guid": "{0002E131-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 7,
+   "dispatch_only": true,
+   "members": [
+    {
+     "name": "Click",
+     "dispid": 1,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "CommandBarControl",
+       "type": "IDispatch*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "handled",
+       "type": "BOOL*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "CancelDefault",
+       "type": "BOOL*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    }
+   ]
+  },
+  {
+   "name": "_ProjectTemplate",
+   "kind": "dispatch",
+   "guid": "{0002E159-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 9,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Application",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "Application**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Parent",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "Application**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_VBProject_Old",
+   "kind": "dispatch",
+   "guid": "{0002E160-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "dispatchable"
+   ],
+   "base": "_ProjectTemplate",
+   "vtable_slots": 24,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "HelpFile",
+     "dispid": 116,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstrHelpFile",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "HelpFile",
+     "dispid": 116,
+     "invoke": "put",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstrHelpFile",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "HelpContextID",
+     "dispid": 117,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpdwContextID",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "HelpContextID",
+     "dispid": 117,
+     "invoke": "put",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpdwContextID",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Description",
+     "dispid": 118,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstrDescription",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Description",
+     "dispid": 118,
+     "invoke": "put",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstrDescription",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Mode",
+     "dispid": 119,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpVbaMode",
+       "type": "enum:vbext_VBAMode[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "References",
+     "dispid": 120,
+     "invoke": "get",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppReferences",
+       "type": "References**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Name",
+     "dispid": 121,
+     "invoke": "get",
+     "slot": 17,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstrName",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Name",
+     "dispid": 121,
+     "invoke": "put",
+     "slot": 18,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstrName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBE",
+     "dispid": 122,
+     "invoke": "get",
+     "slot": 19,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Collection",
+     "dispid": 123,
+     "invoke": "get",
+     "slot": 20,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "VBProjects**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Protection",
+     "dispid": 131,
+     "invoke": "get",
+     "slot": 21,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpProtection",
+       "type": "enum:vbext_ProjectProtection[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Saved",
+     "dispid": 133,
+     "invoke": "get",
+     "slot": 22,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpfReturn",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBComponents",
+     "dispid": 135,
+     "invoke": "get",
+     "slot": 23,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppcReturn",
+       "type": "VBComponents**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_VBProject",
+   "kind": "dispatch",
+   "guid": "{EEE00915-E393-11D1-BB03-00C04FB6C4A6}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "dispatchable"
+   ],
+   "base": "_VBProject_Old",
+   "vtable_slots": 30,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "SaveAs",
+     "dispid": 138,
+     "invoke": "method",
+     "slot": 24,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "FileName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "MakeCompiledFile",
+     "dispid": 139,
+     "invoke": "method",
+     "slot": 25,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Type",
+     "dispid": 140,
+     "invoke": "get",
+     "slot": 26,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpkind",
+       "type": "enum:vbext_ProjectType[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "FileName",
+     "dispid": 141,
+     "invoke": "get",
+     "slot": 27,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstrReturn",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "BuildFileName",
+     "dispid": 142,
+     "invoke": "get",
+     "slot": 28,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstrBldFName",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "BuildFileName",
+     "dispid": 142,
+     "invoke": "put",
+     "slot": 29,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstrBldFName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_VBProjects_Old",
+   "kind": "dispatch",
+   "guid": "{0002E165-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 12,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "method",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lppcReturn",
+       "type": "VBProject**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBE",
+     "dispid": 20,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Parent",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 10,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lplReturn",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "method",
+     "slot": 11,
+     "hidden": false,
+     "restricted": true,
+     "params": [
+      {
+       "name": "lppiuReturn",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_VBProjects",
+   "kind": "dispatch",
+   "guid": "{EEE00919-E393-11D1-BB03-00C04FB6C4A6}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "dispatchable"
+   ],
+   "base": "_VBProjects_Old",
+   "vtable_slots": 15,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Add",
+     "dispid": 137,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Type",
+       "type": "enum:vbext_ProjectType[I4]",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lppcReturn",
+       "type": "VBProject**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Remove",
+     "dispid": 138,
+     "invoke": "method",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpc",
+       "type": "VBProject*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Open",
+     "dispid": 139,
+     "invoke": "method",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "bstrPath",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lpc",
+       "type": "VBProject**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "SelectedComponents",
+   "kind": "dispatch",
+   "guid": "{BE39F3D4-1B13-11D0-887F-00A0C90F2744}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 12,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "method",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "index",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lppcReturn",
+       "type": "Component**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Application",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "Application**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Parent",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppptReturn",
+       "type": "VBProject**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 10,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lplReturn",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "method",
+     "slot": 11,
+     "hidden": false,
+     "restricted": true,
+     "params": [
+      {
+       "name": "lppiuReturn",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_Components",
+   "kind": "dispatch",
+   "guid": "{0002E161-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 16,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "method",
+     "slot": 7,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lppcReturn",
+       "type": "Component**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Application",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "Application**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Parent",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppptReturn",
+       "type": "VBProject**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 10,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lplReturn",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "method",
+     "slot": 11,
+     "hidden": false,
+     "restricted": true,
+     "params": [
+      {
+       "name": "lppiuReturn",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Remove",
+     "dispid": 11,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Component",
+       "type": "Component*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Add",
+     "dispid": 12,
+     "invoke": "method",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ComponentType",
+       "type": "enum:vbext_ComponentType[I4]",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lppComponent",
+       "type": "Component**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Import",
+     "dispid": 13,
+     "invoke": "method",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "FileName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lppComponent",
+       "type": "Component**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBE",
+     "dispid": 20,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_VBComponents_Old",
+   "kind": "dispatch",
+   "guid": "{0002E162-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 15,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "method",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lppcReturn",
+       "type": "VBComponent**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Parent",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppptReturn",
+       "type": "VBProject**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 10,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lplReturn",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "method",
+     "slot": 10,
+     "hidden": false,
+     "restricted": true,
+     "params": [
+      {
+       "name": "lppiuReturn",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Remove",
+     "dispid": 11,
+     "invoke": "method",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "VBComponent",
+       "type": "VBComponent*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Add",
+     "dispid": 12,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ComponentType",
+       "type": "enum:vbext_ComponentType[I4]",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lppComponent",
+       "type": "VBComponent**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Import",
+     "dispid": 13,
+     "invoke": "method",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "FileName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lppComponent",
+       "type": "VBComponent**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBE",
+     "dispid": 20,
+     "invoke": "get",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_VBComponents",
+   "kind": "dispatch",
+   "guid": "{EEE0091C-E393-11D1-BB03-00C04FB6C4A6}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "dispatchable"
+   ],
+   "base": "_VBComponents_Old",
+   "vtable_slots": 17,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "AddCustom",
+     "dispid": 25,
+     "invoke": "method",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ProgId",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lppComponent",
+       "type": "VBComponent**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "AddMTDesigner",
+     "dispid": 26,
+     "invoke": "method",
+     "slot": 16,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "index",
+       "type": "I4",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": 0
+      },
+      {
+       "name": "lppComponent",
+       "type": "VBComponent**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_Component",
+   "kind": "dispatch",
+   "guid": "{0002E163-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 13,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Application",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "Application**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Parent",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppcReturn",
+       "type": "Components**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "IsDirty",
+     "dispid": 10,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpfReturn",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "IsDirty",
+     "dispid": 10,
+     "invoke": "put",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpfReturn",
+       "type": "BOOL",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Name",
+     "dispid": 48,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrReturn",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Name",
+     "dispid": 48,
+     "invoke": "put",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrReturn",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_VBComponent_Old",
+   "kind": "dispatch",
+   "guid": "{0002E164-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 20,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Saved",
+     "dispid": 10,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpfReturn",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Name",
+     "dispid": 48,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrReturn",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Name",
+     "dispid": 48,
+     "invoke": "put",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrReturn",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Designer",
+     "dispid": 49,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppDispatch",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "CodeModule",
+     "dispid": 50,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppVbaModule",
+       "type": "CodeModule**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Type",
+     "dispid": 51,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pKind",
+       "type": "enum:vbext_ComponentType[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Export",
+     "dispid": 52,
+     "invoke": "method",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "FileName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBE",
+     "dispid": 53,
+     "invoke": "get",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Collection",
+     "dispid": 54,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppcReturn",
+       "type": "VBComponents**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "HasOpenDesigner",
+     "dispid": 55,
+     "invoke": "get",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpfReturn",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Properties",
+     "dispid": 56,
+     "invoke": "get",
+     "slot": 17,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpppReturn",
+       "type": "Properties**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "DesignerWindow",
+     "dispid": 57,
+     "invoke": "method",
+     "slot": 18,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppcReturn",
+       "type": "Window**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Activate",
+     "dispid": 60,
+     "invoke": "method",
+     "slot": 19,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_VBComponent",
+   "kind": "dispatch",
+   "guid": "{EEE00921-E393-11D1-BB03-00C04FB6C4A6}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "dispatchable"
+   ],
+   "base": "_VBComponent_Old",
+   "vtable_slots": 21,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "DesignerID",
+     "dispid": 64,
+     "invoke": "get",
+     "slot": 20,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrReturn",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "Property",
+   "kind": "dispatch",
+   "guid": "{0002E18C-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 19,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Value",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppvReturn",
+       "type": "VARIANT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Value",
+     "dispid": 0,
+     "invoke": "put",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppvReturn",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "IndexedValue",
+     "dispid": 3,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index1",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Index2",
+       "type": "VARIANT",
+       "flags": [
+        "in",
+        "optional"
+       ]
+      },
+      {
+       "name": "Index3",
+       "type": "VARIANT",
+       "flags": [
+        "in",
+        "optional"
+       ]
+      },
+      {
+       "name": "Index4",
+       "type": "VARIANT",
+       "flags": [
+        "in",
+        "optional"
+       ]
+      },
+      {
+       "name": "lppvReturn",
+       "type": "VARIANT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT",
+     "optional_count": 3
+    },
+    {
+     "name": "IndexedValue",
+     "dispid": 3,
+     "invoke": "put",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index1",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Index2",
+       "type": "VARIANT",
+       "flags": [
+        "in",
+        "optional"
+       ]
+      },
+      {
+       "name": "Index3",
+       "type": "VARIANT",
+       "flags": [
+        "in",
+        "optional"
+       ]
+      },
+      {
+       "name": "Index4",
+       "type": "VARIANT",
+       "flags": [
+        "in",
+        "optional"
+       ]
+      },
+      {
+       "name": "lppvReturn",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT",
+     "optional_count": 3
+    },
+    {
+     "name": "NumIndices",
+     "dispid": 4,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpiRetVal",
+       "type": "I2*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Application",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpaReturn",
+       "type": "Application**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Parent",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpppReturn",
+       "type": "Properties**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Name",
+     "dispid": 40,
+     "invoke": "get",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstrReturn",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBE",
+     "dispid": 41,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpaReturn",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Collection",
+     "dispid": 42,
+     "invoke": "get",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpppReturn",
+       "type": "Properties**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Object",
+     "dispid": 45,
+     "invoke": "get",
+     "slot": 17,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppunk",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Object",
+     "dispid": 45,
+     "invoke": "putref",
+     "slot": 18,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppunk",
+       "type": "IUnknown*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_Properties",
+   "kind": "dispatch",
+   "guid": "{0002E188-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 13,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "method",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lplppReturn",
+       "type": "Property**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Application",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "Application**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Parent",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppidReturn",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 40,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lplReturn",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "method",
+     "slot": 11,
+     "hidden": false,
+     "restricted": true,
+     "params": [
+      {
+       "name": "lppiuReturn",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBE",
+     "dispid": 10,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_AddIns",
+   "kind": "dispatch",
+   "guid": "{DA936B62-AC8B-11D1-B6E5-00A0C90F2744}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 13,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "method",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "lppaddin",
+       "type": "AddIn**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBE",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppVBA",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Parent",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppVBA",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 40,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lplReturn",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "method",
+     "slot": 11,
+     "hidden": false,
+     "restricted": true,
+     "params": [
+      {
+       "name": "lppiuReturn",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Update",
+     "dispid": 41,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "AddIn",
+   "kind": "dispatch",
+   "guid": "{DA936B64-AC8B-11D1-B6E5-00A0C90F2744}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 17,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Description",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstr",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Description",
+     "dispid": 0,
+     "invoke": "put",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstr",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBE",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppVBE",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Collection",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaddins",
+       "type": "Addins**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ProgId",
+     "dispid": 3,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstr",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Guid",
+     "dispid": 4,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpbstr",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Connect",
+     "dispid": 6,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpfConnect",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Connect",
+     "dispid": 6,
+     "invoke": "put",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lpfConnect",
+       "type": "BOOL",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Object",
+     "dispid": 7,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppdisp",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Object",
+     "dispid": 7,
+     "invoke": "put",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppdisp",
+       "type": "IDispatch*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_CodeModule",
+   "kind": "dispatch",
+   "guid": "{0002E16E-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 26,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1610743808,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "retval",
+       "type": "VBComponent**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBE",
+     "dispid": 1610743809,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "retval",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Name",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrName",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Name",
+     "dispid": 0,
+     "invoke": "put",
+     "slot": 10,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "AddFromString",
+     "dispid": 1610743812,
+     "invoke": "method",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "String",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "AddFromFile",
+     "dispid": 1610743813,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "FileName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Lines",
+     "dispid": 1610743814,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "StartLine",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Count",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "String",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "CountOfLines",
+     "dispid": 1610743815,
+     "invoke": "get",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "CountOfLines",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "InsertLines",
+     "dispid": 1610743816,
+     "invoke": "method",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Line",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "String",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "DeleteLines",
+     "dispid": 1610743817,
+     "invoke": "method",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "StartLine",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Count",
+       "type": "I4",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": 1
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ReplaceLine",
+     "dispid": 1610743818,
+     "invoke": "method",
+     "slot": 17,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Line",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "String",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ProcStartLine",
+     "dispid": 1610743819,
+     "invoke": "get",
+     "slot": 18,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ProcName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ProcKind",
+       "type": "enum:vbext_ProcKind[I4]",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ProcStartLine",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ProcCountLines",
+     "dispid": 1610743820,
+     "invoke": "get",
+     "slot": 19,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ProcName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ProcKind",
+       "type": "enum:vbext_ProcKind[I4]",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ProcCountLines",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ProcBodyLine",
+     "dispid": 1610743821,
+     "invoke": "get",
+     "slot": 20,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ProcName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ProcKind",
+       "type": "enum:vbext_ProcKind[I4]",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ProcBodyLine",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ProcOfLine",
+     "dispid": 1610743822,
+     "invoke": "get",
+     "slot": 21,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Line",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ProcKind",
+       "type": "enum:vbext_ProcKind[I4]*",
+       "flags": [
+        "out"
+       ]
+      },
+      {
+       "name": "pbstrName",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "CountOfDeclarationLines",
+     "dispid": 1610743823,
+     "invoke": "get",
+     "slot": 22,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pDeclCountOfLines",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "CreateEventProc",
+     "dispid": 1610743824,
+     "invoke": "method",
+     "slot": 23,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "EventName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ObjectName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Line",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Find",
+     "dispid": 1610743825,
+     "invoke": "method",
+     "slot": 24,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Target",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "StartLine",
+       "type": "I4*",
+       "flags": [
+        "in",
+        "out"
+       ]
+      },
+      {
+       "name": "StartColumn",
+       "type": "I4*",
+       "flags": [
+        "in",
+        "out"
+       ]
+      },
+      {
+       "name": "EndLine",
+       "type": "I4*",
+       "flags": [
+        "in",
+        "out"
+       ]
+      },
+      {
+       "name": "EndColumn",
+       "type": "I4*",
+       "flags": [
+        "in",
+        "out"
+       ]
+      },
+      {
+       "name": "WholeWord",
+       "type": "BOOL",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": false
+      },
+      {
+       "name": "MatchCase",
+       "type": "BOOL",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": false
+      },
+      {
+       "name": "PatternSearch",
+       "type": "BOOL",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": false
+      },
+      {
+       "name": "pfFound",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "CodePane",
+     "dispid": 1610743826,
+     "invoke": "get",
+     "slot": 25,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "CodePane",
+       "type": "CodePane**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_CodePanes",
+   "kind": "dispatch",
+   "guid": "{0002E172-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 14,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1610743808,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "retval",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBE",
+     "dispid": 1610743809,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "retval",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "method",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "CodePane",
+       "type": "CodePane**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 1610743811,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Count",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "method",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppenum",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Current",
+     "dispid": 1610743813,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "CodePane",
+       "type": "CodePane**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Current",
+     "dispid": 1610743813,
+     "invoke": "put",
+     "slot": 13,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "CodePane",
+       "type": "CodePane*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_CodePane",
+   "kind": "dispatch",
+   "guid": "{0002E176-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 18,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Collection",
+     "dispid": 1610743808,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "retval",
+       "type": "CodePanes**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBE",
+     "dispid": 1610743809,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "retval",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Window",
+     "dispid": 1610743810,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "retval",
+       "type": "Window**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "GetSelection",
+     "dispid": 1610743811,
+     "invoke": "method",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "StartLine",
+       "type": "I4*",
+       "flags": [
+        "out"
+       ]
+      },
+      {
+       "name": "StartColumn",
+       "type": "I4*",
+       "flags": [
+        "out"
+       ]
+      },
+      {
+       "name": "EndLine",
+       "type": "I4*",
+       "flags": [
+        "out"
+       ]
+      },
+      {
+       "name": "EndColumn",
+       "type": "I4*",
+       "flags": [
+        "out"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "SetSelection",
+     "dispid": 1610743812,
+     "invoke": "method",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "StartLine",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "StartColumn",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "EndLine",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "EndColumn",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "TopLine",
+     "dispid": 1610743813,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "TopLine",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "TopLine",
+     "dispid": 1610743813,
+     "invoke": "put",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "TopLine",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "CountOfVisibleLines",
+     "dispid": 1610743815,
+     "invoke": "get",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "CountOfVisibleLines",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "CodeModule",
+     "dispid": 1610743816,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "CodeModule",
+       "type": "CodeModule**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Show",
+     "dispid": 1610743817,
+     "invoke": "method",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    },
+    {
+     "name": "CodePaneView",
+     "dispid": 1610743818,
+     "invoke": "get",
+     "slot": 17,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pCodePaneview",
+       "type": "enum:vbext_CodePaneview[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_References",
+   "kind": "dispatch",
+   "guid": "{0002E17A-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 15,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1610743808,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "retval",
+       "type": "VBProject**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBE",
+     "dispid": 1610743809,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "retval",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "method",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Reference",
+       "type": "Reference**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 1610743811,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Count",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "method",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppenum",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "AddFromGuid",
+     "dispid": 1610743813,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Guid",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Major",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Minor",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Reference",
+       "type": "Reference**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "AddFromFile",
+     "dispid": 1610743814,
+     "invoke": "method",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "FileName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Reference",
+       "type": "Reference**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Remove",
+     "dispid": 1610743815,
+     "invoke": "method",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Reference",
+       "type": "Reference*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "Reference",
+   "kind": "dispatch",
+   "guid": "{0002E17E-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 18,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Collection",
+     "dispid": 1610743808,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "retval",
+       "type": "References**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "VBE",
+     "dispid": 1610743809,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "lppaReturn",
+       "type": "VBE**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Name",
+     "dispid": 1610743810,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrName",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Guid",
+     "dispid": 1610743811,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrGuid",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Major",
+     "dispid": 1610743812,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pMajor",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Minor",
+     "dispid": 1610743813,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pMinor",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "FullPath",
+     "dispid": 1610743814,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrLocation",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "BuiltIn",
+     "dispid": 1610743815,
+     "invoke": "get",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pfIsDefault",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "IsBroken",
+     "dispid": 1610743816,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pfIsBroken",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Type",
+     "dispid": 1610743817,
+     "invoke": "get",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pKind",
+       "type": "enum:vbext_RefKind[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Description",
+     "dispid": 1610743818,
+     "invoke": "get",
+     "slot": 17,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrName",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_dispReferences_Events",
+   "kind": "dispatch",
+   "guid": "{CDDE3804-2064-11CF-867F-00AA005FF34A}",
+   "dual": false,
+   "flags": [
+    "hidden",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 7,
+   "dispatch_only": true,
+   "members": [
+    {
+     "name": "ItemAdded",
+     "dispid": 0,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Reference",
+       "type": "Reference*",
+       "flags": []
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "ItemRemoved",
+     "dispid": 1,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Reference",
+       "type": "Reference*",
+       "flags": []
+      }
+     ],
+     "return": "VOID"
+    }
+   ]
+  },
+  {
+   "name": "Windows",
+   "kind": "coclass",
+   "guid": "{0002E185-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_Windows",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "LinkedWindows",
+   "kind": "coclass",
+   "guid": "{0002E187-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_LinkedWindows",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "ReferencesEvents",
+   "kind": "coclass",
+   "guid": "{0002E119-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_ReferencesEvents",
+     "default": true,
+     "source": false
+    },
+    {
+     "name": "_dispReferencesEvents",
+     "default": true,
+     "source": true
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "CommandBarEvents",
+   "kind": "coclass",
+   "guid": "{0002E132-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_CommandBarControlEvents",
+     "default": true,
+     "source": false
+    },
+    {
+     "name": "_dispCommandBarControlEvents",
+     "default": true,
+     "source": true
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "ProjectTemplate",
+   "kind": "coclass",
+   "guid": "{32CDF9E0-1602-11CE-BFDC-08002B2B8CDA}",
+   "dual": false,
+   "flags": [
+    "cancreate",
+    "hidden"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_ProjectTemplate",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "VBProject",
+   "kind": "coclass",
+   "guid": "{0002E169-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_VBProject",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "VBProjects",
+   "kind": "coclass",
+   "guid": "{0002E101-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_VBProjects",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "Components",
+   "kind": "coclass",
+   "guid": "{BE39F3D6-1B13-11D0-887F-00A0C90F2744}",
+   "dual": false,
+   "flags": [
+    "cancreate",
+    "hidden"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_Components",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "VBComponents",
+   "kind": "coclass",
+   "guid": "{BE39F3D7-1B13-11D0-887F-00A0C90F2744}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_VBComponents",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "Component",
+   "kind": "coclass",
+   "guid": "{BE39F3D8-1B13-11D0-887F-00A0C90F2744}",
+   "dual": false,
+   "flags": [
+    "cancreate",
+    "hidden"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_Component",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "VBComponent",
+   "kind": "coclass",
+   "guid": "{BE39F3DA-1B13-11D0-887F-00A0C90F2744}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_VBComponent",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "Properties",
+   "kind": "coclass",
+   "guid": "{0002E18B-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_Properties",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "Addins",
+   "kind": "coclass",
+   "guid": "{DA936B63-AC8B-11D1-B6E5-00A0C90F2744}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_AddIns",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "CodeModule",
+   "kind": "coclass",
+   "guid": "{0002E170-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_CodeModule",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "CodePanes",
+   "kind": "coclass",
+   "guid": "{0002E174-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_CodePanes",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "CodePane",
+   "kind": "coclass",
+   "guid": "{0002E178-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_CodePane",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "References",
+   "kind": "coclass",
+   "guid": "{0002E17C-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_References",
+     "default": true,
+     "source": false
+    },
+    {
+     "name": "_dispReferences_Events",
+     "default": true,
+     "source": true
+    }
+   ],
+   "members": []
+  }
+ ],
+ "enums": [
+  {
+   "name": "vbextFileTypes",
+   "members": [
+    {
+     "name": "vbextFileTypeForm",
+     "value": 0
+    },
+    {
+     "name": "vbextFileTypeModule",
+     "value": 1
+    },
+    {
+     "name": "vbextFileTypeClass",
+     "value": 2
+    },
+    {
+     "name": "vbextFileTypeProject",
+     "value": 3
+    },
+    {
+     "name": "vbextFileTypeExe",
+     "value": 4
+    },
+    {
+     "name": "vbextFileTypeFrx",
+     "value": 5
+    },
+    {
+     "name": "vbextFileTypeRes",
+     "value": 6
+    },
+    {
+     "name": "vbextFileTypeUserControl",
+     "value": 7
+    },
+    {
+     "name": "vbextFileTypePropertyPage",
+     "value": 8
+    },
+    {
+     "name": "vbextFileTypeDocObject",
+     "value": 9
+    },
+    {
+     "name": "vbextFileTypeBinary",
+     "value": 10
+    },
+    {
+     "name": "vbextFileTypeGroupProject",
+     "value": 11
+    },
+    {
+     "name": "vbextFileTypeDesigners",
+     "value": 12
+    }
+   ]
+  },
+  {
+   "name": "vbext_WindowType",
+   "members": [
+    {
+     "name": "vbext_wt_CodeWindow",
+     "value": 0
+    },
+    {
+     "name": "vbext_wt_Designer",
+     "value": 1
+    },
+    {
+     "name": "vbext_wt_Browser",
+     "value": 2
+    },
+    {
+     "name": "vbext_wt_Watch",
+     "value": 3
+    },
+    {
+     "name": "vbext_wt_Locals",
+     "value": 4
+    },
+    {
+     "name": "vbext_wt_Immediate",
+     "value": 5
+    },
+    {
+     "name": "vbext_wt_ProjectWindow",
+     "value": 6
+    },
+    {
+     "name": "vbext_wt_PropertyWindow",
+     "value": 7
+    },
+    {
+     "name": "vbext_wt_Find",
+     "value": 8
+    },
+    {
+     "name": "vbext_wt_FindReplace",
+     "value": 9
+    },
+    {
+     "name": "vbext_wt_Toolbox",
+     "value": 10
+    },
+    {
+     "name": "vbext_wt_LinkedWindowFrame",
+     "value": 11
+    },
+    {
+     "name": "vbext_wt_MainWindow",
+     "value": 12
+    },
+    {
+     "name": "vbext_wt_ToolWindow",
+     "value": 15
+    }
+   ]
+  },
+  {
+   "name": "vbext_WindowState",
+   "members": [
+    {
+     "name": "vbext_ws_Normal",
+     "value": 0
+    },
+    {
+     "name": "vbext_ws_Minimize",
+     "value": 1
+    },
+    {
+     "name": "vbext_ws_Maximize",
+     "value": 2
+    }
+   ]
+  },
+  {
+   "name": "vbext_ProjectType",
+   "members": [
+    {
+     "name": "vbext_pt_HostProject",
+     "value": 100
+    },
+    {
+     "name": "vbext_pt_StandAlone",
+     "value": 101
+    }
+   ]
+  },
+  {
+   "name": "vbext_ProjectProtection",
+   "members": [
+    {
+     "name": "vbext_pp_none",
+     "value": 0
+    },
+    {
+     "name": "vbext_pp_locked",
+     "value": 1
+    }
+   ]
+  },
+  {
+   "name": "vbext_VBAMode",
+   "members": [
+    {
+     "name": "vbext_vm_Run",
+     "value": 0
+    },
+    {
+     "name": "vbext_vm_Break",
+     "value": 1
+    },
+    {
+     "name": "vbext_vm_Design",
+     "value": 2
+    }
+   ]
+  },
+  {
+   "name": "vbext_ComponentType",
+   "members": [
+    {
+     "name": "vbext_ct_StdModule",
+     "value": 1
+    },
+    {
+     "name": "vbext_ct_ClassModule",
+     "value": 2
+    },
+    {
+     "name": "vbext_ct_MSForm",
+     "value": 3
+    },
+    {
+     "name": "vbext_ct_ActiveXDesigner",
+     "value": 11
+    },
+    {
+     "name": "vbext_ct_Document",
+     "value": 100
+    }
+   ]
+  },
+  {
+   "name": "vbext_ProcKind",
+   "members": [
+    {
+     "name": "vbext_pk_Proc",
+     "value": 0
+    },
+    {
+     "name": "vbext_pk_Let",
+     "value": 1
+    },
+    {
+     "name": "vbext_pk_Set",
+     "value": 2
+    },
+    {
+     "name": "vbext_pk_Get",
+     "value": 3
+    }
+   ]
+  },
+  {
+   "name": "vbext_CodePaneview",
+   "members": [
+    {
+     "name": "vbext_cv_ProcedureView",
+     "value": 0
+    },
+    {
+     "name": "vbext_cv_FullModuleView",
+     "value": 1
+    }
+   ]
+  },
+  {
+   "name": "vbext_RefKind",
+   "members": [
+    {
+     "name": "vbext_rk_TypeLib",
+     "value": 0
+    },
+    {
+     "name": "vbext_rk_Project",
+     "value": 1
+    }
+   ]
+  }
+ ]
+}

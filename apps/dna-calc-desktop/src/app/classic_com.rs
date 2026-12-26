@@ -44,24 +44,38 @@ impl App {
             runtime.release_session(previous);
         }
         drop(self.provisional.replace(None));
-        self.com.seen.replace(None);
+        self.com.seen.borrow_mut().remove(&workbook);
         if self.com.publish.get() {
             self.publish_automation()?;
         }
         self.sync_classic_automation();
-        self.start_com_addins_when_workbook_ready();
+        if self.start_com_addins_when_workbook_ready() {
+            self.announce_first_workbook();
+        }
         Ok(())
     }
 
-    /// A macro or an outside program makes a workbook. The add-ins hear of it before the call returns.
+    /// The add-ins that load at the program's start hear of the file it started with, as in Excel,
+    /// which tells them nothing of the empty workbook it starts with.
+    fn announce_first_workbook(&self) {
+        let bound = (self.com.automation.borrow().clone(), self.com.observer.borrow().clone());
+        let session = bound.0.workbook_identity().ok().and_then(|id| HostRuntime::thread_default().session_of(id));
+        let (Some(session), Ok(addins)) = (session, self.addins.try_borrow()) else { return };
+        let Ok(mut session) = session.try_borrow_mut() else { return };
+        if session.file_location().is_some() {
+            crate::automation::announce_workbook(&addins, &bound, &mut session, true);
+        }
+    }
+
+    /// Someone makes or opens a workbook. The add-ins hear of it before a call that does so returns.
     pub(super) fn hear_new_workbooks(self: &Rc<Self>) {
         let runtime = HostRuntime::thread_default();
         let app = Rc::downgrade(self);
-        runtime.on_workbook_made(Rc::new(move |workbook| {
+        runtime.on_workbook_made(Rc::new(move |workbook, by| {
             let Some(app) = app.upgrade() else { return };
             // While an add-in loads, the workbook is bound as one that a person opened.
             let Ok(addins) = app.addins.try_borrow() else { return };
-            match crate::automation::hear_new_workbook(&addins, &HostRuntime::thread_default(), workbook) {
+            match crate::automation::hear_new_workbook(&addins, &HostRuntime::thread_default(), workbook, by) {
                 Ok(bound) => drop(app.com.kept.borrow_mut().insert(workbook, bound)),
                 Err(why) => eprintln!("dna-calc-desktop: COM for a new workbook: {why}"),
             }
@@ -96,7 +110,7 @@ impl App {
                 let made = crate::automation::bind_automation(&addins, access, &runtime, workbook)?;
                 let mut session = session.try_borrow_mut().map_err(|_| "the workbook is busy")?;
                 session.set_workbook_event_observer(Some(made.1.clone()));
-                crate::automation::announce_workbook(&addins, &made, &mut session);
+                crate::automation::announce_workbook(&addins, &made, &mut session, true);
                 made
             }
         };
@@ -112,14 +126,15 @@ impl App {
             std::mem::take(&mut *kept).into_iter().partition(|(id, _)| runtime.session_of(*id).is_some());
         *kept = open;
         drop(kept);
+        self.com.seen.borrow_mut().retain(|id, _| runtime.session_of(*id).is_some());
         drop(closed);
-        self.com.seen.replace(None);
+        self.com.seen.borrow_mut().remove(&workbook);
         self.sync_classic_automation();
         Ok(())
     }
 
-    /// After each message of Classic's page: when it opened another file or renamed, added or
-    /// removed a sheet, the object model and the COM registration follow.
+    /// After each message of a window's page: when it opened another file or renamed, added or removed a sheet, the
+    /// object model of its workbook follows, and the COM registration with that of the active one.
     pub(super) fn sync_classic_automation(&self) {
         let Some(workbook) = self.window().workbook.get() else {
             return;
@@ -139,7 +154,15 @@ impl App {
                 .collect::<Vec<_>>();
             (held.host().skin_stamp().workbook, sheets)
         };
-        let previous = self.com.seen.borrow().clone();
+        let shown = self.com.automation.borrow().workbook_identity().ok() == Some(workbook);
+        let bound = if shown {
+            Some((self.com.automation.borrow().clone(), self.com.observer.borrow().clone()))
+        } else {
+            self.com.kept.borrow().get(&workbook).cloned()
+        };
+        // One that nobody was told of is bound when it becomes the active one.
+        let Some(bound) = bound else { return };
+        let previous = self.com.seen.borrow().get(&workbook).cloned();
         if previous.as_ref() == Some(&seen) {
             return;
         }
@@ -147,18 +170,20 @@ impl App {
         if previous.as_ref().is_some_and(|(shown, _)| *shown != seen.0)
             && let Ok(mut held) = session.try_borrow_mut()
         {
-            let bound = (self.com.automation.borrow().clone(), self.com.observer.borrow().clone());
             held.set_workbook_event_observer(Some(bound.1.clone()));
             if let Ok(addins) = self.addins.try_borrow() {
                 bound.0.context_changed(&held);
-                crate::automation::announce_workbook(&addins, &bound, &mut held);
+                let active = HostRuntime::thread_default().active_workbook() == Some(workbook);
+                crate::automation::announce_workbook(&addins, &bound, &mut held, active);
             }
         }
         if let Ok(held) = session.try_borrow() {
-            self.com.automation.borrow().context_changed(&held);
+            bound.0.context_changed(&held);
         }
-        *self.com.seen.borrow_mut() = Some(seen);
-        self.publish_workbook();
+        self.com.seen.borrow_mut().insert(workbook, seen);
+        if shown {
+            self.publish_workbook();
+        }
     }
 
     /// The workbook on show as the COM registration names it: the identity the runtime issued for it

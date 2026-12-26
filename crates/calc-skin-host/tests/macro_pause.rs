@@ -172,6 +172,9 @@ impl Bench {
         Self::with_file(carrier, package(module, sheet, workbook), runtime)
     }
     fn with_file(carrier: calc_skin_host::MacroCarrier, file: Vec<u8>, runtime: Rc<HostRuntime>) -> Self {
+        Self::at_level(MacroSecurity::Guarded, carrier, file, runtime)
+    }
+    fn at_level(level: MacroSecurity, carrier: calc_skin_host::MacroCarrier, file: Vec<u8>, runtime: Rc<HostRuntime>) -> Self {
         let blank = HostSession::open(
             Arc::new(MemorySource::new(calc_host::blank_package())),
             &OpenPolicy::default(),
@@ -180,7 +183,7 @@ impl Bench {
         let session = Rc::new(RefCell::new(blank));
         let issued = runtime.adopt(session.clone());
         let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
-        let policy = MacroPolicy::pinned_for_serve(MacroSecurity::Guarded);
+        let policy = MacroPolicy::pinned_for_serve(level);
         host.start_file_macros(carrier, policy, calc_skin_host::FileOrigin::Unknown).unwrap();
         let page = connect(&host);
         let bench = Self { runtime, session, host, page, next: Cell::new(1) };
@@ -237,6 +240,14 @@ impl Bench {
             panic!("no review")
         };
         self.send(WorkbookRequest::Run(Operation::RunMacro { approval: review.approval.unwrap() }))
+    }
+    /// Runs a macro that waits for nothing.
+    fn runs(&self, procedure: &str) {
+        match self.start(procedure).1 {
+            Some(Message::WorkbookReply(WorkbookReply::MacroRun(run))) => assert_eq!(run.error, None, "{procedure}"),
+            other => panic!("{procedure}: {other:?}"),
+        }
+        self.settle();
     }
     fn packets(&self) -> Vec<(u64, Message)> {
         let packets = self.page.next_packets().unwrap();
@@ -1204,6 +1215,92 @@ fn a_file_a_macro_writes_goes_to_the_page_that_named_it() {
     bench.answer(&prompt, SurfaceAnswer::Cancelled).unwrap();
 }
 
+/// A macro changes the workbook's own macros: the window runs them as they are now.
+#[test]
+fn macros_that_a_macro_changed_run_in_the_window() {
+    let module = "Public Sub Report()
+ Range(\"A1\").Value = \"before\"
+End Sub
+Public Sub Rewrite()
+ Dim m As Object, s As Long
+ Set m = ThisWorkbook.VBProject.VBComponents(\"Module1\").CodeModule
+ m.ReplaceLine 2, \" Range(\"\"A1\"\").Value = \"\"after\"\"\"
+ Set m = ThisWorkbook.VBProject.VBComponents(\"Sheet1\").CodeModule
+ s = m.CreateEventProc(\"Change\", \"Worksheet\")
+ m.InsertLines s + 1, \" If Target.Column = 4 Then Target.Offset(0, 1).Value = \"\"heard\"\"\"
+End Sub
+";
+    let bench = Bench::at_level(MacroSecurity::Unguarded, calc_skin_host::MacroCarrier::Desktop, package(module, "", ""), HostRuntime::new());
+    let run = |name| match bench.start(name).1 {
+        Some(Message::WorkbookReply(WorkbookReply::MacroRun(run))) => run.error,
+        other => panic!("{name}: {other:?}"),
+    };
+    let error = run("Rewrite");
+    assert!(matches!(&error, Some(Refusal::Excel { reason }) if reason.contains("not trusted")), "{error:?}");
+
+    bench.runtime.set_macro_code_access(true);
+    for (name, shown) in [("Report", "before"), ("Rewrite", "before"), ("Report", "after")] {
+        assert_eq!(run(name), None, "{name}");
+        assert_eq!(bench.cell(1, 1), shown, "{name}");
+    }
+    bench.enter(2, 4, "1").unwrap();
+    assert_eq!(bench.cell(2, 5), "heard");
+    assert!(bench.failures().is_empty(), "{:?}", bench.failures());
+}
+
+/// Keys that a macro sends reach the page that shows the workbook, in order, before it answers what the macro asks.
+#[test]
+fn keys_that_a_macro_sends_reach_the_page() {
+    let module = "Public Sub Press()
+ Application.SendKeys \"^{HOME}7~\"
+ SendKeys \"B\", True
+ Range(\"A1\").Value = MsgBox(\"Go on?\", 4)
+ SendKeys \"{TAB 2}\"
+End Sub
+Public Sub Wrong()
+ On Error Resume Next
+ Application.SendKeys \"{NONE}\"
+ Range(\"B1\").Value = Err.Number
+ Err.Clear
+ SendKeys \"a\"
+ Range(\"B2\").Value = Err.Number
+ Err.Clear
+ Application.SendKeys \"a\"
+ Range(\"B3\").Value = Err.Number
+End Sub
+";
+    let pressed = |messages: Vec<(u64, Message)>| {
+        let events = messages.into_iter().filter_map(|(_, message)| match message {
+            Message::Frame(frame) => Some(frame.events),
+            _ => None,
+        });
+        events.flatten().filter_map(|event| match event {
+            Event::MacroView(ViewRequest::PressKeys { keys }) => Some(keys),
+            _ => None,
+        }).flatten().map(|key| format!("{}{}{}", if key.ctrl { "Ctrl+" } else { "" }, if key.shift { "Shift+" } else { "" }, key.key)).collect::<Vec<_>>()
+    };
+    let bench = |level| Bench::at_level(level, calc_skin_host::MacroCarrier::Desktop, package(module, "", ""), HostRuntime::new());
+    let open = bench(MacroSecurity::Unguarded);
+    open.start("Press");
+    let sent = open.packets();
+    let prompt = sent.iter().find_map(|(_, message)| match message {
+        Message::Surface(SurfaceMessage::Open(request)) => Some(request.clone()),
+        _ => None,
+    }).expect("a prompt with the keys");
+    assert_eq!(pressed(sent), ["Ctrl+Home", "7", "Enter", "Shift+B"]);
+    open.answer(&prompt, SurfaceAnswer::Button(6)).unwrap();
+    open.settle();
+    assert_eq!(pressed(open.packets()), ["Tab", "Tab"]);
+    assert_eq!(open.cell(1, 1), "6");
+    open.start("Wrong");
+    assert_eq!([1, 2, 3].map(|row| open.cell(row, 2)), ["5", "0", "0"]);
+
+    let guarded = bench(MacroSecurity::Guarded);
+    guarded.start("Wrong");
+    assert_eq!([1, 2, 3].map(|row| guarded.cell(row, 2)), ["70", "70", "70"]);
+    assert!(pressed(guarded.packets()).is_empty());
+}
+
 #[test]
 fn deleting_a_sheet_with_a_value_asks_unless_alerts_are_off() {
     let bench = Bench::trusted(FILES, "", "");
@@ -1261,6 +1358,62 @@ End Sub
     assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
 }
 
+/// `OnEntry`, `OnSheetActivate`, `OnSheetDeactivate` and `OnDoubleClick` run a macro for what the person does, not for what
+/// a macro does. A sheet's own macro comes before its workbook's, and that before the application's.
+#[test]
+fn macros_named_by_on_properties_run_for_the_person() {
+    let bench = Bench::trusted(&(LOG.to_owned() + "
+Public Sub Arm()
+ Worksheets.Add After:=Worksheets(1)
+ Application.OnEntry = \"Typed\"
+ ActiveWorkbook.OnSheetActivate = \"Shown\"
+ Worksheets(1).OnSheetActivate = \"OwnShown\"
+ Worksheets(1).OnSheetDeactivate = \"Leaving\"
+ Worksheets(1).OnDoubleClick = \"Clicked\"
+ Worksheets(1).Activate
+ Range(\"B1\").Value2 = 5
+ Range(\"B2\").Value2 = Worksheets(1).OnSheetActivate & IsEmpty(Worksheets(2).OnSheetActivate) & IsEmpty(Application.OnSheetActivate)
+End Sub
+Public Sub Tell(ByVal text As String)
+ Worksheets(1).Range(\"E1\").Value2 = Worksheets(1).Range(\"E1\").Value2 & text & \" \"
+End Sub
+Public Sub Typed()
+ Tell \"typed\" & ActiveSheet.Index
+End Sub
+Public Sub Shown()
+ Tell \"shown\" & ActiveSheet.Index
+End Sub
+Public Sub OwnShown()
+ Tell \"own\"
+End Sub
+Public Sub Leaving()
+ Tell \"left\"
+End Sub
+Public Sub Clicked()
+ Tell \"clicked\"
+End Sub
+"), "", "");
+    let due = || while let Some(ran) = bench.runtime.run_due_scheduled_macro(true) { ran.unwrap(); bench.settle(); };
+    bench.start("Arm");
+    due();
+    assert_eq!((bench.cell(2, 2).as_str(), bench.cell(1, 5).as_str()), ("OwnShownTrueTrue", ""));
+    bench.enter(3, 1, "7").unwrap();
+    due();
+    assert_eq!(bench.cell(1, 5).trim(), "typed1");
+    let show = |at: usize| {
+        let sheet = bench.session.borrow().host().sheets()[at].id();
+        bench.session.borrow_mut().dispatch(calc_host::SkinIntent::Select(calc_host::Selection::cell(CellKey::new(sheet, 1, 1).unwrap())));
+        due();
+    };
+    show(1);
+    show(0);
+    assert_eq!(bench.cell(1, 5).trim(), "typed1 left shown2 own");
+    let sheet = bench.session.borrow().host().sheets()[0].id();
+    assert_eq!(bench.session.borrow_mut().notify_before_double_click(CellKey::new(sheet, 3, 1).unwrap()).unwrap(), Some(true));
+    due();
+    assert_eq!(bench.cell(1, 5).trim(), "typed1 left shown2 own clicked");
+}
+
 /// A double click and a right click reach the sheet, the workbook and the application before they do anything. A handler
 /// cancels what the click does, and one that asks first decides it when it has its answer.
 #[test]
@@ -1287,7 +1440,7 @@ Private Sub App_SheetBeforeRightClick(ByVal Sh As Object, ByVal Target As Range,
 End Sub
 ");
     let WorkbookReply::Answer(answer) = bench.summary().unwrap() else { panic!() };
-    assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks { double: true, right: true });
+    assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks { double: true, right: true, links: false });
     let click = |rows: (u32, u32), right: bool| {
         let Sheet(slot, generation) = bench.sheet();
         bench.packets();
@@ -1346,6 +1499,132 @@ End Sub
     let quiet = Bench::trusted(LOG, ASKS, BOOK);
     let WorkbookReply::Answer(answer) = quiet.summary().unwrap() else { panic!() };
     assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks::default());
+}
+
+/// What a person selected on the sheet is what a macro finds in `Selection` and `ActiveChart`, and what a macro selects is
+/// selected on the page.
+#[test]
+fn a_macro_and_the_page_select_the_same_objects() {
+    let bench = Bench::trusted(&format!("{LOG}Public Sub Make()
+ Range(\"A1\").Value2 = 1
+ Dim box As Object
+ Set box = ActiveSheet.Shapes.AddShape(1, 10, 10, 60, 30)
+ box.Name = \"Box\"
+ Set box = ActiveSheet.Shapes.AddTextbox(1, 100, 10, 60, 30)
+ box.Name = \"Words\"
+ Set box = ActiveSheet.ChartObjects.Add(10, 60, 200, 100)
+ box.Name = \"Picture of it\"
+ box.Chart.SetSourceData Range(\"A1\")
+ Range(\"A1\").Select
+End Sub
+Public Sub Tell()
+ Dim said As String
+ said = TypeName(Selection)
+ If TypeName(Selection) <> \"Range\" Then
+  If ActiveChart Is Nothing Then said = said & \" \" & Selection.ShapeRange.Count
+ End If
+ If Not ActiveChart Is Nothing Then said = said & \" \" & ActiveChart.Parent.Name
+ Note said
+End Sub
+Public Sub Chart()
+ ActiveSheet.ChartObjects(1).Activate
+End Sub
+Public Sub Both()
+ ActiveSheet.Shapes.Range(Array(\"Box\", \"Words\")).Select
+End Sub
+Public Sub Cells1()
+ Range(\"B2\").Select
+End Sub
+"), "", "");
+    let watcher = bench.host.connect(Origin::User { view: ViewId("other".into()) }, WritePolicy::Commit);
+    watcher.welcome().unwrap();
+    let last = RefCell::new(None);
+    let shown = || {
+        while let Some(frame) = watcher.next_frame().unwrap() {
+            for event in frame.events {
+                if let Event::Selection { selection, .. } = event {
+                    last.replace(Some(selection.target));
+                }
+            }
+        }
+        last.borrow().clone().expect("a selection")
+    };
+    bench.runs("Make");
+    let sheet = bench.sheet();
+    let active = Some(Key(sheet.0, sheet.1, 1, 1));
+    let clicks = Cell::new(0);
+    let select = |target: SourceRef| {
+        clicks.set(clicks.get() + 1);
+        let selection = Selection { seq: 0, target, active, grouped: Vec::new(), item: None };
+        WorkbookPort::select(&bench.page, selection, clicks.get()).unwrap();
+    };
+    let object = |name: &str| SourceRef::Object { sheet, name: name.into() };
+    let both = SourceRef::Objects { sheet, names: vec!["Box".into(), "Words".into()] };
+    let cells = SourceRef::Cells { sheet, areas: vec![Area(active.unwrap(), active.unwrap())] };
+    for target in [object("Box"), object("Words"), object("Picture of it"), both.clone(), cells] {
+        select(target.clone());
+        bench.runs("Tell");
+        assert_eq!(shown(), target);
+    }
+    assert_eq!(bench.column(4), ["Rectangle 1", "TextBox 1", "ChartArea Picture of it", "DrawingObjects 2", "Range"]);
+    bench.runs("Chart");
+    assert_eq!(shown(), object("Picture of it"));
+    bench.runs("Both");
+    assert_eq!(shown(), both);
+    bench.runs("Cells1");
+    assert!(matches!(shown(), SourceRef::Cells { .. }));
+}
+
+/// The sheet, the workbook and the application hear of the followed link of a cell, and not of any other cell.
+#[test]
+fn macros_hear_of_a_followed_link() {
+    let bench = Bench::trusted(&format!("{LOG}Public Sub Follow()
+ Range(\"D1:D9\").ClearContents
+ Range(\"B2\").Hyperlinks(1).Follow
+ Note Selection.Address(0, 0)
+End Sub
+"), "Private Sub Worksheet_FollowHyperlink(ByVal Target As Hyperlink)
+ Note \"sheet \" & Target.SubAddress & \" \" & Target.Range.Address(0, 0)
+End Sub
+", "Private WithEvents App As Application
+Private Sub Workbook_Open()
+ Set App = Application
+End Sub
+Private Sub Workbook_SheetFollowHyperlink(ByVal Sh As Object, ByVal Target As Hyperlink)
+ Note \"book \" & Sh.Name & \" \" & Target.TextToDisplay
+End Sub
+Private Sub App_SheetFollowHyperlink(ByVal Sh As Object, ByVal Target As Hyperlink)
+ Note \"app \" & Target.Name
+End Sub
+");
+    let WorkbookReply::Answer(answer) = bench.summary().unwrap() else { panic!() };
+    assert_eq!(query::Summary::decode(answer).unwrap().body.heard_clicks, HeardClicks { links: true, ..HeardClicks::default() });
+    let at = {
+        let mut session = bench.session.borrow_mut();
+        let sheet = session.host().sheets()[0].id();
+        let at = CellKey::new(sheet, 2, 2).unwrap();
+        let link = calc_doc_model::ReviewLink {
+            area: calc_host::value::GridArea::cell(at),
+            location: Some("Cases!D1".into()),
+            display: Some("There".into()),
+            source: None,
+            target: None,
+            tooltip: None,
+        };
+        session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::ReviewLinks { sheet, links: vec![link] }] });
+        at
+    };
+    let follow = |at: CellKey| {
+        let workbook = bench.session.borrow().host().skin_stamp().workbook;
+        bench.ask(WorkbookRequest::TellLinkFollowed { workbook, at: Key::of(at) }).unwrap();
+        bench.settle();
+    };
+    follow(at);
+    follow(CellKey::new(at.sheet(), 5, 5).unwrap());
+    assert_eq!(bench.column(4), ["sheet Cases!D1 B2", "book Cases ", "app There"]);
+    bench.runs("Follow");
+    assert_eq!(bench.column(4), ["sheet Cases!D1 B2", "book Cases ", "app There", "D1"]);
+    assert!(bench.failures().is_empty(), "{:?}", bench.failures());
 }
 
 /// Three `Application` variables, the one set last first. The second clears a variable and then asks: it goes

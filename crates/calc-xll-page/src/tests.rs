@@ -131,6 +131,15 @@ impl AddinLink for StandIn {
             "Look" | "LookPlain" => answer(excel12(serve, XLF_GET_CELL, &[plain(&CalcValue::number(5.)), args])),
             "Many" => answer(excel12(serve, XLF_GET_WORKSPACE, &[plain(&CalcValue::number(1.)), args])),
             "Nested" => answer(excel12(serve, XL_UDF, &[plain(&text("echo")), args])),
+            "Nowhere" => {
+                // xlSet and EVALUATE of `!A1` from a worksheet function, xlUDF of an error, and an error number Excel doesn't have.
+                answer(excel12(serve, XL_SET, &[args, plain(&CalcValue::number(8.))]));
+                answer(excel12(serve, XLF_EVALUATE, &[plain(&text("!A1"))]));
+                answer(excel12(serve, XL_UDF, &[plain(&CalcValue::error(WorksheetErrorCode::Ref))]));
+                let mut unknown = Out::default();
+                unknown.error(32);
+                unknown.0
+            }
             "Fails" => return Err("the add-in stopped working: unreachable".into()),
             "Missing" => plain(&CalcValue::missing()),
             _ => args,
@@ -285,6 +294,7 @@ fn callbacks_answer_as_excel_does_or_refuse_the_formula() {
         ("Nested", "QQ"),
         ("Fails", "Q"),
         ("Missing", "Q"),
+        ("Nowhere", "QU"),
     ]);
     let (_xll, functions) = open(&addin);
     let mut formula = Formula::new();
@@ -292,6 +302,14 @@ fn callbacks_answer_as_excel_does_or_refuse_the_formula() {
     assert_eq!(formula.call(&functions, "CALLER", &[]).unwrap(), here);
     assert_eq!(formula.call(&functions, "NESTED", &[text("in")]).unwrap(), text("in"));
     assert_eq!(formula.call(&functions, "MISSING", &[]).unwrap(), CalcValue::number(0.));
+
+    // Excel 16.0.20729: yes to the first, and nothing changes; #VALUE! for the second and beside the third's status.
+    let there = formula.reference();
+    assert_eq!(formula.call(&functions, "NOWHERE", &[there]).unwrap(), CalcValue::error(WorksheetErrorCode::Num));
+    let value = plain(&CalcValue::error(WorksheetErrorCode::Value));
+    let heard = addin.answers.borrow().iter().rev().take(3).rev().cloned().collect::<Vec<_>>();
+    assert_eq!(heard, [(SUCCESS, plain(&CalcValue::logical(true))), (SUCCESS, value.clone()), (INVALID_OPER, value)]);
+    assert!(formula.refused.is_empty());
 
     // Excel itself denies a command to an ordinary function: status 2, and the formula keeps its result.
     assert_eq!(formula.call(&functions, "COMMAND", &[]).unwrap(), CalcValue::error(WorksheetErrorCode::NA));

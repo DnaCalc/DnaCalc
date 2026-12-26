@@ -399,6 +399,7 @@ fn finish_open(
         .unwrap_or(false);
     let runtime = HostRuntime::new();
     // The run ends after the macro anyway.
+    runtime.set_macro_code_access(cli.macro_code_access);
     runtime.let_macros_quit();
     if cli.run_open || addins.native_loaded() {
         runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
@@ -611,7 +612,7 @@ pub(crate) fn save(session: &mut HostSession, source: &str, path: &str) -> Resul
 
 /// [`save`] for a command's report. Macros that the new file cannot hold are named there and on the error stream.
 pub(crate) fn saved(session: &mut HostSession, source: &str, path: &str) -> Result<Value, Failure> {
-    let macros_left_out = session.host().loaded().has_vba_project()
+    let macros_left_out = session.host().has_vba_project()
         && matches!(SaveFormat::of_file(path), Some(SaveFormat::Spreadsheet(format)) if !format.macro_enabled());
     let bytes = save(session, source, path)?;
     let mut report = json!({"path": path, "bytes": bytes});

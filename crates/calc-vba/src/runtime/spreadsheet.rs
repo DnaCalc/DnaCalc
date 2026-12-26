@@ -773,7 +773,10 @@ impl UiInteractionHal for SpreadsheetHost {
     }
 
     fn send_keys_variant(&self, keys: Variant, wait: Variant) -> HalResult<Variant> {
-        self.base.ui().send_keys_variant(keys, wait)
+        // DNA Calc's own window presses them, as for `Application.SendKeys`. The system would give them to
+        // whichever program is in front.
+        projection::send_keys(self.model()?.as_ref(), &keys, &wait).map_err(|error| fault(error.number, error.description))?;
+        Ok(Variant::empty())
     }
 
     fn app_activate_variant(&self, title: Variant, wait: Variant) -> HalResult<Variant> {
@@ -812,6 +815,19 @@ impl EventPumpHal for SpreadsheetHost {
     }
 }
 
+/// Gives back a reference to a COM object.
+///
+/// # Safety
+/// `dispatch` is null or an object of which the caller owns one reference.
+unsafe fn let_go(dispatch: *mut core::ffi::c_void) {
+    if !dispatch.is_null() {
+        // The third method of every COM object is `Release`.
+        let release = unsafe { *(*dispatch.cast::<*const *const core::ffi::c_void>()).add(2) };
+        let release: unsafe extern "system" fn(*mut core::ffi::c_void) -> u32 = unsafe { std::mem::transmute(release) };
+        unsafe { release(dispatch) };
+    }
+}
+
 impl ComHal for SpreadsheetHost {
     fn document_object_variant(&self, module: &str) -> HalResult<Option<Variant>> {
         if self
@@ -843,7 +859,11 @@ impl ComHal for SpreadsheetHost {
                 com.com()
                     .bind_native_dispatch_object_variant(prog_id, dispatch)
             },
-            None => Err(OutsideRule::NoNativeObject.refuse()),
+            None => {
+                // SAFETY: the reference is the caller's to give, and nobody takes it.
+                unsafe { let_go(dispatch) };
+                Err(OutsideRule::NoNativeObject.refuse())
+            }
         }
     }
     fn retain_native_dispatch_object(
@@ -863,7 +883,11 @@ impl ComHal for SpreadsheetHost {
         match &self.com {
             // SAFETY: the caller's retained-pointer contract is forwarded unchanged.
             Some(com) => unsafe { com.com().bind_native_dispatch_value(type_hint, dispatch) },
-            None => Err(OutsideRule::NoNativeObject.refuse()),
+            None => {
+                // SAFETY: the reference is the caller's to give, and nobody takes it.
+                unsafe { let_go(dispatch) };
+                Err(OutsideRule::NoNativeObject.refuse())
+            }
         }
     }
     fn release_object_variant(&self, object: ObjectRef) -> HalResult<Variant> {

@@ -12,7 +12,7 @@ use crate::{
     values::{self, Objects, status},
 };
 use calc_object_model::{AutoError, AutoValue, Call, Handlers, InvokeKind, ObjectKey, ObjectRef};
-use calc_object_model::command_bars::CommandBars;
+use calc_object_model::command_bars::{CommandBars, NO_WORKBOOK};
 use calc_value::ExcelText;
 use std::{
     cell::{Cell, RefCell},
@@ -26,13 +26,13 @@ use windows::{
         Foundation::*,
         System::{Com::*, LibraryLoader::*, Ole::*, Variant::*},
     },
-    core::{BSTR, GUID, HRESULT, Interface, PCWSTR},
+    core::{BSTR, GUID, HRESULT, IUnknown, Interface, PCWSTR},
 };
 
 mod panes;
 mod ribbon;
 mod vsto;
-pub use panes::{PanePlace, TaskPanes};
+pub use panes::TaskPanes;
 pub use ribbon::ComRibbon;
 
 type Result<T> = std::result::Result<T, AutoError>;
@@ -310,10 +310,13 @@ impl Office {
                 model.application(),
                 target,
                 call,
-                None,
+                Some(NO_WORKBOOK),
             );
         }
-        if let ObjectKey::Host(_) = target.key {
+        // A deleted pane answers in its own way.
+        if let ObjectKey::Host(_) = target.key
+            && target.interface != id(Role::Pane.interface())
+        {
             self.node(target)?;
         }
         self.handlers.dispatch(self, target, call, "dc-snz.2")
@@ -552,10 +555,14 @@ impl Office {
             .unwrap()
             .clone())
     }
+    /// The VSTO loader of the add-in. Its own `AddRef` runs with nothing of ours borrowed.
+    fn loader(data: &Addin) -> Option<IUnknown> {
+        let raw = data.loader.borrow().as_ref().map(Interface::as_raw)?;
+        unsafe { IUnknown::from_raw_borrowed(&raw) }.cloned()
+    }
     /// The interface `I` of a connected add-in.
     fn offered<I: Interface>(data: &Addin) -> Result<windows::core::Result<I>> {
-        let loader = data.loader.borrow().clone();
-        Ok(match loader {
+        Ok(match Self::loader(data) {
             Some(loader) => vsto::offered(&loader),
             None => Self::extension(data)?.cast(),
         })
@@ -591,6 +598,7 @@ impl Office {
                 .checked_add(1)
                 .ok_or(AutoError::Status(E_UNEXPECTED.0))?,
         );
+        let _screen = calc_xll_abi::AddinScreen::addin();
         data.transition.set(true);
         data.disconnecting.set(!connect);
         let _transition = Transition(data.clone());
@@ -636,15 +644,16 @@ impl Office {
         let application = state.wrap(&state.application())?;
         let item = state.wrap(&node.target)?;
         let make = |context| unsafe { CoCreateInstance::<_, IDTExtensibility2>(&data.clsid, None, context) }.map_err(status);
-        let (extension, loader, lease) = match &data.server {
+        // The library is let go last, also when this fails.
+        let (lease, loader, extension) = match &data.server {
             Server::InProcess(path) => {
                 let extension = make(CLSCTX_INPROC_SERVER)?;
-                (extension, None, Some(Rc::new(ModuleLease::retain(path)?)))
+                (Some(Rc::new(ModuleLease::retain(path)?)), None, extension)
             }
-            Server::Local => (make(CLSCTX_LOCAL_SERVER)?, None, None),
+            Server::Local => (None, None, make(CLSCTX_LOCAL_SERVER)?),
             Server::Vsto(manifest) => {
                 let (extension, loader) = vsto::loader(manifest).map_err(status)?;
-                (extension, Some(loader), None)
+                (None, Some(loader), extension)
             }
         };
         // Activation can reenter the STA before the connection is visible.
@@ -883,6 +892,8 @@ impl Office {
                 failures.push((data.progid.clone(), error));
             }
         }
+        // As Excel does: before OnStartupComplete. Whoever fails is asked again when the ribbon is shown, which reports it.
+        let _ = self.ribbons();
         for node in &snapshot {
             let Some(data) = node.addin.borrow().clone() else {
                 continue;
@@ -891,6 +902,7 @@ impl Office {
                 continue;
             }
             let _lease = data.lease.borrow().clone();
+            let _screen = calc_xll_abi::AddinScreen::addin();
             let result = Self::extension(&data).and_then(|extension| {
                 Self::custom(|array| unsafe { extension.OnStartupComplete(array) })
             });
@@ -943,6 +955,7 @@ impl Office {
             }
             let generation = data.generation.get();
             let _lease = data.lease.borrow().clone();
+            let _screen = calc_xll_abi::AddinScreen::addin();
             let ribbon = Self::offered::<IRibbonExtensibility>(&data)?;
             if generation != data.generation.get() || !data.connected.get() {
                 return failure(E_ABORT);
@@ -1399,7 +1412,7 @@ mod tests {
         assert_eq!(trace.application.get(), application.as_raw() as usize);
         assert_eq!(
             *trace.calls.borrow(),
-            [("connection", 1), ("update", 0), ("startup", 0)]
+            [("connection", 1), ("update", 0), ("customUI", 0), ("startup", 0)]
         );
 
         assert_eq!(labels(&projection), ["Run test"]);
@@ -1432,8 +1445,8 @@ mod tests {
             [
                 ("connection", 1),
                 ("update", 0),
-                ("startup", 0),
                 ("customUI", 0),
+                ("startup", 0),
                 ("onLoad", 0),
                 ("getLabel", 0),
                 ("onAction", 0),

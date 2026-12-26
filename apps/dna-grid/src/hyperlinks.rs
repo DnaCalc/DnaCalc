@@ -1,12 +1,12 @@
 //! Worksheet hyperlink activation uses the target on the accepted cell tile.
-use calc_skin::{CellHyperlink, HyperlinkTarget, Refusal, Revision, Stamp, WorkbookId};
+use calc_skin::{grid::Key, CellHyperlink, HyperlinkTarget, Refusal, Revision, Stamp, WorkbookId};
 use dna_kit::{Invocation, Session, ViewCommand, commands::CommandId};
 
 pub(super) const FOLLOW: &str = "grid.follow-hyperlink";
 
 pub(super) fn command(view: &dna_kit::view::Scope, session: Session) -> ViewCommand {
     ViewCommand::new(view, FOLLOW, "Follow hyperlink", &[], move |invocation| {
-        let (workbook, revision, target): (WorkbookId, Revision, HyperlinkTarget) =
+        let (workbook, revision, target, cell): (WorkbookId, Revision, HyperlinkTarget, Option<Key>) =
             serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a linked cell.")?;
         if !session
             .stamp()
@@ -54,15 +54,20 @@ pub(super) fn command(view: &dna_kit::view::Scope, session: Session) -> ViewComm
                     .map_err(|_| "The browser could not open the hyperlink.")?;
             }
         }
+        // Its macros and add-ins hear of a cell's link, once the page has gone where it leads.
+        if let Some(cell) = cell {
+            session.link_followed(cell);
+        }
         Ok(())
     })
             .args(dna_kit::commands::Args::Any)
     .when("mode:ready")
 }
 
-pub(super) fn follow(session: Session, stamp: Stamp, link: &CellHyperlink) {
+/// Follow `link`, which is that of `cell`, or of a shape.
+pub(super) fn follow(session: Session, stamp: Stamp, link: &CellHyperlink, cell: Option<Key>) {
     let _ = session.run(&Invocation {
         command: CommandId::new(FOLLOW),
-        args: serde_json::json!([stamp.workbook, stamp.model, link.target]),
+        args: serde_json::json!([stamp.workbook, stamp.model, link.target, cell]),
     });
 }

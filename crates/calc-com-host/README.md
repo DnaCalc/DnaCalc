@@ -74,6 +74,11 @@ own sample was also tried in the app's window: it loads from the Add-ins window,
 task pane shows its Windows Forms controls, which read a cell and hear each change of the sheet. Microsoft's Data Streamer loads there too. An exception that an add-in leaves
 uncaught on a thread of its own ends the program, as .NET always does, so a member that such a thread may call should not be missing.
 
+What an add-in hears of workbooks follows Excel 16.0.20729 (dc-r2cxw). At the program's start: OnConnection, OnAddInsUpdate, GetCustomUI,
+OnStartupComplete, then WorkbookOpen, WorkbookActivate and WindowActivate for a file, and nothing for an empty first workbook. Ctrl+N, Workbooks.Add and
+opening a file: NewWorkbook or WorkbookOpen with the new workbook already active, WindowDeactivate and WorkbookDeactivate of the one left, WorkbookActivate,
+WindowActivate. One difference is left: when a file takes the place of the unused first workbook, Excel tells that Book1 is left, and DNA Calc doesn't.
+
 Off Windows neither runs: [why, and what it would take](../../docs/architecture/WINDOWS_COMPATIBILITY.md#netoffice-and-vsto-on-windows-only-until-someone-asks).
 
 ## In the client's own process

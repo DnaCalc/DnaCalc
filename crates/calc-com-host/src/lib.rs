@@ -9,6 +9,8 @@ mod addins;
 pub mod registration;
 #[cfg(any(windows, test, all(unix, target_arch = "x86_64")))]
 mod arguments;
+#[cfg(any(windows, all(unix, target_arch = "x86_64")))]
+mod nesting;
 pub use addins::{ComAddin, DiscoveryError, Registration, registered_addins};
 
 #[cfg(test)]
@@ -100,8 +102,12 @@ pub mod in_process;
 mod interfaces;
 #[cfg(windows)]
 mod office;
+#[cfg(any(windows, test))]
+mod pane_sizes;
 #[cfg(windows)]
-pub use office::{PanePlace, TaskPanes};
+pub use office::TaskPanes;
+#[cfg(windows)]
+pub use pane_sizes::PanePlace;
 #[cfg(windows)]
 /// What holds the control that a [`TaskPanes`] made.
 pub use windows::core::IUnknown;

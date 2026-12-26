@@ -992,7 +992,7 @@ fn compiled_regex(
 
 fn regex_exit(site: &Site<'_>, error: k::PatternError) -> Exit {
     match error {
-        k::PatternError::Invalid => Exit::Error(WorksheetErrorCode::Value),
+        k::PatternError::Invalid | k::PatternError::TooLong => Exit::Error(WorksheetErrorCode::Value),
         k::PatternError::Unsupported => site.not_modelled(Some(1)),
     }
 }
@@ -1119,7 +1119,9 @@ fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             let units: Vec<u16> = out.iter().collect::<String>().encode_utf16().collect();
             Ok(CalcValue::text(ExcelText::from_utf16_code_units(units)))
         }
-        Err(_) => fail(WorksheetErrorCode::Value),
+        Err(k::PatternError::Invalid) => fail(WorksheetErrorCode::Value),
+        Err(k::PatternError::TooLong) => fail(WorksheetErrorCode::Calc),
+        Err(k::PatternError::Unsupported) => Err(site.not_modelled(Some(2))),
     }
 }
 
@@ -1380,16 +1382,19 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let path = text(1)?;
     // sxd parses CDATA and the pieces of character data around references as Text.
     // Mark their origins until the pieces have been joined into XPath text nodes.
-    let mut marker = String::from("\u{e000}\u{e000}");
-    while xml.contains(&marker) {
-        marker.push('\u{e000}');
+    if filterxml_path_is_deep(&path) {
+        return Err(site.not_modelled(Some(1)));
     }
+    let marker = filterxml_marker(&xml);
     let cdata_marker = format!("{marker}C");
     let reference_marker = format!("{marker}R");
     let (xml, tags) = filterxml_mark_text_sources(&xml, &cdata_marker, &reference_marker);
     let package =
         sxd_document::parser::parse(&xml).map_err(|_| value(WorksheetErrorCode::Value))?;
     let document = package.as_document();
+    if filterxml_is_deep(document) {
+        return Err(site.not_modelled(Some(0)));
+    }
     let declared = filterxml_namespaces(&tags)?;
     filterxml_name_elements(document, &tags);
     let elements = filterxml_elements(document);
@@ -1511,6 +1516,59 @@ fn filterxml_xml_whitespace(text: &str) -> bool {
     text.chars().all(|c| FILTERXML_WHITE_SPACE.contains(&c))
 }
 
+/// How deep elements may stand inside each other: a limit of this engine. The XPath library reads an
+/// element's text by recursion.
+const FILTERXML_DEPTH_LIMIT: usize = 256;
+
+fn filterxml_is_deep(document: sxd_document::dom::Document<'_>) -> bool {
+    let mut level: Vec<_> = document.root().children().into_iter().filter_map(|child| child.element()).collect();
+    for _ in 0..FILTERXML_DEPTH_LIMIT {
+        level = level.into_iter().flat_map(|element| element.children()).filter_map(|child| child.element()).collect();
+        if level.is_empty() {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether a path nests brackets, or chains operators, further than this engine takes it: the XPath
+/// library reads and evaluates both by recursion.
+fn filterxml_path_is_deep(path: &str) -> bool {
+    const BRACKETS: usize = 64;
+    const OPERATORS: usize = 512;
+    let (mut quote, mut depth, mut operators) = (None, 0usize, 0);
+    for c in path.chars() {
+        match (quote, c) {
+            (Some(expected), c) => {
+                if expected == c {
+                    quote = None;
+                }
+            }
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '(' | '[') => depth += 1,
+            (None, ')' | ']') => depth = depth.saturating_sub(1),
+            (None, '|' | '+' | '-' | '*' | '=' | '<' | '>') => operators += 1,
+            _ => {}
+        }
+        if depth > BRACKETS {
+            return true;
+        }
+    }
+    operators += ["and", "or", "div", "mod"].map(|word| path.matches(word).count()).iter().sum::<usize>();
+    operators > OPERATORS
+}
+
+/// A short text `xml` does not hold: U+E000, a number and U+E001.
+fn filterxml_marker(xml: &str) -> String {
+    let held: std::collections::HashSet<usize> = xml
+        .split('\u{e000}')
+        .skip(1)
+        .filter_map(|piece| piece[..piece.find('\u{e001}')?].parse().ok())
+        .collect();
+    let free = (0..).find(|number| !held.contains(number)).expect("fewer numbers held than there are");
+    format!("\u{e000}{free}\u{e001}")
+}
+
 /// The document's elements, in no particular order.
 fn filterxml_elements<'d>(document: sxd_document::dom::Document<'d>) -> Vec<sxd_document::dom::Element<'d>> {
     let mut elements = Vec::new();
@@ -1547,7 +1605,7 @@ fn filterxml_tag(tag: &str) -> Option<(FilterxmlTag, String)> {
     while let Some(equals) = rest.find('=') {
         let attribute = rest[..equals].trim_matches(FILTERXML_WHITE_SPACE);
         let quoted = rest[equals + 1..].trim_start_matches(FILTERXML_WHITE_SPACE);
-        let quote = quoted.chars().next()?;
+        let quote = quoted.chars().next().filter(|quote| matches!(quote, '\'' | '"'))?;
         let close = quoted[1..].find(quote)? + 1;
         let (before, after) = rest.split_at(rest.len() - quoted.len());
         let declared = attribute == "xmlns" || attribute.starts_with("xmlns:");
@@ -1952,6 +2010,7 @@ mod tests {
         let env = |profile: FormatProfile| CalcEnvironment {
             date_system: DateSystem::System1900,
             compatibility_version: 1,
+            excel_version: crate::ExcelVersion::NEWEST,
             profile: Some(profile),
             now: None,
         };

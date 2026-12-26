@@ -18,16 +18,18 @@ pub(crate) fn tell_of_faults() {
     }));
 }
 
-fn layout(size: usize) -> Layout {
-    Layout::from_size_align(size.max(1), 8).expect("the size of a call's values")
+fn layout(size: usize) -> Option<Layout> {
+    Layout::from_size_align(size.max(1), 8).ok()
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn dna_memory(size: usize) -> *mut u8 {
-    unsafe { alloc(layout(size)) }
+    layout(size).map_or(std::ptr::null_mut(), |layout| unsafe { alloc(layout) })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dna_memory_free(at: *mut u8, size: usize) {
-    unsafe { dealloc(at, layout(size)) };
+    if let Some(layout) = layout(size).filter(|_| !at.is_null()) {
+        unsafe { dealloc(at, layout) };
+    }
 }

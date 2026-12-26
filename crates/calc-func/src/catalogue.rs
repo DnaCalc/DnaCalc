@@ -640,6 +640,11 @@ impl<'c> FunctionCallTarget<'c> {
         self.entry.id
     }
 
+    /// The services the entry declares it may ask for; `None` when it runs no kernel here.
+    pub fn context_facilities(self) -> Option<&'static [calc_catalogue::ContextFacility]> {
+        calc_catalogue::declaration(self.entry.id)?.context_facilities()
+    }
+
     /// Spelling associated with the resolved target.
     pub fn spelling(self) -> &'c str {
         self.entry.spelling
@@ -726,6 +731,12 @@ impl<'c> FunctionCallTarget<'c> {
     /// The entry's measured behavior.
     pub fn traits(self) -> EntryTraits {
         self.entry.traits
+    }
+
+    /// Whether the entry is a D function, whose criteria may be formulas that run as it does
+    /// ([`crate::CallableInvoker::criterion`]).
+    pub fn runs_criteria(self) -> bool {
+        self.entry.id.family() == calc_catalogue::ported::database::CODE
     }
 
     /// Whether argument `index`, which the arity admits, is a criterion

@@ -1156,6 +1156,8 @@ fn object_shape(node: &Node, anchor: ChartAnchor) -> Option<Shape> {
         tip: link.attribute("tooltip").map(str::to_owned),
     });
     shape.title = identity.attribute("title").map(str::to_owned);
+    shape.decorative = identity.child("extLst").into_iter().flat_map(|list| &list.children)
+        .filter_map(|ext| ext.child("decorative")).any(|own| own.flag("val"));
     shape.lock_aspect = non_visual.children.iter()
         .flat_map(|own| &own.children)
         .any(|locks| locks.local.ends_with("Locks") && locks.flag("noChangeAspect"));
@@ -1463,6 +1465,9 @@ fn custom_geometry(node: &Node) -> CustomGeometry {
 }
 
 fn shape_properties(shape: &mut Shape, properties: &Node) {
+    // One of the schema's words, as it goes back into the file.
+    shape.black_white = properties.attribute("bwMode")
+        .filter(|mode| mode.bytes().all(|b| b.is_ascii_alphabetic())).map(str::to_owned);
     if let Some(xfrm) = properties.child("xfrm") {
         shape.rotation = xfrm.number("rot").unwrap_or(0);
         shape.flip_horizontal = xfrm.flag("flipH");

@@ -3578,3 +3578,30 @@ fn side_pieces_past_the_text_limit_are_value() {
     assert_eq!(units(call("MIDB", vec![long.clone(), n(39000.0), n(32768.0)])), Some(1001));
     assert_eq!(units(call("LEFT", vec![t(&"a".repeat(32767)), n(40000.0)])), Some(32767));
 }
+
+/// Text from anywhere as FILTERXML's document and path: `#VALUE!` or a refusal, never a stop of the program.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn filterxml_takes_any_document_and_path() {
+    let filter = |xml: &str, path: &str| call("FILTERXML", vec![t(xml), t(path)]);
+    for xml in ["<a b=é>", "<a b=é/>", "<a b=\u{1F600}x\u{1F600}/>", "<a b=>", "<a b=", "<a b='"] {
+        error(filter(xml, "//a"), Value);
+    }
+    // Characters of the private area, which the reader marks texts with, are characters as others are.
+    let same = |a: &str, read: &str| filter(&format!("<r><a>{a}</a><b>1</b></r>"), &format!("//b[../a=\"{read}\"]"));
+    exact(same("\u{e000}0\u{e001}&amp;", "\u{e000}0\u{e001}&"), 1.0);
+    exact(same("\u{e000}0\u{e001}C<![CDATA[ x ]]>\u{e000}1\u{e001}", "\u{e000}0\u{e001}C x \u{e000}1\u{e001}"), 1.0);
+    // A long run of them no longer lengthens each mark.
+    let marks = format!("<r><!--{}-->{}</r>", "\u{e000}".repeat(16_000), "<a>1</a>&amp;".repeat(1_200));
+    error(filter(&marks, "//b"), Value);
+    let deep = |depth: usize| format!("{}1{}", "<a>".repeat(depth), "</a>".repeat(depth));
+    exact(filter(&deep(256), "//a[text()]"), 1.0);
+    refused(filter(&deep(257), "//a[text()]"));
+    refused(filter(&deep(4_600), "//a[.=1]"));
+    let bracketed = |depth: usize| format!("//a[{}1{}]", "(".repeat(depth), ")".repeat(depth));
+    exact(filter("<a>1</a>", &bracketed(60)), 1.0);
+    refused(filter("<a>1</a>", &bracketed(10_000)));
+    exact(filter("<a>1</a>", &format!("//a[1{}]", "+0".repeat(500))), 1.0);
+    refused(filter("<a>1</a>", &format!("//a[1{}]", "+0".repeat(10_000))));
+    refused(filter("<a>1</a>", &format!("//a[{}1]", "-".repeat(20_000))));
+}

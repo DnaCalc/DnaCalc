@@ -70,10 +70,16 @@ fn atl() -> Result<Attach, i32> {
             std::ptr::null_mut(),
             LOAD_LIBRARY_SEARCH_SYSTEM32,
         );
+        // Of no library, `GetProcAddress` would search the program itself.
+        if atl.is_null() {
+            return Err(E_FAIL);
+        }
         let start = GetProcAddress(atl, windows_sys::core::s!("AtlAxWinInit"));
         let attach = GetProcAddress(atl, windows_sys::core::s!("AtlAxAttachControl"));
         let (Some(start), Some(attach)) = (start, attach) else { return Err(E_FAIL) };
-        std::mem::transmute::<unsafe extern "system" fn() -> isize, Start>(start)();
+        if std::mem::transmute::<unsafe extern "system" fn() -> isize, Start>(start)() == 0 {
+            return Err(E_FAIL);
+        }
         Ok(std::mem::transmute::<
             unsafe extern "system" fn() -> isize,
             Attach,
@@ -121,7 +127,11 @@ impl TaskPane {
             )
         };
         if window.is_null() {
-            return Err(unsafe { GetLastError() } as i32);
+            // As HRESULT_FROM_WIN32.
+            return Err(match unsafe { GetLastError() } {
+                0 => E_FAIL,
+                code => (0x8007_0000 | (code & 0xffff)) as i32,
+            });
         }
         PANES.with_borrow_mut(|panes| panes.push(window));
         let mut pane = Self {

@@ -188,6 +188,7 @@ impl State {
         call: &Call<'_>,
     ) -> Result<AutoValue, AutoError> {
         self.apartment.check()?;
+        let _screen = calc_xll_abi::AddinScreen::program();
         if self.office.handles(target, call) {
             self.office.invoke(target, call)
         } else {
@@ -351,6 +352,9 @@ impl Projection {
         unsafe { window.query(&runtime::guid(runtime::id("Window")), &mut raw) }
             .ok()
             .map_err(|e| e.to_string())?;
+        if raw.is_null() {
+            return Err("the COM window gives no interface".into());
+        }
         drop(unsafe { IUnknown::from_raw(raw) });
         Ok(())
     }

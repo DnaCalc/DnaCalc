@@ -10,6 +10,14 @@ use std::collections::BTreeSet;
 /// Excel's words for a value that can't stand beside calculated items.
 pub const NO_AVERAGES: &str = "Averages, standard deviations, and variances are not supported when a PivotTable report has calculated items.";
 
+/// Excel's words for chosen subtotals beside them (16.0.20729, dc-2y7n7).
+pub const NO_CHOSEN_SUBTOTALS: &str = "Calculated items do not work with custom subtotals.";
+
+/// Whether a field of the table has chosen subtotals in place of the automatic one.
+pub fn has_chosen_subtotals(table: &PivotTable) -> bool {
+    table.fields.iter().any(|field| axis::CUSTOM_SUBTOTALS.iter().any(|(flag, ..)| truthy(field.attributes.get(*flag), false)))
+}
+
 /// One value that the records of the innermost cells hold.
 struct Column {
     /// The field of the source, and the function that puts its records together.
@@ -162,8 +170,8 @@ fn with_records(table: &PivotTable, cache: &PivotCache) -> Result<(PivotTable, P
     if used.is_empty() {
         return Ok((plain, next));
     }
-    if table.fields.iter().any(|field| axis::CUSTOM_SUBTOTALS.iter().any(|(flag, ..)| truthy(field.attributes.get(*flag), false))) {
-        return Err(bad("Chosen subtotals beside calculated items are not modelled"));
+    if has_chosen_subtotals(table) {
+        return Err(bad(NO_CHOSEN_SUBTOTALS));
     }
 
     // The values that the cells need: those of the value fields, and the sums that calculated fields read.

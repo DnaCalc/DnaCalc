@@ -8,7 +8,7 @@ use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
 };
 use windows::Win32::System::Com::{
-    COINIT_APARTMENTTHREADED, CoInitializeEx, ITypeInfo, ITypeLib, TKIND_ENUM, TYPEATTR, TYPEDESC,
+    COINIT_APARTMENTTHREADED, CoInitializeEx, ITypeInfo, ITypeLib, SAFEARRAYBOUND, TKIND_ENUM, TYPEATTR, TYPEDESC,
     VAR_CONST, VARDESC,
 };
 use windows::Win32::System::Ole::{
@@ -356,10 +356,12 @@ fn file_version(path: &str) -> Option<String> {
         let mut len = 0u32;
         if !VerQueryValueW(data.as_ptr().cast(), &HSTRING::from("\\"), &mut p, &mut len).as_bool()
             || p.is_null()
+            || (len as usize) < size_of::<VS_FIXEDFILEINFO>()
         {
             return None;
         }
-        let f = &*(p as *const VS_FIXEDFILEINFO);
+        // It lies anywhere in the bytes.
+        let f = p.cast::<VS_FIXEDFILEINFO>().read_unaligned();
         Some(format!(
             "{}.{}.{}.{}",
             f.dwFileVersionMS >> 16,
@@ -386,13 +388,33 @@ fn ti_name(ti: &ITypeInfo) -> Result<String, String> {
     Ok(name.to_string())
 }
 
-fn type_attr(ti: &ITypeInfo) -> Result<TYPEATTR, String> {
-    unsafe {
-        let p = ti.GetTypeAttr().map_err(|e| format!("GetTypeAttr: {e}"))?;
-        let a = *p;
-        ti.ReleaseTypeAttr(p);
-        Ok(a)
+/// The attributes of a type. What `tdescAlias` points to is theirs, so they are released when this goes.
+struct TypeAttr<'a> {
+    of: &'a ITypeInfo,
+    attr: *mut TYPEATTR,
+}
+
+impl std::ops::Deref for TypeAttr<'_> {
+    type Target = TYPEATTR;
+    fn deref(&self) -> &TYPEATTR {
+        // SAFETY: `type_attr` got it from the type and saw that it is not null.
+        unsafe { &*self.attr }
     }
+}
+
+impl Drop for TypeAttr<'_> {
+    fn drop(&mut self) {
+        // SAFETY: it came from this type's GetTypeAttr and is released once.
+        unsafe { self.of.ReleaseTypeAttr(self.attr) };
+    }
+}
+
+fn type_attr(ti: &ITypeInfo) -> Result<TypeAttr<'_>, String> {
+    let attr = unsafe { ti.GetTypeAttr() }.map_err(|e| format!("GetTypeAttr: {e}"))?;
+    if attr.is_null() {
+        return Err("GetTypeAttr gave nothing".into());
+    }
+    Ok(TypeAttr { of: ti, attr })
 }
 
 fn read_enum(ti: &ITypeInfo, name: &str) -> Result<Enumeration, String> {
@@ -653,6 +675,9 @@ impl Ctx {
                 if !names_fit {
                     unnamed.push(mname.clone());
                 }
+                if n > 0 && fd.lprgelemdescParam.is_null() {
+                    return Err(format!("{tname}.{mname} does not describe its parameters"));
+                }
                 let mut params = Vec::with_capacity(n);
                 for j in 0..n {
                     let ed = unsafe { &*fd.lprgelemdescParam.add(j) };
@@ -670,7 +695,7 @@ impl Ctx {
                     };
                     params.push(Param {
                         name,
-                        ty: self.type_string(ti, &ed.tdesc)?,
+                        ty: self.type_string(ti, &ed.tdesc, 0)?,
                         flags: param_flags(pf),
                         default,
                     });
@@ -682,12 +707,12 @@ impl Ctx {
                     slot: if dispatch_view {
                         None
                     } else {
-                        Some(fd.oVft as u32 / PTR)
+                        u32::try_from(fd.oVft).ok().map(|offset| offset / PTR)
                     },
                     hidden: fd.wFuncFlags.0 as u32 & 0x40 != 0,
                     restricted,
                     params,
-                    ret: self.type_string(ti, &fd.elemdescFunc.tdesc)?,
+                    ret: self.type_string(ti, &fd.elemdescFunc.tdesc, 0)?,
                     optional_count: if fd.cParamsOpt > 0 {
                         Some(fd.cParamsOpt)
                     } else {
@@ -722,7 +747,7 @@ impl Ctx {
                     hidden: vd.wVarFlags.0 as u32 & 0x40 != 0,
                     restricted: vd.wVarFlags.0 as u32 & 0x80 != 0,
                     params: Vec::new(),
-                    ret: self.type_string(ti, &vd.elemdescVar.tdesc)?,
+                    ret: self.type_string(ti, &vd.elemdescVar.tdesc, 0)?,
                     optional_count: None,
                     vararg: None,
                 })
@@ -740,7 +765,14 @@ impl Ctx {
         Ok(out)
     }
 
-    fn type_string(&self, ti: &ITypeInfo, td: &TYPEDESC) -> Result<String, String> {
+    /// The text of a type that lies in `depth` others.
+    fn type_string(&self, ti: &ITypeInfo, td: &TYPEDESC, depth: u32) -> Result<String, String> {
+        const MOST_TYPES_IN_ONE: u32 = 64;
+        if depth == MOST_TYPES_IN_ONE {
+            return Err("a type refers to itself or lies too deep".into());
+        }
+        // SAFETY: VT_PTR and VT_SAFEARRAY have the type they are of there.
+        let inner = || unsafe { td.Anonymous.lptdesc.as_ref() }.ok_or("a pointer or an array without its type");
         let s = match td.vt.0 {
             0 => "EMPTY",
             1 => "NULL",
@@ -770,23 +802,31 @@ impl Ctx {
             26 => {
                 return Ok(format!(
                     "{}*",
-                    self.type_string(ti, unsafe { &*td.Anonymous.lptdesc })?
+                    self.type_string(ti, inner()?, depth + 1)?
                 ));
             }
             27 => {
                 return Ok(format!(
                     "SAFEARRAY({})",
-                    self.type_string(ti, unsafe { &*td.Anonymous.lptdesc })?
+                    self.type_string(ti, inner()?, depth + 1)?
                 ));
             }
             28 => {
-                let ad = unsafe { &*td.Anonymous.lpadesc };
-                let dims =
-                    unsafe { std::slice::from_raw_parts(ad.rgbounds.as_ptr(), ad.cDims as usize) };
+                // SAFETY: VT_CARRAY has its description there.
+                let ad = unsafe { td.Anonymous.lpadesc };
+                if ad.is_null() {
+                    return Err("an array without its description".into());
+                }
+                // SAFETY: `cDims` bounds lie one after another from `rgbounds` on, past the one that the type declares,
+                // so no reference to the whole description is made.
+                let (element, dims) = unsafe {
+                    let bounds = (&raw const (*ad).rgbounds).cast::<SAFEARRAYBOUND>();
+                    (&(*ad).tdescElem, std::slice::from_raw_parts(bounds, usize::from((*ad).cDims)))
+                };
                 let dims: Vec<String> = dims.iter().map(|b| b.cElements.to_string()).collect();
                 return Ok(format!(
                     "CARRAY({})[{}]",
-                    self.type_string(ti, &ad.tdescElem)?,
+                    self.type_string(ti, element, depth + 1)?,
                     dims.join(",")
                 ));
             }
@@ -797,7 +837,7 @@ impl Ctx {
                 let name = self.qualified_name(&rti)?;
                 return Ok(match a.typekind.0 {
                     0 => format!("enum:{name}[I4]"),
-                    6 => format!("alias:{name}[{}]", self.type_string(&rti, &a.tdescAlias)?),
+                    6 => format!("alias:{name}[{}]", self.type_string(&rti, &a.tdescAlias, depth + 1)?),
                     1 | 7 => format!("record:{name}"),
                     _ => name,
                 });

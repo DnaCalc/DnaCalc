@@ -93,7 +93,9 @@ Task panes (`crates/calc-addin-host/dotnet/TaskPanes.cs`):
 - In Excel the content is an ActiveX control, usually a `UserControl` of Windows Forms. Here it has to be a control of `DnaCalc.Forms`, which
   needs a recompile: see [ADDIN_PANES.md](ADDIN_PANES.md). `CreateCTP` of anything else fails and says so, and the add-in goes on without
   its pane when it asked at its start.
-- `DockPosition`, `Width` and `Height` are kept and told to `xlDnaPane`, which doesn't place panes yet: every pane is at the right.
+- `DockPosition`, `Width` and `Height` are Excel's: in pixels, with its first sizes and its least width, and the add-in hears what the person
+  changes. The side that follows the window (the height at the left or right, the width at the top or bottom) reads 0, where Excel gives
+  its length.
 - Not known: at what place in the order Excel calls `CTPFactoryAvailable`. Microsoft doesn't say. We call it last before `OnStartupComplete`.
 
 What isn't there:

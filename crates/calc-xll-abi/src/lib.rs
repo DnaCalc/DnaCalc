@@ -3,8 +3,10 @@
 #[cfg(target_arch = "wasm32")]
 compile_error!("calc-xll-abi is native-only");
 
+mod screen;
 mod value;
 pub use calc_xll_values::*;
+pub use screen::AddinScreen;
 pub use value::{Arena, from_oper};
 
 #[repr(C)]

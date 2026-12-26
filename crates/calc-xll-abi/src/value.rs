@@ -235,11 +235,9 @@ unsafe fn read(
         }
         XL_ERR => {
             let n = unsafe { oper.value.integer };
-            let error = WorksheetErrorCode::all()
-                .into_iter()
-                .find(|e| error_number(*e) == Some(n))
-                .ok_or_else(|| format!("dc-snz.2: unknown XLL error {n}"))?;
-            CalcValue::error(error)
+            // Excel 16.0.20729 takes every number that is not one of its errors' as #NUM!, in an array too.
+            let error = WorksheetErrorCode::all().into_iter().find(|e| error_number(*e) == Some(n));
+            CalcValue::error(error.unwrap_or(WorksheetErrorCode::Num))
         }
         XL_MULTI => {
             let array = unsafe { oper.value.array };
@@ -399,6 +397,9 @@ mod tests {
             xltype: XL_MULTI,
         };
         assert!(unsafe { from_oper(&bad, &sheets, None) }.is_err());
+        for (number, error) in [(-1, WorksheetErrorCode::Num), (32, WorksheetErrorCode::Num), (44, WorksheetErrorCode::Num), (23, WorksheetErrorCode::Ref)] {
+            assert_eq!(unsafe { from_oper(&XlOper12::error(number), &sheets, None) }, Ok(CalcValue::error(error)), "{number}");
+        }
         let null = unsafe { from_oper(std::ptr::null(), &sheets, None) }.unwrap();
         assert_eq!(null, CalcValue::error(WorksheetErrorCode::Num));
     }

@@ -192,6 +192,12 @@ fn clamped(edit: AxisEdit, index: u32) -> u32 {
     })
 }
 
+/// Where a corner of a drawing's anchor goes, counted from 0; a file can state one past the sheet.
+fn moved_corner(edit: AxisEdit, position: u32) -> u32 {
+    let last = edit.axis().size() - 1;
+    if position > last { position } else { clamped(edit, position + 1).saturating_sub(1) }
+}
+
 /// An area (top, left, bottom, right) under `edit` on its sheet.
 type Area = (u32, u32, u32, u32);
 
@@ -1834,14 +1840,14 @@ impl Pass<'_, '_> {
         else {
             return;
         };
-        let new_from = clamped(self.edit, from + 1) - 1;
+        let new_from = moved_corner(self.edit, from);
         for corner in corners.iter().filter(|corner| corner.axis == axis) {
             let moved = if corner.from {
                 new_from
             } else if kind == "oneCell" {
-                new_from + corner.position.saturating_sub(from)
+                new_from.saturating_add(corner.position.saturating_sub(from))
             } else {
-                clamped(self.edit, corner.position + 1) - 1
+                moved_corner(self.edit, corner.position)
             };
             if moved != corner.position {
                 self.replace(corner.range, moved.to_string().as_bytes());
@@ -2274,14 +2280,14 @@ fn vml(bytes: &[u8], edit: AxisEdit, rewrite: &Rewrite<'_>, origin: CellKey) -> 
         ) else {
             continue;
         };
-        let Some((new_row, new_column)) = moved_cell(edit, (row + 1, column + 1)) else {
+        let Some((new_row, new_column)) = moved_cell(edit, (row.saturating_add(1), column.saturating_add(1))) else {
             edits.push(((start, end), Vec::new()));
             continue;
         };
-        if new_row - 1 != row {
+        if new_row.saturating_sub(1) != row {
             edits.push((row_range, (new_row - 1).to_string().into_bytes()));
         }
-        if new_column - 1 != column {
+        if new_column.saturating_sub(1) != column {
             edits.push((column_range, (new_column - 1).to_string().into_bytes()));
         }
         if let Some(range) = between(shape, &open("Anchor"), &close("Anchor"))
@@ -2310,11 +2316,11 @@ fn vml_anchor_moved(text: &[u8], edit: AxisEdit, kind: &str) -> Option<Vec<u8>> 
         Axis::Columns => (0, 4),
     };
     let mut moved = values.clone();
-    moved[first] = clamped(edit, values[first] + 1) - 1;
+    moved[first] = moved_corner(edit, values[first]);
     moved[last] = if kind == "oneCell" {
-        moved[first] + values[last].saturating_sub(values[first])
+        moved[first].saturating_add(values[last].saturating_sub(values[first]))
     } else {
-        clamped(edit, values[last] + 1) - 1
+        moved_corner(edit, values[last])
     };
     (moved != values).then(|| {
         moved
@@ -2546,4 +2552,21 @@ pub(super) fn moved(
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Axis, AxisChange, AxisEdit, moved_corner, vml_anchor_moved};
+    use calc_doc_model::value::SheetId;
+
+    /// A file can state any number for a corner; one past the sheet stays as it is.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_drawing_anchored_past_the_sheet_is_moved_without_overflow() {
+        let edit = AxisEdit::new(SheetId::from_parts(0, 1), Axis::Rows, AxisChange::Insert, 1, 5).unwrap();
+        assert_eq!((moved_corner(edit, 3), moved_corner(edit, u32::MAX)), (8, u32::MAX));
+        let text = |kind| vml_anchor_moved(b"1, 0, 0, 0, 2, 0, 4294967295, 0", edit, kind).map(|out| String::from_utf8(out).unwrap());
+        assert_eq!(text("oneCell").as_deref(), Some("1, 0, 5, 0, 2, 0, 4294967295, 0"));
+        assert_eq!(text("twoCell").as_deref(), Some("1, 0, 5, 0, 2, 0, 4294967295, 0"));
+    }
 }
