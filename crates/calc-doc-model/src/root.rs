@@ -957,7 +957,7 @@ impl ModelRoot {
         // The cell formats the batch sets, in order.
         let mut formats: Vec<(CellKey, Option<u32>)> = Vec::new();
         let mut styles = None;
-        let mut text_sources = None;
+        let mut text_sources: Option<BTreeMap<CellKey, _>> = None;
         let mut tables = None;
         let mut filters = Vec::new();
         let mut conditional = Vec::new();
@@ -993,7 +993,7 @@ impl ModelRoot {
                     for at in sources.keys() {
                         self.position_of(operation, at.sheet())?;
                     }
-                    text_sources = Some(sources.clone());
+                    text_sources.get_or_insert_with(BTreeMap::new).extend(sources.clone());
                 }
                 WorkbookOp::SetPageSetup { sheet, setup } => {
                     self.position_of(operation, *sheet)?;
@@ -1361,7 +1361,9 @@ impl ModelRoot {
         {
             let mut next = Definitions::clone(&definitions);
             if let Some(sources) = text_sources {
-                next = next.with_text_sources(sources);
+                let mut all = next.text_sources().clone();
+                all.extend(sources);
+                next = next.with_text_sources(all);
             }
             if let Some(model) = data_model {
                 next = next.with_shared_data_model(model);

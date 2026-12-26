@@ -10,7 +10,7 @@
 use super::{
     SaveRefusal,
     author::Changes,
-    controls::{AFTER_CONTROLS, check, control_unit, controls_element, escape, first_buttons, vml_anchor, vml_points, vml_shape},
+    controls::{AFTER_CONTROLS, check, chosen, control_unit, controls_element, div_side, escape, first_buttons, item_list, quoted, vml_anchor, vml_points, vml_shape, vml_side, vml_text},
     parts,
     reader::Reader,
     text::{RawTag, Splice},
@@ -119,7 +119,62 @@ fn property_changes(before: &FormControl, after: &FormControl) -> Vec<(&'static 
     put(before.range != after.range, "fmlaRange", after.range.clone());
     put(before.horizontal != after.horizontal, "horiz", flag(after.horizontal));
     put(before.flat != after.flat, "noThreeD", flag(after.flat));
+    put(before.look.across != after.look.across, "textHAlign", after.look.across.clone());
+    put(before.look.down != after.look.down, "textVAlign", after.look.down.clone());
+    put(before.list.choice != after.list.choice, "seltype", after.list.choice.clone());
+    put(before.list.chosen != after.list.chosen, "multiSel", Some(chosen(after)).filter(|chosen| !chosen.is_empty()));
     out
+}
+
+/// The caption's font and place in the hidden shape that Excel keeps for a control in the sheet's drawing. The legacy
+/// drawing is what holds them; this copy follows where it states them. Whether it
+/// took a changed font.
+fn drawing_look(source: &[u8], unit: &Node, old: &FormControl, new: &FormControl, edits: &mut Vec<Edit>) -> bool {
+    if old.look.across != new.look.across {
+        let side = match new.look.across.as_deref() {
+            Some("center") => "ctr",
+            Some("right") => "r",
+            Some("justify") => "just",
+            Some("distributed") => "dist",
+            _ => "l",
+        };
+        for paragraph in all(unit, "pPr") {
+            edits.push(retag(source, paragraph, &[("algn", Some(side))]));
+        }
+    }
+    if old.look.down != new.look.down {
+        let side = match new.look.down.as_deref() {
+            Some("center") => "ctr",
+            Some("bottom") => "b",
+            Some("justify") => "just",
+            Some("distributed") => "dist",
+            _ => "t",
+        };
+        for body in all(unit, "bodyPr") {
+            edits.push(retag(source, body, &[("anchor", Some(side))]));
+        }
+    }
+    if old.look.font != new.look.font
+        && let Some(font) = &new.look.font
+    {
+        let flag = |on: bool| if on { "1" } else { "0" };
+        let look = format!(
+            "<a:rPr xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" sz=\"{}\" b=\"{}\" i=\"{}\" u=\"{}\" strike=\"{}\"><a:solidFill><a:srgbClr val=\"{:06X}\"/></a:solidFill><a:latin typeface={face}/><a:cs typeface={face}/></a:rPr>",
+            font.size,
+            flag(font.bold),
+            flag(font.italic),
+            if font.underline { "sng" } else { "none" },
+            if font.strike { "sngStrike" } else { "noStrike" },
+            font.colour,
+            face = quoted(&font.face),
+        );
+        let runs = all(unit, "rPr");
+        for run in &runs {
+            edits.push((unit_range(run), look.clone().into_bytes()));
+        }
+        return !runs.is_empty();
+    }
+    false
 }
 
 /// The VML child elements (`x:Tag`) `after` changes from `before`: the tag and its text (`None` removes it, `Some("")`
@@ -151,6 +206,12 @@ fn vml_changes(before: &FormControl, after: &FormControl) -> Vec<(&'static str, 
     put(before.checked != after.checked, "Checked", checked(&after.checked));
     put(before.horizontal != after.horizontal, "Horiz", flag(after.horizontal));
     put(before.flat != after.flat, "NoThreeD", flag(after.flat));
+    put(before.locked != after.locked, "Locked", (!after.locked).then(|| "False".to_owned()));
+    put(before.look.across != after.look.across, "TextHAlign", after.look.across.as_deref().map(vml_side));
+    put(before.look.down != after.look.down, "TextVAlign", after.look.down.as_deref().map(vml_side));
+    put(before.list.choice != after.list.choice, "SelType", Some(vml_side(after.list.choice.as_deref().unwrap_or("single"))));
+    put(before.list.chosen != after.list.chosen, "MultiSel", Some(chosen(after)).filter(|chosen| !chosen.is_empty()));
+    put(before.disabled != after.disabled, "Disabled", flag(after.disabled));
     out
 }
 
@@ -362,6 +423,12 @@ pub(super) fn edit(
                 if old.prints != new.prints {
                     changes.push(("print", (!new.prints).then_some("0")));
                 }
+                if old.locked != new.locked {
+                    changes.push(("locked", (!new.locked).then_some("0")));
+                }
+                if old.disabled != new.disabled {
+                    changes.push(("disabled", new.disabled.then_some("1")));
+                }
                 if !changes.is_empty() {
                     edits.push(retag(source, properties, &changes));
                 }
@@ -404,6 +471,7 @@ pub(super) fn edit(
     let vml = relationship_target(package, sheet, "/vmlDrawing");
     let mut drop_vml = false;
     let mut caption_carried: BTreeSet<u32> = BTreeSet::new();
+    let mut font_carried: BTreeSet<u32> = BTreeSet::new();
     if let Some((vml_id, vml_name)) = &vml {
         let part = parts::current_part(package, out, vml_name, b"")?;
         let vml_root = parse(vml_name, &part)?;
@@ -445,8 +513,13 @@ pub(super) fn edit(
             let prefix = String::from_utf8_lossy(&tag.qualified_name()[..tag.qualified_name().iter().position(|&b| b == b':').map_or(0, |c| c + 1)])
                 .into_owned();
             let changes = vml_changes(old, new);
-            if !changes.is_empty() && tag.is_empty() {
+            if (!changes.is_empty() || old.list.items != new.list.items) && tag.is_empty() {
                 return Err(refuse(vml_name, "A stored control's client data is empty"));
+            }
+            if old.list.items != new.list.items {
+                vml_edits.extend(data.children.iter().filter(|c| c.element.name.local == "ListItem").map(|item| (unit_range(item), Vec::new())));
+                let items: String = new.list.items.iter().map(|item| format!("<{prefix}ListItem>{}</{prefix}ListItem>", escape(item))).collect();
+                vml_edits.push(((data.end_tag.0, data.end_tag.0), items.into_bytes()));
             }
             for (name, value) in changes {
                 for existing in data.children.iter().filter(|c| c.element.name.local == name) {
@@ -461,8 +534,24 @@ pub(super) fn edit(
                     vml_edits.push(((data.end_tag.0, data.end_tag.0), element.into_bytes()));
                 }
             }
+            let textbox = all(shape, "textbox").into_iter().next();
+            if old.look.font != new.look.font {
+                // The whole caption takes one font, whatever parts it had.
+                if let Some(textbox) = textbox {
+                    vml_edits.push((inner(textbox), vml_text(new).into_bytes()));
+                    caption_carried.insert(id);
+                    font_carried.insert(id);
+                }
+            } else if old.look.across != new.look.across
+                && let Some(textbox) = textbox
+            {
+                for div in all(textbox, "div") {
+                    vml_edits.push(retag(vml_source, div, &[("style", Some(&format!("text-align:{}", div_side(new))))]));
+                }
+            }
             if old.caption != new.caption
-                && let Some(textbox) = all(shape, "textbox").into_iter().next()
+                && old.look.font == new.look.font
+                && let Some(textbox) = textbox
             {
                 let fonts: Vec<&Node> = all(textbox, "font").into_iter().filter(|f| f.children.is_empty()).collect();
                 if let [font] = fonts[..] {
@@ -509,6 +598,9 @@ pub(super) fn edit(
                     if old.name != new.name {
                         drawing_edits.push(retag(drawing_source, prop, &[("name", Some(&new.name))]));
                     }
+                    if drawing_look(drawing_source, unit, old, new, &mut drawing_edits) {
+                        font_carried.insert(id);
+                    }
                     if old.caption != new.caption {
                         let texts = all(unit, "t");
                         if let [text] = texts[..] {
@@ -526,6 +618,9 @@ pub(super) fn edit(
         }
     }
     for (old, new) in &changed {
+        if old.look.font != new.look.font && !font_carried.contains(&new.id) {
+            return Err(refuse(sheet, "A stored control's font is held nowhere this save can edit"));
+        }
         if old.caption != new.caption && !caption_carried.contains(&new.id) {
             return Err(refuse(sheet, "A stored control's caption is held nowhere this save can edit"));
         }
@@ -534,7 +629,8 @@ pub(super) fn edit(
     // The ctrlProp parts.
     for (path, old, new) in property_parts {
         let changes = property_changes(old, new);
-        if changes.is_empty() {
+        let relisted = old.list.items != new.list.items;
+        if changes.is_empty() && !relisted {
             continue;
         }
         let part = parts::current_part(package, out, &path, b"")?;
@@ -544,7 +640,23 @@ pub(super) fn edit(
         };
         let tag = RawTag::parse(&part.bytes()[span.0..span.1]);
         let refs: Vec<(&str, Option<&str>)> = changes.iter().map(|(n, v)| (*n, v.as_deref())).collect();
-        let bytes = apply(part.bytes(), vec![(span, tag.rebuilt(&refs, tag.is_empty()))]);
+        let mut part_edits = Vec::new();
+        if relisted {
+            let items = item_list(new);
+            let root = tree(&part).map_err(|_| refuse(&path, "A stored control's properties part is not read"))?;
+            part_edits.extend(root.children.iter().filter(|child| child.element.name.local == "itemLst").map(|list| (unit_range(list), Vec::new())));
+            if tag.is_empty() {
+                let name = String::from_utf8_lossy(tag.qualified_name()).into_owned();
+                let whole = [tag.rebuilt(&refs, false), items.into_bytes(), format!("</{name}>").into_bytes()].concat();
+                part_edits.push((span, whole));
+            } else {
+                part_edits.push((span, tag.rebuilt(&refs, false)));
+                part_edits.push(((root.end_tag.0, root.end_tag.0), items.into_bytes()));
+            }
+        } else {
+            part_edits.push((span, tag.rebuilt(&refs, tag.is_empty())));
+        }
+        let bytes = apply(part.bytes(), part_edits);
         parts::put_part(package, out, &path, bytes);
     }
 

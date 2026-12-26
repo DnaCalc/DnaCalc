@@ -74,12 +74,15 @@ pub(super) fn across_width(
 /// inside the extended span so the browser measures the entire run.
 pub(super) fn across_text(
     text: String,
+    pieces: Option<AnyView>,
     number: Option<NumberFit>,
     extra: f64,
     stale: bool,
     strike: Option<&'static str>,
 ) -> AnyView {
-    let ink = if number.is_some() {
+    let ink = if let Some(pieces) = pieces {
+        pieces
+    } else if number.is_some() {
         crate::fitting::fitted(text, number, false, false, false, None)
     } else {
         text.into_any()
@@ -336,7 +339,8 @@ pub(super) fn incoming(
     let align = horizontal(source.alignment.horizontal, Some(&source.shown.value));
     let own = width(source.at.3);
     let indent = indent(source.alignment.indent, scale).unwrap_or_else(|| "0px".into());
-    let font = source.font_effects;
+    // Its pieces say themselves how they look.
+    let font = if source.pieces.is_empty() { source.font_effects } else { Default::default() };
     let double = matches!(font.underline, Some(UnderlineStyle::Double | UnderlineStyle::DoubleAccounting));
     let class = [
         "dna-incoming-text ",
@@ -384,7 +388,12 @@ pub(super) fn incoming(
             style:color=ink
             style:margin-left=if indented { "calc(-1 * var(--dna-cell-pad, var(--dna-gap-1)) - var(--dna-cell-indent, 0px))" } else { "calc(-1 * var(--dna-cell-pad, var(--dna-gap-1)))" }
             style:width=format!("{reach}px") style:height=format!("{}px", (height - 1.).max(0.))>
-            <span style=style data-text=source.text.clone()></span>
+            {if source.pieces.is_empty() {
+                view! { <span style=style data-text=source.text.clone()></span> }.into_any()
+            } else {
+                let pieces = crate::text_pieces::view(&source.pieces, normal, scale, source.display_fill().is_some(), true);
+                view! { <span class="dna-text-pieces" style=style>{pieces}</span> }.into_any()
+            }}
         </span>
     }.into_any())
 }
@@ -398,7 +407,7 @@ pub(super) fn turned_class(key: Key, align: CellAlignment, merged: bool, cells: 
 
 /// Text at an angle, or its letters stacked. Excel places the box around the turned line where the alignment says,
 /// and general alignment starts a rising line at the left and ends a falling one at the right.
-pub(super) fn turned_text(text: String, align: CellAlignment, stale: bool, strike: Option<&'static str>) -> AnyView {
+pub(super) fn turned_text(text: AnyView, align: CellAlignment, stale: bool, strike: Option<&'static str>) -> AnyView {
     let stacked = align.rotation == CellAlignment::STACKED;
     let horizontal = match align.horizontal {
         H::Left | H::Fill | H::Justify => H::Left,
@@ -497,7 +506,7 @@ pub(super) fn reaching(source: &WorkbookCell, landing: &Landing, merges: &[Area]
 /// Text drawn past its cell. The outer box is the space it may take and clips it there; the cells under it keep
 /// the pointer.
 pub(super) fn overflow_text(
-    text: String,
+    text: AnyView,
     room: &Overflow,
     align: H,
     cell: f64,
@@ -623,6 +632,7 @@ pub(crate) mod tests {
             wrap_text: false,
             font_effects: Default::default(),
             face: None,
+            pieces: Vec::new(),
             row_face: None,
             font_color: None,
             solid_fill: None,

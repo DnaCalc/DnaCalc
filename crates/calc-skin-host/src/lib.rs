@@ -20,9 +20,7 @@ mod special_cells;
 mod comparison;
 mod contributions;
 mod customization;
-mod custom_geometry;
 mod dependencies;
-mod drawn;
 mod effects;
 mod file;
 mod inventory;
@@ -30,13 +28,11 @@ mod hyperlinks;
 mod issues;
 mod macros;
 mod names;
-mod omml;
 mod own_windows;
 mod page_setup;
 mod pace;
 mod palette;
 mod properties;
-mod picture;
 mod pivot_facts;
 mod pivot_rule;
 mod objects;
@@ -79,7 +75,7 @@ pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
 pub use own_windows::OwnWindows;
 pub use pace::Pace;
-pub use query::{autofit_contents, print_pages};
+pub use query::{autofit_contents, cells_as_page, print_pages};
 pub use macros::{MacroCarrier, RunningProject};
 pub use functions::FunctionInfoReader;
 pub use office_addins::{LoadedOfficeAddin, OfficeAddins, OfficeEngine, OfficeGives, join_functions};
@@ -968,6 +964,23 @@ impl SkinHost {
         self.state.borrow_mut().record_macro_changes(before, "UserForm");
         self.show_waiting_prompt();
         taken.map(|()| true)
+    }
+
+    /// The file dialog that a macro waits for, in a program that shows its own
+    /// ([`HostRuntime::show_file_dialogs`](calc_host::automation::HostRuntime::show_file_dialogs)). It is given once, and
+    /// the macro waits until [`Self::choose_files`].
+    pub fn wanted_files(&self) -> Option<calc_object_model::FileDialog> {
+        waiting_macro::wanted_files(&self.state)
+    }
+
+    /// The macro that waits for [`Self::wanted_files`] goes on with the paths that the person chose; `None` when they
+    /// cancelled. Whether the page may have news of it.
+    pub fn choose_files(&self, chosen: Option<Vec<String>>) -> bool {
+        let went = waiting_macro::choose_files(&self.state, chosen);
+        if went {
+            self.show_waiting_prompt();
+        }
+        went
     }
 
     /// The program's keyboard formats apply to each workbook opened on this connection.

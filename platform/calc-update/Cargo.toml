@@ -1,0 +1,26 @@
+[package]
+name = "calc-update"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "How an installed DNA Calc becomes a newer one: the signed list of a release, binary patches, and the exchange of the program's files while nothing runs from them."
+
+[package.metadata.dnacalc]
+portability = "native-only"
+
+[features]
+# Makes patches and packed files, for `cargo xtask package update`. The program itself only applies them.
+make = ["dep:brotli"]
+
+[dependencies]
+brotli = { version = "=9.1.6", optional = true }
+brotli-decompressor = "=6.4.2"
+# The signature of a release's list: Ed25519, as the minisign program writes it.
+minisign-verify = "=0.3.2"
+serde_json = "=1.0.154"
+sha2 = "=0.10.9"
+
+[dev-dependencies]
+calc-update = { path = ".", features = ["make"] }
+minisign = { version = "=0.11.0", default-features = false }

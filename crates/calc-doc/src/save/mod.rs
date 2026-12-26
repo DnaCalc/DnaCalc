@@ -62,7 +62,6 @@ pub(crate) use sheet::text_sources;
 pub(crate) fn rich_error(code: calc_doc_model::value::WorksheetErrorCode) -> bool {
     array_metadata::rich_error_type(code).is_some()
 }
-pub(crate) use strings::decorated_indices;
 pub(crate) mod structural;
 mod styles;
 mod template_merge;

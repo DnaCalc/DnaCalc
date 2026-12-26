@@ -200,13 +200,17 @@ pub(crate) fn run_at(locale: Option<calc_host::FormatProfile>, parts: &str, body
 
 /// Every case of a file gives its result in both engines.
 fn all_run(cases: &str) {
+    all_run_with(SEED, cases);
+}
+
+fn all_run_with(seed: &str, cases: &str) {
     let mut wrong = Vec::new();
     for case in cases.split("\n# ") {
         let (head, body) = case.trim_start_matches("# ").split_once('\n').expect("a case has a body");
         let (name, expected) = head.split_once(" | ").expect("a case has a result");
         let (name, culture) = name.split_once(" in ").unwrap_or((name, "en-US"));
         for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
-            let answer = run_in(culture, SEED, body, backend);
+            let answer = run_in(culture, seed, body, backend);
             if !answer.trim_end().eq_ignore_ascii_case(expected.trim()) {
                 wrong.push(format!("{name} in {backend:?}: {answer}, expected {expected}"));
             }
@@ -377,6 +381,93 @@ fn shapes_of_cells() {
 #[test]
 fn shape_looks() {
     all_run(include_str!("fixtures/ordinary-macros/shape_looks.txt"));
+}
+
+/// The box of a note as a shape: size, place, fill, font and fit to the text (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn note_shapes() {
+    all_run(include_str!("fixtures/ordinary-macros/note_shapes.txt"));
+}
+
+/// `Application.FindFormat` and `ReplaceFormat` with Find and Replace (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn sought_formats() {
+    all_run(include_str!("fixtures/ordinary-macros/sought_formats.txt"));
+}
+
+/// Members that recorded macros and add-ins use every day (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn everyday() {
+    all_run(include_str!("fixtures/ordinary-macros/everyday.txt"));
+}
+
+/// Threaded comments (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn threads() {
+    all_run(include_str!("fixtures/ordinary-macros/threads.txt"));
+}
+
+/// What `Application.Run` hands to a macro and gives back (dc-oxh8w). Not asked of Excel yet.
+#[test]
+fn run_values() {
+    const RUN: &str = r#"
+Public Function TellKind(v As Variant) As String
+ TellKind = TypeName(v)
+End Function
+Public Function GiveBack(v As Variant) As Variant
+ GiveBack = v
+End Function
+Public Function PlaceOf(cells As Range) As String
+ PlaceOf = cells.Address
+End Function
+Public Function Wider(cells As Range) As Range
+ Set Wider = cells.Resize(cells.Rows.Count + 1, cells.Columns.Count + 1)
+End Function
+Public Function NameOf(o As Object) As String
+ NameOf = o.Name
+End Function
+Public Function SumOf(a() As Double) As Double
+ Dim i As Long
+ For i = LBound(a) To UBound(a): SumOf = SumOf + a(i): Next
+End Function
+Public Function SumAll(v As Variant) As Double
+ Dim one
+ For Each one In v: SumAll = SumAll + one: Next
+End Function
+Public Function Letters() As String()
+ Dim a(1) As String
+ a(0) = "a": a(1) = "b"
+ Letters = a
+End Function
+Public Sub AddTo(c As Collection, ByVal what As String)
+ c.Add what
+End Sub
+Public Function NewList() As Collection
+ Set NewList = New Collection
+ NewList.Add 1
+End Function
+Public Sub Raise(ByRef n As Long)
+ n = n + 1
+End Sub
+Public Function Declared(ByVal d As Double, ByVal n As Long, ByVal b As Boolean) As String
+ Declared = d & " " & n & " " & b
+End Function
+Public Function LeftOut(Optional a As Variant, Optional b As Variant) As String
+ LeftOut = IsMissing(a) & " " & b
+End Function
+Public Function Through(v As Variant) As Variant
+ Through = Application.Run("SumAll", v)
+End Function
+Public Sub DoNothing()
+End Sub
+"#;
+    all_run_with(&format!("{SEED}\n{RUN}"), include_str!("fixtures/ordinary-macros/run_values.txt"));
+}
+
+/// What `Shape.OLEFormat` and `Shape.DrawingObject` give (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn drawing_objects() {
+    all_run(include_str!("fixtures/ordinary-macros/drawing_objects.txt"));
 }
 
 /// What Excel 16.0.20729 answered on cells that move with their rules and merged areas, indexes with fractions, colours as

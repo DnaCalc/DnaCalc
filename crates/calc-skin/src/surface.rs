@@ -227,6 +227,9 @@ pub enum PromptValue {
 pub enum FileKind {
     Open,
     SaveAs,
+    /// A folder: every file in it is granted under its path from the folder, which begins the path (`Data/2026/a.csv`).
+    /// New in 1.85.
+    Folder,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -625,7 +628,8 @@ impl SurfaceAnswer {
             }
             (SurfaceBody::Prompt(Prompt::ApplicationInput { .. }), Self::Cancelled) => true,
             (SurfaceBody::FilePrompt(prompt), Self::Files(files)) => {
-                !files.is_empty() && (prompt.multi_select || files.len() == 1)
+                // A folder comes as its files.
+                !files.is_empty() && (prompt.multi_select || prompt.kind == FileKind::Folder || files.len() == 1)
             }
             (SurfaceBody::FilePrompt(_), Self::Cancelled) => true,
             (SurfaceBody::Alert(alert), Self::Choice(code)) => alert.choices.iter().any(|choice| choice.code == *code),

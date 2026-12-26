@@ -42,3 +42,29 @@ pub fn set_page_exporter(exporter: PageExporter) {
 pub fn page_exporter() -> Option<PageExporter> {
     EXPORTER.get().copied()
 }
+
+/// A picture of cells for `Range.CopyPicture`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CellPicture {
+    pub sheet: SheetId,
+    pub cells: GridArea,
+    /// As the cells look on the screen, with its grid lines, and not as they print.
+    pub screen: bool,
+    /// The pixels in an inch.
+    pub dpi: u32,
+}
+
+/// Draws cells of an open workbook and gives the bytes of a PNG file.
+pub type CellPainter = fn(&HostSession, &CellPicture) -> Result<Vec<u8>, String>;
+
+static CELL_PAINTER: std::sync::OnceLock<CellPainter> = std::sync::OnceLock::new();
+
+/// Install the painter of cells; the first installation stays.
+pub fn set_cell_painter(painter: CellPainter) {
+    let _ = CELL_PAINTER.set(painter);
+}
+
+/// The installed painter of cells, if any.
+pub fn cell_painter() -> Option<CellPainter> {
+    CELL_PAINTER.get().copied()
+}

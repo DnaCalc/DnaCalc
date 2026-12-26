@@ -3,6 +3,7 @@
 //! program's ([`App`]), and reach the workbook of the window that [`App::window`] gives.
 use super::{App, HOST, Options};
 use crate::carrier::SkinCarrier;
+use crate::journal::Number;
 use calc_platform_desktop::{Shell, StartLook, StartingWebView, WebView, WebViewOptions};
 use std::{
     cell::{Cell, RefCell},
@@ -27,6 +28,8 @@ pub(super) struct Window {
     /// The name and content of the file, or the copy, that the workbook began as: the page's journal starts there.
     pub(super) opened: RefCell<Option<(String, Vec<u8>)>>,
     pub(super) title: RefCell<String>,
+    /// What the page was last told of updates.
+    pub(super) update_told: RefCell<String>,
     pub(super) macros: super::macro_tools::WindowMacros,
 }
 
@@ -49,7 +52,7 @@ impl Window {
         shell: Rc<Shell>,
         browser: Option<StartingWebView>,
         options: &Options,
-        number: u32,
+        number: Number,
     ) -> Result<Self, String> {
         let frame = shell.workbook_hwnd();
         let (web, journal) = browser.map(|browser| page(browser, options, number)).transpose()?.unzip();
@@ -64,6 +67,7 @@ impl Window {
             given: RefCell::default(),
             opened: RefCell::default(),
             title: RefCell::default(),
+            update_told: RefCell::default(),
             macros: super::macro_tools::WindowMacros::new(options.edit_macros),
         })
     }
@@ -107,7 +111,7 @@ pub(super) fn start_look() -> StartLook {
 fn page(
     browser: StartingWebView,
     options: &Options,
-    number: u32,
+    number: Number,
 ) -> Result<(WebView, crate::journal::DesktopSession), String> {
     let user_data = calc_platform_desktop::folders::page_data();
     let deployment = calc_platform_desktop::deployment::read(options.deployment.as_deref())?;

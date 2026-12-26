@@ -73,6 +73,12 @@ mod browser {
         Ok(())
     }
 
+    /// The file's name, or its path from the folder that the person chose, which begins with the folder's name.
+    fn place_of(file: &web_sys::File) -> String {
+        let path = js_sys::Reflect::get(file, &"webkitRelativePath".into()).ok().and_then(|path| path.as_string());
+        path.filter(|path| !path.is_empty()).unwrap_or_else(|| file.name())
+    }
+
     /// What the program did about the macros in a code editor.
     fn receive_macro_news(window: &web_sys::Window, state: Session) -> Result<(), JsValue> {
         let hear = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
@@ -96,7 +102,7 @@ mod browser {
             let mut read = Vec::new();
             for file in files {
                 match wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
-                    Ok(bytes) => read.push((file.name(), js_sys::Uint8Array::new(&bytes).to_vec())),
+                    Ok(bytes) => read.push((place_of(&file), js_sys::Uint8Array::new(&bytes).to_vec())),
                     Err(_) => return done(Err(format!("Could not read {}", file.name()))),
                 }
             }
@@ -107,6 +113,9 @@ mod browser {
     #[wasm_bindgen(start)]
     pub fn start() -> Result<(), JsValue> {
         let window = web_sys::window().ok_or("No browser window")?;
+        if js_sys::Reflect::has(&window, &"__dnacalcDesktop".into())? {
+            dna_kit::ribbon::RibbonProfile::show_developer();
+        }
         let document = window.document().ok_or("No document")?;
         let root = document
             .get_element_by_id("dna-classic")
