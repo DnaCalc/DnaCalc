@@ -180,7 +180,7 @@ is `hourly.log` beside it.
 Excel updates by itself, and an update can change an answer: 16.0.20729 passes on an error given to FIELDVALUE, where
 16.0.20625 answered #FIELD!. So a fixed set of questions is asked again soon after each new version. It is these sets in
 `tools/xtask-harness/cell-context/`: `functions-after-the-update` (errors and arguments left out, 379 functions),
-`functions-missing-arguments`, `functions-text-after-the-update`, `functions-text-round-2` and `functions-text-round-3`.
+`functions-numbers-after-the-update` (ordinary numbers and texts), `functions-missing-arguments`, `functions-text-after-the-update`, `functions-text-round-2` and `functions-text-round-3`.
 
 1. Copy each set to a folder of its own, since the answers are written beside it. Excel must have the region and the
    separators of the earlier answers (en-ZA, a point, a space).
