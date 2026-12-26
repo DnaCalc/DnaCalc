@@ -13,8 +13,8 @@ public sealed record DnaCalcCompletion(string Label, string Kind, string Descrip
 public sealed record DnaCalcCallInfo(string Name, string Signature, string Description, int Argument);
 
 /// <summary>The functions, and formulas of them.</summary>
-public unsafe class DnaCalcFormulas(string locale = "en-US", DateTime? now = null, ulong seed = 0, bool date1904 = false, DnaCalcProcessor processor = DnaCalcProcessor.Default)
-    : DnaCalcFunctions(locale, now, seed, date1904, processor)
+public unsafe class DnaCalcFormulas(string locale = "en-US", DateTime? now = null, ulong seed = 0, bool date1904 = false, DnaCalcProcessor processor = DnaCalcProcessor.Default, int excelVersion = 0)
+    : DnaCalcFunctions(locale, now, seed, date1904, processor, excelVersion)
 {
     readonly List<GCHandle> _defined = new();
 

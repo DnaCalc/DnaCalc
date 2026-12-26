@@ -92,8 +92,9 @@ pub enum Commit {
     EditRange(crate::dialogs::edit_ranges::Step),
     /// Keep these as the user's own fill lists. No workbook changes.
     FillLists(Vec<Vec<String>>),
-    /// Calculate as this processor, and keep that as the person's own setting.
-    Processor(calc_skin::Processor),
+    /// Calculate as this processor and this version of Excel, and keep that as the person's own setting. What is
+    /// absent stays.
+    CalculateAs { processor: Option<calc_skin::Processor>, excel: Option<u32> },
     /// Change what macros may do, in the open workbook and in those the person has not decided about.
     MacroSecurity(crate::dialogs::macro_security::Change),
     /// Let tables do this by themselves, and keep that as the person's own setting.
@@ -520,7 +521,14 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         Commit::EditRange(step) => crate::dialogs::edit_ranges::proceed(session, target, step, range)?,
         Commit::Run(operation, notice) => session.operate(operation, notice),
         Commit::FillLists(lists) => crate::fill_lists::set(session, lists),
-        Commit::Processor(processor) => crate::processor::choose(session, processor),
+        Commit::CalculateAs { processor, excel } => {
+            if let Some(processor) = processor {
+                crate::processor::choose(session, processor);
+            }
+            if let Some(version) = excel {
+                crate::excel_version::choose(session, version);
+            }
+        }
         Commit::MacroSecurity(change) => crate::dialogs::macro_security::apply(session, change),
         Commit::TableTyping(typing) => crate::table_typing::choose(session, typing),
         Commit::Report { note, email, remember } => crate::dialogs::report::submit(session, note, email, remember),

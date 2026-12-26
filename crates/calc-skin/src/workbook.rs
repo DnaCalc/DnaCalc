@@ -758,6 +758,9 @@ pub struct WorkbookSummary {
     /// Whose processor's last digits the application calculates. New in 1.67.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processor: Option<ProcessorFacts>,
+    /// The version of Excel whose answers the application gives. New in 1.93.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excel_version: Option<ExcelVersionFacts>,
     /// What tables do by themselves after an entry. New in 1.75.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table_typing: Option<TableTyping>,
@@ -814,6 +817,14 @@ pub struct ProcessorFacts {
     pub in_use: Processor,
     /// Whether [`Processor::This`] can be chosen: not in a browser, which does not reach those instructions.
     pub this_available: bool,
+}
+
+/// The Excel version choice of the application now, each version by the name Microsoft gives it: 2611. New in 1.93.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExcelVersionFacts {
+    pub in_use: u32,
+    /// The versions that can be chosen, newest first. The first is the default.
+    pub known: Vec<u32>,
 }
 
 /// Authored changes compared with the open workbook.
@@ -1056,6 +1067,10 @@ pub struct WorkbookCell {
     /// Only General may shorten a number to fewer decimals or scientific notation.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub general_number: bool,
+    /// The number is entered, not calculated, and its format shows it as a date, so the fill handle can continue it by
+    /// days, weekdays, months or years. New in 1.94.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub entered_date: bool,
     /// The worksheet's authored Wrap Text setting.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wrap_text: bool,
@@ -3251,6 +3266,9 @@ pub enum Operation {
     Revert(EntryId),
     /// The default: the level of what the person has not decided about. On a page, that of its workbooks.
     SetMacroSecurity(crate::MacroSecurity),
+    /// Whether Unguarded macros and add-ins may read and change macro code (`Workbook.VBProject`), on this computer.
+    /// New in 1.95.
+    SetMacroCodeAccess(bool),
     /// Let the macros of this file run, as far as the program allows. [`Operation::SetWorkbookMacros`] says how far.
     EnableFileMacros { workbook: WorkbookId },
     /// The person's own level for this workbook, one of [`crate::FileMacros::levels`], or `None` for the default. The
@@ -3296,6 +3314,9 @@ pub enum Operation {
     /// Calculate as this processor in every workbook of the application, open now or later. No file keeps it.
     /// New in 1.67.
     SetProcessor(Processor),
+    /// Give the answers of this version of Excel, one of [`ExcelVersionFacts::known`], in every workbook of the
+    /// application, open now or later. No file keeps it. New in 1.93.
+    SetExcelVersion(u32),
     /// What tables do by themselves after an entry. No file keeps it, and it leaves no step to undo. New in 1.75.
     SetTableTyping(TableTyping),
     /// Data > Refresh All: every PivotTable reads its source again. New in 1.59.
@@ -3419,10 +3440,12 @@ impl Operation {
             Operation::EnableFileMacros { .. } | Operation::SetWorkbookMacros { .. } | Operation::RunMacro { .. } | Operation::PressMacroKey { .. } | Operation::ControlInput { .. } | Operation::UseObject { .. } | Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::ChangeEditRange { .. } | Operation::UnlockRange { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
             // These leave the workbook as it is.
             Operation::SetMacroSecurity(_)
+            | Operation::SetMacroCodeAccess(_)
             | Operation::SetWindowsCompatibility { .. }
             | Operation::SwitchWorkbook { .. }
             | Operation::CloseWorkbook { .. }
             | Operation::SetProcessor(_)
+            | Operation::SetExcelVersion(_)
             | Operation::SetTableTyping(_)
             | Operation::Propose(_)
             | Operation::Say { .. }

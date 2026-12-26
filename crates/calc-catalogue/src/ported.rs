@@ -389,7 +389,7 @@ pub mod host_facts {
     7 "GETPIVOTDATA" (2, 254) [R "data_field", R "pivot_table", V "field1", V "item1"] groups (2, 2, 0);
         traits lift_computed_array, take_reference_array; context [NumericMode, Cells, NumberSeparators, Host]; ;
     8 "TRANSPOSE" (1, 1) [R "array" ~ AggregateAlwaysIntersectReference + kept_references] traits value_error_references; three_d (None, None, Some(&[])); context [NumericMode, Cells]; ;
-    9 "FIELDVALUE" (2, 2) [V "value" ~ SingleValue, V "field_name" ~ SingleValue] context [NumericMode]; ;
+    9 "FIELDVALUE" (2, 2) [V "value" ~ SingleValue, V "field_name" ~ SingleValue] context [NumericMode, ExcelVersion]; ;
     }
 }
 
@@ -455,7 +455,7 @@ pub mod dates {
     pub const SECOND: FunctionId = FunctionId::new(CODE, 8);
     data_family! {
         code: CODE;
-    1 "DATE" (3, 3) [V "year", V "month", V "day"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators, LotusEvaluation]; ;
+    1 "DATE" (3, 3) [V "year", V "month", V "day"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators, LotusEvaluation, ExcelVersion]; ;
     2 "TIME" (3, 3) [V "hour", V "minute", V "second"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
     3 "YEAR" (1, 1) [V "serial_number"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
     4 "MONTH" (1, 1) [V "serial_number"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;

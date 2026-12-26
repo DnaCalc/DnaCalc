@@ -8,7 +8,7 @@ pub mod page;
 pub mod value;
 
 use calc_func::locale::{CalcEnvironment, DateSystem, FormatProfile};
-use calc_func::{FunctionFault, Notation, Processor, RandomSource};
+use calc_func::{ExcelVersion, FunctionFault, Notation, Processor, RandomSource};
 use calc_value::{CalcValue, NumericMode, WorksheetErrorCode};
 use direct::Cells;
 use std::any::Any;
@@ -48,7 +48,7 @@ pub struct Settings {
     pub now: f64,
     pub seed: u64,
     pub processor: u32,
-    pub reserved: u32,
+    pub excel_version: u32,
 }
 
 /// What a larger library keeps with the engine.
@@ -70,6 +70,8 @@ pub struct Engine {
     pub processor: Processor,
     /// `processor` for the calculations.
     pub numeric: NumericMode,
+    /// The version of Excel whose answers a calculation gives. It never changes either.
+    pub excel_version: ExcelVersion,
     random: Rc<Cell<u64>>,
     parts: RefCell<Vec<Rc<dyn Part>>>,
     /// In UTF-16 with a zero at its end.
@@ -150,6 +152,7 @@ impl Engine {
         let epoch = if self.date_1904 { 1462. } else { 0. };
         CalcEnvironment {
             compatibility_version: 1,
+            excel_version: self.excel_version,
             date_system: if self.date_1904 {
                 DateSystem::System1904
             } else {
@@ -382,9 +385,13 @@ pub unsafe extern "system" fn dna_engine_new(
     let Ok(numeric) = processor.numeric_mode() else {
         return REFUSED;
     };
-    if given.is_some_and(|given| given.reserved != 0) {
-        return REFUSED;
-    }
+    let excel_version = match given.map_or(0, |given| given.excel_version) {
+        0 => ExcelVersion::NEWEST,
+        name => match ExcelVersion::named(name) {
+            Some(version) => version,
+            None => return REFUSED,
+        },
+    };
     let seed = given.map(|given| given.seed).filter(|seed| *seed != 0);
     let made = Engine {
         thread: std::thread::current().id(),
@@ -394,6 +401,7 @@ pub unsafe extern "system" fn dna_engine_new(
         seed,
         processor,
         numeric,
+        excel_version,
         random: Rc::new(Cell::new(seed.unwrap_or_else(|| system_clock().to_bits()))),
         parts: Default::default(),
         error: RefCell::new(vec![0]),
@@ -422,6 +430,12 @@ pub unsafe extern "system" fn dna_processor(engine: *const Engine) -> u32 {
         Some(Processor::Intel) => 2,
         Some(Processor::Amd) => 3,
     }
+}
+
+/// The version of Excel whose answers the engine gives, 2611 for one; 0 without an engine.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn dna_excel_version(engine: *const Engine) -> u32 {
+    unsafe { engine.as_ref() }.map_or(0, |engine| engine.excel_version.name())
 }
 
 #[unsafe(no_mangle)]

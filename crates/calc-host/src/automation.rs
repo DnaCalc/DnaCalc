@@ -42,7 +42,7 @@ pub use registered_macros::{AddinCommands, CallAddin};
 mod scheduled;
 pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
 pub use books::{
-    AppCalculate, BookFactory, BookRunner, BookTarget, Told, HostRuntime, PausableMacro, ReadFile, opener_events_enabled, macro_and_book, set_book_factory,
+    AppCalculate, BookFactory, BookRunner, BookTarget, ChangedCode, MadeBy, Renewed, Told, HostRuntime, PausableMacro, ReadFile, opener_events_enabled, macro_and_book, set_book_factory,
     set_book_read_only,
 };
 
@@ -69,6 +69,8 @@ mod chart_sheets;
 pub(crate) mod find;
 pub(crate) mod formula;
 pub(crate) mod custom_xml;
+pub(crate) mod macro_code;
+mod module_text;
 mod link_values;
 mod mail_links;
 mod more_members;
@@ -173,6 +175,11 @@ pub enum InputBoxAnswer {
 /// The application supplies access, never a copied value reader. `None` means no admitted
 /// worksheet invocation; `Some(Err(..))` must never fall back to the command route.
 pub trait AutomationHost: ApplicationHost {
+    /// Whether the code that calls runs at the level Guarded, also where the object model has a level of its own.
+    fn runs_guarded(&self) -> bool {
+        false
+    }
+
     /// Get a control by its VBA code name on a worksheet owned by this scope.
     fn worksheet_control(&self, _sheet: SheetId, _name: &str) -> Option<Reply> {
         None
@@ -712,6 +719,7 @@ impl WorkbookAutomation {
         Self::register_pivot_tables(&mut handlers);
         Self::register_pivot_macros(&mut handlers);
         Self::register_custom_xml(&mut handlers);
+        Self::register_macro_code(&mut handlers);
         // Printing registers likewise (dc-oxh8w.8).
         let _ = Self::register_print(&mut handlers);
         let _ = Self::register_window(&mut handlers);
@@ -821,12 +829,18 @@ impl WorkbookAutomation {
     }
     /// Create a session observer that forwards workbook events to `events`.
     pub fn observer(self: &Rc<Self>, events: Rc<dyn EventSource>) -> Rc<dyn WorkbookEventObserver> {
-        Rc::new(AutomationObserver { model: self.clone(), events, from_start: Cell::new(false) })
+        Rc::new(AutomationObserver { model: self.clone(), events, from_start: Cell::new(false), open_told: Cell::new(false) })
     }
 
     /// As [`Self::observer`], for a workbook that is being made: `events` hears NewWorkbook too, once.
     pub fn observer_from_start(self: &Rc<Self>, events: Rc<dyn EventSource>) -> Rc<dyn WorkbookEventObserver> {
-        Rc::new(AutomationObserver { model: self.clone(), events, from_start: Cell::new(true) })
+        Rc::new(AutomationObserver { model: self.clone(), events, from_start: Cell::new(true), open_told: Cell::new(false) })
+    }
+
+    /// As [`Self::observer`], for a workbook that `events` was told of with [`Self::announce`]. The session tells of
+    /// its opening once more, when the macros of its file have started.
+    pub fn observer_after_open(self: &Rc<Self>, events: Rc<dyn EventSource>) -> Rc<dyn WorkbookEventObserver> {
+        Rc::new(AutomationObserver { model: self.clone(), events, from_start: Cell::new(false), open_told: Cell::new(true) })
     }
 
     /// Tell `events` that this workbook is open now: Excel's `WorkbookOpen` for a file, and `NewWorkbook` for one that has none.
@@ -835,6 +849,14 @@ impl WorkbookAutomation {
         self.with_event_session(session, false, || {
             events.raise(&self.application(), "AppEvents", event, &[AutoValue::Object(self.workbook_object()?)])
         })
+    }
+
+    /// Tell `observer` that this workbook and its window are the active ones, when a person opened it or made it new.
+    pub fn announce_active(&self, session: &mut HostSession, observer: &dyn WorkbookEventObserver) -> Result<(), String> {
+        let window = self.runtime().windows.active(self.workbook_identity().map_err(|why| why.description())?);
+        let book = observer.document_event(session, &crate::DocumentEvent::WorkbookActivation { active: true, told: true }, &mut false);
+        let window = crate::DocumentEvent::WindowActivation { window, active: true, told: true };
+        book.and(observer.document_event(session, &window, &mut false))
     }
 
     /// Forward this workbook's ordinary session events to the application's VBA subscribers.
@@ -854,6 +876,11 @@ impl WorkbookAutomation {
         let _cancel_key_scope = runtime.app.cancel_key_scope();
         self.context_changed(session);
         let loan = EventLoan(RefCell::new(session), strict_file_provenance);
+        // Changed macros that run beside the project they come from: what they ask of the application is about this loan.
+        if let Ok(own) = self.workbook_identity() && runtime.runs_beside(own) {
+            let handle: Rc<dyn crate::runtime::BookHandle> = self.clone();
+            return runtime.standing_in(own, &handle, || runtime.call_stack.lend(self, &loan, call));
+        }
         runtime.call_stack.lend(self, &loan, call)
     }
     /// Whether this workbook's session is lent to a running macro or event, so other workbooks'
@@ -1002,7 +1029,9 @@ impl WorkbookAutomation {
             Some(old) if Rc::ptr_eq(&old.identity, &identity) || !old.from_session
         );
         let workbook = if same_workbook {
-            previous.as_ref().expect("previous scope").workbook
+            let workbook = previous.as_ref().expect("previous scope").workbook;
+            self.runtime().name_scope(workbook, &identity);
+            workbook
         } else {
             if let Some(old) = previous.as_ref() {
                 self.runtime().leave_scope(old.workbook);
@@ -2282,6 +2311,9 @@ impl ObjectModel for WorkbookAutomation {
     fn application(&self) -> ObjectRef {
         self.fallback.application()
     }
+    fn take_changed_arguments(&self) -> Vec<(usize, AutoValue)> {
+        std::mem::take(&mut *self.runtime().app.changed_arguments.borrow_mut())
+    }
     fn identity_space(&self) -> usize {
         Rc::as_ptr(&self.runtime()).cast::<()>() as usize
     }
@@ -2299,6 +2331,14 @@ impl ObjectModel for WorkbookAutomation {
         let newest = if self.handlers.implements(call.interface, call.member) { None } else { call.newest() };
         let call = newest.as_ref().unwrap_or(call);
         self.policy.check(call)?;
+        // Also where another workbook, with a level of its own, answers.
+        let code = matches!(target.key, ObjectKey::BookPart { part: calc_object_model::BookPart::Code(_), .. });
+        if code || matches!(call.member.name.as_str(), "VBProject" | "VBE") && call.member.invoke == InvokeKind::Get {
+            self.may_reach_code()?;
+        }
+        if !code && call.member.invoke != InvokeKind::Get {
+            self.run_changed_code();
+        }
         self.follow_open_links(call);
         if calc_object_model::command_bars::CommandBars::handles(target, call) {
             if let Some(refusal) = self.host.with_invocation(&mut |_| {
@@ -2658,6 +2698,8 @@ pub struct AutomationObserver {
     model: Rc<WorkbookAutomation>,
     events: Rc<dyn EventSource>,
     from_start: Cell<bool>,
+    /// The listeners know already that the workbook opened.
+    open_told: Cell<bool>,
 }
 impl AutomationObserver {
     /// An event of the workbook: `name` on the workbook, and `whole`, with the workbook first, on the Application.
@@ -2802,6 +2844,9 @@ impl WorkbookEventObserver for AutomationObserver {
     }
 
     fn workbook_open(&self, session: &mut HostSession) -> Result<(), String> {
+        if self.open_told.take() {
+            return Ok(());
+        }
         let events_enabled = session.workbook_events_switch();
         self.model
             .with_event_session(session, false, || {

@@ -82,7 +82,7 @@ pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
 pub use own_windows::OwnWindows;
 pub use pace::Pace;
-pub use query::{autofit_contents, cells_as_page, print_pages};
+pub use query::{autofit_contents, cells_as_page, object_as_page, print_pages};
 pub use macros::{MacroCarrier, RunningProject};
 pub use functions::FunctionInfoReader;
 pub use office_addins::{LoadedOfficeAddin, OfficeAddins, OfficeEngine, OfficeGives, join_functions};
@@ -1868,6 +1868,10 @@ impl WorkbookPort for Connection {
                 self.choose_macro_mode(&mut state, mode)?;
                 return Ok(before);
             }
+            Operation::SetMacroCodeAccess(allowed) => {
+                self.allow_macro_code(&state, allowed)?;
+                return Ok(before);
+            }
             Operation::Addin(command) => {
                 if let AddinCommand::Run { id, command } = command {
                     self.check_write(&state)?;
@@ -2032,6 +2036,16 @@ impl WorkbookPort for Connection {
                 let stamp = dispatch(&mut state, SkinIntent::SetNumericMode(numeric))?;
                 // The application's other workbooks, and those it opens later.
                 state.runtime.set_processor(chosen).map_err(refused)?;
+                return Ok(stamp);
+            }
+            Operation::SetExcelVersion(name) => {
+                self.check_write(&state)?;
+                let Some(version) = calc_func::ExcelVersion::named(name) else {
+                    return Err(Refusal::Excel { reason: format!("DNA Calc does not know Excel version {name}") });
+                };
+                let stamp = dispatch(&mut state, SkinIntent::SetExcelVersion(version))?;
+                // The application's other workbooks, and those it opens later.
+                state.runtime.set_excel_version(version);
                 return Ok(stamp);
             }
             Operation::SetTableTyping(typing) => {
@@ -2905,7 +2919,7 @@ impl Connection {
         })?;
         let file = self.host.borrow_mut().macros.take_file(&name, &bytes);
         let origin = file.as_ref().map(|(_, origin)| *origin).unwrap_or_default();
-        let has_project = session.host().loaded().has_vba_project();
+        let has_project = session.host().has_vba_project();
         let choice = self.host.borrow().choice_for(
             file.as_ref().map(|(path, _)| path.as_str()),
             origin,

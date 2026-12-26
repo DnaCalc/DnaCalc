@@ -431,6 +431,65 @@ End Function"#,
     assert_eq!(pages("nothing.pdf"), Some(1));
 }
 
+/// A picture of a turned shape, pasted into a chart and exported, and a chart as a page of its own (dc-3zb90).
+#[test]
+fn a_macro_takes_pictures_of_shapes_and_charts() {
+    let folder = PathBuf::from(temp("macro-pictures"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let book = dialog_workbook(
+        "macro-pictures.xlsm",
+        r#"Public Function TakePictures(ByVal folder As String) As String
+ Dim sheet As Worksheet, box As Shape, chart As ChartObject
+ Set sheet = ActiveSheet
+ sheet.Range("A1:B4").Value = 3
+ Set box = sheet.Shapes.AddShape(msoShapeRoundedRectangle, 40, 30, 120, 60)
+ box.TextFrame.Characters.Text = "Hello there"
+ box.Rotation = 20
+ box.CopyPicture
+ Set chart = sheet.ChartObjects.Add(200, 220, 240, 160)
+ chart.Chart.Export folder & "before.png"
+ chart.Chart.Paste
+ chart.Chart.Export folder & "after.png"
+ chart.Chart.SetSourceData sheet.Range("A1:B4")
+ chart.Chart.ExportAsFixedFormat xlTypePDF, folder & "chart.pdf"
+ TakePictures = chart.Chart.Shapes.Count
+End Function"#,
+    );
+    let (report, code, _) = dnacalc(&[
+        "run", &book, "--macro", "TakePictures", "--arg", &format!("{}/", folder.display()), "--macro-level", "unguarded", "--json",
+    ]);
+    assert_eq!((code, &report["result"]["value"]), (0, &serde_json::json!("1")), "{report}");
+    let read = |name: &str| std::fs::read(folder.join(name)).unwrap_or_else(|error| panic!("{name}: {error}"));
+    assert!(read("after.png").starts_with(b"\x89PNG") && read("after.png").len() > read("before.png").len() + 2_000);
+    let page = read("chart.pdf");
+    assert!(page.starts_with(b"%PDF-") && String::from_utf8_lossy(&page).contains("/Type/Pages/Count 1/"));
+}
+
+/// A macro reaches macro code only in a run that allows it, and never at Guarded.
+#[test]
+fn a_macro_writes_macros_only_when_the_run_allows_it() {
+    let book = dialog_workbook(
+        "macro-code.xlsm",
+        r#"Public Function Written() As String
+ Dim part As Object
+ On Error GoTo Refused
+ Set part = ThisWorkbook.VBProject.VBComponents.Add(1)
+ part.CodeModule.AddFromString "Public Function Seven() As Long" & vbCrLf & "Seven = 7" & vbCrLf & "End Function"
+ Written = Application.Run("Seven")
+ Exit Function
+Refused:
+ Written = Err.Number & " " & Err.Description
+End Function"#,
+    );
+    let refused = "1004 Programmatic access to Visual Basic Project is not trusted";
+    for (level, allowed, answer) in [("unguarded", true, "7"), ("unguarded", false, refused), ("guarded", true, refused)] {
+        let mut run = vec!["run", &book, "--macro", "Written", "--macro-level", level, "--json"];
+        run.extend(allowed.then_some("--macro-code-access"));
+        let (report, code, _) = dnacalc(&run);
+        assert_eq!((code, &report["result"]["value"]), (0, &serde_json::json!(answer)), "{level} {allowed}: {report}");
+    }
+}
+
 /// Native-only: runs a Linux serve process with a disposable settings directory.
 #[cfg(target_os = "linux")]
 #[test]

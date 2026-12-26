@@ -1,0 +1,42 @@
+Project	property ActiveChart
+Project	property Author
+Project	property Colors
+Project	property CommandBars
+Project	property FileFormat
+Project	property FullName
+Project	property Name
+Project	property FullNameURLEncoded
+Project	property ActiveSlicer
+Project	property Next
+Project	property Previous
+Project	property CircularReference
+Project	property OnCalculate
+Project	property Range
+Project	property _AutoFilter
+Project	property AutoFilter
+Add	Add 11
+Add	count
+Add	left
+Add	left (2)
+Add	left (3)
+Code	Lines(Integer 1, Integer 2)
+Code	Lines(Integer 1, Integer 0)
+Code	Lines(Integer 0, Integer 1)
+Code	Lines(Integer 500, Integer 1)
+Code	Lines(Integer 2, Integer 500)
+Code	Lines(Integer 1, Integer -1)
+Code	spacing
+Events	CreateEventProc(String Change, String Worksheet)
+Events	sheet
+Files	text Facts
+Files	imported (3)
+Files	from file
+References	is
+References	left
+Editor	CodePanes
+Editor	Windows
+Editor	CommandBars
+Editor	SelectedVBComponent
+Editor	ActiveWindow
+Editor	ActiveCodePane
+Editor	Caption
