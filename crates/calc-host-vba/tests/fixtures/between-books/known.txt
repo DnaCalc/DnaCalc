@@ -1,75 +1,19 @@
-+copy	both saved	Goal!Target	B6 {='[Source]Other One'!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood}
-+copy	both saved	Goal!Target	B7 {=SUM('[Source]Other One'!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal}
-+copy	both saved	Goal!Target	B8 {=Rate*2} {Error 2023} {b0 c16777215 nGeneral sNormal}
-+copy	both saved	Goal!Target	C11 {=VLOOKUP(20,'[Source]Other One'!$A$1:$A$5,1,FALSE)} {Error 2042} {b0 c16777215 nGeneral sNormal}
-+copy	both saved	name Goal Rate	='[Source]Other One'!$A$1
-+copy	source closed	Goal!Target	B6 {='[Source]Other One'!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood}
-+copy	source closed	Goal!Target	B7 {=SUM('[Source]Other One'!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal}
-+copy	source closed	Goal!Target	B8 {=Rate*2} {Error 2023} {b0 c16777215 nGeneral sNormal}
-+copy	source closed	Goal!Target	C11 {=VLOOKUP(20,'[Source]Other One'!$A$1:$A$5,1,FALSE)} {Error 2042} {b0 c16777215 nGeneral sNormal}
-+copy	source closed	name Goal Rate	='[Source]Other One'!$A$1
-+copy	source saved	Goal!Target	B6 {='[Source]Other One'!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood}
-+copy	source saved	Goal!Target	B7 {=SUM('[Source]Other One'!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal}
-+copy	source saved	Goal!Target	B8 {=Rate*2} {Error 2023} {b0 c16777215 nGeneral sNormal}
-+copy	source saved	Goal!Target	C11 {=VLOOKUP(20,'[Source]Other One'!$A$1:$A$5,1,FALSE)} {Error 2042} {b0 c16777215 nGeneral sNormal}
-+copy	source saved	name Goal Rate	='[Source]Other One'!$A$1
-+copy	source sheet renamed, row inserted	Goal!Target	B6 {='[Source]Other One'!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood}
-+copy	source sheet renamed, row inserted	Goal!Target	B7 {=SUM('[Source]Other One'!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal}
-+copy	source sheet renamed, row inserted	Goal!Target	B8 {=Rate*2} {Error 2023} {b0 c16777215 nGeneral sNormal}
-+copy	source sheet renamed, row inserted	Goal!Target	C11 {=VLOOKUP(20,'[Source]Other One'!$A$1:$A$5,1,FALSE)} {Error 2042} {b0 c16777215 nGeneral sNormal}
-+copy	source sheet renamed, row inserted	name Goal Rate	='[Source]Other One'!$A$1
-+cut a table	after	Goal!Target	H1 {=SUM('[Source]Other One'!$F$2:$F$3)} {3} {b0 c16777215 nGeneral sNormal}
-+cut a table	after	Goal!Target	H2 {='[Source]Other One'!$E$1} {Item} {b0 c16777215 nGeneral sNormal}
-+cut a table	after	links Goal	Source
++cut a table	after	Goal!Target	H1 {=SUM(Target!$C$13:$C$14)} {3} {b0 c16777215 nGeneral sNormal}
++cut a table	after	Goal!Target	H2 {=Target!$B$12} {Item} {b0 c16777215 nGeneral sNormal}
 +cut a table	after copy	Goal!Target	H1 {=SUM('[Source]Other One'!$F$2:$F$3)} {3} {b0 c16777215 nGeneral sNormal}
 +cut a table	after copy	Goal!Target	H2 {='[Source]Other One'!$E$1} {Item} {b0 c16777215 nGeneral sNormal}
-+cut a table	cut the table	failed	1004 Range.PasteSpecial failed: A table can't be cut into another workbook yet. Copy it, and delete it afterwards.
 +cut a table	formulas	Goal!Target	H1 {=SUM('[Source]Other One'!$F$2:$F$3)} {3} {b0 c16777215 nGeneral sNormal}
 +cut a table	formulas	Goal!Target	H2 {='[Source]Other One'!$E$1} {Item} {b0 c16777215 nGeneral sNormal}
-+cut a table	source	Source!Other One	E1 {Item} {Item} {b0 c16777215 nGeneral sNormal}
-+cut a table	source	Source!Other One	E2 {x} {x} {b0 c16777215 nGeneral sNormal}
-+cut a table	source	Source!Other One	F1 {Price} {Price} {b0 c16777215 nGeneral sNormal}
-+cut a table	source	Source!Other One	F2 {3} {3} {b0 c16777215 nGeneral sNormal}
-+cut a table	source	Source!Other One	H1 {=SUM(Goods[Price])} {3} {b0 c16777215 nGeneral sNormal}
-+cut a table	source	Source!Other One	H2 {=Goods[[#Headers],[Item]]} {Item} {b0 c16777215 nGeneral sNormal}
-+cut a table	source	table Goods	E1:F3
++cut a table	source	Source!Other One	H1 {=SUM([Goal]Target!$C$13:$C$14)} {3} {b0 c16777215 nGeneral sNormal}
++cut a table	source	Source!Other One	H2 {=[Goal]Target!$B$12} {Item} {b0 c16777215 nGeneral sNormal}
 -copy	both saved	Goal!Target	B12 {=SUM(Data:[Source]Renamed!#REF!)} {Error 2029} {b0 c16777215 nGeneral sNormal}
--copy	both saved	Goal!Target	B6 {=[Source]Renamed!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood}
--copy	both saved	Goal!Target	B7 {=SUM([Source]Renamed!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal}
--copy	both saved	Goal!Target	B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal}
--copy	both saved	Goal!Target	C11 {=VLOOKUP(20,[Source]Renamed!$A$2:$A$6,1,FALSE)} {Error 2042} {b0 c16777215 nGeneral sNormal}
--copy	both saved	name Goal Rate	=[Source]Renamed!$A$2
--copy	source closed	Goal!Target	B6 {='[Source]Renamed'!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood}
--copy	source closed	Goal!Target	B7 {=SUM('[Source]Renamed'!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal}
--copy	source closed	Goal!Target	B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal}
--copy	source closed	Goal!Target	C11 {=VLOOKUP(20,'[Source]Renamed'!$A$2:$A$6,1,FALSE)} {Error 2042} {b0 c16777215 nGeneral sNormal}
--copy	source closed	name Goal Rate	='[Source]Renamed'!$A$2
 -copy	source saved	Goal!Target	B12 {=SUM(Data:[Source]Renamed!#REF!)} {Error 2029} {b0 c16777215 nGeneral sNormal}
--copy	source saved	Goal!Target	B6 {=[Source]Renamed!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood}
--copy	source saved	Goal!Target	B7 {=SUM([Source]Renamed!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal}
--copy	source saved	Goal!Target	B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal}
--copy	source saved	Goal!Target	C11 {=VLOOKUP(20,[Source]Renamed!$A$2:$A$6,1,FALSE)} {Error 2042} {b0 c16777215 nGeneral sNormal}
--copy	source saved	name Goal Rate	=[Source]Renamed!$A$2
 -copy	source sheet renamed, row inserted	Goal!Target	B12 {=SUM(Data:[Source]Renamed!#REF!)} {Error 2029} {b0 c16777215 nGeneral sNormal}
--copy	source sheet renamed, row inserted	Goal!Target	B6 {=[Source]Renamed!#REF!} {Error 2023} {b0 c13561798 nGeneral sGood}
--copy	source sheet renamed, row inserted	Goal!Target	B7 {=SUM([Source]Renamed!#REF!)} {Error 2023} {b0 c16777215 nGeneral sNormal}
--copy	source sheet renamed, row inserted	Goal!Target	B8 {=Rate*2} {20} {b0 c16777215 nGeneral sNormal}
--copy	source sheet renamed, row inserted	Goal!Target	C11 {=VLOOKUP(20,[Source]Renamed!$A$2:$A$6,1,FALSE)} {Error 2042} {b0 c16777215 nGeneral sNormal}
--copy	source sheet renamed, row inserted	name Goal Rate	=[Source]Renamed!$A$2
--cut a table	after	Goal!Target	B12 {Item} {Item} {b0 c16777215 nGeneral sNormal}
--cut a table	after	Goal!Target	B13 {x} {x} {b0 c16777215 nGeneral sNormal}
--cut a table	after	Goal!Target	C12 {Price} {Price} {b0 c16777215 nGeneral sNormal}
--cut a table	after	Goal!Target	C13 {3} {3} {b0 c16777215 nGeneral sNormal}
 -cut a table	after	Goal!Target	H1 {=SUM(Goods3[Price])} {3} {b0 c16777215 nGeneral sNormal}
 -cut a table	after	Goal!Target	H2 {=Goods3[[#Headers],[Item]]} {Item} {b0 c16777215 nGeneral sNormal}
--cut a table	after	table Goods	B3:C5
--cut a table	after	table Goods3	B12:C14
 -cut a table	after copy	Goal!Target	H1 {=SUM(Source!Goods[Price])} {3} {b0 c16777215 nGeneral sNormal}
 -cut a table	after copy	Goal!Target	H2 {=Source!Goods[[#Headers],[Item]]} {Item} {b0 c16777215 nGeneral sNormal}
--cut a table	after copy	table Goods	B3:C5
--cut a table	cut the table	done	
 -cut a table	formulas	Goal!Target	H1 {=SUM(Source!Goods[Price])} {3} {b0 c16777215 nGeneral sNormal}
 -cut a table	formulas	Goal!Target	H2 {=Source!Goods[[#Headers],[Item]]} {Item} {b0 c16777215 nGeneral sNormal}
 -cut a table	source	Source!Other One	H1 {=SUM(Goal!Goods3[Price])} {3} {b0 c16777215 nGeneral sNormal}
 -cut a table	source	Source!Other One	H2 {=Goal!Goods3[[#Headers],[Item]]} {Item} {b0 c16777215 nGeneral sNormal}
--cut a table	source	links Source	Goal

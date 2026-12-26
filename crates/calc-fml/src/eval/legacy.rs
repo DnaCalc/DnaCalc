@@ -354,7 +354,10 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         if depth > 128 {
             return None;
         }
+        // `Sales[Qty]` is a range and `Sales[@Qty]` one cell.
+        let table = matches!(node.kind(), IdentifierExpr | PostfixExpr).then(|| crate::reference::structured_axes(&node.text())).flatten();
         let shape = match node.kind() {
+            _ if table.is_some() => Shape::reference(table != Some((false, false))),
             NumberLiteralExpr | StringLiteralExpr | ErrorLiteralExpr | OmittedArgExpr => {
                 Shape::Scalar
             }

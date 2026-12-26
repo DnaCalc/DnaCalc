@@ -2093,6 +2093,58 @@ fn dc_rp33q__a_page_takes_over_a_macros_copy_and_pastes_it() {
     page.run(Operation::TakeMarkedCopy { workbook, copy: 11, from: marked, elsewhere: false }).unwrap_err();
 }
 
+/// dc-hnxds: what a macro copied in one workbook, the window of another one pastes, and its Undo takes it back.
+///
+/// Native-only: macros run on a thread of their own.
+#[test]
+fn dc_hnxds__a_page_pastes_what_a_macro_copied_in_another_workbook() {
+    let Joined { runtime, session, page, .. } = joined(SOURCE);
+    let other = HostSession::open_named(
+        Arc::new(MemorySource::new(calc_host::blank_package())), &OpenPolicy::default(), HostOptions::default(), "other.xlsx",
+    ).unwrap();
+    let other = Rc::new(RefCell::new(other));
+    let issued = runtime.adopt(other.clone());
+    let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
+    let second = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    second.welcome().unwrap();
+    let sheet = |session: &Rc<RefCell<HostSession>>| calc_skin::grid::Sheet::of(session.borrow().host().sheets()[0].id());
+    let at = |sheet: calc_skin::grid::Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let commit = |page: &calc_skin_host::Connection, id: &str, change| {
+        let stamp = page.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        page.commit(Batch {
+            id: id.into(),
+            workbook: Some(stamp.workbook),
+            base: Some(stamp.model),
+            expects: Vec::new(),
+            selection_seq: None,
+            label: None,
+            changes: vec![Change::Model(change)],
+        })
+    };
+    let (from, to) = (sheet(&session), sheet(&other));
+    commit(&page, "1", ModelChange::Enter { at: at(from, 2, 2), text: "=1+1".into(), over: false }).unwrap();
+    run_fill(&page);
+    let mark = told(&second).into_iter().filter_map(|(_, mark)| mark).next_back().flatten().expect("the other window hears of the copy");
+    assert!(mark.elsewhere && !mark.cut);
+    let workbook = second.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+    let marked = calc_skin::grid::Area(at(from, 2, 2), at(from, 3, 3));
+    second.run(Operation::TakeMarkedCopy { workbook, copy: 7, from: marked, elsewhere: true }).unwrap();
+    let target = calc_skin::grid::Area(at(to, 8, 2), at(to, 8, 2));
+    let contents = PasteContents::Special { part: PastePart::All, transpose: false, skip_blanks: false, arithmetic: None };
+    commit(&second, "2", ModelChange::PasteCopied { copy: 7, to: target, contents }).unwrap();
+    let shown = |session: &Rc<RefCell<HostSession>>, row, column| {
+        let session = session.borrow();
+        let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, column).unwrap();
+        calc_host::search::entry_text(session.host().model().cell(at))
+    };
+    for (row, column) in [(2, 2), (2, 3), (3, 2), (3, 3)] {
+        assert_eq!(shown(&other, row + 6, column), shown(&session, row, column));
+    }
+    assert_ne!(shown(&other, 8, 2), "");
+    second.run(Operation::Undo).unwrap();
+    assert_eq!(shown(&other, 8, 2), "");
+}
+
 /// dc-20efh: a page's copy and cut are the application's. Each connection knows its own by number, Esc ends the mark
 /// for every face and keeps the page's copy, and an edit ends a cut.
 #[test]
@@ -2369,6 +2421,20 @@ fn dc_mlgfi__a_window_pastes_what_the_window_of_another_workbook_copied_or_cut()
     commit(&one, ModelChange::Enter { at: at(from, 1, 1), text: "6".into(), over: true }).unwrap();
     mark(&two);
     assert_eq!(text(&two, to, 4, 6).0, "12");
+    // It reads the same cell when rows come or go there, and what Undo brings back does too (dc-c2k3y).
+    let row = |change| {
+        let sheet = first.borrow().host().sheets()[0].id();
+        let edit = calc_host::CellEdit::Axis(calc_doc_model::AxisEdit::new(sheet, calc_doc_model::Axis::Rows, change, 1, 2).unwrap());
+        assert!(first.borrow_mut().dispatch(calc_host::SkinIntent::Edit { edits: vec![edit] }).accepted());
+        mark(&two);
+    };
+    row(calc_doc_model::AxisChange::Insert);
+    assert_eq!((formula(&second, 4, 6).as_deref(), text(&two, to, 4, 6).0.as_str()), (Some("=[one.xlsx]Sheet1!A4"), "12"));
+    two.run(Operation::Undo).unwrap();
+    assert_eq!(formula(&second, 4, 6), None);
+    one.run(Operation::Undo).unwrap();
+    two.run(Operation::Redo).unwrap();
+    assert_eq!((formula(&second, 4, 6).as_deref(), text(&two, to, 4, 6).0.as_str()), (Some("=[one.xlsx]Sheet1!A2"), "12"));
     for _ in 0..3 {
         two.run(Operation::Undo).unwrap();
     }
@@ -2393,4 +2459,37 @@ fn dc_mlgfi__a_window_pastes_what_the_window_of_another_workbook_copied_or_cut()
     one.run(Operation::Undo).unwrap();
     assert_eq!((formula(&first, 2, 1).as_deref(), formula(&first, 5, 5).as_deref()), (Some("=A1*2"), Some("=A2+1")));
     assert_eq!(text(&one, from, 5, 5).0, "13");
+
+    // A cut table is one in the other workbook too, and both files hold what the windows show.
+    let table = |row, column, text: &str| {
+        commit(&one, ModelChange::Enter { at: at(from, row, column), text: text.into(), over: true }).unwrap();
+    };
+    for (row, column, entry) in [(11, 1, "Item"), (11, 2, "Amount"), (12, 1, "x"), (12, 2, "5"), (13, 1, "y"), (13, 2, "9")] {
+        table(row, column, entry);
+    }
+    let whole = {
+        let session = first.borrow();
+        let key = |row, column| calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, column).unwrap();
+        calc_host::value::GridArea::new(key(11, 1), key(13, 2)).unwrap()
+    };
+    let create = calc_host::TableChange::Create { area: whole, name: "Sales".into() };
+    let revision = first.borrow().host().revision().get();
+    let made = first.borrow_mut().dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::Table { revision, change: create }));
+    assert!(made.accepted(), "{:?}", made.error);
+    mark(&one);
+    let cut = area(from, 11, 1, 13, 2);
+    one.run(Operation::CutCells { workbook: stamp(&one).workbook, copy: 9, from: cut }).unwrap();
+    mark(&two);
+    two.run(Operation::PasteCut { workbook: there, to: area(to, 20, 1, 20, 1) }).unwrap();
+    let tables = |session: &HostSession| {
+        session.host().model().definitions().tables().iter()
+            .map(|table| (table.display_name.clone(), table.area.first().row(), table.area.last().row())).collect::<Vec<_>>()
+    };
+    for (session, expected) in [(&first, vec![]), (&second, vec![("Sales".to_owned(), 20, 22)])] {
+        assert_eq!(tables(&session.borrow()), expected);
+        let mut bytes = Vec::new();
+        session.borrow_mut().save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        let again = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        assert_eq!(tables(&again), expected, "saved and opened again");
+    }
 }

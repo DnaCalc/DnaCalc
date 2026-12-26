@@ -100,7 +100,11 @@ impl TaskPanes for NativePanes {
             0 => self.root,
             active => active,
         };
-        let window = TaskPane::new(root, control)?;
+        let window = {
+            // Making the control runs the add-in's code.
+            let _screen = calc_xll_abi::AddinScreen::addin();
+            TaskPane::new(root, control)?
+        };
         let control = window.control();
         self.open.borrow_mut().insert(pane, Shown { root, window, title: title.into(), place, moved: true });
         Ok(control)
