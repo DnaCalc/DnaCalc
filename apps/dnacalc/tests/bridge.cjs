@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const script = fs.readFileSync(path.join(__dirname, '../../dna-calc/web/desktop-bridge.js'), 'utf8');
+const script = fs.readFileSync(path.join(__dirname, '../../dna-calc-preview/web/desktop-bridge.js'), 'utf8');
 
 function page(carrier) {
   const sent = [], listeners = {};
@@ -50,7 +50,7 @@ for (const carrier of ['webview', 'socket']) {
       emit('open');
       assert.equal(window.__dnacalcDesktop, undefined);
     } else { assert.equal(window.__dnacalcDesktop.native, true); }
-    assert.deepEqual(sent, ['hello', '@1\u0002hello']);
+    assert.deepEqual(sent, ['hello:skin-v1', '@1\u0002hello:skin-v1']);
     first.postMessage('request');
     second.postMessage(['upload', new Uint8Array([0, 1, 128, 255]).buffer]);
     assert.deepEqual(sent.slice(2), ['request', '@1\u0002upload\u0001AAGA/w==']);
