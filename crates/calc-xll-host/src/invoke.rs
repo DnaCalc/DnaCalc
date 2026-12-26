@@ -56,6 +56,8 @@ pub(crate) fn call_interface(signature: &XllSignature) -> Option<Cif> {
             Void | InPlace(_) => Type::void(),
             Oper12
             | Oper12Reference
+            | Oper
+            | OperReference
             | DoublePointer
             | BooleanPointer
             | ShortPointer
@@ -265,6 +267,7 @@ impl XllFunction {
         let mut values = arguments.to_vec();
         values.resize(expected, CalcValue::missing());
         let mut arena = Arena::new();
+        let mut old = crate::old::Operands::default();
         let mut slots = Vec::with_capacity(signature.arguments.len().max(4));
         let mut pending = signature
             .asynchronous
@@ -348,14 +351,13 @@ impl XllFunction {
             // after reference reads, missing-argument padding and ABI coercion.
             values[argument - 1] = value.clone();
             let current_named = sheet.is_some_and(|s| self.state.borrow().sheet_names.contains_key(&s));
-            let slot = marshal(
-                *kind,
-                &value,
-                &mut arena,
-                &mut self.state.borrow_mut().sheets,
-                sheet,
-                current_named,
-            );
+            let sheets = &mut self.state.borrow_mut().sheets;
+            let slot = match kind {
+                XllType::Oper | XllType::OperReference => {
+                    old.pass(&value, sheets, sheet.filter(|_| current_named)).map(|at| at as u64)
+                }
+                _ => marshal(*kind, &value, &mut arena, sheets, sheet, current_named),
+            };
             match slot {
                 Ok(slot) => {
                     if let Some(record) = stage {
@@ -365,6 +367,9 @@ impl XllFunction {
                             XllType::Oper12 | XllType::Oper12Reference => crate::stage::xltype_name(
                                 unsafe { (slot as *const XlOper12).read_unaligned() }.xltype,
                             ),
+                            XllType::Oper | XllType::OperReference => {
+                                crate::stage::xltype_name(unsafe { crate::old::flags(slot as usize) })
+                            }
                             kind => crate::stage::c_type(*kind).to_owned(),
                         };
                         crossing.passed = Some(value);
@@ -440,12 +445,21 @@ impl XllFunction {
                 } else if flags & XL_FREE != 0 {
                     callbacks::free(&self.state, &unsafe { pointer.read_unaligned() });
                 }
+            } else if matches!(signature.result, XllType::Oper | XllType::OperReference)
+                && returned.word != 0
+                && unsafe { crate::old::flags(returned.word) } & DLL_FREE != 0
+            {
+                let free = r.module.address("xlAutoFree").ok();
+                auto_free = free.map(|address| (address, returned.word as *mut XlOper12));
             }
             Err(UNCALCED_RETURN.into())
         } else {
             let kind = match signature.result {
                 XllType::Oper12 | XllType::Oper12Reference if returned.word != 0 => unsafe {
                     (returned.word as *const XlOper12).read_unaligned().xltype & TYPE_MASK
+                },
+                XllType::Oper | XllType::OperReference if returned.word != 0 => unsafe {
+                    crate::old::flags(returned.word) & TYPE_MASK
                 },
                 XllType::Short | XllType::UShort | XllType::Int => XL_INT,
                 _ => XL_NUM,
@@ -457,6 +471,10 @@ impl XllFunction {
                 }
                 XllType::Oper12 | XllType::Oper12Reference => {
                     let flags = unsafe { (returned.word as *const XlOper12).read_unaligned() }.xltype;
+                    (flags, crate::stage::xltype_name(flags))
+                }
+                XllType::Oper | XllType::OperReference if returned.word != 0 => {
+                    let flags = unsafe { crate::old::flags(returned.word) };
                     (flags, crate::stage::xltype_name(flags))
                 }
                 XllType::InPlace(n) => (0, format!("argument {n}, modified in place")),
@@ -605,6 +623,15 @@ impl XllFunction {
                 }
                 copy?
             }
+            XllType::Oper | XllType::OperReference => {
+                let copy = unsafe { crate::old::read(result.word, &self.state.borrow().sheets, sheet) };
+                if result.word != 0 && unsafe { crate::old::flags(result.word) } & DLL_FREE != 0 {
+                    let free = r.module.address("xlAutoFree");
+                    let free = free.map_err(|why| format!("dc-snz.2: DLLFree result has no xlAutoFree: {why}"))?;
+                    *auto_free = Some((free, ptr));
+                }
+                copy?
+            }
             XllType::Double => CalcValue::number(result.number),
             XllType::Boolean => CalcValue::logical(result.word as i16 != 0),
             XllType::UShort => CalcValue::number(f64::from(result.word as u16)),
@@ -661,6 +688,9 @@ impl XllFunction {
                     &self.state.borrow().sheets,
                     sheet,
                 )
+            }?,
+            XllType::Oper | XllType::OperReference => unsafe {
+                crate::old::read(pointer, &self.state.borrow().sheets, sheet)
             }?,
             XllType::DoublePointer => {
                 CalcValue::number(unsafe { (pointer as *const f64).read_unaligned() })

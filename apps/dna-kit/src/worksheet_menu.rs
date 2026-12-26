@@ -216,7 +216,8 @@ pub fn panel_with_submenus<Choices: IntoIterator<Item: Into<Row>>>(
 }
 
 /// The first command of each group of the cell menu: a line stands above it.
-const FIRST_OF_GROUP: [&str; 8] = [
+const FIRST_OF_GROUP: [&str; 10] = [
     "classic.insert-rows", "classic.insert-columns",
     "classic.insert", "grid.quick-analysis", "grid.get-data-from-table", "classic.cell-comment", "classic.format-cells", "classic.hyperlink",
+    "grid.fill-handle-days", "grid.fill-handle-linear-trend",
 ];

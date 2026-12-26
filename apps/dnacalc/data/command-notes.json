@@ -457,6 +457,7 @@
   "grid.fill-handle": "Carries out a drag of the fill handle from the one selected range: fills, inserts or clears the cells named in the arguments. The worksheet sends it; it is not for a button.",
   "grid.fill-handle-copy": "After a fill by dragging, makes the filled cells copies of the first ones.",
   "grid.fill-handle-days": "After a fill by dragging, continues dates day by day.",
+  "grid.fill-handle-flash-fill": "After a fill by dragging, fills by the pattern of the examples in the first cells and the text to their left.",
   "grid.fill-handle-formats": "After a fill by dragging, keeps only the formats in the filled cells.",
   "grid.fill-handle-growth-trend": "After a fill by dragging, fills with a growth trend.",
   "grid.fill-handle-linear-trend": "After a fill by dragging, fills with a linear trend.",
