@@ -349,7 +349,7 @@ pub struct PivotCalculatedField {
     pub formula: Option<String>,
 }
 
-/// What the windows Insert Calculated Item and Calculated Item Solve Order show of a PivotTable. New in 1.91.
+/// What the windows Insert Calculated Item and Calculated Item Solve Order show of a PivotTable. New in 1.92.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotItemFormulas {
     /// The row or column field whose label the cell shows, by its place in [`PivotFacts::fields`]; nothing elsewhere.
@@ -363,7 +363,7 @@ pub struct PivotItemFormulas {
     pub order: Vec<PivotCalculatedField>,
 }
 
-/// A report filter as Show Report Filter Pages offers it. New in 1.91.
+/// A report filter as Show Report Filter Pages offers it. New in 1.92.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotPages {
     /// Its place in [`PivotFacts::fields`].

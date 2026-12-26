@@ -430,6 +430,24 @@ fn application_events() {
     all_run(include_str!("fixtures/ordinary-macros/application_events.txt"));
 }
 
+/// Cell styles that are changed while cells have them (dc-lj4j5), also in a file that is saved and opened again.
+#[test]
+fn style_changes() {
+    all_run(include_str!("fixtures/ordinary-macros/style_changes.txt"));
+}
+
+/// Conditional formats as the macro recorder writes them (dc-3zb90), and changes to rules already made.
+#[test]
+fn conditional_rules() {
+    all_run(include_str!("fixtures/ordinary-macros/conditional_rules.txt"));
+}
+
+/// What is behind and around data labels, and the looks of a data table, also saved and opened again (dc-3zb90).
+#[test]
+fn chart_label_boxes() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_label_boxes.txt"));
+}
+
 /// Titles, axes, legends and their looks (dc-3zb90), also in a workbook that was saved and opened again.
 #[test]
 fn chart_elements() {

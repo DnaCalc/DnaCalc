@@ -537,16 +537,22 @@ impl Projection {
         self.state.office.pane_moved(pane, change).map_err(message)
     }
 
-    /// The custom ribbon buttons currently available in the desktop shell.
-    pub fn ribbon_buttons(&self) -> Result<Vec<crate::RibbonButton>, String> {
+    /// What each connected add-in has on the ribbon and in the context menus now.
+    pub fn com_ribbons(&self) -> Result<Vec<crate::ComRibbon>, String> {
         self.state.apartment.check().map_err(message)?;
-        self.state.office.ribbon_buttons().map_err(message)
+        self.state.office.com_ribbons().map_err(message)
     }
 
-    /// Dispatch a button press to the provider that contributed the control.
-    pub fn click_ribbon(&self, token: u64) -> Result<(), String> {
+    /// A person used the control `id` of the ribbon of the add-in `progid`.
+    pub fn use_ribbon(&self, progid: &str, id: &str, input: calc_xml::RibbonInput) -> Result<(), String> {
         self.state.apartment.check().map_err(message)?;
-        self.state.office.click_ribbon(token).map_err(message)
+        self.state.office.use_ribbon(progid, id, input)
+    }
+
+    /// The menu `menu` of the ribbon of the add-in `progid` opens: what it asks for each time is asked for again.
+    pub fn ribbon_menu_opens(&self, progid: &str, menu: &str) -> Result<(), String> {
+        self.state.apartment.check().map_err(message)?;
+        self.state.office.ribbon_menu_opens(progid, menu)
     }
 
     pub fn ribbons(&self) -> Result<Vec<(String, String)>, String> {

@@ -108,9 +108,9 @@ pub use windows::core::IUnknown;
 #[cfg(windows)]
 mod projection;
 #[cfg(windows)]
-mod ribbon;
-#[cfg(windows)]
-pub use ribbon::RibbonButton;
+pub use office::ComRibbon;
+#[cfg(any(windows, test))]
+mod picture;
 #[cfg(all(windows, feature = "xll"))]
 mod rtd_native;
 #[cfg(windows)]

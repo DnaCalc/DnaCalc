@@ -80,6 +80,15 @@ pub enum WorkbookRequest {
     },
     /// Ask where the runtime holds this connection's window scrolled on `sheet` (a reloaded page restores it).
     AskScroll { sheet: crate::grid::Sheet },
+    /// The person double-clicked a cell or right-clicked cells, and the page has done nothing about it yet: the macros and
+    /// add-ins hear of it first, and may do something else instead. A page asks when [`crate::WorkbookSummary::heard_clicks`]
+    /// says that somebody listens. The reply is [`WorkbookReply::Clicked`]. New in 1.91.
+    TellClick {
+        workbook: crate::WorkbookId,
+        /// The cell that was double-clicked, or what is selected after the right click.
+        areas: Vec<crate::grid::Area>,
+        right: bool,
+    },
     ReviewMacro { procedure: Option<String> },
     Preview {
         batch: Batch,
@@ -163,6 +172,9 @@ pub enum WorkbookReply {
     /// A workbook's package, in the packet's bytes: the reply to `SaveCopy` and to `BlankWorkbook`.
     SaveCopy { name: String },
     Accepted,
+    /// Whether the page does what the click does by itself: edit the cell, or open the menu. When a macro waits at a question,
+    /// the page does nothing yet, and [`crate::ViewRequest::FinishClick`] follows if it has to.
+    Clicked { goes_on: bool },
     /// The handle the prompt is answered with.
     Granted(crate::GrantedFile),
     /// The handle an operation names the held password by.

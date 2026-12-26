@@ -249,9 +249,9 @@ pub enum WorkbookQuery {
     /// The list of the PivotTable arrow at `at`: the items of `field`, or of the arrow's first field. New in 1.38.
     PivotItems { at: Key, #[serde(default)] field: Option<u32> },
     /// The calculated items of the PivotTable at `at`, with the items of the row or column field whose label is there.
-    /// New in 1.91.
+    /// New in 1.92.
     PivotItemFormulas { at: Key },
-    /// The report filters of the PivotTable at `at`, with their items. New in 1.91.
+    /// The report filters of the PivotTable at `at`, with their items. New in 1.92.
     PivotPages { at: Key },
     /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.40.
     PivotDetail { at: Key },
@@ -683,6 +683,19 @@ pub struct ColorPalette {
     pub rows: Vec<Vec<ThemeSwatch>>,
 }
 
+/// See [`WorkbookSummary::heard_clicks`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeardClicks {
+    pub double: bool,
+    pub right: bool,
+}
+
+impl HeardClicks {
+    fn none(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The reply to a committed change to the workbook's sheets: the stamp it produced, with the sheet and
 /// selection the host left this window on. A client shows them as they are and selects nothing itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -752,6 +765,10 @@ pub struct WorkbookSummary {
     /// Ctrl+Shift+K. New in 1.82.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub macro_keys: Vec<String>,
+    /// The clicks that a macro or an add-in listens to: ask with [`crate::WorkbookRequest::TellClick`] before one of them does
+    /// anything. New in 1.91.
+    #[serde(default, skip_serializing_if = "HeardClicks::none")]
+    pub heard_clicks: HeardClicks,
     pub edited: bool,
     pub layout_edited: bool,
     pub date1904: bool,
@@ -2182,15 +2199,15 @@ pub enum ModelChange {
     /// Add, change and delete calculated fields of the PivotTable at `at`, in this order. It shows the sum of each new
     /// one. New in 1.89.
     CalculatePivotFields { at: Key, fields: Vec<crate::PivotCalculatedField> },
-    /// Add, change and delete calculated items of `field` of the PivotTable at `at`, in this order. New in 1.91.
+    /// Add, change and delete calculated items of `field` of the PivotTable at `at`, in this order. New in 1.92.
     CalculatePivotItems { at: Key, field: u32, items: Vec<crate::PivotCalculatedField> },
     /// Work out the calculated items of the PivotTable at `at` in this order, by their places in
-    /// `PivotItemFormulas::order`; one that is left out goes. New in 1.91.
+    /// `PivotItemFormulas::order`; one that is left out goes. New in 1.92.
     OrderPivotFormulas { at: Key, order: Vec<u32> },
-    /// List the calculated fields and items of the PivotTable at `at` on a new sheet beside it. New in 1.91.
+    /// List the calculated fields and items of the PivotTable at `at` on a new sheet beside it. New in 1.92.
     ListPivotFormulas { at: Key },
     /// Put a copy of the PivotTable at `at` on a new sheet left of the active one, where its report filter `field` shows
-    /// the item at the position `item` (`PivotPages::items`) alone. New in 1.91.
+    /// the item at the position `item` (`PivotPages::items`) alone. New in 1.92.
     ShowPivotPage { at: Key, field: u32, item: u32 },
     /// Put a source field (`PivotLabel::fields`) under the PivotTable label at `at`, as the innermost field of the
     /// rows or columns, and show its items under that label only. New in 1.40.

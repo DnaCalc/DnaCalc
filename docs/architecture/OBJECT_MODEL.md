@@ -811,6 +811,34 @@ them. Text with a line feed that a macro enters turns `WrapText` on.
 - Differences from Excel that stay: places and sizes of controls and buttons in whole pixels, the closing point that Excel
   adds to a freeform that ends where it began, and `Window.Split = True` after both splits were taken away.
 
+## 10z. Cell styles that change, and the looks of labels and data tables (dc-lj4j5, dc-3zb90)
+
+- A style can change while cells have it, also one that the file holds, such as Normal (`change_style` in actions.rs). A cell
+  follows in every part of its format that is not its own: the parts whose `apply` flag is off and whose value is the style's.
+  Giving a cell a style leaves the flags off for what the style has, and on for what it leaves to the cell. The save writes the
+  changed `cellStyleXfs` and `cellXfs` records in their places (`amend`).
+- A built-in style that the workbook lacks enters it when `Styles("Good")` asks for it.
+- The formats 41 to 44 of the Comma and Currency styles are the region's (`accounting` in format.rs), since many files name
+  them without their codes.
+- `Worksheet.SaveAs` activates the sheet and saves the workbook; as a text file it writes that sheet.
+- Data labels have a fill and an outline of their own (`ChartLabels::paint`), drawn behind the text; those of the series are
+  given to its single labels too. A chart's data table keeps its font and lines (`table_changes`).
+- `Series.FormulaR1C1` converts each reference of the formula and leaves texts and array constants alone.
+
+## 10za. Conditional formats as recorded, DisplayFormat and Range.PrintOut (dc-3zb90)
+
+- A data bar is rewritten whole when a macro changes one of its parts (`BarRule`, `VisualRule::DataBarAt`): thresholds,
+  lengths, colors with theme and tint, and the Excel 2010 extension (fill, line, axis, values below zero, direction). A bar of
+  Excel 2007 gets the extension when a part is set that only the extension has; until then it looks the same.
+- Because the rule brings all of its extension along, a worksheet with such a bar takes inserted and deleted rows, and the bar is
+  copied, cleared and deleted like any rule (`has_unheld_extension` names the rules that still can't be). Formulas for the ends of
+  a bar stand twice in the file and move in both places (`with_formulas`).
+- `FormatCondition.Modify`, `DateOperator`, `Text` and `TextOperator` put another test in the place of the rule, which keeps its
+  priority and format.
+- `DisplayFormat` gives what a rule gives the cell, else the cell's own (`shown.rs`, key `ShownFormat`). Its borders are refused
+  where a rule may reach the cells.
+- `Range.PrintOut` and `PrintPreview` ask the page for the cells (`Service::Print`, `Service::Preview`), as Print Selection does.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

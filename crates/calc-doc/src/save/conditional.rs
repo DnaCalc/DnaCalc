@@ -1,17 +1,17 @@
 //! Conditional-rule source preservation, editing and serialization through one XML route.
 use super::{
     SaveRefusal,
-    conditional_bars::{self, BarFill},
+    conditional_bars::{self, BarFill, attribute_text},
     reader::Reader,
     text::{RawTag, Splice, xstring, xstring_attribute},
 };
 use crate::{
-    load::{self, Events, MAIN_NAMESPACE, conditional::EXTENSION_ICON_SETS},
+    load::{self, BarExtension, Events, MAIN_NAMESPACE, conditional::EXTENSION_ICON_SETS},
     xml::{XmlEvent, XmlLimits, XmlPart},
 };
 use std::collections::BTreeSet;
 use calc_doc_model::{
-    ConditionalRuleSource,
+    ConditionalRuleSource, StyleColor,
     value::{CellKey, GridArea, SheetId},
 };
 
@@ -345,10 +345,45 @@ pub enum VisualRule {
     /// A bar between two thresholds, with or without the cell's value. Without a `fill` it is a gradient, and the
     /// file says nothing of values below zero.
     DataBar { low: VisualThreshold, high: VisualThreshold, rgb: [u8; 3], show_value: bool, fill: Option<BarFill> },
+    /// A color scale with colors as a file has them.
+    ColorScaleAt(Vec<(VisualThreshold, StyleColor)>),
+    /// A data bar with everything a file says of it.
+    DataBarAt(Box<BarRule>),
     /// One of Excel's sets, whose icons split the range in equal shares.
     IconSet { name: String, reverse: bool, show_value: bool },
     /// The same with a threshold for each icon, and whether the icon starts at the threshold (`true`) or above it.
     IconSetAt { name: String, reverse: bool, show_value: bool, thresholds: Vec<(VisualThreshold, bool)> },
+}
+
+/// The formula Excel stores with a `timePeriod` rule whose first cell is `at`. An unknown period reads as today.
+pub fn period_formula(period: &str, at: &str) -> String {
+    match period {
+        "yesterday" => "FLOOR(A1,1)=TODAY()-1",
+        "tomorrow" => "FLOOR(A1,1)=TODAY()+1",
+        "last7Days" => "AND(TODAY()-FLOOR(A1,1)<=6,FLOOR(A1,1)<=TODAY())",
+        "thisWeek" => "AND(TODAY()-ROUNDDOWN(A1,0)<=WEEKDAY(TODAY())-1,ROUNDDOWN(A1,0)-TODAY()<=7-WEEKDAY(TODAY()))",
+        "lastWeek" => "AND(TODAY()-ROUNDDOWN(A1,0)>=(WEEKDAY(TODAY())),TODAY()-ROUNDDOWN(A1,0)<(WEEKDAY(TODAY())+7))",
+        "nextWeek" => "AND(ROUNDDOWN(A1,0)-TODAY()>(7-WEEKDAY(TODAY())),ROUNDDOWN(A1,0)-TODAY()<(15-WEEKDAY(TODAY())))",
+        "thisMonth" => "AND(MONTH(A1)=MONTH(TODAY()),YEAR(A1)=YEAR(TODAY()))",
+        "lastMonth" => "AND(MONTH(A1)=MONTH(EDATE(TODAY(),0-1)),YEAR(A1)=YEAR(EDATE(TODAY(),0-1)))",
+        "nextMonth" => "AND(MONTH(A1)=MONTH(EDATE(TODAY(),0+1)),YEAR(A1)=YEAR(EDATE(TODAY(),0+1)))",
+        _ => "FLOOR(A1,1)=TODAY()",
+    }
+    .replace("A1", at)
+}
+
+/// A data bar as a file has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BarRule {
+    pub low: VisualThreshold,
+    pub high: VisualThreshold,
+    pub color: StyleColor,
+    pub show_value: bool,
+    /// The shortest and the longest bar, in percent of the cell.
+    pub lengths: (u32, u32),
+    pub gradient: bool,
+    /// `None` for a bar of Excel 2007. The thresholds say whether an end is automatic.
+    pub extension: Option<BarExtension>,
 }
 
 /// How many icons a set of that name has.
@@ -377,6 +412,8 @@ pub enum VisualThreshold {
     Number(String),
     Percent(String),
     Percentile(String),
+    /// A formula, without its equals sign.
+    Formula(String),
 }
 
 /// Creates a rule that formats all cells by their values.
@@ -389,7 +426,11 @@ pub fn new_visual_rule(areas: Vec<GridArea>, rule: &VisualRule) -> Result<Condit
             VisualThreshold::Number(value) => ("num", value),
             VisualThreshold::Percent(value) => ("percent", value),
             VisualThreshold::Percentile(value) => ("percentile", value),
+            VisualThreshold::Formula(value) => ("formula", value),
         };
+        if crate::load::conditional::threshold_formula(kind, value).is_some() {
+            return Ok(format!("<cfvo type=\"{kind}\" val=\"{}\"/>", attribute_text(value)));
+        }
         let number = value.parse::<f64>().ok().filter(|number| number.is_finite());
         if !number.is_some_and(|number| kind == "num" || (0.0..=100.0).contains(&number)) {
             return Err("Enter a number, and a percentage from 0 to 100".to_owned());
@@ -406,6 +447,27 @@ pub fn new_visual_rule(areas: Vec<GridArea>, rule: &VisualRule) -> Result<Condit
             let colors: String = points.iter().map(|(_, rgb)| color(*rgb)).collect();
             ("colorScale", format!("<colorScale>{thresholds}{colors}</colorScale>"))
         }
+        VisualRule::ColorScaleAt(points) => {
+            if !matches!(points.len(), 2 | 3) {
+                return Err("A color scale has two or three colors".into());
+            }
+            let thresholds = points.iter().map(|(at, _)| threshold(at)).collect::<Result<String, _>>()?;
+            let colors: String = points.iter().map(|(_, color)| conditional_bars::color_xml("color", color)).collect();
+            ("colorScale", format!("<colorScale>{thresholds}{colors}</colorScale>"))
+        }
+        VisualRule::DataBarAt(look) => {
+            let extended = look.extension.is_some();
+            let plain = |at: &VisualThreshold, end| threshold(if extended && *at == VisualThreshold::Automatic { &end } else { at });
+            let bar = format!("<dataBar minLength=\"{}\" maxLength=\"{}\" showValue=\"{}\">{}{}{}</dataBar>",
+                look.lengths.0, look.lengths.1, u8::from(look.show_value), plain(&look.low, VisualThreshold::Lowest)?,
+                plain(&look.high, VisualThreshold::Highest)?, conditional_bars::color_xml("color", &look.color));
+            let Some(extension) = &look.extension else {
+                return visual_source(areas, "dataBar", &bar, "");
+            };
+            let end = |at: &VisualThreshold, automatic| conditional_bars::extended_end(at, automatic);
+            let (rule, list) = conditional_bars::written(look, extension, &end(&look.low, "autoMin"), &end(&look.high, "autoMax"));
+            return visual_source(areas, "dataBar", &(bar + &rule), &list);
+        }
         VisualRule::DataBar { low, high, rgb, show_value, fill } => {
             // An older reader of the file takes the lowest and highest value for an automatic end.
             let plain = |at: &VisualThreshold, end| threshold(if fill.is_some() && *at == VisualThreshold::Automatic { &end } else { at });
@@ -414,23 +476,9 @@ pub fn new_visual_rule(areas: Vec<GridArea>, rule: &VisualRule) -> Result<Condit
             let Some(fill) = fill else {
                 return visual_source(areas, "dataBar", &bar, "");
             };
-            let extended = |at: &VisualThreshold, automatic: &str| Ok::<_, String>(match at {
-                VisualThreshold::Automatic => format!("<x14:cfvo type=\"{automatic}\"/>"),
-                VisualThreshold::Lowest => "<x14:cfvo type=\"min\"/>".to_owned(),
-                VisualThreshold::Highest => "<x14:cfvo type=\"max\"/>".to_owned(),
-                VisualThreshold::Number(value) | VisualThreshold::Percent(value) | VisualThreshold::Percentile(value) => {
-                    let kind = match at {
-                        VisualThreshold::Number(_) => "num",
-                        VisualThreshold::Percent(_) => "percent",
-                        _ => "percentile",
-                    };
-                    threshold(at)?;
-                    format!("<x14:cfvo type=\"{kind}\"><xm:f xmlns:xm=\"http://schemas.microsoft.com/office/excel/2006/main\">{value}</xm:f></x14:cfvo>")
-                }
-            });
             let [red, green, blue] = rgb;
             let (rule, list) = conditional_bars::authored(
-                *fill, &format!("FF{red:02X}{green:02X}{blue:02X}"), &extended(low, "autoMin")?, &extended(high, "autoMax")?);
+                *fill, &format!("FF{red:02X}{green:02X}{blue:02X}"), &conditional_bars::extended_end(low, "autoMin"), &conditional_bars::extended_end(high, "autoMax"));
             return visual_source(areas, "dataBar", &(bar + &rule), &list);
         }
         VisualRule::IconSet { name, reverse, show_value } => {
@@ -459,13 +507,15 @@ fn visual_source(areas: Vec<GridArea>, kind: &str, body: &str, list: &str) -> Re
         return Err("Choose a rule range".into());
     }
     let source=format!("<worksheet xmlns=\"{MAIN_NAMESPACE}\"><conditionalFormatting xmlns=\"{MAIN_NAMESPACE}\" sqref=\"{}\"><cfRule type=\"{kind}\" priority=\"1\">{body}</cfRule></conditionalFormatting>{list}</worksheet>",sqref(&areas)).into_bytes();
+    let threshold_formulas = threshold_formulas(&XmlPart::new("conditional-new.xml".into(), source.clone(), XmlLimits::default()))
+        .map_err(|error| error.to_string())?;
     Ok(ConditionalRuleSource {
         source: source.into(),
         areas,
         priority: 1,
         stop: false,
         formulas: Vec::new(),
-        threshold_formulas: Vec::new(),
+        threshold_formulas,
         authored: true,
     })
 }
@@ -628,7 +678,11 @@ fn rewrite_rules(
         }
         let extension = blocks.iter().flat_map(|block| &block.rules).find_map(|rule| rule.extension_id.as_deref());
         let renamed = match extension {
-            Some(id) => bars.take(&part, id, &sqref(&source.areas))?,
+            // The bar's ends by formula stand in the extension too, and there as they were when the rule was read.
+            Some(id) => {
+                let before = threshold_formulas(&XmlPart::new(xml.name().into(), source.source.to_vec(), XmlLimits::default()))?;
+                bars.take(&part, id, &sqref(&source.areas), before.iter().map(String::as_str).zip(source.threshold_formulas.iter().map(String::as_str)))?
+            }
             None => None,
         };
         if blocks.iter().any(|b| b.unread_container) {

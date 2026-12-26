@@ -99,7 +99,11 @@ pub(super) fn data_table(table: &calc_doc_model::ChartDataTable, namespace: &str
     ] {
         bytes.extend(format!("<c:{name} val=\"{}\"/>", u8::from(on)).into_bytes());
     }
-    bytes.extend(outline(None, &table.paint));
+    if table.paint.fill.is_some() || table.paint.no_fill || table.paint.dash.is_some() {
+        bytes.extend(super::looks::paint_xml(&table.paint));
+    } else {
+        bytes.extend(outline(None, &table.paint));
+    }
     if table.text != Default::default() {
         bytes.extend(font::fresh(&table.text));
     }
