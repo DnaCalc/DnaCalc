@@ -1,0 +1,15 @@
+# clearing_all_cells_takes_the_table_too | 1/0/0/False/8.43/General
+Dim t: Set t = ActiveSheet.ListObjects.Add(1, Range("A1:E6"), , xlYes): t.TableStyle = "TableStyleMedium2"
+Columns(2).Font.Bold = True: Rows(3).NumberFormat = "0.00"
+r = ActiveSheet.ListObjects.Count & "/": ActiveSheet.Cells.Clear
+r = r & ActiveSheet.ListObjects.Count & "/" & Application.CountA(Range("A1:Z99")) & "/" & Range("B9").Font.Bold & "/" & Columns(2).ColumnWidth & "/" & Range("Z3").NumberFormat
+# clearing_the_rows_of_a_table_keeps_it | 1/$A$1:$E$6/5/False
+Dim t: Set t = ActiveSheet.ListObjects.Add(1, Range("A1:E6"), , xlYes)
+Range("A2:E3").Font.Bold = True: Range("A2:E6").Clear
+r = ActiveSheet.ListObjects.Count & "/" & t.Range.Address & "/" & Application.CountA(Range("A1:Z99")) & "/" & Range("A2").Font.Bold
+# clearing_a_heading_gives_its_usual_name | 1/Column1
+Dim t: Set t = ActiveSheet.ListObjects.Add(1, Range("A1:E6"), , xlYes): Range("A1:A2").Clear
+r = ActiveSheet.ListObjects.Count & "/" & Range("A1").Value
+# table_without_a_range_is_the_list_around_the_active_cell | $A$1:$E$6 $A$1:$B$4
+Range("A1:E1").Value = Array("a", "b", "c", "d", "e"): Range("A2:E6").Value = 7: Range("B3").Select: Dim t: Set t = ActiveSheet.ListObjects.Add(1): r = t.Range.Address: t.Unlist
+Range("A1:B4").Select: r = r & " " & ActiveSheet.ListObjects.Add(xlSrcRange, , , xlYes).Range.Address

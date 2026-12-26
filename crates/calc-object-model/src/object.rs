@@ -164,6 +164,8 @@ pub enum ObjectKey {
     Charts(u64),
     /// The DialogSheets collection of a workbook, containing its loaded dialog sheets.
     DialogSheets(u64),
+    /// The macro sheets of a workbook in the language of Excel 4 (`Excel4MacroSheets`).
+    MacroSheets(u64),
     /// Some sheets of a workbook chosen together, as `Worksheets(Array("A", "B"))` gives (dc-oxh8w.43).
     SheetGroup {
         /// Host identity of the containing workbook.
@@ -418,6 +420,23 @@ pub enum PivotFieldKey {
     Values,
 }
 
+/// Something in a workbook's theme. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ThemePlace {
+    /// `OfficeTheme`.
+    Theme,
+    /// `ThemeColorScheme`.
+    Colors,
+    /// One of its `ThemeColor`s, by `MsoThemeColorSchemeIndex`.
+    Color(u8),
+    /// `ThemeFontScheme`.
+    Fonts,
+    /// The `ThemeFonts` of headings (`true`) or of text.
+    Faces(bool),
+    /// One of them, by `MsoFontLanguageIndex`.
+    Face(bool, u8),
+}
+
 /// A part of a workbook that an [`ObjectKey::BookPart`] denotes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum BookPart {
@@ -436,6 +455,8 @@ pub enum BookPart {
     TableStyles,
     /// One of them, by its name.
     TableStyle(String),
+    /// `Workbook.Theme` or something in it. (dc-3zb90)
+    Theme(ThemePlace),
     /// `BuiltinDocumentProperties` (`false`) or `CustomDocumentProperties`.
     Properties(bool),
     /// One of them, by its place from zero.

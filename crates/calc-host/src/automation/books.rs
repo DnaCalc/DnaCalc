@@ -1880,6 +1880,7 @@ pub(super) fn book_of(target: &ObjectRef) -> BookOf<'_> {
         | ObjectKey::Worksheets(id)
         | ObjectKey::Charts(id)
         | ObjectKey::DialogSheets(id)
+        | ObjectKey::MacroSheets(id)
         | ObjectKey::Names(id)
         | ObjectKey::Styles(id)
         | ObjectKey::BookWindow { workbook: id, .. }
