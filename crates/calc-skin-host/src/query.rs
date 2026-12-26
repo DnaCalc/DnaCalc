@@ -1511,6 +1511,8 @@ fn show_cell_with(
     let conditional_fill = look.and_then(|look| look.fill.as_ref()).and_then(channels);
     let general_number = matches!(value, RawValue::Number { .. })
         && number_format.is_none_or(|code| code.eq_ignore_ascii_case("general"));
+    let entered_date = !formula && matches!(value, RawValue::Number { .. })
+        && number_format.is_some_and(calc_host::shows_date);
     let mut alignment_shown = alignment.map(crate::cell_format::grid_alignment).unwrap_or_default();
     // Excel puts a number under the Text format at the left, like text (16.0.20625, dc-a5pyx).
     if alignment_shown.horizontal == calc_skin::HorizontalAlignment::General
@@ -1537,6 +1539,7 @@ fn show_cell_with(
         borders,
         alignment: alignment_shown,
         general_number,
+        entered_date,
         wrap_text: alignment.is_some_and(|alignment| alignment.wrap_text),
         font_effects,
         face: crate::cell_format::cell_face(host, style).map(Box::new),

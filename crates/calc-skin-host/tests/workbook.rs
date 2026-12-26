@@ -6484,6 +6484,52 @@ fn dc_yqcp1__the_fill_handle_continues_the_users_own_lists() {
     );
 }
 
+/// The four date choices of the right-drag menu, and what tells the page that they apply.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fill_handle_menu_continues_dates_by_day_weekday_month_and_year() {
+    use calc_skin::FillHandleChoice as C;
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+    // 30 January 2026 is a Friday.
+    let mut entries: Vec<_> = (1..=4).map(|row| enter(at(row, 1), "46052")).collect();
+    entries.extend([enter(at(5, 1), "0.375"), enter(at(6, 1), "46052"), enter(at(7, 1), "=A2"), enter(at(8, 1), "Friday")]);
+    operator.commit(batch(1, entries)).unwrap();
+    let shown_as = |first, last, code: &str| ModelChange::FormatCells {
+        areas: vec![Area(at(first, 1), at(last, 1))],
+        format: Box::new(CellFormatting { number_format: Some(code.into()), ..Default::default() }),
+    };
+    operator.commit(revised(2, stamp(), shown_as(1, 8, "yyyy-mm-dd"))).unwrap();
+    operator.commit(revised(3, stamp(), shown_as(5, 5, "h:mm"))).unwrap();
+    operator.commit(revised(4, stamp(), shown_as(6, 6, "0.00"))).unwrap();
+    let cells = |row, first, last| ask(&operator, query::Cells { interest: Interest::Area(Area(at(row, first), at(row, last))) }).cells;
+    let dated = (1..=8).map(|row| cells(row, 1, 1)[0].entered_date).collect::<Vec<_>>();
+    assert_eq!(dated, [true, true, true, true, false, false, false, false]);
+
+    let wanted: [(C, [f64; 3]); 4] = [
+        (C::Days, [46053.0, 46054.0, 46055.0]),
+        (C::Weekdays, [46055.0, 46056.0, 46057.0]),
+        (C::Months, [46081.0, 46111.0, 46142.0]),
+        (C::Years, [46417.0, 46782.0, 47148.0]),
+    ];
+    for (row, (choice, days)) in (1..).zip(wanted) {
+        operator
+            .commit(revised(u64::from(row) + 4, stamp(), ModelChange::ExtendFillWithChoice {
+                from: Area(at(row, 1), at(row, 1)),
+                to: Area(at(row, 2), at(row, 4)),
+                choice,
+                lists: Vec::new(),
+            }))
+            .unwrap();
+        let filled = cells(row, 2, 4);
+        assert!(filled.iter().all(|cell| cell.entered_date), "{choice:?}");
+        let filled = filled.into_iter().map(|cell| cell.shown.value).collect::<Vec<_>>();
+        assert_eq!(filled, days.map(|day| RawValue::Number { bits: day.to_bits() }), "{choice:?}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn fill_handle_uses_the_adjacent_seed_rectangle_and_undoes_once() {
