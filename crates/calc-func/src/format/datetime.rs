@@ -1156,6 +1156,7 @@ fn tokenize_datetime_format(
     let mut quoted_escape = false;
     let mut has_placeholder = false;
     let mut has_literal_digit = false;
+    let mut clock = false;
 
     while index < chars.len() {
         let ch = chars[index];
@@ -1214,12 +1215,14 @@ fn tokenize_datetime_format(
             continue;
         }
 
+        // A `:` makes a time of what follows (Excel 16.0.20729: TEXT(1.5, ":.0") is ":.0").
+        clock |= ch == ':';
         // After any date token a point and zeros are fractional seconds, literals between them
         // or not (Excel 16.0.20625 en-ZA: TEXT(1234.5678, "b.0") is 46.9, TEXT(0.004, "Y,.0") is
         // 00,.6, TEXT(0.004, "d.0") is 0.6).
         if (ch == '.' || ch == decimal)
             && token_chars.get(index + 1) == Some(&'0')
-            && parts.iter().any(|part| matches!(part, DateTimePart::Token { .. }))
+            && (clock || parts.iter().any(|part| matches!(part, DateTimePart::Token { .. })))
         {
             push_literal(&mut parts, &mut literal);
             let width = token_chars[index + 1..].iter().take_while(|c| **c == '0').count();

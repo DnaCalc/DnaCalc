@@ -99,7 +99,7 @@ fn letters(id: LocaleId) -> Option<Letters> {
 /// Excel 16.0.20625, kept set functions-text-letter-n).
 pub(crate) fn invariant<'a>(profile: &FormatProfile, code: &'a str) -> Result<Cow<'a, str>, Failure> {
     let region = letters(profile.id);
-    if region.is_none() && !code.contains(['n', 'N']) {
+    if region.is_none() && !code.contains(['n', 'N', MONTH, MINUTE, SLASH]) {
         return Ok(Cow::Borrowed(code));
     }
     let general = region.as_ref().map_or(&["General"][..], |region| region.general);
@@ -120,6 +120,12 @@ pub(crate) fn invariant<'a>(profile: &FormatProfile, code: &'a str) -> Result<Co
         let taken = match c {
             '"' => chars[at + 1..].iter().position(|&c| c == '"').map_or(chars.len() - at, |end| end + 2),
             '\\' | '_' | '*' => 2,
+            // A character of the marks' own is a literal.
+            MONTH | MINUTE | SLASH => {
+                out.extend(['\\', c]);
+                at += 1;
+                continue;
+            }
             '[' => {
                 let end = chars[at..].iter().position(|&c| c == ']').map_or(chars.len() - at, |end| end + 1);
                 // [h], [mm] and [ss] in the region's letter.
@@ -155,6 +161,9 @@ pub(crate) fn invariant<'a>(profile: &FormatProfile, code: &'a str) -> Result<Co
             continue;
         }
         let run = chars[at..].iter().take_while(|&&x| x == c).count();
+        // A letter with a mark is the region's letter without it.
+        let unmarked = field.is_some_and(|field| field(c).is_none()).then(|| super::accents::letter(c)).flatten();
+        let c = unmarked.unwrap_or(c);
         in_date = c != ';' && (in_date || field.is_some_and(|field| field(c).is_some()));
         match field.and_then(|field| field(c)) {
             // A run of minutes shows two digits at most: "mmmm" is 00.
