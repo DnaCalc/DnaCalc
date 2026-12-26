@@ -2433,6 +2433,35 @@ fn xloils_own_test_workbooks_calculate_as_in_excel() {
     assert_eq!(json!(told), json!(["OK", "Pythian"]), "{report}");
 }
 
+/// Native-only: an add-in with xlOil that uses Excel's classes through `thisApp().com()` as on Windows, built by `xloil-c++` with clang.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD, and clang++"]
+fn xloils_com_has_excels_classes() {
+    if std::process::Command::new("clang++").arg("--version").output().is_err() {
+        eprintln!("not tested: no clang++");
+        return;
+    }
+    let kit = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit-cpp");
+    let addin = temp("ComTest.xll");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migration/xloil-linux/tests/ComTest.cpp");
+    let built = std::process::Command::new(kit.join("xloil-c++")).env("CXX", "clang++").arg(source).args(["-o", &addin]).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let book = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dna-calc-preview/tests/fixtures/diff.xlsx");
+    let book = book.to_str().unwrap();
+    let run = |arguments: &[&str]| -> Value {
+        let ran = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+            .args(arguments)
+            .args(["--json", "--macro-level", "unguarded", "--addin", &addin])
+            .output()
+            .unwrap();
+        let report: Value = serde_json::from_slice(&ran.stdout).unwrap_or_else(|_| panic!("{ran:?}"));
+        report["cells"].as_array().unwrap().iter().map(|cell| cell["value"]["value"].clone()).collect()
+    };
+    assert_eq!(run(&["run", book, "--macro", "comReport", "Z1", "Z2", "Z3"]), json!([3.0, "format 0.00", "$Z$1:$Z$2"]));
+    let values = run(&["set", book, "Z1", "=comError()"]);
+    assert!(values[0].as_str().unwrap().contains("800A03EC"), "{values}");
+}
 /// Native-only: `xloil.insert_cell_image`, which puts matplotlib's and PIL's pictures beside a cell, and a command that opens another
 /// workbook through Excel's objects. A picture follows the calculation, and a second calculation leaves one of it.
 #[cfg(target_os = "linux")]
@@ -2540,6 +2569,14 @@ fn the_first_addins_of_the_linux_guide() {
     run(c, &["run", source, "--macro", "GREET_HERE", "--out", &made]);
     let (_, _, text) = dnacalc(&["text", &made]);
     assert!(text.contains("Hello from C"), "{text}");
+    // Built where clang is.
+    if at.join("objects.xll").exists() {
+        let objects = "objects.xll";
+        let told = "A1:B5 Coffee=4 Tea=2.5 Milk=1.25 (1004)";
+        assert_eq!(json!(run(objects, &["run", source, "--macro", "FILL_REPORT", "D1", "B5"])), json!([told, 7.75]));
+        let values = run(objects, &["set", source, "Z1", "=SUM(1,2)", "Z2", "=FORMULA_OF(\"Z1\")", "Z3", "=FORMULA_OF(\"zz:y\")"]);
+        assert_eq!(json!(values), json!([3.0, "=SUM(1,2)", "Value"]));
+    }
     let csharp = "csharp/bin/Release/net10.0/packed/FirstAddIn.xll";
     let values = run(csharp, &["set", source, "Z1", "=SUM(SHARES({1,3}))", "Z2", "=SLOW_TWICE(21)"]);
     assert_eq!(json!(values), json!([1.0, 42.0]));
