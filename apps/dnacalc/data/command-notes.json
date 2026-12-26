@@ -192,7 +192,7 @@
   "classic.print-selection": "Opens the print preview of the selected cells only.",
   "classic.print-titles": "Opens Page Setup on its Sheet tab, where the rows and columns to repeat are set.",
   "classic.autocorrect-options": "Opens AutoCorrect Options: whether a table takes in the rows and columns typed or pasted beside it, and whether a formula in one cell of a table fills its column. The choice counts for all workbooks and is kept in no file.",
-  "classic.processor": "Opens Processor: calculate with the last digits of this computer's processor, of AMD's or of Intel's. All workbooks are calculated again, and no file keeps the choice.",
+  "classic.processor": "Opens Processor and Excel Version: calculate with the last digits of this computer's processor, of AMD's or of Intel's, and give the results of a chosen version of Excel. All workbooks are calculated again, and no file keeps the choices.",
   "classic.protect-sheet": "Opens Protect Sheet for the active sheet. On a protected sheet it unprotects, asking for the password when there is one.",
   "classic.protect-workbook": "Opens Protect Workbook for the workbook's structure. On a protected workbook it unprotects, asking for the password when there is one.",
   "classic.remove-duplicates": "Opens Remove Duplicates, which removes the rows of a range or table that show the same as a row above them in the chosen columns.",

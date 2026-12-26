@@ -42,10 +42,13 @@ pub enum Focus {
     /// clipboard shortcuts stay with the editor, including before a draft opens.
     Editor,
     /// Another text field (the Name Box, the search field). Only chords with Alt reach the
-    /// keymap, so typing and the field's own Enter, arrows and Ctrl+Z stay the field's.
+    /// keymap, so typing and the field's own Enter, arrows and Ctrl+Z stay the field's; and the keys of the
+    /// workbook's file, such as Ctrl+S.
     Field,
-    /// An operator field that lets Escape reach the session's cancel command.
+    /// An operator field that lets Escape reach the session's cancel command as well.
     ActionField,
+    /// A field of a dialog or page that stands before the workbook: only Escape and chords with Alt reach the keymap.
+    Dialog,
 }
 
 #[derive(Clone)]
@@ -3118,8 +3121,9 @@ impl Session {
             return false;
         }
         match focus {
+            Focus::Field | Focus::ActionField if self.file_key(input, &context) => {}
             Focus::Field if !input.alt || input.alt_graph => return false,
-            Focus::ActionField if (!input.alt || input.alt_graph) && input.key != "Escape" => return false,
+            Focus::ActionField | Focus::Dialog if (!input.alt || input.alt_graph) && input.key != "Escape" => return false,
             Focus::Editor
                 if context.mode.editing() && input.ctrl && !input.alt && !input.shift && !input.meta
                     && input.key.eq_ignore_ascii_case("z") && !self.peek(Client::can_unbake_formula_bar) =>
@@ -3184,6 +3188,15 @@ impl Session {
                 true
             }
         }
+    }
+
+    /// Whether `input` opens, saves, prints or closes the workbook's file. No text field has a use of its own for these.
+    fn file_key(self, input: &KeyInput, context: &Context) -> bool {
+        use crate::files::{CLOSE, NEW, OPEN, SAVE, SAVE_AS};
+        // Each view prints with a command of its own.
+        let prints = (input.ctrl || input.meta) && !input.alt && !input.shift && input.key.eq_ignore_ascii_case("p");
+        matches!(self.inner().keymap.borrow().resolve(input, context), Resolution::Command(command)
+            if prints || [NEW, OPEN, SAVE, SAVE_AS, CLOSE].contains(&command.as_str()))
     }
 
     /// Text that reaches the worksheet without a key press of its own: an IME's composed text,

@@ -758,6 +758,9 @@ pub struct WorkbookSummary {
     /// Whose processor's last digits the application calculates. New in 1.67.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processor: Option<ProcessorFacts>,
+    /// The version of Excel whose answers the application gives. New in 1.93.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excel_version: Option<ExcelVersionFacts>,
     /// What tables do by themselves after an entry. New in 1.75.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table_typing: Option<TableTyping>,
@@ -814,6 +817,14 @@ pub struct ProcessorFacts {
     pub in_use: Processor,
     /// Whether [`Processor::This`] can be chosen: not in a browser, which does not reach those instructions.
     pub this_available: bool,
+}
+
+/// The Excel version choice of the application now, each version by the name Microsoft gives it: 2611. New in 1.93.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExcelVersionFacts {
+    pub in_use: u32,
+    /// The versions that can be chosen, newest first. The first is the default.
+    pub known: Vec<u32>,
 }
 
 /// Authored changes compared with the open workbook.
@@ -3296,6 +3307,9 @@ pub enum Operation {
     /// Calculate as this processor in every workbook of the application, open now or later. No file keeps it.
     /// New in 1.67.
     SetProcessor(Processor),
+    /// Give the answers of this version of Excel, one of [`ExcelVersionFacts::known`], in every workbook of the
+    /// application, open now or later. No file keeps it. New in 1.93.
+    SetExcelVersion(u32),
     /// What tables do by themselves after an entry. No file keeps it, and it leaves no step to undo. New in 1.75.
     SetTableTyping(TableTyping),
     /// Data > Refresh All: every PivotTable reads its source again. New in 1.59.
@@ -3344,7 +3358,7 @@ pub enum Operation {
         workbook: WorkbookId,
         copy: u64,
         from: Area,
-        /// The marked cells are in another open workbook. New in 1.93.
+        /// The marked cells are in another open workbook. New in 1.94.
         #[serde(default)]
         elsewhere: bool,
     },
@@ -3435,6 +3449,7 @@ impl Operation {
             | Operation::SwitchWorkbook { .. }
             | Operation::CloseWorkbook { .. }
             | Operation::SetProcessor(_)
+            | Operation::SetExcelVersion(_)
             | Operation::SetTableTyping(_)
             | Operation::Propose(_)
             | Operation::Say { .. }
@@ -3480,7 +3495,7 @@ pub struct CopyMarkArea {
     #[serde(default)]
     pub copy: Option<u64>,
     /// The cells are in another open workbook, whose page numbered them `copy` (`None` when a macro marked them).
-    /// `sheet` is that workbook's. New in 1.93.
+    /// `sheet` is that workbook's. New in 1.94.
     #[serde(default)]
     pub elsewhere: bool,
 }

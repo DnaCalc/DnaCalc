@@ -5940,6 +5940,27 @@ fn dc_vnkxi__the_processor_is_chosen_and_the_formulas_follow() {
     }
 }
 
+/// The version of Excel is chosen for the application in the same way: DATE(10000,0,31) is a date up to 2609.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_excel_version_is_chosen_and_the_formulas_follow() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let at = Key(sheet.0, sheet.1, 1, 1);
+    let facts = || ask(&port(&host), query::Summary).excel_version.unwrap();
+    let shown = || ask(&operator, query::Cells { interest: Interest::Area(Area(at, at)) }).cells.remove(0).text;
+    let newest = facts().known[0];
+    assert_eq!(facts().in_use, newest);
+    operator.run(Operation::SetCalculation(calc_skin::CalculationMode::Manual)).unwrap();
+    operator.commit(batch(1, vec![enter(at, "=N(DATE(10000,0,31))")])).unwrap();
+    assert_eq!(shown(), "#NUM!");
+    let model = operator.run(Operation::SetExcelVersion(2609)).unwrap().model;
+    assert_eq!((facts().in_use, shown().as_str()), (2609, "2958465"));
+    assert!(matches!(operator.run(Operation::SetExcelVersion(1)), Err(Refusal::Excel { .. })));
+    let after = operator.run(Operation::SetExcelVersion(newest)).unwrap();
+    assert_eq!((after.model, shown().as_str()), (model, "#NUM!"));
+}
+
 /// An opened rule's format is edited in one part, and the rest stays as the file has it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

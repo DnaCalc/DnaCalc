@@ -795,7 +795,8 @@ fn focus_of(event: &leptos::ev::KeyboardEvent) -> Focus {
         return Focus::Editor;
     }
     if element.closest("[data-dna-action-field]").ok().flatten().is_some() {
-        return Focus::ActionField;
+        // Every dialog element here blocks the workbook; what lets one work on beside it is a section.
+        return if element.closest("dialog").ok().flatten().is_some() { Focus::Dialog } else { Focus::ActionField };
     }
     if element.has_attribute("data-key-tip") {
         return Focus::KeyTip;
@@ -1049,6 +1050,7 @@ pub fn workbook(
     chrome.studio.follow_workbook(session);
     chrome.studio.follow_file_skin(session);
     dna_kit::processor::restore(session);
+    dna_kit::excel_version::restore(session);
     dna_kit::table_typing::restore(session);
     let frame = NodeRef::<leptos::html::Div>::new();
     // The chrome wears the look of the view with the focus.
