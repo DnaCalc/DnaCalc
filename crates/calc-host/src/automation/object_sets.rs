@@ -1,5 +1,5 @@
 //! The older collections of drawing objects (dc-3zb90): `Worksheet.TextBoxes` and `Rectangles`, and what is set on every
-//! object of a collection at once, such as `ActiveSheet.CheckBoxes.Value = xlOff`. Not compared with Excel yet.
+//! object of a collection at once, such as `ActiveSheet.CheckBoxes.Value = xlOff`. Compared with Excel 16.0.20729.
 use super::drawing_facts::COLLECTIONS;
 use super::report::{report, text_arg};
 use super::*;
@@ -9,7 +9,10 @@ use calc_doc_model::ShapeKind;
 use calc_object_model::{Handler, ReportItem};
 
 /// The collections of drawn shapes, with the class of one.
-const DRAWN: [(&str, &str); 3] = [("TextBoxes", "TextBox"), ("Rectangles", "Rectangle"), ("Pictures", "Picture")];
+const DRAWN: [(&str, &str); 7] = [
+    ("TextBoxes", "TextBox"), ("Rectangles", "Rectangle"), ("Ovals", "Oval"), ("Lines", "Line"), ("Arcs", "Arc"), ("Drawings", "Drawing"),
+    ("Pictures", "Picture"),
+];
 
 /// What a collection passes on to each of its objects.
 const SHARED: [&str; 24] = [
@@ -22,6 +25,22 @@ fn same(one: &AutoValue, other: &AutoValue) -> bool {
     format!("{one:?}") == format!("{other:?}")
 }
 
+/// What several shapes answer where they differ (Excel 16.0.20729): the smallest number of the kind, `msoTriStateMixed` for
+/// what counts in words, and an error for a text.
+pub(super) fn mixed(value: &AutoValue) -> Reply {
+    Ok(match value {
+        AutoValue::R4(_) => AutoValue::R4(-2_147_483_648.0),
+        AutoValue::R8(_) => AutoValue::R8(-2_147_483_648.0),
+        AutoValue::I4(_) | AutoValue::I2(_) | AutoValue::Bool(_) => AutoValue::I4(-2),
+        _ => return Err(AutoError::excel(-2147024891, "This member can only be accessed for a single shape.")),
+    })
+}
+
+/// `XlBorderWeight` and the width in points of the line that stands for it. The hairline is not compared with Excel yet.
+const WEIGHTS: [(i64, f64); 4] = [(1, 0.25), (2, 0.75), (-4138, 1.5), (4, 2.25)];
+/// `XlLineStyle` and `MsoLineDashStyle`. Not compared with Excel yet.
+const DASHES: [(i64, i32); 5] = [(1, 1), (-4115, 4), (4, 5), (5, 6), (-4118, 3)];
+
 impl WorkbookAutomation {
     pub(super) fn register_object_sets(handlers: &mut Handlers<Self>) {
         let descriptor = Descriptor::get();
@@ -31,7 +50,7 @@ impl WorkbookAutomation {
             }
         };
         // `Pictures` has its own members.
-        for (collection, _) in &DRAWN[..2] {
+        for (collection, _) in &DRAWN[..6] {
             on("Worksheet", collection, Method, |m, t, c| {
                 let (workbook, sheet, _) = Self::report_key(t)?;
                 m.read_host(t, |_, _, _| Ok(()))?;
@@ -68,8 +87,16 @@ impl WorkbookAutomation {
                 let (workbook, sheet, _) = Self::report_key(t)?;
                 let AutoValue::Object(shapes) = report(workbook, sheet, "Shapes", ReportItem::Shapes) else { return Err(busy()) };
                 let (collection, class) = Self::drawn_set(t)?;
-                let (member, kind) = if collection == "TextBoxes" { ("AddTextbox", 1) } else { ("AddShape", 1) };
-                let mut args = vec![AutoValue::I4(kind)];
+                let (member, kind) = match collection {
+                    "TextBoxes" => ("AddTextbox", 1),
+                    "Ovals" => ("AddShape", 9),
+                    "Arcs" => ("AddShape", 25),
+                    // The two ends, not a place and a size.
+                    "Lines" => ("AddLine", 0),
+                    "Rectangles" => ("AddShape", 1),
+                    _ => return Err(AutoError::not_modelled(c.label(), "dc-3zb90")),
+                };
+                let mut args = if kind == 0 { Vec::new() } else { vec![AutoValue::I4(kind)] };
                 args.extend(c.args.iter().cloned());
                 let AutoValue::Object(made) = m.invoke_named(&shapes, member, Method, &args)? else { return Err(busy()) };
                 Ok(report(workbook, sheet, class, ReportItem::Shape(Self::shape_id_of(&made)?)))
@@ -82,6 +109,73 @@ impl WorkbookAutomation {
                 Ok(AutoValue::Bool(true))
             });
         }
+        // `DrawingObjects`: every object of the sheet, or those a macro selected together.
+        on("DrawingObjects", "Count", Get, |m, t, c| {
+            no_args(c)?;
+            Ok(AutoValue::I4(m.objects_of(t)?.len() as i32))
+        });
+        for member in ["Item", "_Default"] {
+            on("DrawingObjects", member, Method, |m, t, c| {
+                let [index] = c.args.as_slice() else { return Err(geometry::bad_count()) };
+                let held = m.objects_of(t)?;
+                let found = match index {
+                    AutoValue::Text(_) => {
+                        let name = text_arg(index)?;
+                        let mut found = None;
+                        for object in &held {
+                            if text_arg(&m.invoke_named(object, "Name", Get, &[])?)?.eq_ignore_ascii_case(&name) {
+                                found = Some(object);
+                                break;
+                            }
+                        }
+                        found
+                    }
+                    _ => usize::try_from(geometry::integer(index)?).ok().and_then(|at| held.get(at.checked_sub(1)?)),
+                };
+                found.cloned().map(AutoValue::Object)
+                    .ok_or_else(|| AutoError::excel(1004, "Unable to get the DrawingObjects property of the Worksheet class"))
+            });
+        }
+        on("DrawingObjects", "ShapeRange", Get, |m, t, c| {
+            no_args(c)?;
+            let (workbook, sheet, _) = Self::report_key(t)?;
+            let items = m.objects_of(t)?.iter().map(|object| Ok(Self::report_key(object)?.2.clone())).collect::<Result<Vec<_>, AutoError>>()?;
+            let items = items.into_iter().map(|item| match item { ReportItem::ChartObject(part) => ReportItem::ChartShape(part), item => item }).collect();
+            Ok(report(workbook, sheet, "ShapeRange", ReportItem::ShapeRange(items)))
+        });
+        on("DrawingObjects", "Delete", Method, |m, t, c| {
+            no_args(c)?;
+            for object in m.objects_of(t)? {
+                m.invoke_named(&object, "Delete", Method, &[])?;
+            }
+            Ok(AutoValue::Bool(true))
+        });
+        on("DrawingObjects", "Select", Method, |m, t, c| {
+            m.select_objects(t, m.objects_of(t)?.iter().map(|object| Ok(Self::report_key(object)?.2.clone())).collect::<Result<Vec<_>, AutoError>>()?)?;
+            let _ = c;
+            Ok(AutoValue::Bool(true))
+        });
+        for member in SHARED {
+            on("DrawingObjects", member, Get, Self::set_get);
+            on("DrawingObjects", member, Put, Self::set_put);
+        }
+        on("Shapes", "SelectAll", Method, |m, t, c| {
+            no_args(c)?;
+            let (workbook, sheet, _) = Self::report_key(t)?;
+            let AutoValue::Object(all) = report(workbook, sheet, "DrawingObjects", ReportItem::Shapes) else { return Err(busy()) };
+            m.invoke_named(&all, "Select", Method, &[])?;
+            Ok(AutoValue::Empty)
+        });
+        for class in ["Rectangle", "TextBox", "Oval", "Arc", "Drawing", "Line", "GroupObject", "Picture"] {
+            for member in ["Interior", "Border"] {
+                on(class, member, Get, |m, t, c| {
+                    no_args(c)?;
+                    m.read_host(t, |_, _, _| Ok(()))?;
+                    let (workbook, sheet, item) = Self::report_key(t)?;
+                    Ok(report(workbook, sheet, &c.member.name, item))
+                });
+            }
+        }
         for collection in DRAWN.into_iter().map(|(name, _)| name).chain(COLLECTIONS.into_iter().map(|(name, _)| name)) {
             for member in SHARED {
                 on(collection, member, Get, Self::set_get);
@@ -93,28 +187,63 @@ impl WorkbookAutomation {
             on(collection, "Visible", Get, |m, t, c| {
                 no_args(c)?;
                 let mut shared = None;
-                for tab in m.tabs(t)? {
+                let tabs = m.tabs(t)?;
+                // Of several sheets Excel 16.0.20729 answers an error, also where they are alike.
+                if tabs.len() > 1 {
+                    return Err(AutoError::excel(1004, "Unable to get the Visible property of the Sheets class"));
+                }
+                for tab in tabs {
                     let own = m.invoke_named(&tab, "Visible", Get, &[])?;
                     if shared.as_ref().is_some_and(|held| !same(held, &own)) {
-                        return Err(AutoError::not_modelled(format!("{} of sheets that differ", c.label()), "dc-3zb90"));
+                        return Err(AutoError::excel(1004, "Unable to get the Visible property of the Sheets class"));
                     }
                     shared = Some(own);
                 }
                 shared.ok_or_else(busy)
             });
             on(collection, "Visible", Put, |m, t, c| {
-                for tab in m.tabs(t)? {
+                // All of them or none: not where one is hidden already, nor where no sheet would be left (Excel 16.0.20729).
+                let failed = || AutoError::excel(1004, "Unable to set the Visible property of the Sheets class");
+                let shown = |m: &Self, tab: &ObjectRef| Ok::<_, AutoError>(geometry::integer(&m.invoke_named(tab, "Visible", Get, &[])?)? == -1);
+                let tabs = m.tabs(t)?;
+                let hides = !super::drawing_facts::truth(c.arg(0))? || matches!(geometry::integer(c.arg(0)), Ok(2));
+                if tabs.len() > 1 {
+                    for tab in &tabs {
+                        if !shown(m, tab)? {
+                            return Err(failed());
+                        }
+                    }
+                }
+                if hides && tabs.len() > 1 {
+                    let AutoValue::Object(book) = m.invoke_named(t, "Parent", Get, &[])? else { return Err(busy()) };
+                    let AutoValue::Object(sheets) = m.invoke_named(&book, "Sheets", Get, &[])? else { return Err(busy()) };
+                    let book = m.tabs(&sheets)?;
+                    let mut left = 0usize;
+                    for tab in &book {
+                        left += usize::from(shown(m, tab)?);
+                    }
+                    if left <= tabs.len() {
+                        return Err(failed());
+                    }
+                }
+                for tab in tabs {
                     m.invoke_named(&tab, "Visible", Put, &c.args)?;
                 }
                 Ok(AutoValue::Empty)
             });
         }
-        // `DrawingObjects("Text Box 1")`: the object behind the shape. The collection itself has no class here yet.
+        // `DrawingObjects("Text Box 1")`: the object behind the shape.
         on("Worksheet", "DrawingObjects", Method, |m, t, c| {
-            let index @ (AutoValue::Text(_) | AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R8(_)) = c.arg(0) else {
-                return Err(AutoError::not_modelled("Worksheet.DrawingObjects without the number or name of one", "dc-3zb90"));
-            };
             let (workbook, sheet, _) = Self::report_key(t)?;
+            let index = match c.args.as_slice() {
+                [] | [AutoValue::Missing] => {
+                    m.read_host(t, |_, _, _| Ok(()))?;
+                    return Ok(report(workbook, sheet, "DrawingObjects", ReportItem::Shapes));
+                }
+                [index @ (AutoValue::Text(_) | AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R8(_))] => index,
+                [_] => return Err(AutoError::not_modelled("Worksheet.DrawingObjects of several at once", "dc-3zb90")),
+                _ => return Err(geometry::bad_count()),
+            };
             let AutoValue::Object(shapes) = report(workbook, sheet, "Shapes", ReportItem::Shapes) else { return Err(busy()) };
             let found = m.invoke_named(&shapes, "Item", Method, std::slice::from_ref(index));
             let Ok(AutoValue::Object(shape)) = found else {
@@ -180,7 +309,11 @@ impl WorkbookAutomation {
                 (AutoValue::Object(_), _) if call.args.is_empty() => return self.part_of_shapes(target, member),
                 (AutoValue::Object(_), _) => return Err(AutoError::not_modelled(format!("{} of several shapes", call.label()), "dc-3zb90")),
                 (own, Some(held)) if !same(held, own) => {
-                    return Err(AutoError::not_modelled(format!("{} of shapes that differ", call.label()), "dc-3zb90"));
+                    // A color is a number of its own; the rest counts in words.
+                    return match own {
+                        AutoValue::I4(_) if matches!(member, "RGB" | "_Default") => Ok(AutoValue::I4(i32::MIN)),
+                        own => mixed(own),
+                    };
                 }
                 _ => shared = Some(own),
             }
@@ -201,9 +334,137 @@ impl WorkbookAutomation {
             Ok(shapes.iter().filter(|shape| match collection {
                 "TextBoxes" => shape.kind == ShapeKind::TextBox,
                 "Pictures" => shape.kind == ShapeKind::Picture,
+                "Lines" => shape.kind == ShapeKind::Connector || shape.kind == ShapeKind::Shape && shape.geometry.as_deref() == Some("line"),
+                "Ovals" => shape.kind == ShapeKind::Shape && shape.geometry.as_deref() == Some("ellipse"),
+                "Arcs" => shape.kind == ShapeKind::Shape && shape.geometry.as_deref() == Some("arc"),
+                "Drawings" => shape.kind == ShapeKind::Shape && shape.geometry.is_none(),
                 _ => shape.kind == ShapeKind::Shape && matches!(shape.geometry.as_deref(), Some("rect" | "roundRect")),
             }).map(|shape| (shape.id, shape.name.clone())).collect())
         })
+    }
+
+    /// The objects of `DrawingObjects`, each as the object of the older classes that it is, from the bottom of the drawing.
+    fn objects_of(&self, target: &ObjectRef) -> Result<Vec<ObjectRef>, AutoError> {
+        let (workbook, sheet, item) = Self::report_key(target)?;
+        let items = match item {
+            ReportItem::ShapeRange(items) => items,
+            _ => self.read_host(target, |session, sheet, _| {
+                let host = session.host();
+                let charts = host.model().definitions().charts(sheet);
+                Ok(host.drawing_order(sheet).into_iter().map(|item| match item {
+                    crate::DrawingItem::Chart(at) => ReportItem::ChartShape(charts[at].part.clone()),
+                    crate::DrawingItem::Shape(id) => ReportItem::Shape(id),
+                    crate::DrawingItem::Control(id) => ReportItem::FormControl(id),
+                }).collect())
+            })?,
+        };
+        items.into_iter().map(|item| {
+            let AutoValue::Object(shape) = report(workbook, sheet, "Shape", item) else { return Err(busy()) };
+            match self.invoke_named(&shape, "DrawingObject", Get, &[])? {
+                AutoValue::Object(object) => Ok(object),
+                _ => Err(busy()),
+            }
+        }).collect()
+    }
+
+    /// `Selection` is these objects until something else is selected: the object itself for one, `DrawingObjects` for more.
+    pub(super) fn select_objects(&self, target: &ObjectRef, items: Vec<ReportItem>) -> Result<(), AutoError> {
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        let items: Vec<_> = items.into_iter().map(|item| match item { ReportItem::ChartObject(part) => ReportItem::ChartShape(part), item => item }).collect();
+        match items.as_slice() {
+            [] => Ok(()),
+            [one] => {
+                let AutoValue::Object(shape) = report(workbook, sheet, "Shape", one.clone()) else { return Err(busy()) };
+                self.invoke_named(&shape, "Select", Method, &[]).map(|_| ())
+            }
+            _ => {
+                self.read_host(target, |session, sheet, _| {
+                    if Self::session_active_sheet(session) != Some(sheet) {
+                        return Err(AutoError::excel(1004, "Select method of Shapes class failed"));
+                    }
+                    Ok(())
+                })?;
+                let AutoValue::Object(chosen) = report(workbook, sheet, "DrawingObjects", ReportItem::ShapeRange(items)) else { return Err(busy()) };
+                *self.runtime().app.selected_drawing.borrow_mut() = Some((workbook, sheet, chosen));
+                Ok(())
+            }
+        }
+    }
+
+    /// `Interior` and `Border` of the older classes: the fill and the line of the shape. `None` for every other object.
+    pub(super) fn old_look_member(&self, target: &ObjectRef, call: &Call<'_>) -> Option<Reply> {
+        let ObjectKey::Report { item: item @ (ReportItem::Shape(_) | ReportItem::FormControl(_)), .. } = &target.key else { return None };
+        let class = super::ownership::class_name(target);
+        let member = call.member.name.as_str();
+        if !matches!(class, "Interior" | "Border") || matches!(member, "Application" | "Creator" | "Parent") {
+            return None;
+        }
+        Some(self.old_look(target, call, item, class == "Border"))
+    }
+
+    fn old_look(&self, target: &ObjectRef, call: &Call<'_>, item: &ReportItem, line: bool) -> Reply {
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        let side = self.reach(workbook, sheet, item, &[if line { "Line" } else { "Fill" }.to_owned()])?;
+        let colour = || match self.invoke_named(&side, "ForeColor", Get, &[])? {
+            AutoValue::Object(colour) => Ok(colour),
+            _ => Err(busy()),
+        };
+        let shown = || super::drawing_facts::truth(&self.invoke_named(&side, "Visible", Get, &[])?);
+        let show = |on: bool| self.invoke_named(&side, "Visible", Put, &[AutoValue::I4(if on { -1 } else { 0 })]);
+        let hex = |bgr: i64| format!("{:02X}{:02X}{:02X}", bgr & 0xFF, bgr >> 8 & 0xFF, bgr >> 16 & 0xFF);
+        const NONE: i64 = -4142;
+        if call.member.invoke == Get {
+            no_args(call)?;
+            return Ok(match call.member.name.as_str() {
+                "Color" | "_Default" => AutoValue::R8(geometry::integer(&self.invoke_named(&colour()?, "RGB", Get, &[])?)? as f64),
+                "ColorIndex" | "Pattern" | "LineStyle" if !shown()? => AutoValue::I4(NONE as i32),
+                "ColorIndex" => AutoValue::I4(super::chart_format::palette_index(&hex(geometry::integer(&self.invoke_named(&colour()?, "RGB", Get, &[])?)?))?),
+                "Pattern" if !line => AutoValue::I4(1),
+                "LineStyle" if line => {
+                    let dash = geometry::integer(&self.invoke_named(&side, "DashStyle", Get, &[])?)?;
+                    AutoValue::I4(DASHES.iter().find(|(_, own)| i64::from(*own) == dash).map_or(1, |(style, _)| *style as i32))
+                }
+                "Weight" if line => {
+                    let points = super::report_draw::number(&self.invoke_named(&side, "Weight", Get, &[])?)?;
+                    let near = WEIGHTS.iter().min_by(|a, b| (a.1 - points).abs().total_cmp(&(b.1 - points).abs()));
+                    AutoValue::I4(near.map_or(2, |(weight, _)| *weight as i32))
+                }
+                _ => return Err(AutoError::not_modelled(format!("{} of a shape", call.label()), "dc-3zb90")),
+            });
+        }
+        let [value] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+        match call.member.name.as_str() {
+            "Color" | "_Default" => {
+                show(true)?;
+                self.invoke_named(&colour()?, "RGB", Put, &[AutoValue::I4(geometry::integer(value)? as i32)])
+            }
+            "ColorIndex" | "Pattern" | "LineStyle" if geometry::integer(value)? == NONE => show(false),
+            "ColorIndex" => {
+                let rgb = match geometry::integer(value)? {
+                    -4105 => if line { "000000".to_owned() } else { "FFFFFF".to_owned() },
+                    at => super::chart_elements::palette_color(at)
+                        .ok_or_else(|| AutoError::excel(1004, format!("Unable to set the ColorIndex property of the {} class", if line { "Border" } else { "Interior" })))?,
+                };
+                show(true)?;
+                self.invoke_named(&colour()?, "RGB", Put, &[AutoValue::I4(super::chart_format::bgr(&rgb).unwrap_or(0))])
+            }
+            "Pattern" if !line && geometry::integer(value)? == 1 => show(true),
+            "LineStyle" if line => {
+                let style = geometry::integer(value)?;
+                let (_, dash) = DASHES.iter().find(|(own, _)| *own == style)
+                    .ok_or_else(|| AutoError::not_modelled(format!("{} of a shape with this style", call.label()), "dc-3zb90"))?;
+                show(true)?;
+                self.invoke_named(&side, "DashStyle", Put, &[AutoValue::I4(*dash)])
+            }
+            "Weight" if line => {
+                let weight = geometry::integer(value)?;
+                let (_, points) = WEIGHTS.iter().find(|(own, _)| *own == weight)
+                    .ok_or_else(|| AutoError::excel(1004, "Unable to set the Weight property of the Border class"))?;
+                show(true)?;
+                self.invoke_named(&side, "Weight", Put, &[AutoValue::R4(*points as f32)])
+            }
+            _ => Err(AutoError::not_modelled(format!("{} of a shape", call.label()), "dc-3zb90")),
+        }
     }
 
     /// The objects of a collection of controls or shapes.
@@ -222,7 +483,9 @@ impl WorkbookAutomation {
         for object in self.set_objects(target)? {
             let own = self.invoke_named(&object, member, Get, &call.args)?;
             if shared.as_ref().is_some_and(|held| !same(held, &own)) {
-                return Ok(AutoValue::Null);
+                // The collections of controls and shapes answer an error (Excel 16.0.20729).
+                let class = super::ownership::class_name(target);
+                return Err(AutoError::excel(1004, format!("Unable to get the {member} property of the {class} class")));
             }
             shared = Some(own);
         }

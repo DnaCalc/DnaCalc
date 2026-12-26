@@ -14,7 +14,7 @@ r = TypeName(ActiveSheet.Shapes(c.Name).DrawingObject)
 # the owner of the format | True
 Dim s As Shape: Set s = ActiveSheet.Shapes.AddFormControl(xlButtonControl, 10, 10, 80, 20)
 r = s.OLEFormat.Parent.Name = s.Name
-# a shape that holds no control | -2147024809
+# a shape that holds no control has the object too | 0
 Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(msoShapeOval, 10, 10, 80, 20)
 On Error Resume Next
 Dim o As Object: Set o = s.OLEFormat
@@ -39,7 +39,7 @@ For Each x In c.Shapes
 r = r & " " & x.Name & ":" & x.Type & ":" & Round(x.Left, 3) & ":" & x.ZOrderPosition
 Next
 r = r & " " & TypeName(c.Shapes.Parent)
-# the shapes of a chart are not the sheet's, and go with the chart's size | 1/1/50/25
+# the shapes of a chart are not the sheet's, and go with the chart's size | 1/1/52/27
 Dim o As ChartObject
 Set o = ActiveSheet.ChartObjects.Add(20, 20, 200, 100)
 o.Chart.Shapes.AddShape 1, 50, 25, 50, 25
@@ -85,7 +85,7 @@ Dim d As Object: Set d = ActiveSheet.DropDowns.Add(10, 10, 100, 20)
 r = d.ListCount
 d.AddItem "a": d.AddItem "c": d.AddItem "b", 2
 r = r & " " & d.ListCount & "|" & d.List(2)
-d.ListIndex = 3: r = r & "|" & d.Text
+d.ListIndex = 3: r = r & "|" & d.List(d.ListIndex)
 d.RemoveItem 2: r = r & "|" & Join(d.List, ",")
 r = r & "|" & d.List(d.ListCount): d.List = Array("only"): r = r & "|" & d.ListCount
 # a list box with several items chosen, in a file | 1 3|False|True:False:True|2|Name|0 False
@@ -124,11 +124,13 @@ r = r & "|" & ActiveSheet.Shapes("a").TextFrame2.TextRange.Text & " " & ActiveSh
 .Line.Visible = msoFalse: r = r & "|" & CBool(ActiveSheet.Shapes("b").Line.Visible) & "|" & TypeName(.Fill.Parent)
 End With
 End With
-# several sheets hidden at once | 0 0 -1|-1
-Sheets.Add.Name = "a": Sheets.Add.Name = "b"
+# several sheets are hidden at once and shown one by one | 0 0 -1|1004|-1 -1
+Dim x: Sheets.Add.Name = "a": Sheets.Add.Name = "b"
 Sheets(Array("a", "b")).Visible = False: r = Sheets("a").Visible & " " & Sheets("b").Visible & " " & Sheets(3).Visible
-Sheets(Array("a", "b")).Visible = True: r = r & "|" & Sheets(Array("a", "b")).Visible
-# shapes drawn from points | 5 138|10 20 100 50|2|Freeform: Shape 1|5 30 40|5
+On Error Resume Next: Sheets(Array("a", "b")).Visible = True: r = r & "|" & Err.Number: On Error GoTo 0
+For Each x In Sheets(Array("a", "b")): x.Visible = True: Next
+r = r & "|" & Sheets("a").Visible & " " & Sheets("b").Visible
+# shapes drawn from points | 5 138|10 20 100 50|2|Freeform 1|5 30 40|5
 Dim p(1 To 4, 1 To 2) As Single, s As Shape, b As FreeformBuilder
 p(1, 1) = 10: p(1, 2) = 20: p(2, 1) = 110: p(2, 2) = 20: p(3, 1) = 60: p(3, 2) = 70: p(4, 1) = 10: p(4, 2) = 20
 Set s = ActiveSheet.Shapes.AddPolyline(p): r = s.Type & " " & s.AutoShapeType & "|" & s.Left & " " & s.Top & " " & s.Width & " " & s.Height

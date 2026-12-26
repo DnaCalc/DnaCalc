@@ -1,5 +1,5 @@
 //! `Workbook.SlicerCaches` and what is in it, for the slicers of tables (dc-3zb90). What is chosen is the filter of the
-//! table's column. A slicer of a PivotTable is kept in its file and not listed. Not compared with Excel yet.
+//! table's column. A slicer of a PivotTable is kept in its file and not listed.
 use super::chart_parts::one;
 use super::drawing_facts::truth;
 use super::report::{report, text_arg};
@@ -13,6 +13,12 @@ use calc_object_model::{BookPart, ReportItem, SlicerPlace};
 
 const SLICERS: &str = "dc-3zb90";
 const EMU: f64 = 12_700.0;
+
+const SLICER_STYLES: [&str; 14] = [
+    "SlicerStyleLight1", "SlicerStyleLight2", "SlicerStyleLight3", "SlicerStyleLight4", "SlicerStyleLight5", "SlicerStyleLight6",
+    "SlicerStyleOther1", "SlicerStyleOther2",
+    "SlicerStyleDark1", "SlicerStyleDark2", "SlicerStyleDark3", "SlicerStyleDark4", "SlicerStyleDark5", "SlicerStyleDark6",
+];
 
 fn refused(call: &Call<'_>) -> AutoError {
     AutoError::excel(1004, format!("Application-defined or object-defined error ({})", call.label()))
@@ -37,12 +43,11 @@ fn place(target: &ObjectRef) -> Result<(u64, &SlicerPlace), AutoError> {
     }
 }
 
-/// The object that one of these belongs to. `None` for `SlicerCaches`, a cache's slicers and a slicer: those need a look.
+/// The object that one of these belongs to. `None` for `SlicerCaches`, a cache, a table's slicers and a slicer: those need a look.
 pub(super) fn parent_of(place: &SlicerPlace) -> Option<(&'static str, SlicerPlace)> {
     Some(match place {
-        SlicerPlace::Cache(_) => ("SlicerCaches", SlicerPlace::Caches),
         SlicerPlace::Items(cache, _) | SlicerPlace::Item(cache, _) | SlicerPlace::OfCache(cache) => ("SlicerCache", SlicerPlace::Cache(cache.clone())),
-        SlicerPlace::Caches | SlicerPlace::OfTable(_) | SlicerPlace::Slicer(_) => return None,
+        SlicerPlace::Cache(_) | SlicerPlace::Caches | SlicerPlace::OfTable(_) | SlicerPlace::Slicer(_) => return None,
     })
 }
 
@@ -67,6 +72,11 @@ impl WorkbookAutomation {
         handlers.on("Workbook", "SlicerCaches", Get, |m, t, c| {
             no_args(c)?;
             m.with_target(t, |_, meta| Ok(made("SlicerCaches", meta.workbook, SlicerPlace::Caches)))
+        });
+        handlers.on("Workbook", "DefaultSlicerStyle", Get, |m, t, c| {
+            no_args(c)?;
+            let part = BookPart::TableStyle("SlicerStyleLight1".to_owned());
+            m.with_target(t, |_, meta| Ok(AutoValue::Object(object("TableStyle", ObjectKey::BookPart { workbook: meta.workbook, part: part.clone() }))))
         });
         handlers.on("ListObject", "Slicers", Get, |m, t, c| {
             no_args(c)?;
@@ -172,7 +182,7 @@ impl WorkbookAutomation {
             });
         }
         handlers.on("Slicers", "Add", Method, Self::add_slicer);
-        for member in ["Name", "Caption", "NumberOfColumns", "RowHeight", "DisplayHeader", "DisableMoveResizeUI", "Style", "SlicerCache", "SlicerCacheType", "Shape"] {
+        for member in ["Name", "Caption", "NumberOfColumns", "RowHeight", "DisplayHeader", "DisableMoveResizeUI", "Style", "SlicerCache", "SlicerCacheType", "Shape", "ColumnWidth"] {
             handlers.on("Slicer", member, Get, Self::slicer_fact);
         }
         for member in ["Name", "Caption", "NumberOfColumns", "RowHeight", "DisplayHeader", "DisableMoveResizeUI", "Style"] {
@@ -255,19 +265,21 @@ impl WorkbookAutomation {
         let field = text_arg(call.arg(1))?;
         let wanted = match call.arg(2) { AutoValue::Missing => None, name => Some(text_arg(name)?) };
         let others: Vec<String> = self.runtime().app.new_slicer_caches.borrow().iter().map(|own| own.1.clone()).collect();
-        let (name, table, column) = self.on_slicers(target, call, |session| {
+        let (name, table, column, there) = self.on_slicers(target, call, |session| {
             let host = session.host();
             let table = host.model().definitions().tables().iter()
                 .find(|table| calc_value::workbook_names_equal(&table.name, &source)).ok_or_else(|| refused(call))?;
-            let at = table.columns.iter().position(|column| calc_value::workbook_names_equal(column, &field)).ok_or_else(|| refused(call))?;
+            let at = table.columns.iter().position(|column| calc_value::workbook_names_equal(column, &field)).ok_or_else(subscript)?;
             let column = *table.column_ids.get(at).ok_or_else(|| refused(call))?;
             // A column has one cache.
-            if slicers(host).any(|(_, _, slicer)| (slicer.table, slicer.column) == (table.id, column)) {
-                return Err(refused(call));
+            if let Some((_, _, held)) = slicers(host).find(|(_, _, slicer)| (slicer.table, slicer.column) == (table.id, column)) {
+                return Ok((held.cache.clone(), table.id, column, true));
             }
-            Ok((wanted.clone().unwrap_or_else(|| free_cache(host, &table.columns[at], &others)), table.id, column))
+            Ok((wanted.clone().unwrap_or_else(|| free_cache(host, &table.columns[at], &others)), table.id, column, false))
         })?;
-        self.runtime().app.new_slicer_caches.borrow_mut().push((workbook, name.clone(), table, column));
+        if !there {
+            self.runtime().app.new_slicer_caches.borrow_mut().push((workbook, name.clone(), table, column));
+        }
         Ok(made("SlicerCache", workbook, SlicerPlace::Cache(name)))
     }
 
@@ -283,8 +295,10 @@ impl WorkbookAutomation {
             }
             "OLAP" | "RequireManualUpdate" => AutoValue::Bool(false),
             "List" | "ShowAllItems" => AutoValue::Bool(true),
-            // xlDatabase, xlSlicer
-            "SourceType" | "SlicerCacheType" => AutoValue::I4(1),
+            // xlDatabase
+            "SourceType" => AutoValue::I4(1),
+            // Not xlSlicer (1) for the cache of a table (Excel 16.0.20729).
+            "SlicerCacheType" => AutoValue::I4(0),
             "Slicers" => made("Slicers", workbook, SlicerPlace::OfCache(name)),
             "SlicerItems" => made("SlicerItems", workbook, SlicerPlace::Items(name, false)),
             "VisibleSlicerItems" => made("SlicerItems", workbook, SlicerPlace::Items(name, true)),
@@ -297,7 +311,9 @@ impl WorkbookAutomation {
             })?,
             "FilterCleared" => {
                 let slicer = self.cache_slicer(target, call)?;
-                AutoValue::Bool(!self.on_slicers(target, call, |session| slicer_items(session.host(), &slicer).map_err(|_| refused(call)))?.filtered)
+                let items = self.on_slicers(target, call, |session| slicer_items(session.host(), &slicer).map_err(|_| refused(call)))?;
+                // A condition such as "begins with" chooses no item, and does not count.
+                AutoValue::Bool(!items.filtered || items.items.iter().all(|item| !item.chosen))
             }
             member => {
                 let slicer = self.cache_slicer(target, call)?;
@@ -340,7 +356,7 @@ impl WorkbookAutomation {
                 let descending = match geometry::integer(value)? {
                     2 => false,
                     3 => true,
-                    _ => return Err(refused(call)),
+                    _ => return Err(subscript()),
                 };
                 change = Box::new(move |slicer| slicer.descending = descending);
             }
@@ -453,7 +469,9 @@ impl WorkbookAutomation {
             }
             own.clone_from(&slicer.name);
             crate::shapes::prepare(host, sheet, host.revision().get(), ShapeChange::AddSlicer {
-                slicer: Box::new(slicer), left: Points::new(left.unwrap_or(0.0)), top: Points::new(top.unwrap_or(0.0)),
+                slicer: Box::new(slicer), // Excel puts it in the middle of the window; this is its place in the window that was measured
+                // (16.0.20729).
+                left: Points::new(left.unwrap_or(453.75)), top: Points::new(top.unwrap_or(72.75)),
             }).map_err(|_| refused(call))
         })?;
         self.runtime().app.new_slicer_caches.borrow_mut().retain(|held| held.0 != workbook || held.1 != cache);
@@ -495,6 +513,14 @@ impl WorkbookAutomation {
             "RowHeight" => AutoValue::R8(f64::from(slicer.row_height) / EMU),
             "DisplayHeader" => AutoValue::Bool(slicer.show_caption),
             "DisableMoveResizeUI" => AutoValue::Bool(slicer.locked),
+            "ColumnWidth" => {
+                if slicer.columns != 1 {
+                    return Err(AutoError::not_modelled(format!("{} of a slicer with several columns", call.label()), SLICERS));
+                }
+                // The slicer without its frame: 18 pixels.
+                let shape = self.slicer_shape(target, call)?;
+                AutoValue::R8((number(&self.invoke_named(&shape, "Width", Get, &[])?)? - 13.5).max(0.0))
+            }
             "Style" => {
                 let part = BookPart::TableStyle(slicer.style.unwrap_or_else(|| "SlicerStyleLight1".to_owned()));
                 AutoValue::Object(object("TableStyle", ObjectKey::BookPart { workbook, part }))
@@ -539,6 +565,9 @@ impl WorkbookAutomation {
                     AutoValue::Object(style) => text_arg(&self.invoke_named(style, "Name", Get, &[])?)?,
                     name => text_arg(name)?,
                 };
+                if !SLICER_STYLES.iter().any(|own| *own == style) && !self.on_slicers(target, call, |session| Ok(session.host().has_table_style(&style)))? {
+                    return Err(geometry::bad_count());
+                }
                 Box::new(move |slicer| slicer.style = Some(style.clone()))
             }
             member => {

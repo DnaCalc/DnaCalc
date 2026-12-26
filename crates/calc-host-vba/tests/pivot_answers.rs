@@ -927,10 +927,7 @@ fn dc_2y7n7_1__calculated_fields_and_lists_of_items_are_the_same_as_in_excel() {
     let parts = format!("{PARTS}{CALCULATED_PARTS}");
     let said: String = CALCULATED_CASES.split("\n\n")
         .map(|case| run_at(None, &parts, &format!("{CALCULATED_START}{case}\n r = said"), calc_vba::Backend::Jit) + "\n").collect();
-    // Excel answers 11, its number for a count of different values, after 6 is set, although it saves a count of numbers.
-    // Until it has answered for a field set to a count of numbers by its own number, that number is read back here.
-    let said = said.replace("\n\n", "\n").replace("function 6\tFunction\t-4113", "function 6\tFunction\t11");
-    compare(&excel, &said);
+    compare(&excel, &said.replace("\n\n", "\n"));
 }
 
 /// Calculated fields (dc-2y7n7.1): the list, a field added, shown, changed and deleted, and what the cells show.

@@ -193,7 +193,7 @@ impl WorkbookAutomation {
             Item::Shape(id) | Item::FormControl(id) => match class {
                 "TextFrame" | "TextFrame2" | "OLEFormat" => ("Shape", item.clone()),
                 "Font" if matches!(item, Item::Shape(_)) => ("Characters", item.clone()),
-                "Characters" | "Font" => {
+                "Characters" | "Font" | "Interior" | "Border" => {
                     (self.read_host(target, |session, sheet, item| Self::drawing_class(session, sheet, item))?, item.clone())
                 }
                 "Font2" | "ParagraphFormat2" => ("TextRange2", Item::TextRange2(*id)),
@@ -210,9 +210,10 @@ impl WorkbookAutomation {
             Item::ColorFormat(id, false) => ("FillFormat", Item::FillFormat(*id)),
             Item::ColorFormat(id, true) => ("LineFormat", Item::LineFormat(*id)),
             Item::ShapeLook(id, part) => match part {
-                ShapeLook::Shadow | ShapeLook::Picture | ShapeLook::Group => ("Shape", Item::Shape(*id)),
+                ShapeLook::Shadow | ShapeLook::Picture | ShapeLook::Group | ShapeLook::Nodes => ("Shape", Item::Shape(*id)),
                 ShapeLook::ShadowColour => ("ShadowFormat", Item::ShapeLook(*id, ShapeLook::Shadow)),
                 ShapeLook::BackColour | ShapeLook::Stops => ("FillFormat", Item::FillFormat(*id)),
+                ShapeLook::Node(_) => ("ShapeNodes", Item::ShapeLook(*id, ShapeLook::Nodes)),
                 ShapeLook::Stop(_) => ("GradientStops", Item::ShapeLook(*id, ShapeLook::Stops)),
                 ShapeLook::StopColour(at) => ("GradientStop", Item::ShapeLook(*id, ShapeLook::Stop(*at))),
             },
@@ -251,10 +252,11 @@ impl WorkbookAutomation {
 
             // The box of a note.
             Item::Note(cell, part) => match *part {
-                NotePart::Box => return self.sheet_parent(target, sheet),
-                NotePart::Fill | NotePart::Frame => ("Shape", Item::Note(*cell, NotePart::Box)),
+                NotePart::Box => return self.with_target(target, |access, _| self.comment_at(access, *cell)),
+                NotePart::Fill | NotePart::Frame | NotePart::Line | NotePart::Shadow => ("Shape", Item::Note(*cell, NotePart::Box)),
+                NotePart::LineColour => ("LineFormat", Item::Note(*cell, NotePart::Line)),
                 NotePart::Colour => ("FillFormat", Item::Note(*cell, NotePart::Fill)),
-                NotePart::Characters(..) => ("TextFrame", Item::Note(*cell, NotePart::Frame)),
+                NotePart::Characters(..) => ("TextBox", Item::Note(*cell, NotePart::Box)),
                 NotePart::Font(from, count) => ("Characters", Item::Note(*cell, NotePart::Characters(from, count))),
             },
 
@@ -269,7 +271,12 @@ impl WorkbookAutomation {
                     SparkPlace::Color(cell, SparkPart::Axis) => ("SparkHorizontalAxis", of(SparkPlace::Horizontal(cell))),
                     SparkPlace::Color(cell, _) => ("SparkPoints", of(SparkPlace::Points(cell))),
                     SparkPlace::Paint(cell, part) => ("SparkColor", of(SparkPlace::Color(cell, part))),
-                    SparkPlace::Group(_) => return self.sheet_parent(target, sheet),
+                    SparkPlace::Group(cell) => {
+                        return self.with_target(target, |access, _| {
+                            let reference = self.retain_range(access, &ReferenceLike::cell(cell))?;
+                            Ok(AutoValue::Object(object("SparklineGroups", ObjectKey::RangeFormat(reference))))
+                        });
+                    }
                 }
             }
 

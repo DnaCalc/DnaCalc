@@ -199,8 +199,10 @@ impl WorkbookAutomation {
             let host = session.host();
             let at = range.areas()[0].first();
             if crate::rich_text::text(host, at).is_none() {
-                // A number, and a text that a formula gives, have one look.
-                return Err(AutoError::excel(1004, format!("Unable to set the {} property of the Font class", call.member.name)));
+                // A number, and a text that a formula gives, have one look: the whole cell gets it (Excel 16.0.20729).
+                let area = [GridArea::cell(at)];
+                let edits = crate::format::prepare_groups(host, [(&area[..], &patch)]).map_err(|reason| AutoError::not_modelled(reason, OWNER))?;
+                return Ok(SessionCommand::Edit { edits });
             }
             let edits = crate::rich_text::format_part(host, at, from, to, &patch).map_err(|reason| AutoError::not_modelled(reason, OWNER))?;
             Ok(SessionCommand::Edit { edits })

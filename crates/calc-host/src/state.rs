@@ -134,6 +134,8 @@ pub(crate) struct SheetViewOverride {
     pub show_formulas: Option<bool>,
     pub show_zeros: Option<bool>,
     pub show_outline_symbols: Option<bool>,
+    /// The color of the gridlines as an index of the workbook's colors; 64 is the automatic one.
+    pub grid_color: Option<u8>,
     pub mode: Option<calc_doc::SheetViewMode>,
 }
 
@@ -1959,6 +1961,9 @@ impl HostState {
             if let Some(v) = o.show_outline_symbols {
                 view.show_outline_symbols = Some(v);
             }
+            if let Some(v) = o.grid_color {
+                view.grid_color = Some(v);
+            }
         }
         Some(view)
     }
@@ -2001,6 +2006,7 @@ impl HostState {
             show_formulas: view.show_formulas,
             show_zeros: view.show_zeros,
             show_outline_symbols: view.show_outline_symbols,
+            grid_color: view.grid_color,
             mode: view.mode,
         };
         if shown != SheetViewOverride::default() {

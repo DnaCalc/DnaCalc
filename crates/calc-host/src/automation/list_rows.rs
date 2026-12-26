@@ -302,6 +302,12 @@ impl WorkbookAutomation {
                         )
                     {
                         field.text = number;
+                    } else if (decimal.is_some() || thousands.is_some())
+                        && field.text.contains(|c: char| c.is_ascii_digit())
+                        && field.text.chars().all(|c| c.is_ascii_digit() || ".,-+ ".contains(c))
+                    {
+                        // No number with these separators, so none at all (Excel 16.0.20729).
+                        field.as_text = true;
                     }
                 }
             }

@@ -168,7 +168,7 @@ pub(crate) fn read_fields(bytes: &[u8], layout: &TextLayout, now: Option<f64>) -
     let mut fields = Vec::new();
     for (at, input) in host.model().sheet_cells(sheet).into_iter().flatten() {
         let input = match input {
-            CellInput::Formula(formula) => FieldInput::Formula(formula.text().to_string_lossy()),
+            CellInput::Formula(formula) => FieldInput::Formula(format!("={}", formula.text().to_string_lossy())),
             input => FieldInput::Value(input.clone()),
         };
         let format = host.number_format(at).filter(|format| !format.eq_ignore_ascii_case("General")).map(str::to_owned);
@@ -213,7 +213,11 @@ pub(crate) fn number_text(field: &str, from: (char, char), minus: bool, to: (&st
     let text = if minus { text[..text.len() - 1].trim_end() } else { text };
     let number = text.chars().any(|c| c.is_ascii_digit())
         && text.chars().all(|c| c.is_ascii_digit() || c == decimal || c == thousands || "+-$%()eE ".contains(c));
-    if !number {
+    // Thousands are parted before the decimals, and a minus sign stands first or in the exponent.
+    let parts = |c: char| text.find(c);
+    let misplaced = matches!((parts(decimal), text.rfind(thousands)), (Some(point), Some(last)) if last > point)
+        || text.char_indices().any(|(at, c)| c == '-' && at > 0 && !text[..at].ends_with(['e', 'E', '$', '(']));
+    if !number || misplaced {
         return None;
     }
     let mut out = String::from(if minus { "-" } else { "" });

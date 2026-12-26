@@ -65,8 +65,12 @@ impl WorkbookAutomation {
     /// The members of the hyperlink of a shape. Who it belongs to is answered with that of other objects.
     pub(super) fn shape_link_member(&self, target: &ObjectRef, call: &Call<'_>) -> Option<Reply> {
         let ObjectKey::Report { item: ReportItem::ShapeLink(id), .. } = target.key else { return None };
-        if matches!(call.member.name.as_str(), "Application" | "Creator" | "Parent") {
+        if matches!(call.member.name.as_str(), "Application" | "Creator") {
             return None;
+        }
+        if call.member.name == "Parent" {
+            let (workbook, sheet, _) = Self::report_key(target).ok()?;
+            return Some(no_args(call).map(|()| report(workbook, sheet, "Shape", ReportItem::Shape(id))));
         }
         Some(self.shape_link_reply(target, call, id))
     }
@@ -80,13 +84,15 @@ impl WorkbookAutomation {
             ("ScreenTip", Get) => text(&held.tip),
             // msoHyperlinkShape
             ("Type", Get) => no_args(call).map(|()| AutoValue::I4(1)),
-            ("Name", Get) => self.read_host(target, |session, sheet, _| Ok(AutoValue::text(&Self::shape_of(session, sheet, id)?.name))),
+            // Where it leads, as for the link of a cell without a text (Excel 16.0.20729).
+            ("Name", Get) => text(&held.location.clone().or_else(|| held.address.clone())),
             ("Shape", Get) => {
                 no_args(call)?;
                 let (workbook, sheet, _) = Self::report_key(target)?;
                 Ok(report(workbook, sheet, "Shape", ReportItem::Shape(id)))
             }
-            ("Range" | "TextToDisplay", _) => Err(refused()),
+            ("TextToDisplay", _) => Err(AutoError::excel(-2147467259, format!("Method '{}' of object 'Hyperlink' failed", call.member.name))),
+            ("Range", _) => Err(refused()),
             ("Address" | "SubAddress" | "ScreenTip", Put) => {
                 let text = Some(text_arg(one(call)?)?).filter(|text| !text.is_empty());
                 let mut link = held;
@@ -95,8 +101,9 @@ impl WorkbookAutomation {
                     "SubAddress" => &mut link.location,
                     _ => &mut link.tip,
                 }) = text;
+                // A link that leads nowhere stays one.
                 if link.address.is_none() && link.location.is_none() {
-                    return Err(refused());
+                    link.address = Some(String::new());
                 }
                 self.shape_command(target, call, ShapeChange::Link { id, link: Some(link) })
             }

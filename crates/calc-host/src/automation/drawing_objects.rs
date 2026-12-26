@@ -1,5 +1,5 @@
 //! The object behind a shape (dc-3zb90): `Shape.OLEFormat` with its `Object`, and `Shape.DrawingObject`. A macro reaches a
-//! Forms control's `Value` or `Caption` through them. Not compared with Excel yet.
+//! Forms control's `Value` or `Caption` through them. Compared with Excel 16.0.20729.
 use super::report::report;
 use super::*;
 use InvokeKind::{Get, Method};
@@ -11,8 +11,8 @@ impl WorkbookAutomation {
             no_args(c)?;
             let (workbook, sheet, item) = Self::report_key(t)?;
             let AutoValue::Object(object) = m.object_behind(t)? else { return Err(geometry::type_mismatch()) };
-            // A drawn shape, a picture or a chart holds no object of its own.
-            if !matches!(&object.key, ObjectKey::Report { item: ReportItem::FormControl(..) | ReportItem::OleObject(_), .. }) {
+            // A chart or a picture holds no object of its own; a drawn shape does (Excel 16.0.20729).
+            if matches!(super::ownership::class_name(&object), "ChartObject" | "Picture") {
                 return Err(AutoError::excel(-2147024809, "The specified value is out of range."));
             }
             Ok(report(workbook, sheet, "OLEFormat", item))
@@ -25,6 +25,18 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.object_behind(t)
         });
+        for member in ["progID", "ProgId"] {
+            if Descriptor::get().id("OLEFormat").is_some_and(|id| Descriptor::get().member(Descriptor::get().default_interface(id), member, Get).is_some()) {
+                handlers.on("OLEFormat", member, Get, |m, t, c| {
+                    no_args(c)?;
+                    let AutoValue::Object(object) = m.object_behind(t)? else { return Err(geometry::type_mismatch()) };
+                    if super::ownership::class_name(&object) != "OLEObject" {
+                        return Err(AutoError::excel(438, "Object doesn't support this property or method"));
+                    }
+                    m.invoke_named(&object, "progID", Get, &[])
+                });
+            }
+        }
         handlers.on("OLEFormat", "Activate", Method, |m, t, c| {
             no_args(c)?;
             let AutoValue::Object(object) = m.object_behind(t)? else { return Err(geometry::type_mismatch()) };
