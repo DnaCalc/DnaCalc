@@ -65,6 +65,8 @@ pub const HEADER_FIELDS: &[&str] = &[
 pub struct PageSetup {
     pub sections: BTreeMap<String, BTreeMap<String, String>>,
     pub headers: BTreeMap<String, ExcelText>,
+    /// The pictures of the header and footer sections, by [`crate::header_picture_place`].
+    pub pictures: BTreeMap<String, crate::HeaderPicture>,
     pub row_breaks: Vec<PageBreak>,
     pub column_breaks: Vec<PageBreak>,
 }

@@ -39,6 +39,7 @@ mod error;
 mod external;
 pub(crate) mod identities;
 pub(crate) mod filter;
+pub(crate) mod header_pictures;
 pub(crate) mod page_setup;
 mod tab_color;
 pub mod pivot;
@@ -776,6 +777,7 @@ impl LoadedWorkbook {
             return Err(crate::SaveRefusal::SharedSheetPart { part: name.into() });
         }
         let xml = crate::save::sheets::read_sheet(&self.package, name)?;
+        crate::save::header_pictures::check(name, &new.pictures)?;
         crate::save::page_setup::rewrite(&xml, old, new).map(|_| ())
     }
 
@@ -959,16 +961,8 @@ impl LoadedWorkbook {
         let Some(sheet) = self.sheet(sheet) else {
             return false;
         };
-        let target = self
-            .package
-            .relationships_of(Some(sheet.part().name()))
-            .and_then(|r| {
-                r.items().iter().find(|r| {
-                    r.kind.ends_with("/vmlDrawing") && r.mode == crate::opc::TargetMode::Internal
-                })
-            })
-            .and_then(|r| r.resolved.as_ref());
-        target.is_some_and(|target| {
+        let target = header_pictures::sheet_drawing(&self.package, sheet.part().name()).map(|(_, part)| part);
+        target.as_ref().is_some_and(|target| {
             self.sheets()
                 .iter()
                 .filter(|s| {
@@ -1094,7 +1088,6 @@ impl LoadedWorkbook {
                 Ok(Some(crate::xml::XmlEvent::Start(e))) => match e.name.local.as_str() {
                     "oleObjects" | "controls" => return Some("embedded objects or controls"),
                     "picture" => return Some("a background picture"),
-                    "legacyDrawingHF" => return Some("pictures in its header or footer"),
                     "customSheetViews" => return Some("custom views"),
                     "dataConsolidate" => return Some("data consolidation settings"),
                     "webPublishItems" => return Some("web publishing settings"),
@@ -2836,7 +2829,10 @@ pub fn load_preserving_sheet_ids(
                         drawing::read_shapes(package, &declared.part)
                     }),
                     pivots: Arc::new(loaded.pivots),
-                    page_setup: loaded.page_setup,
+                    page_setup: calc_doc_model::PageSetup {
+                        pictures: header_pictures::read(package, &declared.part),
+                        ..loaded.page_setup
+                    },
                     // A chart or dialog sheet stays preserved, and its tab has a color all the same.
                     tab_color: if declared.preserved.is_some() {
                         tab_color::read_part(package, &declared.part)
@@ -3152,12 +3148,13 @@ impl LoadedWorkbook {
         };
         let rels = self.package.relationships_of(Some(source.part().name()));
         let mut drawing = None;
+        let pictures = header_pictures::header_drawing(&self.package, source.part().name()).map(|(id, _)| id);
         for suffix in ["/comments", "/threadedComment", "/vmlDrawing"] {
             let relevant = rels
                 .map(|r| {
                     r.items()
                         .iter()
-                        .filter(|r| r.kind.ends_with(suffix))
+                        .filter(|r| r.kind.ends_with(suffix) && Some(&r.id) != pictures.as_ref())
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();

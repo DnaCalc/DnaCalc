@@ -140,6 +140,8 @@ fn headers_and_footers_print_what_excel_printed_in_q7() {
             page: number,
             pages: 6,
             sheet: "Pagination",
+            path: "",
+            theme: &[],
             book: "saved.xlsx",
             date: "",
             time: "",

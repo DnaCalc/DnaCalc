@@ -710,6 +710,9 @@ fn new_part(
     )
 }
 fn related(package: &Package, from: &str, suffix: &str) -> Option<String> {
+    if suffix == "/vmlDrawing" {
+        return crate::load::header_pictures::sheet_drawing(package, from).map(|(_, part)| part);
+    }
     package
         .relationships_of(Some(from))?
         .items()

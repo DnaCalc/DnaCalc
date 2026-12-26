@@ -7,7 +7,7 @@
 
 use super::{A, C, Patch, RawTag, Reader, SaveRefusal, Splice, font, fresh_number, looks};
 use crate::xml::{XmlEvent, XmlPart};
-use calc_doc_model::{Chart, ChartAxis, ChartBlanks, ChartPaint};
+use calc_doc_model::{Chart, ChartAxis, ChartBlanks, ChartPaint, ChartPlace};
 use std::collections::BTreeSet;
 
 type Span = (usize, usize);
@@ -22,6 +22,17 @@ const TITLE: &[&str] = &["tx", "layout", "overlay", "spPr", "txPr", "extLst"];
 const LEGEND: &[&str] = &["legendPos", "legendEntry", "layout", "overlay", "spPr", "txPr", "extLst"];
 /// The records of `c:chart` that come after the plot area.
 const CHART: &[&str] = &["plotArea", "legend", "plotVisOnly", "dispBlanksAs", "showDLblsOverMax", "extLst"];
+/// The records of `c:chartSpace` after its languages.
+const SPACE: &[&str] = &[
+    "roundedCorners", "AlternateContent", "style", "clrMapOvr", "pivotSource", "protection", "chart", "spPr", "txPr", "externalData",
+    "printSettings", "userShapes", "extLst",
+];
+/// The records of `c:plotArea`.
+const PLOT: &[&str] = &[
+    "layout", "areaChart", "area3DChart", "lineChart", "line3DChart", "stockChart", "radarChart", "scatterChart", "pieChart", "pie3DChart",
+    "doughnutChart", "barChart", "bar3DChart", "ofPieChart", "surfaceChart", "surface3DChart", "bubbleChart", "valAx", "catAx", "dateAx",
+    "serAx", "dTable", "spPr", "extLst",
+];
 const LINES: &[&str] = &["spPr"];
 
 /// The names of `c:builtInUnit`.
@@ -33,8 +44,10 @@ const UNITS: [&str; 9] = [
 pub(super) fn retain(before: &Chart, retained: &mut Chart) {
     (retained.looks.title_over, retained.looks.legend_over) = (before.looks.title_over, before.looks.legend_over);
     retained.looks.blanks = before.looks.blanks;
+    retained.looks.rounded = before.looks.rounded;
     retained.element_paint.clone_from(&before.element_paint);
     retained.element_turn.clone_from(&before.element_turn);
+    retained.element_place.clone_from(&before.element_place);
     retained.legend_hidden.clone_from(&before.legend_hidden);
 }
 
@@ -94,8 +107,10 @@ pub(super) fn created(chart: &Chart, major_tick: &str, crosses: impl Fn(&ChartAx
     written.title_formula = None;
     (written.looks.title_over, written.looks.legend_over) = (false, false);
     written.looks.blanks = ChartBlanks::Gap;
+    written.looks.rounded = false;
     written.element_paint.clear();
     written.element_turn.clear();
+    written.element_place.clear();
     written.legend_hidden.clear();
     let plain = |paint: &mut ChartPaint| *paint = ChartPaint { line: paint.line.clone(), no_line: paint.no_line, width: paint.width, ..ChartPaint::default() };
     for (written, whole) in written.axes.iter_mut().zip(&mut whole.axes) {
@@ -283,6 +298,28 @@ impl Element<'_> {
     }
 }
 
+/// The `c:layout` of an element that someone put in a place.
+fn placed(target: &str, place: &ChartPlace) -> Vec<u8> {
+    let mut xml = format!("<c:layout xmlns:c=\"{C}\"><c:manualLayout>");
+    let mut record = |name: &str, value: &str| xml.push_str(&format!("<c:{name} val=\"{}\"/>", super::plain_text(value)));
+    if target == "plot" && place.inner {
+        record("layoutTarget", "inner");
+    }
+    for (name, edge) in [("xMode", &place.x), ("yMode", &place.y)] {
+        if edge.as_ref().is_some_and(|edge| !edge.shifted) {
+            record(name, "edge");
+        }
+    }
+    let edge = |edge: &Option<calc_doc_model::ChartEdge>| edge.as_ref().map(|edge| edge.at.clone());
+    for (name, value) in [("x", edge(&place.x)), ("y", edge(&place.y)), ("w", place.width.clone()), ("h", place.height.clone())] {
+        if let Some(value) = value {
+            record(name, &value);
+        }
+    }
+    xml.push_str("</c:manualLayout></c:layout>");
+    xml.into_bytes()
+}
+
 /// The records that stand after `name`.
 fn following(order: &'static [&'static str], name: &str) -> &'static [&'static str] {
     &order[order.iter().position(|known| *known == name).map_or(order.len(), |at| at + 1)..]
@@ -388,6 +425,11 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
         }
         bytes = element.bytes;
     }
+    if before.looks.rounded != after.looks.rounded {
+        let mut element = Element { part: xml, bytes, target: "space".into(), order: SPACE };
+        element.number("roundedCorners", Some(if after.looks.rounded { "1" } else { "0" }))?;
+        bytes = element.bytes;
+    }
     if before.looks.blanks != after.looks.blanks {
         let mut element = Element { part: xml, bytes, target: "chart".into(), order: CHART };
         element.number("dispBlanksAs", Some(match after.looks.blanks {
@@ -401,6 +443,7 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
     let stays = |target: &str| match target {
         "title" => after.title.is_some() || after.title_formula.is_some() || after.automatic_title(),
         "legend" => after.legend.is_some(),
+        "plot" => true,
         _ => after.axes.iter().any(|axis| target == format!("axis:{}", axis.id) || axis.title.is_some() && target == format!("axis-title:{}", axis.id)),
     };
     for (target, order, over) in [
@@ -413,7 +456,7 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
         }
         bytes = element.bytes;
     }
-    let order = |target: &str| if target == "legend" { LEGEND } else if target.starts_with("axis:") { AXIS } else { TITLE };
+    let order = |target: &str| if target == "legend" { LEGEND } else if target == "plot" { PLOT } else if target.starts_with("axis:") { AXIS } else { TITLE };
     let nothing = ChartPaint::default();
     for target in before.element_paint.keys().chain(after.element_paint.keys()).collect::<BTreeSet<_>>() {
         let (old, new) = (before.element_paint.get(target).unwrap_or(&nothing), after.element_paint.get(target).unwrap_or(&nothing));
@@ -436,6 +479,14 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
         if old != new && stays(target) {
             let mut element = Element { part: xml, bytes, target: target.clone(), order: order(target) };
             element.turn(new.copied())?;
+            bytes = element.bytes;
+        }
+    }
+    for target in before.element_place.keys().chain(after.element_place.keys()).collect::<BTreeSet<_>>() {
+        let (old, new) = (before.element_place.get(target), after.element_place.get(target));
+        if old != new && stays(target) {
+            let mut element = Element { part: xml, bytes, target: target.clone(), order: order(target) };
+            element.put("layout", new.map(|new| placed(target, new)).unwrap_or_default())?;
             bytes = element.bytes;
         }
     }

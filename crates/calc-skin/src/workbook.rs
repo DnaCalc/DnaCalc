@@ -528,12 +528,48 @@ pub struct WorksheetPrint {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open_notes: Vec<OpenNote>,
     pub settings: crate::print::PageSettings,
+    /// The pictures of its headers and footers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub header_pictures: Vec<PrintHeaderPicture>,
+    /// The workbook's folder with the separator at its end, for the path in a header; empty where none is known.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub path: String,
+    /// The theme's colors as RRGGBB, for the text of headers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub theme: Vec<String>,
     pub geometry: WorksheetGeometry,
     pub cells: CellWindow,
     pub book: String,
     pub sheet: String,
     pub circular_holds: bool,
     pub external_caches: bool,
+}
+
+/// The picture of one section of a header or footer, as it prints.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PrintHeaderPicture {
+    /// Its place, as the workbook file names it: `LH`, `CF`, `RHEVEN`, `LFFIRST`.
+    pub place: String,
+    /// Its size at 96 dots per inch, before the sheet's scale.
+    pub width: f64,
+    pub height: f64,
+    /// An SVG document as a data URL.
+    pub image: String,
+}
+
+impl WorksheetPrint {
+    /// The picture that `&G` shows in `section` (0 left, 1 center, 2 right) of page `index`.
+    pub fn header_picture(&self, index: usize, footer: bool, section: usize) -> Option<&PrintHeaderPicture> {
+        let pages = if index == 0 && self.settings.flag("headerFooter", "differentFirst", false) {
+            "FIRST"
+        } else if index % 2 == 1 && self.settings.flag("headerFooter", "differentOddEven", false) {
+            "EVEN"
+        } else {
+            ""
+        };
+        let place = format!("{}{}{pages}", ["L", "C", "R"].get(section)?, if footer { "F" } else { "H" });
+        self.header_pictures.iter().find(|picture| picture.place == place)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

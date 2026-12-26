@@ -52,6 +52,27 @@ pub fn raster(chart: &ChartView, width: u32, height: u32) -> Result<tiny_skia::P
     Ok(pixmap)
 }
 
+/// The box of every named element of a drawing: left, top, width and height.
+pub(crate) fn boxes(svg: &str) -> std::collections::BTreeMap<String, [f64; 4]> {
+    fn read(group: &usvg::Group, found: &mut std::collections::BTreeMap<String, [f64; 4]>) {
+        for node in group.children() {
+            if !node.id().is_empty() && let Some(place) = node.abs_bounding_box() {
+                let place = [place.left(), place.top(), place.width(), place.height()].map(f64::from);
+                found.entry(node.id().to_owned()).or_insert(place);
+            }
+            if let usvg::Node::Group(group) = node {
+                read(group, found);
+            }
+        }
+    }
+    let options = usvg::Options { fontdb: fonts(), font_family: "Carlito".into(), ..Default::default() };
+    let mut found = Default::default();
+    if let Ok(tree) = usvg::Tree::from_str(&svg.replace("Calibri,", "Carlito,"), &options) {
+        read(tree.root(), &mut found);
+    }
+    found
+}
+
 /// The picture's file bytes in `format`.
 pub fn export(chart: &ChartView, width: u32, height: u32, format: ExportFormat) -> Result<Vec<u8>, String> {
     let pixmap = raster(chart, width, height)?;
@@ -83,6 +104,7 @@ pub fn export(chart: &ChartView, width: u32, height: u32, format: ExportFormat) 
 /// Install this rasteriser as the one `Chart.Export` calls.
 pub fn install() {
     calc_host::chart::set_chart_exporter(export);
+    calc_host::chart::set_chart_measurer(crate::svg::places);
 }
 
 #[cfg(test)]
