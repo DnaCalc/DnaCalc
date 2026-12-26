@@ -55,7 +55,7 @@ with open(path, "rb") as file:
 if found != expected:
     sys.exit(f"{path} is not the SQLite that was looked at: {found}")
 with zipfile.ZipFile(path) as archive:
-    for name in ("sqlite3.c", "sqlite3.h"):
+    for name in ("sqlite3.c", "sqlite3.h", "sqlite3ext.h"):
         with open(os.path.join(to, name), "wb") as out:
             out.write(archive.read(f"{os.path.basename(path)[:-4]}/{name}"))
 with open(os.path.join(to, "sha3"), "w") as out:
