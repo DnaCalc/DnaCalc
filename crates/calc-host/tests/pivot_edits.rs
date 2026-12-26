@@ -585,7 +585,8 @@ fn dc_2y7n7__an_item_moves_from_its_label() {
     assert!(!field.attributes.contains_key("sortType") && field.sort_measure.is_none());
 }
 
-/// Excel's case: Pears moved down in East, where the fields were sorted by a value; then every region has that order.
+/// Up and Down put an item at the place that its shown neighbour has in the order from before the sort: Pears goes to the
+/// place of Apples, which was the first (Excel 16.0.20729, 20 cases).
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn dc_2y7n7__moving_an_item_ends_a_sort_by_a_value() {
@@ -598,7 +599,7 @@ fn dc_2y7n7__moving_an_item_ends_a_sort_by_a_value() {
     assert_eq!(body(&book), "East|6 / Pears|1 / Apples|2 / Plums|3 / North|6 / Apples|1 / Plums|2 / Pears|3 / Grand Total|12");
     assert_eq!(pivot_item_label(book.host(), find(&book, "Pears")).unwrap().moves, (false, true));
     assert!(change_items(&mut book, "Pears", &[], PivotItemEdit::Move(PivotItemMove::Forward)).unwrap());
-    assert_eq!(body(&book), "East|6 / Apples|2 / Pears|1 / Plums|3 / North|6 / Apples|1 / Pears|3 / Plums|2 / Grand Total|12");
+    assert_eq!(body(&book), "East|6 / Pears|1 / Apples|2 / Plums|3 / North|6 / Pears|3 / Apples|1 / Plums|2 / Grand Total|12");
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -626,7 +627,48 @@ fn dc_2y7n7__a_whole_field_collapses() {
     holds(&mut book, body, start, "East|3 / North|4 / West|24 / Grand Total|31");
     assert!(change_items(&mut book, "West", &[], PivotItemEdit::ExpandField(true)).unwrap());
     assert_eq!(body(&book), start);
-    assert!(change_items(&mut book, "Tea", &[], PivotItemEdit::ExpandField(false)).is_err());
+    // On an item of the innermost field it takes the field above, and Expand has nothing to show.
+    assert!(change_items(&mut book, "Tea", &[], PivotItemEdit::ExpandField(true)).is_err());
+    assert!(change_items(&mut book, "Tea", &[], PivotItemEdit::ExpandField(false)).unwrap());
+    assert_eq!(body(&book), "East|3 / North|4 / West|24 / Grand Total|31");
+}
+
+/// Expand to and Collapse to, in all the cases that Excel 16.0.20729 was asked: three row fields A, B and C, from a label of
+/// each, with everything open, with B closed and with A closed.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__items_open_and_close_down_to_a_field() {
+    const ALL: &str = "ax bx cx cy by cx cy ay bx cx cy by cx cy";
+    const B_CLOSED: &str = "ax bx by ay bx by";
+    const A1_CLOSED: &str = "ax ay bx cx cy by cx cy";
+    const B1_CLOSED: &str = "ax bx by cx cy ay bx by cx cy";
+    // What is closed at the start, the label, and what shows after Collapse Entire Field and after To A, B and C.
+    let cases = [
+        ("", "ax", ["ax ay", A1_CLOSED, B_CLOSED, ALL]),
+        ("", "bx", [B_CLOSED, A1_CLOSED, B1_CLOSED, ALL]),
+        ("", "cx", [B_CLOSED, A1_CLOSED, B1_CLOSED, ALL]),
+        ("bx", "ax", ["ax ay", "ax ay bx by", B_CLOSED, ALL]),
+        ("bx", "bx", [B_CLOSED, "ax ay bx by", B_CLOSED, "ax bx cx cy by ay bx cx cy by"]),
+        ("ax", "ax", ["ax ay", "ax ay", "ax bx by ay", "ax bx cx cy by cx cy ay"]),
+    ];
+    let shown = |book: &HostSession| {
+        body(book).split(" / ").map(|line| line.split('|').next().unwrap()).filter(|label| *label != "Grand Total").collect::<Vec<_>>().join(" ")
+    };
+    let rows: Vec<String> = ["ax", "ay"].iter().flat_map(|a| ["bx", "by"].iter().flat_map(move |b| ["cx", "cy"].map(|c| format!("{a},{b},{c},1")))).collect();
+    let source = format!("A,B,C,V {}", rows.join(" "));
+    for (closed, label, expected) in cases {
+        for (step, expected) in expected.into_iter().enumerate() {
+            let (mut book, _) = made(&source, &[0, 1, 2], &[], &[], &["sum"]);
+            assert_eq!(shown(&book), ALL);
+            if !closed.is_empty() {
+                assert!(change_items(&mut book, closed, &[], PivotItemEdit::ExpandField(false)).unwrap());
+            }
+            let edit = if step == 0 { PivotItemEdit::ExpandField(false) } else { PivotItemEdit::To(step as u32 - 1) };
+            let was = shown(&book);
+            assert_eq!(change_items(&mut book, label, &[], edit).unwrap(), was != expected, "{closed} {label} {step}");
+            assert_eq!(shown(&book), expected, "{closed} {label} {step}");
+        }
+    }
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

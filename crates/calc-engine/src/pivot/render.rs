@@ -23,7 +23,9 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
     // What stands in the cells without records (dc-2y7n7) neither.
     let captioned = !truthy(table.attributes.get("showMissing"), true)
         || empty_cell(table, "sum").is_some_and(|value| !matches!(value.core_ref(), calc_value::CoreRef::Number(number) if number == 0.0));
-    let one_line = captioned || table.fields.iter().any(|field| {
+    // Calculated fields are laid out field by field only.
+    let calculated = table.data_fields.iter().any(|data| cache.fields.get(data.field as usize).is_some_and(|field| field.attributes.contains_key("formula")));
+    let one_line = captioned || calculated || table.fields.iter().any(|field| {
         let on = |name: &str| truthy(field.attributes.get(name), true);
         !field.sort_at.is_empty() || (on("outline") && on("subtotalTop")
             && axis::CUSTOM_SUBTOTALS.iter().filter(|(flag, ..)| truthy(field.attributes.get(*flag), false)).count() == 1)
@@ -59,12 +61,12 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
     Ok(layout)
 }
 
-/// The table without the sorts by a value that is itself compared with the item before: Excel does not
+/// The table without the sorts by a value that is itself compared with the item before or after: Excel does not
 /// keep such a sort, whatever the base field is, and its files have none (16.0.20729, dc-2y7n7). `None` when there is none.
 fn without_circular_sorts(table: &PivotTable) -> Option<PivotTable> {
     let circular = |measure: u32| table.data_fields.get(measure as usize).is_some_and(|data| {
         matches!(data.attributes.get("showDataAs").map(String::as_str), Some("difference" | "percent" | "percentDiff"))
-            && data.attributes.get("baseItem").is_some_and(|item| item == "1048828")
+            && data.attributes.get("baseItem").is_some_and(|item| matches!(item.as_str(), "1048828" | "1048829"))
     });
     let sorted = |field: &PivotField| field.sort_measure.is_some_and(circular);
     table.fields.iter().any(sorted).then(|| {
@@ -186,6 +188,14 @@ pub fn item_label(
         .and_then(|index| super::records::axis_items(cache, field).get(index as usize))
         .ok_or_else(|| bad("A pivot item has no cache item"))?;
     item_text(key)
+}
+
+/// The items of a field that no table lists yet, each with its number in the cache: from the smallest to the largest.
+pub fn cache_items(cache: &PivotCache, field: usize) -> Result<Vec<(u32, String)>, PivotIssue> {
+    let items = super::records::axis_items(cache, field);
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by(|&a, &b| super::records::compare(&items[a], &items[b]).unwrap_or(std::cmp::Ordering::Equal));
+    order.into_iter().map(|at| Ok((at as u32, item_text(&items[at])?))).collect()
 }
 
 /// The number of the item at `position`, where it is one and has no caption of its own.

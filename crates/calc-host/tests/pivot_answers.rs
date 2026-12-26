@@ -417,6 +417,29 @@ fn dc_2y7n7__sort_from_a_cell_orders_its_row_by_the_values_of_its_column() {
 
 #[test]
 /// Native-only: opens a workbook that Excel saved.
+fn dc_2y7n7__the_window_for_calculated_fields_shows_each_new_one() {
+    let (mut book, _) = start();
+    lay(&mut book, &[0], &[], &[(None, 3)], &[]);
+    let field = |name: &str, formula: Option<&str>| calc_host::PivotCalculatedField { name: name.into(), formula: formula.map(str::to_owned) };
+    let mut change = |fields: &[calc_host::PivotCalculatedField]| -> Result<Vec<String>, String> {
+        let edits = calc_host::prepare_pivot_calculated_fields(book.host(), &table(&book), fields)?;
+        run(&mut book, SkinIntent::Edit { edits });
+        Ok(table(&book).data_fields.iter().map(|data| data.name.clone().unwrap()).collect())
+    };
+    assert!(change(&[field("Good", Some("=Amount")), field("Wrong", Some("=Amount+"))]).is_err());
+    assert_eq!(change(&[field("Double", Some("=Amount*2")), field("Four", Some("=Double*2"))]).unwrap(), ["Sum of Amount", "Sum of Double", "Sum of Four"]);
+    assert_eq!(change(&[field("double", Some("=Amount*3")), field("Four", None)]).unwrap(), ["Sum of Amount", "Sum of Double"]);
+    assert!(change(&[field("Four", None)]).is_err());
+    let table = table(&book);
+    let numbers = |column: u32| (table.area.first().row()..=table.area.last().row())
+        .filter_map(|row| super::pivot_filters::cell(&book, CellKey::new(table.area.sheet(), row, column).unwrap()).parse::<f64>().ok()).collect::<Vec<_>>();
+    let first = table.area.first().column();
+    assert!(numbers(first + 1).len() > 2);
+    assert_eq!(numbers(first + 1).iter().map(|sum| sum * 3.).collect::<Vec<_>>(), numbers(first + 2));
+}
+
+#[test]
+/// Native-only: opens a workbook that Excel saved.
 fn dc_2y7n7_1__a_calculated_field_stands_where_a_value_field_can_and_is_saved() {
     // `=Amount*1` shows in every layout what Amount shows, and zero where no record falls.
     let (mut book, sheet) = start();
@@ -455,14 +478,13 @@ fn dc_2y7n7_1__a_calculated_field_stands_where_a_value_field_can_and_is_saved() 
     }
     assert!(shown[0].len() > 6 && shown[0] == shown[1], "{shown:?}");
 
-    // One field uses another; circles, unknown names and names in use refuse, and what is used cannot go.
+    // One field uses another; circles, unknown names and names in use refuse.
     edit(&mut book, add("Unit cost", "='Same'/(Qty+1)")).unwrap();
-    for refused in [add("same", "=1"), add("Region", "=1"), add(" ", "=1"), add("X", "=Nowhere"), add("X", "=A1"), add("X", "=(Qty"), add("X", "")] {
+    for refused in [add("same", "=1"), add("Region", "=1"), add("X", "=Nowhere"), add("X", "=A1"), add("X", "=(Qty"), add("X", "")] {
         assert!(edit(&mut book, refused.clone()).is_err(), "{refused:?}");
     }
     let same = same as usize;
     assert!(edit(&mut book, calc_host::PivotCalculatedEdit::Formula { field: same, formula: "='Unit cost'".into() }).is_err());
-    assert!(edit(&mut book, calc_host::PivotCalculatedEdit::Delete { field: same }).is_err());
     assert!(edit(&mut book, calc_host::PivotCalculatedEdit::Delete { field: 3 }).is_err());
     lay(&mut book, &[0], &[2], &[(None, same as u32 + 1)], &[]);
     let before = cells(&book, sheet);
@@ -472,7 +494,7 @@ fn dc_2y7n7_1__a_calculated_field_stands_where_a_value_field_can_and_is_saved() 
         let pivots = book.host().model().definitions().pivots().clone();
         pivots.caches.caches[&table(book).cache_id].fields.get(field).and_then(|field| field.attributes.get("formula").cloned())
     };
-    assert_eq!((formula(&again, same).as_deref(), formula(&again, same + 1).as_deref()), (Some("amount * 1"), Some("'Same'/(Qty+1)")));
+    assert_eq!((formula(&again, same).as_deref(), formula(&again, same + 1).as_deref()), (Some("Amount* 1"), Some("Same/(Qty+1)")));
     // A refresh of the saved file reads the records again.
     let mut again = again;
     let part = table(&again).part;

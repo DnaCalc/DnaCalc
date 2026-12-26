@@ -24,6 +24,16 @@ const EXPAND: &str = "grid.pivot-expand-item";
 const COLLAPSE: &str = "grid.pivot-collapse-item";
 const EXPAND_FIELD: &str = "grid.pivot-expand-field";
 const COLLAPSE_FIELD: &str = "grid.pivot-collapse-field";
+/// Expand to and Collapse to, for the fields of the label's axis in their order. Eight of them are offered.
+const TO: [&str; 8] = [
+    "grid.pivot-detail-to-1", "grid.pivot-detail-to-2", "grid.pivot-detail-to-3", "grid.pivot-detail-to-4",
+    "grid.pivot-detail-to-5", "grid.pivot-detail-to-6", "grid.pivot-detail-to-7", "grid.pivot-detail-to-8",
+];
+const TO_LABELS: [&str; 8] = [
+    "Expand or Collapse to the First Field", "Expand or Collapse to the Second Field", "Expand or Collapse to the Third Field",
+    "Expand or Collapse to the Fourth Field", "Expand or Collapse to the Fifth Field", "Expand or Collapse to the Sixth Field",
+    "Expand or Collapse to the Seventh Field", "Expand or Collapse to the Eighth Field",
+];
 const GROUP: &str = "grid.pivot-group";
 const GROUP_FIELD: &str = "grid.pivot-group-field";
 const UNGROUP: &str = "grid.pivot-ungroup";
@@ -66,9 +76,32 @@ pub(super) fn filters(session: Session, cell: &PivotCell) -> Vec<Entry> {
     ]
 }
 
-pub(super) fn details() -> Vec<Entry> {
-    [(EXPAND, "Expand"), (COLLAPSE, "Collapse"), (EXPAND_FIELD, "Expand Entire Field"), (COLLAPSE_FIELD, "Collapse Entire Field")]
-        .map(|(id, label)| (id, label.into())).to_vec()
+/// The fields on the axis of the label, without the values, and the place of its own field among them.
+fn axis(facts: &PivotFacts, cell: &PivotCell) -> Option<(Vec<u32>, usize)> {
+    let label = cell.label?;
+    let slot = slot(facts, PivotPlace::Field(label))?;
+    let places = if slot.area == FieldArea::Rows { &facts.arrangement.rows } else { &facts.arrangement.columns };
+    let fields: Vec<u32> = places.iter().filter_map(|place| match place {
+        PivotPlace::Field(field) => Some(*field),
+        PivotPlace::Values => None,
+    }).collect();
+    let at = fields.iter().position(|field| *field == label)?;
+    Some((fields, at))
+}
+
+pub(super) fn details(session: Session, cell: &PivotCell) -> Vec<Entry> {
+    let mut entries: Vec<Entry> = [(EXPAND, "Expand"), (COLLAPSE, "Collapse"), (EXPAND_FIELD, "Expand Entire Field"), (COLLAPSE_FIELD, "Collapse Entire Field")]
+        .map(|(id, label)| (id, label.into())).to_vec();
+    if let Some(facts) = table(session)
+        && let Some((fields, own)) = axis(&facts, cell).filter(|(fields, _)| fields.len() > 1)
+    {
+        entries.extend(fields.iter().zip(TO).enumerate().map(|(at, (field, id))| {
+            let name = facts.fields.get(*field as usize).map_or("", |field| &field.name);
+            let way = if at <= own { "Collapse to" } else { "Expand to" };
+            (id, format!("{way} \u{201c}{name}\u{201d}").into())
+        }));
+    }
+    entries
 }
 
 pub(super) fn groups() -> [Entry; 2] {
@@ -164,12 +197,14 @@ pub(super) fn off(session: Session, cell: &PivotCell, command: &str) -> Option<&
         let to = field_target(&facts, from, command).and_then(|to| moved(&facts, Moved::Slot(from), to));
         return to.is_none().then_some("The field stands there already.");
     }
+    // An item of the innermost field closes the one above it, and asks for a field to show under it. Excel keeps Expand
+    // and Collapse black where they change nothing.
+    let above = || table(session).and_then(|facts| axis(&facts, cell)).is_some_and(|(_, at)| at > 0);
     match command {
         MORE_SORT if cell.label.is_none() && cell.value_sorts.is_empty() => Some("Select a row or column label or a value of the PivotTable for these options."),
         CLEAR if !item.filtered => Some("The field has no filter to clear."),
-        COLLAPSE if item.expanded != Some(true) => Some("There is nothing under the item to hide."),
-        EXPAND if item.expanded == Some(true) => Some("What is under the item shows already."),
-        EXPAND_FIELD | COLLAPSE_FIELD if item.expanded.is_none() => Some("There is nothing under the items of this field."),
+        COLLAPSE if item.expanded.is_none() && !above() => Some("There is nothing under the item to hide."),
+        COLLAPSE_FIELD if item.expanded.is_none() && !above() => Some("There is nothing under the items of this field."),
         _ => None,
     }
 }
@@ -259,7 +294,13 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         // An item of the innermost field asks for the field to show under it, as a double-click does.
         command(EXPAND, "Expand Item", |session| turn(session, true)),
         command(COLLAPSE, "Collapse Item", |session| turn(session, false)),
-        edit(EXPAND_FIELD, "Expand Field", dna_kit::dialogs::pivot_detail::LABEL, PivotItemEdit::ExpandField(true)),
+        command(EXPAND_FIELD, "Expand Field", |session| {
+            with_cell(session, move |cell| match (session.active(), cell.item) {
+                (Some(at), Some(PivotCellItem { expanded: None, .. })) => pivot_detail::show(session, at),
+                (Some(_), Some(_)) => change_items(session, PivotItemEdit::ExpandField(true)),
+                _ => refuse(session, "Select a row or column label of the PivotTable."),
+            })
+        }),
         edit(COLLAPSE_FIELD, "Collapse Field", dna_kit::dialogs::pivot_detail::LABEL, PivotItemEdit::ExpandField(false)),
         command(GROUP, "Group PivotTable Items", group),
         command(GROUP_FIELD, "Group PivotTable Field", group_field),
@@ -267,6 +308,17 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         across(OTHER_AXIS, "Move Field to the Other Axis"),
     ];
     commands.extend(ITEM_MOVES.map(|(id, _, label, to, _)| edit(id, label, "Move Item", PivotItemEdit::Move(to))));
+    commands.extend(TO.into_iter().enumerate().map(|(place, id)| {
+        ViewCommand::new(view, id, TO_LABELS[place], &[], move |_| with_cell(session, move |cell| {
+            let to = table(session).and_then(|facts| axis(&facts, &cell)?.0.get(place).copied());
+            match to {
+                Some(field) => change_items(session, PivotItemEdit::To(field)),
+                None => refuse(session, "Select a row or column label of the PivotTable that has this field on its axis."),
+            }
+        }))
+        .when("mode:ready && writable")
+        .state(StateBinding::Pivot(PivotState::Any))
+    }));
     commands.extend(FIELD_MOVES.map(|(id, _, label, _)| across(id, label)));
     commands
 }
@@ -297,15 +349,31 @@ fn more_sorts(session: Session) -> Result<(), String> {
     })
 }
 
+/// Changes the items at the active cell, what shows under them included.
+fn change_items(session: Session, change: PivotItemEdit) {
+    let (Some(at), Some(stamp), Ok(Target { areas, .. })) = (session.active(), session.stamp(), Target::selection(session)) else { return };
+    session.submit(model_batch(stamp, dna_kit::dialogs::pivot_detail::LABEL, ModelChange::ChangePivotItems { at, areas, change }));
+}
+
 /// Shows or hides what is under the item at the active cell.
 fn turn(session: Session, expand: bool) -> Result<(), String> {
-    with_cell(session, move |cell| match (session.active(), cell.item) {
+    with_cell(session, move |cell| match (session.active(), cell.item.clone()) {
         (Some(at), Some(PivotCellItem { expanded: Some(now), .. })) => {
             if now != expand {
                 pivot_detail::turn(session, at, expand);
             }
         }
         (Some(at), Some(_)) if expand => pivot_detail::show(session, at),
+        (Some(_), Some(_)) => {
+            let above = table(session).and_then(|facts| {
+                let (fields, at) = axis(&facts, &cell)?;
+                fields.get(at.checked_sub(1)?).copied()
+            });
+            match above {
+                Some(field) => change_items(session, PivotItemEdit::To(field)),
+                None => refuse(session, "There is nothing under the item to hide."),
+            }
+        }
         _ => refuse(session, "Select a row or column label of the PivotTable that has items under it."),
     })
 }

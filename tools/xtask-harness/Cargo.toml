@@ -30,7 +30,7 @@ calc-func = { path = "../../crates/calc-func" }
 calc-host = { path = "../../crates/calc-host" }
 calc-host-vba = { path = "../../crates/calc-host-vba" }
 calc-vba = { path = "../../crates/calc-vba" }
-calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "eccef5c57748f491db07341d7b9c62a7834a6afd" }
+calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "f746ba5348ff7e371f7824bb8b53119a3b1f6192" }
 # DNACALC_TRUST_ALL_MACROS=1 trusts every workbook file's project beside the manifest (dc-15dk).
 calc-macro-security = { path = "../../crates/calc-macro-security" }
 # `cargo xtask package update` makes what installed programs update themselves from.

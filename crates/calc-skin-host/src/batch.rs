@@ -2747,6 +2747,7 @@ fn prepare_one(
                         Edit::Keep => (calc_host::ProtectedEdit::PivotFilter, calc_host::PivotItemEdit::Keep),
                         Edit::Hide => (calc_host::ProtectedEdit::PivotFilter, calc_host::PivotItemEdit::Hide),
                         Edit::ExpandField(expand) => (calc_host::ProtectedEdit::PivotDetail, calc_host::PivotItemEdit::ExpandField(expand)),
+                        Edit::To(field) => (calc_host::ProtectedEdit::PivotDetail, calc_host::PivotItemEdit::To(field)),
                     };
                     allowed(host, GridArea::cell(at), needed)?;
                     if let Some(changed) = calc_host::prepare_pivot_items(host, at, &chosen, change).map_err(|reason| Refusal::Excel { reason })? {
@@ -2770,6 +2771,22 @@ fn prepare_one(
                         edits.extend(grouped);
                         areas.push(GridArea::cell(at));
                         pivot_cache = crate::pivot_facts::table_at(host, at).map(|table| table.cache_id);
+                    }
+                }
+                ModelChange::CalculatePivotFields { at, fields } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change the calculated fields of a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let host = held.host();
+                    let table = crate::pivot_facts::table_at(host, at).ok_or_else(|| invalid("Select a cell of a PivotTable"))?;
+                    let fields: Vec<_> = fields.iter().map(|field| calc_host::PivotCalculatedField { name: field.name.clone(), formula: field.formula.clone() }).collect();
+                    if !fields.is_empty() {
+                        edits.extend(calc_host::prepare_pivot_calculated_fields(host, table, &fields).map_err(|reason| Refusal::Excel { reason })?);
+                        areas.push(GridArea::cell(at));
+                        pivot_cache = Some(table.cache_id);
                     }
                 }
                 ModelChange::InsertPivot { to, .. } | ModelChange::InsertPivotFrom { to, .. } => {

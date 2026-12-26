@@ -335,6 +335,18 @@ pub enum PivotItemEdit {
     Hide,
     /// Show or hide what is under every item of the field.
     ExpandField(bool),
+    /// Expand to or Collapse to: the item shows what is under it down to this field, by its place in
+    /// [`PivotFacts::fields`], or closes there. New in 1.89.
+    To(u32),
+}
+
+/// A calculated field, as the window Insert Calculated Field changes it. New in 1.89.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotCalculatedField {
+    pub name: String,
+    /// Its formula, for a new field or an old one, or nothing to delete the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<String>,
 }
 
 /// What Sort orders from a cell of a PivotTable. New in 1.64.
@@ -436,6 +448,9 @@ pub struct PivotFieldFacts {
     /// The name in the source, where the field has another one here. New in 1.68.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// The formula of a calculated field, without its equal sign. New in 1.89.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<String>,
     /// All its records are numbers or blank, so that a tick puts it with the values.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub numeric: bool,

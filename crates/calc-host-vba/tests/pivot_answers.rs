@@ -723,6 +723,213 @@ fn dc_2y7n7_1__a_field_lists_the_items_that_show_and_those_that_do_not() {
     assert_eq!(run_at(None, PARTS, ITEM_LISTS, calc_vba::Backend::Jit), expected);
 }
 
+/// Excel's answers about lists of items and calculated fields, asked as its own script did.
+const CALCULATED_PARTS: &str = r#"
+Private Type Real
+ v As Double
+End Type
+Private Type Halves
+ low As Long
+ high As Long
+End Type
+Private Function Failed() As String
+ If Err.Number = 9 Then Failed = "refused index" Else Failed = Told()
+ Err.Clear
+End Function
+Private Function Bits(ByVal v As Double) As String
+ Dim r As Real, h As Halves
+ r.v = v
+ LSet h = r
+ Bits = Right("0000000" & Hex(h.high), 8) & Right("0000000" & Hex(h.low), 8)
+End Function
+Private Function Listed(ByVal l As Object) As String
+ Dim i
+ For i = 1 To l.Count
+  Listed = Listed & "," & l.Item(i).Name
+ Next
+ Listed = l.Count & ": " & Mid(Listed, 2)
+End Function
+Private Sub Done(ByVal step As String, Optional ByVal answer As String = "")
+ If Err.Number <> 0 Then Say step, "result", Failed() Else Say step, "result", Trim("ok " & answer)
+ pt.TableRange2.EntireColumn.ColumnWidth = 30
+ Say step, "cells", Shown(pt)
+ Say step, "calculated", Listed(pt.CalculatedFields())
+End Sub
+Private Function One(ByVal owner As Object, ByVal member As String) As String
+ Dim v
+ On Error Resume Next
+ v = CallByName(owner, member, vbGet)
+ If Err.Number <> 0 Then One = "null" Else One = CStr(v)
+ Err.Clear
+End Function
+Private Sub Facts(ByVal step As String, ByVal field As String)
+ Dim f, m
+ On Error Resume Next
+ Set f = pt.PivotFields(field)
+ If Err.Number <> 0 Then Say step, "field " & field, Failed(): Exit Sub
+ For Each m In Split("Name SourceName Caption Formula StandardFormula IsCalculated DataType Orientation NumberFormat Function")
+  Say step, "field " & field & " " & m, One(f, m)
+ Next
+End Sub
+Private Sub Items(ByVal step As String, ByVal field As String)
+ Say step, field & " PivotItems", Listed(pt.PivotFields(field).PivotItems())
+ Say step, field & " VisibleItems", Listed(pt.PivotFields(field).VisibleItems)
+ Say step, field & " HiddenItems", Listed(pt.PivotFields(field).HiddenItems)
+End Sub
+Private Sub Start(ByVal name As String, ByVal rows As String)
+ Dim i, k, cells
+ Set book = Application.Workbooks.Add(): Set data = book.Worksheets(1): data.Name = "Data": state = name
+ rows = "Region,Product,Quarter,Amount,Qty,Net Cost;" & rows
+ For i = 0 To UBound(Split(rows, ";"))
+  cells = Split(Split(rows, ";")(i), ",")
+  For k = 0 To 5
+   If cells(k) Like "[0-9]*" Then data.Cells(i + 1, k + 1).Value2 = CDbl(cells(k)) Else If cells(k) <> "" Then data.Cells(i + 1, k + 1).Value2 = cells(k)
+  Next
+ Next
+ NewSheet "Out"
+ Set pt = book.PivotCaches().Create(1, "Data!R1C1:R" & i & "C6", 8).CreatePivotTable("Out!R5C1", "PTest", , 8)
+End Sub
+Private Sub AddValue(ByVal field As String)
+ pt.AddDataField pt.PivotFields(field)
+End Sub
+Private Sub AddField(ByVal name As String, ByVal formula As String)
+ pt.CalculatedFields().Add name, formula, True
+End Sub
+Private Sub AddBoth(ByVal name As String, ByVal formula As String)
+ AddField name, formula
+ AddValue name
+End Sub
+"#;
+
+const CALCULATED_START: &str = r#" Dim plain, q, m, a, i, f, n, way, c, line, second, formulas
+ plain = "East,Nuts,Q1,10,1,4;West,Bolts,Q1,20,2,5;East,Bolts,Q2,30,3,6;North,Nuts,Q2,40,4,7;West,Nuts,Q2,55,0,8;East,Nuts,Q2,7,5,2;South,Bolts,Q1,9,0,3"
+ On Error Resume Next
+"#;
+
+/// Each case has a workbook of its own.
+const CALCULATED_CASES: &str = r#" Start "items", plain: pt.PivotFields("Region").Orientation = 1: pt.PivotFields("Quarter").Orientation = 2: AddValue "Amount"
+ Items "as made", "Region": Items "not placed", "Product": Items "values", "Amount"
+ Say "data field", "VisibleItems", Listed(pt.DataFields(1).VisibleItems)
+ pt.PivotFields("Region").PivotItems("West").Visible = False: Done "hide West": Items "hide West", "Region"
+ For Each q In Array("West", "East"): For Each m In Array("VisibleItems", "HiddenItems")
+  If m = "VisibleItems" Then Set a = pt.PivotFields("Region").VisibleItems(q) Else Set a = pt.PivotFields("Region").HiddenItems(q)
+  If Err.Number <> 0 Then Say "by name", m & " " & q, Failed() Else Say "by name", m & " " & q, a.Name
+  If m = "VisibleItems" Then Set a = pt.PivotFields("Region").VisibleItems.Item(q) Else Set a = pt.PivotFields("Region").HiddenItems.Item(q)
+  If Err.Number <> 0 Then Say "by name", m & ".Item " & q, Failed() Else Say "by name", m & ".Item " & q, a.Name
+ Next: Next
+ Say "parent", "HiddenItems.Parent", pt.PivotFields("Region").HiddenItems.Parent.Name
+ pt.PivotFields("Region").AutoSort 2, "Region": Done "descending": Items "descending", "Region"
+ pt.PivotFields("Region").ClearAllFilters: Done "show all": Items "show all", "Region"
+ pt.PivotFields("Region").PivotFilters.Add2 21, , "st": Done "label filter": Items "label filter", "Region"
+ For i = 1 To 4: Say "label filter", "Visible " & pt.PivotFields("Region").PivotItems(i).Name, pt.PivotFields("Region").PivotItems(i).Visible: Next
+ pt.PivotFields("Region").ClearAllFilters: pt.PivotFields("Region").PivotFilters.Add2 9, pt.DataFields(1), 45#: Done "value filter": Items "value filter", "Region"
+ pt.PivotFields("Region").ClearAllFilters: pt.PivotFields("Region").Orientation = 3: Done "to the filters": Items "to the filters", "Region"
+ pt.PivotFields("Region").CurrentPage = "East": Done "one page": Items "one page", "Region"
+ pt.PivotFields("Region").ClearAllFilters: pt.PivotFields("Region").EnableMultiplePageItems = True: pt.PivotFields("Region").PivotItems("North").Visible = False
+ Done "several pages": Items "several pages", "Region"
+ data.Range("A8").Value2 = "East": pt.PivotCache().Refresh: Done "a region leaves the data": Items "a region leaves the data", "Region"
+
+ Start "add", plain: pt.PivotFields("Region").Orientation = 1: AddValue "Amount"
+ Say "before", "calculated", Listed(pt.CalculatedFields()): Say "before", "fields", Listed(pt.PivotFields())
+ AddField "Price", "=Amount/Qty": Done "added"
+ Say "added", "fields", Listed(pt.PivotFields()): Facts "added", "Price": Facts "added", "Amount"
+ AddValue "Price": Done "as a value": Facts "as a value", "Sum of Price": Facts "as a value", "Price"
+ pt.PivotFields("Quarter").Orientation = 2: Done "Quarter to the columns"
+ pt.PivotFields("Product").Orientation = 1: Done "Product inside Region"
+ pt.RowAxisLayout 1: Done "tabular"
+ pt.DataPivotField.Orientation = 1: Done "values on the rows"
+ data.Range("E6").Value2 = 11: pt.PivotCache().Refresh: Done "refresh with other numbers"
+ pt.CalculatedFields().Item("Price").Formula = "=Amount*2+1": Done "change the formula": Facts "change the formula", "Price"
+ pt.CalculatedFields().Item(1).Name = "Double": Done "change the name": Facts "change the name", "Double"
+ pt.CalculatedFields().Item(1).Delete: Done "delete": Say "delete", "fields", Listed(pt.PivotFields())
+
+ formulas = Split("=Amount~Amount*2~=amount * 2~='Net Cost'/Amount~=Net Cost*2~= 'Amount' + 1~=Amount-Qty*3~=-Amount~=Amount%~=Amount^2~=IF(Amount>40,1,0)~=IF(Qty=0,0,Amount/Qty)~=IF(Amount>40,""big"",""small"")~=IFERROR(Amount/Qty,0)~=SUM(Amount,Qty)~=MAX(Amount,30)~=MIN(Amount,Qty)~=ROUND(Amount/7,2)~=INT(Amount/7)~=ABS(-Amount)~=SQRT(Amount)~=AND(Amount>10,Qty>1)~=Amount>40~=Amount&""x""~=5~=""text""~=TRUE~=PI()*Amount~=COUNT(Amount)~=AVERAGE(Amount,Qty)~=NOW()~=RAND()~=A1~=Data!D2~=Nowhere*2~=Region~=Quarter+1~=Amount/0~=1/Qty+Nowhere~=Amount*~~=~=MOD(Amount,7)~=(Amount+Qty)/2~=Amount=20~=LN(Amount)~=Amount*1.5e3~=Amount*.5~=Calc2+1", "~")
+ For n = 1 To UBound(formulas) + 1
+  If n Mod 12 = 1 Then Start "formulas", plain: pt.PivotFields("Region").Orientation = 1
+  AddBoth "F" & n, formulas(n - 1): Done formulas(n - 1)
+  way = "": way = pt.CalculatedFields().Item("F" & n).Formula
+  If Err.Number <> 0 Then Say formulas(n - 1), "kept", Failed() Else Say formulas(n - 1), "kept", way
+  pt.CalculatedFields().Item("F" & n).Delete
+  If Err.Number <> 0 Then Say formulas(n - 1), "deleted", Failed()
+ Next
+
+ Start "names", plain: pt.PivotFields("Region").Orientation = 1: AddValue "Amount"
+ For Each way In Array("Amount", "amount", "Region", "Unit price", "A1", "It's", "Total%", " ", "Sum of Amount", "12", "x")
+  AddField way, "=Amount*2": Done "name <" & way & ">"
+  a = "": a = pt.CalculatedFields().Item(way).Name
+  If Err.Number <> 0 Then Say "name <" & way & ">", "kept", Failed() Else Say "name <" & way & ">", "kept", a
+ Next
+ AddBoth "Second", "='Unit price'+x": Done "by another": Say "by another", "kept", One(pt.PivotFields("Second"), "Formula")
+ pt.CalculatedFields().Item("x").Name = "y": Done "rename what it uses": Say "rename what it uses", "kept", One(pt.PivotFields("Second"), "Formula")
+ pt.CalculatedFields().Item("Unit price").Delete: Done "delete what it uses": Say "delete what it uses", "kept", One(pt.PivotFields("Second"), "Formula")
+ pt.CalculatedFields().Item("y").Formula = "=Second+1": Done "circular"
+ pt.CalculatedFields().Item("y").Formula = "=y+1": Done "by itself"
+ a = pt.CalculatedFields().Item("Nowhere").Name: Done "item nowhere"
+ a = pt.CalculatedFields().Item("Amount").Name: Done "source field"
+ pt.PivotFields("Amount").Delete: Done "delete a source field"
+ pt.PivotFields("Amount").Formula = "=Qty": Done "formula of a source field"
+
+ Start "settings", plain: pt.PivotFields("Region").Orientation = 1: pt.PivotFields("Product").Orientation = 1: pt.PivotFields("Quarter").Orientation = 2
+ AddField "Price", "=Amount/Qty": AddField "Tax", "=Amount*0.15+1": AddValue "Tax": Done "as made"
+ For Each f In Array(-4112, -4106, -4136, 6, -4149)
+  pt.DataFields(1).Function = f: Done "function " & f
+  Say "function " & f, "name", One(pt.DataFields(1), "Name"): Say "function " & f, "Function", One(pt.DataFields(1), "Function")
+ Next
+ pt.DataFields(1).Function = -4157: Done "sum again"
+ For Each f In Array(6, 7, 8, 11, 12)
+  pt.DataFields(1).Calculation = f: Done "calculation " & f
+ Next
+ pt.DataFields(1).Calculation = 5: pt.DataFields(1).BaseField = "Region": Done "running total"
+ pt.DataFields(1).Calculation = -4143: Done "plain again"
+ pt.PivotFields("Region").AutoSort 2, pt.DataFields(1).Name: Done "sorted by it"
+ pt.PivotFields("Region").PivotFilters.Add2 9, pt.DataFields(1), 30#: Done "value filter by it"
+ pt.PivotFields("Region").ClearAllFilters: pt.PivotFields("Region").PivotFilters.Add2 1, pt.DataFields(1), 1#: Done "top one by it"
+ pt.PivotFields("Region").ClearAllFilters: pt.PivotFields("Region").PivotItems("East").Visible = False: Done "hidden item"
+ pt.PivotFields("Quarter").Orientation = 3: pt.PivotFields("Quarter").CurrentPage = "Q2": Done "page of one quarter"
+ AddValue "Price": Done "errors beside"
+ line = ""
+ For Each c In pt.TableRange1.Cells: If c.Formula <> "" Then line = line & ";" & c.Address(False, False) & "=" & c.Formula
+ Next
+ Say "errors beside", "formulas", Mid(line, 2)
+ pt.PivotFields("Region").AutoSort 1, "Sum of Price": Done "sorted by the errors"
+ pt.PivotFields("Region").Subtotals(2) = True: pt.PivotFields("Region").Subtotals(3) = True: Done "subtotals chosen"
+ pt.PivotFields("Tax").Orientation = 1: Done "on the rows"
+ pt.PivotFields("Tax").Orientation = 3: Done "on the filters"
+ a = pt.PivotFields("Tax").PivotItems().Count: Done "items of it"
+ AddValue "Tax": Done "twice as a value"
+ pt.DataBodyRange.Cells.Item(1, 1).ShowDetail = True: line = ""
+ For Each c In book.ActiveSheet.UsedRange.Rows.Item(1).Cells: line = line & "," & c.Text: Next
+ Done "double click", book.ActiveSheet.UsedRange.Address(False, False) & " " & Mid(line, 2)
+
+ Start "decimals", "East,Nuts,Q1,0.1,1.1,0.7;East,Bolts,Q1,0.2,2.3,0.1;East,Nuts,Q2,0.3,3.7,1.9;West,Bolts,Q1,1.1,0.1,2.2;West,Nuts,Q2,2.2,0.2,3.3;West,Nuts,Q2,3.3,0.7,4.4;North,Nuts,Q2,1e15,0.3,1.99;North,Nuts,Q2,0.7,0.4,2.99"
+ pt.PivotFields("Region").Orientation = 1: pt.PivotFields("Product").Orientation = 1: pt.PivotFields("Quarter").Orientation = 2
+ AddField "Price", "=Amount/Qty": AddField "Net", "=Amount*1.1-'Net Cost'": AddValue "Amount": AddValue "Price": AddValue "Net": line = ""
+ For Each c In pt.DataBodyRange.Cells
+  If IsError(c.Value2) Then line = line & ";" & c.Address(False, False) & "=" & c.Text Else If Not IsEmpty(c.Value2) Then line = line & ";" & c.Address(False, False) & "=" & Bits(c.Value2)
+ Next
+ Say "decimals", "exact", Mid(line, 2): Done "saved"
+
+ Start "mixed", "East,Nuts,Q1,10,1,4;East,Nuts,Q1,word,2,5;West,Bolts,Q1,,3,6;North,Bolts,Q2,word,,7"
+ pt.PivotFields("Region").Orientation = 1: AddBoth "Price", "=Amount/Qty": AddBoth "More", "=Amount+Qty+1": AddBoth "Words", "=Region+1": Done "text and empty"
+ data.Range("D2").Formula = "=NA()": pt.PivotCache().Refresh: Done "an error in the source"
+
+ Start "shared", plain: pt.PivotFields("Region").Orientation = 1: AddValue "Amount"
+ Set f = pt: Set second = pt.PivotCache().CreatePivotTable("Out!R5C9", "PSecond", , 8): second.PivotFields("Quarter").Orientation = 1
+ AddBoth "Price", "=Amount*3": Done "added in the first": Say "added in the first", "second calculated", Listed(second.CalculatedFields())
+ Set pt = second: AddValue "Price": Done "value in the second"
+ second.CalculatedFields().Item(1).Delete: Done "deleted from the second": Say "deleted from the second", "first cells", Shown(f)
+"#;
+
+/// Native-only: the macros run in the native backend.
+#[test]
+fn dc_2y7n7_1__calculated_fields_and_lists_of_items_are_the_same_as_in_excel() {
+    let excel: Vec<&str> = include_str!("fixtures/pivot-answers/calculated.tsv").lines().skip(1).collect();
+    let parts = format!("{PARTS}{CALCULATED_PARTS}");
+    let said: String = CALCULATED_CASES.split("\n\n")
+        .map(|case| run_at(None, &parts, &format!("{CALCULATED_START}{case}\n r = said"), calc_vba::Backend::Jit) + "\n").collect();
+    compare(&excel, &said.replace("\n\n", "\n"));
+}
+
 /// Calculated fields (dc-2y7n7.1): the list, a field added, shown, changed and deleted, and what the cells show.
 const CALCULATED: &str = r#" Dim f, i, k, rows, two
  Set book = Application.Workbooks.Add(): Set data = book.Worksheets(1): data.Name = "Data"
@@ -765,11 +972,11 @@ fn dc_2y7n7_1__a_calculated_field_reads_the_sums_of_its_fields_in_every_cell() {
 0 1 Price =Amount/Qty True 0 7 =Amount/Qty
 A5=Row Labels;B5=Sum of Price;A6=East;B6=10;A7=West;B7=37.5;A8=Grand Total;B8=19.16667
 A5=Sum of Price;B5=Column Labels;A6=Row Labels;B6=Q1;C6=Q2;D6=Grand Total;A7=East;B7=10;C7=10;D7=10;A8=Bolts;B8=#DIV/0!;C8=10;D8=10;\
-A9=Nuts;B9=10;C9=#DIV/0!;D9=10;A10=West;B10=10;C10=#DIV/0!;D10=37.5;A11=Bolts;B11=10;C11=#DIV/0!;D11=10;A12=Nuts;B12=#DIV/0!;C12=#DIV/0!;\
-D12=#DIV/0!;A13=Grand Total;B13=10;C13=28.33333;D13=19.16667
-='Net Cost' * 2 + if(price > 11, 1, 0) A5=Row Labels;B5=Sum of Price;C5=Costs;A6=East;B6=40;C6=21;A7=West;B7=75;C7=27;A8=Grand Total;B8=115;C8=47
+A9=Nuts;B9=10;C9=#DIV/0!;D9=10;A10=West;B10=10;C10=#DIV/0!;D10=#DIV/0!;A11=Bolts;B11=10;C11=#DIV/0!;D11=10;A12=Nuts;B12=#DIV/0!;C12=#DIV/0!;\
+D12=#DIV/0!;A13=Grand Total;B13=10;C13=28.33333;D13=#DIV/0!
+='Net Cost' * 2 + IF(Price> 11, 1, 0) A5=Row Labels;B5=Sum of Price;C5=Costs;A6=East;B6=40;C6=21;A7=West;B7=75;C7=27;A8=Grand Total;B8=115;C8=47
 A5=Row Labels;B5=Sum of Price;C5=Costs;A6=West;B6=75;C6=27;A7=East;B7=40;C7=21;A8=Grand Total;B8=115;C8=47
 Price -4135 A5=Row Labels;B5=Sum of Price;A6=East;B6=40;A7=West;B7=75;A8=Grand Total;B8=115 7
-1004 PivotTable field name already exists. / 1004 PivotTable field name already exists. / ";
+1004 Application-defined or object-defined error / 1004 Application-defined or object-defined error / ";
     assert_eq!(run_at(None, PARTS, CALCULATED, calc_vba::Backend::Jit), expected);
 }

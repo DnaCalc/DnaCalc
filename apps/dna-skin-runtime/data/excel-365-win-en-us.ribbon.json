@@ -2956,6 +2956,13 @@
    "command": "grid.pivot-expand-field",
    "state": "pivot"
   },
+  "PivotTableFormulasMenu": {
+   "kind": "menu"
+  },
+  "PivotTableFieldInsert": {
+   "kind": "button",
+   "command": "classic.pivot-calculated-field"
+  },
   "PivotCollapseField": {
    "kind": "button",
    "command": "grid.pivot-collapse-field",

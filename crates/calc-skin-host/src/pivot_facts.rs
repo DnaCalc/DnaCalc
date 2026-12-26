@@ -183,6 +183,7 @@ pub(crate) fn facts(host: &HostState, at: CellKey) -> Option<PivotFacts> {
         fields: cache.fields.iter().enumerate().map(|(at, field)| PivotFieldFacts {
             name: own_name(table, at).unwrap_or(&field.name).clone(),
             source: own_name(table, at).map(|_| field.name.clone()),
+            formula: field.attributes.get("formula").cloned(),
             numeric: calc_host::pivot_field_is_numeric(cache, at),
             filtered: table.fields.get(at).is_some_and(|field| field.items.iter().any(|item| item.hidden))
                 || table.filters.iter().any(|filter| filter.field as usize == at),

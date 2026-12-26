@@ -874,34 +874,6 @@ pub(super) fn render_axes(
         .fields
         .iter()
         .any(|field| field.attributes.contains_key("formula"));
-    if calculated_fields
-        && (source_count == 0
-            || source_count > 64
-            || cache.fields.len() > 128
-            || row_fields.len() != 1
-            || row >= source_count
-            || table.column_fields.len() > 1
-            || !table.page_fields.is_empty()
-            || !table.filters.is_empty()
-            || show != "normal"
-            || cache.fields.iter().any(|field| field.group.is_some())
-            || cache.fields[source_count..]
-                .iter()
-                .any(|field| !field.attributes.contains_key("formula"))
-            || table
-                .column_fields
-                .iter()
-                .any(|&field| field >= 0 && field as usize >= source_count)
-            || table
-                .data_fields
-                .iter()
-                .any(|data| !matches!(data.subtotal.as_str(), "sum" | "average"))
-            || table.fields.iter().any(|field| {
-                field.sort_measure.is_some() || field.items.iter().any(|item| item.hidden)
-            }))
-    {
-        return Err(bad("This calculated-field layout is not modelled"));
-    }
     let calculated_item = cache.calculated_items.first();
     if calculated_item.is_some_and(|item| {
         cache.calculated_items.len() != 1
@@ -2113,56 +2085,6 @@ pub(super) fn render_axes(
         .map(|(n, &i)| (i, n))
         .collect();
     let mut calculated = BTreeMap::<(usize, Vec<usize>, usize), CalcValue>::new();
-    if calculated_fields {
-        let results = visible_rows
-            .len()
-            .checked_add(1)
-            .and_then(|rows| rows.checked_mul(columns.len()))
-            .filter(|&count| count <= 1_000)
-            .ok_or_else(|| bad("The calculated pivot has too many output cells"))?;
-        if results == 0 {
-            return Err(bad("The calculated pivot has no output cells"));
-        }
-        if field_totals
-            .values()
-            .any(|total| total.source_error().is_some() || !total.supports_calculated_inputs())
-        {
-            return Err(bad("These calculated-field source values are not modelled"));
-        }
-        let mut formulas = BTreeMap::new();
-        for row in visible_rows
-            .iter()
-            .copied()
-            .chain(std::iter::once(usize::MAX))
-        {
-            for entry in &columns {
-                let data = &table.data_fields[entry.measure];
-                if data.field as usize >= source_count {
-                    let formula = match formulas.entry(data.field) {
-                        std::collections::btree_map::Entry::Occupied(held) => held.into_mut(),
-                        std::collections::btree_map::Entry::Vacant(free) => {
-                            free.insert(super::formula::FieldFormula::of(cache, data.field as usize, table.area.first())?)
-                        }
-                    };
-                    let values = formula.reads.iter()
-                        .map(|&field| {
-                            let value = field_totals
-                                .get(&(row, entry.path.clone(), field))
-                                .map(|total| total.result("sum"))
-                                .unwrap_or_else(CalcValue::empty);
-                            if matches!(value.core_ref(), calc_value::CoreRef::Empty) {
-                                CalcValue::number(0.0)
-                            } else {
-                                value
-                            }
-                        })
-                        .collect::<Vec<_>>();
-                    let value = formula.value(cache, &values, &snapshot.numeric)?;
-                    calculated.insert((row, entry.path.clone(), entry.measure), value);
-                }
-            }
-        }
-    }
     if let Some(item) = calculated_item {
         if rows
             .len()
