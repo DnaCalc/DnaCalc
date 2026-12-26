@@ -57,7 +57,7 @@ pub(crate) struct Registration {
     pub module: Rc<Module>,
     pub origin: Rc<Module>,
     pub uses: Cell<u32>,
-    pub cif: Option<libffi::middle::Cif>,
+    pub cif: libffi::middle::Cif,
     /// A thread-safe function that asked xlfRtd on a calculation thread runs on the owner's
     /// thread from then on (dc-8lrg4): Excel serves a connected topic there.
     pub rtd_on_owner: Cell<bool>,
@@ -120,6 +120,8 @@ pub(crate) type Shared = Rc<RefCell<State>>;
 pub(crate) struct CallbackAllocation {
     pub owner: usize,
     pub _arena: Arena,
+    /// The memory of a result that `Excel4` gave out.
+    pub _old: crate::old::Operands,
 }
 // SAFETY: the arena is plain heap storage that native code reaches only through the raw
 // pointers handed out with it; the host never dereferences them after publication. Moving the

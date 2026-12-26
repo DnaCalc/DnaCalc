@@ -45,10 +45,10 @@ fn scrub_stack() {
     std::hint::black_box(&mut zeros);
 }
 
-pub(crate) fn call_interface(signature: &XllSignature) -> Option<Cif> {
-    fn native_type(kind: XllType) -> Option<Type> {
+pub(crate) fn call_interface(signature: &XllSignature) -> Cif {
+    fn native_type(kind: XllType) -> Type {
         use XllType::*;
-        Some(match kind {
+        match kind {
             Double => Type::f64(),
             Boolean | Short => Type::i16(),
             UShort => Type::u16(),
@@ -66,19 +66,24 @@ pub(crate) fn call_interface(signature: &XllSignature) -> Option<Cif> {
             | WideCountedString
             | WideStringInPlace
             | WideCountedStringInPlace
+            | CString
+            | CountedString
+            | CStringInPlace
+            | CountedStringInPlace
+            | Fp
             | Fp12
+            | Array
+            | Array12
             | AsyncHandle => Type::pointer(),
-            _ => return None,
-        })
+        }
     }
     let arguments = signature
         .arguments
         .iter()
-        .copied()
+        .flat_map(|kind| std::iter::repeat_n(*kind, crate::grid::width(*kind)))
         .map(native_type)
-        .collect::<Option<Vec<_>>>()?;
-    let result = native_type(signature.result)?;
-    Some(Cif::new(arguments, result))
+        .collect::<Vec<_>>();
+    Cif::new(arguments, native_type(signature.result))
 }
 
 impl XllFunction {
@@ -247,13 +252,13 @@ impl XllFunction {
                 context.set_volatile(true);
             }
         }
-        let cif = r
-            .cif
-            .as_ref()
-            .ok_or("dc-snz.2: registration uses an invocation ABI not yet modelled")?;
+        let cif = &r.cif;
         if matches!(
             signature.result,
-            XllType::WideStringInPlace | XllType::WideCountedStringInPlace
+            XllType::WideStringInPlace
+                | XllType::WideCountedStringInPlace
+                | XllType::CStringInPlace
+                | XllType::CountedStringInPlace
         ) || (signature.result == XllType::Void
             && !signature.asynchronous
             && r.info.macro_type != 2)
@@ -268,6 +273,7 @@ impl XllFunction {
         values.resize(expected, CalcValue::missing());
         let mut arena = Arena::new();
         let mut old = crate::old::Operands::default();
+        let mut grids = crate::grid::Grids::default();
         let mut slots = Vec::with_capacity(signature.arguments.len().max(4));
         let mut pending = signature
             .asynchronous
@@ -314,18 +320,22 @@ impl XllFunction {
             if value.is_missing() {
                 step(stage, argument - 1, "omitted");
             }
+            let not_entered = |stage: &mut Option<Record>| {
+                let value = CalcValue::error(WorksheetErrorCode::Value);
+                if let Some(record) = stage {
+                    record.decided = true;
+                    record.trace.outcome = CallOutcome::NotEntered {
+                        argument: argument - 1,
+                        value: value.clone(),
+                    };
+                }
+                Ok(NativeReturn::Value(value, XL_ERR))
+            };
+            // An array or area gives its first cell to a parameter that takes one value.
+            if kind.scalar().is_some() && let Some(first) = value.as_array().map(|own| own.get(0, 0).cloned()) {
+                value = first.unwrap_or_else(CalcValue::empty);
+            }
             if let Some(kind) = kind.scalar() {
-                let not_entered = |stage: &mut Option<Record>| {
-                    let value = CalcValue::error(WorksheetErrorCode::Value);
-                    if let Some(record) = stage {
-                        record.decided = true;
-                        record.trace.outcome = CallOutcome::NotEntered {
-                            argument: argument - 1,
-                            value: value.clone(),
-                        };
-                    }
-                    Ok(NativeReturn::Value(value, XL_ERR))
-                };
                 if value.as_error().is_some() {
                     return not_entered(stage);
                 }
@@ -347,12 +357,36 @@ impl XllFunction {
                     );
                 }
             }
+            if crate::grid::takes(*kind) {
+                match crate::grid::numbers(&value)? {
+                    Some(numbers) => value = numbers,
+                    None => return not_entered(stage),
+                }
+            }
+            let ansi = match kind {
+                XllType::CString | XllType::CStringInPlace => Some(false),
+                XllType::CountedString | XllType::CountedStringInPlace => Some(true),
+                _ => None,
+            };
+            let ansi = match (ansi, value.core_ref()) {
+                (Some(counted), calc_value::CoreRef::Text(text)) => match old.text(text.utf16_code_units(), counted) {
+                    Some(at) => Some(at as u64),
+                    None => return not_entered(stage),
+                },
+                _ => None,
+            };
             // Match cached calls by the values actually passed to native code,
             // after reference reads, missing-argument padding and ABI coercion.
             values[argument - 1] = value.clone();
             let current_named = sheet.is_some_and(|s| self.state.borrow().sheet_names.contains_key(&s));
             let sheets = &mut self.state.borrow_mut().sheets;
             let slot = match kind {
+                kind if crate::grid::takes(*kind) => grids.pass(*kind, &value).map(|all| {
+                    let last = all[all.len() - 1];
+                    slots.extend(&all[..all.len() - 1]);
+                    last
+                }),
+                _ if ansi.is_some() => Ok(ansi.unwrap_or_default()),
                 XllType::Oper | XllType::OperReference => {
                     old.pass(&value, sheets, sheet.filter(|_| current_named)).map(|at| at as u64)
                 }
@@ -629,6 +663,8 @@ impl XllFunction {
                     let free = r.module.address("xlAutoFree");
                     let free = free.map_err(|why| format!("dc-snz.2: DLLFree result has no xlAutoFree: {why}"))?;
                     *auto_free = Some((free, ptr));
+                } else if result.word != 0 && unsafe { crate::old::flags(result.word) } & XL_FREE != 0 {
+                    unsafe { callbacks::free_old(&self.state, result.word) };
                 }
                 copy?
             }
@@ -661,13 +697,16 @@ impl XllFunction {
                     );
                 }
             }
-            XllType::InPlace(n) => unsafe {
-                self.pointer_return(
-                    r.info.signature.arguments[usize::from(n) - 1],
-                    slots[usize::from(n) - 1] as usize,
-                    sheet,
-                )?
-            },
+            XllType::InPlace(n) => {
+                let arguments = &r.info.signature.arguments;
+                let index = usize::from(n) - 1;
+                let kind = arguments[index];
+                let first: usize = arguments[..index].iter().map(|kind| crate::grid::width(*kind)).sum();
+                match kind {
+                    XllType::Array | XllType::Array12 => unsafe { crate::grid::read(kind, &slots[first..first + 3]) }?,
+                    kind => unsafe { self.pointer_return(kind, slots[first] as usize, sheet) }?,
+                }
+            }
             kind => unsafe { self.pointer_return(kind, result.word, sheet)? },
         };
         Ok(value)
@@ -728,40 +767,9 @@ impl XllFunction {
                 }
                 CalcValue::text(ExcelText::from_utf16_code_units(units))
             }
-            XllType::Fp12 => {
-                let fp = pointer as *const Fp12;
-                let (rows, columns) = unsafe {
-                    (
-                        std::ptr::addr_of!((*fp).rows).read_unaligned(),
-                        std::ptr::addr_of!((*fp).columns).read_unaligned(),
-                    )
-                };
-                let rows = usize::try_from(rows).map_err(|_| "negative FP12 rows")?;
-                let cols = usize::try_from(columns).map_err(|_| "negative FP12 columns")?;
-                let count = rows
-                    .checked_mul(cols)
-                    .filter(|n| *n > 0 && *n <= 1_048_576)
-                    .ok_or("oversized FP12 result")?;
-                let data: Vec<_> = (0..count)
-                    .map(|i| unsafe {
-                        (pointer as *const u8)
-                            .add(8)
-                            .cast::<f64>()
-                            .add(i)
-                            .read_unaligned()
-                    })
-                    .collect();
-                if data.iter().any(|n| !n.is_finite()) {
-                    return Err("nonfinite FP12 result".into());
-                }
-                CalcValue::array(
-                    calc_value::CalcArray::new(
-                        calc_value::ArrayShape { rows, cols },
-                        data.iter().map(|n| CalcValue::number(*n)).collect(),
-                    )
-                    .ok_or("invalid FP12 shape")?,
-                )
-            }
+            XllType::CString | XllType::CStringInPlace => unsafe { crate::old::text(pointer, false) },
+            XllType::CountedString | XllType::CountedStringInPlace => unsafe { crate::old::text(pointer, true) },
+            XllType::Fp | XllType::Fp12 => unsafe { crate::grid::read(kind, &[pointer as u64]) }?,
             _ => return Err(format!("dc-snz.2: return ABI {kind:?} not modelled")),
         })
     }

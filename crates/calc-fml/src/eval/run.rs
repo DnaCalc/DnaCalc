@@ -8265,8 +8265,12 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
                 FormulaForm::Dynamic,
             ),
         };
-        let plan = compiled
-            .map_err(|_| self.refuse_by("expression rejected by the formula compiler", owner))?;
+        let plan = match compiled {
+            Ok(plan) => plan,
+            // Excel's EVALUATE gives #VALUE! for what Excel would not take as a formula.
+            Err(super::CompileError::Rejected { .. }) => return Ok(CalcValue::error(WorksheetErrorCode::Value)),
+            Err(_) => return Err(self.refuse_by("expression rejected by the formula compiler", owner)),
+        };
         // A dynamically compiled name needs its own binding certificate. Refuse
         // those forms until the callback contract can retain that evidence.
         // Constant expressions still use the ordinary parser, instructions,

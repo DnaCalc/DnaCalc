@@ -1,4 +1,5 @@
 use crate::callback_abi::{CallbackReply, ResultWrite, operands};
+use crate::old::OLD_CALL;
 use crate::native::{Module, Registration, RegistrationInfo, Shared, current_sheet};
 use calc_func::UserFunctionContext;
 use calc_value::{CalcValue, CoreRef, ExcelText, ReferenceLike, WorksheetErrorCode};
@@ -311,12 +312,24 @@ pub unsafe fn dispatch(
     result: *mut XlOper12,
 ) -> i32 {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+        // The operands of Excel4 are XLOPERs behind these pointers.
+        let old = function > 0 && function & OLD_CALL != 0;
+        let function = if old { function & !OLD_CALL } else { function };
         let pointers = match operands(count, args) {
             Ok(pointers) => pointers,
-            Err(status) => return status,
+            Err(status) => {
+                if old && !result.is_null() {
+                    crate::old::fail(result as usize);
+                }
+                return status;
+            }
         };
-        let args = pointers.as_slice();
-        if function == XL_ASYNC_RETURN {
+        // A null pointer is an omitted argument (Excel 16.0.20729).
+        let mut missing = XlOper12 { xltype: XL_MISSING, ..XlOper12::default() };
+        let missing = &raw mut missing;
+        let args: Vec<_> = pointers.into_iter().map(|own| if own.is_null() && !old { missing } else { own }).collect();
+        let args = args.as_slice();
+        if function == XL_ASYNC_RETURN && !old {
             return async_return(args, result);
         }
         FRAME.with(|active| {
@@ -328,7 +341,11 @@ pub unsafe fn dispatch(
             }
             let _restore = FrameGuard(ptr, Some(calc_xll_abi::AddinScreen::program()));
             let frame = &mut *ptr;
-            let status = serve(frame, function, args, result);
+            let status = if old {
+                serve_old(frame, function, args, result)
+            } else {
+                serve(frame, function, args, result)
+            };
             if let Some((calls, dropped)) = &mut frame.stage {
                 if calls.len() < crate::stage::CALLBACK_LIMIT {
                     calls.push(crate::stage::CallbackCrossing {
@@ -345,6 +362,61 @@ pub unsafe fn dispatch(
         })
     }))
     .unwrap_or(FAILED)
+}
+
+/// One `Excel4` callback of the active frame: `XLOPER`s behind the pointers, the answers of `Excel12`.
+unsafe fn serve_old(
+    frame: &mut Frame<'_>,
+    function: i32,
+    args: &[*mut XlOper12],
+    result: *mut XlOper12,
+) -> i32 {
+    /// No type of Excel's: the result operand has not been written.
+    const UNTOUCHED: u32 = u32::MAX;
+    unsafe {
+        if function == XL_FREE_FN {
+            for at in args.iter().map(|arg| *arg as usize).filter(|at| *at != 0) {
+                free_old(&frame.state, at);
+                crate::old::freed(at);
+            }
+            return SUCCESS;
+        }
+        let mut wide = crate::old::Wide::default();
+        let args: Vec<_> = args.iter().map(|arg| wide.pass(*arg as usize)).collect();
+        if result.is_null() {
+            return serve(frame, function, &args, result);
+        }
+        let mut own = XlOper12 { xltype: UNTOUCHED, ..XlOper12::default() };
+        let status = serve(frame, function, &args, &mut own);
+        if own.xltype == UNTOUCHED {
+            if matches!(status, INVALID_COUNT | INVALID_OPER) {
+                crate::old::fail(result as usize);
+            }
+            return status;
+        }
+        let mut memory = crate::old::Operands::default();
+        let fits = memory.answer(&own, function, result as usize);
+        free(&frame.state, &own);
+        if let Some(key) = crate::old::key(result as usize) {
+            let allocations = frame.state.borrow().allocations.clone();
+            allocations.lock().unwrap().insert(
+                key,
+                crate::native::CallbackAllocation {
+                    owner: frame.origin.handle as usize,
+                    _arena: Arena::new(),
+                    _old: memory,
+                },
+            );
+        }
+        if fits { status } else { FAILED }
+    }
+}
+/// Release the memory behind an `XLOPER` that `Excel4` gave out.
+pub(crate) unsafe fn free_old(state: &Shared, at: usize) {
+    if let Some(key) = unsafe { crate::old::key(at) } {
+        let allocations = state.borrow().allocations.clone();
+        allocations.lock().unwrap().remove(&key);
+    }
 }
 
 /// One callback of the active frame.
@@ -540,6 +612,19 @@ pub(crate) fn allocation_key(oper: &XlOper12) -> Option<usize> {
         }
     }
 }
+/// References to the caller's own cells come without a sheet: INDIRECT and OFFSET, by Excel's function numbers.
+const XLF_INDIRECT: i32 = 148;
+const XLF_OFFSET: i32 = 78;
+
+fn single_reference(area: &calc_value::GridArea) -> XlOper12 {
+    let rectangle = XlRef12 {
+        row_first: (area.first().row() - 1) as i32,
+        row_last: (area.last().row() - 1) as i32,
+        col_first: (area.first().column() - 1) as i32,
+        col_last: (area.last().column() - 1) as i32,
+    };
+    XlOper12 { value: XlValue12 { single_reference: XlSRef12 { count: 1, rectangle } }, xltype: XL_SREF }
+}
 /// The result operand for a callback's value. Str/Multi/Ref storage is registered as a
 /// callback allocation until the add-in calls xlFree on it (or its module is removed).
 unsafe fn publish(
@@ -592,20 +677,17 @@ unsafe fn publish(
         && frame.state.borrow().workbook.as_ref().and_then(|own| own.active_sheet()) == Some(area.sheet())
         && frame.began.is_none_or(|began| began == area.sheet())
     {
-        return Ok(XlOper12 {
-            value: XlValue12 {
-                single_reference: XlSRef12 {
-                    count: 1,
-                    rectangle: XlRef12 {
-                        row_first: (area.first().row() - 1) as i32,
-                        row_last: (area.last().row() - 1) as i32,
-                        col_first: (area.first().column() - 1) as i32,
-                        col_last: (area.last().column() - 1) as i32,
-                    },
-                },
-            },
-            xltype: XL_SREF,
-        });
+        return Ok(single_reference(area));
+    }
+    // A formula gets a reference to its own sheet without one.
+    if matches!(function & !XL_INTL, XLF_INDIRECT | XLF_OFFSET | XLF_EVALUATE)
+        && frame.kind == FrameKind::Entry
+        && let Some([area]) = value.as_reference().map(|own| own.areas())
+        && let Some(sheet) = frame.context.as_ref().and_then(|own| own.caller()).map(|own| own.sheet())
+        && sheet == area.sheet()
+        && frame.state.borrow().sheet_names.contains_key(&sheet)
+    {
+        return Ok(single_reference(area));
     }
     let mut arena = Arena::new();
     let oper = arena.oper(value, &mut frame.state.borrow_mut().sheets)?;
@@ -616,6 +698,7 @@ unsafe fn publish(
             crate::native::CallbackAllocation {
                 owner: frame.origin.handle as usize,
                 _arena: arena,
+                _old: Default::default(),
             },
         );
     }
@@ -714,6 +797,7 @@ fn measured_denial(frame: &Frame<'_>, function: i32) -> Option<i32> {
         XLF_VOLATILE if !macro_equivalent => Some(INVALID_FUNCTION),
         f if is_information(f) && !macro_equivalent => Some(INVALID_FUNCTION),
         XLF_EVALUATE if thread_safe => Some(NOT_THREAD_SAFE),
+        XLF_ACTIVE_CELL if !macro_equivalent && !thread_safe => Some(INVALID_FUNCTION),
         f if f & XL_COMMAND != 0 && thread_safe => Some(NOT_THREAD_SAFE),
         f if f & XL_COMMAND != 0 && !macro_equivalent => Some(INVALID_FUNCTION),
         XL_UDF if thread_safe => Some(FAILED),
@@ -746,6 +830,14 @@ unsafe fn answer(
 ) -> CallbackReply {
     if let Some(status) = measured_denial(frame, function) {
         return CallbackReply::status(status);
+    }
+    // Excel takes no operand of another type, such as a flow operand.
+    let known = |own: &*mut XlOper12| {
+        let kind = unsafe { std::ptr::read_unaligned(*own) }.xltype & TYPE_MASK;
+        matches!(kind, XL_NUM | XL_STR | XL_BOOL | XL_REF | XL_ERR | XL_MULTI | XL_MISSING | XL_NIL | XL_SREF | XL_INT | XL_BIG_DATA)
+    };
+    if function != XL_FREE_FN && !args.iter().all(known) {
+        return CallbackReply { write: ResultWrite::Error(15), ..CallbackReply::status(INVALID_OPER) };
     }
     if calc_xll_values::too_many_arguments(function, args.len()) {
         return CallbackReply { write: ResultWrite::Error(15), ..CallbackReply::status(INVALID_COUNT) };
@@ -1167,6 +1259,13 @@ fn run(
                 CalcValue::number(id as f64)
             } else if let Some(value) = defined {
                 value
+            } else if frame.signature.is_some() && calc_xll_values::is_address(&expression) {
+                // A function that is macro-equivalent has to name the sheet, as in `!A1`.
+                if frame.signature.as_ref().is_some_and(|own| own.macro_equivalent) && !expression.contains('!') {
+                    return Ok(Some(CalcValue::error(WorksheetErrorCode::Ref)));
+                }
+                let context = frame.context.as_mut().ok_or_else(|| err("dc-snz.2: EVALUATE requires an owning formula"))?;
+                context.worksheet_function_for("INDIRECT", &values, "dc-snz.2").map_err(err)?
             } else if let Some(workbook) = workbook {
                 workbook.evaluate(&expression).map_err(err)?
             } else if let Some(context) = frame.context.as_mut() {
@@ -1265,7 +1364,7 @@ fn run(
         // Ftab numbers come from the existing file-formula table. Dispatch is through the
         // evaluator's ordinary worksheet route, with its current numeric and read policy.
         other => {
-            let name = calc_xll_values::worksheet_name(other).ok_or_else(|| {
+            let name = calc_xll_values::worksheet_name(other & !XL_INTL).ok_or_else(|| {
                 (
                     INVALID_FUNCTION,
                     format!("dc-snz.2: unsupported C API callback {other}"),
@@ -1824,7 +1923,7 @@ mod tests {
                 module: module.clone(),
                 origin: module.clone(),
                 uses: std::cell::Cell::new(1),
-                cif: None,
+                cif: libffi::middle::Cif::new([], libffi::middle::Type::void()),
                 rtd_on_owner: std::cell::Cell::new(false),
                 short: Default::default(),
             });
@@ -1861,7 +1960,7 @@ mod tests {
             module: visible.module.clone(),
             origin: visible.origin.clone(),
             uses: std::cell::Cell::new(1),
-            cif: None,
+            cif: libffi::middle::Cif::new([], libffi::middle::Type::void()),
             rtd_on_owner: std::cell::Cell::new(false),
             short: Default::default(),
         });
@@ -2124,7 +2223,7 @@ mod tests {
             module: module.clone(),
             origin,
             uses: std::cell::Cell::new(1),
-            cif: None,
+            cif: libffi::middle::Cif::new([], libffi::middle::Type::void()),
             rtd_on_owner: std::cell::Cell::new(false),
             short: Default::default(),
         });
