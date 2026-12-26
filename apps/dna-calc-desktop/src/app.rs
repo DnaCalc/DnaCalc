@@ -643,9 +643,12 @@ impl App {
         {
             return;
         }
+        let files = shown.macros.editing.try_borrow().ok()
+            .and_then(|editing| editing.as_ref().filter(|editing| editing.edits(window)).map(crate::macro_editing::MacroEditing::files))
+            .unwrap_or_default();
         // Requests reach the agent on the 8 ms tick (`tick` calls `idle`), so the waker has
         // nothing to post.
-        match crate::vba_debug::VbaDebugging::start(window, std::sync::Arc::new(|| {}), vba_pump(Rc::downgrade(&shown))) {
+        match crate::vba_debug::VbaDebugging::start(window, files, std::sync::Arc::new(|| {}), vba_pump(Rc::downgrade(&shown))) {
             Ok(started) => {
                 eprintln!(
                     "dna-calc-desktop: Debug VBA: attach an IDE to process {} ({})",
