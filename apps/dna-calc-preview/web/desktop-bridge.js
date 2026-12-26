@@ -273,6 +273,8 @@
     // bytes. The page opens it as it opens a file it read itself.
     var OPEN_MARK = DESKTOP_MARK + "open:";
     var OPENED_MARK = DESKTOP_MARK + "opened:";
+    // `desktop:kept:[NAME, STAMP]` and the bytes: a copy of the workbook with what macros changed, for the journal.
+    var KEPT_MARK = DESKTOP_MARK + "kept:";
     var CLOSE_MARK = DESKTOP_MARK + "close:";
     var LOOK_MARK = DESKTOP_MARK + "look:";
     var UPDATE_MARK = DESKTOP_MARK + "update:";
@@ -300,11 +302,15 @@
         hostDesktop.wear();
         return;
       }
-      var mark = [OPEN_MARK, OPENED_MARK].find(function (mark) { return data.startsWith(mark); });
+      var events = {};
+      events[OPEN_MARK] = "dnacalc-desktop-open";
+      events[OPENED_MARK] = "dnacalc-desktop-opened";
+      events[KEPT_MARK] = "dnacalc-desktop-kept";
+      var mark = Object.keys(events).find(function (mark) { return data.startsWith(mark); });
       if (!mark) { return; }
       var split = data.indexOf(SEPARATOR);
       if (split < 0) { return; }
-      window.dispatchEvent(new CustomEvent(mark === OPEN_MARK ? "dnacalc-desktop-open" : "dnacalc-desktop-opened", {
+      window.dispatchEvent(new CustomEvent(events[mark], {
         detail: { name: data.slice(mark.length, split), bytes: decode(data.slice(split + 1)) }
       }));
     });

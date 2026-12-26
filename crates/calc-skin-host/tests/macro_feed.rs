@@ -1023,6 +1023,48 @@ End Sub
     assert_eq!(listed(&four), "A.xlsx! B.xlsm *C.xlsx");
 }
 
+/// The page's journal brings back what the person typed. What a macro did when it heard of that needs a copy.
+#[test]
+fn dc_o1yy3__what_a_macro_adds_to_a_typed_change_is_not_in_the_journal() {
+    let source = Arc::new(MemorySource::new(calc_host::blank_package()));
+    let host = SkinHost::new(HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap());
+    let policy = MacroPolicy::stored(MacroSecurity::Guarded);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, calc_host_vba::FileOrigin::Local).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let handler = "Private Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)
+ If Target.Column = 1 Then Sh.Range(\"C1\").Value2 = 8
+End Sub
+";
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", ""), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", handler),
+    ]));
+    host.stage_desktop_file("B.xlsm".into(), "/one/B.xlsm".into(), bytes.clone(), calc_host_vba::FileOrigin::Local);
+    let ask = Message::WorkbookRequest(WorkbookRequest::Open { name: "B.xlsm".into() });
+    page.handle(Packet { envelope: Envelope::new(2, ask), bytes: Some(bytes) });
+    assert!(host.file_macros_enabled());
+    while page.next_frame().unwrap().is_some() {}
+    let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+    let sheet = query::Summary::decode(page.ask(query::Summary.request(), budget).unwrap()).unwrap().body.sheets[0].sheet;
+    let enter = |id: u64, column: u32| {
+        let at = Key(sheet.0, sheet.1, 1, column);
+        let changes = vec![Change::Model(ModelChange::Enter { at, text: "5".into(), over: false })];
+        let batch = Batch { id: id.to_string(), workbook: None, base: None, expects: vec![], selection_seq: None, label: None, changes };
+        let reply = request(&page, id, WorkbookRequest::Commit(batch));
+        assert!(matches!(reply, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{reply:?}");
+    };
+    enter(10, 2);
+    assert_eq!(host.unjournaled(), None);
+    enter(11, 1);
+    assert!(host.unjournaled().is_some());
+    enter(12, 2);
+    assert!(host.unjournaled().is_some(), "a later change of the person does not hide it");
+    assert_eq!(host.copy_for_recovery().unwrap().0, "B.xlsm");
+    assert_eq!(host.unjournaled(), None);
+    enter(13, 2);
+    assert_eq!(host.unjournaled(), None);
+}
+
 /// The program ends after a macro's `Application.Quit`. Only a macro with full rights can discard changes unasked.
 /// The macro goes on, here in a file that has no styles part, whose numbers are General.
 #[test]
@@ -1143,6 +1185,58 @@ End Sub
     let said = |id: u64| words(&runtime.session_of(id).unwrap().borrow());
     assert_eq!(said(books[0]), ["workbook", "sheet", ""]);
     assert_eq!(said(books[1]), ["", "", "active"]);
+}
+
+/// Excel 16.0.20729 (review-questions.tsv, 26 Dec 2026) on what a bare name means in the code of a workbook, a sheet and
+/// a module, with that workbook active and with another one.
+#[test]
+fn dc_jiaqa__a_bare_name_means_what_excel_says_while_another_workbook_is_active() {
+    let book = "Public Function Ask() As String
+    Ask = Worksheets(1).Name & \"/\" & Sheets.Count & \"/\" & ActiveSheet.Name & \"/\" & Range(\"A1\").Value & \"/\" & Name
+End Function
+Private Sub Workbook_Open()
+    Worksheets(1).Name = \"First of B\"
+    Worksheets(1).Range(\"A1\").Value = \"B first A1\"
+    Worksheets.Add After:=Worksheets(1)
+    Worksheets(2).Range(\"A1\").Value = \"B second A1\"
+    Worksheets(1).Activate
+    Dim here As String, there As String, other As Workbook
+    here = Ask() & \";\" & Sheet1.Ask() & \";\" & AskPlain()
+    Set other = Workbooks.Add
+    other.Worksheets(1).Name = \"First of A\"
+    other.Worksheets(1).Range(\"A1\").Value = \"A first A1\"
+    other.Worksheets.Add Before:=other.Worksheets(1)
+    other.Worksheets(1).Name = \"Sheet3\"
+    other.Worksheets.Add After:=other.Worksheets(2)
+    other.Worksheets(2).Activate
+    there = Ask() & \";\" & Sheet1.Ask() & \";\" & AskPlain()
+    Application.StatusBar = here & \"|\" & there
+End Sub
+";
+    let sheet = "Public Function Ask() As String
+    Ask = Range(\"A1\").Value & \"/\" & Cells(1, 1).Value & \"/\" & Worksheets(1).Name & \"/\" & ActiveSheet.Name
+End Function
+";
+    let module = "Public Function AskPlain() As String
+    AskPlain = Worksheets(1).Name & \"/\" & Sheets.Count & \"/\" & Range(\"A1\").Value
+End Function
+";
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", module), ("PrivateModule", "Option Private Module\n"), ("Sheet1", sheet), ("ThisWorkbook", book),
+    ]));
+    let source = Arc::new(MemorySource::new(bytes));
+    let host = SkinHost::new(HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap());
+    let level = MacroPolicy::stored(MacroSecurity::Guarded);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, level, calc_host_vba::FileOrigin::Local).unwrap();
+    let said = host.runtime().status_bar().unwrap();
+    let said: Vec<Vec<&str>> = said.split('|').map(|part| part.split(';').collect()).collect();
+    // The code of a sheet here is the first sheet's, where Excel was asked about the second's.
+    let own = |answer: &str| answer.rsplit_once('/').unwrap().0.to_owned();
+    assert_eq!(own(said[0][0]), "First of B/2/First of B/B first A1");
+    assert_eq!(own(said[1][0]), "First of B/2/First of B/A first A1");
+    assert_eq!(said[0][0].rsplit('/').next(), said[1][0].rsplit('/').next(), "the workbook's own name");
+    assert_eq!(said[0][1..], ["B first A1/B first A1/First of B/First of B", "First of B/2/B first A1"]);
+    assert_eq!(said[1][1..], ["B first A1/B first A1/Sheet3/First of A", "Sheet3/3/A first A1"]);
 }
 
 /// A workbook that a macro opens has the level of its own file, not the level of the workbook that opened it, and its macros
@@ -1826,7 +1920,7 @@ fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
     assert_eq!(marked(&page), Some(Some((4, 5, false, Some(1)))));
     assert_eq!(marked(&second), Some(Some((4, 5, false, None))), "another connection did not make it");
     page.run(Operation::ClearCopyMark { workbook }).unwrap();
-    assert!(matches!(mode(), AutoValue::Bool(false)));
+    assert!(matches!(mode(), AutoValue::I4(0)));
     assert_eq!((marked(&page), marked(&second)), (Some(None), Some(None)));
     assert!(runtime.page_copy().is_some(), "the page can paste its copy again");
 
@@ -1846,7 +1940,7 @@ fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
     };
     page.commit(edit).unwrap();
     assert_eq!(marked(&page), Some(None), "an edit ends a cut");
-    assert!(matches!(mode(), AutoValue::Bool(false)));
+    assert!(matches!(mode(), AutoValue::I4(0)));
 }
 
 /// Excel 16.0.20527 opening local.xlsm with its macros disabled: the VBA function's saved 102 stays until a

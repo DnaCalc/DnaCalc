@@ -151,6 +151,7 @@ pub struct HostRuntime {
     pub(crate) domain: RefCell<crate::CalculationDomain>,
     /// What the open workbooks publish to each other: each one's own VBA project, under its full name (dc-snz.9).
     pub(crate) open_providers: Rc<crate::open_books::OpenProviders>,
+    workbook_made: RefCell<Option<Rc<dyn Fn(u64)>>>,
     /// The one table of tracked `Range` leases, keyed by the workbook that holds them (HOST_LAYERS 5.4).
     pub(crate) leases: RefCell<std::collections::HashMap<(u64, StoredReference), super::RangeLeases>>,
     /// What each open workbook keeps for the callers of it (HOST_LAYERS 5.4): one record per workbook, however many
@@ -213,6 +214,7 @@ impl HostRuntime {
             windows: Default::default(),
             domain: Default::default(),
             open_providers: Default::default(),
+            workbook_made: RefCell::default(),
             leases: Default::default(),
             book_state: Default::default(),
             scopes: Default::default(),
@@ -261,6 +263,18 @@ impl HostRuntime {
     }
     pub(crate) fn text_file(&self, id: u64) -> Option<crate::text_file::TextFormat> {
         self.books.borrow().text_files.iter().find(|(other, _)| *other == id).map(|(_, format)| *format)
+    }
+    /// `hear` runs for each workbook that `Workbooks.Add` or `Open` makes, before any event of it, so that add-ins hear
+    /// all of them.
+    pub fn on_workbook_made(&self, hear: Rc<dyn Fn(u64)>) {
+        self.workbook_made.replace(Some(hear));
+    }
+    /// `Workbooks.Add` or `Open` made workbook `id`.
+    pub fn tell_workbook_made(&self, id: u64) {
+        let hear = self.workbook_made.borrow().clone();
+        if let Some(hear) = hear {
+            hear(id);
+        }
     }
     /// Whether the call that is opening a workbook in this runtime runs with `Application.EnableEvents` on.
     pub fn opener_events_enabled(&self) -> bool {

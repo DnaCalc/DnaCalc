@@ -782,10 +782,12 @@ impl WorkbookAutomation {
     }
     /// Create a session observer that forwards workbook events to `events`.
     pub fn observer(self: &Rc<Self>, events: Rc<dyn EventSource>) -> Rc<dyn WorkbookEventObserver> {
-        Rc::new(AutomationObserver {
-            model: self.clone(),
-            events,
-        })
+        Rc::new(AutomationObserver { model: self.clone(), events, from_start: Cell::new(false) })
+    }
+
+    /// As [`Self::observer`], for a workbook that is being made: `events` hears NewWorkbook too, once.
+    pub fn observer_from_start(self: &Rc<Self>, events: Rc<dyn EventSource>) -> Rc<dyn WorkbookEventObserver> {
+        Rc::new(AutomationObserver { model: self.clone(), events, from_start: Cell::new(true) })
     }
 
     /// Tell `events` that this workbook is open now: Excel's `WorkbookOpen` for a file, and `NewWorkbook` for one that has none.
@@ -2528,6 +2530,7 @@ impl WorkbookEventObserver for ApplicationEventSource {
 pub struct AutomationObserver {
     model: Rc<WorkbookAutomation>,
     events: Rc<dyn EventSource>,
+    from_start: Cell<bool>,
 }
 impl AutomationObserver {
     /// An event of the workbook: `name` on the workbook, and `whole`, with the workbook first, on the Application.
@@ -2715,8 +2718,11 @@ impl WorkbookEventObserver for AutomationObserver {
     fn document_event(&self, session: &mut HostSession, event: &crate::DocumentEvent, cancel: &mut bool) -> Result<(), String> {
         let (window, active) = match *event {
             crate::DocumentEvent::WindowActivation { window, active, .. } => (window, active),
-            // Whoever makes the workbook tells the program or add-in, which hears of no workbook before it has one
+            // Otherwise whoever makes the workbook tells the program or add-in, which hears of no workbook before it has one
             // (`announce`, automation/program.rs).
+            crate::DocumentEvent::NewWorkbook if self.from_start.take() => {
+                return self.model.announce(session, self.events.as_ref()).map_err(|error| error.description());
+            }
             crate::DocumentEvent::NewWorkbook => return Ok(()),
             crate::DocumentEvent::BeforeClose => return self.before_close(session, cancel),
             crate::DocumentEvent::WorkbookActivation { active, .. } => {
