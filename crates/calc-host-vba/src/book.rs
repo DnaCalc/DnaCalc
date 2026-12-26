@@ -326,7 +326,11 @@ impl Factory {
         .map_err(|why| fail(format!("'{name}' could not be opened: {why:?}")))?;
         // A page that shows the workbook brings its own clock later; a macro's TODAY and date filters read this one.
         let mut session = session;
-        if let Some(now) = calc_vba::files::native_vba_clock()() {
+        #[cfg(target_arch = "wasm32")]
+        let now = runtime.local_time();
+        #[cfg(not(target_arch = "wasm32"))]
+        let now = calc_vba::files::native_vba_clock()();
+        if let Some(now) = now {
             session.set_clock(Some(now));
         }
         let session = Rc::new(RefCell::new(session));
