@@ -4,7 +4,7 @@
 //! `ObjectKey::Workbook` id it issues). A workbook the application owns also has a [`BookRunner`]:
 //! the loan of its own session, so a macro in another workbook can run it.
 use super::*;
-use super::registered_macros::Pressed;
+use super::registered_macros::{NO_WORKBOOK, Pressed};
 use super::shortcut::{F12, canonical_key};
 
 /// The application's way into one workbook that owns its session.
@@ -1765,7 +1765,7 @@ impl WorkbookAutomation {
         let Some((token, owner, procedure)) = runtime.command_bars.macro_of(control)? else { return Ok(AutoValue::Empty) };
         let before = runtime.command_bars.action_control();
         runtime.command_bars.set_action_control(Some(token));
-        let ran = if owner == self.workbook_identity()? {
+        let ran = if owner == NO_WORKBOOK || owner == self.workbook_identity()? {
             let application = self.application();
             self.invoke_named(&application, "Run", InvokeKind::Method, &[AutoValue::text(&procedure)])
         } else {

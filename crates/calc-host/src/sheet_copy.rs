@@ -436,9 +436,7 @@ fn tables(host: &HostState, source: SheetId, added: SheetId) -> (Vec<calc_doc_mo
     let (mut copies, mut renamed) = (Vec::new(), Vec::new());
     for own in host.model().definitions().tables().iter().filter(|table| table.sheet == source) {
         let id = host.next_table_id(&all);
-        let named = |name: &str| (id + 1..).map(|number| format!("{name}{number}"))
-            .find(|name| !all.iter().any(|table| crate::tables::table_has_name(table, name)) && !names_hold(host, name))
-            .expect("a free name");
+        let named = |name: &str| crate::tables::name_of_copy(host, &all, id, name);
         let mut table = own.clone();
         (table.id, table.sheet, table.area) = (id, added, on_sheet(own.area, added));
         (table.name, table.display_name) = (named(&own.name), named(&own.display_name));
@@ -454,7 +452,7 @@ fn tables(host: &HostState, source: SheetId, added: SheetId) -> (Vec<calc_doc_mo
     (copies, renamed)
 }
 
-fn names_hold(host: &HostState, name: &str) -> bool {
+pub(crate) fn names_hold(host: &HostState, name: &str) -> bool {
     host.model().definitions().names().iter().any(|own| calc_value::workbook_names_equal(&own.name, name))
 }
 

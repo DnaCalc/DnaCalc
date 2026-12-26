@@ -913,6 +913,16 @@ pub(crate) struct History {
 }
 
 impl History {
+    /// Lets every edit that Undo or Redo would commit follow what `change` makes of it.
+    pub(crate) fn rewrite(&mut self, change: &mut dyn FnMut(&mut CellEdit)) {
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            step.forward.iter_mut().for_each(&mut *change);
+            if let Ok(Inverse::Edits(edits)) = &mut step.inverse {
+                edits.iter_mut().for_each(&mut *change);
+            }
+        }
+    }
+
     pub(crate) fn new(limit: usize) -> History {
         History {
             undo: Vec::new(),
