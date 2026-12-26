@@ -629,7 +629,7 @@ fn choose(session: Session, action: &'static str) -> Result<(), String> {
     } else if action == hyperlink::LINK_TO_RANGE {
         return hyperlink::show_range_link(session, menu.target);
     } else if let Some((stamp, link)) = menu.link.filter(|_| action == super::hyperlinks::FOLLOW) {
-        super::hyperlinks::follow(session, stamp, &link);
+        super::hyperlinks::follow(session, stamp, &link, Some(menu.target.active));
     } else {
         let _ = session.command(action);
     }

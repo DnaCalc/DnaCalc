@@ -667,6 +667,9 @@ impl HostRuntime {
     /// running code, is refused (`busy`) and nothing changes.
     pub fn execute_view(&self, actor: Actor, command: ViewCommand) -> Result<(), AutoError> {
         let workbook = command.workbook();
+        if matches!(command, ViewCommand::Select { .. }) {
+            self.app.selected_drawing.borrow_mut().take();
+        }
         if let ViewCommand::Select { window, selection, .. } = &command
             && *window != 1
         {

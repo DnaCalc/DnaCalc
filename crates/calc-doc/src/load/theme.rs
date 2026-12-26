@@ -47,9 +47,20 @@ pub(crate) fn read_formats(package: &Package, part: Option<&str>) -> calc_doc_mo
 
 /// The colors and typefaces of a file that has a theme, a color scheme or a font scheme.
 pub fn theme_file(bytes: &[u8]) -> Option<calc_doc_model::ThemeLooks> {
-    let xml = crate::xml::XmlPart::new("theme.xml".into(), bytes.to_vec(), crate::xml::XmlLimits::default());
+    let bytes = if bytes.starts_with(b"PK") { packed_theme(bytes)? } else { bytes.to_vec() };
+    let xml = crate::xml::XmlPart::new("theme.xml".into(), bytes, crate::xml::XmlLimits::default());
     let theme = parts_of(&xml).ok()?;
     Some(calc_doc_model::ThemeLooks { colors: theme.colors, fonts: theme.fonts })
+}
+
+/// The theme of a theme file (.thmx) or of an Office document.
+fn packed_theme(bytes: &[u8]) -> Option<Vec<u8>> {
+    let package = crate::Package::open(std::sync::Arc::new(crate::MemorySource::new(bytes.to_vec())), &crate::OpenPolicy::default()).ok()?;
+    let follow = |from: Option<&str>, kind: &str| {
+        package.relationships_of(from)?.items().iter().find(|link| link.kind.ends_with(kind))?.resolved.clone()
+    };
+    let document = follow(None, "/officeDocument")?;
+    package.read_part(&follow(Some(&document), "/theme")?).ok()
 }
 
 fn parts_of(xml: &crate::xml::XmlPart) -> Result<Theme, LoadError> {
