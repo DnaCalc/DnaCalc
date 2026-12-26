@@ -29809,6 +29809,436 @@
    ]
   },
   {
+   "name": "ChartEvents",
+   "kind": "dispatch",
+   "guid": "{0002440F-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "hidden",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 7,
+   "dispatch_only": true,
+   "members": [
+    {
+     "name": "Activate",
+     "dispid": 304,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "VOID"
+    },
+    {
+     "name": "Deactivate",
+     "dispid": 1530,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "VOID"
+    },
+    {
+     "name": "Resize",
+     "dispid": 256,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "VOID"
+    },
+    {
+     "name": "MouseDown",
+     "dispid": 1531,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Button",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Shift",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "x",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "y",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "MouseUp",
+     "dispid": 1532,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Button",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Shift",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "x",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "y",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "MouseMove",
+     "dispid": 1533,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Button",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Shift",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "x",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "y",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "BeforeRightClick",
+     "dispid": 1534,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Cancel",
+       "type": "BOOL*",
+       "flags": [
+        "in",
+        "out"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "DragPlot",
+     "dispid": 1535,
+     "invoke": "method",
+     "slot": null,
+     "hidden": true,
+     "restricted": false,
+     "params": [],
+     "return": "VOID"
+    },
+    {
+     "name": "DragOver",
+     "dispid": 1536,
+     "invoke": "method",
+     "slot": null,
+     "hidden": true,
+     "restricted": false,
+     "params": [],
+     "return": "VOID"
+    },
+    {
+     "name": "BeforeDoubleClick",
+     "dispid": 1537,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ElementID",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Arg1",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Arg2",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Cancel",
+       "type": "BOOL*",
+       "flags": [
+        "in",
+        "out"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "Select",
+     "dispid": 235,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ElementID",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Arg1",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Arg2",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "SeriesChange",
+     "dispid": 1538,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "SeriesIndex",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "PointIndex",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "Calculate",
+     "dispid": 279,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "VOID"
+    },
+    {
+     "name": "RemoteResize",
+     "dispid": 3336,
+     "invoke": "method",
+     "slot": null,
+     "hidden": true,
+     "restricted": false,
+     "params": [],
+     "return": "VOID"
+    },
+    {
+     "name": "RemoteSeriesChange",
+     "dispid": 3337,
+     "invoke": "method",
+     "slot": null,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "SeriesIndex",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "PointIndex",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    }
+   ]
+  },
+  {
+   "name": "RefreshEvents",
+   "kind": "dispatch",
+   "guid": "{0002441B-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "hidden",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 7,
+   "dispatch_only": true,
+   "members": [
+    {
+     "name": "BeforeRefresh",
+     "dispid": 1596,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Cancel",
+       "type": "BOOL*",
+       "flags": [
+        "in",
+        "out"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "AfterRefresh",
+     "dispid": 1597,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Success",
+       "type": "BOOL",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    }
+   ]
+  },
+  {
+   "name": "OLEObjectEvents",
+   "kind": "dispatch",
+   "guid": "{00024410-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "hidden",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 7,
+   "dispatch_only": true,
+   "members": [
+    {
+     "name": "GotFocus",
+     "dispid": 1541,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "VOID"
+    },
+    {
+     "name": "LostFocus",
+     "dispid": 1542,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "VOID"
+    }
+   ]
+  },
+  {
    "name": "Range",
    "kind": "dispatch",
    "guid": "{00020846-0000-0000-C000-000000000046}",
