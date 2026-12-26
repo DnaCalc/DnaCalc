@@ -18,6 +18,14 @@ namespace PaneComAddIn
         {
             _pane = CTPFactoryInst.CreateCTP("PaneComAddIn.PriceControl", "Prices", Type.Missing);
             _pane.VisibleStateChange += pane => Cell(2).Value2 = "shown " + pane.Visible;
+            _pane.DockPositionStateChange += pane => Cell(5).Value2 = $"moved {(int)pane.DockPosition} {pane.Width} {pane.Height}";
+            string sizes = $"{_pane.Width} {_pane.Height}";
+            _pane.Width = 50;
+            sizes += $", {_pane.Width}";
+            _pane.DockPosition = MsoCTPDockPosition.msoCTPDockPositionTop;
+            sizes += $", {_pane.Width} {_pane.Height}";
+            _pane.DockPosition = MsoCTPDockPosition.msoCTPDockPositionFloating;
+            Cell(6).Value2 = $"sizes {sizes}, {_pane.Width} {_pane.Height}";
             _pane.DockPosition = MsoCTPDockPosition.msoCTPDockPositionLeft;
             _pane.DockPositionRestrict = MsoCTPDockPositionRestrict.msoCTPDockPositionRestrictNoHorizontal;
             _pane.Width = 300;
