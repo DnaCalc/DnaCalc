@@ -294,6 +294,7 @@ pub(crate) fn submit(
                     modules: Vec::new(),
                     registrations: BTreeMap::new(),
                     names: BTreeMap::new(),
+                    defined: BTreeMap::new(),
                     next_id: 1,
                     sheets,
                     sheet_names,

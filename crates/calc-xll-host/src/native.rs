@@ -68,6 +68,8 @@ pub(crate) struct State {
     pub modules: Vec<Rc<Module>>,
     pub registrations: BTreeMap<u64, Rc<Registration>>,
     pub names: BTreeMap<String, u64>,
+    /// What `SET.NAME` gave a value, by folded name.
+    pub defined: BTreeMap<String, CalcValue>,
     pub next_id: u64,
     pub sheets: SheetMap,
     pub sheet_names: BTreeMap<SheetId, String>,
@@ -140,6 +142,7 @@ impl XllHost {
                 modules: Vec::new(),
                 registrations: BTreeMap::new(),
                 names: BTreeMap::new(),
+                defined: BTreeMap::new(),
                 next_id: 1,
                 sheets: SheetMap::default(),
                 sheet_names: BTreeMap::new(),
