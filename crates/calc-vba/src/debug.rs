@@ -38,6 +38,12 @@ pub fn module_code(text: &str) -> String {
     crate::runtime::module_code(text)
 }
 
+/// The code of a module as the VBE shows it, from its exported file without the lines above the
+/// code that only a file has: its `Attribute` lines still stand in their procedures.
+pub fn file_code(text: &str) -> String {
+    crate::runtime::file_code(text)
+}
+
 /// The session of a project loaded for the debugger.
 #[derive(Clone)]
 pub struct DebugSession {
