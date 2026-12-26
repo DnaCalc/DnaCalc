@@ -24891,6 +24891,34 @@ fn dc_2gup3__spill_and_table_references_are_shown_as_excel_spells_them() {
     }
 }
 
+/// A reference to a table's own row from beside the table: outside the rows of its data it is #VALUE!, and #REF! from
+/// INDIRECT (Excel 16.0.20729, 2026-12-26; a file holds the first spelling, a person types the second).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_ztvv__this_row_of_a_table_from_beside_it() {
+    let mut book = session(&calc_host::blank_package());
+    let (s, _) = create_test_table(&mut book);
+    let error = |code| Some(CalcValue::error(code));
+    let mut wrong = Vec::new();
+    for row in [1, 2, 3, 4, 5] {
+        let inside = [None, Some(5.0), Some(9.0)].get(row - 1).copied().flatten().map(CalcValue::number);
+        for (formula, outside) in [
+            ("=SUM(Sales[[#This Row],[Item]:[Amount]])", calc_host::value::WorksheetErrorCode::Value),
+            ("=SUM(Sales[@[Item]:[Amount]])", calc_host::value::WorksheetErrorCode::Value),
+            ("=INDIRECT(\"Sales[@Amount]\")", calc_host::value::WorksheetErrorCode::Ref),
+            ("=INDIRECT(\"Sales[[#This Row],[Amount]]\")", calc_host::value::WorksheetErrorCode::Ref),
+        ] {
+            let cell = format!("E{row}");
+            enter(&mut book, at(s, &cell), formula);
+            let actual = calculated(book.host(), at(s, &cell));
+            if actual != inside.clone().or(error(outside)) {
+                wrong.push(format!("{cell} {formula}: {actual:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_41__column_rename_rewrites_references_names_and_calculated_metadata() {
