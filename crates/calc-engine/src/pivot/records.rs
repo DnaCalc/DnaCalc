@@ -190,6 +190,16 @@ pub(super) fn show_all_rows_mode(table: &PivotTable) -> bool {
             })
     })
 }
+/// What a total counts as when items are sorted by it. Going up, an error stands after all numbers (Excel 16.0.20729,
+/// dc-2y7n7.1); nobody asked Excel the other way.
+pub(super) fn score(total: &CalcValue, ascending: bool) -> Option<f64> {
+    match total.core_ref() {
+        calc_value::CoreRef::Number(number) if number.is_finite() => Some(number),
+        calc_value::CoreRef::Error(_) if ascending => Some(f64::INFINITY),
+        _ => None,
+    }
+}
+
 /// Orders `items` by their totals as Excel 16.0.20625 does, which matters where totals are equal: a quicksort with the
 /// middle item as its pivot. Going up, an item stands before the pivot when its total is smaller; going down, when it
 /// is larger or equal. It reproduces all 29 orders taken on 23 December 2026 (dc-2y7n7).
@@ -458,6 +468,11 @@ pub(super) fn field_groups(
             .ok_or_else(|| bad("Invalid value-sort measure"))?
             .subtotal
             .as_str();
+        let ascending = match field.attributes.get("sortType").map(String::as_str) {
+            Some("ascending") => true,
+            Some("descending") => false,
+            _ => return Err(bad("Invalid value-sort direction")),
+        };
         // What is not shown is left out before the sort, so equal totals can fall otherwise (Excel, dc-2y7n7).
         let (shown, mut rest): (Vec<_>, Vec<_>) =
             groups.into_iter().partition(|group| !group.hidden && present.contains(&group.shared));
@@ -465,18 +480,10 @@ pub(super) fn field_groups(
         let mut scored = shown
             .into_iter()
             .map(|group| {
-                let score = match group.total.result(kind).core_ref() {
-                    calc_value::CoreRef::Number(n) if n.is_finite() => n,
-                    _ => return Err(bad("A nonnumeric value-sort total is not modelled")),
-                };
+                let score = score(&group.total.result(kind), ascending).ok_or_else(|| bad("A nonnumeric value-sort total is not modelled"))?;
                 Ok((group, score))
             })
             .collect::<Result<Vec<_>, PivotIssue>>()?;
-        let ascending = match field.attributes.get("sortType").map(String::as_str) {
-            Some("ascending") => true,
-            Some("descending") => false,
-            _ => return Err(bad("Invalid value-sort direction")),
-        };
         // The saved item list keeps the order of a field sorted by hand, and every sort by value starts from it.
         scored.sort_by_key(|(group, _)| (group.old, group.first));
         by_value(&mut scored, |(_, score)| *score, !ascending);

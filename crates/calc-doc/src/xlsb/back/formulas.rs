@@ -64,7 +64,7 @@ impl Formulas<'_> {
             Place::List => encode::Form::List,
             Place::Name => encode::Form::Name,
         };
-        let mut tokens = (encode::encode(text, &context, form).ok_or_else(|| format!("the formula {text}"))?, Vec::new());
+        let mut tokens = encode::encode_whole(text, &context, form).ok_or_else(|| format!("the formula {text}"))?;
         if matches!(place, Place::Shared | Place::Rule | Place::List) {
             self.make_relative(&mut tokens, origin).ok_or_else(|| format!("the formula {text}"))?;
         }

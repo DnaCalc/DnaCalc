@@ -64,6 +64,11 @@ fn common<T: PartialEq>(note: &ReviewNote, (from, to): (u32, u32), read: impl Fn
     held.or_else(|| Some(read(&note.style_at(from.saturating_sub(1)))))
 }
 
+/// The cells of a sheet's notes in the order of `Shapes`: that in which they were made.
+pub(super) fn boxes(host: &crate::HostState, sheet: SheetId) -> Vec<CellKey> {
+    host.model().definitions().review_notes(sheet).iter().filter(|note| is_note(note)).map(|note| note.at).collect()
+}
+
 impl WorkbookAutomation {
     /// The members of the box of a note and of its parts. Who they belong to is answered with that of other objects.
     pub(super) fn note_member(&self, target: &ObjectRef, call: &Call<'_>) -> Option<Reply> {
@@ -75,6 +80,7 @@ impl WorkbookAutomation {
         Some(match part {
             NotePart::Box => self.note_box(target, call, *cell),
             NotePart::Fill | NotePart::Colour => self.note_fill(target, call, *cell),
+            NotePart::Line | NotePart::LineColour | NotePart::Shadow => self.note_line(target, call, *cell),
             NotePart::Frame => self.note_text_frame(target, call, *cell),
             NotePart::Characters(from, count) => self.note_characters(target, call, *cell, *from, *count),
             NotePart::Font(from, count) => self.note_font(target, call, *cell, *from, *count),
@@ -119,6 +125,13 @@ impl WorkbookAutomation {
         let side = ["Left", "Top", "Width", "Height"].iter().position(|name| *name == member);
         match (member, kind) {
             ("Fill", Get) => self.note_part(target, call, "FillFormat", cell, NotePart::Fill),
+            ("Line", Get) => self.note_part(target, call, "LineFormat", cell, NotePart::Line),
+            ("Shadow", Get) => self.note_part(target, call, "ShadowFormat", cell, NotePart::Shadow),
+            // xlFreeFloating.
+            ("Placement", Get) => self.note_fact(target, call, cell, AutoValue::I4(3)),
+            ("Locked", Get) => self.note_fact(target, call, cell, AutoValue::Bool(true)),
+            ("OnAction" | "AlternativeText" | "Title", Get) => self.note_fact(target, call, cell, AutoValue::text("")),
+            ("Connector" | "HorizontalFlip" | "VerticalFlip", Get) => self.note_fact(target, call, cell, tri(false)),
             ("TextFrame", Get) => self.note_part(target, call, "TextFrame", cell, NotePart::Frame),
             ("Left" | "Top" | "Width" | "Height", Get) => {
                 no_args(call)?;
@@ -171,15 +184,19 @@ impl WorkbookAutomation {
             ("Type", Get) => self.note_fact(target, call, cell, AutoValue::I4(4)),
             ("AutoShapeType", Get) => self.note_fact(target, call, cell, AutoValue::I4(1)),
             ("AutoShapeType", Put) if geometry::integer(one(call)?)? == 1 => self.note_read(target, cell, |_, _| Ok(AutoValue::Empty)),
-            // The file names no box of a note; this counts them in the order of their cells.
+            // The file names no box of a note; this counts them in the order they were made.
             ("Name", Get) => {
                 no_args(call)?;
-                let place = self.read_host(target, |session, sheet, _| {
-                    let mut notes: Vec<_> = session.host().model().definitions().review_notes(sheet).iter().filter(|note| is_note(note)).map(|note| note.at).collect();
-                    notes.sort_unstable_by_key(|at| (at.row(), at.column()));
-                    Ok(notes.iter().position(|at| *at == cell))
-                })?;
+                let place = self.read_host(target, |session, sheet, _| Ok(boxes(session.host(), sheet).iter().position(|at| *at == cell)))?;
                 Ok(AutoValue::text(&format!("Comment {}", place.ok_or_else(refused)? + 1)))
+            }
+            ("ZOrderPosition", Get) => {
+                no_args(call)?;
+                let place = self.read_host(target, |session, sheet, _| {
+                    let at = boxes(session.host(), sheet).iter().position(|at| *at == cell);
+                    Ok(at.map(|at| at + session.host().drawing_order(sheet).len()))
+                })?;
+                Ok(AutoValue::I4(place.ok_or_else(refused)? as i32 + 1))
             }
             ("Rotation", Get) => self.note_fact(target, call, cell, AutoValue::R4(0.)),
             ("LockAspectRatio" | "HasChart" | "Child", Get) => self.note_fact(target, call, cell, tri(false)),
@@ -222,6 +239,19 @@ impl WorkbookAutomation {
         })
     }
 
+    /// The line round the box and its shadow, as those of a new note are: black, 0.75 points wide, no shadow to speak of.
+    fn note_line(&self, target: &ObjectRef, call: &Call<'_>, cell: CellKey) -> Reply {
+        let class = super::ownership::class_name(target);
+        match (class, call.member.name.as_str(), call.member.invoke) {
+            ("LineFormat", "ForeColor", Get) => self.note_part(target, call, "ColorFormat", cell, NotePart::LineColour),
+            ("LineFormat", "Visible", Get) => self.note_fact(target, call, cell, tri(true)),
+            ("LineFormat", "Weight", Get) => self.note_fact(target, call, cell, AutoValue::R4(0.75)),
+            ("ColorFormat", "RGB" | "_Default", Get) => self.note_fact(target, call, cell, AutoValue::I4(0)),
+            ("ShadowFormat", "Visible", Get) => self.note_fact(target, call, cell, tri(false)),
+            _ => Err(AutoError::not_modelled(format!("{} of a note", call.label()), NOTES)),
+        }
+    }
+
     fn note_fill(&self, target: &ObjectRef, call: &Call<'_>, cell: CellKey) -> Reply {
         let class = super::ownership::class_name(target);
         let put = |fill: String| {
@@ -256,6 +286,16 @@ impl WorkbookAutomation {
                 Ok(AutoValue::I4(bgr(&colour()?).ok_or_else(refused)?))
             }
             ("ColorFormat", "RGB" | "_Default", Put) => put(color_text(one(call)?)?),
+            // A new note has the color of the system for notes.
+            ("ColorFormat", "SchemeColor", Get) => {
+                no_args(call)?;
+                let hex = colour()?;
+                Ok(AutoValue::I4(if hex == NEW_FILL { 80 } else { palette_index(&hex)? + 7 }))
+            }
+            ("ColorFormat", "Type", Get) => {
+                no_args(call)?;
+                Ok(AutoValue::I4(if colour()? == NEW_FILL { 2 } else { 1 }))
+            }
             ("ColorFormat", "SchemeColor", Put) => {
                 let at = u32::try_from(geometry::integer(one(call)?)?).ok().filter(|at| (0..=81).contains(at)).ok_or_else(out_of_range)?;
                 let hex = match at {
@@ -290,6 +330,11 @@ impl WorkbookAutomation {
                     Ok(())
                 })
             }
+            ("HorizontalAlignment", Get) => self.note_fact(target, call, cell, AutoValue::I4(-4131)),
+            ("VerticalAlignment", Get) => self.note_fact(target, call, cell, AutoValue::I4(-4160)),
+            ("MarginLeft" | "MarginRight", Get) => self.note_fact(target, call, cell, AutoValue::R4(7.2)),
+            ("MarginTop" | "MarginBottom", Get) => self.note_fact(target, call, cell, AutoValue::R4(3.6)),
+            ("Orientation", Get) => self.note_fact(target, call, cell, AutoValue::I4(1)),
             ("Characters", Method) => {
                 if call.args.len() > 2 {
                     return Err(geometry::bad_count());
@@ -370,6 +415,8 @@ impl WorkbookAutomation {
                         Some(hex) => AutoValue::R8(f64::from(bgr(&hex).ok_or_else(refused)?)),
                         None => AutoValue::Null,
                     },
+                    // The color of the text of a tip, which no style states.
+                    "ColorIndex" if common(note, at, |style| style.color.is_none()) == Some(true) => AutoValue::I4(74),
                     "ColorIndex" => match colour() {
                         Some(hex) => AutoValue::I4(palette_index(&hex)?),
                         None => AutoValue::Null,

@@ -392,6 +392,7 @@ const VERIFIED_FUTURE: &[(&str, &str)] = &[
     ("_xlfn.ACOT", "v"),
     ("_xlfn.ACOTH", "v"),
     ("_xlfn.AGGREGATE", "vrqy"),
+    ("_xlfn.ANCHORARRAY", "r"),
     ("_xlfn.ARABIC", "v"),
     ("_xlfn.BASE", "v"),
     ("_xlfn.BETA.DIST", "v"),
@@ -404,6 +405,7 @@ const VERIFIED_FUTURE: &[(&str, &str)] = &[
     ("_xlfn.BITOR", "v"),
     ("_xlfn.BITRSHIFT", "v"),
     ("_xlfn.BITXOR", "v"),
+    ("_xlfn.BYROW", "x"),
     ("_xlfn.CEILING.MATH", "v"),
     ("_xlfn.CEILING.PRECISE", "v"),
     ("_xlfn.CHISQ.DIST", "v"),
@@ -426,6 +428,7 @@ const VERIFIED_FUTURE: &[(&str, &str)] = &[
     ("_xlfn.DAYS", "v"),
     ("_xlfn.DECIMAL", "v"),
     ("_xlfn.DROP", "ys"),
+    ("_xlfn.ECMA.CEILING", "v"),
     ("_xlfn.ERF.PRECISE", "q"),
     ("_xlfn.ERFC.PRECISE", "q"),
     ("_xlfn.EXPAND", "as"),
@@ -460,16 +463,22 @@ const VERIFIED_FUTURE: &[(&str, &str)] = &[
     ("_xlfn.IMSINH", "q"),
     ("_xlfn.IMTAN", "q"),
     ("_xlfn.ISFORMULA", "r"),
+    ("_xlfn.ISO.CEILING", "v"),
     ("_xlfn.ISOMITTED", ""),
     ("_xlfn.ISOWEEKNUM", "v"),
+    ("_xlfn.LAMBDA", "x"),
+    ("_xlfn.LET", "x"),
     ("_xlfn.LOGNORM.DIST", "v"),
     ("_xlfn.LOGNORM.INV", "v"),
+    ("_xlfn.MAKEARRAY", "x"),
+    ("_xlfn.MAP", "x"),
     ("_xlfn.MAXIFS", "vr"),
     ("_xlfn.MINIFS", "vr"),
     ("_xlfn.MODE.MULT", "a"),
     ("_xlfn.MODE.SNGL", "a"),
     ("_xlfn.MUNIT", "s"),
     ("_xlfn.NEGBINOM.DIST", "v"),
+    ("_xlfn.NETWORKDAYS.INTL", "vxq"),
     ("_xlfn.NORM.DIST", "v"),
     ("_xlfn.NORM.INV", "v"),
     ("_xlfn.NORM.S.DIST", "v"),
@@ -488,12 +497,15 @@ const VERIFIED_FUTURE: &[(&str, &str)] = &[
     ("_xlfn.RANDARRAY", "s"),
     ("_xlfn.RANK.AVG", "vr"),
     ("_xlfn.RANK.EQ", "vr"),
+    ("_xlfn.REDUCE", "x"),
     ("_xlfn.RRI", "v"),
+    ("_xlfn.SCAN", "x"),
     ("_xlfn.SEC", "v"),
     ("_xlfn.SECH", "v"),
     ("_xlfn.SEQUENCE", "s"),
     ("_xlfn.SHEET", "x"),
     ("_xlfn.SHEETS", "y"),
+    ("_xlfn.SINGLE", "r"),
     ("_xlfn.SKEW.P", "x"),
     ("_xlfn.SORTBY", "as"),
     ("_xlfn.STDEV.P", "x"),
@@ -519,6 +531,7 @@ const VERIFIED_FUTURE: &[(&str, &str)] = &[
     ("_xlfn.VAR.S", "x"),
     ("_xlfn.VSTACK", "y"),
     ("_xlfn.WEIBULL.DIST", "v"),
+    ("_xlfn.WORKDAY.INTL", "vxq"),
     ("_xlfn.WRAPCOLS", "as"),
     ("_xlfn.WRAPROWS", "as"),
     ("_xlfn.XLOOKUP", "xys"),
@@ -539,7 +552,7 @@ const VOLATILE: &[u16] = &[63, 74, 78, 125, 148, 221, 244, 464];
 const ARRAY_RESULTS: &[u16] = &[49, 50, 51, 52, 83, 164, 165, 252];
 
 /// The future functions whose result may be a reference.
-const FUTURE_REFERENCE_RESULTS: &[&str] = &["_xlfn.DROP", "_xlfn.IFS", "_xlfn.SWITCH", "_xlfn.TAKE", "_xlfn.XLOOKUP"];
+const FUTURE_REFERENCE_RESULTS: &[&str] = &["_xlfn.ANCHORARRAY", "_xlfn.DROP", "_xlfn.IFS", "_xlfn.SWITCH", "_xlfn.TAKE", "_xlfn.XLOOKUP"];
 
 /// The future functions that give an array.
 const FUTURE_ARRAY_RESULTS: &[&str] = &[
@@ -548,12 +561,25 @@ const FUTURE_ARRAY_RESULTS: &[&str] = &[
     "_xlfn.WRAPCOLS", "_xlfn.WRAPROWS", "_xlfn._xlws.FILTER", "_xlfn._xlws.SORT",
 ];
 
+/// What a formula says in its own way, stored as calls of future functions: `A1#`, `@A1:A5`, LET and LAMBDA. As in
+/// [`super::parameters::FUTURE_PARAMETERS`].
+const OPERATORS: &[(&str, &str, &str)] =
+    &[("_xlfn.ANCHORARRAY", "r", ""), ("_xlfn.LAMBDA", "", "x"), ("_xlfn.LET", "", "x"), ("_xlfn.REDUCE", "xxx", ""),
+        ("_xlfn.SCAN", "xxx", ""), ("_xlfn.SINGLE", "r", "")];
+
+/// The future functions that a formula's text names without `_xlfn.`.
+const FUTURE_UNMARKED: &[&str] =
+    &["_xlfn.ECMA.CEILING", "_xlfn.ISO.CEILING", "_xlfn.NETWORKDAYS.INTL", "_xlfn.WORKDAY.INTL"];
+
 /// The future functions Excel marks volatile with a leading PtgAttrSemi.
 const FUTURE_VOLATILE: &[&str] = &["_xlfn.FORMULATEXT", "_xlfn.RANDARRAY", "_xlfn.SHEET", "_xlfn.SHEETS"];
 
 fn among(names: &[&str], name: &str) -> bool {
     names.iter().any(|other| other.eq_ignore_ascii_case(name))
 }
+
+/// The size of PtgArray.
+const ARRAY_TOKEN: usize = 15;
 
 const IF: u16 = 1;
 const SUM: u16 = 4;
@@ -607,8 +633,13 @@ impl Form {
 
 /// The tokens (rgce) of `text`, a formula without its `=` as the converted workbook holds
 /// it, on the sheet `context.sheet`; `None` when the formula holds anything the encoder does not
-/// write. No formula the encoder writes needs extra data (rgcb).
+/// write, or needs extra data (rgcb).
 pub(crate) fn encode(text: &str, context: &Context<'_>, form: Form) -> Option<Vec<u8>> {
+    encode_whole(text, context, form).filter(|(_, extra)| extra.is_empty()).map(|(tokens, _)| tokens)
+}
+
+/// As [`encode`], with the extra data (rgcb) of array constants and joined cells.
+pub(super) fn encode_whole(text: &str, context: &Context<'_>, form: Form) -> Option<(Vec<u8>, Vec<u8>)> {
     encode_noting(text, context, form, &std::cell::RefCell::default())
 }
 
@@ -619,8 +650,8 @@ pub(super) enum Missing {
     Name(String),
     /// A function that isn't Excel's: a macro of the workbook, or one that nothing gives.
     Function(String),
-    /// A sheet of this workbook that no formula names yet, by its tab.
-    Sheet(u32),
+    /// A sheet of this workbook that no formula names yet, or several in a row, by the tabs of the first and the last.
+    Sheets(u32, u32),
 }
 
 /// What the first part of `text` that can't be written lacks in the workbook part.
@@ -637,7 +668,7 @@ fn encode_noting(
     context: &Context<'_>,
     form: Form,
     missing: &std::cell::RefCell<Option<Missing>>,
-) -> Option<Vec<u8>> {
+) -> Option<(Vec<u8>, Vec<u8>)> {
     if context.layout != Layout::Xlsb {
         return None;
     }
@@ -650,13 +681,19 @@ fn encode_noting(
         context,
         volatile: false,
         classed: 0,
+        extra: Vec::new(),
         spaced: Vec::new(),
         form,
         arrays: form.class() == Class::Reference,
         around: false,
         missing,
     };
-    let body = encoder.lower(parsed.expression()?, class)?;
+    let expression = parsed.expression()?;
+    let mut body = encoder.lower(expression, class)?;
+    if class == Class::Value && expression.kind() == SyntaxKind::ArrayLiteralExpr {
+        // Alone, an array constant is a value.
+        *body.last_chunk_mut::<ARRAY_TOKEN>()?.first_mut()? = class.bits();
+    }
     if !encoder.spaces_written(&parsed) {
         return None;
     }
@@ -665,7 +702,7 @@ fn encode_noting(
         out.extend_from_slice(&[0x19, 0x01, 0, 0]);
     }
     out.extend(body);
-    Some(out)
+    Some((out, encoder.extra))
 }
 
 /// The tokens of `text` when it is one call of a user function (a VBA procedure, or a function
@@ -699,6 +736,7 @@ pub(crate) fn encode_user_call(text: &str, context: &Context<'_>) -> Option<Vec<
         context,
         volatile: false,
         classed: 0,
+        extra: Vec::new(),
         spaced: Vec::new(),
         form: Form::Cell,
         arrays: false,
@@ -717,7 +755,7 @@ pub(crate) fn encode_user_call(text: &str, context: &Context<'_>) -> Option<Vec<
         }
     }
     // Excel's files show no user call with a reference argument: its class is unverified.
-    if encoder.classed != 0 || encoder.volatile || !encoder.spaces_written(&parsed) {
+    if encoder.classed != 0 || encoder.volatile || !encoder.extra.is_empty() || !encoder.spaces_written(&parsed) {
         return None;
     }
     out.extend_from_slice(&[0x42, u8::try_from(arguments.len() + 1).ok()?, 0xFF, 0x00]);
@@ -729,6 +767,8 @@ struct Encoder<'a> {
     volatile: bool,
     /// How many tokens with a class (references, names, function calls) were written.
     classed: usize,
+    /// The extra data of the tokens written so far (rgcb).
+    extra: Vec<u8>,
     /// Where the tokens start whose leading spaces were written (PtgAttrSpace).
     spaced: Vec<usize>,
     form: Form,
@@ -921,19 +961,18 @@ impl Encoder<'_> {
             .all(|token| self.spaced.contains(&token.span().start))
     }
 
-    /// The XTI of one sheet of this workbook (by tab index).
-    fn own_xti(&self, tab: u32) -> Option<u16> {
-        let tab = i32::try_from(tab).ok()?;
+    /// The XTI of one sheet of this workbook, or of the sheets from `first` to `last` (by tab index).
+    fn own_xti(&self, first: u32, last: u32) -> Option<u16> {
+        let tabs = (i32::try_from(first).ok()?, i32::try_from(last).ok()?);
         self.context
             .xti
             .iter()
             .position(|xti| {
                 matches!(self.context.supbooks.get(xti.supbook as usize), Some(SupBook::This))
-                    && xti.first == tab
-                    && xti.last == tab
+                    && (xti.first, xti.last) == tabs
             })
             .or_else(|| {
-                self.missing.replace(u32::try_from(tab).ok().map(Missing::Sheet));
+                self.missing.replace(Some(Missing::Sheets(first, last)));
                 None
             })
             .and_then(|at| u16::try_from(at).ok())
@@ -972,12 +1011,29 @@ impl Encoder<'_> {
                 })
                 .and_then(|at| u16::try_from(at).ok());
         }
-        let tab = self
-            .context
-            .sheets
-            .iter()
-            .position(|sheet| sheet.eq_ignore_ascii_case(&name))?;
-        self.own_xti(u32::try_from(tab).ok()?)
+        match name.split_once(':') {
+            Some((first, last)) => self.own_xti(self.tab(first)?, self.tab(last)?),
+            None => self.tab(&name).and_then(|tab| self.own_xti(tab, tab)),
+        }
+    }
+
+    fn tab(&self, name: &str) -> Option<u32> {
+        let at = self.context.sheets.iter().position(|sheet| sheet.eq_ignore_ascii_case(name))?;
+        u32::try_from(at).ok()
+    }
+
+    /// The XTI of the sheets that a qualified reference names, and the token it starts with.
+    fn reference_xti<'n>(&self, node: &'n SyntaxNode) -> Option<(u16, &'n Token)> {
+        let start = first_token(node)?;
+        if node.kind() == SyntaxKind::QualifiedReferenceExpr {
+            return Some((self.qualifier_xti(start)?, start));
+        }
+        let mut sheets = node.children().iter().filter_map(|child| match child {
+            SyntaxChild::Token(token) => sheet_name(token),
+            SyntaxChild::Node(_) => None,
+        });
+        let (first, last) = (sheets.next()?, sheets.next()?);
+        Some((self.own_xti(self.tab(&first)?, self.tab(&last)?)?, start))
     }
 
     /// A defined name as the formula's sheet sees it: its own sheet's, else the workbook's.
@@ -1101,12 +1157,11 @@ impl Encoder<'_> {
                 out.extend_from_slice(&index.to_le_bytes());
                 Some(out)
             }
-            SyntaxKind::QualifiedReferenceExpr => {
-                let qualifier = first_token(node)?;
+            SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr => {
                 let inner = node.child_nodes().next()?;
                 // Deleted cells of a sheet, `Data!#REF!`: PtgRefErr3d, whose address is not used.
                 if inner.kind() == SyntaxKind::ErrorLiteralExpr && first_token(inner)?.text() == "#REF!" {
-                    let xti = self.qualifier_xti(qualifier)?;
+                    let (xti, qualifier) = self.reference_xti(node)?;
                     self.classed += 1;
                     let mut out = self.spaces(qualifier);
                     out.push(want.bits() | 0x1C);
@@ -1124,7 +1179,7 @@ impl Encoder<'_> {
                 else {
                     return None;
                 };
-                let xti = self.qualifier_xti(qualifier)?;
+                let (xti, qualifier) = self.reference_xti(node)?;
                 self.classed += 1;
                 let mut out = self.spaces(qualifier);
                 out.push(want.bits() | 0x1A);
@@ -1134,10 +1189,28 @@ impl Encoder<'_> {
                 Some(out)
             }
             SyntaxKind::RangeExpr => match self.area(node, want) {
-                None if self.form == Form::Name && want == Class::Reference => self.joined(node),
+                None if self.missing.borrow().is_none() => self.joined(node, want),
                 area => area,
             },
-            SyntaxKind::UnionExpr if self.form == Form::Name && want == Class::Reference => self.joined(node),
+            SyntaxKind::UnionExpr => self.joined(node, want),
+            SyntaxKind::ArrayLiteralExpr => self.constant(node),
+            SyntaxKind::InvokeExpr => {
+                // What a LAMBDA gives is called as a name's function is.
+                let mut parts = node.child_nodes();
+                let (function, list) = (parts.next()?, parts.next()?);
+                let arguments: Vec<&SyntaxNode> = list.child_nodes().collect();
+                let mut out = self.lower(function, Class::Value)?;
+                for argument in &arguments {
+                    if argument.kind() == SyntaxKind::OmittedArgExpr {
+                        out.extend(self.omitted(list, argument));
+                    } else {
+                        out.extend(self.argument(argument, Class::Reference, self.form != Form::Cell, false)?);
+                    }
+                }
+                out.extend(self.close_spaces(list)?);
+                out.extend_from_slice(&[want.bits() | 0x02, u8::try_from(arguments.len() + 1).ok()?, 0xFF, 0x00]);
+                Some(out)
+            }
             SyntaxKind::GroupingExpr => {
                 let mut out = self.lower(node.child_nodes().next()?, want)?;
                 out.extend(self.blanks(first_token(node)?, 2));
@@ -1193,14 +1266,80 @@ impl Encoder<'_> {
         }
     }
 
-    /// `A1:B2`, `A:A`, `1:1` and their sheet-qualified forms (the qualifier on the first corner).
-    /// Cells that a name joins, `Sheet!$A:$B,Sheet!$1:$2` or `Sheet!$A$1:INDEX(...)`: PtgMemFunc with the size of
-    /// the operands and their PtgUnion or PtgRange tokens.
-    fn joined(&mut self, node: &SyntaxNode) -> Option<Vec<u8>> {
+    /// Joined cells, `Sheet!$A:$B,Sheet!$1:$2` or `Sheet!$A$1:INDEX(...)`: PtgMemFunc with the size of the operands and
+    /// their PtgUnion or PtgRange tokens. Of areas on the formula's own sheet, PtgMemArea, with the areas as extra data.
+    fn joined(&mut self, node: &SyntaxNode, want: Class) -> Option<Vec<u8>> {
         let inner = self.join(node)?;
-        let mut out = vec![Class::Reference.bits() | 0x09];
-        out.extend_from_slice(&u16::try_from(inner.len()).ok()?.to_le_bytes());
+        let size = u16::try_from(inner.len()).ok()?;
+        let mut areas = Vec::new();
+        let mut out = Vec::new();
+        if self.form != Form::Name && node.kind() == SyntaxKind::UnionExpr && own_areas(node, &mut areas) {
+            out.extend_from_slice(&[want.bits() | 0x06, 0, 0, 0, 0]);
+            self.extra.extend_from_slice(&u32::try_from(areas.len()).ok()?.to_le_bytes());
+            for corner in areas.into_iter().flatten() {
+                self.extra.extend_from_slice(&corner.to_le_bytes());
+            }
+        } else {
+            out.push(want.bits() | 0x09);
+        }
+        out.extend_from_slice(&size.to_le_bytes());
         out.extend(inner);
+        Some(out)
+    }
+
+    /// An array constant: PtgArray, and as extra data its size and its values.
+    fn constant(&mut self, node: &SyntaxNode) -> Option<Vec<u8>> {
+        let (mut rows, mut count, mut values) = (1_u32, 0_u32, Vec::new());
+        for child in node.children() {
+            let value = match child {
+                SyntaxChild::Token(token) => {
+                    rows += u32::from(token.kind() == TokenKind::Semicolon);
+                    continue;
+                }
+                SyntaxChild::Node(value) => value,
+            };
+            count += 1;
+            match value.kind() {
+                SyntaxKind::StringLiteralExpr => {
+                    let text = first_token(value)?.text().strip_prefix('"')?.strip_suffix('"')?.replace("\"\"", "\"");
+                    let units: Vec<u16> = text.encode_utf16().collect();
+                    values.push(0x01);
+                    values.extend_from_slice(&u16::try_from(units.len()).ok().filter(|n| *n <= 255)?.to_le_bytes());
+                    values.extend(units.into_iter().flat_map(u16::to_le_bytes));
+                }
+                SyntaxKind::ErrorLiteralExpr => {
+                    values.extend_from_slice(&[0x04, super::write::error_code(first_token(value)?.text())?, 0, 0, 0]);
+                }
+                SyntaxKind::IdentifierExpr => {
+                    let truth = first_token(value)?.text().to_ascii_uppercase();
+                    values.extend_from_slice(&[0x02, ["FALSE", "TRUE"].iter().position(|name| **name == *truth)? as u8]);
+                }
+                _ => {
+                    let (sign, number) = match value.kind() {
+                        SyntaxKind::PrefixExpr => match first_token(value)?.kind() {
+                            TokenKind::Minus => (-1.0, value.child_nodes().next()?),
+                            _ => return None,
+                        },
+                        _ => (1.0, value),
+                    };
+                    if number.kind() != SyntaxKind::NumberLiteralExpr {
+                        return None;
+                    }
+                    let number: f64 = first_token(number)?.text().parse().ok()?;
+                    values.push(0x00);
+                    values.extend_from_slice(&(sign * number).to_le_bytes());
+                }
+            }
+        }
+        if count == 0 || count % rows != 0 {
+            return None;
+        }
+        self.extra.extend_from_slice(&rows.to_le_bytes());
+        self.extra.extend_from_slice(&(count / rows).to_le_bytes());
+        self.extra.extend(values);
+        let mut out = self.spaces(first_token(node)?);
+        out.push(Class::Array.bits());
+        out.extend_from_slice(&[0; ARRAY_TOKEN - 1]);
         Some(out)
     }
 
@@ -1231,13 +1370,14 @@ impl Encoder<'_> {
         Some(out)
     }
 
+    /// `A1:B2`, `A:A`, `1:1` and their sheet-qualified forms (the qualifier on the first corner).
     fn area(&mut self, node: &SyntaxNode, want: Class) -> Option<Vec<u8>> {
         let mut sides = node.child_nodes();
         let (first, last) = (sides.next()?, sides.next()?);
         let leading = first_token(first)?;
         let (xti, first) = match first.kind() {
-            SyntaxKind::QualifiedReferenceExpr => {
-                (Some(self.qualifier_xti(leading)?), first.child_nodes().next()?)
+            SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr => {
+                (Some(self.reference_xti(first)?.0), first.child_nodes().next()?)
             }
             _ => (None, first),
         };
@@ -1330,7 +1470,7 @@ impl Encoder<'_> {
             Class::Array if rows == THIS_ROW => return None,
             Class::Array => 0x0800,
         };
-        let xti = self.own_xti(table.tab?)?;
+        let xti = self.own_xti(table.tab?, table.tab?)?;
         let flags = class | kind | rows << 2 | u16::from(bracket_space) << 7 | u16::from(comma_space) << 8;
         let mut out = vec![0x18, 0x19];
         for word in [xti, flags] {
@@ -1352,12 +1492,14 @@ impl Encoder<'_> {
         &mut self,
         node: &SyntaxNode,
         name: &Token,
+        spelling: Option<&str>,
         arguments: &[&SyntaxNode],
         want: Class,
     ) -> Option<Vec<u8>> {
-        let spelling = name.text();
+        let spelling = spelling.unwrap_or(name.text());
         let (_, fixed, repeat) = super::parameters::FUTURE_PARAMETERS
             .iter()
+            .chain(OPERATORS)
             .find(|(name, ..)| name.eq_ignore_ascii_case(spelling))
             .copied()?;
         let reference = among(FUTURE_REFERENCE_RESULTS, spelling);
@@ -1394,6 +1536,9 @@ impl Encoder<'_> {
             }
         }
         let class = match want {
+            // A function is no array, and what `@` gives in the place of a reference no file showed.
+            _ if spelling.eq_ignore_ascii_case("_xlfn.LAMBDA") => Class::Value,
+            Class::Reference if spelling.eq_ignore_ascii_case("_xlfn.SINGLE") => return None,
             Class::Reference if reference => want,
             Class::Reference if self.arrays || among(FUTURE_ARRAY_RESULTS, spelling) => Class::Array,
             Class::Reference => Class::Value,
@@ -1444,7 +1589,11 @@ impl Encoder<'_> {
         let list = node.child_nodes().next()?;
         let arguments: Vec<&SyntaxNode> = list.child_nodes().collect();
         if calc_catalogue::strip_ascii_prefix(name.text(), "_xlfn.").is_some() {
-            return self.future_call(node, name, &arguments, want);
+            return self.future_call(node, name, None, &arguments, want);
+        }
+        // Shown without the prefix that their names have in the file.
+        if let Some(full) = FUTURE_UNMARKED.iter().find(|full| full["_xlfn.".len()..].eq_ignore_ascii_case(name.text())) {
+            return self.future_call(node, name, Some(full), &arguments, want);
         }
         let Some((index, _, arity)) = calc_catalogue::EXCEL_FUNCTION_IDS
             .iter()
@@ -1630,6 +1779,27 @@ fn gives_more(node: &SyntaxNode) -> bool {
         })
 }
 
+/// The rows and columns of the cells and areas that `node` joins, when none is on a named sheet.
+fn own_areas(node: &SyntaxNode, areas: &mut Vec<[u32; 4]>) -> bool {
+    let text = |node: &SyntaxNode| -> Option<String> {
+        (node.kind() == SyntaxKind::IdentifierExpr).then_some(first_token(node)?.text().to_owned())
+    };
+    let corners = |node: &SyntaxNode| -> Option<[u32; 4]> {
+        let ends: Vec<String> = match node.kind() {
+            SyntaxKind::RangeExpr => node.child_nodes().map(text).collect::<Option<_>>()?,
+            _ => vec![text(node)?],
+        };
+        let (first, last) = (corner(ends.first()?)?, corner(ends.last()?)?);
+        let rows = (first.row?.0, last.row?.0);
+        let columns = (first.column?.0, last.column?.0);
+        Some([rows.0.min(rows.1), rows.0.max(rows.1), columns.0.min(columns.1), columns.0.max(columns.1)])
+    };
+    if matches!(node.kind(), SyntaxKind::UnionExpr) {
+        return node.child_nodes().all(|node| own_areas(node, areas));
+    }
+    corners(node).map(|corners| areas.push(corners)).is_some()
+}
+
 fn binary_code(kind: TokenKind) -> Option<u8> {
     Some(match kind {
         TokenKind::Plus => 0x03,
@@ -1713,7 +1883,9 @@ pub(crate) mod tests {
         if !new {
             return;
         }
-        let mine = super::encode(text, context, form);
+        let whole = super::encode_whole(text, context, form);
+        let same_extra = whole.as_ref().is_none_or(|(_, extra)| extra == rgcb);
+        let mine = whole.map(|(tokens, _)| tokens);
         // A rule's relative references are offsets: only their classes are compared.
         let bare = |tokens: &[u8]| -> Vec<u8> {
             let mut out = tokens.to_vec();
@@ -1748,7 +1920,7 @@ pub(crate) mod tests {
                 }
                 let mine = mine.map_or_else(|| "NONE".to_owned(), |mine| hex(&mine));
                 let text = text.replace(['\n', '\r', '\t'], "~");
-                trial.lines.push(format!("{parts}\t{text}\t{}\t{mine}\t{}", hex(&excel), rgcb.len()));
+                trial.lines.push(format!("{parts}\t{text}\t{}\t{mine}\t{}", hex(&excel), if same_extra { 0 } else { rgcb.len() }));
             }
         });
     }
@@ -1785,8 +1957,8 @@ pub(crate) mod tests {
             }
             assert!(*plain && mine.as_ref() == Some(&excel), "{text}");
         }
-        // Measured 2026-12-26: 98 cell formulas decoded, 91 written.
-        assert_eq!((observed.len(), written.len()), (98, 91));
+        // Measured 2026-12-26: 98 cell formulas decoded, 97 written.
+        assert_eq!((observed.len(), written.len()), (98, 97));
     }
 
     /// The encoder tried on the .xlsb files in the folder `XLSB_FILES` (a share of them: `XLSB_SHARD=0/4`), written or
@@ -1899,6 +2071,32 @@ pub(crate) mod tests {
         }
     }
 
+    /// Array constants and joined cells, as Excel 16.0 stored them but for their unused bytes.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn array_constants_and_joined_cells_are_written_as_excel_wrote_them() {
+        let features = writer(include_bytes!("../../tests/fixtures/dc_5sr/features.xlsb"));
+        let context = features.shared.context(Some(0));
+        let shown = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        for (text, excel) in [
+            ("{1,2,3}", "400000000000000000000000000000"),
+            ("SUM({1,2;3,4})", "60000000000000000000000000000019100000"),
+            (r#"VLOOKUP(A1,{1,"a";2,"b"},2,FALSE)"#, "440000000000c06000000000000000000000000000001e02001d0042046600"),
+            (r#"MATCH("b",{"a","b",TRUE,#N/A},0)"#, "17010062006000000000000000000000000000001e000042034000"),
+            ("SUM((A1:A2,B1:B2))", "26000000001b0025000000000100000000c000c025000000000100000001c001c0101519100000"),
+            ("SUM(A1:INDEX(A1:A5,3))", "291c00240000000000c025000000000400000000c000c01e030022021d001119100000"),
+            ("SUM(A1:OFFSET(A1,1,0))", "19010000291900240000000000c0240000000000c01e01001e000022034e001119100000"),
+        ] {
+            let (tokens, _) = super::encode_whole(text, &context, super::Form::Cell).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(shown(&tokens), excel, "{text}");
+        }
+        let extra = |text: &str| shown(&super::encode_whole(text, &context, super::Form::Cell).unwrap().1);
+        assert_eq!(extra("SUM((A1:A2,B1:B2))"), "0200000000000000010000000000000000000000000000000100000001000000\
+             01000000");
+        assert_eq!(extra("{1,\"ab\";FALSE,#N/A}"), "020000000200000000000000000000f03f01020061006200020004\
+             2a000000");
+    }
+
     /// Where Excel writes spaces and line breaks (PtgAttrSpace), as the formulas of other workbooks show it.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1979,12 +2177,9 @@ pub(crate) mod tests {
     fn formulas_whose_tokens_no_excel_file_showed_are_refused() {
         let features = writer(include_bytes!("../../tests/fixtures/dc_5sr/features.xlsb"));
         for text in [
-            "SUM(Data:'Other Sheet'!A1)",
             "SUM (A1)",
             "A1+1 ",
-            "SUM((A1,A2))",
             "NoSuchName*2",
-            "{1,2}",
         ] {
             assert_eq!(features.tokens(text, "Data"), None, "{text}");
         }

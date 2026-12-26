@@ -22,7 +22,7 @@ With w.Worksheets("March")
 r = r & "/" & .Name & "/" & .Shapes.Count & "/" & .Shapes(1).TextFrame.Characters.Text & "/" & .Shapes(1).Fill.ForeColor.RGB
 End With
 
-# sheet_with_table | 2/Table12/60/60/120
+# sheet_with_table | 2/Table13/60/60/120
 Dim t As ListObject, c As Worksheet
 Range("A1:B4").Value = [{"Item","Qty";"a",10;"b",20;"c",30}]
 Set t = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:B4"), , xlYes): t.Name = "Table1"
@@ -31,7 +31,7 @@ ActiveSheet.Copy After:=ActiveSheet: Set c = ActiveSheet
 r = c.Parent.Worksheets("Data").ListObjects.Count + c.ListObjects.Count & "/" & c.ListObjects(1).Name & "/" & c.Range("D1").Value
 c.Range("B2").Value = 70: r = r & "/" & Worksheets("Data").Range("D1").Value & "/" & c.Range("D1").Value
 
-# sheet_with_table_saved | Table12/=SUM(Table12[Qty])/60/2
+# sheet_with_table_saved | Table13/=SUM(Table13[Qty])/60/2
 Dim w As Workbook
 Range("A1:B4").Value = [{"Item","Qty";"a",10;"b",20;"c",30}]
 ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:B4"), , xlYes).Name = "Table1"

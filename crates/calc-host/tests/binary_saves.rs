@@ -488,7 +488,7 @@ fn a_binary_save_writes_new_changed_and_removed_tables() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_binary_save_writes_entered_formulas_of_many_kinds() {
-    const FORMULAS: [&str; 15] = [
+    const FORMULAS: [&str; 27] = [
         "=IF( A1>0, YEAR(A2), -1 )",
         "=IFERROR(VLOOKUP(A1,$A$1:$D$9,2,FALSE),\"\")",
         "=INDEX(A1:C5, , 2)+MATCH(A1,A1:A5,0)",
@@ -504,6 +504,18 @@ fn a_binary_save_writes_entered_formulas_of_many_kinds() {
         "=Macro_one(A1,B1:B3,2)&\" kg\"",
         "=1+ Macro_one( )",
         "=Macro.Two()",
+        "=VLOOKUP(A1,{1,\"one\";2,\"two\"},2,FALSE)",
+        "=SUM({1,2;3,4})+COUNTIF(A1:A5,{1})",
+        "=SUM((A1:A2,B1:B2))",
+        "=SUM(A1:INDEX(A1:A5,3))",
+        "=LET(x,A1,y,2,x*y+x)",
+        "=LAMBDA(x,x+1)(A1)",
+        "=REDUCE(0,A1:A5,LAMBDA(total,each,total+N(each)))",
+        "=SUM(MAP(A1:A5,LAMBDA(each,N(each)*2)))",
+        "=NETWORKDAYS.INTL(45000,45100,11)",
+        "=ISO.CEILING(4.3,2)",
+        "=SUM(UNIQUE(A1:A5))",
+        "=MMULT({1,2},{3;4})",
     ];
     let enter = |book: &mut HostSession| {
         let sheet = first(book);
@@ -524,6 +536,19 @@ fn a_binary_save_writes_entered_formulas_of_many_kinds() {
         let at = saved.windows(name.len()).rposition(|bytes| bytes == name).expect("the function's name");
         assert_eq!(saved[at - 13], flags, "{file}");
     }
+}
+
+/// Several sheets at once, for which the workbook gets a new entry in its list of sheets, and a spilled range (`A1#`).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_writes_formulas_of_several_sheets_and_spills() {
+    same("sheets-and-spills", "features", FEATURES, &|book| {
+        let sheet = first(book);
+        let formulas = ["=SUM(Data:'Other Sheet'!A1)", "=SUM(Data:'Other Sheet'!A1:B2)", "=SUM(E1#)", "=E1#*2"];
+        for (row, text) in formulas.iter().enumerate() {
+            act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 40 + row as u32, 8).unwrap(), text: (*text).into() });
+        }
+    });
 }
 
 /// The first dynamic array of a workbook brings the metadata it needs, also where the workbook has some of another kind.

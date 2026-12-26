@@ -276,12 +276,13 @@ impl Walker<'_> {
             let mut scored = found.into_iter().map(|child| {
                 let path = [source, &[child]].concat();
                 let place = if self.columns { (across.clone(), path, measure) } else { (path, across.clone(), measure) };
-                match totals.get(&place).map(|total| total.result(self.kinds[measure])).as_ref().map(CalcValue::core_ref) {
+                let total = totals.get(&place).map(|total| total.result(self.kinds[measure]));
+                match total.as_ref().map(CalcValue::core_ref) {
                     // An empty cell counts as zero (Excel 16.0.20625, dc-2y7n7).
                     None if !across.is_empty() => Ok((child, 0.0)),
                     Some(calc_value::CoreRef::Empty) if !across.is_empty() => Ok((child, 0.0)),
-                    Some(calc_value::CoreRef::Number(number)) if number.is_finite() => Ok((child, number)),
-                    _ => Err(refusal("pivot", "A nonnumeric value-sort total is not modelled")),
+                    _ => total.as_ref().and_then(|total| super::records::score(total, !descending)).map(|score| (child, score))
+                        .ok_or_else(|| refusal("pivot", "A nonnumeric value-sort total is not modelled")),
                 }
             }).collect::<Result<Vec<_>, _>>()?;
             super::records::by_value(&mut scored, |&(_, total)| total, descending);
@@ -695,9 +696,6 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
         }
     }
     if calculated.iter().any(Option::is_some) {
-        if rows.iter().chain(&columns).any(|level| !level.chosen.is_empty()) {
-            return Err(bad("Chosen subtotals of a calculated field are not modelled"));
-        }
         if (row_paths.len() as u64 + 1) * (column_paths.len() as u64 + 1) > 1_000_000 {
             return Err(bad("The pivot has too many row and column combinations"));
         }
@@ -712,6 +710,32 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
                 let total = sums.total(&place, cache, &snapshot.numeric)?;
                 totals.insert((place.0, place.1, measure), total);
             }
+        }
+        // A total over both axes adds up the lines of the innermost row items instead of the records, which shows in the
+        // last bit, and is an error where one of them is, also when its own sums give a number (dc-2y7n7.1).
+        let mut gathered = BTreeMap::<_, (Vec<Total>, Option<WorksheetErrorCode>)>::new();
+        for line in row_paths.iter().filter(|line| line.len() == row_find.len()) {
+            for across in column_paths.iter().chain([&whole]).filter(|across| across.len() < column_find.len()) {
+                let own = (line.clone(), across.clone());
+                let Some(held) = sums.held(&own) else { continue };
+                let error = match totals.get(&(own.0, own.1, measure)).map(|total| total.result("sum")).as_ref().map(CalcValue::core_ref) {
+                    Some(calc_value::CoreRef::Error(error)) => Some(error),
+                    _ => None,
+                };
+                for down in 0..line.len() {
+                    let (sums, first) = gathered.entry((line[..down].to_vec(), across.clone())).or_default();
+                    sums.resize(held.len(), Total::default());
+                    sums.iter_mut().zip(held).for_each(|(sum, line)| sum.merge_ordered_row(line));
+                    *first = first.or(error);
+                }
+            }
+        }
+        for ((down, across), (held, error)) in gathered {
+            let total = match error {
+                Some(error) => Total::calculated(CalcValue::error(error)),
+                None => sums.of_sums(&held, cache, &snapshot.numeric)?,
+            };
+            totals.insert((down, across, measure), total);
         }
     }
     let grouped = rows.len() > 1 || !columns.is_empty();
@@ -820,6 +844,10 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
             let measure = by_row.or(*by_column).unwrap_or(0);
             let Some(data) = table.data_fields.get(measure) else { continue };
             let at = (row, width + at as u32);
+            // A chosen subtotal of a calculated field is an empty cell in Excel (dc-2y7n7.1).
+            if function.is_some() && calculated[measure].is_some() {
+                continue;
+            }
             if let Some(show) = &shows[measure] {
                 if let Some(value) = show.value(&totals, &data.subtotal, function, down, across).map_err(bad)? {
                     cells.insert(at, value);

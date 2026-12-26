@@ -113,6 +113,10 @@ impl WorkbookAutomation {
             on("Window", member, Get, Self::window_get);
             on("Window", member, Put, Self::window_put);
         }
+        for member in ["GridlineColor", "GridlineColorIndex"] {
+            on("Window", member, Get, Self::window_get);
+            on("Window", member, Put, Self::window_put);
+        }
         pending
     }
 
@@ -601,7 +605,7 @@ impl WorkbookAutomation {
                 "ScrollRow" => AutoValue::I4(Self::window_scroll_origin(stored).0 as i32),
                 "ScrollColumn" => AutoValue::I4(Self::window_scroll_origin(stored).1 as i32),
                 "FreezePanes" => AutoValue::Bool(stored.frozen.is_some()),
-                "Split" => AutoValue::Bool(stored.frozen.is_some() || stored.split.is_some()),
+                "Split" => AutoValue::Bool(stored.frozen.is_some() || stored.split.is_some() || self.asked_split(window, sheet) != (0, 0)),
                 "View" => AutoValue::I4(match stored.active_mode() {
                     crate::SheetViewMode::Normal => 1,
                     crate::SheetViewMode::PageBreakPreview => 2,
@@ -623,6 +627,16 @@ impl WorkbookAutomation {
                     AutoValue::I4(if member == "SplitRow" { rows } else { columns } as i32)
                 }
                 "DisplayGridlines" => AutoValue::Bool(stored.show_grid_lines.unwrap_or(true)),
+                // The file keeps an index of the workbook's colors; an automatic color is black here (Excel 16.0.20729).
+                "GridlineColorIndex" => AutoValue::I4(match stored.grid_color.filter(|own| *own < 64) {
+                    Some(own) => i32::from(if own < 8 { own + 1 } else { own - 7 }),
+                    None => -4105,
+                }),
+                "GridlineColor" => {
+                    let hex = stored.grid_color.filter(|own| *own < 64).and_then(|own| session.host().indexed_color(u32::from(own)));
+                    let hex = hex.as_deref().and_then(|hex| hex.get(hex.len().checked_sub(6)?..)).unwrap_or("000000");
+                    AutoValue::R8(f64::from(super::chart_format::bgr(hex).unwrap_or(0)))
+                }
                 "DisplayHeadings" => AutoValue::Bool(stored.show_row_col_headers.unwrap_or(true)),
                 "DisplayFormulas" => AutoValue::Bool(stored.show_formulas.unwrap_or(false)),
                 "DisplayZeros" => AutoValue::Bool(stored.show_zeros.unwrap_or(true)),
@@ -739,19 +753,29 @@ impl WorkbookAutomation {
             }
             "FreezePanes" => {
                 let freeze = geometry::boolean(value).map_err(|_| geometry::type_mismatch())?;
-                let split = self.runtime().app.asked_splits.borrow_mut().remove(&(window.workbook, window.number, sheet));
+                let key = (window.workbook, window.number, sheet);
+                let split = self.runtime().app.asked_splits.borrow().get(&key).copied();
                 if let Some(split @ (rows, columns)) = split
                     && freeze && (rows, columns) != (0, 0)
                 {
                     return self.freeze_at(sheet, split);
                 }
-                return self.freeze_panes(target, sheet, freeze);
+                let held = |member: &str| Ok::<_, AutoError>(geometry::integer(&self.invoke_named(target, member, InvokeKind::Get, &[])?)? as u32);
+                let kept = if freeze { None } else { split.map(|_| Ok::<_, AutoError>((held("SplitRow")?, held("SplitColumn")?))).transpose()? };
+                let done = self.freeze_panes(target, sheet, freeze)?;
+                // Panes that a split was frozen from stay split (Excel 16.0.20729).
+                match kept {
+                    Some(split) => self.runtime().app.asked_splits.borrow_mut().insert(key, split),
+                    None => self.runtime().app.asked_splits.borrow_mut().remove(&key),
+                };
+                return Ok(done);
             }
             "Split" => {
                 let split = geometry::boolean(value).map_err(|_| geometry::type_mismatch())?;
                 if split {
                     return Err(AutoError::not_modelled("Window.Split = True", REMAINDER));
                 }
+                self.runtime().app.asked_splits.borrow_mut().remove(&(window.workbook, window.number, sheet));
                 let mut state = (false, false);
                 self.with_target(target, |access, _| {
                     let Access::Session(session, _) = access else {
@@ -795,6 +819,24 @@ impl WorkbookAutomation {
                     } else {
                         session.host.set_sheet_formulas(sheet, on);
                     }
+                    Ok(AutoValue::Empty)
+                });
+            }
+            "GridlineColor" | "GridlineColorIndex" => {
+                let number = geometry::integer(value)?;
+                let index = if member == "GridlineColor" {
+                    i64::from(super::chart_format::palette_index(&super::chart_elements::color_text(value)?)?)
+                } else {
+                    number
+                };
+                let own = match index {
+                    -4105 | 0 => 64,
+                    1..=56 => index as u8 + 7,
+                    _ => return Err(refused()),
+                };
+                return self.with_write(|session| {
+                    let cell = self.window_view_cell(window, session);
+                    cell.borrow_mut().entry(sheet).or_default().grid_color = Some(own);
                     Ok(AutoValue::Empty)
                 });
             }

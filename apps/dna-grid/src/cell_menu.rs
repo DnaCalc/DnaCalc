@@ -110,7 +110,7 @@ impl Submenu {
             match self.parent {
                 SORT => return super::pivot_menu::sorts(&cell),
                 FILTER => return super::pivot_item_menu::filters(session, &cell),
-                DETAIL => return super::pivot_item_menu::details(),
+                DETAIL => return super::pivot_item_menu::details(session, &cell),
                 MOVE => return super::pivot_item_menu::moves(session, &cell),
                 _ => {}
             }

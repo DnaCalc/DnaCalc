@@ -114,6 +114,7 @@ mod chart_points;
 mod drawing_facts;
 mod drawing_objects;
 pub(crate) mod freeforms;
+mod chart_layouts;
 mod object_sets;
 mod scenarios;
 mod slicer_objects;
@@ -639,6 +640,7 @@ impl WorkbookAutomation {
         Self::register_everyday(&mut handlers);
         Self::register_threads(&mut handlers);
         Self::register_drawing_objects(&mut handlers);
+        Self::register_chart_layouts(&mut handlers);
         Self::register_object_sets(&mut handlers);
         Self::register_scenarios(&mut handlers);
         Self::register_slicer_objects(&mut handlers);
@@ -1201,7 +1203,9 @@ impl WorkbookAutomation {
                             sheet,
                         )?);
                     }
-                    return geometry::union(&ranges).map_err(|_| AutoError::excel(1004, ""));
+                    // As written: `Union` joins what touches, a text does not (Excel 16.0.20729).
+                    let areas = ranges.iter().flat_map(|range| range.areas().iter().copied()).collect();
+                    return ReferenceLike::from_areas(areas).map_err(|_| AutoError::excel(1004, ""));
                 }
                 let at = sheet
                     .and_then(|sheet| CellKey::new(sheet, 1, 1).ok())
@@ -2098,6 +2102,11 @@ impl WorkbookAutomation {
             let areas = ranges[1..].iter().fold(ranges[0].areas().to_vec(), |areas, next| {
                 areas.iter().flat_map(|area| next.areas().iter().filter_map(|other| area.intersection(*other))).collect()
             });
+            // An area within another one, or the same as one before it, is left out (Excel 16.0.20729).
+            let inside = |at: usize, area: &GridArea| areas.iter().enumerate().any(|(other, held)| {
+                other != at && held.contains(area.first()) && held.contains(area.last()) && (held != area || other < at)
+            });
+            let areas: Vec<_> = areas.iter().enumerate().filter(|(at, area)| !inside(*at, area)).map(|(_, area)| *area).collect();
             if areas.is_empty() {
                 return Ok(None);
             }
@@ -2253,6 +2262,9 @@ impl ObjectModel for WorkbookAutomation {
             return answer;
         }
         if let Some(answer) = self.shapes_part_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.old_look_member(target, call) {
             return answer;
         }
         if let Some(answer) = self.shape_link_member(target, call) {

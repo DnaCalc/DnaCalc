@@ -23,7 +23,7 @@ impl WorkbookAutomation {
                 let across = c.member.name.ends_with('X');
                 let read = |name: &str| m.invoke_named(t, name, Get, &[]).and_then(|value| number(&value));
                 let (corner, first, headings) = if across { ("Left", "ScrollColumn", HEADINGS.0) } else { ("Top", "ScrollRow", HEADINGS.1) };
-                let (from, zoom, start) = (read(corner)?, read("Zoom")? / 100.0, read(first)? as u32);
+                let (from, start) = (read(corner)?, read(first)? as u32);
                 let AutoValue::Object(sheet) = m.invoke_named(t, "ActiveSheet", Get, &[])? else { return Err(geometry::type_mismatch()) };
                 let ObjectKey::Worksheet { sheet: id, .. } = sheet.key else { return Err(geometry::type_mismatch()) };
                 let mut hidden = 0.0;
@@ -32,10 +32,11 @@ impl WorkbookAutomation {
                     hidden = if across { corner.0 } else { corner.1 };
                     Ok(AutoValue::Empty)
                 })?;
-                Ok(AutoValue::I4((from / 0.75 + headings + (points - hidden) * zoom / 0.75).round() as i32))
+                // The points count as pixels, at every zoom (Excel 16.0.20729).
+                Ok(AutoValue::I4((from / 0.75 + headings + points - hidden / 0.75).round() as i32))
             });
         }
-        // Brings a rectangle, in points, to the top left of the window, or to its bottom right with Start:=False.
+        // Brings a rectangle, in pixels at 100 % whatever the documentation says (Excel 16.0.20729), to the top left of the window, or to its bottom right with Start:=False.
         handlers.on("Window", "ScrollIntoView", Method, |m, t, c| {
             if !(4..=5).contains(&c.args.len()) {
                 return Err(geometry::bad_count());
@@ -49,7 +50,7 @@ impl WorkbookAutomation {
             let ObjectKey::Worksheet { sheet: id, .. } = sheet.key else { return Err(geometry::type_mismatch()) };
             let mut to = (1, 1);
             m.with_target(&sheet, |access, _| {
-                let point = Self::session_of(access, c)?.host().point_at(id, left.max(0.0), top.max(0.0));
+                let point = Self::session_of(access, c)?.host().point_at(id, left.max(0.0) * 0.75, top.max(0.0) * 0.75);
                 to = (point.row as i32 + 1, point.column as i32 + 1);
                 Ok(AutoValue::Empty)
             })?;
@@ -66,22 +67,38 @@ impl WorkbookAutomation {
             let sheet = object(t, "Worksheet", Get, &[])?;
             let names = object(&object(&sheet, "Parent", Get, &[])?, "Names", Get, &[])?;
             let count = geometry::integer(&m.invoke_named(&names, "Count", Get, &[])?)? as i32;
+            let here = m.invoke_named(&sheet, "Name", Get, &[])?.as_text().unwrap_or_default();
             let mut rows = Vec::new();
             for at in 1..=count {
                 let name = object(&names, "Item", Method, &[AutoValue::I4(at)])?;
                 if matches!(m.invoke_named(&name, "Visible", Get, &[])?, AutoValue::Bool(true)) {
                     let text = |member: &str| Ok::<_, AutoError>(m.invoke_named(&name, member, Get, &[])?.as_text().unwrap_or_default());
-                    rows.push((text("Name")?, text("RefersTo")?));
+                    let (name, refers) = (text("Name")?, text("RefersTo")?);
+                    // Those of this sheet stand without it, and those of the others not at all.
+                    match name.rsplit_once('!') {
+                        None => rows.push((name, refers)),
+                        Some((of, own)) if of.trim_matches('\'').replace("''", "'").eq_ignore_ascii_case(&here) => rows.push((own.to_owned(), refers)),
+                        Some(_) => {}
+                    }
                 }
             }
             rows.sort_by_key(|(name, _)| name.to_lowercase());
-            let first = object(t, "Cells", Get, &[AutoValue::I4(1), AutoValue::I4(1)]).or_else(|_| object(t, "Item", Get, &[AutoValue::I4(1), AutoValue::I4(1)]))?;
-            for (at, (name, refers)) in rows.into_iter().enumerate() {
-                for (column, words) in [name, format!("'{refers}")].into_iter().enumerate() {
-                    let cell = object(&first, "Offset", Get, &[AutoValue::I4(at as i32), AutoValue::I4(column as i32)])?;
-                    m.invoke_named(&cell, "Value", InvokeKind::Put, &[AutoValue::text(&words)])?;
+            // Both are texts, also what begins with "=", and no cell gets an apostrophe (Excel 16.0.20729).
+            let first = object(t, "Item", Get, &[AutoValue::I4(1), AutoValue::I4(1)])?;
+            let AutoValue::Object(room) = m.invoke_named(&first, "Resize", Get, &[AutoValue::I4(rows.len().max(1) as i32), AutoValue::I4(2)])? else { return Err(busy()) };
+            m.edit_range(&room, c, |model, session, range| {
+                model.guard_locked(session, range)?;
+                let from = range.areas()[0].first();
+                let mut edits = Vec::new();
+                for (at, (name, refers)) in rows.iter().enumerate() {
+                    for (column, words) in [name, refers].into_iter().enumerate() {
+                        let at = calc_value::CellKey::new(from.sheet(), from.row() + at as u32, from.column() + column as u32).map_err(|_| busy())?;
+                        let text = calc_doc_model::CellText::new(calc_value::ExcelText::from_utf16_code_units(words.encode_utf16().collect())).ok_or_else(busy)?;
+                        edits.push(crate::CellEdit::Set { at, input: calc_doc_model::CellInput::Text(text) });
+                    }
                 }
-            }
+                Ok(edits)
+            })?;
             Ok(AutoValue::Bool(true))
         });
         // How far the frozen part reaches, in points.
@@ -101,7 +118,7 @@ impl WorkbookAutomation {
         for member in ["DefaultTableStyle", "DefaultPivotTableStyle"] {
             handlers.on("Workbook", member, Get, |m, t, c| {
                 no_args(c)?;
-                m.with_target(t, |access, _| {
+                m.with_target(t, |access, meta| {
                     let styles = Self::session_of(access, c)?.host().styles();
                     let held = styles.table_styles.as_ref();
                     let (held, own) = if c.member.name == "DefaultTableStyle" {
@@ -109,7 +126,8 @@ impl WorkbookAutomation {
                     } else {
                         (held.and_then(|held| held.default_pivot_style.as_deref()), "PivotStyleLight16")
                     };
-                    Ok(AutoValue::text(held.unwrap_or(own)))
+                    let part = calc_object_model::BookPart::TableStyle(held.unwrap_or(own).to_owned());
+                    Ok(AutoValue::Object(object("TableStyle", ObjectKey::BookPart { workbook: meta.workbook, part })))
                 })
             });
         }

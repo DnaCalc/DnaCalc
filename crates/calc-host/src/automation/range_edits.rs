@@ -49,6 +49,57 @@ fn joined(cells: &[CellKey]) -> Vec<GridArea> {
 }
 
 impl WorkbookAutomation {
+    /// `Range.Justify`: the texts of the first column run on over the rows, each line as wide as the range. An empty cell
+    /// parts one text from the next. Compared with Excel 16.0.20729 for one text; the widths are close, not Excel's own.
+    fn range_justify(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let mut lines = Vec::new();
+        let mut asked = 0;
+        self.with_range(target, |access, _, range, _| {
+            let host = Self::session_of(access, call)?.host();
+            let [area] = range.areas() else { return Err(failed("Range", "Justify")) };
+            let (first, last) = (area.first(), area.last());
+            let width: f64 = (first.column()..=last.column()).map(|column| host.column_points(area.sheet(), column)).sum();
+            let size = host.style_font(host.cell_style(first)).and_then(|font| font.size.as_deref()?.parse::<f64>().ok()).unwrap_or(11.0);
+            asked = last.row() - first.row() + 1;
+            let mut words: Vec<String> = Vec::new();
+            let end = |words: &mut Vec<String>, lines: &mut Vec<String>| {
+                if !words.is_empty() {
+                    lines.extend(crate::print_plan::lines_within(&words.join(" "), width, size));
+                    words.clear();
+                }
+            };
+            for row in first.row()..=last.row().min(first.row() + 9_999) {
+                let at = CellKey::new(area.sheet(), row, first.column()).map_err(|_| failed("Range", "Justify"))?;
+                match host.model().cell(at) {
+                    None => {
+                        end(&mut words, &mut lines);
+                        lines.push(String::new());
+                    }
+                    Some(calc_doc_model::CellInput::Text(text)) => words.push(text.text().to_string_lossy().trim().to_owned()),
+                    // Numbers and formulas do not run on.
+                    Some(_) => return Err(failed("Range", "Justify")),
+                }
+            }
+            end(&mut words, &mut lines);
+            Ok(AutoValue::Empty)
+        })?;
+        while lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+        let cell = |row: usize| match self.invoke_named(target, "Item", InvokeKind::Get, &[AutoValue::I4(row as i32 + 1), AutoValue::I4(1)])? {
+            AutoValue::Object(cell) => Ok(cell),
+            _ => Err(failed("Range", "Justify")),
+        };
+        for row in 0..lines.len().max(asked.min(10_000) as usize) {
+            match lines.get(row).filter(|line| !line.is_empty()) {
+                Some(line) => self.invoke_named(&cell(row)?, "Value", InvokeKind::Put, &[AutoValue::text(line)])?,
+                None => self.invoke_named(&cell(row)?, "ClearContents", InvokeKind::Method, &[])?,
+            };
+        }
+        Ok(AutoValue::Bool(true))
+    }
+
     pub(super) fn register_range_edits(handlers: &mut Handlers<Self>) {
         use InvokeKind::{Get, Method, Put};
         handlers.on("Range", "Replace", Method, Self::range_replace);
@@ -61,6 +112,7 @@ impl WorkbookAutomation {
         handlers.on("Range", "FillLeft", Method, |m, t, c| m.fill(t, c, Fill::Left));
         handlers.on("Range", "AutoFill", Method, Self::range_auto_fill);
         handlers.on("Range", "DataSeries", Method, Self::range_data_series);
+        handlers.on("Range", "Justify", Method, Self::range_justify);
         handlers.on("Range", "InsertIndent", Method, Self::range_insert_indent);
         handlers.on("Range", "Group", Method, |m, t, c| m.group(t, c, true));
         handlers.on("Range", "Ungroup", Method, |m, t, c| m.group(t, c, false));
@@ -221,11 +273,19 @@ impl WorkbookAutomation {
         settings.what = Some(text.clone());
         // A format to look for or to give: the cells are found first, one after another.
         if with_format || put_format {
-            if text.is_empty() && !(replacement.is_empty() && with_format) {
+            if text.is_empty() && !with_format {
                 return Err(AutoError::not_modelled("Range.Replace of cells with a format by a text", RANGES));
             }
             let cells = self.sought_cells(target, &settings, with_format)?;
             let areas: Vec<_> = joined(&cells);
+            // Without a text every cell with the format is found, and gets the new text whole (Excel 16.0.20729).
+            if text.is_empty() && !replacement.is_empty() && !cells.is_empty() {
+                self.edit_range(target, call, |model, session, range| {
+                    model.guard_locked(session, range)?;
+                    session.prepare_program_entries(&areas, &replacement)
+                        .map_err(|why| AutoError::not_modelled(format!("Range.Replace: {why}"), RANGES))
+                })?;
+            }
             if !text.is_empty() && !cells.is_empty() {
                 self.edit_range(target, call, |model, session, range| {
                     model.guard_locked(session, range)?;

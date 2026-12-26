@@ -1,8 +1,8 @@
 //! What the right-click menu of an item's label does with a PivotTable: the item takes another place, it alone stays or
 //! goes, and its whole field expands or collapses (Excel 16.0.20625, dc-2y7n7).
 use crate::pivot_expand::{Place, is_off, label_place};
-use crate::pivot_filter::{field_choices, show_items, sorted_by};
-use crate::{CellEdit, HostState, PivotSort, pivot::relayout_one};
+use crate::pivot_filter::{field_choices, show_items};
+use crate::{CellEdit, HostState, pivot::relayout_one};
 use calc_doc_model::pivot::PivotTable;
 use calc_value::{CellKey, GridArea};
 
@@ -25,6 +25,9 @@ pub enum PivotItemEdit {
     Hide,
     /// Show or hide what is under every item of the field.
     ExpandField(bool),
+    /// Expand to, or Collapse to: the item shows down to the items of this field, which are closed. A field at or above the
+    /// label closes the item of it that the cell stands in.
+    To(u32),
 }
 
 /// The item whose row or column label a cell shows.
@@ -57,11 +60,6 @@ pub(crate) fn move_item(host: &HostState, table: &PivotTable, field: usize, from
     let mut order: Vec<usize> = (0..table.fields[field].items.len()).collect();
     let item = order.remove(from);
     order.insert(to, item);
-    put_in_order(host, table, field, &order)
-}
-
-/// The items of `field` stand in this order from now on, and the field is sorted no more.
-fn put_in_order(host: &HostState, table: &PivotTable, field: usize, order: &[usize]) -> Result<Vec<CellEdit>, String> {
     relayout_one(host, host.model().definitions().pivots(), table, Some(table.area.sheet()), None, |changed, _| {
         let saved = &mut changed.fields[field];
         saved.attributes.remove("sortType");
@@ -90,17 +88,22 @@ fn beside(table: &PivotTable, place: &Place<'_>) -> Vec<usize> {
         .map(|group| group.into_iter().map(|(_, item)| item).collect()).unwrap_or_default()
 }
 
-/// The places of the items of `field`, in the order that they have once one of `beside` moves. A sorted field takes the
-/// order that these show for all its items (Excel 16.0.20729, dc-2y7n7).
-fn own_order(table: &PivotTable, field: usize, beside: &[usize]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..table.fields[field].items.len()).collect();
-    if sorted_by(&table.fields[field]) != PivotSort::Manual {
-        let mut shown = beside.iter();
-        for at in order.iter_mut().filter(|at| beside.contains(*at)) {
-            *at = *shown.next().unwrap_or(at);
-        }
+/// Closes (`true`) or opens items, each a field and the place in its list. The subtotal's item goes with its whole field, as
+/// in Excel's files. `None` when nothing changes.
+fn turn(host: &HostState, table: &PivotTable, items: Vec<(usize, usize, bool)>) -> Result<Option<Vec<CellEdit>>, String> {
+    let differs = |&(field, item, closed): &(usize, usize, bool)| {
+        let item = &table.fields[field].items[item];
+        item.kind == "data" && item.collapsed != closed
+    };
+    if !items.iter().any(differs) {
+        return Ok(None);
     }
-    order
+    relayout_one(host, host.model().definitions().pivots(), table, Some(table.area.sheet()), None, |changed, _| {
+        for (field, item, closed) in items {
+            changed.fields[field].items[item].collapsed = closed;
+        }
+        Ok(())
+    }).map(Some)
 }
 
 pub fn pivot_item_label(host: &HostState, at: CellKey) -> Option<PivotItemLabel> {
@@ -138,12 +141,9 @@ pub fn prepare_pivot_items(host: &HostState, at: CellKey, areas: &[GridArea], ed
             };
             match to {
                 Some(&to) if to != place.position => {
-                    let mut order = own_order(table, field, &shown);
-                    let place_of = |item: usize| order.iter().position(|own| *own == item);
-                    let (from, to) = place_of(place.position).zip(place_of(to)).ok_or("The PivotTable does not show the item")?;
-                    let item = order.remove(from);
-                    order.insert(to, item);
-                    put_in_order(host, table, field, &order)?
+                    // The neighbour is the one that shows, and its place the one in the list of the field, whose order
+                    // comes back when a sort ends (Excel 16.0.20729, dc-2y7n7).
+                    move_item(host, table, field, place.position, to)?
                 }
                 _ => return Ok(None),
             }
@@ -166,19 +166,30 @@ pub fn prepare_pivot_items(host: &HostState, at: CellKey, areas: &[GridArea], ed
             return show_items(host, table, field, &kept, &choices);
         }
         PivotItemEdit::ExpandField(expand) => {
-            if place.innermost() {
-                return Err("The items of the innermost field have nothing under them".into());
+            // On the innermost field, Collapse takes the field above it.
+            let field = match place.innermost() {
+                false => field,
+                true if expand => return Err("The items of the innermost field have nothing under them".into()),
+                true => place.above(table).ok_or("The PivotTable has no field above this one")?.0,
+            };
+            let turned = (0..table.fields[field].items.len()).map(|item| (field, item, !expand)).collect();
+            return turn(host, table, turned);
+        }
+        PivotItemEdit::To(to) => {
+            let to = place.level_of(to as usize).ok_or("The PivotTable has no such field on this axis")?;
+            let inner = place.innermost_at(to);
+            if to <= place.level {
+                // Nothing is under an item of the innermost field.
+                let closed = place.item_at(table, to).filter(|_| !inner).map(|(field, item)| (field, item, true));
+                return turn(host, table, closed.into_iter().collect());
             }
-            if table.fields[field].items.iter().filter(|item| item.kind == "data").all(|item| item.collapsed != expand) {
-                return Ok(None);
+            // The item opens, with every item between it and the field, and those of the field close.
+            let mut turned = vec![(field, place.position, false)];
+            for level in place.level + 1..=to {
+                let Some(field) = place.field_at(level).filter(|_| !inner || level < to) else { continue };
+                turned.extend((0..table.fields[field].items.len()).map(|item| (field, item, level == to)));
             }
-            relayout_one(host, host.model().definitions().pivots(), table, Some(at.sheet()), None, |changed, _| {
-                // The subtotal's item opens and closes with the others, as in Excel's files.
-                for item in &mut changed.fields[field].items {
-                    item.collapsed = !expand;
-                }
-                Ok(())
-            })?
+            return turn(host, table, turned);
         }
     };
     Ok(Some(edits))
