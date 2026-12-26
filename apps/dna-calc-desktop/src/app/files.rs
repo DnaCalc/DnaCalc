@@ -4,7 +4,7 @@
 //! workbook goes back to the file it came from, as in Excel.
 use super::App;
 use calc_host::SpreadsheetFormat;
-use calc_platform_desktop::dialogs::{self, Buttons, FileFilter};
+use calc_platform_desktop::dialogs::{self, Buttons, FileFilter, FileQuestion, FileUse};
 use std::path::{Path, PathBuf};
 
 /// The title the program's messages carry.
@@ -73,12 +73,13 @@ impl App {
                 self.prepare_startup_workbook();
                 Ok(())
             }
+            command if command.starts_with("update.") => self.update_command(&command[7..]),
             "file.open" => self.open_command(),
             "file.save" => self.save_shown(false).map(drop),
             "file.save-as" => self.save_shown(true).map(drop),
             // Close: the workbook on show, and with the last one the window. A changed workbook is asked about as ever.
             "window.close" if self.own_windows.is_none() && self.with_shown_host(|host| host.other_files().len()).unwrap_or_default() > 0 => {
-                self.close_shown()
+                self.close_shown(true)
             }
             "window.close" => {
                 if self.may_close() && self.leave(&self.window()) == super::closing::CloseAnswer::Ends {
@@ -186,11 +187,52 @@ impl App {
         Ok(())
     }
 
+    /// Shows the file dialog that a macro waits for (`GetOpenFilename`, `GetSaveAsFilename`, `FileDialog`), and gives the
+    /// macro the paths. Once per tick, because the dialog runs its own message loop and the workbook must be free.
+    pub(super) fn serve_macro_files(&self) {
+        for window in self.open_windows() {
+            let _for = self.serving(&window);
+            let Some(wanted) = self.with_shown_host(|host| host.wanted_files()).flatten() else { continue };
+            let chosen = {
+                let _others = self.asking();
+                ask_for_macro(window.frame, &wanted)
+            };
+            let chosen = chosen.unwrap_or_else(|why| {
+                self.tell(&why);
+                Vec::new()
+            });
+            let paths = chosen.iter().map(|path| path.to_string_lossy().into_owned()).collect::<Vec<_>>();
+            // The dialog's message loop is over, so nothing holds the workbook.
+            self.with_shown_host(|host| host.choose_files((!paths.is_empty()).then_some(paths)));
+            self.post_primary_packets();
+        }
+    }
+
     /// Tells the person something went wrong.
     pub(super) fn tell(&self, why: &str) {
         let _others = self.asking();
         dialogs::message(self.window().frame, TITLE, why, Buttons::Ok, true);
     }
+}
+
+/// The program's dialog for what a macro asks.
+fn ask_for_macro(frame: *mut std::ffi::c_void, wanted: &calc_object_model::FileDialog) -> Result<Vec<PathBuf>, String> {
+    let patterns: Vec<_> = wanted.types.iter().map(|kind| kind.patterns.join(";")).collect();
+    let filters: Vec<_> =
+        wanted.types.iter().zip(&patterns).map(|(kind, patterns)| FileFilter { name: &kind.label, patterns }).collect();
+    let (usage, title) = match wanted {
+        wanted if wanted.folder => (FileUse::Folder, "Browse"),
+        wanted if wanted.save => (FileUse::Save, "Save As"),
+        wanted if wanted.multi_select => (FileUse::OpenSeveral, "Open"),
+        _ => (FileUse::Open, "Open"),
+    };
+    dialogs::ask_for_files(frame, &FileQuestion {
+        usage,
+        title: wanted.title.as_deref().unwrap_or(title),
+        filters: &filters,
+        filter: wanted.type_index.max(1) as usize - 1,
+        place: wanted.suggested.as_deref().unwrap_or_default(),
+    })
 }
 
 /// The format a file's extension names.

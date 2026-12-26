@@ -396,6 +396,8 @@ impl WorkbookAutomation {
             let name = report::text_arg(c.args.last().ok_or_else(geometry::bad_count)?)?;
             m.edit_table(t, c, |host, table| crate::prepare_pivot_rename(host, table.area.first(), &name).map_err(|_| unable(c, "PivotTable")))
         });
+        handlers.on("PivotTable", "SourceData", Put, Self::change_pivot_source);
+        handlers.on("PivotTable", "ChangePivotCache", Method, Self::change_pivot_source);
         handlers.on("PivotTable", "SourceData", Get, |m, t, c| m.read_table(t, c, |meta, table| {
             let cache = meta.model.definitions().pivots().caches.caches.get(&table.cache_id).ok_or_else(gone)?;
             source_text(meta, cache)
@@ -1069,6 +1071,45 @@ impl WorkbookAutomation {
             });
             Ok(book_part("PivotCache", meta.workbook, BookPart::PivotRecords(text, active.sheet(), number)))
         })
+    }
+
+    /// `PivotTable.ChangePivotCache(PivotCache)` and `SourceData = `: other records for the PivotTable, named by a text or
+    /// by a cache. It gets a cache of its own, also where it is given that of another PivotTable.
+    fn change_pivot_source(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [source] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+        let mut made = None;
+        let mut named = None;
+        self.with_target(target, |_, meta| {
+            let (_, sheet, _) = Self::report_key(target)?;
+            let corner = CellKey::new(sheet, 1, 1).map_err(|_| gone())?;
+            named = Some(match source {
+                AutoValue::Object(ObjectRef { key: ObjectKey::BookPart { part: BookPart::PivotRecords(text, active, number), .. }, .. }) => {
+                    made = Some(*number);
+                    (text.clone(), *active)
+                }
+                AutoValue::Object(cache @ ObjectRef { key: ObjectKey::PivotCache { .. }, .. }) => {
+                    let id = self.cache_id(meta, cache)?.ok_or_else(gone)?;
+                    let held = meta.model.definitions().pivots().caches.caches.get(&id).ok_or_else(gone)?;
+                    (a1_text(meta, &source_words(&meta.model, held)?, corner), sheet)
+                }
+                AutoValue::Object(_) => return Err(geometry::type_mismatch()),
+                text => (a1_text(meta, &report::text_arg(text)?, corner), sheet),
+            });
+            Ok(AutoValue::Empty)
+        })?;
+        let (text, sheet) = named.ok_or_else(gone)?;
+        self.edit_table(target, call, |host, table| {
+            crate::pivot_design::prepare_pivot_source(host, table.area.first(), records(&text, sheet)?).map_err(refused(call))
+        })?;
+        if let Some(number) = made {
+            let mut id = None;
+            self.read_table_any(target, |_, table| {
+                id = Some(table.cache_id);
+                Ok(AutoValue::Empty)
+            })?;
+            self.with_book_state(|state| state.pivot_caches.extend(id.map(|id| (number, id))));
+        }
+        Ok(AutoValue::Empty)
     }
 
     /// The cache that `target` names. One from `PivotCaches.Create` is the cache of the first PivotTable made of it.

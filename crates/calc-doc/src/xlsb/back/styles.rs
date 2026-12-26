@@ -25,8 +25,61 @@ const LISTS: [List; 8] = [
 ];
 const BRT_BEGIN_STYLE_SHEET: u16 = 278;
 
-pub(super) fn rewrite(part: &[u8], old: &[u8], new: &[u8]) -> Written<Vec<u8>> {
-    let (old, new) = (Node::document(old)?, Node::document(new)?);
+/// The fonts that the texts of cells (`<rPr>` in an `<is>`) name in the new worksheets and the styles `new` lacks.
+pub(super) fn fonts_of_texts<'a>(new: &[u8], sheets: impl Iterator<Item = &'a [u8]>) -> Written<Vec<Node>> {
+    let mut held = Vec::new();
+    let mut added = Vec::new();
+    for sheet in sheets.filter(|sheet| sheet.windows(4).any(|part| part == b"rPr>")) {
+        if held.is_empty() {
+            held = Node::document(new)?.child("fonts").map(|fonts| fonts.children.clone()).unwrap_or_default();
+            held.iter_mut().for_each(|font| *font = tidy(std::mem::take(font)));
+        }
+        let sheet = Node::document(sheet)?;
+        let cells = sheet.child("sheetData").into_iter().flat_map(|data| &data.children).flat_map(|row| &row.children);
+        for run in cells.filter_map(|cell| cell.child("is")).flat_map(|text| &text.children) {
+            let Some(look) = run.child("rPr") else { continue };
+            let font = font_of_text(look);
+            if !held.contains(&font) {
+                held.push(font.clone());
+                added.push(font);
+            }
+        }
+    }
+    Ok(added)
+}
+
+/// The font of a stretch of a text, as the styles name it.
+fn font_of_text(look: &Node) -> Node {
+    let mut font = look.clone();
+    font.name = "font".into();
+    for child in font.children.iter_mut().filter(|child| child.name == "rFont") {
+        child.name = "name".into();
+    }
+    tidy(font)
+}
+
+/// The place of the font of a stretch of a text among `fonts`.
+pub(super) fn text_font(fonts: &[Node], look: &Node) -> Option<u16> {
+    let font = font_of_text(look);
+    fonts.iter().position(|held| *held == font).and_then(|place| place.try_into().ok())
+}
+
+/// The fonts of the styles, to find those of texts in.
+pub(super) fn font_nodes(styles: &Node) -> Vec<Node> {
+    styles.child("fonts").map(|fonts| fonts.children.iter().cloned().map(tidy).collect()).unwrap_or_default()
+}
+
+/// The styles `new` with the fonts `added` after their own.
+pub(super) fn with_fonts(new: &[u8], added: &[Node]) -> Written<Node> {
+    let mut new = Node::document(new)?;
+    if !added.is_empty() {
+        new.children.iter_mut().find(|child| child.name == "fonts").ok_or("styles without fonts")?.children.extend_from_slice(added);
+    }
+    Ok(new)
+}
+
+pub(super) fn rewrite(part: &[u8], old: &[u8], new: Node) -> Written<Vec<u8>> {
+    let old = Node::document(old)?;
     let spans = spans(part)?;
     let other = |node: &Node| -> Vec<Node> {
         node.children.iter().filter(|child| LISTS.iter().all(|list| list.name != child.name)).cloned().collect()

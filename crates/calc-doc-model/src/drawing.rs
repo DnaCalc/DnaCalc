@@ -383,6 +383,32 @@ pub fn file_macro(name: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Where a click on an object leads: a file or a page, a place in it or in this workbook, and the text shown over it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ShapeLink {
+    /// A file or a page; `None` for a place in this workbook.
+    pub address: Option<String>,
+    /// The place, as `Sheet2!A1` or a name.
+    pub location: Option<String>,
+    /// `a:hlinkClick tooltip`.
+    pub tip: Option<String>,
+}
+
+impl ShapeLink {
+    /// The link of a relationship's target, whose place stands behind a `#`.
+    pub fn of_target(target: &str, tip: Option<String>) -> Self {
+        let part = |text: &str| Some(text.to_owned()).filter(|text| !text.is_empty());
+        let (address, location) = target.split_once('#').unwrap_or((target, ""));
+        Self { address: part(address), location: part(location), tip }
+    }
+
+    /// The target the file states.
+    pub fn target(&self) -> String {
+        let place = self.location.as_ref().map_or(String::new(), |place| format!("#{place}"));
+        format!("{}{place}", self.address.as_deref().unwrap_or_default())
+    }
+}
+
 /// One drawing object.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Shape {
@@ -398,6 +424,8 @@ pub struct Shape {
     pub lock_aspect: bool,
     /// The saved DrawingML macro assignment, if any.
     pub macro_name: Option<String>,
+    /// `cNvPr a:hlinkClick`: where a click leads. (dc-3zb90)
+    pub link: Option<ShapeLink>,
     pub kind: ShapeKind,
     /// The anchor of a top-level object. A group's children carry their group's anchor.
     pub anchor: ChartAnchor,
@@ -407,6 +435,8 @@ pub struct Shape {
     pub hidden: bool,
     /// The anchor's `xdr:clientData fPrintsWithSheet` (true when absent): printed with the sheet.
     pub prints: bool,
+    /// `fLocksWithSheet` beside it (true when absent): the sheet's protection covers the object.
+    pub locked: bool,
     /// `a:prstGeom prst`, e.g. `rect`, `line`, `straightConnector1`; `None` for custom geometry.
     pub geometry: Option<String>,
     /// `a:xfrm`: offset and extent in EMU (inside a group: in the group's child space).
@@ -479,11 +509,13 @@ impl Shape {
             title: None,
             lock_aspect: false,
             macro_name: None,
+            link: None,
             kind,
             anchor,
             edit_as: None,
             hidden: false,
             prints: true,
+            locked: true,
             geometry: None,
             custom_geometry: None,
             style: None,
@@ -555,6 +587,49 @@ pub struct FormControl {
     pub macro_name: Option<String>,
     /// `controlPr print` (true when absent): printed with the sheet.
     pub prints: bool,
+    /// `controlPr locked` (true when absent): it can't be used while the sheet is protected.
+    pub locked: bool,
+    /// `controlPr disabled`: it can't be used.
+    pub disabled: bool,
+    /// How the caption is written.
+    pub look: ControlLook,
+    /// What a list or combo box shows and how much of it can be chosen.
+    pub list: ControlList,
+}
+
+/// The items a list or combo box holds itself, and the choice of several.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ControlList {
+    /// `itemLst`: the items of a control without an input range.
+    pub items: Vec<String>,
+    /// `seltype` where more than one item can be chosen: `multi` or `extended`.
+    pub choice: Option<String>,
+    /// `multiSel`: the items chosen in such a list, from 1.
+    pub chosen: Vec<u32>,
+}
+
+/// The font and place of a form control's caption. Only a button's caption has a font of its own; the other controls
+/// draw theirs in the system's font.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ControlLook {
+    pub font: Option<ControlFont>,
+    /// `textHAlign`: `left`, `center`, `right`, `justify` or `distributed`.
+    pub across: Option<String>,
+    /// `textVAlign`: `top`, `center`, `bottom`, `justify` or `distributed`.
+    pub down: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ControlFont {
+    pub face: String,
+    /// Hundredths of a point.
+    pub size: i64,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+    /// `0xRRGGBB`.
+    pub colour: u32,
 }
 
 /// A sheet's drawing objects and how many the reading left alone.
