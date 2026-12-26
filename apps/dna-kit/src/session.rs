@@ -145,6 +145,8 @@ struct Inner {
     /// The change that the workbook works on now, by its turn, and how many there were.
     changing: Cell<Option<u64>>,
     change_turns: Cell<u64>,
+    /// What the workbook is after the last change, until the page shows it.
+    unshown: Cell<Option<Stamp>>,
 }
 
 /// The format and permission watches of one selection, shared by every command that shows state.
@@ -323,6 +325,7 @@ impl Session {
                 editor_selection: RefCell::new(None),
                 changing: Cell::new(None),
                 change_turns: Cell::new(0),
+                unshown: Cell::new(None),
                 journal: RefCell::new(None),
             })),
             stamp: RwSignal::new(0),
@@ -437,7 +440,7 @@ impl Session {
         }
         self.replay_type_ahead(&inner);
         self.press_sent_keys();
-        self.time_change(&inner);
+        self.time_change(&inner, changes.committed);
     }
 
     fn replay_type_ahead(self, inner: &Inner) {
@@ -981,14 +984,26 @@ impl Session {
         self.edit.get()
     }
 
-    /// Whether a change to the workbook has taken longer than [`WORKING_AFTER`] and still goes on.
+    /// Whether a change to the workbook has taken longer than [`WORKING_AFTER`] and isn't on the page yet.
     pub fn working(self) -> bool {
         self.working.get()
     }
 
     /// Follows how long the workbook takes over a change, for [`Self::working`].
-    fn time_change(self, inner: &Inner) {
-        let changing = inner.client.borrow().changing();
+    fn time_change(self, inner: &Inner, committed: Option<Stamp>) {
+        if committed.is_some() {
+            inner.unshown.set(committed);
+        }
+        let changing = {
+            let client = inner.client.borrow();
+            let waits = inner.unshown.get().zip(client.stamp()).is_some_and(|(made, shown)| {
+                shown.workbook == made.workbook && (shown.model < made.model || shown.view < made.view)
+            });
+            if !waits {
+                inner.unshown.set(None);
+            }
+            waits || client.changing()
+        };
         if changing == inner.changing.get().is_some() {
             return;
         }
